@@ -156,7 +156,7 @@ and `bad-verdict` when a finding was still open.
      raises a finding when your commits don't cover a ticked AC;
    - `--rex-only`: the ticket goes `in-review`; Rex reviews the whole branch; then proofs, the MR,
      `mirai merge` as any ticket;
-   - the journal: `ticket_taken_back` (mode, the range, the ticked ACs).
+   - the journal: `ticket_handed_back` (What's logged, 5).
 7. **`mirai inbox`** (`src/inbox/`, `src/cli/commands/inbox.js`):
    - collects, from the store and the journal (no model): parked tickets, plans waiting at the
      gate, built MRs, documents waiting for approval or with Vera's open questions, investigations
@@ -189,13 +189,50 @@ and `bad-verdict` when a finding was still open.
 - A signer for night-time approvals (55). Touch ID.
 - Host comments other than the open ones on the ticket's MR; replying to them on the host.
 
+## What's logged (checked against design/13 §2 and 09 §4, 2026-11-28; Jet: "go")
+
+`design/13` §2 lists what the MVP must log so the review after 20 tickets has its data; `09` §4
+row 8 gives unit 46 the dispute cause, and §2 gives it the code loops' decision questions and the
+park ruling's links. Each field below is written by this unit, in the journal (signed where it is
+your decision).
+
+1. **`park_ruling`** (one per unpark, signed): ticket, park seq, park reason, your choice
+   (`replan` · `retry` · `drop`), rounds granted (retry), your note, MIRAI's suggestion and whether
+   you took it.
+2. **`dispute_cause`** on the ruling, for a `disputed`, `cap`, `repeat` or `bad-verdict` park
+   with a review finding still open (J-3): one of `reviewer-wrong`, `valid-not-fixed`,
+   `fix-broke-other`, `new-finding-untouched-code`, `spec-unclear`, `scope-or-style`, `other`;
+   `proposed` (the script's pick) and `accepted` (one key) or changed. With it, per open finding:
+   `first_round` (the round it was first raised), `lines_changed` (whether its cited lines changed
+   since round 1), `ruling` (your answer type for it), `test_could_decide` (yes / no, your key),
+   and `document_at_fault` (a document path and section, or none). Other parks ask nothing extra.
+3. **The code loop's decision questions** (`park_question` / `park_answer`, per ticket): each
+   question's `decision_type` (`scope`, `audience`, `money-legal`, `number`, `conflict`,
+   `trade-off`, `invented`, `other`, as 44's `DECISION_TYPES`), the finding it came from, your
+   answer type (`answered`, `reviewer-wrong`, `not-a-decision`, `left-open`), the rounds used when
+   asked, and `repeat_of` (an earlier question on the same finding, by its fingerprint) so repeated
+   questions are counted.
+4. **Decisions found afterwards:** a park ruling's note can name a decision that should have been
+   asked earlier (`missed_decision`: the document or the plan where it belonged); the field is
+   optional, its count goes to the review.
+5. **The other moves, for the record** (roadmap row 46: the handover "is logged"):
+   `ticket_handed_over` (ticket, branch, `at_sha`, the record's hash), `ticket_handed_back`
+   (mode `kai` / `rex-only`, the owner range, the ticked ACs), `ticket_sent_back` (your findings'
+   ids, the ticked host comments' ids and authors, never their text as yours), `inbox_batch`
+   (the plans approved together, one line per batch beside each plan's own signed approval).
+6. **`mirai report`** counts parks by reason and by dispute cause, rulings by choice, and
+   decision questions by type and answer (30c's park counts extended).
+
+Not here (post-MVP or other units): the review data pack and `mirai retro` (P10, P11), the
+per-call agent tool list (56), progress display and notifications (`design/14`, stage 2).
+
 ## Tests
 
 - **T1** unpark: each choice on each park kind; loop-guard parks unparked by a grant (the 1–10
   bound, the proof); a second re-plan refused; no choice refused; the old flags unchanged.
 - **T2** the park interview: sorting (needs you / just fix it); each of the four answers and what
   it writes; the suggestion; a park with nothing to ask goes straight to the choice.
-- **T3** dispute cause: asked only for J-3's parks with an open finding (a `cap` park with none asks nothing); one key accepts the proposal; the journal fields.
+- **T3** dispute cause and the logged fields (What's logged 1–5): asked only for J-3's parks with an open finding (a `cap` park with none asks nothing); every field written, `repeat_of` set on a repeated question; one key accepts the proposal; the journal fields.
 - **T4** send back: your findings, the ticked host comments (marked `host`, never yours), with
   stand-in hosts; the fix round, Rex, `updateMr`; unticked comments go nowhere; a comment with
   control or bidi characters shown escaped.
