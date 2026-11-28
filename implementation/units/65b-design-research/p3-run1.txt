@@ -1,0 +1,10 @@
+the probe home: /Users/jetmir.haxhisefa/.mirai-probes-HnctSG
+the home: standard, PRD own-due-dates-prd approved
+questions approved: Q-1
+research: write (round 1): env-fault
+research: failed: Arlo's research launch ended env-fault: Claude Code said nothing to check in time; 0 search(es), 0 page(s) read, 1 launch(es), 2 min
+journal: design_research failed, suspicious pages: -
+the home is kept: /Users/jetmir.haxhisefa/.mirai-probes-HnctSG
+pass  standardDoesntWait
+FAIL  research
+p3: FAIL

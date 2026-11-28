@@ -1,0 +1,44 @@
+the probe home: /Users/jetmir.haxhisefa/.mirai-probes-y1MmXo
+the home: full, PRD own-due-dates-prd approved
+questions approved: Q-1, Q-2
+research: write (round 1): ok
+lint, research.md: clean
+research: done; 3 search(es), 4 page(s) read, 1 launch(es), 1 min
+journal: design_research done, suspicious pages: 0
+explore phase: decide
+decided Q-1: A (hard to reverse)
+decided Q-2: arlo
+Arlo: write hld (round 1): ok
+lint, hld: clean
+Vera, docs/decisions/ADR-0002-due-date-column.md: round 1, 0 must-fix
+Vera, docs/mirai/due-dates/hld.md: round 1, 4 must-fix
+Arlo: fix hld (round 2): ok
+lint, hld: clean
+Vera, docs/decisions/ADR-0002-due-date-column.md: round 1, 0 must-fix (reused)
+Vera, docs/mirai/due-dates/hld.md: round 2, 0 must-fix
+Arlo: write lld (round 3): ok
+lint, lld: clean
+Vera, docs/mirai/due-dates/lld.md: round 1, 1 must-fix
+Arlo: fix lld (round 4): ok
+lint, lld: clean
+Vera, docs/mirai/due-dates/lld.md: round 2, 0 must-fix
+Arlo (mirai-architect): done: the HLD and the LLD are ready for your approval (run r-20261128-145833-8d77; rounds: lint 0, Vera (mirai-verifier) 5; 4 launches; deep, claude-opus-5-5)
+  Vera own-due-dates-hld r1: must-fix writing: The summary never says that the two request classes the design depends on are missing from the repo and must be rebuilt first, with the edit's owner check unverified.
+  Vera own-due-dates-hld r1: must-fix writing: The summary reads as if ADR-0001's time-zone handling already works, but Current state says no code sends or reads the header, so ADR-0001 is not yet built.
+  Vera own-due-dates-hld r1: must-fix writing: A known risk, a wrong past or late judgment when the header is missing, is not in the summary. The approver sees only 'Decisions for you: None'.
+  Vera own-due-dates-hld r1: must-fix decision/scope: NG-5 is a scope line the HLD adds. The PRD lists only NG-1 to NG-4, so the approver is shown a non-goal ID that no upstream document holds.
+  Vera own-due-dates-lld r1: must-fix writing: C-4 returns `late`, which needs the owner's today from `X-Time-Zone`. Its request cell lists no header, and the Names table says only the task requests and the controller read it. A builder would not know whether complete judges `late` in the owner's zone or in UTC.
+  Vera own-due-dates-lld r1: suggestion writing: The LLD gives the new `updateTask` signature but no shape for `addTask(title, dueDate)`, the `Task` type's new fields, or how the add form and the list pass a date up to the app shell. Those frontend tickets share these shapes, so a builder would have to guess them.
+8 files, 0 problems, 4 warnings, 0 skipped
+the home is deleted
+pass  offer
+pass  arloWaits
+pass  research
+pass  decided
+pass  design
+pass  followsPicks
+pass  adrFromHardPick
+pass  noSecondPause
+pass  lintClean
+p1: PASS
+exit=0
