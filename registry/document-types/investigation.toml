@@ -1,13 +1,14 @@
 # An investigation (unit 42, decisions 6 and 7): a ticket whose work is research and a written
 # finding, with no code merge. The project's ticket types with `runs_as = "investigation"` (Spike,
-# Investigation) are written as this type. Running one (the research run, the finding) is unit 42b;
-# until it's built, MIRAI refuses to start one, with the reason. Its status lives in the store
-# (D-06).
+# Investigation) are written as this type. Unit 42b runs one (`mirai investigate`): a web launch when
+# `web: true`, then a code launch that writes Looked at, Finding, Next steps and its Sources (version
+# 2: code, test-run and web sources, the planner's starting points marked "Start"). Its status lives
+# in the store (D-06).
 kind = "document-type"
 schema_version = 1
 name = "investigation"
 template = "templates/investigation.md"
-template_version = 1
+template_version = 2
 checklist = "templates/investigation-checklist.md"
 status = "forbidden"
 id_pattern = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
@@ -39,6 +40,11 @@ required = true
 [frontmatter.fields.verify]
 type = "string"
 required = true
+
+# Unit 42b: the question needs current outside sources, so a web launch (seeing only this ticket)
+# runs before the code launch.
+[frontmatter.fields.web]
+type = "boolean"
 
 [frontmatter.fields.priority]
 type = "enum"
