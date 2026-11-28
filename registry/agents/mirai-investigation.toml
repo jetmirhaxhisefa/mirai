@@ -1,0 +1,21 @@
+# The investigation run (unit 42b, Jet's decisions 1–3, 2026-11-28): it answers an investigation
+# ticket's question from your code, read only, and MIRAI's run_tests, in finding.md, citing a source
+# for every claim. Its launches run under the `investigation` template (src/launch/strict.js): your
+# code read only (secrets, .git internals, the store and the home denied), run_tests with the
+# project's levels, Write to finding.md only, no shell and no web. When the ticket asks for the web,
+# a separate launch of the research run comes first and sees only the ticket; its research.md is
+# this run's input, as data.
+kind = "agent"
+schema_version = 1
+name = "mirai-investigation"
+role = "investigation"
+persona = "Arlo"
+description = "Arlo's investigation run: answers an investigation ticket's question from the code and the tests, with sources, in finding.md"
+read_only = true
+prompt = "agents/mirai-investigation.md"
+cage = "investigation"
+
+# The read-only template's tools. Its launches run under the `investigation` template, which adds
+# Write (to finding.md only, through MIRAI's hook) and run_tests, and denies Bash and the web tools.
+[tools]
+allowed = ["Read", "Glob", "Grep"]

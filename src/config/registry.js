@@ -68,11 +68,16 @@ const AGENT = {
     // Unit 65b: `search-results`, the design research run's (mirai-design-research): web search, and a
     // fetch only of a URL its own searches returned, under the `research` template.
     web: { type: 'table', fields: { fetch: { type: 'enum', values: ['fixed-list', 'search-results'] } }, required: ['fetch'] },
+    // Unit 42b: `investigation`, the investigation's code launch (mirai-investigation): your code read
+    // only, run_tests, finding.md its one output, no shell and no web, under the `investigation`
+    // template. Only that agent has it.
+    cage: { type: 'enum', values: ['investigation'] },
   },
   required: ['kind', 'schema_version', 'name', 'role', 'description', 'read_only', 'prompt', 'tools'],
   check(value, path, report) {
     if (value.web?.fetch === 'fixed-list' && (value.name !== 'mirai-architect' || value.read_only === true)) report('web', 'only the architect (mirai-architect, read-write) reads the web from the fixed list', undefined, 'web');
     if (value.web?.fetch === 'search-results' && value.name !== 'mirai-design-research') report('web', 'only the design research run (mirai-design-research) searches the web', undefined, 'web');
+    if (value.cage === 'investigation' && (value.name !== 'mirai-investigation' || value.read_only !== true || value.web !== undefined)) report('cage', 'only the investigation run (mirai-investigation, read-only, no web) runs in the investigation cage', undefined, 'cage');
     if (value.read_only === true && (value.may_write?.paths?.length ?? 0) > 0) {
       report('may_write.paths', 'a read-only agent can\'t have may_write.paths', undefined, 'read-only');
     }
@@ -235,7 +240,7 @@ export const SUMMARY_PARTS = Object.freeze(['The ask', 'Why', 'What changes', 'D
 // checks; the others are named for their command or step.
 // Unit 42: `run-pick`, the run's pick of the next ready ticket (src/tickets/pick.js).
 // Unit 45: `tickets`, the ticket planner's run (src/tess/run.js: your notes as her input).
-export const READERS = Object.freeze(['approval', 'reader-test', 'trace', 'epic-coverage', 'graph-lint', 'gate', 'lint', 'epic-render', 'run-pick', 'tickets', 'design', 'design-research', 'verify']);
+export const READERS = Object.freeze(['approval', 'reader-test', 'trace', 'epic-coverage', 'graph-lint', 'gate', 'lint', 'epic-render', 'run-pick', 'tickets', 'design', 'design-research', 'verify', 'investigation']);
 // The sections and parts (### headings) each built-in check reads by name (unit 37, Scope 1).
 // A type whose lint_checks read one of its own sections must list it in protected_sections, so
 // no overlay can drop what a check depends on. `*required*`: every required section (the

@@ -10,7 +10,7 @@ import { checkTicketTypes } from '../tickets/types.js';
 // (D-57); personal files can't change team policy. `*` allows every key below a table.
 export const LAYER_KEYS = Object.freeze({
   project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
-    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*'],
+    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
   'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move'],
@@ -381,6 +381,11 @@ export const CONFIG_SCHEMA = {
         research_max_searches: { type: 'integer', min: 1, max: 200 },
         research_minutes: { type: 'integer', min: 1, max: 120 },
       },
+    },
+    // Unit 42b: an investigation's code launch: its time cap in minutes (the launch's own limit).
+    investigate: {
+      type: 'table',
+      fields: { max_minutes: { type: 'integer', min: 1, max: 240 } },
     },
     // Unit 42: tickets. `key_prefix`, the ticket keys' prefix (PROJ in PROJ-12; the tracker's project
     // key once a tracker is connected, 38). `types` (Jet's decisions 6 and 7): the project's ticket

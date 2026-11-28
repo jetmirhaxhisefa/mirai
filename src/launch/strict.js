@@ -197,6 +197,35 @@ export function researchTemplate(base, { agent, maxSearches = RESEARCH_DEFAULTS.
   };
 }
 
+// Unit 42b (Jet's "A", 2026-11-28: two launches, so no launch holds both your code and the web): the
+// investigation's code launch. Its read-only mode's, with
+// - your code, read only: Read, Glob and Grep in the checkout, with the mode's denied paths (secrets,
+//   .git internals, the store, the home);
+// - MIRAI's run_tests through its MCP server, with the project's levels (no run_check, log_event,
+//   lint or trace);
+// - one output: Write, to finding.md in its scratch folder only (the hook's writeOnly);
+// - no Bash, Task or Agent, and no web tool at all: WebSearch and WebFetch stay on the deny list.
+// The web, when the ticket asks for it, is a separate launch before this one, under the `research`
+// template, that sees only the ticket (src/investigate/run.js).
+export const INVESTIGATION_TEMPLATE = 'investigation';
+export const INVESTIGATION_OUTPUT = 'finding.md';
+export const INVESTIGATION_DEFAULTS = Object.freeze({ minutes: 30 });
+export const INVESTIGATION_TOOLS = Object.freeze(['Glob', 'Grep', 'Read', 'Write']);
+const investigationCaps = (r) => r && typeof r === 'object' && Object.keys(r).join(',') === 'minutes' && Number.isInteger(r.minutes) && r.minutes >= 1 && r.minutes <= 240;
+// The trust root's cap ([investigate] max_minutes).
+export const investigationCapsOf = (config) => ({ minutes: config?.investigate?.max_minutes ?? INVESTIGATION_DEFAULTS.minutes });
+export function investigationTemplate(base, { agent, minutes = INVESTIGATION_DEFAULTS.minutes }) {
+  if (base.mode !== 'read-only' || base.overlay || base.web || base.research || base.investigation) throw new StrictError('the investigation template is made from the plain read-only template', { code: 'bad-template' });
+  const investigation = { minutes };
+  if (!investigationCaps(investigation)) throw new StrictError('the investigation cap is a whole number of minutes, 1–240', { code: 'bad-template' });
+  const tests = base.mcp?.tests?.levels?.length ? { levels: [...base.mcp.tests.levels], checks: [] } : null;
+  return {
+    ...base, name: INVESTIGATION_TEMPLATE, agent, tools: [...INVESTIGATION_TOOLS],
+    deny_tools: [...new Set([...base.deny_tools, ...WEB_TOOLS, 'Bash', 'Task', 'Agent'])].sort(),
+    mcp: { tests, log: [] }, investigation,
+  };
+}
+
 // The templates a trust root holds: one per access mode.
 export function strictTemplates({ registry, config }) {
   const out = new Map();
@@ -270,7 +299,7 @@ export function readableEnv(template, tracked) {
 // project, so for them the hook only adds refusals.
 export function renderStrict(template, facts) {
   if (template?.schema !== STRICT_SCHEMA) throw new StrictError('the strict template isn\'t one this MIRAI reads', { code: 'bad-template' });
-  const known = ['schema', 'name', 'agent', 'mode', 'tools', 'deny_tools', 'deny_commands', 'deny_env', 'write_denied', 'readable_env', 'builtin', 'secrets', 'mcp', 'overlay', 'web', 'research'];
+  const known = ['schema', 'name', 'agent', 'mode', 'tools', 'deny_tools', 'deny_commands', 'deny_env', 'write_denied', 'readable_env', 'builtin', 'secrets', 'mcp', 'overlay', 'web', 'research', 'investigation'];
   const extra = Object.keys(template).filter((k) => !known.includes(k));
   if (extra.length) throw new StrictError(`the strict template has fields MIRAI doesn't know (${extra.join(', ')})`, { code: 'bad-template' });
   if (!MODES.includes(template.mode)) throw new StrictError('the strict template\'s mode is neither read-write nor read-only', { code: 'bad-template' });
@@ -287,6 +316,11 @@ export function renderStrict(template, facts) {
   // Unit 65b: the research template names its caps; never beside web or an overlay.
   const research = template.research ?? null;
   if (research !== null && (template.mode !== 'read-only' || web !== null || template.overlay || !researchCaps(research))) throw new StrictError('the strict template\'s research field isn\'t one this MIRAI reads', { code: 'bad-template' });
+  // Unit 42b: the investigation template names its cap; never beside web, research or an overlay, and
+  // never with a web tool or the shell off the deny list.
+  const investigation = template.investigation ?? null;
+  if (investigation !== null && (template.mode !== 'read-only' || web !== null || research !== null || template.overlay || !investigationCaps(investigation)
+    || ![...WEB_TOOLS, 'Bash', 'Task', 'Agent'].every((t) => template.deny_tools.includes(t) && !template.tools.includes(t)))) throw new StrictError('the strict template\'s investigation field isn\'t one this MIRAI reads', { code: 'bad-template' });
   const off = template.builtin?.skills_off ?? [];
   if (!Array.isArray(off) || !off.every((s) => typeof s === 'string' && /^[A-Za-z][A-Za-z0-9._-]{0,80}$/.test(s))) throw new StrictError('the strict template\'s builtin.skills_off isn\'t a list of skill names', { code: 'bad-template' });
   const co = plain(facts.checkout, 'the checkout');
@@ -585,6 +619,7 @@ export function launchPolicy(template, facts, trust, fingerprint = null, { now =
     checkout: co,
     readRoots: research ? [join(facts.launchDir, 'input'), facts.scratchDir] : [co, facts.trustDir, join(facts.launchDir, 'input'), facts.scratchDir],
     writeRoots: template.mode === 'read-only' ? [facts.scratchDir] : [co, facts.scratchDir],
+    ...(template.investigation ? { writeOnly: [join(facts.scratchDir, INVESTIGATION_OUTPUT)] } : {}),
     ...(research ? {
       writeOnly: [join(facts.scratchDir, RESEARCH_OUTPUT)],
       web: { state: join(facts.launchDir, 'web'), max_searches: research.max_searches, deadline: now + research.minutes * 60_000 },
