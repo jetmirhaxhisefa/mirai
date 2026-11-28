@@ -149,7 +149,7 @@ export const EVENT_TYPES = Object.freeze({
       if ((e.template_version !== undefined || e.template_hash !== undefined) && e.kind !== 'overlay') report('template_hash', 'template_version and template_hash go with an overlay\'s approval only');
       if (e.reader_test !== undefined && !['brief', 'prd', 'epic', 'hld'].includes(e.kind)) report('reader_test', 'reader_test goes with a document approved from its summary only');
       if ((e.kind === 'context') !== (e.file_type !== undefined)) report('file_type', 'file_type goes with a context file\'s approval, and only there');
-      if (e.verifier !== undefined && !['brief', 'prd', 'epic', 'context', 'ticket', 'adr', 'tech-note', 'hld', 'lld'].includes(e.kind)) report('verifier', 'verifier goes with a document the verifier checks only');
+      if (e.verifier !== undefined && !['brief', 'prd', 'epic', 'context', 'ticket', 'adr', 'tech-note', 'hld', 'lld', 'finding'].includes(e.kind)) report('verifier', 'verifier goes with a document the verifier checks only');
       if (e.vera_open !== undefined && e.verifier === undefined) report('vera_open', 'vera_open goes with the verifier result it comes from');
       if ((e.release_mode !== undefined || e.dropped !== undefined) && e.kind !== 'epic') report('release_mode', 'release_mode and dropped go with a ticket set\'s approval only');
       if (e.release_reason !== undefined && e.release_mode === undefined) report('release_reason', 'release_reason goes with the release mode it explains');

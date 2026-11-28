@@ -9,26 +9,17 @@ import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { runInvestigation, ticketQuestions, ticketWithFinding } from '../../src/investigate/run.js';
-import { approvedTicket } from '../proofs/fixture.js';
+import { INV, investigationFixture } from './fixture.js';
 
 // Unit 42b, T2: the two launches, with a stand-in launcher (no model runs); the finding written into
 // the ticket, Question and criteria untouched; committed; the states.
 
-const INV = readFileSync(join(REGISTRY_DIR, 'examples', 'investigation.md'), 'utf8').replace(/PMT-14/g, 'PMT-40');
+
 const CODE = 'app/Team.php';
 const RUN = 't-20261128-101500-a1b2c3';
 const URL1 = 'https://mail.example.com/pricing';
 const PAGE = 'The Starter plan sends up to 3,000 emails a day. The Growth plan, at 20 dollars a month, sends 50,000.';
 
-export async function investigationFixture({ web = true } = {}) {
-  const text = web ? INV : INV.replace('web: true\n', '');
-  const f = await approvedTicket({ extra: { 'docs/mirai/tickets/PMT-40.md': text } });
-  const { tty } = await import('../proofs/fixture.js');
-  const a = await tty(['approve', 'PMT-40', '--file', 'docs/mirai/tickets/PMT-40.md'], f.io, ['a', 'PMT-40']);
-  assert.equal(a.code, 0, a.err);
-  f.git('switch', '-qc', 'investigate-pmt-40');
-  return { ...f, store: openStore(f.io) };
-}
 
 const RESEARCH = (today) => `---
 id: pmt-40-research

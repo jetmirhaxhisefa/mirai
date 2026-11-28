@@ -583,7 +583,7 @@ function configProblems(project) {
   }
 }
 
-test('42 T10: ticket types: config checks name the problem; the defaults apply with none; a Spike is an investigation; starting one is refused until 42b', () => {
+test('42 T10: ticket types: config checks name the problem; the defaults apply with none; a Spike is an investigation; mirai plan points it to mirai investigate (42b)', () => {
   assert.deepEqual(ticketTypesOf({}).map((t) => t.name), ['Story', 'Bug', 'Investigation']);
   assert.equal(DEFAULT_TICKET_TYPES.every((t) => t.description), true);
   assert.deepEqual(configProblems(TYPES), []);
@@ -597,7 +597,8 @@ test('42 T10: ticket types: config checks name the problem; the defaults apply w
   assert.match(lint(STORY.replace('ticket_type: Story', 'ticket_type: Epic')).map((p) => p.reason).join('\n'), /"Epic" isn't one of the project's ticket types/);
   assert.deepEqual(lintText(read('examples/investigation.md'), { source: 'docs/mirai/x/tickets/PMT-14.md', registry: REGISTRY, project: { repos: ['.'] } }).filter((p) => p.severity === 'error'), []);
   // Starting one is refused with the reason, by its type or by a ticket type that runs as one.
-  assert.match(investigationRefusal({ type: 'investigation', ticket_type: 'Spike' }, 'PMT-14').message, /PMT-14 is an investigation \(Spike\): research and a written finding, with no code merge; its run \(unit 42b\) isn't built yet/);
+  assert.match(investigationRefusal({ type: 'investigation', ticket_type: 'Spike' }, 'PMT-14').message, /PMT-14 is an investigation \(Spike\): research and a written finding, with no code merge, so it has no plan/);
+  assert.match(investigationRefusal({ type: 'investigation' }, 'PMT-14').hint, /mirai investigate PMT-14/);
   assert.equal(investigationRefusal({ type: 'story', ticket_type: 'Task' }, 'PMT-12', { ticketTypes: project.ticketTypes }), null);
 });
 
