@@ -1,7 +1,7 @@
 ---
 unit: "47"
 name: doctor
-status: draft (interview with Jet 2026-11-28: Q-1 "C", Q-2 "B", Q-3 "C", Q-4 "A" (after the safeguards were explained), Q-5 "B", Q-6 "C"; restatement "yes"; J-1 "A" (the verifier-rung check left to 71 and 73))
+status: approved (Jet, 2026-11-28: "approve 158"; interview with Jet 2026-11-28: Q-1 "C", Q-2 "B", Q-3 "C", Q-4 "A" (after the safeguards were explained), Q-5 "B", Q-6 "C"; restatement "yes"; J-1 "A" (the verifier-rung check left to 71 and 73))
 roadmap: design/07-implementation-roadmap.md, row 47 (extends 29); rows 18a (the red-team runner; "revisit in unit 47"), 18f (the cage hash), 18g (the kept binary), 55 (night runs refuse unless doctor confirms every layer), 72 (workspace mode); design/03 (mirai-doctor), D-30, D-52
 depends_on: ["29c", "18a", "18f", "18g", "29b"]
 ---
