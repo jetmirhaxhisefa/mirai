@@ -1,7 +1,7 @@
 ---
 unit: "46"
 name: inbox
-status: draft (interview with Jet 2026-11-28: Q-1 "C" (one unit), Q-2 "A", Q-3 "C", Q-4 "C", Q-5 "C", Q-6 "A and B" (with take-back, two modes), Q-7 "B", Q-8 "B", Q-9 "C"; restatement "yes"; J-1 "B" (`taken-over`), J-2 "A" (`mirai handback`); J-3 waits for Jet)
+status: draft (interview with Jet 2026-11-28: Q-1 "C" (one unit), Q-2 "A", Q-3 "C", Q-4 "C", Q-5 "C", Q-6 "A and B" (with take-back, two modes), Q-7 "B", Q-8 "B", Q-9 "C"; restatement "yes"; J-1 "B" (`taken-over`), J-2 "A" (`mirai handback`), J-3 "A" (design/13's parks, when a finding was open))
 roadmap: design/07-implementation-roadmap.md, row 46; units 22 (commits, branch records), 24a (review, disputes), 25a (proofs), 26a (pre-push, handover.json deferred to 46), 29b (keys: one unlock per inbox batch), 29d (review-mr: send back deferred to 46), 30c (parks), 44 (the document interview), 42b (investigations waiting for a choice), 21f (session commands)
 depends_on: ["22", "24a", "25a", "26a", "29b", "29d", "44", "42b"]
 ---
@@ -60,7 +60,7 @@ waits on you is on one screen.
 ## Questions for Jet (from the clash check)
 
 The clash check found three places where the interview's words meet something already built.
-Each has a recommendation; the scope below is written for it.
+Jet answered all three on 2026-11-28; the scope below is written for the answers.
 
 **J-1: The state's name (answered 2026-11-28: "B", `taken-over`).** "handed-over" already means *Kai* handed over his build
 (`src/agent/build.js:322`, `review.js:167`, `trace/gate.js:92`).
@@ -75,7 +75,7 @@ Each has a recommendation; the scope below is written for it.
 - **B: `mirai resume <KEY>`**, the run form kept when there's no key (two meanings, one verb).
 - **C: `mirai take <KEY>`.**
 
-**J-3: Which parks record a dispute cause.** Your restatement said disputed parks; `design/13` §2
+**J-3: Which parks record a dispute cause (answered 2026-11-28: "A", as design/13, only when a review finding was still open).** Your restatement said disputed parks; `design/13` §2
 (the evaluation plan) says every park that involves a review dispute: `disputed`, `cap`, `repeat`
 and `bad-verdict` when a finding was still open.
 - **A: as `design/13`** (recommended): a cap park after 2 rounds of Rex vs Kai is the same dispute,
@@ -114,7 +114,7 @@ and `bad-verdict` when a finding was still open.
      `initiative`/`version`), `answer_type` gains `reviewer-wrong`; the 44 answer types reused;
    - the suggestion: retry with 1 round when all answered and none changes scope; re-plan when an
      answer changes an AC or the plan; the ticket's normal rounds otherwise.
-3. **Dispute cause** (J-3; `design/13` §2): for those parks, the unpark also records
+3. **Dispute cause** (J-3; `design/13` §2): for a `disputed`, `cap`, `repeat` or `bad-verdict` park with a review finding still open, the unpark also records
    `dispute_cause` from a fixed list (proposed by a script from the findings' history, accepted
    with one key or changed), the round each open finding was first raised, whether its lines
    changed since round 1, your ruling, whether a test could have decided it, and the document at
@@ -195,7 +195,7 @@ and `bad-verdict` when a finding was still open.
   bound, the proof); a second re-plan refused; no choice refused; the old flags unchanged.
 - **T2** the park interview: sorting (needs you / just fix it); each of the four answers and what
   it writes; the suggestion; a park with nothing to ask goes straight to the choice.
-- **T3** dispute cause: asked only for J-3's parks; one key accepts the proposal; the journal fields.
+- **T3** dispute cause: asked only for J-3's parks with an open finding (a `cap` park with none asks nothing); one key accepts the proposal; the journal fields.
 - **T4** send back: your findings, the ticked host comments (marked `host`, never yours), with
   stand-in hosts; the fix round, Rex, `updateMr`; unticked comments go nowhere; a comment with
   control or bidi characters shown escaped.
