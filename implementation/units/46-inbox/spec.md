@@ -1,7 +1,7 @@
 ---
 unit: "46"
 name: inbox
-status: draft (interview with Jet 2026-11-28: Q-1 "C" (one unit), Q-2 "A", Q-3 "C", Q-4 "C", Q-5 "C", Q-6 "A and B" (with take-back, two modes), Q-7 "B", Q-8 "B", Q-9 "C"; restatement "yes"; J-1 "B" (`taken-over`), J-2 "A" (`mirai handback`), J-3 "A" (design/13's parks, when a finding was open))
+status: approved (Jet, 2026-11-28: "approve 156"; interview with Jet 2026-11-28: Q-1 "C" (one unit), Q-2 "A", Q-3 "C", Q-4 "C", Q-5 "C", Q-6 "A and B" (with take-back, two modes), Q-7 "B", Q-8 "B", Q-9 "C"; restatement "yes"; J-1 "B" (`taken-over`), J-2 "A" (`mirai handback`), J-3 "A" (design/13's parks, when a finding was open))
 roadmap: design/07-implementation-roadmap.md, row 46; units 22 (commits, branch records), 24a (review, disputes), 25a (proofs), 26a (pre-push, handover.json deferred to 46), 29b (keys: one unlock per inbox batch), 29d (review-mr: send back deferred to 46), 30c (parks), 44 (the document interview), 42b (investigations waiting for a choice), 21f (session commands)
 depends_on: ["22", "24a", "25a", "26a", "29b", "29d", "44", "42b"]
 ---
