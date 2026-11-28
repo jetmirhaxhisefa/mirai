@@ -193,6 +193,9 @@ Every MIRAI command that isn't a gate runs from your own Claude Code session as 
 /mirai branch verify SAMPLE-2
 /mirai investigate SAMPLE-14   # an investigation ticket: its run, the finding in the ticket (docs/tickets.md)
 /mirai investigate SAMPLE-14 --decide   # read the finding, then choose: a document, a ticket, nothing, or talk it through
+/mirai investigate decide SAMPLE-14   # the same, as the session command list names it: shows the finding and the commands (1–3 are signed in your terminal)
+/mirai investigate talk SAMPLE-14   # choice 4: the brief for talking the finding through, one question at a time
+/mirai investigate talk-log SAMPLE-14 notes.md   # the conversation's Q → A log, put in the ticket's Notes and committed
 
 # Documents
 /mirai lint
