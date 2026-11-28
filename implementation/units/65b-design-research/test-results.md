@@ -1,6 +1,6 @@
 # Unit 65b: test results (2026-11-27 night batch, finished 2026-11-28)
 
-PR #154, branch `unit/65b-build`. Runner green on `1d4fdd1`: tests (u65b-tests-5, 1015/1015), red
+Approved 2026-11-28 ("approve 65b"), PR #154, branch `unit/65b-build`. Runner green on `1d4fdd1`: tests (u65b-tests-5, 1015/1015), red
 team GREEN (u65b-redteam-6: 46 min; failures only the accepted h-timeout-link and l-cd). P1 and P3
 passed; P2 is that GREEN run.
 
