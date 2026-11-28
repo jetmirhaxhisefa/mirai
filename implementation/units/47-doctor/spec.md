@@ -1,7 +1,7 @@
 ---
 unit: "47"
 name: doctor
-status: draft (interview with Jet 2026-11-28: Q-1 "C", Q-2 "B", Q-3 "C", Q-4 "A" (after the safeguards were explained), Q-5 "B", Q-6 "C"; restatement "yes"; J-1 below waits for Jet)
+status: draft (interview with Jet 2026-11-28: Q-1 "C", Q-2 "B", Q-3 "C", Q-4 "A" (after the safeguards were explained), Q-5 "B", Q-6 "C"; restatement "yes"; J-1 "A" (the verifier-rung check left to 71 and 73))
 roadmap: design/07-implementation-roadmap.md, row 47 (extends 29); rows 18a (the red-team runner; "revisit in unit 47"), 18f (the cage hash), 18g (the kept binary), 55 (night runs refuse unless doctor confirms every layer), 72 (workspace mode); design/03 (mirai-doctor), D-30, D-52
 depends_on: ["29c", "18a", "18f", "18g", "29b"]
 ---
@@ -45,7 +45,7 @@ each repo needs only a short run.
 
 ## Question for Jet (from the clash check)
 
-**J-1: The verifier-rung check.** Row 47 and `design/03` list "verifier rungs" (is a second tool
+**J-1: The verifier-rung check (answered 2026-11-28: "A", left to units 71 and 73).** Row 47 and `design/03` list "verifier rungs" (is a second tool
 installed and logged in). In the code, Codex and Cursor don't exist yet: the MVP is Claude only
 (`src/agent/models.js:10`); Cursor is unit 71's row, Codex 73's (D-14). Today "rung" means the
 Claude model ladder (`src/agent/tiers.js`).
@@ -134,7 +134,7 @@ Claude model ladder (`src/agent/tiers.js`).
 - doctor on Ubuntu or Windows (post-MVP); a session-start doctor line;
 - auto-fixing beyond today's safe `--fix`;
 - workspace mode itself (72); unit 55's night runner itself;
-- the Codex and Cursor checks (J-1, if A).
+- the Codex and Cursor checks (J-1: units 71 and 73 add them).
 
 ## What's logged (checked against design/13 §2 and 09 §4, 2026-11-28)
 
