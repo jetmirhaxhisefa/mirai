@@ -8,6 +8,8 @@ import { requireHooks } from '../../hooks/install.js';
 import { openStore } from '../../store/home.js';
 import { agentNamer } from '../../agent/names.js';
 import { hostWords, projectWords } from '../../ship/words.js';
+import { isInvestigationKey, runInvestigation } from '../../investigate/run.js';
+import { mintLaunchToken } from '../../agent/requests.js';
 
 // mirai run <ticket> (unit 28; design/01 §14). One ticket from wherever it is to its merge request,
 // stopping only where you're needed: the plan gate, a park, a step that needs you, a usage limit it
@@ -77,6 +79,21 @@ export default {
     // MIRAI's pre-push hook must be on before agents start (unit 26a).
     const store = openStore({ cwd: io.cwd, env: io.env });
     requireHooks({ store, env: io.env });
+    // Unit 42b: an investigation runs as mirai investigate (its finding, no plan, build or MR).
+    if (isInvestigationKey({ store, cwd: io.cwd, env: io.env, key: ticket })) {
+      return await withSignals(async (abort, hard) => {
+        const progress = progressPrinter(io, io.progressTiming ?? {});
+        try {
+          const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}) };
+          const r = await runInvestigation({ cwd: io.cwd, env: io.env, key: ticket, nextToken: () => mintLaunchToken(), launchOptions, ...(io.investigateLaunch ? { launch: io.investigateLaunch } : {}) });
+          progress.stop();
+          io.stdout.write(`\n${ticket}: investigation ${r.state}${r.why ? `: ${plain(r.why)}` : ''}\n  next: ${r.state === 'done' ? `read the finding, then choose what it leads to: mirai investigate ${ticket} --decide` : `look at why, then run it again: mirai investigate ${ticket}`}\n`);
+          return r.state === 'done' ? EXIT.OK : EXIT.FAILURE;
+        } finally {
+          progress.stop();
+        }
+      });
+    }
     return await withSignals(async (abort, hard) => {
       const progress = progressPrinter(io, io.progressTiming ?? {});
       try {

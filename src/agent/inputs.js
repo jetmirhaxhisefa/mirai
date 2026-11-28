@@ -113,6 +113,8 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
   const docs = documentsAt(root, commit, docsRoot, env);
   const byId = (id) => docs.filter((d) => d.fm && sameKey(d.fm.id, id));
   const found = byId(ticketId).filter((d) => TICKET_TYPES.includes(d.fm.type));
+  // Unit 42b: an investigation has no plan or build; it runs as mirai investigate.
+  if (found.length === 0 && byId(ticketId).some((d) => d.fm.type === 'investigation')) throw fail(`${ticketId} is an investigation: research and a written finding, with no code merge, so it has no plan`, 'investigation-not-yet', `run it: mirai investigate ${ticketId} (or mirai run ${ticketId})`);
   if (found.length === 0) throw fail(`there's no ticket ${ticketId} under ${docsRoot}/ on the integration branch (${commit.slice(0, 12)})`, 'no-ticket', 'merge the approved ticket into the integration branch first');
   if (found.length > 1) throw fail(`${found.length} documents on the integration branch have the id ${ticketId}: ${found.map((d) => d.path).join(', ')}`, 'duplicate-ticket');
   const ticket = found[0];

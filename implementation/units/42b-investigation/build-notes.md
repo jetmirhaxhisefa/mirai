@@ -15,6 +15,12 @@ Blueprint: 65b's commits (`git show 05e4894 3505bf7 e96e190 5c31f94 cb04f1d de6d
   mcp `{ tests: base's, log: [] }` (no trace, no lint), field `investigation: { minutes }`.
   Registry key on the agent: `cage = "investigation"` (only that agent may have it).
 
+## Progress
+
+- done: 1 (3bba09a), 2 (3c23687), 3+4 (e39ae82: run + journal + states, T2). Branch pushed.
+- the code launch learns its output path from `output.json` (prepareLaunch makes scratch first).
+- `documentsAt` exported from src/agent/inputs.js (planInputs finds only story/bug).
+
 ## Commit plan
 
 1. template + hook + agent/role/step/models row + S4 floor + trust-root templates list + T3

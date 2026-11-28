@@ -121,6 +121,13 @@ export const COMMANDS = Object.freeze({
   'design research': { needs: ['initiative'], tty: true, run: true, argv: (a) => ['design', a.initiative, '--research'] },
   'design skip-research': { needs: ['initiative'], tty: true, run: true, argv: (a) => ['design', a.initiative, '--no-explore'] },
   'design decide': { quick: true, needs: ['initiative'], opts: ['question', 'pick', 'reason', 'hard'], argv: (a) => ['design', a.initiative, '--decide', a.question, '--pick', a.pick, ...(a.reason ? ['--reason', a.reason] : []), '--hard', a.hard] },
+  // Unit 42b: an investigation's run (not a gate: it signs nothing); --decide shows the finding and the
+  // choices (1–3 are signed, in your terminal); --talk is choice 4's brief; --talk-log puts its log in
+  // the ticket's Notes.
+  investigate: { needs: ['ticket'], tty: true, run: true, argv: (a) => ['investigate', a.ticket] },
+  'investigate decide': { quick: true, needs: ['ticket'], argv: (a) => ['investigate', a.ticket, '--decide'] },
+  'investigate talk': { quick: true, needs: ['ticket'], argv: (a) => ['investigate', a.ticket, '--talk'] },
+  'investigate talk-log': { quick: true, needs: ['ticket', 'file'], argv: (a) => ['investigate', a.ticket, '--talk-log', a.file] },
   // Jet's answer 3 (2026-11-24): a lone ticket fixed from the verifier's findings on it (/mirai ticket fix <KEY>).
   // With `answer` (Jet's answer to question 4): your answer to an open point in its Notes, one line.
   'ticket fix': { needs: ['ticket'], opts: ['answer'], tty: true, run: true, argv: (a) => ['tickets', 'fix', a.ticket, ...(a.answer ? ['--answer', a.answer] : [])] },

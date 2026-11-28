@@ -10,6 +10,9 @@ name = "investigation"
 template = "templates/investigation.md"
 template_version = 2
 checklist = "templates/investigation-checklist.md"
+# Unit 42b: the verifier checks an investigation, with or without its finding (choice 1: "make it
+# a document" has her check the finding against the criteria before you approve it).
+verifier = true
 status = "forbidden"
 id_pattern = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 required_sections = ["Question", "Acceptance criteria", "Sources"]

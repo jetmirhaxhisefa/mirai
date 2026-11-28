@@ -310,8 +310,8 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     if (!record.approved) throw fail(`${ticket} has no approval of yours in the journal`, 'no-ticket-approval', EXIT.BLOCKED, `approve it: mirai approve ${ticket} --file ${given.ticket.path}`);
     if (record.approved.content_hash !== contentHash(given.ticket.bytes)) throw fail(`${ticket} on the integration branch (${given.ticket.path}) isn't the file you approved`, 'ticket-changed', EXIT.BLOCKED, `on the integration branch, read it and approve it as merged: mirai approve ${ticket} --file ${given.ticket.path}`);
     const fm = given.ticket.fm;
-    // Unit 42 (Scope 6): an investigation (research and a written finding, no code merge) runs in
-    // its own run, unit 42b. Until it's built, it isn't planned or built here.
+    // Unit 42 (Scope 6), 42b: an investigation (research and a written finding, no code merge) runs
+    // as mirai investigate, never planned or built here.
     const notYet = investigationRefusal(fm, ticket, config);
     if (notYet) throw fail(notYet.message, 'investigation-not-yet', EXIT.BLOCKED, notYet.hint);
     const fields = {
