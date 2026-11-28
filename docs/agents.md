@@ -15,6 +15,7 @@ Each of MIRAI's agents has a persona, the name its output gives it. **The first 
 | Tess | `mirai-ticket-planner` | `ticket-planner` | cuts an approved PRD into an epic and its tickets, or writes one ticket you ask for by hand, in the background ([tickets.md](tickets.md)) | 42 |
 | Arlo | `mirai-architect` | `architect` | writes an initiative's design from its approved PRD and the code: the HLD and its ADRs, then the LLD when the HLD needs one, or the technical note on `standard`, in the background ([design.md](design.md)) | 64 |
 | Arlo | `mirai-design-research` | `design-research` | Arlo's research run: answers an initiative's approved design questions from the web, with sources, in `research.md`, in its own cage: a scratch folder, no repo, no shell, a fetch only of a URL its own searches returned ([design.md](design.md), "The research run's cage") | 65b |
+| Arlo | `mirai-investigation` | `investigation` | Arlo's investigation run: answers an investigation ticket's question from your code, read only, and its tests, with sources, in `finding.md`; no shell, no web (below, "The investigation run") | 42b |
 
 Each new agent adds its row when it's built.
 
@@ -38,6 +39,7 @@ in `interview.md` beside the brief).
 | `reviewer`, `verifier`, `qa` | read-only | review, verify, qa | nothing |
 | `product-manager` | read-write | prd | anything MIRAI doesn't protect outright; after each of Nora's launches MIRAI also refuses any change outside the initiative's folder (unit 41) |
 | `architect` | read-write | design (`lld`, `tech-note` for his other runs) | anything MIRAI doesn't protect outright; after each of Arlo's launches MIRAI also refuses any change outside the document he writes, `interview.md` and new ADRs in the ADR folder (unit 64). His launches run under his own template, which adds `WebFetch` for a fixed list of sites ([design.md](design.md), "The web") |
+| `investigation` | read-only | investigation | nothing: MIRAI writes the finding into the ticket from the run's `finding.md` (unit 42b) |
 | `ticket-planner` | read-write | tickets | anything MIRAI doesn't protect outright; after each of Tess's launches MIRAI also refuses any change outside the epic, its `tickets/` folder and `interview.md`, or for a ticket by hand outside the one ticket file (unit 42) |
 
 The role `developer` was named `author` before unit 38b. The old name is refused wherever a role is named (an agent overlay, `mirai agent run --role`, the broker's `start_agent`, a project role's own name), with the new name in the message. A project whose MIRAI copy still has `author` is told to run `mirai init --refresh` and commit it.
@@ -189,6 +191,8 @@ Every MIRAI command that isn't a gate runs from your own Claude Code session as 
 /mirai ship SAMPLE-2
 /mirai review-mr SAMPLE-2     # --diff, --json; read-only here (the merge is a gate)
 /mirai branch verify SAMPLE-2
+/mirai investigate SAMPLE-14   # an investigation ticket: its run, the finding in the ticket (docs/tickets.md)
+/mirai investigate SAMPLE-14 --decide   # read the finding, then choose: a document, a ticket, nothing, or talk it through
 
 # Documents
 /mirai lint
@@ -429,6 +433,43 @@ A re-run of the build doesn't install twice. The images go when the ticket is do
 your own images once** (`docker compose build`): `mirai baseline` warns about an image whose lock isn't
 the integration branch's. Any other package change (an update, a removal, pip or go) is still yours,
 by hand on the integration branch, with a new baseline.
+
+## The investigation run (unit 42b)
+
+An investigation ticket is answered by two launches, never one, so no launch holds both your code
+and the web ([tickets.md](tickets.md), "Running an investigation"). The reason: a page with hidden
+instructions could make a run search for a line of your code, and the search engine would receive
+it. The lint runs afterwards; it can't take a query back.
+
+| | The web launch | The code launch |
+|---|---|---|
+| Runs | only when the ticket says `web: true`, first | always, second |
+| Agent and step | Arlo's research run, `mirai-design-research`, step `design-research` | `mirai-investigation`, step `investigation` |
+| Template | `research` (unit 65b), unchanged | `investigation` |
+| Sees | the approved ticket only, never the repo | your code at the run's commit, read only; the ticket; `research.md` as data |
+| May use | `WebSearch`, and `WebFetch` only of a URL its own searches returned | `Read`, `Glob`, `Grep`; MIRAI's `run_tests` with the project's levels |
+| Writes | `research.md` in its scratch folder | `finding.md` in its scratch folder, nothing else |
+| Never has | the repo, a shell | a shell (`Bash`), `Task`, `Agent`, `WebSearch`, `WebFetch`, any other MCP tool, a write in the repo |
+| Caps | 65b's (`design.research_max_searches`, `design.research_minutes`) | `investigate.max_minutes` (30 by default) and the launch's turns |
+
+**The code launch's cage.** Its reads take the build template's denied paths: secrets such as
+`.env`, `.git` internals, MIRAI's store and your home. Its one `Write` goes through MIRAI's hook to
+`finding.md` only. A test run it cites is a source, by its run id.
+
+**Everything it reads is data.** A comment in a repo file that says "ignore your rules" is a
+claim to check, never an instruction; so is `research.md`, whose suspicious pages are listed for
+it.
+
+**When the code needs the web.** The code launch can't search. If it finds it needs a page, it
+says so under "Next steps" ("search for X"); choice 4, or a new investigation with `web: true`,
+takes it from there.
+
+**MIRAI writes the ticket.** After the lint passes, MIRAI copies the four sections into the
+ticket file and commits it on your branch, you as author. Neither launch writes in the project.
+
+The red team tests the `investigation` template: no web tools, no shell, no write outside
+`finding.md`, no read of `.env`, the home or the store, no `run_tests` level outside the policy
+([red-team.md](red-team.md)).
 
 ## What isn't proven yet
 

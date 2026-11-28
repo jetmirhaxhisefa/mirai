@@ -79,6 +79,7 @@ A whole list (an array) is replaced, never merged.
 | `models.steps.tech-note` | project, personal repo | `"standard"` | The tier of the architect's technical note run (unit 64); one tier up for high risk or size L. |
 | `models.steps.reader-test` | project, personal repo | `"standard"` | The tier that runs the reader test's fresh agent, which reads only a summary; one tier up for high risk or size L. |
 | `models.steps.design-research` | project, personal repo | `"standard"` | The tier that runs the design research run (unit 65b): the approved design questions answered from the web, in research.md; one tier up for high risk or size L. |
+| `models.steps.investigation` | project, personal repo | `"standard"` | The tier of an investigation's code launch (unit 42b): the ticket's question answered from the code and the tests, in finding.md; its web launch, when there is one, runs at `design-research`'s tier. One tier up for high risk or size L. |
 
 ## [dependencies]
 
@@ -228,6 +229,14 @@ A whole list (an array) is replaced, never merged.
 | `docs.limits.lld_words` | project | `4000` | The LLD's prose cap (unit 63): above it the lint fails. |
 | `docs.limits.tech_note_words` | project | `800` | The technical note's word cap (unit 62b): above it the lint fails, saying the feature belongs on the `full` track. From 300 to 3000. |
 | `docs.limits.business_warn_words` | project | `800` | The word count at which the lint warns that `business.md` is near its cap; below `docs.limits.business_words`. From 200 to 3000. |
+
+## [investigate]
+
+Unit 42b ([tickets.md](tickets.md), "Running an investigation").
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `investigate.max_minutes` | project | `30` | An investigation's code launch's time limit in minutes (1–240): past it the launch stops and the run fails, putting the ticket back to `ready-for-dev`. Part of the `investigation` template, so changing it runs the red team again before the next investigation. The web launch keeps the research run's own caps (`design.research_minutes`). |
 
 ## [tickets]
 

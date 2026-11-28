@@ -25,6 +25,13 @@ The next step is read from the ticket every time, never remembered. So running `
 | `blocked` | stops with the parking note and `mirai unpark <ticket> --retry` |
 | `draft`, `dropped`, `done`, `waiting` | refused, with why |
 
+**An investigation** (a ticket that runs as `investigation`, unit 42b) has no plan, build or MR.
+`ready-for-dev`, the run investigates it, as `mirai investigate <ticket>` does: the web launch when
+the ticket says `web: true`, then the code launch, then the finding written into the ticket and
+committed on your current branch. It then stops at `in-review`, waiting for your choice:
+`mirai investigate <ticket> --decide`. `mirai plan` on one says to use `mirai investigate`. See
+[tickets.md](tickets.md), "Running an investigation".
+
 **Where it starts:** on the integration branch with a clean tree, or on the ticket's own branch. The build step makes the ticket's branch, named by `[git] branch_pattern` (default `feature/{ticket}-{slug}`). After the MR, the run goes back to the integration branch. After any other stop, it stays where it is, and says which branch you're on.
 
 **Every plan waits for you.** There's no automatic approval until the autonomous preset (unit 55, with row 29b's machine key), whatever `[gates] plan` says.
@@ -131,4 +138,9 @@ The `Rounds` line counts parks by reason.
 
 ## The run's report
 
-When a run ends, MIRAI saves its report in the store (`reports/<run-id>.md` and `.json`): each ticket the run touched with its whole path so far, its usage and limit share, the MR and the red team's state. `mirai report` prints the last one; see `docs/report.md`.
+When a run ends, MIRAI saves its report in the store (`reports/<run-id>.md` and `.json`): each ticket the run touched with its whole path so far, its usage and limit share, the MR and the red team's state. Each investigation the run ran, at night too, has a line under "Investigations": its key, the first sentence of its answer (or why it failed), and the command to choose what it leads to:
+
+```
+- PMT-14: The Starter plan sends up to 3,000 emails a day. Choose what it leads to: mirai investigate PMT-14 --decide
+```
+ `mirai report` prints the last one; see `docs/report.md`.

@@ -19,6 +19,10 @@ never committed. The sections are fixed: unit 37's overlays don't change report 
 
 <!-- The MRs opened, in stack order. -->
 
+## Investigations
+
+<!-- Unit 42b: each investigation the run ran, at night too: its answer's first sentence, or why it failed, and the command to choose what it leads to (mirai investigate <KEY> --decide). -->
+
 ## Parked
 
 <!-- Each parked ticket with its reason and parking note; usage-limit pauses with their reset time. -->

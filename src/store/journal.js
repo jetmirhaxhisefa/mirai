@@ -341,6 +341,8 @@ export const EVENT_TYPES = Object.freeze({
       state: { type: 'enum', values: ['running', 'done', 'failed'] },
       web: { type: 'boolean' },
       finding_sha: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a sha256' },
+      // `answer`: the Finding's first sentence, for mirai status and the run's report.
+      answer: { type: 'string', pattern: /^[^\n\r]{1,300}$/, patternHint: 'one line' },
       commit: { type: 'string', pattern: /^[0-9a-f]{40}$/, patternHint: 'a commit' },
       searches: { type: 'integer', min: 0 },
       fetches: { type: 'integer', min: 0 },
@@ -353,6 +355,7 @@ export const EVENT_TYPES = Object.freeze({
     check(e, report) {
       if (e.state === 'done' && e.finding_sha === undefined) report('finding_sha', 'a done investigation names the finding it wrote');
       if (e.state === 'running' && e.launches !== undefined) report('launches', 'a run that has just started has no record yet');
+      if (e.answer !== undefined && e.state !== 'done') report('answer', 'only a done investigation has an answer');
     },
   },
   // Unit 42b (Jet's decision 4): your choice after reading a finding, signed. `document`: Vera checks

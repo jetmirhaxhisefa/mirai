@@ -15,6 +15,7 @@ import { sameKey } from '../lint/checks.js';
 import { checklistTextOf, templateTextOf } from '../config/overlays.js';
 import { collectResearch, RESEARCH_AGENT, RESEARCH_FIX_ROUNDS, RESEARCH_MAX_TURNS, RESEARCH_ROLE, RESEARCH_STEP } from '../design/research.js';
 import { findingSections, lintFinding } from '../lint/finding.js';
+import { answerOf } from './summary.js';
 import { lintText, projectOf } from '../lint/lint.js';
 import { sourcesOf } from '../lint/research.js';
 import { scanMarkdown } from '../lint/markdown.js';
@@ -333,7 +334,7 @@ export async function runInvestigation({ cwd, env, key, nextToken, launch = laun
       const cur = readTicketStatus(store, key).status;
       move(TICKET, 'in-progress', 'in-review', { by: 'script', item: key });
       writeTicketStatus(store, { ticket: key, state: 'in-review', ...(cur.replans !== undefined ? { replans: cur.replans } : {}) }, { expectSeq: cur.seq });
-      end = { state: 'done', finding_sha: sha256(Buffer.from(findingText, 'utf8')) };
+      end = { state: 'done', finding_sha: sha256(Buffer.from(findingText, 'utf8')), answer: answerOf(findingText) };
     } catch (err) {
       end = { state: 'failed', why: oneLine(err.message, 400) };
       // Back to ready-for-dev with the reason, so it can run again.
@@ -353,7 +354,7 @@ export async function runInvestigation({ cwd, env, key, nextToken, launch = laun
       try {
         appendEvent(store, {
           type: 'investigation', by: 'script', item: key, run_id: runId, state: end?.state ?? 'failed', web, commit: s.head,
-          ...(end?.finding_sha ? { finding_sha: end.finding_sha } : {}), ...(web ? { searches: record.searches, fetches: record.evidence.length } : {}),
+          ...(end?.finding_sha ? { finding_sha: end.finding_sha } : {}), ...(end?.answer ? { answer: end.answer } : {}), ...(web ? { searches: record.searches, fetches: record.evidence.length } : {}),
           launches, ...(end?.why ? { why: oneLine(end.why) } : {}), ...(tier ? { tier } : {}), ...(model && /^[A-Za-z0-9]/.test(model) ? { model } : {}),
         });
       } catch {

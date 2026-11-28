@@ -160,7 +160,7 @@ test('T7: the QA and run reports render their template\'s sections from checked 
   // Unknown cost stays unknown; empty sections say None.
   const quiet = renderRunReport({ ...RUN(), done: [], parked: [], paused: [], followups: [], inbox: [], template_gaps: [], known_failures: [], branch_warnings: [], clean_due: false, usage: [{ ticket: 'PMT-31', turns: 1, tokens: 10, minutes: 1 }] });
   assert.match(quiet, /\| Total \| 1 \| 10 \| 1 \| unknown \| unknown \|/);
-  assert.equal((quiet.match(/^None\.$/gm) ?? []).length, 8); // warnings, tickets, done, parked, follow-ups, inbox, gaps, failures
+  assert.equal((quiet.match(/^None\.$/gm) ?? []).length, 9); // warnings, tickets, done, investigations (42b), parked, follow-ups, inbox, gaps, failures
   assert.throws(() => renderRunReport({ ...RUN(), extra: 1 }), ReportError);
   assert.throws(() => renderRunReport({ ...RUN(), parked: [{ ticket: 'PMT-40', reason: 'x', note: '# heading\nnext' }] }), ReportError);
   // MR links: no control or bidi characters, no credentials; times are ISO; no NaN.
