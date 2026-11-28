@@ -207,8 +207,75 @@ template = "tech-debt"
   `<name>.md` beside it. It is checked like a replacement template: it must keep every protected
   section and field of its base type. You approve it like any overlay (`mirai approve --file
   .mirai/custom/ticket-types/<name>.toml`); until then MIRAI's template is used.
-- **An investigation isn't run yet.** Its run (the research, the finding) is unit 42b; until it is
-  built, `mirai plan` and `mirai run` refuse one, with the reason.
+
+## Running an investigation
+
+An investigation is a ticket whose work is a question answered, not code merged: the Investigation
+type, or any type with `runs_as = "investigation"`, such as Spike (unit 42b). Its run fills
+"Looked at", "Finding", "Next steps" and "Sources"; then you choose what the answer leads to.
+
+```
+mirai investigate PMT-14            # one investigation, by hand
+mirai run PMT-14                    # the same, when the run picks it
+mirai investigate PMT-14 --decide   # read the finding, then choose
+```
+
+**When it runs.** `mirai run` takes an investigation in the normal pick order, at night too, and
+runs it instead of a plan and a build. `mirai investigate <KEY>` starts one by hand. `mirai plan`
+on one says to use `mirai investigate`. Either refuses a ticket that isn't an investigation, isn't
+`ready-for-dev`, or a dirty work tree, naming the reason. MIRAI commits the finding on your current
+branch, so start from a branch of your own, not the integration branch.
+
+**Two launches, so no launch holds both your code and the web.** A search query can carry a line
+of code out of the cage, so the run splits in two:
+
+1. **The web launch**, only when the ticket says `web: true` (Tess sets it when a question needs
+   current outside sources; you can too). It is Arlo's research run (unit 65b) in its own cage: it
+   sees only the approved ticket, never the repo. It writes `tickets/<KEY>-research.md` beside the
+   ticket, with 65b's caps, fetch gate and lint.
+2. **The code launch**, always. It reads your code at the run's commit, runs the project's tests
+   through `run_tests`, and reads `research.md` as data when there is one. It has no shell and no
+   web tool, and writes only `finding.md`.
+
+The cages are in [agents.md](agents.md), "The investigation run".
+
+**Every claim cites a source.** The lint checks the finding before you see it: a code quote must
+be in that file at the run's commit, a test run must exist with that result, a web quote must be
+in what that fetch returned. A claim with no source, a finding with no sources, or a section left
+"Not applicable" fails. A finding that fails gets one fix round; after that the run fails and the
+ticket goes back to `ready-for-dev`, with the reason in the journal.
+
+**What you see.** A finding that passes is written into the ticket (its Question and criteria
+never change) and committed. The ticket moves `ready-for-dev → in-progress → in-review`, and waits
+for your choice. `mirai status` lists it, with the first sentence of its Finding:
+
+```
+investigations waiting for your choice:
+  PMT-14  The Starter plan sends up to 3,000 emails a day.
+          choose: mirai investigate PMT-14 --decide
+```
+
+The run's report (`mirai report`) has the same line under "Investigations", or why the run failed.
+
+### The four choices
+
+`mirai investigate <KEY> --decide` (in your session `/mirai investigate <KEY> --decide`) shows the
+question, the finding and its sources, then asks what it leads to. Your choice is a signed
+journal line (`investigation_choice`).
+
+1. **Make it a document.** Vera checks the finding against the ticket's criteria, with her usual
+   fix rounds. You approve it (`mirai approve`, yours only), and it's published in the docs merge
+   request. The ticket ends `done`.
+2. **Make a ticket.** You pick one of the project's types that runs as `change` or `bug`; Tess
+   writes one lone ticket from the finding, and Vera checks it as any lone ticket. Each ticket
+   links the other. The investigation ends `done` when you approve the new ticket.
+3. **Do nothing.** The finding stays in the ticket, marked "Not reviewed: closed without a
+   follow-up", and is committed with the docs. The ticket ends `dropped`.
+4. **Talk it through.** A conversation about the finding in your session, one question at a time,
+   with a recommendation. Its log is added to the ticket's Notes; then you pick one of 1–3. In a
+   plain terminal, this choice prints the session command to use and changes nothing.
+
+An investigation's `done` comes from your approval, not from a merge: it has no merge request.
 
 ## New critical journeys
 

@@ -17,6 +17,7 @@ import { runLockHolder } from '../../store/global.js';
 import { sessionSettingsWarnings } from '../../store/session-settings.js';
 import { hooksState } from '../../hooks/install.js';
 import { gapNote } from '../../redteam/move.js';
+import { waitingInvestigations } from '../../investigate/summary.js';
 
 // mirai status [<ticket>] [--json] (unit 05a, moved from unit 04). Reads the ticket status
 // files and the journal from the store, and shows each ticket's effective state: derived from
@@ -76,9 +77,11 @@ export default {
     const failed = rows.some((r) => r.error !== null);
     const run = runInfo(store);
     const lock = lockInfo(store, runLockHolder(io.env));
+    // Unit 42b: investigations whose finding waits for your choice (until the inbox, unit 46).
+    const waiting = waitingInvestigations(rows, events);
 
     if (args.values.json) {
-      const out = { repo_id: store.repoId, torn_lines: torn, run, global_lock: lock, session_settings: sessionSettingsWarnings(store), tickets: rows };
+      const out = { repo_id: store.repoId, torn_lines: torn, run, global_lock: lock, session_settings: sessionSettingsWarnings(store), tickets: rows, waiting_for_your_choice: waiting };
       if (only !== undefined) out.events = events.filter((e) => e.ticket === only);
       io.stdout.write(`${escapeInvisible(JSON.stringify(out, null, 2))}\n`);
       return failed ? EXIT.BLOCKED : EXIT.OK;
@@ -106,6 +109,10 @@ export default {
     else io.stdout.write('\n');
     const width = Math.max(...rows.map((r) => shown(r.ticket).length), 0);
     for (const r of rows) io.stdout.write(`${line(r, width)}\n`);
+    if (waiting.length) {
+      io.stdout.write('\ninvestigations waiting for your choice:\n');
+      for (const w of waiting) io.stdout.write(`  ${shown(w.ticket).padEnd(width)}  ${w.answer ? plain(w.answer) : 'its finding is in the ticket'}\n  ${' '.repeat(width)}  choose: ${plain(w.command)}\n`);
+    }
     if (only !== undefined) {
       const mine = events.filter((e) => e.ticket === only);
       io.stdout.write(mine.length === 0 ? '\nno journal events\n' : '\n');

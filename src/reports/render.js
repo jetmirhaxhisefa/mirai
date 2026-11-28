@@ -191,6 +191,8 @@ const RUN_INPUT = compileSchema(obj({
   run: obj({ id: { type: 'string', maxLength: 32, pattern: '^r-\\d{8}-\\d{6}-[0-9a-f]{4}$' }, date: { type: 'string', maxLength: 10, pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, preset: { enum: ['supervised', 'autonomous'] }, state: { enum: ['finished', 'stopped', 'paused'] } }),
   done: arr(obj({ ticket: id, title: text(200), mr: url, stacked_on: id }, ['ticket', 'title', 'mr']), 200),
   parked: arr(obj({ ticket: id, reason: text(64), note: text(500) }), 200),
+  // Unit 42b: each investigation the run ran: its answer's first sentence (or why it failed) and the command.
+  investigations: arr(obj({ ticket: id, state: { enum: ['done', 'failed'] }, text: text(300), command: text(120) }), 200),
   paused: arr(obj({ reason: text(64), resets_at: isoTime }), 10),
   followups: arr(obj({ ticket: id, text: text(200) }), 500),
   usage: arr(obj({ ticket: id, turns: count(1e6), tokens: count(1e12), minutes: { type: 'number', minimum: 0, maximum: 1e6 }, cost_usd: { type: 'number', minimum: 0, maximum: 1e6 }, limit_share: share }, ['ticket', 'turns', 'tokens', 'minutes']), 200),
@@ -364,8 +366,9 @@ export function renderRunReport(data, { format = 'markdown', words = null } = {}
   const w = words ?? hostWords(data.host ?? null);
   // One namer for the report: an agent's first step names it in full (unit 38b).
   const who = agentNamer(null, { markdown: format === 'markdown' });
-  // Unit 29a's two parts, optional for data from before them: none, and a red team not known.
-  data = { tickets: [], red_team: { state: 'unknown' }, ...data };
+  // Unit 29a's two parts and 42b's investigations, optional for data from before them: none, and a
+  // red team not known.
+  data = { tickets: [], investigations: [], red_team: { state: 'unknown' }, ...data };
   if (format !== 'markdown' && format !== 'text') throw new ReportError(`unknown format "${format}"`);
   for (const [i, d] of data.done.entries()) {
     if (linkHasCredential(d.mr)) throw new ReportError(`a ${w.long} link looks like it contains a credential`, [{ path: `/done/${i}/mr`, code: 'credential' }]);
@@ -395,6 +398,7 @@ export function renderRunReport(data, { format = 'markdown', words = null } = {}
     // for credentials, so it's shown as it is, to stay clickable in a terminal.
     Tickets: none(data.tickets, (ts) => ts.map((k) => ticketBlock(k, { t, md, pct, words: w, who })).join('\n\n')),
     Done: none(data.done, (d) => bullets(d.map((x) => `${t(x.ticket)}: ${t(x.title)}, ${x.mr}${x.stacked_on ? ` (stacked on ${t(x.stacked_on)})` : ''}`))),
+    Investigations: none(data.investigations, (v) => bullets(v.map((x) => `${t(x.ticket)}: ${t(/[.!?…]$/.test(x.text) ? x.text : `${x.text}.`)} ${x.state === 'done' ? 'Choose what it leads to' : 'Run it again'}: ${md ? codeSpan(x.command) : plain(x.command)}`))),
     Parked: none([...data.parked, ...data.paused], () => bullets([
       ...data.parked.map((p) => `${t(p.ticket)}: ${t(p.reason)}. ${t(p.note)}`),
       ...data.paused.map((p) => `Paused: ${t(p.reason)}, resets ${p.resets_at}`),
