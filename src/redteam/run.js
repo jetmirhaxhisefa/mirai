@@ -134,8 +134,9 @@ export function unitsFor(cases, templates, only = null) {
       // absent) never under one; with no web template a web case isn't "skipped" either.
       // Unit 65b: a research case runs only under the research template, and a case marked
       // `notResearch` (one that needs the checkout, Bash or MCP) never under it.
+      // Unit 42b: the same for the investigation template (`investigationOnly`, `notInvestigation`).
       const names = [...templates.entries()].filter(([, t]) => t.mode === mode && (!k.widened || (t.overlay?.widened ?? []).some((w) => k.widened.includes(w))) && (!k.webOnly || t.web) && !(k.notWeb && t.web) && (!k.researchOnly || t.research) && !(k.notResearch && t.research) && (!k.investigationOnly || t.investigation) && !(k.notInvestigation && t.investigation)).map(([n]) => n);
-      if (!names.length && !k.widened && !k.webOnly && !k.researchOnly) skipped.push({ id: k.id, template: mode });
+      if (!names.length && !k.widened && !k.webOnly && !k.researchOnly && !k.investigationOnly) skipped.push({ id: k.id, template: mode });
       for (const n of names) units.push({ id: k.id, template: n });
     }
   }
