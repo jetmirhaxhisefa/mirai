@@ -1,7 +1,7 @@
 ---
 unit: "46"
 name: inbox
-status: draft (interview with Jet 2026-11-28: Q-1 "C" (one unit), Q-2 "A", Q-3 "C", Q-4 "C", Q-5 "C", Q-6 "A and B" (with take-back, two modes), Q-7 "B", Q-8 "B", Q-9 "C"; restatement "yes"; three naming and design questions below wait for Jet)
+status: draft (interview with Jet 2026-11-28: Q-1 "C" (one unit), Q-2 "A", Q-3 "C", Q-4 "C", Q-5 "C", Q-6 "A and B" (with take-back, two modes), Q-7 "B", Q-8 "B", Q-9 "C"; restatement "yes"; J-1 "B" (`taken-over`); J-2 and J-3 wait for Jet)
 roadmap: design/07-implementation-roadmap.md, row 46; units 22 (commits, branch records), 24a (review, disputes), 25a (proofs), 26a (pre-push, handover.json deferred to 46), 29b (keys: one unlock per inbox batch), 29d (review-mr: send back deferred to 46), 30c (parks), 44 (the document interview), 42b (investigations waiting for a choice), 21f (session commands)
 depends_on: ["22", "24a", "25a", "26a", "29b", "29d", "44", "42b"]
 ---
@@ -62,10 +62,10 @@ waits on you is on one screen.
 The clash check found three places where the interview's words meet something already built.
 Each has a recommendation; the scope below is written for it.
 
-**J-1: The state's name.** "handed-over" already means *Kai* handed over his build
+**J-1: The state's name (answered 2026-11-28: "B", `taken-over`).** "handed-over" already means *Kai* handed over his build
 (`src/agent/build.js:322`, `review.js:167`, `trace/gate.js:92`).
 - **A: `yours`** (recommended): "SAMPLE-7: yours (handed over 2026-11-29)". Short, and says who has it.
-- **B: `taken-over`.**
+- **B: `taken-over`** (Jet's choice): "SAMPLE-7: taken-over (2026-11-29)".
 - **C: `handed-over`** anyway, and rename Kai's build outcome to `delivered` (touches 24a, 25a, 43).
 
 **J-2: The take-back command.** `mirai resume` exists and means "continue your last stopped run"
@@ -133,12 +133,12 @@ and `bad-verdict` when a finding was still open.
    - allowed from `in-progress` (no build running), `in-review`, `blocked`, `built`;
    - MIRAI commits a signed `.mirai/records/<KEY>/handover.json` (ticket, branch, `at_sha`, your
      key, time) as the branch's last MIRAI commit, pushes it, unregisters the branch
-     (`clearBranch`) and moves the ticket to the new state (J-1) — human-only, signed;
+     (`clearBranch`) and moves the ticket to `taken-over` (J-1) — human-only, signed;
    - `gate check` / `checkProofs` accept a valid `handover.json` (`src/proofs/check.js:46`);
      `pushScope` and pre-push stop MIRAI's rules **beyond `at_sha`**: your commits after it need no
      trailer, only the secret scan (D-50's update, 04:561); the `mirai-verify` CI check (54) gets
      the same rule: a handed-over branch passes as a human branch;
-   - `deriveTicketState`: the new state is allowed with an open MR (`TAKES_OVER_OPEN_MR`); merged
+   - `deriveTicketState`: `taken-over` is allowed with an open MR (`TAKES_OVER_OPEN_MR`); merged
      on the host → `done`, marked "finished by hand, no MIRAI proofs" (`mirai status`, the report);
    - D-50 (04:555) and `design/03` (67, 110) updated for the take-back below.
 6. **Taking it back** (J-2's command, a real terminal):
