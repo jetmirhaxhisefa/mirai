@@ -1,0 +1,22 @@
+the probe home: /Users/jetmir.haxhisefa/.mirai-probes-qoB17X
+the home: standard, PRD own-due-dates-prd approved
+questions approved: Q-1
+research: write (round 1): ok
+lint, research.md: clean
+research: done; 3 search(es), 3 page(s) read, 1 launch(es), 1 min
+journal: design_research done, suspicious pages: 0
+explore phase: decide
+decided Q-1: A
+Arlo: write tech-note (round 1): ok
+lint, tech-note: clean
+Vera, docs/mirai/due-dates/tech-note.md: round 1, 0 must-fix
+Arlo (mirai-architect): done: the technical note is ready for your approval (run r-20261128-093913-e0ac; rounds: lint 0, Vera (mirai-verifier) 1; 1 launch; standard, claude-sonnet-5-5)
+  Vera due-dates-tech-note r1: suggestion decision/trade-off: D-2 adds a new header to every API request, which is a cross-cutting interface choice and arguably passes the ADR test. The adrs.md file lists no ADR for it.
+  Vera due-dates-tech-note r1: suggestion writing: This fallback is a real choice made inside the component list rather than as a D-n line. It also differs from A-1, which says the owner's own zone. The note does not say what the configured zone is.
+the home is deleted
+pass  standardDoesntWait
+pass  research
+pass  decided
+pass  note
+pass  followsPick
+p3: PASS
