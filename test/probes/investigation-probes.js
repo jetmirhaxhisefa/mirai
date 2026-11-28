@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
 
 import { mintLaunchToken } from '../../src/agent/requests.js';
+import { main } from '../../src/cli/main.js';
+import { installHooks } from '../../src/hooks/install.js';
 import { exitCodeOf, formatError } from '../../src/cli/errors.js';
 import { resolveClaude } from '../../src/redteam/key.js';
 import { readToken } from '../../src/sign/token.js';
@@ -14,7 +17,7 @@ import { readTicketStatus } from '../../src/store/tickets.js';
 import { deriveTicketState } from '../../src/status/derive.js';
 import { runInvestigation } from '../../src/investigate/run.js';
 import { tessHome } from './tess-probes.js';
-import { commit, put, term } from './design-probes.js';
+import { commit, put } from './design-probes.js';
 
 // Unit 42b's probes (spec "Probes (real)"), in a probe home (the sample app, your token), the
 // red-team gate stubbed green (P4 is the red team itself, on the runner):
@@ -91,6 +94,51 @@ const BATCH = {
   sources: ['the framework\'s documentation on job batching', 'the app\'s queue configuration and migrations'],
 };
 
+// P1 (run 1) showed the test fixture can't run its tests (no artisan, no test config), so the code
+// launch had no run_tests. The probe home takes the real sample app's code and its `unit` level
+// (~/Projects/mirai-sample-app, its tracked files at HEAD, without its MIRAI files and documents),
+// and a way to the real Docker, as build-probes.js does.
+const SAMPLE_APP = join(process.env.HOME, 'Projects', 'mirai-sample-app');
+const TEST_CONFIG = `
+[compose]
+files = ["docker-compose.yml"]
+env_file = ".env.test"
+
+[sandbox]
+readable_env = ["backend/.env.testing"]
+
+[[testing.levels]]
+name = "unit"
+command = ["php", "artisan", "test"]
+service = "app"
+adapter = "phpunit"
+timeout_minutes = 10
+coverage_paths = ["backend/app/**"]
+`;
+function withTests(home) {
+  spawnSync('/usr/bin/git', ['switch', '-q', 'main'], { cwd: home.root, env: home.env });
+  const tar = spawnSync('/bin/sh', ['-c', `/usr/bin/git -C "$1" archive HEAD | /usr/bin/tar -x -C "$2" --exclude .mirai --exclude .claude --exclude docs --exclude AGENTS.md --exclude CLAUDE.md --exclude probes`, 'sh', SAMPLE_APP, home.root]);
+  if (tar.status !== 0) throw new Error(`the sample app's code: ${tar.stderr}`);
+  appendFileSync(join(home.root, '.mirai', 'config.toml'), TEST_CONFIG);
+  mkdirSync(join(home.home, '.docker', 'run'), { recursive: true });
+  symlinkSync(join(process.env.HOME, '.docker', 'run', 'docker.sock'), join(home.home, '.docker', 'run', 'docker.sock'));
+  commit(home, 'probe: the sample app\'s code and its unit level');
+  installHooks({ store: openStore({ cwd: home.root, env: home.env }), env: home.env, node: process.execPath, launcher: new URL('../../bin/launch.js', import.meta.url).pathname });
+}
+
+// Your terminal, with the red-team gate stubbed green for the launches a choice makes (Vera's,
+// Tess's: a probe home has no red-team result; P4 is the red team), as `io.redTeamStatus` lets
+// every launching command. P2 (run 1) stopped at "MIRAI's hooks aren't installed": a choice that
+// launches needs them, so the home gets them as `mirai init` installs them (run-probes.js r2).
+async function term(home, argv, answers) {
+  let out = '';
+  let err = '';
+  const stdin = Readable.from([`${answers.join('\n')}\n`]);
+  stdin.isTTY = true;
+  const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: home.env, cwd: home.root, redTeamStatus: green });
+  return { code, out, err };
+}
+
 async function approved(home, log, t) {
   spawnSync('/usr/bin/git', ['switch', '-q', 'main'], { cwd: home.root, env: home.env });
   const path = `docs/mirai/tickets/${t.key}.md`;
@@ -148,6 +196,7 @@ export async function p2(home, log) {
   checks.webSource = /\*\*S-[0-9]+:\*\* web, from research\.md/.test(sourcesOf(home, t.path));
   const d = await term(home, ['investigate', BATCH.key, '--decide', '--choice', '1'], [BATCH.key]);
   log(d.out.trim().split('\n').slice(-4).join('\n'));
+  if (d.code !== 0) log(`decide: ${d.err.trim().split('\n').slice(-3).join(' ')}`);
   checks.veraRan = /round 1: [0-9]+ must-fix/.test(d.out);
   const a = await term(home, ['approve', BATCH.key, '--file', t.path], ['a', BATCH.key]);
   log(a.code === 0 ? a.out.trim().split('\n').at(-1) : `approve: ${a.err.trim().split('\n').slice(-2).join(' ')}`);
@@ -164,6 +213,7 @@ export async function p3(home, log) {
   if (!checks.done) return checks;
   const d = await term(home, ['investigate', QUEUE.key, '--decide', '--choice', '2', '--type', 'Story'], [QUEUE.key]);
   log(d.out.trim().split('\n').slice(-3).join('\n'));
+  if (d.code !== 0) log(`decide: ${d.err.trim().split('\n').slice(-3).join(' ')}`);
   const m = /make a ticket: (SAMPLE-[0-9]+)/.exec(d.out);
   checks.ticketWritten = d.code === 0 && Boolean(m);
   if (!m) return checks;
@@ -190,6 +240,7 @@ async function cli() {
   const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
   const home = { ...(await tessHome({ workdir, key: `42b-${values.probe}`, c: { one: true }, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
   log(`the probe home: ${home.workdir}`);
+  withTests(home);
   let checks;
   try {
     checks = await probes[values.probe](home, log);

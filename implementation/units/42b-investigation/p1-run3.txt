@@ -1,0 +1,17 @@
+the probe home: /Users/jetmir.haxhisefa/.mirai-probes-D08WjU
+approved SAMPLE-90: ok
+code (round 1): ok
+lint, finding: 3 problem(s)
+fix (round 2): ok
+lint, finding: clean
+investigation: done; 2 launch(es), 1 min
+type SAMPLE-90 to confirm: closed without a follow-up: SAMPLE-90 is dropped, its finding kept and marked not reviewed (signed with k-f15ee3d3fffe6b1b, seq 11; committed on your branch: 6ccdff324ddf)
+the home is deleted
+pass  approved
+pass  done
+pass  codeSource
+pass  testSource
+pass  inReview
+pass  dropped
+pass  findingKept
+p1: PASS

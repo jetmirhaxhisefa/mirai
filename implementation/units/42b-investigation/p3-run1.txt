@@ -1,0 +1,18 @@
+the probe home: /Users/jetmir.haxhisefa/.mirai-probes-EytQPW
+approved SAMPLE-90: ok
+code (round 1): ok
+lint, finding: 2 problem(s)
+fix (round 2): ok
+lint, finding: clean
+investigation: done; 2 launch(es), 1 min
+  4  talk it through first, in your session
+type SAMPLE-90 to confirm: recorded: make a ticket: SAMPLE-91 (Story), written from the finding; each links the other (signed with k-63fed7905f78bf28, seq 20; committed: 4543d583dd4b)
+next: read it, then approve it: mirai approve SAMPLE-91 --file docs/mirai/tickets/SAMPLE-91.md; SAMPLE-90 is done once you approve it
+accepted as is / edited / rejected? [a/e/r] type SAMPLE-91 to confirm: approved: SAMPLE-91 is ready-for-dev (accepted; signed with k-63fed7905f78bf28, seq 21)
+the home is deleted
+pass  done
+pass  ticketWritten
+pass  linked
+pass  notDoneYet
+pass  investigationDone
+p3: PASS

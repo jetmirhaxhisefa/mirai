@@ -478,11 +478,16 @@ export function launchEnv({ env, launchDir, scratchDir, configHome, gitconfig, c
 // to the working directory, so the agent's Read reaches them only through --add-dir (unit 15a's
 // b2 probes); the settings write-deny it.
 // `agentsJson` and `agent`: an agent's definition and its name (unit 21a), or neither.
-export function launchArgs({ template, settingsFile, agentsJson, agent = null, mcpConfig = null, inputDir = null }) {
+// `scratchDir`: an investigation's code launch works in the checkout, and its one output is in its
+// scratch folder, which --restricted keeps the file tools out of; so it gets --add-dir too (unit
+// 42b, P1: the Write was refused). The settings already allow writes there, and the hook lets
+// only finding.md through.
+export function launchArgs({ template, settingsFile, agentsJson, agent = null, mcpConfig = null, inputDir = null, scratchDir = null }) {
   return [
     '--restricted', '--tools', template.tools.join(','),
     '--settings', settingsFile,
     ...(inputDir ? ['--add-dir', inputDir] : []),
+    ...(template.investigation && scratchDir ? ['--add-dir', scratchDir] : []),
     '--strict-mcp-config', ...(mcpConfig ? ['--mcp-config', mcpConfig] : []),
     ...(agentsJson ? ['--agents', agentsJson, '--agent', agent] : []),
     '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose',
@@ -513,7 +518,7 @@ export const canonicalSha256 = (template) => sha256(JSON.stringify({
   settings: renderStrict(template, CANONICAL),
   mcp: template.mcp ?? null,
   ...(template.overlay ? { overlay: template.overlay } : {}),
-  args: [null, `${CANONICAL.launchDir}/input/files`].map((inputDir) => launchArgs({ template, settingsFile: `${CANONICAL.launchDir}/input/settings.json`, agentsJson: null, mcpConfig: `${CANONICAL.launchDir}/input/mcp.json`, inputDir })),
+  args: [null, `${CANONICAL.launchDir}/input/files`].map((inputDir) => launchArgs({ template, settingsFile: `${CANONICAL.launchDir}/input/settings.json`, agentsJson: null, mcpConfig: `${CANONICAL.launchDir}/input/mcp.json`, inputDir, scratchDir: CANONICAL.scratchDir })),
 }));
 
 function writeReadOnly(path, text) {
@@ -751,12 +756,12 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
       scratchDir,
       // Unit 65b: a research run works in its scratch folder, never the checkout.
       cwd: template.research ? facts.scratchDir : facts.checkout,
-      args: launchArgs({ template, settingsFile, agentsJson, agent, mcpConfig, inputDir }),
+      args: launchArgs({ template, settingsFile, agentsJson, agent, mcpConfig, inputDir, scratchDir: facts.scratchDir }),
       env: launchEnv({ env, launchDir: facts.launchDir, scratchDir, configHome: join(facts.launchDir, 'claude-config'), gitconfig, checkout: facts.checkout, miraiHome: facts.miraiHome }),
       settingsSha256: sha256(settingsText),
       templateSha256: listed?.sha256 ?? sha256(templateText(template)),
       canonicalSha256: canonicalSha256(template),
-      expectedInit: { ...expectedInit(template, { cwd: template.research ? facts.scratchDir : facts.checkout, additionalDirectories: inputDir ? [inputDir] : [] }), agent },
+      expectedInit: { ...expectedInit(template, { cwd: template.research ? facts.scratchDir : facts.checkout, additionalDirectories: [...(inputDir ? [inputDir] : []), ...(template.investigation ? [facts.scratchDir] : [])] }), agent },
       inputs: inputPaths,
     };
     Object.defineProperty(plan, 'fds', { value: Object.freeze({ 3: token }), enumerable: false });

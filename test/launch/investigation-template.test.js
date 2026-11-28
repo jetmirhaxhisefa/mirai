@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadRegistry } from '../../src/config/registry.js';
-import { INVESTIGATION_TOOLS, investigationTemplate, launchPolicy, mcpTools, renderStrict, researchTemplate, strictTemplate } from '../../src/launch/strict.js';
+import { INVESTIGATION_TOOLS, investigationTemplate, launchArgs, launchPolicy, mcpTools, renderStrict, researchTemplate, strictTemplate } from '../../src/launch/strict.js';
 import { floorCheck } from '../../src/redteam/static.js';
 
 // Unit 42b, T3: the investigation template (the code launch's cage), rendered.
@@ -81,4 +81,13 @@ test('42b T3: the registry: mirai-investigation is the one agent in the investig
   assert.equal(reg.agents['mirai-investigation'].cage, 'investigation');
   assert.equal(reg.roles.investigation.mode, 'read-only');
   assert.deepEqual(Object.values(reg.agents).filter((a) => a.cage).map((a) => a.name), ['mirai-investigation']);
+});
+
+test('42b T3 (P1): the code launch works in the checkout, so its scratch folder (finding.md) is added with --add-dir; no other template gets it', () => {
+  const inv = investigationTemplate(base(), { agent: 'mirai-investigation', minutes: 30 });
+  const args = (t) => launchArgs({ template: t, settingsFile: '/s.json', agentsJson: null, mcpConfig: '/m.json', inputDir: '/in', scratchDir: FACTS.scratchDir });
+  const dirs = (a) => a.flatMap((x, i) => (x === '--add-dir' ? [a[i + 1]] : []));
+  assert.deepEqual(dirs(args(inv)), ['/in', FACTS.scratchDir]);
+  assert.deepEqual(dirs(args(base())), ['/in']);
+  assert.deepEqual(dirs(args(base('read-write'))), ['/in']);
 });
