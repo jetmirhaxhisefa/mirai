@@ -1,7 +1,7 @@
 ---
 unit: "46"
 name: inbox
-status: draft (interview with Jet 2026-11-28: Q-1 "C" (one unit), Q-2 "A", Q-3 "C", Q-4 "C", Q-5 "C", Q-6 "A and B" (with take-back, two modes), Q-7 "B", Q-8 "B", Q-9 "C"; restatement "yes"; J-1 "B" (`taken-over`); J-2 and J-3 wait for Jet)
+status: draft (interview with Jet 2026-11-28: Q-1 "C" (one unit), Q-2 "A", Q-3 "C", Q-4 "C", Q-5 "C", Q-6 "A and B" (with take-back, two modes), Q-7 "B", Q-8 "B", Q-9 "C"; restatement "yes"; J-1 "B" (`taken-over`), J-2 "A" (`mirai handback`); J-3 waits for Jet)
 roadmap: design/07-implementation-roadmap.md, row 46; units 22 (commits, branch records), 24a (review, disputes), 25a (proofs), 26a (pre-push, handover.json deferred to 46), 29b (keys: one unlock per inbox batch), 29d (review-mr: send back deferred to 46), 30c (parks), 44 (the document interview), 42b (investigations waiting for a choice), 21f (session commands)
 depends_on: ["22", "24a", "25a", "26a", "29b", "29d", "44", "42b"]
 ---
@@ -68,7 +68,7 @@ Each has a recommendation; the scope below is written for it.
 - **B: `taken-over`** (Jet's choice): "SAMPLE-7: taken-over (2026-11-29)".
 - **C: `handed-over`** anyway, and rename Kai's build outcome to `delivered` (touches 24a, 25a, 43).
 
-**J-2: The take-back command.** `mirai resume` exists and means "continue your last stopped run"
+**J-2: The take-back command (answered 2026-11-28: "A", `mirai handback`).** `mirai resume` exists and means "continue your last stopped run"
 (no ticket argument; `src/cli/commands/resume.js:38`, also a session command).
 - **A: `mirai handback <KEY> --kai | --rex-only`** (recommended): pairs with `handover`; nothing
   existing changes.
@@ -141,7 +141,7 @@ and `bad-verdict` when a finding was still open.
    - `deriveTicketState`: `taken-over` is allowed with an open MR (`TAKES_OVER_OPEN_MR`); merged
      on the host → `done`, marked "finished by hand, no MIRAI proofs" (`mirai status`, the report);
    - D-50 (04:555) and `design/03` (67, 110) updated for the take-back below.
-6. **Taking it back** (J-2's command, a real terminal):
+6. **Taking it back: `mirai handback <KEY> --kai | --rex-only`** (J-2, a real terminal):
    - `--kai`: MIRAI lists the ticket's ACs, you tick the ones you finished, an optional note;
      `--rex-only`: no ticking, Rex reviews;
    - MIRAI fetches the branch, shows your commits since `at_sha`, and you sign a new record
@@ -175,7 +175,7 @@ and `bad-verdict` when a finding was still open.
 8. **Document links**: already built (`hostLink`, `pushedBranchOf`). This unit checks every write,
    change and approval path for its last line (path + host link once pushed) and fixes the ones
    missing (a test lists them).
-9. **Session commands** (21f): `inbox` (list), `unpark` and `handover` and the take-back are gates
+9. **Session commands** (21f): `inbox` (list), `unpark`, `handover` and `handback` are gates
    (a real terminal): listed in `NOT_FROM_SESSION` with the terminal command to type; adapters for
    Cursor and Codex.
 10. **Docs**: `docs/unpark.md` (new), `docs/inbox.md` (new), `docs/review-mr.md`, `docs/pre-push.md`, `docs/tickets.md`,
@@ -202,7 +202,7 @@ and `bad-verdict` when a finding was still open.
 - **T5** handover: the states it's allowed from; `handover.json` signed and verified; `gate check`
   accepts it; pre-push: no trailer needed beyond `at_sha`, the secret scan still runs; a merge on
   the host → done, "by hand"; a forged or moved `handover.json` refused.
-- **T6** take-back: both modes; the owner-commits record; the range through the gate (a secret,
+- **T6** `handback`: both modes; the owner-commits record; the range through the gate (a secret,
   a protected path, a failing test each stop it); the ticked ACs in Kai's input; Rex's finding
   for an AC not covered (stand-in Rex); commits after the record need the trailer again.
 - **T7** the inbox: each source collected; the batch (one key, one signature per plan, the key
@@ -219,9 +219,9 @@ and `bad-verdict` when a finding was still open.
   review-mr` → send back with one finding of yours and the ticked comment; Kai's round, Rex, the
   MR updated.
 - **P3** (sample app, GitHub; then gitlab.com): `mirai handover`; you commit AC-1 by hand and push;
-  CI passes as a human branch; the take-back `--kai` with AC-1 ticked; Kai does the rest; Rex;
+  CI passes as a human branch; `mirai handback --kai` with AC-1 ticked; Kai does the rest; Rex;
   merged.
-- **P4** (sample app): handover, a commit, the take-back `--rex-only`; Rex; merged through
+- **P4** (sample app): handover, a commit, `mirai handback --rex-only`; Rex; merged through
   `mirai merge`.
 - **P5** (sample app): three plans waiting; `mirai inbox` approves them in one batch (one key
   unlock), then walks through a park and an MR.
