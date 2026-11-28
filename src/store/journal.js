@@ -95,7 +95,9 @@ export const EVENT_TYPES = Object.freeze({
       // status into the file first, so `content_hash` is of the file with it. A superseding ADR's
       // line lists the old one in `files`, as MIRAI marked it superseded, so one signature covers
       // both.
-      kind: { type: 'enum', values: ['ticket', 'plan', 'merge', 'brief', 'prd', 'epic', 'context', 'overlay', 'business-change', 'adr', 'tech-note', 'hld', 'lld'] },
+      // `finding` (unit 42b): an investigation's finding you approved (choice 1, after Vera's check);
+      // `path` is the ticket file, `content_hash` its hash with the finding in it.
+      kind: { type: 'enum', values: ['ticket', 'plan', 'merge', 'brief', 'prd', 'epic', 'context', 'overlay', 'business-change', 'adr', 'tech-note', 'hld', 'lld', 'finding'] },
       proposal: { type: 'string', pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,512}$/, patternHint: 'a path in the repo or the docs store' },
       template_version: { type: 'integer', min: 1 },
       template_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
@@ -327,6 +329,50 @@ export const EVENT_TYPES = Object.freeze({
       if (e.state !== 'skipped' && e.run_id === undefined) report('run_id', 'a research run names its run');
       if (e.state === 'done' && e.research_sha === undefined) report('research_sha', 'a done research run names the research.md it checked');
       if (e.state === 'skipped' && (e.run_id !== undefined || e.research_sha !== undefined)) report('state', 'a skipped research step has no run');
+    },
+  },
+  // Unit 42b: an investigation's run, as `design_research`: one line when it starts, one when it ends.
+  // `web`: the ticket asked for a web launch (it ran first, seeing only the ticket); `finding_sha`:
+  // finding.md as MIRAI linted it and wrote it into the ticket; the web launch's counts.
+  investigation: {
+    privileged: true,
+    fields: {
+      run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' },
+      state: { type: 'enum', values: ['running', 'done', 'failed'] },
+      web: { type: 'boolean' },
+      finding_sha: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a sha256' },
+      commit: { type: 'string', pattern: /^[0-9a-f]{40}$/, patternHint: 'a commit' },
+      searches: { type: 'integer', min: 0 },
+      fetches: { type: 'integer', min: 0 },
+      launches: { type: 'integer', min: 0 },
+      why: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+      tier: { type: 'string', pattern: /^[a-z]{1,20}$/, patternHint: 'a tier' },
+      model: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,127}$/, patternHint: 'a model id' },
+    },
+    required: ['item', 'run_id', 'state'],
+    check(e, report) {
+      if (e.state === 'done' && e.finding_sha === undefined) report('finding_sha', 'a done investigation names the finding it wrote');
+      if (e.state === 'running' && e.launches !== undefined) report('launches', 'a run that has just started has no record yet');
+    },
+  },
+  // Unit 42b (Jet's decision 4): your choice after reading a finding, signed. `document`: Vera checks
+  // it and you approve it (an `approval` of kind `finding`); `ticket`: Tess writes one lone ticket of
+  // `ticket_type`, `new_ticket` its key once written; `nothing`: closed without a follow-up (the
+  // ticket ends dropped); `talk`: a conversation in your session first, its log in the ticket's Notes.
+  investigation_choice: {
+    privileged: true,
+    human: true,
+    fields: {
+      choice: { type: 'enum', values: ['document', 'ticket', 'nothing', 'talk'] },
+      ticket_type: { type: 'string', pattern: /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/, patternHint: 'a ticket type' },
+      new_ticket: { type: 'string', pattern: ITEM, patternHint: 'a ticket key' },
+      finding_sha: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a sha256' },
+      note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+    },
+    required: ['item', 'choice', 'finding_sha'],
+    check(e, report) {
+      if (e.ticket_type !== undefined && e.choice !== 'ticket') report('ticket_type', 'only the choice "ticket" names a ticket type');
+      if (e.new_ticket !== undefined && e.choice !== 'ticket') report('new_ticket', 'only the choice "ticket" names a new ticket');
     },
   },
   // Unit 44 (Scope 6): a decision a document's check found, sent to you as an interview question
@@ -686,6 +732,18 @@ export function allTicketFacts(events) {
     if (e.type === 'mr_closed') t.closeSeq = e.seq;
   }
   const facts = new Map();
+  // Unit 42b: an investigation is done when you approved its finding, or the lone ticket written from
+  // it (its choice line names that ticket). Approvals carry the ticket in `item`.
+  const done = new Set();
+  const from = new Map();
+  const approvedTickets = new Set();
+  for (const e of events) {
+    if (e.type === 'approval' && e.kind === 'finding' && e.decision !== 'rejected') done.add(e.item);
+    if (e.type === 'approval' && e.kind === 'ticket' && e.decision !== 'rejected') approvedTickets.add(e.item);
+    if (e.type === 'investigation_choice' && e.choice === 'ticket' && typeof e.new_ticket === 'string') from.set(e.new_ticket, e.item);
+  }
+  for (const [made, inv] of from) if (approvedTickets.has(made)) done.add(inv);
+  for (const inv of done) if (!seen.has(inv)) facts.set(inv, { mr: 'none', investigationDone: true });
   for (const [ticket, t] of seen) {
     // Unit 29a: what M1 needs: MIRAI's last push, and the MR's final head and merge commit.
     const mrFacts = { ...(t.number ? { number: t.number } : {}), ...(t.url ? { url: t.url } : {}), ...(t.lastPush ? { lastPush: t.lastPush } : {}) };
@@ -693,7 +751,7 @@ export function allTicketFacts(events) {
     // Unit 27a: MIRAI pushes a head only after its proofs checked (`proofs: "pass"` on the push).
     else if (t.latestMr?.type === 'mr_opened') facts.set(ticket, { mr: 'open', pushSeq: t.pushSeq ?? t.openSeq, head: t.head, proofsValidAtHead: t.proofs, ...mrFacts });
     else if (t.latestMr?.type === 'mr_closed') facts.set(ticket, { mr: 'closed', closeSeq: t.closeSeq, ...mrFacts });
-    else facts.set(ticket, { mr: 'none', ...(t.head ? { head: t.head } : {}) });
+    else facts.set(ticket, { mr: 'none', ...(t.head ? { head: t.head } : {}), ...(done.has(ticket) ? { investigationDone: true } : {}) });
   }
   return facts;
 }

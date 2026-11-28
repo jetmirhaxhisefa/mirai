@@ -675,7 +675,12 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
       if (!template.research) throw new StrictError('only a research launch takes a web seed', { code: 'bad-seed' });
       writeSeed(join(launchDir, 'web'), webSeed);
     }
-    // The agent's input files first, read-only in a read-only folder (unit 15a).
+    // Unit 42b: the scratch folder first, so an investigation's code launch (which works in the
+    // checkout, not its scratch folder) is told where its one output goes: output.json, beside its
+    // input files.
+    scratchDir = makeScratch();
+    if (template.investigation) inputFiles.push(['output.json', `${JSON.stringify({ output: join(scratchDir, INVESTIGATION_OUTPUT) }, null, 2)}\n`]);
+    // The agent's input files, read-only in a read-only folder (unit 15a).
     const inputPaths = {};
     let inputDir = null;
     if (inputFiles.length) {
@@ -688,7 +693,6 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
       }
       chmodSync(filesDir, 0o500);
     }
-    scratchDir = makeScratch();
     const facts = launchFacts({ trust, checkout, env, launchDir: realpathSync(launchDir), scratchDir, miraiHomeDir, template });
     // D-54's integrity hash, from here until finishLaunch: every git call on the checkout checks
     // it first (unit 14b).

@@ -38,7 +38,7 @@ const fileName = (prefix, id) => `${prefix}-${String(id).toLowerCase().replace(/
 
 // The documents under the docs root at `commit`: [{ path, sha, text, fm }] (fm null when it has
 // none or it can't be read). Links and large files are left out, as the lint leaves them.
-function documentsAt(root, commit, docsRoot, env) {
+export function documentsAt(root, commit, docsRoot, env) {
   const entries = (lsTree(root, commit, docsRoot, env, { recursive: true, sizes: true }) ?? [])
     .filter((e) => e.type === 'blob' && e.mode !== '120000' && e.path.endsWith('.md') && e.size !== null && e.size <= DOC_MAX);
   const total = entries.reduce((n, e) => n + e.size, 0);

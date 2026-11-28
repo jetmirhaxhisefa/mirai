@@ -30,6 +30,9 @@ export function deriveTicketState(status, facts = {}, words = hostWords(null)) {
   const writtenSeq = status?.seq ?? -1;
   const f = checkFacts(facts, status?.ticket);
 
+  // Unit 42b: an investigation merges nothing: it is done when you approved its finding (choice 1),
+  // or the ticket written from it (choice 2), both signed.
+  if (f.investigationDone && f.mr === 'none') return { state: 'done', source: 'derived', why: 'its finding is approved, or the ticket written from it' };
   if (f.mr === 'merged') {
     if (f.mergedInto === 'integration' || f.epicMerged) {
       return { state: 'done', source: 'derived', why: f.mergedInto === 'integration' ? 'merged into the integration branch' : 'its epic branch is merged' };
@@ -60,13 +63,13 @@ function checkFacts(facts, ticket) {
   const f = facts ?? {};
   const mr = f.mr ?? 'none';
   if (!['none', 'open', 'merged', 'closed'].includes(mr)) throw bad(ticket, 'facts.mr must be none, open, merged or closed');
-  for (const key of ['epicMerged', 'proofsValidAtHead']) {
+  for (const key of ['epicMerged', 'proofsValidAtHead', 'investigationDone']) {
     if (f[key] !== undefined && typeof f[key] !== 'boolean') throw bad(ticket, `facts.${key} must be true or false`);
   }
   if (mr === 'merged' && !['integration', 'epic'].includes(f.mergedInto)) throw bad(ticket, 'facts.mr merged needs facts.mergedInto: integration or epic');
   if (mr === 'open' && !Number.isSafeInteger(f.pushSeq)) throw bad(ticket, 'facts.mr open needs facts.pushSeq (the journal seq of the latest push)');
   if (mr === 'closed' && !Number.isSafeInteger(f.closeSeq)) throw bad(ticket, 'facts.mr closed needs facts.closeSeq (the journal seq of the close)');
-  return { mr, mergedInto: f.mergedInto, epicMerged: f.epicMerged === true, proofsValidAtHead: f.proofsValidAtHead === true, pushSeq: f.pushSeq, closeSeq: f.closeSeq };
+  return { mr, mergedInto: f.mergedInto, epicMerged: f.epicMerged === true, proofsValidAtHead: f.proofsValidAtHead === true, investigationDone: f.investigationDone === true, pushSeq: f.pushSeq, closeSeq: f.closeSeq };
 }
 
 // Whether a ticket's `after` dependency lets it start: `done` always; `integrated` only inside

@@ -49,7 +49,9 @@ export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progre
 
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated
 // (a bad plan). The orchestrator gets one re-plan per ticket, whatever the reason.
-export const REPLAN_REASONS = Object.freeze(['plan-rejected', 'bad-plan']);
+// Unit 42b: `investigation-failed`, an investigation whose run failed (its finding still failed the
+// lint after its fix round, or a launch failed): back to ready-for-dev with the reason, to run again.
+export const REPLAN_REASONS = Object.freeze(['plan-rejected', 'bad-plan', 'investigation-failed']);
 
 // `mirai unpark` choices and where each one leads (three, decided 2026-10-23).
 // Unit 24a: `accept`, for a disputed park only (mirai unpark checks it): the disputed findings you
@@ -78,6 +80,9 @@ export const TICKET = machine('ticket', {
       { from: 'blocked', to, by: human, needs: ['note', 'choice'], choice, why: `unpark: ${choice}` })),
     { from: 'draft', to: 'dropped', by: human, why: 'you drop it' },
     { from: 'ready-for-dev', to: 'dropped', by: human, why: 'you drop it' },
+    // Unit 42b: an investigation's finding, closed without a follow-up (your choice 3, signed). Its
+    // `done` (choices 1 and 2) is derived from your signed approval, as no MR exists (derive.js).
+    { from: 'in-review', to: 'dropped', by: human, why: 'an investigation closed without a follow-up' },
   ],
 });
 

@@ -13,9 +13,9 @@ background, inside a sandbox, and every launch is logged.
 - **MIRAI's `run_tests`** (`mcp__mirai__run_tests`), with the project's test levels: run a level to
   see how the code behaves today. Each call returns a run id; a run you cite is a source.
 - **Your input folder:** `ticket.md` (the question, its acceptance criteria and where to start),
-  `index.json` (your launch: the ticket, the commit, your output), and, when the ticket asked for the
+  `index.json` (your launch: the ticket and the commit), `output.json` (the full path of your one output), and, when the ticket asked for the
   web, `research.md`: what an earlier research run found on the web, with its sources.
-- **One output:** `finding.md`, in your scratch folder (`index.json` names its full path).
+- **One output:** `finding.md`, in your scratch folder (`output.json` names its full path).
 
 No shell, no web, no other file. You can't change the project: you answer a question about it.
 
