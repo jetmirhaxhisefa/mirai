@@ -109,9 +109,10 @@ export const openRetry = { delaysMs: [1000, 2000, 3000, 4000, 5000, 5000, 5000, 
 const NO_SOURCE = /source_branch\W{0,6}does not exist/i;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// `deps`: { runCli, withJsonFile, hostError, failed } from host.js (shared with the GitHub host).
+// `deps`: { runCli, withJsonFile, hostError, failed, hostComment } from host.js (shared with the
+// GitHub host).
 export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps) {
-  const { runCli, withJsonFile, hostError, failed } = deps;
+  const { runCli, withJsonFile, hostError, failed, hostComment } = deps;
   const host = new URL(hostUrl).host;
   const configDir = glabConfigDir(env, cliHome);
   // No phoning home: glab's update check runs after any command, telemetry and the what's-new
@@ -235,6 +236,23 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
     },
     deleteBranch(branch) {
       api('DELETE', `${project}/repository/branches/${encodeURIComponent(branch)}`, { missing: /Branch Not Found|Not Found/i });
+    },
+    // Unit 46 (send back): the MR's open comments, as the GitHub host's: the first note of each
+    // discussion that isn't resolved, never a system note (a push, a label). Through `glab api`,
+    // with glab's own config folder as above (GLAB_CONFIG_DIR).
+    listComments(number) {
+      const list = api('GET', `${project}/merge_requests/${Number(number)}/discussions?per_page=100`, { missing: /Not Found/i });
+      if (list === null) throw hostError(`${repo} has no merge request !${number}`, 'no-mr');
+      if (!Array.isArray(list)) throw hostError('the host\'s discussion list isn\'t a list', 'host-failed');
+      const out = [];
+      for (const d of list) {
+        const n = Array.isArray(d?.notes) ? d.notes[0] : null;
+        if (!n || n.system === true || !Number.isSafeInteger(n.id)) continue;
+        if (n.resolvable === true && n.resolved === true) continue;
+        const pos = n.position ?? null;
+        out.push(hostComment({ id: `note-${n.id}`, author: n.author?.username, body: n.body, file: pos?.new_path ?? pos?.old_path ?? null, line: pos?.new_line ?? pos?.old_line ?? null, url: null }));
+      }
+      return out;
     },
   };
   return self;

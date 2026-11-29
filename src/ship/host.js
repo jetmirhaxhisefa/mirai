@@ -15,7 +15,8 @@ import { hostWords, longRef } from './words.js';
 // it comes from the remote. GitHub (`gh`) is built here; GitLab (`glab`, unit 27b) in gitlab.js.
 //
 // A host: { name, hostUrl, repo, pushUrl, helper, renderAs, checkAuth(), branchTip(branch),
-// findMr(branch) (with `mergeSha`, the commit a merged MR became: unit 29a), openMr({ base, head, title, body }), updateMr(number, { title, body }) }.
+// findMr(branch) (with `mergeSha`, the commit a merged MR became: unit 29a), openMr({ base, head, title, body }), updateMr(number, { title, body }),
+// listComments(number) (unit 46: the MR's open comments) }.
 
 export const CLOUD = Object.freeze({ github: 'https://github.com', gitlab: 'https://gitlab.com' });
 const CLI = Object.freeze({ github: 'gh', gitlab: 'glab' });
@@ -247,6 +248,39 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
       const r = gh(['api', '--method', 'DELETE', `repos/${repo}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`]);
       if (!r.ok && !/HTTP 404|HTTP 422/.test(r.err ?? '')) throw failed('gh api delete branch', r);
     },
+    // Unit 46 (send back): the MR's open comments, for you to tick: the first comment of each
+    // unresolved review thread, and the conversation's comments not hidden. One GraphQL call (REST
+    // has no resolved state); the query and its variables go in a private file, never an argument.
+    listComments(number) {
+      const [owner, name] = repo.split('/');
+      const r = withJsonFile({ query: GH_COMMENTS_QUERY, variables: { owner, name, number: Number(number) } }, (file) => gh(['api', 'graphql', '--input', file]));
+      if (!r.ok) throw failed('gh api graphql (comments)', r);
+      const pr = JSON.parse(r.out || '{}')?.data?.repository?.pullRequest;
+      if (!pr) throw hostError(`${repo} has no ${longRef(hostWords('github'), number)}`, 'no-mr');
+      const threads = (pr.reviewThreads?.nodes ?? []).filter((t) => t && t.isResolved !== true).map((t) => ({ t, c: t.comments?.nodes?.[0] })).filter(({ c }) => c && Number.isSafeInteger(c.databaseId));
+      const talk = (pr.comments?.nodes ?? []).filter((c) => c && c.isMinimized !== true && Number.isSafeInteger(c.databaseId));
+      return [
+        ...threads.map(({ t, c }) => hostComment({ id: `rc-${c.databaseId}`, author: c.author?.login, body: c.body, file: c.path ?? t.path, line: c.line ?? t.line ?? c.originalLine, url: c.url })),
+        ...talk.map((c) => hostComment({ id: `ic-${c.databaseId}`, author: c.author?.login, body: c.body, file: null, line: null, url: c.url })),
+      ];
+    },
+  };
+}
+
+const GH_COMMENTS_QUERY = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved path line comments(first: 1) { nodes { databaseId author { login } body path line originalLine url } } } } comments(first: 100) { nodes { databaseId author { login } body isMinimized url } } } } }';
+
+// A comment from the host as MIRAI keeps it: { id, author, body, file, line, url }. Everything in
+// it is someone else's text: shown through shown(), never signed as yours (unit 46).
+export const COMMENT_ID = /^(?:rc|ic|note)-[0-9]{1,20}$/;
+export const AUTHOR = /^[A-Za-z0-9][A-Za-z0-9_.[\]-]{0,99}$/;
+export function hostComment({ id, author, body, file, line, url }) {
+  return {
+    id,
+    author: typeof author === 'string' && AUTHOR.test(author) ? author : 'unknown',
+    body: String(body ?? '').slice(0, 4000),
+    file: typeof file === 'string' && file && file.length <= 512 ? file : null,
+    line: Number.isSafeInteger(line) && line > 0 ? line : null,
+    url: typeof url === 'string' && /^https:\/\/[^\s"'<>\\]{1,500}$/.test(url) ? url : null,
   };
 }
 
@@ -263,7 +297,7 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 export function hostFor({ config, remoteUrl, store, env, root, cliHome }) {
   if (!remoteUrl) throw hostError('the repo has no remote named origin', 'no-remote', 'add it: git remote add origin <url>');
   const h = hostConfig(config, remoteUrl);
-  if (h.name === 'gitlab') return gitlabHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}) }, { runCli, withJsonFile, hostError, failed });
+  if (h.name === 'gitlab') return gitlabHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}) }, { runCli, withJsonFile, hostError, failed, hostComment });
   return githubHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}) });
 }
 

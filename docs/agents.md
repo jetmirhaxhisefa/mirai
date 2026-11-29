@@ -277,7 +277,7 @@ From a session, `protected`, `sandbox show`, `config show` and `redteam show` ta
 - **`/mirai run`** signs the proofs with the machine key when it's set up (unit 29b). Without it, the run stops before the proofs: it shows `mirai gate record <ticket>` to type in your terminal, then `/mirai run <ticket>` again opens the MR (docs/run.md).
 - **If `/mirai` doesn't look like MIRAI's** (a branch changed `.claude/commands/mirai.md`), `mirai status` says so.
 - **A command runs in the background,** as `mirai <command>` from MIRAI's own copy, and your session follows it with `mirai_status` about every 30 seconds, showing 21e's filtered progress lines. Quick commands, such as `status`, `lint`, `show`, `baseline show` and `redteam status`, answer at once.
-- **The gates stay in your terminal:** `approve`, `approve --plan`, `drop`, `discard`, `unpark`, `gate record`, `merge`, `redteam accept-blocker`, `key`, `token` and `session-server`. `/mirai approve SAMPLE-2 --plan` answers with the exact terminal command to type, and runs nothing. They need your signing key and your typed confirmation, which the model in your session can't give.
+- **The gates stay in your terminal:** `approve`, `approve --plan`, `drop`, `discard`, `unpark`, `gate record`, `merge`, `send-back`, `redteam accept-blocker`, `key`, `token` and `session-server`. `/mirai approve SAMPLE-2 --plan` answers with the exact terminal command to type, and runs nothing. They need your signing key and your typed confirmation, which the model in your session can't give.
 - **Codex and Cursor** get their own `/mirai` file, calling the same tool, when their adapters come.
 
 ## What you see while a step runs (unit 21e)

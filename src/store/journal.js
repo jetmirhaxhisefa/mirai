@@ -570,6 +570,42 @@ export const EVENT_TYPES = Object.freeze({
       if ((e.answer_type === 'answered') !== (e.text !== undefined)) report('text', 'your words go with an answer, and only there');
     },
   },
+  // Unit 46 (Scope 4; What's logged 5): you sent a built ticket's MR back, signed. `status_seq`: your
+  // signed built → in-progress move (the proof of its one granted round); `round`: the send-back's
+  // number for this ticket; `findings`: every finding's id; `host_comments`: the host comments you
+  // ticked, by their id and author and the finding each became (their text is the commenter's,
+  // kept in the store's record, never in your signed line); `reviewer`: the reviewer's findings you
+  // agreed with, sent back (unit 48).
+  ticket_sent_back: {
+    privileged: true,
+    human: true,
+    fields: {
+      ticket: f.ticket,
+      status_seq: { type: 'integer', min: 1 },
+      round: { type: 'integer', min: 1 },
+      findings: { type: 'array', items: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' } },
+      host_comments: {
+        type: 'array',
+        items: {
+          type: 'table',
+          fields: {
+            id: { type: 'string', pattern: /^(?:rc|ic|note)-[0-9]{1,20}$/, patternHint: 'a host comment id' },
+            author: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9_.[\]-]{0,99}$/, patternHint: 'a host login' },
+            finding: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
+          },
+          required: ['id', 'author', 'finding'],
+        },
+        uniqueBy: 'id',
+      },
+      reviewer: { type: 'array', items: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' } },
+    },
+    required: ['ticket', 'status_seq', 'round', 'findings'],
+    check(e, report) {
+      if (!e.findings?.length) report('findings', 'a send-back names at least one finding');
+      for (const c of e.host_comments ?? []) if (!e.findings?.includes(c.finding)) report('host_comments', 'each ticked comment names the finding it became');
+      for (const id of e.reviewer ?? []) if (!e.findings?.includes(id)) report('reviewer', 'each reviewer finding is one of the findings');
+    },
+  },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });
