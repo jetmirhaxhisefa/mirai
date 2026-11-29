@@ -64,7 +64,8 @@ export function unparkCommand(ticket, reason) {
   if (reason === 'deps-review') return `mirai unpark ${ticket} --accept-deps (after reading the package change in mirai show ${ticket})`;
   if (reason === 'adr-conflict') return `mirai unpark ${ticket} --retry (back to ready-for-dev, after you change the ticket or supersede the ADR; then mirai plan ${ticket})`;
   if (reason === 'bad-plan') return `mirai unpark ${ticket} --retry (back to ready-for-dev; then mirai plan ${ticket}, which reads your note)`;
-  if (LOOP_PARKS.includes(reason)) return `mirai drop ${ticket} (the loop guard parked it; granting more rounds comes with unit 46)`;
+  // Unit 46: a loop-guard park is unparked by a retry that grants rounds (or the interview first).
+  if (LOOP_PARKS.includes(reason)) return `mirai unpark ${ticket} --retry (grants the ticket's normal rounds; --rounds <n> for another number, or mirai unpark ${ticket} alone for the park interview)`;
   return `mirai unpark ${ticket} --retry`;
 }
 
