@@ -4,6 +4,7 @@ import { REGISTRY_DIR } from '../cli/commands/lint.js';
 import { loadRegistry } from '../config/registry.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { verifyBranchRecord } from '../store/branch-record.js';
+import { verifyHandoverRecord, verifyOwnerCommitsRecord } from '../store/handover-record.js';
 import { blobAt, lsTree, workTreeChanges } from '../store/git.js';
 import { readJournal } from '../store/journal.js';
 import { contentHash } from '../sign/sign.js';
@@ -170,7 +171,7 @@ export function adrCommitProblem({ root, env, path, bytes, value, events }) {
 // Why a staged file under .mirai/records/ isn't a record MIRAI signed, or null when it verifies.
 function recordProblem({ root, env, path, store, keys }) {
   const m = /^\.mirai\/records\/([^/]+)\/([^/]+)$/.exec(path);
-  if (!m) return 'it isn\'t a record MIRAI writes (a ticket\'s folder holds branch.json and its proofs)';
+  if (!m) return 'it isn\'t a record MIRAI writes (a ticket\'s folder holds branch.json, its proofs and its handover records)';
   if (!store || !keys) return 'it can\'t be checked here (no MIRAI store on this machine to read the repo\'s keys from)';
   const bytes = blobAt(root, '', path, env, { maxBytes: 256 * 1024 });
   if (!bytes) return 'it is too large, or can\'t be read';
@@ -185,6 +186,13 @@ function recordProblem({ root, env, path, store, keys }) {
     const v = typeof named === 'string' ? verifyBranchRecord(bytes, { branch: named, keys, repoId: store.repoId }) : { ok: false, reason: 'it isn\'t JSON' };
     if (!v.ok) return `its signature doesn't verify against the committed keys: ${v.reason}`;
     return v.record.ticket === ticket ? null : 'it is a branch record for another ticket';
+  }
+  // Unit 46: the handover records verify by their signature here; where they sit (right after the
+  // commit they name) is the push check's and the gate check's to judge.
+  if (name === 'handover.json' || name === 'owner-commits.json') {
+    const v = (name === 'handover.json' ? verifyHandoverRecord : verifyOwnerCommitsRecord)(bytes, { keys, repoId: store.repoId });
+    if (!v.ok) return `its signature doesn't verify against the committed keys: ${v.reason}`;
+    return v.record.ticket === ticket ? null : 'it is a handover record for another ticket';
   }
   if (!PROOF_NAME.test(name)) return 'it isn\'t a record MIRAI writes';
   const r = readProof(bytes, { name, ticket, keys, repoId: store.repoId });

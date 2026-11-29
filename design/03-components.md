@@ -64,7 +64,7 @@ Every part of MIRAI, what it's for, where the idea comes from, and whether it's 
 | **Critical journey** | A user flow where a break loses users or money. Only these get E2E tests (D-44). |
 | **Test baseline** | The tests that already fail or are flaky when MIRAI is installed. The gate blocks only new failures (D-45). |
 | **`Mirai-Ticket` trailer** | The commit trailer the orchestrator writes on every MIRAI commit (agents can't commit). A branch is MIRAI-scoped if any commit has the trailer, a valid `branch.json` exists, or the committer is the MIRAI identity; in scope, every commit must carry the trailer. Fails closed locally and in CI (D-15, D-50). Docs commits carry `Mirai-Docs: <initiative>`. |
-| **`mirai handover`** | Releases a MIRAI branch to you by hand: commits a signed `handover.json`; CI then checks only the secret scan beyond `at_sha` (D-50). |
+| **`mirai handover`** | Releases a MIRAI branch to you by hand: commits a signed `handover.json`; CI then checks only the secret scan beyond `at_sha`; the ticket is `taken-over` (D-50). `mirai handback --kai \| --rex-only` takes it back: your commits since the handover signed as yours (`owner-commits.json`), through the gate, and later commits need the trailer again (unit 46). |
 | **Critical journey ID** | `J-n`, carried by E2E tests alongside AC IDs (D-35). |
 | **Retention rule** | How long a local work file is kept before it may be deleted: 90 days after merge by default (D-46). |
 
@@ -107,7 +107,7 @@ machine-written file is JSON (D-40).
 | Secret scan | Blocks secrets in `pre-push` and again in CI's test job (D-30). Zero-dependency patterns, the exact value of the Claude login token and its base64, base64url, hex and reversed forms, and an entropy rule on new files (D-30, D-49). | none (build new); patterns shared with the leak scanner | A |
 | `mirai show <ticket>` (built, unit 28) | Shows a ticket's local work files: plans, review rounds, QA table, parking notes (D-29). | none (build new) | A |
 | `mirai clean` / `mirai archive` | `clean` lists local files past the retention rule and the space freed, then deletes on your yes; auto-delete is off by default. `archive` moves retired documents to `archive/`, only when you run it (D-46). | none (build new) | D |
-| `mirai handover <ticket>` | Gives a MIRAI branch to you: commits a signed `handover.json`, MIRAI gates off beyond `at_sha` (CI checks only the secret scan), ticket leaves the queue (D-50). | none (build new) | B |
+| `mirai handover <ticket>` (built, unit 46) | Gives a MIRAI branch to you: commits a signed `handover.json`, MIRAI gates off beyond `at_sha` (CI checks only the secret scan), ticket leaves the queue as `taken-over` (D-50). `mirai handback <ticket> --kai \| --rex-only` takes it back: a signed `owner-commits.json` over your range, which runs through the gate; the developer does the rest, or the reviewer only. | none (build new) | B |
 | Registry (D-37) | Loads document types, agents and adapters from schema-checked definitions; the status model reads each document type's state machine from it. The core lands with the config model; the content and overlays come with the templates. | bmad-loop `data/profiles/*.toml` | A (core), B (content) |
 | Leak scanner | Blocks project-identifying content in `mirai contribute` and in MIRAI's own pre-commit. Scans the final PR title, body and commits; generic detectors plus the block list, which includes the internal URLs and IDs from `resources` (D-21, D-42). | none (build new); pattern ideas from BMAD `scan_scripts.py` | E |
 

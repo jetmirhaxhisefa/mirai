@@ -195,6 +195,9 @@ export const GATES = Object.freeze({
   'gate record': (a) => `mirai gate record ${a.ticket ?? '<ticket>'}`,
   // Unit 29d (D-34): your merge is the gate; from your terminal only, the ticket key typed.
   merge: (a) => `mirai merge ${a.ticket ?? '<ticket>'}   (or mirai review-mr ${a.ticket ?? '<ticket>'} there, and answer m)`,
+  // Unit 46 (Scope 9): giving a branch to you and taking it back are signed, the ticket key typed.
+  handover: (a) => `mirai handover ${a.ticket ?? '<ticket>'}`,
+  handback: (a) => `mirai handback ${a.ticket ?? '<ticket>'} --kai   (or --rex-only, when you did all of it)`,
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });

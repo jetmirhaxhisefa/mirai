@@ -10,8 +10,13 @@ import { hostWords } from '../ship/words.js';
 // flip a result.
 
 // The written states that may take over from `built` while the MR is open, when written after
-// the latest push: a fix round (in-progress, in-review), a stacked wait, a parked ticket.
-const TAKES_OVER_OPEN_MR = new Set(['in-progress', 'in-review', 'waiting', 'blocked']);
+// the latest push: a fix round (in-progress, in-review), a stacked wait, a parked ticket, and (unit
+// 46) a ticket handed over to you (`taken-over`): you finish it on the host.
+const TAKES_OVER_OPEN_MR = new Set(['in-progress', 'in-review', 'waiting', 'blocked', 'taken-over']);
+
+// Unit 46 (Scope 5): a ticket you finished by hand and merged on the host is done, without MIRAI's
+// proofs for what you added; `mirai status` and the report say so.
+export const BY_HAND = 'finished by hand, no MIRAI proofs';
 
 // `status`: the ticket's status file ({ state, seq, … }), or null.
 // `facts`: what git and the MR say (units 22, 25 and 27 provide them):
@@ -35,6 +40,7 @@ export function deriveTicketState(status, facts = {}, words = hostWords(null)) {
   if (f.investigationDone && f.mr === 'none') return { state: 'done', source: 'derived', why: 'its finding is approved, or the ticket written from it' };
   if (f.mr === 'merged') {
     if (f.mergedInto === 'integration' || f.epicMerged) {
+      if (written === 'taken-over') return { state: 'done', source: 'derived', why: `merged: ${BY_HAND}`, byHand: true };
       return { state: 'done', source: 'derived', why: f.mergedInto === 'integration' ? 'merged into the integration branch' : 'its epic branch is merged' };
     }
     return { state: 'integrated', source: 'derived', why: 'merged into feature/<epic>' };

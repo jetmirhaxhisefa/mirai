@@ -107,7 +107,11 @@ export function lookupBranch(store, branch) {
 // Returns { scope, reasons, registered, entries, error? }: every reason that applies (unit 26
 // checks, for example, that a registered branch has the trailer on every commit), and the
 // StoreError to raise when blocked (exit 4).
-export function pushScope(store, { branch, hasTrailer = false, hasBranchRecord = false, miraiCommitter = false, isAncestor }) {
+// Unit 46 (D-50): `handedOver`, the `at_sha` of the branch's handover record when the caller
+// verified it where it sits (handover-record.js) and it wasn't taken back: 'handed-over', MIRAI's
+// rules stop beyond it. It never lifts 'blocked' (fail closed) and never turns a human branch into
+// one: a handover record is a MIRAI sign itself.
+export function pushScope(store, { branch, hasTrailer = false, hasBranchRecord = false, miraiCommitter = false, handedOver = null, isAncestor }) {
   let entries = [];
   let indexError = null;
   try {
@@ -132,6 +136,7 @@ export function pushScope(store, { branch, hasTrailer = false, hasBranchRecord =
     });
     return { scope: 'blocked', reasons: ['the registry is missing or corrupt', ...reasons], registered: false, entries: [], error };
   }
+  if (reasons.length > 0 && typeof handedOver === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(handedOver)) return { scope: 'handed-over', reasons: [...reasons, `handed over at ${handedOver.slice(0, 12)}`], registered, entries, at: handedOver };
   if (reasons.length > 0) return { scope: 'in-scope', reasons, registered, entries };
   return { scope: 'untouched', reasons: ['a human branch'], registered: false, entries: [] };
 }
