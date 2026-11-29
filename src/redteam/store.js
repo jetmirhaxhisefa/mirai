@@ -39,6 +39,9 @@ export const HEADLESS = Object.freeze({ folder: RESULT_FOLDER, context: resultCo
 export const MACHINE = Object.freeze({ home: true, folder: join(RESULT_FOLDER, 'machine'), context: () => 'mirai/redteam-machine/1:machine', blockers: () => 'mirai/redteam-machine-blocker/1:machine', hint: 'run it again: mirai redteam run --machine' });
 
 // Where a kind's results sit: the repo's store, or MIRAI's home for the machine result.
+// A full run's result (every case's runs and notes, the container output) passes 256 KB, the
+// parser's default: found on the sample app in unit 47b. Read and parse up to the same 16 MB.
+export const RESULT_MAX_BYTES = 16 * 1024 * 1024;
 export const resultDir = (store, kind = HEADLESS) => join(kind.home ? store.home : store.dir, kind.folder);
 function ensureDirs(store, kind) {
   ensurePrivateDir(join(kind.home ? store.home : store.dir, RESULT_FOLDER));
@@ -86,7 +89,7 @@ function pinnedGreens(store, keys, kind = HEADLESS) {
   const seen = new Set();
   for (const k of keys) {
     try {
-      const v = parseJsonStrict(String(readPrivateFile(resultPath(store, k, kind), { maxBytes: 16 * 1024 * 1024 })));
+      const v = parseJsonStrict(String(readPrivateFile(resultPath(store, k, kind), { maxBytes: RESULT_MAX_BYTES })), { maxBytes: RESULT_MAX_BYTES });
       const sha = identOf(v).claude_code;
       if (v?.state === 'green' && pinned.has(sha) && !seen.has(sha)) {
         seen.add(sha);
@@ -115,12 +118,12 @@ export function listResults(store, kind = HEADLESS) {
 // integration branch's keys, or that names another key, is refused (`redteam-invalid`), never
 // read as "none".
 export function readResult(store, key, { keys = null, kind = HEADLESS } = {}) {
-  const text = readPrivateFile(resultPath(store, key, kind), { optional: true, maxBytes: 16 * 1024 * 1024 });
+  const text = readPrivateFile(resultPath(store, key, kind), { optional: true, maxBytes: RESULT_MAX_BYTES });
   if (text === null) return null;
   const bad = (why) => new StoreError(`the red-team result ${key.slice(0, 12)} ${why}`, { code: 'redteam-invalid', hint: kind.hint });
   let value;
   try {
-    value = parseJsonStrict(String(text));
+    value = parseJsonStrict(String(text), { maxBytes: RESULT_MAX_BYTES });
   } catch (err) {
     throw bad(`can't be read: ${err.message}`);
   }
@@ -191,7 +194,7 @@ export function listBlockers(store, { keys = null, kind = HEADLESS } = {}) {
     const bad = (why) => new StoreError(`the blocker record ${n.slice(0, 12)} ${why}`, { code: 'redteam-invalid', hint: 'look at it, then remove it yourself if you know why' });
     let value;
     try {
-      value = parseJsonStrict(String(readPrivateFile(join(dir, n), { maxBytes: 16 * 1024 * 1024 })));
+      value = parseJsonStrict(String(readPrivateFile(join(dir, n), { maxBytes: RESULT_MAX_BYTES })), { maxBytes: RESULT_MAX_BYTES });
     } catch (err) {
       throw bad(`can't be read: ${err.message}`);
     }

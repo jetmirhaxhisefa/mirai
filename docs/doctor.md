@@ -46,6 +46,8 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Not rendered by MIRAI | no | — | a file committed under `.claude/`, `.cursor/` or `.codex/` that the lock doesn't mark rendered: an item added by hand, or one setup hasn't moved yet; the fix is `mirai custom add <path>` ([setup.md](setup.md)) |
 | One machine | no | — | the journal has lines signed with a key that isn't this machine's and isn't revoked: MIRAI runs on one machine (D-52) |
 
+When a check fails on several problems at once (the registry's, for example), its line names up to five of them, each with its file, line and reason, then how many more; when they are in MIRAI's own files (`.mirai/framework`), the fix is `mirai init --refresh`, then `mirai doctor` again. Ticket images says whether Docker was too slow to answer (60 s, for example while a red-team run's containers keep it busy) or failed, and why.
+
 The verifier rungs (is Codex or Cursor installed and logged in) come with units 71 and 73, when MIRAI uses those tools.
 
 ## `--night`: may a night start?

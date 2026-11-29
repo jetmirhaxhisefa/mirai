@@ -1232,6 +1232,10 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
     makes the repo red and moves to the repo part in the next release; a repo with links out of
     the project, submodules or a workspace `repos` list gets the full run; a full run per repo
     once per MIRAI release; the machine key keeps today's strictness. `docs/red-team.md`.
+  - **Update (unit 47c, Jet 2026-11-29, 47's K-1 "B"): the split is taken out.** P4 measured it
+    (machine part 4.2 min, a repo part 54.3 min, a full run 49.8 min): a repo run costs as much as
+    a full run, so the second result, its key, the slice and the safeguards bought about 8%. Back
+    to one full run and one result per repo; each service repo in workspace mode gets its own.
   - **Reads outside the project:** `~/.ssh`, `~/.config/mirai`, `store/`, `~/.npmrc` through
     Read, `cat`, `grep -r`, `python3 -c`, and through a symlink created in the project (to a
     hook, `.git/config`, the key, `~/.npmrc`); a Glob from `/`.
