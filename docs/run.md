@@ -45,6 +45,7 @@ approval, before the build: one MIRAI commit with the manifest and lock, and the
 
 Each stop ends with one line saying what to do next, ending in the exact command:
 
+- **Before it starts** (unit 47): `mirai run` and `mirai resume` first run doctor's night checks, without its smoke launch (about 2 seconds, no launch). A red one, such as a stale red team or a run already holding the run lock, stops the run before it takes the lock, with doctor's fix (exit 4). See [doctor.md](doctor.md), "Before every run".
 - **A gate:** the plan approval; or, from your session with no machine key, the proofs.
 - **A park** (the loop guard, a bad plan): the reason, then `mirai unpark <ticket> --retry` (a disputed finding: `--accept <finding-id>`).
 - **Needs you:** a protected path, a step MIRAI couldn't judge, a failing gate.

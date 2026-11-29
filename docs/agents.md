@@ -236,6 +236,7 @@ Every MIRAI command that isn't a gate runs from your own Claude Code session as 
 # The repo and MIRAI
 /mirai status
 /mirai doctor                 # or: /mirai doctor --fix
+/mirai doctor --night         # may a night start? go or no-go (unit 47); /mirai doctor --smoke: one tiny launch
 /mirai report                 # --json; --m1 for the acceptance rate
 /mirai detect
 /mirai models                 # which model runs each step; --json

@@ -1,37 +1,91 @@
-# `mirai doctor` (unit 29c)
+# `mirai doctor` (units 29c and 47)
 
 ```
 mirai doctor          # check everything; changes nothing
 mirai doctor --fix    # repair what's safe, then check again
-mirai doctor --json   # the items, for scripts
+mirai doctor --night  # may a night start? the night checks, then one smoke launch: go or no-go
+mirai doctor --smoke  # one tiny real launch (Haiku, about 30 s)
+mirai doctor --json   # the items, for scripts (also with --night and --smoke)
 ```
 
-Also `/mirai doctor` and `/mirai doctor --fix` in your session (Claude Code asks you each time).
+Also `/mirai doctor`, `/mirai doctor --fix`, `/mirai doctor --night` and `/mirai doctor --smoke` in your session (Claude Code asks you each time).
 
-Each item is **ok**, **yellow** (works, but worth knowing) or **red** (something will fail). Every yellow and red item has a fix under `to do`. The exit code is 0 when nothing is red, 5 when something is.
+Each item is **ok**, **yellow** (works, but worth knowing) or **red** (something will fail). Every yellow and red item has a fix under `to do`; a red item that would stop a night says `(blocks a night)` there. The exit code is 0 when nothing is red, 5 when something is.
 
-| Item | Red when | Yellow when |
-|---|---|---|
-| Login | no login token | the token is 330 days old or more (it lasts a year); `ANTHROPIC_API_KEY` is set in your shell |
-| Strict bundle | a strict template doesn't match its hash | no trust root for the integration branch's commit yet |
-| Red team | none, stale or red for the Claude Code agents run | a newer Claude Code is installed, not tested yet |
-| Trust root | MIRAI's files here don't match `mirai.lock`, or the trust root changed | no trust root for the integration branch's commit yet |
-| Branch registry | it can't be read, or disagrees with the journal and the signed branch records | — |
-| Merge gate | — | always, until CI (unit 54): "local-only", your merge is the gate |
-| Plan and week | the next ticket would pass `usage.night_max`, `usage.week_max` or `usage.reserve`; your caps can't be read | no fresh usage reading |
-| Store | a store file can't be read; a lock left by a process that's gone; the run state missing or off its log | — |
-| Hook's Node | MIRAI's hooks aren't installed here; the pre-push hook runs a Node that isn't there (every push would fail) | — |
-| Host CLIs | `gh` or `glab` recorded at a path that isn't there | none recorded |
-| Agents' binary | the kept Claude Code is gone, or is for another CPU and can't run here | none kept yet; it's an Intel binary on Apple Silicon (runs through Rosetta) |
-| Claude Code moves | agents haven't moved to a newer Claude Code for 7 days: new tickets don't start | a newer Claude Code is installed; agents still run the tested one |
-| Your key | no key, or it isn't on the integration branch, or it's revoked | `.mirai/keys` holds files that aren't keys |
-| Key at rest | — | your key is a plain file; it's unlocked; no machine key, or it isn't committed; MIRAI's deny rules are missing |
-| Session server | Claude Code has a `mirai` server MIRAI didn't register | not registered, or behind |
-| Baseline | — | none for the integration branch's commit (the next run records it) |
-| Ticket images | — | Docker didn't answer; images of tickets that no longer need them are left |
-| Banned words | — | the banned-word list has no review date, or its last review is over 90 days old |
-| Overlays | the overlays can't be read | an agent's overlay isn't approved, or widens it with no red-team run covering it; an overlay or a project's own item isn't approved as it is now; MIRAI's template has a newer version, or other text, than a replacement template you approved ([overlays.md](overlays.md)) |
-| Not rendered by MIRAI | — | a file committed under `.claude/`, `.cursor/` or `.codex/` that the lock doesn't mark rendered: an item added by hand, or one setup hasn't moved yet; the fix is `mirai custom add <path>` ([setup.md](setup.md)) |
+One set of checks has two uses (unit 47). Each item either **blocks a night** (the second column) or is a note. The night checks are the safety ones (the strict bundle, the red team, the trust root, the hooks, your key and the machine key, the merge gate) and the ones a night needs to get through (the login token, Claude's own login, the week's usage, Docker's free disk, the baseline, the test config, no run holding the run lock). `--json` gives each item's `night` too.
+
+| Item | Blocks a night | Red when | Yellow when |
+|---|---|---|---|
+| Login | yes | no login token; with `--night`, its renewal (day 330) is due before the night ends (`doctor.night_hours`) | the token is 330 days old or more (it lasts a year); `ANTHROPIC_API_KEY` is set in your shell |
+| Claude login | yes | `claude auth status`, run through the kept Claude Code with the token agents get, says it isn't logged in | — |
+| Strict bundle | yes | a strict template doesn't match its hash | no trust root for the integration branch's commit yet |
+| Red team | yes | none, stale or red for the Claude Code agents run | a newer Claude Code is installed, not tested yet |
+| Trust root | yes | MIRAI's files here don't match `mirai.lock`, or the trust root changed | no trust root for the integration branch's commit yet |
+| Branch registry | no | it can't be read, or disagrees with the journal and the signed branch records | — |
+| Merge gate | yes | — | always, until CI (unit 54): "local-only", your merge is the gate |
+| Plan and week | yes | the next ticket would pass `usage.night_max`, `usage.week_max` or `usage.reserve`; your caps can't be read | no fresh usage reading (with `--night`, the smoke launch reads it, and the caps are checked again after it) |
+| Store | no (yes when the store can't be opened at all) | a store file can't be read; a lock left by a process that's gone; the run state missing or off its log | — |
+| Run lock | yes | before a run or a night: a run holds it (one run at a time across your projects) | a run holds it now; the next one waits |
+| Hook's Node | yes | MIRAI's hooks aren't installed here; the pre-push hook runs a Node that isn't there (every push would fail) | — |
+| Host CLIs | no | `gh` or `glab` recorded at a path that isn't there | none recorded |
+| Agents' binary | no | the kept Claude Code is gone, or is for another CPU and can't run here | none kept yet; it's an Intel binary on Apple Silicon (runs through Rosetta) |
+| Claude Code moves | no | agents haven't moved to a newer Claude Code for 7 days: new tickets don't start | a newer Claude Code is installed; agents still run the tested one |
+| Your key | yes | no key, or it isn't on the integration branch, or it's revoked | `.mirai/keys` holds files that aren't keys |
+| Key at rest | yes | with `--night`: your key is protected and no machine key is on the integration branch (nobody types the passphrase at night), unless your key stays unlocked past the night's end | your key is a plain file; it's unlocked; no machine key, or it isn't committed; MIRAI's deny rules are missing |
+| Session server | no | Claude Code has a `mirai` server MIRAI didn't register | not registered, or behind |
+| Baseline | yes | with `--night`: none for the integration branch's commit, or an incomplete one | none for the integration branch's commit (the next run records it); an incomplete one |
+| Test config | yes | a test run would fail: a compose file or the env file missing, a level or check with no service, or a service no compose file has | no test levels in `[testing]`; no trust root yet |
+| Stack health | no | a `[[repos]]` entry's `health` command failed (run once, 10 s at most): the repo and the command's last line | — |
+| Ticket images | no | — | Docker didn't answer; images of tickets that no longer need them are left |
+| Docker disk | yes | Docker's free disk is under half of `doctor.docker_min_free_gb` (10 GB by default); with `--night`, Docker doesn't answer | under `doctor.docker_min_free_gb`; Docker didn't answer; its disk limit couldn't be found |
+| Banned words | no | — | the banned-word list has no review date, or its last review is over 90 days old |
+| Context files | no | — | an approved context file changed or isn't approved; `business.md` was last approved over 180 days ago |
+| Document store | no | the document store's setup or proof step fails | — |
+| Public repo | no | — | the host says the repo is public, and `[resources]` has links: move them to your personal config (D-42); the host couldn't be asked |
+| Overlays | no | the overlays can't be read | an agent's overlay isn't approved, or widens it with no red-team run covering it; an overlay or a project's own item isn't approved as it is now; MIRAI's template has a newer version, or other text, than a replacement template you approved ([overlays.md](overlays.md)) |
+| Not rendered by MIRAI | no | — | a file committed under `.claude/`, `.cursor/` or `.codex/` that the lock doesn't mark rendered: an item added by hand, or one setup hasn't moved yet; the fix is `mirai custom add <path>` ([setup.md](setup.md)) |
+| One machine | no | — | the journal has lines signed with a key that isn't this machine's and isn't revoked: MIRAI runs on one machine (D-52) |
+
+The verifier rungs (is Codex or Cursor installed and logged in) come with units 71 and 73, when MIRAI uses those tools.
+
+## `--night`: may a night start?
+
+Unit 55's night runner calls `mirai doctor --night` and refuses to start unless it says **go**. You can run it yourself before you leave the Mac:
+
+1. The night checks only, held to what a night with nobody at the keyboard needs: a token due for renewal before the night ends, no machine key, no baseline, Docker not answering and a run holding the lock are all red here.
+2. Then one smoke launch (below), unless a night check is already red: a launch then would be refused, or unsafe, so it isn't spent.
+3. **go** (exit 0) when no night check is red and the smoke launch passed; otherwise **no-go** (exit 4), each reason with its fix:
+
+```
+no-go: 2 reasons
+  Login: the token is 329 days old: its renewal (day 330) is due before a 10-hour night ends
+    fix: make a new one: claude setup-token, then mirai token set
+  Red team: the red team is stale for the Claude Code agents run (MIRAI or this machine changed since the last green run)
+    fix: mirai redteam run --kept, in your terminal
+```
+
+It only refuses. It never starts a red-team run (only your `[y/N]` does; see [red-team.md](red-team.md)), and repairs nothing. `--json` gives `outcome`, `blocking` (each check's id, what's wrong and its fix), the items and the smoke launch, for scripts. Each answer is a `doctor_night` line in the journal: go or no-go, the blocking checks' ids, the smoke launch's id.
+
+## `--smoke`: one tiny real launch
+
+One launch through the real launcher, as agents are launched: the read-only template with MIRAI's MCP server, the light tier (Haiku), a fixed question. The agent reads a word from a file in its input folder, writes it to the journal with `log_event` (one MCP call), and answers with the word. It passes only when all of these hold:
+
+- the launch ended ok: every check before it (the red team, the trust root, a clean tree) and Claude Code's init check (its model, tools, MCP server and settings);
+- it read the file, and the MCP call landed (the note is in the journal);
+- its answer is the word (a new one each time, so only the file can give it).
+
+It takes about 30 seconds and a little of your usage, and is logged like any launch. Exit 0 when it passes, 4 when it doesn't. `--night` always runs it.
+
+## Before every run
+
+`mirai run`, `mirai resume`, `mirai plan`, `mirai build` and a send-back first run the night checks, without the smoke launch, as `mirai doctor` reports them: about 2 seconds, no launch. A red one stops the command before it takes the run lock, with doctor's fix (exit 4):
+
+```
+mirai run SAMPLE-1 stopped before it started: doctor found a red item: Red team (the red team is stale for the Claude Code agents run ...)
+mirai redteam run --kept, in your terminal
+```
+
+`mirai build --recheck` launches nothing, so it goes on. Each launch still makes its own checks, as before; this only finds the problem at the start instead of at the first launch, minutes in.
 
 ## What `--fix` repairs
 
@@ -44,5 +98,3 @@ Only what MIRAI can rebuild from what it trusts, and only when its item is red:
 ## What it never repairs
 
 **Damaged history:** a broken or out-of-order journal or run-log line, a counter behind, a bad signature. That's your signed history; rewriting it would hide what happened. Doctor names the file, and says what you can do: keep a copy of the file, then remove a torn last line by hand (a crash while writing can leave one), or ask for help with the copy. When the journal itself can't be read, MIRAI can't open the store, so doctor shows only that and your login.
-
-The full doctor (unit 47) adds stack health, verifier rungs, `business.md` age, Docker's disk space and the public-repo warning.
