@@ -1,0 +1,46 @@
+p1: the loop: changes → handed-over → changes → handed-over → changes → parked
+PASS  p1: parked by the loop guard, cap, after 2 fix rounds
+PASS  p1: the cap launched no third fix round
+  | ticket: PMT-31 (parked: cap)
+  | why:    Its rounds are used up. its 2 rounds are used Evidence: loop/PMT-31.json
+  | rounds: 2 used of 2; re-plans 0 of 1; parked by the loop guard (cap)
+  | 
+  | one decision needs you, one at a time:
+  | 
+  | Q-1 (scope): F6: The rename also changes the team alias, which no AC asks for. (app/Team.php:6), citing ac AC-PMT-31.1
+  |   A: your answer (you type it; it goes to the developer as a finding he must apply)
+  |   B: Rex (mirai-reviewer) is wrong
+  |   C: not a decision, just fix it
+  |   D: leave it open and accept it
+  |   Guess: A, because fixing it changes what the ticket or the plan says, which is yours to decide
+  | answer (A, B, C or D; Enter takes the guess, A): 
+  | The dispute's cause (for the review after the MVP), MIRAI's pick from the findings' history: fix-broke-other
+  |   one of: reviewer-wrong, valid-not-fixed, fix-broke-other, new-finding-untouched-code, spec-unclear, scope-or-style, other
+  | cause (Enter accepts fix-broke-other):   F6: first raised in round 3, its lines changed since round 1; your ruling: not-a-decision
+  |   F6: could a test have decided it? (y/n):   F6: a document at fault (its path and section; Enter for none): 
+  | what now:
+  |   A: re-plan
+  |   B: retry (rounds granted)
+  |   C: drop
+  | MIRAI suggests: retry, 1 round, because every open item got a clear answer
+  | choice (A, B or C): rounds to grant (Enter for 1, or 1 to 10): note (one line, required: why it can go on): a decision here that should have been asked earlier? (where it belonged: a document path, or plan; Enter for none): type PMT-31 to confirm: unparked: PMT-31 is in-progress again (retry; signed with k-cc24edc434a4f3dd, seq 48); 1 round granted
+PASS  p1: mirai unpark exits OK
+PASS  p1: the interview asked F6 (one decision), with a guess
+PASS  p1: the dispute cause proposed from the findings' history
+PASS  p1: MIRAI suggests retry, 1 round (every item answered clearly)
+PASS  p1: in-progress again; the park cleared; 1 round granted, its proof your signed move
+p1: park_ruling {"schema_version":6,"seq":51,"ts":"2026-11-29T02:24:01.311Z","type":"park_ruling","by":"human","ticket":"PMT-31","park_seq":47,"move_seq":48,"park_reason":"cap","choice":"retry","rounds":1,"note":"fix F6 as it stands, then review","suggestion":"retry","suggested_rounds":1,"suggestion_taken":true,"dispute_cause":"fix-broke-other","cause_proposed":"fix-broke-other","cause_confirmed":true,"findings":[{"id":"F6","fingerprint":"68a996fd25bb35d90d1463f75e9a4234a60b9531874d1b71f1317d35553a12b9","first_round":3,"ruling":"not-a-decision","lines_changed":true,"test_could_decide":false,"document_at_fault":"none"}],"signature":{"alg":"ed25519","key_id":"k-cc24edc434a4f3dd","ts":"2026-11-29T02:24:01.311Z","sig":"n6FNMm2spDUz5QlMTEvqvKjskWgPnVjQ7o5nAk/q6whRzWq8XRQfMzp1h0C0an3mH4x0EgLuAlH6Evxzh/W1Cg=="}}
+p1: park_question [{"schema_version":6,"seq":49,"ts":"2026-11-29T02:24:01.280Z","type":"park_question","by":"script","ticket":"PMT-31","park_seq":47,"question_id":"Q-1","decision_type":"scope","source":"finding","finding":"F6","fingerprint":"68a996fd25bb35d90d1463f75e9a4234a60b9531874d1b71f1317d35553a12b9","rounds_used":2}]
+p1: park_answer [{"schema_version":6,"seq":50,"ts":"2026-11-29T02:24:01.296Z","type":"park_answer","by":"human","ticket":"PMT-31","park_seq":47,"question_id":"Q-1","answer_type":"not-a-decision","fingerprint":"68a996fd25bb35d90d1463f75e9a4234a60b9531874d1b71f1317d35553a12b9","signed":true}]
+PASS  p1: park_ruling (1): signed; choice retry, 1 round, the note; suggestion retry, taken; park reason cap; park and move seqs
+PASS  p1: the dispute cause (2): accepted with one key (proposed = chosen, confirmed)
+PASS  p1: per open finding: first_round 3, lines_changed, ruling not-a-decision, test_could_decide no, document_at_fault none, its fingerprint
+PASS  p1: park_question (3): F6, its decision type, the rounds used, the park seq; no repeat_of (first time asked)
+PASS  p1: park_answer: not-a-decision, signed by you, the same question
+PASS  p1: no missed_decision given, none logged
+PASS  p1: the granted round: Kai's fix handed over
+PASS  p1: Kai's input held F6
+PASS  p1: Rex passes the fix
+PASS  p1: the proofs recorded at the head
+(p1)
+p1: PASS

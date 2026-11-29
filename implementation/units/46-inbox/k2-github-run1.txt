@@ -1,0 +1,28 @@
+k2: opened https://github.com/jetmirhaxhisefa/mirai-sample-app/pull/23 (feature/PMT-31-renaming-a-team-hides-its-members → mirai-probe/base-370f0d)
+PASS  k2: mirai handover exits OK, pushed
+PASS  k2: the host has the handover commit
+PASS  k2: merged on the host by hand
+PASS  k2: mirai inbox --json exits OK
+k2: inbox FYI [{"kind":"merged-by-hand","item":"PMT-31","text":"merged on the host by hand: done, finished by hand, no MIRAI proofs","by":"MIRAI"}]
+PASS  k2: the inbox shows it merged by hand
+k2: mr_merged [{"schema_version":6,"seq":23,"ts":"2026-11-29T02:31:12.773Z","type":"mr_merged","by":"script","ticket":"PMT-31","target":"integration","by_hand":true,"head":"a5075cb99acc6e5d95ee5504abf1aa1acda77cf2","merge_sha":"b4d68964d8000f20157f61b8b5a56c61d3ed354d"}]
+PASS  k2: one mr_merged, by_hand: true, the host's head and merge commit
+PASS  k2: the ticket is done
+  | PMT-31: Renaming a team hides its members          done · MR https://github.com/jetmirhaxhisefa/mirai-sample-app/pull/23
+  |   branch feature/PMT-31-renaming-a-team-hides-its-members at a5075cb · normal risk
+  |   finished by hand, no MIRAI proofs
+  | 
+  | Plan       round 1, approved by you 2026-11-29 02:30 (k-de8c…)
+  | Build      handed-over 2026-11-29 02:30 · tests: unit pass, feature pass
+  | Review 1   PASS
+  | MR         merged https://github.com/jetmirhaxhisefa/mirai-sample-app/pull/23
+  | Rounds     0 of 2 used · re-plans 0 of 1 · no parks
+  | Usage      9 turns · 0 k tokens · 0 min
+  | Parked     —
+  | Feedback   —
+  | QA         not yet (unit 51)
+PASS  k2: mirai show PMT-31: done, finished by hand
+PASS  k2: nothing more written by show (once merged, recorded once)
+clean-up: the probe MR closed and its branches deleted on the host
+(k2 (github))
+k2: PASS
