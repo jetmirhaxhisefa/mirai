@@ -15,7 +15,7 @@ import { verifyBranchAt } from '../store/branch-record.js';
 import { clearBranch, lookupBranch, registerBranch, ticketBranches } from '../store/branches.js';
 import { changedNames, commitOf, fetchBranch, isAncestor, pushBranch, remotes, workTreeChanges } from '../store/git.js';
 import { runLockHolder } from '../store/global.js';
-import { handoverAt, handoverPath, ownerCommitsAt, ownerCommitsPath, ownerRange, recordText, signHandover, signOwnerCommits } from '../store/handover-record.js';
+import { MAX_ACCEPTED_PROTECTED, REPO_PATH, handoverAt, handoverPath, ownerCommitsAt, ownerCommitsPath, ownerRange, recordText, signHandover, signOwnerCommits } from '../store/handover-record.js';
 import { appendEvent } from '../store/journal.js';
 import { readRunState } from '../store/run.js';
 import { gateCheck } from '../tests/gate.js';
@@ -159,10 +159,27 @@ export function acsOfTicket({ store, trust, config, ticket }) {
   return doc ? ticketAcs({ fm: doc.fm, text: doc.text }) : [];
 }
 
+// Which of your commits change `path` (oldest first): the ids, short. `commits`: ownerCommitsOf's.
+function commitsChanging({ store, commits, path }) {
+  return commits.filter((c) => (changedNames(store.checkout, `${c.sha}^`, c.sha, store.gitEnv) ?? []).includes(path)).map((c) => c.sha.slice(0, 12));
+}
+
+// The paths `--accept-protected` names (repeatable or comma-separated): exact paths, each once.
+export function acceptedPaths(values) {
+  const list = [values ?? []].flat().flatMap((v) => String(v).split(',')).map((x) => x.trim()).filter(Boolean);
+  const bad = list.find((x) => !REPO_PATH.test(x));
+  if (bad !== undefined) throw refuse(`--accept-protected takes paths in the repo, as your commits name them: ${plain(bad).slice(0, 120)} isn't one`, 'accept-protected', null, EXIT.USAGE);
+  if (list.length > MAX_ACCEPTED_PROTECTED) throw refuse(`--accept-protected names more than ${MAX_ACCEPTED_PROTECTED} paths`, 'accept-protected', null, EXIT.USAGE);
+  return [...new Set(list)];
+}
+
 // Handback, step 3: your range through the gate at once (Scope 6): the secret scan, protected paths,
 // the test levels against the baseline. Any of them stops the handback, with nothing written.
-// Returns { tests } (testsAfter's result).
-export async function gateOwnerRange({ cwd, env, store, trust, keys, handover, head, base, testRun = runTest, onCheck = null }) {
+// A protected path your commits change stops it too, naming the commits, unless you let that path
+// through by name (`acceptProtected`, `--accept-protected`; K-1): only the paths named pass, and a
+// named path your commits don't change as a protected path is refused (nothing is accepted that
+// you didn't see). Returns { tests (testsAfter's result), accepted: [{ path, class, commits }] }.
+export async function gateOwnerRange({ cwd, env, store, trust, keys, handover, head, base, commits = [], acceptProtected = [], testRun = runTest, onCheck = null }) {
   const config = trustedConfig(trust);
   const registry = trustedRegistry(trust);
   const patterns = Object.values(registry.secrets ?? {}).flatMap((d) => d.patterns.map((p) => ({ name: p.name, regex: p.regex })));
@@ -175,22 +192,33 @@ export async function gateOwnerRange({ cwd, env, store, trust, keys, handover, h
   const rules = protectionRules(registry, config);
   const change = changeOf({ root: store.checkout, env: store.gitEnv, base: handover.sha, head, rules });
   const paths = classify({ change, rules, declared: [], actor: null });
-  if (paths.touched.length) {
-    throw refuse(`your commits change protected paths (${paths.touched.slice(0, 10).map((t) => t.path).join(', ')}): MIRAI's gate would park the ticket for scope`, 'scope', 'take those changes out of your commits, or finish the ticket by hand and merge it on the host');
+  const named = new Set(acceptProtected);
+  const left = paths.touched.filter((t) => !named.has(t.path));
+  if (left.length) {
+    const listed = left.slice(0, 10).map((t) => {
+      const by = commitsChanging({ store, commits, path: t.path });
+      return `${plain(t.path)}${t.class === 'auto-run' ? ' (runs by itself)' : ''}${by.length ? ` in ${by.join(', ')}` : ''}`;
+    });
+    throw refuse(`your commits change protected paths (${listed.join('; ')}${left.length > 10 ? `; and ${left.length - 10} more` : ''}): MIRAI's gate would park the ticket for scope`, 'scope', `take those changes out of your commits, or sign them as yours by name: --accept-protected ${left.slice(0, 3).map((t) => t.path).join(',')}${left.length > 3 ? ',…' : ''}; or finish the ticket by hand and merge it on the host`);
   }
+  const touched = new Set(paths.touched.map((t) => t.path));
+  const extra = acceptProtected.filter((p) => !touched.has(p));
+  if (extra.length) throw refuse(`--accept-protected names ${extra.length === 1 ? 'a path' : 'paths'} your commits don't change as protected paths (${extra.slice(0, 10).map((p) => plain(p)).join(', ')}): nothing is accepted that the gate didn't find`, 'accept-not-protected', 'name only the protected paths the refusal listed', EXIT.USAGE);
+  const accepted = paths.touched.map((t) => ({ path: t.path, class: t.class, commits: commitsChanging({ store, commits, path: t.path }) }));
   const tests = await testsAfter({ cwd, env, store, trust, config, keys, base, run: testRun, onCheck });
   if (tests.verdict !== 'pass') {
     const why = tests.verdict === 'fail' ? tests.runs.filter((x) => x.verdict === 'fail').map((x) => `${x.name}: ${x.why ?? 'new failures'}`).join('; ') : (tests.why ?? tests.runs.filter((x) => x.verdict === 'unknown').map((x) => `${x.name}: ${x.why}`).join('; '));
     throw refuse(`the tests at your head aren't green against the baseline (${tests.verdict}): ${plain(String(why)).slice(0, 500)}`, `tests-${tests.verdict}`, 'fix them on the branch, commit, and run it again');
   }
-  return { tests };
+  return { tests, accepted };
 }
 
 // Handback, step 4: the signed owner-commits record, committed by MIRAI, the branch registered
 // again. Returns ownerCommitsAt's result.
-export function writeOwnerCommits({ store, env, config, keys, ticket, branch, handover, head, commits, mode, signer, creationSha, baseSha, now = () => new Date() }) {
-  const record = signOwnerCommits({ ticket, branch, atSha: handover.record.at_sha, handoverSha: handover.sha, headSha: head, commits, mode, signer, repoId: store.repoId, now });
-  commitRecord({ store, env, config, ticket, path: ownerCommitsPath(ticket), record, what: 'your commits, taken back', body: `Your ${commits.length} commit(s) since the handover, signed as yours (${handover.sha.slice(0, 12)}..${head.slice(0, 12)}); MIRAI's rules apply again after this commit (D-50).` });
+// `acceptedProtected`: the protected paths you let through (K-1), signed in the record.
+export function writeOwnerCommits({ store, env, config, keys, ticket, branch, handover, head, commits, mode, signer, creationSha, baseSha, acceptedProtected = [], now = () => new Date() }) {
+  const record = signOwnerCommits({ ticket, branch, atSha: handover.record.at_sha, handoverSha: handover.sha, headSha: head, commits, mode, signer, repoId: store.repoId, acceptedProtected, now });
+  commitRecord({ store, env, config, ticket, path: ownerCommitsPath(ticket), record, what: 'your commits, taken back', body: `Your ${commits.length} commit(s) since the handover, signed as yours (${handover.sha.slice(0, 12)}..${head.slice(0, 12)}); MIRAI's rules apply again after this commit (D-50).${acceptedProtected.length ? ` The protected paths you signed as yours: ${acceptedProtected.join(', ')}.` : ''}` });
   const tip = commitOf(store.checkout, 'HEAD', store.gitEnv);
   const hand = handoverAt({ root: store.checkout, env: store.gitEnv, ticket, head: tip, keys, repoId: store.repoId, branch });
   const own = ownerCommitsAt({ root: store.checkout, env: store.gitEnv, ticket, head: tip, keys, repoId: store.repoId, handover: hand, branch });

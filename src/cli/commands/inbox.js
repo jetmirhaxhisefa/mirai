@@ -26,7 +26,7 @@ export default {
     json: { type: 'boolean', description: 'the list as JSON (no decisions)' },
   },
   async run(args, io) {
-    const box = await collectInbox({ cwd: io.cwd, env: io.env, ...(io.redTeamStatus ? { redTeam: io.redTeamStatus } : {}) });
+    const box = await collectInbox({ cwd: io.cwd, env: io.env, ...(io.redTeamStatus ? { redTeam: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
     if (args.values.json) {
       io.stdout.write(`${escapeInvisible(JSON.stringify({ needs: box.needs.map(withCommand), fyi: box.fyi }, null, 2))}\n`);
       return EXIT.OK;

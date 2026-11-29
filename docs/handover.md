@@ -25,13 +25,21 @@ mirai handover PMT-31
   trailer, and the pre-push hook checks only the secret scan beyond `at_sha` (docs/pre-push.md).
   Merge commits are fine. Don't rebase it: the handover record counts only on the commit MIRAI
   made it on, right after `at_sha`, so a rebased branch is refused (`bad-record`).
-- **Finishing it on the host:** merge the branch there. `mirai status` shows the ticket `done`,
-  "finished by hand, no MIRAI proofs": nothing past `at_sha` was reviewed by MIRAI.
+- **Finishing it on the host:** merge the branch there. MIRAI sees that merge the next time you
+  run `mirai inbox` or `mirai show <ticket>`: each asks the host about every taken-over ticket's
+  MR (by its branch), and when the host says it's merged into the integration branch, MIRAI
+  records it in the journal as its own line (`mr_merged` with `by_hand: true`: what the host said,
+  not a decision of yours). From then on `mirai status` shows the ticket `done`, "finished by hand,
+  no MIRAI proofs": nothing past `at_sha` was reviewed by MIRAI. `mirai status` itself never asks
+  the host (it stays offline), so it shows `done` only after an inbox or a show saw the merge. A
+  host that can't be asked (no login, a network error) is a note in the inbox's FYI or on the
+  show page, never a failure; an MR merged into another branch is a note too, and isn't recorded.
+  For GitLab, MIRAI uses its own glab configuration (`GLAB_CONFIG_DIR`), as `mirai ship` does.
 
 `taken-over` isn't the same as a build's `handed-over` outcome (the developer handing a green step
 to MIRAI's checks).
 
-## `mirai handback <ticket> --kai | --rex-only`
+## `mirai handback <ticket> --kai | --rex-only [--accept-protected <path>]`
 
 You give the ticket back, in one of two modes:
 
@@ -52,10 +60,18 @@ What happens, in order:
    levels against the baseline. A secret, a protected path (`gate.code_paths`' and the registry's
    protected paths: a change there would park the ticket for `scope`), or a test that isn't green
    stops the handback, with nothing written; the ticket stays `taken-over`.
+   **A protected path you meant to change** (`mirai handback PMT-31 --rex-only --accept-protected
+   CLAUDE.md`): the refusal names each protected path with the commits that change it. To let it
+   through, name it: `--accept-protected <path>` (repeat it, or comma-separate: `--accept-protected
+   CLAUDE.md,.github/workflows/ci.yml`). Only the paths you name pass; any other protected path
+   still refuses, and a path you name that your commits don't change as a protected path is
+   refused too. The accepted paths are listed before you type the key, then signed in
+   `owner-commits.json` (`accepted_protected`) and in the journal line. Nothing is accepted
+   silently: without the flag, a protected path always stops the handback.
 4. You type the ticket key. MIRAI commits a signed `.mirai/records/<ticket>/owner-commits.json`:
    your range (`handover commit..your head`), each commit's id, the mode, your key. The branch is
    registered again. The journal gets a signed `ticket_handed_back` line (the mode, your range,
-   the ACs you ticked, your note).
+   the ACs you ticked, your note, and the protected paths you accepted, `accepted_protected`).
 
 From then on the branch is MIRAI's again: **commits after the owner-commits record need the
 trailer**; your signed range doesn't. The proofs, the MR and the merge work as for any ticket.

@@ -2,7 +2,7 @@ import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
 import { checkTicketArg, confirmByTyping, ticketNow } from '../human-move.js';
 import { createPrompter, requireTty } from '../tty.js';
-import { acsOfTicket, fetchOwnerBranch, gateOwnerRange, lastHandover, markForReview, onTicketBranch, ownerCommitsOf, writeOwnerCommits } from '../../handover/handover.js';
+import { acceptedPaths, acsOfTicket, fetchOwnerBranch, gateOwnerRange, lastHandover, markForReview, onTicketBranch, ownerCommitsOf, writeOwnerCommits } from '../../handover/handover.js';
 import { agentNamer } from '../../agent/names.js';
 import { branchKeys } from '../../sign/keys.js';
 import { decisionSigner } from '../../sign/signer.js';
@@ -20,7 +20,10 @@ import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 //   2. `--kai`: you tick the ticket's ACs you finished (numbers), and an optional note;
 //      `--rex-only`: no ticking;
 //   3. your range goes through the gate at once: the secret scan, protected paths, the test levels
-//      against the baseline; any of them stops it, with nothing written;
+//      against the baseline; any of them stops it, with nothing written. A protected path stops it
+//      too (the commits and paths named) unless you sign it as yours by name, `--accept-protected
+//      <path>` (K-1): only the paths named pass; they are shown before you type the key, and kept
+//      in the record and the journal line (`accepted_protected`);
 //   4. the ticket's key typed back: a signed `.mirai/records/<ticket>/owner-commits.json` (your
 //      range, its commit ids, your key), committed by MIRAI; the branch is registered again. From
 //      here on, commits after that record need the trailer again; your signed range doesn't;
@@ -32,11 +35,12 @@ import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 export default {
   name: 'handback',
   summary: 'Take back a ticket you were handed over: --kai (the developer does the rest) or --rex-only',
-  usage: 'mirai handback <ticket> --kai | --rex-only',
+  usage: 'mirai handback <ticket> --kai | --rex-only [--accept-protected <path>[,<path>…]]',
   positionals: { min: 1, max: 1 },
   options: {
     kai: { type: 'boolean', description: 'you did part of it: the developer does the rest, the reviewer reviews the whole branch' },
     'rex-only': { type: 'boolean', description: 'you did all of it: the reviewer reviews it; then the proofs and mirai merge' },
+    'accept-protected': { type: 'string', multiple: true, description: 'a protected path your commits change that you sign as yours (repeatable or comma-separated); every other protected path still refuses' },
   },
   async run(args, io) {
     const [ticket] = args.positionals;
@@ -45,6 +49,7 @@ export default {
     const rexOnly = args.values['rex-only'] === true;
     if (kai === rexOnly) throw new UsageError('say how it comes back: --kai (the developer does the rest) or --rex-only (the reviewer only)');
     const mode = kai ? 'kai' : 'rex-only';
+    const acceptProtected = acceptedPaths(args.values['accept-protected']);
     requireTty(io, 'mirai handback');
     const who = agentNamer();
     const store = openStore({ cwd: io.cwd, env: io.env });
@@ -79,19 +84,24 @@ export default {
       const note = await prompter.ask(`note (one line, optional${kai ? `; ${who('mirai-developer')} reads it` : ''}): `);
       if (note.length > 500) throw new UsageError('the note is one line of at most 500 characters; nothing was written');
       io.stdout.write('the gate on your commits: the secret scan, protected paths, the tests against the baseline …\n');
-      await gateOwnerRange({
-        cwd: io.cwd, env: io.env, store, trust, keys, handover: hand, head: on.head, base: on.record.base_sha, ...(io.testRun ? { testRun: io.testRun } : {}),
+      const { accepted } = await gateOwnerRange({
+        cwd: io.cwd, env: io.env, store, trust, keys, handover: hand, head: on.head, base: on.record.base_sha, commits, acceptProtected, ...(io.testRun ? { testRun: io.testRun } : {}),
         onCheck: (c) => {
           if (c?.state && c.state !== 'running') io.stdout.write(`  ${plain(c.name)}: ${plain(String(c.state))}\n`);
         },
       });
       const to = kai ? 'in-progress' : 'in-review';
+      const acceptedNames = accepted.map((a) => a.path);
+      if (accepted.length) {
+        io.stdout.write(`protected paths you sign as yours (--accept-protected): MIRAI's gate doesn't park the ticket for them\n`);
+        for (const a of accepted) io.stdout.write(`  ${plain(a.path)}${a.class === 'auto-run' ? ' (runs by itself)' : ''}${a.commits.length ? ` in ${a.commits.join(', ')}` : ''}\n`);
+      }
       io.stdout.write(`then: your ${commits.length} commit(s) signed as yours; ${ticket} is ${to}, for ${kai ? `${who('mirai-developer')} (mirai build ${ticket})${acs.length ? `, with ${acs.join(', ')} done by you` : ''}` : `${who('mirai-reviewer')} (mirai review ${ticket})`}\n`);
       const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
-      const own = writeOwnerCommits({ store, env: io.env, config, keys, ticket, branch, handover: hand, head: on.head, commits: commits.map((c) => c.sha), mode, signer, creationSha: on.creationSha, baseSha: on.record.base_sha });
+      const own = writeOwnerCommits({ store, env: io.env, config, keys, ticket, branch, handover: hand, head: on.head, commits: commits.map((c) => c.sha), mode, signer, creationSha: on.creationSha, baseSha: on.record.base_sha, acceptedProtected: acceptedNames });
       if (!kai) markForReview({ store, ticket, branch, commit: own.sha, baseSha: on.record.base_sha, creationSha: on.creationSha });
       const seq = signHumanMove(store, signer, { ticket, state: to, ...(note ? { note } : {}), ...(current.status?.replans !== undefined ? { replans: current.status.replans } : {}) }, { expectSeq: current.seq, move: { choice: mode } });
-      appendEvent(store, { type: 'ticket_handed_back', by: 'human', ticket, branch, mode, handover_sha: hand.sha, head_sha: on.head, record_sha: own.sha, commits: commits.length, acs, ...(note ? { note } : {}), record_hash: own.hash }, { signer });
+      appendEvent(store, { type: 'ticket_handed_back', by: 'human', ticket, branch, mode, handover_sha: hand.sha, head_sha: on.head, record_sha: own.sha, commits: commits.length, acs, ...(note ? { note } : {}), ...(acceptedNames.length ? { accepted_protected: acceptedNames } : {}), record_hash: own.hash }, { signer });
       io.stdout.write(`taken back: ${ticket} is ${to} (signed with ${signer.keyId}, seq ${seq}); your range ${hand.sha.slice(0, 12)}..${on.head.slice(0, 12)} is signed in ${own.sha.slice(0, 12)}\nnext: ${kai ? `mirai build ${ticket}` : `mirai review ${ticket}`}\n`);
       return EXIT.OK;
     } finally {

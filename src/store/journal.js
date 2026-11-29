@@ -52,11 +52,15 @@ export const EVENT_TYPES = Object.freeze({
   // A merge into feature/<epic> names the epic, so `done` can be derived once the epic merges.
   // Unit 29a: the MR's final head and the commit the host merged it as (merge or squash), when
   // the host names them, so M1 can compare the code you merged with MIRAI's last push.
+  // Unit 46 (K-2): `by_hand`: a taken-over ticket's MR you merged yourself on the host, seen by
+  // `mirai inbox` or `mirai show` asking the host; still MIRAI's line (what the host said), never
+  // yours. The ticket derives `done`, "finished by hand, no MIRAI proofs".
   mr_merged: {
     privileged: true,
-    fields: { ticket: f.ticket, target: f.target, epic: f.ticket, head: f.sha, merge_sha: f.sha },
+    fields: { ticket: f.ticket, target: f.target, epic: f.ticket, head: f.sha, merge_sha: f.sha, by_hand: { type: 'boolean' } },
     required: ['ticket', 'target'],
     check(e, report) {
+      if (e.by_hand === false) report('by_hand', 'by_hand is true when given');
       if (e.target === 'epic' && e.epic === undefined) report('epic', 'a merge into an epic branch needs epic');
       if (e.target !== 'epic' && e.epic !== undefined) report('epic', 'epic is only for a merge into an epic branch');
     },
@@ -610,7 +614,9 @@ export const EVENT_TYPES = Object.freeze({
   // commit MIRAI's rules stop at (`at_sha`), the handover commit, and the hash of the signed
   // handover.json. `ticket_handed_back`: `mirai handback`: the mode, your range (`handover_sha..
   // head_sha`, `commits` of them), the owner-commits record's commit and hash, the ACs you ticked
-  // (`--kai`) and your note. Both signed: they are your moves.
+  // (`--kai`) and your note, and (K-1) the protected paths your commits change that you signed as
+  // yours by name (`accepted_protected`, `--accept-protected`; never there otherwise). Both
+  // signed: they are your moves.
   ticket_handed_over: {
     privileged: true,
     human: true,
@@ -630,11 +636,16 @@ export const EVENT_TYPES = Object.freeze({
       commits: { type: 'integer', min: 0 },
       acs: { type: 'array', items: { type: 'string', pattern: /^AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\.[0-9]+$/, patternHint: 'an AC id' } },
       note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+      accepted_protected: { type: 'array', items: { type: 'string', pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,512}$/, patternHint: 'a path in the repo' } },
       record_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
     },
     required: ['ticket', 'branch', 'mode', 'handover_sha', 'head_sha', 'record_sha', 'commits', 'acs', 'record_hash'],
     check(e, report) {
       if (e.mode === 'rex-only' && e.acs?.length) report('acs', 'ticked ACs go with --kai only');
+      if (e.accepted_protected !== undefined) {
+        if (!e.accepted_protected.length || e.accepted_protected.length > 100) report('accepted_protected', '1 to 100 paths, when given');
+        if (new Set(e.accepted_protected).size !== e.accepted_protected.length) report('accepted_protected', 'each path once');
+      }
     },
   },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },

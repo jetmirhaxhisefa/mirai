@@ -28,6 +28,9 @@ export const HANDBACK_MODES = Object.freeze(['kai', 'rex-only']);
 export const MAX_OWNER_COMMITS = 500;
 const MAX_BYTES = 256 * 1024;
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+// A path in the repo, as the journal's `files` take it: relative, no `..`, one line.
+export const REPO_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,512}$/;
+export const MAX_ACCEPTED_PROTECTED = 100;
 
 export const recordText = (record) => `${JSON.stringify(record, null, 2)}\n`;
 export const recordHash = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
@@ -37,9 +40,11 @@ export function signHandover({ ticket, branch, atSha, signer, repoId, now = () =
   return signObject(record, signer, { context: handoverContext(repoId), now });
 }
 
-// `commits`: your commits, oldest first.
-export function signOwnerCommits({ ticket, branch, atSha, handoverSha, headSha, commits, mode, signer, repoId, now = () => new Date() }) {
-  const record = { schema: OWNER_COMMITS_SCHEMA, ticket, branch, mode, at_sha: atSha, handover_sha: handoverSha, head_sha: headSha, commits: [...commits], taken_back_at: now().toISOString() };
+// `commits`: your commits, oldest first. `acceptedProtected`: the protected paths your commits
+// change that you let through by name (`--accept-protected`, K-1); in the record only when there
+// are some, so a record without them reads as before.
+export function signOwnerCommits({ ticket, branch, atSha, handoverSha, headSha, commits, mode, signer, repoId, acceptedProtected = [], now = () => new Date() }) {
+  const record = { schema: OWNER_COMMITS_SCHEMA, ticket, branch, mode, at_sha: atSha, handover_sha: handoverSha, head_sha: headSha, commits: [...commits], ...(acceptedProtected.length ? { accepted_protected: [...acceptedProtected] } : {}), taken_back_at: now().toISOString() };
   return signObject(record, signer, { context: ownerCommitsContext(repoId), now });
 }
 
@@ -71,9 +76,12 @@ export function verifyOwnerCommitsRecord(bytes, { keys, repoId }) {
   if (typeof r.ticket !== 'string' || !TICKET_ID.test(r.ticket) || typeof r.branch !== 'string' || !HANDBACK_MODES.includes(r.mode)) return { ok: false, reason: 'the owner-commits record misses its ticket, branch or mode' };
   if (![r.at_sha, r.handover_sha, r.head_sha].every((x) => typeof x === 'string' && SHA.test(x))) return { ok: false, reason: 'the owner-commits record misses a commit id' };
   if (!Array.isArray(r.commits) || r.commits.length > MAX_OWNER_COMMITS || !r.commits.every((x) => typeof x === 'string' && SHA.test(x)) || new Set(r.commits).size !== r.commits.length) return { ok: false, reason: 'the owner-commits record\'s commit list isn\'t a list of commit ids' };
+  if (r.accepted_protected !== undefined && !acceptedList(r.accepted_protected)) return { ok: false, reason: 'the owner-commits record\'s accepted protected paths aren\'t a list of paths' };
   const v = verifySigned(r, keys, { context: ownerCommitsContext(repoId), decision: true });
   return v.ok ? { ok: true, record: r, keyId: v.keyId } : { ok: false, reason: v.reason };
 }
+
+const acceptedList = (v) => Array.isArray(v) && v.length > 0 && v.length <= MAX_ACCEPTED_PROTECTED && v.every((x) => typeof x === 'string' && REPO_PATH.test(x)) && new Set(v).size === v.length;
 
 // The commit that added `path` right after `parent` on `head`'s first-parent line, checked: its
 // parent is `parent`, it changes `path` only, and the file at `head` is the one it added.

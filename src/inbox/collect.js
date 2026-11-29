@@ -4,12 +4,13 @@ import { dirname, join } from 'node:path';
 import { BASELINE_FOLDER, readBaseline } from '../baseline/store.js';
 import { StatusError, StoreError } from '../cli/errors.js';
 import { planApproval, readPlan } from '../agent/plan.js';
+import { seeHandMerges } from '../handover/host-merge.js';
 import { waitingInvestigations } from '../investigate/summary.js';
 import { waitingLine } from '../nora/state.js';
 import { redTeamStatus } from '../redteam/run.js';
 import { branchKeys } from '../sign/keys.js';
 import { wordsFor } from '../ship/words.js';
-import { deriveTicketState } from '../status/derive.js';
+import { BY_HAND, deriveTicketState } from '../status/derive.js';
 import { plain } from '../status/text.js';
 import { docsStoreFor } from '../store/connectors/index.js';
 import { documentRows } from '../store/connectors/state.js';
@@ -29,11 +30,15 @@ import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../
 //   the agents' and your sessions' notes (shown as theirs, never yours).
 // Every text read from a file or the journal is shown, not acted on (`plain`). Cleanup due comes
 // with `mirai clean` (unit 69).
+// K-2 (Jet 2026-11-29): before anything, the host is asked about each taken-over ticket's MR: one
+// you merged there by hand is recorded (`mr_merged`, `by_hand`) and shows `done`; a host that
+// can't be asked is an FYI note, never a failure. `hostOf` (tests): a stand-in host.
 const FYI_MAX = 20;
 const TICKET_DOC_TYPES = new Set(['story', 'bug', 'task', 'investigation', 'spike', 'technical']);
 
-export async function collectInbox({ cwd, env, redTeam = redTeamStatus }) {
+export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf = null }) {
   const store = openStore({ cwd, env });
+  const seen = seeHandMerges({ cwd, env, store, hostOf });
   const { events } = readJournal(store);
   const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
   const words = wordsFor({ remoteUrl: remotes(store.checkout, store.gitEnv).get('origin') ?? null });
@@ -70,6 +75,8 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus }) {
   if (red?.state !== 'green') needs.push({ kind: 'redteam', item: 'red team', text: `${plain(red?.state ?? 'unknown')}${red?.why ? `: ${plain(red.why)}` : ''}; agents can't start until it's green`, argv: ['redteam', 'status'] });
 
   const fyi = [];
+  for (const t of seen.recorded) fyi.push({ kind: 'merged-by-hand', item: t, text: `merged on the host by hand: done, ${BY_HAND}`, by: 'MIRAI' });
+  for (const n of seen.notes) fyi.push({ kind: 'host', item: n.ticket, text: n.text, by: 'MIRAI' });
   for (const e of events.filter((x) => x.type === 'template_gap').slice(-FYI_MAX)) fyi.push({ kind: 'template-gap', item: plain(e.template), text: `${plain(e.section)}: ${plain(e.message)}`, by: byOf(e) });
   fyi.push(...knownFailures(store, keys));
   for (const e of events.filter((x) => x.type === 'note' && (x.by === 'agent' || x.by === 'session')).slice(-FYI_MAX)) fyi.push({ kind: 'note', item: plain(e.ticket ?? e.item ?? '—'), text: plain(e.message), by: byOf(e) });

@@ -11,6 +11,7 @@ import { reviewPrompt, runReview } from '../../src/agent/review.js';
 import { setUpHooks } from '../../src/cli/commands/init.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { main } from '../../src/cli/main.js';
+import { acceptedPaths } from '../../src/handover/handover.js';
 import { ownerWorkInputs } from '../../src/handover/inputs.js';
 import { PACKAGE_ROOT } from '../../src/install/parts.js';
 import { prePushCheck } from '../../src/hooks/pre-push.js';
@@ -21,7 +22,7 @@ import { move } from '../../src/status/move.js';
 import { lookupBranch } from '../../src/store/branches.js';
 import { handoverAt, handoverPath, ownerCommitsAt, ownerCommitsPath } from '../../src/store/handover-record.js';
 import { openStore } from '../../src/store/home.js';
-import { readJournal } from '../../src/store/journal.js';
+import { checkEvent, readJournal } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { claudeWith, done, passed, passing, watch } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
@@ -261,7 +262,7 @@ launchTest('46 T6: handback --kai: the ticked ACs in the developer\'s input and 
   await stopped(/a secret \(aws-access-key\) in keys\.txt/);
   // A protected path.
   f.commit('CLAUDE.md', '# rules\n', 'instructions');
-  await stopped(/protected paths \(CLAUDE\.md\)/);
+  await stopped(/protected paths \(CLAUDE\.md in [0-9a-f]{12}\)/);
   // A failing test against the baseline.
   f.commit('app/Team.php', `${readFileSync(join(f.root, 'app/Team.php'), 'utf8')}// broken\n`, 'breaks a test');
   await stopped(/tests at your head aren't green/, { testRun: failing });
@@ -292,4 +293,71 @@ launchTest('46 T6: handback --kai: the ticked ACs in the developer\'s input and 
   const kai = claudeWith([done], ['printf "// the redirect\\n" >> app/Team.php']);
   const b = await runBuild({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), launchOptions: watch(kai), testRun: passing });
   assert.equal(b.outcome, 'handed-over', b.why);
+});
+
+// K-1 (Jet 2026-11-29, "C"): a protected path in your commits still refuses, naming the commits
+// and the paths, unless you sign that path as yours by name; only the named paths pass, and they
+// are kept in the signed record and the journal line. Never accepted silently.
+launchTest('46 K-1: handback --accept-protected: the refusal names commits and paths; only the named paths pass; kept in the record and the journal', async () => {
+  const f = await setUp();
+  let r = await f.cmd(['handover', 'PMT-31'], ['', 'PMT-31']);
+  assert.equal(r.code, EXIT.OK, `${r.out}${r.err}`);
+  const handSha = f.git('rev-parse', 'HEAD');
+  const c1 = f.commit('CLAUDE.md', '# rules\n', 'instructions');
+  const c2 = f.commit('AGENTS.md', '# agents\n', 'agents');
+  const notWritten = () => {
+    assert.equal(f.state(), 'taken-over');
+    assert.equal(existsSync(join(f.root, ownerCommitsPath('PMT-31'))), false, 'nothing written');
+    assert.equal(f.git('rev-parse', 'HEAD'), c2);
+  };
+  // No flag: refused, each path with the commit that changes it, and the flag in the hint.
+  r = await f.cmd(['handback', 'PMT-31', '--rex-only'], ['', 'PMT-31']);
+  assert.equal(r.code, EXIT.BLOCKED, `${r.out}${r.err}`);
+  assert.match(r.err, new RegExp(`protected paths \\(AGENTS\\.md in ${c2.slice(0, 12)}; CLAUDE\\.md in ${c1.slice(0, 12)}\\)`));
+  assert.match(r.err, /--accept-protected AGENTS\.md,CLAUDE\.md/);
+  notWritten();
+  // One of the two named: the other still refuses.
+  r = await f.cmd(['handback', 'PMT-31', '--rex-only', '--accept-protected', 'CLAUDE.md'], ['', 'PMT-31']);
+  assert.equal(r.code, EXIT.BLOCKED, `${r.out}${r.err}`);
+  assert.match(r.err, new RegExp(`protected paths \\(AGENTS\\.md in ${c2.slice(0, 12)}\\)`));
+  assert.doesNotMatch(r.err, /CLAUDE\.md in/);
+  notWritten();
+  // A path your commits don't change as a protected path: refused, nothing accepted.
+  r = await f.cmd(['handback', 'PMT-31', '--rex-only', '--accept-protected', 'CLAUDE.md,AGENTS.md,app/Team.php'], ['', 'PMT-31']);
+  assert.equal(r.code, EXIT.USAGE, `${r.out}${r.err}`);
+  assert.match(r.err, /names a path your commits don't change as protected paths \(app\/Team\.php\)/);
+  notWritten();
+  // Not a path in the repo: refused before anything.
+  r = await f.cmd(['handback', 'PMT-31', '--rex-only', '--accept-protected', '../etc/passwd'], ['', 'PMT-31']);
+  assert.equal(r.code, EXIT.USAGE, `${r.out}${r.err}`);
+  notWritten();
+  // Both named (repeated and comma-separated alike): shown before the key, signed, kept.
+  r = await f.cmd(['handback', 'PMT-31', '--rex-only', '--accept-protected', 'CLAUDE.md', '--accept-protected', 'AGENTS.md,CLAUDE.md'], ['', 'PMT-31']);
+  assert.equal(r.code, EXIT.OK, `${r.out}${r.err}`);
+  assert.match(r.out, /protected paths you sign as yours \(--accept-protected\)/);
+  assert.match(r.out, new RegExp(` {2}AGENTS\\.md in ${c2.slice(0, 12)}\\n {2}CLAUDE\\.md in ${c1.slice(0, 12)}\\n`));
+  assert.ok(r.out.indexOf('protected paths you sign as yours') < r.out.indexOf('taken back:'));
+  const store = f.store;
+  const hand = handoverAt({ root: store.checkout, env: store.gitEnv, ticket: 'PMT-31', head: 'HEAD', keys: keysOf(store), repoId: store.repoId });
+  const own = ownerCommitsAt({ root: store.checkout, env: store.gitEnv, ticket: 'PMT-31', head: 'HEAD', keys: keysOf(store), repoId: store.repoId, handover: hand });
+  assert.equal(own.ok, true, own.reason);
+  assert.deepEqual(own.record.accepted_protected, ['AGENTS.md', 'CLAUDE.md']);
+  assert.equal(own.record.handover_sha, handSha);
+  const line = f.events().filter((e) => e.type === 'ticket_handed_back').at(-1);
+  assert.deepEqual(line.accepted_protected, ['AGENTS.md', 'CLAUDE.md']);
+  assert.ok(line.signature);
+  assert.equal(f.state(), 'in-review');
+});
+
+test('46 K-1: accepted_protected in the record and the journal line: a list of paths, each once, or absent', () => {
+  const base = { type: 'ticket_handed_back', by: 'human', ticket: 'T-1', branch: 'mirai/T-1', mode: 'rex-only', handover_sha: 'a'.repeat(40), head_sha: 'b'.repeat(40), record_sha: 'c'.repeat(40), commits: 1, acs: [], record_hash: `sha256:${'d'.repeat(64)}` };
+  assert.doesNotThrow(() => checkEvent(base));
+  assert.doesNotThrow(() => checkEvent({ ...base, accepted_protected: ['CLAUDE.md', '.github/workflows/ci.yml'] }));
+  assert.throws(() => checkEvent({ ...base, accepted_protected: [] }), /1 to 100 paths/);
+  assert.throws(() => checkEvent({ ...base, accepted_protected: ['CLAUDE.md', 'CLAUDE.md'] }), /each path once/);
+  assert.throws(() => checkEvent({ ...base, accepted_protected: ['../x'] }), /accepted_protected/);
+  assert.throws(() => checkEvent({ ...base, accepted_protected: ['/etc/x'] }), /accepted_protected/);
+  assert.equal(acceptedPaths(undefined).length, 0);
+  assert.deepEqual(acceptedPaths(['a.md,b.md', ' a.md ', 'c/d.yml']), ['a.md', 'b.md', 'c/d.yml']);
+  assert.throws(() => acceptedPaths(['a/../../b']), /paths in the repo/);
 });
