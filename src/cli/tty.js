@@ -70,10 +70,10 @@ function fromSession(io, command) {
 // Unit 46: a command the inbox opens shares the inbox's prompter (`io.prompter`): two line
 // readers on one input would each buffer lines the other needs. Its close is the inbox's to make.
 export function createPrompter(io) {
-  if (io.prompter) return { ask: io.prompter.ask, askHidden: io.prompter.askHidden, close() {} };
+  if (io.prompter) return { ask: io.prompter.ask, askHidden: io.prompter.askHidden, key: io.prompter.key ?? ((q, k, o) => readKey(io, q, k, { ...o, ask: io.prompter.ask })), close() {} };
   const rl = createInterface({ input: io.stdin, crlfDelay: Infinity, terminal: false });
   const lines = rl[Symbol.asyncIterator]();
-  return {
+  const self = {
     async ask(question) {
       io.stdout.write(question);
       const { value, done } = await lines.next();
@@ -107,10 +107,67 @@ export function createPrompter(io) {
       if (line.length > ANSWER_MAX) throw new MiraiError(`the answer is longer than ${ANSWER_MAX} characters; nothing was written`, EXIT.USAGE);
       return line;
     },
+    // Unit 48: one key (see readKey).
+    key(question, keys, options) {
+      return readKey(io, question, keys, { ...options, ask: (q) => self.ask(q) });
+    },
     close() {
       rl.close();
     },
   };
+  return self;
+}
+
+// Unit 48: one key, without Enter. In a real terminal (stdin has raw mode) the key is read raw and
+// echoed; any line reader on stdin (the prompter's readline) is set aside for that key and given
+// back after, with anything typed past the key. Elsewhere (piped input, a test's stream) it's one
+// line per key, its first character. `keys`: the keys accepted, lower case; another is ignored.
+// `onKey(key)` is called for every key pressed, accepted or not (the review timer counts them).
+// Ctrl-C or Ctrl-D stops. Returns the key.
+export async function readKey(io, question, keys, { onKey, ask } = {}) {
+  const { stdin } = io;
+  if (typeof stdin?.setRawMode !== 'function' || stdin.isTTY !== true) {
+    for (;;) {
+      const a = await ask(question);
+      const k = a.slice(0, 1).toLowerCase();
+      onKey?.(k);
+      if (keys.includes(k)) return k;
+    }
+  }
+  io.stdout.write(question);
+  return await new Promise((resolve, reject) => {
+    const others = stdin.listeners('data');
+    for (const l of others) stdin.removeListener('data', l);
+    const paused = stdin.isPaused();
+    stdin.setRawMode(true);
+    const finish = (err, k, rest) => {
+      stdin.removeListener('data', onData);
+      stdin.removeListener('end', onEnd);
+      stdin.setRawMode(false);
+      if (rest) stdin.unshift(Buffer.from(rest, 'utf8'));
+      for (const l of others) stdin.on('data', l);
+      if (paused) stdin.pause();
+      io.stdout.write(`${k ?? ''}\n`);
+      if (err) reject(err);
+      else resolve(k);
+    };
+    const onData = (chunk) => {
+      const text = String(chunk);
+      let at = 0;
+      for (const ch of text) {
+        at += ch.length;
+        if (ch === '\u0003' || ch === '\u0004') return finish(new MiraiError('stopped', EXIT.INTERRUPTED));
+        const k = ch.toLowerCase();
+        onKey?.(k);
+        if (keys.includes(k)) return finish(null, k, text.slice(at));
+      }
+      return undefined;
+    };
+    const onEnd = () => finish(new MiraiError('no answer (the input closed)', EXIT.INTERRUPTED));
+    stdin.on('data', onData);
+    stdin.on('end', onEnd);
+    stdin.resume();
+  });
 }
 
 // Reads one secret line without echoing it (unit 13a: the login token). On a real terminal the
