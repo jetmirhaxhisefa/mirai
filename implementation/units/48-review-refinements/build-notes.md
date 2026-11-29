@@ -90,3 +90,9 @@
 4. **`review.idle_minutes` per project only.** Allow it in your personal file too?
 5. **P4** needs 46's whole send back (Kai's round, Rex again, the MR updated) on the sample app.
    T3 checks the signed send-back and the marks with a stand-in drive only.
+
+### Jet's answers (2026-11-29)
+
+- **K-1 "B"** (For Jet 1): the marks are signed with your decision's own confirmation (the merge's
+  or the send-back's), so a merge costs no extra prompt; "later" and `q` still take one
+  confirmation, since they sign nothing else. To build.
