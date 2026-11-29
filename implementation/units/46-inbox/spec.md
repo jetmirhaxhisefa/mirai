@@ -129,6 +129,9 @@ and `bad-verdict` when a finding was still open.
      findings in Kai's fix input in the format his fix round takes (`src/agent/fix.js`), then Rex,
      then MIRAI pushes and the MR is updated (`updateMr`);
    - `review-mr`'s test of the stub message is replaced.
+   - **unit 48** (2026-11-29) feeds it too: after your one-key marks on Rex's `unnecessary` and
+     `test-scope` findings, "send back with the N you agreed with?" starts this send back with
+     those findings as yours (each keeps Rex's id and kind); build 46 so a caller can pass findings in.
 5. **Handover** (`mirai handover <KEY>`, a real terminal, the key typed back):
    - allowed from `in-progress` (no build running), `in-review`, `blocked`, `built`;
    - MIRAI commits a signed `.mirai/records/<KEY>/handover.json` (ticket, branch, `at_sha`, your
