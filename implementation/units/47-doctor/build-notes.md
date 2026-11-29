@@ -119,3 +119,10 @@ machine result for), `full_release` and `full_reasons`. Your sessions' result re
    about 87% of a full run plus its slice, not the "short run" the spec's Why counted on. Making
    more cases `machine` means relaxing the rule (for example, the env-file cases, which use the
    clone's own canary files), which is your call.
+
+### K-1 answered (Jet, 2026-11-29: "A")
+
+Keep the split as built (safe key: the machine key keeps the bundle hashes; the conservative
+machine/repo rule stays). P4 measures real times: a machine run and repo runs against full runs,
+case by case, on the sample app and its gitlab.com copy. The decision to widen the key (B), move
+more cases to machine (C) or drop the split (D) is taken later, with those numbers.
