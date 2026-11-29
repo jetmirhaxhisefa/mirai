@@ -79,4 +79,5 @@ about 3.5 s, the rest being Node's start and about twenty `git` calls before the
   "Done when" is amended.
 - **K-3 "A"** (2026-11-29): P6's two findings (F29 in the pilot findings) fixed in a small
   follow-up, 47b, before the re-run: a check failing on several problems names them, with the fix;
-  Ticket images says whether Docker was slow or failed.
+  Ticket images says whether Docker was slow or failed; and a red-team result over 256 KB is read
+  again (the parser's limit, from 18a, was below the store's 16 MB; seen on the sample app).
