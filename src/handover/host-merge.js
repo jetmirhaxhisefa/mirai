@@ -1,4 +1,5 @@
 import { hostFor } from '../ship/host.js';
+import { shortRef, wordsOfHost } from '../ship/words.js';
 import { plain } from '../status/text.js';
 import { remotes } from '../store/git.js';
 import { allTicketFacts, appendEvent, readJournal } from '../store/journal.js';
@@ -47,7 +48,7 @@ export function seeHandMerges({ cwd, env, store, only = null, hostOf = null }) {
       if (!mr && number) mr = { number, ...host.mrState(number) };
       if (mr?.state !== 'merged') continue;
       if (mr.base && mr.base !== store.branch) {
-        note(ticket, `its MR ${mr.url ?? `#${mr.number}`} was merged into ${mr.base}, not ${store.branch}: not recorded as done`);
+        note(ticket, `its ${mr.url ? `${wordsOfHost(host).short} ${mr.url}` : shortRef(wordsOfHost(host), mr.number)} was merged into ${mr.base}, not ${store.branch}: not recorded as done`);
         continue;
       }
       const sha = (x) => (typeof x === 'string' && /^[0-9a-f]{40}$/.test(x) ? x : undefined);
