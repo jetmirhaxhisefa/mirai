@@ -90,7 +90,7 @@ Outside MIRAI, an agent tends to write more code than a task asks for (D-60). Re
 | `test-scope` | `level-too-high` | an end-to-end test of one function's logic |
 | | `unchanged-code` | a test of code the ticket didn't change |
 
-A test file with a scope problem is always `test-scope`, never `unnecessary`, even when the plan's Test list doesn't name it (Jet's K-5, after unit 48's P2).
+A test file with a scope problem is always `test-scope`, never `unnecessary`, even when the plan's Test list doesn't name it (Jet's K-5 and K-6, after unit 48's P2). When Rex files a test twice anyway, MIRAI drops the `unnecessary` finding on a file that has a `test-scope` one; the review's record names each dropped finding (`scope_dropped`: its id, file and kind), and Rex's own verdict is kept as it came.
 
 **They're never blocking, by rule.** MIRAI turns a blocking one into `should-fix` whatever its basis (`downgrade_reason: never-blocking`), so it never reaches Kai's fix round or a later review's `prior-findings.json`, and never sends a ticket back. You judge each one in `mirai review-mr`, with one key, and you can send the ones you agree with back to Kai yourself ([review-mr.md](review-mr.md), "Your marks on unnecessary code and test scope"). A `kind` on any other category, a kind outside its category's list, or one of these two without a kind makes Rex's verdict invalid.
 

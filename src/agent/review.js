@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { basisForLog, findingFingerprint, isNeverBlocking, triage } from '../findings/findings.js';
+import { basisForLog, dropUnnecessaryBesideTestScope, findingFingerprint, isNeverBlocking, triage } from '../findings/findings.js';
 import { checkFindingCheck, checkReviewVerdict, SCHEMA_DIR } from '../findings/verdicts.js';
 import { INPUT_LIMITS } from '../launch/strict.js';
 import { afterRound, beforeLaunch, readLoop, settleLaunch } from '../loop/guard.js';
@@ -453,7 +453,10 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       }
       // One verdict for triage: the combined pass's as it is (its `prior` links stand), or the
       // lenses' merged (new ids, every lens named).
-      const verdict = passes.length === 1 && passes[0] === COMBINED ? state.passes[COMBINED].verdict : mergeLenses(passes.map((name) => ({ lens: name, verdict: state.passes[name].verdict })));
+      const raw = passes.length === 1 && passes[0] === COMBINED ? state.passes[COMBINED].verdict : mergeLenses(passes.map((name) => ({ lens: name, verdict: state.passes[name].verdict })));
+      // Unit 48 (K-6): an `unnecessary` finding on a file with a `test-scope` finding is dropped,
+      // and named in the record (`scope_dropped`); each pass's own verdict stays as it came.
+      const { verdict, dropped: scopeDropped } = dropUnnecessaryBesideTestScope(raw);
       // MIRAI's own triage (L1, TL2-23, L2), then on high risk the check, then the loop guard's
       // judgement of the round (L4, L5).
       const ctx = {
@@ -504,7 +507,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       } else if (decision.next === 'fix') outcome = 'changes';
       else if (decision.next === 'replan') outcome = 'replan';
       else outcome = 'parked';
-      const record = keep({ launch: result.launch?.id ?? null, outcome, why, verdict: verdict.verdict, decision: decision.next, loop_round: decision.round, open, findings: live, followups: triaged.followups, duplicates: triaged.duplicates, complete: outcome === 'pass' });
+      const record = keep({ launch: result.launch?.id ?? null, outcome, why, verdict: verdict.verdict, decision: decision.next, loop_round: decision.round, open, findings: live, followups: triaged.followups, duplicates: triaged.duplicates, ...(scopeDropped.length ? { scope_dropped: scopeDropped } : {}), complete: outcome === 'pass' });
       logFindings({ store, runId, ticket, round, findings: live, ref: reviewRef(ticket, n), sha256: record.sha256 });
       // The check's `false` and `maybe-false`: the reviewer's false positives (M5).
       const falses = (state.check?.checks ?? []).filter((c) => c.verdict === 'false' || c.verdict === 'maybe-false');

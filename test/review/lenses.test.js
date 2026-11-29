@@ -76,7 +76,7 @@ test('48 T2: only the intent lens is asked for unnecessary and test-scope; the o
       assert.match(p, /category `unnecessary` \(kind: unused, outside-plan, speculative, defensive, unrelated\)/);
       assert.match(p, /`test-scope` \(kind: level-too-high, unchanged-code\)/);
       assert.match(p, /never blocking/);
-      assert.match(p, /A test file's scope problem .* is always `test-scope` with kind `unchanged-code` or `level-too-high`, never `unnecessary`\./);
+      assert.match(p, /A test file's scope problem .* is always `test-scope` with kind `unchanged-code` or `level-too-high`, never `unnecessary`, also when the plan's Test list doesn't name the test \(never `outside-plan`\)\./);
     } else assert.match(p, /Don't raise `unnecessary` or `test-scope` findings/, lens);
   }
 });

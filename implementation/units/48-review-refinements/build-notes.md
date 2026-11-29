@@ -147,3 +147,22 @@ Outputs in this folder.
   still `test-scope`, never `unnecessary`) and a merge rule in MIRAI: an `unnecessary` finding on a
   file that has a `test-scope` finding is dropped, as the lens merge drops duplicates, never
   refused and never re-run; the drop is logged. P2 re-run three times.
+
+### K-6 (Jet, 2026-11-29: "C"), built
+
+- **The prompt:** in `registry/agents/mirai-reviewer.md` and the intent lens, a test file the plan's
+  Test list doesn't name is still `test-scope`, never `unnecessary` or `outside-plan` (pinned in
+  `test/review/lenses.test.js`).
+- **The merge rule:** `dropUnnecessaryBesideTestScope` (`src/findings/findings.js`), run in
+  `runReview` on the verdict triage takes (a combined pass's, or the lenses' merged): an
+  `unnecessary` finding on a file that has a `test-scope` finding is dropped. Never refused, Rex
+  not re-run. The review's record names each one in `scope_dropped` (`id`, `file`, `kind`, `by`:
+  the test-scope finding's id); each pass's own verdict stays in the record as it came; a dropped
+  finding gets no run-log `finding` line. Tests: "48 K-6" in `test/findings/findings.test.js` and
+  `test/agent/review.test.js`.
+- **P2, three runs with both** (`p2-k6-run1.txt`, `-run2`, `-run3`): **PASS 7/7 each** (25 s, 21 s,
+  25 s; Rex 15 s, 11 s, 15 s). In each run Rex's raw verdict already filed UserDisplayNameTest as
+  `test-scope/unchanged-code` and the e2e spec as `test-scope/level-too-high`, and no test as
+  `unnecessary`: the prompt held alone, and the merge rule dropped nothing. Run 1 also raised an
+  `unnecessary/outside-plan` nit on `app/Actions/RenameTeam.php:16` (a code file, not a test: the
+  Team model's `previous_slugs` isn't in the plan's Code map), kept.

@@ -77,7 +77,8 @@ one.
 
 A test file's scope problem (it tests code the ticket didn't change, or it runs at a slower level
 than what it proves needs) is always `test-scope` with kind `unchanged-code` or `level-too-high`,
-never `unnecessary`.
+never `unnecessary`. That holds for a test file the plan's Test list doesn't name too: it's still
+`test-scope`, never `unnecessary` or `outside-plan`.
 
 `kind` goes with these two categories only, and each of them needs one. In a high-risk review's
 lens passes, only the intent-alignment lens reports them.

@@ -23,6 +23,26 @@ export const NEVER_BLOCKING = Object.freeze({
 });
 export const isNeverBlocking = (category) => Object.hasOwn(NEVER_BLOCKING, category);
 
+// Unit 48 (Jet's K-6): a test file's scope problem is `test-scope`. When the reviewer also files an
+// `unnecessary` finding on a file it has a `test-scope` finding on (the same test, twice), the
+// `unnecessary` one is dropped: never refused, never sent back to the reviewer. Runs on one verdict
+// (a combined pass's, or the lenses' merged). Returns { verdict, dropped: [{ id, file, kind, by }] },
+// `by` the test-scope finding's id.
+export function dropUnnecessaryBesideTestScope(verdict) {
+  const scoped = new Map();
+  for (const f of verdict.findings ?? []) {
+    if (f.category === 'test-scope' && typeof f.file === 'string' && !scoped.has(canonicalPath(f.file))) scoped.set(canonicalPath(f.file), f.id);
+  }
+  const dropped = [];
+  const findings = (verdict.findings ?? []).filter((f) => {
+    const by = f.category === 'unnecessary' && typeof f.file === 'string' ? scoped.get(canonicalPath(f.file)) : undefined;
+    if (by === undefined) return true;
+    dropped.push({ id: f.id, file: f.file, kind: f.kind ?? null, by });
+    return false;
+  });
+  return { verdict: dropped.length ? { ...verdict, findings } : verdict, dropped };
+}
+
 // Paths are compared as canonical POSIX paths, Unicode NFC. The review schema already refuses
 // "." and ".." parts and empty ones; this also covers paths given by other callers.
 export function canonicalPath(file) {

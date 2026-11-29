@@ -507,3 +507,18 @@ launchTest('48 T2: beside a real blocking finding, an unnecessary one reaches ne
   assert.equal((await review(f)).outcome, 'pass');
   assert.deepEqual(JSON.parse(f.claude.input(3, 'prior-findings.json')).findings.map((x) => x.id), ['F1']);
 });
+
+launchTest('48 K-6: Rex files a test twice (test-scope and unnecessary): the unnecessary one is dropped, named in the record, not logged; the pass\'s own verdict is kept as it came', async () => {
+  const findings = [
+    { id: 'T1', severity: 'should-fix', category: 'test-scope', kind: 'level-too-high', file: 'app/Team.php', line: ADDED, claim: 'A slow test of one function.' },
+    { id: 'U1', severity: 'should-fix', category: 'unnecessary', kind: 'outside-plan', file: 'app/Team.php', line: ADDED, claim: 'Not in the plan\'s Test list.' },
+  ];
+  const f = await built({ results: [{ verdict: 'pass', findings }] });
+  const r = await review(f);
+  assert.equal(r.outcome, 'pass', r.why);
+  const rec = record(f, 1);
+  assert.deepEqual(rec.findings.map((x) => x.id), ['T1']);
+  assert.deepEqual(rec.scope_dropped, [{ id: 'U1', file: 'app/Team.php', kind: 'outside-plan', by: 'T1' }]);
+  assert.deepEqual(rec.passes.combined.verdict.findings.map((x) => x.id), ['T1', 'U1'], 'Rex\'s own verdict, as it came');
+  assert.deepEqual(runLines(f).filter((l) => l.event === 'finding').map((l) => l.id), ['T1']);
+});

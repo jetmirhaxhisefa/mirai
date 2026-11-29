@@ -444,6 +444,9 @@ async function seededReview(label, seed) {
   const l = r.launch?.line ?? {};
   console.log(`${label}: real Rex: ${r.outcome}${r.why ? ` (${String(r.why).slice(0, 300)})` : ''}; ${secs} s, ${l.turns} turns, ${l.minutes} min, ${(l.tokens_in ?? 0) + (l.tokens_out ?? 0)} tokens, ${l.model_used ?? l.model}`);
   const rec = existsSync(reviewPath(store, 'PMT-31', r.review)) ? JSON.parse(readFileSync(reviewPath(store, 'PMT-31', r.review), 'utf8')) : { findings: [] };
+  for (const [name, pass] of Object.entries(rec.passes ?? {})) for (const x of pass.verdict?.findings ?? []) console.log(`  raw (${name}): ${x.id} ${x.severity} [${x.category}${x.kind ? `/${x.kind}` : ''}] ${x.file ?? '-'}:${x.line ?? '-'}`);
+  for (const x of rec.scope_dropped ?? []) console.log(`  dropped (K-6): ${x.id} ${x.file} ${x.kind} (beside ${x.by})`);
+  console.log('  after the merge:');
   for (const x of rec.findings ?? []) console.log(`  ${x.id} ${x.severity}${x.downgraded ? ` (was blocking: ${x.downgrade_reason})` : ''} [${x.category}${x.kind ? `/${x.kind}` : ''}] ${x.file ?? '-'}:${x.line ?? '-'} ${String(x.claim).slice(0, 220)}`);
   const last = JSON.parse(readFileSync(buildRecordPath(store, 'PMT-31'), 'utf8'));
   const lines = runIds(store).flatMap((id) => readRunLog(store, id).lines).filter((x) => x.event === 'finding');
@@ -471,6 +474,9 @@ async function p2() {
   const s = await seededReview('p2', P2_SEED);
   const scoped = commonChecks('p2', s, 'test-scope');
   check('p2: test-scope/unchanged-code (UserDisplayNameTest: displayName() wasn\'t changed)', scoped.some((x) => x.kind === 'unchanged-code' && /UserDisplayName/.test(x.file ?? '')), JSON.stringify(scoped));
+  const raw = Object.values(s.rec.passes ?? {}).flatMap((x) => x.verdict?.findings ?? []);
+  console.log(`p2: the prompt alone (Rex's raw verdict) filed a test as unnecessary: ${raw.some((x) => x.category === 'unnecessary' && /UserDisplayName|team-slug\.spec/.test(x.file ?? '')) ? 'YES' : 'no'}`);
+  check('p2: after the merge, no test file is filed as unnecessary', !(s.rec.findings ?? []).some((x) => x.category === 'unnecessary' && /UserDisplayName|team-slug\.spec/.test(x.file ?? '')), JSON.stringify(s.rec.findings));
   check('p2: test-scope/level-too-high (the e2e test of the slug rule)', scoped.some((x) => x.kind === 'level-too-high' && /team-slug\.spec/.test(x.file ?? '')), JSON.stringify(scoped));
 }
 

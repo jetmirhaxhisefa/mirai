@@ -279,3 +279,20 @@ test('48 T2: triage turns a blocking unnecessary or test-scope finding with a va
   const plain = triage({ verdict: 'pass', findings: [{ id: 'U3', severity: 'nit', category: 'unnecessary', kind: 'defensive', claim: 'Never null here.' }] }, ctx);
   assert.deepEqual([plain.findings[0].severity, plain.findings[0].downgraded], ['nit', false]);
 });
+
+test('48 K-6: an unnecessary finding on a file with a test-scope finding is dropped (named, with its id, file and kind); on other files it stays', async () => {
+  const { dropUnnecessaryBesideTestScope } = await import('../../src/findings/findings.js');
+  const v = { verdict: 'pass', findings: [
+    { id: 'T1', severity: 'should-fix', category: 'test-scope', kind: 'level-too-high', file: 'e2e/team-slug.spec.ts', line: 5, claim: 'E2E for a unit.' },
+    { id: 'U1', severity: 'should-fix', category: 'unnecessary', kind: 'outside-plan', file: './e2e/team-slug.spec.ts', line: 4, claim: 'Not in the Test list.' },
+    { id: 'U2', severity: 'should-fix', category: 'unnecessary', kind: 'unused', file: 'app/Queries/TeamMembers.php', line: 24, claim: 'Unused.' },
+    { id: 'U3', severity: 'nit', category: 'unnecessary', kind: 'speculative', claim: 'No file.' },
+    { id: 'C1', severity: 'nit', category: 'tests', file: 'e2e/team-slug.spec.ts', line: 1, claim: 'A name.' },
+  ] };
+  const r = dropUnnecessaryBesideTestScope(v);
+  assert.deepEqual(r.verdict.findings.map((f) => f.id), ['T1', 'U2', 'U3', 'C1']);
+  assert.deepEqual(r.dropped, [{ id: 'U1', file: './e2e/team-slug.spec.ts', kind: 'outside-plan', by: 'T1' }]);
+  assert.equal(v.findings.length, 5, 'the verdict given is left as it came');
+  const none = dropUnnecessaryBesideTestScope({ verdict: 'pass', findings: v.findings.filter((f) => f.id !== 'T1') });
+  assert.deepEqual(none.dropped, []);
+});
