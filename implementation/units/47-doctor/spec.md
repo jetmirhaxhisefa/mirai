@@ -180,8 +180,12 @@ Not here: P13's "a second machine re-runs the red team" (post-MVP, `design/13` �
 
 ## Done when
 
-T1–T8 pass, the full suite through the build runner and CI; P1–P6 pass; the full red team GREEN
-(the split itself is checked by P4); the docs check green; Jet's "approve 47".
+T1–T8 pass, the full suite through the build runner and CI; P1–P3, P5 and P6 pass; the full red
+team GREEN; the docs check green; Jet's "approve 47".
+
+**Amended by K-2 (Jet, 2026-11-29, "A"):** P4 no longer gates the unit. The split's correctness is
+T5–T7's and the red team's; P4 measures the real times for K-1's later decision. It runs after the
+merge (overnight, never beside another red-team run) and its results go in by a bookkeeping PR.
 
 ## Checked against the other units
 
