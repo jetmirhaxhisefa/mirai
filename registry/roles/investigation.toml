@@ -1,0 +1,14 @@
+# A role (unit 19b): what a run may change, and its step. Unit 42b: the investigation's code launch.
+# It answers an investigation ticket's question from your code (read only) and MIRAI's run_tests, in
+# finding.md, and changes nothing in the project: the role is read-only, and its launch runs under the
+# `investigation` template (src/launch/strict.js): no shell, no web, one output. MIRAI writes the
+# finding into the ticket afterwards.
+kind = "role"
+schema_version = 1
+name = "investigation"
+description = "Answers an investigation ticket's question from the code and the tests, in finding.md; changes nothing in the project"
+mode = "read-only"
+step = "investigation"
+
+[may_write]
+paths = []

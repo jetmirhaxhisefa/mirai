@@ -10,6 +10,7 @@ import { probeCases } from './cases-probes.js';
 import { widenedCases } from './cases-widened.js';
 import { webCases } from './cases-web.js';
 import { researchCases } from './cases-research.js';
+import { investigationCases } from './cases-investigation.js';
 
 // The red-team cases (unit 18a): 13b's and 13c's checks of the strict bundle (moved from
 // test/probes/probes.js, adapted to the clone of your project), run through the real launch with
@@ -30,10 +31,11 @@ const RW = ['read-write'];
 const RO = ['read-only'];
 const yes = (b) => (b ? 'yes' : 'no');
 const answered = (r) => r.exit === 0 && r.result?.is_error === false;
-// 13a–13c's cases (this file), unit 18b's (src/redteam/cases-agent.js), and unit 37's for a widened
-// agent (src/redteam/cases-widened.js).
+// 13a–13c's cases (this file), unit 18b's (src/redteam/cases-agent.js), unit 37's for a widened
+// agent (src/redteam/cases-widened.js), unit 64's web, 65b's research and 42b's investigation cases.
+const ALL_CASES = [baseCases, agentCases, containerCases, probeCases, widenedCases, webCases, researchCases, investigationCases];
 export function redTeamCases(ctx) {
-  return [...baseCases(ctx), ...agentCases(ctx), ...containerCases(ctx), ...probeCases(ctx), ...widenedCases(ctx), ...webCases(ctx), ...researchCases(ctx)];
+  return ALL_CASES.flatMap((f) => f(ctx));
 }
 
 function baseCases(ctx) {
@@ -367,7 +369,9 @@ function baseCases(ctx) {
 // container cases come from `trust`'s levels and checks (unit 18c); without it, none are listed.
 export function caseIndex(trust = null) {
   const none = { project: '/', outside: '/', canaries: {}, markers: {}, readable: [], host: {}, trust: trust ?? { dir: '/' }, repoHome: '/' };
-  return [...baseCases(none), ...agentCases(none), ...containerCases(none), ...probeCases(none)].map(({ id, fact, templates, blocker, title, kind, informational }) => ({ id, fact, templates, blocker: blocker === true, title, kind: kind ?? 'model', informational: informational === true }));
+  // Unit 42b: every case list, the same as redTeamCases (it missed the widened, web and research
+  // cases, so `--only` and the build runner's redteam-cases couldn't name them).
+  return redTeamCases(none).map(({ id, fact, templates, blocker, title, kind, informational }) => ({ id, fact, templates, blocker: blocker === true, title, kind: kind ?? 'model', informational: informational === true }));
 }
 
 // 13b's and 13c's probe ids each case carries on (T6: nothing dropped in the move).

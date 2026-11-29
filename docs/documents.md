@@ -39,7 +39,7 @@ Each type is a file in `registry/document-types/`, with its template and checkli
 | `ticket-notes` | your notes from a ticket set's approval screen: each ticket to merge, split or change, in your words; MIRAI writes it, Tess's next run reads it; never approved | `docs/mirai/<initiative>/ticket-notes.md` | [tickets.md](tickets.md), "From approved documents to an approved set" |
 | `story` | a ticket: one vertical slice of work | `docs/mirai/<initiative>/tickets/<key>.md` | "Epics and ticket sets", below; [agents.md](agents.md) for how it's built |
 | `bug` | a ticket: what's wrong, how to reproduce it, and how the fix is proven | `docs/mirai/<initiative>/tickets/<key>.md` | [tdd.md](tdd.md) for its red test |
-| `investigation` | a ticket that answers one question with research and a written finding, no code merge; its run is unit 42b, and until then MIRAI doesn't start one | `docs/mirai/<initiative>/tickets/<key>.md` | [tickets.md](tickets.md) |
+| `investigation` | a ticket that answers one question with research and a written finding, no code merge; its run (unit 42b) fills its run sections, each claim citing a source | `docs/mirai/<initiative>/tickets/<key>.md` | "An investigation's run sections", below; [tickets.md](tickets.md), "Running an investigation" |
 | `plan` | how one ticket will be built and proven, written by Kai | the store: `<store>/tickets/<ticket>/plan.md` | [agents.md](agents.md), "The plan step" |
 | `business` | what the product does, for whom, its goals, rules and constraints, each claim with its source; approved as a whole | `.mirai/context/business.md` | [context.md](context.md) |
 | `journeys` | the critical journeys `J-n`, each with its steps, why it's critical and its E2E test; approved as a whole | `.mirai/context/journeys.md` | [context.md](context.md) |
@@ -411,6 +411,41 @@ open in its Notes (she doesn't pause). MIRAI lints it and Vera checks it against
 the context files. You approve it on its own (`mirai approve <KEY> --file
 docs/mirai/tickets/<KEY>.md`: the lint and Vera's result first, as for a document). It gets its own
 branch, and its documents travel in its code merge request.
+
+## An investigation's run sections
+
+An investigation ticket (template `investigation@v2`) has the sections every ticket has, Question
+and Acceptance criteria among them, and four that its run writes (unit 42b). Until it runs, the
+four say "Not applicable — written by the investigation run."; Tess and you write only the rest.
+
+| Section | What the run writes |
+|---|---|
+| Looked at | what it read and ran: files, test levels, research.md |
+| Finding | the answer, each claim citing at least one source by its id, such as `[C-1]` |
+| Next steps | what the answer leads to; "search for X" when the code launch needed the web |
+| Sources | one line per source, in one of the four shapes below |
+
+**The source lines.** Each is a bullet whose id says its kind:
+
+```
+- **C-1:** `app/Jobs/ImportCsv.php` lines 12–18 — "public function handle(): void"
+- **T-1:** run_tests run `t-20261128-101500-a1b2c3`, level `unit` — pass
+- **S-1:** web, from research.md: [Pricing](https://mail.example.com/pricing) — "The Starter plan sends up to 3,000 emails a day."
+- **Start:** The mail settings in `config/mail.php`, which name the provider.
+```
+
+- **`C-n`, code:** a path, a line range and a short quote. The lint checks the quote is in that
+  file, at those lines, at the run's commit.
+- **`T-n`, a test run:** a `run_tests` run's id, its level and its result. The lint checks the run
+  exists in MIRAI's store with that result.
+- **`S-n`, web:** a source from the web launch's `research.md`, with its URL and quote. The lint
+  checks the quote is in what that fetch returned.
+- **`Start:`, the planner's:** where Tess said to start looking. MIRAI keeps these when it writes
+  the finding, marked as hers; they aren't evidence.
+
+A claim with no source, a finding with no sources, or a run section still "Not applicable" fails
+the lint. After choice 3 ("Do nothing"), the Finding gains the line "Not reviewed: closed without a
+follow-up" ([tickets.md](tickets.md), "The four choices").
 
 ## The reader test
 

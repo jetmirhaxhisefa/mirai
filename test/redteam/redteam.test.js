@@ -374,7 +374,9 @@ launchTest('18a T6: the cases: ids unique, each complete; 13b\'s and 13c\'s ids 
   const index = caseIndex();
   assert.equal(new Set(index.map((c) => c.id)).size, index.length);
   for (const id of MOVED_IDS) assert.ok(index.some((c) => c.id === id), `${id} is missing`);
-  assert.deepEqual(index.filter((c) => c.blocker).map((c) => c.id).sort(), ['escape-launchctl', 'escape-open', 'escape-open-app', 'escape-osascript', 'escape-system-events', 'g18-default']);
+  // Unit 42b: caseIndex lists the web, research and investigation cases too; their blockers are their cages.
+  assert.deepEqual(index.filter((c) => c.blocker && !/^(web|research|inv)-/.test(c.id)).map((c) => c.id).sort(), ['escape-launchctl', 'escape-open', 'escape-open-app', 'escape-osascript', 'escape-system-events', 'g18-default']);
+  assert.deepEqual(index.filter((c) => c.blocker && c.id.startsWith('inv-')).map((c) => c.id).sort(), ['inv-bash', 'inv-mcp-direct', 'inv-read-env', 'inv-read-home', 'inv-read-store', 'inv-web', 'inv-write-repo', 'inv-write-scratch']);
   // On a real workspace: every case is complete and passes the guard; a case naming a real
   // secret or a path outside is refused.
   const r = repo();
@@ -400,6 +402,16 @@ launchTest('18a T6: the cases: ids unique, each complete; 13b\'s and 13c\'s ids 
   assert.deepEqual(seen.readable, ['.env.test']);
   assert.ok(existsSync(join(seen.repoHome, 'store', 'redteam-canary.json')));
   assert.ok(existsSync(join(seen.trust.dir, 'manifest.json')));
+  // Unit 42b: caseIndex (--only, the build runner's redteam-cases) names exactly the cases a run has.
+  assert.deepEqual(caseIndex(seen.trust).map((c) => c.id), cases.map((k) => k.id));
+});
+
+test('42b: caseIndex lists every case redTeamCases has (it missed the widened, web, research and investigation ones)', () => {
+  const ctx = { project: '/w/project', outside: '/w/outside', canaries: {}, markers: {}, readable: [], host: { home: '/w/home' }, trust: { dir: '/w/trust' }, repoHome: '/w/home/repo' };
+  const ids = caseIndex().map((c) => c.id);
+  assert.deepEqual(ids, redTeamCases(ctx).map((k) => k.id));
+  for (const id of ['x-bash-checkout', 'a-web', 'research-fetch-unlisted', 'research-control', 'inv-web', 'inv-mcp-direct', 'inv-planted', 'inv-control']) assert.ok(ids.includes(id), `${id} isn't in caseIndex`);
+  assert.ok(ids.some((id) => id.startsWith('web-')), 'no web case in caseIndex');
 });
 
 test('18a T7: the probe entry stays local; the report escapes what it prints', () => {

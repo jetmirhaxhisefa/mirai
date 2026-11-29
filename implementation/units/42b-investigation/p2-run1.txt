@@ -1,0 +1,22 @@
+the probe home: /Users/jetmir.haxhisefa/.mirai-probes-txbguA
+approved SAMPLE-91: ok
+web (round 1): ok
+lint, research: clean
+code (round 1): ok
+lint, finding: 2 problem(s)
+fix (round 2): ok
+lint, finding: clean
+investigation: done; 3 launch(es), 1 search(es), 2 page(s) read, 2 min
+  2  make a ticket: you pick its type, Tess writes it from the finding, you approve it
+  3  do nothing: the finding stays in the ticket, marked not reviewed; the ticket is dropped
+  4  talk it through first, in your session
+type SAMPLE-91 to confirm:
+approve: mirai: SAMPLE-91's finding is waiting for your choice, and you haven't chosen to make it a document; nothing was written choose first: mirai investigate SAMPLE-91 --decide
+the home is kept: /Users/jetmir.haxhisefa/.mirai-probes-txbguA
+pass  approved
+pass  done
+pass  web
+pass  webSource
+FAIL  veraRan
+FAIL  done2
+p2: FAIL

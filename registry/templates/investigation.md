@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: investigation
-template: investigation@v1
+template: investigation@v2
 ticket_type: Investigation
 repo: "."
 risk: normal
@@ -15,15 +15,20 @@ after: []
 epic: PMT-10
 ---
 <!--
-The investigation template (MIRAI, unit 42). Replace every line below; keep the headings. mirai
-lint flags any line, the id or the verify sentence left word for word from this template.
+The investigation template (MIRAI, units 42 and 42b). Replace every line below; keep the headings.
+mirai lint flags any line, the id or the verify sentence left word for word from this template.
 - An investigation answers one question with research and a written finding; it merges no code.
-  Its run (the research, the finding) is unit 42b: until then MIRAI refuses to start one.
-- The planner writes the question, the criteria and where to look; "Looked at", "Finding" and
-  "Next steps" are the investigation run's: until then each holds the one line
+  `mirai investigate <KEY>` (or `mirai run`) runs it: a code launch reads the project and may run
+  its tests; with `web: true` a web launch before it reads current sources, seeing only this ticket.
+- The planner writes the question, the criteria and where to look (Sources); "Looked at", "Finding"
+  and "Next steps" are the investigation run's: until then each holds the one line
   "Not applicable — written by the investigation run."
+- The run's Sources lines: `**C-n:**` code (path, lines, a quote), `**T-n:**` a run_tests run (its
+  id, level and result), `**S-n:**` a web source from the run's research.md; the planner's
+  starting points stay, each marked `**Start:**`.
 - Frontmatter: as a story's (ticket_type is one of the project's types that runs as an
-  investigation, such as Spike); no e2e, tdd or tests: nothing is built.
+  investigation, such as Spike); `web: true` when the question needs current outside sources (a
+  library's docs, a release note); no e2e, tdd or tests: nothing is built.
 -->
 # The question this investigation answers, in a few words
 
@@ -47,7 +52,7 @@ Not applicable — the investigation run lists what it read here, later.
 
 ## Finding
 
-<!-- done when: answers the question in a few sentences, each claim pointing at a source below -->
+<!-- done when: answers the question in a few sentences, each claim pointing at a source below ([C-n], [T-n], [S-n]). After your choice "do nothing", MIRAI adds the line "Not reviewed: closed without a follow-up" -->
 Not applicable — the investigation run writes its finding here, later.
 
 ## Next steps
@@ -57,8 +62,8 @@ Not applicable — the investigation run says what to do next here, later.
 
 ## Sources
 
-<!-- done when: points at each place to start: a document, a dashboard, a file in the repo, a person -->
-- Where to start looking, with its link.
+<!-- done when: points at each place to start (the planner's, each "**Start:**"); after the run, also each source the finding cites -->
+- **Start:** Where to start looking, with its link.
 
 ## Notes
 

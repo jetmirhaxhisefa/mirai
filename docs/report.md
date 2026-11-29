@@ -16,7 +16,7 @@ MIRAI saves a run's report when the run ends, in its store: `reports/<run-id>.md
 What it shows, in the run-report template's sections:
 
 - **Tickets:** each ticket the run touched, with its whole path so far. A step from an earlier run is marked `(earlier run)`, and one after this run `(later run)`. Each agent step shows its model (and the model that really ran, when it differs), round, turns, tokens, minutes, share of your usage limit and verdict. Then your approvals, the push with its checked proofs, the MR and its M1 class, the rounds used of the cap, and your feedback.
-- **Done:** the MRs this run opened. **Parked**, **Follow-ups** (Rex's, from the last review), **Usage** (this run's launches, with the limit share), **Red team** (the state for the Claude Code agents run), **Waiting for you** (a plan waiting for your approval), **Template gaps**, **Known test failures** (from the baseline the run was judged against).
+- **Done:** the MRs this run opened. **Investigations** (unit 42b): each investigation the run ran, with its answer's first sentence and `mirai investigate <KEY> --decide`, or why it failed and `mirai investigate <KEY>` to run it again. **Parked**, **Follow-ups** (Rex's, from the last review), **Usage** (this run's launches, with the limit share), **Red team** (the state for the Claude Code agents run), **Waiting for you** (a plan waiting for your approval), **Template gaps**, **Known test failures** (from the baseline the run was judged against).
 
 Times are your local time.
 

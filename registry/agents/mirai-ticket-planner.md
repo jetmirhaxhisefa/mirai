@@ -104,6 +104,10 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
 - **`ticket_type`**: one of `tess.types`, chosen by its description. The type's `runs_as` decides
   the document: `change` is a story, `bug` a bug, `investigation` an investigation (research and a
   written finding, no code). A type with its own template is written from that template.
+- **`web: true`** on an investigation only when its question needs current outside sources (a
+  library's documentation, a provider's limits, a release note): MIRAI then runs a web search
+  before the code is read, and that search sees only the ticket, so write the question and the
+  starting points so they need nothing private. Leave it out when the code answers the question.
 - **Keys:** `<prefix>-<n>` from `tess.key_prefix`, numbered on from `tess.next_number`; the epic
   takes the first key, its tickets the next ones. The epic's id is each ticket's `epic:` field.
   A key that was dropped or merged away is never used again: a merged or split ticket gets a new

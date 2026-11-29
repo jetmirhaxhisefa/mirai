@@ -46,14 +46,15 @@ export function checkTicketTypes(types, path, report) {
   });
 }
 
-// Unit 42 (Scope 6): an investigation ticket (its document type, or a ticket type that runs as
-// one) isn't started until its run is built (unit 42b): { message, hint }, or null.
+// Unit 42 (Scope 6), 42b: an investigation ticket (its document type, or a ticket type that runs as
+// one) has no plan or build: it runs as `mirai investigate <KEY>` (or `mirai run <KEY>`), which
+// writes its finding. For `mirai plan`: { message, hint }, or null.
 export function investigationRefusal(fm, ticket, source = null) {
   const t = ticketTypeNamed(source, fm?.ticket_type);
   if (fm?.type !== 'investigation' && t?.runs_as !== 'investigation') return null;
   return {
-    message: `${ticket} is an investigation${typeof fm?.ticket_type === 'string' ? ` (${fm.ticket_type})` : ''}: research and a written finding, with no code merge; its run (unit 42b) isn't built yet, so MIRAI doesn't start one`,
-    hint: 'answer its question by hand for now, and record the finding in the ticket',
+    message: `${ticket} is an investigation${typeof fm?.ticket_type === 'string' ? ` (${fm.ticket_type})` : ''}: research and a written finding, with no code merge, so it has no plan`,
+    hint: `run it: mirai investigate ${ticket} (or mirai run ${ticket})`,
   };
 }
 

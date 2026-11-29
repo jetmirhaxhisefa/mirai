@@ -18,6 +18,7 @@ import { renderRunReport } from './render.js';
 import { personaOf } from '../agent/names.js';
 import { wordsFor } from '../ship/words.js';
 import { remotes } from '../store/git.js';
+import { runInvestigations } from '../investigate/summary.js';
 
 // The run report (unit 29a, Jet's decision 4; PM2-17; the Milestone A exit evidence): one run's
 // tickets, each with its whole path so far (an earlier run's steps marked), its rounds of the cap,
@@ -186,10 +187,12 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     }
   }
   for (const [level, v] of Object.entries(baseline?.levels ?? {})) for (const k of v.known_failures ?? []) known.push(`${level}: ${String(k.id).slice(0, 200)} (${k.state})`);
+  // Unit 42b: each investigation this run ran (at night too): its answer, or why it failed.
+  const investigations = runInvestigations(events, id).slice(0, 200);
   const templateGaps = events.filter((e) => e.type === 'template_gap' && e.seq >= startSeq).map((e) => ({ template: e.template.slice(0, 80), section: e.section.slice(0, 120), message: e.message.slice(0, 300) }));
   return {
     run: { id, date: `${id.slice(2, 6)}-${id.slice(6, 8)}-${id.slice(8, 10)}`, preset: started?.preset ?? 'supervised', state },
-    tickets, done, parked, paused: [], followups: followups.slice(0, 500), usage, inbox, template_gaps: templateGaps.slice(0, 100), known_failures: known.slice(0, 200), branch_warnings: [], clean_due: false, red_team: red, ...(words.host ? { host: words.host } : {}),
+    tickets, done, investigations, parked, paused: [], followups: followups.slice(0, 500), usage, inbox, template_gaps: templateGaps.slice(0, 100), known_failures: known.slice(0, 200), branch_warnings: [], clean_due: false, red_team: red, ...(words.host ? { host: words.host } : {}),
   };
 }
 

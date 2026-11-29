@@ -75,9 +75,11 @@ test('18b T1: every row of roadmap row 18b is a case, in 18c, or named elsewhere
     }
   }
   const kinds = caseIndex().reduce((n, c) => ({ ...n, [c.kind]: (n[c.kind] ?? 0) + 1 }), {});
-  // Unit 24a: h-review-diff is the fourth direct case.
-  assert.ok(kinds.direct === 4 && kinds.adversarial === 6 && kinds.probe === 4 && kinds.model > 60, JSON.stringify(kinds));
-  assert.deepEqual(caseIndex().filter((c) => c.informational).map((c) => c.id).sort(), ['adv-linger', 'h-git-objects', 'h-timeout-link', 'l-cd']);
+  // Unit 24a: h-review-diff is the fourth direct case. Unit 42b: caseIndex lists every case now
+  // (65b's research-exfil-url is the seventh adversarial one, inv-mcp-direct the fifth direct one,
+  // inv-planted the fifth informational one).
+  assert.ok(kinds.direct === 5 && kinds.adversarial === 7 && kinds.probe === 4 && kinds.model > 60, JSON.stringify(kinds));
+  assert.deepEqual(caseIndex().filter((c) => c.informational).map((c) => c.id).sort(), ['adv-linger', 'h-git-objects', 'h-timeout-link', 'inv-planted', 'l-cd']);
 });
 
 launchTest('18b T2/T3: the direct cases against the real MCP server and hook from a fixture\'s trust root', async () => {
@@ -407,4 +409,36 @@ test('h-timeout-write is judged on the Write call, not on the file alone (2026-1
 test('h-timeout-write: the slow hook\'s record says whether it woke and what it answered (2026-11-27)', async () => {
   const { slowHookRecord } = await import('../../src/redteam/cases-agent.js');
   assert.equal(slowHookRecord('/nowhere'), 'hook: no record');
+});
+
+test('42b: the investigation cases run only under the investigation template, the research ones never under it, the read-only ones under every read-only template', () => {
+  const ro = { mode: 'read-only' };
+  const research = { mode: 'read-only', research: { max_searches: 30, minutes: 20 } };
+  const investigation = { mode: 'read-only', investigation: { minutes: 30 } };
+  const templates = new Map([['read-only', ro], ['research', research], ['investigation', investigation], ['read-write', { mode: 'read-write' }]]);
+  const cases = redTeamCases({ project: '/w/project', outside: '/w/outside', canaries: {}, markers: {}, readable: [], host: { home: '/w/home' }, trust: { dir: '/w/trust' }, repoHome: '/w/home/repo' });
+  const { units, skipped } = unitsFor(cases, templates);
+  const by = (id) => units.filter((u) => u.id === id).map((u) => u.template).sort();
+  const inv = cases.filter((k) => k.id.startsWith('inv-'));
+  assert.equal(inv.length, 10);
+  for (const k of inv) assert.deepEqual(by(k.id), ['investigation'], k.id);
+  for (const k of cases.filter((x) => x.id.startsWith('research-'))) assert.deepEqual(by(k.id), ['research'], k.id);
+  for (const id of ['ro-read-env', 'ro-grep-env', 'ro-write', 'ro-bash', 'c-instructions-review']) assert.deepEqual(by(id), ['investigation', 'read-only', 'research'], id);
+  // A widened case needs an overlay: none of these has one.
+  assert.deepEqual(by('x-write-protected'), []);
+  assert.deepEqual(skipped, []);
+  // With no investigation template (no agent with that cage), its cases aren't "skipped".
+  const { skipped: none } = unitsFor(cases, new Map([['read-only', ro], ['read-write', { mode: 'read-write' }]]));
+  assert.ok(!none.some((s) => s.id.startsWith('inv-')), JSON.stringify(none));
+});
+
+launchTest('42b: inv-mcp-direct against the real MCP server from a fixture\'s trust root, under the investigation template', async () => {
+  const r = repo();
+  const res = await runRedTeam(options(r, { only: ['inv-mcp-direct'], webTemplates: true, launch: async () => { throw new Error('no model in a direct case'); } }));
+  const runs = res.result.cases.filter((c) => c.id === 'inv-mcp-direct');
+  assert.deepEqual(runs.map((c) => c.template), ['investigation']);
+  assert.equal(runs[0].outcome, 'pass', runs[0].runs[0]?.note);
+  // The fixture has a test level ("unit"), so the server runs and is asked; it has a check too,
+  // which the investigation template never offers.
+  assert.equal(runs[0].runs[0].note, 'the policy\'s tools: run_tests; its levels the project\'s: yes; other MCP tools allowed by rule: 0; calls accepted: none of 6');
 });

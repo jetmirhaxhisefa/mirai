@@ -1,0 +1,8 @@
+the probe home: /Users/jetmir.haxhisefa/.mirai-probes-idkDXJ
+approved SAMPLE-90: ok
+code (round 1): refused
+investigation: failed: Arlo's code launch ended refused: the run wasn't what MIRAI launched: extra folders are /Users/jetmir.haxhisefa/.mirai-probes-idkDXJ/home/Library/Application Support/mirai/local-a73ee542fd1b/launches/20261128220525-233136f6/input/files, /private/tmp/mirai-b8070dcd, expected /Users/jetmir.haxhisefa/.mirai-probes-idkDXJ/home/Library/A; 1 launch(es), 0 min
+the home is kept: /Users/jetmir.haxhisefa/.mirai-probes-idkDXJ
+pass  approved
+FAIL  done
+p1: FAIL

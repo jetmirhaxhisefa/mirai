@@ -1,0 +1,8 @@
+the probe home: /Users/jetmir.haxhisefa/.mirai-probes-0GxReC
+approved SAMPLE-90: ok
+code (round 1): ok
+investigation: failed: Arlo wrote no finding.md; 1 launch(es), 0 min
+the home is kept: /Users/jetmir.haxhisefa/.mirai-probes-0GxReC
+pass  approved
+FAIL  done
+p1: FAIL

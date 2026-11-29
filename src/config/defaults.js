@@ -28,6 +28,8 @@ export const STEPS = Object.freeze([
   'lld', 'tech-note',
   // Unit 65b: the design research run (mirai-design-research).
   'design-research',
+  // Unit 42b: the investigation's code launch (mirai-investigation).
+  'investigation',
 ]);
 
 // The usual model family of each tier. Any model may be set (D-58); a model outside its tier's
@@ -43,7 +45,7 @@ export const TIER_FAMILIES = Object.freeze({
 export const STEP_DEFAULTS = Object.freeze({
   prd: 'deep', design: 'deep', tickets: 'standard', verify: 'standard', plan: 'standard', replan: 'deep', build: 'standard', review: 'standard',
   'review-high-risk': 'deep', qa: 'standard', 'commit-message': 'light', 'mr-description': 'light', 'report-summary': 'light', 'parking-note': 'light',
-  'reader-test': 'standard', lld: 'standard', 'tech-note': 'standard', 'design-research': 'standard',
+  'reader-test': 'standard', lld: 'standard', 'tech-note': 'standard', 'design-research': 'standard', investigation: 'standard',
 });
 
 // Judgement steps are never run below the deep tier (D-14).

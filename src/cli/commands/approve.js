@@ -115,6 +115,9 @@ export default {
     if (docType === 'adr') return approveAdr({ id: ticket, file, store, io, now, fileArg: args.values.file, base, conn });
     if (DOCUMENTS.has(docType)) return approveDocument({ id: ticket, type: docType, file, store, io, now, fileArg: args.values.file, base, conn });
     const current = ticketNow(store, ticket, keys);
+    // Unit 42b (choice 1): an investigation waiting for your choice, which you chose to make a
+    // document: its finding, after Vera's check, signed; the ticket is then done.
+    if (docType === 'investigation' && current.state === 'in-review') return approveFinding({ key: ticket, file, store, io, now, base });
     // A ticket already ready-for-dev may be approved again, as merged (unit 21a: a plan refuses a
     // ticket that isn't the file you approved): a new signed line, no move.
     const again = current.state === 'ready-for-dev';
@@ -1489,3 +1492,48 @@ it changes ${businessRel} (${plain(String(businessId ?? 'business'))}), and appr
     prompter.close();
   }
 }
+
+// Unit 42b (choice 1): your approval of an investigation's finding. Refused unless your last choice
+// for it was "make it a document" and Vera passed the ticket file as it is now (or her last round
+// is done); signed on the file's exact bytes, as kind `finding`. Its `done` is derived from this line.
+async function approveFinding({ key, file, store, io, now, base }) {
+  const events = readJournal(store).events;
+  const last = events.filter((e) => e.type === 'investigation_choice' && e.item === key).at(-1);
+  if (last?.choice !== 'document') throw Object.assign(new MiraiError(`${key}'s finding is waiting for your choice, and you haven't chosen to make it a document; nothing was written`, EXIT.BLOCKED), { code: 'no-document-choice', hint: `choose first: mirai investigate ${key} --decide` });
+  const trust = snapshot({ cwd: io.cwd, env: io.env });
+  const config = trustedConfig(trust);
+  const registry = withOverlays(trust, store, io, ['investigation']);
+  const def = registry.documentTypes.investigation;
+  const vera = verifierFor({ store, config, def, id: key, path: file.path, bytes: file.bytes });
+  const hash = contentHash(file.bytes);
+  io.stdout.write(`finding: ${key} (in-review, your choice: make it a document)\nfile:    ${file.path}\nhash:    ${hash}\n`);
+  showVerifier(io, vera);
+  const prompter = createPrompter(io);
+  try {
+    const asked = now().getTime();
+    const answer = (await prompter.ask('accepted as is / edited / rejected? [a/e/r] ')).toLowerCase();
+    const decision = DECISIONS[answer];
+    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
+    let reason;
+    if (decision !== 'accepted') {
+      reason = await prompter.ask('reason (optional, one line): ');
+      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
+      if (reason === '') reason = undefined;
+    }
+    const signer = await decisionSigner(io, store, { prompter, ticket: key, confirm: confirmByTyping });
+    if (contentHash(readApprovedFile(base, io.cwd, file.path).bytes) !== hash) throw new MiraiError(`${file.path} changed while you were answering; nothing was written`, EXIT.FAILURE);
+    const approval = checkEvent({ type: 'approval', by: 'human', item: key, kind: 'finding', path: file.path, content_hash: hash, decision, ...(reason ? { reason } : {}), answered_after_s: Math.round((now().getTime() - asked) / 100) / 10, ...verifierField(vera) });
+    const seq = withSeq(store, (ctx) => {
+      const n = ctx.take();
+      ctx.event(n, approval, { signer });
+      return n;
+    });
+    io.stdout.write(decision === 'rejected'
+      ? `recorded: ${key}'s finding rejected (signed with ${signer.keyId}, seq ${seq}); it stays in-review: choose again, mirai investigate ${key} --decide\n`
+      : `approved: ${key}'s finding (${decision}; signed with ${signer.keyId}, seq ${seq}); ${key} is done, and the finding is published with the docs\n`);
+    return EXIT.OK;
+  } finally {
+    prompter.close();
+  }
+}
+

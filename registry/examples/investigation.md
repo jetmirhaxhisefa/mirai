@@ -1,13 +1,14 @@
 ---
 id: PMT-14
 type: investigation
-template: investigation@v1
+template: investigation@v2
 ticket_type: Investigation
 repo: "."
 risk: normal
 size: S
 priority: normal
 order: 1
+web: true
 verify: "The finding names the mail provider's daily sending limit for our plan, with the page it comes from."
 covers_fr: []
 covers_ac: []
@@ -45,8 +46,8 @@ Not applicable — written by the investigation run.
 
 ## Sources
 
-- The mail settings in `config/mail.php`, which name the provider.
-- The provider's pricing page, linked from the team's billing notes.
+- **Start:** The mail settings in `config/mail.php`, which name the provider.
+- **Start:** The provider's pricing page, linked from the team's billing notes.
 
 ## Notes
 
