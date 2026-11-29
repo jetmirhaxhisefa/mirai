@@ -13,8 +13,12 @@ import { branchKeys } from '../../src/sign/keys.js';
 import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { PLAN_TEXT, approvedTicket, claudeWith, watch } from '../proofs/fixture.js';
+import { needsTest } from '../helpers/needs.js';
 
 // Unit 46, T7: the inbox.
+
+// These run a plan step (an agent launch): its scratch folder is macOS's /private/tmp.
+const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
 
 const green = async () => ({ state: 'green' });
 async function run(argv, io, answers = [], { terminal = true, redTeamStatus = green } = {}) {
@@ -33,7 +37,7 @@ async function planWaiting() {
   return f;
 }
 
-test('46 T7: the inbox collects a plan at the gate and a red team that isn\'t green, each with its command; nothing is written', async () => {
+launchTest('46 T7: the inbox collects a plan at the gate and a red team that isn\'t green, each with its command; nothing is written', async () => {
   const f = await planWaiting();
   const box = await collectInbox({ cwd: f.root, env: f.env, redTeam: async () => ({ state: 'stale', why: 'Docker changed' }) });
   assert.deepEqual(box.needs.map((n) => [n.kind, n.item, n.argv.join(' ')]), [['plan', 'PMT-31', 'approve PMT-31 --plan'], ['redteam', 'red team', 'redteam status']]);
@@ -48,7 +52,7 @@ test('46 T7: the inbox collects a plan at the gate and a red team that isn\'t gr
   assert.equal(readJournal(openStore(f.io)).events.length, before);
 });
 
-test('46 T7: in a terminal, the ready plans are approved together (one typed count, one signature per plan, the batch line); the walk-through stops on q', async () => {
+launchTest('46 T7: in a terminal, the ready plans are approved together (one typed count, one signature per plan, the batch line); the walk-through stops on q', async () => {
   const f = await planWaiting();
   const r = await run(['inbox'], f.io, ['y', '1']);
   assert.equal(r.code, EXIT.OK, r.err + r.out);
@@ -63,7 +67,7 @@ test('46 T7: in a terminal, the ready plans are approved together (one typed cou
   assert.equal(events.filter((e) => e.type === 'approval' && e.kind === 'plan' && e.item === 'PMT-31').length, 1);
 });
 
-test('46 T7: a wrong count cancels the batch and writes nothing; "n" leaves the plan for the walk-through, which opens it in place', async () => {
+launchTest('46 T7: a wrong count cancels the batch and writes nothing; "n" leaves the plan for the walk-through, which opens it in place', async () => {
   const f = await planWaiting();
   const bad = await run(['inbox'], f.io, ['y', '2']);
   assert.notEqual(bad.code, EXIT.OK);
@@ -80,7 +84,7 @@ test('46 T7: a wrong count cancels the batch and writes nothing; "n" leaves the 
   assert.equal(readJournal(store).events.filter((e) => e.type === 'inbox_batch').length, 0);
 });
 
-test('46 T7: "l" leaves an item for later and the inbox says what is left; nothing waiting says so', async () => {
+launchTest('46 T7: "l" leaves an item for later and the inbox says what is left; nothing waiting says so', async () => {
   const f = await planWaiting();
   const r = await run(['inbox'], f.io, ['n', 'l']);
   assert.equal(r.code, EXIT.NEEDS_HUMAN);
@@ -102,7 +106,7 @@ test('46 T7: a command opened by the inbox shares its prompter (its close is the
   outer.close();
 });
 
-test('46 T7: a parked ticket is listed with its reason and note, opening mirai unpark; its plan isn\'t listed', async () => {
+launchTest('46 T7: a parked ticket is listed with its reason and note, opening mirai unpark; its plan isn\'t listed', async () => {
   const f = await planWaiting();
   const { parkTicket } = await import('../../src/loop/park.js');
   parkTicket(openStore(f.io), 'PMT-31', { reason: 'cap', why: 'its 2 rounds are used', evidence: [] });
@@ -111,7 +115,7 @@ test('46 T7: a parked ticket is listed with its reason and note, opening mirai u
   assert.match(box.needs[0].text, /^parked \(cap\): /);
 });
 
-test('46 T8: mirai status says how many tickets need you and points to the inbox', async () => {
+launchTest('46 T8: mirai status says how many tickets need you and points to the inbox', async () => {
   const f = await planWaiting();
   const r = await run(['status'], f.io, [], { terminal: false });
   assert.match(r.out, /inbox: 1 ticket needs you \(mirai inbox goes through them\)/);
