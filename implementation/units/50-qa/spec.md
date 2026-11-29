@@ -1,7 +1,7 @@
 ---
 unit: "50"
 name: qa
-status: draft (interview with Jet 2026-11-29: Q-1 "A", Q-2 "A", Q-3 "B", Q-4 "A", Q-5 "A"; restatement "yes"; J-1 waits)
+status: draft (interview with Jet 2026-11-29: Q-1 "A", Q-2 "A", Q-3 "B", Q-4 "A", Q-5 "A"; restatement "yes"; J-1 "A")
 roadmap: design/07-implementation-roadmap.md, row 50 (and row 51's split); design/01 §10 (QA / verification); D-48 (E2E and QA in a container); units 09a/09b (the QA verdict schema and report template), 19 (the launcher), 20 (the loop guard), 24a (Rex), 46 (the inbox, park kinds), 49 (`verify-<app>`, `qa-explore`)
 depends_on: ["19", "20", "24a", "46", "49"]
 ---
@@ -67,7 +67,7 @@ evaluation can tell whether she's called for nothing.
 
 ## Question for Jet (from the clash check)
 
-**J-1: Who says a criterion's surface?** Decision 1's wrong-surface rule needs each criterion's
+**J-1: Who says a criterion's surface? (answered 2026-11-29: "A", Ivy declares it, MIRAI checks it).** Decision 1's wrong-surface rule needs each criterion's
 surface. The story template's criteria have Given / When / Then and no surface field
 (`registry/templates/story.md:47`).
 - **A: Ivy declares it, MIRAI checks it** (recommended): each criterion in her verdict carries
