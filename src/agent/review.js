@@ -137,13 +137,14 @@ export const openDisputes = (d) => (d?.disputes ?? []).filter((x) => !d.ruled?.[
 
 // You drop a disputed finding (`mirai unpark --accept`): it's kept as accepted, never raised or
 // counted again, and logged as the reviewer's false positive (M5). Returns the disputes left open.
-export function acceptDispute(store, ticket, id, { now = () => new Date() } = {}) {
+// Unit 46: `as` is `left-open` when you leave it open and accept it at the park interview.
+export function acceptDispute(store, ticket, id, { now = () => new Date(), as = 'false-positive' } = {}) {
   const d = readDisputes(store, ticket);
   const x = openDisputes(d).find((y) => y.id === id);
   if (!x) throw fail(`${id} isn't an open disputed finding of ${ticket}${openDisputes(d).length ? ` (open: ${openDisputes(d).map((y) => y.id).join(', ')})` : ''}`, 'not-a-dispute');
   const accepted = acceptedFindings(store, ticket);
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
-  atomicWrite(acceptedPath(store, ticket), `${JSON.stringify({ accepted: [...accepted, { review: d.review, id, fingerprint: x.fingerprint, reason: x.reason, at: now().toISOString(), as: 'false-positive' }] }, null, 2)}\n`);
+  atomicWrite(acceptedPath(store, ticket), `${JSON.stringify({ accepted: [...accepted, { review: d.review, id, fingerprint: x.fingerprint, reason: x.reason, at: now().toISOString(), as }] }, null, 2)}\n`);
   const next = { ...d, ruled: { ...(d.ruled ?? {}), [id]: 'accepted' } };
   writeDisputes(store, ticket, next);
   return openDisputes(next);
@@ -159,6 +160,42 @@ export function upholdDisputes(store, ticket) {
   return open;
 }
 
+// Unit 46: a review finding you settled at the park interview without a dispute: `reviewer-wrong`
+// (logged as the reviewer's false positive, as --accept) or `left-open` (accepted as it is). Kept
+// with the accepted findings, so no fix round sends it again.
+export function acceptFinding(store, ticket, { review, id, fingerprint, as }, { now = () => new Date() } = {}) {
+  const accepted = acceptedFindings(store, ticket);
+  if (accepted.some((a) => a.fingerprint === fingerprint)) return;
+  ensurePrivateDir(join(store.dir, 'tickets'));
+  ensurePrivateDir(join(store.dir, 'tickets', ticket));
+  atomicWrite(acceptedPath(store, ticket), `${JSON.stringify({ accepted: [...accepted, { review, id, fingerprint, at: now().toISOString(), as }] }, null, 2)}\n`);
+}
+
+// Unit 46 (decision 2): your answers at the park interview that the developer must apply in his
+// next fix round: { answers: [{ fingerprint, answer_type, text?, seq }] }, `seq` the signed
+// park_answer line. An `answered` one goes into the finding's suggestion, as your words.
+export const ownerAnswersPath = (store, ticket) => join(store.dir, 'tickets', ticket, 'owner-answers.json');
+export function ownerAnswers(store, ticket) {
+  try {
+    const v = JSON.parse(readFileSync(ownerAnswersPath(store, ticket), 'utf8'));
+    return Array.isArray(v?.answers) ? v.answers : [];
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw fail(`${ticket}'s answers from the park interview can't be read`, 'answers-unreadable');
+  }
+}
+export function addOwnerAnswers(store, ticket, list) {
+  ensurePrivateDir(join(store.dir, 'tickets'));
+  ensurePrivateDir(join(store.dir, 'tickets', ticket));
+  atomicWrite(ownerAnswersPath(store, ticket), `${JSON.stringify({ answers: [...ownerAnswers(store, ticket), ...list] }, null, 2)}\n`);
+}
+const withAnswer = (finding, fingerprint, answers) => {
+  const a = answers.filter((x) => x.fingerprint === fingerprint && x.answer_type === 'answered' && typeof x.text === 'string').at(-1);
+  if (!a) return finding;
+  const was = finding.suggestion ? ` (the reviewer suggested: ${finding.suggestion})` : '';
+  return { ...finding, suggestion: `The owner's answer, signed (journal seq ${a.seq}); apply it: ${a.text}${was}`.slice(0, 2000) };
+};
+
 // Where a fix round starts from a review (unit 24a), or null: the disputes you said stand, at the
 // commit their round left; or the latest judged review's blocking findings (less any you
 // accepted), when it reviewed exactly the last green step. Returns fix's `from`, with `review` and
@@ -170,12 +207,16 @@ export function reviewStart(store, ticket, last) {
   const d = readDisputes(store, ticket);
   if (d && d.commit === head) {
     const stand = (d.disputes ?? []).filter((x) => d.ruled?.[x.id] === 'stands');
-    if (stand.length) return { ...base, review: d.review, findings: stand.map((x) => x.finding), upheld: true };
+    if (stand.length) {
+      const answers = ownerAnswers(store, ticket);
+      return { ...base, review: d.review, findings: stand.map((x) => withAnswer(x.finding, x.fingerprint, answers)), upheld: true };
+    }
   }
   const j = judgedReview(reviewsOf(store, ticket));
   if (j?.record.outcome !== 'changes' || j.record.commit !== head) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
-  const findings = j.record.findings.filter((f) => f.severity === 'blocking' && !dropped.includes(f.fingerprint));
+  const answers = ownerAnswers(store, ticket);
+  const findings = j.record.findings.filter((f) => f.severity === 'blocking' && !dropped.includes(f.fingerprint)).map((f) => withAnswer(f, f.fingerprint, answers));
   return findings.length ? { ...base, review: j.n, findings } : null;
 }
 

@@ -202,6 +202,11 @@ const RUN_INPUT = compileSchema(obj({
     rounds: obj({ used: count(100), of: count(100), replans: count(10), replans_of: count(10) }),
     plan_launches: count(1000),
     parks: arr(obj({ reason: text(64), count: count(100) }, ['reason', 'count']), 20),
+    // Unit 46: your park rulings by choice, their dispute causes, the park interview's questions.
+    rulings: arr(obj({ choice: { enum: ['replan', 'retry', 'drop', 'accept'] }, count: count(100) }), 4),
+    dispute_causes: arr(obj({ cause: { enum: ['reviewer-wrong', 'valid-not-fixed', 'fix-broke-other', 'new-finding-untouched-code', 'spec-unclear', 'scope-or-style', 'other'] }, count: count(100) }), 7),
+    questions: arr(obj({ decision_type: text(40), answer_type: { enum: ['answered', 'reviewer-wrong', 'not-a-decision', 'left-open', 'unanswered'] }, count: count(100) }), 40),
+    repeated_questions: count(100),
     steps: arr(obj({
       kind: { enum: ['launch', 'approval', 'push', 'mr'] }, earlier: { type: 'boolean' }, later: { type: 'boolean' }, at: isoTime, text: text(200),
       // Unit 38b: the launch's agent id, so the report names it "Kai (`mirai-developer`)" the first time.
@@ -352,6 +357,9 @@ function ticketBlock(k, { t, md, pct, words, who }) {
     const nums = [s.round ? `round ${s.round}` : null, `${number(s.turns ?? 0)} turns`, `${number(s.tokens ?? 0)} tokens`, `${number(s.minutes ?? 0)} min`, `${pct(s.limit_share)} of your limit`].filter(Boolean).join(', ');
     return `- ${when}${text}: ${model}, ${nums}${s.verdict ? `, ${t(s.verdict)}` : ''}${mark}`;
   });
+  const RULED = { replan: 're-plan', retry: 'retry', drop: 'drop', accept: 'accept' };
+  if (k.rulings?.length) lines.push(`- Your park rulings: ${k.rulings.map((r) => `${RULED[r.choice]} ×${r.count}`).join(', ')}${k.dispute_causes?.length ? `; dispute causes: ${k.dispute_causes.map((c) => `${c.cause} ×${c.count}`).join(', ')}` : ''}`);
+  if (k.questions?.length) lines.push(`- Park questions: ${k.questions.map((q) => `${t(q.decision_type)} ${q.answer_type} ×${q.count}`).join(', ')}${k.repeated_questions ? `; ${k.repeated_questions} asked again` : ''}`);
   if (k.mr) lines.push(`- ${words.short} ${k.mr.state}${k.mr.url ? ` ${k.mr.url}` : ''}${k.mr.m1 ? `: ${M1_TEXT[k.mr.m1]}${k.mr.m1_why ? ` (${t(k.mr.m1_why)})` : ''}` : ''}`);
   if (k.tdd) lines.push(`- Test-first: ${k.tdd.red} red, ${k.tdd.characterization} characterization, ${k.tdd.after} after${k.tdd.no_test ? `, ${k.tdd.no_test} no-test` : ''}; ${k.tdd.confirmed ? `red confirmed by MIRAI's run${k.tdd.rounds ? ` after ${k.tdd.rounds} red round(s)` : ''}` : k.tdd.red + k.tdd.characterization ? 'red not confirmed' : 'no red check'}`);
   for (const f of k.feedback) lines.push(`- Feedback from ${f.by}${f.at ? `, ${localTime(f.at)}` : ''}: ${t(f.text)}`);

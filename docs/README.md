@@ -27,6 +27,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 - [agents.md](agents.md): agents, roles, the plan and build steps, fix rounds, MIRAI's commits and `/mirai` in your session.
 - [model-tiers.md](model-tiers.md): which model runs each step, and how to change it.
 - [loop-rules.md](loop-rules.md): rounds, findings, budgets, your usage caps and parking.
+- [unpark.md](unpark.md): `mirai unpark`, settling a parked ticket: the park interview, then re-plan, retry or drop, and what it logs.
 - [tdd.md](tdd.md): how MIRAI proves a test was written first.
 - [trace.md](trace.md): `mirai trace`, the chain from a business requirement to a passing test named with its AC, at the set's approval and at ship time.
 
