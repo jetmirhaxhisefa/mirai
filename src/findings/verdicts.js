@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { NEVER_BLOCKING } from './findings.js';
 import { compileSchema, parseJsonStrict, isStrictValue } from './schema.js';
 
 // Checking structured output (unit 09a). An agent's final JSON is untrusted (R2-C1): it's parsed
@@ -52,12 +53,19 @@ function unique(items, key, path, add) {
   });
 }
 
+// Unit 48: `kind` goes with the categories that are never blocking (findings.js NEVER_BLOCKING),
+// always there and one of its category's; a blocking one of them is no reason to refuse a pass
+// (triage turns it into should-fix).
 export function checkReviewVerdict(input) {
   return check('review-verdict', input, (v, add) => {
     unique(v.findings, 'id', '/findings', add);
     v.findings.forEach((f, i) => {
-      if (v.verdict === 'pass' && f.severity === 'blocking') add(`/findings/${i}/severity`, 'pass-with-blocking', 'a pass can\'t carry a blocking finding');
+      const kinds = Object.hasOwn(NEVER_BLOCKING, f.category) ? NEVER_BLOCKING[f.category] : null;
+      if (v.verdict === 'pass' && f.severity === 'blocking' && !kinds) add(`/findings/${i}/severity`, 'pass-with-blocking', 'a pass can\'t carry a blocking finding');
       if (f.prior === f.id) add(`/findings/${i}/prior`, 'invalid', 'a finding can\'t carry itself over');
+      if (kinds && f.kind === undefined) add(`/findings/${i}/kind`, 'required', `a ${f.category} finding names its kind: ${kinds.join(', ')}`);
+      else if (kinds && !kinds.includes(f.kind)) add(`/findings/${i}/kind`, 'wrong-kind', `a ${f.category} finding's kind is one of ${kinds.join(', ')}`);
+      else if (!kinds && f.kind !== undefined) add(`/findings/${i}/kind`, 'invalid', 'kind goes with the unnecessary and test-scope categories only');
     });
   });
 }

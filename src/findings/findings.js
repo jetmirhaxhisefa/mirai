@@ -14,6 +14,15 @@ import { createHash } from 'node:crypto';
 
 const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
+// Unit 48 (D-60): the reviewer's two categories that are never blocking, each with its kinds. A
+// finding of these carries a `kind` (beside its basis's kind); triage turns a blocking one into
+// should-fix, so it never reaches the developer's fix round: you judge it in `mirai review-mr`.
+export const NEVER_BLOCKING = Object.freeze({
+  unnecessary: Object.freeze(['unused', 'outside-plan', 'speculative', 'defensive', 'unrelated']),
+  'test-scope': Object.freeze(['level-too-high', 'unchanged-code']),
+});
+export const isNeverBlocking = (category) => Object.hasOwn(NEVER_BLOCKING, category);
+
 // Paths are compared as canonical POSIX paths, Unicode NFC. The review schema already refuses
 // "." and ".." parts and empty ones; this also covers paths given by other callers.
 export function canonicalPath(file) {
@@ -92,6 +101,8 @@ function lineIndex(lines) {
 // - from round 2: `round`, `priorBlocking` (the earlier round's blocking ids) and `delta` (the
 //   lines changed since that round); a finding that doesn't carry one over (`prior`) is new,
 //   and a new one stands only if it's blocking and inside the delta (frozen otherwise);
+// - unit 48 (D-60): a blocking `unnecessary` or `test-scope` finding is should-fix, whatever its
+//   basis (`never-blocking`), before any other rule;
 // - on high-risk tickets: `confirmations`, from the finding check (id -> high | medium | low |
 //   false | maybe-false); a blocking finding not confirmed (or not checked) is downgraded.
 // Returns the findings with `fingerprint`, final `severity`, `downgraded` and
@@ -108,7 +119,9 @@ export function triage(verdict, ctx = {}) {
     const file = canonicalPath(f.file);
     const carried = later && typeof f.prior === 'string' && prior.has(f.prior);
     let reason = null;
-    if (later && !carried && !(f.severity === 'blocking' && delta?.get(file)?.has(f.line))) {
+    if (f.severity === 'blocking' && isNeverBlocking(f.category)) {
+      reason = 'never-blocking';
+    } else if (later && !carried && !(f.severity === 'blocking' && delta?.get(file)?.has(f.line))) {
       reason = 'frozen';
     } else if (f.severity === 'blocking') {
       if (typeof f.file !== 'string' || !Number.isInteger(f.line)) reason = 'no-citation';

@@ -58,7 +58,19 @@
           "type": "string",
           "maxLength": 64,
           "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
-          "description": "A lower-case name, such as correctness or security."
+          "description": "A lower-case name, such as correctness or security; unnecessary and test-scope (unit 48) are never blocking and carry a kind."
+        },
+        "kind": {
+          "enum": [
+            "unused",
+            "outside-plan",
+            "speculative",
+            "defensive",
+            "unrelated",
+            "level-too-high",
+            "unchanged-code"
+          ],
+          "description": "Unit 48: for category unnecessary (unused, outside-plan, speculative, defensive, unrelated) or test-scope (level-too-high, unchanged-code) only, and required there."
         },
         "file": {
           "type": "string",

@@ -54,6 +54,30 @@ one of this ticket's, is turned into `should-fix`. Anything else that's worth sa
 finding that still stands, raise it again with `prior` set to its id. A new finding is allowed
 only if it's blocking and its line is inside `delta.diff`.
 
+## Code and tests with no reason to be there
+
+Report what the ticket didn't need as one of two categories, each finding with a `kind`, and
+with `file` and `line` where you can. They are **never blocking**: give them `should-fix` or
+`nit`. MIRAI turns a blocking one into `should-fix` whatever its basis, and the human judges each
+one.
+
+`unnecessary`, code with no reason to be there:
+- `unused`: code nothing calls or reads, such as a helper added and never used;
+- `outside-plan`: a change the plan's Code map and Tasks don't name, such as an edit to a file the
+  plan only reads;
+- `speculative`: code for a need nobody stated, such as an option or a hook "for later";
+- `defensive`: a check or fallback for a case that can't happen here, such as a null check on a
+  value the line above always sets;
+- `unrelated`: a change that has nothing to do with the ticket, such as a reformatted file.
+
+`test-scope`, a test at the wrong scope:
+- `level-too-high`: a test at a slower level than what it proves needs, such as an end-to-end test
+  of one function's logic;
+- `unchanged-code`: a test of code the ticket didn't change.
+
+`kind` goes with these two categories only, and each of them needs one. In a high-risk review's
+lens passes, only the intent-alignment lens reports them.
+
 ## High-risk tickets
 
 A high-risk ticket's first review is several separate launches of you, one per **lens**, each

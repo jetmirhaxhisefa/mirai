@@ -228,3 +228,54 @@ test('T5: failure signatures: runs that differ only in times, durations, ids and
   // The same test and message twice give the same signature; whitespace doesn't matter.
   assert.equal(failureSignature({ test: 't', message: 'a  b\n c' }), failureSignature({ test: 't', message: 'a b c' }));
 });
+
+// ---- Unit 48: unnecessary code and test scope (T1, T2) ----
+
+test('48 T1: unnecessary and test-scope with each of their kinds pass; a missing, wrong or misplaced kind is refused', async () => {
+  const { NEVER_BLOCKING } = await import('../../src/findings/findings.js');
+  assert.deepEqual(NEVER_BLOCKING, { unnecessary: ['unused', 'outside-plan', 'speculative', 'defensive', 'unrelated'], 'test-scope': ['level-too-high', 'unchanged-code'] });
+  const v = (findings, verdict = 'pass') => checkReviewVerdict(JSON.stringify({ verdict, findings }));
+  const base = { severity: 'should-fix', file: 'app/Team.php', line: 4, claim: 'Nothing calls it.' };
+  let n = 0;
+  for (const [category, kinds] of Object.entries(NEVER_BLOCKING)) {
+    for (const kind of kinds) {
+      const r = v([{ id: `U${++n}`, category, kind, ...base }]);
+      assert.ok(r.ok, `${category}/${kind}: ${JSON.stringify(r.problems)}`);
+    }
+  }
+  const codeOf = (r) => r.problems.map((p) => `${p.path} ${p.code}`);
+  // Missing on these two; one of the other category's; on another category; not a kind at all.
+  assert.deepEqual(codeOf(v([{ id: 'A', category: 'unnecessary', ...base }])), ['/findings/0/kind required']);
+  assert.deepEqual(codeOf(v([{ id: 'A', category: 'test-scope', kind: 'unused', ...base }])), ['/findings/0/kind wrong-kind']);
+  assert.deepEqual(codeOf(v([{ id: 'A', category: 'unnecessary', kind: 'level-too-high', ...base }])), ['/findings/0/kind wrong-kind']);
+  assert.deepEqual(codeOf(v([{ id: 'A', category: 'correctness', kind: 'unused', ...base }])), ['/findings/0/kind invalid']);
+  assert.equal(v([{ id: 'A', category: 'unnecessary', kind: 'useless', ...base }]).ok, false, 'a kind outside the schema\'s list');
+  // A blocking one doesn't refuse a pass (triage makes it should-fix); a blocking correctness one does.
+  assert.ok(v([{ id: 'A', category: 'unnecessary', kind: 'unused', ...base, severity: 'blocking' }]).ok);
+  assert.deepEqual(codeOf(v([{ id: 'A', category: 'correctness', ...base, severity: 'blocking' }])), ['/findings/0/severity pass-with-blocking']);
+});
+
+test('48 T2: triage turns a blocking unnecessary or test-scope finding with a valid basis into should-fix (never-blocking); it is a follow-up, never blocking', () => {
+  const ctx = { acs: ['AC-1.1'], changedLines: { 'app/Team.php': [4] } };
+  const cited = { file: 'app/Team.php', line: 4, symbol: 'helper', basis: { kind: 'ac', ref: 'AC-1.1' } };
+  const t = triage({ verdict: 'changes', findings: [
+    { id: 'U1', severity: 'blocking', category: 'unnecessary', kind: 'unused', ...cited, claim: 'Unused.' },
+    { id: 'T1', severity: 'blocking', category: 'test-scope', kind: 'level-too-high', ...cited, claim: 'E2E for a unit.' },
+    { id: 'C1', severity: 'blocking', category: 'correctness', ...cited, claim: 'Drops members.' },
+  ] }, ctx);
+  const by = Object.fromEntries(t.findings.map((f) => [f.id, f]));
+  for (const id of ['U1', 'T1']) {
+    assert.equal(by[id].severity, 'should-fix');
+    assert.equal(by[id].downgraded, true);
+    assert.equal(by[id].downgrade_reason, 'never-blocking');
+    assert.equal(by[id].kind, id === 'U1' ? 'unused' : 'level-too-high', 'the kind is kept');
+  }
+  assert.deepEqual(t.blocking, ['C1']);
+  assert.deepEqual(t.followups, ['U1', 'T1']);
+  // From round 2, carried over or not: still never blocking.
+  const r2 = triage({ verdict: 'changes', findings: [{ id: 'U2', prior: 'U1', severity: 'blocking', category: 'unnecessary', kind: 'unused', ...cited, claim: 'Unused.' }] }, { ...ctx, round: 2, priorBlocking: ['U1'], delta: { 'app/Team.php': [4] } });
+  assert.deepEqual([r2.blocking, r2.findings[0].downgrade_reason], [[], 'never-blocking']);
+  // A should-fix one is left as it is.
+  const plain = triage({ verdict: 'pass', findings: [{ id: 'U3', severity: 'nit', category: 'unnecessary', kind: 'defensive', claim: 'Never null here.' }] }, ctx);
+  assert.deepEqual([plain.findings[0].severity, plain.findings[0].downgraded], ['nit', false]);
+});
