@@ -194,7 +194,16 @@ test('47 P6: ticket images says whether Docker was slow or failed', async () => 
   const setup = { client: 'docker', env: {} };
   await assert.rejects(ticketImages({ store, env: {}, setup, call: async () => ({ status: null, timedOut: true, stdout: '', stderr: '' }) }), (e) => e.timedOut === true && /over 60 s/.test(e.message));
   await assert.rejects(ticketImages({ store, env: {}, setup, call: async () => ({ status: 1, timedOut: false, stdout: '', stderr: 'Cannot connect to the Docker daemon\nmore' }) }), (e) => e.timedOut === false && e.message === 'Cannot connect to the Docker daemon');
-  assert.deepEqual(await ticketImages({ store, env: {}, setup, call: async () => ({ status: 0, stdout: 'a:b PMT-1\n', stderr: '' }) }), [{ tag: 'a:b', ticket: 'PMT-1' }]);
+  // The list has no labels (Docker 29); the ticket comes from image inspect, in the list's order.
+  const calls = [];
+  const call = async (_s, args) => {
+    calls.push(args);
+    return args[1] === 'ls' ? { status: 0, stdout: 'a:b 111\nc:d 222\n', stderr: '' } : { status: 0, stdout: 'PMT-1\n\n', stderr: '' };
+  };
+  assert.deepEqual(await ticketImages({ store, env: {}, setup, call }), [{ tag: 'a:b', ticket: 'PMT-1' }, { tag: 'c:d', ticket: null }]);
+  assert.ok(!calls[0].join(' ').includes('.Label'), 'no .Label in the list format');
+  assert.deepEqual(calls[1].slice(-2), ['111', '222']);
+  assert.deepEqual(await ticketImages({ store, env: {}, setup, call: async () => ({ status: 0, stdout: '', stderr: '' }) }), []);
 });
 
 launchTest('47 P6: the registry red and a slow Docker, through runChecks', async () => {
