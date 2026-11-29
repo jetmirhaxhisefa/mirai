@@ -1,7 +1,8 @@
 # Unit 47: test results (2026-11-29)
 
 Branch `unit/47-build`. Runner on `7d38e7c`: tests 1098/1098 (u47-tests-2, 25 min), red team
-PENDING (u47-redteam-2). Before it, on `73dac0b`: tests 1096/1098 (u47-tests-1: two guard tests,
+GREEN (u47-redteam-2, 764 runs, 47 min, signed `k-6ffd6a59990e793c`; only the accepted
+h-timeout-link and l-cd fail). Before it, on `73dac0b`: tests 1096/1098 (u47-tests-1: two guard tests,
 fixed in `51fbbfd`, below) and a red team GREEN (u47-redteam-1, 48 min); the probes then changed
 `src` (`7d38e7c`), so both ran again.
 
@@ -55,6 +56,7 @@ the sample app with its own MIRAI home (`~/.mirai-probes-*`, deleted after); P4:
 | P4 the split, timed, against full runs | after the merge (K-2) | Runs overnight; results by a bookkeeping PR. |
 | P5 `mirai run` stopped by a stale red team | PASS (6/6) | Exit 4, "stopped before it started: doctor found a red item: Red team (… changed: project_rules)", fix "mirai redteam run --kept, in your terminal"; no run, no agent, the run lock free. 3.5 s for the whole command; the checks themselves 1.9 s (see below). |
 | P6 the pilot | Jet's | |
+| The red team | runner | GREEN: u47-redteam-2 on `7d38e7c`, a full run (both parts due), 764 runs; only the accepted limits (h-timeout-link, l-cd) fail. |
 
 **Found by the probes, fixed in `src` with tests (`7d38e7c`):**
 1. P1: Docker Desktop's default disk limit wasn't read (no `DiskSizeMiB` in its settings); doctor
