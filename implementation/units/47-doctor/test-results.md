@@ -83,3 +83,5 @@ about 3.5 s, the rest being Node's start and about twenty `git` calls before the
   again (the parser's limit, from 18a, was below the store's 16 MB; seen on the sample app); and
   the ticket images are read with `image inspect` (Docker 29's `image ls` has no `.Label`, which
   P6's re-run showed: the check never worked once a ticket image existed).
+- **K-1 decided "B"** (2026-11-29, with P4's numbers): the split is taken out in unit 47c (one
+  full run and one result per repo again), before 49.
