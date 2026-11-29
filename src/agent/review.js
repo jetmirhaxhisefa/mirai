@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { basisForLog, findingFingerprint, triage } from '../findings/findings.js';
+import { basisForLog, findingFingerprint, isNeverBlocking, triage } from '../findings/findings.js';
 import { checkFindingCheck, checkReviewVerdict, SCHEMA_DIR } from '../findings/verdicts.js';
 import { INPUT_LIMITS } from '../launch/strict.js';
 import { afterRound, beforeLaunch, readLoop, settleLaunch } from '../loop/guard.js';
@@ -536,10 +536,12 @@ export function checkFrom(structured, ids) {
 }
 
 // The run log's `finding` lines (D-46): each finding's structured part, its text in the review's
-// store file (Q9). A finding without a file has no line: the run log's schema needs one.
+// store file (Q9). A finding without a file has no line: the run log's schema needs one; unit 48:
+// except an `unnecessary` or `test-scope` one, logged with `file: null` and its `kind`.
 function logFindings({ store, runId, ticket, round, findings, ref, sha256 }) {
-  const lines = findings.filter((f) => typeof f.file === 'string').map((f) => ({
-    item: ticket, event: 'finding', id: f.id, round, severity: f.severity, category: f.category, file: f.file,
+  const lines = findings.filter((f) => typeof f.file === 'string' || isNeverBlocking(f.category)).map((f) => ({
+    item: ticket, event: 'finding', id: f.id, round, severity: f.severity, category: f.category, file: typeof f.file === 'string' ? f.file : null,
+    ...(isNeverBlocking(f.category) && typeof f.kind === 'string' ? { kind: f.kind } : {}),
     ...(Number.isInteger(f.line) ? { line: f.line } : {}), ...(typeof f.symbol === 'string' ? { symbol: f.symbol } : {}),
     ...(f.basis ? { basis_ref: basisForLog(f.basis) } : {}), ...(f.downgraded ? { downgraded: true } : {}),
     fingerprint: f.fingerprint, text_ref: { ref, sha256 },

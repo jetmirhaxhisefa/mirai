@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { StoreError } from '../cli/errors.js';
 import { BRANCH } from '../config/config-schema.js';
 import { validate } from '../config/schema.js';
+import { NEVER_BLOCKING } from '../findings/findings.js';
 import { TICKET, PARK_REASONS } from '../status/machines.js';
 import { TICKET_ID } from '../status/ticket-file.js';
 import { appendLine, atomicWrite, jsonLine, lastJsonLine, readJsonLines, readPrivateFile, withLock } from './files.js';
@@ -664,6 +665,48 @@ export const EVENT_TYPES = Object.freeze({
       if ((e.outcome === 'go') !== (e.blocking.length === 0)) report('blocking', 'a go has no blocking check, and a no-go names at least one');
       if (e.outcome === 'go' && e.smoke !== 'pass') report('smoke', 'a go needs the smoke launch passed');
     },
+  },
+  // Unit 48 (What's logged 2): your mark on one of the reviewer's `unnecessary` or `test-scope`
+  // findings in `mirai review-mr`, signed: the finding's id (`finding`), fingerprint, category and
+  // kind, `agree` or `disagree`, the review it's from (`review`) and its round, and `sent_back`: true
+  // when it went into the send back you made from the review screen.
+  finding_mark: {
+    privileged: true,
+    human: true,
+    fields: {
+      ticket: f.ticket,
+      finding: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
+      fingerprint: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a finding fingerprint' },
+      category: { type: 'enum', values: Object.keys(NEVER_BLOCKING) },
+      kind: { type: 'enum', values: [...new Set(Object.values(NEVER_BLOCKING).flat())] },
+      mark: { type: 'enum', values: ['agree', 'disagree'] },
+      review: { type: 'integer', min: 1 },
+      round: { type: 'integer', min: 1 },
+      sent_back: { type: 'boolean' },
+    },
+    required: ['ticket', 'finding', 'fingerprint', 'category', 'kind', 'mark', 'review', 'round', 'sent_back'],
+    check(e, report) {
+      if (!(NEVER_BLOCKING[e.category] ?? []).includes(e.kind)) report('kind', 'the kind is one of its category\'s');
+      if (e.sent_back && e.mark !== 'agree') report('sent_back', 'only a finding you agreed with is sent back');
+    },
+  },
+  // Unit 48 (What's logged 3): one review session in `mirai review-mr`, MIRAI's line: the MR's
+  // number (when known) and the head you reviewed, the active seconds, the idle seconds left out
+  // (gaps over `idle_minutes` between keys), the keys pressed, and how it ended. A ticket's review
+  // time is its sessions' sum until it merged; one reviewed before unit 48 has none (incomplete).
+  review_time: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket,
+      mr: { type: 'integer', min: 1 },
+      head: f.sha,
+      active_seconds: { type: 'integer', min: 0 },
+      idle_seconds: { type: 'integer', min: 0 },
+      keys: { type: 'integer', min: 0 },
+      idle_minutes: { type: 'integer', min: 1, max: 60 },
+      ended: { type: 'enum', values: ['merge', 'send-back', 'later', 'quit'] },
+    },
+    required: ['ticket', 'head', 'active_seconds', 'idle_seconds', 'keys', 'idle_minutes', 'ended'],
   },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
