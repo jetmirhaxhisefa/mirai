@@ -1,4 +1,5 @@
 import { EXIT } from '../exit-codes.js';
+import { preflight } from '../../doctor/preflight.js';
 import { progressPrinter } from '../progress.js';
 import { requireTtyOrSession } from '../tty.js';
 import { checkTicketArg } from '../human-move.js';
@@ -27,6 +28,10 @@ export default {
     const [ticket] = args.positionals;
     checkTicketArg(ticket);
     requireTtyOrSession(io, 'mirai plan', 'plan');
+    // Unit 47 (Scope 4): doctor's night checks first (about 2 s, no launch); a red stops it here,
+    // before the run lock, with doctor's fix line. `io.preflight`: a stand-in, or null to skip it.
+    const check = io.preflight === undefined ? preflight : io.preflight;
+    if (check) await check({ cwd: io.cwd, env: io.env, what: `mirai plan ${ticket}`, launchOptions: { ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}) } });
     const abort = new AbortController();
     const hard = new AbortController();
     const onInt = () => (abort.signal.aborted ? hard.abort() : abort.abort());

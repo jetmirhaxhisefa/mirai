@@ -77,7 +77,9 @@ export const COMMANDS = Object.freeze({
   ship: { needs: ['ticket'], argv: (a) => ['ship', a.ticket] },
   // Read-only, or a draft for you to review (unit 28, the standing rule).
   // Unit 29c (decision 3): doctor and its safe repairs, from your session too.
-  doctor: { quick: true, flags: ['fix', 'json'], argv: (a) => ['doctor', ...(a.fix ? ['--fix'] : []), ...(a.json ? ['--json'] : [])] },
+  // Unit 47 (Scope 8): --night (may a night start? go or no-go) and --smoke (one tiny real launch,
+  // about 30 s: past the quick wait, it runs on and mirai_status follows it).
+  doctor: { quick: true, flags: ['fix', 'json', 'night', 'smoke'], argv: (a) => ['doctor', ...(a.fix ? ['--fix'] : []), ...(a.night ? ['--night'] : []), ...(a.smoke ? ['--smoke'] : []), ...(a.json ? ['--json'] : [])] },
   // Unit 29d: a ticket's MR on one screen (read-only here; the merge is a gate).
   'review-mr': { quick: true, needs: ['ticket'], flags: ['diff', 'json'], argv: (a) => ['review-mr', a.ticket, ...(a.diff ? ['--diff'] : []), ...(a.json ? ['--json'] : [])] },
   // Unit 29a: the last run's report, or the M1 rate (read-only; it saves a report not saved yet).
@@ -315,6 +317,8 @@ export const miraiCommand = Object.freeze({
       mine: { type: 'boolean', description: 'with models set: your personal file, for your own launches' },
       check: { type: 'boolean', description: 'with models set: prove a model MIRAI doesn\'t know with one tiny real call' },
       fix: { type: 'boolean', description: 'with doctor: repair what\'s safe (a dead process\'s locks, the run state, the branch registry)' },
+      night: { type: 'boolean', description: 'with doctor: may a night start? the night checks, then one smoke launch; go or no-go with the reasons (unit 47)' },
+      smoke: { type: 'boolean', description: 'with doctor: one tiny real launch (Haiku, about 30 s) that checks the launch, one MCP call and one file read (unit 47)' },
       path: { type: 'string', pattern: ITEM.source, description: 'an item\'s path in the repo, for custom add, setup decide and setup defer (unit 39)' },
       stage: { type: 'string', enum: ['scan', 'migrate', 'context', 'connect', 'finish'], description: 'a setup stage, for setup start and setup done' },
       as: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent\'s MIRAI agent (mirai-developer, mirai-reviewer, mirai-verifier, mirai-product-manager, mirai-ticket-planner) or skill; a hook\'s form: interactive, check or both' },

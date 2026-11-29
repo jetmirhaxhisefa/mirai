@@ -238,6 +238,14 @@ Unit 42b ([tickets.md](tickets.md), "Running an investigation").
 |---|---|---|---|
 | `investigate.max_minutes` | project | `30` | An investigation's code launch's time limit in minutes (1–240): past it the launch stops and the run fails, putting the ticket back to `ready-for-dev`. Part of the `investigation` template, so changing it runs the red team again before the next investigation. The web launch keeps the research run's own caps (`design.research_minutes`). |
 
+## [redteam]
+
+Unit 47 ([red-team.md](red-team.md), "The two parts"). Team policy: the project file only.
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `redteam.machine_slice` | project | `10` | The share of the machine part's cases, as a whole percent (1–100), that every run of this repo's part also runs, a different slice each time. A machine case that fails here makes this repo's result red. It can't be 0: the slice is how a machine case that doesn't hold in a repo is found. |
+
 ## [tickets]
 
 Unit 42 ([tickets.md](tickets.md)). Team policy: the project file only.
@@ -305,6 +313,13 @@ drafts both from an ADR folder the project already has.
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
 | `signing.unlock` | personal global | `"each"` | How long your key stays unlocked after your passphrase: `"each"` asks at every decision, or a duration up to 30 days, such as `"8h"`. |
+
+## [doctor]
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `doctor.night_hours` | personal global | `10` | How long a night runs, in hours: `mirai doctor --night` says no-go when your login token's renewal is due before it ends. |
+| `doctor.docker_min_free_gb` | personal global | `10` | Docker's free disk, in GB, under which `mirai doctor` warns; under half of it, the item is red and blocks a night. |
 
 ## [usage]
 

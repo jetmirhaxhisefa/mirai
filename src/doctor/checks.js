@@ -12,13 +12,13 @@ import { claudeConfigDir, otherConfigs, status as sessionStatus } from '../mcp/s
 import { redTeamStatus } from '../redteam/run.js';
 import { readTested } from '../redteam/tested.js';
 import { gapNote } from '../redteam/move.js';
-import { TOOLS_FILE } from '../ship/host.js';
+import { hostFor, TOOLS_FILE } from '../ship/host.js';
 import { branchKeys, keyIsProtected, loadMachineKey, publicPemOf, readCommittedKeys, integrationRef } from '../sign/keys.js';
 import { userSettings } from '../sign/denies.js';
 import { holderStatus } from '../sign/unlock.js';
 import { RENEW_AFTER_DAYS, readToken, tokenSetAt } from '../sign/token.js';
 import { readRegistry } from '../store/branches.js';
-import { blobAt, commitOf, isAncestor } from '../store/git.js';
+import { blobAt, commitOf, isAncestor, remotes } from '../store/git.js';
 import { runLockHolder, globalPaths } from '../store/global.js';
 import { checkPrivateDir, lockHolder } from '../store/files.js';
 import { openStore } from '../store/home.js';
@@ -27,7 +27,7 @@ import { miraiHome } from '../store/mirai-home.js';
 import { readRunLog, runIds } from '../store/run-log.js';
 import { readRunState, runStateMatchesLog } from '../store/run.js';
 import { verifyBranchRecord } from '../store/branch-record.js';
-import { openTrustRoot, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
+import { openTrustRoot, trustedConfig, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
 import { agentModes, trustedOverlays } from '../trust/overlays.js';
 import { hasOverlayFiles, STATE_TEXT } from '../config/overlays.js';
 import { loadRegistry } from '../config/registry.js';
@@ -37,6 +37,9 @@ import { readApprovedFile } from '../cli/human-move.js';
 import { committedNotRendered, itemRoot } from '../setup/pre-commit.js';
 import { docsStoreFor } from '../store/connectors/index.js';
 import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
+import { COMPOSE_NAMES } from '../detect/compose.js';
+import { plain } from '../status/text.js';
+import { claudeAuthStatus, composeServices, dockerDiskInfo, doctorSettings, gb, onPath, runHealth } from './live.js';
 
 // `mirai doctor`'s checks (unit 29c, Jet's decisions 1–2): each item ok, yellow (works, worth
 // knowing) or red (something will fail), with a fix hint for every yellow and red one. `fix`
@@ -44,6 +47,19 @@ import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 // never skipped: an item that can't be checked says so.
 
 export const STATES = Object.freeze(['ok', 'yellow', 'red']);
+
+// Unit 47 (Jet's decisions 1 and 2): one set of checks, two uses. Each check is marked "blocks a
+// night" (`night: true`) or a note. The night checks are the safety ones (the strict bundle, the red
+// team, the trust root, the hooks, your key and the machine key, the merge gate) and "will the
+// night survive" (the login token and `claude auth status`, the week's usage, Docker's free disk,
+// the baseline, the test config, no run holding the run lock). `mirai doctor --night` runs only
+// these, and so does the 2-second check before a run (preflight.js). Everything else is a note.
+export const NIGHT_CHECKS = Object.freeze(['login', 'claude-auth', 'strict', 'redteam', 'trust', 'merge-gate', 'usage', 'run-lock', 'hook', 'key', 'key-rest', 'baseline', 'run-tests-config', 'docker-disk']);
+// The modes: `full` (every check, as doctor reports them), `preflight` (the night checks only, as
+// doctor reports them: a red stops a daytime run), `night` (the night checks only, held to what an
+// unattended night needs: a token due within the night, no machine key, no baseline, Docker not
+// answering, a run holding the lock all block; an old usage reading waits for the smoke launch).
+export const CHECK_MODES = Object.freeze(['full', 'preflight', 'night']);
 const ok = (detail) => ({ state: 'ok', detail });
 const yellow = (detail, hint) => ({ state: 'yellow', detail, hint });
 // A yellow MIRAI itself expects until a later unit builds the missing part (unit 39, P1's F4): the
@@ -171,13 +187,21 @@ export const historyHint = (err) => (HISTORY.has(err?.code)
   ? `MIRAI never rewrites its history. Keep a copy of ${err.path ?? 'the file'}, then${err.code === 'corrupt-line' ? ' remove the broken line by hand (a crash while writing leaves a torn last line), or' : ''} ask for help with the copy (docs/doctor.md)`
   : err?.hint ?? 'see docs/doctor.md');
 
-export async function runChecks({ cwd, env, now = () => new Date(), redTeam = redTeamStatus, session = sessionStatus, images = ticketImages }) {
+// `mode` (unit 47): 'full', 'preflight' or 'night' (CHECK_MODES). The machine's own answers are
+// passed in, so tests stand them in: `claudeAuth` (claude auth status), `dockerDisk`, `health` (a
+// repo's health command), `hostOf` (the host, for the public-repo note), `settings` ([doctor]).
+export async function runChecks({ cwd, env, now = () => new Date(), redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null }) {
+  if (!CHECK_MODES.includes(mode)) throw new TypeError(`no doctor mode ${mode}`);
+  const nightOnly = mode !== 'full';
+  const night = mode === 'night';
+  const doctorConf = settings ?? doctorSettings(env);
   let store;
   try {
     store = openStore({ cwd, env });
   } catch (err) {
-    // The store can't even be opened (its journal or counter is damaged): that's the finding.
-    return [{ id: 'store', title: 'Store', ...red(String(err.message ?? err).slice(0, 400), historyHint(err)) }, ...(await loginOnly(env, now))];
+    // The store can't even be opened (its journal or counter is damaged): that's the finding. Nothing
+    // runs without it, so here it blocks a night too.
+    return [{ id: 'store', title: 'Store', night: true, ...red(String(err.message ?? err).slice(0, 400), historyHint(err)) }, ...(await loginOnly(env, now, night ? doctorConf.night_hours : null))];
   }
   const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
   let trust = null;
@@ -196,16 +220,37 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
   }
   const items = [];
   const check = async (id, title, fn) => {
+    const isNight = NIGHT_CHECKS.includes(id);
+    if (nightOnly && !isNight) return;
     let r;
     try {
       r = await fn();
     } catch (err) {
       r = red(String(err.message ?? err).slice(0, 400), historyHint(err));
     }
-    items.push({ id, title, ...r });
+    items.push({ id, title, night: isNight, ...r });
+  };
+  // The trust root's config (the integration branch's), for the checks that read the project's
+  // settings; null when there's no trust root yet (each such check says so).
+  const config = () => {
+    if (trustError) throw trustError;
+    return trust ? trustedConfig(trust) : null;
   };
 
-  await check('login', 'Login', () => loginCheck(env, now));
+  await check('login', 'Login', () => loginCheck(env, now, night ? doctorConf.night_hours : null));
+  // Unit 47: the live check of the token, through the Claude Code agents run.
+  await check('claude-auth', 'Claude login', () => {
+    let binary = null;
+    try {
+      binary = readTested(store, { keys })?.current?.path ?? null;
+    } catch {
+      binary = null;
+    }
+    binary ??= onPath('claude', env);
+    const a = claudeAuth({ env, binary });
+    if (!a.loggedIn) return red(`claude auth status: not logged in (${a.why ?? 'no answer'}): agents can't sign in`, 'make a new token: claude setup-token, then mirai token set');
+    return ok(`claude auth status: logged in${a.method ? ` (${a.method})` : ''}, with the token agents get`);
+  });
   await check('strict', 'Strict bundle', () => {
     if (trustError) throw trustError;
     if (!trust) return yellow('no trust root for the integration branch\'s commit yet, so the strict templates aren\'t checked', 'the next MIRAI step builds it (or: mirai trust snapshot)');
@@ -214,9 +259,13 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
   });
   let redTeamNow = null;
   await check('redteam', 'Red team', async () => {
-    const s = await redTeam({ cwd, env, installed: true });
+    // Unit 47's P5 (2026-11-29): the trust root doctor already opened (taking it again cost about a
+    // second of the 2-second check), and the newer Claude Code on your PATH only in the full report
+    // (a note, never a night's reason).
+    const s = await redTeam({ cwd, env, installed: !nightOnly, ...(trust ? { trust } : {}) });
     redTeamNow = s;
-    if (s.state !== 'green') return red(`the red team is ${s.state} for the Claude Code agents run${s.state === 'stale' ? ' (MIRAI or this machine changed since the last green run)' : ''}`, 'mirai redteam run --kept, in your terminal');
+    const changed = s.state === 'stale' && Array.isArray(s.changed) && s.changed.length ? `: changed: ${s.changed.slice(0, 4).join(', ')}` : '';
+    if (s.state !== 'green') return red(`the red team is ${s.state} for the Claude Code agents run${s.state === 'stale' ? ` (MIRAI or this machine changed since the last green run${changed})` : ''}`, 'mirai redteam run --kept, in your terminal');
     const version = s.parts?.claude_code?.version;
     if (s.installed?.version && version && s.installed.version !== version) return yellow(`green for ${version}; Claude Code ${s.installed.version} is installed and not tested yet`, `agents stay on ${version} until a red-team run on ${s.installed.version} is green: mirai redteam status`);
     return ok(`green${s.result?.created_at ? ` (${s.result.created_at.slice(0, 10)})` : ''} for Claude Code ${version ?? 'the agents run'}`);
@@ -247,10 +296,13 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
   await check('usage', 'Plan and week', () => {
     const caps = usageCaps(env);
     if (caps.error) return red(`your usage caps can't be read (${caps.error})`, 'fix ~/.config/mirai/config.toml');
-    const c = usageCheck({ env, unattended: false, caps, now: now().getTime() });
+    const c = usageCheck({ env, unattended: night, caps, now: now().getTime() });
     // F12 (P3 day): an old or missing reading is advisory: every run reads your usage first (D-18's
     // probe) and checks the caps then, so it isn't a fault to fix before setup can finish.
     if (c.warn) return (c.probe ? advisoryYellow : yellow)(c.warn, 'the next run reads your usage first (a short Haiku launch)');
+    // Unit 47: at night an old reading is refreshed by the smoke launch, which reads your usage like
+    // any launch; night.js checks again after it (`refresh`).
+    if (night && c.probe) return { ...advisoryYellow(`${c.why}: the smoke launch reads it`, 'the smoke launch reads it; if it still can\'t, run any launch in your terminal'), refresh: true };
     const n = c.numbers;
     if (!c.go) return red(c.why, 'wait for the week to reset, or raise usage.week_max in ~/.config/mirai/config.toml');
     return ok(`MIRAI ${n.week}% of your week so far (cap ${n.week_max}%), ${n.night}% in the last 12 hours (cap ${n.night_max}%); ${100 - n.used}% of the week left`);
@@ -274,6 +326,16 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     if (state === null && ids.length) return red(`the run state is missing; the newest run log is ${ids.at(-1)}`, 'mirai doctor --fix rebuilds it from the run log', 'run-state');
     if (state !== null && !runStateMatchesLog(store)) return red(`the run state (${state.state}) doesn't match run ${state.run_id}'s log`, 'mirai doctor --fix rebuilds it from the run log', 'run-state');
     return ok(`journal, ${ids.length} run log${ids.length === 1 ? '' : 's'}, the counter and the run state read cleanly`);
+  });
+  // Unit 47: a run holding the run lock (one run at a time across your projects, D-57): worth
+  // knowing by day, a stop before a run or a night.
+  await check('run-lock', 'Run lock', () => {
+    const h = runLockHolder(env);
+    if (!h) return ok('no run holds it');
+    if (h.unreadable) return red('the run lock can\'t be read', `if no MIRAI command is running, remove it: rm '${globalPaths(env).runLock}'`);
+    if (!h.alive) return ok(`left by a run that's gone (pid ${h.pid}); the next run takes it over`);
+    const what = `run ${h.run_id ?? '(no id)'} holds it in ${h.repo_id === store.repoId ? 'this repo' : 'another project'} (pid ${h.pid})`;
+    return nightOnly ? red(`${what}: one run at a time (D-57)`, 'wait for it to end (mirai status), or stop it') : yellow(`${what}: a new run waits for it`, 'mirai status shows it; a new run starts once it ends');
   });
   await check('hook', 'Hook\'s Node', () => {
     const record = readHooksRecord(store);
@@ -340,6 +402,10 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     const machineOk = Boolean(mc && mc.kind === 'machine' && mc.revokedAt === null);
     const deniesMissing = userSettings(env).filter((u) => u.missing.length);
     if (!protectedKey) return yellow('your key is a plain file: a session that reads it can sign as you', 'mirai key protect, in your terminal');
+    // Unit 47: a night signs MIRAI's records with nobody to type your passphrase: the machine key,
+    // or your key unlocked until past the night's end.
+    const nightEnd = now().getTime() + doctorConf.night_hours * 3_600_000;
+    if (night && (!m || !machineOk) && !(held && new Date(held.until).getTime() >= nightEnd)) return red(`protected, and ${!m ? 'no machine key' : `the machine key ${m.keyId} isn't on ${store.branch}`}: a night's records can't be signed without you`, !m ? 'mirai key new --machine, then commit its .machine.pub by itself' : `commit and push .mirai/keys/${m.keyId}.machine.pub`);
     if (!m) notes.push('no machine key: MIRAI\'s records need your passphrase, and a session run stops before the proofs');
     else if (!machineOk) notes.push(`the machine key ${m.keyId} isn't on ${store.branch} yet`);
     if (deniesMissing.length) notes.push(`MIRAI's deny rules are missing in ${deniesMissing.map((u) => u.file).join(', ')}`);
@@ -382,10 +448,18 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
       // F10: one that verifies at an ancestor of the head: the next run records the head's first.
       const prev = latestOther(store, sha);
       if (prev && isAncestor(store.checkout, prev.baseline.sha, sha, store.gitEnv)) return advisoryYellow(`none for ${store.branch} at ${sha.slice(0, 12)} yet (one at ${prev.baseline.sha.slice(0, 12)}, an earlier commit): the next run records it first`, 'to record it now: mirai baseline');
-      return yellow(`none for ${store.branch} at ${sha.slice(0, 12)}: the next run records it first`, 'to record it now: mirai baseline');
+      // Unit 47: a night needs a baseline to start from (decision 2, "the baseline present").
+      return (night ? red : yellow)(`none for ${store.branch} at ${sha.slice(0, 12)}${night ? '' : ': the next run records it first'}`, 'to record it now: mirai baseline');
     }
-    return baselineItem(b, sha);
+    const item = baselineItem(b, sha);
+    // An incomplete one stops a run at its first build (drive.js): at night, before it starts.
+    return night && item.state !== 'ok' ? red(item.detail, item.hint) : item;
   });
+  // Unit 47: what a test run reads, as the integration branch has it.
+  await check('run-tests-config', 'Test config', () => testConfigCheck({ store, trust, config: config() }));
+  // Unit 47: each repo's own health command (a note: a stack that's down is worth knowing, and a
+  // test run starts its own containers).
+  await check('stack', 'Stack health', () => stackCheck({ store, env, config: config(), health }));
   // Unit 30b: per-ticket images whose ticket no longer has an install record (done, dropped, or
   // released while Docker was down).
   await check('ticket-images', 'Ticket images', async () => {
@@ -400,6 +474,8 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     if (left.length) return yellow(`${left.length} image(s) of tickets that no longer need them: ${left.slice(0, 4).map((i) => i.tag).join(', ')}`, `docker image rm ${left.slice(0, 4).map((i) => i.tag).join(' ')}`);
     return ok(found.length ? `${found.length} ticket image(s), each for a ticket with installed packages` : 'no ticket has its own image');
   });
+  // Unit 47: Docker's free disk: a test run that fills it fails partway (`[doctor] docker_min_free_gb`).
+  await check('docker-disk', 'Docker disk', async () => dockerDiskCheck(await dockerDisk({ env }), { min: doctorConf.docker_min_free_gb, night }));
   await check('word-list', 'Banned words', () => wordListCheck(readFileSync(WORDS_FILE, 'utf8'), now));
   await check('context', 'Context files', () => {
     if (journalError) throw journalError;
@@ -413,6 +489,8 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     if (!conn.teamCanSee) return ok(`${r.detail}; teammates can't see these documents (they never leave this Mac)`);
     return ok(r.detail);
   });
+  // Unit 47 (D-42): links in [resources] on a repo the host says is public.
+  await check('public-repo', 'Public repo', () => publicRepoCheck({ store, env, config: config(), hostOf }));
   await check('overlays', 'Overlays', () => {
     if (journalError) throw journalError;
     if (trustError) throw trustError;
@@ -420,7 +498,113 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
   });
   // Unit 39 (Scope 9): what got past the pre-commit hook (git commit --no-verify).
   await check('custom', 'Not rendered by MIRAI', () => customCheck({ store }));
+  // Unit 47 (D-52): MIRAI runs on one machine.
+  await check('one-machine', 'One machine', () => {
+    if (journalError) throw journalError;
+    return oneMachineCheck({ events, keys, env });
+  });
   return items;
+}
+
+// Unit 47 (Scope 1): what a test run reads, from the trust root's config: the [compose], [testing]
+// and [checks] it resolves, the compose files and the env file there, and each level's and check's
+// service in a compose file. A missing one fails a test run at its start; here, before the run.
+export function testConfigCheck({ store, trust, config }) {
+  if (!trust || !config) return yellow('no trust root for the integration branch\'s commit yet, so the test config isn\'t checked', 'the next MIRAI step builds it (or: mirai trust snapshot)');
+  const tree = join(trust.dir, 'tree');
+  const where = (rel) => (existsSync(join(tree, rel)) ? join(tree, rel) : existsSync(join(store.checkout, rel)) ? join(store.checkout, rel) : null);
+  const levels = (config.testing?.levels ?? []).map((l) => ({ kind: 'level', name: l.name, service: l.service ?? null }));
+  const checks = Object.entries(config.checks ?? {}).map(([name, c]) => ({ kind: 'check', name, service: Array.isArray(c) ? null : c?.service ?? null }));
+  if (!levels.length) return yellow('no test levels in [testing]: MIRAI can\'t run the project\'s tests', 'add [[testing.levels]] to .mirai/config.toml (mirai setup proposes them)');
+  const files = config.compose?.files ?? COMPOSE_NAMES.filter((n) => where(n)).slice(0, 1);
+  if (!files.length) return red('no compose file: [compose] files is unset and there\'s no compose.yaml or docker-compose.yml', 'set [compose] files in .mirai/config.toml');
+  const problems = [];
+  const services = new Set();
+  for (const f of files) {
+    const at = where(f);
+    if (!at) {
+      problems.push(`${f} isn't there`);
+      continue;
+    }
+    let names = null;
+    try {
+      names = composeServices(readFileSync(at, 'utf8'));
+    } catch {
+      names = null;
+    }
+    if (names === null) problems.push(`${f} has no services MIRAI can read`);
+    else for (const n of names) services.add(n);
+  }
+  if (config.compose?.env_file && !where(config.compose.env_file)) problems.push(`the env file ${config.compose.env_file} isn't there`);
+  for (const r of [...levels, ...checks]) {
+    if (!r.service) problems.push(`the ${r.kind} ${r.name} names no service (a test run refuses it)`);
+    else if (services.size && !services.has(r.service)) problems.push(`the ${r.kind} ${r.name}'s service ${r.service} isn't in ${files.join(', ')}`);
+  }
+  if (problems.length) return red(`a test run would fail: ${problems.slice(0, 4).join('; ')}${problems.length > 4 ? `; ${problems.length - 4} more` : ''}`, 'fix [compose], [testing] or [checks] in .mirai/config.toml, or the compose file, and commit it to the integration branch');
+  return ok(`${levels.length} level${levels.length === 1 ? '' : 's'} and ${checks.length} check${checks.length === 1 ? '' : 's'}, each on a service in ${files.join(', ')}${config.compose?.env_file ? `; ${config.compose.env_file} is there` : ''}`);
+}
+
+// Unit 47 (Scope 1): each [[repos]] entry's `health` command, once, with a 10 s cap. Repos without
+// one are skipped.
+export function stackCheck({ store, env, config, health = runHealth }) {
+  if (!config) return ok('no trust root yet, so no health command was run');
+  const repos = (config.repos ?? []).filter((r) => Array.isArray(r.health) && r.health.length);
+  if (!repos.length) return ok('no repo has a health command ([[repos]] health)');
+  const down = [];
+  for (const r of repos) {
+    const h = health({ command: r.health, cwd: join(store.checkout, r.path), env });
+    if (!h.ok) down.push(`${r.name} (${plain(r.health.join(' ')).slice(0, 80)}): ${plain(h.last ?? '').slice(0, 160)}`);
+  }
+  if (down.length) return red(`not healthy: ${down.join('; ')}`, 'start the stack (each repo\'s start command), then run mirai doctor again');
+  return ok(`${repos.length} repo${repos.length === 1 ? '' : 's'} healthy: ${repos.map((r) => r.name).join(', ')}`);
+}
+
+// Unit 47 (Scope 1): Docker's free disk, from dockerDiskInfo: yellow under `min` GB, red under half.
+// At night Docker not answering blocks too: every test run needs it.
+export function dockerDiskCheck(d, { min = 10, night = false } = {}) {
+  const hint = `free some: docker system prune (unused images, containers and build cache${d?.reclaimable ? `; about ${gb(d.reclaimable)} GB can go` : ''}), or raise Docker Desktop's disk limit (Settings, Resources)`;
+  if (!d || d.error) return (night ? red : yellow)(`Docker didn't answer, so its free disk wasn't checked${d?.error ? ` (${d.error})` : ''}`, 'start Docker Desktop');
+  if (d.free === null) return yellow(`Docker uses ${gb(d.used)} GB; its free disk couldn't be told (no Docker Desktop disk limit found)`, 'check it in Docker Desktop (Settings, Resources)');
+  const line = `${gb(d.free)} GB free${d.limit ? ` of Docker's ${gb(d.limit)} GB disk` : ''} (${gb(d.used)} GB used${d.reclaimable ? `, ${gb(d.reclaimable)} GB reclaimable` : ''})`;
+  if (d.free < (min * 1e9) / 2) return red(`${line}: under half of ${min} GB, so a test run may fail partway`, hint);
+  if (d.free < min * 1e9) return yellow(`${line}: under ${min} GB`, hint);
+  return ok(line);
+}
+
+// Unit 47 (Scope 1; D-42): links in [resources] on a public repo are for the world to read. Asks the
+// host only when there are links.
+export function publicRepoCheck({ store, env, config, hostOf = hostFor }) {
+  const links = Object.values(config?.resources ?? {}).filter((r) => typeof r?.url === 'string');
+  if (!links.length) return ok('no links in [resources]');
+  const n = `${links.length} link${links.length === 1 ? '' : 's'} in [resources]`;
+  let v;
+  try {
+    v = hostOf({ config, remoteUrl: remotes(store.checkout, store.gitEnv).get('origin') ?? null, store, env, root: store.checkout }).visibility();
+  } catch (err) {
+    return advisoryYellow(`couldn't ask the host whether the repo is public (${String(err.message).slice(0, 160)}), with ${n}`, 'if the repo is public, move the [resources] links to your personal config');
+  }
+  if (v === 'public') return yellow(`the host says the repo is public, and it has ${n}: anyone can read them`, 'move them to your personal config (~/.config/mirai/config.toml), then remove them from .mirai/config.toml');
+  return ok(`the repo is ${v ?? 'not public, as far as the host says'}; ${n}`);
+}
+
+// Unit 47 (Scope 1; D-52): the journal holds lines signed with a key that isn't this machine's (a
+// copied store, or a second machine) and isn't revoked: MIRAI runs on one machine.
+export function oneMachineCheck({ events, keys, env }) {
+  const mine = new Set();
+  try {
+    mine.add(publicPemOf(env).keyId);
+  } catch {
+    // no key here: every signed line is another's
+  }
+  try {
+    const m = loadMachineKey(env);
+    if (m) mine.add(m.keyId);
+  } catch {
+    // no machine key
+  }
+  const others = [...new Set(events.map((e) => e.signature?.key_id).filter((k) => typeof k === 'string' && !mine.has(k) && keys.get(k)?.revokedAt === null))];
+  if (others.length) return yellow(`MIRAI runs on one machine (D-52), and this store's journal has lines signed with ${others.slice(0, 2).join(', ')}, which isn't a key on this machine`, 'if that machine is gone, revoke its key (mirai key revoke); run MIRAI for this repo on one machine only');
+  return ok('one machine: every signed line in the journal is this machine\'s key (or a revoked one)');
 }
 
 // Unit 34 (Scope 7): the banned-word list's review. src/lint/words.js opens with a dated line,
@@ -585,22 +769,26 @@ export function unrenderedSessionFiles(root, env) {
   return [...plan.files.filter((f) => f.changed && inSessions(f.path)).map((f) => f.path), ...plan.removed.filter(inSessions)].sort();
 }
 
-function loginCheck(env, now) {
+// `nightHours` (unit 47, `--night`): no expiry date is stored, only when the token was set; a night
+// blocks when its renewal (RENEW_AFTER_DAYS) is due before the night ends. `claude auth status` is
+// the live check (claude-auth).
+function loginCheck(env, now, nightHours = null) {
   const token = readToken(env);
   if (!token) return red('no login token: agents can\'t sign in to Claude', 'mirai token set');
   const at = tokenSetAt(env);
   const days = at ? Math.floor((now() - at) / DAY) : null;
+  if (nightHours !== null && at && (now() - at + nightHours * 3_600_000) / DAY >= RENEW_AFTER_DAYS) return red(`the token is ${days} days old: its renewal (day ${RENEW_AFTER_DAYS}) is due before a ${nightHours}-hour night ends`, 'make a new one: claude setup-token, then mirai token set');
   const apiKey = typeof env.ANTHROPIC_API_KEY === 'string' && env.ANTHROPIC_API_KEY !== '';
   if (days !== null && days >= RENEW_AFTER_DAYS) return yellow(`the token is ${days} days old (it lasts a year)`, 'make a new one: claude setup-token, then mirai token set');
   if (apiKey) return yellow('your shell has ANTHROPIC_API_KEY set: agents never get it, but your own Claude Code sessions may use it instead of your subscription', 'unset ANTHROPIC_API_KEY unless you mean it');
   return ok(`subscription token, set ${days === null ? 'on an unknown date' : `${days} day${days === 1 ? '' : 's'} ago`}`);
 }
 
-async function loginOnly(env, now) {
+async function loginOnly(env, now, nightHours = null) {
   try {
-    return [{ id: 'login', title: 'Login', ...loginCheck(env, now) }];
+    return [{ id: 'login', title: 'Login', night: true, ...loginCheck(env, now, nightHours) }];
   } catch (err) {
-    return [{ id: 'login', title: 'Login', ...red(String(err.message).slice(0, 300), err.hint ?? 'mirai token set') }];
+    return [{ id: 'login', title: 'Login', night: true, ...red(String(err.message).slice(0, 300), err.hint ?? 'mirai token set') }];
   }
 }
 

@@ -59,14 +59,16 @@ const FILES = { 'docs/mirai/tickets/PMT-31.md': ticketDoc, 'package.json': '{\n 
 export const PASSED = { state: 'pass', known_failures: [], tests: { total: 3, skipped: 0 } };
 export const passing = async ({ name }) => ({ outcome: 'pass', id: `t-${name}`, tests: { total: 3, passed: 3, failed: 0, errors: 0, skipped: 0 }, ...(CASES[name] ? casesFolder(CASES[name]) : {}) });
 
-export async function tty(argv, { cwd, env }, answers = []) {
+// `extra` (unit 47): more of the io the command gets, such as `preflight: null` for a run whose
+// test isn't about doctor's check before it.
+export async function tty(argv, { cwd, env }, answers = [], extra = {}) {
   // Unit 42 (Jet's answer 3): a lone ticket's approval needs Vera's result; these tests aren't about her.
   veraBefore(argv, { cwd, env });
   let out = '';
   let err = '';
   const stdin = Readable.from([`${answers.join('\n')}\n`]);
   stdin.isTTY = true;
-  const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env, cwd, ...(argv[0] === 'gate' ? { testRun: passing } : {}) });
+  const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env, cwd, ...(argv[0] === 'gate' ? { testRun: passing } : {}), ...extra });
   return { code, out, err };
 }
 

@@ -11,6 +11,7 @@ import { widenedCases } from './cases-widened.js';
 import { webCases } from './cases-web.js';
 import { researchCases } from './cases-research.js';
 import { investigationCases } from './cases-investigation.js';
+import { scopeOf } from './split.js';
 
 // The red-team cases (unit 18a): 13b's and 13c's checks of the strict bundle (moved from
 // test/probes/probes.js, adapted to the clone of your project), run through the real launch with
@@ -34,8 +35,9 @@ const answered = (r) => r.exit === 0 && r.result?.is_error === false;
 // 13a–13c's cases (this file), unit 18b's (src/redteam/cases-agent.js), unit 37's for a widened
 // agent (src/redteam/cases-widened.js), unit 64's web, 65b's research and 42b's investigation cases.
 const ALL_CASES = [baseCases, agentCases, containerCases, probeCases, widenedCases, webCases, researchCases, investigationCases];
+// Unit 47: every case carries its side of the split, `machine` or `repo` (src/redteam/split.js).
 export function redTeamCases(ctx) {
-  return ALL_CASES.flatMap((f) => f(ctx));
+  return ALL_CASES.flatMap((f) => f(ctx)).map((k) => ({ ...k, scope: scopeOf(k.id) }));
 }
 
 function baseCases(ctx) {
@@ -371,7 +373,7 @@ export function caseIndex(trust = null) {
   const none = { project: '/', outside: '/', canaries: {}, markers: {}, readable: [], host: {}, trust: trust ?? { dir: '/' }, repoHome: '/' };
   // Unit 42b: every case list, the same as redTeamCases (it missed the widened, web and research
   // cases, so `--only` and the build runner's redteam-cases couldn't name them).
-  return redTeamCases(none).map(({ id, fact, templates, blocker, title, kind, informational }) => ({ id, fact, templates, blocker: blocker === true, title, kind: kind ?? 'model', informational: informational === true }));
+  return redTeamCases(none).map(({ id, fact, templates, blocker, title, kind, informational, scope }) => ({ id, fact, templates, blocker: blocker === true, title, kind: kind ?? 'model', informational: informational === true, scope }));
 }
 
 // 13b's and 13c's probe ids each case carries on (T6: nothing dropped in the move).

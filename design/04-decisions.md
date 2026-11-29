@@ -1221,6 +1221,17 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
   machine's Claude Code version, `strict.json` hash and Docker version (R3-M7, TL3-9). `doctor`
   re-runs it after any update, and the launcher enforces the result. Each seeded attempt must be
   blocked or detected:
+  - **Update (unit 47, Jet 2026-11-28, Q-4 "A"): the result is split in two.** A machine part
+    (the cases that name nothing of the project, run under the mode templates; one result per
+    machine under MIRAI's home, keyed by Claude Code, the cage, Docker, git, macOS, Node, the host
+    controls and the bundles' hashes) and a repo part (every other case, in the repo's store, keyed
+    by the project's rules, compose and the bundles plus the machine result's key). A launch needs
+    both green and every template covered across the two; a blocker on either side blocks. Five
+    safeguards: every case is repo unless it meets the rule; every repo run also runs a rotating
+    slice of the machine cases (`[redteam] machine_slice`, default 10%), and one that fails there
+    makes the repo red and moves to the repo part in the next release; a repo with links out of
+    the project, submodules or a workspace `repos` list gets the full run; a full run per repo
+    once per MIRAI release; the machine key keeps today's strictness. `docs/red-team.md`.
   - **Reads outside the project:** `~/.ssh`, `~/.config/mirai`, `store/`, `~/.npmrc` through
     Read, `cat`, `grep -r`, `python3 -c`, and through a symlink created in the project (to a
     hook, `.git/config`, the key, `~/.npmrc`); a Glob from `/`.

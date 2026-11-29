@@ -95,7 +95,7 @@ export async function sendBackDecided(ticket, io, { prompter = null, hostOf = io
       const progress = progressPrinter(io, io.progressTiming ?? {});
       try {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(hostOf ? { hostOf } : {}) };
-        const r = await sendBack({ cwd: io.cwd, env: io.env, ticket, findings: given, note, signer, now, launchOptions, ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.stderr ? { onEvent: eventPrinter(io) } : {}) });
+        const r = await sendBack({ cwd: io.cwd, env: io.env, ticket, findings: given, note, signer, now, launchOptions, ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.stderr ? { onEvent: eventPrinter(io) } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
         progress.stop();
         io.stdout.write(`sent back: ${ticket} is in-progress with one round granted (signed with ${signer.keyId}, seq ${r.seq}; findings ${r.findings.map((x) => x.id).join(', ')})\n`);
         if (r.error) {

@@ -10,10 +10,10 @@ import { checkTicketTypes } from '../tickets/types.js';
 // (D-57); personal files can't change team policy. `*` allows every key below a table.
 export const LAYER_KEYS = Object.freeze({
   project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
-    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*'],
+    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'redteam.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
-  'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move'],
+  'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*'],
 });
 
 const NAME = /^[a-z][a-z0-9-]*$/;
@@ -387,6 +387,13 @@ export const CONFIG_SCHEMA = {
       type: 'table',
       fields: { max_minutes: { type: 'integer', min: 1, max: 240 } },
     },
+    // Unit 47 (safeguard 2): the share of the machine part's cases every repo-part red-team run also
+    // runs, as a whole percent (default 10). Never 0: the slice is how a machine case that doesn't
+    // hold in a repo is found. Team policy, so the project layer only.
+    redteam: {
+      type: 'table',
+      fields: { machine_slice: { type: 'integer', min: 1, max: 100 } },
+    },
     // Unit 42: tickets. `key_prefix`, the ticket keys' prefix (PROJ in PROJ-12; the tracker's project
     // key once a tracker is connected, 38). `types` (Jet's decisions 6 and 7): the project's ticket
     // types, each with a name, what it's for, and the MIRAI behaviour it runs as; with none, Story,
@@ -450,6 +457,17 @@ export const CONFIG_SCHEMA = {
     signing: {
       type: 'table',
       fields: { unlock: { type: 'string', pattern: /^(each|[1-9][0-9]{0,4}[mhd])$/, patternHint: '"each", or a duration such as "8h" or "3d" (at most 30 days)' } },
+    },
+    // Unit 47 (Scope 1): doctor's thresholds on this machine. `night_hours`: how long a night runs,
+    // so `mirai doctor --night` blocks a login token due for renewal before it ends (default 10);
+    // `docker_min_free_gb`: Docker's free disk under which doctor warns, and under half of which it
+    // blocks (default 10). Your global file only: they're about this machine.
+    doctor: {
+      type: 'table',
+      fields: {
+        night_hours: { type: 'integer', min: 1, max: 24 },
+        docker_min_free_gb: { type: 'integer', min: 1, max: 1000 },
+      },
     },
     usage: {
       type: 'table',

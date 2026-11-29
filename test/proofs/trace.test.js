@@ -221,7 +221,7 @@ launchTest('43 (P2 at e8cf212): under mirai run\'s lock, a failing trace at the 
     },
   };
   const claude = claudeWith([done, { verdict: 'pass', findings: [] }], ['printf "// AC-PMT-31.2 tests named\\n" >> app/Team.php']);
-  const r = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', steps, launchOptions: watch(claude), caffeinate: () => ({ stop: () => {}, note: null }) });
+  const r = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', steps, launchOptions: watch(claude), caffeinate: () => ({ stop: () => {}, note: null }), preflight: null });
   assert.equal(r.outcome, 'finished', JSON.stringify(r.stop));
   assert.deepEqual(r.steps.map((x) => [x.step, x.outcome]), [['proofs', 'trace-failed'], ['fix', 'handed-over'], ['review', 'pass'], ['proofs', 'recorded'], ['ship', 'opened']]);
   assert.equal(r.mr, 'https://github.com/acme/app/pull/7');
@@ -280,7 +280,7 @@ launchTest('43 (P2 at 167278b): from P2\'s start (AC-PMT-31.2 taken out inside K
       return { ticket, outcome: 'opened', mr: { number: 8, url: 'https://github.com/acme/app/pull/8' }, head, pushed: true, branch };
     },
   };
-  const r = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', steps, launchOptions: { ...watch(kai), claude: wrapper.path }, caffeinate: () => ({ stop: () => {}, note: null }) });
+  const r = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', steps, launchOptions: { ...watch(kai), claude: wrapper.path }, caffeinate: () => ({ stop: () => {}, note: null }), preflight: null });
   assert.equal(r.outcome, 'finished', JSON.stringify(r.stop));
   assert.deepEqual(r.steps.map((x) => [x.step, x.outcome]), [['build', 'handed-over'], ['review', 'pass'], ['proofs', 'trace-failed'], ['fix', 'handed-over'], ['review', 'pass'], ['proofs', 'recorded'], ['ship', 'opened']]);
   // The edit was made once, inside Kai's build, to the files that named the AC.

@@ -178,6 +178,12 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
       const r = gh(['auth', 'status', '--hostname', new URL(hostUrl).host]);
       if (!r.ok) throw hostError(`gh isn't logged in to ${new URL(hostUrl).host}`, 'gh-auth', `run: gh auth login --hostname ${new URL(hostUrl).host}`);
     },
+    // Unit 47 (Scope 1, the public-repo note): 'public', 'internal' or 'private', as the host says.
+    visibility() {
+      const r = api(`repos/${repo}`);
+      const v = r?.visibility ?? (r?.private === true ? 'private' : r?.private === false ? 'public' : null);
+      return ['public', 'internal', 'private'].includes(v) ? v : null;
+    },
     // The commit a branch is at on the host, or null when it has no such branch.
     branchTip(branch) {
       const ref = api(`repos/${repo}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`);

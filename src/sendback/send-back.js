@@ -90,10 +90,11 @@ export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = (
 // The whole send-back: the signed move, then the drive (fix, review, proofs, push, MR updated).
 // Returns the move's result with `run` (driveTicket's), or `error` when the run didn't start (the
 // ticket is in-progress then, and `mirai run <ticket>` goes on from it).
-export async function sendBack({ cwd, env, ticket, findings, note, signer, now = () => new Date(), drive = driveTicket, launchOptions = {}, steps, onEvent, caffeinate, sleep }) {
+// `preflight` (unit 47): doctor's check before the run, as driveTicket takes it (null skips it).
+export async function sendBack({ cwd, env, ticket, findings, note, signer, now = () => new Date(), drive = driveTicket, launchOptions = {}, steps, onEvent, caffeinate, sleep, preflight }) {
   const moved = sendBackMove({ cwd, env, ticket, findings, note, signer, now });
   try {
-    const run = await drive({ cwd, env, ticket, via: 'terminal', launchOptions, now, ...(steps ? { steps } : {}), ...(onEvent ? { onEvent } : {}), ...(caffeinate ? { caffeinate } : {}), ...(sleep ? { sleep } : {}) });
+    const run = await drive({ cwd, env, ticket, via: 'terminal', launchOptions, now, ...(steps ? { steps } : {}), ...(onEvent ? { onEvent } : {}), ...(caffeinate ? { caffeinate } : {}), ...(sleep ? { sleep } : {}), ...(preflight !== undefined ? { preflight } : {}) });
     return { ...moved, run };
   } catch (err) {
     return { ...moved, run: null, error: err };
