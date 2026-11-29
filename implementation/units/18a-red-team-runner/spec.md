@@ -352,6 +352,10 @@ socket check, which only connects.
    runs (unit 55) never start it; they only refuse when it isn't green.
 7. **The result is signed with your key and kept per repo,** as the baseline is. It's per repo
    because the bundle comes from that repo's trust root.
+   **Update (unit 47, Jet 2026-11-28, Q-4 "A"):** the result is now two: a machine result under
+   MIRAI's home, shared by every repo on this machine whose bundles it tested, and a repo result in
+   the store, keyed with the machine result's key, with five safeguards (unit 47's spec, Scope 5;
+   `docs/red-team.md`). The `[y/N]` rule (6) and the strict static diffs (5) are unchanged.
 8. **The probe cost:** about 300 short Haiku runs, as listed under "Probes". I'll ask before each
    batch (R2, R3, the suite, the run after review).
 

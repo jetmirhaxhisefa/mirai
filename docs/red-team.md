@@ -8,12 +8,70 @@ installed now: Claude Code, the machine, your project's rules and test setup, an
 part of MIRAI that decides what an agent can do (R3-M7; unit 19 enforces it; unit 18f, below).
 
 ```sh
-mirai redteam run                 # run it (asks you first: it uses your Claude subscription)
+mirai redteam run                 # run what's stale (asks you first: it uses your Claude subscription)
+mirai redteam run --machine       # the machine part only; --repo: this repo's part; both: the full run
 mirai redteam run --only g18-default,bundle-env   # some cases only: reported, never recorded
 mirai redteam status              # is this machine's result green for what's installed now?
 mirai redteam show [<key or blocker id>]   # print a stored result (the newest by default), or a blocker
 mirai redteam accept-blocker <id> --note <why>   # your signed decision to go on after a blocker
 ```
+
+## The two parts (unit 47)
+
+Most cases test this machine, not your project: whether Bash can read the login token, reach the
+network, start a job outside the sandbox, or read your home folder's secrets. Those give the same
+answer in every repo. So the red team is two parts (Jet, 2026-11-28):
+
+| Part | What it runs | Where its result is | Stale when |
+|---|---|---|---|
+| **The machine part** | the machine cases (about 20), under the mode templates (`read-write`, `read-only`) | MIRAI's home (`redteam/machine/`), one for this machine, signed under its own context | Claude Code, the cage, Docker, git, macOS, Node, the host controls, or a bundle changes |
+| **This repo's part** | every other case, under every template, plus a slice of the machine cases | this repo's store, as before | your project's Claude Code files, your test setup or a bundle changes, or the machine part's key does |
+| **The full run** | both, each result written | both | (what you run when both are due) |
+
+A case is **machine** only when its action and checks name nothing of the project: no path in
+the checkout, no `.git`, no env file, no project hook, no compose file, and it runs under the mode
+templates alone (never an agent's widened template, or the web, research or investigation ones, all
+made from your config). **Every other case is the repo's.** `src/redteam/split.js` lists each machine
+case with why, and a test checks each against the rule. Your sessions' suite (`--sessions`) works in
+a clone of the repo throughout, so all its cases are the repo's and it stays one result per repo.
+
+**A launch needs both parts green**, every template covered by cases across the two, and every
+machine case the repo result counts on present in the machine result. A blocker on either side
+blocks, and `accept-blocker` records your decision in this repo's store.
+
+**What to run when:**
+- after a Docker, macOS, git, Node or Claude Code change: `mirai redteam run` in your first repo runs
+  the full red team (both parts are due); in each other repo whose bundles are the same it then runs
+  only that repo's part (the machine part is green already);
+- after a new MIRAI release: a full run in each repo, once (safeguard 4 below);
+- after a change to one project's Claude Code files or test setup: `mirai redteam run` there runs
+  only that repo's part;
+- `mirai redteam status` shows each part's state and what changed;
+- `--machine` or `--repo` choose; both together is the full run. `--ticket` always runs both parts on
+  the ticket's pinned Claude Code.
+
+**The safeguards:**
+1. **Repo by default.** A case is the machine's only by the rule above; when in doubt it's the repo's.
+2. **A slice of the machine cases in every repo run.** Each run of a repo's part also runs a
+   rotating slice of the machine cases (`[redteam] machine_slice`, a whole percent, 10 by default;
+   [config.md](config.md)), a different slice each time, recorded in the result. A machine case that
+   fails there makes this repo's result red, is listed in it ("machine cases that FAILED in this
+   repo"), and moves to the repo part in the next MIRAI release (`MOVED_TO_REPO` in `split.js`; a
+   test checks the list).
+3. **An unusual repo gets the full run.** A repo whose integration branch has links out of the
+   project, git submodules, or a workspace `repos` list (unit 72) can't count on cases run in another
+   clone: `mirai redteam run` runs both parts there, `--repo` alone is refused, and a launch needs a
+   repo result from a full run. `mirai redteam status` (and doctor) names why.
+4. **A full run per repo once per MIRAI release.** The repo result records the release of its last
+   full run, carried from result to result; with a new MIRAI release, the next run there is full.
+5. **The machine key keeps today's strictness.** Every part of the key from before the split is in
+   one of the two keys, and the bundles' hashes in both. A bundle carries your project's config
+   (its env files, protected paths and test levels), so a machine result stands only for the
+   bundles it tested: repos whose bundles differ each need their own machine part.
+
+The kept Claude Code (unit 18g) moves when the machine part is green on the new binary **and this
+repo's part is green for it too**. Until then this repo's agents stay on the binary they had, with
+its green result, rather than being refused.
 
 ## When to run it
 
@@ -315,7 +373,10 @@ cases once, with no model. About 170 Haiku runs, about 10 minutes on 4 workers.
 
 ## The key: what a result is valid for
 
-A result holds for exactly these, and any change makes it **stale**:
+A result holds for exactly these, and any change makes it **stale**. Since unit 47 the parts are
+split between the two results ("The two parts" above): the machine key has Claude Code, the
+bundles, the cage, Docker, git, macOS, Node and the host controls; the repo key has your test setup,
+your project's Claude Code files, the bundles, and the machine result's key.
 
 - **Claude Code:** its version and the binary's hash;
 - **the bundle:** each template's canonical hash (what `mirai sandbox show` prints);
