@@ -193,3 +193,16 @@ test('T7b: the escaping helpers', () => {
   assert.match(inline('a\u202eb'), /\\u202e/);
   assert.equal(redact('TOKEN=abc password: "x y" name=ok'), 'TOKEN=<redacted> password: <redacted> name=ok');
 });
+
+test('48 T6: the run report\'s review time per ticket: until the merge, so far, or incomplete', async () => {
+  const { reviewTimeLine } = await import('../../src/reports/render.js');
+  assert.equal(reviewTimeLine({ state: 'final', seconds: 540, sessions: 2 }), 'Your review time: 9 min over 2 sessions, until the merge');
+  assert.equal(reviewTimeLine({ state: 'so-far', seconds: 45, sessions: 1 }), 'Your review time: 45 s over 1 session, so far');
+  assert.equal(reviewTimeLine({ state: 'incomplete', sessions: 0 }), 'Your review time: incomplete (no review timed in mirai review-mr)');
+  const ticket = (review_time) => ({ ticket: 'PMT-31', title: 'Renaming', state: 'done', rounds: { used: 1, of: 3, replans: 0, replans_of: 1 }, steps: [], feedback: [], ...(review_time ? { review_time } : {}) });
+  const text = renderRunReport({ ...RUN(), tickets: [ticket({ state: 'final', seconds: 600, sessions: 3 }), { ...ticket({ state: 'incomplete', sessions: 0 }), ticket: 'PMT-32' }] }, { format: 'text' });
+  assert.match(text, /^ {2}- Your review time: 10 min over 3 sessions, until the merge$/m);
+  assert.match(text, /^ {2}- Your review time: incomplete \(no review timed in mirai review-mr\)$/m);
+  assert.throws(() => renderRunReport({ ...RUN(), tickets: [ticket({ state: 'final', seconds: -1, sessions: 1 })] }), ReportError);
+  assert.throws(() => renderRunReport({ ...RUN(), tickets: [ticket({ state: 'zero', sessions: 0 })] }), ReportError);
+});

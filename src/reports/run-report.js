@@ -19,6 +19,7 @@ import { personaOf } from '../agent/names.js';
 import { wordsFor } from '../ship/words.js';
 import { remotes } from '../store/git.js';
 import { runInvestigations } from '../investigate/summary.js';
+import { reviewTimeOf } from '../review/review-time.js';
 
 // The run report (unit 29a, Jet's decision 4; PM2-17; the Milestone A exit evidence): one run's
 // tickets, each with its whole path so far (an earlier run's steps marked), its rounds of the cap,
@@ -162,8 +163,12 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
       ...(rulings.some((e) => e.dispute_cause) ? { dispute_causes: tally(rulings.filter((e) => e.dispute_cause), (e) => e.dispute_cause).map(([cause, n]) => ({ cause, count: Math.min(100, n) })) } : {}),
       ...(questions.length ? { questions: tally(questions, (q) => `${q.decision_type}\0${q.answer_type}`).slice(0, 40).map(([k, n]) => ({ decision_type: k.split('\0')[0], answer_type: k.split('\0')[1], count: Math.min(100, n) })), repeated_questions: Math.min(100, questions.filter((q) => q.repeat).length) } : {}),
     };
+    // Unit 48: your review time in mirai review-mr, for a ticket with an MR: its sessions until the
+    // merge ("so far" while it isn't merged); none timed is incomplete, never 0.
+    const rt = f.mr !== 'none' ? reviewTimeOf(events, ticket) : undefined;
+    const reviewTime = rt === undefined ? null : rt === null ? { state: 'incomplete', sessions: 0 } : { state: rt.merged ? 'final' : 'so-far', seconds: Math.min(1e7, rt.seconds), sessions: Math.min(1000, rt.sessions) };
     tickets.push({
-      ticket, title, state: page?.state ?? 'unknown', ...(page?.risk ? { risk: page.risk } : {}),
+      ticket, title, state: page?.state ?? 'unknown', ...(page?.risk ? { risk: page.risk } : {}), ...(reviewTime ? { review_time: reviewTime } : {}),
       plan_launches: Math.min(1000, planLaunches), parks: [...parkCounts].map(([reason, count]) => ({ reason: reason.slice(0, 64), count: Math.min(100, count) })), ...parkData,
       rounds: { used: page?.rounds.used ?? 0, of: page?.rounds.of ?? 0, replans: page?.rounds.replans ?? 0, replans_of: page?.rounds.replans_of ?? 1 },
       steps: steps.map(({ seq: _seq, ...s }) => s), ...(mr ? { mr } : {}), feedback, ...(tdd ? { tdd } : {}),

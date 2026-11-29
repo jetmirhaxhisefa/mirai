@@ -144,3 +144,26 @@ test('29a M1: closed, unknown, epics, and the rate (unknown left out)', () => {
   assert.deepEqual(all.rows.map((x) => [x.ticket, x.class, x.mr.url]), [['T-1', 'as-is', 'https://github.com/a/b/pull/1'], ['T-2', 'closed', 'https://github.com/a/b/pull/2']]);
   assert.equal(m1Line(all.rate), 'M1: 1 of 1 merged as is (100%) · 0 edited · 1 closed');
 });
+
+test('48 T6: --m1 gains each merged MR\'s review time (summed sessions until the merge); none timed is incomplete (null), never 0', () => {
+  const r = repo();
+  const pushed = miraiBranch(r);
+  const head = pushed;
+  const rt = (seq, ticket, seconds) => ({ seq, type: 'review_time', ticket, head, active_seconds: seconds, idle_seconds: 0, keys: 2, idle_minutes: 5, ended: 'later' });
+  const events = [
+    { seq: 1, type: 'pushed', ticket: 'T-1', branch: 'feature/T-1', sha: pushed, proofs: 'pass' },
+    { seq: 2, type: 'mr_opened', ticket: 'T-1', head: pushed, target: 'main', number: 1, url: 'https://github.com/a/b/pull/1' },
+    rt(3, 'T-1', 300), rt(4, 'T-1', 240),
+    { seq: 5, type: 'mr_merged', ticket: 'T-1', target: 'integration', head: pushed },
+    // T-3: merged, reviewed on the host (or before unit 48): no review time.
+    { seq: 6, type: 'pushed', ticket: 'T-3', branch: 'feature/T-1', sha: pushed, proofs: 'pass' },
+    { seq: 7, type: 'mr_opened', ticket: 'T-3', head: pushed, target: 'main', number: 3, url: 'https://github.com/a/b/pull/3' },
+    { seq: 8, type: 'mr_merged', ticket: 'T-3', target: 'integration', head: pushed },
+    // T-2: closed: no review time row.
+    { seq: 9, type: 'mr_opened', ticket: 'T-2', head: pushed, target: 'main', number: 2, url: 'https://github.com/a/b/pull/2' },
+    rt(10, 'T-2', 60),
+    { seq: 11, type: 'mr_closed', ticket: 'T-2' },
+  ];
+  const all = m1({ root: r.root, env: ENV, events, codePaths: CODE, integration: 'main' });
+  assert.deepEqual(all.rows.map((x) => [x.ticket, x.class, x.review_time]), [['T-1', 'as-is', { seconds: 540, sessions: 2 }], ['T-2', 'closed', undefined], ['T-3', 'as-is', null]]);
+});

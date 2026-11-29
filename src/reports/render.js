@@ -9,6 +9,7 @@ import { linkHasCredential, hasTokenShape, tokenShapes } from '../config/credent
 import { escapeInvisible } from '../status/text.js';
 import { agentNamer, personaOf } from '../agent/names.js';
 import { hostWords } from '../ship/words.js';
+import { reviewTimeText } from '../review/review-time.js';
 
 // The report renderers (unit 09b): the QA report and the run report (in the store), and the MR
 // description (on the git host). A template's ## headings are its sections, in order; the
@@ -217,6 +218,9 @@ const RUN_INPUT = compileSchema(obj({
     feedback: arr(obj({ by: { enum: ['you', 'your terminal', 'your session'] }, at: isoTime, text: text(2000) }), 50),
     // Unit 23: the plan's rows by kind, and whether a red check confirmed red (after how many rounds).
     tdd: obj({ red: count(1000), after: count(1000), characterization: count(1000), no_test: count(1000), confirmed: { type: 'boolean' }, rounds: count(10) }, ['red', 'after', 'characterization', 'no_test', 'confirmed']),
+    // Unit 48: your review time in mirai review-mr (seconds), until the merge or so far; incomplete
+    // when no session was timed.
+    review_time: obj({ state: { enum: ['final', 'so-far', 'incomplete'] }, seconds: count(1e7), sessions: count(1000) }, ['state', 'sessions']),
   }, ['ticket', 'title', 'state', 'rounds', 'steps', 'feedback']), 200),
   red_team: obj({ state: text(40), at: isoTime, claude_code: text(40), note: text(300) }, ['state']),
   inbox: arr(obj({ kind: text(40), item: id, text: text(200) }), 200),
@@ -346,6 +350,11 @@ function named(s, { t, md, who }) {
   return md ? `${t(persona)} (${codeSpan(s.agent)})${t(rest)}` : `${persona} (${s.agent})${t(rest)}`;
 }
 const M1_TEXT = { 'as-is': 'merged as is', edited: 'edited before the merge', closed: 'closed without merge', unknown: 'M1 unknown' };
+// Unit 48: your review time, as one line.
+export function reviewTimeLine(r) {
+  if (r.state === 'incomplete' || r.seconds === undefined) return 'Your review time: incomplete (no review timed in mirai review-mr)';
+  return `Your review time: ${reviewTimeText(r.seconds)} over ${plural(r.sessions, 'session')}${r.state === 'so-far' ? ', so far' : ', until the merge'}`;
+}
 function ticketBlock(k, { t, md, pct, words, who }) {
   const head = `${t(k.ticket)}: ${t(k.title)}, ${t(k.state)}, ${k.risk ?? 'normal'} risk; rounds ${k.rounds.used} of ${k.rounds.of}, re-plans ${k.rounds.replans} of ${k.rounds.replans_of}${k.plan_launches ? `; plan launches ${k.plan_launches}` : ''}${k.parks?.length ? `; parks: ${k.parks.map((p) => `${t(p.reason)} ×${p.count}`).join(', ')}` : '; no parks'}`;
   const lines = k.steps.map((s) => {
@@ -362,6 +371,7 @@ function ticketBlock(k, { t, md, pct, words, who }) {
   if (k.questions?.length) lines.push(`- Park questions: ${k.questions.map((q) => `${t(q.decision_type)} ${q.answer_type} ×${q.count}`).join(', ')}${k.repeated_questions ? `; ${k.repeated_questions} asked again` : ''}`);
   if (k.mr) lines.push(`- ${words.short} ${k.mr.state}${k.mr.url ? ` ${k.mr.url}` : ''}${k.mr.m1 ? `: ${M1_TEXT[k.mr.m1]}${k.mr.m1_why ? ` (${t(k.mr.m1_why)})` : ''}` : ''}`);
   if (k.tdd) lines.push(`- Test-first: ${k.tdd.red} red, ${k.tdd.characterization} characterization, ${k.tdd.after} after${k.tdd.no_test ? `, ${k.tdd.no_test} no-test` : ''}; ${k.tdd.confirmed ? `red confirmed by MIRAI's run${k.tdd.rounds ? ` after ${k.tdd.rounds} red round(s)` : ''}` : k.tdd.red + k.tdd.characterization ? 'red not confirmed' : 'no red check'}`);
+  if (k.review_time) lines.push(`- ${reviewTimeLine(k.review_time)}`);
   for (const f of k.feedback) lines.push(`- Feedback from ${f.by}${f.at ? `, ${localTime(f.at)}` : ''}: ${t(f.text)}`);
   return md ? `### ${head}\n\n${lines.join('\n')}` : `${head}\n${lines.map((l) => `  ${l}`).join('\n')}`;
 }
