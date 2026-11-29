@@ -174,6 +174,9 @@ export const EVENT_TYPES = Object.freeze({
       if ((e.via === 'terminal') !== (e.by === 'human')) report('by', 'a resume from your terminal is yours, signed; one from your session is MIRAI\'s line');
     },
   },
+  // Unit 46 (What's logged, 5): plans you approved together from the inbox, one line per batch
+  // beside each plan's own signed approval.
+  inbox_batch: { privileged: true, human: true, fields: { plans: { type: 'array', items: f.ticket }, count: { type: 'integer', min: 1 } }, required: ['plans', 'count'], check(e, report) { if (e.plans.length !== e.count) report('count', 'the count is the number of plans'); } },
   // Your words on how the work with an agent went (unit 29a, Jet's decision 3): signed from your
   // terminal (`human`), or your session's line (`session`); never an agent's (not in LOG_TYPES).
   feedback: { privileged: true, human: true, session: true, fields: { ticket: f.ticket, text: { type: 'string', pattern: /^(?=[^]*\S)[^\n\r]{1,2000}$/, patternHint: 'one line, up to 2,000 characters' } }, required: ['ticket', 'text'] },

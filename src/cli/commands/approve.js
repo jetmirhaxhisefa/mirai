@@ -184,8 +184,10 @@ export default {
 // ready-for-dev for a re-plan, which counts as its one (04, 20). The plan is linted again first.
 const PLAN_DECISIONS = { a: 'accepted', r: 'rejected' };
 
-async function approvePlan(ticket, io, now) {
-  const store = openStore({ cwd: io.cwd, env: io.env });
+// What a plan approval shows and checks, before any answer (unit 46: the inbox's batch uses it
+// too): the ticket's state, the plan, its hash, the lint, the gate, the technical note's flags.
+// `unapprovable` is why it can't be approved (it can still be rejected), or null.
+export function planForApproval(store, ticket, io, { quiet = false } = {}) {
   const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
   const current = ticketNow(store, ticket, keys);
   if (current.state !== 'in-progress') throw new MiraiError(`${ticket} is ${current.state}; a plan waits at the gate while the ticket is in-progress`, EXIT.BLOCKED);
@@ -193,7 +195,7 @@ async function approvePlan(ticket, io, now) {
   if (text === null) throw Object.assign(new MiraiError(`${ticket} has no plan yet`, EXIT.BLOCKED), { hint: `mirai plan ${ticket}` });
   // Already approved: you may still reject it, before the build (21a re-review).
   const already = planApproval(store, ticket, keys).ok;
-  if (already) io.stdout.write(`note: ${ticket}'s plan is already approved, as it is now; answer r to take that back\n`);
+  if (already && !quiet) io.stdout.write(`note: ${ticket}'s plan is already approved, as it is now; answer r to take that back\n`);
   const trust = snapshot({ cwd: io.cwd, env: io.env });
   const config = trustedConfig(trust);
   // The lint is for an approval only: a plan that fails it (a newer rule, a stored plan cut short)
@@ -201,7 +203,7 @@ async function approvePlan(ticket, io, now) {
   const problems = lintPlan(text, { registry: withOverlays(trust, store, io, ['plan']), config, ticket }).filter((p) => p.severity === 'error');
   const hash = approvalHash(text);
   const unapprovable = problems.length ? `it fails the lint (${problems.length} problem(s), such as line ${problems[0].line}: ${problems[0].reason})` : hash === null ? 'it has no readable frozen block' : null;
-  if (unapprovable) io.stdout.write(`note: ${ticket}'s plan can't be approved: ${plain(unapprovable)}; you can reject it\n`);
+  if (unapprovable && !quiet) io.stdout.write(`note: ${ticket}'s plan can't be approved: ${plain(unapprovable)}; you can reject it\n`);
   // Unit 62b (Scope 6): the plan against the approved technical note of the ticket's initiative.
   const ticketPath = ticketRecord(store, ticket, keys).approved?.path ?? null;
   const noteArgs = { root: store.checkout, env: store.gitEnv, commit: trust.baseSha, docsRoot: config.docs?.root ?? 'docs/mirai', ticketPath, store };
@@ -210,6 +212,32 @@ async function approvePlan(ticket, io, now) {
   const flags = techNoteFlags(text, note?.text ?? null);
   const gate = gateFor({ preset: config.preset, text, quick: isQuickTicket(readJournal(store).events, ticket, config.docs?.root ?? 'docs/mirai'), flags });
   const declared = declaredChanges(text).filter((r) => r.kind !== 'none');
+  return { keys, current, text, already, problems, hash, unapprovable, note, flags, gate, declared };
+}
+
+// Your signed approval of a plan as it was shown (`text`, `hash`), with the ticket as it was
+// (`current`): the journal line and the signed approval file. Refused when the plan changed since.
+// Returns the journal seq. (Unit 46: shared by `mirai approve --plan` and the inbox's batch.)
+export function recordPlanAccepted(store, ticket, { current, text, hash, signer, answeredAfter, reason, flags = [], now = () => new Date() }) {
+  if (approvalHash(readPlan(store, ticket) ?? '') !== hash || (readPlan(store, ticket) ?? '') !== text) throw new MiraiError(`${ticket}'s plan changed while you were answering; nothing was written`, EXIT.FAILURE);
+  const approval = checkEvent({
+    type: 'approval', by: 'human', item: ticket, kind: 'plan', path: `tickets/${ticket}/plan.md`, content_hash: hash ?? contentHash(Buffer.from(text)), decision: 'accepted',
+    ...(reason ? { reason } : {}), answered_after_s: answeredAfter,
+    ...(flags.length ? { departures: [...new Set(flags.map((f) => f.d ?? 'none'))] } : {}),
+  });
+  void current;
+  return withSeq(store, (ctx) => {
+    const n = ctx.take();
+    ctx.event(n, approval, { signer });
+    atomicWrite(approvalPath(store, ticket), `${JSON.stringify(signObject({ kind: 'plan', ticket, approval_hash: hash }, signer, { context: planContext(store), now }), null, 2)}\n`);
+    return n;
+  });
+}
+
+async function approvePlan(ticket, io, now) {
+  const store = openStore({ cwd: io.cwd, env: io.env });
+  const { keys, current, text, already, hash, unapprovable, note, flags, gate, declared } = planForApproval(store, ticket, io);
+  void keys;
 
   // The plan itself, so what you approve is in front of you (Jet, 2026-11-15): Kai's text, each
   // line shown not acted on (no escape sequence reaches your terminal).
@@ -250,6 +278,11 @@ async function approvePlan(ticket, io, now) {
       }
     }
     const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
+    if (decision === 'accepted') {
+      const seq = recordPlanAccepted(store, ticket, { current, text, hash, signer, answeredAfter, reason, flags, now });
+      io.stdout.write(`approved: ${ticket}'s plan (signed with ${signer.keyId}, seq ${seq}); an edit to its frozen block, declared changes or key fields now needs a new approval\n`);
+      return EXIT.OK;
+    }
     // What you approved is what was shown: the plan must not have changed while you answered.
     if (approvalHash(readPlan(store, ticket) ?? '') !== hash || (readPlan(store, ticket) ?? '') !== text) throw new MiraiError(`${ticket}'s plan changed while you were answering; nothing was written`, EXIT.FAILURE);
 

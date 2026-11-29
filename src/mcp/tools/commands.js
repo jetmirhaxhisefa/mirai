@@ -44,6 +44,8 @@ const CODE_MS = 10 * 60_000;
 // tool waits for its worker, a few seconds); else it runs on and `mirai_status` follows it.
 export const COMMANDS = Object.freeze({
   status: { quick: true, argv: () => ['status'] },
+  // Unit 46: the inbox's list (the batch and the walk-through need your terminal).
+  inbox: { quick: true, argv: () => ['inbox'] },
   lint: { quick: true, argv: () => ['lint'] },
   test: { needs: ['level'], argv: (a) => ['test', a.level] },
   baseline: { argv: () => ['baseline'] },
