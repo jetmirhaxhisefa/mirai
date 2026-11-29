@@ -82,14 +82,23 @@ async function decide(ticket, d, io, { now, opened }) {
   const p = createPrompter(io);
   const marks = [];
   let marksSigned = false;
-  // Your marks when nothing is sent back: signed once, together.
-  const signMarks = async () => {
-    if (marksSigned || !marks.length) return;
-    io.stdout.write(`\nyour ${marks.length} mark${marks.length === 1 ? '' : 's'} on the reviewer's findings, signed with your key:\n`);
-    const signer = await decisionSigner(io, store, { prompter: p, ticket, confirm: confirmByTyping });
-    logMarks(store, signer, ticket, marks.map(({ f: _f, ...m }) => ({ ...m, sent_back: false })));
+  const kept = (signer, sentBack) => {
+    logMarks(store, signer, ticket, marks.map(({ f: _f, ...m }) => ({ ...m, sent_back: sentBack(m) })));
     marksSigned = true;
   };
+  // Jet's K-1: your marks are signed with the decision's own confirmation (the merge's, or the
+  // send-back's signed move). Later and q sign nothing else, so they ask for one confirmation for
+  // the marks alone; so does a decision abandoned before its signature (K-2). Refused: lost, said.
+  const signMarksAlone = async () => {
+    if (marksSigned || !marks.length) return;
+    io.stdout.write(`\nyour ${marks.length} mark${marks.length === 1 ? '' : 's'} on the reviewer's findings, signed with your key:\n`);
+    try {
+      kept(await decisionSigner(io, store, { prompter: p, ticket, confirm: confirmByTyping }), () => false);
+    } catch (err) {
+      io.stdout.write(`note: your marks weren't kept (${plain(String(err.message ?? err)).slice(0, 200)})\n`);
+    }
+  };
+  const later = () => io.stdout.write('left as it is: decide later with mirai review-mr, mirai merge or mirai send-back\n');
   try {
     // Unit 48: the unnecessary-code and test-scope findings not marked yet, one key each.
     const scoped = (d.review?.followups ?? []).filter((f) => isNeverBlocking(f.category) && !f.mark && f.fingerprint && f.kind);
@@ -99,8 +108,8 @@ async function decide(ticket, d, io, { now, opened }) {
         const k = await p.key(`  ${scopedLine(f)}  `, ['a', 'd', 's', 'q'], { onKey: () => clock.key() });
         if (k === 'q') {
           end('quit');
-          await signMarks();
-          io.stdout.write('left as it is: decide later with mirai review-mr, mirai merge or mirai send-back\n');
+          await signMarksAlone();
+          later();
           return EXIT.OK;
         }
         if (k === 'a' || k === 'd') marks.push({ finding: f.id, fingerprint: f.fingerprint, category: f.category, kind: f.kind, mark: k === 'a' ? 'agree' : 'disagree', review: d.review.n, round: d.review.round ?? d.review.n, f });
@@ -111,37 +120,38 @@ async function decide(ticket, d, io, { now, opened }) {
       const y = await p.key(`send back with the ${agreed.length} you agreed with? [y/N] `, ['y', 'n', '', '\r', '\n'], { onKey: () => clock.key() });
       if (y === 'y') {
         end('send-back');
-        let moved = false;
         const reviewer = agreed.map(({ f }) => ({ source: 'reviewer', id: f.id, kind: f.kind, category: f.category, ...(f.file ? { file: f.file } : {}), ...(f.line ? { line: f.line } : {}), claim: f.claim }));
         try {
-          return await sendBackDecided(ticket, io, {
-            prompter: p,
-            reviewer,
-            // Your marks, signed with the send-back's key once it's made: the agreed ones sent back.
-            afterMove: (_moved, signer) => {
-              moved = true;
-              logMarks(store, signer, ticket, marks.map(({ f: _f, ...m }) => ({ ...m, sent_back: m.mark === 'agree' })));
-            },
-          });
+          // Your marks, signed with the send-back's key once it's made: the agreed ones sent back.
+          return await sendBackDecided(ticket, io, { prompter: p, reviewer, afterMove: (_moved, signer) => kept(signer, (m) => m.mark === 'agree') });
         } finally {
-          if (!moved) io.stdout.write('note: no send-back was made, so your marks weren\'t kept\n');
+          if (!marksSigned) io.stdout.write('note: no send-back was made\n');
+          await signMarksAlone();
         }
       }
     }
-    await signMarks();
-    const a = (await p.ask('\nDecide: [m]erge  [s]end back  [l]ater ')).toLowerCase();
-    clock.key();
-    if (a === 'm' || a === 'merge') {
+    // Jet's K-3: the decision is one key too (one line per key without a raw terminal).
+    const a = await p.key('\nDecide: [m]erge  [s]end back  [l]ater  [q]uit ', ['m', 's', 'l', 'q'], { onKey: () => clock.key() });
+    if (a === 'm') {
       end('merge');
-      return await mergeDecided(ticket, io, { prompter: p });
+      try {
+        return await mergeDecided(ticket, io, { prompter: p, onSigner: (signer) => kept(signer, () => false) });
+      } finally {
+        await signMarksAlone();
+      }
     }
     // Unit 46: send back, the same screen as mirai send-back.
-    if (a === 's' || a === 'send back') {
+    if (a === 's') {
       end('send-back');
-      return await sendBackDecided(ticket, io, { prompter: p });
+      try {
+        return await sendBackDecided(ticket, io, { prompter: p, afterMove: (_moved, signer) => kept(signer, () => false) });
+      } finally {
+        await signMarksAlone();
+      }
     }
-    end(a === 'q' || a === 'quit' ? 'quit' : 'later');
-    io.stdout.write('left as it is: decide later with mirai review-mr, mirai merge or mirai send-back\n');
+    end(a === 'q' ? 'quit' : 'later');
+    await signMarksAlone();
+    later();
     return EXIT.OK;
   } catch (err) {
     // Stopped before a decision (Ctrl-C, the input closed, a confirmation not typed): a quit.

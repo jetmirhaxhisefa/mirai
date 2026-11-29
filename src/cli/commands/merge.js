@@ -10,7 +10,9 @@ import { hostWords, longRef } from '../../ship/words.js';
 // with a merge commit pinned to the head you reviewed. Yours only: a real terminal and the ticket
 // key typed, never from a session (/mirai merge answers with this command). `mirai review-mr`
 // shows the packet first and ends with the same decision.
-export async function mergeDecided(ticket, io, { now = () => new Date(), checks = null, prompter = null } = {}) {
+// Unit 48 (Jet's K-1): `onSigner(signer)`, called once your key is confirmed, before the merge (the
+// review screen signs your marks with it).
+export async function mergeDecided(ticket, io, { now = () => new Date(), checks = null, prompter = null, onSigner = null } = {}) {
   const c = checks ?? mergeChecks({ cwd: io.cwd, env: io.env, ticket, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
   const w = c.words ?? hostWords(null);
   io.stdout.write(`merge ${ticket}'s ${longRef(w, c.facts.number)} at ${c.head.slice(0, 7)} into ${c.integration}, with a merge commit, signed with your key\n`);
@@ -19,6 +21,13 @@ export async function mergeDecided(ticket, io, { now = () => new Date(), checks 
   let signer;
   try {
     signer = await decisionSigner(io, c.store, { prompter: p, ticket, confirm: confirmByTyping });
+    if (onSigner) {
+      try {
+        onSigner(signer);
+      } catch (err) {
+        io.stdout.write(`note: ${plain(String(err.message ?? err)).slice(0, 300)}\n`);
+      }
+    }
   } finally {
     if (!prompter) p.close();
   }

@@ -198,11 +198,11 @@ launchTest('48 T3/T4: a, d, s; yes to the offer: 46\'s send back with the agreed
 launchTest('48 T3/T4: no to the offer: your marks signed, nothing sent back, the usual decision; a second session doesn\'t ask again; the sessions add up until the merge', async () => {
   const f = await shipped();
   seed(f);
-  // Session 1: d on U1, a on U2, s on T1; N; the marks' confirmation; later.
-  const r1 = await term(reviewMrCmd, f, ['PMT-31'], ['d', 'a', 's', 'n', 'PMT-31', 'l'], {}, { now: clockOf([0, 1, 2, 3, 4, 6, 6]) });
+  // Session 1: d on U1, a on U2, s on T1; N; later; the marks' own confirmation (K-1: later signs nothing else).
+  const r1 = await term(reviewMrCmd, f, ['PMT-31'], ['d', 'a', 's', 'n', 'l', 'PMT-31'], {}, { now: clockOf([0, 1, 2, 3, 4, 6, 6]) });
   assert.equal(r1.code, EXIT.OK, `${r1.err?.message}\n${r1.out}`);
   assert.match(r1.out, /your 2 marks on the reviewer's findings, signed with your key/);
-  assert.match(r1.out, /Decide: \[m\]erge/);
+  assert.match(r1.out, /Decide: \[m\]erge {2}\[s\]end back {2}\[l\]ater {2}\[q\]uit[^]*your 2 marks/);
   assert.match(r1.out, /left as it is/);
   let events = journal(f);
   assert.equal(events.some((e) => e.type === 'ticket_sent_back'), false);
@@ -233,4 +233,62 @@ launchTest('48 T3/T4: no to the offer: your marks signed, nothing sent back, the
 test('48 T7: review-mr from your session stays on the session list (read-only); the marks need your terminal', () => {
   assert.deepEqual(COMMANDS['review-mr'].argv({ ticket: 'PMT-31', json: true }), ['review-mr', 'PMT-31', '--json']);
   assert.deepEqual(COMMANDS['review-mr'].flags, ['diff', 'json']);
+});
+
+// ---- Jet's answers K-1, K-2, K-3 (T3) ----
+
+launchTest('48 K-1: marks, N, then merge: the marks are signed with the merge\'s own confirmation, no extra prompt', async () => {
+  const f = await shipped();
+  seed(f);
+  const r = await term(reviewMrCmd, f, ['PMT-31'], ['a', 'd', 's', 'n', 'm', 'PMT-31']);
+  assert.equal(r.code, EXIT.OK, `${r.err?.message}\n${r.out}`);
+  assert.equal((r.out.match(/type PMT-31 to confirm/g) ?? []).length, 1, 'one confirmation: the merge\'s');
+  assert.doesNotMatch(r.out, /your 2 marks/);
+  const events = journal(f);
+  const marks = events.filter((e) => e.type === 'finding_mark');
+  assert.deepEqual(marks.map((e) => [e.by, Boolean(e.signature), e.finding, e.mark, e.sent_back]), [['human', true, 'U1', 'agree', false], ['human', true, 'U2', 'disagree', false]]);
+  const approval = events.find((e) => e.type === 'approval' && e.kind === 'merge');
+  const merged = events.find((e) => e.type === 'mr_merged');
+  assert.ok(marks.every((e) => e.seq < approval.seq && e.seq < merged.seq), 'signed at the merge\'s confirmation, before it merges');
+  assert.equal(events.find((e) => e.type === 'review_time').ended, 'merge');
+});
+
+launchTest('48 K-2: a yes send-back abandoned before its signature asks once to sign the marks alone (sent_back false); refused too, they\'re lost and said so', async () => {
+  const f = await shipped();
+  seed(f);
+  installHooks({ store: f.store, env: f.env, node: process.execPath, launcher: fileURLToPath(new URL('../../bin/launch.js', import.meta.url)) });
+  // y; no finding of yours; a note; the send-back's confirmation typed wrong; then the marks' own.
+  const r = await term(reviewMrCmd, f, ['PMT-31'], ['a', 'd', 's', 'y', '', 'not needed', 'PMT-99', 'PMT-31'], {}, { preflight: null });
+  assert.notEqual(r.code, EXIT.OK);
+  assert.match(r.out, /note: no send-back was made\n[^]*your 2 marks on the reviewer's findings, signed with your key/);
+  let events = journal(f);
+  assert.equal(events.some((e) => e.type === 'ticket_sent_back'), false);
+  assert.deepEqual(events.filter((e) => e.type === 'finding_mark').map((e) => [e.finding, e.mark, e.sent_back]), [['U1', 'agree', false], ['U2', 'disagree', false]]);
+  // Refused too: lost, and said.
+  const g = await shipped();
+  seed(g);
+  installHooks({ store: g.store, env: g.env, node: process.execPath, launcher: fileURLToPath(new URL('../../bin/launch.js', import.meta.url)) });
+  const r2 = await term(reviewMrCmd, g, ['PMT-31'], ['a', 's', 's', 'y', '', 'not needed', 'PMT-99', 'PMT-98'], {}, { preflight: null });
+  assert.notEqual(r2.code, EXIT.OK);
+  assert.match(r2.out, /note: your marks weren't kept/);
+  events = journal(g);
+  assert.equal(events.some((e) => e.type === 'finding_mark'), false);
+  assert.equal(events.find((e) => e.type === 'review_time').ended, 'send-back');
+});
+
+launchTest('48 K-3: in a real terminal the decision is one key, without Enter; another key is ignored', async () => {
+  const f = await shipped();
+  const stdin = new PassThrough();
+  stdin.isTTY = true;
+  const modes = [];
+  stdin.setRawMode = (m) => modes.push(m);
+  let out = '';
+  const io = { cwd: f.root, env: f.env, stdin, stdout: { isTTY: true, write: (s) => (out += s) }, hostOf: f.hostOf };
+  const running = reviewMrCmd.run({ positionals: ['PMT-31'], values: {} }, io);
+  setTimeout(() => stdin.write('xl'), 0);
+  assert.equal(await running, EXIT.OK);
+  assert.match(out, /Decide: \[m\]erge {2}\[s\]end back {2}\[l\]ater {2}\[q\]uit l\nleft as it is/);
+  assert.deepEqual(modes, [true, false]);
+  const t = journal(f).find((e) => e.type === 'review_time');
+  assert.deepEqual([t.keys, t.ended], [2, 'later']);
 });
