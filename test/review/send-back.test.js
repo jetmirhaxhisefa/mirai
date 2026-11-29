@@ -87,7 +87,7 @@ launchTest('46 T4: review-mr → send back: your finding and a ticked host comme
   f.gh.write((s) => Object.assign(s, { threads, comments }));
   const pushed = f.gh.read().prs[0].headRefOid;
   const claude = claudeWith([{ ...done, replies: [{ id: 'Y-1', outcome: 'fixed' }, { id: 'H-1', outcome: 'disputed', reason: 'no' }] }, { verdict: 'pass', findings: [] }], ['printf "// fixed\\n" >> app/Team.php']);
-  const r = await term(reviewMrCmd, f, ['PMT-31'], ['s', 'the members list is empty after a rename', 'app/Team.php', '3', '', '1', 'members and the slug', 'PMT-31'], {}, { claude: claude.path, redTeamStatus: green, runSteps: steps(), caffeinate: awake });
+  const r = await term(reviewMrCmd, f, ['PMT-31'], ['s', 'the members list is empty after a rename', 'app/Team.php', '3', '', '1', 'members and the slug', 'PMT-31'], {}, { claude: claude.path, redTeamStatus: green, runSteps: steps(), caffeinate: awake, preflight: null });
   assert.equal(r.code, EXIT.OK, `${r.err?.message}\n${r.out}`);
 
   // The comments: the open ones only, someone else's words shown escaped, never raw.

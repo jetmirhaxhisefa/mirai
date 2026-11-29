@@ -73,7 +73,9 @@ const baselineFor = (f) => {
   const store = openStore(f.io);
   writeBaseline(store, { schema_version: 1, sha: snapshot(f.io).baseSha, levels: { unit: PASSED, feature: PASSED } }, loadSigner(f.env, store));
 };
-const drive = (f, o = {}) => driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: o.caffeinate ?? awake().fn, steps: o.steps ?? steps(), launchOptions: o.launchOptions ?? {}, ...o.extra });
+// Unit 47: these runs aren't about doctor's check before a run (test/doctor/night.test.js is).
+const drive = (f, o = {}) => driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: o.caffeinate ?? awake().fn, steps: o.steps ?? steps(), launchOptions: o.launchOptions ?? {}, preflight: null, ...o.extra });
+const resumeTty = (argv, io) => tty(argv, io, [], { preflight: null });
 
 launchTest('28: one ticket to its MR: the run stops at the plan gate; after your approval it builds, reviews, signs the proofs and opens the MR under one lock; again, it changes nothing', async () => {
   const f = await approvedTicket();
@@ -233,7 +235,7 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   const loopBefore = readLoop(store, 'PMT-31');
   installHooks({ store, env: f.env, node: process.execPath, launcher: fileURLToPath(new globalThis.URL('../../bin/launch.js', import.meta.url)) });
   const io = { ...f.io, runSteps: steps({ runReview: async () => ({ outcome: 'pass', launch: { outcome: 'ok' } }), shipTicket: fakeShip }), caffeinate: awake().fn };
-  const res = await tty(['resume'], io);
+  const res = await resumeTty(['resume'], io);
   assert.match(res.out, new RegExp(`last run: ${crashed}, running \\(its process is gone: it crashed\\)`));
   assert.match(res.out, /note: an earlier run .* had crashed/, `${res.code} ${res.err}`);
   assert.match(res.out, /in progress: PMT-31/);
@@ -255,12 +257,12 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   installHooks({ store: hs, env: h.env, node: process.execPath, launcher: fileURLToPath(new globalThis.URL('../../bin/launch.js', import.meta.url)) });
   const hio = { ...h.io, runSteps: steps({ runReview: async () => ({ outcome: 'pass', launch: { outcome: 'ok' } }), shipTicket: fakeShip }), caffeinate: awake().fn };
   writeFileSync(join(h.root, 'half-done.txt'), 'a step cut short\n');
-  const refused = await tty(['resume'], hio);
+  const refused = await resumeTty(['resume'], hio);
   assert.notEqual(refused.code, EXIT.OK);
   assert.match(refused.err, /uncommitted changes/);
   assert.deepEqual([readRunState(hs).state, readRunState(hs).ticket, readRunState(hs).run_id], ['stopped', 'PMT-31', crashedH], 'the taken-over run keeps its ticket');
   rmSync(join(h.root, 'half-done.txt'));
-  const again = await tty(['resume'], hio);
+  const again = await resumeTty(['resume'], hio);
   assert.match(again.out, /in progress: PMT-31/, `${again.code} ${again.err}`);
   assert.equal(readJournal(hs).events.filter((e) => e.type === 'run_resumed' && e.run_id === crashedH).length, 1);
 
@@ -270,13 +272,13 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   startRun(gs, { preset: 'supervised' });
   writeRunState(gs, 'stopped', { ticket: 'PMT-31' });
   // `mirai run` of another ticket waits for an open stopped run.
-  await assert.rejects(driveTicket({ cwd: g.root, env: g.env, ticket: 'PMT-99', caffeinate: awake().fn, steps: steps() }), (e) => e.code === 'run-open' && /mirai resume/.test(e.hint));
-  const ab = await tty(['resume', '--abandon'], { ...g.io });
+  await assert.rejects(driveTicket({ cwd: g.root, env: g.env, ticket: 'PMT-99', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code === 'run-open' && /mirai resume/.test(e.hint));
+  const ab = await resumeTty(['resume', '--abandon'], { ...g.io });
   assert.equal(ab.code, EXIT.OK, ab.out + ab.err);
   assert.match(ab.out, /given up/);
   assert.equal(readRunState(gs).abandoned, true);
   assert.equal(readJournal(gs).events.filter((e) => e.type === 'run_resumed' && e.abandon === true).length, 1);
-  assert.notEqual((await tty(['resume'], { ...g.io })).code, EXIT.OK);
+  assert.notEqual((await resumeTty(['resume'], { ...g.io })).code, EXIT.OK);
 });
 
 launchTest('28: mirai show prints the ticket\'s page from the store and writes nothing; --json; --full', async () => {

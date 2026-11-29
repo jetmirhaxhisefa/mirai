@@ -81,7 +81,7 @@ export default {
       try {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
         const move = (st) => resumeRun(st, { runId: s.run_id, via, request, signer });
-        const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, resume: { runId: s.run_id, move }, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}) });
+        const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, resume: { runId: s.run_id, move }, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
         io.stdout.write(runSummary(r, ticket, projectWords({ cwd: io.cwd, env: io.env, store })));
         return exitOf(r);
       } finally {

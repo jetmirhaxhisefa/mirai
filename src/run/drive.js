@@ -32,6 +32,7 @@ import { readTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { waitForReset } from './pause.js';
 import { fullName } from '../agent/names.js';
+import { preflight as doctorPreflight } from '../doctor/preflight.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
 const shellQuote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
@@ -213,7 +214,9 @@ export function openStoppedRun(store) {
 // The run. `via`: 'terminal' or 'session'. `resume`: { runId, move(store) } to continue a stopped
 // run: `move` makes your stopped → running move (signed, or request-confirmed). Returns
 // { ticket, runId, outcome: 'finished' | 'stopped', stop, steps, mr, branch, notes }.
-export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume = null, launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null }) {
+// `preflight` (unit 47): doctor's 2-second check, before the run lock; null skips it (the tests
+// whose stand-in steps aren't about it).
+export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume = null, launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight }) {
   const store = openStore({ cwd, env });
   const notes = [];
   const say = (e) => {
@@ -226,6 +229,9 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   // Another ticket's stopped run is resumed or given up first.
   const open = openStoppedRun(store);
   if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon`);
+  // Unit 47 (Scope 4): the night checks first, before the run lock: a red stops the run with
+  // doctor's fix line, instead of at its first launch.
+  if (preflight) await preflight({ cwd, env, what: `${resume ? 'mirai resume' : 'mirai run'} ${ticket}`, launchOptions });
   const runId = resume?.runId ?? newRunId(now());
   const { release } = acquireRunLock(store, runId, env);
   let awake = { stop: () => {} };

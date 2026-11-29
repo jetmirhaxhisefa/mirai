@@ -1,4 +1,5 @@
 import { EXIT } from '../exit-codes.js';
+import { preflight } from '../../doctor/preflight.js';
 import { progressPrinter } from '../progress.js';
 import { requireTtyOrSession } from '../tty.js';
 import { checkTicketArg } from '../human-move.js';
@@ -30,6 +31,11 @@ export default {
     requireTtyOrSession(io, 'mirai build', 'build');
     // MIRAI's pre-push hook must be on before agents start (unit 26a).
     requireHooks({ store: openStore({ cwd: io.cwd, env: io.env }), env: io.env });
+    // Unit 47 (Scope 4): doctor's night checks first (about 2 s, no launch); a red stops it here,
+    // before the run lock, with doctor's fix line. A --recheck launches nothing and runs only MIRAI's
+    // own checks, so it goes on. `io.preflight`: a stand-in, or null to skip it.
+    const check = io.preflight === undefined ? preflight : io.preflight;
+    if (check && !args.values.recheck) await check({ cwd: io.cwd, env: io.env, what: `mirai build ${ticket}`, launchOptions: { ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}) } });
     const abort = new AbortController();
     const hard = new AbortController();
     const onInt = () => (abort.signal.aborted ? hard.abort() : abort.abort());
