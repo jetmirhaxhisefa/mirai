@@ -1,7 +1,7 @@
 ---
 unit: "49"
 name: verify-app
-status: draft (interview with Jet 2026-11-29: Q-1 "A, and only if there is no test user, C", Q-2 "C", Q-3 "B", Q-4 "C"; restatement "yes"; J-1 "A" (by construction))
+status: approved (Jet, 2026-11-29: "approve 161"; interview with Jet 2026-11-29: Q-1 "A, and only if there is no test user, C", Q-2 "C", Q-3 "B", Q-4 "C"; restatement "yes"; J-1 "A" (by construction))
 roadmap: design/07-implementation-roadmap.md, row 49 (and row 51's `qa-explore`, moved here); D-48 (E2E and QA in a container), D-37 (rendered files), D-42; units 14d (run_tests), 36 (journeys.md, feature-map.md), 39 (setup), 46 (the inbox), 18c (the container red team)
 depends_on: ["14d", "36", "39", "46", "18c"]
 ---
