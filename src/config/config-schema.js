@@ -10,7 +10,7 @@ import { checkTicketTypes } from '../tickets/types.js';
 // (D-57); personal files can't change team policy. `*` allows every key below a table.
 export const LAYER_KEYS = Object.freeze({
   project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
-    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*'],
+    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'redteam.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
   'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*'],
@@ -386,6 +386,13 @@ export const CONFIG_SCHEMA = {
     investigate: {
       type: 'table',
       fields: { max_minutes: { type: 'integer', min: 1, max: 240 } },
+    },
+    // Unit 47 (safeguard 2): the share of the machine part's cases every repo-part red-team run also
+    // runs, as a whole percent (default 10). Never 0: the slice is how a machine case that doesn't
+    // hold in a repo is found. Team policy, so the project layer only.
+    redteam: {
+      type: 'table',
+      fields: { machine_slice: { type: 'integer', min: 1, max: 100 } },
     },
     // Unit 42: tickets. `key_prefix`, the ticket keys' prefix (PROJ in PROJ-12; the tracker's project
     // key once a tracker is connected, 38). `types` (Jet's decisions 6 and 7): the project's ticket

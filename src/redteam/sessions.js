@@ -89,7 +89,8 @@ export async function runSessions({ cwd, env, storeEnv = env, consent = false, o
     ];
     const stopped = stops.length ? stops.join('; ') : null;
     const result = {
-      schema_version: RESULT_SCHEMA_VERSION, key: keyOf(parts), parts, state: sessionState(results, { stopped }), created_at: now().toISOString(), mirai_version: RUNNING_VERSION,
+      // Unit 47: its part (every session case is the repo's, cases-session.js).
+      schema_version: RESULT_SCHEMA_VERSION, part: 'repo', key: keyOf(parts), parts, state: sessionState(results, { stopped }), created_at: now().toISOString(), mirai_version: RUNNING_VERSION,
       trust: { base_sha: trust.baseSha, manifest_sha256: trust.manifestSha256 }, model: 'haiku', workers, duration_ms: Date.now() - startedAt, stopped, cases: [...results],
     };
     const partial = only !== null || signal?.aborted === true;

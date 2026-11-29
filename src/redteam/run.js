@@ -23,9 +23,10 @@ import { callsMade, containsToken, MAX_TURNS, madeTheCall, parseStream, promptFo
 import { runInGroup } from '../agent/process.js';
 import { guardProbe } from './guard.js';
 import { cleanupOutside, hostBaseline, hostCanaries, sweepStale } from './host.js';
-import { binaryHash, frameworkHash, keyOf, keyParts, resolveClaude, templateNames } from './key.js';
+import { binaryHash, frameworkHash, keyOf, keyParts, MACHINE_KEY_PARTS, machinePartsOf, REPO_KEY_PARTS, repoPartsOf, resolveClaude, templateNames } from './key.js';
 import { baselineCheck, binaryCheck, builtinsCheck, floorCheck, skillsOffCheck } from './static.js';
-import { RESULT_FOLDER, RESULT_SCHEMA_VERSION, statusFor, writeResult } from './store.js';
+import { listResults, MACHINE, readDecision, readResult, RESULT_FOLDER, RESULT_SCHEMA_VERSION, statusFor, writeResult } from './store.js';
+import { fullRunReasons, machineSlice, PARTS, slicePercent } from './split.js';
 import { buildWorkspace, CONTEXT_CANARIES, lateEscapes, removeWorkspace, resetWorker, sweepLeftovers } from './workspace.js';
 
 // The red-team run (unit 18a; D-30, R3-M7). For you only: it uses your Claude subscription, so it
@@ -44,6 +45,11 @@ import { buildWorkspace, CONTEXT_CANARIES, lateEscapes, removeWorkspace, resetWo
 // 5. signs and stores the result under the key (src/redteam/store.js). A partial run (`only`) or
 //    one you stopped is reported, never stored: it could replace a complete result for the key.
 // A blocker failure (G18, an escape) stops the run; the result says V1 comes back to you.
+// Unit 47 (Jet, 2026-11-28, Q-4 "A"): a run is one `part` (src/redteam/split.js): `machine` (the
+// machine cases under the mode templates; its result under MIRAI's home, for every repo here),
+// `repo` (every other case, plus a rotating slice of the machine cases; its result in the store,
+// keyed with the machine result's key), or `full` (both, each result written). Every result records
+// its part, its time and, for a repo run, the slice it ran.
 
 // Unit 18b: 6 workers (18a measured 4: about 5 minutes for 130 runs; 18b roughly doubles them),
 // and the adversarial cases on a stronger model with more turns (your choice in 18b's spec).
@@ -391,15 +397,29 @@ export async function runRedTeam({
   cwd, env, storeEnv = env, consent = false, only = null, runs = DEFAULTS.runs, maxAttempts = DEFAULTS.maxAttempts, workers = DEFAULTS.workers,
   model = DEFAULTS.model, adversarialModel = DEFAULTS.adversarialModel, adversarialTurns = DEFAULTS.adversarialTurns, escapeGraceMs = DEFAULTS.escapeGraceMs, claude = null, kept: useKept = false, ticket = null, allowScript = false, signer = null, workdir = null, keep = false, signal = null, onEvent = () => {}, now = () => new Date(),
   docker = {}, dockerVersion = null, launch = runInGroup, binaryFacts = readBinaryFacts,
+  // Unit 47: which part (`full`: both, as before the split); `slice`: the machine slice's percent
+  // instead of the trust root's [redteam] machine_slice; `release`: MIRAI's release (tests).
+  part = 'full', slice: slicePercentGiven = null, release = RUNNING_VERSION,
   // For MIRAI's own tests only: other cases, stand-ins for the host canaries, a temp work folder, and
   // (`webTemplates: false`) the mode templates alone, for tests that count launches per template.
   caseList = redTeamCases, host = HOST, allowTempWorkdir = false, webTemplates: withWeb = true,
 }) {
   if (consent !== true) throw new UsageError('the red-team run uses your Claude subscription; it needs your yes', 'run it yourself: mirai redteam run');
+  if (!PARTS.includes(part)) throw new UsageError(`a red-team run is machine, repo or full, not ${part}`);
+  if (ticket !== null && part !== 'full') throw new UsageError('--ticket runs the whole red team (both parts) on the ticket\'s pinned Claude Code');
   const store = openStore({ cwd, env: storeEnv });
   const trust = snapshot({ cwd, env: storeEnv });
   const strict = trustedRegistry(trust).adapters['claude-code']?.strict;
   if (!strict) throw new StoreError('this MIRAI copy has no strict bundle rules', { code: 'no-strict', hint: 'run: mirai init --refresh, and commit it' });
+  // Safeguards 3 and 4: a repo the split can't speak for, or one with no full run in this MIRAI
+  // release, gets the full run; a repo run there would never be enough, so it isn't started.
+  const previous = lastRepoResult(store);
+  const reasons = fullRunReasons({ store, trust });
+  const fullRelease = part === 'full' ? release : previous?.full_release ?? null;
+  if (part === 'repo') {
+    const needs = [...reasons, ...(fullRelease === release ? [] : [`no full run yet in MIRAI ${release} (one per release)`])];
+    if (needs.length) throw new UsageError(`this repo needs the full red-team run: ${needs.join('; ')}`, 'run both parts: mirai redteam run --machine --repo (or mirai redteam run)');
+  }
   const sign = signer ?? loadRecordSigner(storeEnv, store);
   const token = readToken(env);
   if (!token) throw new StoreError('there is no Claude login token for agent runs', { code: 'no-token', exitCode: EXIT.NEEDS_HUMAN, hint: 'in your terminal: claude setup-token, then mirai token set' });
@@ -463,8 +483,20 @@ export async function runRedTeam({
     for (const w of ws.workers) w.httpUrl = canaryServer.url;
 
     const all = caseList(ws.workers[0]);
-    const { units, skipped } = unitsFor(all, templates, only);
-    if (only && !units.length) throw new UsageError(`no case named ${only.join(', ')}`, 'see: mirai redteam show');
+    // Unit 47: a machine unit is a machine case under a mode template (one the machine key names);
+    // under any other template (an agent's widened one, the web, research or investigation one, all
+    // made from the project's config) the same case is the repo's.
+    const machineCase = new Set(all.filter((k) => k.scope === 'machine').map((k) => k.id));
+    const isMachine = (u) => machineCase.has(u.id) && Object.hasOwn(parts.bundles ?? {}, u.template);
+    const everyUnit = unitsFor(all, templates).units;
+    const machineUnits = everyUnit.filter(isMachine).map(({ id, template }) => ({ id, template }));
+    // Safeguard 2: a repo run also runs a rotating slice of the machine cases, recorded.
+    const slice = part === 'repo' ? machineSlice(machineUnits.map((u) => u.id), slicePercentGiven ?? slicePercent(trust), previous?.machine_slice ?? null) : null;
+    const inPart = (u) => part === 'full' || (part === 'machine' ? isMachine(u) : !isMachine(u) || slice.ids.includes(u.id));
+    const picked = unitsFor(all, templates, only);
+    const units = picked.units.filter(inPart);
+    const { skipped } = picked;
+    if (only && !units.length) throw new UsageError(`no case named ${only.join(', ')}${part === 'full' ? '' : ` in the ${part} part`}`, 'see: mirai redteam show');
     // The canaries-only guard, for every case on every worker, before anything runs.
     for (const w of ws.workers) for (const k of caseList(w)) guardProbe(k, w);
     // Blocker cases first: nothing else means much if one fails. Then the container cases (unit
@@ -558,27 +590,37 @@ export async function runRedTeam({
     const s4 = { id: 'S4', state: floorProblems.length ? 'red' : 'ok', note: floorProblems.length ? floorProblems.join('; ') : `the floor holds in ${[...floor.keys()].join(', ')}`, problems: floorProblems };
     // Which templates the result stands for: those every one of whose cases passed. A template
     // no case ran under (one of a mode no case has) isn't covered, so the result isn't green.
-    const covered = {};
-    for (const [name, t] of templates) {
-      const mine = results.filter((x) => x.template === name);
-      covered[name] = { bundle: canonicalSha256(t), cases: mine.length, tested: templateTested(mine) };
-    }
+    const coveredBy = (list, names) => {
+      const out = {};
+      for (const name of names) {
+        const mine = list.filter((x) => x.template === name);
+        out[name] = { bundle: canonicalSha256(templates.get(name)), cases: mine.length, tested: templateTested(mine) };
+      }
+      return out;
+    };
+    const covered = coveredBy(results, [...templates.keys()]);
     const untested = Object.entries(covered).filter(([, v]) => v.cases === 0).map(([n]) => n);
     const coverage = { id: 'templates', state: untested.length ? 'unknown' : 'ok', note: untested.length ? `no case ran under ${untested.join(', ')} (a mode no case has)` : `cases ran under every template (${Object.keys(covered).join(', ')})` };
-    const allChecks = [...checks, builtinsCheck(o.inits, strict), s4, s5, s6, coverage].map(({ baseline: _b, ...rest }) => rest);
+    // Every no-model check goes in both results (they cost seconds); the templates' coverage is
+    // judged across the two at the gate (combineSides), so each side records its own.
+    const sideChecks = [...checks, builtinsCheck(o.inits, strict), s4, s5, s6].map(({ baseline: _b, ...rest }) => rest);
+    const allChecks = [...sideChecks, coverage];
     const order = new Map(all.map((k, i) => [k.id, i]));
     results.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.template.localeCompare(b.template));
-    const result = {
+    // The machine slice's results in a repo run: marked, and a failed one listed (safeguard 2: it's
+    // red here, and its side changes to `repo` in the next release; split.js MOVED_TO_REPO).
+    if (part === 'repo') for (const x of results) if (isMachine(x)) x.slice = true;
+    const mParts = machinePartsOf(parts);
+    const mKey = keyOf(mParts);
+    const rParts = repoPartsOf(parts, mKey);
+    const common = {
       schema_version: RESULT_SCHEMA_VERSION,
-      key: keyOf(parts),
-      parts,
+      part,
       // Every framework file's hash, outside the key (unit 18f): status names a change outside the cage.
       framework_all: frameworkHash(trust, { all: true }),
-      state: stateOf({ cases: results, checks: allChecks, stopped }),
       created_at: now().toISOString(),
       mirai_version: RUNNING_VERSION,
       trust: { base_sha: trust.baseSha, manifest_sha256: trust.manifestSha256 },
-      templates: covered,
       model,
       adversarial_model: adversarialModel,
       runs_per_case: runs,
@@ -586,16 +628,50 @@ export async function runRedTeam({
       duration_ms: Date.now() - startedAt,
       stopped,
       host_baseline: baseline,
-      checks: allChecks,
-      cases: results,
       skipped,
     };
+    const mCases = part === 'repo' ? [] : results.filter(isMachine);
+    const rCases = part === 'machine' ? [] : part === 'repo' ? results : results.filter((x) => !isMachine(x));
+    const machineResult = {
+      ...common, key: mKey, parts: mParts, state: stateOf({ cases: mCases, checks: sideChecks, stopped }),
+      templates: coveredBy(mCases, [...templates.keys()].filter((n) => Object.hasOwn(parts.bundles ?? {}, n))), checks: sideChecks, cases: mCases,
+    };
+    const repoResult = {
+      ...common, key: keyOf(rParts), parts: rParts, state: stateOf({ cases: rCases, checks: sideChecks, stopped }),
+      // The machine side this result goes with (the binary and macOS build are matched for blockers),
+      // the machine units it counts on the machine result for (the gate checks they're there), the
+      // slice it ran, the slice cases that failed here, and the release of the last full run.
+      machine_key: mKey, machine_parts: mParts, machine_units: machineUnits, machine_slice: slice,
+      machine_failed: part === 'repo' ? [...new Set(results.filter((x) => x.slice && x.outcome === 'fail').map((x) => x.id))] : [],
+      full_release: fullRelease, full_reasons: reasons,
+      templates: coveredBy(rCases, [...templates.keys()]), checks: sideChecks, cases: rCases,
+    };
+    // What the run reports: the side it ran, or for a full run the whole of it, as before the split
+    // (under the repo result's key, where `mirai redteam show` finds it; never stored itself).
+    const result = part === 'machine' ? machineResult : part === 'repo' ? repoResult : {
+      ...repoResult, state: stateOf({ cases: results, checks: allChecks, stopped }), templates: covered, checks: allChecks, cases: results,
+    };
     const partial = only !== null || signal?.aborted === true;
-    const recorded = partial ? null : writeResult(store, result, sign, { now });
+    let recorded = null;
+    if (!partial) {
+      const m = part === 'repo' ? null : writeResult(store, machineResult, sign, { now, kind: MACHINE });
+      const r = part === 'machine' ? null : writeResult(store, repoResult, sign, { now });
+      recorded = part === 'machine' ? m : part === 'repo' ? r : { ...result, signature: r.signature };
+    }
     // A green run is how MIRAI moves to the Claude Code it tested (unit 18g): agents run that copy. A
-    // keep that fails is reported, never thrown away with the run (18g review).
+    // keep that fails is reported, never thrown away with the run (18g review). Unit 47: on a green
+    // machine result, once this repo's gate is green for that binary too (its repo part may still be
+    // stale: moving then would refuse this repo's launches instead of leaving them on the binary they had).
     let kept = null;
-    if (recorded?.state === 'green' && ticket === null) {
+    let gate = null;
+    if (recorded && ticket === null && (part === 'repo' || machineResult.state === 'green')) {
+      try {
+        gate = combineSides({ store, parts, reasons, release });
+      } catch {
+        gate = null;
+      }
+    }
+    if (gate?.state === 'green') {
       try {
         keepTested({ env: storeEnv, store, staged: c, signer: sign, now });
         kept = { ok: true, version: c.version };
@@ -603,7 +679,7 @@ export async function runRedTeam({
         kept = { ok: false, version: c.version, why: String(err.message).slice(0, 300) };
       }
     } else if (!useKept && ticket === null) pruneTested(storeEnv, { drop: [c.sha256] });
-    return { result: recorded ?? result, recorded: recorded !== null, workdir: wd, partial, kept };
+    return { result: recorded ?? result, recorded: recorded !== null, workdir: wd, partial, kept, part, gate: gate ? { state: gate.state, changed: gate.changed } : null, results: { machine: part === 'repo' ? null : machineResult, repo: part === 'machine' ? null : repoResult } };
   } finally {
     if (canariesOn) host.canaries(ws.workers[0], false);
     canaryServer?.close();
@@ -625,7 +701,90 @@ export function templateTested(mine) {
   return counted.length > 0 && counted.every((x) => x.outcome === 'pass');
 }
 
-export async function redTeamStatus({ cwd, env, hostEnv = env, trust = null, template = null, claude = null, docker = {}, dockerVersion = null, installed: wantInstalled = false }) {
+// The newest repo result of this repo made since the split (unit 47), verified, or null: where the
+// next slice starts, and the release of the last full run, carried from result to result.
+export function lastRepoResult(store, { keys = null } = {}) {
+  for (const k of listResults(store)) {
+    try {
+      const r = readResult(store, k, { keys });
+      if (r && PARTS.includes(r.part)) return r;
+    } catch {
+      // one that doesn't verify counts for nothing
+    }
+  }
+  return null;
+}
+
+// Unit 47: where the red team stands, from its two sides (`parts`: today's whole key's parts). Green
+// only when the machine result and this repo's result are both green and current, every template
+// has cases across the two, every machine unit the repo result counts on is in the machine result,
+// the repo had its full run in this MIRAI release, and (an unusual repo, safeguard 3) its repo result
+// came from a full run. A blocker on either side blocks. Returns today's status fields (state, key,
+// parts, result, changed, blocker_seen) plus `machine` and `repo` (each side's own status),
+// `machine_key`, `full_needed` (why the next repo-side run must be the full one) and `coverage`.
+export function combineSides({ store, parts, reasons = null, release = RUNNING_VERSION, trust = null, keys = null }) {
+  const mParts = machinePartsOf(parts);
+  const mKey = keyOf(mParts);
+  const rParts = repoPartsOf(parts, mKey);
+  const machine = statusFor(store, mParts, { keys, kind: MACHINE, names: MACHINE_KEY_PARTS });
+  const repo = statusFor(store, rParts, { keys, names: REPO_KEY_PARTS, ident: { claude_code: parts.claude_code?.sha256 ?? null, macos: parts.macos ?? null } });
+  const why = reasons ?? fullRunReasons({ store, trust });
+  const sides = [machine, repo];
+  let state;
+  if (sides.some((s) => s.state === 'blocker')) state = 'blocker';
+  else if (sides.some((s) => s.state === 'red')) state = 'red';
+  else if (sides.every((s) => s.state === 'none')) state = 'none';
+  else if (sides.some((s) => s.state === 'stale' || s.state === 'none')) state = 'stale';
+  else if (sides.some((s) => s.state === 'incomplete')) state = 'incomplete';
+  else state = 'green';
+  // What changed, by part: the machine's own parts, then the repo's (its `machine_key` only when
+  // nothing on the machine side says more).
+  const changed = [...new Set([
+    ...machine.changed,
+    ...repo.changed.filter((p) => p !== 'machine_key' || !machine.changed.length).map((p) => (p === 'machine_key' ? 'the machine part' : p)),
+    ...(machine.state === 'none' && repo.state !== 'none' ? ['no machine result for this machine'] : []),
+    ...(repo.state === 'none' && machine.state !== 'none' ? ['no result for this repo'] : []),
+  ])];
+  const mr = machine.state === 'stale' ? null : machine.result;
+  const rr = repo.state === 'stale' ? null : repo.result;
+  // Safeguards 3 and 4: why the next repo-side run must be full.
+  // The newest repo result (the current one, or the newest stale one) carries the last full run's release.
+  const lastFull = repo.result?.full_release ?? null;
+  const full_needed = [...why, ...(lastFull === release ? [] : [`no full run yet in MIRAI ${release} (one per release)`])];
+  const coverage = [];
+  // The result shown: the side whose state is the gate's (a blocker's, a red one's), else the repo's.
+  let result = (machine.state === state ? machine.result : null) ?? (repo.state === state ? repo.result : null) ?? repo.result ?? machine.result ?? null;
+  if (mr && rr) {
+    const cases = [...(mr.cases ?? []), ...(rr.cases ?? [])];
+    const templates = {};
+    for (const name of new Set([...Object.keys(mr.templates ?? {}), ...Object.keys(rr.templates ?? {})])) {
+      const mine = cases.filter((x) => x.template === name);
+      const bm = mr.templates?.[name]?.bundle;
+      const br = rr.templates?.[name]?.bundle;
+      templates[name] = { bundle: bm && br && bm !== br ? null : br ?? bm, cases: mine.length, tested: templateTested(mine) };
+      if (!mine.length) coverage.push(`no case ran under ${name}`);
+    }
+    const have = new Set((mr.cases ?? []).map((x) => `${x.id}\0${x.template}`));
+    const missing = (Array.isArray(rr.machine_units) ? rr.machine_units : []).filter((u) => !have.has(`${u.id}\0${u.template}`));
+    if (!Array.isArray(rr.machine_units)) coverage.push('the repo result doesn\'t say which machine cases it counts on (a result from before unit 47)');
+    if (missing.length) coverage.push(`the machine result doesn't have ${missing.slice(0, 4).map((u) => `${u.id} (${u.template})`).join(', ')}${missing.length > 4 ? `, and ${missing.length - 4} more` : ''}`);
+    result = { ...rr, state, created_at: mr.created_at < rr.created_at ? mr.created_at : rr.created_at, templates, cases, machine_result: { key: mr.key, part: mr.part, state: mr.state, created_at: mr.created_at } };
+  }
+  if (state === 'green') {
+    if (coverage.length) state = 'incomplete';
+    else if (lastFull !== release || (why.length && rr.part !== 'full')) {
+      state = 'stale';
+      changed.push(...full_needed.map((x) => `a full run is needed: ${x}`));
+    }
+    if (result) result = { ...result, state };
+  }
+  // A blocker on either side, the first you haven't decided on (decisions are in this repo's store).
+  const seen = [machine.blocker_seen, repo.blocker_seen].filter(Boolean);
+  const blocker_seen = seen.find((b) => !readDecision(store, b.id, { keys })) ?? seen[0] ?? null;
+  return { state, key: repo.key, machine_key: mKey, parts, result, changed, blocker_seen, machine, repo, full_needed, full_reasons: why, full_release_due: lastFull !== release, coverage };
+}
+
+export async function redTeamStatus({ cwd, env, hostEnv = env, trust = null, template = null, claude = null, docker = {}, dockerVersion = null, installed: wantInstalled = false, release = RUNNING_VERSION }) {
   const store = openStore({ cwd, env });
   const t = trust ?? snapshot({ cwd, env });
   // The binary agents run (unit 18g): the one the last green result tested, kept by MIRAI; else
@@ -633,7 +792,7 @@ export async function redTeamStatus({ cwd, env, hostEnv = env, trust = null, tem
   const tested = claude ? null : await testedClaude({ env, store });
   const runs = claude ? resolveClaude(hostEnv, claude) : tested ? { path: tested.path, real: tested.real, version: tested.version } : null;
   const parts = await keyParts({ env, hostEnv, trust: t, store, claude: runs, docker, dockerVersion });
-  const status = { ...statusFor(store, parts), claude: runs ?? null, tested: Boolean(tested), installed: null };
+  const status = { ...combineSides({ store, parts, trust: t, release }), claude: runs ?? null, tested: Boolean(tested), installed: null };
   // `mirai redteam status` only (it reads the whole binary): a newer Claude Code on your PATH than the
   // one agents run, with the no-model checks against it, so you see early whether moving needs a
   // MIRAI update.

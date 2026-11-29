@@ -14,6 +14,9 @@ export const NEXT = Object.freeze({
   none: 'there is no red-team result here yet: mirai redteam run',
 });
 
+// Unit 47: which part of the red team a result is.
+export const PART_NAME = Object.freeze({ machine: 'the machine part', repo: 'this repo\'s part', full: 'both parts, a full run' });
+
 export function partsText(parts) {
   return [
     `  Claude Code ${plain(parts.claude_code?.version)} (binary ${String(parts.claude_code?.sha256 ?? '').slice(0, 12)})`,
@@ -24,7 +27,14 @@ export function partsText(parts) {
 
 export function report(result, { recorded = true, partial = false } = {}) {
   const out = [`red team: ${result.state.toUpperCase()}${partial ? ' (a partial run: reported, not recorded)' : ''}`, ''];
-  out.push(`key ${result.key.slice(0, 16)}:`, ...partsText(result.parts), '');
+  if (result.part) out.push(`part: ${PART_NAME[result.part] ?? plain(result.part)}`, '');
+  // A repo result's key holds the project's parts and the machine result's key; the machine's own
+  // parts are beside it (unit 47), so both are shown.
+  out.push(`key ${result.key.slice(0, 16)}:`, ...partsText({ ...(result.machine_parts ?? {}), ...result.parts }), '');
+  const slice = result.machine_slice;
+  if (slice?.ids?.length) out.push(`the machine slice this repo run also ran (${slice.percent}%, ${slice.ids.length} of ${slice.of}): ${slice.ids.map(plain).join(', ')}`);
+  if (result.machine_failed?.length) out.push(`machine cases that FAILED in this repo (red here; they move to the repo part in the next MIRAI release): ${result.machine_failed.map(plain).join(', ')}`);
+  if (slice?.ids?.length || result.machine_failed?.length) out.push('');
   const rows = result.cases ?? [];
   const width = Math.max(10, ...rows.map((r) => `${r.id} (${r.template})`.length));
   for (const r of rows) {
