@@ -17,7 +17,7 @@ import { runChecks } from '../../src/doctor/checks.js';
 import { runSmoke } from '../../src/doctor/smoke.js';
 import { resolveClaude } from '../../src/redteam/key.js';
 import { redTeamStatus, runRedTeam } from '../../src/redteam/run.js';
-import { RESULT_FOLDER } from '../../src/redteam/store.js';
+import { OLD_MACHINE_FOLDER, RESULT_FOLDER } from '../../src/redteam/store.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { runLockHolder } from '../../src/store/global.js';
 import { readJournal } from '../../src/store/journal.js';
@@ -57,7 +57,7 @@ import { startRun, writeRunState } from '../../src/store/run.js';
 // results signed with the probe's key for this machine's real key parts), so "stale" is MIRAI's own
 // verdict after a real change. Docker is yours, read only (docker system df).
 //   node test/probes/doctor-probes.js [--app <sample app>]                      (29c's)
-//   node test/probes/doctor-probes.js --probe 47-p1|47-p2|47-p3|47-p5|47 [--yes] [--keep]
+//   node test/probes/doctor-probes.js --probe 47-p1|47-p2|47-p3|47-p5|47|47c-p2 [--yes] [--keep]
 
 const { values } = parseArgs({ options: { app: { type: 'string' }, probe: { type: 'string' }, yes: { type: 'boolean' }, keep: { type: 'boolean' } } });
 const app = resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app'));
@@ -520,16 +520,78 @@ async function probe47p5() {
   }
 }
 
-const PROBES = { '47-p1': probe47p1, '47-p2': probe47p2, '47-p3': probe47p3, '47-p5': probe47p5 };
-const MODEL = new Set(['47-p2', '47-p3']);
+// ---- Unit 47c ----
+// 47c-p2: doctor and mirai run read the one result: green, nothing about parts; with an old 47
+// machine result in MIRAI's home, doctor's one note (never yellow or red), the files left as they
+// are. mirai run is given an unknown ticket: it passes the preflight, starts, makes its usage check
+// (one short Haiku launch, --yes) and stops on the ticket, before any agent.
+async function probe47cP2() {
+  let h;
+  try {
+    h = await modelHome();
+    const io = { ...h.io, doctor: { dockerDisk: realDockerDisk } };
+    const dir = join(h.store.dir, RESULT_FOLDER);
+    const files = readdirSync(dir).filter((n) => /^[0-9a-f]{64}\.json$/.test(n));
+    const result = JSON.parse(readFileSync(join(dir, files[0]), 'utf8'));
+    const SPLIT = ['part', 'machine_slice', 'machine_failed', 'machine_key', 'machine_parts', 'machine_units', 'full_release', 'full_reasons'];
+    const body = result.payload ?? result.result ?? result;
+    check('47c P2: one result in the store, none under MIRAI\'s home redteam/machine/', files.length === 1 && !existsSync(join(h.store.home, OLD_MACHINE_FOLDER)), files.join(','));
+    check('47c P2: the result has no split fields', SPLIT.every((k) => !JSON.stringify(body).includes(`"${k}"`)), Object.keys(body).join(','));
+    const states = async () => Object.fromEntries((await json(h)).map((i) => [i.id, i.state]));
+    const s1 = await states();
+    const d1 = await doctor([], io);
+    const rt1 = line(d1.out, 'Red team');
+    console.log(`      ${rt1}`);
+    check('47c P2: doctor: Red team ok', rt1.startsWith('ok'), d1.out);
+    check('47c P2: doctor says nothing about parts or an old machine result', !/machine|repo part|\bpart\b|split/i.test(rt1) && !/old machine result/.test(d1.out), rt1);
+    let runs = 0;
+    const runPast = async (label) => {
+      const r = await tty(['run', 'NOPE-1'], h.io);
+      const said = `${r.out}${r.err}`.trim();
+      console.log(`      mirai run NOPE-1 (${label}): exit ${r.code}: ${said.split('\n')[0].slice(0, 200)}`);
+      check(`47c P2: mirai run gets past its preflight (${label})`, !/stopped before it started/.test(said) && !/Red team/.test(said), said);
+      const started = runIds(h.store).flatMap((id) => readRunLog(h.store, id).lines).filter((l) => l.event === 'run_started').length;
+      const launches = runIds(h.store).flatMap((id) => readRunLog(h.store, id).lines).filter((l) => l.event === 'agent_run');
+      check(`47c P2: the run started (past the preflight and the run lock), then stopped on the unknown ticket (${label})`, r.code === 4 && started === ++runs && /NOPE-1 has no status in MIRAI/.test(said), `${said} | runs started: ${started}`);
+      check(`47c P2: no agent launched but the run's usage check (one, on Haiku); the run lock free (${label})`, launches.length <= 1 && launches.every((l) => l.step === 'report-summary' && /haiku/.test(String(l.model))) && !runLockHolder(h.env), JSON.stringify(launches.map((l) => ({ step: l.step, model: l.model }))));
+    };
+    await runPast('the one result');
+    // An old machine result from 47 (its file name was a 64-hex key), and a second one.
+    const old = join(h.store.home, OLD_MACHINE_FOLDER);
+    mkdirSync(old, { recursive: true, mode: 0o700 });
+    writeFileSync(join(old, `${'a'.repeat(64)}.json`), '{"schema_version":1,"part":"machine"}\n', { mode: 0o600 });
+    writeFileSync(join(old, `${'b'.repeat(64)}.json`), '{"schema_version":1,"part":"machine"}\n', { mode: 0o600 });
+    const before = readdirSync(old).map((n) => `${n}:${readFileSync(join(old, n), 'utf8')}`).join('|');
+    const d2 = await doctor([], io);
+    const rt2 = line(d2.out, 'Red team');
+    console.log(`      ${rt2}`);
+    check('47c P2: with old machine results: Red team still ok', rt2.startsWith('ok'), rt2);
+    check('47c P2: the note, once (two old files)', (d2.out.match(/an old machine result from unit 47 is no longer used/g) ?? []).length === 1, d2.out);
+    const s2 = await states();
+    const moved = Object.keys({ ...s1, ...s2 }).filter((k) => s1[k] !== s2[k]).map((k) => `${k}: ${s1[k]} -> ${s2[k]}`);
+    console.log(`      items that changed state between the two doctors (--json): ${moved.join('; ') || 'none'}`);
+    check('47c P2: the note changes no state: redteam ok before and after', s1.redteam === 'ok' && s2.redteam === 'ok', moved.join('; '));
+    const j = item(await json(h), 'redteam');
+    check('47c P2: --json: redteam ok, the note in its detail', j.state === 'ok' && /old machine result/.test(j.detail ?? ''), shown(j));
+    check('47c P2: the old files left as they were', readdirSync(old).map((n) => `${n}:${readFileSync(join(old, n), 'utf8')}`).join('|') === before);
+    await runPast('old machine results present');
+  } catch (err) {
+    check(`47c P2 stopped: ${err.message}`, false, err.stack ?? '');
+  } finally {
+    dropHome(h);
+  }
+}
+
+const PROBES = { '47-p1': probe47p1, '47-p2': probe47p2, '47-p3': probe47p3, '47-p5': probe47p5, '47c-p2': probe47cP2 };
+const MODEL = new Set(['47-p2', '47-p3', '47c-p2']);
 const which = values.probe ?? '29c';
-const list = which === '29c' ? ['29c'] : which === '47' ? Object.keys(PROBES) : [which];
+const list = which === '29c' ? ['29c'] : which === '47' ? Object.keys(PROBES).filter((p) => p.startsWith('47-')) : [which];
 if (list.some((p) => p !== '29c' && !PROBES[p])) {
-  process.stderr.write(`no probe ${which}: 29c, 47-p1, 47-p2, 47-p3, 47-p5 or 47\n`);
+  process.stderr.write(`no probe ${which}: 29c, 47-p1, 47-p2, 47-p3, 47-p5, 47 or 47c-p2\n`);
   process.exit(2);
 }
 if (list.some((p) => MODEL.has(p)) && !values.yes) {
-  process.stderr.write('47-p2 and 47-p3 each make one or two short Haiku launches on your Claude subscription; add --yes to run\n');
+  process.stderr.write('47-p2, 47-p3 and 47c-p2 each make one or two short Haiku launches on your Claude subscription; add --yes to run\n');
   process.exit(2);
 }
 for (const p of list) {

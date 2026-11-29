@@ -1,0 +1,25 @@
+== 47c-p2
+      Claude Code on your PATH: 2.1.332; the probe home keeps its own copy
+PASS  setup: the stand-in red team is green, its result recorded
+PASS  47c P2: one result in the store, none under MIRAI's home redteam/machine/
+PASS  47c P2: the result has no split fields
+      ok      Red team         green (2026-11-29) for Claude Code 2.1.332
+PASS  47c P2: doctor: Red team ok
+PASS  47c P2: doctor says nothing about parts or an old machine result
+      mirai run NOPE-1 (the one result): exit 4: [run] usage-check…
+PASS  47c P2: mirai run gets past its preflight (the one result)
+PASS  47c P2: the run started (past the preflight and the run lock), then stopped on the unknown ticket (the one result)
+PASS  47c P2: no agent launched but the run's usage check (one, on Haiku); the run lock free (the one result)
+      ok      Red team         green (2026-11-29) for Claude Code 2.1.332; note: an old machine result from unit 47 is no longer used (MIRAI leaves it in its home, redteam/machine/; you may delete it)
+PASS  47c P2: with old machine results: Red team still ok
+PASS  47c P2: the note, once (two old files)
+      items that changed state between the two doctors (--json): usage: yellow -> ok
+PASS  47c P2: the note changes no state: redteam ok before and after
+PASS  47c P2: --json: redteam ok, the note in its detail
+PASS  47c P2: the old files left as they were
+      mirai run NOPE-1 (old machine results present): exit 4: mirai: NOPE-1 has no status in MIRAI
+PASS  47c P2: mirai run gets past its preflight (old machine results present)
+PASS  47c P2: the run started (past the preflight and the run lock), then stopped on the unknown ticket (old machine results present)
+PASS  47c P2: no agent launched but the run's usage check (one, on Haiku); the run lock free (old machine results present)
+PASS  clean-up: the probe home is deleted
+47c-p2: PASS
