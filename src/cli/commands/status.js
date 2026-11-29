@@ -18,6 +18,8 @@ import { sessionSettingsWarnings } from '../../store/session-settings.js';
 import { hooksState } from '../../hooks/install.js';
 import { gapNote } from '../../redteam/move.js';
 import { waitingInvestigations } from '../../investigate/summary.js';
+import { planApproval, readPlan } from '../../agent/plan.js';
+import { branchKeys } from '../../sign/keys.js';
 
 // mirai status [<ticket>] [--json] (unit 05a, moved from unit 04). Reads the ticket status
 // files and the journal from the store, and shows each ticket's effective state: derived from
@@ -112,6 +114,14 @@ export default {
     if (waiting.length) {
       io.stdout.write('\ninvestigations waiting for your choice:\n');
       for (const w of waiting) io.stdout.write(`  ${shown(w.ticket).padEnd(width)}  ${w.answer ? plain(w.answer) : 'its finding is in the ticket'}\n  ${' '.repeat(width)}  choose: ${plain(w.command)}\n`);
+    }
+    // Unit 46: what waits on you among the tickets (the inbox lists them, and documents and the red
+    // team too; this count reads nothing more than status does).
+    if (only === undefined) {
+      const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+      const plans = rows.filter((r) => r.state === 'in-progress' && readPlan(store, r.ticket) !== null && !planApproval(store, r.ticket, keys).ok).length;
+      const need = rows.filter((r) => r.state === 'blocked' || r.state === 'built').length + plans + waiting.length;
+      if (need) io.stdout.write(`\ninbox: ${need} ticket${need === 1 ? '' : 's'} need${need === 1 ? 's' : ''} you (mirai inbox goes through them)\n`);
     }
     if (only !== undefined) {
       const mine = events.filter((e) => e.ticket === only);

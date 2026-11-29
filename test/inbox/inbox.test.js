@@ -110,3 +110,9 @@ test('46 T7: a parked ticket is listed with its reason and note, opening mirai u
   assert.deepEqual(box.needs.map((n) => [n.kind, n.item, n.argv.join(' ')]), [['park', 'PMT-31', 'unpark PMT-31']]);
   assert.match(box.needs[0].text, /^parked \(cap\): /);
 });
+
+test('46 T8: mirai status says how many tickets need you and points to the inbox', async () => {
+  const f = await planWaiting();
+  const r = await run(['status'], f.io, [], { terminal: false });
+  assert.match(r.out, /inbox: 1 ticket needs you \(mirai inbox goes through them\)/);
+});
