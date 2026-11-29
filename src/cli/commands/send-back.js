@@ -59,8 +59,11 @@ async function askComments(io, p, comments, words) {
 }
 
 // The send-back screen, from `mirai send-back` and `mirai review-mr` (answer s). `prompter`: the
-// caller's, so one stdin is read once. Returns the exit code.
-export async function sendBackDecided(ticket, io, { prompter = null, hostOf = io.hostOf ?? null, now = () => new Date() } = {}) {
+// caller's, so one stdin is read once. Unit 48: `reviewer`, the reviewer's findings you agreed with
+// in `mirai review-mr` (`{ source: 'reviewer', id, kind, category, file?, line?, claim }`), sent back
+// with yours; `afterMove(moved, signer)`, called once the signed move is made, before the run.
+// Returns the exit code.
+export async function sendBackDecided(ticket, io, { prompter = null, hostOf = io.hostOf ?? null, now = () => new Date(), reviewer = [], afterMove = null } = {}) {
   // Refused before anything is asked when it can't be sent back.
   sendBackCheck({ cwd: io.cwd, env: io.env, ticket });
   const store = openStore({ cwd: io.cwd, env: io.env });
@@ -68,6 +71,7 @@ export async function sendBackDecided(ticket, io, { prompter = null, hostOf = io
   const who = agentNamer();
   const p = prompter ?? createPrompter(io);
   try {
+    if (reviewer.length) io.stdout.write(`\nwith the reviewer's ${reviewer.length} finding${reviewer.length === 1 ? '' : 's'} you agreed with (sent back as yours, each keeping its id and kind)\n`);
     const mine = await askFindings(io, p);
     let comments = [];
     try {
@@ -76,14 +80,15 @@ export async function sendBackDecided(ticket, io, { prompter = null, hostOf = io
       io.stdout.write(`\nnote: the host's comments couldn't be read (${plain(String(err.message ?? err)).slice(0, 300)}); going on with yours\n`);
     }
     const ticked = await askComments(io, p, comments, words);
-    const given = [...mine, ...ticked];
+    const given = [...reviewer, ...mine, ...ticked];
     if (!given.length) {
       io.stdout.write('nothing to send back: no finding written and no comment ticked; nothing was written\n');
       return EXIT.OK;
     }
     const preview = normalizeFindings(given);
     io.stdout.write(`\nsending ${ticket} back with ${preview.length} finding(s):\n`);
-    for (const x of preview) io.stdout.write(`  ${x.id} ${x.source === 'host' ? `(from the host, ${shown(x.author)}'s words; picked by you)` : '(yours)'}${where(x)}: ${x.source === 'host' ? shown(x.claim) : plain(x.claim)}\n`);
+    const from = (x) => (x.source === 'host' ? `(from the host, ${shown(x.author)}'s words; picked by you)` : x.source === 'reviewer' ? `(the reviewer's ${plain(x.category)}, ${plain(x.kind ?? 'no kind')}; you agreed)` : '(yours)');
+    for (const x of preview) io.stdout.write(`  ${x.id} ${from(x)}${where(x)}: ${x.source === 'host' ? shown(x.claim) : plain(x.claim)}\n`);
     io.stdout.write(`then: in-progress with one fix round granted; ${who('mirai-developer')} fixes them, ${who('mirai-reviewer')} reviews again, MIRAI pushes and updates the ${words.long}\n`);
     const note = await p.ask('note (one line, required: why it goes back): ');
     if (!/\S/.test(note)) throw new UsageError('a note is required: your signed reason why it goes back; nothing was written', 'run it again and write one line');
@@ -95,9 +100,10 @@ export async function sendBackDecided(ticket, io, { prompter = null, hostOf = io
       const progress = progressPrinter(io, io.progressTiming ?? {});
       try {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(hostOf ? { hostOf } : {}) };
-        const r = await sendBack({ cwd: io.cwd, env: io.env, ticket, findings: given, note, signer, now, launchOptions, ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.stderr ? { onEvent: eventPrinter(io) } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
+        const r = await sendBack({ cwd: io.cwd, env: io.env, ticket, findings: given, note, signer, now, launchOptions, ...(afterMove ? { afterMove } : {}), ...(io.drive ? { drive: io.drive } : {}), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.stderr ? { onEvent: eventPrinter(io) } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
         progress.stop();
         io.stdout.write(`sent back: ${ticket} is in-progress with one round granted (signed with ${signer.keyId}, seq ${r.seq}; findings ${r.findings.map((x) => x.id).join(', ')})\n`);
+        if (r.afterMoveError) io.stdout.write(`note: ${plain(String(r.afterMoveError.message ?? r.afterMoveError)).slice(0, 300)}\n`);
         if (r.error) {
           io.stdout.write(`the run didn't start: ${plain(String(r.error.message ?? r.error))}\n  next: ${plain(r.error.hint ?? `mirai run ${ticket}`)}\n`);
           return r.error.exitCode ?? EXIT.BLOCKED;

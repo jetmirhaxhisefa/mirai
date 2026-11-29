@@ -21,6 +21,7 @@ import { commitOf, isAncestor, mergeBase, remotes, reviewPatch } from '../store/
 import { readPrivateFile } from '../store/files.js';
 import { openStore } from '../store/home.js';
 import { readJournal, ticketFacts } from '../store/journal.js';
+import { findingFingerprint, isNeverBlocking } from '../findings/findings.js';
 import { readRunLog, runIds } from '../store/run-log.js';
 import { plain } from '../status/text.js';
 import { protectionRules } from '../trust/protected.js';
@@ -104,7 +105,8 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const codePaths = config.gate?.code_paths ?? ['**'];
-  const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
+  const { events } = readJournal(store, { keys });
+  const facts = ticketFacts(events, ticket);
   const build = readJson(buildRecordPath(store, ticket));
   const branch = build?.branch ?? null;
   const planText = (() => {
@@ -191,15 +193,27 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   // Rex's last review of this head (or the last one), and how deep it went.
   const reviews = reviewsOf(store, ticket);
   const last = reviews.at(-1)?.record ?? null;
+  const n = reviews.at(-1)?.n ?? null;
+  // Unit 48: your marks on this review's unnecessary and test-scope findings, from the journal.
+  const marks = new Map(events.filter((e) => e.type === 'finding_mark' && e.ticket === ticket && e.review === n).map((e) => [e.finding, e]));
   out.review = last ? {
-    n: reviews.at(-1).n, outcome: last.outcome ?? null, commit: last.commit ?? null,
+    n, round: last.round ?? n, outcome: last.outcome ?? null, commit: last.commit ?? null,
     blocking: (last.findings ?? []).filter((f) => f.severity === 'blocking').length,
-    // A follow-up is a finding's id (or an object): shown as the finding's claim.
+    // Unit 48: each follow-up as a structured finding (it was only its claim): a follow-up is a
+    // finding's id (or an object).
     followups: (last.followups ?? []).map((f) => {
       const id = typeof f === 'string' ? f : f.id;
-      const finding = (last.findings ?? []).find((x) => x.id === id);
-      return (typeof f === 'object' && f.claim) || finding?.claim || id;
-    }).filter(Boolean).map((x) => String(x).slice(0, 200)),
+      const x = { ...((last.findings ?? []).find((y) => y.id === id) ?? {}), ...(typeof f === 'object' ? f : {}) };
+      const claim = String(x.claim ?? id ?? '').slice(0, 200);
+      if (!claim) return null;
+      const mark = marks.get(id);
+      return {
+        id: String(id), fingerprint: x.fingerprint ?? (x.claim ? findingFingerprint(x) : null), category: x.category ?? null,
+        ...(isNeverBlocking(x.category) ? { kind: x.kind ?? null } : {}),
+        file: typeof x.file === 'string' ? x.file : null, line: Number.isInteger(x.line) ? x.line : null, claim,
+        ...(mark ? { mark: mark.mark, sent_back: mark.sent_back } : {}),
+      };
+    }).filter(Boolean),
     depth: last.launch ? launchDepth(store, last.launch) : null,
   } : null;
   // Code changed after the review? The proofs commit after it changes no code.
@@ -210,6 +224,9 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   Object.defineProperty(out, 'words', { value: words, enumerable: false });
   return out;
 }
+
+// One unnecessary or test-scope finding on one line: its id, kind, file and line, claim, your mark.
+export const scopedLine = (f) => `${plain(f.id)} ${plain(f.kind ?? 'no kind')}  ${f.file ? `${plain(f.file)}${f.line ? `:${f.line}` : ''}` : 'no file'}  ${plain(f.claim)}${f.mark ? `  [you: ${f.mark}${f.sent_back ? ', sent back' : ''}]` : ''}`;
 
 const d_merged = (live, facts) => (live?.state ?? facts.mr) === 'merged';
 const word = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -241,9 +258,18 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
     const dp = d.review.depth;
     const depth = dp ? [dp.model ? `by ${plain(dp.model)}` : null, dp.minutes != null ? `${dp.minutes} min` : null, dp.kept ? `read ${word(dp.read.length, 'file')}${dp.read.length ? ` (${dp.read.slice(0, 6).map(plain).join(', ')}${dp.read.length > 6 ? ', …' : ''})` : ''}, ${word(dp.searches, 'search', 'searches')}` : 'what it read is no longer kept'].filter(Boolean).join(', ') : '';
     const onlyInputs = dp?.kept && dp.read.length && dp.read.every((r) => r.startsWith('input: '));
-    row(`Review ${d.review.n}`, `${String(d.review.outcome ?? 'incomplete').toUpperCase()}${depth ? `, ${depth}` : ''} · ${word(d.review.blocking, 'blocking finding')}, ${word(d.review.followups.length, 'follow-up')}${d.review.code_after === null ? ` · reviewed ${d.review.commit.slice(0, 7)}, which isn't in the head's history` : d.review.code_after?.length ? ` · code changed after the review (${d.review.code_after.slice(0, 3).map(plain).join(', ')})` : ''}`);
+    const scoped = d.review.followups.filter((f) => isNeverBlocking(f.category));
+    const others = d.review.followups.filter((f) => !isNeverBlocking(f.category));
+    row(`Review ${d.review.n}`, `${String(d.review.outcome ?? 'incomplete').toUpperCase()}${depth ? `, ${depth}` : ''} · ${word(d.review.blocking, 'blocking finding')}, ${word(others.length, 'follow-up')}${scoped.length ? `, ${scoped.length} on unnecessary code or test scope` : ''}${d.review.code_after === null ? ` · reviewed ${d.review.commit.slice(0, 7)}, which isn't in the head's history` : d.review.code_after?.length ? ` · code changed after the review (${d.review.code_after.slice(0, 3).map(plain).join(', ')})` : ''}`);
     if (onlyInputs) out.push(`  ${fullName(REVIEW_AGENT)} read only its input (the diff and the plan), no file of the project`);
-    for (const f of d.review.followups) out.push(`  follow-up: ${plain(f)}`);
+    for (const f of others) out.push(`  follow-up: ${plain(f.claim)}`);
+    // Unit 48: Rex's unnecessary code and test scope, each its own block: never blocking, yours to judge.
+    for (const [category, title] of [['unnecessary', 'Unnecessary code'], ['test-scope', 'Test scope']]) {
+      const list = scoped.filter((f) => f.category === category);
+      if (!list.length) continue;
+      out.push(`${title} (the reviewer's, never blocking: yours to judge)`);
+      for (const f of list) out.push(`  ${scopedLine(f)}`);
+    }
   } else row('Review', 'none yet');
   const merge = !d.host ? 'unknown (the host wasn\'t asked)' : d.host.state !== 'open' ? `the ${words.long} is ${d.host.state}` : d.host.mergeable === true ? 'the host can merge it' : d.host.mergeable === null ? 'the host is still working it out' : `the host can't merge it${d.host.why ? `: ${d.host.why}` : ''}`;
   row('Merge', `${merge}${d.host?.state === 'open' ? ` · M1 if you merge now: ${d.head_is_mirais ? 'as is' : 'edited, unless only docs changed'}` : ''}`);

@@ -1,18 +1,30 @@
 import { EXIT } from '../exit-codes.js';
-import { checkTicketArg } from '../human-move.js';
+import { checkTicketArg, confirmByTyping } from '../human-move.js';
 import { createPrompter } from '../tty.js';
 import { UsageError } from '../errors.js';
-import { packetData, packetText } from '../../review/packet.js';
+import { isNeverBlocking } from '../../findings/findings.js';
+import { packetData, packetText, scopedLine } from '../../review/packet.js';
+import { IDLE_MINUTES, logMarks, logReviewTime, reviewClock } from '../../review/review-time.js';
 import { mergeDecided } from './merge.js';
 import { sendBackDecided } from './send-back.js';
+import { decisionSigner } from '../../sign/signer.js';
 import { hostWords, projectWords } from '../../ship/words.js';
+import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
+import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 
 // mirai review-mr <ticket> [--diff] [--json] (unit 29d; D-34's update): the ticket's MR on one
 // screen (files against the plan's Code map, tests against the baseline, Rex's review and its depth,
 // the proofs at the head, CI, whether the host can merge it, the diff). In a real terminal it ends
 // with your decision: merge (as mirai merge), send back (as mirai send-back, unit 46), or later. From your session
 // (/mirai review-mr) it only shows, and names the terminal command.
+//
+// Unit 48, in your terminal: Rex's unnecessary-code and test-scope findings (never blocking) come
+// first, each marked with one key: a (agree), d (disagree), s (skip), q (quit the screen). When you
+// agreed with any, MIRAI offers to send them back (46's send back, as your findings, each keeping
+// Rex's id and kind); otherwise your marks are signed and the usual decision follows. The screen is
+// timed from opening to your decision or q: a gap over [review] idle_minutes between keys is idle
+// and left out; one `review_time` line per session (src/review/review-time.js).
 export default {
   name: 'review-mr',
   summary: `Review a ticket's ${hostWords(null).long} here, then merge it, send it back or leave it (in your terminal)`,
@@ -23,6 +35,8 @@ export default {
     json: { type: 'boolean', description: 'the packet as JSON, for scripts (no decision)' },
   },
   async run(args, io) {
+    const now = io.now ?? (() => new Date());
+    const opened = now();
     const [ticket] = args.positionals;
     checkTicketArg(ticket);
     const d = packetData({ cwd: io.cwd, env: io.env, ticket, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
@@ -41,16 +55,103 @@ export default {
       io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}   (or mirai review-mr ${ticket} there, and answer m; to send it back: mirai send-back ${ticket})\n`);
       return EXIT.OK;
     }
-    const p = createPrompter(io);
-    try {
-      const a = (await p.ask('\nDecide: [m]erge  [s]end back  [l]ater ')).toLowerCase();
-      if (a === 'm' || a === 'merge') return await mergeDecided(ticket, io, { prompter: p });
-      // Unit 46: send back, the same screen as mirai send-back.
-      if (a === 's' || a === 'send back') return await sendBackDecided(ticket, io, { prompter: p });
-      io.stdout.write('left as it is: decide later with mirai review-mr, mirai merge or mirai send-back\n');
-      return EXIT.OK;
-    } finally {
-      p.close();
-    }
+    return await decide(ticket, d, io, { now, opened });
   },
 };
+
+function idleMinutesOf(io) {
+  try {
+    return trustedConfig(snapshot({ cwd: io.cwd, env: io.env })).review?.idle_minutes ?? IDLE_MINUTES;
+  } catch {
+    return IDLE_MINUTES;
+  }
+}
+
+// The terminal's part: the marks, the offer, your decision. The session's time is logged at the
+// decision, before it runs: a merge ends the session, and its mr_merged line comes after this one.
+async function decide(ticket, d, io, { now, opened }) {
+  const store = openStore({ cwd: io.cwd, env: io.env });
+  const idleMinutes = idleMinutesOf(io);
+  const clock = reviewClock({ now, idleMinutes, start: opened });
+  let logged = false;
+  const end = (ended) => {
+    if (logged || !d.head) return;
+    logged = true;
+    logReviewTime(store, { ticket, mr: d.mr?.number ?? null, head: d.head, time: clock.stop(), idleMinutes, ended });
+  };
+  const p = createPrompter(io);
+  const marks = [];
+  let marksSigned = false;
+  // Your marks when nothing is sent back: signed once, together.
+  const signMarks = async () => {
+    if (marksSigned || !marks.length) return;
+    io.stdout.write(`\nyour ${marks.length} mark${marks.length === 1 ? '' : 's'} on the reviewer's findings, signed with your key:\n`);
+    const signer = await decisionSigner(io, store, { prompter: p, ticket, confirm: confirmByTyping });
+    logMarks(store, signer, ticket, marks.map(({ f: _f, ...m }) => ({ ...m, sent_back: false })));
+    marksSigned = true;
+  };
+  try {
+    // Unit 48: the unnecessary-code and test-scope findings not marked yet, one key each.
+    const scoped = (d.review?.followups ?? []).filter((f) => isNeverBlocking(f.category) && !f.mark && f.fingerprint && f.kind);
+    if (scoped.length) {
+      io.stdout.write('\nmark each of the reviewer\'s findings on unnecessary code and test scope: [a]gree  [d]isagree  [s]kip  ([q]uit)\n');
+      for (const f of scoped) {
+        const k = await p.key(`  ${scopedLine(f)}  `, ['a', 'd', 's', 'q'], { onKey: () => clock.key() });
+        if (k === 'q') {
+          end('quit');
+          await signMarks();
+          io.stdout.write('left as it is: decide later with mirai review-mr, mirai merge or mirai send-back\n');
+          return EXIT.OK;
+        }
+        if (k === 'a' || k === 'd') marks.push({ finding: f.id, fingerprint: f.fingerprint, category: f.category, kind: f.kind, mark: k === 'a' ? 'agree' : 'disagree', review: d.review.n, round: d.review.round ?? d.review.n, f });
+      }
+    }
+    const agreed = marks.filter((m) => m.mark === 'agree');
+    if (agreed.length) {
+      const y = await p.key(`send back with the ${agreed.length} you agreed with? [y/N] `, ['y', 'n', '', '\r', '\n'], { onKey: () => clock.key() });
+      if (y === 'y') {
+        end('send-back');
+        let moved = false;
+        const reviewer = agreed.map(({ f }) => ({ source: 'reviewer', id: f.id, kind: f.kind, category: f.category, ...(f.file ? { file: f.file } : {}), ...(f.line ? { line: f.line } : {}), claim: f.claim }));
+        try {
+          return await sendBackDecided(ticket, io, {
+            prompter: p,
+            reviewer,
+            // Your marks, signed with the send-back's key once it's made: the agreed ones sent back.
+            afterMove: (_moved, signer) => {
+              moved = true;
+              logMarks(store, signer, ticket, marks.map(({ f: _f, ...m }) => ({ ...m, sent_back: m.mark === 'agree' })));
+            },
+          });
+        } finally {
+          if (!moved) io.stdout.write('note: no send-back was made, so your marks weren\'t kept\n');
+        }
+      }
+    }
+    await signMarks();
+    const a = (await p.ask('\nDecide: [m]erge  [s]end back  [l]ater ')).toLowerCase();
+    clock.key();
+    if (a === 'm' || a === 'merge') {
+      end('merge');
+      return await mergeDecided(ticket, io, { prompter: p });
+    }
+    // Unit 46: send back, the same screen as mirai send-back.
+    if (a === 's' || a === 'send back') {
+      end('send-back');
+      return await sendBackDecided(ticket, io, { prompter: p });
+    }
+    end(a === 'q' || a === 'quit' ? 'quit' : 'later');
+    io.stdout.write('left as it is: decide later with mirai review-mr, mirai merge or mirai send-back\n');
+    return EXIT.OK;
+  } catch (err) {
+    // Stopped before a decision (Ctrl-C, the input closed, a confirmation not typed): a quit.
+    try {
+      end('quit');
+    } catch (e) {
+      io.stdout.write(`note: the review time couldn't be logged (${plain(String(e.message ?? e)).slice(0, 200)})\n`);
+    }
+    throw err;
+  } finally {
+    p.close();
+  }
+}
