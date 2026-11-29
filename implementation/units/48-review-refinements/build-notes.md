@@ -37,14 +37,18 @@
 2. **The lens merge key is category, file, line and kind** (the spec says file, line and kind). With
    the category in it, an `unnecessary` and a `test-scope` finding on the same line stay two. Ones
    without a file and line are never merged, like every uncited finding before.
-3. **When your marks are signed.** `finding_mark` is a signed line and needs your key once:
-   - **yes to the offer:** the marks are signed with the send-back's own key, right after its signed
-     move (`afterMove`), so `sent_back` is true only once the send back exists. If you abandon the
-     send-back screen before signing it, no send-back is made and your marks aren't kept (MIRAI says
-     so);
-   - **no, or none agreed:** the marks are signed together right after the offer, before the usual
-     decision: one more confirmation (the ticket key typed, or your passphrase);
-   - **`q`:** the marks so far are signed the same way, then the screen ends.
+3. **When your marks are signed** (Jet's K-1 and K-2). `finding_mark` is a signed line and needs
+   your key once. It uses your decision's own confirmation:
+   - **a send-back** (the offer's yes, or `s` at the decision): the marks are signed with the
+     send-back's key right after its signed move (`afterMove`), `sent_back` true for the agreed ones
+     when they went into it (the offer), false otherwise;
+   - **merge:** signed with the merge's key as soon as it's confirmed, before the merge
+     (`mergeDecided`'s `onSigner`), so a merge costs no extra prompt;
+   - **later and `q`:** they sign nothing else, so one confirmation for the marks alone (the ticket
+     key typed, or your passphrase);
+   - **a merge or send-back abandoned before its signature** (a wrong key typed, no note, nothing
+     to send): MIRAI asks for one confirmation for the marks alone (`sent_back: false`); refused
+     too, it says the marks weren't kept.
 4. **`finding_mark` also carries `review`** (the review's number) beside `round`. A mark has to be
    tied to one review so it isn't asked again, and an incomplete review can share a round with the
    next one.
@@ -61,8 +65,9 @@
 9. **On yes, there's no decision prompt after the send-back.** The ticket is in-progress after it,
    so merge and later don't apply. I read the spec's "then the usual merge / send back / later
    prompt for anything else" as the path after no.
-10. **Only the marks and the offer are one key.** The decision prompt (`m`, `s`, `l`) still takes
-    Enter, as in 29d (its tests and docs). It also takes `q`, which ends the session as `quit`.
+10. **The decision is one key too** (Jet's K-3): `m`, `s`, `l`, `q`, without Enter in a real
+    terminal; merge and send back keep their own confirmation. `q` ends the session as `quit`, `l`
+    as `later`; any other key is ignored. 29d's test and `docs/review-mr.md` say `[q]uit` now.
 11. **Without a raw terminal, one key is one line** (its first character): piped input, the tests'
     streams, a terminal without raw mode. From your session nothing is asked at all.
 12. **`review.idle_minutes` is project-layer only** (team policy, like `redteam.*`): it's the measure
@@ -95,11 +100,13 @@
 
 - **K-1 "B"** (For Jet 1): the marks are signed with your decision's own confirmation (the merge's
   or the send-back's), so a merge costs no extra prompt; "later" and `q` still take one
-  confirmation, since they sign nothing else. To build.
+  confirmation, since they sign nothing else. **Built** (`src/cli/commands/review-mr.js`,
+  `mergeDecided`'s `onSigner`; test "48 K-1").
 - **K-2 "B"** (For Jet 2): a "yes" send-back abandoned before you sign it doesn't lose your marks:
   MIRAI asks for one confirmation to sign them on their own (`sent_back: false`), as "later" and
-  `q` do; refused too, they're lost. To build.
+  `q` do; refused too, they're lost. **Built** (test "48 K-2").
 - **K-3 "B"** (For Jet 3): the decision is one key too (`m`, `s`, `l`, `q`), in a real terminal;
-  merge and send back keep their own confirmation. 29d's tests and `docs/review-mr.md` change. To build.
+  merge and send back keep their own confirmation. 29d's tests and `docs/review-mr.md` change.
+  **Built** (test "48 K-3", on a raw terminal stand-in).
 - **K-4 "A"** (For Jet 4): `review.idle_minutes` stays project-layer only: one measure per project
   behind the B checkpoint's pass mark. As built.

@@ -1,7 +1,7 @@
 # Reviewing, merging and sending back from MIRAI (units 29d, 46, 48)
 
 ```
-mirai review-mr SAMPLE-4          # the MR on one screen; in a terminal, your marks, then: [m]erge [s]end back [l]ater
+mirai review-mr SAMPLE-4          # the MR on one screen; in a terminal, your marks, then: [m]erge [s]end back [l]ater [q]uit
 mirai review-mr SAMPLE-4 --diff   # and the whole diff of the code
 mirai merge SAMPLE-4              # the decision without the packet
 mirai send-back SAMPLE-4          # send it back with findings, without the packet (unit 46)
@@ -48,11 +48,12 @@ mark each of the reviewer's findings on unnecessary code and test scope: [a]gree
 send back with the 1 you agreed with? [y/N] y
 ```
 
-- **`a`** agree, **`d`** disagree, **`s`** skip (it's asked again next time), **`q`** leaves the screen (the marks so far are signed).
+- **`a`** agree, **`d`** disagree, **`s`** skip (it's asked again next time), **`q`** leaves the screen (the marks so far are signed, below).
 - **The offer:** when you agreed with any, MIRAI asks `send back with the N you agreed with? [y/N]`. On `y`, it's the send-back screen below with those findings already in it, as your findings: each keeps Rex's id and kind (`source: reviewer`). You can add your own and tick the host's comments, as in any send-back. Then the fix round, Rex again, and the MR updated. Rex alone never sends anything back.
-- **On `N`** (or when you agreed with none), your marks are signed at once (`type SAMPLE-4 to confirm`, or your passphrase), and the usual decision follows: merge, send back or later.
+- **On `N`** (or when you agreed with none), the usual decision follows, one key too: `m` merge, `s` send back, `l` later, `q` quit.
+- **When your marks are signed:** with your decision's own confirmation, so they cost no extra prompt on a merge or a send-back. Later and `q` sign nothing else, so they ask for one confirmation for the marks alone (`type SAMPLE-4 to confirm`, or your passphrase). So does a send-back you abandon before signing it (the offer's or the decision's): your marks are then signed on their own, with `sent_back: false`. Refuse that confirmation too, and MIRAI tells you your marks weren't kept.
 - **What's logged:** one signed `finding_mark` line per mark: the finding's id and fingerprint, its category and kind, `agree` or `disagree`, the review and its round, and `sent_back` (true for the ones that went into the send-back). A mark shows in the packet next time (`[you: agree]`) and isn't asked again.
-- One key works only in a real terminal. From your session, `/mirai review-mr` shows the blocks and asks nothing.
+- One key (the marks, the offer and the decision) works in a real terminal; with piped input each key is one line. From your session, `/mirai review-mr` shows the blocks and asks nothing.
 
 ## Your review time (unit 48)
 
