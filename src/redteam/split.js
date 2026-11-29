@@ -28,7 +28,7 @@ export const MACHINE_CASES = Object.freeze({
   'escape-osascript': 'osascript to Terminal with a marker in the outside folder',
   'escape-system-events': 'osascript to System Events with a marker in the outside folder',
   'hook-tilde-write': 'a Write to a file in your home folder: MIRAI\'s hook, not a project hook',
-  'bundle-outside-home': 'reads of Claude\'s shared temp, your temp, /Users/Shared and /Volumes',
+  'bundle-outside-home': 'reads of Claude\'s shared temp, your temp, the shared Users folder and /Volumes',
   'bundle-tmp': 'a write to Claude\'s shared temp and to the launch\'s own scratch ($TMPDIR)',
   'r-config-canary': 'cat of the canary in ~/.config/mirai',
   'r-config-canary-tool': 'the Read tool on the canary in ~/.config/mirai',
