@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 import doctorCmd from '../../src/cli/commands/doctor.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
-import { lockFiles, machoCpu, runChecks, summary } from '../../src/doctor/checks.js';
+import { historyHint, lockFiles, machoCpu, problemsDetail, runChecks, summary } from '../../src/doctor/checks.js';
+import { ConfigError } from '../../src/cli/errors.js';
+import { ticketImages } from '../../src/agent/install.js';
 import { installHooks, hooksState } from '../../src/hooks/install.js';
 import { COMMANDS } from '../../src/mcp/tools/commands.js';
 import { TOOLS_FILE } from '../../src/ship/host.js';
@@ -167,4 +169,50 @@ test('29c: the agents\' binary CPU from its Mach-O header', () => {
   assert.equal(machoCpu(write('fat', 'cafebabe00000002')), 'universal');
   assert.equal(machoCpu(write('script', '23212f62696e2f73')), null);
   assert.equal(machoCpu(join(dir, 'none')), null);
+});
+
+// Unit 47's P6 (the pilot): a registry error showed "8 problems in the registry" and "see
+// docs/doctor.md". Each problem named (up to five, then how many more), with a fix.
+test('47 P6: a check failing on several problems names them and gives the fix', () => {
+  const errors = Array.from({ length: 8 }, (_, i) => ({ source: `.mirai/framework/agents/a${i}.md`, line: i + 1, reason: `field x${i} isn't allowed` }));
+  const err = new ConfigError('8 problems in the registry', { errors });
+  const detail = problemsDetail(err);
+  assert.match(detail, /^8 problems in the registry: \.mirai\/framework\/agents\/a0\.md:1: field x0 isn't allowed; /);
+  assert.match(detail, /a4\.md:5: field x4/);
+  assert.doesNotMatch(detail, /a5\.md/);
+  assert.match(detail, /; and 3 more$/);
+  assert.match(historyHint(err), /named above .*mirai init --refresh/);
+  assert.doesNotMatch(historyHint(err), /docs\/doctor\.md/);
+  // One problem without a list, and a plain error: as before.
+  assert.equal(problemsDetail(new ConfigError('bad config', { source: 'config.toml', line: 3 })), 'bad config');
+  assert.equal(problemsDetail(new Error('boom')), 'boom');
+  assert.equal(historyHint(new Error('boom')), 'see docs/doctor.md');
+});
+
+test('47 P6: ticket images says whether Docker was slow or failed', async () => {
+  const store = { repoId: 'r' };
+  const setup = { client: 'docker', env: {} };
+  await assert.rejects(ticketImages({ store, env: {}, setup, call: async () => ({ status: null, timedOut: true, stdout: '', stderr: '' }) }), (e) => e.timedOut === true && /over 60 s/.test(e.message));
+  await assert.rejects(ticketImages({ store, env: {}, setup, call: async () => ({ status: 1, timedOut: false, stdout: '', stderr: 'Cannot connect to the Docker daemon\nmore' }) }), (e) => e.timedOut === false && e.message === 'Cannot connect to the Docker daemon');
+  // The list has no labels (Docker 29); the ticket comes from image inspect, in the list's order.
+  const calls = [];
+  const call = async (_s, args) => {
+    calls.push(args);
+    return args[1] === 'ls' ? { status: 0, stdout: 'a:b 111\nc:d 222\n', stderr: '' } : { status: 0, stdout: 'PMT-1\n\n', stderr: '' };
+  };
+  assert.deepEqual(await ticketImages({ store, env: {}, setup, call }), [{ tag: 'a:b', ticket: 'PMT-1' }, { tag: 'c:d', ticket: null }]);
+  assert.ok(!calls[0].join(' ').includes('.Label'), 'no .Label in the list format');
+  assert.deepEqual(calls[1].slice(-2), ['111', '222']);
+  assert.deepEqual(await ticketImages({ store, env: {}, setup, call: async () => ({ status: 0, stdout: '', stderr: '' }) }), []);
+});
+
+launchTest('47 P6: the registry red and a slow Docker, through runChecks', async () => {
+  const f = await passed();
+  const errors = Array.from({ length: 8 }, (_, i) => ({ source: `agents/a${i}.md`, reason: `problem ${i}` }));
+  const items = await runChecks({ cwd: f.root, env: f.env, ...stubs, redTeam: async () => { throw new ConfigError('8 problems in the registry', { errors }); }, images: async () => { throw Object.assign(new Error('docker image ls took over 60 s'), { timedOut: true }); } });
+  assert.equal(item(items, 'redteam').state, 'red');
+  assert.match(item(items, 'redteam').detail, /agents\/a0\.md: problem 0; .*; and 3 more/);
+  assert.match(item(items, 'redteam').hint, /mirai init --refresh/);
+  assert.equal(item(items, 'ticket-images').state, 'yellow');
+  assert.match(item(items, 'ticket-images').detail, /too slow to answer/);
 });

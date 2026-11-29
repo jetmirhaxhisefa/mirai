@@ -490,12 +490,21 @@ export async function releaseInstalls({ store, env, keys = null, call = dockerCa
 // The per-ticket images on this machine for this repo: [{ tag, ticket }].
 export async function ticketImages({ store, env, call = dockerCall, setup: givenSetup = null }) {
   const setup = givenSetup ?? dockerSetup(env);
-  const r = await call(setup, ['image', 'ls', '--filter', `label=mirai.repo=${store.repoId}`, '--format', '{{.Repository}}:{{.Tag}} {{.Label "mirai.ticket"}}'], { timeout: 60_000 });
-  if (r.status !== 0) return null;
-  return r.stdout.split('\n').filter(Boolean).map((l) => {
-    const [tag, ticket] = l.split(' ');
-    return { tag, ticket: ticket || null };
+  // Unit 47's P6: `docker image ls --format` has no `.Label` (Docker 29: "can't evaluate field
+  // Label"), which only showed once a ticket image existed (the pilot's BKT-49). The tags and ids
+  // from the list, then each image's ticket label from one `image inspect`.
+  const failed = (r, what) => Object.assign(new Error(r.timedOut ? `docker ${what} took over 60 s` : (r.stderr.trim().split('\n')[0] || `docker exited ${r.status ?? r.signal}`)), { timedOut: r.timedOut === true });
+  const r = await call(setup, ['image', 'ls', '--filter', `label=mirai.repo=${store.repoId}`, '--format', '{{.Repository}}:{{.Tag}} {{.ID}}'], { timeout: 60_000 });
+  if (r.status !== 0) throw failed(r, 'image ls');
+  const listed = r.stdout.split('\n').filter(Boolean).map((l) => {
+    const [tag, id] = l.split(' ');
+    return { tag, id };
   });
+  if (!listed.length) return [];
+  const ins = await call(setup, ['image', 'inspect', '--format', '{{index .Config.Labels "mirai.ticket"}}', ...listed.map((i) => i.id)], { timeout: 60_000 });
+  if (ins.status !== 0) throw failed(ins, 'image inspect');
+  const labels = ins.stdout.split('\n').slice(0, listed.length);
+  return listed.map((i, n) => ({ tag: i.tag, ticket: (labels[n] ?? '').trim() || null }));
 }
 
 // After a merge that added packages (spec item 4): the built services whose image holds another
