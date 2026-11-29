@@ -38,6 +38,13 @@ export function parseDockerSize(text) {
 // Docker Desktop's disk limit (its VM's disk), in bytes, from its own settings file, or null when
 // it isn't found (another Docker, or a Docker Desktop that keeps it elsewhere). Only the one number
 // is read; nothing else of the file is kept or shown.
+// Unit 47's P1 (2026-11-29): a Docker Desktop on its default limit writes no DiskSizeMiB to its
+// settings file; the limit is then the size of the VM's disk file (Docker.raw, a sparse file as
+// large as the limit: its apparent size, not the space it takes).
+export const DESKTOP_DISK_FILES = Object.freeze([
+  ['Library', 'Containers', 'com.docker.docker', 'Data', 'vms', '0', 'data', 'Docker.raw'],
+  ['Library', 'Containers', 'com.docker.docker', 'Data', 'vms', '0', 'Docker.raw'],
+]);
 export function desktopDiskLimit(home) {
   const files = [
     join(home, 'Library', 'Group Containers', 'group.com.docker', 'settings-store.json'),
@@ -52,6 +59,14 @@ export function desktopDiskLimit(home) {
       continue;
     }
     if (Number.isFinite(v) && v > 0) return v * 1024 * 1024;
+  }
+  for (const parts of DESKTOP_DISK_FILES) {
+    try {
+      const s = statSync(join(home, ...parts));
+      if (s.isFile() && s.size > 0) return s.size;
+    } catch {
+      // not here
+    }
   }
   return null;
 }

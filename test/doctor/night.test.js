@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import doctorCmd from '../../src/cli/commands/doctor.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { CHECK_MODES, dockerDiskCheck, NIGHT_CHECKS, oneMachineCheck, publicRepoCheck, runChecks, stackCheck, testConfigCheck } from '../../src/doctor/checks.js';
-import { claudeAuthStatus, composeServices, parseDockerSize, runHealth } from '../../src/doctor/live.js';
+import { claudeAuthStatus, composeServices, DESKTOP_DISK_FILES, desktopDiskLimit, parseDockerSize, runHealth } from '../../src/doctor/live.js';
 import { doctorNight } from '../../src/doctor/night.js';
 import { preflight } from '../../src/doctor/preflight.js';
 import { runSmoke, SMOKE_PREFIX } from '../../src/doctor/smoke.js';
@@ -96,6 +96,23 @@ test('47 T1: Docker\'s free disk: green, yellow under the threshold, red under h
   assert.match(dockerDiskCheck({ error: 'x' }).hint, /start Docker Desktop/);
   assert.equal(dockerDiskCheck({ free: null, used: 1e9 }).state, 'yellow');
   assert.deepEqual(['1.2GB', '512MB', '0B', '3kB', 'x'].map(parseDockerSize), [1.2e9, 512e6, 0, 3000, null]);
+});
+
+test('47 T1: Docker Desktop\'s disk limit: its settings file\'s DiskSizeMiB; on the default limit (none written), the VM disk file\'s size; none found is null', () => {
+  const home = tempDir('docker-home');
+  assert.equal(desktopDiskLimit(home), null);
+  // P1 (2026-11-29): the default limit writes no DiskSizeMiB; Docker.raw is a sparse file as large as the limit.
+  const raw = join(home, ...DESKTOP_DISK_FILES[0]);
+  mkdirSync(dirname(raw), { recursive: true });
+  writeFileSync(raw, '');
+  truncateSync(raw, 64 * 1024 ** 3);
+  const settings = join(home, 'Library', 'Group Containers', 'group.com.docker', 'settings-store.json');
+  mkdirSync(dirname(settings), { recursive: true });
+  writeFileSync(settings, JSON.stringify({ AutoStart: true }));
+  assert.equal(desktopDiskLimit(home), 64 * 1024 ** 3);
+  // A limit you set is in the settings file, and wins.
+  writeFileSync(settings, JSON.stringify({ DiskSizeMiB: 32768 }));
+  assert.equal(desktopDiskLimit(home), 32 * 1024 ** 3);
 });
 
 test('47 T1: the test config: green; red for a missing compose file, env file, a level with no service, a service not in the file; yellow with no levels or no trust root', () => {

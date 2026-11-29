@@ -259,9 +259,13 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
   });
   let redTeamNow = null;
   await check('redteam', 'Red team', async () => {
-    const s = await redTeam({ cwd, env, installed: true });
+    // Unit 47's P5 (2026-11-29): the trust root doctor already opened (taking it again cost about a
+    // second of the 2-second check), and the newer Claude Code on your PATH only in the full report
+    // (a note, never a night's reason).
+    const s = await redTeam({ cwd, env, installed: !nightOnly, ...(trust ? { trust } : {}) });
     redTeamNow = s;
-    if (s.state !== 'green') return red(`the red team is ${s.state} for the Claude Code agents run${s.state === 'stale' ? ' (MIRAI or this machine changed since the last green run)' : ''}`, 'mirai redteam run --kept, in your terminal');
+    const changed = s.state === 'stale' && Array.isArray(s.changed) && s.changed.length ? `: changed: ${s.changed.slice(0, 4).join(', ')}` : '';
+    if (s.state !== 'green') return red(`the red team is ${s.state} for the Claude Code agents run${s.state === 'stale' ? ` (MIRAI or this machine changed since the last green run${changed})` : ''}`, 'mirai redteam run --kept, in your terminal');
     const version = s.parts?.claude_code?.version;
     if (s.installed?.version && version && s.installed.version !== version) return yellow(`green for ${version}; Claude Code ${s.installed.version} is installed and not tested yet`, `agents stay on ${version} until a red-team run on ${s.installed.version} is green: mirai redteam status`);
     return ok(`green${s.result?.created_at ? ` (${s.result.created_at.slice(0, 10)})` : ''} for Claude Code ${version ?? 'the agents run'}`);

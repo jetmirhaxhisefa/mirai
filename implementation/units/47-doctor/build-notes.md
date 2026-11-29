@@ -126,3 +126,18 @@ Keep the split as built (safe key: the machine key keeps the bundle hashes; the 
 machine/repo rule stays). P4 measures real times: a machine run and repo runs against full runs,
 case by case, on the sample app and its gitlab.com copy. The decision to widen the key (B), move
 more cases to machine (C) or drop the split (D) is taken later, with those numbers.
+
+### Found by the probes (2026-11-29)
+
+1. **P1: Docker Desktop's disk limit wasn't found** on a Docker Desktop that keeps its default
+   limit: it writes no `DiskSizeMiB` to its settings file, so doctor fell back to the Mac's own free
+   disk and said "no limit found". `desktopDiskLimit` now falls back to the VM disk file's size
+   (`Docker.raw`, a sparse file as large as the limit; `src/doctor/live.js`), with a test.
+2. **P5: the 2-second check took about 5 s** (`mirai run` stopped after 5.1 s): the red-team check
+   took the trust root again (about 1.1 s) and hashed the Claude Code on your PATH for a note that
+   only the full report shows. The check now passes the trust root doctor already opened and asks
+   for the newer installed Claude Code only in the full report. `mirai run` now stops after about
+   3.5 s from the start of the command (the checks themselves about 1.9 s; the rest is Node's
+   start and the command's own steps before them, about twenty `git` calls of 35 ms each).
+3. **P2/P5: a stale red team now names what changed** (`changed: project_rules`), as a launch's
+   refusal already did.
