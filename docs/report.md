@@ -15,7 +15,7 @@ MIRAI saves a run's report when the run ends, in its store: `reports/<run-id>.md
 
 What it shows, in the run-report template's sections:
 
-- **Tickets:** each ticket the run touched, with its whole path so far. A step from an earlier run is marked `(earlier run)`, and one after this run `(later run)`. Each agent step shows its model (and the model that really ran, when it differs), round, turns, tokens, minutes, share of your usage limit and verdict. Then your approvals, the push with its checked proofs, the MR and its M1 class, the rounds used of the cap, and your feedback.
+- **Tickets:** each ticket the run touched, with its whole path so far. A step from an earlier run is marked `(earlier run)`, and one after this run `(later run)`. Each agent step shows its model (and the model that really ran, when it differs), round, turns, tokens, minutes, share of your usage limit and verdict. Then your approvals, the push with its checked proofs, the MR and its M1 class, the rounds used of the cap, **your review time** (unit 48, below), and your feedback.
 - **Done:** the MRs this run opened. **Investigations** (unit 42b): each investigation the run ran, with its answer's first sentence and `mirai investigate <KEY> --decide`, or why it failed and `mirai investigate <KEY>` to run it again. **Parked**, **Follow-ups** (Rex's, from the last review), **Usage** (this run's launches, with the limit share), **Red team** (the state for the Claude Code agents run), **Waiting for you** (a plan waiting for your approval), **Template gaps**, **Known test failures** (from the baseline the run was judged against).
 
 Times are your local time.
@@ -42,6 +42,17 @@ SAMPLE-4     merged as is             https://github.com/…/pull/4
 ```
 
 Since unit 29a, `mirai ship` records an MR's final head and its merge commit when it sees the merge. For a merge recorded before, `--m1` reads the head from the host (`refs/pull/<n>/head` on GitHub, `refs/merge-requests/<n>/head` on GitLab), through the host's CLI as `ship` does; its commits go into the object store only, never a ref. Pull the integration branch first, so the merge commit is there. A run's report doesn't ask the host: an older merge's M1 shows `unknown` there until `--m1` has read it.
+
+## Your review time (unit 48)
+
+For each ticket with an MR, the report shows your active review time in `mirai review-mr` ([review-mr.md](review-mr.md), "Your review time"): the sum of your sessions until the merge, with how many there were, or "so far" while the MR isn't merged. A ticket reviewed only on the host, or before unit 48, shows "incomplete", never 0 minutes. It's the measure behind the B checkpoint's pass mark (under 15 minutes per shipped ticket).
+
+```
+  - Your review time: 9 min 20 s over 2 sessions, until the merge
+  - Your review time: incomplete (no review timed in mirai review-mr)
+```
+
+`mirai report --m1` adds each merged MR's review time to its row (`reviewed in 9 min 20 s (2 sessions)`, or `review time incomplete`); `--m1 --json` gives it as `review_time` (`seconds`, `sessions`), `null` when none was timed.
 
 ## `mirai feedback`
 
