@@ -96,3 +96,6 @@
 - **K-1 "B"** (For Jet 1): the marks are signed with your decision's own confirmation (the merge's
   or the send-back's), so a merge costs no extra prompt; "later" and `q` still take one
   confirmation, since they sign nothing else. To build.
+- **K-2 "B"** (For Jet 2): a "yes" send-back abandoned before you sign it doesn't lose your marks:
+  MIRAI asks for one confirmation to sign them on their own (`sent_back: false`), as "later" and
+  `q` do; refused too, they're lost. To build.
