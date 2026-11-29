@@ -1,6 +1,6 @@
 # Unit 42b: test results (2026-11-28)
 
-Branch `unit/42b-build`. Runner on `ebf0b24`: tests (u42b-tests-3, 1042/1042), red team
+Approved 2026-11-29 ("approve 42b"), PR #159, branch `unit/42b-build`. Runner on `ebf0b24`: tests (u42b-tests-3, 1042/1042), red team
 (u42b-redteam-5, GREEN, 51 min). P1, P2 and P3 passed on the sample app's real code.
 
 ## What was built
