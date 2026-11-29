@@ -76,6 +76,28 @@ Kai's role is `developer`. Kai does two jobs, one per step:
 - **Plan** (unit 21a): launched as `planner`, so it can't change anything. It reads the ticket and the code, and returns a plan.
 - **Build** (unit 21b): launched as `developer`, from the plan you approved (see below).
 
+## Rex: unnecessary code and test scope (unit 48)
+
+Outside MIRAI, an agent tends to write more code than a task asks for (D-60). Rex (`mirai-reviewer`) reports it in two categories, each finding with a `kind`:
+
+| Category | Kind | For example |
+|---|---|---|
+| `unnecessary` | `unused` | a helper added and never called |
+| | `outside-plan` | an edit to a file the plan's Code map doesn't name |
+| | `speculative` | an option or a hook "for later" that nobody asked for |
+| | `defensive` | a null check on a value the line above always sets |
+| | `unrelated` | a reformatted file that has nothing to do with the ticket |
+| `test-scope` | `level-too-high` | an end-to-end test of one function's logic |
+| | `unchanged-code` | a test of code the ticket didn't change |
+
+A test file with a scope problem is always `test-scope`, never `unnecessary`, even when the plan's Test list doesn't name it (Jet's K-5 and K-6, after unit 48's P2). When Rex files a test twice anyway, MIRAI drops the `unnecessary` finding on a file that has a `test-scope` one; the review's record names each dropped finding (`scope_dropped`: its id, file and kind), and Rex's own verdict is kept as it came.
+
+**They're never blocking, by rule.** MIRAI turns a blocking one into `should-fix` whatever its basis (`downgrade_reason: never-blocking`), so it never reaches Kai's fix round or a later review's `prior-findings.json`, and never sends a ticket back. You judge each one in `mirai review-mr`, with one key, and you can send the ones you agree with back to Kai yourself ([review-mr.md](review-mr.md), "Your marks on unnecessary code and test scope"). A `kind` on any other category, a kind outside its category's list, or one of these two without a kind makes Rex's verdict invalid.
+
+On a high-risk ticket, only the intent-alignment lens is asked for them; the other lenses' prompts say not to raise them. One that appears in two lenses anyway is listed once (same category, file, line and kind), and a later lens never raises its severity.
+
+The run log's `finding` line keeps the `kind`; one of these two without a file is logged anyway, with `file: null`.
+
 ## The input folder
 
 Each plan launch gets a read-only folder of what the ticket rests on. **It's all read from the integration branch's commit**, the same one as the trust root, never your work tree or a feature branch. An edit you haven't merged isn't an input, and a branch can't plant one.

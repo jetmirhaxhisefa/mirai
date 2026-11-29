@@ -466,3 +466,59 @@ launchTest('24a: L5 compares like with like: failures fixed to green, then Rex\'
   assert.equal(r.outcome, 'changes', r.why);
   assert.equal(state(f), 'in-progress');
 });
+
+// ---- Unit 48 (T2, T5): unnecessary code and test scope never send a ticket back ----
+
+launchTest('48 T2/T5: a blocking unnecessary finding with a valid basis doesn\'t send the ticket back; the run log keeps its kind, and a test-scope one without a file is logged with file null', async () => {
+  const findings = [
+    finding({ id: 'U1', category: 'unnecessary', kind: 'unused', symbol: 'helper', claim: 'helper() is never called.' }),
+    { id: 'T1', severity: 'should-fix', category: 'test-scope', kind: 'unchanged-code', claim: 'A test of code the ticket didn\'t change.' },
+  ];
+  const f = await built({ results: [{ verdict: 'pass', findings }] });
+  const r = await review(f);
+  assert.equal(r.outcome, 'pass', r.why);
+  assert.deepEqual(r.blocking, []);
+  assert.deepEqual(r.followups, ['U1', 'T1']);
+  assert.equal(state(f), 'in-review', 'not sent back');
+  const by = Object.fromEntries(record(f, 1).findings.map((x) => [x.id, x]));
+  assert.deepEqual([by.U1.severity, by.U1.downgrade_reason, by.U1.kind], ['should-fix', 'never-blocking', 'unused']);
+  const lines = runLines(f).filter((l) => l.event === 'finding');
+  const u = lines.find((l) => l.id === 'U1');
+  assert.deepEqual([u.category, u.kind, u.file, u.line, u.downgraded], ['unnecessary', 'unused', 'app/Team.php', ADDED, true]);
+  const t = lines.find((l) => l.id === 'T1');
+  assert.deepEqual([t.category, t.kind, t.file], ['test-scope', 'unchanged-code', null]);
+});
+
+launchTest('48 T2: beside a real blocking finding, an unnecessary one reaches neither Kai\'s fix input nor round 2\'s prior findings', async () => {
+  const f = await built({
+    results: [
+      { verdict: 'changes', findings: [finding(), finding({ id: 'U1', category: 'unnecessary', kind: 'speculative', symbol: 'option', claim: 'An option nobody asked for.' })] },
+      handover([{ id: 'F1', outcome: 'fixed' }]),
+      { verdict: 'pass', findings: [] },
+    ],
+    before: [':', 'printf "// members kept\\n" >> app/Team.php', ':'],
+  });
+  const r = await review(f);
+  assert.equal(r.outcome, 'changes', r.why);
+  assert.deepEqual(r.blocking, ['F1']);
+  const fx = await fixRound(f);
+  assert.equal(fx.outcome, 'handed-over', JSON.stringify(fx.rounds));
+  assert.deepEqual(JSON.parse(f.claude.input(2, 'findings.json')).findings.map((x) => x.id), ['F1']);
+  assert.equal((await review(f)).outcome, 'pass');
+  assert.deepEqual(JSON.parse(f.claude.input(3, 'prior-findings.json')).findings.map((x) => x.id), ['F1']);
+});
+
+launchTest('48 K-6: Rex files a test twice (test-scope and unnecessary): the unnecessary one is dropped, named in the record, not logged; the pass\'s own verdict is kept as it came', async () => {
+  const findings = [
+    { id: 'T1', severity: 'should-fix', category: 'test-scope', kind: 'level-too-high', file: 'app/Team.php', line: ADDED, claim: 'A slow test of one function.' },
+    { id: 'U1', severity: 'should-fix', category: 'unnecessary', kind: 'outside-plan', file: 'app/Team.php', line: ADDED, claim: 'Not in the plan\'s Test list.' },
+  ];
+  const f = await built({ results: [{ verdict: 'pass', findings }] });
+  const r = await review(f);
+  assert.equal(r.outcome, 'pass', r.why);
+  const rec = record(f, 1);
+  assert.deepEqual(rec.findings.map((x) => x.id), ['T1']);
+  assert.deepEqual(rec.scope_dropped, [{ id: 'U1', file: 'app/Team.php', kind: 'outside-plan', by: 'T1' }]);
+  assert.deepEqual(rec.passes.combined.verdict.findings.map((x) => x.id), ['T1', 'U1'], 'Rex\'s own verdict, as it came');
+  assert.deepEqual(runLines(f).filter((l) => l.event === 'finding').map((l) => l.id), ['T1']);
+});

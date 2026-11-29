@@ -3,6 +3,7 @@ import { commitOf, fetchObjects, firstParentsWithParents, mergeBase, remoteRef }
 import { BY_HAND } from '../status/derive.js';
 import { allTicketFacts } from '../store/journal.js';
 import { hostWords } from '../ship/words.js';
+import { reviewTimeOf } from '../review/review-time.js';
 
 // M1, the acceptance rate (unit 29a, Jet's decision 2; D-38): of the MRs MIRAI opened, how many you
 // merged as they were. It compares the code, not the commits: the MR's final head and MIRAI's last
@@ -88,6 +89,12 @@ export function m1({ root, env, events, codePaths, integration, host = null, tic
     if (r) rows.push(r);
   }
   rows.sort((x, y) => (x.ticket < y.ticket ? -1 : x.ticket > y.ticket ? 1 : 0));
+  // Unit 48: each merged MR's review time in mirai review-mr (null: none timed, incomplete).
+  for (const row of rows) {
+    if (facts.get(row.ticket)?.mr !== 'merged') continue;
+    const rt = reviewTimeOf(events, row.ticket);
+    row.review_time = rt ? { seconds: rt.seconds, sessions: rt.sessions } : null;
+  }
   return { rows, rate: m1Rate(rows) };
 }
 

@@ -65,3 +65,37 @@ test('24b: gate.risk.high: the changed files that match; none without patterns',
   assert.deepEqual(riskPathsTouched([], files), []);
   assert.deepEqual(riskPathsTouched(undefined, files), []);
 });
+
+// ---- Unit 48 (T2): unnecessary code and test scope across the lenses ----
+
+test('48 T2: only the intent lens is asked for unnecessary and test-scope; the others are told not to raise them', async () => {
+  const { lensPrompt } = await import('../../src/review/lenses.js');
+  for (const lens of lensesFor({ adrs: ['ADR-3'] })) {
+    const p = lensPrompt(lens, { ticket: 'PMT-31' });
+    if (lens === 'intent-alignment') {
+      assert.match(p, /category `unnecessary` \(kind: unused, outside-plan, speculative, defensive, unrelated\)/);
+      assert.match(p, /`test-scope` \(kind: level-too-high, unchanged-code\)/);
+      assert.match(p, /never blocking/);
+      assert.match(p, /A test file's scope problem .* is always `test-scope` with kind `unchanged-code` or `level-too-high`, never `unnecessary`, also when the plan's Test list doesn't name the test \(never `outside-plan`\)\./);
+    } else assert.match(p, /Don't raise `unnecessary` or `test-scope` findings/, lens);
+  }
+});
+
+test('48 T2: the merge: one unnecessary finding per file, line and kind, whichever lenses raised it; never raised to blocking; never makes the verdict changes', () => {
+  const u = (o = {}) => ({ id: 'U1', severity: 'should-fix', category: 'unnecessary', kind: 'unused', file: 'app/Team.php', line: 9, claim: 'Nothing calls helper().', ...o });
+  const m = mergeLenses([
+    { lens: 'intent-alignment', verdict: { verdict: 'pass', findings: [u(), u({ id: 'U2', kind: 'speculative', claim: 'An option nobody asked for.' })] } },
+    { lens: 'edge-cases', verdict: { verdict: 'changes', findings: [u({ id: 'E1', severity: 'blocking', basis: { kind: 'ac', ref: 'AC-1.1' }, symbol: 'helper', claim: 'Unused helper.' })] } },
+    { lens: 'security', verdict: { verdict: 'pass', findings: [u({ id: 'S1', line: 10 })] } },
+  ]);
+  assert.equal(m.verdict, 'pass');
+  assert.equal(m.findings.length, 3, 'same file, line and kind is one; another kind or line is its own');
+  assert.deepEqual(m.findings[0].lenses, ['intent-alignment', 'edge-cases']);
+  assert.deepEqual(m.findings[0].lens_ids, ['intent-alignment:U1', 'edge-cases:E1']);
+  assert.equal(m.findings[0].severity, 'should-fix', 'a later lens never raises it');
+  assert.equal(m.findings[0].claim, 'Nothing calls helper().');
+  assert.equal(m.findings[0].kind, 'unused');
+  // A blocking one alone stays as given (triage downgrades it) and the verdict stays pass.
+  const alone = mergeLenses([{ lens: 'intent-alignment', verdict: { verdict: 'pass', findings: [u({ severity: 'blocking' })] } }]);
+  assert.equal(alone.verdict, 'pass');
+});

@@ -1,0 +1,27 @@
+DRIVER 19:17:42 a (U1)
+DRIVER 19:17:42 pause 330 s
+DRIVER 19:23:12 d (U2)
+DRIVER 19:23:14 n (no send back)
+DRIVER 19:23:16 l (later)
+DRIVER 19:23:17 the ticket key, to sign the marks
+  | mark each of the reviewer's findings on unnecessary code and test scope: [a]gree  [d]isagree  [s]kip  ([q]uit)
+  |   U1 unused  app/Team.php:2  helper() is never called.  a
+  |   U2 speculative  app/Team.php:3  archive() is for a need nobody stated.  d
+  | send back with the 1 you agreed with? [y/N] n
+  | 
+  | Decide: [m]erge  [s]end back  [l]ater  [q]uit l
+  | 
+  | your 2 marks on the reviewer's findings, signed with your key:
+  | type PMT-31 to confirm: PMT-31
+  | left as it is: decide later with mirai review-mr, mirai merge or mirai send-back
+p3: the driver ran 340 s, exit 0
+PASS  p3: the screen ran in a real terminal (raw mode there) and exited OK
+PASS  p3: the keys were read one at a time, without Enter (each echoed after its line)
+p3: review_time [{"schema_version":6,"seq":19,"ts":"2026-11-29T18:23:16.612Z","type":"review_time","by":"script","ticket":"PMT-31","mr":1,"head":"6369f403d907fd2e6006072b80540b1e21721d4d","active_seconds":8,"idle_seconds":330,"keys":4,"idle_minutes":5,"ended":"later"}]
+PASS  p3: one review_time line, MIRAI's, ended later, 4 keys, idle_minutes 5
+PASS  p3: the 330 s pause is left out: idle_seconds ≥ 325
+PASS  p3: the active time is the rest only: under 60 s
+p3: finding_mark [{"schema_version":6,"seq":20,"ts":"2026-11-29T18:23:17.691Z","type":"finding_mark","by":"human","ticket":"PMT-31","finding":"U1","fingerprint":"3fa8c634dba5888058d5f0421a42b60fd60fcc573b6577983a95dddeef5974b8","category":"unnecessary","kind":"unused","mark":"agree","review":1,"round":1,"sent_back":false,"signed":true},{"schema_version":6,"seq":21,"ts":"2026-11-29T18:23:17.706Z","type":"finding_mark","by":"human","ticket":"PMT-31","finding":"U2","fingerprint":"81964ace91036e0a59bb9dd07dfec98d2caeba51c1bed46215b892e38d0a9cf3","category":"unnecessary","kind":"speculative","mark":"disagree","review":1,"round":1,"sent_back":false,"signed":true}]
+PASS  p3: two marks, signed, after later: U1 agree, U2 disagree, sent_back false
+p3: PASS (6 passed, 0 failed; 354 s)
+clean-up: /Users/jetmir.haxhisefa/.mirai-probes-u48-mOX35Z deleted

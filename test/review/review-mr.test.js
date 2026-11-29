@@ -92,7 +92,7 @@ launchTest('29d: merge from the review: signed, pinned to the head, a merge comm
   const head = f.bareGit('rev-parse', `refs/heads/${branch}`);
   const r = await term(reviewMrCmd, f, ['PMT-31'], ['m', 'PMT-31']);
   assert.equal(r.code, EXIT.OK, `${r.out}\n${r.err?.message ?? ''}`);
-  assert.match(r.out, /Decide: \[m\]erge {2}\[s\]end back {2}\[l\]ater/);
+  assert.match(r.out, /Decide: \[m\]erge {2}\[s\]end back {2}\[l\]ater {2}\[q\]uit/);
   assert.match(r.out, /merged: PMT-31's pull request .* as [0-9a-f]{7} \(your merge, signed\); PMT-31 is done\n/);
   const pr = f.gh.read().prs[0];
   assert.equal(pr.state, 'MERGED');

@@ -5,6 +5,7 @@ import { StoreError } from '../cli/errors.js';
 import { PLAN } from '../config/config-schema.js';
 import { PRESETS, STEPS } from '../config/defaults.js';
 import { validate } from '../config/schema.js';
+import { NEVER_BLOCKING } from '../findings/findings.js';
 import { RUN } from '../status/machines.js';
 import { appendLine, checkPrivateDir, ensurePrivateDir, jsonLine, lastJsonLine, readJsonLines, readPrivateFile } from './files.js';
 
@@ -20,6 +21,7 @@ const ITEM = /^[A-Za-z0-9][A-Za-z0-9._/@-]{0,127}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 
 const count = { type: 'integer', min: 0 };
+const FINDING_FILE = { type: 'string', pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,512}$/, patternHint: 'a relative path in the repo, without ..' };
 const text = { type: 'string', pattern: /\S/, patternHint: 'some text' };
 const name = { type: 'string', pattern: /^[a-z0-9][a-z0-9-]{0,63}$/, patternHint: 'a lower-case name' };
 // Percent of the weekly usage limit (D-57).
@@ -105,7 +107,10 @@ export const RUN_EVENTS = Object.freeze({
     line: { type: 'integer', min: 1 },
     // What the finding rests on (the spec, an AC, a rule): part of its fingerprint (L4).
     basis_ref: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._/#:@-]{0,255}$/, patternHint: 'a reference such as "AC-12.3" or "docs/prd.md#scope"' },
-    file: { type: 'string', pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,512}$/, patternHint: 'a relative path in the repo, without ..' },
+    // Unit 48: `null` for an `unnecessary` or `test-scope` finding that names no file (logged anyway).
+    file: { type: 'choice', pick: (v) => (v === null ? { type: 'enum', values: [null] } : FINDING_FILE) },
+    // Unit 48: the kind of an `unnecessary` or `test-scope` finding (and only theirs).
+    kind: { type: 'enum', values: [...new Set(Object.values(NEVER_BLOCKING).flat())] },
     symbol: text,
     fingerprint: { type: 'string', pattern: HEX64, patternHint: 'a SHA-256 in hex' },
     // Bulky text lives in a store file; the line only points at it (Q9).
@@ -135,7 +140,7 @@ export const RUN_EVENTS = Object.freeze({
   run_finished: { tickets_done: count, tickets_parked: count, limit_share: share },
 });
 const OPTIONAL = {
-  finding: ['symbol', 'line', 'basis_ref', 'downgraded'],
+  finding: ['symbol', 'line', 'basis_ref', 'downgraded', 'kind'],
   session_ended: ['note'],
   // What tdd resolved to (unit 23): first when a red check confirmed the plan's red rows.
   checks: ['tdd_applied'],
@@ -143,6 +148,13 @@ const OPTIONAL = {
 };
 // Rules across fields, per event.
 const CHECKS = {
+  // Unit 48: kind and a null file go with the categories that are never blocking only.
+  finding(line, report) {
+    const kinds = Object.hasOwn(NEVER_BLOCKING, line.category) ? NEVER_BLOCKING[line.category] : null;
+    if (kinds && line.kind !== undefined && !kinds.includes(line.kind)) report('kind', `a ${line.category} finding's kind is one of ${kinds.join(', ')}`);
+    if (!kinds && line.kind !== undefined) report('kind', 'kind goes with the unnecessary and test-scope categories only');
+    if (!kinds && line.file === null) report('file', 'only an unnecessary or test-scope finding is logged without a file');
+  },
   agent_run(line, report) {
     const unknown = line.limit_share_source === 'unknown';
     if (unknown && line.limit_share !== undefined) report('limit_share', 'limit_share is left out when its source is unknown');

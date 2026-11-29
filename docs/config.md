@@ -246,6 +246,14 @@ Unit 47 ([red-team.md](red-team.md), "The two parts"). Team policy: the project 
 |---|---|---|---|
 | `redteam.machine_slice` | project | `10` | The share of the machine part's cases, as a whole percent (1–100), that every run of this repo's part also runs, a different slice each time. A machine case that fails here makes this repo's result red. It can't be 0: the slice is how a machine case that doesn't hold in a repo is found. |
 
+## [review]
+
+Unit 48 ([review-mr.md](review-mr.md), "Your review time"). Team policy: the project file only.
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `review.idle_minutes` | project | `5` | In `mirai review-mr`, a gap longer than this many minutes (1–60) between two of your keys is idle and isn't counted in your review time. |
+
 ## [tickets]
 
 Unit 42 ([tickets.md](tickets.md)). Team policy: the project file only.
