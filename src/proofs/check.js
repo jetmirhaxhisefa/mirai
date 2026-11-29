@@ -1,6 +1,7 @@
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { verifyBranchRecord } from '../store/branch-record.js';
+import { handoverState } from '../store/handover-record.js';
 import { blobAt, commitOf, lsTree, mergeBase } from '../store/git.js';
 import { codeHash, codePathsHide } from './hash.js';
 import { PROOF_NAME, RECORDS_DIR, readProof, TRACE_CUTOFF, traceAccepted } from './records.js';
@@ -11,7 +12,8 @@ import { PROOF_NAME, RECORDS_DIR, readProof, TRACE_CUTOFF, traceAccepted } from 
 // the caller, read from there), and the repo id.
 // - The code hash is recomputed here, from merge-base(integration, commit)..commit; a hash written
 //   in a file never counts by itself.
-// - Every file in `.mirai/records/<ticket>/` must be the branch record or a proof that verifies:
+// - Every file in `.mirai/records/<ticket>/` must be the branch record, a proof that verifies, or
+//   (unit 46) a handover or owner-commits record that verifies where it sits (handover-record.js):
 //   anything else there is `bad-record` (Jet's default: a record alone doesn't make an MR high-risk,
 //   so nothing else may sit beside them).
 // - It passes when a `review` proof and a `gate` proof both carry that hash, and (unit 43, Scope 7)
@@ -31,6 +33,9 @@ export function checkProofs({ root, env, ticket, commit, integration, codePaths,
   const out = { ticket, commit: head, base, hash, files, matched: { review: null, gate: null }, missing: [], bad: [], others: [] };
   const folder = `${RECORDS_DIR}/${ticket}`;
   const entries = lsTree(root, head, `${folder}/`, env, { recursive: true }) ?? [];
+  // Unit 46: the handover and owner-commits records, checked once, where they sit.
+  let handed = null;
+  const hand = () => (handed ??= handoverState({ root, env, ticket, head, keys, repoId }));
   for (const e of entries) {
     const rel = e.path.slice(folder.length + 1);
     const bad = (reason) => out.bad.push({ path: e.path, reason });
@@ -52,6 +57,12 @@ export function checkProofs({ root, env, ticket, commit, integration, codePaths,
       }
       const v = typeof named === 'string' ? verifyBranchRecord(bytes, { branch: named, keys, repoId }) : { ok: false, reason: 'the branch record isn\'t JSON' };
       if (!v.ok || v.record.ticket !== ticket) bad(v.ok ? 'a branch record for another ticket' : v.reason);
+      continue;
+    }
+    if (rel === 'handover.json' || rel === 'owner-commits.json') {
+      const v = hand()[rel === 'handover.json' ? 'handover' : 'owner'];
+      if (!v?.ok) bad(v?.reason ?? 'a record that doesn\'t verify');
+      else out.records = { ...(out.records ?? {}), [rel === 'handover.json' ? 'handover' : 'ownerCommits']: { sha: v.sha, keyId: v.keyId, hash: v.hash } };
       continue;
     }
     if (!PROOF_NAME.test(rel)) {

@@ -606,6 +606,37 @@ export const EVENT_TYPES = Object.freeze({
       for (const id of e.reviewer ?? []) if (!e.findings?.includes(id)) report('reviewer', 'each reviewer finding is one of the findings');
     },
   },
+  // Unit 46 (What's logged, 5): `mirai handover` gave you the branch: the ticket, its branch, the
+  // commit MIRAI's rules stop at (`at_sha`), the handover commit, and the hash of the signed
+  // handover.json. `ticket_handed_back`: `mirai handback`: the mode, your range (`handover_sha..
+  // head_sha`, `commits` of them), the owner-commits record's commit and hash, the ACs you ticked
+  // (`--kai`) and your note. Both signed: they are your moves.
+  ticket_handed_over: {
+    privileged: true,
+    human: true,
+    fields: { ticket: f.ticket, branch: f.branch, at_sha: f.sha, handover_sha: f.sha, record_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' }, from_state: { type: 'enum', values: ['in-progress', 'in-review', 'blocked', 'built'] } },
+    required: ['ticket', 'branch', 'at_sha', 'handover_sha', 'record_hash'],
+  },
+  ticket_handed_back: {
+    privileged: true,
+    human: true,
+    fields: {
+      ticket: f.ticket,
+      branch: f.branch,
+      mode: { type: 'enum', values: ['kai', 'rex-only'] },
+      handover_sha: f.sha,
+      head_sha: f.sha,
+      record_sha: f.sha,
+      commits: { type: 'integer', min: 0 },
+      acs: { type: 'array', items: { type: 'string', pattern: /^AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\.[0-9]+$/, patternHint: 'an AC id' } },
+      note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+      record_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
+    },
+    required: ['ticket', 'branch', 'mode', 'handover_sha', 'head_sha', 'record_sha', 'commits', 'acs', 'record_hash'],
+    check(e, report) {
+      if (e.mode === 'rex-only' && e.acs?.length) report('acs', 'ticked ACs go with --kai only');
+    },
+  },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });

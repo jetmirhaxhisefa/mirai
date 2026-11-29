@@ -44,6 +44,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 - [ship.md](ship.md): `mirai ship`, which pushes the branch and opens the merge request.
 - [inbox.md](inbox.md): `mirai inbox`, what waits on you.
 - [review-mr.md](review-mr.md): `mirai review-mr`, `mirai merge` and `mirai send-back`.
+- [handover.md](handover.md): `mirai handover` and `mirai handback`: finishing a ticket by hand, and giving it back.
 - [report.md](report.md): `mirai report`, the M1 acceptance rate and `mirai feedback`.
 
 ## Safety and trust

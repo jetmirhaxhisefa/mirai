@@ -58,8 +58,11 @@ export const REPLAN_REASONS = Object.freeze(['plan-rejected', 'bad-plan', 'inves
 // accepted are dropped and none stand, so the ticket goes back to in-review for Rex's next round.
 export const UNPARK_CHOICES = Object.freeze({ 're-plan': 'ready-for-dev', retry: 'in-progress', drop: 'dropped', accept: 'in-review' });
 
+// Unit 46: where `mirai handover` may start (in-progress only when no build runs; the command checks).
+export const TAKE_OVER_FROM = Object.freeze(['in-progress', 'in-review', 'blocked', 'built']);
+
 export const TICKET = machine('ticket', {
-  states: ['draft', 'ready-for-dev', 'in-progress', 'in-review', 'built', 'waiting', 'integrated', 'done', 'blocked', 'dropped'],
+  states: ['draft', 'ready-for-dev', 'in-progress', 'in-review', 'built', 'waiting', 'integrated', 'done', 'blocked', 'dropped', 'taken-over'],
   initial: 'draft',
   derived: ['built', 'integrated', 'done'],
   final: ['done', 'dropped'],
@@ -83,6 +86,14 @@ export const TICKET = machine('ticket', {
     // Unit 42b: an investigation's finding, closed without a follow-up (your choice 3, signed). Its
     // `done` (choices 1 and 2) is derived from your signed approval, as no MR exists (derive.js).
     { from: 'in-review', to: 'dropped', by: human, why: 'an investigation closed without a follow-up' },
+    // Unit 46 (J-1, Scope 5 and 6): `mirai handover` gives you the branch (a signed handover.json),
+    // and the ticket leaves MIRAI's queue; `mirai handback` takes it back, for the developer and the
+    // reviewer (`--kai`) or the reviewer only (`--rex-only`). Merged on the host, it derives `done`.
+    // ("handed-over" stays the build's outcome: the developer's handover of a green step.)
+    ...TAKE_OVER_FROM.map((from) => ({ from, to: 'taken-over', by: human, why: 'mirai handover: the branch is yours to finish' })),
+    { from: 'taken-over', to: 'in-progress', by: human, needs: ['choice'], choice: 'kai', why: 'mirai handback --kai: the developer does the rest' },
+    { from: 'taken-over', to: 'in-review', by: human, needs: ['choice'], choice: 'rex-only', why: 'mirai handback --rex-only: the reviewer reviews your commits' },
+    { from: 'taken-over', to: 'dropped', by: human, why: 'you drop it' },
   ],
 });
 

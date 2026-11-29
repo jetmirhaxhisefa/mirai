@@ -199,6 +199,9 @@ export const GATES = Object.freeze({
   merge: (a) => `mirai merge ${a.ticket ?? '<ticket>'}   (or mirai review-mr ${a.ticket ?? '<ticket>'} there, and answer m)`,
   // Unit 46: sending a built MR back is signed (your move, a granted round), so it's a gate too.
   'send-back': (a) => `mirai send-back ${a.ticket ?? '<ticket>'}   (or mirai review-mr ${a.ticket ?? '<ticket>'} there, and answer s)`,
+  // Unit 46 (Scope 9): giving a branch to you and taking it back are signed, the ticket key typed.
+  handover: (a) => `mirai handover ${a.ticket ?? '<ticket>'}`,
+  handback: (a) => `mirai handback ${a.ticket ?? '<ticket>'} --kai   (or --rex-only, when you did all of it)`,
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });

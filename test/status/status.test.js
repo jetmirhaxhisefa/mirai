@@ -260,7 +260,8 @@ test('T12: StatusError shape, and movesFrom for menus', () => {
   assert.deepEqual([err.machine, err.item, err.from, err.to], ['ticket', 'T-7', 'ready-for-dev', 'in-review']);
   assert.equal(err.message, 'T-7: ready-for-dev → in-review is not allowed in the ticket machine');
   refused(() => move(TICKET, 'nowhere', 'draft', { by: 'human' }), 'unknown-state');
-  assert.deepEqual(movesFrom(TICKET, 'blocked', 'human').map((m) => m.choice).sort(), ['accept', 'drop', 're-plan', 'retry']);
+  // Unit 46: and mirai handover (to taken-over), which carries no choice.
+  assert.deepEqual(movesFrom(TICKET, 'blocked', 'human').map((m) => m.choice ?? m.to).sort(), ['accept', 'drop', 're-plan', 'retry', 'taken-over']);
   assert.deepEqual(movesFrom(TICKET, 'blocked', 'script'), []);
 });
 

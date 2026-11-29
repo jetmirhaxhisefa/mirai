@@ -231,11 +231,13 @@ function givenAdrIds(inputs) {
   return out;
 }
 
-export function reviewPrompt({ ticket, round, testChanges = false }) {
+export function reviewPrompt({ ticket, round, testChanges = false, ownerWork = false }) {
   const lines = [
     `Your step: review, round ${round}, for ticket ${ticket}. MIRAI's checks are green; the change is committed.`,
     'The input folder holds review.diff (the whole change since the branch started), plan.md, ticket.md and index.json; read index.json first.',
   ];
+  // Unit 46 (Decision 7): the owner finished some ACs by hand; their commits are in review.diff too.
+  if (ownerWork) lines.push('owner-work.md names the human owner\'s commits and the acceptance criteria they marked done: review those commits as any other code, and raise a blocking finding (basis: that AC) for each AC marked done that the owner\'s commits don\'t cover.');
   // Unit 23: an existing test the plan declares it changes is where a weakened test would hide.
   if (testChanges) lines.push('test-changes.json lists existing test files the plan declares it changes, with why: check in review.diff that each change is the one the plan says, and that no expectation got weaker than its AC.');
   if (round > 1) lines.push('This is a later round: prior-findings.json has your earlier blocking findings, and delta.diff what changed since. Raise an earlier finding again with `prior` set to its id; a new one only if it is blocking and inside delta.diff.');
@@ -437,7 +439,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         const lens = name !== COMBINED;
         const got = await once({
           label: lens ? `${who(REVIEW_AGENT)} (${name})` : who(REVIEW_AGENT),
-          prompt: lens ? lensPrompt(name, { ticket }) : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0 }),
+          prompt: lens ? lensPrompt(name, { ticket }) : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md') }),
           files: lens ? lensInputs(name, inputs, { plan }) : inputs,
           schema: REVIEW_SCHEMA,
           read: verdictFrom,

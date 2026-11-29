@@ -559,9 +559,19 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
     rebases instead. If MIRAI is installed but the local index is missing or corrupt, pushes of
     trailer branches are refused until `doctor` repairs it (TL3-22).
   - **`mirai handover <ticket>`** releases a MIRAI branch to you by hand. It commits a signed
-    `.mirai/records/<ticket>/handover.json` `{ticket, at_sha}`, so CI sees it too. For a
-    handed-over branch, CI checks only the secret scan, and the MR line says "MIRAI review
-    covers up to `<at_sha>`" (R2-M4, AR3-4).
+    `.mirai/records/<ticket>/handover.json` `{ticket, branch, at_sha}` (your key; a commit of
+    MIRAI's right after `at_sha`, adding only that file), pushes it so CI sees it too, clears the
+    branch from the index and moves the ticket to `taken-over` (unit 46). For a handed-over
+    branch, the pre-push hook and CI check the commits up to the handover as MIRAI's and only the
+    secret scan beyond it; a record that doesn't verify where it sits (edited, copied, moved) is
+    refused. The MR line says "MIRAI review covers up to `<at_sha>`" (R2-M4, AR3-4); merged on the
+    host, the ticket is done, "finished by hand, no MIRAI proofs".
+  - **`mirai handback <ticket> --kai | --rex-only`** takes it back (unit 46). Your commits since
+    the handover go through the gate (secret scan, protected paths, tests against the baseline),
+    then MIRAI commits a signed `.mirai/records/<ticket>/owner-commits.json` naming them
+    (`handover..head`, each id) and registers the branch again. From there the branch is
+    MIRAI-scoped again: the signed range needs no trailer, every later commit does, and the proofs
+    must match as on any MIRAI branch.
   - Human developers' unregistered branches without the trailer are untouched.
   - The secret scan is the exception: it's offered to everyone, because it protects everyone.
 - **Consequences:**
@@ -1904,7 +1914,9 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
     plus the local index (D-15). The gate scope fails closed, locally and in CI.
   - **`mirai handover <ticket>`** gives a branch to you: it commits a signed `handover.json`,
     the MIRAI gates stop applying beyond `at_sha` (CI checks only the secret scan), and the
-    ticket leaves MIRAI's queue.
+    ticket leaves MIRAI's queue (`taken-over`). **`mirai handback <ticket>`** takes it back: your
+    commits since the handover are signed as yours in `owner-commits.json`, run through the gate,
+    and later commits need the trailer again (unit 46).
 - **Consequences:** commit history on MIRAI branches is regular and predictable. Squashing at
   merge is your choice on the host.
 
