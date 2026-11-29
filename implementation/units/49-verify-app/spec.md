@@ -1,7 +1,7 @@
 ---
 unit: "49"
 name: verify-app
-status: draft (interview with Jet 2026-11-29: Q-1 "A, and only if there is no test user, C", Q-2 "C", Q-3 "B", Q-4 "C"; restatement "yes"; J-1 below waits for Jet)
+status: draft (interview with Jet 2026-11-29: Q-1 "A, and only if there is no test user, C", Q-2 "C", Q-3 "B", Q-4 "C"; restatement "yes"; J-1 "A" (by construction))
 roadmap: design/07-implementation-roadmap.md, row 49 (and row 51's `qa-explore`, moved here); D-48 (E2E and QA in a container), D-37 (rendered files), D-42; units 14d (run_tests), 36 (journeys.md, feature-map.md), 39 (setup), 46 (the inbox), 18c (the container red team)
 depends_on: ["14d", "36", "39", "46", "18c"]
 ---
@@ -35,7 +35,7 @@ the app, log in, find her way around it and capture evidence, through a new leve
 
 ## Question for Jet (from the clash check)
 
-**J-1: Screenshots and env values.** The 18c review asked that a QA screenshot of a debug error page
+**J-1: Screenshots and env values (answered 2026-11-29: "A", by construction).** The 18c review asked that a QA screenshot of a debug error page
 never show env values (`design/07`, rows 18c and 51). MIRAI redacts text output (secret shapes, the
 known canaries), but it can't redact pixels: a screenshot of a Laravel debug page shows whatever the
 app's environment holds.
