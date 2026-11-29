@@ -648,6 +648,23 @@ export const EVENT_TYPES = Object.freeze({
       }
     },
   },
+  // Unit 47 (What's logged): `mirai doctor --night`'s answer, MIRAI's line: `go` or `no-go`, the
+  // id of each night check that blocked (`blocking`), and the smoke launch (`smoke`: its outcome,
+  // `smoke_launch` its launch id when one ran). Unit 55 reads it for the night's report.
+  doctor_night: {
+    privileged: true,
+    fields: {
+      outcome: { type: 'enum', values: ['go', 'no-go'] },
+      blocking: { type: 'array', items: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'a doctor check id' } },
+      smoke: { type: 'enum', values: ['pass', 'fail', 'not-run'] },
+      smoke_launch: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' },
+    },
+    required: ['outcome', 'blocking', 'smoke'],
+    check(e, report) {
+      if ((e.outcome === 'go') !== (e.blocking.length === 0)) report('blocking', 'a go has no blocking check, and a no-go names at least one');
+      if (e.outcome === 'go' && e.smoke !== 'pass') report('smoke', 'a go needs the smoke launch passed');
+    },
+  },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });

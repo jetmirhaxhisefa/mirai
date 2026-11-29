@@ -306,6 +306,13 @@ drafts both from an ADR folder the project already has.
 |---|---|---|---|
 | `signing.unlock` | personal global | `"each"` | How long your key stays unlocked after your passphrase: `"each"` asks at every decision, or a duration up to 30 days, such as `"8h"`. |
 
+## [doctor]
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `doctor.night_hours` | personal global | `10` | How long a night runs, in hours: `mirai doctor --night` says no-go when your login token's renewal is due before it ends. |
+| `doctor.docker_min_free_gb` | personal global | `10` | Docker's free disk, in GB, under which `mirai doctor` warns; under half of it, the item is red and blocks a night. |
+
 ## [usage]
 
 | Key | Who may set it | Default | What it does |

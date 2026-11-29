@@ -176,6 +176,11 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
       // Not logged in, or the server unreachable: P2 showed a missing ca_cert ends here too.
       if (!r.ok) throw hostError(`glab can't use a login to ${host}: it isn't logged in, or can't reach the server`, 'glab-auth', `see why: glab auth status --hostname ${host}. Not logged in: glab auth login --hostname ${host}. A server with your company's certificate: glab config set ca_cert /absolute/path/to/ca.pem --host ${host}`);
     },
+    // Unit 47 (Scope 1, the public-repo note): 'public', 'internal' or 'private', as the host says.
+    visibility() {
+      const v = api('GET', project)?.visibility;
+      return ['public', 'internal', 'private'].includes(v) ? v : null;
+    },
     branchTip(branch) {
       const b = api('GET', `${project}/repository/branches/${encodeURIComponent(branch)}`, { missing: /Branch Not Found/i });
       const sha = b?.commit?.id ?? null;

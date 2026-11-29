@@ -13,7 +13,7 @@ export const LAYER_KEYS = Object.freeze({
     'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
-  'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move'],
+  'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*'],
 });
 
 const NAME = /^[a-z][a-z0-9-]*$/;
@@ -450,6 +450,17 @@ export const CONFIG_SCHEMA = {
     signing: {
       type: 'table',
       fields: { unlock: { type: 'string', pattern: /^(each|[1-9][0-9]{0,4}[mhd])$/, patternHint: '"each", or a duration such as "8h" or "3d" (at most 30 days)' } },
+    },
+    // Unit 47 (Scope 1): doctor's thresholds on this machine. `night_hours`: how long a night runs,
+    // so `mirai doctor --night` blocks a login token due for renewal before it ends (default 10);
+    // `docker_min_free_gb`: Docker's free disk under which doctor warns, and under half of which it
+    // blocks (default 10). Your global file only: they're about this machine.
+    doctor: {
+      type: 'table',
+      fields: {
+        night_hours: { type: 'integer', min: 1, max: 24 },
+        docker_min_free_gb: { type: 'integer', min: 1, max: 1000 },
+      },
     },
     usage: {
       type: 'table',
