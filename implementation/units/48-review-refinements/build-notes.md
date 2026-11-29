@@ -110,3 +110,7 @@
   **Built** (test "48 K-3", on a raw terminal stand-in).
 - **K-4 "A"** (For Jet 4): `review.idle_minutes` stays project-layer only: one measure per project
   behind the B checkpoint's pass mark. As built.
+- **K-5 "A"** (P2 found Rex filing a test file's scope problem as `unnecessary`): one line in
+  Rex's prompt: a test file's scope problem is always `test-scope` (`unchanged-code` or
+  `level-too-high`), never `unnecessary`; P2 re-run three times. If it still misses, the hard rule
+  (B) comes back to Jet before it's built.
