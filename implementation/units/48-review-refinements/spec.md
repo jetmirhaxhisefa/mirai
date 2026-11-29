@@ -1,7 +1,7 @@
 ---
 unit: "48"
 name: review-refinements
-status: draft (interview with Jet 2026-11-29: Q-1 "B", Q-2 "B", Q-3 "B", Q-4 "B"; restatement "yes")
+status: approved (Jet, 2026-11-29: "approve 160"; interview with Jet 2026-11-29: Q-1 "B", Q-2 "B", Q-3 "B", Q-4 "B"; restatement "yes")
 roadmap: design/07-implementation-roadmap.md, row 48; D-60 (unnecessary code is reported, never blocks); design/13 §2 ("Unnecessary code"), §3 (the audits); 09 §4 row 2; units 24a/24b (Rex, the lenses), 29d (review-mr), 46 (send back), 56 (the morning report)
 depends_on: ["24a", "24b", "29d", "46"]
 ---
