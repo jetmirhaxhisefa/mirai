@@ -142,3 +142,8 @@ Outputs in this folder.
   driver now reads while it waits; the fixture is also made outside the pty.
 
 **No product bug found.** The open point is Rex's classification (K-5 above).
+- **K-6 "C"** (P2 with K-5: the e2e spec filed twice, `test-scope/level-too-high` and
+  `unnecessary/outside-plan`): a second prompt clause (a test file not in the plan's Test list is
+  still `test-scope`, never `unnecessary`) and a merge rule in MIRAI: an `unnecessary` finding on a
+  file that has a `test-scope` finding is dropped, as the lens merge drops duplicates, never
+  refused and never re-run; the drop is logged. P2 re-run three times.
