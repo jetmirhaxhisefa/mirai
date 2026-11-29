@@ -183,9 +183,23 @@ export function runStateFromLog(store, runId = null) {
 // Every check, in the order doctor prints them: [{ id, title, state, detail, hint?, fix? }].
 // Damaged history, as doctor words it: never rewritten by MIRAI; what you can do by hand.
 const HISTORY = new Set(['corrupt-line', 'order', 'counter-behind', 'bad-signature', 'unknown-event', 'encoding', 'too-large']);
+// Unit 47's P6 (the pilot): a ConfigError listing several problems (the registry's) showed only
+// "8 problems in the registry" and a pointer to the docs. Name them: up to five, each with its file,
+// line and reason, then how many more; and the fix.
+const MAX_LISTED = 5;
+const where = (e) => [e.source ?? e.path, e.line].filter((x) => x !== undefined && x !== null && x !== '').join(':');
+export const problemsDetail = (err) => {
+  const errors = err?.listed && Array.isArray(err.errors) ? err.errors : null;
+  if (!errors?.length) return String(err?.message ?? err).slice(0, 400);
+  const listed = errors.slice(0, MAX_LISTED).map((e) => `${where(e) ? `${where(e)}: ` : ''}${String(e.reason ?? e.message ?? e.code ?? 'a problem').slice(0, 160)}`);
+  const more = errors.length > MAX_LISTED ? `; and ${errors.length - MAX_LISTED} more` : '';
+  return `${err.message}: ${listed.join('; ')}${more}`;
+};
+export const PROBLEMS_HINT = 'each problem is named above (up to five); when they are in MIRAI\'s own files (.mirai/framework), mirai init --refresh gives this repo this MIRAI\'s copy (your files stay yours); then mirai doctor again';
+
 export const historyHint = (err) => (HISTORY.has(err?.code)
   ? `MIRAI never rewrites its history. Keep a copy of ${err.path ?? 'the file'}, then${err.code === 'corrupt-line' ? ' remove the broken line by hand (a crash while writing leaves a torn last line), or' : ''} ask for help with the copy (docs/doctor.md)`
-  : err?.hint ?? 'see docs/doctor.md');
+  : err?.hint ?? (err?.code === 'problems' && err?.listed ? PROBLEMS_HINT : 'see docs/doctor.md'));
 
 // `mode` (unit 47): 'full', 'preflight' or 'night' (CHECK_MODES). The machine's own answers are
 // passed in, so tests stand them in: `claudeAuth` (claude auth status), `dockerDisk`, `health` (a
@@ -226,7 +240,7 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     try {
       r = await fn();
     } catch (err) {
-      r = red(String(err.message ?? err).slice(0, 400), historyHint(err));
+      r = red(problemsDetail(err), historyHint(err));
     }
     items.push({ id, title, night: isNight, ...r });
   };
@@ -464,11 +478,17 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
   // released while Docker was down).
   await check('ticket-images', 'Ticket images', async () => {
     let found;
+    let why = null;
     try {
       found = await images({ store, env });
-    } catch {
+    } catch (err) {
       found = null;
+      why = err;
     }
+    // Unit 47's P6: Docker answered the disk check but not this one (busy with a red-team run's
+    // containers): say which it was, slow or an error, not only "didn't answer".
+    if (found === null && why?.timedOut) return yellow('Docker was too slow to answer (60 s), so the tickets\' own images weren\'t checked', 'run mirai doctor again when Docker is less busy');
+    if (found === null && why) return yellow(`Docker didn't answer, so the tickets' own images weren't checked (${String(why.message).slice(0, 160)})`, 'start Docker Desktop');
     if (found === null) return yellow('Docker didn\'t answer, so the tickets\' own images weren\'t checked', 'start Docker Desktop');
     const left = found.filter((i) => !i.ticket || !readInstall(store, i.ticket));
     if (left.length) return yellow(`${left.length} image(s) of tickets that no longer need them: ${left.slice(0, 4).map((i) => i.tag).join(', ')}`, `docker image rm ${left.slice(0, 4).map((i) => i.tag).join(' ')}`);

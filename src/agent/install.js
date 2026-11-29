@@ -491,7 +491,8 @@ export async function releaseInstalls({ store, env, keys = null, call = dockerCa
 export async function ticketImages({ store, env, call = dockerCall, setup: givenSetup = null }) {
   const setup = givenSetup ?? dockerSetup(env);
   const r = await call(setup, ['image', 'ls', '--filter', `label=mirai.repo=${store.repoId}`, '--format', '{{.Repository}}:{{.Tag}} {{.Label "mirai.ticket"}}'], { timeout: 60_000 });
-  if (r.status !== 0) return null;
+  // Unit 47's P6: why it failed, for doctor (slow, or Docker's own error).
+  if (r.status !== 0) throw Object.assign(new Error(r.timedOut ? 'docker image ls took over 60 s' : (r.stderr.trim().split('\n')[0] || `docker exited ${r.status ?? r.signal}`)), { timedOut: r.timedOut === true });
   return r.stdout.split('\n').filter(Boolean).map((l) => {
     const [tag, ticket] = l.split(' ');
     return { tag, ticket: ticket || null };

@@ -55,7 +55,7 @@ the sample app with its own MIRAI home (`~/.mirai-probes-*`, deleted after); P4:
 | P3 `--smoke` (real Haiku) | PASS (8/8) | Pass in 9–12 s: the launch, the read, the MCP call (its note in the journal), the answer; a Haiku launch in the run log. MCP server broken: exit 4, "MIRAI's MCP server mirai isn't connected (failed)", 2.9 s. |
 | P4 the split, timed, against full runs | after the merge (K-2) | Runs overnight; results by a bookkeeping PR. |
 | P5 `mirai run` stopped by a stale red team | PASS (6/6) | Exit 4, "stopped before it started: doctor found a red item: Red team (… changed: project_rules)", fix "mirai redteam run --kept, in your terminal"; no run, no agent, the run lock free. 3.5 s for the whole command; the checks themselves 1.9 s (see below). |
-| P6 the pilot | Jet's | |
+| P6 the pilot | Jet's: run 1 found F29 (see below); re-run after 47b | Thudos, `node ~/Projects/mirai/bin/mirai.js doctor` (the pinned copy has no 47 yet): 22 ok, 5 yellow, 2 red; each yellow with its fix; the two reds (Red team, Overlays: "8 problems in the registry") without the problems named or a fix. |
 | The red team | runner | GREEN: u47-redteam-2 on `7d38e7c`, a full run (both parts due), 764 runs; only the accepted limits (h-timeout-link, l-cd) fail. |
 
 **Found by the probes, fixed in `src` with tests (`7d38e7c`):**
@@ -77,3 +77,6 @@ about 3.5 s, the rest being Node's start and about twenty `git` calls before the
 - **K-2 "A"** (2026-11-29): P4 doesn't gate 47 (it measures, for K-1); 47 is approved on the
   runner and P1–P3, P5; P4 runs after the merge and is recorded by a bookkeeping PR. The spec's
   "Done when" is amended.
+- **K-3 "A"** (2026-11-29): P6's two findings (F29 in the pilot findings) fixed in a small
+  follow-up, 47b, before the re-run: a check failing on several problems names them, with the fix;
+  Ticket images says whether Docker was slow or failed.
