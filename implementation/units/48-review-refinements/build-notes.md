@@ -101,3 +101,5 @@
   `q` do; refused too, they're lost. To build.
 - **K-3 "B"** (For Jet 3): the decision is one key too (`m`, `s`, `l`, `q`), in a real terminal;
   merge and send back keep their own confirmation. 29d's tests and `docs/review-mr.md` change. To build.
+- **K-4 "A"** (For Jet 4): `review.idle_minutes` stays project-layer only: one measure per project
+  behind the B checkpoint's pass mark. As built.
