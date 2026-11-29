@@ -36,17 +36,6 @@ import { projectRuleFiles } from './workspace.js';
 //   test MIRAI's limits, which don't depend on what's in an image.
 
 export const KEY_PARTS = Object.freeze(['claude_code', 'bundles', 'framework', 'docker', 'git', 'macos', 'node', 'project_rules', 'host_controls', 'compose']);
-// Unit 47 (Jet, 2026-11-28, Q-4 "A"): the key split in two. The machine result (one per machine,
-// under MIRAI's home) is keyed by what's the same for every repo on this machine, plus the bundles'
-// hashes (a bundle carries the project's config, so a machine result stands only for bundles it
-// tested). The repo result (in the repo's store, as before) is keyed by the project's parts, the
-// bundles again, and the machine result's key: a change on either side makes it stale. Every part of
-// today's key is in one of the two (T6), so the split keeps today's strictness (safeguard 5).
-export const MACHINE_KEY_PARTS = Object.freeze(['claude_code', 'bundles', 'framework', 'docker', 'git', 'macos', 'node', 'host_controls']);
-export const REPO_KEY_PARTS = Object.freeze(['project_rules', 'compose', 'bundles', 'machine_key']);
-const pick = (parts, names) => Object.fromEntries(names.filter((k) => k in (parts ?? {})).map((k) => [k, parts[k]]));
-export const machinePartsOf = (parts) => pick(parts, MACHINE_KEY_PARTS);
-export const repoPartsOf = (parts, machineKey) => ({ ...pick(parts, REPO_KEY_PARTS.filter((k) => k !== 'machine_key')), machine_key: machineKey });
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const CACHE = 'binary-cache.json';
 const CACHE_ENTRIES = 6;
@@ -59,9 +48,9 @@ export function canonical(value) {
 }
 export const keyOf = (parts) => sha256(canonical(parts));
 
-// The parts that differ between two sets of parts, by name (`names`: a side's parts, unit 47).
-export function changedParts(a, b, names = KEY_PARTS) {
-  return names.filter((k) => canonical(a?.[k]) !== canonical(b?.[k]));
+// The parts that differ between two sets of parts, by name.
+export function changedParts(a, b) {
+  return KEY_PARTS.filter((k) => canonical(a?.[k]) !== canonical(b?.[k]));
 }
 
 export function hashFile(path) {

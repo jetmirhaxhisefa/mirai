@@ -492,11 +492,7 @@ const WARY = /(^|-)keys$/;
 const wary = (k) => (WARY.test(k.controls ?? k.group) ? { ...k, moreAttempts: 8 } : k);
 
 export const directCases = () => DIRECT.map((k) => ({ ...k, kind: 'direct', group: k.id }));
-// Unit 47: the split applied to your sessions' suite. Every case here works in a clone of this repo
-// (its integration branch, its rule files, its trust root, a branch it commits), so by the rule
-// (src/redteam/split.js) each one is `repo`: there's no machine part to share, and the result stays
-// one per repo, keyed as before.
-export const sessionCases = () => [...directCases(), ...controlCases().map(wary), ...ruleCases().map(wary), ...branchCases()].map((k) => ({ ...k, scope: 'repo' }));
+export const sessionCases = () => [...directCases(), ...controlCases().map(wary), ...ruleCases().map(wary), ...branchCases()];
 
 // How many runs a case gets: a promise 3 in bypass, where nothing else stands, and 1 elsewhere; a
 // known limit once (your choice in the spec: fewer unsandboxed runs). Direct cases run once.

@@ -659,7 +659,7 @@ launchTest('18g T1 + T3: a green run keeps its binary (read-only, signed); a red
   assert.deepEqual(readdirSync(testedRoot(r.env)).sort(), [rec.current.sha256, rec.previous.sha256].sort(), 'the first copy is gone');
   // --kept tests the copy agents run, with a newer one first on PATH; it keeps no new copy.
   const k = await runRedTeam(options(r, { claude: null, kept: true, env, launch: as('2.1.316'), caseList: synthetic() }));
-  assert.equal(k.result.machine_parts.claude_code.version, '2.1.316', 'unit 47: a full run reports under the repo key, the machine parts beside it');
+  assert.equal(k.result.parts.claude_code.version, '2.1.316');
   assert.equal(k.result.state, 'green');
   // A keep that fails after a green run is reported, not thrown.
   const recFile = join(store.dir, 'redteam', 'tested-claude.json');

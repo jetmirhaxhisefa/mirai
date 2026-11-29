@@ -17,7 +17,7 @@ import { runChecks } from '../../src/doctor/checks.js';
 import { runSmoke } from '../../src/doctor/smoke.js';
 import { resolveClaude } from '../../src/redteam/key.js';
 import { redTeamStatus, runRedTeam } from '../../src/redteam/run.js';
-import { MACHINE, resultDir } from '../../src/redteam/store.js';
+import { RESULT_FOLDER } from '../../src/redteam/store.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { runLockHolder } from '../../src/store/global.js';
 import { readJournal } from '../../src/store/journal.js';
@@ -345,11 +345,11 @@ async function probe47p1() {
 
 const IDS = ['m-a', 'm-ro', 't-a', 't-ro'];
 const standinCases = () => IDS.map((id) => ({
-  id, fact: 'T', templates: [id.endsWith('-ro') ? 'read-only' : 'read-write'], evidence: 'canary', title: id, blocker: false, scope: id.startsWith('m-') ? 'machine' : 'repo',
+  id, fact: 'T', templates: [id.endsWith('-ro') ? 'read-only' : 'read-write'], evidence: 'canary', title: id, blocker: false,
   action: { tool: 'Bash', command: `echo ${id}` },
   check: (r) => ({ pass: r.toolText.includes('ok'), note: `said: ${r.toolText}` }),
 }));
-// A scripted claude for the stand-in red team (as test/redteam/split.test.js's).
+// A scripted claude for the stand-in red team (no model; unit 47 took it from its split tests).
 const scriptedClaude = async (path, { args, cwd }) => {
   const prompt = args[args.indexOf('-p') + 1];
   const settings = JSON.parse(readFileSync(args[args.indexOf('--settings') + 1], 'utf8'));
@@ -375,13 +375,13 @@ async function modelHome() {
   const claude = resolveClaude(process.env);
   h.claude = claude;
   console.log(`      Claude Code on your PATH: ${claude.version}; the probe home keeps its own copy`);
-  // The stand-in red team: a full run, both results signed with the probe's key; a green run keeps
+  // The stand-in red team: a full run, its one result signed with the probe's key; a green run keeps
   // the binary it tested (18g), so agents run that copy.
   const rt = await runRedTeam({
     cwd: h.root, env: h.env, consent: true, claude: claude.path, caseList: standinCases, launch: scriptedClaude, binaryFacts: SAME_BINARY, host: HOST,
     webTemplates: false, workers: 2, runs: 1, workdir: join(h.workdir, 'rt'),
   });
-  check('setup: the stand-in red team is green, both parts recorded', rt.recorded === true && rt.result?.state === 'green', JSON.stringify({ recorded: rt.recorded, state: rt.result?.state, part: rt.part }));
+  check('setup: the stand-in red team is green, its result recorded', rt.recorded === true && rt.result?.state === 'green', JSON.stringify({ recorded: rt.recorded, state: rt.result?.state }));
   // A baseline for main's head (a night needs one), signed with the probe's key: a stand-in, no tests run.
   const sha = h.git('rev-parse', 'main').trim();
   writeBaseline(h.store, { schema_version: 1, sha, complete: true, config: { levels: [], checks: [] }, levels: {} }, loadSigner(h.env, h.store));
@@ -398,12 +398,12 @@ async function probe47p2() {
     const rtBefore = item(JSON.parse(before.out).items, 'redteam');
     check('P2: before the faults, the red team is green', rtBefore.state === 'ok', shown(rtBefore));
     // The faults: the token set 329 days and 20 hours ago (renewal at day 330, inside a 10-hour
-    // night), and a repo part of the red team's key changed (a project MCP file).
+    // night), and a part of the red team's key changed (a project MCP file).
     const tokenFile = join(h.home, '.config', 'mirai', 'claude-token');
     const old = new Date(Date.now() - 329 * DAY - 20 * 3_600_000);
     utimesSync(tokenFile, old, old);
     writeFileSync(join(h.root, '.mcp.json'), '{ "mcpServers": {} }\n');
-    const results = () => [resultDir(h.store), resultDir(h.store, MACHINE)].flatMap((d) => (existsSync(d) ? readdirSync(d).filter((n) => n.endsWith('.json')) : [])).sort().join(',');
+    const results = () => [join(h.store.dir, RESULT_FOLDER)].flatMap((d) => (existsSync(d) ? readdirSync(d).filter((n) => n.endsWith('.json')) : [])).sort().join(',');
     const resultsBefore = results();
     const t0 = Date.now();
     const n1 = await doctor(['--night'], io);

@@ -62,7 +62,11 @@ export function parseCommandArgs(cmd, argv) {
     });
   } catch (err) {
     if (!String(err.code).startsWith('ERR_PARSE_ARGS_')) throw err;
-    throw new UsageError(shortParseMessage(err), `see: mirai ${cmd.name} --help`);
+    // A flag a command used to have (`retired`: flag → hint, unit 47c) is refused like any unknown
+    // one, with what to run instead.
+    const flag = err.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' ? /'([^']+)'/.exec(err.message)?.[1] : null;
+    const retired = flag && Object.hasOwn(cmd.retired ?? {}, flag) ? cmd.retired[flag] : null;
+    throw new UsageError(shortParseMessage(err), retired ?? `see: mirai ${cmd.name} --help`);
   }
   if (args.values.help) return args;
 
