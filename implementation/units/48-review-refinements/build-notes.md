@@ -114,3 +114,31 @@
   Rex's prompt: a test file's scope problem is always `test-scope` (`unchanged-code` or
   `level-too-high`), never `unnecessary`; P2 re-run three times. If it still misses, the hard rule
   (B) comes back to Jet before it's built.
+  **Built** (`registry/agents/mirai-reviewer.md`, the intent lens's prompt in `src/review/lenses.js`,
+  pinned in `test/review/lenses.test.js`; `docs/agents.md`). P2 run 3 (the first with it):
+  `unchanged-code` and `level-too-high` both right, but the e2e spec was also filed a second time
+  as `unnecessary/outside-plan` (not in the plan's Test list), so the re-runs stopped there, as
+  asked. Back to Jet.
+
+## Found by the probes (2026-11-29)
+
+Probes: `test/probes/review48-probes.js --yes --probe p1|p2|p3|p4` (each wrapped in
+`caffeinate -i`, one at a time; each probe folder `~/.mirai-probes-u48-*` is deleted at the end).
+Outputs in this folder.
+
+| Probe | Result | Evidence |
+|---|---|---|
+| P1 | PASS 6/6, 22 s (`p1-run1.txt`) | real Rex (claude-sonnet-5-5, 12 s, 6 turns): `unnecessary/outside-plan` on TeamController.php:11 and `unnecessary/unused` on TeamMembers.php:24 (memberCountLabel), both should-fix; the review passes; nothing for Kai's fix input; the run log keeps the kinds |
+| P2 | FAIL before K-5, twice (`p2-run1.txt`, `p2-run2.txt`) | Rex finds both seeded tests, but files UserDisplayNameTest as `unnecessary/unrelated` (both runs) and the e2e spec once as `test-scope/level-too-high`, once as `unnecessary/outside-plan`. Not tuned without Jet: K-5 |
+| P2 with K-5 | probe PASS 6/6, but a test also filed as `unnecessary` (`p2-k5-run1.txt`) | `test-scope/unchanged-code` (UserDisplayNameTest) and `test-scope/level-too-high` (e2e spec), plus a second finding on the e2e spec as `unnecessary/outside-plan`; stopped after this run (K-5's rule) |
+| P3 | PASS 6/6, 354 s (`p3-run1.txt`) | a real pty (python3), raw keys without Enter; a 330 s pause: `review_time` active 8 s, idle 330 s, 4 keys, ended later; two signed marks after later's one confirmation |
+| P4 | PASS 11/11, 58 s (`p4-github-run1.txt`) | GitHub PR #24 on jetmirhaxhisefa/mirai-sample-app (throwaway base `mirai-probe/base-187ab0`, closed, branches deleted): a, a, y; `ticket_sent_back` signed with `reviewer: [U1, U2]`; both marks `sent_back: true`, signed after the move; Kai's `findings.json` U1/U2 with `source: reviewer` and their kinds; Kai's round, Rex again, the proofs, the PR's new head on GitHub |
+
+**Probe bugs fixed on the way (not product bugs):**
+- P1's first run: the stand-in developer's handover had an apostrophe inside a shell `echo '…'`.
+- P3's first run (FAIL, 0/6): the pty driver slept without reading the screen; the packet's output
+  filled the pty, and the raw-mode switch (tcsetattr, which waits for output to drain) came only
+  after the first key had been typed in cooked mode. A terminal always reads its output, so the
+  driver now reads while it waits; the fixture is also made outside the pty.
+
+**No product bug found.** The open point is Rex's classification (K-5 above).

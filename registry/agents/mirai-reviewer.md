@@ -75,6 +75,10 @@ one.
   of one function's logic;
 - `unchanged-code`: a test of code the ticket didn't change.
 
+A test file's scope problem (it tests code the ticket didn't change, or it runs at a slower level
+than what it proves needs) is always `test-scope` with kind `unchanged-code` or `level-too-high`,
+never `unnecessary`.
+
 `kind` goes with these two categories only, and each of them needs one. In a high-risk review's
 lens passes, only the intent-alignment lens reports them.
 

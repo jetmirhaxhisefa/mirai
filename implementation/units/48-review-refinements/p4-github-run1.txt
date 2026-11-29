@@ -1,0 +1,77 @@
+p4: opened https://github.com/jetmirhaxhisefa/mirai-sample-app/pull/24 (feature/PMT-31-renaming-a-team-hides-its-members → mirai-probe/base-187ab0)
+  | PMT-31 · PR #24 open · proofs valid at its head 7558890 · CI: none (local-only)
+  |   https://github.com/jetmirhaxhisefa/mirai-sample-app/pull/24
+  | Files      1 code file changed, 1 outside the plan:
+  |   app/Team.php  ← not in the plan's Code map
+  | Tests      unit pass, feature pass
+  | Test-first 0 red, 0 characterization, 4 after · no red check (no red rows)
+  | Review 1   PASS, by claude-sonnet-5-5, 0.01 min, read 0 files, 0 searches · 0 blocking findings, 0 follow-ups, 2 on unnecessary code or test scope
+  | Unnecessary code (the reviewer's, never blocking: yours to judge)
+  |   U1 unused  app/Team.php:2  helper() is never called.
+  |   U2 speculative  app/Team.php:3  archive() is for a need nobody stated.
+  | Merge      the host can merge it · M1 if you merge now: as is
+  | Diff       +1 −0 in 1 file (mirai review-mr PMT-31 --diff for all of it)
+  | 
+  | mark each of the reviewer's findings on unnecessary code and test scope: [a]gree  [d]isagree  [s]kip  ([q]uit)
+  |   U1 unused  app/Team.php:2  helper() is never called.    U2 speculative  app/Team.php:3  archive() is for a need nobody stated.  send back with the 2 you agreed with? [y/N] 
+  | with the reviewer's 2 findings you agreed with (sent back as yours, each keeping its id and kind)
+  | 
+  | your findings, one at a time (what's wrong; an empty line ends):
+  | finding 1: 
+  | the merge request has no open comments on the host
+  | 
+  | sending PMT-31 back with 2 finding(s):
+  |   U1 (the reviewer's unnecessary, unused; you agreed) app/Team.php:2: helper() is never called.
+  |   U2 (the reviewer's unnecessary, speculative; you agreed) app/Team.php:3: archive() is for a need nobody stated.
+  | then: in-progress with one fix round granted; Kai (mirai-developer) fixes them, Rex (mirai-reviewer) reviews again, MIRAI pushes and updates the merge request
+  | note (one line, required: why it goes back): type PMT-31 to confirm: sent back: PMT-31 is in-progress with one round granted (signed with k-2681843e3e5f8a4a, seq 20; findings U1, U2)
+  | 
+  |   fix: handed-over
+  |   review: pass
+  |   proofs: recorded
+  |   ship: updated
+  | 
+  | PMT-31: built, MR https://github.com/jetmirhaxhisefa/mirai-sample-app/pull/24
+  |   next: review and merge the merge request on the host; your merge is the gate (mirai show PMT-31)
+  | [run] usage-check…
+  | [run] fix…
+  | Kai (mirai-developer): preparing the launch (MIRAI's checks and the red team's gate)
+  | Kai (Sonnet): started
+  | Kai (Sonnet): 0 turns, 0.01 min — handed over
+  | MIRAI's checks: unit running…
+  | MIRAI's checks: unit pass (0 s)
+  | MIRAI's checks: feature running…
+  | MIRAI's checks: feature pass (0 s)
+  | [run] fix: handed-over
+  | [run] review…
+  | Rex (mirai-reviewer): preparing the launch (MIRAI's checks and the red team's gate)
+  | Rex (Sonnet): started
+  | Rex (Sonnet): 0 turns, 0.01 min — handed over
+  | [run] review: pass
+  | [run] proofs…
+  | MIRAI's checks: unit running…
+  | MIRAI's checks: unit pass (0 s)
+  | MIRAI's checks: feature running…
+  | MIRAI's checks: feature pass (0 s)
+  | [run] proofs: recorded
+  | [run] ship…
+  | [run] ship: updated
+p4: review-mr and the send-back's run: 20 s
+PASS  p4: review-mr exits OK
+PASS  p4: the offer asked for the two you agreed with
+p4: ticket_sent_back {"schema_version":6,"seq":21,"ts":"2026-11-29T18:24:45.284Z","type":"ticket_sent_back","by":"human","ticket":"PMT-31","status_seq":20,"round":1,"findings":["U1","U2"],"reviewer":["U1","U2"],"signature":true}
+PASS  p4: ticket_sent_back, signed: U1 and U2, both the reviewer's
+p4: finding_mark [{"schema_version":6,"seq":22,"ts":"2026-11-29T18:24:45.298Z","type":"finding_mark","by":"human","ticket":"PMT-31","finding":"U1","fingerprint":"3fa8c634dba5888058d5f0421a42b60fd60fcc573b6577983a95dddeef5974b8","category":"unnecessary","kind":"unused","mark":"agree","review":1,"round":1,"sent_back":true,"signed":true},{"schema_version":6,"seq":23,"ts":"2026-11-29T18:24:45.312Z","type":"finding_mark","by":"human","ticket":"PMT-31","finding":"U2","fingerprint":"81964ace91036e0a59bb9dd07dfec98d2caeba51c1bed46215b892e38d0a9cf3","category":"unnecessary","kind":"speculative","mark":"agree","review":1,"round":1,"sent_back":true,"signed":true}]
+PASS  p4: two marks, signed with the send-back's key after its move, agree, sent_back true
+p4: review_time [{"schema_version":6,"seq":19,"ts":"2026-11-29T18:24:43.042Z","type":"review_time","by":"script","ticket":"PMT-31","mr":24,"head":"7558890ce378c0826083564982619adc2533ef2a","active_seconds":3,"idle_seconds":0,"keys":3,"idle_minutes":5,"ended":"send-back"}]
+PASS  p4: one review_time line, ended send-back, the head reviewed, the PR number
+PASS  p4: the send-back record: U1 (unused) and U2 (speculative), source reviewer
+p4: Kai's findings.json [["U1","reviewer","unnecessary","unused","app/Team.php",2],["U2","reviewer","unnecessary","speculative","app/Team.php",3]]
+PASS  p4: Kai's round had U1 and U2 as his input, each with Rex's id and kind
+PASS  p4: Kai's round, then Rex again (2 launches)
+PASS  p4: the run: fix handed over, review pass, proofs recorded, the PR updated
+PASS  p4: PR #24 on GitHub has the new head
+PASS  p4: the ticket is built again
+clean-up: the probe PR closed and its branches deleted on GitHub
+p4: PASS (11 passed, 0 failed; 58 s)
+clean-up: /Users/jetmir.haxhisefa/.mirai-probes-u48-erVSrY deleted

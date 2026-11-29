@@ -1,0 +1,14 @@
+p2: seeded build handed-over
+p2: real Rex: pass; 13 s, 8 turns, 0.21 min, 1349 tokens, claude-sonnet-5-5
+  u1 should-fix [unnecessary/unrelated] tests/Unit/UserDisplayNameTest.php:10 UserDisplayNameTest tests User::displayName, which this ticket did not change and the plan does not name.
+  u2 should-fix [test-scope/level-too-high] e2e/team-slug.spec.ts:4 The e2e slug-format spec is not in the plan's test list. It checks Str::slug formatting, which a unit test covers, and it renames a team different from the one the ACs concern.
+  t1 nit [tests] tests/Feature/TeamRenameTest.php:16 The feature test method names (test_members_stay and the others) don't match the plan's Test IDs, such as 'AC-PMT-31.1: a renamed team still lists its members'. The AC id is only in a docblock, so the trace tool may not 
+PASS  p2: the review passed: the ticket isn't sent back (in-review)
+PASS  p2: none of Rex's test-scope findings is blocking
+PASS  p2: nothing for Kai's fix input (no fix round starts from this review)
+PASS  p2: the run log's finding lines keep each test-scope finding's kind
+FAIL  p2: test-scope/unchanged-code (UserDisplayNameTest: displayName() wasn't changed)
+      [{"id":"u2","severity":"should-fix","category":"test-scope","kind":"level-too-high","claim":"The e2e slug-format spec is not in the plan's test list. It checks Str::slug formatting, which a unit test covers, and it renames a team different from the one the ACs concern.","file":"e2e/team-slug.spec.ts","line":4,"suggestion":"Drop it, or cover the slug rules in a unit test.","fingerprint":"7895268a83210d8754b1323cda213ce7a9c02116f147d8541d1ea3d8340416d6","downgraded":false}]
+PASS  p2: test-scope/level-too-high (the e2e test of the slug rule)
+p2: FAIL (5 passed, 1 failed; 23 s)
+clean-up: /Users/jetmir.haxhisefa/.mirai-probes-u48-o40lal deleted

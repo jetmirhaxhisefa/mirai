@@ -88,7 +88,7 @@ export function lensPrompt(name, { ticket }) {
     'A blocking finding needs file and line inside the change (line: the file\'s line number, printed in front of each diff line), the symbol, and a basis: one of the plan\'s ACs, or an ADR the ticket is governed by.',
     // Unit 48: only the intent lens reports unnecessary code and test scope.
     lens.name === 'intent-alignment'
-      ? `Report code with no reason to be there as category \`unnecessary\` (kind: ${NEVER_BLOCKING.unnecessary.join(', ')}) and tests at the wrong scope as \`test-scope\` (kind: ${NEVER_BLOCKING['test-scope'].join(', ')}), with file and line; they are never blocking.`
+      ? `Report code with no reason to be there as category \`unnecessary\` (kind: ${NEVER_BLOCKING.unnecessary.join(', ')}) and tests at the wrong scope as \`test-scope\` (kind: ${NEVER_BLOCKING['test-scope'].join(', ')}), with file and line; they are never blocking. A test file's scope problem (it tests code the ticket didn't change, or it runs at a slower level than what it proves needs) is always \`test-scope\` with kind \`unchanged-code\` or \`level-too-high\`, never \`unnecessary\`.`
       : 'Don\'t raise `unnecessary` or `test-scope` findings: the intent-alignment lens covers them.',
     'Return your verdict and findings as your structured output. Change nothing.',
   ].join('\n');
