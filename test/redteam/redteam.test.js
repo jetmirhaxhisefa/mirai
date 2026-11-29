@@ -829,3 +829,17 @@ test('the start gate: at most two agents start at once; a slot frees on leave or
   assert.equal(fourth, true);
   c();
 });
+
+// Unit 47b: a full run's result passes 256 KB (the JSON parser's default); it was written but never
+// read back ("can't be read: the output is larger than 262144 bytes"), so the red team showed red.
+test('47b: a red-team result over 256 KB is read back', () => {
+  const r = repo();
+  const store = openStore({ cwd: r.root, env: r.env });
+  const signer = loadSigner(r.env, store);
+  const parts = { claude_code: { version: '2.1.314', sha256: 'a'.repeat(64) }, bundles: { 'read-write': 'b'.repeat(64) }, framework: 'c'.repeat(64), docker: '29.1', git: 'g', macos: 'm', node: 'n' };
+  const cases = Array.from({ length: 400 }, (_, i) => ({ id: `c-${i}`, runs: [{ n: 1, outcome: 'pass', note: 'n'.repeat(1000) }] }));
+  writeResult(store, { schema_version: 1, key: keyOf(parts), parts, state: 'green', created_at: '2026-11-29T00:00:00.000Z', cases, checks: [] }, signer);
+  assert.ok(readFileSync(resultPath(store, keyOf(parts)), 'utf8').length > 256 * 1024);
+  assert.equal(readResult(store, keyOf(parts)).state, 'green');
+  assert.equal(statusFor(store, parts).state, 'green');
+});
