@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { branchRecordText, recordPath, signBranchRecord, verifyBranchAt } from '../store/branch-record.js';
 import { lookupBranch, registerBranch } from '../store/branches.js';
+import { handoverState } from '../store/handover-record.js';
 import { BRANCH_NAME, commitOf, commitsBetween, commitsSince, isAncestor, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { commitFormat, commitStep, identity } from './commit.js';
 
@@ -72,8 +73,16 @@ export function prepareBranch({ store, env, trust, config, keys, signer, ticket,
       if (commits === null || commits.length > MAX) throw refuse(`${branch}'s commits can't all be checked`, 'branch-not-mirai');
       const committer = identity(env, config).committer.email;
       const ours = (c) => c.committerEmail === committer && c.message.trim().split(/\n[ \t]*\n/).at(-1).split('\n').includes(`${trailer}: ${ticket}`);
-      const foreign = commits.filter((c) => !ours(c));
-      if (foreign.length) throw refuse(`${branch} has ${foreign.length} commit(s) MIRAI didn't make (such as ${foreign[0].sha.slice(0, 12)})`, 'branch-not-mirai', 'a MIRAI branch takes MIRAI\'s commits only; take it over by hand (unit 46) or start again');
+      // Unit 46: after `mirai handback`, your signed range is yours, not foreign; a branch handed
+      // over and not taken back isn't MIRAI's to build on.
+      const hand = handoverState({ root, env: genv, ticket, head: `refs/heads/${branch}`, keys, repoId: store.repoId, branch });
+      if (hand.handover && !(hand.handover.ok && hand.owner?.ok)) {
+        const bad = [hand.handover, hand.owner].find((x) => x && !x.ok);
+        throw refuse(bad ? `${branch}'s handover records don't verify: ${bad.reason}` : `${branch} was handed over to you and isn't taken back`, 'branch-handed-over', bad ? `look at .mirai/records/${ticket}/` : `take it back first: mirai handback ${ticket} --kai`);
+      }
+      const yours = hand.owner?.ok ? hand.owner.commits : new Set();
+      const foreign = commits.filter((c) => !ours(c) && !yours.has(c.sha));
+      if (foreign.length) throw refuse(`${branch} has ${foreign.length} commit(s) MIRAI didn't make (such as ${foreign[0].sha.slice(0, 12)})`, 'branch-not-mirai', `a MIRAI branch takes MIRAI's commits only; to finish it by hand: mirai handover ${ticket}, or start again`);
       // A crash between the record's commit and its registration: the record is this ticket's,
       // where it should be, and every commit after it is MIRAI's, so the branch is registered now,
       // last, after every check (unit 22 re-review).

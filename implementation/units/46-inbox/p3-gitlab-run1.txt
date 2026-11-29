@@ -1,0 +1,41 @@
+p3: opened https://gitlab.com/jettmir.h/mirai-sample-app/-/merge_requests/7 (feature/PMT-31-renaming-a-team-hides-its-members → mirai-probe/base-8c48b3)
+  | ticket: PMT-31 (built)
+  | branch: feature/PMT-31-renaming-a-team-hides-its-members
+  | MIRAI's rules stop at: 8859d3f89023
+  | then: a signed handover record committed on feature/PMT-31-renaming-a-team-hides-its-members and pushed; the branch leaves MIRAI's registry; PMT-31 is taken-over, out of MIRAI's queue.
+  |   your commits after it need no trailer (only the secret scan). Merge it on the host when it's done, or take it back: mirai handback PMT-31 --kai | --rex-only
+  | note (one line, optional): type PMT-31 to confirm: handed over: PMT-31 is taken-over (signed with k-3b12d944927d96e1, seq 21); feature/PMT-31-renaming-a-team-hides-its-members is yours beyond 8859d3f89023
+  | pushed: feature/PMT-31-renaming-a-team-hides-its-members at ae4feb9cbed5
+PASS  p3: mirai handover exits OK, pushed
+PASS  p3: taken-over; the handover commit on top of MIRAI's head
+PASS  p3: the branch on the host (gitlab) is at the handover commit
+PASS  p3: handover.json is on the host's branch: the ticket, the branch, at_sha
+PASS  p3: the push check passes your commit (a human branch beyond at_sha: only the secret scan)
+PASS  p3: your commit pushed to the host
+  | ticket: PMT-31 (taken-over since 2026-11-29)
+  | branch: feature/PMT-31-renaming-a-team-hides-its-members
+  | your commits since the handover (1):
+  |   56a766bf738c AC-1 by hand
+  | the ticket's acceptance criteria:
+  |   1. AC-PMT-31.1
+  |   2. AC-PMT-31.2
+  | the ones you finished (numbers, comma-separated; empty for none): note (one line, optional; Kai (mirai-developer) reads it): the gate on your commits: the secret scan, protected paths, the tests against the baseline …
+  |   unit: pass
+  |   feature: pass
+  | then: your 1 commit(s) signed as yours; PMT-31 is in-progress, for Kai (mirai build PMT-31), with AC-PMT-31.1 done by you
+  | type PMT-31 to confirm: taken back: PMT-31 is in-progress (signed with k-3b12d944927d96e1, seq 24); your range ae4feb9cbed5..56a766bf738c is signed in 38dccc68457d
+  | next: mirai build PMT-31
+PASS  p3: mirai handback --kai exits OK; in-progress
+PASS  p3: ticket_handed_back: kai, AC-PMT-31.1 ticked, your head, signed
+PASS  p3: Kai builds the rest: handed over
+PASS  p3: Kai's input: AC-PMT-31.1 done by the owner
+PASS  p3: Rex reviews the whole branch: pass
+PASS  p3: the proofs recorded
+PASS  p3: ship updates the MR
+PASS  p3: the MR's head on the host is MIRAI's new head
+p3: merged as 188eb0a; notes: none
+PASS  p3: the host (gitlab) says merged
+PASS  p3: mr_merged with the reviewed head; the ticket done (through MIRAI, not by hand)
+clean-up: the probe MR closed and its branches deleted on the host
+(p3 (gitlab))
+p3: PASS

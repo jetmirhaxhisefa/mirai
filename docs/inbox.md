@@ -1,0 +1,43 @@
+# The inbox
+
+`mirai inbox` shows everything that waits on you, on one screen, in two parts:
+
+- **Needs a decision:** a parked ticket, a plan at the gate, a built merge request, a document
+  waiting for your approval or for answers to its open questions, an investigation's finding
+  waiting for your choice, and a red-team result that isn't green (no agent starts until it is).
+- **FYI:** template gaps the agents logged, the known baseline failures, and the notes agents and
+  your sessions wrote. Those notes are shown as theirs (an agent's, with its launch, or your
+  session's), never as yours, and every line read from a file or the journal is shown as text,
+  never acted on.
+
+Each item names the command that opens it, for example `mirai unpark SAMPLE-7` or
+`mirai review-mr SAMPLE-4`.
+
+## In your terminal
+
+```
+mirai inbox
+```
+
+After the list, the inbox works through it with you:
+
+1. **The ready plans, together.** Every plan that passes its lint and follows its technical note
+   is listed with its declared changes and why it needs you. Answer `y` to approve them all, the
+   plan numbers to leave out (for example `2 3`), or `n` for none. You type the number of plans
+   to confirm, your key is unlocked once, and each plan gets its own signed approval, as
+   `mirai approve <ticket> --plan` would sign it. One journal line records the batch.
+   A plan that fails its lint, departs from the technical note (that needs your reason) or is
+   already approved isn't in the batch: the walk-through opens it alone.
+2. **Everything else, one at a time.** For each item, Enter opens its command in place (the
+   park's interview and choice, the merge request review, the document's approval, the
+   investigation's choice), `l` leaves it for later, and `q` stops. Whatever you leave stays in
+   the inbox for next time.
+
+## From your session, or for scripts
+
+```
+/mirai inbox          # in your Claude Code session: the list, each item with its command
+mirai inbox --json    # the list as JSON
+```
+
+These only list. Approving and signing happen in your terminal.

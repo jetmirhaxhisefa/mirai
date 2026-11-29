@@ -72,7 +72,7 @@ export default {
       io.stdout.write(initiativeText(initiative));
       return EXIT.OK;
     }
-    const d = showData({ cwd: io.cwd, env: io.env, ticket: name });
+    const d = showData({ cwd: io.cwd, env: io.env, ticket: name, askHost: true, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
     const known = !(d.state === null && !d.plan && !d.build);
     // Telling a ticket from an initiative (Scope 8): a folder under the docs root is an
     // initiative; when the name is both, you choose, so neither view hides the other. --full and

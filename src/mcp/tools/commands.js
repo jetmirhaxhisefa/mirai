@@ -44,6 +44,8 @@ const CODE_MS = 10 * 60_000;
 // tool waits for its worker, a few seconds); else it runs on and `mirai_status` follows it.
 export const COMMANDS = Object.freeze({
   status: { quick: true, argv: () => ['status'] },
+  // Unit 46: the inbox's list (the batch and the walk-through need your terminal).
+  inbox: { quick: true, argv: () => ['inbox'] },
   lint: { quick: true, argv: () => ['lint'] },
   test: { needs: ['level'], argv: (a) => ['test', a.level] },
   baseline: { argv: () => ['baseline'] },
@@ -186,7 +188,7 @@ export const GATES = Object.freeze({
   drop: (a) => `mirai drop ${a.ticket ?? '<ticket>'}`,
   discard: (a) => `mirai discard ${a.ticket ?? '<ticket>'}`,
   // Unit 24a: a dispute is settled either way, both signed, in your terminal.
-  unpark: (a) => `mirai unpark ${a.ticket ?? '<ticket>'} --retry   (or, for a disputed finding you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept <finding-id>; for a package install you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept-deps)`,
+  unpark: (a) => `mirai unpark ${a.ticket ?? '<ticket>'}   (the park interview, then re-plan, retry or drop); or mirai unpark ${a.ticket ?? '<ticket>'} --retry   (or --replan, --drop; for a disputed finding you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept <finding-id>; for a package install you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept-deps)`,
   'redteam accept-blocker': () => 'mirai redteam accept-blocker <id> --note <why>',
   key: () => 'mirai key new',
   token: () => 'mirai token set',
@@ -195,6 +197,11 @@ export const GATES = Object.freeze({
   'gate record': (a) => `mirai gate record ${a.ticket ?? '<ticket>'}`,
   // Unit 29d (D-34): your merge is the gate; from your terminal only, the ticket key typed.
   merge: (a) => `mirai merge ${a.ticket ?? '<ticket>'}   (or mirai review-mr ${a.ticket ?? '<ticket>'} there, and answer m)`,
+  // Unit 46: sending a built MR back is signed (your move, a granted round), so it's a gate too.
+  'send-back': (a) => `mirai send-back ${a.ticket ?? '<ticket>'}   (or mirai review-mr ${a.ticket ?? '<ticket>'} there, and answer s)`,
+  // Unit 46 (Scope 9): giving a branch to you and taking it back are signed, the ticket key typed.
+  handover: (a) => `mirai handover ${a.ticket ?? '<ticket>'}`,
+  handback: (a) => `mirai handback ${a.ticket ?? '<ticket>'} --kai   (or --rex-only, when you did all of it)`,
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });

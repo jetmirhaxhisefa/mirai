@@ -1,5 +1,6 @@
 import { codeHash } from '../proofs/hash.js';
 import { commitOf, fetchObjects, firstParentsWithParents, mergeBase, remoteRef } from '../store/git.js';
+import { BY_HAND } from '../status/derive.js';
 import { allTicketFacts } from '../store/journal.js';
 import { hostWords } from '../ship/words.js';
 
@@ -72,9 +73,17 @@ export function classifyTicket({ root, env, ticket, facts, codePaths, integratio
 // Every ticket with a merged or closed MR, classified, and the rate.
 export function m1({ root, env, events, codePaths, integration, host = null, tickets = null, words = hostWords(host?.name ?? null) }) {
   const facts = allTicketFacts(events);
+  // Unit 46: a ticket handed over to you and not taken back was finished by hand: no MIRAI work to
+  // rate, so it's named and left out of the rate.
+  const hands = new Map();
+  for (const e of events) if (e.type === 'ticket_handed_over' || e.type === 'ticket_handed_back') hands.set(e.ticket, e.type);
   const rows = [];
   for (const [ticket, f] of facts) {
     if (tickets && !tickets.includes(ticket)) continue;
+    if (f.mr === 'merged' && hands.get(ticket) === 'ticket_handed_over') {
+      rows.push({ ticket, class: 'unknown', why: BY_HAND, ...(f.url ? { mr: { number: f.number ?? null, url: f.url } } : {}) });
+      continue;
+    }
     const r = classifyTicket({ root, env, ticket, facts: f, codePaths, integration, host, words });
     if (r) rows.push(r);
   }

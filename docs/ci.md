@@ -60,3 +60,17 @@ other system it says "not supported yet", and never guesses.
 `src/os/`: `process.platform`, `darwin`, `Library/Application Support`, `sandbox-exec`, `/private/tmp` or
 `/Users/`. The checks from before 30a are listed there with their count. P01 empties the list, and
 the list only shrinks.
+
+## The rule CI must apply to a handed-over branch (unit 54, not built)
+
+Unit 46 (D-50) gives a ticket's branch to you with `mirai handover`. The `mirai-verify` check that
+unit 54 adds must judge it exactly as the pre-push hook does (`src/hooks/pre-push.js`,
+docs/pre-push.md), from the integration branch's keys only:
+
+- a branch whose `.mirai/records/<ticket>/handover.json` verifies where it sits (signed by a
+  person's key, committed right after its `at_sha`, adding only that file, unchanged since) passes
+  as a human branch: the commits up to the handover commit are checked as MIRAI's, the ones after
+  it get only the secret scan, and no proof is needed;
+- once `owner-commits.json` is there (`mirai handback`), the branch is MIRAI's again: the commits
+  it names need no trailer, every other commit does, and the review and gate proofs must match;
+- a handover or owner-commits record that doesn't verify is `bad-record`, and fails.

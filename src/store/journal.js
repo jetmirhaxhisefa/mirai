@@ -52,11 +52,15 @@ export const EVENT_TYPES = Object.freeze({
   // A merge into feature/<epic> names the epic, so `done` can be derived once the epic merges.
   // Unit 29a: the MR's final head and the commit the host merged it as (merge or squash), when
   // the host names them, so M1 can compare the code you merged with MIRAI's last push.
+  // Unit 46 (K-2): `by_hand`: a taken-over ticket's MR you merged yourself on the host, seen by
+  // `mirai inbox` or `mirai show` asking the host; still MIRAI's line (what the host said), never
+  // yours. The ticket derives `done`, "finished by hand, no MIRAI proofs".
   mr_merged: {
     privileged: true,
-    fields: { ticket: f.ticket, target: f.target, epic: f.ticket, head: f.sha, merge_sha: f.sha },
+    fields: { ticket: f.ticket, target: f.target, epic: f.ticket, head: f.sha, merge_sha: f.sha, by_hand: { type: 'boolean' } },
     required: ['ticket', 'target'],
     check(e, report) {
+      if (e.by_hand === false) report('by_hand', 'by_hand is true when given');
       if (e.target === 'epic' && e.epic === undefined) report('epic', 'a merge into an epic branch needs epic');
       if (e.target !== 'epic' && e.epic !== undefined) report('epic', 'epic is only for a merge into an epic branch');
     },
@@ -174,6 +178,9 @@ export const EVENT_TYPES = Object.freeze({
       if ((e.via === 'terminal') !== (e.by === 'human')) report('by', 'a resume from your terminal is yours, signed; one from your session is MIRAI\'s line');
     },
   },
+  // Unit 46 (What's logged, 5): plans you approved together from the inbox, one line per batch
+  // beside each plan's own signed approval.
+  inbox_batch: { privileged: true, human: true, fields: { plans: { type: 'array', items: f.ticket }, count: { type: 'integer', min: 1 } }, required: ['plans', 'count'], check(e, report) { if (e.plans.length !== e.count) report('count', 'the count is the number of plans'); } },
   // Your words on how the work with an agent went (unit 29a, Jet's decision 3): signed from your
   // terminal (`human`), or your session's line (`session`); never an agent's (not in LOG_TYPES).
   feedback: { privileged: true, human: true, session: true, fields: { ticket: f.ticket, text: { type: 'string', pattern: /^(?=[^]*\S)[^\n\r]{1,2000}$/, patternHint: 'one line, up to 2,000 characters' } }, required: ['ticket', 'text'] },
@@ -476,6 +483,169 @@ export const EVENT_TYPES = Object.freeze({
     required: ['item', 'path', 'content_hash', 'verdict'],
     check(e, report) {
       if (e.verdict === 'deprecated' && e.reason === undefined) report('reason', 'a deprecated ADR keeps your reason');
+    },
+  },
+  // Unit 46 (What's logged 1, 2 and 4): your ruling on a park, one per unpark, signed. `park_seq`
+  // is the parked status's seq, `move_seq` your signed move's (the proof a grant of rounds names).
+  // `suggestion` is MIRAI's, and `suggestion_taken` whether your choice and rounds were it. For a
+  // disputed, cap, repeat or bad-verdict park with a review finding still open (J-3), the dispute
+  // cause: `cause_proposed` (the script's pick from the findings' history), `dispute_cause` (what
+  // was kept), `cause_confirmed` (you saw it in your terminal; false from the flags), and per open
+  // finding its first round, whether its cited lines changed since round 1, your ruling, whether a
+  // test could have decided it and the document at fault. `missed_decision`: where a decision you
+  // were asked here belonged earlier (a document path, or "plan").
+  park_ruling: {
+    privileged: true,
+    human: true,
+    fields: {
+      ticket: f.ticket,
+      park_seq: { type: 'integer', min: 1 },
+      move_seq: { type: 'integer', min: 1 },
+      park_reason: f.park_reason,
+      choice: { type: 'enum', values: ['replan', 'retry', 'drop', 'accept'] },
+      rounds: { type: 'integer', min: 1, max: 10 },
+      note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+      suggestion: { type: 'enum', values: ['replan', 'retry', 'drop'] },
+      suggested_rounds: { type: 'integer', min: 1, max: 10 },
+      suggestion_taken: { type: 'boolean' },
+      dispute_cause: { type: 'enum', values: ['reviewer-wrong', 'valid-not-fixed', 'fix-broke-other', 'new-finding-untouched-code', 'spec-unclear', 'scope-or-style', 'other'] },
+      cause_proposed: { type: 'enum', values: ['reviewer-wrong', 'valid-not-fixed', 'fix-broke-other', 'new-finding-untouched-code', 'spec-unclear', 'scope-or-style', 'other'] },
+      cause_confirmed: { type: 'boolean' },
+      findings: {
+        type: 'array',
+        items: {
+          type: 'table',
+          fields: {
+            id: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
+            fingerprint: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a finding fingerprint' },
+            first_round: { type: 'integer', min: 1 },
+            lines_changed: { type: 'boolean' },
+            ruling: { type: 'enum', values: ['answered', 'reviewer-wrong', 'not-a-decision', 'left-open'] },
+            test_could_decide: { type: 'boolean' },
+            document_at_fault: { type: 'string', pattern: /^(?:none|(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,300})$/, patternHint: 'a document path and section, or none' },
+          },
+          required: ['id', 'fingerprint', 'first_round', 'ruling'],
+        },
+        uniqueBy: 'fingerprint',
+      },
+      missed_decision: { type: 'string', pattern: /^(?:plan|(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,300})$/, patternHint: 'a document path, or plan' },
+    },
+    required: ['ticket', 'park_seq', 'move_seq', 'park_reason', 'choice', 'suggestion', 'suggestion_taken'],
+    check(e, report) {
+      if (e.rounds !== undefined && !['retry', 'replan'].includes(e.choice)) report('rounds', 'rounds go with a retry or a re-plan only');
+      if ((e.dispute_cause !== undefined) !== (e.cause_proposed !== undefined)) report('dispute_cause', 'a dispute cause comes with the script\'s proposal');
+      if (e.dispute_cause !== undefined && !['disputed', 'cap', 'repeat', 'bad-verdict'].includes(e.park_reason)) report('dispute_cause', 'a dispute cause is for a disputed, cap, repeat or bad-verdict park only');
+      if (e.findings !== undefined && e.dispute_cause === undefined) report('findings', 'the open findings go with a dispute cause');
+    },
+  },
+  // Unit 46 (What's logged 3): a decision the park interview asked you (`park_question`, MIRAI's
+  // line) and your answer to it (`park_answer`, signed: your words become a finding the developer
+  // must apply). Keyed by the ticket and the park's seq; `question_id` the interview's Q-n.
+  // `rounds_used` the ticket's rounds when asked; `repeat_of` the seq of an earlier question on the
+  // same finding (its fingerprint), so repeated questions are counted.
+  park_question: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket,
+      park_seq: { type: 'integer', min: 1 },
+      question_id: { type: 'string', pattern: /^Q-[0-9]{1,4}$/, patternHint: 'Q-n' },
+      decision_type: { type: 'enum', values: ['scope', 'audience', 'money-legal', 'number', 'conflict', 'trade-off', 'other', 'invented'] },
+      source: { type: 'enum', values: ['dispute', 'finding', 'plan'] },
+      finding: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
+      fingerprint: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a finding fingerprint' },
+      rounds_used: { type: 'integer', min: 0 },
+      repeat_of: { type: 'integer', min: 1 },
+    },
+    required: ['ticket', 'park_seq', 'question_id', 'decision_type', 'source', 'fingerprint', 'rounds_used'],
+  },
+  park_answer: {
+    privileged: true,
+    human: true,
+    fields: {
+      ticket: f.ticket,
+      park_seq: { type: 'integer', min: 1 },
+      question_id: { type: 'string', pattern: /^Q-[0-9]{1,4}$/, patternHint: 'Q-n' },
+      answer_type: { type: 'enum', values: ['answered', 'reviewer-wrong', 'not-a-decision', 'left-open'] },
+      fingerprint: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a finding fingerprint' },
+      text: { type: 'string', pattern: /^(?=[^]*\S)[^\n\r]{1,1000}$/, patternHint: 'one line' },
+    },
+    required: ['ticket', 'park_seq', 'question_id', 'answer_type', 'fingerprint'],
+    check(e, report) {
+      if ((e.answer_type === 'answered') !== (e.text !== undefined)) report('text', 'your words go with an answer, and only there');
+    },
+  },
+  // Unit 46 (Scope 4; What's logged 5): you sent a built ticket's MR back, signed. `status_seq`: your
+  // signed built → in-progress move (the proof of its one granted round); `round`: the send-back's
+  // number for this ticket; `findings`: every finding's id; `host_comments`: the host comments you
+  // ticked, by their id and author and the finding each became (their text is the commenter's,
+  // kept in the store's record, never in your signed line); `reviewer`: the reviewer's findings you
+  // agreed with, sent back (unit 48).
+  ticket_sent_back: {
+    privileged: true,
+    human: true,
+    fields: {
+      ticket: f.ticket,
+      status_seq: { type: 'integer', min: 1 },
+      round: { type: 'integer', min: 1 },
+      findings: { type: 'array', items: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' } },
+      host_comments: {
+        type: 'array',
+        items: {
+          type: 'table',
+          fields: {
+            id: { type: 'string', pattern: /^(?:rc|ic|note)-[0-9]{1,20}$/, patternHint: 'a host comment id' },
+            author: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9_.[\]-]{0,99}$/, patternHint: 'a host login' },
+            finding: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
+          },
+          required: ['id', 'author', 'finding'],
+        },
+        uniqueBy: 'id',
+      },
+      reviewer: { type: 'array', items: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' } },
+    },
+    required: ['ticket', 'status_seq', 'round', 'findings'],
+    check(e, report) {
+      if (!e.findings?.length) report('findings', 'a send-back names at least one finding');
+      for (const c of e.host_comments ?? []) if (!e.findings?.includes(c.finding)) report('host_comments', 'each ticked comment names the finding it became');
+      for (const id of e.reviewer ?? []) if (!e.findings?.includes(id)) report('reviewer', 'each reviewer finding is one of the findings');
+    },
+  },
+  // Unit 46 (What's logged, 5): `mirai handover` gave you the branch: the ticket, its branch, the
+  // commit MIRAI's rules stop at (`at_sha`), the handover commit, and the hash of the signed
+  // handover.json. `ticket_handed_back`: `mirai handback`: the mode, your range (`handover_sha..
+  // head_sha`, `commits` of them), the owner-commits record's commit and hash, the ACs you ticked
+  // (`--kai`) and your note, and (K-1) the protected paths your commits change that you signed as
+  // yours by name (`accepted_protected`, `--accept-protected`; never there otherwise). Both
+  // signed: they are your moves.
+  ticket_handed_over: {
+    privileged: true,
+    human: true,
+    fields: { ticket: f.ticket, branch: f.branch, at_sha: f.sha, handover_sha: f.sha, record_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' }, from_state: { type: 'enum', values: ['in-progress', 'in-review', 'blocked', 'built'] } },
+    required: ['ticket', 'branch', 'at_sha', 'handover_sha', 'record_hash'],
+  },
+  ticket_handed_back: {
+    privileged: true,
+    human: true,
+    fields: {
+      ticket: f.ticket,
+      branch: f.branch,
+      mode: { type: 'enum', values: ['kai', 'rex-only'] },
+      handover_sha: f.sha,
+      head_sha: f.sha,
+      record_sha: f.sha,
+      commits: { type: 'integer', min: 0 },
+      acs: { type: 'array', items: { type: 'string', pattern: /^AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\.[0-9]+$/, patternHint: 'an AC id' } },
+      note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+      accepted_protected: { type: 'array', items: { type: 'string', pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,512}$/, patternHint: 'a path in the repo' } },
+      record_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
+    },
+    required: ['ticket', 'branch', 'mode', 'handover_sha', 'head_sha', 'record_sha', 'commits', 'acs', 'record_hash'],
+    check(e, report) {
+      if (e.mode === 'rex-only' && e.acs?.length) report('acs', 'ticked ACs go with --kai only');
+      if (e.accepted_protected !== undefined) {
+        if (!e.accepted_protected.length || e.accepted_protected.length > 100) report('accepted_protected', '1 to 100 paths, when given');
+        if (new Set(e.accepted_protected).size !== e.accepted_protected.length) report('accepted_protected', 'each path once');
+      }
     },
   },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },

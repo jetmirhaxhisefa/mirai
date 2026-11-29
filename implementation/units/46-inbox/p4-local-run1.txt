@@ -1,0 +1,25 @@
+  | ticket: PMT-31 (in-review)
+  | branch: feature/PMT-31-renaming-a-team-hides-its-members
+  | MIRAI's rules stop at: d7b67f7a63d5
+  | then: a signed handover record committed on feature/PMT-31-renaming-a-team-hides-its-members and pushed; the branch leaves MIRAI's registry; PMT-31 is taken-over, out of MIRAI's queue.
+  |   your commits after it need no trailer (only the secret scan). Merge it on the host when it's done, or take it back: mirai handback PMT-31 --kai | --rex-only
+  | note (one line, optional): type PMT-31 to confirm: handed over: PMT-31 is taken-over (signed with k-9ffebfb2589df0b3, seq 18); feature/PMT-31-renaming-a-team-hides-its-members is yours beyond d7b67f7a63d5
+  | not pushed: the repo has no origin remote; push it yourself: git push origin feature/PMT-31-renaming-a-team-hides-its-members
+PASS  p4: mirai handover exits OK (no host: not pushed); taken-over
+  | ticket: PMT-31 (taken-over since 2026-11-29)
+  | branch: feature/PMT-31-renaming-a-team-hides-its-members
+  | your commits since the handover (1):
+  |   38b9aa123f35 finish by hand
+  | note (one line, optional): the gate on your commits: the secret scan, protected paths, the tests against the baseline …
+  |   unit: pass
+  |   feature: pass
+  | then: your 1 commit(s) signed as yours; PMT-31 is in-review, for Rex (mirai-reviewer) (mirai review PMT-31)
+  | type PMT-31 to confirm: taken back: PMT-31 is in-review (signed with k-9ffebfb2589df0b3, seq 21); your range 31179bd9c211..38b9aa123f35 is signed in 988a4a0d76b2
+  | next: mirai review PMT-31
+PASS  p4: mirai handback --rex-only exits OK; in-review
+PASS  p4: ticket_handed_back: rex-only, your 1 commit, signed
+PASS  p4: the proofs are for older code now (stale)
+PASS  p4: Rex reviews your commits: pass
+PASS  p4: in-review → proofs recorded; gate check passes at the head
+(p4)
+p4: PASS

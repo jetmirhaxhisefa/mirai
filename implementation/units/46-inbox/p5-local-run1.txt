@@ -1,0 +1,37 @@
+PASS  p5: PMT-32 approved
+PASS  p5: PMT-33 approved
+PASS  p5: PMT-31's plan waits at the gate (stand-in planner)
+PASS  p5: PMT-32's plan waits at the gate (stand-in planner)
+PASS  p5: PMT-33's plan waits at the gate (stand-in planner)
+  | needs a decision (3):
+  |    1. plan          PMT-31: its plan waits for your approval
+  |       mirai approve PMT-31 --plan
+  |    2. plan          PMT-32: its plan waits for your approval
+  |       mirai approve PMT-32 --plan
+  |    3. plan          PMT-33: its plan waits for your approval
+  |       mirai approve PMT-33 --plan
+  | 
+  | FYI (0):
+  |   nothing
+  | 
+  | plans ready to approve together (3): each passes its lint and follows its technical note
+  |   1. PMT-31: 0 declared changes; why you: the gate
+  |      read it: mirai show PMT-31
+  |   2. PMT-32: 0 declared changes; why you: the gate
+  |      read it: mirai show PMT-32
+  |   3. PMT-33: 0 declared changes; why you: the gate
+  |      read it: mirai show PMT-33
+  | approve them all? [y = all / numbers to leave out, e.g. "2 3" / n = none] type 3 to approve all 3: approved: PMT-31's plan (signed with k-33d1eb6efa063f49, seq 19)
+  | approved: PMT-32's plan (signed with k-33d1eb6efa063f49, seq 20)
+  | approved: PMT-33's plan (signed with k-33d1eb6efa063f49, seq 21)
+  | 
+  | nothing left
+PASS  p5: mirai inbox exits OK
+PASS  p5: the three plans offered together
+PASS  p5: all three plans approved
+PASS  p5: three signed plan approvals, one per plan
+PASS  p5: one inbox_batch, signed, naming the three
+PASS  p5: one key, one signer: the three approvals signed with the same key as the batch
+PASS  p5: the inbox has no plan left
+(p5)
+p5: PASS

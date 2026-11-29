@@ -20,7 +20,8 @@ import { branchKeys } from '../sign/keys.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir, readPrivateFile } from '../store/files.js';
 import { commitOf, lsTree, symbolicBranch } from '../store/git.js';
-import { withSeq } from '../store/journal.js';
+import { readJournal, withSeq } from '../store/journal.js';
+import { ownerWorkInputs } from '../handover/inputs.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { runTest } from '../tests/run.js';
@@ -84,10 +85,12 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000) };
 }
 
-export function buildPrompt({ ticket, branch }) {
+export function buildPrompt({ ticket, branch, ownerWork = false }) {
   return [
     `Your step: build. The ticket: ${ticket}. You're on its branch, ${branch}.`,
     'The input folder holds plan.md (the plan the human approved: your only source of truth), ticket.md and index.json.',
+    // Unit 46 (Decision 7): the owner did part of it by hand.
+    ...(ownerWork ? ['owner-work.md lists the acceptance criteria the human owner already finished by hand, with their commits: build only what the plan still needs, and leave the owner\'s work as it is.'] : []),
     'Follow the plan\'s tasks and test list. Write tests the way this project already does. Change nothing the plan doesn\'t name, add no dependency it doesn\'t declare, and never commit.',
     'Before you hand over, run the tests with mcp__mirai__run_tests and the named checks with mcp__mirai__run_check, and fix what fails.',
     'Hand over with your structured output: status done, or blocked with the reason when you can\'t go on without guessing.',
@@ -404,7 +407,10 @@ export function preflight({ cwd, env, store, ticket, unattended, state = 'in-pro
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const registry = trustedRegistry(trust);
-  const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, plan: approved.text, limits, adrContext: state === 'in-review' });
+  // Unit 46 (Decision 7): after `mirai handback`, what you did by hand (the ACs you ticked, your
+  // commits, your note) goes in as owner-work.md, for the developer and the reviewer.
+  const owner = ownerWorkInputs(readJournal(store, { keys }).events, ticket);
+  const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, plan: approved.text, limits, adrContext: state === 'in-review', extra: owner });
   const record = ticketRecord(store, ticket, keys);
   if (!record.approved || record.approved.content_hash !== contentHash(given.ticket.bytes)) throw fail(`${ticket} on the integration branch isn't the file you approved`, 'ticket-changed', EXIT.BLOCKED, `read it and approve it as merged: mirai approve ${ticket} --file ${given.ticket.path}`);
   let fm = {};
@@ -546,7 +552,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       }
       const k = await kai({
         token: red ? nextToken() : launchToken,
-        prompt: red ? greenPrompt({ ticket }) : buildPrompt({ ticket, branch }),
+        prompt: red ? greenPrompt({ ticket }) : buildPrompt({ ticket, branch, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md') }),
         schema: HANDOVER_SCHEMA, inputs: given.inputs, step: 'build', stage: null,
         what: red ? 'green: the code, from the approved plan' : 'build from the approved plan',
       });

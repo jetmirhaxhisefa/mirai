@@ -283,3 +283,13 @@ When a feature creates a critical journey, Tess writes it under the epic's "New 
 journeys", in `journeys.md`'s own form, and lists it under "Decisions for you" with the ticket that
 builds it. Approving the set adds it to `.mirai/context/journeys.md` and approves `journeys.md` as
 it then is, in the same step: a second signed line. Commit it with the set.
+
+## Finishing a ticket by hand: `taken-over`
+
+Unit 46 (J-1). `mirai handover <KEY>` gives you a ticket's branch from `in-progress`, `in-review`,
+`blocked` or `built`; the ticket moves to **`taken-over`** (signed), out of MIRAI's queue. While its
+MR is open, `taken-over` stands. Merged on the host, it shows `done`, "finished by hand, no MIRAI
+proofs", once `mirai inbox` or `mirai show <KEY>` has asked the host and seen the merge
+(`mirai status` stays offline). `mirai handback <KEY> --kai` moves it back to `in-progress` (the developer does the rest),
+`--rex-only` to `in-review` (the reviewer only); you can also drop it (`mirai drop`). How both
+work, and what the push check does meanwhile: [handover.md](handover.md).

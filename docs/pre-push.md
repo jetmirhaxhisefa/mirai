@@ -41,6 +41,17 @@ committer, it changes `.mirai/records/`, or the branch is registered), also:
   `stale` (the code changed since the proofs) or `bad-record` (something else in the records
   folder). Mint them with `mirai gate record <ticket>` after Rex's review.
 
+**A handed-over branch** (`mirai handover`, docs/handover.md): its signed
+`.mirai/records/<ticket>/handover.json`, on the commit MIRAI made it on (right after `at_sha`),
+stops MIRAI's rules beyond `at_sha`. The commits up to the handover commit are still checked as
+MIRAI's (no merge commit, the trailer, the branch record); yours after it get only the secret scan,
+and no proof is needed. A handover record that doesn't verify (edited, signed by another key,
+copied to another branch, or moved to another commit, as a rebase does) is `bad-record`.
+
+**Taken back** (`mirai handback`): the branch is MIRAI's again. The commits named in the signed
+`owner-commits.json` (your range since the handover) need no trailer; every other commit does,
+including yours after the record. The proofs apply as on any MIRAI branch.
+
 A branch counts as MIRAI's only by its own commits since it left the integration branch: a
 branch of yours built on top of merged MIRAI work is yours. Pushing the integration branch itself,
 or a tag, gets only the secret scan: your merge is the gate there.
@@ -71,9 +82,9 @@ Each ref gets one line, `pass` or `blocked (<code>)`, with the reason and what t
 | `too-large-to-scan` | more than 64 MB of changes in one push | push fewer commits at a time |
 | `hooks-changed` | the hooks folder or `core.hooksPath` isn't as MIRAI wrote it | `mirai init --refresh` |
 | `registry` | the branch looks like MIRAI's, and the branch registry is missing | `mirai doctor` |
-| `merge-commit`, `trailer-mix`, `no-branch-record` | a MIRAI branch has commits MIRAI didn't make | take it over by hand (unit 46) or start again |
+| `merge-commit`, `trailer-mix`, `no-branch-record` | a MIRAI branch has commits MIRAI didn't make | to finish it by hand: `mirai handover <ticket>` first (docs/handover.md); or start again |
 | `no-proof`, `stale` | no review and gate proofs for this exact code | `mirai review <ticket>`, then `mirai gate record <ticket>` |
-| `bad-record` | a file in `.mirai/records/<ticket>/` that isn't a valid MIRAI record | look at it; only MIRAI's signed records belong there |
+| `bad-record` | a file in `.mirai/records/<ticket>/` that isn't a valid MIRAI record, or a handover record that doesn't verify where it sits | look at it; only MIRAI's signed records belong there, on the commit MIRAI made them |
 
 When the check **can't run at all** (MIRAI moved, Node is gone, the store is missing, the
 integration branch has no MIRAI copy), the push is refused too, and the message says why.

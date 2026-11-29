@@ -27,6 +27,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 - [agents.md](agents.md): agents, roles, the plan and build steps, fix rounds, MIRAI's commits and `/mirai` in your session.
 - [model-tiers.md](model-tiers.md): which model runs each step, and how to change it.
 - [loop-rules.md](loop-rules.md): rounds, findings, budgets, your usage caps and parking.
+- [unpark.md](unpark.md): `mirai unpark`, settling a parked ticket: the park interview, then re-plan, retry or drop, and what it logs.
 - [tdd.md](tdd.md): how MIRAI proves a test was written first.
 - [trace.md](trace.md): `mirai trace`, the chain from a business requirement to a passing test named with its AC, at the set's approval and at ship time.
 
@@ -41,7 +42,9 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 - [pre-push.md](pre-push.md): the check git runs before every push.
 - [pre-commit.md](pre-commit.md): the check git runs before every commit: a hand-written status, a changed record, an approval a commit makes stale.
 - [ship.md](ship.md): `mirai ship`, which pushes the branch and opens the merge request.
-- [review-mr.md](review-mr.md): `mirai review-mr` and `mirai merge`.
+- [inbox.md](inbox.md): `mirai inbox`, what waits on you.
+- [review-mr.md](review-mr.md): `mirai review-mr`, `mirai merge` and `mirai send-back`.
+- [handover.md](handover.md): `mirai handover` and `mirai handback`: finishing a ticket by hand, and giving it back.
 - [report.md](report.md): `mirai report`, the M1 acceptance rate and `mirai feedback`.
 
 ## Safety and trust

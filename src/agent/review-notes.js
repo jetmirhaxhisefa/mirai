@@ -16,6 +16,9 @@ export function reviewNotes(events, ticket) {
       notes.push({ at: e.ts ?? null, kind: 'plan rejected', text: e.reason.trim() });
     } else if (e.type === 'status_written' && sameKey(e.ticket, ticket) && typeof e.note === 'string' && e.note.trim()) {
       notes.push({ at: e.ts ?? null, kind: `unparked to ${e.state}`, text: e.note.trim() });
+    } else if (e.type === 'park_answer' && sameKey(e.ticket, ticket) && e.answer_type === 'answered' && typeof e.text === 'string' && e.text.trim()) {
+      // Unit 46: your answer at a park interview, so a re-plan reads it too.
+      notes.push({ at: e.ts ?? null, kind: `your answer at the park, ${e.question_id}`, text: e.text.trim() });
     }
   }
   return notes.slice(-MAX_NOTES);

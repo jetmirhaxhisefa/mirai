@@ -147,9 +147,24 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     const planLaunches = launches.filter((x) => x.item === ticket && x.step === 'plan').length;
     const parkCounts = new Map();
     for (const e of events) if (e.type === 'status_written' && e.ticket === ticket && e.state === 'blocked' && typeof e.park_reason === 'string') parkCounts.set(e.park_reason, (parkCounts.get(e.park_reason) ?? 0) + 1);
+    // Unit 46 (What's logged 6): your park rulings by choice, their dispute causes, and the park
+    // interview's decision questions by type and your answer.
+    const tally = (list, keyOf) => {
+      const m = new Map();
+      for (const x of list) m.set(keyOf(x), (m.get(keyOf(x)) ?? 0) + 1);
+      return [...m];
+    };
+    const rulings = events.filter((e) => e.type === 'park_ruling' && e.ticket === ticket);
+    const answers = new Map(events.filter((e) => e.type === 'park_answer' && e.ticket === ticket).map((e) => [`${e.park_seq}:${e.question_id}`, e.answer_type]));
+    const questions = events.filter((e) => e.type === 'park_question' && e.ticket === ticket).map((e) => ({ decision_type: e.decision_type, answer_type: answers.get(`${e.park_seq}:${e.question_id}`) ?? 'unanswered', repeat: e.repeat_of !== undefined }));
+    const parkData = {
+      ...(rulings.length ? { rulings: tally(rulings, (e) => e.choice).map(([choice, n]) => ({ choice, count: Math.min(100, n) })) } : {}),
+      ...(rulings.some((e) => e.dispute_cause) ? { dispute_causes: tally(rulings.filter((e) => e.dispute_cause), (e) => e.dispute_cause).map(([cause, n]) => ({ cause, count: Math.min(100, n) })) } : {}),
+      ...(questions.length ? { questions: tally(questions, (q) => `${q.decision_type}\0${q.answer_type}`).slice(0, 40).map(([k, n]) => ({ decision_type: k.split('\0')[0], answer_type: k.split('\0')[1], count: Math.min(100, n) })), repeated_questions: Math.min(100, questions.filter((q) => q.repeat).length) } : {}),
+    };
     tickets.push({
       ticket, title, state: page?.state ?? 'unknown', ...(page?.risk ? { risk: page.risk } : {}),
-      plan_launches: Math.min(1000, planLaunches), parks: [...parkCounts].map(([reason, count]) => ({ reason: reason.slice(0, 64), count: Math.min(100, count) })),
+      plan_launches: Math.min(1000, planLaunches), parks: [...parkCounts].map(([reason, count]) => ({ reason: reason.slice(0, 64), count: Math.min(100, count) })), ...parkData,
       rounds: { used: page?.rounds.used ?? 0, of: page?.rounds.of ?? 0, replans: page?.rounds.replans ?? 0, replans_of: page?.rounds.replans_of ?? 1 },
       steps: steps.map(({ seq: _seq, ...s }) => s), ...(mr ? { mr } : {}), feedback, ...(tdd ? { tdd } : {}),
     });

@@ -1,0 +1,16 @@
+p2: opened https://gitlab.com/jettmir.h/mirai-sample-app/-/merge_requests/6 (feature/PMT-31-renaming-a-team-hides-its-members → mirai-probe/base-727a8c)
+PASS  p2: a comment posted on the MR on the host
+PASS  p2: openComments lists it: its id, author and text
+p2: sent back, round 1; the run: finished [{"step":"fix","outcome":"handed-over","why":null},{"step":"review","outcome":"pass","why":null},{"step":"proofs","outcome":"recorded","why":null},{"step":"ship","outcome":"updated","why":null}]
+PASS  p2: Kai fixed, Rex passed, the proofs, the MR updated
+PASS  p2: Kai's input held both findings (yours, and the host's marked as theirs)
+PASS  p2: a new head, MIRAI's
+PASS  p2: the MR's head on the host (gitlab) moved to MIRAI's new head
+PASS  p2: the MR is still open
+p2: ticket_sent_back {"schema_version":6,"seq":20,"ts":"2026-11-29T02:32:30.618Z","type":"ticket_sent_back","by":"human","ticket":"PMT-31","status_seq":19,"round":1,"findings":["Y-1","H-1"],"host_comments":[{"id":"note-4348135266","author":"jettmir.h","finding":"H-1"}],"signature":true}
+PASS  p2: ticket_sent_back signed, with the comment's id and author
+PASS  p2: never the comment's text in your signed line
+PASS  p2: the ticket is built again, the MR open
+clean-up: the probe MR closed and its branches deleted on the host
+(p2 (gitlab))
+p2: PASS

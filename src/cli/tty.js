@@ -67,7 +67,10 @@ function fromSession(io, command) {
 // Asks questions one line at a time on io.stdin. Answers are trimmed; control, invisible and
 // bidi characters are refused, so an answer can't carry an escape sequence or hidden text into
 // the journal; a line longer than 2000 characters is refused.
+// Unit 46: a command the inbox opens shares the inbox's prompter (`io.prompter`): two line
+// readers on one input would each buffer lines the other needs. Its close is the inbox's to make.
 export function createPrompter(io) {
+  if (io.prompter) return { ask: io.prompter.ask, askHidden: io.prompter.askHidden, close() {} };
   const rl = createInterface({ input: io.stdin, crlfDelay: Infinity, terminal: false });
   const lines = rl[Symbol.asyncIterator]();
   return {

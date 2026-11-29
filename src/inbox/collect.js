@@ -1,0 +1,150 @@
+import { lstatSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import { BASELINE_FOLDER, readBaseline } from '../baseline/store.js';
+import { StatusError, StoreError } from '../cli/errors.js';
+import { planApproval, readPlan } from '../agent/plan.js';
+import { seeHandMerges } from '../handover/host-merge.js';
+import { waitingInvestigations } from '../investigate/summary.js';
+import { waitingLine } from '../nora/state.js';
+import { redTeamStatus } from '../redteam/run.js';
+import { branchKeys } from '../sign/keys.js';
+import { wordsFor } from '../ship/words.js';
+import { BY_HAND, deriveTicketState } from '../status/derive.js';
+import { plain } from '../status/text.js';
+import { docsStoreFor } from '../store/connectors/index.js';
+import { documentRows } from '../store/connectors/state.js';
+import { readApprovedFile } from '../cli/human-move.js';
+import { remotes } from '../store/git.js';
+import { openStore } from '../store/home.js';
+import { allTicketFacts, readJournal, ticketsInJournal } from '../store/journal.js';
+import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../store/tickets.js';
+
+// What waits on you (unit 46, Scope 7; Jet's decision 8 "B"): everything, from the store, the
+// journal and the docs folder, with no model. Two lists:
+// - `needs`: what needs a decision of yours, each with the command that opens it (`argv`, as
+//   `mirai <argv>` runs it): a parked ticket, a plan at the gate, a built MR, a document waiting
+//   for your approval or for answers to its open questions, an investigation's finding, a red-team
+//   result that isn't green (it blocks every build);
+// - `fyi`: what you should know: template gaps the agents logged, the known baseline failures,
+//   the agents' and your sessions' notes (shown as theirs, never yours).
+// Every text read from a file or the journal is shown, not acted on (`plain`). Cleanup due comes
+// with `mirai clean` (unit 69).
+// K-2 (Jet 2026-11-29): before anything, the host is asked about each taken-over ticket's MR: one
+// you merged there by hand is recorded (`mr_merged`, `by_hand`) and shows `done`; a host that
+// can't be asked is an FYI note, never a failure. `hostOf` (tests): a stand-in host.
+const FYI_MAX = 20;
+const TICKET_DOC_TYPES = new Set(['story', 'bug', 'task', 'investigation', 'spike', 'technical']);
+
+export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf = null }) {
+  const store = openStore({ cwd, env });
+  const seen = seeHandMerges({ cwd, env, store, hostOf });
+  const { events } = readJournal(store);
+  const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+  const words = wordsFor({ remoteUrl: remotes(store.checkout, store.gitEnv).get('origin') ?? null });
+  const facts = allTicketFacts(events);
+  const known = [...new Set([...ticketsInStore(store), ...ticketsInJournal(events)])].sort();
+  const rows = [];
+  for (const ticket of known) {
+    const status = readTicketStatus(store, ticket)?.status ?? null;
+    try {
+      if (status) checkStatusAgainstJournal(status, events);
+      const { state } = deriveTicketState(status, facts.get(ticket) ?? { mr: 'none' }, words);
+      rows.push({ ticket, state, park_reason: status?.park_reason ?? null, note: status?.note ?? null });
+    } catch (err) {
+      if (!(err instanceof StatusError) && !(err instanceof StoreError)) throw err;
+      rows.push({ ticket, state: 'unreadable', error: plain(err.message).slice(0, 200) });
+    }
+  }
+
+  const needs = [];
+  for (const r of rows) {
+    if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket] });
+    else if (r.state === 'built') needs.push({ kind: 'mr', item: r.ticket, text: `its ${words.short} is built and waits for your review`, argv: ['review-mr', r.ticket] });
+    else if (r.state === 'in-progress' && readPlan(store, r.ticket) !== null && !planApproval(store, r.ticket, keys).ok) needs.push({ kind: 'plan', item: r.ticket, text: 'its plan waits for your approval', argv: ['approve', r.ticket, '--plan'] });
+    else if (r.state === 'unreadable') needs.push({ kind: 'broken', item: r.ticket, text: `its status can't be read: ${r.error}`, argv: ['doctor'] });
+  }
+  for (const w of waitingInvestigations(rows, events)) needs.push({ kind: 'investigation', item: w.ticket, text: w.answer ? `its finding: ${plain(w.answer)}` : 'its finding waits for your choice', argv: ['investigate', w.ticket, '--decide'] });
+  needs.push(...documentsWaiting({ cwd, env, store }));
+  let red;
+  try {
+    red = await redTeam({ cwd, env });
+  } catch (err) {
+    red = { state: 'unknown', why: plain(err.message ?? String(err)).slice(0, 200) };
+  }
+  if (red?.state !== 'green') needs.push({ kind: 'redteam', item: 'red team', text: `${plain(red?.state ?? 'unknown')}${red?.why ? `: ${plain(red.why)}` : ''}; agents can't start until it's green`, argv: ['redteam', 'status'] });
+
+  const fyi = [];
+  for (const t of seen.recorded) fyi.push({ kind: 'merged-by-hand', item: t, text: `merged on the host by hand: done, ${BY_HAND}`, by: 'MIRAI' });
+  for (const n of seen.notes) fyi.push({ kind: 'host', item: n.ticket, text: n.text, by: 'MIRAI' });
+  for (const e of events.filter((x) => x.type === 'template_gap').slice(-FYI_MAX)) fyi.push({ kind: 'template-gap', item: plain(e.template), text: `${plain(e.section)}: ${plain(e.message)}`, by: byOf(e) });
+  fyi.push(...knownFailures(store, keys));
+  for (const e of events.filter((x) => x.type === 'note' && (x.by === 'agent' || x.by === 'session')).slice(-FYI_MAX)) fyi.push({ kind: 'note', item: plain(e.ticket ?? e.item ?? '—'), text: plain(e.message), by: byOf(e) });
+  return { needs, fyi, tickets: rows };
+}
+
+// Whose line it is (15a, 15b): an agent's, with its launch, or your session's, never yours.
+function byOf(e) {
+  if (e.by === 'agent') return `an agent${e.launch_id ? ` (launch ${plain(e.launch_id)})` : ''}`;
+  if (e.by === 'session') return `your session${e.registration ? ` (${plain(e.registration)})` : ''}`;
+  return 'MIRAI';
+}
+
+// Documents waiting on you: not approved as they are, or an interview paused on open questions
+// (44: a document's park is an interview). Every folder under the docs root is an initiative.
+function documentsWaiting({ cwd, env, store }) {
+  const out = [];
+  let conn;
+  try {
+    ({ conn } = docsStoreFor({ cwd, env, store }));
+  } catch {
+    return out;
+  }
+  const root = dirname(conn.dir('x'));
+  let names = [];
+  try {
+    names = readdirSync(root).filter((n) => !n.startsWith('.') && lstatSync(join(root, n)).isDirectory()).sort();
+  } catch {
+    names = [];
+  }
+  // Ticket files have their own approval (and their own lines above, from the ticket's state);
+  // `tickets/` holds the lone ones.
+  for (const initiative of names.filter((n) => n !== 'tickets')) {
+    for (const d of documentRows({ store, conn, initiative })) {
+      if (TICKET_DOC_TYPES.has(d.type)) continue;
+      if (d.type === 'interview') {
+        try {
+          const w = waitingLine(readApprovedFile(conn.base, conn.base, d.rel).bytes.toString('utf8'));
+          if (w) out.push({ kind: 'document', item: d.rel, text: plain(w), argv: ['show', initiative] });
+        } catch {
+          // unreadable: mirai show says why
+        }
+      } else if (d.type && d.state !== 'approved' && d.state !== 'unreadable') {
+        out.push({ kind: 'document', item: d.rel, text: `${plain(d.type)}${d.id ? ` ${plain(d.id)}` : ''}: ${d.state}`, argv: ['approve', '--file', d.rel] });
+      }
+    }
+  }
+  return out;
+}
+
+// The newest signed baseline's known failures (17b): what the tests already fail on main.
+function knownFailures(store, keys) {
+  let newest = null;
+  let dir = [];
+  try {
+    dir = readdirSync(join(store.dir, BASELINE_FOLDER)).filter((f) => /^[0-9a-f]{40,64}\.json$/.test(f)).map((f) => f.slice(0, -5));
+  } catch {
+    dir = [];
+  }
+  for (const sha of dir) {
+    try {
+      const b = readBaseline(store, sha, { keys });
+      if (b && (!newest || b.created_at > newest.created_at)) newest = b;
+    } catch {
+      // one that doesn't verify is never used
+    }
+  }
+  const out = [];
+  for (const [level, v] of Object.entries(newest?.levels ?? {})) for (const k of v.known_failures ?? []) out.push({ kind: 'known-failure', item: plain(level), text: `${plain(String(k.id))} (${plain(String(k.state))})`, by: 'MIRAI' });
+  return out.slice(0, FYI_MAX);
+}

@@ -4,6 +4,7 @@ import { committedKeys } from '../sign/keys.js';
 import { readToken } from '../sign/token.js';
 import { TICKET_ID } from '../status/ticket-file.js';
 import { pushScope } from '../store/branches.js';
+import { handoverState } from '../store/handover-record.js';
 import { changedNames, commitOf, hasTrackingRefs, isAncestor, mergeBase, rangeCommits } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { protectionRules } from '../trust/protected.js';
@@ -27,6 +28,12 @@ import { scanPush } from './secrets.js';
 //   carries the same ticket's trailer (`trailer-mix`), the ticket's branch record is there
 //   (`no-branch-record`), and `gate check`'s proofs for the pushed commit (`no-proof`, `stale`,
 //   `bad-record`).
+// - a handed-over branch (unit 46; D-50): its signed handover.json, where it sits, stops MIRAI's
+//   rules beyond `at_sha`: the commits up to the handover commit are still checked as MIRAI's (no
+//   merge, the trailer, the branch record), yours after it get only the secret scan, and no proof is
+//   needed. A handover record that doesn't verify (forged, edited, moved) is `bad-record`. Once you
+//   took it back (owner-commits.json), the branch is MIRAI's again: your signed range needs no
+//   trailer, every other commit does, and the proofs apply as on any MIRAI branch.
 // Returns { ok, base, refs: [{ ref, remoteRef, sha, scope, outcome, why, hint, findings? }] }.
 
 const ZERO = /^0+$/;
@@ -143,7 +150,12 @@ export function prePushCheck({ cwd, env, remote, updates, checkHooks = true }) {
     const miraiCommitter = commits.some((c) => c.committerEmail === committerEmail);
     const touched = base ? (changedNames(root, base, u.localSha, genv) ?? []) : [];
     const hasBranchRecord = touched.some((p) => p.startsWith('.mirai/records/'));
-    const scope = pushScope(store, { branch, hasTrailer, hasBranchRecord, miraiCommitter, isAncestor: (sha) => isAncestor(root, sha, u.localSha, genv) });
+    // Unit 46: the handover records of the one ticket the trailers name, checked where they sit.
+    const named = new Set(commits.flatMap((c) => trailerValues(c.message, trailer)));
+    const only = named.size === 1 ? [...named][0] : null;
+    const hand = only && TICKET_ID.test(only) ? handoverState({ root, env: genv, ticket: only, head: u.localSha, keys, repoId: store.repoId, branch }) : { handover: null, owner: null };
+    const handedOver = hand.handover?.ok && hand.owner === null ? hand.handover.record.at_sha : null;
+    const scope = pushScope(store, { branch, hasTrailer, hasBranchRecord, miraiCommitter, handedOver, isAncestor: (sha) => isAncestor(root, sha, u.localSha, genv) });
     r.scope = scope.scope;
     if (scope.scope === 'untouched') {
       done('pass', 'a human branch: only the secret scan applies');
@@ -153,17 +165,36 @@ export function prePushCheck({ cwd, env, remote, updates, checkHooks = true }) {
       done('registry', scope.error.message, scope.error.hint);
       continue;
     }
+    const badHand = [hand.handover, hand.owner].find((x) => x && !x.ok);
+    if (badHand) {
+      done('bad-record', `${only}: a handover record that isn't valid (${badHand.reason})`, `look at .mirai/records/${only}/: only MIRAI's signed records belong there, on the commit MIRAI made them`, { ticket: only });
+      continue;
+    }
+    if (scope.scope === 'handed-over') {
+      // MIRAI's part, up to the handover commit, is checked as any MIRAI branch's; yours after it isn't.
+      const ours = rangeCommits(root, base ? `${base}..${hand.handover.sha}` : hand.handover.sha, genv, { max: MAX_COMMITS + 1 }) ?? [];
+      const mixed = ours.find((c) => c.parents.length > 1 || trailerValues(c.message, trailer).join() !== only);
+      const record = base ? (changedNames(root, base, hand.handover.sha, genv) ?? []) : [];
+      if (mixed || !record.includes(`.mirai/records/${only}/branch.json`)) {
+        done('trailer-mix', `${only}: the commits up to the handover (${hand.handover.sha.slice(0, 12)}) aren't all MIRAI's${mixed ? ` (such as ${mixed.sha.slice(0, 12)})` : ', or its branch record is missing'}`, 'a handover covers what MIRAI committed before it; push the branch as mirai handover left it, with your commits on top');
+        continue;
+      }
+      done('pass', `${only}: handed over to you at ${hand.handover.record.at_sha.slice(0, 12)}: beyond it only the secret scan applies`, undefined, { ticket: only, handedOver: hand.handover.record.at_sha });
+      continue;
+    }
     const why = scope.reasons.join('; ');
     const merge = commits.find((c) => c.parents.length > 1);
     if (merge) {
       done('merge-commit', `a MIRAI branch (${why}) with a merge commit (${merge.sha.slice(0, 12)})`, 'MIRAI branches take no merge commits: rebase onto the integration branch instead');
       continue;
     }
-    const tickets = new Set(commits.flatMap((c) => trailerValues(c.message, trailer)));
-    const without = commits.filter((c) => trailerValues(c.message, trailer).length === 0);
+    // Taken back (unit 46): your signed range carries no trailer; every other commit does.
+    const yours = hand.owner?.ok ? hand.owner.commits : new Set();
+    const tickets = new Set(commits.filter((c) => !yours.has(c.sha)).flatMap((c) => trailerValues(c.message, trailer)));
+    const without = commits.filter((c) => !yours.has(c.sha) && trailerValues(c.message, trailer).length === 0);
     if (tickets.size !== 1 || without.length) {
       done('trailer-mix', `a MIRAI branch (${why}) where ${without.length ? `${without.length} commit(s) lack the ${trailer} trailer (such as ${without[0].sha.slice(0, 12)})` : `the commits name ${tickets.size} tickets`}`,
-        'a MIRAI branch takes MIRAI\'s commits only; take it over by hand (unit 46) or start again');
+        `a MIRAI branch takes MIRAI's commits only; to finish it by hand, have it handed to you first: mirai handover ${only && TICKET_ID.test(only) ? only : '<ticket>'}`);
       continue;
     }
     const ticket = [...tickets][0];
