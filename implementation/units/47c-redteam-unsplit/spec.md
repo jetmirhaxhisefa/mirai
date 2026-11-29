@@ -1,6 +1,6 @@
 ---
 unit: "47c"
-name: redteam-unsplit
+status: approved (Jet, 2026-11-29: "approve 47c"; decision 2026-11-29, 47's K-1 "B" after P4's data)
 status: draft (Jet's decision 2026-11-29, 47's K-1 "B" after P4's data; waits for "approve")
 roadmap: design/07-implementation-roadmap.md, row 47c; D-30 (the update of 2026-11-29); unit 47 (the split it takes out), 47b (P4's times)
 depends_on: ["47", "47b"]
