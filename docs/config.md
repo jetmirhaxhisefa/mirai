@@ -238,14 +238,6 @@ Unit 42b ([tickets.md](tickets.md), "Running an investigation").
 |---|---|---|---|
 | `investigate.max_minutes` | project | `30` | An investigation's code launch's time limit in minutes (1–240): past it the launch stops and the run fails, putting the ticket back to `ready-for-dev`. Part of the `investigation` template, so changing it runs the red team again before the next investigation. The web launch keeps the research run's own caps (`design.research_minutes`). |
 
-## [redteam]
-
-Unit 47 ([red-team.md](red-team.md), "The two parts"). Team policy: the project file only.
-
-| Key | Who may set it | Default | What it does |
-|---|---|---|---|
-| `redteam.machine_slice` | project | `10` | The share of the machine part's cases, as a whole percent (1–100), that every run of this repo's part also runs, a different slice each time. A machine case that fails here makes this repo's result red. It can't be 0: the slice is how a machine case that doesn't hold in a repo is found. |
-
 ## [review]
 
 Unit 48 ([review-mr.md](review-mr.md), "Your review time"). Team policy: the project file only.
