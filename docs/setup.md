@@ -183,6 +183,17 @@ When it finds no test user it asks you how a test logs in: a seeded user you add
 (`--login stub --note "<how>"`), or no login (`--login none`). Run it again whenever the inbox
 says the map is out of date. [verify-app.md](verify-app.md) has the details.
 
+**Named QA commands (unit 50).** It also proposes the QA agent's named QA commands from the stack
+(for Laravel: `schedule:run` and the project's own console commands with no required argument).
+The session shows them; you keep the ones you want with
+`mirai setup verify-app --qa-commands <name>,<name>` (or `none`), which writes them into
+`.mirai/config.toml` and launches nothing. A command that needs arguments is named for you to add
+by hand. [qa.md](qa.md) says what one is.
+
+**A project with no app (unit 50).** A library, a CLI or a worker: `mirai setup verify-app --no-app`
+records `[qa] app = false`, launches nothing and needs no feature map; QA then checks each criterion
+through the named QA commands and the test levels. The stage is done once the config is committed.
+
 ## Stage 6: the hand checklist
 
 `mirai setup checklist` prints what only you can do, each line with its exact command, what you

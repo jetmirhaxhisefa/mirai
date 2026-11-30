@@ -5,7 +5,7 @@ passed, and later by QA evidence. `mirai trace` checks the whole chain (unit 43;
 
 ```
 BR-n  →  FR-n / NFR-n  →  AC-FR-n.m / AC-NFR-n.m  →  ticket covers_fr / covers_ac
-      →  AC-<ticket>.n  →  a passing test named with that ID  (→ QA evidence, unit 50)
+      →  AC-<ticket>.n  →  a passing test named with that ID  (or, on `tests: optional`, a QA pass)
 ```
 
 No model runs. It reads documents and test results, and changes nothing.
@@ -78,9 +78,9 @@ doesn't apply: trace says so and points at `mirai trace <KEY>`.
   `.mirai/context/journeys.md` when it names none.
 - **The plan's test list:** each row's test (its Test ID) is in the results, passed, and its name
   starts with its AC. A planned test that's missing or renamed is a missing link.
-- **`tests: optional`** drops the test link, but then QA evidence is needed. Until unit 50 (Ivy)
-  builds QA, such a ticket can't ship: trace says "QA evidence is needed; QA isn't built yet
-  (unit 50)".
+- **`tests: optional`** drops the test link, but then QA evidence is needed (unit 50): an AC
+  counts as covered when it passed in Ivy's QA run of this code ([qa.md](qa.md)); otherwise trace
+  says "QA evidence is needed: no QA pass of this code for it".
 - **An investigation** (a ticket that runs as `investigation`, whatever its type is called) has no
   code scope: no tests, no merge. Trace says so.
 
@@ -95,7 +95,8 @@ run doesn't count, and nor does an agent's own `run_tests`. Before the gate has 
 is minted:
 
 - **A pass** goes into both proofs, signed with the rest:
-  `"trace": { "result": "pass", "scope": "ticket", "links": 6, "qa": "not built yet" }`.
+  `"trace": { "result": "pass", "scope": "ticket", "links": 6, "qa": "pass (QA run 1 at 3f2a91c)" }`
+  (`"no QA pass of this code"` when QA hasn't passed it).
   Changing it breaks the signature.
 - **A fail mints nothing.** Each missing link becomes one must-fix finding for Kai
   (`<store>/tickets/<ticket>/trace.json`), and the ticket goes back to `in-progress`: `mirai fix`

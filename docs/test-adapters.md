@@ -63,6 +63,31 @@ script = true
 `mirai setup verify-app` adds `qa-explore` for a project with a Playwright service.
 [verify-app.md](verify-app.md) describes the whole thing.
 
+## Named QA commands: `qa_command = true` (unit 50)
+
+A named QA command is a command you approved in the config, run by name by the QA agent (Ivy)
+only. It has no runner to adapt either: its outcome is the command's exit code, its output comes
+back with secrets taken out.
+
+```toml
+[[testing.levels]]
+name = "qa-schedule-run"
+command = ["php", "artisan", "schedule:run"]
+service = "app"
+run = "oneoff"
+qa_command = true
+purpose = "runs the scheduled jobs that are due now"
+```
+
+- It runs as written: in its service's one-off container (`run = "oneoff"` is required), from the
+  frozen compose, the test env only, no network out, exactly as a test level.
+- Its text can't be changed: `path`, `test`, `coverage` and `script` are refused by `run_tests` and
+  again by the executor. No `script`, `adapter`, `coverage_paths` or `required_for` with it.
+- Only Ivy's template offers it. It's never part of a baseline, a build's checks or the gate's run.
+
+`mirai setup verify-app` proposes them from the stack, and you keep the ones you want with
+`--qa-commands <names>`. [qa.md](qa.md) has the rest.
+
 ## Writing one
 
 Put it in `.mirai/custom/test-adapters/<name>.toml` and commit it on the integration branch.

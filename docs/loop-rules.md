@@ -9,6 +9,8 @@ When an agent's work is checked and sent back, MIRAI follows fixed rules to deci
 - **A launch stopped before the agent could act** (Claude Code never started properly, the login token was refused) **or by a usage limit gives its round back.** A fault found in what the agent did (too many files to check, a process left behind) keeps it, and so does a crash, so neither can buy more rounds.
 - **When the rounds are used, the ticket parks.** Only you can give it more: each grant needs your signed move for that ticket (unpark retry, or a grant after an MR, D-07), one grant per move, kept with its note. `mirai unpark <ticket>` grants them on a retry (unit 46): 1 round when every question of the park interview got a clear answer, else the ticket's normal rounds; you confirm with Enter or type 1 to 10. See [unpark.md](unpark.md).
 
+**QA (unit 50):** a QA FAIL sends the ticket back to the developer with Ivy's findings, and that fix launch is a round from the same budget; then Rex reviews it, and QA checks every criterion again. Ivy's own launch isn't a round, and neither is a QA run that parks: an inconclusive criterion (`qa-blocked`), the app down or stopped answering (`environment`), or her verdict refused twice (`bad-verdict`). Out of rounds, the fix after a QA FAIL parks `cap`, as any other. See [qa.md](qa.md).
+
 **In practice (unit 21c):** `mirai fix` runs the rounds. A round's failures are MIRAI's own test run's new failures, against your baseline. The loop guard reads those as test-failure signatures (by level and test) for L4 and L5, and the files the round changed for churn. The build isn't a round, so L4 and L5 start from round 1. A launch MIRAI refused before Claude Code started gives its round back, like an environment fault. Anything that fails after it started keeps the round. Review findings join from unit 24.
 
 ## Findings
@@ -52,5 +54,7 @@ The reading is undocumented, so a Claude Code update could change it. `mirai age
 ## Parking
 
 A parked ticket goes to `blocked` with its reason (`cap`, `repeat`, `no-progress`, `budget`, `environment`, `scope`, …) and a short note naming the evidence. **Three environment faults in a row** will stop the night with one message instead of parking every ticket (`[loop] breaker`). `mirai run` counts them across its launches (unit 28): a single fault runs the step again, a good launch resets the count.
+
+**`qa-blocked`** (unit 50): QA couldn't check a criterion: a named QA command is missing, the criterion is too vague, or the test data can't be reached. No round is used. `mirai inbox` shows each criterion's cause and Ivy's proposal; once you've acted on it, `mirai unpark <ticket> --retry` sends the ticket back to `in-review`, where QA runs again ([qa.md](qa.md)).
 
 **A scope refusal** (unit 19b) parks the ticket and names its evidence file. Resetting the tree to the checkpoint is unit 22's; until then the files stay for you.

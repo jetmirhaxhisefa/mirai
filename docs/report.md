@@ -7,9 +7,14 @@ mirai report                  # the last run's report
 mirai report r-20261114-124456-5474   # an earlier run's
 mirai report --json           # the data, for scripts
 mirai report --m1             # the M1 acceptance rate
+mirai report --qa             # every QA run so far, per ticket type (unit 50)
 ```
 
-Also `/mirai report` and `/mirai report --m1` in your session: they only read (a report not saved yet is saved).
+Also `/mirai report`, `/mirai report --m1` and `/mirai report --qa` in your session: they only read (a report not saved yet is saved).
+
+`--qa` adds up the journal's `qa_run` lines per ticket type: runs and re-runs, criteria by surface,
+the FAILs found and what kind, inconclusives by cause, the rounds QA FAILs used, minutes and cost.
+It's the data a later evaluation reads before proposing any QA skip switch ([qa.md](qa.md)).
 
 MIRAI saves a run's report when the run ends, in its store: `reports/<run-id>.md` (every value escaped) and `reports/<run-id>.json`. A run from before unit 29a gets its report the first time you ask for it. A saved report stays as it was when it was saved.
 

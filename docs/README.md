@@ -29,6 +29,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 - [loop-rules.md](loop-rules.md): rounds, findings, budgets, your usage caps and parking.
 - [unpark.md](unpark.md): `mirai unpark`, settling a parked ticket: the park interview, then re-plan, retry or drop, and what it logs.
 - [tdd.md](tdd.md): how MIRAI proves a test was written first.
+- [qa.md](qa.md): QA after the review: Ivy checks every acceptance criterion on the running app, with evidence that fits its surface; a FAIL, an inconclusive criterion, the app down; the named QA commands, the `qa` gate and `mirai report --qa`.
 - [trace.md](trace.md): `mirai trace`, the chain from a business requirement to a passing test named with its AC, at the set's approval and at ship time.
 
 ## Tests
