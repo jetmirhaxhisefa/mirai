@@ -43,7 +43,7 @@ Each type is a file in `registry/document-types/`, with its template and checkli
 | `plan` | how one ticket will be built and proven, written by Kai | the store: `<store>/tickets/<ticket>/plan.md` | [agents.md](agents.md), "The plan step" |
 | `business` | what the product does, for whom, its goals, rules and constraints, each claim with its source; approved as a whole | `.mirai/context/business.md` | [context.md](context.md) |
 | `journeys` | the critical journeys `J-n`, each with its steps, why it's critical and its E2E test; approved as a whole | `.mirai/context/journeys.md` | [context.md](context.md) |
-| `feature-map` | one row per screen: its name, route and test handles; not approved, the lint checks it against the code | `.mirai/context/feature-map.md` | [context.md](context.md) |
+| `feature-map` | one row per screen: its name, route, test handles and purpose, the journeys' screens and the login; approved (unit 49), and the lint checks it against the code | `.mirai/context/feature-map.md` | [context.md](context.md), [verify-app.md](verify-app.md) |
 | `project` | one service's stack, commands, layout and test levels; not approved, the lint checks it against the code | `.mirai/context/project-<service>.md` | [context.md](context.md) |
 | `conventions` | one service's rules, each `enforced by <check>` or `judgment`; approved as a whole | `.mirai/context/conventions-<service>.md` | [context.md](context.md) |
 
@@ -141,8 +141,9 @@ fixes the must-fix ones before the document reaches you.
 **The order** is the lint, then Vera, then the reader test (where the type has one), then you.
 
 **Which documents** (decision 6): the brief, the PRD, the epic with its tickets, and the context
-files you approve: `business.md`, `journeys.md` and each `conventions-<service>.md`. Not
-`feature-map.md` or `project-<service>.md` (the lint checks them against the code), and not plans
+files Vera checks: `business.md`, `journeys.md` and each `conventions-<service>.md`. Not
+`feature-map.md` (you approve it, the lint checks it against the code) or `project-<service>.md`
+(the lint checks it against the code), and not plans
 (Kai's plan gate). A type she checks has `verifier = true`, and its checklist marks her lines
 `- [vera] …`; a checklist with none fails the registry check. Lines an overlay adds to a
 checklist (`docs/overlays.md`) are hers too.

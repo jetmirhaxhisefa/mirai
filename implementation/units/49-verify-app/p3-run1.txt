@@ -1,0 +1,29 @@
+== unit 49 p3 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+  | running php artisan route:list --json in app (its containers start first)
+  | Arlo (mirai-investigation) drafts the feature map
+  | added the qa-explore level to .mirai/config.toml (service playwright)
+  | .mirai/config.toml: the qa-explore level added (commit it with the map)
+  | routes from: php artisan route:list --json, in its container
+  | drafted: /Users/jetmir.haxhisefa/.mirai-probes-u49-yZhCvq/repo/.mirai/context/feature-map.md (app mirai-sample, login: seeded; 1 launch)
+  | rendered: .claude/skills/verify-mirai-sample/SKILL.md
+  | the critical journeys, to confirm or fix:
+  |   J-1: Sign in and see my tasks: Log in, My tasks
+  |   J-2: Add a task: My tasks
+  |   J-3: Mark a task done: My tasks
+  | next: confirm or fix the journeys and the screens, then approve the map: mirai approve --file .mirai/context/feature-map.md; commit; mirai setup done verify-app
+PASS  P3: a map is drafted
+PASS  P3: the inbox has no drift while the code matches
+PASS  P3: the inbox shows the drift under FYI, with the refresh command
+      FYI: the feature map is out of date: `mirai setup verify-app` (data-testid="login-form" isn't in the code under frontend/src)
+  | running php artisan route:list --json in app (its containers start first)
+  | Arlo (mirai-investigation) drafts the feature map
+FAIL  P3: mirai setup verify-app drafts it again
+      Arlo: preparing the launch (MIRAI's checks and the red team's gate)
+      mirai: the work tree has 5 uncommitted change(s), so what an agent changes couldn't be told apart
+      commit or stash them first
+      
+FAIL  P3: clean again: no feature-map FYI
+      [{"kind":"feature-map","item":".mirai/context/feature-map.md","text":"the feature map is out of date: `mirai setup verify-app` (data-testid=\"login-form\" isn't in the code under frontend/src)","by":"MIRAI"}]
+FAIL  P3: the new map names the renamed handle
+PASS  clean-up: the probe home is deleted
+p3: FAIL (4 passed, 3 failed)

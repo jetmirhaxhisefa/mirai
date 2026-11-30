@@ -7,7 +7,7 @@ context from `.mirai/context/`. Five kinds of file hold it:
 |---|---|---|
 | `business.md` | What the product does, who it's for, the goals, what this repo is and isn't responsible for, the business rules, a glossary, the constraints. Every claim cites its source. | Yes |
 | `journeys.md` | The critical journeys, `J-1`, `J-2` …: the flows that lose users or money when they break, each with its steps, why it's critical and its end-to-end test. | Yes |
-| `feature-map.md` | One row per screen: its name, its route, and the handles a test finds it by. | No: the lint checks it against the code |
+| `feature-map.md` | One row per screen: its name, its route, the handles a test finds it by and what it's for; the critical journeys' screens; how a test logs in. `mirai setup verify-app` drafts it (docs/verify-app.md). | Yes (since unit 49), and the lint checks it against the code |
 | `project-<service>.md` | One per service: the stack and versions, the commands, where things are, the test levels, and where its own instructions are. | No: the lint checks it against the code |
 | `conventions-<service>.md` | One per service: its rules, each `enforced by <check>` or `judgment`. | Yes |
 
@@ -45,7 +45,12 @@ and config. Each problem names the line and the fix.
 - each handle is `role "accessible name"` (an ARIA role, or `label "…"`) or `data-testid="…"`; a
   part that changes is written `<like-this>`;
 - a handle not found in the code under those folders fails (test files don't count);
-- a route not found there is a warning: routes can be built at run time.
+- a route that's neither in that code nor listed by the app's routers fails (unit 49; it was a
+  warning before);
+- the optional `## Journeys` table: each row is `J-n: <name>` (journeys.md's, when it's there) and
+  the screens it goes through, each a row of Screens;
+- the login (unit 49): `login: seeded` needs `login_user` and `login_password_env`, `login: stub`
+  needs `login_note`; a map that shows the password's value fails.
 
 **`project-<service>.md`:** `service:` is the name in the file's name; `root:` is the service's
 folder.
@@ -72,7 +77,9 @@ mirai approve --file .mirai/context/business.md
 - It shows the file's path and hash. You approve the whole file: read it all first.
 - Your decision is signed, as for a brief: one journal line, `kind: context`, with the file's type.
 - A change to the file makes the approval stale; approve it again.
-- `feature-map.md` and `project-<service>.md` are refused: the lint checks them against the code.
+- `project-<service>.md` is refused: the lint checks it against the code.
+- `feature-map.md` is approved like the others (unit 49). Approving it, or `journeys.md`, renders the
+  `verify-<app>` skill again (docs/verify-app.md).
 
 `mirai show context` lists the five kinds with each file's state (approved, changed since
 approval, not approved, or "checked, not approved") and its full path. A kind with no file shows

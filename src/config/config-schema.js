@@ -97,6 +97,9 @@ const level = {
     // working folder (a runner's own test folder): that folder, as a project path.
     report_root: { type: 'string', pattern: /^(?![-/])(?!.*(^|\/)\.{1,2}(\/|$))[A-Za-z0-9_./@-]{1,512}$/, patternHint: 'a folder of the project, relative to its top, such as "e2e/tests"' },
     command: argv,
+    // Unit 49: the level takes a script as content (run_tests' `script`) instead of running its
+    // command alone; its command is the interpreter that runs it (qa-explore: ["node"]).
+    script: { type: 'boolean' },
     purpose: { type: 'string' },
     required_for: { type: 'array', items: { type: 'enum', values: REQUIRED_FOR } },
     budget_minutes: { type: 'integer', min: 1 },

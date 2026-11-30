@@ -1,6 +1,8 @@
 import { tableIn } from './checks.js';
 import { documentWords } from './prd.js';
 import { repoPath } from './repo.js';
+import { scanApp } from '../setup/app-scan.js';
+import { envValues } from '../setup/login.js';
 
 // The context files' lints (unit 36; Jet's decisions 2026-11-20). Five files in .mirai/context/
 // that every agent run loads:
@@ -11,7 +13,9 @@ import { repoPath } from './repo.js';
 //   decision 8, from P2 on Thudos);
 // - journeys.md: the critical journeys, ### J-n: <name>, numbered with no gap, each with steps,
 //   a "Why critical:" line with its source and an "E2E test:" line (a file, or "none yet");
-// - feature-map.md: one row per screen, with its route and stable handles, found in the code;
+// - feature-map.md: one row per screen, with its route and stable handles, found in the code
+//   (unit 49: every route and handle as errors, the login named and never its password's value, and
+//   the critical journeys' screens; approved like business.md);
 // - project-<service>.md: stack, commands, layout, test levels and instructions; its paths
 //   exist and its commands' scripts are in the manifest (the stacks' [[scripts]] data);
 // - conventions-<service>.md: rules, each tagged (enforced by <check>), a named check in the
@@ -26,7 +30,8 @@ export const CONTEXT_DIR = '.mirai/context';
 export const CONTEXT_KINDS = Object.freeze([
   { type: 'business', file: 'business.md', approved: true },
   { type: 'journeys', file: 'journeys.md', approved: true },
-  { type: 'feature-map', file: 'feature-map.md', approved: false },
+  // Unit 49 (Decision 2): approved like the others; the verify-<app> skill is rendered from it.
+  { type: 'feature-map', file: 'feature-map.md', approved: true },
   { type: 'project', file: 'project-{service}.md', approved: false },
   { type: 'conventions', file: 'conventions-{service}.md', approved: true },
 ]);
@@ -377,6 +382,19 @@ export function checkFeatureMap(doc, def, ctx, add) {
     sources = ctx.repo.sources(code);
   }
   const where = code.join(', ');
+  // Unit 49: the routes the app's own routers list (the feature map's script, src/setup/app-scan.js).
+  let routes = null;
+  const listed = (route) => {
+    if (!ctx.repo) return false;
+    if (routes === null) {
+      try {
+        routes = scanApp({ reader: ctx.repo }).routes.map((r) => shapeOf(r.route));
+      } catch {
+        routes = [];
+      }
+    }
+    return routes.includes(shapeOf(route));
+  };
   const names = new Map();
   for (const row of t.rows) {
     const at = { line: row.line, column: 1 };
@@ -388,7 +406,8 @@ export function checkFeatureMap(doc, def, ctx, add) {
     const routeRaw = (row.raw.route ?? '').trim();
     const route = /^`(\/[^`]*)`$/.exec(routeRaw)?.[1];
     if (!route) add({ code: 'feature-map-route', ...at, reason: `${screen || 'the row'}'s route isn't a path such as \`/tasks\`: "${clip(routeRaw, 40)}"`, hint: 'write the route in backticks, starting with /' });
-    else if (sources && route !== '/' && !found(sources, fixedOf(route))) add({ code: 'feature-map-route', severity: 'warning', ...at, reason: `the route ${clip(route, 40)} isn't in the code under ${where}`, hint: 'a route built at run time can\'t be found: check it by hand, or correct it' });
+    // Unit 49: an error, as a handle is: in the code under `code`, or a route the app's routers list.
+    else if (sources && route !== '/' && !found(sources, fixedOf(route)) && !listed(route)) add({ code: 'feature-map-route', ...at, reason: `the route ${clip(route, 40)} isn't in the code under ${where}, nor a route the app's routers list`, hint: 'correct it to a route the code has, or add the route in the same ticket; a part that changes is written :name or <name>' });
     // The handles: data-testid="…", or a role and its accessible name.
     const spans = [...(row.raw.handles ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
     if (!spans.length) add({ code: 'feature-map-handle', ...at, reason: `${screen || 'the row'} has no handles`, hint: 'list how a test finds the screen\'s parts, each in backticks: button "Save", or data-testid="task-list"' });
@@ -405,6 +424,68 @@ export function checkFeatureMap(doc, def, ctx, add) {
       if (sources && !handleFound(sources, h)) add({ code: 'feature-map-handle', ...at, reason: `${s} isn't in the code under ${where}`, hint: 'correct it to the handle the code has, or add it to the code in the same ticket; a part that changes is written <like-this>' });
     }
   }
+  checkMapJourneys(doc, ctx, add, names);
+  checkMapLogin(doc, ctx, add);
+}
+
+// A route's shape for comparing: each parameter (:id, <id>, {id}) the same.
+export const shapeOf = (route) => String(route).replace(/:[A-Za-z_][A-Za-z0-9_]*|<[^<>]*>|\{[^{}]*\}/g, ':_').replace(/\/+$/, '') || '/';
+
+// Unit 49: the Journeys section (optional): | Journey | Screens |, each journey J-n: <name> (as
+// journeys.md numbers it, when it's beside the map), its screens in order, each a row of Screens.
+function checkMapJourneys(doc, ctx, add, names) {
+  const sec = sectionOf(doc.scan, 'Journeys');
+  if (!sec) return;
+  const t = tableIn(doc, 'Journeys');
+  if (!t) {
+    add({ code: 'feature-map-journey', line: sec.h.line, column: 1, reason: '"Journeys" has no table', hint: 'add | Journey | Screens |, one row per critical journey' });
+    return;
+  }
+  if (['journey', 'screens'].some((c) => !t.columns.includes(c))) add({ code: 'feature-map-journey', line: t.line, column: 1, reason: 'the Journeys table needs the columns Journey and Screens', hint: 'use | Journey | Screens |' });
+  let ids = null;
+  const j = ctx.readDocument ? ctx.readDocument('journeys.md') : { problem: 'unavailable' };
+  if (j && !j.problem && j.value?.type === 'journeys') ids = new Set(j.scan.headings.filter((h) => h.level === 3).map((h) => /^(J-[0-9]+):/.exec(h.text)?.[1]).filter(Boolean));
+  const seen = new Set();
+  for (const row of t.rows) {
+    const at = { line: row.line, column: 1 };
+    const journey = (row.cells.journey ?? '').trim();
+    const m = /^(J-[0-9]+):[ \t]+\S/.exec(journey);
+    if (!m) {
+      add({ code: 'feature-map-journey', ...at, reason: `"${clip(journey, 40)}" isn't a journey as J-n: <name>`, hint: 'name it J-1: <what the person gets done>, as journeys.md numbers it' });
+      continue;
+    }
+    if (seen.has(m[1])) add({ code: 'feature-map-journey', ...at, reason: `${m[1]} is listed twice`, hint: 'one row per journey' });
+    seen.add(m[1]);
+    if (ids && !ids.has(m[1])) add({ code: 'feature-map-journey', ...at, reason: `${m[1]} isn't a journey in journeys.md`, hint: 'use the journeys journeys.md numbers, or add it there' });
+    const screens = (row.cells.screens ?? '').split(/,|→|->/).map((x) => x.replace(/\*\*/g, '').trim()).filter(Boolean);
+    if (!screens.length) add({ code: 'feature-map-journey', ...at, reason: `${m[1]} names no screens`, hint: 'list the screens it goes through, in order, as the Screens table names them' });
+    for (const sc of screens) if (!names.has(sc.toLowerCase())) add({ code: 'feature-map-journey', ...at, reason: `${m[1]} goes through "${clip(sc, 40)}", which isn't a row of Screens`, hint: 'use a screen\'s name as the Screens table writes it' });
+  }
+  if (ids) for (const id of ids) if (!seen.has(id)) add({ code: 'feature-map-journey', severity: 'warning', line: sec.h.line, column: 1, reason: `journeys.md's ${id} has no row here`, hint: 'add the screens it goes through' });
+}
+
+// Unit 49 (Decision 1): how a test logs in. seeded: the user, its login name and the variable that
+// holds its password (never the value: the value, read from the committed env file the map names,
+// anywhere in the map is an error); stub: login_note says how; none: no login.
+function checkMapLogin(doc, ctx, add) {
+  const v = doc.value;
+  if (v.login === undefined) return;
+  const at = (k) => ({ line: doc.positions?.get(k)?.line ?? 1, column: 1 });
+  if (v.login === 'seeded') {
+    for (const k of ['login_user', 'login_password_env']) if (typeof v[k] !== 'string' || !v[k].trim()) add({ code: 'feature-map-login', ...at('login'), reason: `login: seeded needs ${k}`, hint: k === 'login_user' ? 'name the seeded test user' : 'name the variable the test env sets to its password (never the value)' });
+  } else if (v.login === 'stub' && (typeof v.login_note !== 'string' || !v.login_note.trim())) {
+    add({ code: 'feature-map-login', ...at('login'), reason: 'login: stub needs login_note', hint: 'say how a test logs in through the stub, in one line' });
+  }
+  if (!ctx.repo || typeof v.login_password_env !== 'string' || typeof v.login_env_file !== 'string') return;
+  const file = repoPath(v.login_env_file);
+  const text = file === null ? null : ctx.repo.text(file);
+  if (text === null) {
+    add({ code: 'feature-map-login', ...at('login_env_file'), reason: `the env file ${clip(v.login_env_file)} doesn't exist`, hint: 'name the committed test env file that sets the password\'s variable' });
+    return;
+  }
+  const value = envValues(text).get(v.login_password_env);
+  if (value === undefined) add({ code: 'feature-map-login', ...at('login_password_env'), reason: `${v.login_password_env} isn't set in ${clip(v.login_env_file)}`, hint: 'name the variable that file sets to the test user\'s password' });
+  else if (value.length >= 4 && doc.text?.includes(value)) add({ code: 'feature-map-login', ...at('login_password_env'), reason: 'the map shows the test user\'s password', hint: 'name only the variable that holds it; take the value out' });
 }
 
 // ---- project-<service>.md ------------------------------------------------------------------

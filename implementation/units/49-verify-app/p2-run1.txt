@@ -1,0 +1,35 @@
+== unit 49 p2 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+      running qa-explore (the app's containers start first; a few minutes)
+FAIL  P2: qa-explore passes
+      fail  
+      node:internal/modules/cjs/loader:1568
+        throw err;
+        ^
+      
+      Error: Cannot find module '@playwright/test'
+      Require stack:
+      - /mirai/out/.mirai-qa.cjs
+          at Module._resolveFilename (node:internal/modules/cjs/loader:1564:15)
+          at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+          at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)
+          at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+          at Module._load (node:internal/modules/cjs/loader:1341:5)
+          at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+          at Module.require (node:internal/modules/cjs/loader:1674:12)
+          at require (node:internal/modules/helpers:157:16)
+          at Object.<anonymous> (/mirai/out/.mirai-qa.cjs:2:30)
+          at Module._compile (node:internal/modules/cjs/loader:1929:14) {
+        code: 'MODULE_NOT_FOUND',
+        requireStack: [ '/mirai/out/.mirai-qa.cjs' ]
+      }
+      
+      Node.js v24.21.0
+      
+FAIL  P2: the screenshot is in the store with the run
+      []
+FAIL  P2: the reply lists it and carries it as image content (image/png)
+FAIL  P2: the page HTML was captured
+PASS  P2: no env value in the output, the reply or the page HTML
+PASS  P2: the copy left the real env file out
+PASS  clean-up: the probe home is deleted
+p2: FAIL (3 passed, 4 failed)

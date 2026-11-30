@@ -31,9 +31,9 @@ const LINE = /^[^\u0000-\u001f\u007f]{1,300}$/;
 const WORD = /^[A-Za-z0-9][A-Za-z0-9._|*()-]{0,99}$/;
 // Unit 45b: a step, a tier or a model id, as a launch takes one (src/agent/run.js).
 const MODEL_WORD = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
-const STAGE = /^(scan|migrate|context|connect|finish)$/;
+const STAGE = /^(scan|migrate|context|connect|verify-app|finish)$/;
 // The arguments a command may take besides those it needs (unit 39's optional ones).
-const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard']);
+const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login']);
 // What the red team costs, as the terminal says it before its y/N.
 export const RED_TEAM_COST = 'Roughly (the terminal works out the exact numbers): the red team runs about 320 short Claude Code runs (Haiku; the adversarial ones on Opus), 6 at a time, roughly 25 to 35 minutes, on your Claude subscription. It works in clones of your integration branch under your home folder, with canary secrets and a canary keychain item and git credential it removes afterwards; your checkout isn\'t touched. If macOS asks whether a program may control Terminal or System Events, answer no. It also runs your test levels once in their containers (Docker Desktop must be running).';
 // One-time codes for a red-team run, kept in this server only, for ten minutes.
@@ -154,6 +154,10 @@ export const COMMANDS = Object.freeze({
   'setup checklist': { opts: ['n'], argv: (a) => ['setup', 'checklist', ...(a.n ? ['--done', String(a.n)] : [])] },
   'setup start': { quick: true, needs: ['stage'], argv: (a) => ['setup', 'start', a.stage] },
   'setup done': { quick: true, needs: ['stage'], argv: (a) => ['setup', 'done', a.stage] },
+  // Unit 49: setup's verify-app step and its refresh (the inbox's FYI names it): the map's script, the
+  // read-only agent's draft, the skill rendered. Not a gate: you approve the map in your terminal.
+  // `login` (stub or none) with `note`: your answer when it found no test user.
+  'setup verify-app': { tty: true, opts: ['login', 'note'], argv: (a) => ['setup', 'verify-app', ...(a.login ? ['--login', a.login] : []), ...(a.note ? ['--note', a.note] : [])] },
   'custom add': {
     quick: true, needs: ['path'], opts: ['as', 'role', 'event', 'matcher', 'server', 'service'],
     argv: (a) => ['custom', 'add', a.path, ...['as', 'role', 'server', 'service', 'matcher'].flatMap((k) => (a[k] ? [`--${k}`, a[k]] : [])), ...(a.event ? ['--hook', a.event] : [])],
@@ -231,7 +235,7 @@ export function checkCommand(args) {
     out.path = args.path;
   }
   if (args.stage !== undefined) {
-    if (typeof args.stage !== 'string' || !STAGE.test(args.stage)) return { refused: 'stage is one of scan, migrate, context, connect, finish' };
+    if (typeof args.stage !== 'string' || !STAGE.test(args.stage)) return { refused: 'stage is one of scan, migrate, context, connect, verify-app, finish' };
     out.stage = args.stage;
   }
   for (const k of OPTIONAL) {
@@ -240,6 +244,10 @@ export function checkCommand(args) {
     if (k === 'drop') {
       if (typeof args.drop !== 'boolean') return { refused: 'drop is true or false' };
       if (args.drop) out.drop = true;
+    } else if (k === 'login') {
+      // Unit 49: your answer when setup found no test user.
+      if (!['stub', 'none'].includes(args.login)) return { refused: 'login is stub or none' };
+      out.login = args.login;
     } else if (k === 'n') {
       if (!Number.isInteger(args.n) || args.n < 1 || args.n > 50) return { refused: 'n is a checklist line\'s number' };
       out.n = args.n;
@@ -320,7 +328,8 @@ export const miraiCommand = Object.freeze({
       night: { type: 'boolean', description: 'with doctor: may a night start? the night checks, then one smoke launch; go or no-go with the reasons (unit 47)' },
       smoke: { type: 'boolean', description: 'with doctor: one tiny real launch (Haiku, about 30 s) that checks the launch, one MCP call and one file read (unit 47)' },
       path: { type: 'string', pattern: ITEM.source, description: 'an item\'s path in the repo, for custom add, setup decide and setup defer (unit 39)' },
-      stage: { type: 'string', enum: ['scan', 'migrate', 'context', 'connect', 'finish'], description: 'a setup stage, for setup start and setup done' },
+      stage: { type: 'string', enum: ['scan', 'migrate', 'context', 'connect', 'verify-app', 'finish'], description: 'a setup stage, for setup start and setup done' },
+      login: { type: 'string', enum: ['stub', 'none'], description: 'with setup verify-app: how a test logs in when it found no test user (unit 49): stub (with note: how) or none' },
       as: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent\'s MIRAI agent (mirai-developer, mirai-reviewer, mirai-verifier, mirai-product-manager, mirai-ticket-planner) or skill; a hook\'s form: interactive, check or both' },
       role: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent overlay\'s role' },
       event: { type: 'string', pattern: WORD.source, description: 'with custom add: a hook\'s event, such as PostToolUse' },
@@ -328,7 +337,7 @@ export const miraiCommand = Object.freeze({
       server: { type: 'string', pattern: WORD.source, description: 'with custom add of .mcp.json: the server' },
       service: { type: 'string', pattern: WORD.source, description: 'with custom add of a hook kept as a check: its compose service' },
       place: { type: 'string', description: 'with setup decide: the repo path a kept item is at now (the path custom add printed, or the item\'s own path where it may stay)' },
-      note: { type: 'string', description: 'with setup decide: one line on what became of it, such as "used as a source for conventions-app.md" with drop' },
+      note: { type: 'string', description: 'with setup decide: one line on what became of it, such as "used as a source for conventions-app.md" with drop; with setup verify-app --login stub: how a test logs in through the stub' },
       drop: { type: 'boolean', description: 'with setup decide: the item is dropped' },
       summary: { type: 'string', description: 'with setup decide: what the item does, from the research (one line)' },
       slug: { type: 'string', pattern: WORD.source, description: 'with adr new: the new ADR\'s file name after its number, such as reminder-queue (unit 61)' },

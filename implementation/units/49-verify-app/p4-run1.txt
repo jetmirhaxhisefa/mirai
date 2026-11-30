@@ -1,0 +1,11 @@
+== unit 49 p4 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+  | added the qa-explore level to .mirai/config.toml (service playwright)
+  | .mirai/config.toml: the qa-explore level added (commit it with the map)
+  | routes from: the route files, read statically
+  | no test user found: no seeder under backend/database/seeders/ makes a user
+  | MIRAI found no seeded test user. How should a test log in? (a) a seeded test user you add (a seeder that makes the user, its password a dummy value in the committed test env), then run this again; (b) an auth stub the app already has: mirai setup verify-app --login stub --note "<how a test logs in>"; (c) no login: mirai setup verify-app --login none
+PASS  P4: it exits blocked
+PASS  P4: setup asks how to log in: a seeded user to add, an auth stub, or no login
+PASS  P4: no agent launched, no map written
+PASS  clean-up: the probe home is deleted
+p4: PASS (4 passed, 0 failed)

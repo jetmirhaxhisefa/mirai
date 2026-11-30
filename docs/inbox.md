@@ -5,8 +5,10 @@
 - **Needs a decision:** a parked ticket, a plan at the gate, a built merge request, a document
   waiting for your approval or for answers to its open questions, an investigation's finding
   waiting for your choice, and a red-team result that isn't green (no agent starts until it is).
-- **FYI:** template gaps the agents logged, the known baseline failures, and the notes agents and
-  your sessions wrote. Those notes are shown as theirs (an agent's, with its launch, or your
+- **FYI:** template gaps the agents logged, the known baseline failures, the notes agents and
+  your sessions wrote, and (unit 49) a feature map out of date with the code: a route or handle it
+  names is gone, or a screen route has no row. That line names `mirai setup verify-app`, which
+  drafts the map again ([verify-app.md](verify-app.md)). The notes are shown as theirs (an agent's, with its launch, or your
   session's), never as yours, and every line read from a file or the journal is shown as text,
   never acted on.
 

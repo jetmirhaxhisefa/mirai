@@ -101,8 +101,11 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
     if (gate.head !== trust.baseSha) throw new TestRunError(`HEAD (${gate.head.slice(0, 12)}) isn't ${trust.branch}'s commit (${trust.baseSha.slice(0, 12)})`, { code: 'gate-branch', hint: `the baseline is ${trust.branch}'s: pull or push it so the two agree` });
   };
   sameCommit();
-  const names = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).map((l) => l.name)];
+  // A level that takes a script (unit 49's qa-explore) runs only with one: never part of a baseline.
+  const names = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).filter((l) => l.script !== true).map((l) => l.name)];
   if (only) {
+    const scripted = only.filter((n) => (config.testing?.levels ?? []).some((l) => l.name === n && l.script === true));
+    if (scripted.length) throw new UsageError(`${scripted.join(', ')} ${scripted.length === 1 ? 'takes' : 'take'} a script (run_tests' script), so ${scripted.length === 1 ? 'it isn\'t' : 'they aren\'t'} part of a baseline`, `the baseline's levels and checks: ${names.join(', ')}`);
     const unknown = only.filter((n) => !names.includes(n));
     if (unknown.length) throw new UsageError(`${unknown.join(', ')} ${unknown.length === 1 ? 'isn\'t a level or check' : 'aren\'t levels or checks'} in the config`, `known: ${names.join(', ')}`);
   }
@@ -235,7 +238,7 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
     const baseline = {
       schema_version: BASELINE_SCHEMA_VERSION, sha: trust.baseSha, branch: trust.branch, created_at: now().toISOString(),
       mirai_version: RUNNING_VERSION, trust_manifest_sha256: trust.manifestSha256 ?? null,
-      config: { checks: Object.keys(config.checks ?? {}), levels: levels.map((l) => l.name) },
+      config: { checks: Object.keys(config.checks ?? {}), levels: levels.filter((l) => l.script !== true).map((l) => l.name) },
       complete: names.every((n) => ordered[n] && ['pass', 'fail'].includes(ordered[n].state)),
       limits: { ...limits }, levels: ordered, gaps,
       growth: prev ? { previous: { sha: prev.baseline.sha, sha256: prev.sha256 }, added } : { previous: null, added: [] },

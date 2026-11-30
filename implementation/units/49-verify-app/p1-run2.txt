@@ -1,0 +1,38 @@
+== unit 49 p1 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+  | running php artisan route:list --json in app (its containers start first)
+  | Arlo (mirai-investigation) drafts the feature map
+  | added the qa-explore level to .mirai/config.toml (service playwright)
+  | .mirai/config.toml: the qa-explore level added (commit it with the map)
+  | routes from: php artisan route:list --json, in its container
+  | drafted: /Users/jetmir.haxhisefa/.mirai-probes-u49-D3L7ll/repo/.mirai/context/feature-map.md (app mirai-sample, login: seeded; 1 launch)
+  | rendered: .claude/skills/verify-mirai-sample/SKILL.md
+  | the critical journeys, to confirm or fix:
+  |   J-1: Log in and see my tasks: Log in, Task list
+  |   J-2: Add a task: Log in, Task list
+  |   J-3: Mark a task done: Log in, Task list
+  | next: confirm or fix the journeys and the screens, then approve the map: mirai approve --file .mirai/context/feature-map.md; commit; mirai setup done verify-app
+PASS  P1: setup verify-app ends OK
+PASS  P1: the qa-explore level is added (the sample app has a Playwright service)
+      routes from: php artisan route:list --json, in its container (php artisan route:list --json in its container when Docker is up)
+PASS  P1: the seeded Demo User is found (login: seeded, the variables named)
+PASS  P1: the map is drafted by the real read-only agent (a launch of mirai-investigation)
+PASS  P1: the map lints clean (every route and handle in the code)
+PASS  P1: never the password in the map
+      the journeys to confirm, as setup shows them:
+        J-1: Log in and see my tasks: Log in, Task list
+        J-2: Add a task: Log in, Task list
+        J-3: Mark a task done: Log in, Task list
+      (this script answers the confirmation: it approves the map with "a", as you would after reading it)
+  | context: feature-map.md (feature-map, mirai-sample-feature-map)
+  | file:    .mirai/context/feature-map.md
+  | hash:    sha256:50452943a746458f5b533642a13898b2571753effa466cbaf9e9649b9bf9ffd5
+  | /Users/jetmir.haxhisefa/.mirai-probes-u49-D3L7ll/repo/.mirai/context/feature-map.md
+  | you approve the whole file: read it all before you answer
+  | accepted as is / edited / rejected? [a/e/r]   | type mirai-sample-feature-map to confirm:   | approved: .mirai/context/feature-map.md, as it is now (accepted; signed with k-b09cf18b4a067131, seq 3); a change to it needs a new approval
+  | /Users/jetmir.haxhisefa/.mirai-probes-u49-D3L7ll/repo/.mirai/context/feature-map.md
+  | rendered: .claude/skills/verify-mirai-sample/SKILL.md (commit it with the approved file)
+PASS  P1: the map approved (the confirmation, answered by the script)
+PASS  P1: the verify-<app> skill is rendered and shows the approved map
+PASS  P1: the skill names the user and the variable, never the password
+PASS  clean-up: the probe home is deleted
+p1: PASS (10 passed, 0 failed)

@@ -9,8 +9,10 @@ import { atomicWrite, readPrivateFile } from '../store/files.js';
 // prints it.
 
 export const SETUP_FILE = 'setup.json';
-export const STAGES = Object.freeze(['scan', 'migrate', 'context', 'connect', 'finish']);
-export const STAGE_TITLES = Object.freeze({ scan: 'scan: the ledger of every AI item', migrate: 'migrate: each item kept in .mirai/custom/ or dropped', context: 'context: the five context files, reviewed', connect: 'connect: the host, the store and CI', finish: 'finish: the hand checklist, doctor green' });
+// Unit 49: verify-app after context and connect (design/03: after context and storage, before
+// enforcement): the feature map drafted, its journeys confirmed, and the verify-<app> skill.
+export const STAGES = Object.freeze(['scan', 'migrate', 'context', 'connect', 'verify-app', 'finish']);
+export const STAGE_TITLES = Object.freeze({ scan: 'scan: the ledger of every AI item', migrate: 'migrate: each item kept in .mirai/custom/ or dropped', context: 'context: the five context files, reviewed', connect: 'connect: the host, the store and CI', 'verify-app': 'verify-app: the feature map, its journeys confirmed, and the verify-<app> skill', finish: 'finish: the hand checklist, doctor green' });
 export const DECISIONS = Object.freeze(['keep', 'drop']);
 const SCHEMA_VERSION = 1;
 
@@ -27,6 +29,8 @@ export function readSetup(store) {
   } catch {
     v = null;
   }
+  // A record from before unit 49 has no verify-app stage: it's not started.
+  if (v && v.stages && typeof v.stages === 'object' && v.stages['verify-app'] === undefined) v.stages['verify-app'] = { state: 'not started' };
   const ok = v && v.schema_version === SCHEMA_VERSION && v.stages && typeof v.stages === 'object' && STAGES.every((s) => typeof v.stages[s]?.state === 'string')
     && v.items && typeof v.items === 'object' && !Array.isArray(v.items) && Array.isArray(v.deferred);
   if (!ok) throw new StoreError(`${pathOf(store)} isn't a setup state MIRAI reads`, { path: pathOf(store), code: 'setup-state', hint: `move it away to start setup's record again: mv '${pathOf(store)}' '${pathOf(store)}.old'` });

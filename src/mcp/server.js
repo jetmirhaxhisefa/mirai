@@ -85,6 +85,8 @@ export function checkPolicy(p) {
   if (outside.length) throw new PolicyError(`the policy offers tools a ${p.kind} server never has (${outside.join(', ')})`);
   const { run_tests: rt, run_check: rc, log_event: le } = p.tools;
   if (rt !== undefined && !names(rt?.levels)) throw new PolicyError('the policy\'s run_tests needs its levels');
+  // Unit 49: the levels that take a script, among its levels.
+  if (rt?.scripts !== undefined && !(names(rt.scripts) && rt.scripts.every((x) => rt.levels.includes(x)))) throw new PolicyError('the policy\'s run_tests scripts must be some of its levels');
   if (rc !== undefined && !names(rc?.checks)) throw new PolicyError('the policy\'s run_check needs its checks');
   const empty = (v) => v === undefined || (v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
   if (!empty(p.tools.agent_status) || !empty(p.tools.session_start) || !empty(p.tools.session_end)) throw new PolicyError('the policy\'s agent_status and session tools take no settings');
@@ -193,7 +195,10 @@ export function createServer({ policy, send, deps = {} }) {
         token: () => readToken(env),
       };
       const out = await tool.run(checked.args, ctx);
-      return reply(id, text(out.body, out.isError));
+      const result = text(out.body, out.isError);
+      // Unit 49: a script level's screenshots, as image content after the text.
+      if (Array.isArray(out.images) && out.images.length) result.content.push(...out.images.filter((i) => i?.type === 'image' && typeof i.data === 'string' && i.mimeType === 'image/png'));
+      return reply(id, result);
     } catch (err) {
       return reply(id, text({ outcome: 'env-fault', code: err.code ?? 'error', message: clean(err.message) }, true));
     } finally {

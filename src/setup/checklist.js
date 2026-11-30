@@ -32,7 +32,8 @@ export const CHECKLIST = Object.freeze([
   },
   {
     n: 4, title: '.env.test, the test stack\'s environment',
-    command: 'create the file [compose] env_file names (default .env.test) with test-only values, never real secrets; it stays out of git',
+    // Unit 49: test runs read it from the integration branch (src/tests/run.js), so it's committed.
+    command: 'create the file [compose] env_file names (default .env.test) and commit it: committed, with test-only dummy values, never real secrets',
     see: 'mirai baseline records the levels green; mirai setup checklist --done 4',
     default: 'only if the test stack needs variables; MIRAI never reads your real .env',
     doctor: [], mark: true,

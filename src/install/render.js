@@ -14,6 +14,9 @@ import { buildBundle } from '../adapters/bundle.js';
 import { ADAPTER, commandPaths, commandText, instructionBlock, interactiveDenies, interactivePath, interactiveSkillsOff, isManaged, isMiraiName, renderAgent } from '../adapters/claude-code.js';
 import { LOCK_FILE, checkLock, entriesHash, filesUnder, hookEntry, mcpEntry, readLock, renderedHash, settingsHash, skillOffEntry, skillOffName, updateLock, replaceFile, noLinks, sha256 } from './lock.js';
 import { AGENTS_WARN_BYTES, BlockError, blockOf, localInstructions, renderBlock, withBlock } from './agents-block.js';
+import { approvedNow, JOURNEYS_FILE, MAP_FILE, VERIFY_TEMPLATE, verifySkill } from '../setup/verify-skill.js';
+import { openStore } from '../store/home.js';
+import { readJournal } from '../store/journal.js';
 
 // The rendered files (units 10 and 11; D-37): made from the framework copy plus your own files,
 // and listed in the lock as `rendered`, with the hash of what MIRAI owns and of each input:
@@ -113,7 +116,9 @@ const sortByPath = (list) => list.sort((a, b) => (a.path < b.path ? -1 : a.path 
 // committed record (src/config/overlays.js, sessionOverlays), from the work tree's .mirai/custom;
 // one that isn't approved as it is now is left out, MIRAI's own file rendered, with its line in
 // `notes`.
-export function renderPlan({ root, registryDir, config, configBytes, local, lock, overlays = null }) {
+// `approvals` (unit 49): (path, bytes) → whether that context file is approved as it is now; the
+// verify-<app> skill shows the map and the journeys only then. Without it (init), neither is shown.
+export function renderPlan({ root, registryDir, config, configBytes, local, lock, overlays = null, approvals = null }) {
   const core = loadRegistry(registryDir);
   const own = overlays ? sessionOverlays(core, { dir: join(root, CUSTOM_DIR), ...overlays }) : null;
   const registry = own ? own.registry : core;
@@ -267,6 +272,20 @@ export function renderPlan({ root, registryDir, config, configBytes, local, lock
       add(path, f.bytes, { path, mark: 'rendered', sha256: renderedHash(f.bytes), from }, existing, now, now === renderedHash(f.bytes));
     }
   }
+  // Unit 49: the verify-<app> skill, from the config, the feature map and the journeys (D-37), into
+  // your sessions' skills folder; a file there that MIRAI didn't render isn't overwritten.
+  const verify = verifyPlan({ root, registryDir, config, configBytes, approvals, inRegistry });
+  if (verify) {
+    const path = `${profile.interactive.skills}/${verify.name}/SKILL.md`;
+    paths.add(path);
+    noLinks(root, path);
+    const existing = existsSync(join(root, path)) ? { bytes: readFileSync(join(root, path)) } : null;
+    if (existing && !lstatSync(join(root, path)).isFile()) throw new BlockError(`${path} is not a file`, { code: 'not-file' });
+    if (existing && !listed(path)) throw new BlockError(`${path} isn't listed in ${LOCK_FILE}, so MIRAI won't overwrite it with the verify-<app> skill`, { code: 'conflict', hint: `rename or remove it (MIRAI renders ${verify.name} from the feature map), then: mirai render` });
+    const bytes = Buffer.from(verify.text, 'utf8');
+    const now = existing ? renderedHash(existing.bytes) : null;
+    add(path, bytes, { path, mark: 'rendered', sha256: renderedHash(bytes), from: verify.from }, existing, now, now === renderedHash(bytes));
+  }
   // `/mirai` in your sessions (unit 21f): the command file, from the adapter; unit 44 adds
   // `/mirai-new` and `/mirai-prd` beside it.
   for (const command of commandPaths(profile)) {
@@ -286,7 +305,7 @@ export function renderPlan({ root, registryDir, config, configBytes, local, lock
   }
   // A rendered file no longer in the bundle goes, with its lock entry.
   for (const f of lock?.files.values() ?? []) {
-    const fromCustom = (f.from ?? []).some((x) => x.path.startsWith(`${CUSTOM_DIR}/project-skills/`));
+    const fromCustom = (f.from ?? []).some((x) => x.path.startsWith(`${CUSTOM_DIR}/project-skills/`) || x.path === MAP_FILE);
     if (f.mark !== 'rendered' || !(isManaged(profile, f.path) || fromCustom) || paths.has(f.path)) continue;
     plan.removed.push(f.path);
     noLinks(root, f.path);
@@ -298,6 +317,45 @@ export function renderPlan({ root, registryDir, config, configBytes, local, lock
   }
   plan.folders = [profile.interactive.skills, profile.interactive.agents, ...(profile.interactive.commands ? [profile.interactive.commands] : [])];
   return plan;
+}
+
+// The verify-<app> skill's text and inputs (unit 49), or null: no map with an app name, no script
+// level, or a framework copy from before unit 49 (no template).
+function verifyPlan({ root, registryDir, config, configBytes, approvals, inRegistry }) {
+  const read = (rel) => {
+    noLinks(root, rel);
+    const abs = join(root, rel);
+    return existsSync(abs) && lstatSync(abs).isFile() ? readFileSync(abs) : null;
+  };
+  if (!existsSync(join(registryDir, VERIFY_TEMPLATE))) return null;
+  const map = read(MAP_FILE);
+  if (!map) return null;
+  const journeys = read(JOURNEYS_FILE);
+  const composeFiles = (config.compose?.files ?? []).filter((f) => typeof f === 'string');
+  const compose = composeFiles.map((f) => ({ path: f, bytes: read(f) })).filter((c) => c.bytes);
+  const skill = verifySkill({
+    config, mapText: map.toString('utf8'), journeysText: journeys ? journeys.toString('utf8') : null,
+    approved: { map: Boolean(approvals?.(MAP_FILE, map)), journeys: Boolean(journeys && approvals?.(JOURNEYS_FILE, journeys)) },
+    composeTexts: compose.map((c) => c.bytes.toString('utf8')), template: readFileSync(join(registryDir, VERIFY_TEMPLATE), 'utf8'),
+  });
+  if (!skill) return null;
+  const from = sortByPath([
+    inRegistry(VERIFY_TEMPLATE), { path: CONFIG_FILE, sha256: sha256(configBytes) }, { path: MAP_FILE, sha256: sha256(map) },
+    ...(journeys ? [{ path: JOURNEYS_FILE, sha256: sha256(journeys) }] : []), ...compose.map((c) => ({ path: c.path, sha256: sha256(c.bytes) })),
+  ]);
+  return { ...skill, from };
+}
+
+// Whether a context file is approved as it is now, from the store's journal (unit 49); null when the
+// store can't be opened (the skill then shows neither file).
+export function contextApprovals(root, env) {
+  try {
+    const store = openStore({ cwd: root, env });
+    const { events } = readJournal(store);
+    return (rel, bytes) => approvedNow(events, rel, bytes);
+  } catch {
+    return null;
+  }
 }
 
 // .mcp.json (unit 39): the approved MCP servers merged in, each listed in the lock as an entry
@@ -454,7 +512,7 @@ export function render({ cwd, env }) {
     throw new BlockError(`the framework copy isn't MIRAI's as listed (${framework.slice(0, 3).join(', ')}${framework.length > 3 ? ', …' : ''})`, { code: 'framework-changed', hint: 'restore it from git: git checkout -- .mirai' });
   }
   const { configBytes, config, local } = projectInputs(root);
-  const plan = renderPlan({ root, registryDir: join(root, REGISTRY_DIR), config, configBytes, local, lock, overlays: overlayKeys(root, env) });
+  const plan = renderPlan({ root, registryDir: join(root, REGISTRY_DIR), config, configBytes, local, lock, overlays: overlayKeys(root, env), approvals: contextApprovals(root, env) });
   const undo = [];
   try {
     applyPlan(root, plan, undo);

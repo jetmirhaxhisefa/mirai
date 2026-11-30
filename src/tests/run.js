@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { imagesForCheckout } from '../agent/install.js';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants as fsc, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 import { EXIT } from '../cli/exit-codes.js';
@@ -52,8 +52,15 @@ export const OUT_LIMITS = Object.freeze({ files: 1000, bytes: 256 * 1024 ** 2, d
 
 export const testRunId = (now = new Date()) => `t-${now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15).toLowerCase()}-${randomBytes(3).toString('hex')}`;
 
+// Unit 49: a level with `script = true` (qa-explore) takes a script as content instead of running
+// its command alone: the script goes into the output folder and the level's command runs it (the
+// command is the interpreter, such as ["node"]). Its screenshots (out/*.png) come back.
+export const SCRIPT_MAX_BYTES = 64 * 1024;
+export const QA_SCRIPT = '.mirai-qa.cjs';
+export const SCREENSHOT_LIMITS = Object.freeze({ count: 20, bytes: 5 * 1024 * 1024 });
+
 // The level or check named `name` in the trust root's config: { kind, name, service, command,
-// workdir, timeoutMinutes, run, adapter, reportRoot }.
+// workdir, timeoutMinutes, run, adapter, reportRoot, script }.
 export function findTarget(config, name) {
   const level = (config.testing?.levels ?? []).find((l) => l.name === name);
   const check = config.checks?.[name];
@@ -65,8 +72,81 @@ export function findTarget(config, name) {
   if (!t.service) throw new TestRunError(`${name} has no service`, { code: 'no-service', hint: 'name the compose service it runs in (service = "app"); tests always run in the project\'s containers' });
   return {
     kind: level ? 'level' : 'check', name, service: t.service, command: t.command, workdir: t.workdir ?? null, timeoutMinutes: t.timeout_minutes ?? DEFAULT_TIMEOUT_MINUTES, run: t.run ?? 'exec',
-    adapter: level?.adapter ?? null, reportRoot: level?.report_root ? checkPathForm(level.report_root) : null,
+    adapter: level?.adapter ?? null, reportRoot: level?.report_root ? checkPathForm(level.report_root) : null, script: level?.script === true,
   };
+}
+
+// A script as run_tests takes it (unit 49; AR3-3: content, never a path): a string of at most
+// SCRIPT_MAX_BYTES, with no NUL. Returns it, or throws.
+export function checkScript(script) {
+  if (typeof script !== 'string' || script.trim() === '') throw new TestRunError('the script is empty', { code: 'bad-script', exitCode: EXIT.USAGE, hint: 'pass the script\'s text' });
+  if (Buffer.byteLength(script) > SCRIPT_MAX_BYTES) throw new TestRunError(`the script is ${Buffer.byteLength(script)} bytes; the most is ${SCRIPT_MAX_BYTES}`, { code: 'bad-script', exitCode: EXIT.USAGE, hint: 'keep a throwaway script short: one journey, a few screenshots' });
+  if (script.includes('\0')) throw new TestRunError('the script has a NUL character', { code: 'bad-script', exitCode: EXIT.USAGE });
+  return script;
+}
+
+// The screenshots a script left (unit 49): the output folder's own *.png files (not in a subfolder,
+// never through a link), the first SCREENSHOT_LIMITS.count of at most SCREENSHOT_LIMITS.bytes each,
+// read once the containers are gone. Returns { kept: [{ path, size, sha256 }], left: [{ path, why }] }.
+export function readScreenshots(outDir, limits = SCREENSHOT_LIMITS) {
+  const kept = [];
+  const left = [];
+  let names = [];
+  try {
+    names = readdirSync(outDir).filter((n) => /\.png$/i.test(n)).sort();
+  } catch {
+    return { kept, left };
+  }
+  for (const name of names) {
+    const p = join(outDir, name);
+    let fd = null;
+    try {
+      // O_NOFOLLOW: a link in its place is refused by the open itself, not only by the lstat.
+      fd = openSync(p, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+      const st = fstatSync(fd);
+      if (!st.isFile()) left.push({ path: name, why: 'not a regular file' });
+      else if (st.size > limits.bytes) left.push({ path: name, why: `${st.size} bytes, over ${limits.bytes}` });
+      else if (kept.length >= limits.count) left.push({ path: name, why: `past the first ${limits.count}` });
+      else {
+        const bytes = Buffer.alloc(st.size);
+        let at = 0;
+        while (at < st.size) {
+          const n = readSync(fd, bytes, at, st.size - at, at);
+          if (n === 0) break;
+          at += n;
+        }
+        kept.push({ path: name, size: at, sha256: createHash('sha256').update(bytes.subarray(0, at)).digest('hex') });
+      }
+    } catch (err) {
+      left.push({ path: name, why: err.code === 'ELOOP' ? 'a link' : 'unreadable' });
+    } finally {
+      if (fd !== null) closeSync(fd);
+    }
+  }
+  return { kept, left };
+}
+
+// One kept screenshot's bytes, read again for the reply, checked against its recorded hash: null
+// when it's gone, a link now, or not the file that was kept.
+export function screenshotBytes(dir, shot) {
+  let fd = null;
+  try {
+    fd = openSync(join(dir, 'out', shot.path), fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size !== shot.size) return null;
+    const bytes = Buffer.alloc(st.size);
+    let at = 0;
+    while (at < st.size) {
+      const n = readSync(fd, bytes, at, st.size - at, at);
+      if (n === 0) break;
+      at += n;
+    }
+    return createHash('sha256').update(bytes).digest('hex') === shot.sha256 ? bytes : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
 }
 
 // Redacts the login token's exact value and every secret shape the trust root knows; terminal
@@ -205,7 +285,7 @@ function pruneRuns(testsDir, keep) {
 
 // Codes that mean a check refused the run; anything else that stops a run is an environment
 // fault, never a failing test.
-const REFUSED = new Set(['compose-refused', 'compose-prescan', 'frozen-changed', 'copy-link', 'copy-hardlink', 'copy-type', 'copy-too-large', 'repo-nested', 'repo-config', 'repo-shape', 'repo-lfs', 'no-image', 'no-service', 'inspect-mismatch', 'bad-path', 'gate-branch', 'gate-dirty', 'repo-changed', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage']);
+const REFUSED = new Set(['no-script-level', 'needs-script', 'bad-script', 'compose-refused', 'compose-prescan', 'frozen-changed', 'copy-link', 'copy-hardlink', 'copy-type', 'copy-too-large', 'repo-nested', 'repo-config', 'repo-shape', 'repo-lfs', 'no-image', 'no-service', 'inspect-mismatch', 'bad-path', 'gate-branch', 'gate-dirty', 'repo-changed', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage']);
 
 // Runs one level or check. For tests and probes: `docker` ({ client, plugins, socket }) instead
 // of Docker Desktop's, and `minuteMs` to shorten the timeout. Unit 14d:
@@ -222,20 +302,40 @@ const REFUSED = new Set(['compose-refused', 'compose-prescan', 'frozen-changed',
 //   a run that ended in pass, fail or timeout is signed;
 // - `launchId`: the launch an agent's run came from, stored in the result;
 // - `test` (unit 16a): one test ID, `<path>::<name>`, instead of `path`; a level with an adapter only;
-// - `coverage` (unit 16b): ask the runner for line coverage too; an adapter with [coverage] only.
-// For the red team only (unit 18c), never reachable from the MCP server, whose tools name every
-// argument they pass:
+// - `coverage` (unit 16b): ask the runner for line coverage too; an adapter with [coverage] only;
+// - `script` (unit 49): the script for a `script = true` level (qa-explore), as content; any other
+//   level refuses one, and a script level runs only with one. It's written into the output folder
+//   as QA_SCRIPT and the level's command (its interpreter, with whatever the project's setup put in
+//   it) runs it with the output folder as its argument and MIRAI_OUT; its screenshots are kept and
+//   listed in the result.
+// For MIRAI's own use only, never reachable from the MCP server, whose tools name every argument
+// they pass:
+// - `override` (unit 49): { command }: another command in the level's service, as your run (`by:
+//   "you"`, never a gate run, never signed): `mirai setup verify-app` lists a backend's routes with
+//   the framework's own command, in the service its test level runs in (src/setup/verify-app.js).
+// For the red team only (unit 18c):
 // - `store`: { dir, repoId, checkout }, a red-team worker's store instead of the checkout's own;
 // - `redTeam`: { script }: a POSIX sh script run in the level's service instead of its command,
 //   standing in for test code an agent wrote. It's written into the output folder (bound into the
 //   service) and run with the folder as its argument; nothing else about the run changes.
 export async function runTest({ cwd, env, name, path = null, test = null, coverage = false, now = () => new Date(), docker = {}, call = dockerCall, minuteMs = 60_000,
-  trust: givenTrust = null, by = 'you', signal, waitMs = WAIT_MS, onWait = () => {}, onTurn = () => {}, maxParallel = null, gate = null, launchId = null, store: givenStore = null, redTeam = null }) {
+  trust: givenTrust = null, by = 'you', signal, waitMs = WAIT_MS, onWait = () => {}, onTurn = () => {}, maxParallel = null, gate = null, launchId = null, store: givenStore = null, redTeam = null, script = null, override = null }) {
   if (redTeam && (gate || by !== 'agent' || !givenStore || typeof redTeam.script !== 'string')) throw new TestRunError('a red-team script runs only as an unsigned agent run, on a worker\'s store', { code: 'bad-red-team' });
+  if (override && (redTeam || gate || script !== null || by !== 'you' || !Array.isArray(override.command) || !override.command.length || !override.command.every((a) => typeof a === 'string' && !a.includes('\0')))) throw new TestRunError('another command runs only as your own unsigned run, alone', { code: 'bad-override' });
+  if (script !== null && (redTeam || gate)) throw new TestRunError('a qa-explore script runs on its own: never as a gate run or beside a red-team script', { code: 'bad-script', exitCode: EXIT.USAGE });
   const store = givenStore ?? openStore({ cwd, env });
   const trust = givenTrust ?? snapshot({ cwd, env });
   const config = trustedConfig(trust);
-  const target = findTarget(config, name);
+  const found = findTarget(config, name);
+  const target = override ? { ...found, command: [...override.command], adapter: null, script: false } : found;
+  // Unit 49: a script only for a script level, and a script level only with one (the red team's
+  // own script stands in for it there).
+  if (script !== null && !target.script) throw new TestRunError(`${name} doesn't take a script: only a level with script = true does (such as qa-explore)`, { code: 'no-script-level', exitCode: EXIT.USAGE, hint: 'run it without a script, or pass the script to the qa-explore level' });
+  if (target.script && script === null && !redTeam) throw new TestRunError(`${name} runs a script you pass, and none was given`, { code: 'needs-script', exitCode: EXIT.USAGE, hint: 'pass the script\'s text as script' });
+  if (script !== null) {
+    checkScript(script);
+    if (path !== null || test !== null || coverage) throw new TestRunError('a script runs alone: no path, test ID or coverage with it', { code: 'bad-script', exitCode: EXIT.USAGE });
+  }
   if (path !== null && test !== null) throw new TestRunError('give a path or a test ID, not both', { code: 'bad-path', exitCode: EXIT.USAGE });
   const testId = test === null ? null : checkTestId(test);
   const testPath = path === null ? testId?.path ?? null : checkPathForm(path);
@@ -283,7 +383,7 @@ export async function runTest({ cwd, env, name, path = null, test = null, covera
     onTurn();
     await sweepStale(setup, call, store.repoId);
     pruneRuns(testsDir, KEEP_TEST_RUNS - 1);
-    return await runLocked({ store, trust, config, target, name, path: testPath, testName: testId?.name ?? null, adapter, coverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam });
+    return await runLocked({ store, trust, config, target, name, path: testPath, testName: testId?.name ?? null, adapter, coverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script });
   } finally {
     slot?.release();
     lock.release();
@@ -296,7 +396,7 @@ export const resultContext = (repoId) => `mirai/test-result/1:${repoId}`;
 // The red team's script, in the output folder (unit 18c).
 export const RED_TEAM_SCRIPT = '.mirai-redteam.sh';
 
-async function runLocked({ store, trust, config, target, name, path, testName, adapter, coverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam }) {
+async function runLocked({ store, trust, config, target, name, path, testName, adapter, coverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script = null }) {
   const id = testRunId(now());
   const dir = join(testsDir, id);
   ensurePrivateDir(dir);
@@ -315,6 +415,7 @@ async function runLocked({ store, trust, config, target, name, path, testName, a
     ...(adapter ? { adapter: target.adapter } : {}), ...(coverage ? { with_coverage: true } : {}), project, docker: dockerVersion,
     started_at: now().toISOString(), base_sha: trust.baseSha, trust_manifest_sha256: trust.manifestSha256 ?? null, by,
     ...(launchId ? { launch_id: launchId } : {}), ...(redTeam ? { red_team: true } : {}),
+    ...(script !== null ? { script: { bytes: Buffer.byteLength(script), sha256: createHash('sha256').update(script).digest('hex') } } : {}),
   };
   // Every Docker call of the run itself can be cancelled; cleanup's calls can't.
   const live = async (s2, args, opts = {}) => {
@@ -430,6 +531,12 @@ async function runLocked({ store, trust, config, target, name, path, testName, a
       ? adapterRun(adapter, { report: `${output.replace(/\/+$/, '')}/${REPORT_FILE}`, select: servicePath === null ? null : testName === null ? { path: servicePath } : { path: servicePath, name: testName }, coverage: coverage ? `${output.replace(/\/+$/, '')}/${COVERAGE_DIR}` : null })
       : { args: servicePath ? ['--', servicePath] : [], env: {} };
     let cmd = [...target.command, ...extra.args];
+    if (script !== null) {
+      // The level's command is the interpreter; the script and the output folder are its arguments.
+      writeFileSync(join(outDir, QA_SCRIPT), script, { mode: 0o644, flag: 'wx' });
+      cmd = [...target.command, `${output.replace(/\/+$/, '')}/${QA_SCRIPT}`, output];
+      extra.env = { ...extra.env, MIRAI_OUT: output };
+    }
     if (redTeam) {
       writeFileSync(join(outDir, RED_TEAM_SCRIPT), redTeam.script, { mode: 0o644, flag: 'wx' });
       cmd = ['/bin/sh', `${output.replace(/\/+$/, '')}/${RED_TEAM_SCRIPT}`, output];
@@ -482,6 +589,13 @@ async function runLocked({ store, trust, config, target, name, path, testName, a
     result.exit_code = run.timedOut ? null : run.status;
     result.outcome = run.timedOut ? 'timeout' : run.status === 0 ? 'pass' : 'fail';
     result.output = { tail: t.text, truncated: t.truncated };
+    if (script !== null) {
+      // The containers go before the screenshots are read (as a report's, unit 16b).
+      if ((await cleanup(setup, call, base, project)).length) throw new TestRunError(`the test project ${project} can't be cleared`, { code: 'cleanup-failed' });
+      const shots = readScreenshots(outDir);
+      result.screenshots = shots.kept;
+      if (shots.left.length) result.screenshots_left_out = shots.left;
+    }
     if (adapter && !run.timedOut) {
       // The containers go before their files are read, so none can swap a folder of the output
       // folder for a link while MIRAI reads it (unit 16b).

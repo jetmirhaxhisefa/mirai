@@ -28,8 +28,10 @@ its full path and its link. Then take each file in turn:
   call `verify` again; ask the owner each finding of kind `decision`, as with `(open)`. Then give
   the approval command for the owner's terminal: `mirai approve --file .mirai/context/<file>`,
   and say to read the whole file first.
-- **`feature-map.md`, each `project-<service>.md`:** they're checked against the code, not
-  approved. Still show each and ask "anything wrong or missing?"; write the correction in.
+- **Each `project-<service>.md`:** it's checked against the code, not approved. Still show each
+  and ask "anything wrong or missing?"; write the correction in.
+- **`feature-map.md`** comes in stage 5 (verify-app): `setup verify-app` drafts it from the code, and
+  the owner approves it there. Don't write it by hand here.
 
 If the owner wants to come back to a file later, call `setup defer` with its path: it becomes a
 checklist line and `setup status` names it.

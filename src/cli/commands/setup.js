@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { EXIT } from '../exit-codes.js';
@@ -17,6 +17,14 @@ import { CHECKLIST, CHECKLIST_FILE, checklistState, checklistText } from '../../
 import { contextFiles, contextGaps, reviewText } from '../../setup/review.js';
 import { AGENT_FOLDERS } from '../../setup/pre-commit.js';
 import { CONTEXT_DIR, contextKindOf } from '../../lint/context.js';
+import { requireTtyOrSession } from '../tty.js';
+import { progressPrinter } from '../progress.js';
+import { mintLaunchToken } from '../../agent/requests.js';
+import { agentNamer } from '../../agent/names.js';
+import { requireHooks } from '../../hooks/install.js';
+import { contextApproval } from './approve.js';
+import { verifyApp } from '../../setup/verify-app.js';
+import { MAP_FILE, scriptLevel } from '../../setup/verify-skill.js';
 
 // mirai setup … (unit 39, Scopes 2, 3, 5, 11 and 12): the record behind `/mirai setup`, the guided
 // setup in your Claude Code session (the mirai-setup skill). The skill does the research and the
@@ -32,8 +40,11 @@ import { CONTEXT_DIR, contextKindOf } from '../../lint/context.js';
 //   mirai setup checklist [--done <n>]   stage 5: the hand checklist with doctor's states
 //   mirai setup start <stage>       a stage is in progress (the skill says so as it starts one)
 //   mirai setup done <stage>        a stage is done, at the commit you made
+//   mirai setup verify-app [--login stub|none [--note <how>]]   unit 49: the feature map drafted
+//                                   (the script, then the read-only agent), the verify-<app> skill
+//                                   rendered; run again when the inbox says the map is out of date
 
-const SUBS = new Set(['status', 'scan', 'decide', 'review', 'defer', 'checklist', 'start', 'done']);
+const SUBS = new Set(['status', 'scan', 'decide', 'review', 'defer', 'checklist', 'start', 'done', 'verify-app']);
 // The kinds stage 2 moves: one that is decided must be gone from its old place at the commit.
 const MOVED_KINDS = new Set(['skill', 'agent', 'command', 'hook', 'script', 'mcp']);
 
@@ -95,17 +106,19 @@ const STEP = Object.freeze({
   migrate: 'each undecided item, one at a time: research it, talk it through, then mirai custom add <item> (keep) or delete it (drop), and mirai setup decide <item> --keep <where> | --drop; then approve, render, commit the stage and: mirai setup done migrate',
   context: 'write the context files from your sources, then: mirai setup review; answer each (open) line and approve (or mirai setup defer); commit, then: mirai setup done context',
   connect: 'the host, the store ([docs] store) and CI; then commit and: mirai setup done connect',
+  'verify-app': 'mirai setup verify-app; show the owner the journeys to confirm or fix; they approve the map (mirai approve --file .mirai/context/feature-map.md), commit, then: mirai setup done verify-app',
   finish: 'mirai setup checklist, until every line is done; then: mirai setup done finish',
 });
 
 export default {
   name: 'setup',
   summary: 'The guided setup\'s record: where it stands, the ledger, decisions, the context review and the hand checklist (/mirai setup runs it in your session)',
-  usage: 'mirai setup [status] | mirai setup scan | mirai setup decide <item> --keep <where> | --drop [--summary <text>] | mirai setup review | mirai setup defer <file> | mirai setup checklist [--done <n>] | mirai setup start <stage> | mirai setup done <stage>',
+  usage: 'mirai setup [status] | mirai setup scan | mirai setup decide <item> --keep <where> | --drop [--summary <text>] | mirai setup review | mirai setup defer <file> | mirai setup checklist [--done <n>] | mirai setup start <stage> | mirai setup done <stage> | mirai setup verify-app [--login stub|none] [--note <how>]',
   positionals: { min: 0, max: 2 },
   options: {
     keep: { type: 'string', description: 'with decide: the repo path the kept item is at now (the path custom add printed, or its own where it may stay)' },
-    note: { type: 'string', description: 'with decide: one line on what became of it (with --drop: "used as a source for conventions-app.md")' },
+    note: { type: 'string', description: 'with decide: one line on what became of it (with --drop: "used as a source for conventions-app.md"); with verify-app --login stub: how a test logs in through the stub' },
+    login: { type: 'string', description: 'with verify-app, when it found no test user: stub (with --note) or none' },
     drop: { type: 'boolean', description: 'with decide: the item is deleted, not kept' },
     summary: { type: 'string', description: 'with decide: what the item does, from your research (one line)' },
     done: { type: 'string', description: 'with checklist: mark line <n> done (the lines doctor can\'t check)' },
@@ -202,7 +215,7 @@ export default {
     if (sub === 'defer') {
       const rel = String(arg ?? '').replace(/^\.\//, '');
       const kind = rel.startsWith(`${CONTEXT_DIR}/`) ? contextKindOf(rel.slice(CONTEXT_DIR.length + 1)) : null;
-      if (!kind?.approved) throw new UsageError('name a context file you approve: .mirai/context/business.md, journeys.md or conventions-<service>.md');
+      if (!kind?.approved) throw new UsageError('name a context file you approve: .mirai/context/business.md, journeys.md, feature-map.md or conventions-<service>.md');
       if (!state.deferred.includes(rel)) state.deferred.push(rel);
       writeSetup(store, state);
       say(`${rel}: put off for later; it's a line on the checklist (mirai setup checklist), and mirai setup status names it`);
@@ -235,6 +248,47 @@ export default {
         if (l.state !== 'done') say(`    now: ${plain(l.why)}`);
       }
       say(plain(abs));
+      return EXIT.OK;
+    }
+
+    if (sub === 'verify-app') {
+      if (arg !== undefined) throw new UsageError('setup verify-app takes no argument', 'mirai setup verify-app [--login stub|none] [--note <how>]');
+      const loginArg = args.values.login;
+      if (loginArg !== undefined && !['stub', 'none'].includes(loginArg)) throw new UsageError('--login is stub or none', 'a seeded test user is found by itself: add one, then run this again');
+      const noteArg = args.values.note;
+      if (loginArg === 'stub' && (typeof noteArg !== 'string' || !/^[^\n\r\0]{1,300}$/.test(noteArg))) throw new UsageError('--login stub needs --note: how a test logs in through the stub, one line');
+      if (noteArg !== undefined && loginArg !== 'stub') throw new UsageError('--note goes with --login stub here');
+      requireTtyOrSession(io, 'mirai setup verify-app', 'setup verify-app');
+      requireHooks({ store, env: io.env });
+      if (['not started'].includes(state.stages['verify-app'].state)) {
+        markStage(state, 'verify-app', { state: 'in progress', at: now });
+        writeSetup(store, state);
+      }
+      const who = agentNamer();
+      const progress = progressPrinter(io, io.progressTiming ?? {});
+      const launchOptions = { who, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}) };
+      let r;
+      try {
+        r = await verifyApp({ cwd: io.cwd, env: io.env, login: loginArg ? { kind: loginArg, ...(loginArg === 'stub' ? { note: noteArg } : {}) } : null, nextToken: () => mintLaunchToken(), launchOptions, deps: io.verifyApp ?? {}, say });
+      } finally {
+        progress.stop();
+      }
+      if (r.configAdded) say('.mirai/config.toml: the qa-explore level added (commit it with the map)');
+      say(`routes from: ${plain(r.routesFrom)}`);
+      if (r.state === 'needs-login') {
+        say(`no test user found: ${plain(r.why)}`);
+        say(plain(r.question));
+        return EXIT.BLOCKED;
+      }
+      if (r.state === 'refused') {
+        for (const p of r.problems.slice(0, 20)) io.stderr.write(`  ${plain(p.code)}: ${plain(p.reason)}${p.hint ? ` (${plain(p.hint)})` : ''}\n`);
+        throw Object.assign(new MiraiError(`the feature map draft still has ${r.problems.length} problem${r.problems.length === 1 ? '' : 's'} after its fix round, listed above; nothing was written`, EXIT.BLOCKED), { hint: 'run it again; if it fails the same way, write the rows by hand from the lines above' });
+      }
+      say(`drafted: ${plain(join(store.checkout, r.map))} (app ${plain(r.app)}, login: ${plain(r.login)}; ${r.launches} launch${r.launches === 1 ? '' : 'es'})`);
+      if (r.rendered) say(`rendered: ${plain(r.rendered)}`);
+      say(r.journeys.length ? 'the critical journeys, to confirm or fix:' : 'no critical journeys in the draft: add them with the owner');
+      for (const j of r.journeys) say(`  ${plain(j)}`);
+      say(`next: confirm or fix the journeys and the screens, then approve the map: mirai approve --file ${MAP_FILE}; commit; mirai setup done verify-app`);
       return EXIT.OK;
     }
 
@@ -359,6 +413,18 @@ function stageGaps(stage, { store, state, env, items = null }) {
     const files = contextFiles({ store, config });
     if (!files.length) return ['no context files in .mirai/context/ yet'];
     return contextGaps(files, state.deferred).map((f) => `${f.rel}: ${f.state}${f.open.length ? `, ${f.open.length} (open) line${f.open.length === 1 ? '' : 's'}` : ''} (approve it: mirai approve --file ${f.rel}; or put it off: mirai setup defer ${f.rel})`);
+  }
+  // Unit 49: the feature map approved as it is now (or put off), and, with a script level, the
+  // verify-<app> skill rendered.
+  if (stage === 'verify-app') {
+    const abs = join(store.checkout, MAP_FILE);
+    if (!existsSync(abs)) return [`${MAP_FILE} isn't there: mirai setup verify-app`];
+    const out = [];
+    if (!state.deferred.includes(MAP_FILE) && !contextApproval(store, MAP_FILE, readFileSync(abs)).approved) out.push(`${MAP_FILE}: not approved as it is now (mirai approve --file ${MAP_FILE}; or put it off: mirai setup defer ${MAP_FILE})`);
+    const { config } = projectInputs(store.checkout);
+    const lock = readLock(store.checkout);
+    if (scriptLevel(config) && ![...(lock?.files.keys() ?? [])].some((p) => /(?:^|\/)skills\/verify-[a-z0-9-]+\/SKILL\.md$/.test(p))) out.push('the verify-<app> skill isn\'t rendered: mirai render, then commit it');
+    return out;
   }
   if (stage === 'finish') {
     const open = checklistState(items, state.marks ?? {}).filter((l) => l.state !== 'done').map((l) => `checklist line ${l.n} (${l.title}) isn't done: ${l.why}`);

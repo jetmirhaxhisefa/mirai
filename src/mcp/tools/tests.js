@@ -1,5 +1,5 @@
 import { checkPathForm, checkTestId, PATH_MAX, TEST_ID_MAX } from '../args.js';
-import { runTest } from '../../tests/run.js';
+import { runTest, screenshotBytes, SCRIPT_MAX_BYTES } from '../../tests/run.js';
 
 // run_tests(level, path? or test?) and run_check(name) (unit 14d): 14c's executor, as the agent's run
 // (`by: "agent"`) or your session's (`by: "session"`, unit 15b), never signed. In an agent run,
@@ -48,10 +48,25 @@ export function inlineResult(r) {
     out_files: r.out_files ?? [],
     isolated_binds: r.isolated_binds ?? [],
     tree_hash: r.tree?.hash ?? null,
+    // Unit 49: a script level's screenshots, by name and size; each also comes as image content.
+    ...(r.screenshots ? { screenshots: r.screenshots.map((x) => ({ path: x.path, size: x.size })) } : {}),
+    ...(r.screenshots_left_out?.length ? { screenshots_left_out: r.screenshots_left_out } : {}),
   };
 }
 
-async function execute({ name, path, test = null, coverage = false }, ctx) {
+// A script level's screenshots as MCP image content (unit 49; D-48): read again from the run's
+// output folder (never through a link), each checked against the hash the run recorded.
+export function screenshotImages(r) {
+  if (!r?.dir || !Array.isArray(r.screenshots)) return [];
+  const out = [];
+  for (const shot of r.screenshots) {
+    const bytes = screenshotBytes(r.dir, shot);
+    if (bytes) out.push({ type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' });
+  }
+  return out;
+}
+
+async function execute({ name, path, test = null, coverage = false, script = null }, ctx) {
   const { policy, sameRepo, stop, clean, signal, note } = ctx;
   if (!sameRepo()) return stop('the repo\'s .git changed since the launch');
   let started = true;
@@ -59,7 +74,7 @@ async function execute({ name, path, test = null, coverage = false }, ctx) {
     let r;
     try {
       r = await (ctx.deps.runTest ?? runTest)({
-        cwd: policy.checkout, env: ctx.env, name, path, test, coverage, trust: ctx.trust, by: policy.kind === 'headless' ? 'agent' : 'session', signal, launchId: policy.launch_id ?? null,
+        cwd: policy.checkout, env: ctx.env, name, path, test, coverage, ...(script !== null ? { script } : {}), trust: ctx.trust, by: policy.kind === 'headless' ? 'agent' : 'session', signal, launchId: policy.launch_id ?? null,
         onWait: () => note(`waiting for another test run, then ${name}`),
         // The run's turn: .git is checked again before the executor's first git call.
         onTurn: () => {
@@ -75,12 +90,13 @@ async function execute({ name, path, test = null, coverage = false }, ctx) {
     if (!sameRepo()) return stop('the repo\'s .git changed during a test run');
     started = false;
     const out = inlineResult(r);
-    return { body: { ...out, ...(out.message ? { message: clean(out.message) } : {}) }, isError: !['pass', 'fail'].includes(r.outcome) };
+    const images = screenshotImages(r);
+    return { body: { ...out, ...(out.message ? { message: clean(out.message) } : {}) }, isError: !['pass', 'fail'].includes(r.outcome), ...(images.length ? { images } : {}) };
   } catch (err) {
     if (err.code === 'repo-changed') return stop(err.message);
     // The after check holds for every way a run ends.
     if (started && !sameRepo()) return stop('the repo\'s .git changed during a test run');
-    const outcome = ['unknown-test', 'bad-path', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage'].includes(err.code) ? 'refused' : 'env-fault';
+    const outcome = ['unknown-test', 'bad-path', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage', 'no-script-level', 'needs-script', 'bad-script'].includes(err.code) ? 'refused' : 'env-fault';
     return { body: { outcome, code: err.code ?? 'error', message: clean(err.message), ...(err.hint ? { hint: clean(err.hint) } : {}) }, isError: true };
   }
 }
@@ -91,7 +107,7 @@ const named = (value, list, what) => (typeof value === 'string' && list.includes
 
 export const runTests = Object.freeze({
   name: 'run_tests',
-  description: 'Run one of the project\'s test levels in its own containers (a copy of the project, no network out), optionally for one file or folder, or one test by its ID (<file>::<test name>, on levels with a test adapter). Returns the outcome, exit code and the end of the output, and on levels with a test adapter the test counts and the failing tests (ID, kind: assertion, error, not-found or load, and the first line of the message).',
+  description: 'Run one of the project\'s test levels in its own containers (a copy of the project, no network out), optionally for one file or folder, or one test by its ID (<file>::<test name>, on levels with a test adapter). A script level (qa-explore) takes `script` instead: a throwaway script, as text, that the level runs with the output folder as its argument; its out/*.png screenshots come back as images. Returns the outcome, exit code and the end of the output, and on levels with a test adapter the test counts and the failing tests (ID, kind: assertion, error, not-found or load, and the first line of the message).',
   exclusive: true,
   contexts: Object.freeze(['headless', 'interactive']),
   enabled: (policy) => Boolean(policy.tools.run_tests),
@@ -102,6 +118,7 @@ export const runTests = Object.freeze({
       path: { type: 'string', maxLength: PATH_MAX, pattern: '^[A-Za-z0-9_][A-Za-z0-9_./@-]*$', description: 'optional: one file or folder, relative to the project\'s top' },
       coverage: { type: 'boolean', description: 'optional: line coverage too (slower; levels whose adapter measures it). The reply has the summary' },
       test: { type: 'string', maxLength: TEST_ID_MAX, description: 'optional, instead of path: one test, as <file>::<test name> with the file relative to the project\'s top and the name as the failing list shows it' },
+      ...(policy.tools.run_tests.scripts?.length ? { script: { type: 'string', maxLength: SCRIPT_MAX_BYTES, description: `only for ${policy.tools.run_tests.scripts.join(', ')} (and required there): the script's text, for the level's interpreter (the verify-<app> skill says which), at most 64 KB. It gets the output folder as its first argument (also MIRAI_OUT); save screenshots there as <name>.png` } } : {}),
     },
     required: ['level'],
     additionalProperties: false,
@@ -112,6 +129,18 @@ export const runTests = Object.freeze({
     if (args.path !== undefined && args.test !== undefined) return { refused: 'give path or test, not both' };
     if (args.coverage !== undefined && typeof args.coverage !== 'boolean') return { refused: 'coverage must be true or false' };
     const coverage = args.coverage === true ? { coverage: true } : {};
+    // Unit 49: the script's form here; whether the level takes one is the trust root's config's
+    // word, checked by the executor before anything runs.
+    const scripts = policy.tools.run_tests.scripts ?? [];
+    if (scripts.includes(args.level) && args.script === undefined) return { refused: `${args.level} runs a script you pass: give its text as script` };
+    if (args.script !== undefined) {
+      if (!scripts.includes(args.level)) return { refused: `${args.level} takes no script: only ${scripts.join(', ') || 'a script level'} does` };
+      if (typeof args.script !== 'string' || args.script.trim() === '') return { refused: 'script must be the script\'s text' };
+      if (Buffer.byteLength(args.script) > SCRIPT_MAX_BYTES) return { refused: `the script is over ${SCRIPT_MAX_BYTES} bytes` };
+      if (args.script.includes('\0')) return { refused: 'the script has a NUL character' };
+      if (args.path !== undefined || args.test !== undefined || args.coverage !== undefined) return { refused: 'a script runs alone: no path, test or coverage with it' };
+      return { args: { name: args.level, path: null, script: args.script } };
+    }
     if (args.test !== undefined) {
       try {
         checkTestId(args.test);

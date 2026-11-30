@@ -377,3 +377,21 @@ test('28: a flaky test from the previous baseline is carried over when it passes
   await assert.rejects(recordBaseline({ cwd: r.root, env: r.env, run: fresh.runner, refuseGrowth: true, ...lim }), (e) => e.code === 'baseline-grew' && /1 newly flaky test since/.test(e.message) && !/new known failure/.test(e.message) && /fails only sometimes/.test(e.hint));
   assert.equal(growthMessage([{ state: 'failing' }, { state: 'flaky' }], 'a'.repeat(40)), `1 new known failure and 1 newly flaky test since the previous baseline (${'a'.repeat(12)})`);
 });
+
+test('49 T1: a level that takes a script (qa-explore) is never part of a baseline: left out, the baseline complete; --level qa-explore refused', { timeout: 180_000 }, async () => {
+  const r = repo({ config: `${CONFIG}
+[[testing.levels]]
+name = "qa-explore"
+command = ["node"]
+service = "app"
+run = "oneoff"
+script = true
+` });
+  const f = fakeDocker({ resolved: resolvedApp(), report: REPORT, execCode: 1 });
+  const { baseline } = await recordBaseline({ cwd: r.root, env: r.env, docker: f.docker, limits: { runsPerFile: 3, reruns: 50, filesPerLevel: 50 } });
+  assert.deepEqual(Object.keys(baseline.levels), ['lint', 'unit', 'plain']);
+  assert.deepEqual(baseline.config.levels, ['unit', 'plain']);
+  assert.equal(baseline.complete, true);
+  assert.ok(!baseline.gaps.some((g) => g.level === 'qa-explore'), JSON.stringify(baseline.gaps));
+  await assert.rejects(recordBaseline({ cwd: r.root, env: r.env, docker: f.docker, levels: ['qa-explore'], force: true }), (e) => /takes a script/.test(e.message));
+});
