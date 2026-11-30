@@ -1,22 +1,60 @@
 # The feature map: one row per screen, with its route and the stable handles a test finds it by
-# (unit 36; design/01 setup step 6). It lives at .mirai/context/feature-map.md. It isn't
-# approved: the lint checks each handle against the code under the folders `code` lists, and
-# agents update it with their tickets (Jet's decision 4).
+# (unit 36; design/01 setup step 6). It lives at .mirai/context/feature-map.md. Unit 49 (Decision
+# 2 "C"): `mirai setup verify-app` drafts it (a script lists the routes and handles, a read-only
+# agent adds each screen's purpose and the critical journeys); the lint checks each route and
+# handle against the code, as errors; you approve it like the other context files, and the
+# verify-<app> skill is rendered from it.
 kind = "document-type"
 schema_version = 1
 name = "feature-map"
 template = "templates/feature-map.md"
-template_version = 1
+template_version = 2
 checklist = "templates/feature-map-checklist.md"
 status = "forbidden"
 required_sections = ["Screens"]
-optional_sections = []
+optional_sections = ["Journeys"]
 lint_checks = ["feature-map"]
 
 # The folders that hold the screens' code, from the repo's top folder.
 [frontmatter.fields.code]
 type = "list"
 required = true
+
+# Unit 49: the app's short name (the skill is verify-<app>), and how a test logs in (Decision 1):
+# a seeded test user (its name, its login name and the variable that holds its password, never the
+# value; the variables the script's container has for them), an auth stub (login_note says how), or
+# no login.
+[frontmatter.fields.app]
+type = "string"
+pattern = "^[a-z0-9][a-z0-9-]{0,39}$"
+
+[frontmatter.fields.login]
+type = "enum"
+values = ["seeded", "stub", "none"]
+
+[frontmatter.fields.login_user]
+type = "string"
+
+[frontmatter.fields.login_name]
+type = "string"
+
+[frontmatter.fields.login_password_env]
+type = "string"
+pattern = "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+
+[frontmatter.fields.login_env_file]
+type = "string"
+
+[frontmatter.fields.script_login_env]
+type = "string"
+pattern = "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+
+[frontmatter.fields.script_password_env]
+type = "string"
+pattern = "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+
+[frontmatter.fields.login_note]
+type = "string"
 
 # Unit 37: what MIRAI's machinery reads, which no overlay may drop (an overlay may rename one
 # through its map). Each names what reads it.

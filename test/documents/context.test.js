@@ -156,9 +156,9 @@ test('36 T4: feature map and project: a handle not in the code, a route not in i
   one(errors(swap(F, 'data-testid="login-form"', 'data-testid="e"'), 'feature-map'), 'feature-map-handle', /^data-testid="e" isn't in the code/);
   one(errors(swap(F, 'data-testid="login-form"', 'data-testid="login"'), 'feature-map'), 'feature-map-handle', /^data-testid="login" isn't in the code/);
   one(errors(swap(F, '`button "Add"`', '`button "A"`'), 'feature-map'), 'feature-map-handle', /button "A" isn't in the code/);
+  // Unit 49: a route the code doesn't have is an error now, as a handle is.
   const route = swap(F, '| Tasks | `/` |', '| Tasks | `/settings` |');
-  assert.deepEqual(errors(route, 'feature-map'), []);
-  one(warnings(route, 'feature-map'), 'feature-map-route', /^the route \/settings isn't in the code under frontend\/src \| a route built at run time/);
+  one(errors(route, 'feature-map'), 'feature-map-route', /^the route \/settings isn't in the code under frontend\/src, nor a route the app's routers list \| correct it/);
   assert.deepEqual(lint(F, 'feature-map'), []);
   const P = EX['project-frontend'];
   one(errors(swap(P, '`frontend/src/api.ts`', '`frontend/src/client.ts`'), 'project-frontend'), 'project-path', /^frontend\/src\/client\.ts doesn't exist/);
@@ -257,7 +257,7 @@ function fixture(context = contextFiles()) {
 const approvals = (f) => readJournal(openStore(f.io)).events.filter((e) => e.type === 'approval');
 const BUSINESS = '.mirai/context/business.md';
 
-test('36 T6: approval through the CLI: a business.md with a lint problem is refused; a clean one writes one kind: context line; a change makes it stale; the feature map is refused; show context lists every file', async () => {
+test('36 T6: approval through the CLI: a business.md with a lint problem is refused; a clean one writes one kind: context line; a change makes it stale; a project file is refused (the feature map approved, unit 49); show context lists every file', async () => {
   const f = fixture();
   const path = join(f.root, BUSINESS);
   writeFileSync(path, swap(EX.business, '- English only, for now (S-2).', '- English only, for now.'));
@@ -281,16 +281,18 @@ test('36 T6: approval through the CLI: a business.md with a lint problem is refu
   // The id given with it must be the file's.
   const wrongId = await tty(['approve', 'other-id', '--file', BUSINESS], f.io, ['a']);
   assert.equal(wrongId.code, EXIT.USAGE);
-  // The feature map and a project file are refused, with the reason.
-  for (const file of ['.mirai/context/feature-map.md', '.mirai/context/project-frontend.md']) {
+  // A project file is refused, with the reason; the feature map is approved since unit 49.
+  for (const file of ['.mirai/context/project-frontend.md']) {
     const r = await tty(['approve', '--file', file], f.io, ['a']);
     assert.equal(r.code, EXIT.BLOCKED, r.err);
     assert.match(r.err, /isn't approved: it's checked against the code \((its handles and routes|its paths and commands)\), so mirai lint is its check; nothing was written/);
   }
-  // Journeys and conventions are approved the same way.
+  // Journeys, the feature map and conventions are approved the same way.
   const j = await tty(['approve', '--file', '.mirai/context/journeys.md'], f.io, ['a', 'sample-app-journeys']);
   assert.equal(j.code, EXIT.OK, j.err);
-  assert.equal(approvals(f).length, 2);
+  const m = await tty(['approve', '--file', '.mirai/context/feature-map.md'], f.io, ['a', 'sample-app-feature-map']);
+  assert.equal(m.code, EXIT.OK, m.err);
+  assert.equal(approvals(f).length, 3);
   // A change makes business.md stale; mirai show context lists every file with its state and path.
   writeFileSync(path, `${EX.business.replace('- English only, for now (S-2).', '- English and German (S-2).')}`);
   const shown = await tty(['show', 'context'], f.io, []);
@@ -300,7 +302,7 @@ test('36 T6: approval through the CLI: a business.md with a lint problem is refu
   assert.match(shown.out, new RegExp(`^context   ${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
   assert.match(shown.out, row('business.md', 'business', 'changed since approval'));
   assert.match(shown.out, row('journeys.md', 'journeys', 'approved'));
-  assert.match(shown.out, row('feature-map.md', 'feature-map', 'checked, not approved'));
+  assert.match(shown.out, row('feature-map.md', 'feature-map', 'approved'));
   assert.match(shown.out, row('project-backend.md', 'project', 'checked, not approved'));
   assert.match(shown.out, row('project-frontend.md', 'project', 'checked, not approved'));
   assert.match(shown.out, row('conventions-backend.md', 'conventions', 'not approved'));
@@ -323,11 +325,12 @@ test('36 T7: mirai doctor: business.md approved 200 days ago is yellow; a stale 
   };
   const before = check(0);
   assert.equal(before.state, 'yellow');
-  assert.match(before.detail, /business\.md isn't approved; journeys\.md isn't approved/);
+  assert.match(before.detail, /business\.md isn't approved; feature-map\.md isn't approved; journeys\.md isn't approved/);
   assert.match(before.hint, /mirai approve --file \.mirai\/context\/business\.md/);
   assert.equal((await tty(['approve', '--file', BUSINESS], f.io, ['a', 'sample-app-business'])).code, EXIT.OK);
   assert.equal((await tty(['approve', '--file', '.mirai/context/journeys.md'], f.io, ['a', 'sample-app-journeys'])).code, EXIT.OK);
-  assert.deepEqual([check(10).state, check(10).detail], ['ok', '2 approved context files, each as it is now']);
+  assert.equal((await tty(['approve', '--file', '.mirai/context/feature-map.md'], f.io, ['a', 'sample-app-feature-map'])).code, EXIT.OK);
+  assert.deepEqual([check(10).state, check(10).detail], ['ok', '3 approved context files, each as it is now']);
   const old = check(200);
   assert.equal(old.state, 'yellow');
   assert.match(old.detail, /^business\.md was last approved 200 days ago \(\d{4}-\d{2}-\d{2}\), more than 180$/);
