@@ -19,6 +19,7 @@ import { remotes } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { allTicketFacts, readJournal, ticketsInJournal } from '../store/journal.js';
 import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../store/tickets.js';
+import { mapDrift } from './map-drift.js';
 
 // What waits on you (unit 46, Scope 7; Jet's decision 8 "B"): everything, from the store, the
 // journal and the docs folder, with no model. Two lists:
@@ -27,7 +28,8 @@ import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../
 //   for your approval or for answers to its open questions, an investigation's finding, a red-team
 //   result that isn't green (it blocks every build);
 // - `fyi`: what you should know: template gaps the agents logged, the known baseline failures,
-//   the agents' and your sessions' notes (shown as theirs, never yours).
+//   the agents' and your sessions' notes (shown as theirs, never yours), and (unit 49, Decision 3)
+//   a feature map out of date with the code, with the command that drafts it again.
 // Every text read from a file or the journal is shown, not acted on (`plain`). Cleanup due comes
 // with `mirai clean` (unit 69).
 // K-2 (Jet 2026-11-29): before anything, the host is asked about each taken-over ticket's MR: one
@@ -80,6 +82,7 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
   for (const e of events.filter((x) => x.type === 'template_gap').slice(-FYI_MAX)) fyi.push({ kind: 'template-gap', item: plain(e.template), text: `${plain(e.section)}: ${plain(e.message)}`, by: byOf(e) });
   fyi.push(...knownFailures(store, keys));
   for (const e of events.filter((x) => x.type === 'note' && (x.by === 'agent' || x.by === 'session')).slice(-FYI_MAX)) fyi.push({ kind: 'note', item: plain(e.ticket ?? e.item ?? '—'), text: plain(e.message), by: byOf(e) });
+  fyi.push(...mapDrift(store));
   return { needs, fyi, tickets: rows };
 }
 
