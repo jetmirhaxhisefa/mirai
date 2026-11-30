@@ -355,7 +355,10 @@ async function p2() {
   let h;
   try {
     h = sampleHome({ acs: P1_ACS });
-    const bug = 'sed -i.bak "s/Tasks for {user.name}/Tasks of {user.name}/" frontend/src/App.tsx && rm -f frontend/src/App.tsx.bak';
+    // The ticket's own change (a comment Kai's fix keeps) beside the planted bug: with the bug alone,
+    // Kai's right fix puts App.tsx back exactly as main has it, and the branch has nothing left to
+    // review (P2's run 2, 2026-11-30: Rex's "no change to review since it started").
+    const bug = 'sed -i.bak "s/Tasks for {user.name}/Tasks of {user.name}/" frontend/src/App.tsx && rm -f frontend/src/App.tsx.bak && printf "\\n// SAMPLE-150: the Tasks screen QA checks (unit 50 P2)\\n" >> frontend/src/App.tsx';
     await prepare(h, { acs: P1_ACS, file: 'frontend/src/App.tsx', build: bug });
     if (PREP) return;
     console.log('      Ivy checks SAMPLE-150 with the seeded bug (the heading reads "Tasks of")');
@@ -369,6 +372,7 @@ async function p2() {
     const fx = await runFix({ cwd: h.root, env: h.env, ticket: KEY, nextToken: mintLaunchToken, launchOptions: realOptions(), testRun: passing });
     check('P2: Kai\'s fix round hands over', fx.outcome === 'handed-over', `${fx.outcome}: ${fx.why ?? ''}`);
     check('P2: one round used', readLoop(h.store, KEY).rounds_used === 1, String(readLoop(h.store, KEY).rounds_used));
+    console.log(`      the branch since main, after Kai's fix: ${h.git('diff', '--stat', 'main...HEAD').trim().split('\n').join(' | ') || 'no change'}`);
     const rv = await runReview({ cwd: h.root, env: h.env, ticket: KEY, launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions: realOptions() });
     check('P2: Rex passes the fix', rv.outcome === 'pass', `${rv.outcome}: ${rv.why ?? ''}`);
     check('P2: the next step is QA again', nextStep(ctx(h)).step === 'qa');

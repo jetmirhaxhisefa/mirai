@@ -152,7 +152,12 @@ Desktop must run and the sample app's images be built** (`mirai-sample/app:dev`,
   test symbol in its Code map and a reasoned "Not applicable"; p5's `init` gets `branch: 'main'`.
 - **p1** (one Ivy run, a few minutes): SAMPLE-150's two criteria, true on main: the Tasks screen
   (screen, screenshot) and `GET /api/tasks` without a login (endpoint, the script's HTTP output).
-- **p2** (Ivy twice, Kai once, Rex once; 30–45 min): the stand-in build changes the heading to
+- **p2** (Ivy twice, Kai once, Rex once; about 15 min in run 3). Its stand-in build carries a
+  comment in `App.tsx` beside the planted bug: in run 2 the bug was the branch's whole change, so
+  Kai's right fix put `App.tsx` back exactly as main has it and Rex's review refused a branch with
+  "no change to review since it started" (the probe called it directly, so it crashed; under
+  `mirai run` it's a stop with the refusal). Run 3: PASS, 18/18.
+- **p2, as specified** the stand-in build changes the heading to
   "Tasks of …"; Ivy FAILs it; Kai's real fix; Rex's real review; the full re-run passes; one round.
 - **p3** (Ivy twice): `php artisan inspire` with no QA command: `qa-blocked`, the inbox shows her
   proposal; the probe adds `qa-inspire` on main; `--retry`; PASS.
