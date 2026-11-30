@@ -8,7 +8,7 @@ import { compileSchema, parseJsonStrict, isStrictValue } from './schema.js';
 // Checking structured output (unit 09a). An agent's final JSON is untrusted (R2-C1): it's parsed
 // strictly, validated against its schema in registry/schemas/, then checked for the rules a
 // schema can't say (a pass can't carry a blocking finding; ids are unique; a QA pass has
-// evidence for every AC). Each check returns { ok: true, value } or { ok: false, problems }.
+// evidence for every AC that fits its surface). Each check returns { ok: true, value } or { ok: false, problems }.
 // The input is the captured text, or a value parseJsonStrict returned; an object from
 // JSON.parse is refused, so the strict parse can't be skipped.
 // The orchestrator decides from triage (findings.js), never from a verdict's own word.
@@ -98,32 +98,73 @@ export function checkFindingCheck(input, { findingIds } = {}) {
   });
 }
 
-// `acs`: the plan's ACs, when known; every one must be reported. `evidenceRefs`: the
-// references run_tests returned to this launch, when known; evidence must be one of them.
-export function checkQaVerdict(input, { acs, evidenceRefs } = {}) {
+// The QA verdict (09a; version 2, unit 50). `acs`: the ticket's ACs, when known; every one must be
+// reported. `evidenceRefs`: the references run_tests returned to this launch, when known; evidence
+// must be one of them. `evidence`: what each of those references is, when known: { ref: { kinds:
+// ['screenshot' | 'output' | 'test'], via: 'script' | 'command' | 'level', outcome } } (src/agent/qa.js
+// reads them from the launch's own test runs). `acTexts` ({ ac: text }) and `uiNames` (the feature
+// map's routes, screens and data-testids, lower case): J-1's rule, a criterion that names one of
+// them is never `internal`.
+// The surfaces (Decision 1): a passed `screen` criterion needs a screenshot; an `endpoint` one an
+// output of a script run (its HTTP call and the response); an `internal` one a test, or the output
+// of a named QA command. A proof from the wrong surface is refused.
+export const SURFACES = Object.freeze(['screen', 'endpoint', 'internal']);
+export const QA_CAUSES = Object.freeze(['needs-command', 'unclear-ac', 'unreachable-data']);
+export function surfaceFits(surface, items, evidence = null) {
+  const via = (e) => evidence?.[e.ref]?.via ?? null;
+  if (surface === 'screen') return items.some((e) => e.kind === 'screenshot' && (!evidence || via(e) === 'script'));
+  if (surface === 'endpoint') return items.some((e) => e.kind === 'output' && (!evidence || via(e) === 'script'));
+  return items.some((e) => (e.kind === 'test' && (!evidence || via(e) === 'level')) || (e.kind === 'output' && (!evidence || via(e) === 'command')));
+}
+// Whether a criterion's text names a route, a screen or a data-testid of the feature map (J-1).
+export function namesUi(text, uiNames = []) {
+  const t = String(text ?? '').toLowerCase();
+  return uiNames.some((n) => {
+    const name = String(n).toLowerCase().trim();
+    if (name.length < 2) return false;
+    if (name.startsWith('/')) {
+      // A route: its fixed part, up to its first parameter ({id}, :id).
+      const fixed = name.split(/[{:]/)[0].replace(/\/+$/, '');
+      return fixed.length > 1 && new RegExp(`(^|[\\s\`'"(])${fixed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s/\`'").,?])`).test(t);
+    }
+    return new RegExp(`(^|[^a-z0-9-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9-])`).test(t);
+  });
+}
+export function checkQaVerdict(input, { acs, evidenceRefs, evidence = null, acTexts = null, uiNames = null } = {}) {
   return check('qa-verdict', input, (v, add) => {
     unique(v.acs, 'ac', '/acs', add);
     unique(v.issues, 'id', '/issues', add);
-    const evidence = (list, path) => list.forEach((e, k) => {
+    const check = (list, path) => list.forEach((e, k) => {
       if (e.kind !== 'test' && !STORE_REF.test(e.ref)) add(`${path}/${k}/ref`, 'pattern', 'a screenshot or output is a store reference');
       if (evidenceRefs && !evidenceRefs.includes(e.ref)) add(`${path}/${k}/ref`, 'unknown-evidence', 'not evidence run_tests returned to this launch');
+      else if (evidence && evidence[e.ref] && !evidence[e.ref].kinds.includes(e.kind)) add(`${path}/${k}/kind`, 'wrong-kind', `that run gave ${evidence[e.ref].kinds.join(' or ')}, not ${e.kind}`);
     });
     v.acs.forEach((a, i) => {
-      evidence(a.evidence, `/acs/${i}/evidence`);
+      check(a.evidence, `/acs/${i}/evidence`);
       if (a.result === 'pass' && a.evidence.length === 0) add(`/acs/${i}/evidence`, 'no-evidence', 'a passed AC needs evidence');
+      else if (a.result === 'pass' && !surfaceFits(a.surface, a.evidence, evidence)) add(`/acs/${i}/evidence`, 'wrong-surface', `a passed ${a.surface} criterion needs ${a.surface === 'screen' ? 'a screenshot of the page' : a.surface === 'endpoint' ? 'the output of a script run that called the endpoint' : 'a test run, or a named QA command\'s output'}`);
+      if (a.surface === 'internal' && acTexts && uiNames && namesUi(acTexts[a.ac], uiNames)) add(`/acs/${i}/surface`, 'surface-names-ui', 'the criterion names a route, a screen or a data-testid of the feature map: it is a screen or endpoint criterion, never internal');
+      if (a.result === 'inconclusive' && v.verdict !== 'blocked') {
+        if (a.cause === undefined) add(`/acs/${i}/cause`, 'required', 'an inconclusive criterion says why: needs-command, unclear-ac or unreachable-data');
+        if (a.proposal === undefined) add(`/acs/${i}/proposal`, 'required', 'an inconclusive criterion carries a proposal');
+      }
+      if (a.result !== 'inconclusive' && (a.cause !== undefined || a.proposal !== undefined)) add(`/acs/${i}/${a.cause !== undefined ? 'cause' : 'proposal'}`, 'invalid', 'a cause and a proposal are only for an inconclusive criterion');
       if (v.verdict === 'pass' && a.result !== 'pass') add(`/acs/${i}/result`, 'pass-with-failure', 'a QA pass needs every AC to pass');
       if (acs && !acs.includes(a.ac)) add(`/acs/${i}/ac`, 'unknown-ac', 'not one of the plan\'s ACs');
     });
     v.issues.forEach((x, i) => {
-      evidence(x.evidence, `/issues/${i}/evidence`);
+      check(x.evidence, `/issues/${i}/evidence`);
       if (x.ac !== undefined && !v.acs.some((a) => a.ac === x.ac)) add(`/issues/${i}/ac`, 'unknown-ac', 'the issue names an AC the verdict doesn\'t report');
     });
     for (const ac of acs ?? []) {
       if (!v.acs.some((a) => a.ac === ac)) add('/acs', 'missing-ac', 'one of the plan\'s ACs is not reported');
     }
     const serious = v.issues.some((x) => x.severity === 'critical' || x.severity === 'high');
+    const failed = v.acs.some((a) => a.result === 'fail');
     if (v.verdict === 'pass' && serious) add('/issues', 'pass-with-blocking', 'a QA pass can\'t carry a critical or high issue');
-    if (v.verdict === 'fail' && !v.acs.some((a) => a.result === 'fail') && v.issues.length === 0) add('/verdict', 'fail-without-cause', 'a fail needs a failed AC or an issue');
+    if (v.verdict === 'fail' && !failed && v.issues.length === 0) add('/verdict', 'fail-without-cause', 'a fail needs a failed AC or an issue');
+    if (v.verdict === 'inconclusive' && (failed || serious)) add('/verdict', 'inconclusive-with-failure', 'a failed criterion or a critical or high issue makes it a fail');
+    if (v.verdict === 'inconclusive' && !v.acs.some((a) => a.result === 'inconclusive')) add('/verdict', 'inconclusive-without-cause', 'an inconclusive verdict needs an inconclusive criterion');
     if (v.verdict === 'blocked' && v.blocked_reason === undefined) add('/blocked_reason', 'required', 'say why testing couldn\'t happen');
     if (v.verdict !== 'blocked' && v.blocked_reason !== undefined) add('/blocked_reason', 'invalid', 'a reason is only for blocked');
   });

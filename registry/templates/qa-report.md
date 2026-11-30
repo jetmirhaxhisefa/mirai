@@ -9,7 +9,7 @@ sections are fixed: unit 37's overlays don't change report templates.
 
 ## Acceptance criteria
 
-<!-- One row per AC: its result and its evidence. -->
+<!-- One row per AC: its surface, result, evidence and (inconclusive) cause; then each inconclusive AC's proposal. -->
 
 ## Issues
 

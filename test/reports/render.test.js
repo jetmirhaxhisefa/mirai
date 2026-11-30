@@ -134,7 +134,7 @@ const RUN = () => ({
 test('T7: the QA and run reports render their template\'s sections from checked data, escaped', () => {
   const verdict = JSON.stringify({
     verdict: 'fail',
-    acs: [{ ac: 'AC-PMT-31.1', result: 'pass', evidence: [{ kind: 'test', ref: 'tests/Feature/TeamRenameTest.php::test_members_stay' }] }, { ac: 'AC-PMT-31.2', result: 'fail', evidence: [{ kind: 'screenshot', ref: 'tickets/PMT-31/qa/r1/404.png' }] }],
+    acs: [{ ac: 'AC-PMT-31.1', surface: 'internal', result: 'pass', evidence: [{ kind: 'test', ref: 'tests/Feature/TeamRenameTest.php::test_members_stay' }] }, { ac: 'AC-PMT-31.2', surface: 'screen', result: 'fail', evidence: [{ kind: 'screenshot', ref: 'tickets/PMT-31/qa/r1/404.png' }] }],
     issues: [{ id: 'I1', title: 'The old slug gives a 404 <b>', category: 'functional', severity: 'high', ac: 'AC-PMT-31.2', description: 'Opening the old slug shows a 404.', steps: ['Rename Platform to Platform Core', 'Open /teams/platform'], evidence: [{ kind: 'screenshot', ref: 'tickets/PMT-31/qa/r1/404.png' }] }],
   });
   const qa = renderQaReport({ ticket: 'PMT-31', round: 1, verdict });
@@ -144,7 +144,7 @@ test('T7: the QA and run reports render their template\'s sections from checked 
   assert.match(qa, /^2\. Open \/teams\/platform$/m);
   assert.throws(() => renderQaReport({ ticket: 'PMT-31', round: 1, verdict: '{"verdict": "pass"}' }), ReportError);
   assert.throws(() => renderQaReport({ ticket: '../x', round: 1, verdict }), ReportError);
-  const blocked = JSON.stringify({ verdict: 'blocked', blocked_reason: "The app didn't answer.", acs: [{ ac: 'AC-PMT-31.1', result: 'not-run', evidence: [] }], issues: [] });
+  const blocked = JSON.stringify({ verdict: 'blocked', blocked_reason: "The app didn't answer.", acs: [{ ac: 'AC-PMT-31.1', surface: 'screen', result: 'inconclusive', evidence: [] }], issues: [] });
   assert.match(renderQaReport({ ticket: 'PMT-31', round: 2, verdict: blocked }), /^Blocked: The app didn't answer\.$/m);
 
   const report = renderRunReport(RUN());

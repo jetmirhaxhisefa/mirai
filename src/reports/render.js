@@ -319,9 +319,13 @@ export function renderQaReport({ ticket, round, verdict }) {
     ...x.steps.map((step, k) => `${k + 1}. ${item(step)}`), '',
     `Evidence: ${t(evidence(x.evidence))}`,
   ].join('\n'));
+  // Unit 50 (version 2): each criterion's surface, and for an inconclusive one its cause and the
+  // QA agent's proposal (a command's config lines, the criterion rewritten, the data it needs).
+  const proposals = v.acs.filter((a) => a.result === 'inconclusive' && a.proposal !== undefined).map((a) => [`${t(a.ac)} (${a.cause ?? 'inconclusive'}), the proposal:`, '', codeBlock(a.proposal)].join('\n'));
+  const VERDICT = { blocked: `Blocked: ${t(v.blocked_reason ?? '')}`, pass: 'Pass.', fail: 'Fail.', inconclusive: 'Inconclusive: a criterion couldn\'t be checked; it waits for you (no round used).' };
   return fill('qa-report', `QA report: ${ticket}, round ${round}`, {
-    Verdict: v.verdict === 'blocked' ? `Blocked: ${t(v.blocked_reason)}` : v.verdict === 'pass' ? 'Pass.' : 'Fail.',
-    'Acceptance criteria': table(['AC', 'Result', 'Evidence'], v.acs.map((a) => [a.ac, a.result, evidence(a.evidence)])),
+    Verdict: VERDICT[v.verdict],
+    'Acceptance criteria': [table(['AC', 'Surface', 'Result', 'Evidence', 'Cause'], v.acs.map((a) => [a.ac, a.surface, a.result, evidence(a.evidence), a.cause ?? '—'])), ...proposals].join('\n\n'),
     Issues: issues.length ? issues.join('\n\n') : 'None.',
   });
 }
