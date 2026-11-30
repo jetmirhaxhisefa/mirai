@@ -40,6 +40,10 @@ committer, it changes `.mirai/records/`, or the branch is registered), also:
 - the signed review and gate proofs for exactly this code (`mirai gate check`): `no-proof`,
   `stale` (the code changed since the proofs) or `bad-record` (something else in the records
   folder). Mint them with `mirai gate record <ticket>` after Rex's review.
+- **the signed QA proof too (unit 51)**, for a branch whose signed branch record was created on or
+  after `QA_CUTOFF`: `no-proof`, "no qa proof for code …: QA never passed this code", with the
+  command `mirai run <ticket>` (QA checks the reviewed code, then the proofs are minted). A branch
+  created before the cut-off needs the review and gate proofs only ([signing.md](signing.md)).
 
 **A handed-over branch** (`mirai handover`, docs/handover.md): its signed
 `.mirai/records/<ticket>/handover.json`, on the commit MIRAI made it on (right after `at_sha`),
@@ -63,7 +67,7 @@ signed into the gate proof (unit 26b): how many of the lines the ticket added th
 run by a test, and the files and lines that weren't:
 
 ```
-mirai pre-push: feature/PMT-31-…: pass: PMT-31: the review and gate proofs match code 3f1c…
+mirai pre-push: feature/PMT-31-…: pass: PMT-31: the review, gate and qa proofs match code 3f1c…
   warning: diff coverage 41 of 45 changed lines ran (91%); no test ran these lines:
     backend/app/Http/Controllers/TaskController.php 52-55
 ```
@@ -84,6 +88,7 @@ Each ref gets one line, `pass` or `blocked (<code>)`, with the reason and what t
 | `registry` | the branch looks like MIRAI's, and the branch registry is missing | `mirai doctor` |
 | `merge-commit`, `trailer-mix`, `no-branch-record` | a MIRAI branch has commits MIRAI didn't make | to finish it by hand: `mirai handover <ticket>` first (docs/handover.md); or start again |
 | `no-proof`, `stale` | no review and gate proofs for this exact code | `mirai review <ticket>`, then `mirai gate record <ticket>` |
+| `no-proof` (`missing: ["qa"]`) | no QA proof for this exact code, on a branch created on or after `QA_CUTOFF` (unit 51) | `mirai run <ticket>`: QA checks the reviewed code, then the proofs are minted |
 | `bad-record` | a file in `.mirai/records/<ticket>/` that isn't a valid MIRAI record, or a handover record that doesn't verify where it sits | look at it; only MIRAI's signed records belong there, on the commit MIRAI made them |
 
 When the check **can't run at all** (MIRAI moved, Node is gone, the store is missing, the

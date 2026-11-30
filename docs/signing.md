@@ -48,7 +48,7 @@ Every ticket branch MIRAI makes starts with a commit of `.mirai/records/<ticket>
 
 ## Proofs (unit 25a)
 
-`mirai gate record <ticket>` mints a ticket's **proofs** after Rex's review passed: a `review` proof and a `gate` proof in `.mirai/records/<ticket>/`, each its own immutable file (`review-r1-<hash>.json`, `gate-r1-<hash>.json`), signed with your key, or the machine key once it's set up, under `mirai/proof/1:<repo-id>`, and committed on the ticket's branch by MIRAI. They're bound to the ticket's **code hash** (D-16): a clean rebase keeps them, any code change doesn't. They say only that the review and the gate passed for that code, never what was found. `mirai gate check <ticket>` recomputes the hash and checks them with the integration branch's public keys only, as the pre-push hook (unit 26) and CI (unit 54) will. With the machine key set up (unit 29b), `mirai run` signs them with it, from your session too. Without it, they're signed in your terminal only.
+`mirai gate record <ticket>` mints a ticket's **proofs** after Rex's review passed: a `review` proof and a `gate` proof in `.mirai/records/<ticket>/`, each its own immutable file (`review-r1-<hash>.json`, `gate-r1-<hash>.json`), signed with your key, or the machine key once it's set up, under `mirai/proof/1:<repo-id>`, and committed on the ticket's branch by MIRAI. They're bound to the ticket's **code hash** (D-16): a clean rebase keeps them, any code change doesn't. They say only that the review and the gate passed for that code, never what was found. **Unit 51 adds a third, the `qa` proof** (`qa-r<n>-<hash>.json`): minted only from QA's pass of the reviewed code (with the `qa` gate `human`, after your approval), it carries the QA run (its number, its commit, its record's hash), the criteria by result and Ivy's launches. It's required beside the other two for a branch whose signed branch record was created on or after **`QA_CUTOFF`** (one line in `src/proofs/records.js`, set in unit 51's approval commit, as `TRACE_CUTOFF` was); a branch created before needs `review` and `gate` only. A branch with no branch record that verifies counts as created now. `mirai gate check <ticket>` recomputes the hash and checks them with the integration branch's public keys only, as the pre-push hook (unit 26) and CI (unit 54) will. With the machine key set up (unit 29b), `mirai run` signs them with it, from your session too. Without it, they're signed in your terminal only.
 
 ## Your passphrase and the machine key (unit 29b)
 
@@ -56,7 +56,7 @@ Two keys, each for its own kind of signature:
 
 | Your key | The machine key |
 |---|---|
-| your decisions: approving a ticket or a plan, merge, drop, unpark, resume, accepting a red-team blocker | MIRAI's records: the baseline, red-team results, the tested Claude Code, branch records, review and gate proofs |
+| your decisions: approving a ticket or a plan, merge, drop, unpark, resume, accepting a red-team blocker | MIRAI's records: the baseline, red-team results, the tested Claude Code, branch records, review, gate and QA proofs |
 | `~/.config/mirai/signing.ed25519`, **encrypted with your passphrase** | `~/.config/mirai/machine.ed25519`, plain (MIRAI signs with nobody there) |
 | `.mirai/keys/<id>.pub` | `.mirai/keys/<id>.machine.pub` |
 

@@ -80,6 +80,7 @@ A whole list (an array) is replaced, never merged.
 | `models.steps.reader-test` | project, personal repo | `"standard"` | The tier that runs the reader test's fresh agent, which reads only a summary; one tier up for high risk or size L. |
 | `models.steps.design-research` | project, personal repo | `"standard"` | The tier that runs the design research run (unit 65b): the approved design questions answered from the web, in research.md; one tier up for high risk or size L. |
 | `models.steps.investigation` | project, personal repo | `"standard"` | The tier of an investigation's code launch (unit 42b): the ticket's question answered from the code and the tests, in finding.md; its web launch, when there is one, runs at `design-research`'s tier. One tier up for high risk or size L. |
+| `models.steps.e2e` | project, personal repo | `"standard"` | The tier of Ivy's E2E step (unit 51), where she writes the journey's end-to-end test before the review; on the verifier ladder against the developer's launch, so never below his tier. One tier up for high risk or size L. |
 
 ## [dependencies]
 
@@ -120,7 +121,7 @@ A whole list (an array) is replaced, never merged.
 | `testing.levels[].timeout_minutes` | project | `15` | The hard time limit for one run of the level, from 1 to 240 minutes. |
 | `testing.levels[].run` | project | `"exec"` | `"exec"` runs the level inside the running service; `"oneoff"` runs it in a fresh container of that service. |
 | `testing.e2e_budget_minutes` | project | `15` | A time budget for the E2E suite; nothing reads it yet. |
-| `testing.e2e_paths` | project | `[]` | Where the E2E tests live; they become protected paths that only the QA agent may change. |
+| `testing.e2e_paths` | project | `[]` | Where the E2E tests live; they become protected paths that only the QA agent may change (the rule `e2e`): every template's sandbox and hook refuse a write there but Ivy's E2E step's, and the plan lint refuses a plan that names one for the developer (unit 51). `mirai setup verify-app --e2e-paths` writes it from the Playwright level's report folder (`["e2e/tests/**"]`); none means no E2E step. |
 
 ## [checks]
 

@@ -190,6 +190,13 @@ The session shows them; you keep the ones you want with
 `.mirai/config.toml` and launches nothing. A command that needs arguments is named for you to add
 by hand. [qa.md](qa.md) says what one is.
 
+**The E2E paths (unit 51).** `mirai setup verify-app --e2e-paths` writes `[testing] e2e_paths` from
+the Playwright level's report folder (`["e2e/tests/**"]` on the sample app) into
+`.mirai/config.toml`, launches nothing, and changes no other line: the E2E tests become QA's only
+(the protected rule `e2e`), and an `e2e: true` ticket gets Ivy's E2E step. `mirai detect`'s draft
+proposes the same; `mirai doctor` names a Playwright level without it. A project with no Playwright
+level gets no key and no E2E step. [qa.md](qa.md) has the rest.
+
 **A project with no app (unit 50).** A library, a CLI or a worker: `mirai setup verify-app --no-app`
 records `[qa] app = false`, launches nothing and needs no feature map; QA then checks each criterion
 through the named QA commands and the test levels. The stage is done once the config is committed.
