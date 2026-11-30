@@ -385,7 +385,7 @@ test('39 T5: stages: scan, then migrate done with its commit, and the next /mira
   r = await cli(['setup'], f.io);
   assert.match(r.out, /next: stage context/);
   // A finished project: nothing to do, and it says so.
-  for (const s of ['context', 'connect', 'finish']) after.stages[s] = { state: 'done', commit: after.stages.migrate.commit };
+  for (const s of ['context', 'connect', 'verify-app', 'finish']) after.stages[s] = { state: 'done', commit: after.stages.migrate.commit };
   writeSetup(store, after);
   r = await cli(['setup', 'status'], f.io);
   assert.match(r.out, /setup is done: nothing new or changed since the last run/);
@@ -692,7 +692,7 @@ test('39 F4 (P1): line 8 is done with no red and only yellows doctor expects unt
   // refused, naming doctor's red item for line 8, never the Merge gate.
   const store = openStore(f.io);
   const st = readSetup(store);
-  for (const x of ['scan', 'migrate', 'context', 'connect']) st.stages[x] = { state: 'done', commit: f.git('rev-parse', 'HEAD') };
+  for (const x of ['scan', 'migrate', 'context', 'connect', 'verify-app']) st.stages[x] = { state: 'done', commit: f.git('rev-parse', 'HEAD') };
   st.checklist = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, 'done']));
   writeSetup(store, st);
   const r = await cli(['setup', 'done', 'finish'], f.io, { doctor: stubs });
@@ -711,7 +711,7 @@ test('39 T8: /mirai setup, /mirai setup status and /mirai custom add are on the 
   assert.match(checkCommand({ command: 'setup decide', path: 'x', summary: 'a\nb' }).refused, /summary isn't a value/);
   assert.match(MIRAI_COMMAND, /`setup` alone[^\n]*`mirai-setup` skill/);
   assert.ok(existsSync(fileURLToPath(new URL('../../registry/skills/mirai-setup/SKILL.md', import.meta.url))));
-  for (const g of ['scan', 'migrate', 'context', 'connect', 'finish']) assert.ok(existsSync(fileURLToPath(new URL(`../../registry/skills/mirai-setup/guides/${g}.md`, import.meta.url))), g);
+  for (const g of ['scan', 'migrate', 'context', 'connect', 'verify-app', 'finish']) assert.ok(existsSync(fileURLToPath(new URL(`../../registry/skills/mirai-setup/guides/${g}.md`, import.meta.url))), g);
 });
 
 test('39 T9: the review lists every context file with its state, full path and link before any approval command; an (open) line comes before its approval; stage 3 waits for approval or a deferral', async () => {
@@ -734,13 +734,14 @@ test('39 T9: the review lists every context file with its state, full path and l
     assert.ok(list.includes(`file://${join(f.root, '.mirai/context', name)}`), `${name}'s link`);
   }
   assert.match(list, /state: not approved, 1 \(open\) line/);
-  assert.match(list, /state: checked against the code, not approved/);
+  // Unit 49: the feature map is approved too (in the verify-app stage).
+  assert.match(list, /- feature-map\.md: [^\n]*\n {2}state: not approved\n/);
   assert.ok(!list.includes('mirai approve'), 'no approval command before the list ends');
   const turn = r.out.slice(r.out.indexOf('Then each file in turn:'));
   assert.match(turn, /business\.md: first its \(open\) line[^\n]*\n {3}line 4: - Teams pay per seat\. \(open\)\n {3}its approval command comes once none is left/);
   assert.ok(!/mirai approve --file \.mirai\/context\/business\.md/.test(turn));
   assert.match(turn, /journeys\.md: read it all, then in your terminal: mirai approve --file \.mirai\/context\/journeys\.md/);
-  assert.match(turn, /feature-map\.md: checked against the code, not approved\. Anything wrong or missing\?/);
+  assert.match(turn, /feature-map\.md: read it all, then in your terminal: mirai approve --file \.mirai\/context\/feature-map\.md/);
   r = await cli(['setup', 'done', 'context'], f.io);
   assert.equal(r.code, EXIT.BLOCKED);
   assert.match(r.err, /business\.md: not approved, 1 \(open\) line/);

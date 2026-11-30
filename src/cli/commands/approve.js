@@ -46,6 +46,7 @@ import { approvedText, changedLines } from '../../util/line-diff.js';
 import { docsMerge, docsPublish } from '../../store/connectors/publish.js';
 import { coverageOf, dependsOnDropped, notesText, releaseOf, roundOf, rowLine, ticketRows } from '../../tickets/set-screen.js';
 import { renderEpicFile } from '../../tess/render.js';
+import { render } from '../../install/render.js';
 import { inputStates, missingLine, missingOf, notBuiltLine, readInput } from '../../tickets/inputs.js';
 import { lastTessRun } from '../../tess/run.js';
 import { isQuickTicket } from '../../tickets/quick.js';
@@ -1218,14 +1219,15 @@ export function epicApproval(store, id, bytes, tickets) {
 // ---- Context files (unit 36, Scope 4) ------------------------------------------------------
 
 // mirai approve --file .mirai/context/<file>.md (Jet's decision 1): you approve the whole file, not
-// a summary, and there's no reader test. business.md, journeys.md and conventions-<service>.md are
-// approved; feature-map.md and project-<service>.md are refused, since the lint checks them
-// against the code. The lint first, as at approval and against the repo's code; then your
+// a summary, and there's no reader test. business.md, journeys.md, feature-map.md (unit 49) and
+// conventions-<service>.md are approved; project-<service>.md is refused, since the lint checks it
+// against the code. Unit 49: approving the feature map or the journeys renders the verify-<app>
+// skill again (it shows them as of their last approval). The lint first, as at approval and against the repo's code; then your
 // decision, signed, on the file's exact bytes: one line, kind context, with the file's type.
 async function approveContext({ id, file, store, io, now, fileArg }) {
   const name = file.path.slice(CONTEXT_DIR.length + 1);
   const kind = isContextFile(file.path) ? contextKindOf(name) : null;
-  if (!kind) throw new UsageError(`${plain(file.path)} isn't a context file; nothing was written`, `the context files you approve are ${CONTEXT_DIR}/business.md, journeys.md and conventions-<service>.md`);
+  if (!kind) throw new UsageError(`${plain(file.path)} isn't a context file; nothing was written`, `the context files you approve are ${CONTEXT_DIR}/business.md, journeys.md, feature-map.md and conventions-<service>.md`);
   if (!kind.approved) {
     throw Object.assign(new MiraiError(`${plain(file.path)} isn't approved: it's checked against the code (its ${kind.type === 'project' ? 'paths and commands' : 'handles and routes'}), so mirai lint is its check; nothing was written`, EXIT.BLOCKED), { code: 'not-approved-kind', hint: `run: mirai lint ${CONTEXT_DIR}/` });
   }
@@ -1249,6 +1251,14 @@ async function approveContext({ id, file, store, io, now, fileArg }) {
       linked['feature-map.md'] = readApprovedFile(store.checkout, store.checkout, `${CONTEXT_DIR}/feature-map.md`).bytes.toString('utf8');
     } catch {
       // no feature map yet: the screens aren't checked
+    }
+  }
+  // Unit 49: the map's journeys are journeys.md's, beside it.
+  if (kind.type === 'feature-map') {
+    try {
+      linked['journeys.md'] = readApprovedFile(store.checkout, store.checkout, `${CONTEXT_DIR}/journeys.md`).bytes.toString('utf8');
+    } catch {
+      // no journeys.md yet: the map's journeys aren't checked against it
     }
   }
   refuseOnLint(io, [{ path: file.path, errors: lintText(text, { source: file.path, registry, project: projectOfConfig(config), approving: true, linked, repo: store.checkout }) }]);
@@ -1294,9 +1304,23 @@ you approve the whole file: read it all before you answer
       ? `recorded: ${file.path} rejected (signed with ${signer.keyId}, seq ${seq})\n`
       : `approved: ${file.path}, as it is now (${decision}; signed with ${signer.keyId}, seq ${seq}); a change to it needs a new approval\n`);
     io.stdout.write(`${documentLine({ store, config, abs: join(store.checkout, file.path), rel: file.path, bytes: file.bytes })}\n`);
+    // Unit 49 (Decision 3): the verify-<app> skill shows the map and the journeys as approved.
+    if (decision !== 'rejected' && ['feature-map', 'journeys'].includes(kind.type)) rerenderVerifySkill(io);
     return EXIT.OK;
   } finally {
     prompter.close();
+  }
+}
+
+// The rendered files again, after an approval the verify-<app> skill shows; a failure is a line, not
+// a failed approval (the approval is written).
+function rerenderVerifySkill(io) {
+  try {
+    const r = render({ cwd: io.cwd, env: io.env });
+    const changed = r.files.filter((f) => f.changed && /(?:^|\/)skills\/verify-[a-z0-9-]+\//.test(f.path));
+    for (const f of changed) io.stdout.write(`rendered: ${plain(f.path)} (commit it with the approved file)\n`);
+  } catch (err) {
+    io.stdout.write(`the verify-<app> skill wasn't rendered again: ${plain(err.message)}; run: mirai render\n`);
   }
 }
 

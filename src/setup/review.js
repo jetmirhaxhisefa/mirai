@@ -10,9 +10,10 @@ import { documentLine } from '../store/connectors/links.js';
 // shown every one, what it is, its state, and its full path and link; then each in turn. For a file
 // you approve (business.md, journeys.md, each conventions file), its `(open)` lines come first (36,
 // decision 8), each asked as a question; its approval command is shown only once none is left.
-// feature-map.md and each project file are checked against the code, not approved: you're asked
-// "anything wrong or missing?". The stage isn't done while a file you approve is neither approved
-// nor put off for later (`mirai setup defer`, a checklist line then).
+// Each project file is checked against the code, not approved: you're asked "anything wrong or
+// missing?". The stage isn't done while a file you approve is neither approved nor put off for
+// later (`mirai setup defer`, a checklist line then). Unit 49: feature-map.md is approved too, in
+// its own stage (verify-app, after connect), so the context stage doesn't wait for it.
 
 const WHAT = Object.freeze({
   business: 'the business: who it\'s for, the problem, what matters, what\'s out',
@@ -88,4 +89,4 @@ export function reviewText(files, { deferred = [] } = {}) {
 }
 
 // What still keeps stage 3 from done: the files you approve that are neither approved nor put off.
-export const contextGaps = (files, deferred = []) => files.filter((f) => f.approved && f.state !== 'approved' && !deferred.includes(f.rel));
+export const contextGaps = (files, deferred = []) => files.filter((f) => f.approved && f.type !== 'feature-map' && f.state !== 'approved' && !deferred.includes(f.rel));

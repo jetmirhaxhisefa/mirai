@@ -1,4 +1,4 @@
-# Stage 5: finish
+# Stage 6: finish
 
 1. Call `setup checklist`. Each line has the exact command, what the owner should see, the default
    for every optional choice, and its state from `mirai doctor`. It's stored in

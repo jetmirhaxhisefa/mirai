@@ -1,6 +1,6 @@
 ---
 name: mirai-setup
-description: "The guided setup of a project for MIRAI, in the owner's Claude Code session (/mirai setup): five stages (scan, migrate, context, connect, finish), each ending with a commit the owner makes, resumable at any point. It goes through the project's existing AI setup item by item (research, then a talk, then keep or drop), writes the context files with the owner and has them reviewed, and ends with the hand checklist until mirai doctor is green. Use it when the owner runs /mirai setup, or asks to set a project up for MIRAI or to move a new skill, agent, hook or script into it."
+description: "The guided setup of a project for MIRAI, in the owner's Claude Code session (/mirai setup): six stages (scan, migrate, context, connect, verify-app, finish), each ending with a commit the owner makes, resumable at any point. It goes through the project's existing AI setup item by item (research, then a talk, then keep or drop), writes the context files with the owner and has them reviewed, drafts the feature map and the verify-<app> skill, and ends with the hand checklist until mirai doctor is green. Use it when the owner runs /mirai setup, or asks to set a project up for MIRAI or to move a new skill, agent, hook or script into it."
 ---
 
 # Setting a project up for MIRAI
@@ -54,7 +54,9 @@ Each has its guide. Read it when you start the stage.
 2. **migrate:** [guides/migrate.md](guides/migrate.md). Each item: research, talk, check, move.
 3. **context:** [guides/context.md](guides/context.md). The five context files, then the review.
 4. **connect:** [guides/connect.md](guides/connect.md). The host, the store and CI.
-5. **finish:** [guides/finish.md](guides/finish.md). The hand checklist, then doctor green.
+5. **verify-app:** [guides/verify-app.md](guides/verify-app.md). The feature map, its journeys
+   confirmed with the owner, and the verify-<app> skill.
+6. **finish:** [guides/finish.md](guides/finish.md). The hand checklist, then doctor green.
 
 A stage ends the same way every time:
 
