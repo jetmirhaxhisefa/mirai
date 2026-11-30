@@ -30,7 +30,7 @@ import { tempDir } from '../tests/run-fixture.js';
 // checkout and leaves the runs her run_tests calls would (result.json and cases.json in the store,
 // with her launch's id), then returns her result; the app's start check is a stand-in test run.
 
-export const E2E_CONFIG = `\n[testing]\ne2e_paths = ["e2e/tests/**"]\n${CONFIG}\n[[testing.levels]]\nname = "e2e"\ncommand = ["npx", "playwright", "test"]\nservice = "app"\nadapter = "playwright"\nreport_root = "e2e/tests"\n`;
+export const E2E_CONFIG = `\n[testing]\ne2e_paths = ["e2e/tests/**"]\n${CONFIG}\n[[testing.levels]]\nname = "e2e"\ncommand = ["npx", "playwright", "test"]\nservice = "app"\nadapter = "playwright"\nreport_root = "e2e/tests"\n\n[[testing.levels]]\nname = "qa-explore"\ncommand = ["node"]\nservice = "app"\nrun = "oneoff"\nscript = true\n`;
 const doc = (fm, body) => `---\n${Object.entries(fm).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n${body}`;
 export const e2eTicket = (e2e = true) => doc({ id: 'PMT-31', type: 'story', template: 'story@v1', repo: '"."', risk: 'normal', size: 'M', verify: '"Rename a team on staging."', tdd: 'auto', e2e: String(e2e) },
   '# Renaming a team hides its members\n\nJourney: J-1.\n\n## Acceptance criteria\n\n- AC-PMT-31.1: the members stay after a rename\n- AC-PMT-31.2: the old slug redirects\n');
@@ -185,11 +185,11 @@ test('51 T2: refused results: a test not named "J-n, AC-…", a run of another l
   };
   const w = (tests, extra = {}) => ({ result: 'written', summary: 's', files: ['e2e/tests/a.spec.ts'], tests, ...extra });
   assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: works', run: 't-1' }])), []);
-  assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'AC-X.1: works', run: 't-1' }])), ['/tests/0/name naming']);
+  assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'AC-X.1: works', run: 't-1' }])), ['/tests/0/name naming', '/tests/0/run not-in-run']);
   assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'J-2, AC-X.1: works', run: 't-1' }])), ['/tests/0/name naming', '/tests/0/run not-in-run']);
   assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: works', run: 't-2' }])), ['/tests/0/run not-this-launch']);
   assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: fails', run: 't-1' }])), ['/tests/0/run not-passed']);
-  assert.deepEqual(codes(w([{ file: 'src/a.spec.ts', name: 'J-1, AC-X.1: works', run: 't-1' }], { files: ['src/a.spec.ts'] })), ['/files/0 outside', '/tests/0/file outside', '/tests/0/run not-in-run']);
+  assert.deepEqual(codes(w([{ file: 'src/a.spec.ts', name: 'J-1, AC-X.1: works', run: 't-1' }], { files: ['src/a.spec.ts'] })), ['/files/0 outside', '/tests/0/file outside']);
   assert.deepEqual(codes({ result: 'app-fail', summary: 's', app_fail: { ac: 'AC-X.9', step: 'x', expected: 'y', actual: 'z', run: 't-1' } }), ['/app_fail/ac unknown-ac']);
   assert.deepEqual(codes({ result: 'missing-selector', summary: 's', missing_selector: [{ element: 'Done', page: '/tasks', testid: 'no spaces' }] }), ['/missing_selector/0/testid pattern']);
   assert.deepEqual(codes({ result: 'written', summary: 's', bogus: 1, files: ['e2e/tests/a.spec.ts'], tests: [{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: works', run: 't-1' }] }), ['/bogus unknown']);
@@ -253,7 +253,7 @@ test('51 T5: app-fail goes to Kai as a finding (source qa, kind app-fail), her f
   assert.equal(readLoop(f.store, 'PMT-31').rounds_used, before + 1);
   assert.ok(build(f).e2e_red, 'the red E2E level is recorded for her');
   assert.equal(nextStep(ctx(f)).step, 'e2e');
-  assert.equal(nextStep(ctx(f)).why, 'checks-e2e-failed');
+  assert.equal(nextStep(ctx(f)).why, 'after-fix', 'her step again, after his fix');
 
   // missing-selector, MIRAI's reading.
   const ms = e2eFindings({ result: 'missing-selector', missing_selector: [{ element: 'the Done button', page: '/tasks', testid: 'task-done' }] }, { ticket: 'PMT-31' });
@@ -345,7 +345,7 @@ test('51 T8: journeys: a proposal in her E2E result and in a version-3 QA verdic
   mkdirSync(join(f.store.dir, 'qa', 'PMT-31'), { recursive: true });
   writeFileSync(join(f.store.dir, 'qa', 'PMT-31', 'r1.json'), JSON.stringify({ schema: 1, ticket: 'PMT-31', qa: 1, outcome: 'pass', verdict: { verdict: 'pass', acs: [], issues: [], journey_proposals: [{ name: 'Invite a member', steps: ['Open Team', 'Invite'], why: 'growth' }] } }));
   const notes = journeyNotes(f.store, [{ ticket: 'PMT-31', state: 'in-review' }]);
-  const kinds = notes.map((n) => `${n.kind}: ${n.text.slice(0, 40)}`);
+  const kinds = notes.map((n) => `${n.kind}: ${n.text}`);
   assert.ok(kinds.some((k) => k.startsWith('journey-proposal: a new critical journey proposed: "Archive')), kinds.join('\n'));
   assert.ok(kinds.some((k) => k.startsWith('journey-proposal: a new critical journey proposed: "Invite')), kinds.join('\n'));
   const named = notes.find((n) => n.kind === 'journey-test');

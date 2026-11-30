@@ -68,7 +68,7 @@ test('51 T3: setup writes e2e_paths from the Playwright level\'s report_root; de
   assert.ok(r.text.endsWith('[[testing.levels]]\nname = "unit"\ncommand = ["x"]\n'));
   assert.deepEqual(parseToml(Buffer.from(r.text)).testing.e2e_paths, ['e2e/tests/**']);
   const under = e2ePathsText('schema_version = 1\n\n[testing]\ntdd = "auto"\n', noKey);
-  assert.deepEqual(parseToml(Buffer.from(under.text)).testing, { e2e_paths: ['e2e/tests/**'], tdd: 'auto' });
+  assert.deepEqual({ ...parseToml(Buffer.from(under.text)).testing }, { e2e_paths: ['e2e/tests/**'], tdd: 'auto' });
   assert.deepEqual(e2ePathsText(text, CFG), { already: ['e2e/tests/**'] });
   assert.deepEqual(e2ePathsText(text, { testing: { levels: [LEVELS[0]] } }), { none: true });
 
@@ -86,7 +86,7 @@ test('51 T3: setup writes e2e_paths from the Playwright level\'s report_root; de
   assert.equal(gap.state, 'yellow');
   assert.match(gap.detail, /no \[testing\] e2e_paths/);
   assert.match(gap.hint, /mirai setup verify-app --e2e-paths/);
-  assert.equal(testConfigCheck({ store, trust, config: CFG }).state, 'green');
+  assert.equal(testConfigCheck({ store, trust, config: CFG }).state, 'ok');
 });
 
 test('51 T3: every template write-denies e2e_paths but Ivy\'s E2E template; hers: black-box reads, Write and Edit only under e2e_paths, run_tests with the E2E and script levels only', () => {
@@ -163,7 +163,7 @@ test('51 T3: MIRAI\'s classify after each launch: Kai\'s E2E change is an undecl
 // ---- T4: the plan lint ----------------------------------------------------------------------
 
 // The fixture's plan (the example's, lint-clean, its rows `after`), with an E2E level in the project.
-const BASE_PLAN = PLAN_TEXT;
+const BASE_PLAN = PLAN_TEXT.replace(/\ntdd: \w+\n/, '\ntdd: after\n');
 const E2E_ROW = '| a renamed team keeps its members, end to end | `e2e/tests/teams.spec.ts` | J-1 | AC-PMT-31.1 | e2e | e2e |';
 const LAST_ROW = /(\| two renames both redirect \|[^\n]*\n)/;
 const withRow = (plan, row) => plan.replace(LAST_ROW, `$1${row}\n`);

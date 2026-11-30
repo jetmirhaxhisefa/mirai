@@ -335,9 +335,11 @@ export function e2eNext({ store, ticket, last, ticketFm }) {
   if (!handed) return { go: true };
   const list = e2eRecords(store, ticket);
   const latest = list.at(-1) ?? null;
-  if (latest?.record.result === 'written' && latest.record.commit === handed) return { go: true };
+  // Rex's findings on her test wait for her, even when her last commit is still the head (a round
+  // with nothing of Kai's).
   const pending = last.e2e_findings;
   if (pending && Array.isArray(pending.findings) && pending.findings.length && !list.some((x) => x.record.answers_review === pending.review && x.record.answers_round === (pending.round ?? null) && x.record.result === 'written')) return { step: 'e2e', why: 'review-findings' };
+  if (latest?.record.result === 'written' && latest.record.commit === handed) return { go: true };
   if (!list.some((x) => x.record.result === 'written')) return { step: 'e2e', why: latest && ['app-fail', 'missing-selector'].includes(latest.record.result) ? 'after-fix' : 'new' };
   if (last.e2e_red) return { step: 'e2e', why: 'checks-e2e-failed' };
   if (latest && ['app-fail', 'missing-selector'].includes(latest.record.result)) return { step: 'e2e', why: 'after-fix' };
