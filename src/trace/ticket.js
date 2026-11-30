@@ -21,6 +21,9 @@ import { resultContext } from '../tests/run.js';
 // ticket_type's, or its document type's), never a type's name: an investigation has no code scope.
 
 export const QA_NONE = 'no QA pass of this code';
+// Who writes the E2E test (unit 51): the QA agent's E2E step, by its id (trace runs in MIRAI's MCP
+// server and reads no registry for personas).
+const e2eAuthor = 'mirai-qa-e2e';
 export const QA_NEEDED = 'QA evidence is needed: no QA pass of this code for it';
 const qaState = (qa) => (qa ? `pass (QA run ${qa.n} at ${String(qa.commit).slice(0, 7)})` : QA_NONE);
 const ID = String.raw`(?:AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\.[0-9]+|J-[0-9]+)`;
@@ -143,7 +146,9 @@ export function gateCases(results) {
 // `qa` (unit 50): the QA pass that covers this code, { n, commit, passed }, or null.
 // `ticket`: { fm, text, path }; `plan`: the approved plan's text or null; `cases`: gateCases'
 // cases (passing or not); `journeys`: journeys.md's text or null; `problems`: the results' own.
-export function traceTicket({ ticket, plan = null, cases = [], journeys = null, problems = [], config = null, ranGate = true, qa = null }) {
+// `e2e` (unit 51): Ivy's latest written E2E run of this code, { n, files, tests }, or null: the e2e
+// line then names who wrote the test that covers the journey.
+export function traceTicket({ ticket, plan = null, cases = [], journeys = null, problems = [], config = null, ranGate = true, qa = null, e2e = null }) {
   const key = String(ticket.fm?.id ?? '');
   const where = ticket.path ?? `tickets/${key}.md`;
   const runsAs = runsAsOf(ticket.fm, config);
@@ -202,7 +207,9 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
         return named.some((x) => j.wanted.includes(x)) && named.some((x) => acs.includes(x));
       });
       const label = j.wanted.length === 1 ? j.wanted[0] : `one of ${j.wanted.join(', ')}`;
-      if (hit) links.push({ from: `${key} (e2e)`, to: shown(hit), state: 'pass', where: hit.level });
+      // Unit 51: who wrote it: Ivy's E2E run, when the test is in one of its files.
+      const by = hit && e2e && (e2e.files ?? []).some((f) => hit.file && (hit.file === f || f.endsWith(`/${hit.file}`) || hit.file.endsWith(`/${f}`))) ? `${e2eAuthor} (E2E run ${e2e.n})` : null;
+      if (hit) links.push({ from: `${key} (e2e)`, to: shown(hit), state: 'pass', where: hit.level, ...(hit.file ? { file: hit.file } : {}), ...(by ? { by } : {}) });
       else miss(`${key} (e2e)`, `${key} is e2e: true, but no passing test is named with its journey (${label}) and an AC ID, such as "${j.wanted[0]}, ${acs[0] ?? `AC-${key}.1`}: …"`, 'plan.md, Test list', 'e2e');
     }
   }

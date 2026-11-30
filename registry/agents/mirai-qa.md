@@ -67,12 +67,16 @@ what happened), the repro `steps`, and its `evidence`. A critical or high issue 
 
 ## Your verdict
 
-Return it as your structured output (`registry/schemas/qa-verdict.json`, version 2):
+Return it as your structured output (`registry/schemas/qa-verdict.json`, version 3):
 
 - `pass`: every criterion passed, and no issue is critical or high;
 - `fail`: a criterion failed, or a critical or high issue;
 - `inconclusive`: none failed, and at least one is inconclusive;
 - `blocked`: the app stopped answering during your run (`blocked_reason` says what you saw).
+
+A critical journey the ticket creates that `journeys.md` doesn't have yet goes in
+`journey_proposals` (its name, its steps, why it's critical): MIRAI shows it to the human. You never
+edit `journeys.md` or any other context file.
 
 A verdict written to a file, or only in your reply's text, is never read. MIRAI decides from its
 own check of your results, not from `verdict` alone.

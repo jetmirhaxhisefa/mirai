@@ -9,6 +9,7 @@ import { trustedConfig } from '../trust/snapshot.js';
 import { traceDocuments } from './documents.js';
 import { gateCases, keptGateResults, traceTicket } from './ticket.js';
 import { qaPassOf } from '../agent/qa-records.js';
+import { e2eWrittenAt } from '../agent/e2e-records.js';
 
 // `mirai trace <initiative|ticket>` and the broker tool `trace(item)` (unit 43, Scope 5 and 6):
 // one item, either scope, read-only. An initiative is a folder under the docs root; anything else
@@ -89,7 +90,7 @@ export function traceTicketIn({ store, trust, ticket }) {
   const results = branch && head ? keptGateResults(store, { branch, head, keys }) : [];
   const { cases, problems } = gateCases(results);
   const journeys = blobAt(store.checkout, trust.baseSha, JOURNEYS, store.gitEnv);
-  const t = traceTicket({ ticket: given.ticket, plan, cases, problems, journeys: journeys ? journeys.toString('utf8') : null, config, ranGate: results.length > 0, qa: head ? qaPassOf(store, ticket, head) : null });
+  const t = traceTicket({ ticket: given.ticket, plan, cases, problems, journeys: journeys ? journeys.toString('utf8') : null, config, ranGate: results.length > 0, qa: head ? qaPassOf(store, ticket, head) : null, e2e: head ? e2eWrittenAt(store, ticket, head) : null });
   return { ...t, branch, head, gate_run: results.length > 0, ...(results.length ? {} : { note: branch ? `no gate run of ${branch} at its head yet: the links show what the gate's run must hold (mirai gate record ${ticket})` : `${ticket} has no branch MIRAI built yet: the links show what its tests must be named` }) };
 }
 
@@ -105,7 +106,7 @@ export function traceItem({ store, trust, registry, item }) {
 // The trace as lines for a person: the result, each link, the notes.
 export function traceLines(t) {
   const out = [`trace ${t.item} (${t.scope === 'ticket' ? 'the code' : 'the documents'}): ${t.result}${t.why ? `: ${t.why}` : ''}`];
-  for (const l of t.links) out.push(l.state === 'pass' ? `  ok       ${l.from} → ${l.to}${l.where ? ` (${l.where})` : ''}` : l.state === 'pending' ? `  pending  ${l.what}` : `  missing  ${l.what} (fix in: ${l.where})`);
+  for (const l of t.links) out.push(l.state === 'pass' ? `  ok       ${l.from} → ${l.to}${l.where ? ` (${l.where})` : ''}${l.by ? `, written by ${l.by}` : ''}` : l.state === 'pending' ? `  pending  ${l.what}` : `  missing  ${l.what} (fix in: ${l.where})`);
   if (t.scope === 'ticket' && t.result !== 'n/a') out.push(`  qa: ${t.qa}`);
   for (const n of [...(t.notes ?? []), ...(t.note ? [t.note] : [])]) out.push(`  note: ${n}`);
   return out;

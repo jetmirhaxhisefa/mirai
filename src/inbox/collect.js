@@ -15,12 +15,13 @@ import { plain } from '../status/text.js';
 import { docsStoreFor } from '../store/connectors/index.js';
 import { documentRows } from '../store/connectors/state.js';
 import { readApprovedFile } from '../cli/human-move.js';
-import { remotes } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { allTicketFacts, readJournal, ticketsInJournal } from '../store/journal.js';
 import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { mapDrift } from './map-drift.js';
 import { latestQa } from '../agent/qa-records.js';
+import { e2eRecords } from '../agent/e2e-records.js';
+import { blobAt, remotes } from '../store/git.js';
 
 // What waits on you (unit 46, Scope 7; Jet's decision 8 "B"): everything, from the store, the
 // journal and the docs folder, with no model. Two lists:
@@ -84,7 +85,61 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
   fyi.push(...knownFailures(store, keys));
   for (const e of events.filter((x) => x.type === 'note' && (x.by === 'agent' || x.by === 'session')).slice(-FYI_MAX)) fyi.push({ kind: 'note', item: plain(e.ticket ?? e.item ?? '—'), text: plain(e.message), by: byOf(e) });
   fyi.push(...mapDrift(store));
+  fyi.push(...journeyNotes(store, rows));
   return { needs, fyi, tickets: rows };
+}
+
+// Unit 51 (Decision 6, Scope 9): what Ivy saw about the critical journeys, under FYI, never acted on:
+// - a journey she proposes (her E2E result's or her QA verdict's `journey_proposals`): yours to write
+//   into journeys.md and approve; she never edits a context file;
+// - the first E2E test of a journey whose "E2E test:" line still reads "none yet": the file to name.
+export const JOURNEYS_FILE = '.mirai/context/journeys.md';
+const JOURNEY_NEXT = `edit ${JOURNEYS_FILE}, then mirai approve --file ${JOURNEYS_FILE}`;
+export function journeyNotes(store, rows) {
+  const out = [];
+  let text = '';
+  try {
+    text = blobAt(store.checkout, store.branch, JOURNEYS_FILE, store.gitEnv)?.toString('utf8') ?? '';
+  } catch {
+    text = '';
+  }
+  const noneYet = new Set();
+  let cur = null;
+  for (const l of text.split('\n')) {
+    const h = /^ {0,3}###[ \t]+(J-[0-9]+)\b/.exec(l);
+    if (h) cur = h[1];
+    else if (/^ {0,3}#{1,3}[ \t]/.test(l)) cur = null;
+    else if (cur && /^\s*E2E test:\s*none yet\b/i.test(l)) noneYet.add(cur);
+  }
+  for (const r of rows) {
+    if (['done', 'dropped', 'unreadable'].includes(r.state)) continue;
+    const proposals = [];
+    let runs = [];
+    try {
+      runs = e2eRecords(store, r.ticket);
+    } catch {
+      runs = [];
+    }
+    for (const x of runs) for (const p of x.record.journey_proposals ?? []) proposals.push(p);
+    try {
+      for (const p of latestQa(store, r.ticket)?.record?.verdict?.journey_proposals ?? []) proposals.push(p);
+    } catch {
+      // an unreadable QA record: mirai show says why
+    }
+    const seen = new Set();
+    for (const p of proposals) {
+      const key = String(p?.name ?? '').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ kind: 'journey-proposal', item: r.ticket, text: `a new critical journey proposed: "${plain(p.name)}": ${(p.steps ?? []).slice(0, 8).map((x) => plain(x)).join(' → ')}${p.why ? ` (why: ${plain(p.why)})` : ''}; ${JOURNEY_NEXT}`, by: 'MIRAI' });
+    }
+    const written = runs.filter((x) => x.record.result === 'written');
+    for (const j of noneYet) {
+      const hit = written.find((x) => (x.record.journeys ?? []).includes(j) && (x.record.files ?? []).length);
+      if (hit) out.push({ kind: 'journey-test', item: r.ticket, text: `${j}'s "E2E test:" line reads none yet, and ${r.ticket}'s E2E run ${hit.n} wrote its first test: name ${plain(hit.record.files[0])} there; ${JOURNEY_NEXT}`, by: 'MIRAI' });
+    }
+  }
+  return out.slice(0, FYI_MAX);
 }
 
 // Unit 50 (Scope 7): a qa-blocked park's criteria, each with its cause and Ivy's proposal (the
