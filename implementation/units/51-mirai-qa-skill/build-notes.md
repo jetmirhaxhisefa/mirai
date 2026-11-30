@@ -79,7 +79,33 @@ Q-7 and Q-8 are recorded as "A" (Jet's Q-1 answer, "A, with the refinements", al
 
 ## Tests
 
-TEST_TABLE
+| Test | Where | Passing |
+|---|---|---|
+| T1 the step (e2eNext; e2e: true goes build → checks → e2e → review; e2e: false skips it; no E2E level parks `qa-blocked`/`no-e2e-level`; the app down parks `environment`, no launch) | `test/agent/e2e.test.js` (3) | 3/3 |
+| T2 her result (written: tests passed in this launch's runs, commit with the trailer, the handed commit hers; refusals; twice → `bad-verdict`, tree put back) | `test/agent/e2e.test.js` (2) | 2/2 |
+| T3 protection (setup/detect/doctor `e2e_paths`; every template write-denies it but hers; her template; the hook for Kai and for her, black-box reads; classify as developer and as qa; her write outside parks `scope`) | `test/launch/e2e-protection.test.js` (4), `test/agent/e2e.test.js` (1) | 5/5 |
+| T4 the plan lint (`plan-e2e`, Kind `e2e`, an e2e: true plan without one; never red-checked) | `test/launch/e2e-protection.test.js` | 1/1 |
+| T5 findings (app-fail to Kai, `source: "qa"`, `kind`, the round counted, E2E red recorded, her step again; missing-selector; Rex's split; Ivy-only round, no Kai launch; her dispute parks `disputed`) | `test/agent/e2e.test.js` (2) | 2/2 |
+| T6 J-1 as built (A): E2E-only red hands over on e2e: true; another level's stops; e2e: false `blocked` parks `qa-blocked`/`e2e-flag` | `test/agent/e2e.test.js` (2) | 2/2 |
+| T7 the QA proof (the cut-off; minted from a pass of the reviewed code, not a FAIL or other code; human gate; `checkProofs` needs it after the cut-off; the callers' message) | `test/proofs/qa-proof.test.js` (5) | 5/5 |
+| T8 journeys (proposals from her E2E result and a v3 QA verdict in the inbox FYI; the "none yet" FYI; no context file written) | `test/agent/e2e.test.js` | 1/1 |
+| T9 `e2e_run` fields, `report --qa` E2E rows, trace's e2e line, `mirai show` | `test/agent/e2e.test.js` | 1/1 |
+| T10 docs check, session list (`setup verify-app` takes `e2e_paths`; no new command), registry, prompts | `test/launch/e2e-protection.test.js` | 1/1 |
+| P7's cases (where each runs; skipped by name with no E2E template) | `test/launch/e2e-protection.test.js` | 1/1 |
+
+New: 24/24. Only the touched files and the guards were run (`node --test <files>`, never the whole suite):
+
+| Run | Files | Passing |
+|---|---|---|
+| New | `test/agent/e2e.test.js`, `test/proofs/qa-proof.test.js`, `test/launch/e2e-protection.test.js` | 24/24 |
+| Guards and touched (batch 1) | `test/cli/cli.test.js` (T12), `test/agent/naming.test.js` (38b T8), `test/detect/detect.test.js` (17a T8), `test/mcp/agents.test.js`, `test/docs/coverage.test.js`, `test/launch/strict.test.js`, `test/launch/hook.test.js`, `test/launch/qa-template.test.js`, `test/launch/investigation-template.test.js`, `test/lint/plan.test.js`, `test/agent/tdd.test.js`, `test/redteam/redteam.test.js`, `test/redteam/agent-side.test.js`, `test/redteam/qa.test.js`, `test/mcp/commands.test.js`, `test/mcp/server.test.js`, `test/doctor/doctor.test.js`, `test/setup/setup.test.js`, `test/store/store.test.js`, `test/findings/findings.test.js`, `test/config/models.test.js`, `test/config/config.test.js`, `test/agent/tiers.test.js`, `test/inbox/inbox.test.js`, `test/unpark/unpark.test.js`, `test/status/status.test.js` | 290/290 (after the pin updates) |
+| Touched (batch 2) | `test/run/run.test.js`, `test/proofs/gate.test.js`, `test/proofs/trace.test.js`, `test/proofs/coverage.test.js`, `test/agent/build.test.js`, `test/agent/review.test.js`, `test/agent/qa.test.js`, `test/agent/plan.test.js`, `test/review/send-back.test.js`, `test/review/review-mr.test.js`, `test/hooks/pre-push.test.js`, `test/ship/ship.test.js`, `test/reports/render.test.js`, `test/agent/run.test.js`, `test/documents/trace.test.js` | 182/182 |
+| Touched (batch 3) | `test/setup/verify-app.test.js`, `test/mcp/session.test.js`, `test/adapters/claude-code.test.js`, `test/trust/snapshot.test.js`, `test/documents/overlays.test.js`, `test/redteam/containers.test.js`, `test/redteam/unsplit.test.js`, `test/loop/guard.test.js`, `test/baseline/baseline.test.js`, `test/install/init.test.js` | 83/83 (after the pin updates) |
+
+Pins updated for 51 (no assertion weakened): the step list (20, `e2e`), the journal's event list
+(`e2e_run`), the rendered agent files and the registry's agent lists (`mirai-qa-e2e`), the overlays
+check's agent line, the QA verdict schema id (version 3), the red team's direct-case count (9) and
+blocker list (the `e2e-*` ids). `test/proofs/fixture.js`'s `passed()` takes a `plan`.
 
 ## For Jet
 
