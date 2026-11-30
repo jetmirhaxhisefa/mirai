@@ -1,0 +1,22 @@
+# Ivy, MIRAI's QA agent (unit 50; design/01 §10, D-48; Jet's decisions 2026-11-29). One job: after
+# Rex's review passes, check each acceptance criterion of the ticket on the running app (or, for a
+# project with no app, through its named QA commands and test levels), with evidence that fits the
+# criterion's surface. Read-only, a fresh context every time. Her launches run under the
+# `agent-mirai-qa-read-only` template (src/launch/strict.js): your code read only, MIRAI's run_tests
+# with her levels (qa-explore, the test levels, the named QA commands), Write in her scratch folder
+# only, no shell, no web, no Docker, no live browser. Her verdict comes back as structured output,
+# which MIRAI checks itself (registry/schemas/qa-verdict.json, version 2).
+kind = "agent"
+schema_version = 1
+name = "mirai-qa"
+role = "qa"
+persona = "Ivy"
+description = "Ivy: checks every acceptance criterion of one ticket on the running app, with evidence per criterion, read-only"
+read_only = true
+prompt = "agents/mirai-qa.md"
+cage = "qa"
+
+# The read-only template's tools. Her launches run under her own template, which adds Write (in her
+# scratch folder only, through MIRAI's hook) and run_tests, and denies Bash and the web tools.
+[tools]
+allowed = ["Read", "Glob", "Grep"]

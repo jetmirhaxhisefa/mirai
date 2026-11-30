@@ -226,6 +226,31 @@ export function investigationTemplate(base, { agent, minutes = INVESTIGATION_DEF
   };
 }
 
+// Unit 50 (Decision 2; Jet's Q-2 "A"): the QA agent's cage, one for headless runs and your session
+// alike: `agent-mirai-qa-read-only`. Its read-only mode's, with
+// - your code, read only: Read, Glob and Grep, with the mode's denied paths;
+// - MIRAI's run_tests through its MCP server, with her levels (qaTools: the script level, the test
+//   levels and the named QA commands, which no other template offers); no run_check, log_event,
+//   lint or trace;
+// - Write only inside her scratch folder (the read-only mode's write root, added with --add-dir as
+//   42b's investigation);
+// - no Bash, Task or Agent, no web tool, no MCP server but MIRAI's (no live browser: the browser
+//   runs in the Playwright container, through qa-explore).
+export const QA_TEMPLATE = agentTemplateName('mirai-qa', 'read-only');
+export const QA_DEFAULTS = Object.freeze({ minutes: 45 });
+export const QA_TOOLS = Object.freeze(['Glob', 'Grep', 'Read', 'Write']);
+const qaCaps = (r) => r && typeof r === 'object' && Object.keys(r).join(',') === 'minutes' && Number.isInteger(r.minutes) && r.minutes >= 1 && r.minutes <= 240;
+export function qaTemplate(base, { agent, config, minutes = QA_DEFAULTS.minutes }) {
+  if (base.mode !== 'read-only' || base.overlay || base.web || base.research || base.investigation || base.qa) throw new StrictError('the QA template is made from the plain read-only template', { code: 'bad-template' });
+  const qa = { minutes };
+  if (!qaCaps(qa)) throw new StrictError('the QA cap is a whole number of minutes, 1–240', { code: 'bad-template' });
+  return {
+    ...base, name: agentTemplateName(agent, base.mode), agent, tools: [...QA_TOOLS],
+    deny_tools: [...new Set([...base.deny_tools, ...WEB_TOOLS, 'Bash', 'Task', 'Agent'])].sort(),
+    mcp: { tests: qaTools(config ?? {}), log: [] }, qa,
+  };
+}
+
 // The templates a trust root holds: one per access mode.
 export function strictTemplates({ registry, config }) {
   const out = new Map();
@@ -299,14 +324,14 @@ export function readableEnv(template, tracked) {
 // project, so for them the hook only adds refusals.
 export function renderStrict(template, facts) {
   if (template?.schema !== STRICT_SCHEMA) throw new StrictError('the strict template isn\'t one this MIRAI reads', { code: 'bad-template' });
-  const known = ['schema', 'name', 'agent', 'mode', 'tools', 'deny_tools', 'deny_commands', 'deny_env', 'write_denied', 'readable_env', 'builtin', 'secrets', 'mcp', 'overlay', 'web', 'research', 'investigation'];
+  const known = ['schema', 'name', 'agent', 'mode', 'tools', 'deny_tools', 'deny_commands', 'deny_env', 'write_denied', 'readable_env', 'builtin', 'secrets', 'mcp', 'overlay', 'web', 'research', 'investigation', 'qa'];
   const extra = Object.keys(template).filter((k) => !known.includes(k));
   if (extra.length) throw new StrictError(`the strict template has fields MIRAI doesn't know (${extra.join(', ')})`, { code: 'bad-template' });
   if (!MODES.includes(template.mode)) throw new StrictError('the strict template\'s mode is neither read-write nor read-only', { code: 'bad-template' });
   const m = template.mcp;
   const strings = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x !== '');
   if (m === null || typeof m !== 'object' || !strings(m.log) || m.log.some((t) => !LOG_TYPES.includes(t))
-    || !(m.tests === null || (strings(m.tests?.levels) && strings(m.tests?.checks) && (m.tests.scripts === undefined || (strings(m.tests.scripts) && m.tests.scripts.length > 0 && m.tests.scripts.every((x) => m.tests.levels.includes(x)))))) || !(m.lint === undefined || m.lint === true) || !(m.trace === undefined || m.trace === true)) {
+    || !(m.tests === null || (strings(m.tests?.levels) && strings(m.tests?.checks) && (m.tests.scripts === undefined || (strings(m.tests.scripts) && m.tests.scripts.length > 0 && m.tests.scripts.every((x) => m.tests.levels.includes(x)))) && (m.tests.commands === undefined || (strings(m.tests.commands) && m.tests.commands.length > 0 && m.tests.commands.every((x) => m.tests.levels.includes(x)) && template.qa)))) || !(m.lint === undefined || m.lint === true) || !(m.trace === undefined || m.trace === true)) {
     throw new StrictError('the strict template\'s mcp field isn\'t one this MIRAI reads', { code: 'bad-template' });
   }
   // Unit 64: a web template names its domains (the red team's S4 checks the floor on every rendered
@@ -321,6 +346,12 @@ export function renderStrict(template, facts) {
   const investigation = template.investigation ?? null;
   if (investigation !== null && (template.mode !== 'read-only' || web !== null || research !== null || template.overlay || !investigationCaps(investigation)
     || ![...WEB_TOOLS, 'Bash', 'Task', 'Agent'].every((t) => template.deny_tools.includes(t) && !template.tools.includes(t)))) throw new StrictError('the strict template\'s investigation field isn\'t one this MIRAI reads', { code: 'bad-template' });
+  // Unit 50: the QA template names its cap; never beside web, research, the investigation or an
+  // overlay, never with a web tool or the shell off the deny list, and its tools only these.
+  const qa = template.qa ?? null;
+  if (qa !== null && (template.mode !== 'read-only' || web !== null || research !== null || investigation !== null || template.overlay || !qaCaps(qa) || template.name !== agentTemplateName(template.agent ?? '', 'read-only')
+    || !template.tools.every((t) => QA_TOOLS.includes(t))
+    || ![...WEB_TOOLS, 'Bash', 'Task', 'Agent'].every((t) => template.deny_tools.includes(t) && !template.tools.includes(t)))) throw new StrictError('the strict template\'s qa field isn\'t one this MIRAI reads', { code: 'bad-template' });
   const off = template.builtin?.skills_off ?? [];
   if (!Array.isArray(off) || !off.every((s) => typeof s === 'string' && /^[A-Za-z][A-Za-z0-9._-]{0,80}$/.test(s))) throw new StrictError('the strict template\'s builtin.skills_off isn\'t a list of skill names', { code: 'bad-template' });
   const co = plain(facts.checkout, 'the checkout');
@@ -487,7 +518,7 @@ export function launchArgs({ template, settingsFile, agentsJson, agent = null, m
     '--restricted', '--tools', template.tools.join(','),
     '--settings', settingsFile,
     ...(inputDir ? ['--add-dir', inputDir] : []),
-    ...(template.investigation && scratchDir ? ['--add-dir', scratchDir] : []),
+    ...((template.investigation || template.qa) && scratchDir ? ['--add-dir', scratchDir] : []),
     '--strict-mcp-config', ...(mcpConfig ? ['--mcp-config', mcpConfig] : []),
     ...(agentsJson ? ['--agents', agentsJson, '--agent', agent] : []),
     '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose',
@@ -685,6 +716,8 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
     // input files.
     scratchDir = makeScratch();
     if (template.investigation) inputFiles.push(['output.json', `${JSON.stringify({ output: join(scratchDir, INVESTIGATION_OUTPUT) }, null, 2)}\n`]);
+    // Unit 50: the QA agent's scratch folder (her one place to write notes or a draft script).
+    if (template.qa) inputFiles.push(['scratch.json', `${JSON.stringify({ scratch: scratchDir }, null, 2)}\n`]);
     // The agent's input files, read-only in a read-only folder (unit 15a).
     const inputPaths = {};
     let inputDir = null;
@@ -761,7 +794,7 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
       settingsSha256: sha256(settingsText),
       templateSha256: listed?.sha256 ?? sha256(templateText(template)),
       canonicalSha256: canonicalSha256(template),
-      expectedInit: { ...expectedInit(template, { cwd: template.research ? facts.scratchDir : facts.checkout, additionalDirectories: [...(inputDir ? [inputDir] : []), ...(template.investigation ? [facts.scratchDir] : [])] }), agent },
+      expectedInit: { ...expectedInit(template, { cwd: template.research ? facts.scratchDir : facts.checkout, additionalDirectories: [...(inputDir ? [inputDir] : []), ...(template.investigation || template.qa ? [facts.scratchDir] : [])] }), agent },
       inputs: inputPaths,
     };
     Object.defineProperty(plan, 'fds', { value: Object.freeze({ 3: token }), enumerable: false });
@@ -905,13 +938,25 @@ export function checkInit(init, expected, { version } = {}) {
 
 // The test levels and named checks MIRAI's MCP server offers for a trust-root config (unit 14d):
 // only with [compose] files and env_file, and only the ones with a service. Null when none.
+// Unit 50: a named QA command (`qa_command = true`) is the QA agent's only (qaTools): never offered here.
 export function testTools(config) {
   if (!config.compose?.files?.length || !config.compose?.env_file) return null;
-  const levels = (config.testing?.levels ?? []).filter((l) => l.service).map((l) => l.name);
+  const levels = (config.testing?.levels ?? []).filter((l) => l.service && l.qa_command !== true).map((l) => l.name);
   const checks = Object.entries(config.checks ?? {}).filter(([, c]) => !Array.isArray(c) && c?.service).map(([n]) => n);
   // Unit 49: the levels that take a script (qa-explore), only when there are any.
   const scripts = (config.testing?.levels ?? []).filter((l) => l.service && l.script === true).map((l) => l.name);
   return levels.length || checks.length ? { levels, checks, ...(scripts.length ? { scripts } : {}) } : null;
+}
+
+// Unit 50: the QA agent's test tools: every level with a service (the script level, the test levels)
+// and the named QA commands (`commands`), no named check. Null when there are none.
+export function qaTools(config) {
+  if (!config.compose?.files?.length || !config.compose?.env_file) return null;
+  const all = (config.testing?.levels ?? []).filter((l) => l.service);
+  const levels = all.map((l) => l.name);
+  const scripts = all.filter((l) => l.script === true && l.qa_command !== true).map((l) => l.name);
+  const commands = all.filter((l) => l.qa_command === true).map((l) => l.name);
+  return levels.length ? { levels, checks: [], ...(scripts.length ? { scripts } : {}), ...(commands.length ? { commands } : {}) } : null;
 }
 
 // The tools a template's launch gets, with their settings, as the server's policy names them.
@@ -919,7 +964,7 @@ export function mcpPolicyTools(template) {
   const t = template.mcp?.tests;
   const log = template.mcp?.log ?? [];
   return {
-    ...(t?.levels.length ? { run_tests: { levels: [...t.levels], ...(t.scripts?.length ? { scripts: [...t.scripts] } : {}) } } : {}),
+    ...(t?.levels.length ? { run_tests: { levels: [...t.levels], ...(t.scripts?.length ? { scripts: [...t.scripts] } : {}), ...(t.commands?.length ? { commands: [...t.commands] } : {}) } } : {}),
     ...(t?.checks.length ? { run_check: { checks: [...t.checks] } } : {}),
     ...(log.length ? { log_event: { types: [...log], ...LOG_CAPS, secrets: (template.secrets ?? []).map((x) => ({ name: x.name, regex: x.regex })) } } : {}),
     ...(template.mcp?.lint === true ? { lint: {} } : {}),

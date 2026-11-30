@@ -80,7 +80,7 @@ test('42b T3: the registry: mirai-investigation is the one agent in the investig
   const reg = loadRegistry(REPO);
   assert.equal(reg.agents['mirai-investigation'].cage, 'investigation');
   assert.equal(reg.roles.investigation.mode, 'read-only');
-  assert.deepEqual(Object.values(reg.agents).filter((a) => a.cage).map((a) => a.name), ['mirai-investigation']);
+  assert.deepEqual(Object.values(reg.agents).filter((a) => a.cage === 'investigation').map((a) => a.name), ['mirai-investigation']);
 });
 
 test('42b T3 (P1): the code launch works in the checkout, so its scratch folder (finding.md) is added with --add-dir; no other template gets it', () => {

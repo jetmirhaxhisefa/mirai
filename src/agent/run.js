@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { agentTemplate, checkInit, expectedInit, fetchDomainsOf, finishLaunch, prepareLaunch, removeLaunch, investigationCapsOf, investigationTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
+import { agentTemplate, checkInit, expectedInit, fetchDomainsOf, finishLaunch, prepareLaunch, removeLaunch, investigationCapsOf, investigationTemplate, qaTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
 import { agentOverlay } from '../trust/overlays.js';
 import { containsToken, parseStream, redact } from '../redteam/claude.js';
 import { resolveClaude } from '../redteam/key.js';
@@ -212,6 +212,8 @@ export function agentFor(trust, name, role, template, { structured = false, stor
   if (registry.agents[name].web?.fetch === 'search-results' && used.mode === 'read-only' && !used.overlay) used = researchTemplate(used, { agent: name, ...researchCapsOf(trustedConfig(trust)) });
   // Unit 42b: the investigation's code launch, under the investigation template.
   if (registry.agents[name].cage === 'investigation' && used.mode === 'read-only' && !used.overlay) used = investigationTemplate(used, { agent: name, ...investigationCapsOf(trustedConfig(trust)) });
+  // Unit 50: the QA agent, under her own template (agent-mirai-qa-read-only), with her levels.
+  if (registry.agents[name].cage === 'qa' && used.mode === 'read-only' && !used.overlay) used = qaTemplate(used, { agent: name, config: trustedConfig(trust) });
   return { name, json: renderAgentsJson(def, prompt, launchTools(used, { structured })), template: used, change, why: own ? own.overlay.result.why : [], overlay: own ? own.path : null };
 }
 
