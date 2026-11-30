@@ -23,7 +23,8 @@ import { JOURNEYS_FILE, MAP_FILE, scriptLevel } from './verify-skill.js';
 // `mirai setup verify-app` (unit 49, Scope 3–5): setup's step after context and connect, and its
 // refresh when the inbox says the feature map is out of date. It
 // 1. adds the qa-explore level to .mirai/config.toml when the project has a Playwright service and
-//    no script level yet (D-48: the Playwright container runs it);
+//    no script level yet (D-48: the Playwright container runs it), written after the map's launch
+//    (a launch refuses a work tree with changes), so the level and the map are committed together;
 // 2. runs the map's script (src/setup/app-scan.js): the routes (for Laravel, `php artisan
 //    route:list --json` in its own container, when Docker is up; the route files read statically
 //    otherwise, and said so) and every data-testid and ARIA role in the code;
@@ -214,16 +215,22 @@ export async function verifyApp({ cwd, env, login: answered = null, nextToken, l
   let configAdded = false;
   let level = scriptLevel(config);
   const pw = playwrightService(config, composeTexts);
+  // Written only once the map's launch is over (the launch refuses a work tree with changes in it),
+  // so the level and the map land together, for you to commit as one.
+  let pendingConfig = null;
   if (!level && pw) {
     const before = readFileSync(configPath, 'utf8');
-    const next = `${before.replace(/\n*$/, '\n')}${qaLevelText(pw, { workdir: serviceWorkdir(composeTexts, pw) })}`;
-    parseToml(Buffer.from(next), { source: '.mirai/config.toml' });
-    atomicWrite(configPath, next);
+    pendingConfig = `${before.replace(/\n*$/, '\n')}${qaLevelText(pw, { workdir: serviceWorkdir(composeTexts, pw) })}`;
+    parseToml(Buffer.from(pendingConfig), { source: '.mirai/config.toml' });
+  }
+  const writeLevel = () => {
+    if (!pendingConfig || configAdded) return;
+    atomicWrite(configPath, pendingConfig);
     configAdded = true;
     ({ config } = projectInputs(root));
     level = scriptLevel(config);
     say(`added the ${QA_LEVEL} level to .mirai/config.toml (service ${pw})`);
-  }
+  };
 
   // 2. The script: routes and handles.
   let scan = scanApp({ reader });
@@ -251,6 +258,7 @@ export async function verifyApp({ cwd, env, login: answered = null, nextToken, l
   else {
     const found = findTestUser({ reader, config, scriptService: level?.service ?? pw });
     if (!found.found) {
+      writeLevel();
       return {
         state: 'needs-login', why: found.why, configAdded, routesFrom,
         question: 'MIRAI found no seeded test user. How should a test log in? (a) a seeded test user you add (a seeder that makes the user, its password a dummy value in the committed test env), then run this again; (b) an auth stub the app already has: mirai setup verify-app --login stub --note "<how a test logs in>"; (c) no login: mirai setup verify-app --login none',
@@ -312,6 +320,7 @@ export async function verifyApp({ cwd, env, login: answered = null, nextToken, l
       extra = { 'feature-map.md': candidate, 'lint.json': `${JSON.stringify(problems.map((p) => ({ ...(p.line ? { line: p.line } : {}), code: p.code, reason: p.reason, ...(p.hint ? { hint: p.hint } : {}) })), null, 2)}\n` };
     }
   });
+  writeLevel();
   if (!text) return { state: 'refused', problems, launches, configAdded, routesFrom, app };
   mkdirSync(dirname(mapAbs), { recursive: true });
   atomicWrite(mapAbs, text);

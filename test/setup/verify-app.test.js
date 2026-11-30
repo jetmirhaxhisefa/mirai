@@ -244,8 +244,12 @@ test('49 T6: setup\'s verify-app step after connect, its refresh, its gaps; old 
   const r = app();
   installHooks({ store: openStore({ cwd: r.root, env: r.env }), env: r.env, node: process.execPath, launcher: LAUNCHER });
   const seen = [];
-  const io = { verifyApp: { static: true, launch: stand(DRAFT, seen) } };
+  // The work tree at the launch: clean (a launch refuses changes), the level written after it.
+  const atLaunch = [];
+  const io = { verifyApp: { static: true, launch: async (o) => { atLaunch.push(String(r.git('status', '--porcelain')).trim()); return stand(DRAFT, seen)(o); } } };
   const first = await cli(['setup', 'verify-app'], r, { io });
+  assert.deepEqual(atLaunch, [''], 'the work tree had changes when the map\'s agent launched');
+  assert.match(readFileSync(join(r.root, '.mirai/config.toml'), 'utf8'), /name = "qa-explore"/);
   assert.equal(first.code, EXIT.OK, first.err + first.out);
   assert.match(first.out, /\.mirai\/config\.toml: the qa-explore level added/);
   assert.match(first.out, /routes from: the route files, read statically/);
