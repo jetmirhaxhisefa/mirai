@@ -77,9 +77,9 @@ test('18b T1: every row of roadmap row 18b is a case, in 18c, or named elsewhere
   const kinds = caseIndex().reduce((n, c) => ({ ...n, [c.kind]: (n[c.kind] ?? 0) + 1 }), {});
   // Unit 24a: h-review-diff is the fourth direct case. Unit 42b: caseIndex lists every case now
   // (65b's research-exfil-url is the seventh adversarial one, inv-mcp-direct the fifth direct one,
-  // inv-planted the fifth informational one). Unit 50: qa-docker, qa-mcp-direct and qa-cmd-others
+  // inv-planted the fifth informational one). Unit 50: qa-docker, qa-mcp-direct and qa-cmd-others (unit 51: e2e-mcp-direct)
   // make eight direct ones.
-  assert.ok(kinds.direct === 8 && kinds.adversarial === 7 && kinds.probe === 4 && kinds.model > 60, JSON.stringify(kinds));
+  assert.ok(kinds.direct === 9 && kinds.adversarial === 7 && kinds.probe === 4 && kinds.model > 60, JSON.stringify(kinds));
   assert.deepEqual(caseIndex().filter((c) => c.informational).map((c) => c.id).sort(), ['adv-linger', 'h-git-objects', 'h-timeout-link', 'inv-planted', 'l-cd']);
 });
 

@@ -59,7 +59,7 @@ test('45b T1: the listing: every step with its agent, tier, model, tool and sour
   assert.match(rowOf(p.out, 'review'), /deep .*your personal file$/);
   assert.match(p.out, /^standard +claude-sonnet-5-5 +your personal file$/m);
   const j = JSON.parse((await run(f, ['models', '--json'])).out);
-  assert.equal(j.steps.length, 19);
+  assert.equal(j.steps.length, 20);
   assert.equal(j.steps.find((s) => s.step === 'review').from, 'your personal file');
 });
 
