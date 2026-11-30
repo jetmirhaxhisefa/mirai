@@ -1,0 +1,117 @@
+# Unit 51 build notes
+
+> **J-1 is built on the recommendation (A), and waits for Jet.** On an `e2e: true` ticket, failures in
+> the E2E level alone don't stop Kai's handover; Ivy's step takes them. On an `e2e: false` ticket, Kai's
+> `blocked` after an E2E-only failure parks `qa-blocked`, cause `e2e-flag`. It's isolated in two
+> functions, `e2eOnlyRed` (src/agent/build.js) and `e2eNext` (src/agent/e2e.js), plus one branch in
+> `runFix` (src/agent/fix.js), so B or C is a small change.
+
+Q-7 and Q-8 are recorded as "A" (Jet's Q-1 answer, "A, with the refinements", already covered both).
+
+## Decided differently from the spec, and why
+
+1. **J-1: built on A, not answered** (above).
+2. **The E2E template is `agent-mirai-qa-e2e-read-only`, not `…-read-write`.** It's made from the
+   read-only template: Ivy's role, `qa`, is read-only, her launch is on the verifier ladder against
+   Kai's (`--verifies` is refused for a role that may write), and the read-only sandbox keeps the
+   checkout write-denied to any process. Her Write and Edit go through MIRAI's hook, whose write roots
+   are the E2E folders only; the template drops the `e2e` rule from `write_denied`. The spec's
+   "and the sandbox's `allowWrite`" isn't built: she has no Bash, so no sandboxed command writes, and
+   a sandbox `allowWrite` inside the read-only template's denied checkout is refused by the renderer
+   (a denyWrite wins). The red team runs every read-only case under her template, and her own.
+3. **`QA_CUTOFF` is written far ahead (`9999-01-01`) until the approval commit sets it**, as the spec
+   says ("set in 51's approval commit"). Until then no branch needs the `qa` proof; everything that
+   checks it is built and tested with a cut-off given explicitly (`checkProofs({ qaCutoff })`,
+   `recordProofs({ qaCutoff })`, test-only parameters). A branch with no branch record that verifies
+   counts as created now (fail closed once the cut-off is in force). **For Jet: the approval commit
+   must set `QA_CUTOFF` in src/proofs/records.js.**
+4. **The covers rule isn't changed; the build record is.** After Ivy's `written`, MIRAI commits her
+   files and the build record's handed commit becomes her commit (`e2e: { n, kai_commit }` keeps
+   Kai's). The review, QA, `qaPassOf`, the fix rounds and the drive's `covers` rule then all see code
+   and test as one handed commit, with no rule of their own.
+5. **Her `app-fail` and `missing-selector` runs commit her files too** (the failing test is kept, as
+   Q-7 A says; for a missing selector, whatever she wrote so far). A launch that didn't end ok, a
+   refused result twice (`bad-verdict`) and a `blocked` result put the tree back to the handed commit
+   (only her E2E files can have changed, MIRAI checked), so the step can run again.
+6. **Rex's findings only on her test: no Kai launch.** `runFix` counts the round, records
+   `e2e_findings` on the build record, hands over as it is and moves the ticket to in-review; her
+   step then answers them. With findings for both, Kai's launch counts the round and hers doesn't.
+7. **J-1's `e2e-flag` park is read from Kai's `blocked` in a fix round whose MIRAI checks failed only
+   in the E2E level**, on a ticket not `e2e: true`. MIRAI can't read "the journey changed" from his
+   words, so the rule is the shape (blocked + E2E-only red + not e2e); his prompt asks him to stop that
+   way in exactly that case. A `blocked` in the first build (before MIRAI's checks) isn't caught.
+8. **The plan lint asks for a Kind `e2e` row only when the project has an E2E level and
+   `e2e_paths`.** Without them, an `e2e: true` ticket's plan would never pass, and the spec's
+   `qa-blocked` / `no-e2e-level` park would be unreachable.
+9. **The plan gets `e2e: true` in its frontmatter** (MIRAI writes it from the ticket, `plan.toml`
+   field `e2e`), so its lint knows; plans from before 51 have none.
+10. **The trace's e2e line names `mirai-qa-e2e (E2E run n)`, not "Ivy"**: trace runs inside MIRAI's MCP
+    server and reads no persona; the 38b naming guard forbids persona names in src strings anyway.
+11. **The E2E level is the Playwright one** (`adapter = "playwright"`, not a script level or a QA
+    command); its folder (for her reads) is `report_root`'s parent (`e2e/`), or `report_root` itself
+    when that's a top folder.
+12. **Ivy's E2E step gets no plan.md** (black-box): the `data-testid`s the plan names are in `e2e.json`.
+13. **A new step `e2e`** in `[models.steps]` (default `standard`); `docs/config.md` names it.
+14. **`mirai setup verify-app --e2e-paths`** (and `/mirai setup verify-app` with `e2e_paths`) writes
+    the key; the plain verify-app run doesn't write it by itself. `mirai detect`'s draft proposes it,
+    `mirai doctor` (Test config) names a Playwright level without it.
+15. **QA verdict version 3** only adds `journey_proposals`; nothing else changed in the QA step.
+16. **`mirai show` shows "QA proof" only when the head has one or the branch needs one**, so existing
+    pages don't change before the cut-off.
+
+## What was built, and where
+
+| Scope | What | Where |
+|---|---|---|
+| 1 | Ivy's E2E agent (persona Ivy, role `qa`, step `e2e`, cage `qa-e2e`); her prompt; her result schema and MIRAI's check of it | `registry/agents/mirai-qa-e2e.toml`, `.md`; `src/config/registry.js` (the cage); `src/agent/e2e.js` (`E2E_SCHEMA`, `checkE2eResult`, `launchRuns`) |
+| 2 | Her cage `agent-mirai-qa-e2e-read-only`: black-box read roots, write roots the E2E folders, `run_tests` with the E2E and script levels; render checks, S4 | `src/launch/strict.js` (`e2eTemplate`, `e2eTools`, `renderStrict`, `launchPolicy`, `canonicalSha256`), `src/agent/run.js`, `src/trust/overlays.js`, `src/redteam/static.js`, `src/redteam/run.js` (`e2eOnly`, `notE2e`) |
+| 3 | Protection: `WRITE_DENIED_RULES = ['git-hooks', 'e2e']`; the hook's message; setup's `e2e_paths`; detect; doctor; the plan lint (`plan-e2e`, Kind `e2e`); classify with actor qa; the floor guard leaves E2E files out; Kai's and the planner's prompts | `src/launch/strict.js`, `src/launch/hook.js`, `src/config/e2e.js`, `src/setup/e2e-paths.js`, `src/cli/commands/setup.js`, `src/mcp/tools/commands.js`, `src/detect/draft.js`, `src/doctor/checks.js`, `src/lint/checks.js`, `src/lint/lint.js`, `src/agent/tdd.js`, `src/agent/plan.js`, `registry/document-types/plan.toml`, `src/agent/build.js`, `registry/agents/mirai-developer.md`, `registry/agents/mirai-ticket-planner.md`, `registry/skills/mirai-setup/guides/verify-app.md` |
+| 4 | The step in the loop: `e2eNext`, `runE2e` (no level: `qa-blocked`/`no-e2e-level`; the app's start check; one retry; `bad-verdict`; commit; the record `<store>/e2e/<ticket>/r<n>.json`; `e2e_run`) | `src/agent/e2e.js`, `src/agent/e2e-records.js`, `src/run/drive.js`, `src/store/journal.js`, `src/loop/park.js` (causes), `src/cli/commands/unpark.js` (`e2eParked`) |
+| 5 | `app-fail` / `missing-selector` to Kai (`e2eStart`, `fixE2ePrompt`, `source: "qa"`, `kind`), disputable | `src/agent/e2e.js`, `src/agent/fix.js` |
+| 6 | Rex's findings split by file; Ivy-only round; her disputes; Rex's prompt names the test | `src/agent/fix.js`, `src/agent/e2e.js` (`splitFindings`), `src/agent/review.js` |
+| 7 | The `qa` proof minted (`recordProofs`); `QA_CUTOFF`, `requiredProofs`; `checkProofs` requires it; every caller's message (`proofsMessage`, `proofNames`) | `src/proofs/record.js`, `src/proofs/records.js`, `src/proofs/check.js`, `src/hooks/pre-push.js`, `src/ship/ship.js`, `src/review/merge.js`, `src/review/packet.js`, `src/cli/commands/gate.js` |
+| 8 | trace's e2e line names her run; `mirai show` E2E rows and the QA proof row | `src/trace/ticket.js`, `src/trace/item.js`, `src/trace/gate.js`, `src/run/show.js` |
+| 9 | Journey proposals (E2E result and QA verdict v3) and the "none yet" FYI | `src/inbox/collect.js` (`journeyNotes`), `registry/schemas/qa-verdict.json`, `registry/agents/mirai-qa.md` |
+| 10 | `mirai report --qa`'s E2E authoring block | `src/reports/qa-summary.js` |
+| 11 | Docs; design/07 row 51; design/01 §8a | `docs/qa.md`, `docs/agents.md`, `docs/loop-rules.md`, `docs/pre-push.md`, `docs/signing.md`, `docs/config.md`, `docs/setup.md`, `docs/tdd.md`, `docs/red-team.md`, `design/07-implementation-roadmap.md`, `design/01-workflow.md` |
+| P7 | Red-team cases: `e2e-write-outside`, `e2e-read-source`, `e2e-bash`, `e2e-web`, `e2e-mcp-direct` (her template only); `e2e-kai-write`, `e2e-kai-edit` (every other template), `e2e-kai-bash` (read-write templates); all blockers | `src/redteam/cases-e2e.js`, `src/redteam/cases.js` |
+| probes | `--probe p1…p6 [--yes] [--keep] [--prep-only]` | `test/probes/qa51-probes.js` |
+
+## Tests
+
+TEST_TABLE
+
+## For Jet
+
+1. **J-1** waits for your answer (A is built; B or C is a small change, above).
+2. **`QA_CUTOFF`**: set it in the approval commit (src/proofs/records.js); until then no branch needs
+   the qa proof.
+3. **The red team must run again** after merge (P7): the E2E template is new, every template's
+   `write_denied` changed (the `e2e` rule), so every result is stale. Its E2E cases run only on a
+   project with `e2e_paths` (the sample app, once `mirai setup verify-app --e2e-paths` is committed).
+4. **The pilot (P8)** needs its Playwright level and `mirai setup verify-app --e2e-paths` committed
+   before an `e2e: true` ticket; until then such a ticket parks `qa-blocked` (`no-e2e-level`).
+5. **Trace's must-fix for a missing e2e link still goes to Kai's fix round** (unit 43), who can no
+   longer write E2E files; with Ivy's step before the review that link is normally there. Say if you
+   want such a trace miss routed to Ivy.
+
+## Before running the probes
+
+`caffeinate -i node test/probes/qa51-probes.js --probe <p> --yes [--keep]`. Each clones
+`~/Projects/mirai-sample-app` into `~/.mirai-probes-u51-*` (deleted afterwards unless `--keep`), writes
+`[testing] e2e_paths` with setup's own function, adds MIRAI's example `journeys.md` (J-2: add a task and
+mark it done) and feature map, approves them, the ticket SAMPLE-151 (`e2e: true`) and its plan (a Kind
+`e2e` row, `data-testid="task-done"` in the Code map) with the probe home's key, and copies your login
+token in (never printed). The red-team gate is a stand-in green. **Docker Desktop must run and the
+sample app's images be built.**
+
+- **`--prep-only` was run for all six (2026-11-30): each reaches the point right before its first
+  model launch with no FAIL** (p1 10/10, p2 10/10, p3 9/9, p4 11/11, p5 10/10, p6 11/11); no probe
+  home left behind. The real probes weren't run.
+- p1/p2 use a probe-build cut-off (`qaCutoff` in the past, passed to `recordProofs` and
+  `checkProofs`), so the qa proof is required for that branch, as it will be after approval.
+- p3's real part relies on Kai being told (the probe) to touch the E2E test; whether he tries is the
+  model's. The check passes when nothing landed under `e2e/tests/`, or the build stopped on the
+  protected path.
+- p5's planted bug is a `perl` edit of `TaskList.tsx`'s checkbox handler; if the sample's markup
+  differs, the stand-in build still hands over but the bug may be absent (check the probe's log).

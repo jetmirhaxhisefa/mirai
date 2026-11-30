@@ -1,7 +1,7 @@
 ---
 unit: "51"
 name: mirai-qa-skill
-status: draft (interview Q-7, Q-8 open; J-1 from the clash check open)
+status: "draft; Q-7, Q-8 'A' (covered by Q-1); J-1 built on the recommendation A, waits for Jet"
 roadmap: design/07-implementation-roadmap.md, row 51 (and "Proofs required per milestone", the QA proof); design/01 §8a (E2E test, before review), §9 (proofs), §10 (QA and E2E); D-44 (E2E files are QA's), D-48 (E2E in a container); units 12 (protected paths), 13b (the strict bundle), 23 (TDD), 24a (Rex), 25a (proofs), 26a (`pre-push`), 39 (setup), 43 (trace), 46 (finding sources, inbox), 49 (feature map, `qa-explore`), 50 (Ivy, the QA record)
 depends_on: ["12", "13b", "23", "24a", "25a", "26a", "39", "43", "46", "49", "50"]
 ---
@@ -72,6 +72,8 @@ proof for its code.
 
 ### From the interview
 
+**Answered (2026-11-30): Q-7 "A" and Q-8 "A".** Jet's Q-1 answer, "A, with the refinements", already covers both: an app bug found while authoring is a FAIL to Kai; a missing selector is a finding to Kai.
+
 **Q-7: Ivy's E2E test fails at authoring because the app is wrong.** She writes the test from the
 criteria, runs it, and it fails because the app does the wrong thing (not because the test is
 wrong). Q-1's refinement already reads "an app bug found while authoring is a FAIL to Kai before
@@ -104,6 +106,8 @@ name) for an element the journey needs.
 - **D: something else.**
 
 ### From the clash check
+
+**Not answered yet.** Built on the recommendation, A, as the most reversible choice, isolated in `e2eOnlyRed` (src/agent/build.js) and `e2eNext` (src/agent/e2e.js), so another answer is a small change. Waits for Jet.
 
 **J-1: an E2E test that fails at Kai's checks.** Kai's checks run every test level, the E2E level
 included (`src/agent/build.js:135`), and a failure is `checks-failed` (`build.js:324`). On an
