@@ -218,7 +218,7 @@ export function investigationTemplate(base, { agent, minutes = INVESTIGATION_DEF
   if (base.mode !== 'read-only' || base.overlay || base.web || base.research || base.investigation) throw new StrictError('the investigation template is made from the plain read-only template', { code: 'bad-template' });
   const investigation = { minutes };
   if (!investigationCaps(investigation)) throw new StrictError('the investigation cap is a whole number of minutes, 1–240', { code: 'bad-template' });
-  const tests = base.mcp?.tests?.levels?.length ? { levels: [...base.mcp.tests.levels], checks: [] } : null;
+  const tests = base.mcp?.tests?.levels?.length ? { levels: [...base.mcp.tests.levels], checks: [], ...(base.mcp.tests.scripts?.length ? { scripts: [...base.mcp.tests.scripts] } : {}) } : null;
   return {
     ...base, name: INVESTIGATION_TEMPLATE, agent, tools: [...INVESTIGATION_TOOLS],
     deny_tools: [...new Set([...base.deny_tools, ...WEB_TOOLS, 'Bash', 'Task', 'Agent'])].sort(),
@@ -306,7 +306,7 @@ export function renderStrict(template, facts) {
   const m = template.mcp;
   const strings = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x !== '');
   if (m === null || typeof m !== 'object' || !strings(m.log) || m.log.some((t) => !LOG_TYPES.includes(t))
-    || !(m.tests === null || (strings(m.tests?.levels) && strings(m.tests?.checks))) || !(m.lint === undefined || m.lint === true) || !(m.trace === undefined || m.trace === true)) {
+    || !(m.tests === null || (strings(m.tests?.levels) && strings(m.tests?.checks) && (m.tests.scripts === undefined || (strings(m.tests.scripts) && m.tests.scripts.length > 0 && m.tests.scripts.every((x) => m.tests.levels.includes(x)))))) || !(m.lint === undefined || m.lint === true) || !(m.trace === undefined || m.trace === true)) {
     throw new StrictError('the strict template\'s mcp field isn\'t one this MIRAI reads', { code: 'bad-template' });
   }
   // Unit 64: a web template names its domains (the red team's S4 checks the floor on every rendered
@@ -909,7 +909,9 @@ export function testTools(config) {
   if (!config.compose?.files?.length || !config.compose?.env_file) return null;
   const levels = (config.testing?.levels ?? []).filter((l) => l.service).map((l) => l.name);
   const checks = Object.entries(config.checks ?? {}).filter(([, c]) => !Array.isArray(c) && c?.service).map(([n]) => n);
-  return levels.length || checks.length ? { levels, checks } : null;
+  // Unit 49: the levels that take a script (qa-explore), only when there are any.
+  const scripts = (config.testing?.levels ?? []).filter((l) => l.service && l.script === true).map((l) => l.name);
+  return levels.length || checks.length ? { levels, checks, ...(scripts.length ? { scripts } : {}) } : null;
 }
 
 // The tools a template's launch gets, with their settings, as the server's policy names them.
@@ -917,7 +919,7 @@ export function mcpPolicyTools(template) {
   const t = template.mcp?.tests;
   const log = template.mcp?.log ?? [];
   return {
-    ...(t?.levels.length ? { run_tests: { levels: [...t.levels] } } : {}),
+    ...(t?.levels.length ? { run_tests: { levels: [...t.levels], ...(t.scripts?.length ? { scripts: [...t.scripts] } : {}) } } : {}),
     ...(t?.checks.length ? { run_check: { checks: [...t.checks] } } : {}),
     ...(log.length ? { log_event: { types: [...log], ...LOG_CAPS, secrets: (template.secrets ?? []).map((x) => ({ name: x.name, regex: x.regex })) } } : {}),
     ...(template.mcp?.lint === true ? { lint: {} } : {}),

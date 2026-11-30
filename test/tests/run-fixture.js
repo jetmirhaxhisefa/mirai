@@ -61,7 +61,9 @@ export function installed({ compose = COMPOSE, config = CONFIG, files = {} } = {
 // `report` (unit 16a): what the test command leaves in the output folder as junit.xml: its text,
 // or { link } for a link to that path. `coverage` (unit 16b): { name, text } left in the output
 // folder's coverage/ (name may climb out through a link, for the tests that check that).
-export function fakeDocker({ resolved, execOut = 'ran\n', execCode = 0, execSleep = 0, ps = '', inspect = '[]', missingImage = null, upCode = 0, execPs = '', upPs = '', report = null, coverage = null } = {}) {
+// Unit 49: `outFiles` ({ name: text or Buffer }) are what the command leaves in the output folder
+// (screenshots), and `copyFiles` what it writes outside it, into the copy (a script's stray write).
+export function fakeDocker({ resolved, execOut = 'ran\n', execCode = 0, execSleep = 0, ps = '', inspect = '[]', missingImage = null, upCode = 0, execPs = '', upPs = '', report = null, coverage = null, outFiles = null, copyFiles = null } = {}) {
   const d = tempDir('docker');
   const socket = join(d, 'docker.sock');
   symlinkSync('/dev/null', socket);
@@ -81,6 +83,14 @@ export function fakeDocker({ resolved, execOut = 'ran\n', execCode = 0, execSlee
       ? `/bin/rm -rf ${out}/coverage; /bin/ln -s '${coverage.swapDir}' ${out}/coverage`
       : `/bin/mkdir -p ${out}/coverage; /bin/cp "$d/coverage.data" ${out}/coverage/'${coverage.name}'`;
   }
+  let leaveFiles = ':';
+  if (outFiles || copyFiles) {
+    mkdirSync(join(d, 'outfiles'));
+    mkdirSync(join(d, 'copyfiles'));
+    for (const [n, body] of Object.entries(outFiles ?? {})) writeFileSync(join(d, 'outfiles', n), body);
+    for (const [n, body] of Object.entries(copyFiles ?? {})) writeFileSync(join(d, 'copyfiles', n), body);
+    leaveFiles = `/bin/cp -R "$d/outfiles/." ${out}/; /bin/cp -R "$d/copyfiles/." "$(/bin/cat "$d/copy.path")"/`;
+  }
   const client = join(d, 'docker');
   writeFileSync(client, `#!/bin/sh
 d='${d}'
@@ -99,8 +109,8 @@ case " $* " in
   *" version "*) echo 29.6.2 ;;
   *" config --format json "*) /usr/bin/sed -e "s|@PROJECT@|$p|g" -e "s|@COPY@|$c|g" "$d/resolved.json" ;;
   *" image inspect "*) case " $* " in *" ${missingImage ?? '@none@'} "*) exit 1 ;; *) echo sha256:0123 ;; esac ;;
-  *" exec "*) printf '%s' '${execPs}' > "$d/ps.out"; ${leave}; ${leaveCoverage}; /bin/cat "$d/exec.out"; echo "to-stderr" >&2; /bin/sleep ${execSleep}; exit ${execCode} ;;
-  *" run -d "*) ${leave}; ${leaveCoverage}; echo oneoff1 ;;
+  *" exec "*) printf '%s' '${execPs}' > "$d/ps.out"; ${leave}; ${leaveCoverage}; ${leaveFiles}; /bin/cat "$d/exec.out"; echo "to-stderr" >&2; /bin/sleep ${execSleep}; exit ${execCode} ;;
+  *" run -d "*) ${leave}; ${leaveCoverage}; ${leaveFiles}; echo oneoff1 ;;
   " wait "*) /bin/sleep ${execSleep}; echo ${execCode} ;;
   " logs oneoff1 ") /bin/cat "$d/exec.out"; echo "to-stderr" >&2 ;;
   *" up -d "*) printf '%s' '${upPs}' > "$d/ps.out"; [ ${upCode} -ne 0 ] && echo "container x-app-1 exited (1)" >&2; exit ${upCode} ;;

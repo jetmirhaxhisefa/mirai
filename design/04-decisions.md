@@ -1827,7 +1827,9 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
      - **Built in unit 14d** as two tools, `run_tests(level, path?)` and `run_check(name)` (the
        roadmap's split). Until unit 16, `path` is a file or folder only (no `:` test IDs) and
        results are the outcome, exit code, output tail and the output folder's file list; `script`
-       comes with `qa-explore` (unit 51). Only `mirai test --gate` signs a result; an agent's
+       comes with `qa-explore` (moved from unit 51 to unit 49, 2026-11-29: a level with
+       `script = true` takes the script as content, its `out/*.png` screenshots return as MCP
+       images, and any other level refuses a script). Only `mirai test --gate` signs a result; an agent's
        runs are stored unsigned (`by: "agent"`).
   1a. **Named checks** (R3-C2, PM3-3, TL3-1): `lint`, `types`, `build`, `gate` and any other
       check the project's quality gate needs are configured by name in the trust-root config.

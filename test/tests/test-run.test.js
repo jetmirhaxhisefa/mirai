@@ -294,8 +294,8 @@ test('14c T9: the result: output tail capped and redacted, the output folder lis
 test('14c T10: config: the new fields validate; an unknown name is refused with the list; a level needs a service', () => {
   const load = (extra) => checkConfig([{ kind: 'project', file: { ...parseToml(`schema_version = 1\n[git]\nintegration_branch = "main"\n${extra}`, { source: 'c', positions: true }), source: 'c' } }]).config;
   const config = load(CONFIG);
-  assert.deepEqual(findTarget(config, 'unit'), { kind: 'level', name: 'unit', service: 'app', command: ['run-tests'], workdir: null, timeoutMinutes: 15, run: 'exec', adapter: null, reportRoot: null });
-  assert.deepEqual(findTarget(config, 'lint'), { kind: 'check', name: 'lint', service: 'app', command: ['lint-it'], workdir: '/w', timeoutMinutes: 15, run: 'oneoff', adapter: null, reportRoot: null });
+  assert.deepEqual(findTarget(config, 'unit'), { kind: 'level', name: 'unit', service: 'app', command: ['run-tests'], workdir: null, timeoutMinutes: 15, run: 'exec', adapter: null, reportRoot: null, script: false });
+  assert.deepEqual(findTarget(config, 'lint'), { kind: 'check', name: 'lint', service: 'app', command: ['lint-it'], workdir: '/w', timeoutMinutes: 15, run: 'oneoff', adapter: null, reportRoot: null, script: false });
   assert.throws(() => findTarget(config, 'nope'), (e) => e.code === 'unknown-test' && e.exitCode === EXIT.USAGE && /unit, lint, bare/.test(e.hint));
   assert.throws(() => findTarget(config, 'bare'), (e) => e.code === 'no-service');
   for (const [bad, re] of [['[compose]\nallow = ["privileged"]\n', /allow/], ['[[testing.levels]]\nname = "u"\ncommand = ["x"]\nservice = "app"\nworkdir = "rel"\n', /workdir/],
