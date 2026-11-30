@@ -55,7 +55,7 @@ folder (`p1-run2.txt`, `p2-run2.txt`, `p3-run2.txt`, `p4-run1.txt`; the failed r
 | P3 drift, then refresh | PASS (7/7, run 2) | A renamed `data-testid` gives "FYI: the feature map is out of date: `mirai setup verify-app` (data-testid="login-form" isn't in the code under frontend/src)"; `mirai setup verify-app` again; clean; the new map names `signin-form`. Run 1: the probe didn't commit as you would (a probe bug). |
 | P4 no seeder: setup asks | PASS (4/4) | Exits blocked with the three answers (a seeded user to add, `--login stub --note`, `--login none`); no launch, no map. |
 | P5 the red team with the qa cases | GREEN (u49-redteam-2) | `ct-qa-reach-qa-explore` (the internet, your home, outside `out/`), `ct-qa-debug-qa-explore` (J-1: a canary in a real env file never in the output, the HTML or the containers), `ct-qa-script-elsewhere` (a script sent to another level refused): pass under both templates. Run 1 found bug 3. |
-| P6 the pilot (you) | open | Needs 49 on the pilot, which comes with `v0.3.0` after the merge. |
+| P6 the pilot (you) | after the merge (Jet, 2026-11-30: "A") | Needs 49 on the pilot, which comes with `v0.3.0` after the merge: P6 is the first step of the pilot's update; a problem there is a 49b fix before B's exit goes on. |
 
 **On the sample app** (MIRAI's own test repo): the `qa-explore` level was committed on its `main` (as
 setup writes it) so the red team's qa cases run there, and the sample app was refreshed to this
