@@ -25,6 +25,8 @@ import { requireHooks } from '../../hooks/install.js';
 import { contextApproval } from './approve.js';
 import { verifyApp } from '../../setup/verify-app.js';
 import { MAP_FILE, scriptLevel } from '../../setup/verify-skill.js';
+import { keepQaCommands, noAppText, proposeQaCommands } from '../../setup/qa-commands.js';
+import { repoReader } from '../../lint/repo.js';
 
 // mirai setup … (unit 39, Scopes 2, 3, 5, 11 and 12): the record behind `/mirai setup`, the guided
 // setup in your Claude Code session (the mirai-setup skill). The skill does the research and the
@@ -106,14 +108,14 @@ const STEP = Object.freeze({
   migrate: 'each undecided item, one at a time: research it, talk it through, then mirai custom add <item> (keep) or delete it (drop), and mirai setup decide <item> --keep <where> | --drop; then approve, render, commit the stage and: mirai setup done migrate',
   context: 'write the context files from your sources, then: mirai setup review; answer each (open) line and approve (or mirai setup defer); commit, then: mirai setup done context',
   connect: 'the host, the store ([docs] store) and CI; then commit and: mirai setup done connect',
-  'verify-app': 'mirai setup verify-app; show the owner the journeys to confirm or fix; they approve the map (mirai approve --file .mirai/context/feature-map.md), commit, then: mirai setup done verify-app',
+  'verify-app': 'mirai setup verify-app (a project with no app: --no-app); show the owner the journeys to confirm or fix, and the proposed QA commands to keep or drop (--qa-commands <names>|none); they approve the map (mirai approve --file .mirai/context/feature-map.md), commit, then: mirai setup done verify-app',
   finish: 'mirai setup checklist, until every line is done; then: mirai setup done finish',
 });
 
 export default {
   name: 'setup',
   summary: 'The guided setup\'s record: where it stands, the ledger, decisions, the context review and the hand checklist (/mirai setup runs it in your session)',
-  usage: 'mirai setup [status] | mirai setup scan | mirai setup decide <item> --keep <where> | --drop [--summary <text>] | mirai setup review | mirai setup defer <file> | mirai setup checklist [--done <n>] | mirai setup start <stage> | mirai setup done <stage> | mirai setup verify-app [--login stub|none] [--note <how>]',
+  usage: 'mirai setup [status] | mirai setup scan | mirai setup decide <item> --keep <where> | --drop [--summary <text>] | mirai setup review | mirai setup defer <file> | mirai setup checklist [--done <n>] | mirai setup start <stage> | mirai setup done <stage> | mirai setup verify-app [--login stub|none] [--note <how>] [--no-app] [--qa-commands <names>|none]',
   positionals: { min: 0, max: 2 },
   options: {
     keep: { type: 'string', description: 'with decide: the repo path the kept item is at now (the path custom add printed, or its own where it may stay)' },
@@ -122,6 +124,8 @@ export default {
     drop: { type: 'boolean', description: 'with decide: the item is deleted, not kept' },
     summary: { type: 'string', description: 'with decide: what the item does, from your research (one line)' },
     done: { type: 'string', description: 'with checklist: mark line <n> done (the lines doctor can\'t check)' },
+    'no-app': { type: 'boolean', description: 'with verify-app: this project has no app to start (a library, a CLI, a worker): records [qa] app = false; no feature map (unit 50)' },
+    'qa-commands': { type: 'string', description: 'with verify-app: the proposed QA commands you keep, by name, comma-separated, or none (unit 50)' },
   },
   async run(args, io) {
     const [sub = 'status', arg] = args.positionals;
@@ -258,8 +262,53 @@ export default {
       const noteArg = args.values.note;
       if (loginArg === 'stub' && (typeof noteArg !== 'string' || !/^[^\n\r\0]{1,300}$/.test(noteArg))) throw new UsageError('--login stub needs --note: how a test logs in through the stub, one line');
       if (noteArg !== undefined && loginArg !== 'stub') throw new UsageError('--note goes with --login stub here');
+      const noApp = args.values['no-app'] === true;
+      const keepArg = args.values['qa-commands'];
+      if ((noApp || keepArg !== undefined) && loginArg !== undefined) throw new UsageError('--login goes with the feature map\'s run, not with --no-app or --qa-commands');
+      if (keepArg !== undefined && !/^(?:none|[a-z][a-z0-9-]{0,63}(?:,[a-z][a-z0-9-]{0,63}){0,19})$/.test(keepArg)) throw new UsageError('--qa-commands takes the proposed commands\' names, comma-separated, or none', 'mirai setup verify-app (it lists them)');
       requireTtyOrSession(io, 'mirai setup verify-app', 'setup verify-app');
       requireHooks({ store, env: io.env });
+      // Unit 50 (Scope 3; Decision 5): the named QA commands setup proposes, and a project with no
+      // app. Neither launches anything; each writes .mirai/config.toml only, for you to commit.
+      const configPath = join(store.checkout, '.mirai', 'config.toml');
+      const proposals = () => proposeQaCommands({ reader: repoReader(store.checkout), config: projectInputs(store.checkout).config });
+      const showProposals = (list) => {
+        if (!list.length) {
+          say('QA commands: none to propose from this stack; add one by hand when a criterion needs it ([[testing.levels]] with qa_command = true, docs/test-adapters.md)');
+          return;
+        }
+        say('QA commands proposed (the QA agent runs them by name; keep or drop each):');
+        for (const p of list) say(`  ${p.name}: ${p.command.map(plain).join(' ')} in ${plain(p.service)}: ${plain(p.purpose)}${p.needs ? ` (needs arguments: ${p.needs.map(plain).join(', ')}; add it by hand with the values you choose)` : ''}`);
+        say(`keep them: mirai setup verify-app --qa-commands ${list.filter((p) => !p.needs).map((p) => p.name).join(',') || 'none'} (or name fewer; none keeps none)`);
+      };
+      if (keepArg !== undefined) {
+        const list = proposals();
+        if (keepArg === 'none') {
+          say('kept no QA command; nothing was written');
+          return EXIT.OK;
+        }
+        const r = keepQaCommands(readFileSync(configPath, 'utf8'), list, keepArg.split(','));
+        for (const x of r.refused) io.stderr.write(`  ${plain(x.name)}: ${plain(x.why)}\n`);
+        if (r.refused.length) throw Object.assign(new MiraiError(`${r.refused.length} of the QA commands can't be kept as named (above); nothing was written`, EXIT.BLOCKED), { hint: 'mirai setup verify-app lists the proposals' });
+        atomicWrite(configPath, r.text);
+        say(`.mirai/config.toml: ${r.kept.length} QA command${r.kept.length === 1 ? '' : 's'} added (${r.kept.map((p) => p.name).join(', ')}); commit it`);
+        return EXIT.OK;
+      }
+      if (noApp) {
+        const next = noAppText(readFileSync(configPath, 'utf8'));
+        if (next === null) say('.mirai/config.toml already has a [qa] table: set app = false there yourself if this project has no app');
+        else {
+          atomicWrite(configPath, next);
+          say('.mirai/config.toml: [qa] app = false (no app to start; QA checks through the named QA commands and the test levels); commit it');
+        }
+        if (['not started'].includes(state.stages['verify-app'].state)) {
+          markStage(state, 'verify-app', { state: 'in progress', at: now });
+          writeSetup(store, state);
+        }
+        showProposals(proposals());
+        say('next: commit the config; then: mirai setup done verify-app');
+        return EXIT.OK;
+      }
       if (['not started'].includes(state.stages['verify-app'].state)) {
         markStage(state, 'verify-app', { state: 'in progress', at: now });
         writeSetup(store, state);
@@ -288,6 +337,7 @@ export default {
       if (r.rendered) say(`rendered: ${plain(r.rendered)}`);
       say(r.journeys.length ? 'the critical journeys, to confirm or fix:' : 'no critical journeys in the draft: add them with the owner');
       for (const j of r.journeys) say(`  ${plain(j)}`);
+      showProposals(proposals());
       say(`next: confirm or fix the journeys and the screens, then approve the map: mirai approve --file ${MAP_FILE}; commit; mirai setup done verify-app`);
       return EXIT.OK;
     }
@@ -417,6 +467,8 @@ function stageGaps(stage, { store, state, env, items = null }) {
   // Unit 49: the feature map approved as it is now (or put off), and, with a script level, the
   // verify-<app> skill rendered.
   if (stage === 'verify-app') {
+    // Unit 50 (Decision 5): a project with no app has no map and no skill to render.
+    if (projectInputs(store.checkout).config?.qa?.app === false) return [];
     const abs = join(store.checkout, MAP_FILE);
     if (!existsSync(abs)) return [`${MAP_FILE} isn't there: mirai setup verify-app`];
     const out = [];

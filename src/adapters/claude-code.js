@@ -84,7 +84,7 @@ export const MIRAI_COMMAND_FILE = 'mirai.md';
 export const commandPath = (profile) => (profile.interactive.commands ? `${profile.interactive.commands}/${MIRAI_COMMAND_FILE}` : null);
 export const MIRAI_COMMAND = `---
 description: Run a MIRAI command here, as \`mirai <command>\` in your terminal (status, run, resume, show, report, feedback, new, prd, plan, build, fix, review, ship, baseline, lint, reader-test, test, redteam status, …)
-argument-hint: <command> [ticket | file] [--recheck | --kept | --abandon | --full | --json | --docs | --m1 | level]
+argument-hint: <command> [ticket | file] [--recheck | --kept | --abandon | --full | --json | --docs | --m1 | --qa | level]
 allowed-tools: mcp__mirai__mirai_status
 disable-model-invocation: true
 ---

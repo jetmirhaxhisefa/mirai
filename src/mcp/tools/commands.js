@@ -33,7 +33,7 @@ const WORD = /^[A-Za-z0-9][A-Za-z0-9._|*()-]{0,99}$/;
 const MODEL_WORD = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 const STAGE = /^(scan|migrate|context|connect|verify-app|finish)$/;
 // The arguments a command may take besides those it needs (unit 39's optional ones).
-const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login']);
+const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands']);
 // What the red team costs, as the terminal says it before its y/N.
 export const RED_TEAM_COST = 'Roughly (the terminal works out the exact numbers): the red team runs about 320 short Claude Code runs (Haiku; the adversarial ones on Opus), 6 at a time, roughly 25 to 35 minutes, on your Claude subscription. It works in clones of your integration branch under your home folder, with canary secrets and a canary keychain item and git credential it removes afterwards; your checkout isn\'t touched. If macOS asks whether a program may control Terminal or System Events, answer no. It also runs your test levels once in their containers (Docker Desktop must be running).';
 // One-time codes for a red-team run, kept in this server only, for ten minutes.
@@ -83,7 +83,8 @@ export const COMMANDS = Object.freeze({
   // Unit 29d: a ticket's MR on one screen (read-only here; the merge is a gate).
   'review-mr': { quick: true, needs: ['ticket'], flags: ['diff', 'json'], argv: (a) => ['review-mr', a.ticket, ...(a.diff ? ['--diff'] : []), ...(a.json ? ['--json'] : [])] },
   // Unit 29a: the last run's report, or the M1 rate (read-only; it saves a report not saved yet).
-  report: { quick: true, flags: ['json', 'm1'], argv: (a) => ['report', ...(a.json ? ['--json'] : []), ...(a.m1 ? ['--m1'] : [])] },
+  // Unit 50: --qa, every QA run per ticket type (read-only).
+  report: { quick: true, flags: ['json', 'm1', 'qa'], argv: (a) => ['report', ...(a.json ? ['--json'] : []), ...(a.m1 ? ['--m1'] : []), ...(a.qa ? ['--qa'] : [])] },
   // Unit 45b: which model runs each step, and a change of one (it writes the project config or your
   // personal file and renders; it never commits). Not a gate: the change is a normal committed one.
   models: { quick: true, flags: ['json'], argv: (a) => ['models', ...(a.json ? ['--json'] : [])] },
@@ -157,7 +158,9 @@ export const COMMANDS = Object.freeze({
   // Unit 49: setup's verify-app step and its refresh (the inbox's FYI names it): the map's script, the
   // read-only agent's draft, the skill rendered. Not a gate: you approve the map in your terminal.
   // `login` (stub or none) with `note`: your answer when it found no test user.
-  'setup verify-app': { tty: true, opts: ['login', 'note'], argv: (a) => ['setup', 'verify-app', ...(a.login ? ['--login', a.login] : []), ...(a.note ? ['--note', a.note] : [])] },
+  // Unit 50: `no_app` (a project with no app: no map, [qa] app = false) and `qa_commands` (the
+  // proposed QA commands you keep, or none); neither launches anything.
+  'setup verify-app': { tty: true, opts: ['login', 'note', 'no_app', 'qa_commands'], argv: (a) => ['setup', 'verify-app', ...(a.login ? ['--login', a.login] : []), ...(a.note ? ['--note', a.note] : []), ...(a.no_app ? ['--no-app'] : []), ...(a.qa_commands ? ['--qa-commands', a.qa_commands] : [])] },
   'custom add': {
     quick: true, needs: ['path'], opts: ['as', 'role', 'event', 'matcher', 'server', 'service'],
     argv: (a) => ['custom', 'add', a.path, ...['as', 'role', 'server', 'service', 'matcher'].flatMap((k) => (a[k] ? [`--${k}`, a[k]] : [])), ...(a.event ? ['--hook', a.event] : [])],
@@ -221,7 +224,7 @@ export function checkCommand(args) {
   const out = { command };
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'full', 'json', 'docs', 'm1', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -248,6 +251,14 @@ export function checkCommand(args) {
       // Unit 49: your answer when setup found no test user.
       if (!['stub', 'none'].includes(args.login)) return { refused: 'login is stub or none' };
       out.login = args.login;
+    } else if (k === 'no_app') {
+      // Unit 50: setup verify-app --no-app (Decision 5).
+      if (typeof args.no_app !== 'boolean') return { refused: 'no_app is true or false' };
+      if (args.no_app) out.no_app = true;
+    } else if (k === 'qa_commands') {
+      // Unit 50: the proposed QA commands you keep, by name (comma-separated), or none.
+      if (typeof args.qa_commands !== 'string' || !/^(?:none|[a-z][a-z0-9-]{0,63}(?:,[a-z][a-z0-9-]{0,63}){0,19})$/.test(args.qa_commands)) return { refused: 'qa_commands is the proposed commands\' names, comma-separated, or none' };
+      out.qa_commands = args.qa_commands;
     } else if (k === 'n') {
       if (!Number.isInteger(args.n) || args.n < 1 || args.n > 50) return { refused: 'n is a checklist line\'s number' };
       out.n = args.n;
@@ -279,7 +290,7 @@ export function checkCommand(args) {
     if (command !== 'redteam run' || typeof args.confirm !== 'string' || !CODE.test(args.confirm)) return { refused: 'confirm is the one-time code redteam run gave you' };
     out.confirm = args.confirm;
   }
-  for (const flag of ['recheck', 'kept', 'abandon', 'full', 'json', 'docs', 'm1', 'fix', 'diff', 'one', 'mine', 'check']) {
+  for (const flag of ['recheck', 'kept', 'abandon', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
     if (!(spec.flags ?? []).includes(flag)) return { refused: `${command} doesn't take ${flag}` };
@@ -318,6 +329,7 @@ export const miraiCommand = Object.freeze({
       json: { type: 'boolean', description: 'with show or report: as JSON' },
       docs: { type: 'boolean', description: 'with show: the initiative\'s documents (docs/mirai/<name>/), when the name is also a ticket (unit 32)' },
       m1: { type: 'boolean', description: 'with report: the M1 acceptance rate over every ticket merged or closed on the host' },
+      qa: { type: 'boolean', description: 'with report: every QA run so far, per ticket type (unit 50)' },
       diff: { type: 'boolean', description: 'with review-mr: the whole diff of the code' },
       one: { type: 'boolean', description: 'with tickets: the one lone ticket the folder\'s short interview asks for (unit 42)' },
       target: { type: 'string', pattern: MODEL_WORD.source, description: 'with models set: a step (verify) or a tier (standard) (unit 45b)' },
@@ -329,6 +341,8 @@ export const miraiCommand = Object.freeze({
       smoke: { type: 'boolean', description: 'with doctor: one tiny real launch (Haiku, about 30 s) that checks the launch, one MCP call and one file read (unit 47)' },
       path: { type: 'string', pattern: ITEM.source, description: 'an item\'s path in the repo, for custom add, setup decide and setup defer (unit 39)' },
       stage: { type: 'string', enum: ['scan', 'migrate', 'context', 'connect', 'verify-app', 'finish'], description: 'a setup stage, for setup start and setup done' },
+      no_app: { type: 'boolean', description: 'with setup verify-app: this project has no app to start (unit 50): records [qa] app = false, no map' },
+      qa_commands: { type: 'string', description: 'with setup verify-app: the proposed QA commands you keep, by name, comma-separated, or none (unit 50)' },
       login: { type: 'string', enum: ['stub', 'none'], description: 'with setup verify-app: how a test logs in when it found no test user (unit 49): stub (with note: how) or none' },
       as: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent\'s MIRAI agent (mirai-developer, mirai-reviewer, mirai-verifier, mirai-product-manager, mirai-ticket-planner) or skill; a hook\'s form: interactive, check or both' },
       role: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent overlay\'s role' },
