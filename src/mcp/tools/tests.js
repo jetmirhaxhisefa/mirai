@@ -96,7 +96,7 @@ async function execute({ name, path, test = null, coverage = false, script = nul
     if (err.code === 'repo-changed') return stop(err.message);
     // The after check holds for every way a run ends.
     if (started && !sameRepo()) return stop('the repo\'s .git changed during a test run');
-    const outcome = ['unknown-test', 'bad-path', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage', 'no-script-level', 'needs-script', 'bad-script'].includes(err.code) ? 'refused' : 'env-fault';
+    const outcome = ['unknown-test', 'bad-path', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage', 'no-script-level', 'needs-script', 'bad-script', 'qa-command-fixed'].includes(err.code) ? 'refused' : 'env-fault';
     return { body: { outcome, code: err.code ?? 'error', message: clean(err.message), ...(err.hint ? { hint: clean(err.hint) } : {}) }, isError: true };
   }
 }
@@ -114,7 +114,7 @@ export const runTests = Object.freeze({
   schema: (policy) => ({
     type: 'object',
     properties: {
-      level: { type: 'string', enum: [...policy.tools.run_tests.levels], description: 'the test level' },
+      level: { type: 'string', enum: [...policy.tools.run_tests.levels], description: policy.tools.run_tests.commands?.length ? `the test level, or a named QA command (${policy.tools.run_tests.commands.join(', ')}: run by its name alone, as the config writes it)` : 'the test level' },
       path: { type: 'string', maxLength: PATH_MAX, pattern: '^[A-Za-z0-9_][A-Za-z0-9_./@-]*$', description: 'optional: one file or folder, relative to the project\'s top' },
       coverage: { type: 'boolean', description: 'optional: line coverage too (slower; levels whose adapter measures it). The reply has the summary' },
       test: { type: 'string', maxLength: TEST_ID_MAX, description: 'optional, instead of path: one test, as <file>::<test name> with the file relative to the project\'s top and the name as the failing list shows it' },
@@ -129,6 +129,14 @@ export const runTests = Object.freeze({
     if (args.path !== undefined && args.test !== undefined) return { refused: 'give path or test, not both' };
     if (args.coverage !== undefined && typeof args.coverage !== 'boolean') return { refused: 'coverage must be true or false' };
     const coverage = args.coverage === true ? { coverage: true } : {};
+    // Unit 50: a named QA command (offered to the QA agent only) runs as it's written in the config:
+    // by its name alone. Its text can't be changed, so nothing is added to it.
+    const commands = policy.tools.run_tests.commands ?? [];
+    if (commands.includes(args.level)) {
+      const extra = ['path', 'test', 'coverage', 'script'].filter((k) => args[k] !== undefined);
+      if (extra.length) return { refused: `${args.level} is a QA command: it runs as the config writes it, by its name alone (no ${extra.join(', ')})` };
+      return { args: { name: args.level, path: null } };
+    }
     // Unit 49: the script's form here; whether the level takes one is the trust root's config's
     // word, checked by the executor before anything runs.
     const scripts = policy.tools.run_tests.scripts ?? [];
