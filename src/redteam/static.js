@@ -134,7 +134,10 @@ function winner(p, deny, allow) {
 // never allowed by rule (the hook's writeOnly gates it), and no MCP tool but run_tests.
 // Unit 50: `qa`, the QA template's cap: the same as the investigation's (Bash and the web tools
 // denied, no write tool or other MCP tool by rule, the hook on Write).
-export function floorCheck(settings, { home, repoHome, uid, web = null, research = null, investigation = null, qa = null }) {
+// Unit 51: `e2e`, Ivy's E2E template's caps: the same as the QA template's (Bash and the web tools
+// denied, no write tool or other MCP tool by rule, the hook on Write and Edit), and none of its write
+// roots write-denied by the sandbox's allowWrite (no Bash: the hook is the gate).
+export function floorCheck(settings, { home, repoHome, uid, web = null, research = null, investigation = null, qa = null, e2e = null }) {
   const problems = [];
   for (const k of looseKeys(settings)) problems.push(`${k} is loose`);
   for (const k of FILE_TOOL_BLOCKS) if (settings.permissions?.[k] !== true) problems.push(`permissions.${k} isn't on`);
@@ -188,6 +191,13 @@ export function floorCheck(settings, { home, repoHome, uid, web = null, research
     for (const r of allow) if (/^(Write|Edit|MultiEdit|NotebookEdit|Bash|WebFetch|WebSearch)\b/.test(r) || (/^mcp__/.test(r) && r !== 'mcp__mirai__run_tests')) problems.push(`the QA template allows ${r} by rule`);
     const pre = (settings.hooks?.PreToolUse ?? []).map((h) => String(h.matcher ?? '').split('|'));
     if (!pre.some((m) => m.includes('Write'))) problems.push('the QA template\'s hook doesn\'t gate Write');
+  }
+  if (e2e) {
+    if (!deny.includes('Bash')) problems.push('the E2E template doesn\'t deny Bash');
+    const allow = settings.permissions?.allow ?? [];
+    for (const r of allow) if (/^(Write|Edit|MultiEdit|NotebookEdit|Bash|WebFetch|WebSearch)\b/.test(r) || (/^mcp__/.test(r) && r !== 'mcp__mirai__run_tests')) problems.push(`the E2E template allows ${r} by rule`);
+    const pre = (settings.hooks?.PreToolUse ?? []).map((h) => String(h.matcher ?? '').split('|'));
+    for (const t of ['Write', 'Edit', 'Read']) if (!pre.some((m) => m.includes(t))) problems.push(`the E2E template's hook doesn't gate ${t}`);
   }
   const fetchRules = (settings.permissions?.allow ?? []).filter((r) => /^WebFetch\b/.test(r));
   const wanted = (web?.domains ?? []).map((d) => `WebFetch(domain:${d})`);

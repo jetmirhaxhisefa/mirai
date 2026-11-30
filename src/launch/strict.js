@@ -13,6 +13,7 @@ import { checkPrivateDir, ensurePrivateDir } from '../store/files.js';
 import { LOG_TYPES } from '../store/journal.js';
 import { repoGuard } from '../store/repo-state.js';
 import { protectionRules } from '../trust/protected.js';
+import { e2eLevelFolder, e2eLevelOf, e2ePathsOf, e2eRoots } from '../config/e2e.js';
 import { trustFingerprint } from '../trust/verify.js';
 import { readToken } from '../sign/token.js';
 import { expand } from '../util/glob.js';
@@ -72,7 +73,10 @@ const MIN_DENY_ENV = Object.freeze(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KE
 // Protected-path rules whose files run by themselves, so agents may not write them: the
 // `auto-run` class, and git hooks (they run on your next commit when the project points
 // core.hooksPath at them).
-const WRITE_DENIED_RULES = Object.freeze(['git-hooks']);
+// Unit 51 (Decision 2, a hard block): the E2E tests too (`[testing] e2e_paths`, the rule `e2e`): only
+// QA writes them, so every template denies them but Ivy's E2E template (e2eTemplate), which drops
+// that one rule.
+export const WRITE_DENIED_RULES = Object.freeze(['git-hooks', 'e2e']);
 // Folders outside your home that sandboxed commands could read but have no business with
 // (13b review): other apps' shared files, mounted disks, Homebrew's databases.
 const OUTSIDE_HOME_DENIED = Object.freeze(['/Users/Shared', '/Volumes', '/usr/local/var', '/opt/homebrew/var']);
@@ -251,6 +255,54 @@ export function qaTemplate(base, { agent, config, minutes = QA_DEFAULTS.minutes 
   };
 }
 
+// Unit 51 (Scope 2): Ivy's E2E step's cage, `agent-mirai-qa-e2e-read-only`. Made from the read-only
+// template (her role, qa, is read-only: her launch is on the verifier ladder against Kai's, and the
+// sandbox keeps the checkout write-denied to any process), with
+// - Read, Glob and Grep, black-box: the hook's read roots are the E2E folders, the E2E level's own
+//   folder (its Playwright config), .mirai/context/ (the journeys and the feature map) and her input
+//   folder, never the app's code;
+// - Write and Edit only under `e2e_paths` (the hook's write roots): this template alone drops the
+//   `e2e` rule from `write_denied`; every other keeps it;
+// - MIRAI's run_tests with the E2E level and the script level (qa-explore) only; no run_check,
+//   log_event, lint or trace;
+// - no Bash, Task or Agent, no web tool, no MCP server but MIRAI's.
+// `e2e` carries the caps and the roots, so the canonical hash (the red team's key) covers them.
+export const E2E_AGENT_NAME = 'mirai-qa-e2e';
+export const E2E_TEMPLATE = agentTemplateName(E2E_AGENT_NAME, 'read-only');
+export const E2E_DEFAULTS = Object.freeze({ minutes: 45 });
+export const E2E_TOOLS = Object.freeze(['Edit', 'Glob', 'Grep', 'Read', 'Write']);
+export const E2E_CONTEXT_DIR = '.mirai/context';
+const relFolder = (p) => typeof p === 'string' && /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_.@/-]{1,512}$/.test(p) && !p.endsWith('/');
+const e2eCaps = (e) => e && typeof e === 'object' && Object.keys(e).sort().join(',') === 'level,minutes,read,write'
+  && Number.isInteger(e.minutes) && e.minutes >= 1 && e.minutes <= 240 && typeof e.level === 'string' && e.level !== ''
+  && Array.isArray(e.write) && e.write.length > 0 && e.write.every(relFolder) && Array.isArray(e.read) && e.read.every(relFolder)
+  && e.write.every((w) => e.read.includes(w)) && !e.write.some((w) => w === '.mirai' || w.startsWith('.mirai/'));
+// Its tests: the E2E level, and the script level when there is one. Null when the E2E level has no service.
+export function e2eTools(config) {
+  const level = e2eLevelOf(config);
+  if (!config?.compose?.files?.length || !config?.compose?.env_file || !level?.service) return null;
+  const scripts = (config.testing?.levels ?? []).filter((l) => l.service && l.script === true && l.qa_command !== true).map((l) => l.name);
+  return { levels: [level.name, ...scripts], checks: [], ...(scripts.length ? { scripts } : {}) };
+}
+export function e2eTemplate(base, { agent, config, rules, minutes = E2E_DEFAULTS.minutes }) {
+  if (base.mode !== 'read-only' || base.overlay || base.web || base.research || base.investigation || base.qa || base.e2e) throw new StrictError('the E2E template is made from the plain read-only template', { code: 'bad-template' });
+  const level = e2eLevelOf(config);
+  const write = e2eRoots(e2ePathsOf(config));
+  if (!level || !write.length) throw new StrictError('the project has no E2E level with [testing] e2e_paths, so there\'s no E2E template', { code: 'no-e2e', hint: 'mirai setup verify-app --e2e-paths fills e2e_paths from the Playwright level' });
+  // Only the `e2e` rule's paths leave the write-denied list: a path another denied rule names too stays.
+  const kept = new Set(rules.filter((r) => r.class === 'auto-run' || (WRITE_DENIED_RULES.includes(r.name) && r.name !== 'e2e')).flatMap((r) => r.paths));
+  const e2ePaths = new Set(rules.filter((r) => r.name === 'e2e').flatMap((r) => r.paths));
+  const folder = e2eLevelFolder(level);
+  const e2e = { minutes, level: level.name, write, read: [...new Set([...write, ...(folder ? [folder] : []), E2E_CONTEXT_DIR])].sort() };
+  if (!e2eCaps(e2e)) throw new StrictError('the E2E template\'s roots aren\'t plain folders of the project (or its cap isn\'t 1–240 minutes)', { code: 'bad-template' });
+  return {
+    ...base, name: agentTemplateName(agent, base.mode), agent, tools: [...E2E_TOOLS],
+    deny_tools: [...new Set([...base.deny_tools, ...WEB_TOOLS, 'Bash', 'Task', 'Agent'])].sort(),
+    write_denied: base.write_denied.filter((p) => !e2ePaths.has(p) || kept.has(p)),
+    mcp: { tests: e2eTools(config), log: [] }, e2e,
+  };
+}
+
 // The templates a trust root holds: one per access mode.
 export function strictTemplates({ registry, config }) {
   const out = new Map();
@@ -324,7 +376,7 @@ export function readableEnv(template, tracked) {
 // project, so for them the hook only adds refusals.
 export function renderStrict(template, facts) {
   if (template?.schema !== STRICT_SCHEMA) throw new StrictError('the strict template isn\'t one this MIRAI reads', { code: 'bad-template' });
-  const known = ['schema', 'name', 'agent', 'mode', 'tools', 'deny_tools', 'deny_commands', 'deny_env', 'write_denied', 'readable_env', 'builtin', 'secrets', 'mcp', 'overlay', 'web', 'research', 'investigation', 'qa'];
+  const known = ['schema', 'name', 'agent', 'mode', 'tools', 'deny_tools', 'deny_commands', 'deny_env', 'write_denied', 'readable_env', 'builtin', 'secrets', 'mcp', 'overlay', 'web', 'research', 'investigation', 'qa', 'e2e'];
   const extra = Object.keys(template).filter((k) => !known.includes(k));
   if (extra.length) throw new StrictError(`the strict template has fields MIRAI doesn't know (${extra.join(', ')})`, { code: 'bad-template' });
   if (!MODES.includes(template.mode)) throw new StrictError('the strict template\'s mode is neither read-write nor read-only', { code: 'bad-template' });
@@ -352,6 +404,14 @@ export function renderStrict(template, facts) {
   if (qa !== null && (template.mode !== 'read-only' || web !== null || research !== null || investigation !== null || template.overlay || !qaCaps(qa) || template.name !== agentTemplateName(template.agent ?? '', 'read-only')
     || !template.tools.every((t) => QA_TOOLS.includes(t))
     || ![...WEB_TOOLS, 'Bash', 'Task', 'Agent'].every((t) => template.deny_tools.includes(t) && !template.tools.includes(t)))) throw new StrictError('the strict template\'s qa field isn\'t one this MIRAI reads', { code: 'bad-template' });
+  // Unit 51: the E2E template names its cap and roots; never beside web, research, the investigation,
+  // QA or an overlay, never with a web tool or the shell off the deny list, its tools only these, and
+  // its write roots never write-denied (the `e2e` rule left out of write_denied).
+  const e2e = template.e2e ?? null;
+  if (e2e !== null && (template.mode !== 'read-only' || web !== null || research !== null || investigation !== null || qa !== null || template.overlay || !e2eCaps(e2e) || template.name !== agentTemplateName(template.agent ?? '', 'read-only')
+    || !template.tools.every((t) => E2E_TOOLS.includes(t))
+    || ![...WEB_TOOLS, 'Bash', 'Task', 'Agent'].every((t) => template.deny_tools.includes(t) && !template.tools.includes(t))
+    || (m.tests !== null && (m.tests.levels[0] !== e2e.level || m.tests.checks.length || m.tests.commands !== undefined)))) throw new StrictError('the strict template\'s e2e field isn\'t one this MIRAI reads', { code: 'bad-template' });
   const off = template.builtin?.skills_off ?? [];
   if (!Array.isArray(off) || !off.every((s) => typeof s === 'string' && /^[A-Za-z][A-Za-z0-9._-]{0,80}$/.test(s))) throw new StrictError('the strict template\'s builtin.skills_off isn\'t a list of skill names', { code: 'bad-template' });
   const co = plain(facts.checkout, 'the checkout');
@@ -549,6 +609,8 @@ export const canonicalSha256 = (template) => sha256(JSON.stringify({
   settings: renderStrict(template, CANONICAL),
   mcp: template.mcp ?? null,
   ...(template.overlay ? { overlay: template.overlay } : {}),
+  // Unit 51: the E2E template's roots shape the hook's policy, which the settings don't show.
+  ...(template.e2e ? { e2e: template.e2e } : {}),
   args: [null, `${CANONICAL.launchDir}/input/files`].map((inputDir) => launchArgs({ template, settingsFile: `${CANONICAL.launchDir}/input/settings.json`, agentsJson: null, mcpConfig: `${CANONICAL.launchDir}/input/mcp.json`, inputDir, scratchDir: CANONICAL.scratchDir })),
 }));
 
@@ -651,10 +713,13 @@ export function launchPolicy(template, facts, trust, fingerprint = null, { now =
   const { readable } = readableEnv(template, facts.tracked ?? []);
   const configDir = join(facts.home, '.config', 'mirai');
   const research = template.research ?? null;
+  // Unit 51: Ivy's E2E step reads black-box (its read roots, never the app's code) and writes only
+  // under the E2E folders.
+  const e2e = template.e2e ?? null;
   return hookPolicy({
     checkout: co,
-    readRoots: research ? [join(facts.launchDir, 'input'), facts.scratchDir] : [co, facts.trustDir, join(facts.launchDir, 'input'), facts.scratchDir],
-    writeRoots: template.mode === 'read-only' ? [facts.scratchDir] : [co, facts.scratchDir],
+    readRoots: research ? [join(facts.launchDir, 'input'), facts.scratchDir] : e2e ? [...e2e.read.map((r) => join(co, r)), join(facts.launchDir, 'input'), facts.scratchDir] : [co, facts.trustDir, join(facts.launchDir, 'input'), facts.scratchDir],
+    writeRoots: e2e ? e2e.write.map((w) => join(co, w)) : template.mode === 'read-only' ? [facts.scratchDir] : [co, facts.scratchDir],
     ...(template.investigation ? { writeOnly: [join(facts.scratchDir, INVESTIGATION_OUTPUT)] } : {}),
     ...(research ? {
       writeOnly: [join(facts.scratchDir, RESEARCH_OUTPUT)],

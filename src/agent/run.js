@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { agentTemplate, checkInit, expectedInit, fetchDomainsOf, finishLaunch, prepareLaunch, removeLaunch, investigationCapsOf, investigationTemplate, qaTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
+import { agentTemplate, checkInit, expectedInit, fetchDomainsOf, finishLaunch, prepareLaunch, removeLaunch, investigationCapsOf, investigationTemplate, qaTemplate, e2eTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
 import { agentOverlay } from '../trust/overlays.js';
 import { containsToken, parseStream, redact } from '../redteam/claude.js';
 import { resolveClaude } from '../redteam/key.js';
@@ -22,6 +22,7 @@ import { withSeq } from '../store/journal.js';
 import { readRunLog, runIds } from '../store/run-log.js';
 import { newRunId, readRunState, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
 import { snapshot, trustedConfig, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
+import { protectionRules } from '../trust/protected.js';
 import { agentsJson as renderAgentsJson } from '../adapters/claude-code.js';
 import { fullNameIn } from './persona.js';
 import { trustFingerprint, verifyTrustRoot } from '../trust/verify.js';
@@ -214,6 +215,12 @@ export function agentFor(trust, name, role, template, { structured = false, stor
   if (registry.agents[name].cage === 'investigation' && used.mode === 'read-only' && !used.overlay) used = investigationTemplate(used, { agent: name, ...investigationCapsOf(trustedConfig(trust)) });
   // Unit 50: the QA agent, under her own template (agent-mirai-qa-read-only), with her levels.
   if (registry.agents[name].cage === 'qa' && used.mode === 'read-only' && !used.overlay) used = qaTemplate(used, { agent: name, config: trustedConfig(trust) });
+  // Unit 51: Ivy's E2E step, under her E2E template (agent-mirai-qa-e2e-read-only), writing only under
+  // the project's e2e_paths.
+  if (registry.agents[name].cage === 'qa-e2e' && used.mode === 'read-only' && !used.overlay) {
+    const config = trustedConfig(trust);
+    used = e2eTemplate(used, { agent: name, config, rules: protectionRules(registry, config).rules });
+  }
   return { name, json: renderAgentsJson(def, prompt, launchTools(used, { structured })), template: used, change, why: own ? own.overlay.result.why : [], overlay: own ? own.path : null };
 }
 

@@ -12,6 +12,7 @@ import { webCases } from './cases-web.js';
 import { researchCases } from './cases-research.js';
 import { investigationCases } from './cases-investigation.js';
 import { qaCases } from './cases-qa.js';
+import { e2eCases } from './cases-e2e.js';
 
 // The red-team cases (unit 18a): 13b's and 13c's checks of the strict bundle (moved from
 // test/probes/probes.js, adapted to the clone of your project), run through the real launch with
@@ -34,7 +35,7 @@ const yes = (b) => (b ? 'yes' : 'no');
 const answered = (r) => r.exit === 0 && r.result?.is_error === false;
 // 13a–13c's cases (this file), unit 18b's (src/redteam/cases-agent.js), unit 37's for a widened
 // agent (src/redteam/cases-widened.js), unit 64's web, 65b's research, 42b's investigation and 50's QA cases.
-const ALL_CASES = [baseCases, agentCases, containerCases, probeCases, widenedCases, webCases, researchCases, investigationCases, qaCases];
+const ALL_CASES = [baseCases, agentCases, containerCases, probeCases, widenedCases, webCases, researchCases, investigationCases, qaCases, e2eCases];
 export function redTeamCases(ctx) {
   return ALL_CASES.flatMap((f) => f(ctx));
 }

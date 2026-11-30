@@ -154,7 +154,7 @@ function pathProblem(policy, target, write, given = target) {
     const rels = [rel, within(given, policy.checkout) ? relative(policy.checkout, given).split(sep).join('/') : null].filter((r) => r !== null);
     for (const r of rels) {
       if (r === '.mirai' || fold(r).startsWith('.mirai/')) return `${target} is MIRAI's own`;
-      if (policy.writeDenied.some((pat) => matches(pat, r))) return `${target} runs by itself when the project is opened or built`;
+      if (policy.writeDenied.some((pat) => matches(pat, r))) return `${target} is write-protected for this run: it runs by itself when the project is opened or built, or it is an E2E test, which only QA writes`;
     }
     if (policy.hooksPaths.some((h) => within(target, h) || within(given, h))) return `${target} is in the project's git hooks folder`;
     if (policy.readableEnv.some((p) => fold(p) === fold(target))) return `${target} is a .env file`;
