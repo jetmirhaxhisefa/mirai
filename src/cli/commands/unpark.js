@@ -12,6 +12,7 @@ import { signHumanMove } from '../../store/tickets.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
 import { acceptDispute, openDisputes, readDisputes, upholdDisputes } from '../../agent/review.js';
+import { qaParked } from '../../agent/qa.js';
 import { readPending, writeAccepted } from '../../agent/install.js';
 import { agentNamer } from '../../agent/names.js';
 import { planPath } from '../../agent/plan.js';
@@ -156,6 +157,9 @@ export default {
       else if (choice === 'replan') to = 'ready-for-dev';
       else if (choice === 'accept') to = open.filter((x) => !acceptIds.includes(x.id)).length === 0 ? 'in-review' : 'in-progress';
       else if (PLAN_PARKS.includes(parkReason)) to = 'ready-for-dev';
+      // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
+      // in-review, where QA runs again; no round is used.
+      else if (qaParked(store, ticket, parkReason)) to = 'in-review';
       else to = noneStand(items, answered) ? 'in-review' : 'in-progress';
       const statusChoice = to === 'in-review' ? 'accept' : to === 'ready-for-dev' ? 're-plan' : STATUS_CHOICE[choice];
 

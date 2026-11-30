@@ -49,7 +49,7 @@ launchTest('25a: gate record mints a review and a gate proof for HEAD, signed, i
   assert.equal(review.kind, 'review');
   assert.equal(review.code_hash, r.hash);
   // Unit 43 (Scope 4): the trace result, signed with the rest (was 'n/a').
-  assert.deepEqual(review.trace, { result: 'pass', scope: 'ticket', links: 6, qa: 'not built yet' });
+  assert.deepEqual(review.trace, { result: 'pass', scope: 'ticket', links: 6, qa: 'no QA pass of this code' });
   assert.equal(review.findings, undefined, 'a proof holds no findings (Q9)');
   assert.ok(review.signature.key_id);
   const gate = JSON.parse(readFileSync(join(f.root, r.written[1]), 'utf8'));

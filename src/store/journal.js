@@ -102,7 +102,9 @@ export const EVENT_TYPES = Object.freeze({
       // both.
       // `finding` (unit 42b): an investigation's finding you approved (choice 1, after Vera's check);
       // `path` is the ticket file, `content_hash` its hash with the finding in it.
-      kind: { type: 'enum', values: ['ticket', 'plan', 'merge', 'brief', 'prd', 'epic', 'context', 'overlay', 'business-change', 'adr', 'tech-note', 'hld', 'lld', 'finding'] },
+      // `qa` (unit 50): a QA pass you approved at the `qa` gate (gates.qa = human); `path` is the QA
+      // record in the store (qa/<ticket>/r<n>.json), `content_hash` its hash.
+      kind: { type: 'enum', values: ['ticket', 'plan', 'merge', 'brief', 'prd', 'epic', 'context', 'overlay', 'business-change', 'adr', 'tech-note', 'hld', 'lld', 'finding', 'qa'] },
       proposal: { type: 'string', pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,512}$/, patternHint: 'a path in the repo or the docs store' },
       template_version: { type: 'integer', min: 1 },
       template_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
@@ -338,6 +340,61 @@ export const EVENT_TYPES = Object.freeze({
       if (e.state !== 'skipped' && e.run_id === undefined) report('run_id', 'a research run names its run');
       if (e.state === 'done' && e.research_sha === undefined) report('research_sha', 'a done research run names the research.md it checked');
       if (e.state === 'skipped' && (e.run_id !== undefined || e.research_sha !== undefined)) report('state', 'a skipped research step has no run');
+    },
+  },
+  // Unit 50 (Decision 6): one QA run, for the evaluation that may later propose a skip switch. MIRAI's
+  // line: the ticket's type, the run's number (`round`) and how many runs came before it at earlier
+  // code (`rerun`), MIRAI's outcome (`verdict`: pass, fail, inconclusive, blocked; `app-down` when the
+  // app didn't start and nothing was launched; `bad-verdict`), per criterion its surface, result,
+  // the evidence kinds and (inconclusive) the cause, the issues counted by category and severity,
+  // the launch (the run log's agent_run line carries its minutes, turns, tokens and cost) and its
+  // run, and for a park its reason.
+  qa_run: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket,
+      run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' },
+      round: { type: 'integer', min: 1 },
+      rerun: { type: 'integer', min: 0 },
+      ticket_type: { type: 'string', pattern: /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/, patternHint: 'a ticket type' },
+      verdict: { type: 'enum', values: ['pass', 'fail', 'inconclusive', 'blocked', 'app-down', 'bad-verdict'] },
+      criteria: {
+        type: 'array',
+        items: {
+          type: 'table',
+          fields: {
+            ac: { type: 'string', pattern: /^AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\.[0-9]+$/, patternHint: 'an AC id' },
+            surface: { type: 'enum', values: ['screen', 'endpoint', 'internal'] },
+            result: { type: 'enum', values: ['pass', 'fail', 'inconclusive'] },
+            evidence_kinds: { type: 'array', items: { type: 'enum', values: ['test', 'screenshot', 'output'] } },
+            cause: { type: 'enum', values: ['needs-command', 'unclear-ac', 'unreachable-data'] },
+          },
+          required: ['ac', 'surface', 'result', 'evidence_kinds'],
+        },
+      },
+      issues: {
+        type: 'array',
+        items: {
+          type: 'table',
+          fields: {
+            category: { type: 'enum', values: ['visual', 'functional', 'ux', 'content', 'performance', 'console', 'accessibility'] },
+            severity: { type: 'enum', values: ['critical', 'high', 'medium', 'low'] },
+            count: { type: 'integer', min: 1 },
+          },
+          required: ['category', 'severity', 'count'],
+        },
+      },
+      launch: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' },
+      launches: { type: 'integer', min: 0 },
+      launch_ids: { type: 'array', items: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' } },
+      reason: f.park_reason,
+      why: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+    },
+    required: ['ticket', 'round', 'rerun', 'verdict', 'criteria', 'issues', 'launches'],
+    check(e, report) {
+      if (['inconclusive', 'blocked', 'app-down', 'bad-verdict'].includes(e.verdict) && e.reason === undefined) report('reason', 'a QA run that parked names its park reason');
+      if (['pass', 'fail'].includes(e.verdict) && e.reason !== undefined) report('reason', 'a QA pass or fail doesn\'t park');
+      if (e.launches > 0 && e.launch === undefined) report('launch', 'a QA run with a launch names it');
     },
   },
   // Unit 42b: an investigation's run, as `design_research`: one line when it starts, one when it ends.

@@ -55,6 +55,7 @@ import { DOCUMENTS, documentApproval } from '../../documents/approval.js';
 import { approveHld, approveLld, approveTechNote } from './approve-tech-note.js';
 import { approvedHld, approvedTechNote } from '../../agent/inputs.js';
 import { techNoteFlags } from '../../agent/tech-note.js';
+import { latestQa, qaPath, qaRef, qaReportPath } from '../../agent/qa-records.js';
 
 // Unit 45 (Scope 6): a quick ticket's plan gate is auto, but nothing signs an auto approval yet.
 export const QUICK_AUTO = 'the quick track\'s plan gate is auto for this ticket, but MIRAI can\'t sign an automatic approval yet (unit 55), so you approve it';
@@ -80,11 +81,12 @@ export function withOverlays(trust, store, io, types) {
 export default {
   name: 'approve',
   summary: 'Approve a ticket, a plan, a brief, a PRD, a technical note, an epic with its tickets, an ADR, a context file, or an overlay, signed, in a real terminal',
-  usage: 'mirai approve <ticket> --file <path> | mirai approve <ticket> --plan | mirai approve <brief-id> --file <brief.md> | mirai approve <prd-id> --file <prd.md> | mirai approve <note-id> --file <tech-note.md> | mirai approve <epic-id> --file <epic.md> | mirai approve <adr-id> --file <docs/decisions/ADR-n-slug.md> | mirai approve --file .mirai/context/<file>.md | mirai approve --file .mirai/custom/<overlay>',
+  usage: 'mirai approve <ticket> --file <path> | mirai approve <ticket> --plan | mirai approve <ticket> --qa | mirai approve <brief-id> --file <brief.md> | mirai approve <prd-id> --file <prd.md> | mirai approve <note-id> --file <tech-note.md> | mirai approve <epic-id> --file <epic.md> | mirai approve <adr-id> --file <docs/decisions/ADR-n-slug.md> | mirai approve --file .mirai/context/<file>.md | mirai approve --file .mirai/custom/<overlay>',
   positionals: { min: 0, max: 1 },
   options: {
     file: { type: 'string', description: 'the ticket file you approve' },
     plan: { type: 'boolean', description: 'approve or reject the ticket\'s plan, from the store (unit 21a)' },
+    qa: { type: 'boolean', description: 'approve or reject the ticket\'s QA pass, at the qa gate (gates.qa = "human"; unit 50)' },
   },
   async run(args, io, { now = () => new Date() } = {}) {
     const [ticket] = args.positionals;
@@ -92,6 +94,11 @@ export default {
     if (ticket === undefined && args.values.file === undefined) throw new UsageError('name what you approve', 'mirai approve <ticket> --file <path>, or mirai approve --file .mirai/context/<file>.md');
     if (ticket !== undefined) checkTicketArg(ticket);
     requireTty(io, 'mirai approve');
+    if (args.values.qa) {
+      if (ticket === undefined) throw new UsageError('--qa needs the ticket\'s key', 'mirai approve <ticket> --qa');
+      if (args.values.file !== undefined || args.values.plan) throw new UsageError('give one of --file, --plan or --qa');
+      return approveQa(ticket, io, now);
+    }
     if (args.values.plan) {
       if (ticket === undefined) throw new UsageError('--plan needs the ticket\'s key', 'mirai approve <ticket> --plan');
       if (args.values.file !== undefined) throw new UsageError('give --file or --plan, not both');
@@ -233,6 +240,51 @@ export function recordPlanAccepted(store, ticket, { current, text, hash, signer,
     atomicWrite(approvalPath(store, ticket), `${JSON.stringify(signObject({ kind: 'plan', ticket, approval_hash: hash }, signer, { context: planContext(store), now }), null, 2)}\n`);
     return n;
   });
+}
+
+// Unit 50 (Scope 5): the `qa` gate. With gates.qa = "human", a QA pass stops for you: you read Ivy's
+// report and approve the pass (the run goes on to the proofs) or reject it (the run stops; send it
+// back or drop it). Signed, on the exact QA record (its hash), in a real terminal only.
+async function approveQa(ticket, io, now) {
+  const store = openStore({ cwd: io.cwd, env: io.env });
+  const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+  const current = ticketNow(store, ticket, keys);
+  const q = latestQa(store, ticket);
+  if (!q || q.record.outcome !== 'pass') throw new MiraiError(`${ticket} has no QA pass to approve${q ? ` (its last QA run, ${q.n}, ended ${plain(String(q.record.outcome))})` : ''}`, EXIT.BLOCKED);
+  if (current.state !== 'in-review') throw new MiraiError(`${ticket} is ${current.state}; a QA pass is approved while the ticket is in-review`, EXIT.BLOCKED);
+  const bytes = readFileSync(qaPath(store, ticket, q.n));
+  const hash = contentHash(bytes);
+  io.stdout.write(`ticket: ${ticket} (${current.state})\nQA run: ${q.n} at ${String(q.record.commit).slice(0, 12)}, ${q.record.outcome}\nreport: ${qaReportPath(store, ticket)}\nhash:   ${hash}\n`);
+  for (const a of q.record.verdict?.acs ?? []) io.stdout.write(`  ${plain(a.ac)} ${a.surface} ${a.result}  ${a.evidence.map((e) => plain(`${e.kind}: ${e.ref}`)).join(', ')}\n`);
+  const prompter = createPrompter(io);
+  try {
+    const asked = now().getTime();
+    const answer = (await prompter.ask('approved / rejected? [a/r] ')).toLowerCase();
+    const decision = PLAN_DECISIONS[answer];
+    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a or r; nothing was written`, 'run it again');
+    let reason;
+    if (decision === 'rejected') {
+      reason = await prompter.ask('reason (optional, one line): ');
+      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
+      if (reason === '') reason = undefined;
+    }
+    const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
+    const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
+    // What you approved is what was shown: the record must not have changed while you answered.
+    if (contentHash(readFileSync(qaPath(store, ticket, q.n))) !== hash) throw new MiraiError(`${ticket}'s QA record changed while you were answering; nothing was written`, EXIT.FAILURE);
+    const approval = checkEvent({ type: 'approval', by: 'human', item: ticket, kind: 'qa', path: qaRef(ticket, q.n), content_hash: hash, decision, ...(reason ? { reason } : {}), answered_after_s: answeredAfter });
+    const seq = withSeq(store, (ctx) => {
+      const n = ctx.take();
+      ctx.event(n, approval, { signer });
+      return n;
+    });
+    io.stdout.write(decision === 'accepted'
+      ? `approved: ${ticket}'s QA pass (run ${q.n}; signed with ${signer.keyId}, seq ${seq}); next: mirai run ${ticket} (the proofs)\n`
+      : `recorded: ${ticket}'s QA pass rejected (signed with ${signer.keyId}, seq ${seq}); the run stops there: send it back or drop it (mirai show ${ticket})\n`);
+    return EXIT.OK;
+  } finally {
+    prompter.close();
+  }
 }
 
 async function approvePlan(ticket, io, now) {

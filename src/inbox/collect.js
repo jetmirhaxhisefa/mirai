@@ -20,6 +20,7 @@ import { openStore } from '../store/home.js';
 import { allTicketFacts, readJournal, ticketsInJournal } from '../store/journal.js';
 import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { mapDrift } from './map-drift.js';
+import { latestQa } from '../agent/qa-records.js';
 
 // What waits on you (unit 46, Scope 7; Jet's decision 8 "B"): everything, from the store, the
 // journal and the docs folder, with no model. Two lists:
@@ -61,7 +62,7 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
 
   const needs = [];
   for (const r of rows) {
-    if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket] });
+    if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket], ...(r.park_reason === 'qa-blocked' ? { details: qaDetails(store, r.ticket) } : {}) });
     else if (r.state === 'built') needs.push({ kind: 'mr', item: r.ticket, text: `its ${words.short} is built and waits for your review`, argv: ['review-mr', r.ticket] });
     else if (r.state === 'in-progress' && readPlan(store, r.ticket) !== null && !planApproval(store, r.ticket, keys).ok) needs.push({ kind: 'plan', item: r.ticket, text: 'its plan waits for your approval', argv: ['approve', r.ticket, '--plan'] });
     else if (r.state === 'unreadable') needs.push({ kind: 'broken', item: r.ticket, text: `its status can't be read: ${r.error}`, argv: ['doctor'] });
@@ -84,6 +85,19 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
   for (const e of events.filter((x) => x.type === 'note' && (x.by === 'agent' || x.by === 'session')).slice(-FYI_MAX)) fyi.push({ kind: 'note', item: plain(e.ticket ?? e.item ?? '—'), text: plain(e.message), by: byOf(e) });
   fyi.push(...mapDrift(store));
   return { needs, fyi, tickets: rows };
+}
+
+// Unit 50 (Scope 7): a qa-blocked park's criteria, each with its cause and Ivy's proposal (the
+// command's config lines, the criterion rewritten, the data it needs), shown, never acted on.
+export function qaDetails(store, ticket) {
+  let q = null;
+  try {
+    q = latestQa(store, ticket);
+  } catch {
+    return ['its QA record can\'t be read: mirai show ' + ticket];
+  }
+  const acs = (q?.record?.verdict?.acs ?? []).filter((a) => a.result === 'inconclusive');
+  return acs.slice(0, 10).map((a) => `${plain(a.ac)} (${plain(a.cause ?? 'inconclusive')}): ${plain(String(a.proposal ?? 'no proposal').replace(/\r?\n/g, ' ⏎ ')).slice(0, 400)}`);
 }
 
 // Whose line it is (15a, 15b): an agent's, with its launch, or your session's, never yours.

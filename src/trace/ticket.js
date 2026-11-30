@@ -16,12 +16,13 @@ import { resultContext } from '../tests/run.js';
 // named with its AC. Read from the gate's results (the signed result and its cases.json, whose
 // hash the result holds), never from the work tree. No model runs.
 //
-// `tests: optional` drops the test link, but then QA evidence is needed: until unit 50 (Ivy) builds
-// QA, such a ticket can't ship (decision 3). The ticket's behaviour comes from its `runs_as` (its
+// `tests: optional` drops the test link, but then QA evidence is needed (decision 3): unit 50 (Ivy)
+// gives it, as an AC that passed in a QA run of this code (`qa`, src/agent/qa.js qaPassOf). The ticket's behaviour comes from its `runs_as` (its
 // ticket_type's, or its document type's), never a type's name: an investigation has no code scope.
 
-export const QA_NOT_BUILT = 'not built yet';
-export const QA_NEEDED = 'QA evidence is needed; QA isn\'t built yet (unit 50)';
+export const QA_NONE = 'no QA pass of this code';
+export const QA_NEEDED = 'QA evidence is needed: no QA pass of this code for it';
+const qaState = (qa) => (qa ? `pass (QA run ${qa.n} at ${String(qa.commit).slice(0, 7)})` : QA_NONE);
 const ID = String.raw`(?:AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\.[0-9]+|J-[0-9]+)`;
 // A name that starts with one ID or a list of them, then a colon: "AC-53.2: …", "AC-53.2, AC-53.3: …",
 // "J-1, AC-53.1: …".
@@ -139,13 +140,14 @@ export function gateCases(results) {
 
 // The trace of one ticket: { result: 'pass' | 'fail' | 'n/a', scope: 'ticket', item, runs_as,
 // links: [{ from, to, state, where }], missing: [{ id, what, where, kind }], qa, why? }.
+// `qa` (unit 50): the QA pass that covers this code, { n, commit, passed }, or null.
 // `ticket`: { fm, text, path }; `plan`: the approved plan's text or null; `cases`: gateCases'
 // cases (passing or not); `journeys`: journeys.md's text or null; `problems`: the results' own.
-export function traceTicket({ ticket, plan = null, cases = [], journeys = null, problems = [], config = null, ranGate = true }) {
+export function traceTicket({ ticket, plan = null, cases = [], journeys = null, problems = [], config = null, ranGate = true, qa = null }) {
   const key = String(ticket.fm?.id ?? '');
   const where = ticket.path ?? `tickets/${key}.md`;
   const runsAs = runsAsOf(ticket.fm, config);
-  const base = { scope: 'ticket', item: key, runs_as: runsAs, qa: QA_NOT_BUILT };
+  const base = { scope: 'ticket', item: key, runs_as: runsAs, qa: qaState(qa) };
   if (runsAs === 'investigation') return { ...base, result: 'n/a', why: `${key} is an investigation: research and a written finding, with no code merge, so it has no tests to trace`, links: [], missing: [] };
   const links = [];
   const missing = [];
@@ -175,8 +177,11 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
   const passed = cases.filter((c) => c.outcome === 'pass');
   const shown = (c) => c.id ?? c.name;
   if (tests === 'optional') {
-    // Decision 3: no test link; QA evidence instead, which unit 50 switches on.
-    for (const ac of acs) miss(ac, `${ac}: ${QA_NEEDED}`, where, 'qa');
+    // Decision 3: no test link; QA evidence instead (unit 50): the AC passed in QA of this code.
+    for (const ac of acs) {
+      if (qa?.passed?.includes(ac)) links.push({ from: ac, to: `QA run ${qa.n}`, state: 'pass', where: 'QA' });
+      else miss(ac, `${ac}: ${QA_NEEDED}`, where, 'qa');
+    }
     return { ...base, tests, result: missing.length ? 'fail' : 'pass', links, missing };
   }
   for (const ac of acs) {
@@ -184,7 +189,7 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
     if (hit) links.push({ from: ac, to: shown(hit), state: 'pass', where: hit.level });
     else {
       const failed = cases.find((c) => ids(c).includes(ac));
-      miss(ac, failed ? `${ac} has no passing test: ${shown(failed)} ${failed.outcome === 'skip' ? 'was skipped' : 'failed'} in the gate's run` : `${ac} has no passing test named with its ID in the gate's run${ranGate ? '' : ' (no gate run yet)'}; and no QA evidence (QA isn't built yet, unit 50)`, 'plan.md, Test list', 'test');
+      miss(ac, failed ? `${ac} has no passing test: ${shown(failed)} ${failed.outcome === 'skip' ? 'was skipped' : 'failed'} in the gate's run` : `${ac} has no passing test named with its ID in the gate's run${ranGate ? '' : ' (no gate run yet)'}`, 'plan.md, Test list', 'test');
     }
   }
   // An e2e ticket: a passing test named with its journey and one of its AC IDs.
@@ -227,7 +232,7 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
 
 // The proof's `trace` field for a pass (Scope 4): signed with the rest of the proof.
 export function proofTrace(t) {
-  return { result: t.result, scope: 'ticket', links: t.links.filter((l) => l.state === 'pass').length, qa: t.qa ?? QA_NOT_BUILT };
+  return { result: t.result, scope: 'ticket', links: t.links.filter((l) => l.state === 'pass').length, qa: t.qa ?? QA_NONE };
 }
 
 // One must-fix finding per missing link (09a's schema, a review finding's fields), for Kai's fix round.

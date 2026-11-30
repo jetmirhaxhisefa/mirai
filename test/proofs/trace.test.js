@@ -24,7 +24,7 @@ import { commitOf } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../../src/trust/snapshot.js';
 import { needsTest } from '../helpers/needs.js';
-import { approvedTicket, CASES, casesFolder, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, tty, watch } from './fixture.js';
+import { approvedTicket, CASES, casesFolder, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, qaStep, tty, watch } from './fixture.js';
 import { runPlan } from '../../src/agent/plan.js';
 import { writeBaseline } from '../../src/baseline/store.js';
 import { takeOutWrapper } from '../probes/trace-probes.js';
@@ -77,7 +77,7 @@ launchTest('43 T3 and T6: a passing test in the work tree that isn\'t in the gat
   const ok = await f.record();
   assert.equal(ok.outcome, 'recorded', ok.why);
   const gate = JSON.parse(readFileSync(join(f.root, ok.written.find((p) => p.includes('/gate-'))), 'utf8'));
-  assert.deepEqual(gate.trace, { result: 'pass', scope: 'ticket', links: 6, qa: 'not built yet' });
+  assert.deepEqual(gate.trace, { result: 'pass', scope: 'ticket', links: 6, qa: 'no QA pass of this code' });
   assert.equal(f.check().outcome, 'pass');
   // Changing the trace in the signed proof breaks its signature.
   const name = ok.written.find((p) => p.includes('/gate-'));
@@ -100,7 +100,7 @@ launchTest('43 T6: after its rounds, a failing trace parks the ticket with the t
   const g = await passed();
   const out = await tty(['gate', 'record', 'PMT-31'], g.io);
   assert.equal(out.code, EXIT.OK, out.err);
-  assert.match(out.out, /trace: pass, 6 links \(qa: not built yet\)/);
+  assert.match(out.out, /trace: pass, 6 links \(qa: no QA pass of this code\)/);
 });
 
 // The proofs re-signed with your key with another trace (and minting time), committed: what CI and
@@ -119,7 +119,7 @@ launchTest('43 T7: the gate check accepts a proof only with a trace result of pa
   const f = await passed();
   const r = await f.record();
   assert.equal(r.outcome, 'recorded', r.why);
-  resign(f, r.written, { trace: { result: 'fail', scope: 'ticket', links: 0, qa: 'not built yet' } });
+  resign(f, r.written, { trace: { result: 'fail', scope: 'ticket', links: 0, qa: 'no QA pass of this code' } });
   const fail = f.check();
   assert.equal(fail.outcome, 'no-trace');
   assert.match(fail.trace.why, /its trace result is fail, not pass/);
@@ -185,7 +185,7 @@ launchTest('43 T8: trace(item) is a read-only broker tool in every launch; it re
   const { args } = checkArgs(policy, tool, { item: 'PMT-31' });
   const r = await tool.run(args, { policy, trust, env: f.env, clean: (s) => s });
   assert.equal(r.isError, false);
-  assert.deepEqual([r.body.outcome, r.body.scope, r.body.item, r.body.gate_run, r.body.qa], ['fail', 'ticket', 'PMT-31', true, 'not built yet']);
+  assert.deepEqual([r.body.outcome, r.body.scope, r.body.item, r.body.gate_run, r.body.qa], ['fail', 'ticket', 'PMT-31', true, 'no QA pass of this code']);
   assert.deepEqual(r.body.missing.map((m) => m.id), ['AC-PMT-31.2', 'AC-PMT-31.2', 'AC-PMT-31.2']);
   assert.ok(r.body.links.some((l) => l.from === 'AC-PMT-31.1' && l.state === 'pass'));
   assert.equal(f.git('status', '--porcelain'), tree, 'the work tree is unchanged');
@@ -206,6 +206,8 @@ launchTest('43 (P2 at e8cf212): under mirai run\'s lock, a failing trace at the 
   let gate = 0;
   const steps = {
     ...STEPS,
+    // Unit 50: Ivy's QA after each review pass, as a stand-in pass (not what these tests are about).
+    runQa: qaStep,
     probeUsage: async () => ({ outcome: 'ok' }),
     recordBaseline: async () => ({ baseline: { complete: true }, reused: true }),
     runFix: (o) => runFix({ ...o, testRun: passing }),
@@ -223,7 +225,7 @@ launchTest('43 (P2 at e8cf212): under mirai run\'s lock, a failing trace at the 
   const claude = claudeWith([done, { verdict: 'pass', findings: [] }], ['printf "// AC-PMT-31.2 tests named\\n" >> app/Team.php']);
   const r = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', steps, launchOptions: watch(claude), caffeinate: () => ({ stop: () => {}, note: null }), preflight: null });
   assert.equal(r.outcome, 'finished', JSON.stringify(r.stop));
-  assert.deepEqual(r.steps.map((x) => [x.step, x.outcome]), [['proofs', 'trace-failed'], ['fix', 'handed-over'], ['review', 'pass'], ['proofs', 'recorded'], ['ship', 'opened']]);
+  assert.deepEqual(r.steps.map((x) => [x.step, x.outcome]), [['qa', 'pass'], ['proofs', 'trace-failed'], ['fix', 'handed-over'], ['review', 'pass'], ['qa', 'pass'], ['proofs', 'recorded'], ['ship', 'opened']]);
   assert.equal(r.mr, 'https://github.com/acme/app/pull/7');
   assert.equal(readTraceRecord(f.store, 'PMT-31').missing[0].id, 'AC-PMT-31.2');
   const branch = JSON.parse(readFileSync(buildRecordPath(f.store, 'PMT-31'), 'utf8')).branch;
@@ -265,6 +267,8 @@ launchTest('43 (P2 at 167278b): from P2\'s start (AC-PMT-31.2 taken out inside K
   const wrapper = takeOutWrapper({ dir: realpathSync(mkdtempSync(join(tmpdir(), 'mirai-43-p2-'))), real: kai.path, root: f.root, id: 'AC-PMT-31.2' });
   const steps = {
     ...STEPS,
+    // Unit 50: Ivy's QA after each review pass, as a stand-in pass (not what these tests are about).
+    runQa: qaStep,
     probeUsage: async () => ({ outcome: 'ok' }),
     recordBaseline: async () => ({ baseline: { complete: true }, reused: true }),
     runBuild: (o) => STEPS.runBuild({ ...o, testRun: treeRun }),
@@ -282,7 +286,7 @@ launchTest('43 (P2 at 167278b): from P2\'s start (AC-PMT-31.2 taken out inside K
   };
   const r = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', steps, launchOptions: { ...watch(kai), claude: wrapper.path }, caffeinate: () => ({ stop: () => {}, note: null }), preflight: null });
   assert.equal(r.outcome, 'finished', JSON.stringify(r.stop));
-  assert.deepEqual(r.steps.map((x) => [x.step, x.outcome]), [['build', 'handed-over'], ['review', 'pass'], ['proofs', 'trace-failed'], ['fix', 'handed-over'], ['review', 'pass'], ['proofs', 'recorded'], ['ship', 'opened']]);
+  assert.deepEqual(r.steps.map((x) => [x.step, x.outcome]), [['build', 'handed-over'], ['review', 'pass'], ['qa', 'pass'], ['proofs', 'trace-failed'], ['fix', 'handed-over'], ['review', 'pass'], ['qa', 'pass'], ['proofs', 'recorded'], ['ship', 'opened']]);
   // The edit was made once, inside Kai's build, to the files that named the AC.
   assert.equal(readFileSync(wrapper.done, 'utf8').trim(), 'tests/Feature/TeamRenameTest.php');
   const record = readTraceRecord(store, 'PMT-31');

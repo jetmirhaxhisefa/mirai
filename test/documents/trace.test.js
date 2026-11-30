@@ -206,7 +206,7 @@ test('43 T2: a ticket AC counts only with a passing test whose name starts with 
   assert.match(t.missing[0].what, /AC-SAMPLE-53\.2 has no passing test: tests\/Feature\/RemindersTest\.php::AC-SAMPLE-53\.2: a day is sent once failed in the gate's run/);
   assert.deepEqual(t.links.filter((l) => l.state === 'pass').map((l) => l.from), ['AC-SAMPLE-53.1', 'AC-SAMPLE-53.3', 'AC-SAMPLE-53.4', 'AC-SAMPLE-53.5']);
   const none = traceTicket({ ticket: TICKET(), cases: cases.filter((c) => !/53\.2: a day/.test(c.name)) });
-  assert.match(none.missing[0].what, /AC-SAMPLE-53\.2 has no passing test named with its ID in the gate's run; and no QA evidence/);
+  assert.match(none.missing[0].what, /AC-SAMPLE-53\.2 has no passing test named with its ID in the gate's run$/);
   // How names are read: the leading list, also after a runner's describe prefix.
   assert.deepEqual(namedIds('AC-53.2, AC-53.3: retried'), ['AC-53.2', 'AC-53.3']);
   assert.deepEqual(namedIds('Reminders › AC-53.2: retried'), ['AC-53.2']);
@@ -236,13 +236,13 @@ test('43 T4: an e2e ticket with AC tests but no test carrying its journey fails;
   assert.equal(traceTicket({ ticket: named, cases: [...ALL, pass('J-2, AC-SAMPLE-53.1: x')], journeys: JOURNEYS }).result, 'pass');
 });
 
-test('43 T5: before unit 50, a tests: optional ticket fails with "QA evidence is needed; QA isn\'t built yet (unit 50)", never for a missing test', () => {
+test('43 T5 (unit 50): a tests: optional ticket with no QA pass fails with "QA evidence is needed", never for a missing test', () => {
   const t = traceTicket({ ticket: TICKET({ tests: 'optional' }), cases: [] });
   assert.equal(t.result, 'fail');
   assert.equal(t.missing.length, 5);
   assert.ok(t.missing.every((m) => m.kind === 'qa' && m.what.endsWith(QA_NEEDED)), JSON.stringify(t.missing));
-  assert.equal(QA_NEEDED, 'QA evidence is needed; QA isn\'t built yet (unit 50)');
-  assert.equal(t.qa, 'not built yet');
+  assert.equal(QA_NEEDED, 'QA evidence is needed: no QA pass of this code for it');
+  assert.equal(t.qa, 'no QA pass of this code');
   assert.ok(!t.missing.some((m) => /passing test/.test(m.what)), 'not flagged for a missing test');
 });
 

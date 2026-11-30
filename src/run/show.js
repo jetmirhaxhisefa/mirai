@@ -4,6 +4,7 @@ import { buildRecordPath } from '../agent/build.js';
 import { seeHandMerges } from '../handover/host-merge.js';
 import { planApproval, planPath, readPlanLint } from '../agent/plan.js';
 import { readDisputes, reviewsOf } from '../agent/review.js';
+import { latestQa, qaReportPath } from '../agent/qa-records.js';
 import { ROUND_DEFAULTS, readLoop } from '../loop/guard.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { approvalHash } from '../lint/frozen.js';
@@ -76,6 +77,20 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
     followups: (record.followups ?? []).map((f) => (typeof f === 'string' ? { id: f } : { id: f.id, claim: f.claim ?? null })),
     findings: record.findings ?? [],
   }));
+  // Unit 50 (Scope 8): the last QA run, each criterion with its result and evidence references.
+  let qa = null;
+  try {
+    const q = latestQa(store, ticket);
+    if (q) {
+      qa = {
+        n: q.n, outcome: q.record.outcome ?? null, why: q.record.why ?? null, at: q.record.at ?? null, commit: q.record.commit ?? null, rerun: q.record.rerun ?? 0, report: qaReportPath(store, ticket),
+        acs: (q.record.verdict?.acs ?? []).map((a) => ({ ac: a.ac, surface: a.surface, result: a.result, evidence: a.evidence.map((e) => `${e.kind}: ${e.ref}`), ...(a.cause ? { cause: a.cause, proposal: a.proposal ?? null } : {}) })),
+        findings: (q.record.findings ?? []).map(({ id, symbol, claim }) => ({ id, symbol, claim })),
+      };
+    }
+  } catch (err) {
+    qa = { unreadable: String(err.message).slice(0, 200) };
+  }
   const loop = readLoop(store, ticket);
   const risk = planFm?.risk ?? reviews.at(-1)?.risk ?? null;
   const rounds = (risk === 'high' ? config.loop?.rounds_high_risk ?? ROUND_DEFAULTS.rounds_high_risk : config.loop?.rounds ?? ROUND_DEFAULTS.rounds) + (loop.granted ?? 0);
@@ -97,6 +112,7 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
     plan: planText === null ? null : { round: planFm?.round ?? 1, approved: planApproval(store, ticket, keys).ok, decision: lastApproval?.decision ?? null, at: lastApproval?.ts ?? null, key_id: lastApproval?.signature?.key_id ?? null, text: planText },
     build: build ? { outcome: build.outcome ?? null, why: build.why ?? null, at: build.at ?? null, launch: build.launch ?? null, tests: (build.tests?.runs ?? []).map((t) => ({ name: t.name, verdict: t.verdict })) } : null,
     reviews,
+    qa,
     disputes,
     mr: facts.mr === 'none' ? null : { state: facts.mr, url: facts.url ?? null, head: facts.head ?? null, proofs_at_head: facts.proofsValidAtHead === true && facts.head === head },
     rounds: { used: loop.rounds_used, of: rounds, replans: loop.replans_used, replans_of: 1 },
@@ -140,7 +156,15 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
   const fb = d.feedback ?? [];
   row('Feedback', fb.length ? `${fb.length}` : '—');
   for (const f of fb.slice(full ? 0 : -3)) out.push(`  from ${f.by}${f.at ? ` ${ago(f.at)}` : ''}: ${plain(f.text).slice(0, full ? 2000 : 160)}`);
-  row('QA', 'not yet (unit 51)');
+  const q = d.qa ?? null;
+  if (!q) row('QA', 'not yet');
+  else if (q.unreadable) row('QA', `its record can't be read: ${plain(q.unreadable)}`);
+  else {
+    row(`QA ${q.n}`, `${String(q.outcome ?? 'incomplete').toUpperCase()}${q.at ? ` ${ago(q.at)}` : ''}${q.rerun ? ` · re-run ${q.rerun}` : ''}${q.why ? ` · ${plain(q.why).slice(0, 200)}` : ''}`);
+    for (const a of q.acs) out.push(`  ${plain(a.ac)} ${a.surface} ${a.result}${a.evidence.length ? `  ${a.evidence.slice(0, full ? 20 : 3).map(plain).join(', ')}` : ''}${a.cause ? `  (${a.cause}: ${plain(String(a.proposal ?? '').replace(/\r?\n/g, ' ⏎ ')).slice(0, full ? 2000 : 160)})` : ''}`);
+    if (full) for (const f of q.findings) out.push(`  ${plain(f.id)} qa  ${plain(f.symbol ?? '')}  ${plain(f.claim ?? '')}`);
+    if (q.acs.length) out.push(`  report: ${plain(q.report)}`);
+  }
   if (full && d.plan?.text) out.push('', '--- plan ---', ...String(d.plan.text).split('\n').map(plain));
   return `${out.join('\n')}\n`;
 }

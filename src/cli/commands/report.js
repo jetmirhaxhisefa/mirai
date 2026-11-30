@@ -12,26 +12,37 @@ import { plain } from '../../status/text.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { hostWords, wordsFor } from '../../ship/words.js';
 import { reviewTimeText } from '../../review/review-time.js';
+import { qaSummary, qaSummaryText } from '../../reports/qa-summary.js';
 
 // mirai report [<run-id>] [--json] [--m1] (unit 29a, Jet's decision 4; PM2-17): a run's report, the
 // last one by default: its tickets with their whole paths, usage and limit share, the red team.
 // Saved in <store>/reports/ when a run ends; one from before unit 29a is built and saved when
 // asked. `--m1`: the acceptance rate over every merged or closed MR so far, reading a final head
 // the journal doesn't have from the host. Read-only (bar saving the report), so /mirai report too.
+// `--qa` (unit 50, Decision 6): every QA run so far, per ticket type: runs, re-runs, criteria by
+// surface, the FAILs found and their kinds, inconclusives by cause, rounds used by QA FAILs, time and cost.
 const RUN_ID = /^r-\d{8}-\d{6}-[0-9a-f]{4}$/;
 
 export default {
   name: 'report',
   summary: 'Print a run\'s report (the last run by default), or the M1 acceptance rate',
-  usage: 'mirai report [<run-id>] [--json] | mirai report --m1',
+  usage: 'mirai report [<run-id>] [--json] | mirai report --m1 | mirai report --qa [--json]',
   positionals: { min: 0, max: 1 },
   options: {
     json: { type: 'boolean', description: 'the report\'s data as JSON, for scripts' },
     m1: { type: 'boolean', description: 'the M1 acceptance rate: merged as is, edited, closed' },
+    qa: { type: 'boolean', description: 'every QA run so far, per ticket type (unit 50)' },
   },
   async run(args, io) {
     const [runId] = args.positionals;
     if (runId !== undefined && !RUN_ID.test(runId)) throw new UsageError(`${plain(runId).slice(0, 40)} isn't a run id`, 'run ids look like r-20261114-124456-5474; mirai status names the last one');
+    if (args.values.qa) {
+      if (runId !== undefined || args.values.m1) throw new UsageError('--qa covers every QA run, not one run', 'mirai report --qa');
+      const store = openStore({ cwd: io.cwd, env: io.env });
+      const s = qaSummary({ events: readJournal(store).events, store });
+      io.stdout.write(args.values.json ? `${JSON.stringify(s, null, 2)}\n` : qaSummaryText(s));
+      return EXIT.OK;
+    }
     if (args.values.m1) {
       if (runId !== undefined) throw new UsageError(`--m1 covers every ${hostWords(null).long}, not one run`, 'mirai report --m1');
       return m1Command(args, io);

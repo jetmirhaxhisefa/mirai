@@ -20,7 +20,7 @@ import { readRunLog } from '../../src/store/run-log.js';
 import { readRunState, recordProgress, startRun, writeRunState } from '../../src/store/run.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
-import { approvedTicket, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, tty, watch } from '../proofs/fixture.js';
+import { approvedTicket, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, qaPass, qaStep, tty, watch } from '../proofs/fixture.js';
 import { buildRecordPath } from '../../src/agent/build.js';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -64,6 +64,8 @@ const steps = (extra = {}) => ({
   runBuild: (o) => runBuild({ ...o, testRun: passing }),
   runFix: (o) => runFix({ ...o, testRun: passing }),
   recordProofs: (o) => recordProofs({ ...o, run: passing }),
+  // Unit 50: Ivy's QA after the review, as a stand-in pass (these tests aren't about QA).
+  runQa: qaStep,
   shipTicket: fakeShip,
   // Unit 29a: the report at a run's end, with a stand-in red team (no Docker, no binary hash).
   writeRunReport: (o) => writeRunReport({ ...o, redTeam: async () => ({ state: 'green', result: { created_at: '2026-11-14T10:23:12.723Z' }, parts: { claude_code: { version: '2.1.319' } } }) }),
@@ -76,6 +78,13 @@ const baselineFor = (f) => {
 // Unit 47: these runs aren't about doctor's check before a run (test/doctor/night.test.js is).
 const drive = (f, o = {}) => driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: o.caffeinate ?? awake().fn, steps: o.steps ?? steps(), launchOptions: o.launchOptions ?? {}, preflight: null, ...o.extra });
 const resumeTty = (argv, io) => tty(argv, io, [], { preflight: null });
+// Unit 50: a reviewed ticket with QA passed too (Ivy's step comes before the proofs); these tests
+// are about what comes after.
+const passedQa = async (o = {}) => {
+  const f = await passed(o);
+  if (o.reviewed !== false) qaPass(openStore(f.io));
+  return f;
+};
 
 launchTest('28: one ticket to its MR: the run stops at the plan gate; after your approval it builds, reviews, signs the proofs and opens the MR under one lock; again, it changes nothing', async () => {
   const f = await approvedTicket();
@@ -102,7 +111,7 @@ launchTest('28: one ticket to its MR: the run stops at the plan gate; after your
   const claude = claudeWith([done, { verdict: 'pass', findings: [] }], ['printf "// renamed\\n" >> app/Team.php']);
   const r2 = await drive(f, { launchOptions: watch(claude), extra: { onEvent: (e) => events.push(e) } });
   assert.equal(r2.outcome, 'finished', JSON.stringify(r2.stop));
-  assert.deepEqual(r2.steps.map((s) => [s.step, s.outcome]), [['build', 'handed-over'], ['review', 'pass'], ['proofs', 'recorded'], ['ship', 'opened']]);
+  assert.deepEqual(r2.steps.map((s) => [s.step, s.outcome]), [['build', 'handed-over'], ['review', 'pass'], ['qa', 'pass'], ['proofs', 'recorded'], ['ship', 'opened']]);
   assert.equal(r2.mr, MR_URL);
   assert.ok(events.some((e) => e.type === 'step' && e.step === 'baseline'), 'the baseline before the build');
   // One run for every step: its id on each launch line, and the run finished.
@@ -120,7 +129,7 @@ launchTest('28: one ticket to its MR: the run stops at the plan gate; after your
 });
 
 launchTest('28: from your session the run stops before the proofs, with the terminal command; the terminal then signs and ships', async () => {
-  const f = await passed();
+  const f = await passedQa();
   const s = await drive(f, { extra: { via: 'session' } });
   assert.equal(s.outcome, 'stopped');
   assert.equal(s.stop.kind, 'gate-proofs');
@@ -131,14 +140,14 @@ launchTest('28: from your session the run stops before the proofs, with the term
 });
 
 launchTest('28: the next step is read from the ticket: review, proofs, ship; refused states; a park stops with the unpark command', async () => {
-  const f = await passed({ reviewed: false });
+  const f = await passedQa({ reviewed: false });
   const store = openStore(f.io);
   const ctx = () => {
     const trust = snapshot(f.io);
     return { store, ticket: 'PMT-31', trust, config: trustedConfig(trust), keys: branchKeys(store.checkout, store.branch, store.gitEnv) };
   };
   assert.equal(nextStep(ctx()).step, 'review');
-  const g = await passed();
+  const g = await passedQa();
   const gs = openStore(g.io);
   const gctx = () => {
     const trust = snapshot(g.io);
@@ -164,7 +173,7 @@ launchTest('28: the next step is read from the ticket: review, proofs, ship; ref
 });
 
 launchTest('28: the breaker stops the run after loop.breaker environment faults in a row; a good launch in between resets it', async () => {
-  const f = await passed({ reviewed: false });
+  const f = await passedQa({ reviewed: false });
   // An agent failure stops on its own; so the good launch's reset is shown with an ok review after it.
   const seq = ['env-fault', 'env-fault', 'pass-ok'];
   let m = 0;
@@ -184,7 +193,7 @@ launchTest('28: the breaker stops the run after loop.breaker environment faults 
 });
 
 launchTest('28: a 5-hour usage limit pauses and the same step runs again after the reset, no round used; on_limit "stop", max_wait_minutes, stop_by and a weekly limit stop', async () => {
-  const f = await passed({ reviewed: false });
+  const f = await passedQa({ reviewed: false });
   const store = openStore(f.io);
   const reset = new Date('2026-11-12T12:00:00Z');
   let clock = new Date('2026-11-12T10:00:00Z').getTime();
@@ -226,7 +235,7 @@ launchTest('28: a 5-hour usage limit pauses and the same step runs again after t
 });
 
 launchTest('28: resume after a crash: the dead run is taken over, your signed move continues the same ticket, rounds unchanged; --abandon; another ticket waits while a run is open', async () => {
-  const f = await passed({ reviewed: false });
+  const f = await passedQa({ reviewed: false });
   const store = openStore(f.io);
   // A run that crashed mid-review: its state still says running, nobody holds the lock.
   startRun(store, { preset: 'supervised' });
@@ -249,7 +258,7 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
 
   // A crash that left uncommitted work: the takeover stops the run, the dirty tree refuses, and the
   // run keeps its ticket, so the next `mirai resume` (after mirai discard) continues it (R2).
-  const h = await passed({ reviewed: false });
+  const h = await passedQa({ reviewed: false });
   const hs = openStore(h.io);
   startRun(hs, { preset: 'supervised' });
   recordProgress(hs, { ticket: 'PMT-31', step: 'review' });
@@ -267,7 +276,7 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   assert.equal(readJournal(hs).events.filter((e) => e.type === 'run_resumed' && e.run_id === crashedH).length, 1);
 
   // --abandon: given up, recorded; nothing to resume after.
-  const g = await passed({ reviewed: false });
+  const g = await passedQa({ reviewed: false });
   const gs = openStore(g.io);
   startRun(gs, { preset: 'supervised' });
   writeRunState(gs, 'stopped', { ticket: 'PMT-31' });
@@ -282,7 +291,7 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
 });
 
 launchTest('28: mirai show prints the ticket\'s page from the store and writes nothing; --json; --full', async () => {
-  const f = await passed();
+  const f = await passedQa();
   const store = openStore(f.io);
   const before = readJournal(store).events.length;
   const d = showData({ cwd: f.root, env: f.env, ticket: 'PMT-31' });
@@ -292,7 +301,7 @@ launchTest('28: mirai show prints the ticket\'s page from the store and writes n
   assert.equal(d.reviews.length, 1);
   assert.equal(d.reviews[0].outcome, 'pass');
   const text = showText(d);
-  for (const re of [/^PMT-31: Renaming a team hides its members\s+in-review/m, /^Plan\s+round 1, approved by you/m, /^Build\s+handed-over/m, /^Review 1\s+PASS/m, /^Rounds\s+0 of 2 used · re-plans 0 of 1 · no parks$/m, /^Parked\s+—$/m, /^QA\s+not yet \(unit 51\)$/m]) assert.match(text, re);
+  for (const re of [/^PMT-31: Renaming a team hides its members\s+in-review/m, /^Plan\s+round 1, approved by you/m, /^Build\s+handed-over/m, /^Review 1\s+PASS/m, /^Rounds\s+0 of 2 used · re-plans 0 of 1 · no parks$/m, /^Parked\s+—$/m, /^QA 1\s+PASS$/m]) assert.match(text, re);
   const j = await tty(['show', 'PMT-31', '--json'], f.io);
   assert.equal(j.code, EXIT.OK);
   const parsed = JSON.parse(j.out);
@@ -327,7 +336,7 @@ test('28: a launch\'s progress goes to the run log as a summary: each tool and h
 });
 
 launchTest('28: a build killed before its record: the run names mirai discard; discard works from the registered branch; then the run builds again', async () => {
-  const f = await passed({ reviewed: false });
+  const f = await passedQa({ reviewed: false });
   const store = openStore(f.io);
   // As if Kai was killed mid-build: no build record yet, his edit uncommitted, the ticket in progress.
   const { rmSync, appendFileSync } = await import('node:fs');
@@ -447,7 +456,7 @@ launchTest('29a: each run saves its report: the ticket\'s whole path (an earlier
 });
 
 launchTest('29b: with the machine key set up, a session run signs the proofs with it and reaches the MR; your key, protected, is never asked; a plan approval signed by the machine key never counts', async () => {
-  const f = await passed();
+  const f = await passedQa();
   const m = createMachineKey(f.env);
   writePublicKeyFile(f.root, m.keyId, m.publicPem, { machine: true });
   const here = f.git('branch', '--show-current').trim();
