@@ -28,7 +28,10 @@ import { findTarget, runTest } from '../tests/run.js';
 import { protectionRules } from '../trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { codeHash, codePathsHide } from './hash.js';
-import { PROOF_NAME, PROOF_SCHEMA, RECORDS_DIR, proofPath, proofText, signProof } from './records.js';
+import { PROOF_NAME, PROOF_SCHEMA, QA_CUTOFF, RECORDS_DIR, proofPath, proofText, requiredProofs, signProof } from './records.js';
+import { qaPassOf, qaPath } from '../agent/qa-records.js';
+import { qaApproval } from '../agent/qa.js';
+import { readJournal } from '../store/journal.js';
 import { fullName } from '../agent/names.js';
 import { sendBack, traceAtGate } from '../trace/gate.js';
 import { proofTrace } from '../trace/ticket.js';
@@ -106,7 +109,8 @@ export function claudeOf(store, ticket) {
   }
 }
 
-export async function recordProofs({ cwd, env, ticket, unattended = false, run = runTest, signal = null, onCheck = null, now = () => new Date() }) {
+// Unit 51: `qaCutoff` is for the tests only (QA_CUTOFF, src/proofs/records.js, is the one in force).
+export async function recordProofs({ cwd, env, ticket, unattended = false, run = runTest, signal = null, onCheck = null, now = () => new Date(), qaCutoff = QA_CUTOFF }) {
   const store = openStore({ cwd, env });
   const status = readTicketStatus(store, ticket)?.status ?? null;
   if (!status) throw fail(`${ticket} has no status in MIRAI`, 'unknown-ticket', EXIT.USAGE);
@@ -158,6 +162,23 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
   const reviewBase = reviewed ? mergeBase(store.checkout, trust.baseSha, reviewed, store.gitEnv) : null;
   const reviewedHash = reviewBase ? codeHash({ root: store.checkout, env: store.gitEnv, base: reviewBase, head: reviewed, codePaths }).hash : null;
   if (reviewedHash !== code.hash) throw fail(`the code changed since ${fullName('mirai-reviewer')} reviewed it (review ${review.n} at ${String(review.record.commit).slice(0, 12)})`, 'review-stale', EXIT.BLOCKED, `mirai review ${ticket}`);
+
+  // 3b. Unit 51 (Decisions 3, 4): QA's pass of the reviewed code, for the `qa` proof: the latest QA run
+  // passed (a FAIL whose findings you all accepted counts, 50's note 11) exactly the reviewed commit,
+  // and with the `qa` gate human, your approval line names it. A branch created on or after
+  // QA_CUTOFF needs it; one before gets the qa proof only when there is such a pass.
+  const qa = qaPassOf(store, ticket, head);
+  let qaOk = Boolean(qa && qa.commit === review.record.commit);
+  let qaWhy = qa ? (qaOk ? null : `QA passed ${String(qa.commit).slice(0, 12)}, not the reviewed ${String(review.record.commit).slice(0, 12)}`) : 'no QA pass of the reviewed code';
+  if (qaOk && (config.gates?.qa ?? 'auto') === 'human') {
+    const a = qaApproval(readJournal(store, { keys }).events, store, ticket, { n: qa.n });
+    if (!a || a.decision === 'rejected') {
+      qaOk = false;
+      qaWhy = a ? 'you rejected its QA pass' : 'its QA pass waits for your approval (mirai approve <ticket> --qa)';
+    }
+  }
+  const needsQa = requiredProofs(mine.record.created_at, qaCutoff, now).includes('qa');
+  if (needsQa && !qaOk) throw fail(`${ticket}'s qa proof can't be minted: ${qaWhy}`, 'no-qa', EXIT.BLOCKED, `QA checks the reviewed code first: mirai run ${ticket}`);
 
   // 4. The merge-base's baseline (decision 3).
   try {
@@ -249,9 +270,27 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
     // Unit 18h: the Claude Code the ticket ran on (its pin), or null for a ticket from before.
     claude_code: claudeOf(store, ticket),
   };
+  // Unit 51 (Scope 7): the qa proof: the QA run (its number, commit and record's hash), the criteria by
+  // result, and Ivy's launches with their model and tier.
+  let qaProof = null;
+  if (qaOk) {
+    const q = JSON.parse(readFileSync(qaPath(store, ticket, qa.n), 'utf8'));
+    const acs = q.verdict?.acs ?? [];
+    const by = (r) => acs.filter((a) => a.result === r).map((a) => a.ac);
+    const qaLaunches = [q.launch].filter(Boolean);
+    const qf = launchFacts(store, qaLaunches);
+    qaProof = {
+      ...common,
+      kind: 'qa',
+      round: qa.n,
+      qa: { n: qa.n, commit: qa.commit, record_sha256: contentHash(readFileSync(qaPath(store, ticket, qa.n))), outcome: q.outcome, ...(Array.isArray(q.accepted) && q.accepted.length ? { accepted: q.accepted } : {}), app: q.app !== false },
+      criteria: { pass: by('pass'), fail: by('fail'), inconclusive: by('inconclusive') },
+      launches: qaLaunches.map((id) => ({ id, ...(qf[id] ?? { model: null, tier: null, rung: null }) })),
+    };
+  }
   const written = [];
   const files = [];
-  for (const proof of [reviewProof, gateProof]) {
+  for (const proof of [reviewProof, gateProof, ...(qaProof ? [qaProof] : [])]) {
     const path = proofPath(ticket, { kind: proof.kind, round: proof.round, codeHash: proof.code_hash });
     // Immutable: a review proof for this round and hash already there is kept as it is.
     if ((lsTree(store.checkout, 'HEAD', path, store.gitEnv) ?? []).some((e) => e.path === path)) continue;
@@ -264,14 +303,14 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
   for (const f of files) writeProofFile(store.checkout, f);
   const sha = commitStep({
     store, env, config, ticket, what: 'proofs',
-    body: `Review ${review.n} and gate attempt ${gateProof.round} for code ${code.hash.slice(7, 19)}.`,
+    body: `Review ${review.n}${qaProof ? `, QA run ${qaProof.round}` : ''} and gate attempt ${gateProof.round} for code ${code.hash.slice(7, 19)}.`,
     before: () => {
       const changes = workTreeChanges(store.checkout, store.gitEnv);
       const expected = new Set(written.map((p) => `? ${p}`));
       if (changes.length !== expected.size || changes.some((c) => !expected.has(c))) throw fail('something besides the proofs changed in the work tree', 'dirty', EXIT.BLOCKED, 'look for a process still working in the project; nothing was committed');
     },
   });
-  return { ticket, outcome: 'recorded', hash: code.hash, files: code.files, commit: sha, written, review: review.n, gate: gateProof.round, tests, base, diffCoverage, trace: traced };
+  return { ticket, outcome: 'recorded', hash: code.hash, files: code.files, commit: sha, written, review: review.n, gate: gateProof.round, ...(qaProof ? { qa: qaProof.round } : {}), tests, base, diffCoverage, trace: traced };
 }
 
 // The gate proof's `diff_coverage` (unit 26b). Each test level: its coverage from this run (null

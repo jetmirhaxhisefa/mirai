@@ -4,7 +4,7 @@ import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { buildRecordPath } from '../agent/build.js';
 import { prePushCheck } from '../hooks/pre-push.js';
-import { checkProofs } from '../proofs/check.js';
+import { checkProofs, proofsMessage } from '../proofs/check.js';
 import { renderMrDescription } from '../reports/render.js';
 import { branchKeys } from '../sign/keys.js';
 import { changedNames, commitOf, isAncestor, mergeBase, pushBranch, remotes } from '../store/git.js';
@@ -90,7 +90,8 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   const config = trustedConfig(trust);
   const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
   const proofs = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });
-  if (proofs.outcome !== 'pass') throw fail(`${ticket}: gate check is ${proofs.outcome} at ${head.slice(0, 12)}`, proofs.outcome, `mint the proofs after the review: mirai gate record ${ticket}`);
+  // Unit 51: a missing qa proof says so, with QA's command.
+  if (proofs.outcome !== 'pass') throw fail(`${ticket}: gate check is ${proofs.outcome} at ${head.slice(0, 12)}${proofs.missing?.includes('qa') ? `: ${proofsMessage(proofs, ticket).detail}` : ''}`, proofs.outcome, proofs.missing?.includes('qa') ? proofsMessage(proofs, ticket).hint : `mint the proofs after the review: mirai gate record ${ticket}`);
 
   // 2b. Unit 38 (Jet's decision 6): a code MR carries no feature documents; those reach the
   // integration branch through their initiative's docs merge request. A lone ticket (no

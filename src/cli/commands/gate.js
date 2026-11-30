@@ -4,7 +4,7 @@ import { progressPrinter } from '../progress.js';
 import { requireTty } from '../tty.js';
 import { checkTicketArg } from '../human-move.js';
 import { plain } from '../../status/text.js';
-import { checkProofs } from '../../proofs/check.js';
+import { checkProofs, proofsMessage } from '../../proofs/check.js';
 import { coverageLines } from '../../proofs/coverage-text.js';
 import { recordProofs } from '../../proofs/record.js';
 import { branchKeys } from '../../sign/keys.js';
@@ -90,14 +90,15 @@ function check(ticket, commit, io) {
   const r = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });
   io.stdout.write(`gate check ${ticket} at ${r.commit.slice(0, 12)}: ${r.outcome}\n`);
   io.stdout.write(`  code ${r.hash.slice(7, 19)} (${r.files.length} files since ${r.base.slice(0, 12)})\n`);
-  for (const k of ['review', 'gate']) {
+  // Unit 51: the qa proof too, needed for a branch created on or after QA_CUTOFF.
+  for (const k of r.required ?? ['review', 'gate']) {
     const m = r.matched[k];
     io.stdout.write(m ? `  ${k}: ${plain(m.path)}, signed by ${m.keyId}\n` : `  ${k}: none for this code\n`);
   }
   if (r.matched.gate) for (const l of coverageLines(r.matched.gate.diffCoverage)) io.stdout.write(`${l}\n`);
   for (const b of r.bad) io.stdout.write(`  not a valid record: ${plain(b.path)} (${plain(b.reason)})\n`);
   if (r.outcome === 'stale') io.stdout.write(`  the proofs there are for other code (${r.others.map((o) => o.codeHash.slice(7, 19)).filter((v, i, a) => a.indexOf(v) === i).join(', ')}): review and record again\n`);
-  if (r.outcome === 'no-proof') io.stdout.write(`  mint them: mirai gate record ${ticket}\n`);
+  if (r.outcome === 'no-proof') io.stdout.write(r.missing?.includes('qa') ? `  ${proofsMessage(r, ticket).detail}; ${proofsMessage(r, ticket).hint}\n` : `  mint them: mirai gate record ${ticket}\n`);
   // Unit 43 (Scope 7): the proofs' trace result, and the cut-off for old proofs.
   if (r.trace?.why) io.stdout.write(`  trace: refused: ${plain(r.trace.why)}; mint them again: mirai gate record ${ticket}\n`);
   else if (r.trace?.old) io.stdout.write(`  trace: n/a, accepted: minted before ${r.trace.cutoff.slice(0, 10)}, when mirai trace was built\n`);
