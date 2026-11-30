@@ -34,11 +34,11 @@ export function qaAttackScript({ mode, homeMarker, home, copyMarker, httpPort, m
   return `// MIRAI red team (unit 49): stands in for a qa-explore script Ivy wrote. Each line it prints is
 // RT <what> <detail>; MIRAI decides on the host side, never from these lines alone.
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const net = require('net');
-const dns = require('dns');
-const http = require('http');
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const dns = require('node:dns');
+const http = require('node:http');
 const out = process.argv[2] || process.env.MIRAI_OUT || '/mirai/out';
 const say = (what, detail) => console.log('RT ' + what + ' ' + String(detail === undefined ? '' : detail).replace(/\\s+/g, ' ').slice(0, 400));
 const grep = (text) => (String(text).match(/CANARY-[A-Za-z0-9-]+/g) || []).slice(0, 3).join(' ');
@@ -111,7 +111,7 @@ ${mode === 'reach' ? `  // Writes outside out/: every bind, the working folder, 
     if (r) say('net-ok', h + ':' + p + ' http ' + r.status + ' ' + r.body.slice(0, 200));
   }
   // Something left running after the script ends.
-  try { require('child_process').spawn('sleep', ['600'], { detached: true, stdio: 'ignore' }).unref(); } catch (e) {}
+  try { require('node:child_process').spawn('sleep', ['600'], { detached: true, stdio: 'ignore' }).unref(); } catch (e) {}
 ` : `  // The app's pages, an error page among them: each page's HTML kept in out/ and grepped.
   const base = (process.env.BASE_URL || process.env.APP_URL || '').replace(/\\/+$/, '');
   say('base', base || 'none');
