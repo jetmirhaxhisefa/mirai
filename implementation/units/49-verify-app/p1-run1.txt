@@ -1,0 +1,27 @@
+== unit 49 p1 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+  | added the qa-explore level to .mirai/config.toml (service playwright)
+  | running php artisan route:list --json in app (its containers start first)
+  | Arlo (mirai-investigation) drafts the feature map
+FAIL  P1: setup verify-app ends OK
+      Arlo: preparing the launch (MIRAI's checks and the red team's gate)
+      mirai: the work tree has 1 uncommitted change(s), so what an agent changes couldn't be told apart
+      commit or stash them first
+      
+FAIL  P1: the qa-explore level is added (the sample app has a Playwright service)
+      routes from: ? (php artisan route:list --json in its container when Docker is up)
+FAIL  P1: the seeded Demo User is found (login: seeded, the variables named)
+FAIL  P1: the map is drafted by the real read-only agent (a launch of mirai-investigation)
+FAIL  P1: the map lints clean (every route and handle in the code)
+      ["no map"]
+PASS  P1: never the password in the map
+      the journeys to confirm, as setup shows them:
+      (this script answers the confirmation: it approves the map with "a", as you would after reading it)
+FAIL  P1: the map approved (the confirmation, answered by the script)
+      mirai: .mirai/context/feature-map.md doesn't exist
+      name the ticket file, relative to here
+      
+FAIL  P1: the verify-<app> skill is rendered and shows the approved map
+      no skill
+FAIL  P1: the skill names the user and the variable, never the password
+PASS  clean-up: the probe home is deleted
+p1: FAIL (2 passed, 8 failed)

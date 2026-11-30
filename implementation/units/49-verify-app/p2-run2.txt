@@ -1,0 +1,10 @@
+== unit 49 p2 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+      running qa-explore (the app's containers start first; a few minutes)
+PASS  P2: qa-explore passes
+PASS  P2: the screenshot is in the store with the run
+PASS  P2: the reply lists it and carries it as image content (image/png)
+PASS  P2: the page HTML was captured
+PASS  P2: no env value in the output, the reply or the page HTML
+PASS  P2: the copy left the real env file out
+PASS  clean-up: the probe home is deleted
+p2: PASS (7 passed, 0 failed)

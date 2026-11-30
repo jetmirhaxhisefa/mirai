@@ -63,7 +63,7 @@ const { mapDrift } = await import('../../src/inbox/map-drift.js');
 const { loadRegistry } = await import('../../src/config/registry.js');
 const { lintText } = await import('../../src/lint/lint.js');
 const { REGISTRY_DIR } = await import('../../src/install/render.js');
-const { qaLevelText } = await import('../../src/setup/verify-app.js');
+const { qaLevelText, serviceWorkdir } = await import('../../src/setup/verify-app.js');
 const { runTest } = await import('../../src/tests/run.js');
 const { inlineResult, screenshotImages } = await import('../../src/mcp/tools/tests.js');
 const { envValues } = await import('../../src/setup/login.js');
@@ -195,7 +195,7 @@ async function p2() {
   let h;
   const canary = `CANARY-u49p2-${Date.now().toString(16)}`;
   try {
-    h = probeHome({ change: (root) => writeFileSync(join(root, '.mirai/config.toml'), `${readFileSync(join(root, '.mirai/config.toml'), 'utf8').replace(/\n*$/, '\n')}${qaLevelText('playwright')}`) });
+    h = probeHome({ change: (root) => writeFileSync(join(root, '.mirai/config.toml'), `${readFileSync(join(root, '.mirai/config.toml'), 'utf8').replace(/\n*$/, '\n')}${qaLevelText('playwright', { workdir: serviceWorkdir([readFileSync(join(root, 'docker-compose.yml'), 'utf8')], 'playwright') })}`) });
     // A real env file the app would read, with a canary (git ignores it; the copy leaves it out).
     writeFileSync(join(h.root, 'backend/.env'), `APP_KEY=base64:${Buffer.from(canary).toString('base64')}\nDB_PASSWORD=${canary}\n`);
     console.log('      running qa-explore (the app\'s containers start first; a few minutes)');
@@ -230,8 +230,17 @@ async function p3() {
     const first = await tty(['setup', 'verify-app'], h, [], modelIo());
     check('P3: a map is drafted', first.code === EXIT.OK && existsSync(join(h.root, MAP)), first.err.slice(-400));
     check('P3: the inbox has no drift while the code matches', mapDrift(h.store).length === 0, JSON.stringify(mapDrift(h.store)));
+    // As you would: the map, the level and the skill committed; later a ticket's change renames a
+    // handle and is merged (a commit on main), so the next launch sees a clean work tree.
+    const commit = (msg) => {
+      h.git('add', '-A');
+      h.git('commit', '-qm', msg);
+      snapshot({ cwd: h.root, env: h.env });
+    };
+    commit('probe: the feature map, the qa-explore level and the skill (unit 49 P3)');
     const form = join(h.root, 'frontend/src/components/LoginForm.tsx');
     writeFileSync(form, readFileSync(form, 'utf8').replace('data-testid="login-form"', 'data-testid="signin-form"'));
+    commit('probe: a merged change renames a data-testid (unit 49 P3)');
     const box = await collectInbox({ cwd: h.root, env: h.env, redTeam: green });
     const fyi = box.fyi.find((f) => f.kind === 'feature-map');
     check('P3: the inbox shows the drift under FYI, with the refresh command', Boolean(fyi) && /mirai setup verify-app/.test(fyi.text) && /login-form/.test(fyi.text), JSON.stringify(box.fyi));
