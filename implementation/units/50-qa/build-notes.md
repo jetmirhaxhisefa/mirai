@@ -2,6 +2,21 @@
 
 ## Decided differently from the spec, and why
 
+0. **A named QA command runs the way a test level runs (`exec` by default), not always in a one-off
+   container** (after P4, 2026-11-30). Scope 3 wrote `run = "oneoff"`. A one-off container runs the
+   service's image entrypoint with the command as its arguments, and the sample app's
+   `docker/php/entrypoint.sh` (like many Laravel images) migrates, seeds and then `exec php-fpm`,
+   ignoring its arguments: `php artisan schedule:run` never ran, and the run waited out its time
+   limit (606 s). `php artisan test` works in that same service because the `unit` level is `exec`:
+   the service starts (entrypoint and all), then MIRAI runs the command inside it. So the config
+   check no longer demands `oneoff`, and setup proposes the run mode of the service's phpunit level
+   (`exec` unless that level is `oneoff`). What the spec promises holds: run by name, in the app's
+   service, from the frozen compose, the test env only, no egress, output redacted, text fixed (no
+   path, test, coverage, script or command of its own). Confirmed with one executor run on a clone of
+   the sample app: `exec`, 13 s, exit 0, `Running ['artisan' inspire] … DONE`. Laravel's
+   `schedule:run` prints which commands it ran, never their output, so P4's criterion now asks for
+   that line, not the quote.
+
 Every promise of the spec is built. Where its form changed, or the spec left something open that
 the code had to settle, it's listed here, the ones that change what you'd see first.
 

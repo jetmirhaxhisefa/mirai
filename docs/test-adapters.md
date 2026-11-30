@@ -74,13 +74,18 @@ back with secrets taken out.
 name = "qa-schedule-run"
 command = ["php", "artisan", "schedule:run"]
 service = "app"
-run = "oneoff"
 qa_command = true
 purpose = "runs the scheduled jobs that are due now"
 ```
 
-- It runs as written: in its service's one-off container (`run = "oneoff"` is required), from the
-  frozen compose, the test env only, no network out, exactly as a test level.
+- It runs as written, exactly as a test level: `exec` into the started service (the default), or
+  a `oneoff` container, from the frozen compose, the test env only, no network out. Use `oneoff`
+  only when the service's image runs the command it's given: an entrypoint that ends in its own
+  process (Laravel images that `exec php-fpm` after migrating) ignores it, and the run waits out its
+  time limit. Setup proposes the mode the service's test level uses.
+- Laravel's `schedule:run` prints which scheduled commands it ran (`Running ['artisan' inspire] …
+  DONE`), not their output: a scheduled job's effect is proved by that line, or by a command of
+  its own whose output shows it.
 - Its text can't be changed: `path`, `test`, `coverage` and `script` are refused by `run_tests` and
   again by the executor. No `script`, `adapter`, `coverage_paths` or `required_for` with it.
 - Only Ivy's template offers it. It's never part of a baseline, a build's checks or the gate's run.

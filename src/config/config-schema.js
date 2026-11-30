@@ -100,8 +100,9 @@ const level = {
     // Unit 49: the level takes a script as content (run_tests' `script`) instead of running its
     // command alone; its command is the interpreter that runs it (qa-explore: ["node"]).
     script: { type: 'boolean' },
-    // Unit 50: a named QA command: a fixed `command` you approved, run by name in its service's
-    // one-off container (`run = "oneoff"`), offered to the QA agent (Ivy) only, never part of a
+    // Unit 50: a named QA command: a fixed `command` you approved, run by name in its service the
+    // way a test level runs (`exec` into the started service by default, or `oneoff`), offered to
+    // the QA agent (Ivy) only, never part of a
     // baseline or a step's judging. Its text can't be changed by her: no path, test or script.
     qa_command: { type: 'boolean' },
     purpose: { type: 'string' },
@@ -513,7 +514,6 @@ export const CONFIG_SCHEMA = {
       // Unit 50: a QA command runs its fixed command once, in its own container, and nothing else.
       if (l?.qa_command === true) {
         if (typeof l.service !== 'string') report(`testing.levels[${i}].service`, `testing.levels[${i}] is a QA command: it names the service it runs in`, 'service = "app"', 'qa-command');
-        if (l.run !== 'oneoff') report(`testing.levels[${i}].run`, `testing.levels[${i}] is a QA command: it runs in a one-off container`, 'run = "oneoff"', 'qa-command');
         if (l.script === true || l.adapter !== undefined || l.coverage_paths !== undefined || l.required_for !== undefined) report(`testing.levels[${i}].qa_command`, `testing.levels[${i}] is a QA command: no script, adapter, coverage_paths or required_for with it`, 'a QA command is one fixed command, offered to the QA agent only', 'qa-command');
       }
     });

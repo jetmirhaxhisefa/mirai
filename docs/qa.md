@@ -103,13 +103,13 @@ A named QA command is a command you approved in the config, which Ivy runs by it
 name = "qa-schedule-run"
 command = ["php", "artisan", "schedule:run"]
 service = "app"
-run = "oneoff"
 qa_command = true
 timeout_minutes = 10
 purpose = "runs the scheduled jobs that are due now"
 ```
 
-It runs in its service's one-off container from the frozen compose, with the test env only and no
+It runs in its service the way a test level does (`exec` into the started service by default, or a
+`oneoff` container), from the frozen compose, with the test env only and no
 network out, its output redacted, exactly as a test level. It's never part of a baseline or a
 build's judging, and no other agent is offered it. Ivy can't change its text: a path, a test ID,
 coverage, a script or a command of her own is refused, by `run_tests` and again by the executor.

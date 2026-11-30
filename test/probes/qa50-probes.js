@@ -384,7 +384,7 @@ async function p2() {
 }
 
 const P3_ACS = [[1, 'Given the app\'s console, When `php artisan inspire` runs, Then it prints an inspiring quote.']];
-const INSPIRE = '\n# Unit 50 P3: added after QA asked for it.\n[[testing.levels]]\nname = "qa-inspire"\ncommand = ["php", "artisan", "inspire"]\nservice = "app"\nrun = "oneoff"\nqa_command = true\ntimeout_minutes = 10\npurpose = "prints an inspiring quote"\n';
+const INSPIRE = '\n# Unit 50 P3: added after QA asked for it.\n[[testing.levels]]\nname = "qa-inspire"\ncommand = ["php", "artisan", "inspire"]\nservice = "app"\nrun = "exec"\nqa_command = true\ntimeout_minutes = 10\npurpose = "prints an inspiring quote"\n';
 
 async function p3() {
   let h;
@@ -419,8 +419,8 @@ async function p3() {
   }
 }
 
-const P4_ACS = [[1, 'Given the scheduler, When it runs (php artisan schedule:run), Then the inspire command runs on its every-minute schedule and prints a quote; and the app still starts.']];
-const SCHEDULE = '\n# Unit 50 P4: the scheduler, run once by name.\n[[testing.levels]]\nname = "qa-schedule-run"\ncommand = ["php", "artisan", "schedule:run"]\nservice = "app"\nrun = "oneoff"\nqa_command = true\ntimeout_minutes = 10\npurpose = "runs the scheduled jobs that are due now"\n';
+const P4_ACS = [[1, 'Given the scheduler, When it runs (php artisan schedule:run), Then it runs the inspire command, due every minute (its output names it: Running [\'artisan\' inspire] … DONE); and the app still starts.']];
+const SCHEDULE = '\n# Unit 50 P4: the scheduler, run once by name.\n[[testing.levels]]\nname = "qa-schedule-run"\ncommand = ["php", "artisan", "schedule:run"]\nservice = "app"\nrun = "exec"\nqa_command = true\ntimeout_minutes = 10\npurpose = "runs the scheduled jobs that are due now"\n';
 
 async function p4() {
   let h;
@@ -445,7 +445,7 @@ async function p4() {
 const CLI = "#!/usr/bin/env node\n'use strict';\nconst at = process.argv.indexOf('--name');\nconst name = at > 0 ? process.argv[at + 1] : 'world';\nconsole.log(`Hello, ${name}!`);\n";
 const CLI_TEST = "'use strict';\nconst test = require('node:test');\nconst assert = require('node:assert');\nconst { execFileSync } = require('node:child_process');\ntest('greets', () => assert.match(execFileSync(process.execPath, [__dirname + '/../cli.js', '--name', 'Ada']).toString(), /Hello, Ada!/));\n";
 const CLI_COMPOSE = 'services:\n  cli:\n    image: mirai-sample/e2e:dev\n    working_dir: /w\n    volumes:\n      - ./:/w\n    command: ["sleep", "infinity"]\n';
-const CLI_CONFIG = 'schema_version = 1\n\n[git]\nintegration_branch = "main"\n\n[compose]\nfiles = ["compose.yml"]\nenv_file = ".env.test"\n\n[[testing.levels]]\nname = "unit"\ncommand = ["node", "--test", "test/"]\nservice = "cli"\nrun = "oneoff"\ntimeout_minutes = 5\n\n[[testing.levels]]\nname = "qa-greet"\ncommand = ["node", "/w/cli.js", "--name", "Ivy"]\nservice = "cli"\nrun = "oneoff"\nqa_command = true\ntimeout_minutes = 5\npurpose = "the CLI run with real arguments: --name Ivy"\n\n[qa]\napp = false\n';
+const CLI_CONFIG = 'schema_version = 1\n\n[git]\nintegration_branch = "main"\n\n[compose]\nfiles = ["compose.yml"]\nenv_file = ".env.test"\n\n[[testing.levels]]\nname = "unit"\ncommand = ["node", "--test", "test/"]\nservice = "cli"\nrun = "exec"\ntimeout_minutes = 5\n\n[[testing.levels]]\nname = "qa-greet"\ncommand = ["node", "/w/cli.js", "--name", "Ivy"]\nservice = "cli"\nrun = "exec"\nqa_command = true\ntimeout_minutes = 5\npurpose = "the CLI run with real arguments: --name Ivy"\n\n[qa]\napp = false\n';
 const P5_ACS = [[1, 'Given the CLI, When it runs with `--name Ivy`, Then it prints "Hello, Ivy!".']];
 
 async function p5() {

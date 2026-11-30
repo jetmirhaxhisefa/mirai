@@ -83,11 +83,14 @@ test('50 T6: MIRAI\'s executor (a fake docker): the command runs as written in i
   assert.equal(g.calls().length, 0, 'refused before Docker');
 });
 
-test('50 T6: the config: a QA command runs oneoff with a service, alone; [qa] app = false; setup proposes them from the stack and writes the ones you keep', () => {
+test('50 T6: the config: a QA command names its service and runs alone (exec or oneoff, as a test level); [qa] app = false; setup proposes them from the stack and writes the ones you keep', () => {
   const load = (extra) => checkConfig([{ kind: 'project', file: { ...parseToml(`schema_version = 1\n[git]\nintegration_branch = "main"\n${extra}`, { source: 'c', positions: true }), source: 'c' } }]).config;
   const lvl = (o) => `[[testing.levels]]\nname = "qa-x"\ncommand = ["php", "artisan", "x"]\n${o}qa_command = true\n`;
   assert.equal(load(lvl('service = "app"\nrun = "oneoff"\n')).testing.levels[0].qa_command, true);
-  assert.throws(() => load(lvl('service = "app"\n')), (e) => e.errors.some((x) => /run/.test(x.path)));
+  // P4 (2026-11-30): exec, the default, is allowed: an image whose entrypoint ignores its command
+  // never runs a oneoff container's.
+  assert.equal(load(lvl('service = "app"\n')).testing.levels[0].run, undefined);
+  assert.equal(load(lvl('service = "app"\nrun = "exec"\n')).testing.levels[0].run, 'exec');
   assert.throws(() => load(lvl('run = "oneoff"\n')), (e) => e.errors.some((x) => /service/.test(x.path)));
   assert.throws(() => load(lvl('service = "app"\nrun = "oneoff"\nscript = true\n')), (e) => e.errors.some((x) => /qa_command/.test(x.path)));
   assert.equal(load('[qa]\napp = false\n').qa.app, false);
@@ -102,13 +105,17 @@ test('50 T6: the config: a QA command runs oneoff with a service, alone; [qa] ap
   ] };
   const config = { testing: { levels: [{ name: 'unit', adapter: 'phpunit', service: 'app', command: ['php', 'artisan', 'test'] }] } };
   const list = proposeQaCommands({ reader, config });
+  // P4: the proposal runs the way the service's phpunit level does (exec by default; oneoff only
+  // when that level is oneoff).
+  assert.ok(list.every((p) => p.run === 'exec'));
+  assert.ok(proposeQaCommands({ reader, config: { testing: { levels: [{ ...config.testing.levels[0], run: 'oneoff' }] } } }).every((p) => p.run === 'oneoff'));
   assert.deepEqual(list.map((p) => [p.name, p.command.join(' '), p.service, p.needs ?? null]), [['qa-schedule-run', 'php artisan schedule:run', 'app', null], ['qa-teams-import', 'php artisan teams:import', 'app', ['file']], ['qa-reminders-send', 'php artisan reminders:send', 'app', null]]);
   assert.deepEqual(proposeQaCommands({ reader: { sources: () => [] }, config }), [], 'no Laravel, no proposal');
   const kept = keepQaCommands('schema_version = 1\n[git]\nintegration_branch = "main"\n', list, ['qa-schedule-run', 'qa-teams-import']);
   assert.deepEqual(kept.kept.map((p) => p.name), ['qa-schedule-run']);
   assert.match(kept.refused[0].why, /needs arguments \(file\)/);
   const written = load(kept.text.replace(/^schema_version = 1\n\[git\]\nintegration_branch = "main"\n/, ''));
-  assert.deepEqual(written.testing.levels.map((l) => [l.name, l.run, l.qa_command]), [['qa-schedule-run', 'oneoff', true]]);
+  assert.deepEqual(written.testing.levels.map((l) => [l.name, l.run, l.qa_command]), [['qa-schedule-run', 'exec', true]]);
   assert.match(noAppText('schema_version = 1\n'), /\[qa\]\napp = false\n$/);
   assert.equal(noAppText('[qa]\napp = true\n'), null, 'an existing [qa] table is yours to change');
 });

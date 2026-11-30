@@ -3,7 +3,9 @@ import { posix } from 'node:path';
 import { parseToml } from '../config/toml.js';
 
 // The named QA commands setup proposes (unit 50, Scope 3; Jet's Decision 2): a command you approve in
-// the config, run by name in the app's service, in a one-off container, from the frozen compose, the
+// the config, run by name in the app's service the way its phpunit level runs there (P4: an app image
+// whose entrypoint ignores its arguments, such as the sample app's `exec php-fpm`, never runs a
+// one-off container's command; `exec` into the started service does), from the frozen compose, the
 // test env only, no egress, its output redacted, exactly as a test level; offered to the QA agent
 // only. The proposals come from the stack: for Laravel, `schedule:run` and the project's own console
 // commands that take no required argument (a command that needs arguments is named, for you to add
@@ -39,7 +41,7 @@ export function proposeQaCommands({ reader, config }) {
     let name = `qa-${SLUG(p.artisan)}`;
     for (let i = 2; taken.has(name); i++) name = `qa-${SLUG(p.artisan)}-${i}`;
     taken.add(name);
-    out.push({ name, service: level.service, ...(level.workdir ? { workdir: level.workdir } : {}), command: ['php', 'artisan', p.artisan], purpose: p.purpose, ...(p.needs ? { needs: p.needs } : {}) });
+    out.push({ name, service: level.service, run: level.run ?? 'exec', ...(level.workdir ? { workdir: level.workdir } : {}), command: ['php', 'artisan', p.artisan], purpose: p.purpose, ...(p.needs ? { needs: p.needs } : {}) });
   };
   add({ artisan: 'schedule:run', purpose: 'runs the scheduled jobs that are due now (Laravel\'s scheduler, once)' });
   for (const root of roots) {
@@ -58,7 +60,7 @@ export function proposeQaCommands({ reader, config }) {
 // arguments isn't written as it is: you add it with the values you choose.
 export function qaCommandText(p) {
   const q = (s) => JSON.stringify(String(s));
-  return `\n# Unit 50: a named QA command, run by name by the QA agent only (never part of a baseline).\n[[testing.levels]]\nname = ${q(p.name)}\ncommand = [${p.command.map(q).join(', ')}]\nservice = ${q(p.service)}\n${p.workdir ? `workdir = ${q(p.workdir)}\n` : ''}run = "oneoff"\nqa_command = true\ntimeout_minutes = 10\npurpose = ${q(one(p.purpose, 200))}\n`;
+  return `\n# Unit 50: a named QA command, run by name by the QA agent only (never part of a baseline).\n[[testing.levels]]\nname = ${q(p.name)}\ncommand = [${p.command.map(q).join(', ')}]\nservice = ${q(p.service)}\n${p.workdir ? `workdir = ${q(p.workdir)}\n` : ''}run = ${q(p.run ?? 'exec')}\nqa_command = true\ntimeout_minutes = 10\npurpose = ${q(one(p.purpose, 200))}\n`;
 }
 
 // Your config with the proposals you keep appended, checked as TOML: { text, kept, refused }.
