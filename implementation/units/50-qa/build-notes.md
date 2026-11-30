@@ -130,8 +130,11 @@ Desktop must run and the sample app's images be built** (`mirai-sample/app:dev`,
 
 - **First, cheaply:** `--prep-only` on any probe runs everything before Ivy's launch with no model
   and no Docker (a stand-in token): the approvals, the plan's lint, the stand-in build and review.
-  It was written, not run (this build only dry-checked the argument parsing); it's the quickest
-  way to catch a plan the lint refuses before paying for a launch.
+  Run for all five after the probe prep fixes (2026-11-30): each reaches "the run's next step is
+  QA" with no FAIL (p1–p4 8/8, p5 6/6). The fixes were in the probe only: approving the map renders
+  the verify skill (unit 49, by design), so the probe commits `.mirai/mirai.lock` and
+  `.claude/skills/verify-mirai-sample/` as you would; the plan gained its Review triage log, the
+  test symbol in its Code map and a reasoned "Not applicable"; p5's `init` gets `branch: 'main'`.
 - **p1** (one Ivy run, a few minutes): SAMPLE-150's two criteria, true on main: the Tasks screen
   (screen, screenshot) and `GET /api/tasks` without a login (endpoint, the script's HTTP output).
 - **p2** (Ivy twice, Kai once, Rex once; 30–45 min): the stand-in build changes the heading to

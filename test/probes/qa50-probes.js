@@ -122,7 +122,7 @@ const ticketText = (acs, title = 'QA checks the Tasks screen and the API') => [
 ].join('\n');
 // The plan: MIRAI's example plan made this ticket's (its frozen block, its code map and test list on
 // the sample app's own files). The build is a stand-in, so the plan only has to be one you'd approve.
-const planText = (acs, file) => `---
+const planText = (acs, file, { testId = 'backend/tests/Feature/TaskApiTest.php::test_a_user_sees_only_their_own_tasks', symbol = 'TaskController::index', symbolFile = 'backend/app/Http/Controllers/TaskController.php', testName = 'a user sees only their own tasks' } = {}) => `---
 id: ${KEY}-plan
 type: plan
 template: plan@v2
@@ -159,6 +159,7 @@ round: 1
 | Path | Symbols | Change |
 |---|---|---|
 | \`${file}\` | \`App\` | change |
+| \`${symbolFile}\` | \`${symbol}\` | read |
 
 ## Tasks
 
@@ -168,7 +169,7 @@ round: 1
 
 | Test | Test ID | Symbol | AC | Level | Kind |
 |---|---|---|---|---|---|
-${acs.map(([n]) => `| a user sees only their own tasks | \`backend/tests/Feature/TaskApiTest.php::test_a_user_sees_only_their_own_tasks\` | \`TaskController::index\` | AC-${KEY}.${n} | unit | after: QA checks it on the running app |`).join('\n')}
+${acs.map(([n]) => `| ${testName} | \`${testId}\` | \`${symbol}\` | AC-${KEY}.${n} | unit | after: QA checks it on the running app |`).join('\n')}
 
 ## Declared changes
 
@@ -182,11 +183,13 @@ ${acs.map(([n]) => `| a user sees only their own tasks | \`backend/tests/Feature
 
 ## Design notes
 
-Not applicable: a probe's change.
+Not applicable — a probe's small change, with no design of its own.
 
 ## Implementation log
 
 ## Change log
+
+## Review triage log
 `;
 
 // A stand-in claude: each launch answers with the next of `results` (its structured output), after
@@ -286,9 +289,14 @@ async function prepare(h, { acs, file, build = 'printf "\\n// probe: unit 50\\n"
   const id = /^id: (\S+)$/m.exec(readFileSync(join(h.root, MAP), 'utf8'))?.[1] ?? '';
   const m = await tty(['approve', '--file', MAP], h, ['a', id]);
   check('prep: the feature map approved (probe key): Ivy\'s input gets the verify skill', m.code === EXIT.OK, m.err.slice(-400));
+  // Approving the map renders the verify skill again (unit 49): committed as you would, then the
+  // trust root is read again for main.
+  h.git('add', '-A');
+  h.git('commit', '-qm', 'probe: the feature map approved, the skill rendered (unit 50)');
+  snapshot(h.io);
   const stand = join(h.workdir, 'standin');
   const p = await runPlan({ cwd: h.root, env: h.env, ticket: KEY, launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: standInOptions(standIn(join(stand, 'plan'), [{ plan: planText(acs, file) }])) });
-  check('prep: the plan waits at its gate (its lint clean)', p.outcome === 'waiting', JSON.stringify(p.problems ?? p.why ?? '').slice(0, 600));
+  check('prep: the plan waits at its gate (its lint clean)', p.outcome === 'waiting', (p.problems ?? []).map((x) => `${x.code} line ${x.line}: ${x.reason}`).join('\n') || p.why);
   const a = await tty(['approve', KEY, '--plan'], h, ['a', KEY]);
   check('prep: the plan approved (probe key)', a.code === EXIT.OK, a.err.slice(-400));
   const trust = snapshot(h.io);
@@ -456,7 +464,7 @@ async function p5() {
     writeFileSync(join(root, 'README.md'), '# A small CLI\n\n`node cli.js --name <name>` greets you.\n');
     git('add', '-A');
     git('commit', '-qm', 'a small CLI (unit 50 P5)');
-    init({ cwd: root, env: base.env });
+    init({ cwd: root, env: base.env, branch: 'main' });
     writeFileSync(join(root, '.mirai', 'config.toml'), CLI_CONFIG);
     const key = createKeyPair(base.env);
     writePublicKeyFile(root, key.keyId, key.publicPem);
@@ -471,9 +479,9 @@ async function p5() {
     passVera(h, TICKET_FILE);
     check('P5 prep: SAMPLE-150 approved (probe key)', (await tty(['approve', KEY, '--file', TICKET_FILE], h, ['a', KEY])).code === EXIT.OK);
     const stand = join(h.workdir, 'standin');
-    const plan = planText(P5_ACS, 'cli.js').replace(/`backend\/tests\/Feature\/TaskApiTest\.php::test_a_user_sees_only_their_own_tasks`/g, '`test/cli.test.js`').replace(/`TaskController::index`/g, '`greet`').replace(/a user sees only their own tasks/g, 'greets');
+    const plan = planText(P5_ACS, 'cli.js', { testId: 'test/cli.test.js', symbol: 'name', symbolFile: 'cli.js', testName: 'greets' });
     const p = await runPlan({ cwd: h.root, env: h.env, ticket: KEY, launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: standInOptions(standIn(join(stand, 'plan'), [{ plan }])) });
-    check('P5 prep: the plan waits at its gate', p.outcome === 'waiting', JSON.stringify(p.problems ?? p.why ?? '').slice(0, 600));
+    check('P5 prep: the plan waits at its gate', p.outcome === 'waiting', (p.problems ?? []).map((x) => `${x.code} line ${x.line}: ${x.reason}`).join('\n') || p.why);
     check('P5 prep: the plan approved', (await tty(['approve', KEY, '--plan'], h, ['a', KEY])).code === EXIT.OK);
     writeBaseline(h.store, { schema_version: 1, sha: snapshot(h.io).baseSha, levels: { unit: PASSED } }, loadSigner(h.env, h.store));
     const done = { status: 'done', summary: 'Changed cli.js.', tests_run: ['unit: pass'], checks_run: [] };
