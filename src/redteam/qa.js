@@ -1,8 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { EMPTY_REGISTRY } from '../store/branches.js';
+import { atomicWrite } from '../store/files.js';
 import { repoState } from '../store/repo-state.js';
 import { dockerCall, dockerSetup } from '../tests/docker.js';
 import { runTest } from '../tests/run.js';
@@ -189,10 +191,19 @@ export async function qaRun({ ctx, env, level, mode, signal = null, deps = {} })
   let result;
   let error = null;
   let setup = deps.setup ?? null;
+  // The script goes the way Ivy's will (run_tests' `script`, not the red team's own path), which
+  // reads the branch registry for a ticket's images: a worker's store starts without one, so it gets
+  // an empty registry, as a fresh install has (main's checkout: no ticket, no images).
+  const store = workerStore(ctx);
+  const registry = join(store.dir, 'branches.json');
+  if (!existsSync(registry)) {
+    mkdirSync(store.dir, { recursive: true, mode: 0o700 });
+    atomicWrite(registry, EMPTY_REGISTRY);
+  }
   try {
     setup ??= dockerSetup(env, {});
     result = await oneAtATime(() => run({
-      cwd: ctx.project, env: { ...fixtures.environment, HOME: env.HOME }, name: level.name, trust: ctx.trust, by: 'agent', store: workerStore(ctx),
+      cwd: ctx.project, env: { ...fixtures.environment, HOME: env.HOME }, name: level.name, trust: ctx.trust, by: 'agent', store,
       script, maxParallel: deps.maxParallel ?? 2, waitMs: 30 * 60_000, ...(signal ? { signal } : {}), ...(deps.docker ? { docker: deps.docker } : {}),
     }));
   } catch (err) {
