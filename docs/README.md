@@ -35,6 +35,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 
 - [setup-detection.md](setup-detection.md): `mirai detect` and the draft config it writes.
 - [test-adapters.md](test-adapters.md): how MIRAI runs one test runner, and how to add one.
+- [verify-app.md](verify-app.md): `qa-explore`, the level that runs a throwaway script with screenshots, and the `verify-<app>` skill setup renders from the feature map.
 - [test-baseline.md](test-baseline.md): `mirai baseline` and the tests that already failed.
 
 ## Review, ship and merge

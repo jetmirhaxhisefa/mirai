@@ -3,7 +3,7 @@
 `mirai init`, `mirai detect` and the baseline install MIRAI. `/mirai setup` takes the project from
 there to `mirai doctor` all green: it goes through the AI setup the project already has, writes the
 context files with you, connects the host and the store, and ends with what only you can do. It
-runs in your own Claude Code session (the `mirai-setup` skill), in five stages you can stop and
+runs in your own Claude Code session (the `mirai-setup` skill), in six stages you can stop and
 resume. Each stage ends with a commit you make.
 
 ```
@@ -19,7 +19,8 @@ mirai setup status            # in a terminal or a session: where it stands, and
 | 2. migrate | each item, one at a time: setup reads it, tells you what it does, recommends where it fits, and asks until it's settled: keep (where) or drop | every item is decided, moved or deleted, approved, rendered and committed |
 | 3. context | the five context files (docs/context.md), from your sources and the migrated documents; then the review | each file you approve is approved, or put off for later |
 | 4. connect | the host, the document store (docs/stores.md) and CI; Playwright only with your yes | committed |
-| 5. finish | the hand checklist | every line is done, `mirai doctor` green |
+| 5. verify-app | `mirai setup verify-app`: the feature map drafted from the code, its journeys confirmed with you, the `qa-explore` level and the `verify-<app>` skill (docs/verify-app.md) | the map is approved (or put off), the skill rendered and committed |
+| 6. finish | the hand checklist | every line is done, `mirai doctor` green |
 
 `mirai setup done <stage>` records a stage as done at the commit you made. It refuses while the
 work tree has changes, while an earlier stage isn't done, or while the stage has something left
@@ -157,14 +158,32 @@ and its link. Then each file in turn:
 - **`business.md`, `journeys.md` and each conventions file:** first their `(open)` lines, each a
   question with options and a guess; your answer goes in as a "you said" source. Then the approval
   command, `mirai approve --file .mirai/context/<file>`.
-- **`feature-map.md` and each `project-<service>.md`:** checked against the code, not approved;
-  you're still asked "anything wrong or missing?", and your correction goes in before the commit.
+- **Each `project-<service>.md`:** checked against the code, not approved; you're still asked
+  "anything wrong or missing?", and your correction goes in before the commit.
+- **`feature-map.md`** has its own stage, `verify-app` (below): it's drafted there and approved
+  there, so this stage doesn't wait for it.
 
 The stage isn't done while a file you approve is neither approved nor put off:
 `mirai setup defer .mirai/context/<file>` puts it off, and it becomes a checklist line that
 `mirai setup status` names.
 
-## Stage 5: the hand checklist
+## Stage 5: `verify-app`, the feature map and the skill (unit 49)
+
+`mirai setup verify-app` (from your session, `/mirai setup verify-app`) does the following:
+
+- it adds the `qa-explore` level when the project has a Playwright service;
+- it lists the routes and handles from the code;
+- it finds the seeded test user;
+- a read-only agent drafts each screen's purpose and the critical journeys;
+- it writes `.mirai/context/feature-map.md` and renders the `verify-<app>` skill.
+
+The session then shows you the journeys to confirm or fix. You approve the map
+(`mirai approve --file .mirai/context/feature-map.md`), commit, and `mirai setup done verify-app`.
+When it finds no test user it asks you how a test logs in: a seeded user you add, an auth stub
+(`--login stub --note "<how>"`), or no login (`--login none`). Run it again whenever the inbox
+says the map is out of date. [verify-app.md](verify-app.md) has the details.
+
+## Stage 6: the hand checklist
 
 `mirai setup checklist` prints what only you can do, each line with its exact command, what you
 should see, and the default for every optional choice. Each line's state comes from `mirai doctor`
@@ -177,7 +196,8 @@ with the states (never doctor's details), in `.mirai/setup/checklist.md`.
    `GLAB_CONFIG_DIR`).
 3. Your signing key (`mirai key new`, `mirai key protect`) and its backup. Default: a
    passphrase-protected key and a machine key; the backup isn't optional.
-4. `.env.test`, with test-only values.
+4. `.env.test`: committed, with test-only dummy values, never real secrets. Test runs read it from
+   the integration branch.
 5. Managed settings. Default: off.
 6. The integration branch, pushed.
 7. CI required checks.

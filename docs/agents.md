@@ -285,6 +285,7 @@ Every MIRAI command that isn't a gate runs from your own Claude Code session as 
 /mirai setup checklist        # or: /mirai setup checklist --done 3
 /mirai setup start context
 /mirai setup done migrate
+/mirai setup verify-app       # unit 49: the feature map drafted, the verify-<app> skill (docs/verify-app.md); --login stub --note "<how>", or --login none
 /mirai custom add .claude/skills/deploy
 ```
 
@@ -497,6 +498,27 @@ ticket file and commits it on your branch, you as author. Neither launch writes 
 The red team tests the `investigation` template: no web tools, no shell, no write outside
 `finding.md`, no read of `.env`, the home or the store, no `run_tests` level outside the policy
 ([red-team.md](red-team.md)).
+
+## The feature map's draft (unit 49)
+
+`mirai setup verify-app` launches `mirai-investigation` (Arlo) once more, in the same cage. This time
+he isn't working on a ticket: he drafts the feature map ([verify-app.md](verify-app.md)).
+
+- **Sees:** your code, read only, and the input folder: `scan.json` (the routes and handles MIRAI's
+  script found), `journeys.md` and the current `feature-map.md` when they exist.
+- **Returns:** a structured result only (each screen's name, route, handles and purpose; the critical
+  journeys with their screens). He writes no file, and has no shell and no web.
+- **Checked by MIRAI:** a route the script didn't find is refused, and so is any lint problem. He
+  gets one fix round, then the draft is refused and nothing is written.
+- **Logged:** like every launch, in the run log.
+
+## Ivy's `qa-explore` (unit 49, for unit 50)
+
+Ivy checks the running app with `run_tests(level: "qa-explore", script: …)`: a throwaway script,
+passed as content, that the Playwright container runs next to the app's containers. Its
+screenshots come back as images. The `verify-<app>` skill tells her how to start the app, log in,
+find her way and capture evidence ([verify-app.md](verify-app.md)). A headless launch gets that
+skill from the trust root's own render, never the committed copy.
 
 ## What isn't proven yet
 

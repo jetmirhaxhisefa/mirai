@@ -108,6 +108,7 @@ A whole list (an array) is replaced, never merged.
 | `testing.levels[].repo` | project | none | Which `[[repos]]` entry the level belongs to; MIRAI checks the name exists, and nothing else reads it yet. |
 | `testing.levels[].adapter` | project | none | The test adapter that reads the level's report, runs one file or test, and measures coverage, such as `"phpunit"`. |
 | `testing.levels[].report_root` | project | none | The project folder the adapter's report paths start from, when that isn't the service's working folder, such as `"e2e/tests"`. |
+| `testing.levels[].script` | project | `false` | The level takes a script as content (`run_tests`' `script`) instead of running its command alone; its command is the interpreter, such as `["node"]` for `qa-explore` (docs/verify-app.md). |
 | `testing.levels[].command` | project | none | The command that runs the level inside its service, as a list of arguments; required. |
 | `testing.levels[].purpose` | project | none | What the level proves, in words; nothing reads it yet. |
 | `testing.levels[].required_for` | project | none | When the level is required, such as `"logic"` or `"critical-journeys"`; only the baseline reads it, counting `"critical-journeys"` as end-to-end. |

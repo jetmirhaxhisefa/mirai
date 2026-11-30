@@ -38,6 +38,31 @@ Then:
 The file in a test ID is its path in the project. MIRAI passes it to the runner as the service's
 own path for it, from the compose file's mounts.
 
+## Script levels: `script = true` (unit 49)
+
+A level with `script = true` has no test runner to adapt. It takes a script as content instead:
+`run_tests(level: "qa-explore", script: "…")`, a string of at most 64 KB. The level's command is
+the interpreter, and MIRAI runs it with the script (written into the output folder) and the
+output folder as its arguments:
+
+```toml
+[[testing.levels]]
+name = "qa-explore"
+command = ["node"]
+service = "playwright"
+run = "oneoff"
+script = true
+```
+
+- Only a script level takes `script`, and a script level only runs with one. Both are refused before
+  anything starts.
+- No `path`, `test` or `coverage` with a script, and no adapter: the outcome is the script's exit
+  code.
+- The script's `*.png` files in the output folder come back as images: at most 20, 5 MB each.
+
+`mirai setup verify-app` adds `qa-explore` for a project with a Playwright service.
+[verify-app.md](verify-app.md) describes the whole thing.
+
 ## Writing one
 
 Put it in `.mirai/custom/test-adapters/<name>.toml` and commit it on the integration branch.
