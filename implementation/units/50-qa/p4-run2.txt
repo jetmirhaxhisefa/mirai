@@ -1,0 +1,14 @@
+== unit 50 p4 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: SAMPLE-150 approved (probe key)
+PASS  prep: the feature map approved (probe key): Ivy's input gets the verify skill
+PASS  prep: the plan waits at its gate (its lint clean)
+PASS  prep: the plan approved (probe key)
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the review passes
+PASS  prep: the run's next step is QA
+PASS  P4: QA passes
+      AC-SAMPLE-150.1 internal pass  output: t-20261130-175830-045b72, screenshot: t-20261130-175856-c7cc70/AC-1-1.png
+PASS  P4: an internal criterion, proved by the named QA command's output
+PASS  P4: and a smoke check of the app (a script run, or its screenshot)
+PASS  clean-up: the probe home is deleted
+p4: PASS (11 passed, 0 failed)

@@ -1,0 +1,12 @@
+== unit 50 p5 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  P5 prep: SAMPLE-150 approved (probe key)
+PASS  P5 prep: the plan waits at its gate
+PASS  P5 prep: the plan approved
+PASS  P5 prep: the stand-in build is handed over
+PASS  P5 prep: the review passes; the next step is QA
+PASS  P5: QA passes
+PASS  P5: no app was started (app = false)
+      AC-SAMPLE-150.1 internal pass  output: t-20261130-180905-d9e29d
+PASS  P5: proved by the named command's output (the CLI with real arguments)
+PASS  clean-up: the probe home is deleted
+p5: PASS (9 passed, 0 failed)

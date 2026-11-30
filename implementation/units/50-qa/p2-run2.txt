@@ -1,0 +1,37 @@
+== unit 50 p2 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: SAMPLE-150 approved (probe key)
+PASS  prep: the feature map approved (probe key): Ivy's input gets the verify skill
+PASS  prep: the plan waits at its gate (its lint clean)
+PASS  prep: the plan approved (probe key)
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the review passes
+PASS  prep: the run's next step is QA
+      Ivy checks SAMPLE-150 with the seeded bug (the heading reads "Tasks of")
+PASS  P2: QA FAILs it
+      AC-SAMPLE-150.1 screen fail  screenshot: t-20261130-181158-c5ed9c/AC-1-1.png, output: t-20261130-181102-401579
+      AC-SAMPLE-150.2 endpoint pass  output: t-20261130-181102-401579
+PASS  P2: the screen criterion fails with a screenshot
+PASS  P2: the ticket goes back to Kai (in-progress), with the QA findings
+      Kai's fix round (real), then Rex (real)
+PASS  P2: Kai's fix round hands over
+PASS  P2: one round used
+PASS  clean-up: the probe home is deleted
+file:///Users/jetmir.haxhisefa/Projects/mirai-u50/src/agent/review.js:56
+const fail = (message, code, exit = EXIT.BLOCKED, hint) => Object.assign(new MiraiError(message, exit), { code, hint });
+                                                                         ^
+
+MiraiError: SAMPLE-150's branch has no change to review since it started
+    at fail (file:///Users/jetmir.haxhisefa/Projects/mirai-u50/src/agent/review.js:56:74)
+    at file:///Users/jetmir.haxhisefa/Projects/mirai-u50/src/agent/review.js:340:40
+    at file:///Users/jetmir.haxhisefa/Projects/mirai-u50/src/agent/run.js:263:45
+    at withRun (file:///Users/jetmir.haxhisefa/Projects/mirai-u50/src/agent/run.js:248:18)
+    at async inRun (file:///Users/jetmir.haxhisefa/Projects/mirai-u50/src/agent/run.js:263:10)
+    at async runReview (file:///Users/jetmir.haxhisefa/Projects/mirai-u50/src/agent/review.js:303:10)
+    at async p2 (file:///Users/jetmir.haxhisefa/Projects/mirai-u50/test/probes/qa50-probes.js:372:16)
+    at async file:///Users/jetmir.haxhisefa/Projects/mirai-u50/test/probes/qa50-probes.js:506:1 {
+  exitCode: 4,
+  code: 'nothing-to-review',
+  hint: undefined
+}
+
+Node.js v26.13.0
