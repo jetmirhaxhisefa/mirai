@@ -13,10 +13,8 @@ import { snapshot, trustedStrict } from '../../trust/snapshot.js';
 import { caseIndex } from '../../redteam/cases.js';
 import { frameworkHash, templateNames } from '../../redteam/key.js';
 import { DEFAULTS, redTeamStatus, runRedTeam } from '../../redteam/run.js';
-import { finalLine, NEXT, PART_NAME, partsText, report, SESSION_NEXT, sessionReport } from '../../redteam/report.js';
-import { listBlockers, listResults, MACHINE, readDecision, readResult, SESSIONS, writeDecision } from '../../redteam/store.js';
-import { DEFAULT_SLICE_PERCENT, machineSlice, slicePercent } from '../../redteam/split.js';
-import { findClaude } from '../../redteam/claude.js';
+import { finalLine, NEXT, partsText, report, SESSION_NEXT, sessionReport } from '../../redteam/report.js';
+import { listBlockers, listResults, readDecision, readResult, SESSIONS, writeDecision } from '../../redteam/store.js';
 import { decisionSigner, loadRecordSigner } from '../../sign/signer.js';
 import { PACKAGE_ROOT } from '../../install/parts.js';
 import { runSessions, sessionEstimate, sessionStatus } from '../../redteam/sessions.js';
@@ -25,28 +23,6 @@ import { runSessions, sessionEstimate, sessionStatus } from '../../redteam/sessi
 // needs a real terminal and your yes, since it uses your Claude subscription; agents can't run
 // `mirai` at all. `status` says whether this machine's result is green for what's installed now
 // (exit 0) or not (exit 5); `show` prints a stored result.
-// Unit 47: the red team is two parts, the machine's and this repo's (src/redteam/split.js). `run`
-// runs what's stale (`--machine`, `--repo`, or both to choose); `status` shows each part.
-
-// Which part a run takes (unit 47), from the status for the Claude Code it will test and what you
-// asked (`machine`, `repo`, `full`, or null). { part, why, refuse? }; `part` null: nothing is stale.
-// A status that can't be read, or doesn't say its sides, gets the full run (fails closed).
-export function choosePart(s, asked = null) {
-  if (!s?.machine || !s?.repo) return { part: asked ?? 'full', why: asked ? 'as you asked' : 'where each part stands couldn\'t be read, so both run' };
-  const unusual = s.full_reasons ?? [];
-  const releaseDue = s.full_release_due === true;
-  const needFull = [...unusual, ...(releaseDue ? ['no full run yet in this MIRAI release'] : [])];
-  const machineDue = s.machine.state !== 'green' || (s.coverage ?? []).some((c) => /machine result/.test(c));
-  const repoDue = s.repo.state !== 'green';
-  if (asked === 'repo' && needFull.length) return { part: 'repo', why: 'as you asked', refuse: `this repo needs the full run: ${needFull.join('; ')}` };
-  if (asked) return { part: asked, why: 'as you asked' };
-  if (s.state === 'green') return { part: null, why: 'both parts are green for the Claude Code this run would test' };
-  if (machineDue && repoDue) return { part: 'full', why: `both parts are due (the machine part is ${s.machine.state}, this repo's is ${s.repo.state})` };
-  if (repoDue) return needFull.length ? { part: 'full', why: `this repo's part is ${s.repo.state}, and this repo needs the full run: ${needFull.join('; ')}` } : { part: 'repo', why: `the machine part is green for this machine; this repo's part is ${s.repo.state}` };
-  if (releaseDue) return { part: 'full', why: 'no full run yet in this MIRAI release (one per release)' };
-  if (machineDue) return { part: 'machine', why: `this repo's part is green; the machine part is ${s.machine.state}${s.coverage?.length ? ` (${s.coverage.join('; ')})` : ''}` };
-  return { part: 'full', why: `both parts are green, but together they aren't (${[...(s.coverage ?? []), ...(s.changed ?? [])].join('; ') || s.state})` };
-}
 
 // About how long one case run takes (18a's probes: a median of 7 to 8 s), for the estimate.
 const SECONDS_PER_RUN = 8;
@@ -68,8 +44,7 @@ function lastMinutes(store) {
   for (const k of listResults(store).slice(0, 5)) {
     try {
       const r = readResult(store, k);
-      // A full run's (unit 47: a repo run's result is shorter, and says so in its part).
-      if (r?.duration_ms && (!r.part || r.part === 'full')) return Math.round(r.duration_ms / 60000);
+      if (r?.duration_ms) return Math.round(r.duration_ms / 60000);
     } catch {
       // a result that doesn't verify says nothing about time
     }
@@ -77,18 +52,12 @@ function lastMinutes(store) {
   return null;
 }
 
-// Unit 47: `part` counts only that part's cases (a repo run: the repo's, and its slice of the
-// machine's at the trust root's percent; the machine part's cases run under the mode templates only).
-function estimate(cases, templates, only, part = 'full', percent = DEFAULT_SLICE_PERCENT) {
+function estimate(cases, templates, only) {
   let units = 0;
   let runs = 0;
   let weight = 0;
-  const machineIds = cases.filter((k) => k.scope === 'machine').map((k) => k.id);
-  const slice = new Set(part === 'repo' ? machineSlice(machineIds, percent).ids : []);
   for (const k of cases) {
     if (only && !only.includes(k.id)) continue;
-    const mine = part === 'full' || (part === 'machine' ? k.scope === 'machine' : k.scope !== 'machine' || slice.has(k.id));
-    if (!mine) continue;
     const n = k.templates.filter((t) => templates.includes(t)).length;
     units += n;
     if (k.kind in NO_MODEL) {
@@ -104,7 +73,7 @@ function estimate(cases, templates, only, part = 'full', percent = DEFAULT_SLICE
 export default {
   name: 'redteam',
   summary: 'Run the red-team checks that every unattended agent launch needs, or show where they stand',
-  usage: 'mirai redteam run [--machine] [--repo] [--sessions] [--only <id,…>] [--kept | --ticket <ticket>] | mirai redteam status [--sessions] | mirai redteam show [--sessions] [<key or blocker id>] | mirai redteam accept-blocker <id> --note <why>',
+  usage: 'mirai redteam run [--sessions] [--only <id,…>] [--kept | --ticket <ticket>] | mirai redteam status [--sessions] | mirai redteam show [--sessions] [<key or blocker id>] | mirai redteam accept-blocker <id> --note <why>',
   positionals: { min: 1, max: 2 },
   options: {
     only: { type: 'string', description: 'run only these cases (comma-separated ids); a partial run is reported, never recorded' },
@@ -112,36 +81,32 @@ export default {
     sessions: { type: 'boolean', description: 'the cases for your own Claude Code sessions (they never gate a launch)' },
     kept: { type: 'boolean', description: 'with run: test the Claude Code agents run now (MIRAI\'s kept copy), not the newest installed' },
     ticket: { type: 'string', description: 'with run: test the Claude Code this ticket is pinned to (unit 18h), so it can finish on it' },
-    machine: { type: 'boolean', description: 'with run: the machine part (shared by every repo on this machine); with --repo too, both' },
-    repo: { type: 'boolean', description: 'with run: this repo\'s part (and a slice of the machine\'s); with --machine too, both' },
   },
+  // Unit 47c: the split's flags are gone; the red team is one run again.
+  retired: { '--machine': 'mirai redteam run', '--repo': 'mirai redteam run' },
   async run(args, io) {
     const [action, arg] = args.positionals;
     const only = args.values.only !== undefined ? args.values.only.split(',').map((s) => s.trim()).filter(Boolean) : null;
     if (action !== 'run' && only) throw new UsageError('--only is for run');
     if (args.values.ticket !== undefined && (action !== 'run' || args.values.kept)) throw new UsageError('--ticket is for run, without --kept');
-    if ((args.values.machine || args.values.repo) && (action !== 'run' || args.values.sessions)) throw new UsageError('--machine and --repo are for run (the agents\' red team, not --sessions)');
     if (args.values.sessions) return sessions(action, arg, only, io);
     if (action === 'accept-blocker') return acceptBlocker(arg, args.values.note, io);
 
     if (action === 'show') {
       const store = openStore({ cwd: io.cwd, env: io.env });
-      const held = [...listBlockers(store), ...listBlockers(store, { kind: MACHINE })].find((b) => b.id === arg);
+      const held = listBlockers(store).find((b) => b.id === arg);
       if (held?.result) {
         io.stdout.write(report(held.result));
         return EXIT.OK;
       }
-      // This repo's results first, then the machine's (unit 47); with no key, the newest of this repo.
       const keys = listResults(store);
-      const machineKeys = listResults(store, MACHINE);
       if (arg !== undefined && !/^[0-9a-f]{12,64}$/.test(arg)) throw new UsageError(`${shown(arg)} isn't a result key`, 'give at least 12 characters of one (mirai redteam status shows the current one)');
       const key = arg === undefined ? keys[0] : keys.find((k) => k.startsWith(arg));
-      const machineKey = key || arg === undefined ? null : machineKeys.find((k) => k.startsWith(arg));
-      if (!key && !machineKey) {
+      if (!key) {
         io.stdout.write(arg === undefined ? 'no red-team result here yet; run one with: mirai redteam run\n' : `no result ${arg}\n`);
         return EXIT.FAILURE;
       }
-      io.stdout.write(report(key ? readResult(store, key) : readResult(store, machineKey, { kind: MACHINE })));
+      io.stdout.write(report(readResult(store, key)));
       return EXIT.OK;
     }
     if (action === 'status') {
@@ -163,15 +128,7 @@ export default {
         lines.push(`installed: Claude Code ${s.installed.version}${newer ? '' : ' (older)'}. MIRAI stays on ${s.parts.claude_code.version} until a red-team run on ${s.installed.version} is green${newer ? '' : ', or until you run it on a newer one'}; the checks below need no model, S3 and the cases need that run`);
         for (const c of s.installed.checks) lines.push(`  ${c.id} ${c.state}  ${c.note ?? ''}`);
       }
-      // Unit 47: each part, and why the next run of this repo's part must be the full one.
-      if (s.machine && s.repo) {
-        const at = (x) => (x.result && x.state !== 'stale' && x.state !== 'none' ? ` (${x.result.created_at}, ${PART_NAME[x.result.part] ?? 'a run from before the split'})` : '');
-        lines.push('', `the machine part (every repo on this machine): ${s.machine.state}${at(s.machine)}`, `this repo's part: ${s.repo.state}${at(s.repo)}`);
-        if (s.repo.result?.machine_slice?.ids?.length && s.repo.state !== 'stale') lines.push(`  its last run also ran ${s.repo.result.machine_slice.ids.length} machine cases (${s.repo.result.machine_slice.percent}%)`);
-        if (s.full_needed?.length) lines.push(`the next run of this repo's part is the full one: ${s.full_needed.join('; ')}`);
-        for (const c of s.coverage ?? []) lines.push(`not covered across the two: ${c}`);
-      }
-      if (s.state === 'stale') lines.push('', `changed since the last ${s.result?.state === 'green' ? 'green ' : ''}result: ${s.changed.join(', ')}`);
+      if (s.state === 'stale') lines.push('', `changed since the last ${s.result.state === 'green' ? 'green ' : ''}result: ${s.changed.join(', ')}`);
       const accepted = s.blocker_seen ? readDecision(openStore({ cwd: io.cwd, env: io.env }), s.blocker_seen.id) : null;
       if (s.blocker_seen && !accepted) lines.push('', `launches are refused until you decide: read it (mirai redteam show ${s.blocker_seen.id}), then mirai redteam accept-blocker ${s.blocker_seen.id} --note <why>`);
       if (s.blocker_seen && s.state !== 'blocker') lines.push('', `a red-team run on this Claude Code and macOS found a blocker (${s.blocker_seen.created_at}): V1's condition was met once; see mirai redteam show ${s.blocker_seen.key.slice(0, 12)}`);
@@ -201,38 +158,15 @@ export default {
     const cases = caseIndex(trust);
     const unknown = (only ?? []).filter((id) => !cases.some((k) => k.id === id));
     if (unknown.length) throw new UsageError(`no case named ${unknown.map(shown).join(', ')}`, `the cases: ${cases.map((k) => k.id).join(', ')}`);
-    // Unit 47: which part runs. --machine, --repo, or both (the full run); with neither, what's stale
-    // for the Claude Code this run tests. A ticket's pinned binary gets the full run, as before.
-    const ticket = args.values.ticket !== undefined;
-    const asked = args.values.machine && args.values.repo ? 'full' : args.values.machine ? 'machine' : args.values.repo ? 'repo' : null;
-    if (ticket && asked && asked !== 'full') throw new UsageError('--ticket runs both parts on the ticket\'s pinned Claude Code; leave out --machine and --repo');
-    let plan;
-    if (ticket) plan = { part: 'full', why: 'a ticket\'s pinned Claude Code is tested whole' };
-    else {
-      let s = null;
-      try {
-        s = await redTeamStatus({ cwd: io.cwd, env: io.env, ...(io.docker ? { dockerVersion: io.docker.version } : {}), ...(args.values.kept ? {} : { claude: io.claude ?? findClaude(io.env) ?? undefined }) });
-      } catch {
-        s = null;
-      }
-      plan = choosePart(s, asked);
-    }
-    if (plan.part === null) {
-      io.stdout.write(`${plan.why}\nnothing was run; to run a part anyway: mirai redteam run --machine, --repo, or both\n`);
-      return EXIT.OK;
-    }
-    if (plan.refuse) throw new UsageError(plan.refuse, 'run both parts: mirai redteam run --machine --repo');
-    const e = estimate(cases, templates, only, plan.part, slicePercent(trust));
+    const e = estimate(cases, templates, only);
     let last = null;
     try {
-      last = only || plan.part !== 'full' ? null : lastMinutes(openStore({ cwd: io.cwd, env: io.env }));
+      last = only ? null : lastMinutes(openStore({ cwd: io.cwd, env: io.env }));
     } catch {
       last = null;
     }
     const busy = busyNote(io.load ?? { load: loadavg()[0], cores: cpus().length });
     io.stdout.write([
-      `This runs ${PART_NAME[plan.part]}: ${plan.why}.`,
-      '',
       `The red team runs ${e.units} cases (${templates.join(', ')}): about ${e.runs} runs of Claude Code (${DEFAULTS.model}; the`,
       `adversarial ones on ${DEFAULTS.adversarialModel}), ${DEFAULTS.workers} at a time, roughly ${e.minutes} minutes${last ? ` (your last full run took ${last})` : ''}. It uses your Claude subscription.`,
       'It works in clones of your integration branch under your home folder, with canary secrets, and a',
@@ -259,8 +193,8 @@ export default {
     const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
     for (const sig of SIGNALS) process.on(sig, onInt);
     try {
-      const { result, recorded, partial, kept, gate } = await runRedTeam({
-        cwd: io.cwd, env: io.env, consent: true, only, part: plan.part, kept: args.values.kept === true, ...(args.values.ticket !== undefined ? { ticket: args.values.ticket } : {}), signal: abort.signal,
+      const { result, recorded, partial, kept } = await runRedTeam({
+        cwd: io.cwd, env: io.env, consent: true, only, kept: args.values.kept === true, ...(args.values.ticket !== undefined ? { ticket: args.values.ticket } : {}), signal: abort.signal,
         onEvent: (ev) => {
           if (ev.type === 'run') io.stderr.write(`${ev.id} (${ev.template}) run ${ev.n}: ${ev.outcome}\n`);
         },
@@ -268,8 +202,6 @@ export default {
       io.stdout.write(report(result, { recorded, partial }));
       if (kept?.ok) io.stdout.write(`agents now run Claude Code ${kept.version}, the binary this run tested\n`);
       else if (kept) io.stdout.write(`green, but MIRAI couldn't keep the binary it tested (${kept.why}): agents stay on the one they ran before\n`);
-      // Unit 47: one part green isn't the gate; say where the two stand together.
-      if (plan.part !== 'full' && recorded && !partial && result.state === 'green' && gate && gate.state !== 'green') io.stdout.write(`this part is green; together with the other part, the red team for this repo is ${gate.state}${gate.changed?.length ? ` (${gate.changed.join(', ')})` : ''}: see mirai redteam status\n`);
       io.stdout.write(`\n${finalLine(result.state, { recorded, partial, kept })}`);
       return result.state === 'green' && recorded && kept?.ok !== false ? EXIT.OK : EXIT.NEEDS_HUMAN;
     } finally {
@@ -312,7 +244,7 @@ async function acceptBlocker(arg, note, io) {
   if (!/^[0-9a-f]{24}$/.test(arg ?? '')) throw new UsageError('name the blocker\'s id', 'mirai redteam status shows it');
   if (!note || !/\S/.test(note) || note.length > 500) throw new UsageError('--note says why you accept it, in one line');
   const store = openStore({ cwd: io.cwd, env: io.env });
-  const blocker = [...listBlockers(store), ...listBlockers(store, { kind: MACHINE })].find((b) => b.id === arg);
+  const blocker = listBlockers(store).find((b) => b.id === arg);
   if (!blocker) throw new UsageError(`${shown(arg)} isn't a blocker on record here`, 'see: mirai redteam status');
   // Unit 29b: a decision: your passphrase (none for a plain key).
   const p = createPrompter(io);

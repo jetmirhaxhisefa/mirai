@@ -133,18 +133,15 @@ export function pinnedIn(storeDir) {
 }
 
 // Every store under MIRAI's home: the binaries pinned anywhere (pruneTested keeps their copies).
-export const pinnedEverywhere = (env) => pinnedUnder(miraiHome(env));
-
-// The same, from MIRAI's home folder itself (unit 47: the machine results there keep a pinned green).
-export function pinnedUnder(home) {
+export function pinnedEverywhere(env) {
   const out = new Set();
   let repos = [];
   try {
-    repos = readdirSync(home, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    repos = readdirSync(miraiHome(env), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
   } catch {
     return out;
   }
-  for (const r of repos) for (const s of pinnedIn(join(home, r, 'store'))) out.add(s);
+  for (const r of repos) for (const s of pinnedIn(join(miraiHome(env), r, 'store'))) out.add(s);
   return out;
 }
 

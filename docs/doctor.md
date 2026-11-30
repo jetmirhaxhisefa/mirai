@@ -19,7 +19,7 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Login | yes | no login token; with `--night`, its renewal (day 330) is due before the night ends (`doctor.night_hours`) | the token is 330 days old or more (it lasts a year); `ANTHROPIC_API_KEY` is set in your shell |
 | Claude login | yes | `claude auth status`, run through the kept Claude Code with the token agents get, says it isn't logged in | — |
 | Strict bundle | yes | a strict template doesn't match its hash | no trust root for the integration branch's commit yet |
-| Red team | yes | none, stale or red for the Claude Code agents run | a newer Claude Code is installed, not tested yet |
+| Red team | yes | none, stale or red for the Claude Code agents run (a stale one names what changed; a result from unit 47's split is stale until a full run, [red-team.md](red-team.md)) | a newer Claude Code is installed, not tested yet. Its one note, never a reason: an old machine result from unit 47 is left in MIRAI's home, no longer used (unit 47c) |
 | Trust root | yes | MIRAI's files here don't match `mirai.lock`, or the trust root changed | no trust root for the integration branch's commit yet |
 | Branch registry | no | it can't be read, or disagrees with the journal and the signed branch records | — |
 | Merge gate | yes | — | always, until CI (unit 54): "local-only", your merge is the gate |

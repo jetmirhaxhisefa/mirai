@@ -356,6 +356,8 @@ socket check, which only connects.
    MIRAI's home, shared by every repo on this machine whose bundles it tested, and a repo result in
    the store, keyed with the machine result's key, with five safeguards (unit 47's spec, Scope 5;
    `docs/red-team.md`). The `[y/N]` rule (6) and the strict static diffs (5) are unchanged.
+   **Update (unit 47c, Jet 2026-11-29, 47's K-1 "B"):** the split is taken out: one result per
+   repo again, as above (D-30; unit 47c's spec).
 8. **The probe cost:** about 300 short Haiku runs, as listed under "Probes". I'll ask before each
    batch (R2, R3, the suite, the run after review).
 

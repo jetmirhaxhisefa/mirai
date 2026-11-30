@@ -467,3 +467,15 @@ test('28: the run\'s limits: run.on_limit and run.max_wait_minutes in the projec
   assert.deepEqual(err.errors.map((e) => e.path), ['run.on_limit', 'run.max_wait_minutes']);
   assert.match(reasons(problems({ global: 'schema_version = 1\n[usage]\nstale_hours = 0\n' }))[0], /stale_hours/);
 });
+
+// Unit 47c: the red-team split is gone, and with it [redteam] machine_slice: refused like any
+// table MIRAI doesn't know (in the project file, the layer check answers first).
+test('47c T2: [redteam] machine_slice is refused like any unknown table', () => {
+  const err = problems({ project: `${MINIMAL}[redteam]\nmachine_slice = 10\n` });
+  const other = problems({ project: `${MINIMAL}[nosuch]\nmachine_slice = 10\n` });
+  assert.ok(err.errors.length >= 1);
+  assert.deepEqual(err.errors.map((e) => e.code), other.errors.map((e) => e.code));
+  assert.deepEqual(reasons(err), reasons(other).map((x) => x.replace('nosuch', 'redteam')));
+  // In your global file, it's an unknown key.
+  assert.match(reasons(problems({ global: 'schema_version = 1\n[redteam]\nmachine_slice = 10\n' })).join('\n'), /redteam/);
+});

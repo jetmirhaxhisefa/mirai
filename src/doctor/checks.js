@@ -10,6 +10,7 @@ import { agentTemplate, canonicalSha256, MODES } from '../launch/strict.js';
 import { usageCaps, usageCheck } from '../loop/ledger.js';
 import { claudeConfigDir, otherConfigs, status as sessionStatus } from '../mcp/session.js';
 import { redTeamStatus } from '../redteam/run.js';
+import { oldMachineResults } from '../redteam/store.js';
 import { readTested } from '../redteam/tested.js';
 import { gapNote } from '../redteam/move.js';
 import { hostFor, TOOLS_FILE } from '../ship/host.js';
@@ -47,6 +48,8 @@ import { claudeAuthStatus, composeServices, dockerDiskInfo, doctorSettings, gb, 
 // never skipped: an item that can't be checked says so.
 
 export const STATES = Object.freeze(['ok', 'yellow', 'red']);
+// Unit 47c: the one note about unit 47's machine results under MIRAI's home.
+export const OLD_MACHINE_NOTE = 'an old machine result from unit 47 is no longer used (MIRAI leaves it in its home, redteam/machine/; you may delete it)';
 
 // Unit 47 (Jet's decisions 1 and 2): one set of checks, two uses. Each check is marked "blocks a
 // night" (`night: true`) or a note. The night checks are the safety ones (the strict bundle, the red
@@ -272,7 +275,7 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     return ok(`the strict templates for ${MODES.join(' and ')} match their hashes`);
   });
   let redTeamNow = null;
-  await check('redteam', 'Red team', async () => {
+  const redTeamItem = async () => {
     // Unit 47's P5 (2026-11-29): the trust root doctor already opened (taking it again cost about a
     // second of the 2-second check), and the newer Claude Code on your PATH only in the full report
     // (a note, never a night's reason).
@@ -283,6 +286,13 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     const version = s.parts?.claude_code?.version;
     if (s.installed?.version && version && s.installed.version !== version) return yellow(`green for ${version}; Claude Code ${s.installed.version} is installed and not tested yet`, `agents stay on ${version} until a red-team run on ${s.installed.version} is green: mirai redteam status`);
     return ok(`green${s.result?.created_at ? ` (${s.result.created_at.slice(0, 10)})` : ''} for Claude Code ${version ?? 'the agents run'}`);
+  };
+  await check('redteam', 'Red team', async () => {
+    // Unit 47c: the machine results unit 47's split left in MIRAI's home are no longer read; doctor
+    // says so once, as a note on this item, whatever its state (never its reason).
+    const note = oldMachineResults(store) ? `; note: ${OLD_MACHINE_NOTE}` : '';
+    const r = await redTeamItem();
+    return note ? { ...r, detail: `${r.detail}${note}` } : r;
   });
   await check('trust', 'Trust root', () => {
     if (trustError) throw trustError;
