@@ -26,6 +26,7 @@ import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { runTest } from '../tests/run.js';
 import { changeOf, classify, ignoredFingerprint, protectionRules } from '../trust/protected.js';
+import { e2eLevelOf, e2ePathsOf, isE2ePath } from '../config/e2e.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { branchName, prepareBranch, ticketSlug } from './branch.js';
 import { checkLine } from './progress.js';
@@ -236,7 +237,11 @@ export function observe({ store, base, rules, ignoredBefore }) {
 // branch started from, whose baseline judges the test run.
 // Unit 23: `stage` 'red' runs the red check (`rows`) in place of the test run; else `red`, the
 // confirmed red's { commit, files }, locks those tests. The floor guard runs either way.
-async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, seen = null, stage = null, rows = [], red = null }) {
+// Unit 51 (J-1, built on the spec's recommendation A, waiting for Jet): `ticketE2e`, the ticket's
+// `e2e: true`. On such a ticket the journey changes on purpose, so failures in the E2E level alone
+// don't stop the handover: they're recorded (`e2e_red`) and Ivy's E2E step takes them (it updates the
+// test, or FAILs the app back). Every other level must still be green. See e2eOnlyRed.
+async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, seen = null, stage = null, rows = [], red = null, ticketE2e = false }) {
   const declared = declaredChanges(plan);
   // Unit 30c (F25): a CRLF file the agent wrote back as LF gets its CRLF again, before anything is
   // looked at, so the checks, the commit and the MR see only the real change.
@@ -290,7 +295,10 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
   if (stops.length) return { ...base, outcome: 'needs-you', why: stops.join('; ') };
   const markers = markersOf(config, safeAdapters(trust));
   const testChanges = declared.filter((d) => d.kind === 'test-change').map((d) => d.item);
-  const guard = (testFiles) => floorGuard({ root: store.checkout, env: store.gitEnv, base: branchBase, red, testFiles, declared: testChanges, markers });
+  // Unit 51: E2E files are Ivy's (the rule `e2e`): the developer can't change them, so the floor guard,
+  // which holds his tests to their floor, leaves them out (her updates may change a journey's test).
+  const e2eFiles = e2ePathsOf(config);
+  const guard = (testFiles) => floorGuard({ root: store.checkout, env: store.gitEnv, base: branchBase, red, testFiles: testFiles.filter((f) => !isE2ePath(e2eFiles, f)), declared: testChanges, markers });
   if (stage === 'red') {
     let baseline = null;
     try {
@@ -321,9 +329,20 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
   if (floor.length) return { ...base, tests: t, floor, outcome: 'needs-you', why: floor.map((f) => `${f.path}: ${f.why}`).join('; ') };
   // Past every safety check: what's left is the test run's word (unit 22 commits from here on).
   base.safe = true;
+  const e2eRed = ticketE2e ? e2eOnlyRed(t, e2eLevelOf(config)?.name ?? null) : null;
+  if (e2eRed) return { ...base, tests: t, outcome: 'handed-over', e2e_red: e2eRed };
   if (t.verdict === 'fail') return { ...base, tests: t, outcome: 'checks-failed', why: t.runs.filter((x) => x.verdict === 'fail').map((x) => `${x.name}: ${x.why}`).join('; ') };
   if (t.verdict === 'unknown') return { ...base, tests: t, outcome: 'needs-you', why: [t.why, ...t.runs.filter((x) => x.verdict === 'unknown').map((x) => `${x.name}: ${x.why}`)].filter(Boolean).join('; ') };
   return { ...base, tests: t, outcome: 'handed-over' };
+}
+
+// Unit 51 (J-1, recommendation A, isolated here so another answer is a small change): MIRAI's run is
+// red only in the E2E level, every other level and check green. { level, fresh, why } or null.
+export function e2eOnlyRed(t, level) {
+  if (!level || t?.verdict !== 'fail') return null;
+  const failing = t.runs.filter((x) => x.verdict === 'fail');
+  if (!failing.length || failing.some((x) => x.name !== level) || t.runs.some((x) => x.verdict === 'unknown')) return null;
+  return { level, fresh: (failing[0].fresh ?? []).slice(0, 50), why: failing[0].why ?? null };
 }
 
 // Whether MIRAI can judge a step against `base` (unit 21e): the project has test levels or checks,
@@ -514,7 +533,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         const record = (extra) => keepBuild(store, ticket, { branch, head: commitOf(store.checkout, 'HEAD', store.gitEnv), base: branchBase, step_base: base, creation_sha: prep.creationSha, launch: r.launchId, plan_sha256: planHash, at: now().toISOString(), ignored_before: ignoredBefore, tdd: { rows: rowCounts(testRows(plan)), red }, red, ...extra });
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         try {
-          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red });
+          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true });
           return { r, after };
         } finally {
           checking.stop();
@@ -571,7 +590,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
 // After a build's or a fix round's launch (units 21b, 21c, 22): the handover, MIRAI's checks, its
 // commit when the safety checks pass, the run log's checks line, the record, and the ticket's state.
 // Returns the result's fields: { outcome, why, handover, commit, protectedPaths, dependencies, tests }.
-export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null }) {
+export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false }) {
   if (r.outcome !== 'ok') {
     record({ outcome: r.outcome, why: r.why });
     return { outcome: r.outcome, why: r.why };
@@ -588,7 +607,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
   }
   let checked;
   try {
-    checked = await checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck, stage, rows, red });
+    checked = await checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck, stage, rows, red, ticketE2e });
     // Past the safety checks, whatever the tests said: MIRAI commits what Kai produced, so the
     // next step starts from a clean tree (unit 22, open point 3). A safety stop never is.
     if (checked.safe) {
@@ -617,7 +636,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     throw err;
   }
   if (checked.tests) writeChecks(store, runId, ticket, { fm, t: checked.tests, red });
-  record({ outcome: checked.outcome, why: checked.why ?? null, handover, commit: checked.commit ?? null, checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}) });
+  record({ outcome: checked.outcome, why: checked.why ?? null, handover, commit: checked.commit ?? null, checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
   return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined };
 }
@@ -647,7 +666,7 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticket, keys, pla
   const seen = observe({ store, base: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null });
   if (seen.fingerprint !== last.fingerprint) throw fail(`the tree changed since ${ticket}'s build; only ${fullName(AGENT)}'s work is checked again`, 'tree-changed', EXIT.BLOCKED, 'put it back as the build left it, or start the ticket again');
   // A recheck runs no launch and no run state, so no heartbeat is shown for it: its checks print only.
-  const checked = await checkAfter({ onCheck: watch.onCheck ?? null, cwd, env, store, trust, config, registry, keys, plan, branchBase: last.base, stepBase: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null, tests, testRun, signal: watch.signal ?? null, seen });
+  const checked = await checkAfter({ onCheck: watch.onCheck ?? null, cwd, env, store, trust, config, registry, keys, plan, branchBase: last.base, stepBase: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null, tests, testRun, signal: watch.signal ?? null, seen, ticketE2e: fm.e2e === true });
   // A tree that wasn't committed (stopped before the safety checks passed, under older rules) and
   // passes them now is committed here, so the next step starts from a clean tree.
   let commit = last.commit ?? null;
@@ -665,7 +684,7 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticket, keys, pla
   // The recheck's own results in the run log (unit 21e, from 21d's checkpoint: a report showed the
   // first run's).
   if (checked.tests && runId) writeChecks(store, runId, ticket, { fm, t: checked.tests });
-  keepBuild(store, ticket, { ...last, rechecked_at: now().toISOString(), outcome: checked.outcome, why: checked.why ?? null, commit, fingerprint, head: commitOf(store.checkout, 'HEAD', store.gitEnv), protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests });
+  keepBuild(store, ticket, { ...last, rechecked_at: now().toISOString(), outcome: checked.outcome, why: checked.why ?? null, commit, fingerprint, head: commitOf(store.checkout, 'HEAD', store.gitEnv), protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
   return { ticket, branch, outcome: checked.outcome, why: checked.why ?? null, handover: last.handover ?? null, commit, launch: null, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, warn: null, tookOver, rechecked: true };
 }

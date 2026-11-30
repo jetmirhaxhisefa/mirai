@@ -397,6 +397,41 @@ export const EVENT_TYPES = Object.freeze({
       if (e.launches > 0 && e.launch === undefined) report('launch', 'a QA run with a launch names it');
     },
   },
+  // Unit 51 (the spec's "What's logged"): one E2E authoring run of Ivy's, for the evaluation:
+  // the ticket's type, the run's number on the ticket (`round`) and how many came before it at
+  // earlier code (`rerun`), MIRAI's reading of her result (`result`: written, app-fail,
+  // missing-selector, blocked; `no-e2e-level`, `app-down` and `bad-result` when MIRAI stopped it),
+  // the journeys, files and tests it named, why it ran (`why`: new, checks-e2e-failed (J-1),
+  // review-findings, after-fix), how many of Rex's findings it was sent (`findings_in`) and how many
+  // journeys it proposed, the launch, and for a park its reason.
+  e2e_run: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket,
+      run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' },
+      round: { type: 'integer', min: 1 },
+      rerun: { type: 'integer', min: 0 },
+      ticket_type: { type: 'string', pattern: /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/, patternHint: 'a ticket type' },
+      result: { type: 'enum', values: ['written', 'app-fail', 'missing-selector', 'blocked', 'no-e2e-level', 'app-down', 'bad-result', 'scope'] },
+      journeys: { type: 'array', items: { type: 'string', pattern: /^J-[0-9]{1,4}$/, patternHint: 'a journey id' } },
+      files: { type: 'array', items: { type: 'string', pattern: /^[^\n\r\0]{1,300}$/, patternHint: 'a path' } },
+      tests: { type: 'integer', min: 0 },
+      why: { type: 'enum', values: ['new', 'checks-e2e-failed', 'review-findings', 'after-fix'] },
+      findings_in: { type: 'integer', min: 0 },
+      journey_proposals: { type: 'integer', min: 0 },
+      launch: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' },
+      launches: { type: 'integer', min: 0 },
+      launch_ids: { type: 'array', items: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' } },
+      reason: f.park_reason,
+      note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+    },
+    required: ['ticket', 'round', 'rerun', 'result', 'why', 'launches'],
+    check(e, report) {
+      if (['blocked', 'no-e2e-level', 'app-down', 'bad-result', 'scope'].includes(e.result) && e.reason === undefined) report('reason', 'an E2E run that parked names its park reason');
+      if (['written', 'app-fail', 'missing-selector'].includes(e.result) && e.reason !== undefined && e.reason !== 'disputed') report('reason', 'an E2E run that wrote its test, or sent a finding back, parks only on a dispute');
+      if (e.launches > 0 && e.launch === undefined) report('launch', 'an E2E run with a launch names it');
+    },
+  },
   // Unit 42b: an investigation's run, as `design_research`: one line when it starts, one when it ends.
   // `web`: the ticket asked for a web launch (it ran first, seeing only the ticket); `finding_sha`:
   // finding.md as MIRAI linted it and wrote it into the ticket; the web launch's counts.

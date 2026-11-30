@@ -28,8 +28,17 @@ const SAYS = Object.freeze({
   'sign-proofs': 'It passed its review and is ready for its proofs, which are signed from your terminal only: mirai gate record <ticket>.',
 });
 
-export function parkingNote({ reason, why = null, evidence = [] }) {
-  const lines = [SAYS[reason] ?? 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];
+// Unit 51: a park reason's causes with a note of their own (`cause`). `qa-blocked` gains two from
+// Ivy's E2E step: the project has no E2E level, and a journey changed on a ticket that isn't e2e: true.
+const CAUSE_SAYS = Object.freeze({
+  'qa-blocked': Object.freeze({
+    'no-e2e-level': `Cause no-e2e-level: the ticket is e2e: true, but the project has no E2E level with [testing] e2e_paths, so ${fullName('mirai-qa')} has nowhere to write its journey's test. Add the Playwright level (mirai setup verify-app --e2e-paths fills e2e_paths), or make the ticket e2e: false; then mirai unpark <ticket> --retry.`,
+    'e2e-flag': `Cause e2e-flag: the end-to-end test fails because the journey changed on purpose, on a ticket that isn't e2e: true. Set e2e: true on the ticket (journeys.md's critical journey changes), approve it, then mirai unpark <ticket> --retry: ${fullName('mirai-qa')} updates the test.`,
+  }),
+});
+
+export function parkingNote({ reason, why = null, evidence = [], cause = null }) {
+  const lines = [(cause && CAUSE_SAYS[reason]?.[cause]) || SAYS[reason] || 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];
   if (evidence.length) lines.push(`Evidence: ${evidence.slice(0, 5).map((p) => plain(String(p))).join(', ')}`);
   // One line, as the status file's note takes it (at most 500 characters).
   return [...lines.join(' ')].slice(0, 500).join('');

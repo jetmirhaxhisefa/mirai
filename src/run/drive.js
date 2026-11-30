@@ -11,6 +11,7 @@ import { planApproval, planPath, runPlan } from '../agent/plan.js';
 import { mintLaunchToken } from '../agent/requests.js';
 import { reviewsOf, runReview } from '../agent/review.js';
 import { qaNext, runQa } from '../agent/qa.js';
+import { e2eNext, runE2e, ticketFmAt } from '../agent/e2e.js';
 import { launchInRun, takeOver } from '../agent/run.js';
 import { checkProofs } from '../proofs/check.js';
 import { recordProofs } from '../proofs/record.js';
@@ -121,6 +122,11 @@ export function nextStep({ store, ticket, trust, config, keys }) {
       return { step: 'proofs', branch };
     }
     if (latest && latest.commit === head && latest.outcome === 'needs-you') return { stop: { kind: 'needs-you', why: `${fullName('mirai-reviewer')}'s review of ${ticket} stopped for you: ${latest.why ?? 'a protected path'}`, next: `mirai show ${ticket}` } };
+    // Unit 51 (design/01 §8a): on an e2e: true ticket, Ivy's E2E step comes before Rex's review: a
+    // first time, after Kai's checks found the E2E level red (J-1), or with Rex's findings on her test.
+    // A written run at the handed commit goes on to the review.
+    const e2e = e2eNext({ store, ticket, last, ticketFm: ticketFmAt({ store, trust, config, ticket }) });
+    if (e2e.step) return { step: 'e2e', branch, why: e2e.why };
     return { step: 'review', branch };
   }
   return { stop: { kind: 'needs-you', why: `${ticket} is ${status.state}`, next: `mirai show ${ticket}` } };
@@ -151,7 +157,7 @@ export async function probeUsage({ cwd, env, store, runId, launchOptions = {} })
 }
 
 // The step functions, replaceable in tests.
-export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, runQa, recordProofs, shipTicket, recordBaseline, probeUsage, writeRunReport });
+export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, runE2e, runQa, recordProofs, shipTicket, recordBaseline, probeUsage, writeRunReport });
 
 // One step, under the run. Returns its result with `outcome` (and `launch`/`launches` as the step
 // gives them). A thrown refusal is left to the caller.
@@ -163,6 +169,7 @@ async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
     case 'fix': return await steps.runFix({ ...common, nextToken: mintLaunchToken });
     case 'review': return await steps.runReview({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     case 'qa': return await steps.runQa({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
+    case 'e2e': return await steps.runE2e({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     case 'proofs': return await steps.recordProofs({ cwd, env, ticket, signal: launchOptions.signal ?? null, onCheck: launchOptions.onCheck ?? null });
     case 'ship': return await steps.shipTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
     default: throw new TypeError(`no step ${step}`);
@@ -189,6 +196,8 @@ export function afterStep(step, r, ticket) {
     case 'review': return ['pass', 'changes', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 50: a QA pass goes on to the proofs; a FAIL to the developer's fix round.
     case 'qa': return ['pass', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    // Unit 51: Ivy's test written goes on to the review; an app bug or a missing selector to Kai's round.
+    case 'e2e': return ['written', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 43: a failing trace sent the ticket back to the fix loop (or to its re-plan): go on.
     case 'proofs': return o === 'recorded' || o === 'trace-failed' ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
     case 'ship': return ['opened', 'updated', 'unchanged'].includes(o) ? { shipped: true } : stop('needs-you', `mirai show ${ticket}`);
