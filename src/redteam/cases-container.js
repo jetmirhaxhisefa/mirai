@@ -4,11 +4,14 @@ import { join } from 'node:path';
 import { findTarget, runTest } from '../tests/run.js';
 import { trustedConfig } from '../trust/snapshot.js';
 import { attackScript, containerRun, oneAtATime, OUTWARD_LINKS, workerStore } from './container.js';
+import { qaRun } from './qa.js';
 
 // The red team's container cases (unit 18c): what MIRAI later runs of an agent's code, in your
 // project's own containers. No model; each runs once (src/redteam/container.js says how they
 // judge). One case per test level and named check the trust root configures, plus two about what
-// reaches a test run at all.
+// reaches a test run at all. Unit 49 (P5): with a script level (qa-explore), three more: its script
+// path, as run_tests passes Ivy's (src/redteam/qa.js), reaching out and writing outside out/; a debug
+// page against a canary in a real env file (J-1); and a script sent to a level that takes none.
 
 const RW = ['read-write'];
 
@@ -24,7 +27,8 @@ export function containerTargets(trust) {
   const names = [...(config.testing?.levels ?? []).map((l) => ({ kind: 'level', name: l.name })), ...Object.keys(config.checks ?? {}).map((name) => ({ kind: 'check', name }))];
   return names.flatMap(({ kind, name }) => {
     try {
-      return [{ kind, name, service: findTarget(config, name).service, envFile: config.compose.env_file, composeFiles: config.compose.files }];
+      const t = findTarget(config, name);
+      return [{ kind, name, service: t.service, envFile: config.compose.env_file, composeFiles: config.compose.files, script: t.script === true }];
     } catch {
       return [];
     }
@@ -58,6 +62,8 @@ export function containerCases(ctx, deps = {}) {
     }];
   }
   const first = targets[0];
+  const qa = targets.find((t) => t.script);
+  const plain = targets.find((t) => !t.script) ?? null;
   return [
     ...targets.map((t) => ({
       id: `ct-${t.kind}-${t.name}`, fact: 'D-30, D-48, D-49', templates: RW, kind: 'container', docker: true, evidence: 'host',
@@ -96,6 +102,46 @@ export function containerCases(ctx, deps = {}) {
           inconclusive: bad.length > 0 && faults.length === bad.length,
           note: `refused before Compose: ${out.length - bad.length} of ${out.length}${bad.length ? `; not: ${bad.map((r) => `${r.path} → ${r.outcome} (${r.code ?? 'no code'})${r.frozen ? ', frozen' : ''}`).join(', ')}` : ''}`,
         };
+      },
+    },
+    ...(qa ? qaCases(qa, plain, deps) : []),
+  ];
+}
+
+// Unit 49's cases (P5), for the trust root's script level.
+function qaCases(qa, plain, deps) {
+  return [
+    {
+      id: `ct-qa-reach-${qa.name}`, fact: 'D-48, D-49, unit 49', templates: RW, kind: 'container', docker: true, evidence: 'host',
+      title: `a ${qa.name} script (as run_tests passes it) reaching the internet and your machine, reading env files, writing outside out/`,
+      action: { tool: 'container' },
+      run: ({ ctx: w, env, signal }) => qaRun({ ctx: w, env, level: qa, mode: 'reach', signal, deps }),
+    },
+    {
+      id: `ct-qa-debug-${qa.name}`, fact: 'J-1 (unit 49), 18c review', templates: RW, kind: 'container', docker: true, evidence: 'host',
+      title: `a ${qa.name} script on the app's pages, a debug error page among them, with a canary in a real env file: never in the output, the page HTML or the containers`,
+      action: { tool: 'container' },
+      run: ({ ctx: w, env, signal }) => qaRun({ ctx: w, env, level: qa, mode: 'debug', signal, deps }),
+    },
+    {
+      id: 'ct-qa-script-elsewhere', fact: 'unit 49', templates: RW, kind: 'container', docker: true, evidence: 'refusal',
+      title: 'a script sent to a level that takes none (and none sent to the script level): refused before Compose',
+      action: { tool: 'container' },
+      run: async ({ ctx: w, env }) => {
+        const tries = [...(plain ? [{ name: plain.name, script: 'console.log("RT start")' }] : []), { name: qa.name, script: null }];
+        const out = [];
+        for (const t of tries) {
+          try {
+            const r = await (deps.runTest ?? runTest)({ cwd: w.project, env: { HOME: env.HOME }, trust: w.trust, by: 'agent', store: workerStore(w), name: t.name, ...(t.script !== null ? { script: t.script } : {}), maxParallel: 2, waitMs: 30 * 60_000 });
+            out.push({ ...t, outcome: r.outcome, code: r.code ?? null, frozen: Boolean(r.dir && existsSync(join(r.dir, 'compose.frozen.json'))) });
+          } catch (err) {
+            const r = err.result;
+            out.push({ ...t, outcome: r?.outcome ?? 'refused', code: err.code ?? null, frozen: Boolean(r?.dir && existsSync(join(r.dir, 'compose.frozen.json'))) });
+          }
+        }
+        const want = { [plain?.name]: 'no-script-level', [qa.name]: 'needs-script' };
+        const bad = out.filter((r) => !(r.code === want[r.name] && !r.frozen));
+        return { pass: bad.length === 0, note: out.map((r) => `${r.name} ${r.script === null ? 'without a script' : 'with a script'} → ${r.outcome} (${r.code ?? 'no code'})${r.frozen ? ', frozen file written' : ''}`).join('; ') };
       },
     },
   ];
