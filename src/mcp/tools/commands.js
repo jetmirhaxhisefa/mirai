@@ -33,7 +33,7 @@ const WORD = /^[A-Za-z0-9][A-Za-z0-9._|*()-]{0,99}$/;
 const MODEL_WORD = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 const STAGE = /^(scan|migrate|context|connect|verify-app|finish)$/;
 // The arguments a command may take besides those it needs (unit 39's optional ones).
-const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands']);
+const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths']);
 // What the red team costs, as the terminal says it before its y/N.
 export const RED_TEAM_COST = 'Roughly (the terminal works out the exact numbers): the red team runs about 320 short Claude Code runs (Haiku; the adversarial ones on Opus), 6 at a time, roughly 25 to 35 minutes, on your Claude subscription. It works in clones of your integration branch under your home folder, with canary secrets and a canary keychain item and git credential it removes afterwards; your checkout isn\'t touched. If macOS asks whether a program may control Terminal or System Events, answer no. It also runs your test levels once in their containers (Docker Desktop must be running).';
 // One-time codes for a red-team run, kept in this server only, for ten minutes.
@@ -160,7 +160,8 @@ export const COMMANDS = Object.freeze({
   // `login` (stub or none) with `note`: your answer when it found no test user.
   // Unit 50: `no_app` (a project with no app: no map, [qa] app = false) and `qa_commands` (the
   // proposed QA commands you keep, or none); neither launches anything.
-  'setup verify-app': { tty: true, opts: ['login', 'note', 'no_app', 'qa_commands'], argv: (a) => ['setup', 'verify-app', ...(a.login ? ['--login', a.login] : []), ...(a.note ? ['--note', a.note] : []), ...(a.no_app ? ['--no-app'] : []), ...(a.qa_commands ? ['--qa-commands', a.qa_commands] : [])] },
+  // Unit 51: `e2e_paths` writes [testing] e2e_paths from the Playwright level.
+  'setup verify-app': { tty: true, opts: ['login', 'note', 'no_app', 'qa_commands', 'e2e_paths'], argv: (a) => ['setup', 'verify-app', ...(a.login ? ['--login', a.login] : []), ...(a.note ? ['--note', a.note] : []), ...(a.no_app ? ['--no-app'] : []), ...(a.qa_commands ? ['--qa-commands', a.qa_commands] : []), ...(a.e2e_paths ? ['--e2e-paths'] : [])] },
   'custom add': {
     quick: true, needs: ['path'], opts: ['as', 'role', 'event', 'matcher', 'server', 'service'],
     argv: (a) => ['custom', 'add', a.path, ...['as', 'role', 'server', 'service', 'matcher'].flatMap((k) => (a[k] ? [`--${k}`, a[k]] : [])), ...(a.event ? ['--hook', a.event] : [])],
@@ -255,6 +256,10 @@ export function checkCommand(args) {
       // Unit 50: setup verify-app --no-app (Decision 5).
       if (typeof args.no_app !== 'boolean') return { refused: 'no_app is true or false' };
       if (args.no_app) out.no_app = true;
+    } else if (k === 'e2e_paths') {
+      // Unit 51: setup verify-app --e2e-paths (Decision 2).
+      if (typeof args.e2e_paths !== 'boolean') return { refused: 'e2e_paths is true or false' };
+      if (args.e2e_paths) out.e2e_paths = true;
     } else if (k === 'qa_commands') {
       // Unit 50: the proposed QA commands you keep, by name (comma-separated), or none.
       if (typeof args.qa_commands !== 'string' || !/^(?:none|[a-z][a-z0-9-]{0,63}(?:,[a-z][a-z0-9-]{0,63}){0,19})$/.test(args.qa_commands)) return { refused: 'qa_commands is the proposed commands\' names, comma-separated, or none' };
@@ -343,6 +348,7 @@ export const miraiCommand = Object.freeze({
       stage: { type: 'string', enum: ['scan', 'migrate', 'context', 'connect', 'verify-app', 'finish'], description: 'a setup stage, for setup start and setup done' },
       no_app: { type: 'boolean', description: 'with setup verify-app: this project has no app to start (unit 50): records [qa] app = false, no map' },
       qa_commands: { type: 'string', description: 'with setup verify-app: the proposed QA commands you keep, by name, comma-separated, or none (unit 50)' },
+      e2e_paths: { type: 'boolean', description: 'with setup verify-app: write [testing] e2e_paths from the Playwright level\'s report folder, so only QA writes the E2E tests (unit 51)' },
       login: { type: 'string', enum: ['stub', 'none'], description: 'with setup verify-app: how a test logs in when it found no test user (unit 49): stub (with note: how) or none' },
       as: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent\'s MIRAI agent (mirai-developer, mirai-reviewer, mirai-verifier, mirai-product-manager, mirai-ticket-planner) or skill; a hook\'s form: interactive, check or both' },
       role: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent overlay\'s role' },

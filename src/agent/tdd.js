@@ -35,7 +35,7 @@ export function testRows(plan) {
   for (const r of table?.rows ?? []) {
     const cell = (k) => String(r.cells[k] ?? '').trim();
     const raw = cell('kind');
-    const m = /^(red|after|characterization)\b(?::\s*(.*))?$/i.exec(raw);
+    const m = /^(red|after|characterization|e2e)\b(?::\s*(.*))?$/i.exec(raw);
     const id = cell('test id').replace(/`/g, '').trim().replace(/^\.\//, '');
     const sep = id.indexOf('::');
     rows.push({
@@ -189,8 +189,12 @@ export function markersOf(config, adapters) {
 }
 
 // The counts a report shows: { red, after, characterization, no_test }.
+// Unit 51: a Kind e2e row (Ivy's journey test) counts apart, under `e2e`, only when there is one.
 export function rowCounts(rows) {
   const c = { red: 0, after: 0, characterization: 0, no_test: 0 };
-  for (const r of rows) c[r.kind ?? 'no_test']++;
+  for (const r of rows) {
+    if (r.kind === 'e2e') c.e2e = (c.e2e ?? 0) + 1;
+    else c[r.kind ?? 'no_test']++;
+  }
   return c;
 }

@@ -145,8 +145,9 @@ export function declaredChanges(text) {
 
 // The frontmatter MIRAI gives a plan: the ticket's fields, never the agent's. `risk` is high when
 // the ticket is, or when the plan declares a new dependency (design/01 §6).
-export function planFrontmatter({ ticket, acs, risk, tdd, tests, round, ticketType = null }) {
-  return ['---', `id: ${ticket}-plan`, 'type: plan', 'template: plan@v2', `ticket: ${ticket}`, `acs: [${acs.join(', ')}]`, `risk: ${risk}`, `tdd: ${tdd}`, `tests: ${tests}`, `round: ${round}`, ...(ticketType ? [`ticket_type: ${ticketType}`] : []), '---', ''].join('\n');
+// Unit 51: `e2e: true` on an e2e ticket's plan, so its lint asks for the journey's Kind e2e row.
+export function planFrontmatter({ ticket, acs, risk, tdd, tests, round, ticketType = null, e2e = false }) {
+  return ['---', `id: ${ticket}-plan`, 'type: plan', 'template: plan@v2', `ticket: ${ticket}`, `acs: [${acs.join(', ')}]`, `risk: ${risk}`, `tdd: ${tdd}`, `tests: ${tests}`, `round: ${round}`, ...(ticketType ? [`ticket_type: ${ticketType}`] : []), ...(e2e === true ? ['e2e: true'] : []), '---', ''].join('\n');
 }
 
 // The plan with MIRAI's frontmatter in place of whatever the agent wrote there: the approved
@@ -322,6 +323,8 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
       round: 1 + record.rejections + readLoop(store, ticket).replans_used,
       // Unit 23: a bug's plan needs a red row (the lint's tdd rule).
       ticketType: fm.type === 'bug' ? 'bug' : 'story',
+      // Unit 51: an e2e ticket's plan names its journey's test (Kind e2e), which Ivy writes.
+      e2e: fm.e2e === true,
     };
     if (fields.acs.length === 0) throw fail(`${ticket} has no acceptance criteria (AC-${ticket}.n) on the integration branch`, 'no-acs');
     const result = { ticket, outcome: null, problems: [], gate: null, launches: [], path: planPath(store, ticket), why: null, warn: usage.warn ?? null, tookOver, inputs: given.index };

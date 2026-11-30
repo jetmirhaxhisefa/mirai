@@ -26,6 +26,7 @@ import { contextApproval } from './approve.js';
 import { verifyApp } from '../../setup/verify-app.js';
 import { MAP_FILE, scriptLevel } from '../../setup/verify-skill.js';
 import { keepQaCommands, noAppText, proposeQaCommands } from '../../setup/qa-commands.js';
+import { e2ePathsText } from '../../setup/e2e-paths.js';
 import { repoReader } from '../../lint/repo.js';
 
 // mirai setup … (unit 39, Scopes 2, 3, 5, 11 and 12): the record behind `/mirai setup`, the guided
@@ -115,7 +116,7 @@ const STEP = Object.freeze({
 export default {
   name: 'setup',
   summary: 'The guided setup\'s record: where it stands, the ledger, decisions, the context review and the hand checklist (/mirai setup runs it in your session)',
-  usage: 'mirai setup [status] | mirai setup scan | mirai setup decide <item> --keep <where> | --drop [--summary <text>] | mirai setup review | mirai setup defer <file> | mirai setup checklist [--done <n>] | mirai setup start <stage> | mirai setup done <stage> | mirai setup verify-app [--login stub|none] [--note <how>] [--no-app] [--qa-commands <names>|none]',
+  usage: 'mirai setup [status] | mirai setup scan | mirai setup decide <item> --keep <where> | --drop [--summary <text>] | mirai setup review | mirai setup defer <file> | mirai setup checklist [--done <n>] | mirai setup start <stage> | mirai setup done <stage> | mirai setup verify-app [--login stub|none] [--note <how>] [--no-app] [--qa-commands <names>|none] [--e2e-paths]',
   positionals: { min: 0, max: 2 },
   options: {
     keep: { type: 'string', description: 'with decide: the repo path the kept item is at now (the path custom add printed, or its own where it may stay)' },
@@ -126,6 +127,7 @@ export default {
     done: { type: 'string', description: 'with checklist: mark line <n> done (the lines doctor can\'t check)' },
     'no-app': { type: 'boolean', description: 'with verify-app: this project has no app to start (a library, a CLI, a worker): records [qa] app = false; no feature map (unit 50)' },
     'qa-commands': { type: 'string', description: 'with verify-app: the proposed QA commands you keep, by name, comma-separated, or none (unit 50)' },
+    'e2e-paths': { type: 'boolean', description: 'with verify-app: write [testing] e2e_paths from the Playwright level\'s report folder, so only QA writes the E2E tests (unit 51)' },
   },
   async run(args, io) {
     const [sub = 'status', arg] = args.positionals;
@@ -271,6 +273,18 @@ export default {
       // Unit 50 (Scope 3; Decision 5): the named QA commands setup proposes, and a project with no
       // app. Neither launches anything; each writes .mirai/config.toml only, for you to commit.
       const configPath = join(store.checkout, '.mirai', 'config.toml');
+      // Unit 51 (Decision 2): [testing] e2e_paths from the Playwright level; no launch.
+      if (args.values['e2e-paths'] === true) {
+        if (noApp || keepArg !== undefined || loginArg !== undefined) throw new UsageError('--e2e-paths goes alone');
+        const r = e2ePathsText(readFileSync(configPath, 'utf8'), projectInputs(store.checkout).config);
+        if (r.already) say(`.mirai/config.toml already has [testing] e2e_paths (${r.already.map(plain).join(', ')}); nothing was written`);
+        else if (r.none) say('no Playwright level with a report_root in .mirai/config.toml: no E2E paths to write (a project with no E2E level has no E2E step)');
+        else {
+          atomicWrite(configPath, r.text);
+          say(`.mirai/config.toml: [testing] e2e_paths = ${r.paths.map(plain).join(', ')} (from the ${plain(r.level)} level): only QA writes there; commit it`);
+        }
+        return EXIT.OK;
+      }
       const proposals = () => proposeQaCommands({ reader: repoReader(store.checkout), config: projectInputs(store.checkout).config });
       const showProposals = (list) => {
         if (!list.length) {

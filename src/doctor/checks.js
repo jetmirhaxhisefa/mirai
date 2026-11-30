@@ -41,6 +41,8 @@ import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 import { COMPOSE_NAMES } from '../detect/compose.js';
 import { plain } from '../status/text.js';
 import { claudeAuthStatus, composeServices, dockerDiskInfo, doctorSettings, gb, onPath, runHealth } from './live.js';
+import { e2eLevelOf } from '../config/e2e.js';
+import { E2E_PATHS_COMMAND } from '../setup/e2e-paths.js';
 
 // `mirai doctor`'s checks (unit 29c, Jet's decisions 1–2): each item ok, yellow (works, worth
 // knowing) or red (something will fail), with a fix hint for every yellow and red one. `fix`
@@ -571,6 +573,10 @@ export function testConfigCheck({ store, trust, config }) {
     else if (services.size && !services.has(r.service)) problems.push(`the ${r.kind} ${r.name}'s service ${r.service} isn't in ${files.join(', ')}`);
   }
   if (problems.length) return red(`a test run would fail: ${problems.slice(0, 4).join('; ')}${problems.length > 4 ? `; ${problems.length - 4} more` : ''}`, 'fix [compose], [testing] or [checks] in .mirai/config.toml, or the compose file, and commit it to the integration branch');
+  // Unit 51 (Decision 2): a Playwright level without [testing] e2e_paths leaves the E2E tests
+  // unprotected and an e2e: true ticket with nowhere for QA to write its test.
+  const pw = e2eLevelOf(config);
+  if (pw && !config.testing?.e2e_paths?.length) return yellow(`the ${pw.name} level (Playwright) has no [testing] e2e_paths: its tests aren't protected as QA's, and an e2e: true ticket parks (qa-blocked, no-e2e-level)`, `${E2E_PATHS_COMMAND}, then commit .mirai/config.toml to the integration branch`);
   return ok(`${levels.length} level${levels.length === 1 ? '' : 's'} and ${checks.length} check${checks.length === 1 ? '' : 's'}, each on a service in ${files.join(', ')}${config.compose?.env_file ? `; ${config.compose.env_file} is there` : ''}`);
 }
 

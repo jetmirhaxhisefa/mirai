@@ -16,6 +16,7 @@ import { DOC_OF_RUNS_AS, ticketTypesOf } from '../tickets/types.js';
 import { checkBusinessChange, checkRequirements } from './requirements.js';
 import { checkBusiness, checkConventions, checkFeatureMap, checkJourneys, checkProject } from './context.js';
 import { DEPENDENCY_KINDS, installData, parseDependency } from '../agent/dependency-rows.js';
+import { isE2ePath } from '../config/e2e.js';
 
 // Built-in checks a document type switches on by name (`lint_checks = ["ticket"]`, unit 08a).
 // They cover what the generic rules can't express. Each adds problems like the rules do. The
@@ -103,7 +104,10 @@ export function tableIn(doc, section) {
   return { columns, rows, line: inSection[start].line, problems };
 }
 
-const KINDS = ['red', 'after', 'characterization'];
+// Unit 51: `e2e`, the journey's end-to-end test that Ivy writes (never Kai, never red-checked).
+const KINDS = ['red', 'after', 'characterization', 'e2e'];
+const E2E_HINT = 'E2E files are Ivy\'s: name the test in the Test list as kind e2e';
+const JOURNEY = /^J-[0-9]+$/;
 export const CHANGES = ['add', 'change', 'remove', 'read'];
 
 const clip = (x, n = 80) => {
@@ -271,7 +275,17 @@ export const CHECKS = Object.freeze({
     const map = need('Code map', ['path', 'symbols', 'change']);
     const changesOf = new Map(); // symbol -> Set of changes
     const addedPaths = [];
+    // Unit 51 (Decision 2): the project's E2E paths (setup fills them) and its E2E level.
+    const e2ePaths = ctx.project?.e2ePaths ?? [];
+    const e2eLevel = ctx.project?.e2eLevel ?? null;
+    const cellPaths = (raw, cell) => {
+      const spans = [...String(raw ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
+      return (spans.length ? spans : [String(cell ?? '').trim()]).map((x) => x.replace(/^\.\//, '').split('::')[0].trim()).filter(Boolean);
+    };
     for (const r of map?.rows ?? []) {
+      // A Code map row is Kai's to write: never under the E2E paths (Ivy's, the rule `e2e`).
+      const e2eHit = e2ePaths.length ? cellPaths(r.raw.path, r.cells.path).find((x) => isE2ePath(e2ePaths, x) || isE2ePath(e2ePaths, `${x.replace(/\/+$/, '')}/x`)) : null;
+      if (e2eHit) add({ code: 'plan-e2e', ...row(r), reason: `the Code map names ${clip(e2eHit)}, under the project's E2E paths (${e2ePaths.join(', ')}): the developer never writes there`, hint: E2E_HINT });
       const change = r.cells.change.toLowerCase();
       if (!CHANGES.includes(change)) add({ code: 'plan-table', ...row(r), reason: `a Code map row's Change must be one of: ${CHANGES.join(', ')} (it says "${clip(r.raw.change)}")`, hint: 'the cell is that one word; what changes goes in Tasks' });
       if (change === 'add') {
@@ -291,6 +305,7 @@ export const CHECKS = Object.freeze({
     const tests = need('Test list', ['test', 'test id', 'symbol', 'ac', 'level', 'kind']);
     const covered = new Set();
     const tddRows = [];
+    const e2eRows = [];
     for (const r of tests?.rows ?? []) {
       const where = row(r);
       const rowAcs = r.cells.ac.split(',').map((x) => x.trim()).filter(Boolean);
@@ -315,11 +330,26 @@ export const CHECKS = Object.freeze({
       } else if (levels.length > 0 && !levels.includes(level)) {
         add({ code: 'plan-level', ...where, reason: `"${level}" is not one of the project's test levels`, hint: `use one of: ${levels.join(', ')}` });
       }
+      // Unit 51: a Kind e2e row is Ivy's test: its Test ID a file under the E2E paths, its level the E2E
+      // level, its Symbol the journey (J-n); no other row may name an E2E file (Kai would write it).
+      const idPath = cellPaths(r.raw['test id'], r.cells['test id'])[0] ?? '';
+      if (kind === 'e2e') {
+        if (!e2ePaths.length || !e2eLevel) add({ code: 'plan-e2e', ...where, reason: 'a Kind e2e row needs the project\'s E2E level and [testing] e2e_paths, and this project has none', hint: 'mirai setup verify-app --e2e-paths fills them from the Playwright level; or prove the AC at another level' });
+        else {
+          if (idPath && !isE2ePath(e2ePaths, idPath)) add({ code: 'plan-e2e', ...where, reason: `a Kind e2e row's Test ID is a file under the E2E paths (${e2ePaths.join(', ')}), not ${clip(idPath)}` });
+          if (level !== e2eLevel) add({ code: 'plan-e2e', ...where, reason: `a Kind e2e row's level is the E2E level, ${e2eLevel}, not "${clip(level, 40)}"` });
+        }
+        const journeys = symbolsIn(r.raw.symbol).map((x) => x.replace(/`/g, '').trim());
+        if (!journeys.length || !journeys.every((x) => JOURNEY.test(x))) add({ code: 'plan-e2e', ...where, reason: 'a Kind e2e row\'s Symbol is the journey it proves (J-n, from journeys.md)', hint: 'for example J-1' });
+        e2eRows.push(r);
+      } else if (idPath && e2ePaths.length && isE2ePath(e2ePaths, idPath)) add({ code: 'plan-e2e', ...where, reason: `${clip(idPath)} is under the project's E2E paths: only a Kind e2e row names an E2E file`, hint: E2E_HINT });
       if (r.cells['test id'] === '') add({ code: 'plan-test', ...where, reason: 'a test row has no Test ID', hint: "the test file's path from the repo root, optionally ::<test name>" });
       else testIdProblem(r.cells['test id'], level, { files: ctx.files ?? null, added: addedPaths, adapters: ctx.project?.adapters ?? {} }, (reason, hint) => add({ code: 'plan-test', ...where, reason, hint }));
       if (!KINDS.includes(kind)) add({ code: 'plan-test', ...where, reason: `a test row's Kind must be one of: ${KINDS.join(', ')}` });
       if (kind === 'after' && value.tdd === 'first') add({ code: 'plan-test', ...where, reason: 'with tdd: first, tests come before the code, so no row is "after"' });
       if (kind === 'red' && value.tdd === 'after') add({ code: 'plan-test', ...where, reason: 'with tdd: after there is no red check, so no row is "red"', hint: 'use after' });
+      // Unit 51: an e2e row is never red-checked and names a journey, not code.
+      if (kind === 'e2e') continue;
       const named = symbolsIn(r.raw.symbol);
       tddRows.push({ kind, reason: kindReason, symbols: named, where });
       if (kind === 'characterization') {
@@ -332,6 +362,12 @@ export const CHECKS = Object.freeze({
         const known = [...changesOf.keys()].slice(0, 12).join(', ');
         if (missing.length) add({ code: 'plan-test', ...where, reason: `a test row's Symbol ${missing.map((x) => `"${x.slice(0, 80)}"`).join(', ')} is not in the Code map`, hint: `write it as a code span, exactly as a Code map row's Symbols do (${known || 'the Code map names none'}), or add it there` });
       }
+    }
+    // Unit 51: an e2e: true ticket's plan names its journey's end-to-end test (Ivy writes it), when
+    // the project has an E2E level (with none, the E2E step parks qa-blocked, no-e2e-level).
+    if (value.e2e === true && tests && !e2eRows.length && e2ePaths.length && e2eLevel) {
+      const h = doc.scan.headings.find((x) => x.level === 2 && x.text === 'Test list');
+      add({ code: 'plan-e2e', line: h?.line ?? 1, column: 1, reason: 'an e2e: true ticket\'s plan has a Kind e2e row: the journey\'s end-to-end test, which Ivy writes', hint: 'a row with Kind e2e, its Test ID a file under the E2E paths, its level the E2E level, its Symbol the journey (J-n)' });
     }
     // Unit 23, `tdd: auto` (Jet's decision 3): a bug's plan has a red row, its reproduction; a
     // symbol the Code map adds or changes, named by a test row, has a red row, or its after row
@@ -367,6 +403,7 @@ export const CHECKS = Object.freeze({
         continue;
       }
       if (r.cells.item === '' || r.cells.why === '') add({ code: 'plan-table', ...where, reason: 'a declared change needs its Item and its Why' });
+      else if (kind === 'protected-path' && e2ePaths.length && isE2ePath(e2ePaths, r.cells.item.replace(/`/g, '').trim())) add({ code: 'plan-e2e', ...where, reason: `${clip(r.cells.item)} is under the project's E2E paths: a plan can't declare it for the developer`, hint: E2E_HINT });
       else if (kind === 'protected-path' && (!REPO_PATH.test(r.cells.item) || /[*?[\]{}]/.test(r.cells.item))) add({ code: 'plan-table', ...where, reason: 'a protected path is one exact file path inside the repo (no patterns: a plan names each file, unit 12)', hint: 'no *, ?, [ ] or { }, no leading /, no drive letter, no ..' });
       else if (kind === 'test-change' && (!REPO_PATH.test(r.cells.item) || /[*?[\]{}]/.test(r.cells.item))) add({ code: 'plan-table', ...where, reason: 'a test-change is one exact test file path inside the repo (no patterns)', hint: 'name each existing test file whose lines change, with why' });
       else if (DEPENDENCY_KINDS.includes(kind)) {
