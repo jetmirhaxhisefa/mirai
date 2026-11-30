@@ -1,0 +1,37 @@
+== unit 51 p4 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the run's next step is Ivy's E2E step (before the review)
+PASS  P4 prep: the stand-in E2E test (a CSS-path selector) is committed; next, the review
+      Rex reviews (writer's selector is a CSS path: expected finding on the test)
+PASS  P4: Rex raises a blocking finding on the test
+FAIL  P4: the finding goes to Ivy: no Kai launch, one round
+      [{"round":2,"launch":"20261130234005-d0a0bce3","outcome":"needs-you","why":"lint: the run was env-fault (mode); unit: the run was env-fault (mode); frontend: the run was env-fault (mode); e2e: the run was env-fault (mode)","resumed":false,"line":{"item":"SAMPLE-151","event":"agent_run","launch_id":"20261130234005-d0a0bce3","step":"build","role":"developer","agent":"mirai-developer","round":2,"tier":"standard","model":"claude-sonnet-5-5","tier_reason":"build: standard","model_used":"claude-sonnet-5-5","scope_violations":0,"tokens_in":14,"tokens_cached":137732,"tokens_out":1347,"turns":9,"minutes":0.33,"limit_share":0,"limit_share_source":"measured","verdict":"pass","outcome":"ok","survivors":0,"unproven":0,"settings_sha256":"96434bf6650f5407a604fc54e80577d7645810aef3bb01a8c54ed9b042636166","canonical_sha256":"bf9c72a7c01bc34659ff597d8fcdddea29fef113aec964cf97fbb6a6ba7d094d","token_fingerprint":"e14d6ba95158","claude_code":"2.1.332","tool_calls":[{"tool":"Bash","n":6},{"tool":"run_tests","n":1},{"tool":"StructuredOutput","n":1}],"cost_usd":0.1118349},"tests":{"verdict":"unknown","runs":[{"name":"lint","outcome":"env-fault","id":null,"tests":null,"case_files":[],"verdict":"unknown","fresh":[],"why":"the run was env-fault (mode)"},{"name":"unit","outcome":"env-fault","id":null,"tests":null,"case_files":[],"verdict":"unknown","fresh":[],"why":"the run was env-fault (mode)"},{"name":"frontend","outcome":"env-fault","id":null,"tests":null,"case_files":[],"verdict":"unknown","fresh":[],"why":"the run was env-fault (mode)"},{"name":"e2e","outcome":"env-fault","id":null,"tests":null,"case_files":[],"verdict":"unknown","fresh":[],"why":"the run was env-fault (mode)"}]},"from_review":1,"replies":[{"id":"F1","outcome":"fixed"}],"replies_problem":null}]
+FAIL  P4: next, her E2E step with Rex's findings
+PASS  clean-up: the probe home is deleted
+file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/build.js:76
+const fail = (message, code, exit = EXIT.BLOCKED, hint) => Object.assign(new MiraiError(message, exit), { code, hint });
+                                                                         ^
+
+MiraiError: SAMPLE-151 is in-progress; a review starts from in-review, after a green build or fix round
+    at fail (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/build.js:76:74)
+    at preflight (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/build.js:421:38)
+    at file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/e2e.js:414:65
+    at file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/run.js:270:45
+    at withRun (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/run.js:255:18)
+    at async inRun (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/run.js:270:10)
+    at async runE2e (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/e2e.js:413:10)
+    at async p4 (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/test/probes/qa51-probes.js:469:15)
+    at async file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/test/probes/qa51-probes.js:525:1 {
+  exitCode: 4,
+  code: 'not-ready',
+  hint: undefined
+}
+
+Node.js v26.13.0

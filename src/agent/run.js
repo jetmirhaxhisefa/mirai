@@ -281,6 +281,15 @@ export async function preGate({ cwd, env, store, trust, role: roleName, ticket =
   checkRedTeam(await status({ cwd, env, trust, template, claude: c.real }), store);
 }
 
+// What a launch may change, for the after-launch scope check: its role's paths, and (unit 51) under
+// Ivy's E2E template also the E2E folders her hook lets her write, though her role, qa, is read-only.
+// Nothing else widens: the template's write roots come from the trust root's e2e_paths.
+export function scopeRole(role, template) {
+  const roots = template?.e2e?.write ?? [];
+  if (!roots.length) return role;
+  return { ...role, may_write: { ...(role.may_write ?? {}), paths: [...new Set([...(role.may_write?.paths ?? []), ...roots.map((r) => `${r}/**`)])] } };
+}
+
 // One launch inside a run whose lock the caller holds (unit 19c, for unit 28's `mirai run`):
 // every check, then the launch. With `startRun`, it starts the run state itself, as runAgent does.
 export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
@@ -547,7 +556,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     // What the run changed, against its role: after its processes have ended.
     let scope;
     try {
-      scope = scopeViolations({ root: store.checkout, env: store.gitEnv, role, before });
+      scope = scopeViolations({ root: store.checkout, env: store.gitEnv, role: scopeRole(role, template), before });
     } catch (err) {
       scope = { violations: [], partial: true, failed: err.message };
     }

@@ -1,0 +1,41 @@
+== unit 51 p1 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the run's next step is Ivy's E2E step (before the review)
+      Ivy writes the journey's test (the containers start for each run)
+FAIL  P1: Ivy's E2E step: written
+      refused: the run wasn't what MIRAI launched: plugins that aren't Claude Code's own: cc-plugin-verbs (load 17)
+      E2E run 1: incomplete; files ; tests ; the run wasn't what MIRAI launched: plugins that aren't Claude Code's own: cc-plugin-verbs (load 17)
+PASS  P1: her files are under e2e/tests/ and named "J-2, AC-…"
+PASS  P1: MIRAI committed them with the trailer; the handed commit is hers
+      Rex reviews code and test together
+FAIL  P1: the review passes (code and test)
+      refused: the run wasn't what MIRAI launched: plugins that aren't Claude Code's own: cc-plugin-verbs (load 17)
+      Ivy checks the ticket on the running app
+PASS  clean-up: the probe home is deleted
+file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/qa.js:65
+const fail = (message, code, hint, exit = EXIT.BLOCKED) => Object.assign(new MiraiError(message, exit), { code, ...(hint ? { hint } : {}) });
+                                                                         ^
+
+MiraiError: SAMPLE-151's latest review isn't a complete pass of its head: QA comes after Rex (mirai-reviewer)'s pass
+    at fail (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/qa.js:65:74)
+    at file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/qa.js:390:128
+    at file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/run.js:270:45
+    at withRun (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/run.js:255:18)
+    at async inRun (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/run.js:270:10)
+    at async runQa (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/src/agent/qa.js:376:10)
+    at async throughProofs (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/test/probes/qa51-probes.js:360:13)
+    at async p1 (file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/test/probes/qa51-probes.js:382:5)
+    at async file:///Users/jetmir.haxhisefa/Projects/mirai-u51b/test/probes/qa51-probes.js:525:1 {
+  exitCode: 4,
+  code: 'not-qa-ready',
+  hint: 'mirai review SAMPLE-151'
+}
+
+Node.js v26.13.0

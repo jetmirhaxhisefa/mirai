@@ -383,3 +383,32 @@ test('51 T9: e2e_run and its fields; mirai report --qa\'s E2E rows; mirai trace\
   assert.match(text, /test {2}J-1, AC-PMT-31\.1, AC-PMT-31\.2: a renamed team keeps its members/);
   assert.ok(existsSync(e2ePath(f.store, 'PMT-31', 1)));
 });
+
+// ---- After P1's run 2 (2026-12-01): the launcher's own scope check, not stubbed ----------------
+
+test('51 T3: the real launch\'s after-launch scope check: under Ivy\'s E2E template her role (qa, read-only) may change e2e_paths and nothing else', async () => {
+  const { scopeRole } = await import('../../src/agent/run.js');
+  const role = { name: 'qa', mode: 'read-only', may_write: { paths: [] } };
+  assert.equal(scopeRole(role, { e2e: null }), role, 'no other template widens');
+  assert.deepEqual(scopeRole(role, { e2e: { write: ['e2e/tests'] } }).may_write.paths, ['e2e/tests/**']);
+
+  const { claudeWith } = await import('../proofs/fixture.js');
+  const result = { result: 'written', summary: 's', files: ['e2e/tests/teams.spec.ts'], tests: [{ file: 'e2e/tests/teams.spec.ts', name: TEST_NAME, run: 't-none' }] };
+  // Her write under e2e/tests: the launcher lets it through (each launch ends ok); her result, naming
+  // no run of hers, is then refused by the E2E step's own check, twice: bad-verdict, the tree put back.
+  const f = await e2eReady();
+  const kai = build(f).commit;
+  const writeE2e = 'mkdir -p e2e/tests && printf "test(1)\\n" > e2e/tests/teams.spec.ts';
+  const ok = await e2e(f, { launchOptions: watch(claudeWith([result, result], [writeE2e, writeE2e])) });
+  assert.equal(ok.outcome, 'parked', ok.why);
+  assert.equal(ok.park_reason, 'bad-verdict', ok.why);
+  assert.deepEqual(ok.launches.map((l) => l.outcome), ['ok', 'ok'], JSON.stringify(ok.launches));
+  assert.equal(f.git('rev-parse', 'HEAD'), kai);
+  assert.equal(f.git('status', '--porcelain'), '');
+  // A write outside them: the launcher refuses it (role qa), and the step parks scope, files left.
+  const g = await e2eReady();
+  const out = await e2e(g, { launchOptions: watch(claudeWith([result], ['printf "// x\\n" >> app/Team.php'])) });
+  assert.equal(out.outcome, 'parked', out.why);
+  assert.equal(out.park_reason, 'scope');
+  assert.match(out.why, /app\/Team\.php/);
+});

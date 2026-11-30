@@ -351,19 +351,24 @@ async function throughProofs(h) {
   const r = await e2eStep(h);
   check('P1: Ivy\'s E2E step: written', r.outcome === 'written', `${r.outcome}: ${r.why ?? ''}`);
   const x = showE2e(h);
+  // Nothing after it holds without her test (P1 run 2 went on to a review and crashed in QA).
+  if (r.outcome !== 'written') return null;
   check('P1: her files are under e2e/tests/ and named "J-2, AC-…"', (x?.record?.files ?? []).every((f) => f.startsWith('e2e/tests/')) && (x?.record?.tests ?? []).every((t) => /^J-2, AC-/.test(t.name)));
   check('P1: MIRAI committed them with the trailer; the handed commit is hers', lastBuild(h).commit === h.git('rev-parse', 'HEAD').trim() && /Mirai-Ticket: SAMPLE-151/.test(h.git('log', '-1', '--format=%B')));
   console.log('      Rex reviews code and test together');
   const rv = await review(h);
   check('P1: the review passes (code and test)', rv.outcome === 'pass', `${rv.outcome}: ${rv.why ?? ''}`);
+  if (rv.outcome !== 'pass') return null;
   console.log('      Ivy checks the ticket on the running app');
   const q = await runQa({ cwd: h.root, env: h.env, ticket: KEY, launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions: realOptions(), testRun: realRun });
   check('P1: QA passes', q.outcome === 'pass', `${q.outcome}: ${q.why ?? ''}`);
   // A probe build's cut-off in the past, so this branch needs the qa proof (MIRAI as shipped: in force
   // from the approval commit on).
+  if (q.outcome !== 'pass') return null;
   const g = await recordProofs({ cwd: h.root, env: h.env, ticket: KEY, run: realRun, qaCutoff: '2000-01-01T00:00:00.000Z' });
-  check('P1: mirai gate record mints review, gate and qa proofs', g.outcome === 'recorded' && g.written.length === 3 && g.written.some((p) => /\/qa-r\d+-/.test(p)), `${g.outcome}: ${g.why ?? ''} ${(g.written ?? []).join(', ')}`);
-  return g;
+  const minted = g.outcome === 'recorded' && g.written.length === 3 && g.written.some((p) => /\/qa-r\d+-/.test(p));
+  check('P1: mirai gate record mints review, gate and qa proofs', minted, `${g.outcome}: ${g.why ?? ''} ${(g.written ?? []).join(', ')}`);
+  return minted ? g : null;
 }
 const push = (h) => {
   const branch = lastBuild(h).branch;
@@ -379,7 +384,7 @@ async function p1() {
     h = sampleHome({ acs: ACS });
     await prepare(h, { acs: ACS });
     if (PREP) return;
-    await throughProofs(h);
+    if (!(await throughProofs(h))) return;
     // pre-push with the cut-off in force is the probe build's; MIRAI as shipped names what it needs.
     const p = push(h);
     check('P1: pre-push passes', p.ok, JSON.stringify(p.refs).slice(0, 600));
@@ -396,6 +401,7 @@ async function p2() {
     await prepare(h, { acs: ACS });
     if (PREP) return;
     const g = await throughProofs(h);
+    if (!g) return;
     const { checkProofs } = await import('../../src/proofs/check.js');
     const qaFile = g.written.find((p) => /\/qa-r\d+-/.test(p));
     h.git('rm', '-q', qaFile);
