@@ -82,9 +82,11 @@ function mergeScan(state, rows, now) {
 // Where setup stands: { next, lines }. `rows`: a scan of HEAD now (new items show).
 function statusLines(state, rows, stale = []) {
   const lines = [];
+  // Unit 50b (F31): the column is as wide as the longest stage name (verify-app is longer than 8).
+  const width = Math.max(...STAGES.map((s) => s.length));
   for (const s of STAGES) {
     const st = state.stages[s];
-    lines.push(`${s.padEnd(8)} ${st.state}${st.commit ? ` at ${st.commit.slice(0, 12)}` : ''}   (${STAGE_TITLES[s]})`);
+    lines.push(`${s.padEnd(width)} ${st.state}${st.commit ? ` at ${st.commit.slice(0, 12)}` : ''}   (${STAGE_TITLES[s]})`);
   }
   const undecided = Object.entries(state.items).filter(([, it]) => !it.decision).map(([id, it]) => `${id} (${it.kind})`);
   const unseen = rows.filter((r) => !state.items[r.id]).map((r) => `${r.id} (${r.kind})`);

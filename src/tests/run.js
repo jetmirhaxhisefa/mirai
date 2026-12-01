@@ -273,11 +273,23 @@ async function cleanup(setup, call, compose, project) {
   return [...await list(['ps', '-aq', '--filter', label]), ...await list(['network', 'ls', '-q', '--filter', label]), ...await list(['volume', 'ls', '-q', '--filter', label])];
 }
 
-// Containers of this repo left by a run that didn't finish (a crash, a kill): removed with their
-// projects before the next run, which holds the repo's test lock, so none of them is live.
-async function sweepStale(setup, call, repoId) {
-  const r = await call(setup, ['ps', '-a', '--filter', `label=mirai.repo=${repoId}`, '--format', '{{.Label "com.docker.compose.project"}}']);
-  for (const project of new Set(ids(r))) if (/^mirai-[a-z0-9]+-t-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$/.test(project)) await cleanup(setup, call, null, project);
+// Unit 50b: a short hash of the store's folder, the `mirai.store` label beside `mirai.repo`. The
+// test lock is kept in the store, so a run only knows that no run of *its* store is live: two
+// MIRAI homes (or two clones without a remote) share a repo id but not a store.
+export const storeLabel = (storeDir) => createHash('sha256').update(String(storeDir)).digest('hex').slice(0, 16);
+
+// Containers of this repo and this store left by a run that didn't finish (a crash, a kill):
+// removed with their projects before the next run, which holds the store's test lock, so none of
+// them is live. Another store's containers of the same repo are never touched; containers from
+// before 50b (no `mirai.store` label) are swept as before, so nothing old is left behind.
+async function sweepStale(setup, call, repoId, storeId) {
+  const r = await call(setup, ['ps', '-a', '--filter', `label=mirai.repo=${repoId}`, '--format', '{{.Label "com.docker.compose.project"}} {{.Label "mirai.store"}}']);
+  const projects = new Set();
+  for (const line of r.stdout.split('\n')) {
+    const [project = '', owner = ''] = line.trim().split(/\s+/);
+    if (project && (owner === '' || owner === '<no value>' || owner === storeId)) projects.add(project);
+  }
+  for (const project of projects) if (/^mirai-[a-z0-9]+-t-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$/.test(project)) await cleanup(setup, call, null, project);
 }
 
 function pruneRuns(testsDir, keep) {
@@ -386,7 +398,7 @@ export async function runTest({ cwd, env, name, path = null, test = null, covera
     if (!slot) throw busy();
     if (signal?.aborted) throw new TestRunError('the test run was cancelled', { code: 'cancelled' });
     onTurn();
-    await sweepStale(setup, call, store.repoId);
+    await sweepStale(setup, call, store.repoId, storeLabel(store.dir));
     pruneRuns(testsDir, KEEP_TEST_RUNS - 1);
     return await runLocked({ store, trust, config, target, name, path: testPath, testName: testId?.name ?? null, adapter, coverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script });
   } finally {
@@ -461,7 +473,7 @@ async function runLocked({ store, trust, config, target, name, path, testName, a
       throw new TestRunError('docker compose config gave no readable JSON', { code: 'compose-config' });
     }
     const tightened = tighten(resolved, {
-      project, labels: { 'mirai.test-run': id, 'mirai.repo': store.repoId }, output: { service: target.service, source: outReal, target: config.compose.output ?? DEFAULT_OUTPUT },
+      project, labels: { 'mirai.test-run': id, 'mirai.repo': store.repoId, 'mirai.store': storeLabel(store.dir) }, output: { service: target.service, source: outReal, target: config.compose.output ?? DEFAULT_OUTPUT },
     });
     if (!tightened.services?.[target.service]) throw new TestRunError(`${name} runs in ${target.service}, which the compose files don't have`, { code: 'no-service' });
     // Unit 30b: on a ticket's branch with installed packages, its own images replace the trust
