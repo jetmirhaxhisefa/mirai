@@ -5,7 +5,7 @@ Earlier: 1182/1182 on `f42dba2` (u51-tests-2); 1179/1180 on `4a294c8` (u51-tests
 named in `src/mcp/tools/commands.js` and `src/detect/draft.js`, against 14c T13; fixed).
 
 Built by one agent overnight, on Jet's interview answers Q-1..Q-6; Q-7 and Q-8 recorded "A" (Q-1's
-answer covered both); **J-1 built on the recommendation "A", waiting for Jet**. What was built,
+answer covered both); **J-1 built on the recommendation "A"; Jet answered "A" (2026-12-01)**. What was built,
 where, and every choice made differently: [build-notes.md](build-notes.md).
 
 ## The red team: GREEN after main's merge (u51-redteam-3)

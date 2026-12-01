@@ -1,6 +1,6 @@
 # Unit 51 build notes
 
-> **J-1 is built on the recommendation (A), and waits for Jet.** On an `e2e: true` ticket, failures in
+> **J-1: Jet answered "A" (2026-12-01), as built.** On an `e2e: true` ticket, failures in
 > the E2E level alone don't stop Kai's handover; Ivy's step takes them. On an `e2e: false` ticket, Kai's
 > `blocked` after an E2E-only failure parks `qa-blocked`, cause `e2e-flag`. It's isolated in two
 > functions, `e2eOnlyRed` (src/agent/build.js) and `e2eNext` (src/agent/e2e.js), plus one branch in
@@ -10,7 +10,7 @@ Q-7 and Q-8 are recorded as "A" (Jet's Q-1 answer, "A, with the refinements", al
 
 ## Decided differently from the spec, and why
 
-1. **J-1: built on A, not answered** (above).
+1. **J-1: built on A before Jet's answer; Jet then answered "A"** (above).
 2. **The E2E template is `agent-mirai-qa-e2e-read-only`, not `…-read-write`.** It's made from the
    read-only template: Ivy's role, `qa`, is read-only, her launch is on the verifier ladder against
    Kai's (`--verifies` is refused for a role that may write), and the read-only sandbox keeps the
@@ -142,7 +142,7 @@ blocker list (the `e2e-*` ids). `test/proofs/fixture.js`'s `passed()` takes a `p
 
 ## For Jet
 
-1. **J-1** waits for your answer (A is built; B or C is a small change, above).
+1. **J-1**: answered "A" (2026-12-01); nothing to change.
 2. **`QA_CUTOFF`**: set it in the approval commit (src/proofs/records.js); until then no branch needs
    the qa proof.
 3. **The red team must run again** after merge (P7): the E2E template is new, every template's
