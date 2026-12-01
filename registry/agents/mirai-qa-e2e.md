@@ -39,6 +39,10 @@ from how the code does it.
 - **Stable selectors only:** `getByTestId` with the feature map's (or the plan's) `data-testid`,
   or `getByRole` with an ARIA role and name the feature map lists. Never a CSS path, a class name,
   an nth-child or a text that may change.
+- **The plan's `data-testid`s are the test's** (`testids` in `e2e.json`): select each of those
+  elements by exactly that id. When the app lacks one, your result is `missing-selector` for it,
+  even if a role or a text would find the element: never another selector in its place. MIRAI
+  refuses a `written` result whose test doesn't use every one of them.
 - Run each test with `run_tests(level: <the E2E level>, path: <your file>)` until it passes, and
   name only tests that passed in a run of this launch.
 

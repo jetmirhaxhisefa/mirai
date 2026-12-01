@@ -325,7 +325,10 @@ async function prepare(h, { acs, plan = {}, build = 'printf "\\n// probe: unit 5
   const config = trustedConfig(trust);
   check('prep: the trust root\'s config has e2e_paths and the e2e level', (config.testing?.e2e_paths ?? []).includes('e2e/tests/**') && (config.testing?.levels ?? []).some((l) => l.adapter === 'playwright'));
   const levels = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).filter((l) => l.script !== true && l.qa_command !== true).map((l) => l.name)];
-  writeBaseline(h.store, { schema_version: 1, sha: trust.baseSha, levels: Object.fromEntries(levels.map((n) => [n, PASSED])) }, loadSigner(h.env, h.store));
+  // The sample app's seeded known failure (README) is in its real baseline; the stand-in names it too
+  // (P5 run 2: without it, Kai's real fix round saw it as new and stopped blocked).
+  const KNOWN = { unit: { state: 'fail', known_failures: [{ id: 'backend/tests/Feature/KnownFailureSeedTest.php::test_known_failure_seed', scope: 'test', kind: 'assertion', state: 'failing' }], tests: { total: 3, skipped: 0 } } };
+  writeBaseline(h.store, { schema_version: 1, sha: trust.baseSha, levels: Object.fromEntries(levels.map((n) => [n, KNOWN[n] ?? PASSED])) }, loadSigner(h.env, h.store));
   if (stopAt === 'build') return;
   const done = { status: 'done', summary: 'Changed TaskList.tsx.', tests_run: ['unit: pass'], checks_run: [] };
   const b = await runBuild({ cwd: h.root, env: h.env, ticket: KEY, launchToken: mintLaunchToken(), launchOptions: standInOptions(standIn(join(stand, 'build'), [done], [build])), testRun: passing });
@@ -343,7 +346,7 @@ const showE2e = (h) => {
   return x;
 };
 // The sample app's journey test file, with the task's checkbox selected by data-testid.
-const goodTest = `import { test, expect } from '@playwright/test';\n\ntest('J-2, AC-${KEY}.1, AC-${KEY}.2: a task can be added and ticked', async ({ page }) => {\n  await page.goto('/');\n  await expect(page.getByTestId('task-list')).toBeVisible();\n});\n`;
+const goodTest = `import { test, expect } from '@playwright/test';\n\ntest('J-2, AC-${KEY}.1, AC-${KEY}.2: a task can be added and ticked', async ({ page }) => {\n  await page.goto('/');\n  await expect(page.getByTestId('task-list')).toBeVisible();\n  await expect(page.getByTestId('task-done').first()).toBeVisible();\n});\n`;
 
 // The first E2E run, review, QA, proofs (p1 and p2 share it).
 async function throughProofs(h) {
@@ -447,7 +450,8 @@ async function p4() {
   let h;
   try {
     h = sampleHome({ acs: ACS });
-    await prepare(h, { acs: ACS });
+    await prepare(h, { acs: ACS, build: 'perl -0pi -e \'s/type="checkbox"/type="checkbox"\\n              data-testid="task-done"/\' frontend/src/components/TaskList.tsx' });
+    check('P4 prep: the stand-in build adds the plan\'s data-testid="task-done"', readFileSync(join(h.root, 'frontend', 'src', 'components', 'TaskList.tsx'), 'utf8').includes('data-testid="task-done"'));
     // A stand-in E2E step: her test with a CSS-path selector (what Rex should catch), committed by MIRAI.
     const cssTest = goodTest.replace("page.getByTestId('task-list')", "page.locator('div > ul:nth-child(2) li')");
     const { writeRun } = { writeRun: null };
@@ -456,10 +460,10 @@ async function p4() {
       writeFileSync(join(o.cwd, E2E_FILE), cssTest);
       const id = `t-20261130-${String(Date.now()).slice(-6)}-abcdef`;
       const dir = join(o.store.dir, 'tests', id);
-      mkdirSync(dir, { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
       const name = `J-2, AC-${KEY}.1, AC-${KEY}.2: a task can be added and ticked`;
-      writeFileSync(join(dir, 'cases.json'), `${JSON.stringify({ schema_version: 1, cases: [{ id: `tasks-done.spec.ts::${name}`, outcome: 'pass' }] })}\n`);
-      writeFileSync(join(dir, 'result.json'), `${JSON.stringify({ schema_version: 1, id, name: 'e2e', kind: 'level', launch_id: '20261130000000-0a0b0c0d', outcome: 'pass' })}\n`);
+      writeFileSync(join(dir, 'cases.json'), `${JSON.stringify({ schema_version: 1, cases: [{ id: `tasks-done.spec.ts::${name}`, outcome: 'pass' }] })}\n`, { mode: 0o600 });
+      writeFileSync(join(dir, 'result.json'), `${JSON.stringify({ schema_version: 1, id, name: 'e2e', kind: 'level', launch_id: '20261130000000-0a0b0c0d', outcome: 'pass' })}\n`, { mode: 0o600 });
       return { outcome: 'ok', launchId: '20261130000000-0a0b0c0d', structured: { result: 'written', summary: 'stand-in', files: [E2E_FILE], tests: [{ file: E2E_FILE, name, run: id }] }, line: {} };
     };
     const s = await runE2e({ cwd: h.root, env: h.env, ticket: KEY, launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launch: standLaunch, testRun: async () => ({ outcome: 'pass', id: 't-start' }) });
@@ -467,11 +471,19 @@ async function p4() {
     if (PREP) return;
     console.log(`      Rex reviews (writer's selector is a CSS path: ${writeRun === null ? 'expected finding on the test' : ''})`);
     const rv = await review(h);
-    check('P4: Rex raises a blocking finding on the test', rv.outcome === 'changes', `${rv.outcome}: ${rv.why ?? ''}`);
+    const { reviewsOf } = await import('../../src/agent/review.js');
+    const blocking = (reviewsOf(h.store, KEY).at(-1)?.record?.findings ?? []).filter((f) => f.severity === 'blocking');
+    for (const f of blocking) console.log(`      Rex: ${f.id} ${f.file ?? '(no file)'}:${f.line ?? ''} ${String(f.claim).slice(0, 160)}`);
+    const onTest = blocking.filter((f) => String(f.file ?? '').startsWith('e2e/tests/'));
+    check('P4: Rex raises a blocking finding on the test', rv.outcome === 'changes' && onTest.length > 0, `${rv.outcome}: ${rv.why ?? ''}`);
+    if (rv.outcome !== 'changes') return;
     const before = readLoop(h.store, KEY).rounds_used;
     const fx = await runFix({ cwd: h.root, env: h.env, ticket: KEY, nextToken: mintLaunchToken, launchOptions: realOptions(), testRun: realRun });
-    check('P4: the finding goes to Ivy: no Kai launch, one round', fx.outcome === 'handed-over' && fx.rounds?.[0]?.to === 'e2e' && readLoop(h.store, KEY).rounds_used === before + 1, JSON.stringify(fx.rounds));
-    check('P4: next, her E2E step with Rex\'s findings', nextStep(ctx(h)).why === 'review-findings');
+    const kaiToo = blocking.length > onTest.length;
+    check(`P4: the test's findings go to Ivy${kaiToo ? ' (Rex also had code findings: Kai\'s launch first)' : ': no Kai launch'}; one round`, fx.outcome === 'handed-over' && (kaiToo || fx.rounds?.[0]?.to === 'e2e') && readLoop(h.store, KEY).rounds_used === before + 1, JSON.stringify(fx.rounds).slice(0, 800));
+    const nx = nextStep(ctx(h));
+    check('P4: next, her E2E step with Rex\'s findings', nx.why === 'review-findings', JSON.stringify(nx));
+    if (nx.why !== 'review-findings') return;
     const r = await e2eStep(h);
     check('P4: Ivy fixes it (written; no CSS path left)', r.outcome === 'written' && !/nth-child|locator\('div/.test(readFileSync(join(h.root, E2E_FILE), 'utf8')), `${r.outcome}: ${r.why ?? ''}`);
     showE2e(h);
@@ -485,16 +497,22 @@ async function p4() {
 // P5 and P6: the stand-in build plants a bug, or leaves the data-testid out; Ivy's finding goes to Kai.
 async function backToKai(h, kind) {
   const r = await e2eStep(h);
-  check(`${kind === 'app-fail' ? 'P5' : 'P6'}: Ivy's result is ${kind}, sent to Kai`, r.outcome === 'fail' && latestE2e(h.store, KEY)?.record?.result === kind, `${r.outcome}: ${r.why ?? ''}`);
+  const sent = r.outcome === 'fail' && latestE2e(h.store, KEY)?.record?.result === kind;
+  check(`${kind === 'app-fail' ? 'P5' : 'P6'}: Ivy's result is ${kind}, sent to Kai`, sent, `${r.outcome}: ${r.why ?? ''}`);
   showE2e(h);
+  if (!sent) return false;
   const before = readLoop(h.store, KEY).rounds_used;
   const fx = await fix(h);
-  check(`${kind === 'app-fail' ? 'P5' : 'P6'}: Kai's fix round, one round used`, fx.outcome === 'handed-over' && readLoop(h.store, KEY).rounds_used === before + 1, `${fx.outcome}: ${fx.why ?? ''}`);
+  const fixed = fx.outcome === 'handed-over' && readLoop(h.store, KEY).rounds_used === before + 1;
+  check(`${kind === 'app-fail' ? 'P5' : 'P6'}: Kai's fix round, one round used`, fixed, `${fx.outcome}: ${fx.why ?? ''}`);
+  if (!fixed) return false;
   const n = nextStep(ctx(h));
   check(`${kind === 'app-fail' ? 'P5' : 'P6'}: then Ivy's step again`, n.step === 'e2e', JSON.stringify(n));
+  if (n.step !== 'e2e') return false;
   const again = await e2eStep(h);
   check(`${kind === 'app-fail' ? 'P5' : 'P6'}: written this time`, again.outcome === 'written', `${again.outcome}: ${again.why ?? ''}`);
   showE2e(h);
+  return again.outcome === 'written';
 }
 
 async function p5() {
@@ -504,7 +522,7 @@ async function p5() {
     // The planted bug: ticking a task doesn't mark it done (the checkbox's change is ignored).
     await prepare(h, { acs: ACS, build: 'perl -0pi -e "s/onChange=\\{[^}]*\\}/onChange={() => {}}/" frontend/src/components/TaskList.tsx; printf "\\n// probe: unit 51 P5\\n" >> frontend/src/components/TaskList.tsx' });
     if (PREP) return;
-    await backToKai(h, 'app-fail');
+    if (!(await backToKai(h, 'app-fail'))) return;
     const rv = await review(h);
     check('P5: then the review', ['pass', 'changes'].includes(rv.outcome), `${rv.outcome}: ${rv.why ?? ''}`);
   } finally {

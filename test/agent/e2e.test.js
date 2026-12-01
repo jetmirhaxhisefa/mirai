@@ -70,7 +70,7 @@ export function ivy(steps) {
 }
 export const writes = (store, launchId, root, { name = TEST_NAME, outcome = 'pass', file = 'e2e/tests/teams.spec.ts' } = {}) => {
   mkdirSync(join(root, 'e2e', 'tests'), { recursive: true });
-  writeFileSync(join(root, file), `test('${name}', async () => {});\n`);
+  writeFileSync(join(root, file), `test('${name}', async ({ page }) => { await page.getByTestId('team-members').isVisible(); });\n`);
   const run = writeRun(store, launchId, { cases: [{ id: `${file.replace(/^e2e\/tests\//, '')}::Teams › ${name}`, outcome }] });
   return { result: 'written', summary: 'the journey\'s test', files: [file], tests: [{ file, name, run }] };
 };
@@ -411,4 +411,23 @@ test('51 T3: the real launch\'s after-launch scope check: under Ivy\'s E2E templ
   assert.equal(out.outcome, 'parked', out.why);
   assert.equal(out.park_reason, 'scope');
   assert.match(out.why, /app\/Team\.php/);
+});
+
+test('51 T5: Q-8 "A" (P6 run 2): a written test must use every data-testid the plan names; one the app lacks is missing-selector, never a fallback selector', async () => {
+  const ok = { e2ePaths: ['e2e/tests/**'], level: 'e2e', acs: ['AC-X.1'], journeys: ['J-1'], runs: [{ id: 't-1', name: 'e2e', cases: [{ file: 'a.spec.ts', name: 'J-1, AC-X.1: w', outcome: 'pass' }] }], changed: ['e2e/tests/a.spec.ts'], testids: ['task-done'] };
+  const w = { result: 'written', summary: 's', files: ['e2e/tests/a.spec.ts'], tests: [{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: w', run: 't-1' }] };
+  const fallback = checkE2eResult(w, { ...ok, contents: { 'e2e/tests/a.spec.ts': "await page.getByRole('checkbox', { name: 'Done: Buy milk' }).check();" } });
+  assert.deepEqual(fallback.problems.map((p) => p.code), ['testid-unused']);
+  assert.ok(checkE2eResult(w, { ...ok, contents: { 'e2e/tests/a.spec.ts': "await page.getByTestId('task-done').check();" } }).ok);
+  // Through the step (her launch stood in, MIRAI's check real): a fallback twice parks bad-verdict.
+  const f = await e2eReady();
+  const fall = (store, id, root) => {
+    const r = writes(store, id, root);
+    writeFileSync(join(root, 'e2e/tests/teams.spec.ts'), `test('${TEST_NAME}', async ({ page }) => { await page.getByRole('list').isVisible(); });\n`);
+    return r;
+  };
+  const i = ivy([fall, fall]);
+  const r = await e2e(f, { launch: i.launch });
+  assert.equal(r.park_reason, 'bad-verdict');
+  assert.match(JSON.parse(i.calls[1].inputs['problems.json']).problems[0].reason, /data-testid="team-members"/);
 });

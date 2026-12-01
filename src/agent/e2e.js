@@ -194,7 +194,10 @@ const sameName = (caseName, name) => caseName === name || String(caseName).endsW
 // MIRAI's check of Ivy's result: { ok, value } or { ok: false, problems: [{ path, code, reason }] }.
 // `ctx`: { e2ePaths, level (the E2E level), runs (launchRuns), acs, journeys (the J-n the ticket may
 // name), changed (the files she changed, MIRAI's own reading), findingIds (Rex's sent to her) }.
-export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, changed = [], findingIds = [] }) {
+// Unit 51 (Q-8 "A", P6 run 2): `testids`, the data-testids the plan names for the test, and `contents`,
+// her files' text ({ path: text }): a written test uses each one by its id; where the app lacks one,
+// the result is missing-selector, never a fallback to another selector.
+export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, changed = [], findingIds = [], testids = [], contents = null }) {
   const problems = [];
   const add = (path, code, reason) => problems.push({ path, code, reason });
   if (s === null || typeof s !== 'object' || Array.isArray(s)) return { ok: false, problems: [{ path: '/', code: 'no-result', reason: 'the run\'s structured output has no result' }] };
@@ -239,6 +242,12 @@ export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, change
       named.push({ file, name: one(t.name, 400), run: t.run, journeys: js });
     });
     value.tests = named;
+    if (contents && testids.length) {
+      const text = Object.values(contents).join('\n');
+      for (const id of testids) {
+        if (!new RegExp(`(?:getByTestId\\(\\s*|data-testid=)['"\`]${id.replace(/[-]/g, '\\-')}['"\`]`).test(text)) add('/tests', 'testid-unused', `the plan names data-testid="${id}" for this test, and your test doesn't use it: select that element by it, or return missing-selector when the app lacks it (never another selector in its place)`);
+      }
+    }
   } else if (s.result === 'app-fail') {
     const a = s.app_fail;
     if (!a || typeof a !== 'object') add('/app_fail', 'required', 'an app-fail result names the criterion, the step, what you expected, what happened and the run');
@@ -561,7 +570,15 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
           keep({ result: 'incomplete', launch: launchId, why_text: r.why ?? r.outcome, incomplete: true });
           return { ...result, outcome: r.outcome, why: r.why ?? null };
         }
-        const c = checkE2eResult(r.structured, { e2ePaths: paths, level: level.name, runs: launchRuns(store, launchId), acs, journeys: j.wanted, changed, findingIds: sent.map((f) => f.id) });
+        const contents = {};
+        for (const p of [...new Set([...changed, ...(Array.isArray(r.structured?.files) ? r.structured.files.filter((x) => typeof x === 'string' && isE2ePath(paths, x)) : [])])]) {
+          try {
+            contents[p] = readFileSync(join(store.checkout, p), 'utf8').slice(0, 512 * 1024);
+          } catch {
+            // gone: nothing of it to read
+          }
+        }
+        const c = checkE2eResult(r.structured, { e2ePaths: paths, level: level.name, runs: launchRuns(store, launchId), acs, journeys: j.wanted, changed, findingIds: sent.map((f) => f.id), testids: planTestIds(plan), contents });
         if (c.ok) {
           checked = c.value;
           break;
