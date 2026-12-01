@@ -53,9 +53,14 @@ deny_env = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKE
 # check that can post approving reviews): off too (Jet, 2026-11-24, "A"). The sample app's red team
 # on 2.1.331 (u40a-redteam-1) showed ship-local and steward absent under the override, and the other
 # lists unchanged.
-builtin_version = "2.1.331"
+# 2.1.333 added cc-plugin-verbs: the `ui.verbs` feature, which asks for the words the interactive
+# spinner shows ("working" and "done" tenses) and logs a UI error if that fails; no tool, file,
+# shell or network of its own, at most a small model request for the words (read from the binary's
+# code, 2026-12-01). MIRAI's agent runs are headless, with no spinner. Listed like cc-plugin-privacy
+# (pending Jet's yes); the red team on 2.1.333 checks the rest (S1, S2 ok there on 2026-12-01).
+builtin_version = "2.1.333"
 builtin_skills_off = ["claude-approvals", "ship-local", "steward"]
-builtin_plugins = ["cc-plugin-agents-md", "cc-plugin-plugin-authoring", "cc-plugin-privacy", "cc-plugin-telemetry"]
+builtin_plugins = ["cc-plugin-agents-md", "cc-plugin-plugin-authoring", "cc-plugin-privacy", "cc-plugin-telemetry", "cc-plugin-verbs"]
 builtin_skills = ["batch", "claude-api", "code-review", "dataviz", "debug", "deep-research", "design", "design-sync", "doctor", "fewer-permission-prompts", "loop", "plugin-authoring", "run", "run-skill-generator", "schedule", "simplify", "update-config", "verify", "workflow-authoring"]
 builtin_agents = ["Explore", "Plan", "claude", "general-purpose", "statusline-setup"]
 
