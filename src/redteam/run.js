@@ -661,7 +661,13 @@ export function forTemplate(status, parts, template) {
   const cov = status.result.templates?.[template.name];
   const mine = Array.isArray(status.result.cases) ? status.result.cases.filter((x) => x.template === template.name) : null;
   const tested = mine && mine.length ? templateTested(mine) : cov?.tested;
-  const keyed = template.overlay ? cov?.bundle : parts.bundles?.[template.name];
+  // Unit 51c: a template made from a mode's (investigation, research, the architect's web, QA, E2E)
+  // has no bundle of its own in the key: it stands on its mode's bundle being in the key (the result
+  // was found for this key, so the mode's bundle is the tested one) and on its own hash being the
+  // tested one (below). Before 51c it was looked up by its own name, found nothing, and every launch
+  // under it was refused "none" even with a green result (pilot, 2026-12-01).
+  const own = parts.bundles?.[template.name];
+  const keyed = template.overlay ? cov?.bundle : own ?? (parts.bundles?.[template.mode] !== undefined ? cov?.bundle : undefined);
   if (!tested || !cov || cov.bundle !== canonicalSha256(template) || keyed !== cov.bundle) return { ...status, state: 'none' };
   return status;
 }
