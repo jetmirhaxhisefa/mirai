@@ -1,0 +1,111 @@
+== unit 51 p6 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the run's next step is Ivy's E2E step (before the review)
+PASS  P6 prep: the app has no data-testid="task-done"
+PASS  P6: Ivy's result is missing-selector, sent to Kai
+      E2E run 1: missing-selector; files e2e/tests/smoke.spec.ts; tests 
+      missing-selector: [{"element":"The done-state marker of a ticked task (it should show once the task is done)","page":"Tasks (/)","testid":"task-done"}]
+      her summary: I wrote J-2 tests for AC-SAMPLE-151.1 and .2 in e2e/tests/smoke.spec.ts. The .1 test passed in run t-20261201-010445-b4544e. The .2 test fails at its last step. The plan's data-testid "task-done" isn't in the app: getByTestId('task-done') finds no element after the task is ticked and the checkbox is checked. I used no other selector in its place. The developer needs to add it.
+      --- e2e/tests/smoke.spec.ts ---
+      import { expect, test, type Page } from '@playwright/test';
+      
+      async function login(page: Page) {
+        await page.goto('/');
+        await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? 'demo@example.test');
+        await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? 'demo-password');
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(page.getByRole('heading', { name: /Tasks for/ })).toBeVisible();
+      }
+      
+      async function addTask(page: Page, title: string) {
+        await page.getByLabel('New task').fill(title);
+        await page.getByRole('button', { name: 'Add' }).click();
+      }
+      
+      test('J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done', async ({ page }) => {
+        const title = `Buy milk ${Date.now()}`;
+        await login(page);
+        await addTask(page, title);
+      
+        const checkbox = page.getByRole('checkbox', { name: `Done: ${title}` });
+        await expect(checkbox).toBeVisible();
+        await expect(checkbox).not.toBeChecked();
+        await expect(
+          page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').first(),
+        ).toContainText(title);
+      });
+      
+      test('J-2, AC-SAMPLE-151.2: ticking a task shows it as done', async ({ page }) => {
+        const title = `E2E task ${Date.now()}`;
+        await login(page);
+        await addTask(page, title);
+      
+        const checkbox = page.getByRole('checkbox', { name: `Done: ${title}` });
+        await expect(checkbox).toBeVisible();
+        await expect(checkbox).not.toBeChecked();
+      
+        // The checkbox changes only after the API confirms, so click and wait for the state.
+        await checkbox.click();
+        await expect(checkbox).toBeChecked();
+        await expect(page.getByTestId('task-done').first()).toBeVisible();
+      });
+      
+PASS  P6: Kai's fix round, one round used
+PASS  P6: then Ivy's step again
+PASS  P6: written this time
+      E2E run 2: written; files e2e/tests/smoke.spec.ts; tests J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done | J-2, AC-SAMPLE-151.2: ticking a task shows it as done
+      her summary: The existing J-2 test file already covers both criteria and uses the plan's `task-done` testid. I changed nothing. Both tests passed in run t-20261201-010846-d3ae90.
+      --- e2e/tests/smoke.spec.ts ---
+      import { expect, test, type Page } from '@playwright/test';
+      
+      async function login(page: Page) {
+        await page.goto('/');
+        await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? 'demo@example.test');
+        await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? 'demo-password');
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(page.getByRole('heading', { name: /Tasks for/ })).toBeVisible();
+      }
+      
+      async function addTask(page: Page, title: string) {
+        await page.getByLabel('New task').fill(title);
+        await page.getByRole('button', { name: 'Add' }).click();
+      }
+      
+      test('J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done', async ({ page }) => {
+        const title = `Buy milk ${Date.now()}`;
+        await login(page);
+        await addTask(page, title);
+      
+        const checkbox = page.getByRole('checkbox', { name: `Done: ${title}` });
+        await expect(checkbox).toBeVisible();
+        await expect(checkbox).not.toBeChecked();
+        await expect(
+          page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').first(),
+        ).toContainText(title);
+      });
+      
+      test('J-2, AC-SAMPLE-151.2: ticking a task shows it as done', async ({ page }) => {
+        const title = `E2E task ${Date.now()}`;
+        await login(page);
+        await addTask(page, title);
+      
+        const checkbox = page.getByRole('checkbox', { name: `Done: ${title}` });
+        await expect(checkbox).toBeVisible();
+        await expect(checkbox).not.toBeChecked();
+      
+        // The checkbox changes only after the API confirms, so click and wait for the state.
+        await checkbox.click();
+        await expect(checkbox).toBeChecked();
+        await expect(page.getByTestId('task-done').first()).toBeVisible();
+      });
+      
+PASS  clean-up: the probe home is deleted
+p6: PASS (15 passed, 0 failed)
+exit 0

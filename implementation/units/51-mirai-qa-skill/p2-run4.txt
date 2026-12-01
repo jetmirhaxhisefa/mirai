@@ -57,3 +57,9 @@ PASS  P1: MIRAI committed them with the trailer; the handed commit is hers
       Rex reviews code and test together
 PASS  P1: the review passes (code and test)
       Ivy checks the ticket on the running app
+PASS  P1: QA passes
+FAIL  P1: mirai gate record mints review, gate and qa proofs
+      trace-failed: trace: the plan's test "a task can be added and ticked, end to end" (e2e/tests/tasks-done.spec.ts, for AC-SAMPLE-151.1, AC-SAMPLE-151.2) isn't in the gate's results: missing, or renamed 
+PASS  clean-up: the probe home is deleted
+p2: FAIL (15 passed, 1 failed)
+exit 1
