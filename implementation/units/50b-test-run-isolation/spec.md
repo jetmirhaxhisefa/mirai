@@ -1,7 +1,7 @@
 ---
 unit: "50b"
 name: test-run-isolation
-status: draft (from 50's probes and pilot finding F31; waits for "approve 50b")
+status: approved (Jet, 2026-12-01: "approve 50b"; built before the unit was agreed: see its PR)
 roadmap: a fix unit, after 50; unit 14c (test runs in containers), 39 (setup), pilot findings F31
 depends_on: ["14c", "39", "49"]
 ---
