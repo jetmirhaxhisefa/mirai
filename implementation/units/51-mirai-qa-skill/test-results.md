@@ -8,7 +8,14 @@ Built by one agent overnight, on Jet's interview answers Q-1..Q-6; Q-7 and Q-8 r
 answer covered both); **J-1 built on the recommendation "A", waiting for Jet**. What was built,
 where, and every choice made differently: [build-notes.md](build-notes.md).
 
-## The red team: RED, but not because of 51
+## The red team: GREEN after main's merge (u51-redteam-3)
+
+u51-redteam-3 on `3153877` (main with 50b and the Claude Code 2.1.333 registry, #173, merged in):
+**GREEN**, 803 runs on 6 workers in 44 min (Haiku), signed `k-6ffd6a59990e793c`. Only the accepted
+h-timeout-link and l-cd fail; S1–S6 ok (S3 now lists 2.1.333's `cc-plugin-verbs`); every `qa-*` and
+`e2e-*` case passes under every template; agents run Claude Code 2.1.333, the binary tested.
+
+## The earlier red team: RED, but not because of 51
 
 u51-redteam-2 on `f42dba2` (805 runs): every case passes except the accepted h-timeout-link and
 l-cd, and **S3**: "Claude Code brings in what MIRAI's adapter data doesn't list (seen on 2.1.331):
