@@ -25,6 +25,10 @@ import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { CONFIG, PASSED, PLAN_TEXT, passed, passing, watch } from '../proofs/fixture.js';
 import { realpathSync } from 'node:fs';
 import { tempDir } from '../tests/run-fixture.js';
+import { needsTest } from '../helpers/needs.js';
+
+// These run an agent launch (or MIRAI's launch path): its scratch folder is macOS's /private/tmp.
+const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
 
 // Unit 51: Ivy's E2E step. No model: her launches are a stand-in that writes her test into the
 // checkout and leaves the runs her run_tests calls would (result.json and cases.json in the store,
@@ -110,7 +114,7 @@ test('51 T1: e2eNext: no e2e ticket goes on; a first run, a red E2E level, Rex\'
   assert.deepEqual(e2eNext({ store, ticket: 'T-1', last: { outcome: 'checks-failed' }, ticketFm: { e2e: true } }), { go: true });
 });
 
-test('51 T1: an e2e: true ticket goes build → checks → e2e → review; no E2E level parks qa-blocked (no-e2e-level) and the app not starting parks environment, with no launch', async () => {
+launchTest('51 T1: an e2e: true ticket goes build → checks → e2e → review; no E2E level parks qa-blocked (no-e2e-level) and the app not starting parks environment, with no launch', async () => {
   const f = await e2eReady();
   assert.equal(state(f).state, 'in-review');
   assert.equal(nextStep(ctx(f)).step, 'e2e');
@@ -134,14 +138,14 @@ test('51 T1: an e2e: true ticket goes build → checks → e2e → review; no E2
   assert.deepEqual(e2eRuns(g).map((e) => [e.result, e.reason]), [['no-e2e-level', 'qa-blocked']]);
 });
 
-test('51 T1: an e2e: false ticket skips the step: build → checks → review', async () => {
+launchTest('51 T1: an e2e: false ticket skips the step: build → checks → review', async () => {
   const f = await e2eReady({ e2e: false });
   assert.equal(nextStep(ctx(f)).step, 'review');
 });
 
 // ---- T2: her result -------------------------------------------------------------------------
 
-test('51 T2: written: each named test passed in a run of this launch; MIRAI commits her files with the trailer; the build record\'s handed commit is hers, so the review covers Kai\'s and Ivy\'s commits', async () => {
+launchTest('51 T2: written: each named test passed in a run of this launch; MIRAI commits her files with the trailer; the build record\'s handed commit is hers, so the review covers Kai\'s and Ivy\'s commits', async () => {
   const f = await e2eReady();
   const kai = build(f).commit;
   const i = ivy([(store, id, root) => writes(store, id, root)]);
@@ -176,7 +180,7 @@ test('51 T2: written: each named test passed in a run of this launch; MIRAI comm
   assert.deepEqual(e2eWrittenAt(f.store, 'PMT-31', head), { n: 1, commit: head, files: ['e2e/tests/teams.spec.ts'], tests: rec.tests, journeys: ['J-1'] });
 });
 
-test('51 T2: refused results: a test not named "J-n, AC-…", a run of another launch, a test that didn\'t pass; refused twice parks bad-verdict and puts the tree back', async () => {
+launchTest('51 T2: refused results: a test not named "J-n, AC-…", a run of another launch, a test that didn\'t pass; refused twice parks bad-verdict and puts the tree back', async () => {
   const ok = { e2ePaths: ['e2e/tests/**'], level: 'e2e', acs: ['AC-X.1'], journeys: ['J-1'] };
   const runs = [{ id: 't-1', name: 'e2e', outcome: 'pass', cases: [{ file: 'a.spec.ts', name: 'J-1, AC-X.1: works', outcome: 'pass' }, { file: 'a.spec.ts', name: 'J-1, AC-X.1: fails', outcome: 'fail' }] }, { id: 't-2', name: 'unit', outcome: 'pass', cases: [] }];
   const codes = (s) => {
@@ -209,7 +213,7 @@ test('51 T2: refused results: a test not named "J-n, AC-…", a run of another l
   assert.equal(e2eRuns(f).at(-1).result, 'bad-result');
 });
 
-test('51 T3: MIRAI\'s own reading of her change: a file outside the E2E paths parks scope, nothing committed', async () => {
+launchTest('51 T3: MIRAI\'s own reading of her change: a file outside the E2E paths parks scope, nothing committed', async () => {
   const f = await e2eReady();
   const kai = build(f).commit;
   const i = ivy([(store, id, root) => {
@@ -225,7 +229,7 @@ test('51 T3: MIRAI\'s own reading of her change: a file outside the E2E paths pa
 
 // ---- T5: findings ---------------------------------------------------------------------------
 
-test('51 T5: app-fail goes to Kai as a finding (source qa, kind app-fail), her failing test committed; his fix round counts in the review\'s budget; after it, the checks, then her step again', async () => {
+launchTest('51 T5: app-fail goes to Kai as a finding (source qa, kind app-fail), her failing test committed; his fix round counts in the review\'s budget; after it, the checks, then her step again', async () => {
   const f = await e2eReady();
   const kai = build(f).commit;
   const appFail = (store, id, root) => {
@@ -262,7 +266,7 @@ test('51 T5: app-fail goes to Kai as a finding (source qa, kind app-fail), her f
   assert.match(ms[0].claim, /data-testid="task-done"/);
 });
 
-test('51 T5: Rex\'s findings split by file: the test\'s to Ivy, the code\'s (or no file) to Kai; with only hers, no Kai launch, one round counted, then her step with his findings; her dispute parks disputed', async () => {
+launchTest('51 T5: Rex\'s findings split by file: the test\'s to Ivy, the code\'s (or no file) to Kai; with only hers, no Kai launch, one round counted, then her step with his findings; her dispute parks disputed', async () => {
   const split = splitFindings([{ id: 'F1', file: 'e2e/tests/teams.spec.ts' }, { id: 'F2', file: 'app/Team.php' }, { id: 'F3', file: null }], ['e2e/tests/**']);
   assert.deepEqual(split.ivy.map((x) => x.id), ['F1']);
   assert.deepEqual(split.kai.map((x) => x.id), ['F2', 'F3']);
@@ -309,7 +313,7 @@ test('51 T6: J-1: an E2E-only failure on an e2e: true ticket hands over (recorde
   assert.equal(e2eOnlyRed({ verdict: 'fail', runs: [run('e2e', 'fail')] }, null), null);
 });
 
-test('51 T6: J-1: on an e2e: false ticket, Kai\'s blocked "the journey changed" after an E2E-only failure parks qa-blocked (e2e-flag)', async () => {
+launchTest('51 T6: J-1: on an e2e: false ticket, Kai\'s blocked "the journey changed" after an E2E-only failure parks qa-blocked (e2e-flag)', async () => {
   const { approvedTicket, claudeWith } = await import('../proofs/fixture.js');
   assert.ok(approvedTicket);
   const f = await passed({ reviewed: false, config: E2E_CONFIG, extra: EXTRA(false), plan: PLAN_TEXT, baseline: BASE });
@@ -336,7 +340,7 @@ test('51 T6: J-1: on an e2e: false ticket, Kai\'s blocked "the journey changed" 
 
 // ---- T8: journeys ---------------------------------------------------------------------------
 
-test('51 T8: journeys: a proposal in her E2E result and in a version-3 QA verdict shows in the inbox under FYI; the "none yet" line\'s FYI names the file; nothing writes a context file', async () => {
+launchTest('51 T8: journeys: a proposal in her E2E result and in a version-3 QA verdict shows in the inbox under FYI; the "none yet" line\'s FYI names the file; nothing writes a context file', async () => {
   const f = await e2eReady();
   const journeysBefore = readFileSync(join(f.root, '.mirai', 'context', 'journeys.md'), 'utf8');
   const i = ivy([(store, id, root) => ({ ...writes(store, id, root), journey_proposals: [{ name: 'Archive a team', steps: ['Open Teams', 'Archive one'], why: 'admins do it weekly' }] })]);
@@ -360,7 +364,7 @@ test('51 T8: journeys: a proposal in her E2E result and in a version-3 QA verdic
 
 // ---- T9: what's logged and shown ------------------------------------------------------------
 
-test('51 T9: e2e_run and its fields; mirai report --qa\'s E2E rows; mirai trace\'s e2e line names Ivy\'s run; mirai show lists the E2E runs before the reviews', async () => {
+launchTest('51 T9: e2e_run and its fields; mirai report --qa\'s E2E rows; mirai trace\'s e2e line names Ivy\'s run; mirai show lists the E2E runs before the reviews', async () => {
   const f = await e2eReady();
   await e2e(f, { launch: ivy([(store, id, root) => writes(store, id, root)]).launch });
   const line = e2eRuns(f).at(-1);
@@ -386,7 +390,7 @@ test('51 T9: e2e_run and its fields; mirai report --qa\'s E2E rows; mirai trace\
 
 // ---- After P1's run 2 (2026-12-01): the launcher's own scope check, not stubbed ----------------
 
-test('51 T3: the real launch\'s after-launch scope check: under Ivy\'s E2E template her role (qa, read-only) may change e2e_paths and nothing else', async () => {
+launchTest('51 T3: the real launch\'s after-launch scope check: under Ivy\'s E2E template her role (qa, read-only) may change e2e_paths and nothing else', async () => {
   const { scopeRole } = await import('../../src/agent/run.js');
   const role = { name: 'qa', mode: 'read-only', may_write: { paths: [] } };
   assert.equal(scopeRole(role, { e2e: null }), role, 'no other template widens');
@@ -413,7 +417,7 @@ test('51 T3: the real launch\'s after-launch scope check: under Ivy\'s E2E templ
   assert.match(out.why, /app\/Team\.php/);
 });
 
-test('51 T5: Q-8 "A" (P6 run 2): a written test must use every data-testid the plan names; one the app lacks is missing-selector, never a fallback selector', async () => {
+launchTest('51 T5: Q-8 "A" (P6 run 2): a written test must use every data-testid the plan names; one the app lacks is missing-selector, never a fallback selector', async () => {
   const ok = { e2ePaths: ['e2e/tests/**'], level: 'e2e', acs: ['AC-X.1'], journeys: ['J-1'], runs: [{ id: 't-1', name: 'e2e', cases: [{ file: 'a.spec.ts', name: 'J-1, AC-X.1: w', outcome: 'pass' }] }], changed: ['e2e/tests/a.spec.ts'], testids: ['task-done'] };
   const w = { result: 'written', summary: 's', files: ['e2e/tests/a.spec.ts'], tests: [{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: w', run: 't-1' }] };
   const fallback = checkE2eResult(w, { ...ok, contents: { 'e2e/tests/a.spec.ts': "await page.getByRole('checkbox', { name: 'Done: Buy milk' }).check();" } });

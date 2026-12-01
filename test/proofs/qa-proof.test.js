@@ -10,6 +10,10 @@ import { branchKeys } from '../../src/sign/keys.js';
 import { protectionRules } from '../../src/trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../../src/trust/snapshot.js';
 import { passed, qaPass } from './fixture.js';
+import { needsTest } from '../helpers/needs.js';
+
+// These run an agent launch (or MIRAI's launch path): its scratch folder is macOS's /private/tmp.
+const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
 
 // Unit 51, T7: the QA proof. Minted from a QA pass of the reviewed code; required for a branch whose
 // signed branch record is on or after QA_CUTOFF (given explicitly here: the one in force is set in
@@ -30,7 +34,7 @@ test('51 T7: the cut-off: review and gate before it; review, gate and qa on or a
   assert.ok(QA_CUTOFF > new Date().toISOString(), 'not in force until the approval commit sets it');
 });
 
-test('51 T7: a QA pass of the reviewed code mints a qa proof beside review and gate; checkProofs needs it after the cut-off and passes with it', async () => {
+launchTest('51 T7: a QA pass of the reviewed code mints a qa proof beside review and gate; checkProofs needs it after the cut-off and passes with it', async () => {
   const f = await passed();
   qaPass(f.store);
   const r = await f.record();
@@ -53,7 +57,7 @@ test('51 T7: a QA pass of the reviewed code mints a qa proof beside review and g
   assert.equal(check(f).outcome, 'pass');
 });
 
-test('51 T7: no qa proof (no QA pass, a FAIL, a pass of other code): mirai gate record mints none and refuses past the cut-off; checkProofs names the missing qa proof and its command', async () => {
+launchTest('51 T7: no qa proof (no QA pass, a FAIL, a pass of other code): mirai gate record mints none and refuses past the cut-off; checkProofs names the missing qa proof and its command', async () => {
   const f = await passed();
   // A FAIL is no pass; a pass of other code isn't either.
   qaPass(f.store);
@@ -77,7 +81,7 @@ test('51 T7: no qa proof (no QA pass, a FAIL, a pass of other code): mirai gate 
   assert.deepEqual(proofsMessage({ outcome: 'no-proof', missing: ['review', 'gate'], hash: c.hash }, 'PMT-31').hint, 'mint them after the review: mirai gate record PMT-31');
 });
 
-test('51 T7: with the qa gate human, a QA pass mints a qa proof only after your approval', async () => {
+launchTest('51 T7: with the qa gate human, a QA pass mints a qa proof only after your approval', async () => {
   const f = await passed({ config: `\n[gates]\nqa = "human"\n${(await import('./fixture.js')).CONFIG}` });
   qaPass(f.store);
   await assert.rejects(f.record({ qaCutoff: PAST }), (e) => e.code === 'no-qa' && /approval/.test(e.message));
