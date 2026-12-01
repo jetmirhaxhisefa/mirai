@@ -431,3 +431,12 @@ test('51 T5: Q-8 "A" (P6 run 2): a written test must use every data-testid the p
   assert.equal(r.park_reason, 'bad-verdict');
   assert.match(JSON.parse(i.calls[1].inputs['problems.json']).problems[0].reason, /data-testid="team-members"/);
 });
+
+test('51 T9 (P1 run 5): trace finds a Kind e2e row\'s test by its journey and ACs, in whatever file Ivy wrote it, as the runner names it from its report folder', () => {
+  const ticket = { fm: { id: 'PMT-31', e2e: true }, text: '- AC-PMT-31.1: a\n- AC-PMT-31.2: b\nJourney J-1\n' };
+  const e2eCase = (file, name, outcome = 'pass') => ({ level: 'e2e', id: `${file}::Teams › ${name}`, file, name: `Teams › ${name}`, outcome });
+  const missFor = (cases) => traceTicket({ ticket, plan: E2E_PLAN, journeys: JOURNEYS, cases }).missing.filter((m) => /teams\.spec\.ts/.test(m.what)).map((m) => m.what);
+  assert.deepEqual(missFor([e2eCase('smoke.spec.ts', TEST_NAME)]), [], 'another file, the report folder\'s path: found');
+  assert.match(missFor([e2eCase('smoke.spec.ts', 'J-2, AC-PMT-31.1: another journey')])[0] ?? '', /isn't in the gate's results/);
+  assert.match(missFor([e2eCase('smoke.spec.ts', TEST_NAME, 'fail')])[0] ?? '', /didn't pass/);
+});

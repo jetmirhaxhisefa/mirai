@@ -221,6 +221,13 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
       // the test's TestDox text ("…::AC-SAMPLE-1.2: …") is the method in the same file that carries
       // the same IDs.
       let found = cases.filter((c) => (row.name === null ? c.file === row.path : c.id === row.id));
+      // Unit 51 (P1 run 5): a Kind e2e row is the journey's end-to-end test, which Ivy writes, in the
+      // journey's file (often one that already exists) and named by the runner from its report folder.
+      // Its test is any case named with the row's journey and one of its ACs, whatever the file.
+      if (row.kind === 'e2e') {
+        const journeys = row.symbols.map((x) => String(x).replace(/`/g, '').trim()).filter((x) => /^J-[0-9]+$/.test(x));
+        found = cases.filter((c) => ids(c).some((x) => journeys.includes(x)) && ids(c).some((x) => row.acs.includes(x)));
+      }
       const rowIds = row.name === null ? [] : namedIds(row.name, candidates);
       if (!found.length && rowIds.length) found = cases.filter((c) => c.file === row.path && ids(c).length && ids(c).every((x) => rowIds.includes(x)) && rowIds.every((x) => ids(c).includes(x)));
       const at = `plan.md, Test list, line ${row.line}`;
