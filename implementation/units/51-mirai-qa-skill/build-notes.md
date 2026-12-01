@@ -69,6 +69,9 @@ Q-7 and Q-8 are recorded as "A" (Jet's Q-1 answer, "A, with the refinements", al
 | P5 run 2: Kai `blocked` on KnownFailureSeedTest | probe: the stand-in baseline listed no known failures | the stand-in baseline names the sample app's seeded known failure | prep-only |
 | P1 run 3: `missing-selector` for task-done | probe: the stand-in build didn't add the testid the plan names (Ivy was right) | the stand-in builds add it (P6's leaves it out on purpose) | prep-only |
 | Runner 14c T13 | src: "Playwright" named in src/mcp/tools/commands.js and src/detect/draft.js | reworded; draft.js finds the level through `e2eLevelOf` | test-run, commands, detect |
+| P1 run 5, P2 run 4: `mirai gate record` trace-failed on the plan's Kind e2e row | src: trace matched a plan row by its Test ID's file; Ivy (rightly) wrote the journey's existing file (`smoke.spec.ts`), and Playwright names files from its report folder | a Kind e2e row's test is any case named with the row's journey and one of its ACs, whatever the file (src/trace/ticket.js) | "51 T9 (P1 run 5)": found in another file; refused for another journey or a failing test |
+| P2 run 3: the gate `cant-tell` (lint "none now", e2e "fewer tests ran") | probe: the stand-in baseline gave a named check test counts and the levels a floor of 3 tests | the stand-in baseline: no counts for a named check, a floor of 0 tests for a level; the stand-in checks report no counts either | prep-only |
+| P1 run 4: app-fail with no detail in the log | probe: the probe didn't print what Ivy found | the probe prints her finding, her summary and her test file | — |
 
 The probes now stop where a later step can't hold, instead of crashing in it.
 

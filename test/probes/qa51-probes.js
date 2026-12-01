@@ -350,7 +350,15 @@ async function prepare(h, { acs, plan = {}, build = ADD_TESTID, stopAt = null })
   check('prep: the run\'s next step is Ivy\'s E2E step (before the review)', n.step === 'e2e' && n.why === 'new', JSON.stringify(n));
 }
 const e2eStep = (h, launchOptions = realOptions(), testRun = realRun) => runE2e({ cwd: h.root, env: h.env, ticket: KEY, launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions, testRun });
-const review = (h, launchOptions = realOptions()) => runReview({ cwd: h.root, env: h.env, ticket: KEY, launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions });
+// A review whose verdict MIRAI couldn't read is incomplete, and `mirai review` again runs what's
+// missing (P1 run 6: Rex's verdict broke the schema once): the probe does that once, and says so.
+const review = async (h, launchOptions = realOptions()) => {
+  const once = () => runReview({ cwd: h.root, env: h.env, ticket: KEY, launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions });
+  const r = await once();
+  if (r.outcome !== 'agent-failed') return r;
+  console.log(`      the review was incomplete (${String(r.why ?? '').slice(0, 200)}): mirai review again`);
+  return once();
+};
 const fix = (h) => runFix({ cwd: h.root, env: h.env, ticket: KEY, nextToken: mintLaunchToken, launchOptions: realOptions(), testRun: realRun });
 const lastBuild = (h) => JSON.parse(readFileSync(buildRecordPath(h.store, KEY), 'utf8'));
 const showE2e = (h) => {
@@ -432,7 +440,8 @@ async function p2() {
     const { checkProofs } = await import('../../src/proofs/check.js');
     const qaFile = g.written.find((p) => /\/qa-r\d+-/.test(p));
     h.git('rm', '-q', qaFile);
-    h.git('commit', '-qm', 'probe: the qa proof removed (unit 51, P2)');
+    // With the trailer, as every commit on a MIRAI branch (P2 run 5: trailer-mix otherwise).
+    h.git('commit', '-qm', `probe: the qa proof removed (unit 51, P2)\n\nMirai-Ticket: ${KEY}`);
     const trust = snapshot(h.io);
     const config = trustedConfig(trust);
     const keys = branchKeys(h.store.checkout, h.store.branch, h.store.gitEnv);

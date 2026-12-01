@@ -1,0 +1,74 @@
+== unit 51 p2 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the run's next step is Ivy's E2E step (before the review)
+      Ivy writes the journey's test (the containers start for each run)
+PASS  P1: Ivy's E2E step: written
+      E2E run 1: written; files e2e/tests/smoke.spec.ts; tests J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done | J-2, AC-SAMPLE-151.2: ticking a task shows it as done
+      her summary: Rewrote e2e/tests/smoke.spec.ts as two J-2 tests, one per criterion. The first checks that a new task shows at the top of the list and isn't done. The second checks that ticking the box shows it as done. Both select the checkbox with data-testid "task-done". Both passed in run t-20261201-035456-576fb4. The feature map doesn't list task-done. I treated it as the done checkbox (it exists on an undone task and responds to toBeChecked).
+      --- e2e/tests/smoke.spec.ts ---
+      import { expect, test, type Page } from '@playwright/test';
+      
+      async function login(page: Page) {
+        await page.goto('/');
+        await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? 'demo@example.test');
+        await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? 'demo-password');
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(page.getByRole('heading', { name: /Tasks for/ })).toBeVisible();
+      }
+      
+      async function addTask(page: Page, title: string) {
+        await page.getByLabel('New task').fill(title);
+        await page.getByRole('button', { name: 'Add' }).click();
+      }
+      
+      test('J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done', async ({ page }) => {
+        const title = `Buy milk ${Date.now()}`;
+        await login(page);
+        await addTask(page, title);
+      
+        const box = page.getByRole('checkbox', { name: `Done: ${title}` });
+        await expect(box).toBeVisible();
+        await expect(box).not.toBeChecked();
+      
+        const first = page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').first();
+        await expect(first.getByRole('checkbox', { name: `Done: ${title}` })).toBeVisible();
+        await expect(first.getByTestId('task-done')).not.toBeChecked();
+      });
+      
+      test('J-2, AC-SAMPLE-151.2: ticking a task shows it as done', async ({ page }) => {
+        const title = `Finish ${Date.now()}`;
+        await login(page);
+        await addTask(page, title);
+      
+        const box = page.getByRole('checkbox', { name: `Done: ${title}` });
+        await expect(box).toBeVisible();
+        await box.click();
+        await expect(box).toBeChecked();
+      
+        const first = page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').first();
+        await expect(first.getByTestId('task-done')).toBeChecked();
+      });
+      
+PASS  P1: her files are under e2e/tests/ and named "J-2, AC-…"
+PASS  P1: MIRAI committed them with the trailer; the handed commit is hers
+      Rex reviews code and test together
+PASS  P1: the review passes (code and test)
+      Ivy checks the ticket on the running app
+PASS  P1: QA passes
+PASS  P1: mirai gate record mints review, gate and qa proofs
+PASS  P2: with the cut-off in force, no qa proof: refused
+      no qa proof for code 7c0e0765fdbc: QA never passed this code; QA checks the reviewed code, then the proofs are minted: mirai run SAMPLE-151
+PASS  P2: "no qa proof for code …"
+PASS  P2: a branch before the cut-off passes on review and gate
+FAIL  P2: pre-push (MIRAI as shipped, the cut-off ahead) passes, naming review and gate
+      [{"ref":"refs/heads/feature/SAMPLE-151-tasks-add-one-and-mark-it-done","remoteRef":"refs/heads/feature/SAMPLE-151-tasks-add-one-and-mark-it-done","sha":"b5b4fe7f30d7934df884c67c14cc7e95bbdbc18a","scope":"in-scope","outcome":"trailer-mix","why":"a MIRAI branch (a commit has the Mirai-Ticket trailer; a branch.json record exists; the committer is MIRAI's git identity; the branch is in the registry) where 1 commit(s) lack the Mirai-Ticket trailer (such as b5b4fe7f30d7)","hint":"a MIRAI branch takes MIRAI's commits only; to finish it by hand, have it handed to you first: mirai handover SAMPLE-151"}
+PASS  clean-up: the probe home is deleted
+p2: FAIL (19 passed, 1 failed)
+exit 1
