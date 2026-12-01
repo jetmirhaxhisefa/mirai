@@ -59,6 +59,23 @@ Q-7 and Q-8 are recorded as "A" (Jet's Q-1 answer, "A, with the refinements", al
 16. **`mirai show` shows "QA proof" only when the head has one or the branch needs one**, so existing
     pages don't change before the cut-off.
 
+## Fixed after the first real probes (2026-12-01)
+
+| Found by | Cause | Fix | Test |
+|---|---|---|---|
+| P1, P2 run 2: Ivy's E2E file refused after her launch | src: the launcher's own after-launch check (`scopeViolations`) reads only the role's write list, and `qa` has none. Also: a refused result left her files in the tree, and the launcher refuses a dirty tree, so her retry could never start | `scopeRole` (src/agent/run.js) adds the E2E template's write folders (`e2e/tests/**`) and nothing else; the tree is reset to the handed commit before her retry | "51 T3: the real launch's after-launch scope check", through the real launcher with a stand-in claude |
+| P6 run 2: `written` instead of `missing-selector` | src: her prompt allowed "data-testid or ARIA role", so she fell back to the checkbox's ARIA label, against Q-8 "A" | MIRAI refuses a `written` result whose test doesn't use every `data-testid` the plan names (`testid-unused`); her prompt says a missing one is `missing-selector`, never a fallback | "51 T5: Q-8 A (P6 run 2)", the check alone and through the step |
+| P4 run 2: Kai launched; every level `env-fault (mode)` | probe: the stand-in build didn't add the plan's testid (Rex also flagged the code, which rightly went to Kai); the probe's stand-in test run had 0755/0644 store files | the stand-in build adds `task-done`; stand-in store files 0700/0600; Rex's findings printed | prep-only |
+| P5 run 2: Kai `blocked` on KnownFailureSeedTest | probe: the stand-in baseline listed no known failures | the stand-in baseline names the sample app's seeded known failure | prep-only |
+| P1 run 3: `missing-selector` for task-done | probe: the stand-in build didn't add the testid the plan names (Ivy was right) | the stand-in builds add it (P6's leaves it out on purpose) | prep-only |
+| Runner 14c T13 | src: "Playwright" named in src/mcp/tools/commands.js and src/detect/draft.js | reworded; draft.js finds the level through `e2eLevelOf` | test-run, commands, detect |
+
+The probes now stop where a later step can't hold, instead of crashing in it.
+
+## Probe results
+
+PROBE_RESULTS
+
 ## What was built, and where
 
 | Scope | What | Where |

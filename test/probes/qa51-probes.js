@@ -118,7 +118,9 @@ const green = async () => ({ state: 'green', blocker_seen: null, changed: [] });
 const docker = { socket: SOCKET };
 const PASSED = { state: 'pass', known_failures: [], tests: { total: 3, skipped: 0 } };
 // The stand-in build's and review's checks: MIRAI's own test runs, stood in (not what's tested here).
-const passing = async ({ name }) => ({ outcome: 'pass', id: `t-${name}`, tests: { total: 3, passed: 3, failed: 0, errors: 0, skipped: 0 } });
+// A named check reports no test counts, as a real one (P2 run 3); the names come from the config.
+const CHECK_NAMES = new Set();
+const passing = async ({ name }) => ({ outcome: 'pass', id: `t-${name}`, ...(CHECK_NAMES.has(name) ? {} : { tests: { total: 3, passed: 3, failed: 0, errors: 0, skipped: 0 } }) });
 // Ivy's start check and her runs: MIRAI's real executor, on your Docker.
 const realRun = (o) => runTest({ ...o, docker });
 
@@ -337,6 +339,7 @@ async function prepare(h, { acs, plan = {}, build = ADD_TESTID, stopAt = null })
   // records the real counts).
   const FLOOR = { total: 0, skipped: 100000 };
   const checks = new Set(Object.keys(config.checks ?? {}));
+  for (const c of checks) CHECK_NAMES.add(c);
   const standLevel = (n) => (checks.has(n) ? { state: 'pass', known_failures: [] } : { ...(KNOWN[n] ?? PASSED), tests: FLOOR });
   writeBaseline(h.store, { schema_version: 1, sha: trust.baseSha, levels: Object.fromEntries(levels.map((n) => [n, standLevel(n)])) }, loadSigner(h.env, h.store));
   if (stopAt === 'build') return;
