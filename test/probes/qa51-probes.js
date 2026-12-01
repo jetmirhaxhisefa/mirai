@@ -332,7 +332,13 @@ async function prepare(h, { acs, plan = {}, build = ADD_TESTID, stopAt = null })
   // The sample app's seeded known failure (README) is in its real baseline; the stand-in names it too
   // (P5 run 2: without it, Kai's real fix round saw it as new and stopped blocked).
   const KNOWN = { unit: { state: 'fail', known_failures: [{ id: 'backend/tests/Feature/KnownFailureSeedTest.php::test_known_failure_seed', scope: 'test', kind: 'assertion', state: 'failing' }], tests: { total: 3, skipped: 0 } } };
-  writeBaseline(h.store, { schema_version: 1, sha: trust.baseSha, levels: Object.fromEntries(levels.map((n) => [n, KNOWN[n] ?? PASSED])) }, loadSigner(h.env, h.store));
+  // P2 run 3: the real gate (mirai gate record) compares each run's counts with the baseline's: a named
+  // check has none, and a level's stand-in floor is 0 tests run, any number skipped (a real baseline
+  // records the real counts).
+  const FLOOR = { total: 0, skipped: 100000 };
+  const checks = new Set(Object.keys(config.checks ?? {}));
+  const standLevel = (n) => (checks.has(n) ? { state: 'pass', known_failures: [] } : { ...(KNOWN[n] ?? PASSED), tests: FLOOR });
+  writeBaseline(h.store, { schema_version: 1, sha: trust.baseSha, levels: Object.fromEntries(levels.map((n) => [n, standLevel(n)])) }, loadSigner(h.env, h.store));
   if (stopAt === 'build') return;
   const done = { status: 'done', summary: 'Changed TaskList.tsx.', tests_run: ['unit: pass'], checks_run: [] };
   const b = await runBuild({ cwd: h.root, env: h.env, ticket: KEY, launchToken: mintLaunchToken(), launchOptions: standInOptions(standIn(join(stand, 'build'), [done], [build])), testRun: passing });
@@ -347,6 +353,17 @@ const lastBuild = (h) => JSON.parse(readFileSync(buildRecordPath(h.store, KEY), 
 const showE2e = (h) => {
   const x = latestE2e(h.store, KEY);
   console.log(`      E2E run ${x?.n}: ${x?.record?.result}; files ${(x?.record?.files ?? []).join(', ')}; tests ${(x?.record?.tests ?? []).map((t) => t.name).join(' | ')}${x?.record?.why_text ? `; ${x.record.why_text}` : ''}`);
+  // P1 run 4: what she found, in her words (the record is gone with the probe home).
+  if (x?.record?.app_fail) console.log(`      app-fail: ${JSON.stringify(x.record.app_fail)}`);
+  if (x?.record?.missing_selector) console.log(`      missing-selector: ${JSON.stringify(x.record.missing_selector)}`);
+  if (x?.record?.summary) console.log(`      her summary: ${String(x.record.summary).slice(0, 1500)}`);
+  for (const f of x?.record?.files ?? []) {
+    try {
+      console.log(`      --- ${f} ---\n${readFileSync(join(h.root, f), 'utf8').split('\n').map((l) => `      ${l}`).join('\n').slice(0, 6000)}`);
+    } catch {
+      // not in the tree
+    }
+  }
   return x;
 };
 // The sample app's journey test file, with the task's checkbox selected by data-testid.
