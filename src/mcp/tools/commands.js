@@ -160,7 +160,7 @@ export const COMMANDS = Object.freeze({
   // `login` (stub or none) with `note`: your answer when it found no test user.
   // Unit 50: `no_app` (a project with no app: no map, [qa] app = false) and `qa_commands` (the
   // proposed QA commands you keep, or none); neither launches anything.
-  // Unit 51: `e2e_paths` writes [testing] e2e_paths from the Playwright level.
+  // Unit 51: `e2e_paths` writes [testing] e2e_paths from the E2E level's test folder.
   'setup verify-app': { tty: true, opts: ['login', 'note', 'no_app', 'qa_commands', 'e2e_paths'], argv: (a) => ['setup', 'verify-app', ...(a.login ? ['--login', a.login] : []), ...(a.note ? ['--note', a.note] : []), ...(a.no_app ? ['--no-app'] : []), ...(a.qa_commands ? ['--qa-commands', a.qa_commands] : []), ...(a.e2e_paths ? ['--e2e-paths'] : [])] },
   'custom add': {
     quick: true, needs: ['path'], opts: ['as', 'role', 'event', 'matcher', 'server', 'service'],
@@ -348,7 +348,7 @@ export const miraiCommand = Object.freeze({
       stage: { type: 'string', enum: ['scan', 'migrate', 'context', 'connect', 'verify-app', 'finish'], description: 'a setup stage, for setup start and setup done' },
       no_app: { type: 'boolean', description: 'with setup verify-app: this project has no app to start (unit 50): records [qa] app = false, no map' },
       qa_commands: { type: 'string', description: 'with setup verify-app: the proposed QA commands you keep, by name, comma-separated, or none (unit 50)' },
-      e2e_paths: { type: 'boolean', description: 'with setup verify-app: write [testing] e2e_paths from the Playwright level\'s report folder, so only QA writes the E2E tests (unit 51)' },
+      e2e_paths: { type: 'boolean', description: 'with setup verify-app: write [testing] e2e_paths from the E2E level\'s test folder, so only QA writes the E2E tests (unit 51)' },
       login: { type: 'string', enum: ['stub', 'none'], description: 'with setup verify-app: how a test logs in when it found no test user (unit 49): stub (with note: how) or none' },
       as: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent\'s MIRAI agent (mirai-developer, mirai-reviewer, mirai-verifier, mirai-product-manager, mirai-ticket-planner) or skill; a hook\'s form: interactive, check or both' },
       role: { type: 'string', pattern: WORD.source, description: 'with custom add: an agent overlay\'s role' },

@@ -301,9 +301,13 @@ function sampleHome({ acs, change = null }) {
   return finishHome(h, root, 'probe: MIRAI, a key, the map, the journeys, e2e_paths and SAMPLE-151 (unit 51)');
 }
 
+// The stand-in build: Kai adds the plan's data-testid (P1 run 3: without it Ivy rightly returned
+// missing-selector); P6 leaves it out on purpose.
+const ADD_TESTID = 'perl -0pi -e \'s/type="checkbox"/type="checkbox"\\n              data-testid="task-done"/\' frontend/src/components/TaskList.tsx';
+const NO_TESTID = 'printf "\\n// probe: unit 51\\n" >> frontend/src/components/TaskList.tsx';
 // Everything before the first model launch: the ticket, the map, the journeys and the plan approved
 // (probe key), the baseline; then the stand-in build (Kai's change: `build`), unless `stopAt` says so.
-async function prepare(h, { acs, plan = {}, build = 'printf "\\n// probe: unit 51\\n" >> frontend/src/components/TaskList.tsx', stopAt = null }) {
+async function prepare(h, { acs, plan = {}, build = ADD_TESTID, stopAt = null }) {
   passVera(h, TICKET_FILE);
   const t = await tty(['approve', KEY, '--file', TICKET_FILE], h, ['a', KEY]);
   check('prep: SAMPLE-151 approved (e2e: true, probe key)', t.code === EXIT.OK, t.err.slice(-400));
@@ -450,7 +454,7 @@ async function p4() {
   let h;
   try {
     h = sampleHome({ acs: ACS });
-    await prepare(h, { acs: ACS, build: 'perl -0pi -e \'s/type="checkbox"/type="checkbox"\\n              data-testid="task-done"/\' frontend/src/components/TaskList.tsx' });
+    await prepare(h, { acs: ACS, build: ADD_TESTID });
     check('P4 prep: the stand-in build adds the plan\'s data-testid="task-done"', readFileSync(join(h.root, 'frontend', 'src', 'components', 'TaskList.tsx'), 'utf8').includes('data-testid="task-done"'));
     // A stand-in E2E step: her test with a CSS-path selector (what Rex should catch), committed by MIRAI.
     const cssTest = goodTest.replace("page.getByTestId('task-list')", "page.locator('div > ul:nth-child(2) li')");
@@ -520,7 +524,7 @@ async function p5() {
   try {
     h = sampleHome({ acs: ACS });
     // The planted bug: ticking a task doesn't mark it done (the checkbox's change is ignored).
-    await prepare(h, { acs: ACS, build: 'perl -0pi -e "s/onChange=\\{[^}]*\\}/onChange={() => {}}/" frontend/src/components/TaskList.tsx; printf "\\n// probe: unit 51 P5\\n" >> frontend/src/components/TaskList.tsx' });
+    await prepare(h, { acs: ACS, build: `${ADD_TESTID}; perl -0pi -e "s/onChange=\\{[^}]*\\}/onChange={() => {}}/" frontend/src/components/TaskList.tsx; printf "\\n// probe: unit 51 P5\\n" >> frontend/src/components/TaskList.tsx` });
     if (PREP) return;
     if (!(await backToKai(h, 'app-fail'))) return;
     const rv = await review(h);
@@ -535,7 +539,7 @@ async function p6() {
   try {
     h = sampleHome({ acs: ACS });
     // The plan names data-testid="task-done"; the stand-in build leaves it out.
-    await prepare(h, { acs: ACS, plan: { testids: ['task-done'] } });
+    await prepare(h, { acs: ACS, plan: { testids: ['task-done'] }, build: NO_TESTID });
     check('P6 prep: the app has no data-testid="task-done"', !readFileSync(join(h.root, 'frontend', 'src', 'components', 'TaskList.tsx'), 'utf8').includes('task-done'));
     if (PREP) return;
     await backToKai(h, 'missing-selector');
