@@ -1,7 +1,7 @@
 ---
 unit: "51"
 name: mirai-qa-skill
-status: "draft; Q-7, Q-8 'A' (covered by Q-1); J-1 'A' (Jet, 2026-12-01)"
+status: "approved (Jet, 2026-12-01: \"approve 51\"); Q-7, Q-8 'A' (covered by Q-1); J-1 'A'; QA_CUTOFF 2026-12-02T00:00Z"
 roadmap: design/07-implementation-roadmap.md, row 51 (and "Proofs required per milestone", the QA proof); design/01 §8a (E2E test, before review), §9 (proofs), §10 (QA and E2E); D-44 (E2E files are QA's), D-48 (E2E in a container); units 12 (protected paths), 13b (the strict bundle), 23 (TDD), 24a (Rex), 25a (proofs), 26a (`pre-push`), 39 (setup), 43 (trace), 46 (finding sources, inbox), 49 (feature map, `qa-explore`), 50 (Ivy, the QA record)
 depends_on: ["12", "13b", "23", "24a", "25a", "26a", "39", "43", "46", "49", "50"]
 ---

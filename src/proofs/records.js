@@ -29,7 +29,7 @@ export const TRACE_CUTOFF = '2026-11-26T00:00:00.000Z'; // the end of 2026-11-25
 // approval commit, as TRACE_CUTOFF was; this line is the only place it's written. Until then it lies
 // far ahead, so no branch needs the QA proof yet (what checks it is built and tested with a cut-off
 // given explicitly).
-export const QA_CUTOFF = '9999-01-01T00:00:00.000Z'; // not in force: set to the day unit 51 merges, in its approval commit
+export const QA_CUTOFF = '2026-12-02T00:00:00.000Z'; // the end of 2026-12-01 (UTC), the day 51 was approved and merged
 // The proof kinds a branch created at `createdAt` needs. A branch whose creation time can't be read
 // (no branch record that verifies) counts as created now: once the cut-off is in force it needs
 // them all (fail closed), and before, as every other branch, review and gate.
