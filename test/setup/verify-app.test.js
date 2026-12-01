@@ -317,3 +317,18 @@ test('49 T7: the docs check names it all (34b); the session list runs setup veri
   assert.equal(typeof checkDocs, 'function');
   assert.ok(existsSync(dirname(fileURLToPath(import.meta.url))));
 });
+
+test('50b T2: mirai setup status lines up, verify-app included (F31)', async () => {
+  const r = installed();
+  const res = await cli(['setup', 'status'], r);
+  assert.equal(res.code, EXIT.OK, res.err + res.out);
+  const rows = res.out.split('\n').filter((l) => STAGES.some((s) => l.startsWith(`${s} `)));
+  assert.equal(rows.length, STAGES.length, res.out);
+  const width = Math.max(...STAGES.map((s) => s.length));
+  for (const row of rows) {
+    assert.equal(row[width], ' ', `the column is ${width} wide: ${row}`);
+    assert.notEqual(row[width + 1], ' ', `one space, then the state: ${row}`);
+  }
+  assert.match(res.out, /^verify-app not started/m);
+  assert.match(res.out, /^scan {7}not started/m);
+});

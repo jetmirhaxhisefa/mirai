@@ -1,0 +1,16 @@
+PASS  both clones have the same repo id (the case the sweep got wrong)
+PASS  the two stores have different mirai.store labels
+running unit in both homes at the same moment (repo local-9ededcc0fbf2)...
+both done in 39 s
+PASS  home 1: the unit level's tests ran to the end (pass or the seeded known failure; no environment fault)
+PASS  home 1: no "No such container" in the run
+PASS  home 1: every service carries its own store's mirai.store label and the repo's mirai.repo
+PASS  home 2: the unit level's tests ran to the end (pass or the seeded known failure; no environment fault)
+PASS  home 2: no "No such container" in the run
+PASS  home 2: every service carries its own store's mirai.store label and the repo's mirai.repo
+PASS  home 1: nothing of its run is left on Docker
+PASS  home 2: nothing of its run is left on Docker
+PASS  clean-up: the probe home /Users/jetmir.haxhisefa/.mirai-probes-u50b-fP9X55 is deleted
+PASS  clean-up: the probe home /Users/jetmir.haxhisefa/.mirai-probes-u50b-Iz9awo is deleted
+
+12 passed, 0 failed: GREEN

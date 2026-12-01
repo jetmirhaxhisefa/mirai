@@ -660,7 +660,10 @@ with its hash on the server's command line. A changed policy file and the server
   writes nothing more, so a closed pipe can't end the cleanup early.
 - **`mirai test`** does the same on Ctrl-C, a kill or a closed terminal.
 - **If either is killed outright (SIGKILL):** the next test run of the project sweeps what was
-  left.
+  left. Each run's containers are labelled with the repo (`mirai.repo`) and the MIRAI store
+  (`mirai.store`, a short hash of the store's folder), and the sweep removes only this repo's and
+  this store's, plus any from before unit 50b with no store label. Another MIRAI home testing the
+  same repo at the same moment (a second clone, a teammate on a shared Docker) keeps its containers.
 
 **Signed results (`mirai test --gate`):**
 - `mirai test <name> --gate --branch <b>` is for you and, later, the orchestrator. It runs the

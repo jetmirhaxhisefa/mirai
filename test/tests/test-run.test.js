@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { snapshot, trustedFile } from '../../src/trust/snapshot.js';
 import { copyTree, isEnvPath } from '../../src/tests/copy.js';
 import { checkAllowlist, DAYTIME_KEYS, prescan, tighten } from '../../src/tests/compose.js';
-import { findTarget, redact, runTest } from '../../src/tests/run.js';
+import { findTarget, redact, runTest, storeLabel } from '../../src/tests/run.js';
 import { writeToken } from '../../src/sign/token.js';
 import { checkConfig } from '../../src/config/load.js';
 import { parseToml } from '../../src/config/toml.js';
@@ -589,4 +589,43 @@ test('39 P1 finding: pr-test-run counts only its own fixture\'s leftovers, never
   assert.equal(leftoverFilter('repo-0123456789ab'), 'label=mirai.repo=repo-0123456789ab');
   const src = readFileSync(fileURLToPath(new URL('../../src/redteam/probes/test-run.js', import.meta.url)), 'utf8');
   assert.ok(!src.includes("'label=mirai.repo')"), 'no unscoped label filter is left');
+});
+
+test('50b T1: a run\'s containers get mirai.store; the sweep removes only this repo and this store\'s leftovers, and old unlabelled ones; never another store\'s live containers', async () => {
+  const { openStore } = await import('../../src/store/home.js');
+  const r = installed();
+  const store = openStore({ cwd: r.root, env: r.env });
+  const mine = storeLabel(store.dir);
+  assert.match(mine, /^[0-9a-f]{16}$/);
+  assert.equal(storeLabel(store.dir), mine, 'the same store, the same label');
+  assert.notEqual(storeLabel(`${store.dir}-other`), mine, 'another store, another label');
+  // Docker lists three leftovers of this repo: this store's (a crash), another MIRAI home's (a run
+  // live right now, under its own lock) and one from before 50b, with no mirai.store label.
+  const other = storeLabel(join(tempDir('other-home'), 'store'));
+  const own = 'mirai-old-t-20260101-000000-aaaaaa';
+  const theirs = 'mirai-old-t-20260101-000000-bbbbbb';
+  const old = 'mirai-old-t-20260101-000000-cccccc';
+  const f = fakeDocker({ resolved: resolvedApp() });
+  const fdir = f.docker.client.slice(0, -'/docker'.length);
+  writeFileSync(join(fdir, 'docker'), readFileSync(join(fdir, 'docker'), 'utf8').replace('case " $* " in', `case " $* " in\n  *" --filter label=mirai.repo="*) printf '%s\\n' '${own} ${mine}' '${theirs} ${other}' '${old} ' ;;`));
+  const res = await runTest({ cwd: r.root, env: r.env, name: 'unit', docker: f.docker });
+  assert.equal(res.outcome, 'pass', JSON.stringify(res));
+  const calls = f.calls().map((x) => x.args.join(' '));
+  // The sweep asks for this repo's containers with their project and store.
+  const sweep = calls.find((c) => c.startsWith(`ps -a --filter label=mirai.repo=${store.repoId} `));
+  assert.ok(sweep && sweep.includes('{{.Label "mirai.store"}}'), sweep);
+  const swept = (p) => calls.includes(`network ls -q --filter label=com.docker.compose.project=${p}`);
+  assert.ok(swept(own), 'this store\'s leftover is swept');
+  assert.ok(swept(old), 'a container from before 50b (no mirai.store) is still swept');
+  assert.ok(!swept(theirs), 'another store\'s container of the same repo is never touched');
+  assert.ok(!calls.some((c) => c.includes(theirs)), 'no call names the other store\'s project');
+  // The run's own containers carry the label, beside mirai.repo and mirai.test-run.
+  const frozen = JSON.parse(readFileSync(join(store.dir, 'tests', res.id, 'compose.frozen.json'), 'utf8'));
+  for (const s of Object.values(frozen.services)) {
+    assert.equal(s.labels['mirai.store'], mine);
+    assert.equal(s.labels['mirai.repo'], store.repoId);
+    assert.equal(s.labels['mirai.test-run'], res.id);
+  }
+  // A red-team worker's store ({ dir, repoId, checkout }) gets its own label from its own folder.
+  assert.notEqual(storeLabel(join(store.dir, 'redteam-worker-1')), mine);
 });
