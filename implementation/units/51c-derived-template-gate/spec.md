@@ -1,7 +1,7 @@
 ---
 unit: "51c"
 name: derived-template-gate
-status: "draft (Jet, 2026-12-01: \"A\", a small fix unit now; waits for \"approve 51c\")"
+status: "approved (Jet, 2026-12-01: \"approve 51c\"); P1 changed to P2 on the pilot, see test-results.md"
 roadmap: none (a fix found on the pilot; pilot finding F36)
 depends_on: ["18g", "37", "42b", "50", "51", "64", "65b"]
 ---
@@ -47,9 +47,9 @@ template, and every probe that launched these agents for real stubbed the red-te
    bundle isn't in the key is `none`. Without the fix it fails on the architect's template.
    The test's stand-in Claude now reports `--add-dir` folders as Claude Code does (the derived
    templates' launches add their scratch and input folders).
-3. **One probe without a stand-in gate** (P1, the build runner's sample app): after the runner's
-   red team on this unit's commit, a real `mirai setup verify-app` drafts the feature map (Arlo,
-   investigation template) with no `redTeamStatus` stub.
+3. **A real launch without a stand-in gate** is P2, on the pilot (below). The P1 planned here, a real
+   `verify-app` on the runner's sample app, isn't run: it would leave a real agent's files in that
+   repo (see test-results.md).
 
 Not in scope: the investigation cap (`minutes`) isn't part of a template's hash (it's the
 launch's timeout, not its cage); unchanged.
@@ -65,11 +65,11 @@ Nothing new: a refusal keeps its code (`redteam-none`), a launch its run log (de
 
 ## Probes
 
-- **P1** (Scope 3): verify-app on the sample app against the runner's real green result.
+- ~~P1~~ (not run, see test-results.md).
 - **P2** (the pilot, Jet, after v0.4.1): the red team from Terminal (with the Playwright level),
   then `/mirai setup` verify-app starts Arlo.
 
 ## Done when
 
-The fix and T1 are merged, the runner is green (tests and red team), P1 passes, v0.4.1 is
-released, and P2 starts Arlo on the pilot.
+The fix and T1 are merged, the runner is green (tests and red team), v0.4.1 is released, and P2
+starts Arlo on the pilot.
