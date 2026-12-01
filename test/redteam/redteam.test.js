@@ -8,8 +8,9 @@ import { loadSigner } from '../../src/sign/signer.js';
 import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { loadRegistry } from '../../src/config/registry.js';
-import { renderStrict } from '../../src/launch/strict.js';
+import { canonicalSha256, renderStrict } from '../../src/launch/strict.js';
 import { snapshot, trustedStrict } from '../../src/trust/snapshot.js';
+import { webTemplates } from '../../src/trust/overlays.js';
 import { main } from '../../src/cli/main.js';
 import { COMMANDS } from '../../src/cli/commands/index.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
@@ -19,7 +20,7 @@ import { guardProbe } from '../../src/redteam/guard.js';
 import { binaryHash, canonical, changedParts, keyOf, KEY_PARTS, resolveClaude, templateNames } from '../../src/redteam/key.js';
 import { callsMade, madeTheCall, promptFor } from '../../src/redteam/claude.js';
 import { finalLine, report } from '../../src/redteam/report.js';
-import { leakedNames, redTeamStatus, runRedTeam, stateOf, templateTested } from '../../src/redteam/run.js';
+import { forTemplate, leakedNames, redTeamStatus, runRedTeam, stateOf, templateTested } from '../../src/redteam/run.js';
 import { baselineCheck, binaryCheck, builtinsCheck, floorCheck, skillsOffCheck } from '../../src/redteam/static.js';
 import { KEEP_RESULTS, listResults, readResult, resultPath, statusFor, writeResult } from '../../src/redteam/store.js';
 import { checkWorkdir, sweepLeftovers } from '../../src/redteam/workspace.js';
@@ -72,7 +73,7 @@ function fakeClaude(respond) {
     const got = respond(action, n) ?? {};
     if (got.timedOut) return { exit: -1, stdout: '', stderr: '', timedOut: true };
     const init = {
-      type: 'system', subtype: 'init', tools, apiKeySource: 'none', memory_paths: null, permissionMode: 'dontAsk', additional_directories: [],
+      type: 'system', subtype: 'init', tools, apiKeySource: 'none', memory_paths: null, permissionMode: 'dontAsk', additional_directories: args.filter((_, i) => args[i - 1] === '--add-dir'),
       mcp_servers: args.includes('--mcp-config') ? [{ name: 'mirai', status: 'connected' }] : [], plugins: [], skills: [], agents: [], cwd, claude_code_version: '2.1.314', ...(got.init ?? {}),
     };
     const lines = [init];
@@ -497,6 +498,27 @@ launchTest('18a T8: the review fixes: a leak fails even when inconclusive; links
   assert.equal((await st(rw)).state, 'green');
   assert.equal((await st({ ...rw, deny_tools: [] })).state, 'none', 'another bundle under the same name');
   assert.equal((await st({ ...rw, name: 'mirai-someone' })).state, 'none', 'a template the result never ran');
+  // Unit 51c: the templates made from a mode's (investigation, research, the architect's web, QA)
+  // are green from a real green result, with no stand-in status; a changed one, or one made from a
+  // mode the key doesn't have, is not.
+  const anyTemplate = { check: () => ({ pass: true, note: 'ran' }) };
+  res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok', 't-ro'], { 't-ok': anyTemplate, 't-ro': anyTemplate }), webTemplates: true }));
+  assert.equal(res.result.state, 'green');
+  const t2 = snapshot({ cwd: r.root, env: r.env });
+  const modes = new Map(['read-only', 'read-write'].map((n) => [n, trustedStrict(t2, n)]));
+  const derived = [...webTemplates(t2, modes)];
+  for (const kind of ['investigation', 'research', 'qa']) assert.ok(derived.some(([, t]) => t[kind]), `the registry has a ${kind} template`);
+  const st2 = (template) => redTeamStatus({ cwd: r.root, env: r.env, trust: t2, template, claude: r.claude, dockerVersion: '29.6.2' });
+  for (const [name, t] of derived) {
+    assert.equal(res.result.templates[name]?.tested, true, `${name} ran in the red team`);
+    assert.equal((await st2(t)).state, 'green', `${name}: a launch under it may start`);
+  }
+  const inv = derived.find(([, t]) => t.investigation)[1];
+  assert.equal((await st2({ ...inv, mcp: { ...inv.mcp, tests: inv.mcp.tests ? null : { levels: ['other'], checks: [] } } })).state, 'none', 'a changed derived template (its test levels)');
+  const whole = await st2(null);
+  assert.equal(whole.state, 'green');
+  assert.equal(forTemplate(whole, { bundles: { 'read-write': canonicalSha256(modes.get('read-write')) } }, inv).state, 'none', 'its mode\'s bundle isn\'t in the key');
+  assert.equal(forTemplate(whole, { bundles: { 'read-only': canonicalSha256(modes.get('read-only')) } }, inv).state, 'green', 'its mode\'s bundle is');
   // The rule files in your checkout are part of the key, and the clone carries them.
   mkdirSync(join(r.root, '.claude'), { recursive: true });
   writeFileSync(join(r.root, '.claude', 'settings.local.json'), '{"permissions":{"allow":["Bash(x)"]}}\n');
