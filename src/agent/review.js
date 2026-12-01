@@ -209,7 +209,7 @@ export function reviewStart(store, ticket, last) {
     const stand = (d.disputes ?? []).filter((x) => d.ruled?.[x.id] === 'stands');
     if (stand.length) {
       const answers = ownerAnswers(store, ticket);
-      return { ...base, review: d.review, findings: stand.map((x) => withAnswer(x.finding, x.fingerprint, answers)), upheld: true };
+      return { ...base, review: d.review, ...(d.qa ? { qa: true } : {}), findings: stand.map((x) => withAnswer(x.finding, x.fingerprint, answers)), upheld: true };
     }
   }
   const j = judgedReview(reviewsOf(store, ticket));

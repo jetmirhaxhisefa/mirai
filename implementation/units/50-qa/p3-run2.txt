@@ -1,0 +1,19 @@
+== unit 50 p3 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: SAMPLE-150 approved (probe key)
+PASS  prep: the feature map approved (probe key): Ivy's input gets the verify skill
+PASS  prep: the plan waits at its gate (its lint clean)
+PASS  prep: the plan approved (probe key)
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the review passes
+PASS  prep: the run's next step is QA
+PASS  P3: QA parks qa-blocked (a command the config doesn't name)
+      AC-SAMPLE-150.1 internal inconclusive    (needs-command: [[testing.levels]] ⏎ name = "artisan-inspire" ⏎ qa_command = true ⏎ service = "app" ⏎ command = "php artisan inspire" ⏎ run = "exec")
+PASS  P3: no round used
+PASS  P3: the inbox shows the cause and Ivy's proposed command
+      inbox: AC-SAMPLE-150.1 (needs-command): [[testing.levels]] ⏎ name = "artisan-inspire" ⏎ qa_command = true ⏎ service = "app" ⏎ command = "php artisan inspire" ⏎ run = "exec"
+PASS  P3: mirai unpark --retry: back to in-review, QA next
+PASS  P3: QA again: PASS, through the new command's output
+      AC-SAMPLE-150.1 internal pass  output: t-20261130-180706-8d4ce7, screenshot: t-20261130-180731-cc34e1/smoke-tasks.png
+PASS  P3: the criterion is internal, proved by the command's output
+PASS  clean-up: the probe home is deleted
+p3: PASS (14 passed, 0 failed)

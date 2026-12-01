@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "mirai/qa-verdict/1",
+  "$id": "mirai/qa-verdict/2",
   "title": "QA verdict",
-  "description": "The QA agent's final structured output (unit 09a): a verdict, the result and evidence per AC, and the issues found, in the dogfood report's categories (R-M17).",
+  "description": "The QA agent's final structured output (unit 09a; version 2, unit 50): a verdict, per acceptance criterion its surface, result and evidence (and for an inconclusive one its cause and proposal), and the issues found, in the dogfood report's categories (R-M17).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,9 +15,10 @@
       "enum": [
         "pass",
         "fail",
+        "inconclusive",
         "blocked"
       ],
-      "description": "blocked: the app couldn't be reached or tested; no round is used."
+      "description": "pass: every criterion passed and no critical or high issue; fail: a criterion failed or a critical or high issue; inconclusive: none failed and one or more couldn't be checked (no round is used); blocked: the app stopped answering during the run (no round is used)."
     },
     "blocked_reason": {
       "type": "string",
@@ -34,6 +35,7 @@
         "additionalProperties": false,
         "required": [
           "ac",
+          "surface",
           "result",
           "evidence"
         ],
@@ -43,11 +45,19 @@
             "maxLength": 80,
             "pattern": "^AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\\.[0-9]+$"
           },
+          "surface": {
+            "enum": [
+              "screen",
+              "endpoint",
+              "internal"
+            ],
+            "description": "What the criterion is about: a screen a person uses, an HTTP endpoint, or something internal (a migration, a job, a command). Its evidence must fit it."
+          },
           "result": {
             "enum": [
               "pass",
               "fail",
-              "not-run"
+              "inconclusive"
             ]
           },
           "evidence": {
@@ -73,10 +83,25 @@
                   "minLength": 1,
                   "maxLength": 256,
                   "pattern": "^[\\x20-\\x7e]*[\\x21-\\x7e][\\x20-\\x7e]*$",
-                  "description": "For a test: its id, as run_tests named it; otherwise the store reference run_tests returned."
+                  "description": "A run_tests run of this launch: a screenshot as <run id>/<file>.png, an output as <run id>, a test as <run id> or its test ID as run_tests named it."
                 }
               }
             }
+          },
+          "cause": {
+            "enum": [
+              "needs-command",
+              "unclear-ac",
+              "unreachable-data"
+            ],
+            "description": "For inconclusive only: why the criterion couldn't be checked."
+          },
+          "proposal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^[^\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2069\\ufeff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2069\\ufeff][^\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2069\\ufeff]*$",
+            "description": "For inconclusive only: the config lines of the QA command it needs, the criterion rewritten, or the test data it needs."
           }
         }
       },
@@ -181,7 +206,7 @@
                   "minLength": 1,
                   "maxLength": 256,
                   "pattern": "^[\\x20-\\x7e]*[\\x21-\\x7e][\\x20-\\x7e]*$",
-                  "description": "For a test: its id, as run_tests named it; otherwise the store reference run_tests returned."
+                  "description": "A run_tests run of this launch: a screenshot as <run id>/<file>.png, an output as <run id>, a test as <run id> or its test ID as run_tests named it."
                 }
               }
             }

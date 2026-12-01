@@ -5,7 +5,7 @@
 ```
 mirai run SAMPLE-1             # plans, then stops: "approve the plan: mirai approve SAMPLE-1 --plan"
 mirai approve SAMPLE-1 --plan  # yours, in a terminal
-mirai run SAMPLE-1             # build → tests → fix rounds → review → proofs → MR
+mirai run SAMPLE-1             # build → tests → fix rounds → review → QA → proofs → MR
 ```
 
 The next step is read from the ticket every time, never remembered. So running `mirai run SAMPLE-1` again after any stop, or a crash, is the same command.
@@ -19,7 +19,9 @@ The next step is read from the ticket every time, never remembered. So running `
 | `in-progress`, plan approved, no build yet | records the baseline if `main` moved, then builds (with red rows: red, MIRAI's red check, then green; see [tdd.md](tdd.md)) |
 | `in-progress` after failing checks or review changes | fix rounds |
 | `in-review`, no passed review of this code | Rex reviews |
-| `in-review`, review passed | signs the proofs, or stops (your session, with no machine key) |
+| `in-review`, review passed, no QA pass of this code | Ivy's QA ([qa.md](qa.md)): a pass goes on; a FAIL goes back to Kai's fix round; an inconclusive criterion or the app down parks |
+| `in-review`, QA passed, `gates.qa = "human"` | stops: `mirai approve <ticket> --qa` |
+| `in-review`, review and QA passed | signs the proofs, or stops (your session, with no machine key) |
 | `in-review`, proofs valid at the head | ships: pushes and opens the MR |
 | `built` (an MR with valid proofs at its head) | nothing: prints the MR |
 | `blocked` | stops with the parking note and `mirai unpark <ticket> --retry` |
@@ -46,7 +48,7 @@ approval, before the build: one MIRAI commit with the manifest and lock, and the
 Each stop ends with one line saying what to do next, ending in the exact command:
 
 - **Before it starts** (unit 47): `mirai run` and `mirai resume` first run doctor's night checks, without its smoke launch (about 2 seconds, no launch). A red one, such as a stale red team or a run already holding the run lock, stops the run before it takes the lock, with doctor's fix (exit 4). See [doctor.md](doctor.md), "Before every run".
-- **A gate:** the plan approval; or, from your session with no machine key, the proofs.
+- **A gate:** the plan approval; the QA pass when `gates.qa` is `"human"` (`mirai approve <ticket> --qa`); or, from your session with no machine key, the proofs.
 - **A park** (the loop guard, a bad plan): the reason, then `mirai unpark <ticket> --retry` (a disputed finding: `--accept <finding-id>`).
 - **Needs you:** a protected path, a step MIRAI couldn't judge, a failing gate.
 - **The baseline:** a new known failure on the integration branch (`baseline-grew`) or an incomplete baseline. A test that was flaky before and passed first time is carried over, not new.

@@ -1,0 +1,29 @@
+== unit 50 p2 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: SAMPLE-150 approved (probe key)
+PASS  prep: the feature map approved (probe key): Ivy's input gets the verify skill
+PASS  prep: the plan waits at its gate (its lint clean)
+PASS  prep: the plan approved (probe key)
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the review passes
+PASS  prep: the run's next step is QA
+      Ivy checks SAMPLE-150 with the seeded bug (the heading reads "Tasks of")
+PASS  P2: QA FAILs it
+      AC-SAMPLE-150.1 screen fail  screenshot: t-20261130-181953-610953/AC-1-1.png, output: t-20261130-181902-330284
+      AC-SAMPLE-150.2 endpoint pass  output: t-20261130-181902-330284
+PASS  P2: the screen criterion fails with a screenshot
+PASS  P2: the ticket goes back to Kai (in-progress), with the QA findings
+      Kai's fix round (real), then Rex (real)
+PASS  P2: Kai's fix round hands over
+PASS  P2: one round used
+      the branch since main, after Kai's fix: .mirai/records/SAMPLE-150/branch.json | 13 +++++++++++++ |  frontend/src/App.tsx                  |  2 ++ |  2 files changed, 15 insertions(+)
+PASS  P2: Rex passes the fix
+PASS  P2: the next step is QA again
+PASS  P2: the full re-run passes
+      AC-SAMPLE-150.1 screen pass  screenshot: t-20261130-182259-822179/AC-1-1.png
+      AC-SAMPLE-150.2 endpoint pass  output: t-20261130-182259-822179
+PASS  P2: every criterion was checked again
+PASS  P2: still one round used
+PASS  P2: qa_run: a fail, then a re-run pass
+kept: /Users/jetmir.haxhisefa/.mirai-probes-u50-ZCD6s2
+p2: PASS (18 passed, 0 failed)
+exit 0

@@ -53,7 +53,7 @@ const withCommand = (n) => ({ ...n, command: command(n) });
 export function listText({ needs, fyi }) {
   const out = [`needs a decision (${needs.length}):`];
   if (!needs.length) out.push('  nothing: you are up to date');
-  needs.forEach((n, i) => out.push(`  ${String(i + 1).padStart(2)}. ${n.kind.padEnd(13)} ${plain(n.item)}: ${plain(n.text)}`, `      ${plain(command(n))}`));
+  needs.forEach((n, i) => out.push(`  ${String(i + 1).padStart(2)}. ${n.kind.padEnd(13)} ${plain(n.item)}: ${plain(n.text)}`, ...(n.details ?? []).map((d) => `      - ${plain(d)}`), `      ${plain(command(n))}`));
   out.push('', `FYI (${fyi.length}):`);
   if (!fyi.length) out.push('  nothing');
   for (const f of fyi) out.push(`  - ${f.kind.padEnd(13)} ${plain(f.item)}: ${plain(f.text)}${f.by ? ` (from ${plain(f.by)})` : ''}`);

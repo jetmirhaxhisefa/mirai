@@ -10,7 +10,7 @@ import { checkTicketTypes } from '../tickets/types.js';
 // (D-57); personal files can't change team policy. `*` allows every key below a table.
 export const LAYER_KEYS = Object.freeze({
   project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
-    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*'],
+    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
   'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*'],
@@ -100,6 +100,11 @@ const level = {
     // Unit 49: the level takes a script as content (run_tests' `script`) instead of running its
     // command alone; its command is the interpreter that runs it (qa-explore: ["node"]).
     script: { type: 'boolean' },
+    // Unit 50: a named QA command: a fixed `command` you approved, run by name in its service the
+    // way a test level runs (`exec` into the started service by default, or `oneoff`), offered to
+    // the QA agent (Ivy) only, never part of a
+    // baseline or a step's judging. Its text can't be changed by her: no path, test or script.
+    qa_command: { type: 'boolean' },
     purpose: { type: 'string' },
     required_for: { type: 'array', items: { type: 'enum', values: REQUIRED_FOR } },
     budget_minutes: { type: 'integer', min: 1 },
@@ -397,6 +402,13 @@ export const CONFIG_SCHEMA = {
       type: 'table',
       fields: { idle_minutes: { type: 'integer', min: 1, max: 60 } },
     },
+    // Unit 50 (Decision 5): `app = false` for a project with no app to start (a library, a CLI, a
+    // worker): QA then checks through the named QA commands and the test levels only, and no app
+    // is started. Recorded by `mirai setup verify-app --no-app`. Team policy, project layer only.
+    qa: {
+      type: 'table',
+      fields: { app: { type: 'boolean' } },
+    },
     // Unit 42: tickets. `key_prefix`, the ticket keys' prefix (PROJ in PROJ-12; the tracker's project
     // key once a tracker is connected, 38). `types` (Jet's decisions 6 and 7): the project's ticket
     // types, each with a name, what it's for, and the MIRAI behaviour it runs as; with none, Story,
@@ -498,6 +510,11 @@ export const CONFIG_SCHEMA = {
     (config.testing?.levels ?? []).forEach((l, i) => {
       if (typeof l?.repo === 'string' && !names.has(l.repo)) {
         report(`testing.levels[${i}].repo`, `testing.levels[${i}].repo is not one of the repos`, 'use a name from [[repos]]', 'unknown-repo');
+      }
+      // Unit 50: a QA command runs its fixed command once, in its own container, and nothing else.
+      if (l?.qa_command === true) {
+        if (typeof l.service !== 'string') report(`testing.levels[${i}].service`, `testing.levels[${i}] is a QA command: it names the service it runs in`, 'service = "app"', 'qa-command');
+        if (l.script === true || l.adapter !== undefined || l.coverage_paths !== undefined || l.required_for !== undefined) report(`testing.levels[${i}].qa_command`, `testing.levels[${i}] is a QA command: no script, adapter, coverage_paths or required_for with it`, 'a QA command is one fixed command, offered to the QA agent only', 'qa-command');
       }
     });
   },

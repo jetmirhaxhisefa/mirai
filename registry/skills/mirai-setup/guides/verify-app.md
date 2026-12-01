@@ -3,6 +3,10 @@
 The feature map, its journeys confirmed with the owner, and the `verify-<app>` skill that Ivy (QA)
 uses to check the running app (docs/verify-app.md).
 
+0. **No app?** A library, a CLI or a worker has no app to start. Ask the owner, with your guess
+   from the code. If there's none, call `setup verify-app` with `no_app` true: it records
+   `[qa] app = false` in the config and launches nothing; skip to step 6 (QA then checks through
+   the named QA commands and the test levels).
 1. **Run it.** Call `setup verify-app` through `mcp__mirai__mirai_command`. It runs on: follow it
    with `mirai_status`. It adds the `qa-explore` level when the project has a Playwright service,
    lists the routes and handles from the code, finds the seeded test user, has a read-only agent
@@ -28,6 +32,14 @@ uses to check the running app (docs/verify-app.md).
 5. If the drafting is refused (it lists each problem), tell the owner what's wrong in plain words.
    Call it again once; if it fails the same way, write the rows with the owner from the problems it
    listed.
+
+6. **The named QA commands** (unit 50, docs/qa.md). It ends by proposing commands from the stack
+   (for Laravel: `schedule:run` and the project's own console commands): a fixed command the QA
+   agent may run by name, in the app's container, never anything else. Show the owner each one,
+   its command and what it's for, and ask which to keep; one that needs arguments is theirs to
+   add by hand with the values they choose. Call `setup verify-app` with `qa_commands` set to the
+   kept names, comma-separated (or `none`): it writes them into `.mirai/config.toml` and launches
+   nothing.
 
 End: commit (`git add -A`, `git commit -m "MIRAI setup: verify-app"`), then `setup done` with
 `verify-app`. Later, when `/mirai inbox` says the feature map is out of date, this stage's

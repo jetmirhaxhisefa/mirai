@@ -109,6 +109,7 @@ A whole list (an array) is replaced, never merged.
 | `testing.levels[].adapter` | project | none | The test adapter that reads the level's report, runs one file or test, and measures coverage, such as `"phpunit"`. |
 | `testing.levels[].report_root` | project | none | The project folder the adapter's report paths start from, when that isn't the service's working folder, such as `"e2e/tests"`. |
 | `testing.levels[].script` | project | `false` | The level takes a script as content (`run_tests`' `script`) instead of running its command alone; its command is the interpreter, such as `["node"]` for `qa-explore` (docs/verify-app.md). |
+| `testing.levels[].qa_command` | project | `false` | A named QA command (unit 50, [qa.md](qa.md)): a fixed `command` you approved, run by name, once, in its service as a test level runs (`run`: `exec` by default, or `oneoff`) from the frozen compose with the test env only and no network out, its output redacted. Offered to the QA agent (Ivy) only; never part of a baseline, a build's judging or another agent's tools; its text can't be changed (no path, test, coverage or script). No `script`, `adapter`, `coverage_paths` or `required_for` with it. `mirai setup verify-app` proposes them. |
 | `testing.levels[].command` | project | none | The command that runs the level inside its service, as a list of arguments; required. |
 | `testing.levels[].purpose` | project | none | What the level proves, in words; nothing reads it yet. |
 | `testing.levels[].required_for` | project | none | When the level is required, such as `"logic"` or `"critical-journeys"`; only the baseline reads it, counting `"critical-journeys"` as end-to-end. |
@@ -199,7 +200,7 @@ A whole list (an array) is replaced, never merged.
 | `gates.plan` | project | `"human" (supervised), "auto" (autonomous)` | Approving a ticket's plan; today MIRAI decides it from `preset`, not this key, and a risky plan always waits for you. |
 | `gates.build` | project | `"auto"` | Whether the build of an approved plan waits for you; nothing reads this key yet. |
 | `gates.review` | project | `"auto"` | Whether the review of a ticket's change waits for you; nothing reads this key yet. |
-| `gates.qa` | project | `"auto"` | Whether a ticket's QA step waits for you; nothing reads this key yet. |
+| `gates.qa` | project | `"auto"` | Whether a QA pass waits for you (unit 50, [qa.md](qa.md)): `"human"` stops the run after Ivy's pass until you approve it with `mirai approve <ticket> --qa`. |
 | `gates.docs-merge` | project | `"auto"` | Merging a documents-only MR after your signed ticket-set approval; nothing reads this key yet. |
 | `gates.final-e2e` | project | `"auto"` | The final E2E run of an epic released together; nothing reads this key yet. |
 
@@ -246,6 +247,14 @@ Unit 48 ([review-mr.md](review-mr.md), "Your review time"). Team policy: the pro
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
 | `review.idle_minutes` | project | `5` | In `mirai review-mr`, a gap longer than this many minutes (1–60) between two of your keys is idle and isn't counted in your review time. |
+
+## [qa]
+
+Unit 50 ([qa.md](qa.md)). Team policy: the project file only.
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `qa.app` | project | `true` | `false` for a project with no app to start (a library, a CLI, a worker): QA checks each criterion through the named QA commands and the test levels, and no app is started. `mirai setup verify-app --no-app` writes it. |
 
 ## [tickets]
 

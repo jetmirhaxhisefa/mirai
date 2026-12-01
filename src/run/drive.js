@@ -10,6 +10,7 @@ import { fixFrom, CARRIED, runFix } from '../agent/fix.js';
 import { planApproval, planPath, runPlan } from '../agent/plan.js';
 import { mintLaunchToken } from '../agent/requests.js';
 import { reviewsOf, runReview } from '../agent/review.js';
+import { qaNext, runQa } from '../agent/qa.js';
 import { launchInRun, takeOver } from '../agent/run.js';
 import { checkProofs } from '../proofs/check.js';
 import { recordProofs } from '../proofs/record.js';
@@ -111,7 +112,14 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // that review covers the code only when the last handed-over commit is the reviewed one (or before it).
     const handed = last?.outcome === 'handed-over' ? last.commit ?? null : null;
     const covers = !handed || handed === latest?.commit || isAncestor(store.checkout, handed, latest?.commit, store.gitEnv);
-    if (latest && onBranch && covers && latest.complete === true && latest.outcome === 'pass') return { step: 'proofs', branch };
+    if (latest && onBranch && covers && latest.complete === true && latest.outcome === 'pass') {
+      // Unit 50 (design/01 §10): QA after the review, every ticket; a QA pass of the reviewed code
+      // goes on to the proofs (through the `qa` gate when it's `human`).
+      const qa = qaNext({ store, ticket, commit: latest.commit, config, events: readJournal(store).events });
+      if (qa.step) return { step: 'qa', branch };
+      if (qa.stop) return { stop: qa.stop };
+      return { step: 'proofs', branch };
+    }
     if (latest && latest.commit === head && latest.outcome === 'needs-you') return { stop: { kind: 'needs-you', why: `${fullName('mirai-reviewer')}'s review of ${ticket} stopped for you: ${latest.why ?? 'a protected path'}`, next: `mirai show ${ticket}` } };
     return { step: 'review', branch };
   }
@@ -143,7 +151,7 @@ export async function probeUsage({ cwd, env, store, runId, launchOptions = {} })
 }
 
 // The step functions, replaceable in tests.
-export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, recordProofs, shipTicket, recordBaseline, probeUsage, writeRunReport });
+export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, runQa, recordProofs, shipTicket, recordBaseline, probeUsage, writeRunReport });
 
 // One step, under the run. Returns its result with `outcome` (and `launch`/`launches` as the step
 // gives them). A thrown refusal is left to the caller.
@@ -154,6 +162,7 @@ async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
     case 'build': return await steps.runBuild({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     case 'fix': return await steps.runFix({ ...common, nextToken: mintLaunchToken });
     case 'review': return await steps.runReview({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
+    case 'qa': return await steps.runQa({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     case 'proofs': return await steps.recordProofs({ cwd, env, ticket, signal: launchOptions.signal ?? null, onCheck: launchOptions.onCheck ?? null });
     case 'ship': return await steps.shipTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
     default: throw new TypeError(`no step ${step}`);
@@ -178,6 +187,8 @@ export function afterStep(step, r, ticket) {
     case 'build': return ['handed-over', 'checks-failed'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'fix': return ['handed-over', 'checks-failed', 'replan'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'review': return ['pass', 'changes', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    // Unit 50: a QA pass goes on to the proofs; a FAIL to the developer's fix round.
+    case 'qa': return ['pass', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 43: a failing trace sent the ticket back to the fix loop (or to its re-plan): go on.
     case 'proofs': return o === 'recorded' || o === 'trace-failed' ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
     case 'ship': return ['opened', 'updated', 'unchanged'].includes(o) ? { shipped: true } : stop('needs-you', `mirai show ${ticket}`);

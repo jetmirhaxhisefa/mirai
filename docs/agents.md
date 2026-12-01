@@ -15,6 +15,7 @@ Each of MIRAI's agents has a persona, the name its output gives it. **The first 
 | Tess | `mirai-ticket-planner` | `ticket-planner` | cuts an approved PRD into an epic and its tickets, or writes one ticket you ask for by hand, in the background ([tickets.md](tickets.md)) | 42 |
 | Arlo | `mirai-architect` | `architect` | writes an initiative's design from its approved PRD and the code: the HLD and its ADRs, then the LLD when the HLD needs one, or the technical note on `standard`, in the background ([design.md](design.md)) | 64 |
 | Arlo | `mirai-design-research` | `design-research` | Arlo's research run: answers an initiative's approved design questions from the web, with sources, in `research.md`, in its own cage: a scratch folder, no repo, no shell, a fetch only of a URL its own searches returned ([design.md](design.md), "The research run's cage") | 65b |
+| Ivy | `mirai-qa` | `qa` | checks every acceptance criterion of a ticket on the running app after Rex's review passes, with evidence per criterion, read-only, in her own cage ([qa.md](qa.md)) | 50 |
 | Arlo | `mirai-investigation` | `investigation` | Arlo's investigation run: answers an investigation ticket's question from your code, read only, and its tests, with sources, in `finding.md`; no shell, no web (below, "The investigation run") | 42b |
 
 Each new agent adds its row when it's built.
@@ -512,13 +513,25 @@ he isn't working on a ticket: he drafts the feature map ([verify-app.md](verify-
   gets one fix round, then the draft is refused and nothing is written.
 - **Logged:** like every launch, in the run log.
 
-## Ivy's `qa-explore` (unit 49, for unit 50)
+## Ivy, the QA agent (`mirai-qa`, unit 50)
 
-Ivy checks the running app with `run_tests(level: "qa-explore", script: …)`: a throwaway script,
-passed as content, that the Playwright container runs next to the app's containers. Its
-screenshots come back as images. The `verify-<app>` skill tells her how to start the app, log in,
-find her way and capture evidence ([verify-app.md](verify-app.md)). A headless launch gets that
-skill from the trust root's own render, never the committed copy.
+Ivy checks every ticket after Rex's review passes: each acceptance criterion PASS, FAIL or
+INCONCLUSIVE, with evidence that fits its surface. [qa.md](qa.md) has the whole step.
+
+- **Her cage:** `agent-mirai-qa-read-only`, one for headless runs and your session alike: Read,
+  Glob and Grep; MIRAI's `run_tests` with `qa-explore`, the test levels and the named QA
+  commands (no other template offers those); Write only in her scratch folder; no Bash, no web,
+  no Docker, no live browser.
+- **The browser:** `run_tests(level: "qa-explore", script: …)`: a throwaway script, passed as
+  content, that the Playwright container runs next to the app's containers. Its screenshots come
+  back as images. The `verify-<app>` skill tells her how to start the app, log in, find her way and
+  capture evidence ([verify-app.md](verify-app.md)). Her launch gets that skill in her input,
+  rendered from the trust root's own files (`verify-<app>.md`), never the committed copy.
+- **Her inputs:** `qa.json` (the criteria with their text, her tools, the files the change touched),
+  `qa-tools.md`, the ticket, the plan, and the skill.
+- **Her verdict:** structured output, checked by MIRAI against `registry/schemas/qa-verdict.json`
+  (version 2) and the test runs her launch made itself.
+- **She reports, never fixes:** Kai gets her FAIL as findings (`source: "qa"`).
 
 ## What isn't proven yet
 

@@ -60,7 +60,7 @@ export const QA_SCRIPT = '.mirai-qa.cjs';
 export const SCREENSHOT_LIMITS = Object.freeze({ count: 20, bytes: 5 * 1024 * 1024 });
 
 // The level or check named `name` in the trust root's config: { kind, name, service, command,
-// workdir, timeoutMinutes, run, adapter, reportRoot, script }.
+// workdir, timeoutMinutes, run, adapter, reportRoot, script, qaCommand }.
 export function findTarget(config, name) {
   const level = (config.testing?.levels ?? []).find((l) => l.name === name);
   const check = config.checks?.[name];
@@ -73,6 +73,8 @@ export function findTarget(config, name) {
   return {
     kind: level ? 'level' : 'check', name, service: t.service, command: t.command, workdir: t.workdir ?? null, timeoutMinutes: t.timeout_minutes ?? DEFAULT_TIMEOUT_MINUTES, run: t.run ?? 'exec',
     adapter: level?.adapter ?? null, reportRoot: level?.report_root ? checkPathForm(level.report_root) : null, script: level?.script === true,
+    // Unit 50: a named QA command: its command as you approved it, never added to.
+    qaCommand: level?.qa_command === true,
   };
 }
 
@@ -285,7 +287,7 @@ function pruneRuns(testsDir, keep) {
 
 // Codes that mean a check refused the run; anything else that stops a run is an environment
 // fault, never a failing test.
-const REFUSED = new Set(['no-script-level', 'needs-script', 'bad-script', 'compose-refused', 'compose-prescan', 'frozen-changed', 'copy-link', 'copy-hardlink', 'copy-type', 'copy-too-large', 'repo-nested', 'repo-config', 'repo-shape', 'repo-lfs', 'no-image', 'no-service', 'inspect-mismatch', 'bad-path', 'gate-branch', 'gate-dirty', 'repo-changed', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage']);
+const REFUSED = new Set(['qa-command-fixed', 'no-script-level', 'needs-script', 'bad-script', 'compose-refused', 'compose-prescan', 'frozen-changed', 'copy-link', 'copy-hardlink', 'copy-type', 'copy-too-large', 'repo-nested', 'repo-config', 'repo-shape', 'repo-lfs', 'no-image', 'no-service', 'inspect-mismatch', 'bad-path', 'gate-branch', 'gate-dirty', 'repo-changed', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage']);
 
 // Runs one level or check. For tests and probes: `docker` ({ client, plugins, socket }) instead
 // of Docker Desktop's, and `minuteMs` to shorten the timeout. Unit 14d:
@@ -327,6 +329,9 @@ export async function runTest({ cwd, env, name, path = null, test = null, covera
   const trust = givenTrust ?? snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const found = findTarget(config, name);
+  // Unit 50: a QA command runs as you approved it: no path, test, coverage, script or other command
+  // (checked before anything runs; run_tests refuses them first).
+  if (found.qaCommand && (path !== null || test !== null || coverage || script !== null || override)) throw new TestRunError(`${name} is a QA command: it runs as it's written in the config, with nothing added`, { code: 'qa-command-fixed', exitCode: EXIT.USAGE, hint: `run it by its name alone: run_tests(level: "${name}")` });
   const target = override ? { ...found, command: [...override.command], adapter: null, script: false } : found;
   // Unit 49: a script only for a script level, and a script level only with one (the red team's
   // own script stands in for it there).

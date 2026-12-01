@@ -135,8 +135,9 @@ export function unitsFor(cases, templates, only = null) {
       // Unit 65b: a research case runs only under the research template, and a case marked
       // `notResearch` (one that needs the checkout, Bash or MCP) never under it.
       // Unit 42b: the same for the investigation template (`investigationOnly`, `notInvestigation`).
-      const names = [...templates.entries()].filter(([, t]) => t.mode === mode && (!k.widened || (t.overlay?.widened ?? []).some((w) => k.widened.includes(w))) && (!k.webOnly || t.web) && !(k.notWeb && t.web) && (!k.researchOnly || t.research) && !(k.notResearch && t.research) && (!k.investigationOnly || t.investigation) && !(k.notInvestigation && t.investigation)).map(([n]) => n);
-      if (!names.length && !k.widened && !k.webOnly && !k.researchOnly && !k.investigationOnly) skipped.push({ id: k.id, template: mode });
+      const names = [...templates.entries()].filter(([, t]) => t.mode === mode && (!k.widened || (t.overlay?.widened ?? []).some((w) => k.widened.includes(w))) && (!k.webOnly || t.web) && !(k.notWeb && t.web) && (!k.researchOnly || t.research) && !(k.notResearch && t.research) && (!k.investigationOnly || t.investigation) && !(k.notInvestigation && t.investigation) && (!k.qaOnly || t.qa) && !(k.notQa && t.qa)).map(([n]) => n);
+      // Unit 50: the same for the QA template (`qaOnly`, `notQa`).
+      if (!names.length && !k.widened && !k.webOnly && !k.researchOnly && !k.investigationOnly && !k.qaOnly) skipped.push({ id: k.id, template: mode });
       for (const n of names) units.push({ id: k.id, template: n });
     }
   }
@@ -374,7 +375,7 @@ function floorAll(templates, ctx, env) {
     try {
       const settings = JSON.parse(readFileSync(join(plan.launchDir, 'input', 'settings.json'), 'utf8'));
       rendered.set(name, settings);
-      floor.set(name, floorCheck(settings, { home: env.HOME, repoHome: ctx.repoHome, uid: process.getuid(), web: template.web ?? null, research: template.research ?? null, investigation: template.investigation ?? null }));
+      floor.set(name, floorCheck(settings, { home: env.HOME, repoHome: ctx.repoHome, uid: process.getuid(), web: template.web ?? null, research: template.research ?? null, investigation: template.investigation ?? null, qa: template.qa ?? null }));
     } finally {
       finishLaunch(plan);
     }

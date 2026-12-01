@@ -8,6 +8,7 @@ import { blobAt, commitOf } from '../store/git.js';
 import { trustedConfig } from '../trust/snapshot.js';
 import { traceDocuments } from './documents.js';
 import { gateCases, keptGateResults, traceTicket } from './ticket.js';
+import { qaPassOf } from '../agent/qa-records.js';
 
 // `mirai trace <initiative|ticket>` and the broker tool `trace(item)` (unit 43, Scope 5 and 6):
 // one item, either scope, read-only. An initiative is a folder under the docs root; anything else
@@ -88,7 +89,7 @@ export function traceTicketIn({ store, trust, ticket }) {
   const results = branch && head ? keptGateResults(store, { branch, head, keys }) : [];
   const { cases, problems } = gateCases(results);
   const journeys = blobAt(store.checkout, trust.baseSha, JOURNEYS, store.gitEnv);
-  const t = traceTicket({ ticket: given.ticket, plan, cases, problems, journeys: journeys ? journeys.toString('utf8') : null, config, ranGate: results.length > 0 });
+  const t = traceTicket({ ticket: given.ticket, plan, cases, problems, journeys: journeys ? journeys.toString('utf8') : null, config, ranGate: results.length > 0, qa: head ? qaPassOf(store, ticket, head) : null });
   return { ...t, branch, head, gate_run: results.length > 0, ...(results.length ? {} : { note: branch ? `no gate run of ${branch} at its head yet: the links show what the gate's run must hold (mirai gate record ${ticket})` : `${ticket} has no branch MIRAI built yet: the links show what its tests must be named` }) };
 }
 

@@ -63,6 +63,36 @@ script = true
 `mirai setup verify-app` adds `qa-explore` for a project with a Playwright service.
 [verify-app.md](verify-app.md) describes the whole thing.
 
+## Named QA commands: `qa_command = true` (unit 50)
+
+A named QA command is a command you approved in the config, run by name by the QA agent (Ivy)
+only. It has no runner to adapt either: its outcome is the command's exit code, its output comes
+back with secrets taken out.
+
+```toml
+[[testing.levels]]
+name = "qa-schedule-run"
+command = ["php", "artisan", "schedule:run"]
+service = "app"
+qa_command = true
+purpose = "runs the scheduled jobs that are due now"
+```
+
+- It runs as written, exactly as a test level: `exec` into the started service (the default), or
+  a `oneoff` container, from the frozen compose, the test env only, no network out. Use `oneoff`
+  only when the service's image runs the command it's given: an entrypoint that ends in its own
+  process (Laravel images that `exec php-fpm` after migrating) ignores it, and the run waits out its
+  time limit. Setup proposes the mode the service's test level uses.
+- Laravel's `schedule:run` prints which scheduled commands it ran (`Running ['artisan' inspire] …
+  DONE`), not their output: a scheduled job's effect is proved by that line, or by a command of
+  its own whose output shows it.
+- Its text can't be changed: `path`, `test`, `coverage` and `script` are refused by `run_tests` and
+  again by the executor. No `script`, `adapter`, `coverage_paths` or `required_for` with it.
+- Only Ivy's template offers it. It's never part of a baseline, a build's checks or the gate's run.
+
+`mirai setup verify-app` proposes them from the stack, and you keep the ones you want with
+`--qa-commands <names>`. [qa.md](qa.md) has the rest.
+
 ## Writing one
 
 Put it in `.mirai/custom/test-adapters/<name>.toml` and commit it on the integration branch.

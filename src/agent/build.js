@@ -132,7 +132,7 @@ export function greenPrompt({ ticket }) {
 // green either: deleting or skipping a test must not buy a pass (21b review).
 export async function testsAfter({ cwd, env, store, trust, config, keys, base, run = runTest, signal = null, onCheck = null }) {
   // A script level (unit 49) runs only with a script, never to judge a step.
-  const names = [...Object.keys(config.checks ?? {}).sort(), ...(config.testing?.levels ?? []).filter((l) => l.script !== true).map((l) => l.name)];
+  const names = [...Object.keys(config.checks ?? {}).sort(), ...(config.testing?.levels ?? []).filter((l) => l.script !== true && l.qa_command !== true).map((l) => l.name)];
   const baseline = readBaseline(store, base, { keys });
   const runs = [];
   // Each check and level as it starts and ends (unit 21e); a display only, never the run's cost.
@@ -329,7 +329,7 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
 // Whether MIRAI can judge a step against `base` (unit 21e): the project has test levels or checks,
 // and a complete baseline for that commit covers each of them. Refused before any launch.
 export function checkJudgeable({ store, config, keys, base, branch, integration = null }) {
-  const levels = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).filter((l) => l.script !== true).map((l) => l.name)];
+  const levels = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).filter((l) => l.script !== true && l.qa_command !== true).map((l) => l.name)];
   if (!levels.length) throw fail('the project has no test levels or named checks, so MIRAI couldn\'t judge the work', 'no-levels', EXIT.BLOCKED, 'name them in .mirai/config.toml ([[testing.levels]], [checks]), commit, then mirai baseline');
   const baseline = readBaseline(store, base, { keys });
   const missing = baseline ? levels.filter((n) => !Object.hasOwn(baseline.levels ?? {}, n)) : [];

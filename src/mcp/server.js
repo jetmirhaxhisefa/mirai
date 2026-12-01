@@ -87,6 +87,8 @@ export function checkPolicy(p) {
   if (rt !== undefined && !names(rt?.levels)) throw new PolicyError('the policy\'s run_tests needs its levels');
   // Unit 49: the levels that take a script, among its levels.
   if (rt?.scripts !== undefined && !(names(rt.scripts) && rt.scripts.every((x) => rt.levels.includes(x)))) throw new PolicyError('the policy\'s run_tests scripts must be some of its levels');
+  // Unit 50: the named QA commands (the QA agent's only), among its levels, never a script level.
+  if (rt?.commands !== undefined && !(names(rt.commands) && rt.commands.every((x) => rt.levels.includes(x) && !(rt.scripts ?? []).includes(x)))) throw new PolicyError('the policy\'s run_tests commands must be some of its levels, none of them a script level');
   if (rc !== undefined && !names(rc?.checks)) throw new PolicyError('the policy\'s run_check needs its checks');
   const empty = (v) => v === undefined || (v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
   if (!empty(p.tools.agent_status) || !empty(p.tools.session_start) || !empty(p.tools.session_end)) throw new PolicyError('the policy\'s agent_status and session tools take no settings');

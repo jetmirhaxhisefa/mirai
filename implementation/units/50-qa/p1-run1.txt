@@ -1,0 +1,22 @@
+== unit 50 p1 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: SAMPLE-150 approved (probe key)
+PASS  prep: the feature map approved (probe key): Ivy's input gets the verify skill
+PASS  prep: the plan waits at its gate (its lint clean)
+PASS  prep: the plan approved (probe key)
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the review passes
+PASS  prep: the run's next step is QA
+      Ivy checks SAMPLE-150 on the running app (the containers start first; a few minutes)
+FAIL  P1: QA passes
+      parked: the app didn't start (env-fault, stack-down): the services didn't start: dependency failed to start: Error response from daemon: No such container: 1c1f9be60e5fef9f008dd7b71bea606680be5d79eb1e98c05da83ab11df02604
+FAIL  P1: the screen criterion: surface screen, with a screenshot
+FAIL  P1: the endpoint criterion: surface endpoint, with the script's HTTP output
+FAIL  P1: the evidence is kept beside the record
+      {}
+FAIL  P1: qa-SAMPLE-150.md written
+FAIL  P1: qa_run journaled (pass, two criteria, the launch)
+      {"schema_version":6,"seq":18,"ts":"2026-11-30T17:54:59.625Z","type":"qa_run","by":"script","item":"SAMPLE-150","ticket":"SAMPLE-150","run_id":"r-20261130-175449-8d45","round":1,"rerun":0,"ticket_type":"story","verdict":"app-down","criteria":[],"issues":[],"launches":0,"reason":"environment","why":"the app didn't start (env-fault, stack-down): the services didn't start: dependency failed to start: Error response from daemon: No such container: 1c1f9be60e5fef9f008dd7b71bea606680be5d79eb1e98c05da83ab11df02604"}
+FAIL  P1: on to the proofs
+      {"stop":{"kind":"parked","why":"SAMPLE-150 is parked (environment): Environment faults kept stopping it. the app didn't start (env-fault, stack-down): the services didn't start: dependency failed to start: Error response from daemon: No such container: 1c1f9be60e5fef9f008dd7b71bea606680be5d79eb1e98c05da83ab11df02604 Evidence: qa/SAMPLE-150/r1.json","next":"look at it: mirai show SAMPLE-150; then mirai unpark SAMPLE-150 --retry"}}
+PASS  clean-up: the probe home is deleted
+p1: FAIL (8 passed, 7 failed)

@@ -3,6 +3,7 @@
   "acs": [
     {
       "ac": "AC-PMT-31.1",
+      "surface": "internal",
       "result": "pass",
       "evidence": [
         {
@@ -13,7 +14,8 @@
     },
     {
       "ac": "AC-PMT-31.2",
-      "result": "not-run",
+      "surface": "screen",
+      "result": "inconclusive",
       "evidence": [
         {
           "kind": "screenshot",

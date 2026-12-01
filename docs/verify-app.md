@@ -1,6 +1,6 @@
 # Checking the running app: `verify-<app>` and `qa-explore` (unit 49)
 
-Ivy, the QA agent (unit 50), checks each acceptance criterion on the running app. She has no
+Ivy, the QA agent (unit 50, [qa.md](qa.md)), checks each acceptance criterion on the running app. She has no
 browser on your Mac and no network beyond the app's own containers. Two things give her what she
 needs:
 

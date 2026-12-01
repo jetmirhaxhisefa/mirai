@@ -23,7 +23,7 @@ import { branchKeys } from '../../src/sign/keys.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { commitOf } from '../../src/store/git.js';
-import { done, passing } from '../proofs/fixture.js';
+import { done, passing, qaStep } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
 import { shipped, term } from './host-stand-in.js';
@@ -67,6 +67,8 @@ const steps = () => ({
   probeUsage: async () => ({ outcome: 'ok' }),
   runFix: (o) => runFix({ ...o, testRun: passing, launchOptions: { ...o.launchOptions, check: noCheck } }),
   runReview: (o) => runReview({ ...o, launchOptions: { ...o.launchOptions, check: noCheck } }),
+  // Unit 50: the QA step after the review, a stand-in pass (the fixture has no app to start).
+  runQa: qaStep,
   recordProofs: (o) => recordProofs({ ...o, run: passing }),
   writeRunReport: null,
 });

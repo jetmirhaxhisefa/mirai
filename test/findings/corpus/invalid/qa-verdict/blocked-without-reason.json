@@ -3,7 +3,8 @@
   "acs": [
     {
       "ac": "AC-PMT-31.1",
-      "result": "not-run",
+      "surface": "internal",
+      "result": "inconclusive",
       "evidence": [
         {
           "kind": "test",
@@ -13,7 +14,8 @@
     },
     {
       "ac": "AC-PMT-31.2",
-      "result": "not-run",
+      "surface": "screen",
+      "result": "inconclusive",
       "evidence": [
         {
           "kind": "screenshot",

@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { runBuild } from '../../src/agent/build.js';
 import { runPlan } from '../../src/agent/plan.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
-import { runReview } from '../../src/agent/review.js';
+import { reviewsOf, runReview } from '../../src/agent/review.js';
+import { qaPath, qaRecords } from '../../src/agent/qa-records.js';
+import { mkdirSync } from 'node:fs';
 import { writeBaseline } from '../../src/baseline/store.js';
 import { main } from '../../src/cli/main.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
@@ -129,6 +131,21 @@ export async function passed({ reviewed = true, baseline = { unit: PASSED, featu
   };
   return { ...f, io, store, check, record: (o = {}) => recordProofs({ cwd: f.root, env: f.env, ticket: 'PMT-31', run: passing, ...o }) };
 }
+
+// Unit 50: every ticket gets QA after Rex's pass. Tests that aren't about QA stand in for Ivy's step
+// with a QA pass of the reviewed code (the record MIRAI's run reads).
+export function qaPass(store, ticket = 'PMT-31') {
+  const review = reviewsOf(store, ticket).at(-1);
+  const n = (qaRecords(store, ticket).at(-1)?.n ?? 0) + 1;
+  mkdirSync(join(store.dir, 'qa', ticket), { recursive: true, mode: 0o700 });
+  const verdict = { verdict: 'pass', acs: [{ ac: `AC-${ticket}.1`, surface: 'internal', result: 'pass', evidence: [{ kind: 'test', ref: 't-unit' }] }], issues: [] };
+  writeFileSync(qaPath(store, ticket, n), `${JSON.stringify({ schema: 1, ticket, qa: n, rerun: 0, commit: review.record.commit, outcome: 'pass', verdict, findings: [], launches: 1 }, null, 2)}\n`);
+  return n;
+}
+export const qaStep = async ({ cwd, env, ticket }) => {
+  qaPass(openStore({ cwd, env }), ticket);
+  return { ticket, outcome: 'pass' };
+};
 
 // Unit 26b. The fixture's levels with the phpunit adapter (it has [coverage]): unit with coverage_paths,
 // feature without (its baseline measured nothing, so it scopes nothing).
