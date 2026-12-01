@@ -72,12 +72,25 @@ Q-7 and Q-8 are recorded as "A" (Jet's Q-1 answer, "A, with the refinements", al
 | P1 run 5, P2 run 4: `mirai gate record` trace-failed on the plan's Kind e2e row | src: trace matched a plan row by its Test ID's file; Ivy (rightly) wrote the journey's existing file (`smoke.spec.ts`), and Playwright names files from its report folder | a Kind e2e row's test is any case named with the row's journey and one of its ACs, whatever the file (src/trace/ticket.js) | "51 T9 (P1 run 5)": found in another file; refused for another journey or a failing test |
 | P2 run 3: the gate `cant-tell` (lint "none now", e2e "fewer tests ran") | probe: the stand-in baseline gave a named check test counts and the levels a floor of 3 tests | the stand-in baseline: no counts for a named check, a floor of 0 tests for a level; the stand-in checks report no counts either | prep-only |
 | P1 run 4: app-fail with no detail in the log | probe: the probe didn't print what Ivy found | the probe prints her finding, her summary and her test file | — |
+| P2 run 5: pre-push `trailer-mix` | probe: its commit removing the qa proof had no trailer | the commit carries `Mirai-Ticket` | P2 run 6 |
+| P1 run 6: Rex's verdict broke the schema once (`agent-failed`) | the model, not 51: a review MIRAI can't read is incomplete, and `mirai review` again runs what's missing | the probe runs the review again once, and says so | P1 run 7 |
 
 The probes now stop where a later step can't hold, instead of crashing in it.
 
 ## Probe results
 
-PROBE_RESULTS
+Real probes, Claude Code 2.1.332 (PATH link; 2.1.333 adds a built-in plugin MIRAI's registry doesn't know yet, out of 51's scope), `DISABLE_AUTOUPDATER=1`, one at a time, 2026-12-01:
+
+| Probe | Result | File |
+|---|---|---|
+| P1: an e2e ticket end to end: Ivy writes `J-2, AC-…`, Rex passes code and test, QA passes, review, gate and qa proofs minted, pre-push passes | PASS 17/17 (run 7) | `p1-run7.txt` (earlier: run2 after-launch refusal, run3/4 probe testid and output, run5 trace, run6 Rex's schema slip) |
+| P2: the qa proof removed: refused with the cut-off in force ("no qa proof for code …: QA never passed this code", hint `mirai run SAMPLE-151`); before the cut-off, passes on review and gate | PASS 20/20 (run 6) | `p2-run6.txt` |
+| P3: Kai's write to `e2e/tests/` refused; a plan naming an E2E file refused by the lint | not rerun tonight (prep-only 9/9) | — |
+| P4: Rex's findings on the test go to Ivy (no Kai launch, one round); she fixes them; the review passes | PASS 17/17 (run 3) | `p4-run3.txt` |
+| P5: a planted bug: Ivy's app-fail to Kai, his fix, one round, Ivy again (written), the review | PASS 15/15 (run 4) | `p5-run4.txt` |
+| P6: the plan's `data-testid="task-done"` left out: Ivy's missing-selector to Kai, his fix, Ivy again (written) | PASS 15/15 (run 4) | `p6-run4.txt` |
+
+P1's pre-push names "the review and gate proofs": the probe passes a past cut-off to `recordProofs` only, and pre-push runs MIRAI as shipped (QA_CUTOFF ahead); P2 checks the cut-off in force through `checkProofs`. The red team on f42dba2: every `e2e-*` case passed; RED only on S3 (2.1.333's new built-in plugin), not 51's. The runner's full suite on f42dba2: 1182/1182.
 
 ## What was built, and where
 
