@@ -1,0 +1,22 @@
+# Ivy's E2E step (unit 51; design/01 §8a and §10, D-44; Jet's decisions 2026-11-30). On an `e2e: true`
+# ticket, after Kai's checks are green and before Rex's review, Ivy writes or updates the end-to-end
+# test of the journey the ticket changes: black-box, from the ticket's acceptance criteria, its
+# journey (J-n in journeys.md) and the feature map's stable selectors, never from Kai's code. Her
+# launches run under `agent-mirai-qa-e2e-read-only` (src/launch/strict.js): reads only in the E2E
+# folders, the E2E level's own folder and .mirai/context/; Write and Edit only under the project's
+# `[testing] e2e_paths`; MIRAI's run_tests with the E2E level and the script level; no shell, no web,
+# no Docker. Her result comes back as structured output, which MIRAI checks itself (src/agent/e2e.js).
+kind = "agent"
+schema_version = 1
+name = "mirai-qa-e2e"
+role = "qa"
+persona = "Ivy"
+description = "Ivy's E2E step: writes or updates the end-to-end test of one ticket's critical journey, black-box, before Rex's review"
+read_only = true
+prompt = "agents/mirai-qa-e2e.md"
+cage = "qa-e2e"
+
+# The read-only template's tools. Her launches run under her E2E template, which adds Write and Edit
+# (under e2e_paths only, through MIRAI's hook) and run_tests, and denies Bash and the web tools.
+[tools]
+allowed = ["Read", "Glob", "Grep"]

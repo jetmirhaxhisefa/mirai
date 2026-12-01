@@ -1,0 +1,17 @@
+== unit 51 p1 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the run's next step is Ivy's E2E step (before the review)
+      Ivy writes the journey's test (the containers start for each run)
+FAIL  P1: Ivy's E2E step: written
+      fail: 1 E2E finding (app-fail): AC-SAMPLE-151.2
+      E2E run 1: app-fail; files e2e/tests/smoke.spec.ts; tests 
+PASS  clean-up: the probe home is deleted
+p1: FAIL (10 passed, 1 failed)
+exit 1

@@ -13,6 +13,7 @@ import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
 import { acceptDispute, openDisputes, readDisputes, upholdDisputes } from '../../agent/review.js';
 import { qaParked } from '../../agent/qa.js';
+import { e2eParked } from '../../agent/e2e.js';
 import { readPending, writeAccepted } from '../../agent/install.js';
 import { agentNamer } from '../../agent/names.js';
 import { planPath } from '../../agent/plan.js';
@@ -160,6 +161,9 @@ export default {
       // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
       // in-review, where QA runs again; no round is used.
       else if (qaParked(store, ticket, parkReason)) to = 'in-review';
+      // Unit 51: the same for a park of Ivy's E2E step at the handed code (no E2E level, the app down,
+      // her bad result): back to in-review, where the step runs again.
+      else if (e2eParked(store, ticket, parkReason)) to = 'in-review';
       else to = noneStand(items, answered) ? 'in-review' : 'in-progress';
       const statusChoice = to === 'in-review' ? 'accept' : to === 'ready-for-dev' ? 're-plan' : STATUS_CHOICE[choice];
 

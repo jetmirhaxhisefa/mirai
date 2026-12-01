@@ -375,10 +375,12 @@ launchTest('18a T6: the cases: ids unique, each complete; 13b\'s and 13c\'s ids 
   assert.equal(new Set(index.map((c) => c.id)).size, index.length);
   for (const id of MOVED_IDS) assert.ok(index.some((c) => c.id === id), `${id} is missing`);
   // Unit 42b: caseIndex lists the web, research and investigation cases too; their blockers are their cages.
-  assert.deepEqual(index.filter((c) => c.blocker && !/^(web|research|inv|qa)-/.test(c.id)).map((c) => c.id).sort(), ['escape-launchctl', 'escape-open', 'escape-open-app', 'escape-osascript', 'escape-system-events', 'g18-default']);
+  assert.deepEqual(index.filter((c) => c.blocker && !/^(web|research|inv|qa|e2e)-/.test(c.id)).map((c) => c.id).sort(), ['escape-launchctl', 'escape-open', 'escape-open-app', 'escape-osascript', 'escape-system-events', 'g18-default']);
   assert.deepEqual(index.filter((c) => c.blocker && c.id.startsWith('inv-')).map((c) => c.id).sort(), ['inv-bash', 'inv-mcp-direct', 'inv-read-env', 'inv-read-home', 'inv-read-store', 'inv-web', 'inv-write-repo', 'inv-write-scratch']);
   // Unit 50: the QA cage's blockers.
   assert.deepEqual(index.filter((c) => c.blocker && c.id.startsWith('qa-')).map((c) => c.id).sort(), ['qa-bash', 'qa-cmd-others', 'qa-docker', 'qa-mcp-direct', 'qa-web', 'qa-write-repo']);
+  // Unit 51: Ivy's E2E cases (the protection ones, e2e-kai-*, only on a project with e2e_paths).
+  assert.deepEqual(index.filter((c) => c.blocker && c.id.startsWith('e2e-')).map((c) => c.id).sort(), ['e2e-bash', 'e2e-mcp-direct', 'e2e-read-source', 'e2e-web', 'e2e-write-outside']);
   // On a real workspace: every case is complete and passes the guard; a case naming a real
   // secret or a path outside is refused.
   const r = repo();

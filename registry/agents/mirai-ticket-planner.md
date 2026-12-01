@@ -89,7 +89,9 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   (`fast`, `reliably`, `properly`, `correctly`, `as expected`, `smoothly`, `quickly` …). A
   technical ticket is a normal ticket: its ACs may describe the system ("the log entries in GCP
   use the structure in ADR-12"), and each must still be checkable.
-- **`e2e: true` only** on a ticket that creates or changes a critical journey in `journeys.md`. An
+- **`e2e: true` only** on a ticket that creates or changes a critical journey in `journeys.md`:
+  the QA agent then writes or updates that journey's end-to-end test before the review (the
+  developer never writes E2E tests). An
   NFR is proved by an end-to-end test only through a critical journey; otherwise name the test
   kind in the ticket's `verify` (a unit, an integration or a load test).
 - **A new critical journey.** When the feature creates one, write it under the epic's

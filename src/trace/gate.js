@@ -13,6 +13,7 @@ import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { agentSessionDir, forgetSession } from '../agent/session.js';
 import { gateCases, traceFindings, traceTicket } from './ticket.js';
 import { qaPassOf } from '../agent/qa-records.js';
+import { e2eWrittenAt } from '../agent/e2e-records.js';
 
 // Trace at ship time (unit 43, Scope 4; Jet's decision 1): `mirai gate record` runs it after every
 // check and level passed and before any proof is minted. A pass goes into the signed proofs. A fail
@@ -33,7 +34,7 @@ export function traceAtGate({ store, trust, config, keys, ticket, results }) {
   const journeys = blobAt(store.checkout, trust.baseSha, JOURNEYS, store.gitEnv);
   const { cases, problems } = gateCases(results);
   const head = commitOf(store.checkout, 'HEAD', store.gitEnv);
-  const t = traceTicket({ ticket: given.ticket, plan: approved.ok ? approved.text : null, cases, problems, journeys: journeys ? journeys.toString('utf8') : null, config, qa: head ? qaPassOf(store, ticket, head) : null });
+  const t = traceTicket({ ticket: given.ticket, plan: approved.ok ? approved.text : null, cases, problems, journeys: journeys ? journeys.toString('utf8') : null, config, qa: head ? qaPassOf(store, ticket, head) : null, e2e: head ? e2eWrittenAt(store, ticket, head) : null });
   return { ...t, risk: given.ticket.fm?.risk === 'high' ? 'high' : 'normal' };
 }
 

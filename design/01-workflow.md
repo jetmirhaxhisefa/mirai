@@ -1066,7 +1066,7 @@ checks cover.
 | **Trigger** | checks green on a ticket marked `e2e: true` (§5) |
 | **Who** | `mirai-qa` (Ivy), **before review** (U2, R2-C4) |
 | **Inputs** | the ticket's ACs, its critical journey `J-n`, the feature map's stable selectors, the running app (started by the orchestrator) |
-| **Output** | new or updated Playwright test files for that journey, tagged with `J-n` and the AC IDs. The orchestrator commits them on the ticket branch. |
+| **Output** | new or updated Playwright test files for that journey, tagged with `J-n` and the AC IDs. The orchestrator commits them on the ticket branch (confirmed by unit 51: MIRAI commits her files with the trailer, after checking they're all under `[testing] e2e_paths`, and that commit is the one Rex reviews). |
 
 **Why before review:** if Ivy wrote the test after review PASS, the committed code would change and
 the review proof would no longer match (the round-1 R-C1 bug again). Written here, **Rex reviews

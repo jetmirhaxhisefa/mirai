@@ -35,7 +35,7 @@ test('45b T1: the listing: every step with its agent, tier, model, tool and sour
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /^step +agent +tier +model +tool +from$/m);
   for (const step of STEPS) assert.ok(rowOf(r.out, step), step);
-  assert.equal(STEPS.length, 19);
+  assert.equal(STEPS.length, 20);
   // Unit 65b, T7: the design research run's own row.
   assert.match(rowOf(r.out, 'design-research'), /Arlo \(mirai-design-research\) +standard +claude-sonnet-5-5 +Claude Code +default$/);
   // Unit 42b, T7: the investigation's code launch's own row.
@@ -59,7 +59,7 @@ test('45b T1: the listing: every step with its agent, tier, model, tool and sour
   assert.match(rowOf(p.out, 'review'), /deep .*your personal file$/);
   assert.match(p.out, /^standard +claude-sonnet-5-5 +your personal file$/m);
   const j = JSON.parse((await run(f, ['models', '--json'])).out);
-  assert.equal(j.steps.length, 19);
+  assert.equal(j.steps.length, 20);
   assert.equal(j.steps.find((s) => s.step === 'review').from, 'your personal file');
 });
 

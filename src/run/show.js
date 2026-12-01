@@ -5,12 +5,14 @@ import { seeHandMerges } from '../handover/host-merge.js';
 import { planApproval, planPath, readPlanLint } from '../agent/plan.js';
 import { readDisputes, reviewsOf } from '../agent/review.js';
 import { latestQa, qaReportPath } from '../agent/qa-records.js';
+import { e2eRecords } from '../agent/e2e-records.js';
+import { PROOF_NAME, RECORDS_DIR, requiredProofs } from '../proofs/records.js';
 import { ROUND_DEFAULTS, readLoop } from '../loop/guard.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { approvalHash } from '../lint/frozen.js';
 import { contentHash } from '../sign/sign.js';
 import { branchKeys } from '../sign/keys.js';
-import { blobAt, commitOf } from '../store/git.js';
+import { blobAt, commitOf, lsTree } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { unparkCommand } from './drive.js';
 import { readJournal, ticketFacts } from '../store/journal.js';
@@ -91,6 +93,27 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
   } catch (err) {
     qa = { unreadable: String(err.message).slice(0, 200) };
   }
+  // Unit 51 (Scope 8): Ivy's E2E runs (result, files, tests), shown before the review rows, and the
+  // QA proof's state at the head (when it has one, or the branch needs one).
+  let e2e = [];
+  try {
+    e2e = e2eRecords(store, ticket).map(({ n, record }) => ({ n, result: record.result ?? null, why: record.why ?? null, at: record.at ?? null, files: record.files ?? [], tests: (record.tests ?? []).map((t) => t.name), findings: (record.findings ?? []).map(({ id, kind, claim }) => ({ id, kind, claim })), why_text: record.why_text ?? null }));
+  } catch (err) {
+    e2e = [{ unreadable: String(err.message).slice(0, 200) }];
+  }
+  let qaProof = null;
+  if (head) {
+    try {
+      const names = (lsTree(store.checkout, head, `${RECORDS_DIR}/${ticket}/`, store.gitEnv) ?? []).map((e) => e.path.split('/').pop());
+      const qaFiles = names.filter((x) => PROOF_NAME.exec(x)?.[1] === 'qa');
+      const branchRecord = blobAt(store.checkout, head, `${RECORDS_DIR}/${ticket}/branch.json`, store.gitEnv);
+      const created = branchRecord ? JSON.parse(branchRecord.toString('utf8')).created_at ?? null : null;
+      const needed = requiredProofs(created).includes('qa');
+      if (qaFiles.length || needed) qaProof = { minted: qaFiles.sort().at(-1) ?? null, needed };
+    } catch {
+      qaProof = null;
+    }
+  }
   const loop = readLoop(store, ticket);
   const risk = planFm?.risk ?? reviews.at(-1)?.risk ?? null;
   const rounds = (risk === 'high' ? config.loop?.rounds_high_risk ?? ROUND_DEFAULTS.rounds_high_risk : config.loop?.rounds ?? ROUND_DEFAULTS.rounds) + (loop.granted ?? 0);
@@ -111,8 +134,10 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
     branch: build?.branch ?? null, head,
     plan: planText === null ? null : { round: planFm?.round ?? 1, approved: planApproval(store, ticket, keys).ok, decision: lastApproval?.decision ?? null, at: lastApproval?.ts ?? null, key_id: lastApproval?.signature?.key_id ?? null, text: planText },
     build: build ? { outcome: build.outcome ?? null, why: build.why ?? null, at: build.at ?? null, launch: build.launch ?? null, tests: (build.tests?.runs ?? []).map((t) => ({ name: t.name, verdict: t.verdict })) } : null,
+    e2e,
     reviews,
     qa,
+    qa_proof: qaProof,
     disputes,
     mr: facts.mr === 'none' ? null : { state: facts.mr, url: facts.url ?? null, head: facts.head ?? null, proofs_at_head: facts.proofsValidAtHead === true && facts.head === head },
     rounds: { used: loop.rounds_used, of: rounds, replans: loop.replans_used, replans_of: 1 },
@@ -139,6 +164,15 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
   const row = (k, v) => out.push(`${k.padEnd(11)}${v}`);
   row('Plan', d.plan ? `round ${d.plan.round}, ${d.plan.approved ? `approved by you ${ago(d.plan.at)}${d.plan.key_id ? ` (${d.plan.key_id.slice(0, 6)}…)` : ''}` : d.plan.decision === 'rejected' ? 'rejected by you' : 'waits for your approval'}` : 'not yet');
   row('Build', d.build ? `${d.build.outcome}${d.build.at ? ` ${ago(d.build.at)}` : ''}${d.build.tests.length ? ` · tests: ${d.build.tests.map((t) => `${plain(t.name)} ${t.verdict}`).join(', ')}` : ''}${d.build.why ? ` · ${plain(d.build.why).slice(0, 200)}` : ''}` : 'not yet');
+  for (const x of d.e2e ?? []) {
+    if (x.unreadable) {
+      row('E2E', `its record can't be read: ${plain(x.unreadable)}`);
+      continue;
+    }
+    row(`E2E ${x.n}`, `${String(x.result ?? 'incomplete').toUpperCase()}${x.at ? ` ${ago(x.at)}` : ''}${x.why ? ` · ${plain(x.why)}` : ''}${x.files.length ? ` · ${x.files.slice(0, full ? 30 : 3).map(plain).join(', ')}` : ''}${x.why_text ? ` · ${plain(x.why_text).slice(0, 200)}` : ''}`);
+    for (const t of x.tests.slice(0, full ? 50 : 3)) out.push(`  test  ${plain(t).slice(0, 200)}`);
+    for (const f of x.findings) out.push(`  ${plain(f.id)} ${plain(f.kind ?? 'qa')}  ${plain(f.claim ?? '').slice(0, full ? 2000 : 120)}`);
+  }
   for (const r of d.reviews) {
     row(`Review ${r.n}`, `${String(r.outcome ?? 'incomplete').toUpperCase()}${r.blocking.length ? ` · ${r.blocking.length} blocking` : ''}${r.followups.length ? ` · ${r.followups.length} follow-up${r.followups.length === 1 ? '' : 's'}` : ''}${r.why ? ` · ${plain(r.why).slice(0, 200)}` : ''}`);
     for (const f of r.blocking) out.push(`  ${plain(f.id)} blocking  ${plain(f.file ?? '')}${f.line ? `:${f.line}` : ''}  ${plain(f.claim ?? '').slice(0, full ? 4000 : 100)}`);
@@ -165,6 +199,7 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
     if (full) for (const f of q.findings) out.push(`  ${plain(f.id)} qa  ${plain(f.symbol ?? '')}  ${plain(f.claim ?? '')}`);
     if (q.acs.length) out.push(`  report: ${plain(q.report)}`);
   }
+  if (d.qa_proof) row('QA proof', d.qa_proof.minted ? `minted at the head (${plain(d.qa_proof.minted)})` : 'none at the head: needed for this branch (mirai run, after QA passes)');
   if (full && d.plan?.text) out.push('', '--- plan ---', ...String(d.plan.text).split('\n').map(plain));
   return `${out.join('\n')}\n`;
 }

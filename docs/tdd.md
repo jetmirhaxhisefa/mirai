@@ -15,6 +15,15 @@ rows of the plan's test list may be which kind:
 | `red` | before the code | fail by an assertion |
 | `characterization` | before the change, for a function the ticket changes | pass (it pins today's behaviour) |
 | `after` | after the code | nothing: no red check |
+| `e2e` | by Ivy, after Kai's checks (unit 51) | nothing: never red-checked; it's the QA agent's |
+
+**Kind `e2e` (unit 51).** The journey's end-to-end test, which Ivy writes on an `e2e: true` ticket
+before the review ([qa.md](qa.md)): its Test ID a file under `[testing] e2e_paths`, its level the E2E
+level (the Playwright one), its Symbol the journey (`J-1`), its AC the criteria it proves. It's
+never red-checked and never Kai's to write: the plan lint refuses a Kind `e2e` row anywhere else
+(`plan-e2e`), a non-`e2e` row that names an E2E file, a Code map row or declared protected path
+under the E2E paths, and an `e2e: true` ticket's plan without a Kind `e2e` row. The floor guard
+leaves the E2E files out (Kai can't change them; Ivy's updates may change a journey's test).
 
 - **`tdd: first`:** every row is `red` (or characterization).
 - **`tdd: after`:** every row is `after`; there's no red check. Every acceptance criterion still

@@ -8,7 +8,8 @@ import { openStore, repoIdentity } from '../store/home.js';
 import { committedKeys } from '../sign/keys.js';
 import { readJournal } from '../store/journal.js';
 import { baseCommit, trustedConfig, trustedFile, trustedRegistry } from './snapshot.js';
-import { agentTemplate, fetchDomainsOf, investigationCapsOf, investigationTemplate, qaTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
+import { protectionRules } from './protected.js';
+import { agentTemplate, fetchDomainsOf, investigationCapsOf, investigationTemplate, qaTemplate, e2eTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
 
 // Where MIRAI reads a project's overlays (unit 37, Scope 5): only from the trust root, the
 // integration branch's commit, like the project's roles and stacks, and only those you approved as
@@ -119,7 +120,7 @@ export function webTemplates(trust, modeTemplates, { registry = trustedRegistry(
   }
   // Unit 65b: the design research run's template, from the plain read-only one, with the trust
   // root's caps; the red team runs the research cases under it.
-  const ro = [...modeTemplates.values()].find((t) => t.mode === 'read-only' && !t.overlay && !t.web && !t.research && !t.investigation && !t.qa);
+  const ro = [...modeTemplates.values()].find((t) => t.mode === 'read-only' && !t.overlay && !t.web && !t.research && !t.investigation && !t.qa && !t.e2e);
   const caps = researchCapsOf(trustedConfig(trust));
   for (const def of Object.values(registry.agents)) {
     if (def.web?.fetch !== 'search-results' || !ro) continue;
@@ -139,6 +140,19 @@ export function webTemplates(trust, modeTemplates, { registry = trustedRegistry(
     if (def.cage !== 'qa' || !ro) continue;
     const t = qaTemplate(ro, { agent: def.name, config: trustedConfig(trust) });
     out.set(t.name, t);
+  }
+  // Unit 51: Ivy's E2E template (agent-mirai-qa-e2e-read-only), when the project has an E2E level and
+  // e2e_paths; the red team runs the E2E cases and every read-only case under it.
+  for (const def of Object.values(registry.agents)) {
+    if (def.cage !== 'qa-e2e' || !ro) continue;
+    const config = trustedConfig(trust);
+    let t = null;
+    try {
+      t = e2eTemplate(ro, { agent: def.name, config, rules: protectionRules(registry, config).rules });
+    } catch (err) {
+      if (err.code !== 'no-e2e') throw err;
+    }
+    if (t) out.set(t.name, t);
   }
   return out;
 }

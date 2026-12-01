@@ -1,0 +1,49 @@
+== unit 51 p4 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the run's next step is Ivy's E2E step (before the review)
+PASS  P4 prep: the stand-in build adds the plan's data-testid="task-done"
+PASS  P4 prep: the stand-in E2E test (a CSS-path selector) is committed; next, the review
+      Rex reviews (writer's selector is a CSS path: expected finding on the test)
+      Rex: e2e-no-add e2e/tests/tasks-done.spec.ts:5 The test never adds the task 'Buy milk' and never checks it is at the top of the list and not done, so AC-SAMPLE-151.1 is not proven despite the test name.
+      Rex: e2e-no-tick e2e/tests/tasks-done.spec.ts:6 The test only checks that the checkbox is visible. It never ticks it or asserts the task shows as done, so AC-SAMPLE-151.2 is not proven.
+PASS  P4: Rex raises a blocking finding on the test
+PASS  P4: the test's findings go to Ivy: no Kai launch; one round
+PASS  P4: next, her E2E step with Rex's findings
+PASS  P4: Ivy fixes it (written; no CSS path left)
+      E2E run 2: written; files e2e/tests/tasks-done.spec.ts; tests J-2, AC-SAMPLE-151.1, AC-SAMPLE-151.2: a task can be added and ticked
+      her summary: Rewrote tasks-done.spec.ts: logs in, adds 'Buy milk', asserts it is the first list item and not done, clicks task-done, asserts it is checked and disabled. Passed.
+      --- e2e/tests/tasks-done.spec.ts ---
+      import { test, expect } from '@playwright/test';
+      
+      test('J-2, AC-SAMPLE-151.1, AC-SAMPLE-151.2: a task can be added and ticked', async ({ page }) => {
+        await page.goto('/');
+        await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? 'demo@example.test');
+        await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? 'demo-password');
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(page.getByRole('heading', { name: /Tasks for/ })).toBeVisible();
+      
+        await page.getByLabel('New task').fill('Buy milk');
+        await page.getByRole('button', { name: 'Add' }).click();
+      
+        const first = page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').first();
+        await expect(first).toContainText('Buy milk');
+        const done = first.getByTestId('task-done');
+        await expect(done).toBeVisible();
+        await expect(done).not.toBeChecked();
+      
+        await done.click();
+        await expect(done).toBeChecked();
+        await expect(done).toBeDisabled();
+      });
+      
+PASS  P4: the review passes
+PASS  clean-up: the probe home is deleted
+p4: PASS (17 passed, 0 failed)
+exit 0

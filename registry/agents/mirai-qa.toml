@@ -5,7 +5,7 @@
 # `agent-mirai-qa-read-only` template (src/launch/strict.js): your code read only, MIRAI's run_tests
 # with her levels (qa-explore, the test levels, the named QA commands), Write in her scratch folder
 # only, no shell, no web, no Docker, no live browser. Her verdict comes back as structured output,
-# which MIRAI checks itself (registry/schemas/qa-verdict.json, version 2).
+# which MIRAI checks itself (registry/schemas/qa-verdict.json, version 3: unit 51 adds an optional journey_proposals).
 kind = "agent"
 schema_version = 1
 name = "mirai-qa"

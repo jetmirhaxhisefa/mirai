@@ -1,5 +1,5 @@
 import { COMMITTER_EMAIL } from '../agent/commit.js';
-import { checkProofs } from '../proofs/check.js';
+import { checkProofs, proofNames, proofsMessage } from '../proofs/check.js';
 import { committedKeys } from '../sign/keys.js';
 import { readToken } from '../sign/token.js';
 import { TICKET_ID } from '../status/ticket-file.js';
@@ -205,12 +205,14 @@ export function prePushCheck({ cwd, env, remote, updates, checkHooks = true }) {
     const p = checkProofs({ root, env: genv, ticket, commit: u.localSha, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules, docsRoot: config.docs?.root });
     if (p.outcome === 'pass' || p.outcome === 'nothing-to-prove') {
       // Unit 26b: the gate proof's diff coverage, a warning only (Milestone A).
-      done('pass', p.outcome === 'pass' ? `${ticket}: the review and gate proofs match code ${p.hash.slice(7, 19)}` : `${ticket}: no code changed`, undefined, { ticket, ...(p.outcome === 'pass' ? { diffCoverage: p.matched.gate.diffCoverage ?? null } : {}) });
+      done('pass', p.outcome === 'pass' ? `${ticket}: the ${proofNames(p)} proofs match code ${p.hash.slice(7, 19)}` : `${ticket}: no code changed`, undefined, { ticket, ...(p.outcome === 'pass' ? { diffCoverage: p.matched.gate.diffCoverage ?? null } : {}) });
       continue;
     }
-    const hint = p.outcome === 'bad-record' ? `look at ${p.bad.map((b) => b.path).slice(0, 2).join(', ')}: only MIRAI's signed records belong there` : `mint them after the review: mirai gate record ${ticket}`;
-    const detail = p.outcome === 'bad-record' ? `a record that isn't valid (${p.bad[0].reason})` : p.outcome === 'stale' ? `the proofs are for other code, not ${p.hash.slice(7, 19)}` : `no ${p.missing.join(' or ')} proof for code ${p.hash.slice(7, 19)}`;
-    done(p.outcome, `${ticket}: ${detail}`, hint, { ticket });
+    // Unit 51: one message for every caller; a missing qa proof names QA's command.
+    const m = proofsMessage(p, ticket);
+    const hint = p.outcome === 'bad-record' || p.missing?.includes('qa') ? m.hint : `mint them after the review: mirai gate record ${ticket}`;
+    const detail = p.outcome === 'no-trace' ? `no ${p.missing.join(' or ')} proof for code ${p.hash.slice(7, 19)}` : m.detail;
+    done(p.outcome, `${ticket}: ${detail}`, hint, { ticket, ...(p.missing?.includes('qa') ? { missing: p.missing } : {}) });
   }
   return { ok: refs.every((x) => x.outcome === 'pass'), base: trust.baseSha, refs };
 }

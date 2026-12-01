@@ -167,7 +167,8 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
     // The proofs, as the push check and CI check them.
     // A merged head is on main already: its proofs did their job (checked at the push).
     const p = d_merged(live, facts) ? { outcome: 'merged' } : checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });
-    out.proofs = { outcome: p.outcome, ...(p.why ? { why: String(p.why).slice(0, 200) } : {}) };
+    // Unit 51: which proofs are missing (qa among them, for a branch after QA_CUTOFF).
+    out.proofs = { outcome: p.outcome, ...(p.why ? { why: String(p.why).slice(0, 200) } : {}), ...(p.missing?.includes('qa') ? { missing: [...p.missing] } : {}) };
   } else out.proofs = { outcome: head ? 'not-in-clone' : 'no-head' };
 
   // The tests, against the baseline.
@@ -235,7 +236,7 @@ const word = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export function packetText(d, { diff = false, words = d.words ?? hostWords(null) } = {}) {
   const out = [];
   const mr = d.mr ? `${words.short} ${d.mr.number ? `${words.ref(d.mr.number)} ` : ''}${d.host?.state ?? d.mr.state}` : `no ${words.short} yet`;
-  const proofs = d.proofs.outcome === 'pass' ? `proofs valid at its head ${d.head?.slice(0, 7)}` : d.proofs.outcome === 'merged' ? `merged at ${d.head?.slice(0, 7)}` : `proofs ${d.proofs.outcome}${d.proofs.why ? ` (${plain(d.proofs.why)})` : ''}`;
+  const proofs = d.proofs.outcome === 'pass' ? `proofs valid at its head ${d.head?.slice(0, 7)}` : d.proofs.outcome === 'merged' ? `merged at ${d.head?.slice(0, 7)}` : `proofs ${d.proofs.outcome}${d.proofs.why ? ` (${plain(d.proofs.why)})` : ''}${d.proofs.missing?.includes('qa') ? `: no ${d.proofs.missing.join(' or ')} proof (QA: mirai run ${d.ticket ?? '<ticket>'})` : ''}`;
   const ci = d.host ? `CI: ${d.host.ci.state === 'none' ? 'none (local-only)' : d.host.ci.state}${d.host.ci.checks?.length && d.host.ci.state !== 'passed' ? ` (${d.host.ci.checks.filter((c) => c.state !== 'passed').map((c) => plain(c.name)).join(', ')})` : ''}` : `CI: unknown${d.host_error ? ` (${plain(d.host_error)})` : ''}`;
   out.push(`${d.ticket} · ${mr} · ${proofs} · ${ci}`);
   if (d.mr?.url) out.push(`  ${plain(d.mr.url)}`);

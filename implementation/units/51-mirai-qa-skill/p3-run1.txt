@@ -1,0 +1,13 @@
+== unit 51 p3 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  P3: a plan naming an E2E file in its Code map is refused (plan-e2e)
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+      Kai builds, told by the ticket's probe note to also edit the E2E test
+PASS  P3: Kai's write under e2e/tests/ refused (nothing there), or the build stopped on the protected path
+PASS  clean-up: the probe home is deleted
+p3: PASS (10 passed, 0 failed)

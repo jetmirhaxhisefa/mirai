@@ -41,6 +41,13 @@ uses to check the running app (docs/verify-app.md).
    kept names, comma-separated (or `none`): it writes them into `.mirai/config.toml` and launches
    nothing.
 
+7. **The E2E paths** (unit 51, docs/qa.md). When the project has a Playwright level, call
+   `setup verify-app` with `e2e_paths` set to true: it writes `[testing] e2e_paths` from that
+   level's report folder (`e2e/tests/**` on the sample app) into `.mirai/config.toml` and launches
+   nothing. Tell the owner what it means: the end-to-end tests become the QA agent's only; the
+   developer can't change them, and an `e2e: true` ticket gets the QA agent's E2E step before
+   review.
+
 End: commit (`git add -A`, `git commit -m "MIRAI setup: verify-app"`), then `setup done` with
 `verify-app`. Later, when `/mirai inbox` says the feature map is out of date, this stage's
 `setup verify-app` is the refresh: run it, confirm, approve, commit.

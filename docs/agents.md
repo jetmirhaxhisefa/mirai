@@ -16,6 +16,7 @@ Each of MIRAI's agents has a persona, the name its output gives it. **The first 
 | Arlo | `mirai-architect` | `architect` | writes an initiative's design from its approved PRD and the code: the HLD and its ADRs, then the LLD when the HLD needs one, or the technical note on `standard`, in the background ([design.md](design.md)) | 64 |
 | Arlo | `mirai-design-research` | `design-research` | Arlo's research run: answers an initiative's approved design questions from the web, with sources, in `research.md`, in its own cage: a scratch folder, no repo, no shell, a fetch only of a URL its own searches returned ([design.md](design.md), "The research run's cage") | 65b |
 | Ivy | `mirai-qa` | `qa` | checks every acceptance criterion of a ticket on the running app after Rex's review passes, with evidence per criterion, read-only, in her own cage ([qa.md](qa.md)) | 50 |
+| Ivy | `mirai-qa-e2e` | `qa` | Ivy's E2E step: on an `e2e: true` ticket, writes or updates the journey's end-to-end test before Rex's review, black-box, writing only under `[testing] e2e_paths` ([qa.md](qa.md), "Ivy's E2E step") | 51 |
 | Arlo | `mirai-investigation` | `investigation` | Arlo's investigation run: answers an investigation ticket's question from your code, read only, and its tests, with sources, in `finding.md`; no shell, no web (below, "The investigation run") | 42b |
 
 Each new agent adds its row when it's built.
@@ -532,6 +533,27 @@ INCONCLUSIVE, with evidence that fits its surface. [qa.md](qa.md) has the whole 
 - **Her verdict:** structured output, checked by MIRAI against `registry/schemas/qa-verdict.json`
   (version 2) and the test runs her launch made itself.
 - **She reports, never fixes:** Kai gets her FAIL as findings (`source: "qa"`).
+
+### Ivy's two jobs (unit 51)
+
+Ivy has two definitions, as Arlo has three: `mirai-qa` checks the ticket after the review, and
+`mirai-qa-e2e` writes the journey's end-to-end test before it, on an `e2e: true` ticket. Both run
+under the role `qa` and on the verifier ladder against Kai's launch.
+
+- **Her E2E cage:** `agent-mirai-qa-e2e-read-only`: Read, Glob and Grep only in the E2E folders,
+  the E2E level's own folder and `.mirai/context/` (black-box: never the app's code); Write and Edit
+  only under `[testing] e2e_paths`; `run_tests` with the E2E level and `qa-explore`; no Bash, no
+  web, no Docker.
+- **Her inputs:** `e2e.json` (the criteria, the journey and its steps, the E2E level and folders,
+  the existing tests, the `data-testid`s the plan names, why she runs), `feature-map.md`, the
+  ticket and the `verify-<app>` skill; `findings.json` when Rex raised findings on her test. Never
+  the plan's code map or tasks.
+- **Her result:** structured output: `written` (files, tests, the runs that passed them),
+  `app-fail`, `missing-selector` or `blocked`, with `journey_proposals` when the ticket creates a
+  journey `journeys.md` lacks. MIRAI checks it and commits her files.
+- **Kai writes no E2E test any more:** the E2E paths are a protected rule only `qa` may change, his
+  sandbox and hook refuse a write there, and his plan names the journey's test as a Kind `e2e` row
+  plus the `data-testid`s it needs, which he adds.
 
 ## What isn't proven yet
 

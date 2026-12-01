@@ -73,7 +73,10 @@ const AGENT = {
     // template. Only that agent has it.
     // Unit 50: `qa`, the QA agent (mirai-qa, Ivy): read only, run_tests with her levels and the named
     // QA commands, Write in her scratch folder, no shell, no web, under `agent-mirai-qa-read-only`.
-    cage: { type: 'enum', values: ['investigation', 'qa'] },
+    // Unit 51: `qa-e2e`, Ivy's E2E step (mirai-qa-e2e): black-box reads, Write and Edit under the
+    // project's e2e_paths only, run_tests with the E2E and script levels, no shell, no web, under
+    // `agent-mirai-qa-e2e-read-only`.
+    cage: { type: 'enum', values: ['investigation', 'qa', 'qa-e2e'] },
   },
   required: ['kind', 'schema_version', 'name', 'role', 'description', 'read_only', 'prompt', 'tools'],
   check(value, path, report) {
@@ -81,6 +84,7 @@ const AGENT = {
     if (value.web?.fetch === 'search-results' && value.name !== 'mirai-design-research') report('web', 'only the design research run (mirai-design-research) searches the web', undefined, 'web');
     if (value.cage === 'investigation' && (value.name !== 'mirai-investigation' || value.read_only !== true || value.web !== undefined)) report('cage', 'only the investigation run (mirai-investigation, read-only, no web) runs in the investigation cage', undefined, 'cage');
     if (value.cage === 'qa' && (value.name !== 'mirai-qa' || value.read_only !== true || value.web !== undefined)) report('cage', 'only the QA agent (mirai-qa, read-only, no web) runs in the QA cage', undefined, 'cage');
+    if (value.cage === 'qa-e2e' && (value.name !== 'mirai-qa-e2e' || value.role !== 'qa' || value.read_only !== true || value.web !== undefined)) report('cage', 'only Ivy\'s E2E step (mirai-qa-e2e, role qa, read-only, no web) runs in the E2E cage', undefined, 'cage');
     if (value.read_only === true && (value.may_write?.paths?.length ?? 0) > 0) {
       report('may_write.paths', 'a read-only agent can\'t have may_write.paths', undefined, 'read-only');
     }

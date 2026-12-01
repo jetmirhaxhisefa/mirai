@@ -10,6 +10,7 @@ import { frameworkDefaults } from '../config/defaults.js';
 import { isContextFile } from './context.js';
 import { repoReader } from './repo.js';
 import { ticketDefOf } from '../tickets/types.js';
+import { e2eLevelOf } from '../config/e2e.js';
 import { adrPathFor, adrSettings, indexProblem, listAdrs, workTreeReader } from '../adr/adr.js';
 
 // Linting files (unit 07b).
@@ -81,13 +82,14 @@ export function lintPaths({ root, paths = [], files = null, registry, docsRoot, 
   return result;
 }
 
+// Unit 51: e2ePaths and e2eLevel, for the plan's Kind e2e rows and its E2E refusals.
 export function projectDefaults() {
   return projectOf(frameworkDefaults());
 }
 
 // What the checks need from a checked config.
 export function projectOf(config) {
-  return { repos: (config.repos ?? []).map((r) => r.name), levels: (config.testing?.levels ?? []).map((l) => l.name), adapters: Object.fromEntries((config.testing?.levels ?? []).map((l) => [l.name, l.adapter ?? null])), limits: { ...(config.docs?.limits ?? {}) }, ticketTypes: Array.isArray(config.tickets?.types) ? config.tickets.types : null, checks: Object.fromEntries(Object.entries(config.checks ?? {}).map(([name, c]) => [name, [...((Array.isArray(c) ? c : c?.command) ?? [])]])), adr: { ...(config.adr ?? {}) } };
+  return { repos: (config.repos ?? []).map((r) => r.name), levels: (config.testing?.levels ?? []).map((l) => l.name), adapters: Object.fromEntries((config.testing?.levels ?? []).map((l) => [l.name, l.adapter ?? null])), limits: { ...(config.docs?.limits ?? {}) }, ticketTypes: Array.isArray(config.tickets?.types) ? config.tickets.types : null, checks: Object.fromEntries(Object.entries(config.checks ?? {}).map(([name, c]) => [name, [...((Array.isArray(c) ? c : c?.command) ?? [])]])), adr: { ...(config.adr ?? {}) }, e2ePaths: [...(config.testing?.e2e_paths ?? [])], e2eLevel: e2eLevelOf(config)?.name ?? null };
 }
 
 const toPosix = (p) => p.split(sep).join('/');

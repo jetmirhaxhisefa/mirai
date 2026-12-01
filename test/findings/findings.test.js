@@ -96,7 +96,7 @@ test('T2: the validator: the keywords it supports, the ones it refuses, strict J
     const schema = JSON.parse(readFileSync(join(SCHEMA_DIR, `${name}.json`), 'utf8'));
     assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
     // Unit 50: the QA verdict is at version 2 (surface, inconclusive with cause and proposal).
-    assert.equal(schema.$id, `mirai/${name}/${name === 'qa-verdict' ? 2 : 1}`);
+    assert.equal(schema.$id, `mirai/${name}/${name === 'qa-verdict' ? 3 : 1}`);
     compileSchema(schema);
   }
 

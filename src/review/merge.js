@@ -2,7 +2,7 @@ import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { buildRecordPath } from '../agent/build.js';
 import { codeHash } from '../proofs/hash.js';
-import { checkProofs } from '../proofs/check.js';
+import { checkProofs, proofsMessage } from '../proofs/check.js';
 import { hostFor } from '../ship/host.js';
 import { projectWords, wordsOfHost } from '../ship/words.js';
 import { branchKeys } from '../sign/keys.js';
@@ -55,7 +55,7 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
   if (!commitOf(store.checkout, head, store.gitEnv)) throw fail(`${head.slice(0, 7)} isn't in this clone`, 'not-in-clone', 'git fetch origin, then run it again');
   const codePaths = config.gate?.code_paths ?? ['**'];
   const proofs = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });
-  if (proofs.outcome !== 'pass') throw fail(`${ticket}: the proofs are ${proofs.outcome} at ${head.slice(0, 7)}`, 'proofs', `mirai gate record ${ticket}, after the review`);
+  if (proofs.outcome !== 'pass') throw fail(`${ticket}: the proofs are ${proofs.outcome} at ${head.slice(0, 7)}${proofs.missing?.includes('qa') ? `: ${proofsMessage(proofs, ticket).detail}` : ''}`, 'proofs', proofs.missing?.includes('qa') ? proofsMessage(proofs, ticket).hint : `mirai gate record ${ticket}, after the review`);
   if (live.mergeable === null) throw fail(`the host is still working out whether it can merge ${ticket}'s ${w.long}`, 'mr-checking', 'run it again in a minute');
   if (live.mergeable !== true) throw fail(`the host can't merge ${ticket}'s ${w.long}${live.why ? `: ${live.why}` : ''}`, 'mr-not-mergeable', `see the ${w.long} on the host`);
   if (live.ci.state === 'failed') throw fail(`CI failed on ${head.slice(0, 7)} (${live.ci.checks.filter((c) => c.state === 'failed').map((c) => c.name).join(', ')})`, 'ci-failed', 'see the checks on the host');

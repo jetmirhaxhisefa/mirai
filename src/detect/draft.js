@@ -2,6 +2,7 @@ import { checkConfig } from '../config/load.js';
 import { parseToml } from '../config/toml.js';
 import { ConfigError } from '../cli/errors.js';
 import { escapeInvisible } from '../status/text.js';
+import { e2eLevelOf, e2ePathsFromLevel } from '../config/e2e.js';
 
 // The draft config (unit 17a): a whole `.mirai/config.toml` built from the facts, each value
 // with a comment saying where it came from, and each gap as a "# check:" comment. It's loaded
@@ -48,6 +49,9 @@ export function draftValue(facts, { integrationBranch }) {
   }
   if (facts.levels.length) {
     v.testing = { levels: facts.levels.map(levelEntry) };
+    // Unit 51 (Decision 2): the E2E level's report folder is the E2E paths, QA's only.
+    const e2e = e2ePathsFromLevel(e2eLevelOf({ testing: { levels: facts.levels } }));
+    if (e2e.length) v.testing = { e2e_paths: e2e, ...v.testing };
   }
   if (facts.checks.length) v.checks = Object.fromEntries(facts.checks.map((c) => [c.name, checkEntry(c)]));
   // Unit 61 (D-20): the project's ADR folder and numbering win.
@@ -76,6 +80,7 @@ export function draftText(value, facts, { now }) {
   if (value.workspace) {
     out.push('', '[workspace]', ...(facts.worktree.reasons.length ? facts.worktree.reasons.map((r) => note(`false: ${r}`)) : [note('nothing binds the toolchain to this checkout')]), `worktree_safe = ${val(value.workspace.worktree_safe)}`);
   }
+  if (value.testing?.e2e_paths) out.push('', '[testing]', note(`the ${e2eLevelOf({ testing: { levels: facts.levels } })?.name ?? 'E2E'} level's report folder: the E2E tests, which only QA writes (unit 51)`), `e2e_paths = ${val(value.testing.e2e_paths)}`);
   for (const l of value.testing?.levels ?? []) {
     const f = facts.levels.find((x) => x.name === l.name);
     out.push('', note(`from ${f.marker} (${f.adapter}), in ${f.service}, which mounts ${f.mount}${f.others.length ? `; ${f.others.join(', ')} mount it too` : ''}`));
@@ -121,6 +126,7 @@ export function differences(draft, current) {
   add('compose.files', draft.compose?.files, current.compose?.files);
   add('compose.env_file', draft.compose?.env_file, current.compose?.env_file);
   add('workspace.worktree_safe', draft.workspace?.worktree_safe, current.workspace?.worktree_safe);
+  add('testing.e2e_paths', draft.testing?.e2e_paths, current.testing?.e2e_paths);
   const levels = (list) => new Map((list ?? []).map((l) => [l.name, l]));
   const dl = levels(draft.testing?.levels);
   const cl = levels(current.testing?.levels);

@@ -4,12 +4,17 @@ Unit 50. Rex reads the code; Ivy (`mirai-qa`) checks that the ticket works. Ever
 QA after Rex's review passes (design/01 §10): one check of each acceptance criterion, with
 evidence. She reports; Kai fixes.
 
+Unit 51 gives her a second job: on an `e2e: true` ticket she writes the journey's end-to-end test
+herself, before the review ([her E2E step](#ivys-e2e-step-unit-51)), and no branch pushes without
+a signed QA proof ([the QA proof](#the-qa-proof-unit-51)).
+
 ## Where it runs
 
 `mirai run` runs QA itself, between the review and the proofs:
 
 ```
 plan → build → review → QA → proofs → ship
+plan → build → E2E (Ivy) → review → QA → proofs → ship     an e2e: true ticket (unit 51)
 ```
 
 The step runs when the ticket is `in-review`, Rex's latest review is a complete pass of the
@@ -172,5 +177,96 @@ QA on migration: 38 runs (6 re-runs) on 31 tickets, 0 failures found, 2.1 h
 There's no skip switch, per type or per project: one may be proposed later, from this data, for
 you to accept.
 
-Not here yet: writing end-to-end tests before review, E2E protection and the QA proof that
-`pre-push` requires (unit 51).
+## Ivy's E2E step (unit 51)
+
+Kai no longer writes end-to-end tests: the developer would grade his own work (design/01 §8a). On
+an `e2e: true` ticket, after Kai's checks are green and before Rex's review, Ivy (`mirai-qa-e2e`,
+her second definition) writes or updates the journey's Playwright test, **black-box**: from the
+ticket's acceptance criteria, its journey (`J-n` in `journeys.md`) and the feature map's stable
+selectors, never from Kai's code. The step runs inside `mirai run`; it has no command of its own.
+
+- **What she writes:** one file per journey in the E2E folder, each test named
+  `J-1, AC-SAMPLE-12.1: …` (what `mirai trace` reads), the happy path plus one or two key failure
+  paths, with `data-testid`s or ARIA roles and names only. The plan's Code map names the
+  `data-testid`s the test needs; Kai adds them to the app.
+- **What MIRAI checks:** everything she changed is under `[testing] e2e_paths` (anything else parks
+  `scope`, nothing committed); every test she names is in a run of the E2E level this launch made,
+  and passed. A result MIRAI refuses gets one more launch; refused twice, `bad-verdict`.
+- **Then:** MIRAI commits her files on the branch (with the trailer, as it commits Kai's), and
+  that commit is the one Rex reviews: code and test together. QA and the proofs cover both.
+
+| Her result | Goes to | A round? |
+|---|---|---|
+| **written** | Rex's review, of the code and the test | no |
+| **app-fail**: the app does the wrong thing, so a correct test fails (Q-7) | Kai, a finding with `source: "qa"`, kind `app-fail` (the criterion, the failing step, the run); her failing test is committed, so his fix is checked against it; then the checks, then her step again, then the review | yes, from the review's budget |
+| **missing-selector**: an element the journey needs has no stable selector (Q-8) | Kai, a finding with kind `missing-selector` (the element, the page, the `data-testid` she proposes); then her step again | yes |
+| **blocked**: the app stopped answering | parks `environment` | no |
+| no E2E level, or no `e2e_paths` | parks `qa-blocked`, cause `no-e2e-level`; no launch | no |
+| the app won't start | parks `environment`; no launch | no |
+
+Kai can dispute an `app-fail` or `missing-selector` finding as he can any other.
+
+**Rex's findings, split by file (Decision 5).** A finding of Rex's whose file is under the E2E
+paths goes to Ivy; every other one, and one with no file, to Kai. In one round: Kai's fix launch
+(when he has findings), then MIRAI's checks, then Ivy's step with his findings on her test, then
+the review. The round is counted once. Ivy may dispute a finding (the ticket parks `disputed`).
+
+**When the E2E level fails at Kai's checks (J-1, built on the spec's recommendation A, waiting for
+Jet).** Kai's checks run every level. On an `e2e: true` ticket the journey changes on purpose, so
+failures in the E2E level alone don't stop his handover: MIRAI records them and Ivy's step updates
+the test (or sends an `app-fail` back). Every other level must still be green. On an
+`e2e: false` ticket an E2E failure is Kai's to fix in the app; if he stops `blocked` because the
+journey changed on purpose, the ticket parks `qa-blocked`, cause `e2e-flag`: it should have been
+`e2e: true` (change the ticket, approve it, `mirai unpark <ticket> --retry`). After a later fix
+round, a green E2E level goes straight to the review; a red one on an `e2e: true` ticket goes to
+Ivy's step.
+
+**A missing critical journey (Decision 6).** Ivy never edits `journeys.md`. A journey the ticket
+creates that the file doesn't have goes in her result (`journey_proposals`, in her E2E result and
+in her QA verdict, version 3); `mirai inbox` shows it under FYI with "edit
+.mirai/context/journeys.md, then mirai approve --file .mirai/context/journeys.md". When she writes
+a journey's first test and its `E2E test:` line reads "none yet", the inbox names the file to
+write there.
+
+### Her E2E cage
+
+`agent-mirai-qa-e2e-read-only`, made from the read-only template (her role, `qa`, is read-only;
+her launch is on the verifier ladder against Kai's, at tier `standard`, step `e2e`):
+
+- Read, Glob and Grep only in the E2E folders, the E2E level's own folder (its Playwright config)
+  and `.mirai/context/`: never the app's code;
+- Write and Edit only under `[testing] e2e_paths`: this template alone drops the `e2e` rule from
+  its write-denied paths;
+- MIRAI's `run_tests` with the E2E level and `qa-explore` only;
+- no Bash, no web, no Docker, no other MCP tool.
+
+### E2E protection (Decision 2)
+
+The E2E tests are QA's, a hard block:
+
+- `[testing] e2e_paths` becomes the protected rule `e2e`, which only the `qa` role may change.
+  Setup fills it from the Playwright level's report folder: `mirai setup verify-app --e2e-paths`
+  writes `e2e_paths = ["e2e/tests/**"]` on the sample app ([setup.md](setup.md)); `mirai doctor`
+  names a Playwright level without it.
+- Every other template's sandbox and hook refuse a write there: Kai's Write, Edit and sandboxed
+  commands.
+- The plan lint refuses a plan that names an E2E file in its Code map or its declared protected
+  paths (`plan-e2e`); the journey's test is a Test list row of Kind `e2e` ([tdd.md](tdd.md)).
+- After each launch MIRAI classifies the change: Kai's E2E change is an undeclared protected path
+  and stops the build; Ivy's change outside `e2e_paths` is refused.
+
+A project with no E2E level has no `e2e_paths` and no E2E step.
+
+## The QA proof (unit 51)
+
+`mirai gate record` mints a third proof beside `review` and `gate`: **`qa`**, signed, bound to the
+same code hash, carrying the QA run (its number, its commit, its record's hash), the criteria by
+result, and Ivy's launches with their model and tier. It's minted only from a QA pass of the
+reviewed code (a FAIL whose findings you all accepted counts), and with the `qa` gate `human`
+only after your approval.
+
+`pre-push`, `mirai run`, `mirai ship`, `mirai merge`, the review packet and `mirai gate check`
+require it for a branch whose signed branch record was created on or after `QA_CUTOFF`; a branch
+created before needs `review` and `gate` only ([pre-push.md](pre-push.md),
+[signing.md](signing.md)). A refusal names the missing `qa` proof and its command:
+`mirai run <ticket>`.

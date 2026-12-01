@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { agentTemplate, checkInit, expectedInit, fetchDomainsOf, finishLaunch, prepareLaunch, removeLaunch, investigationCapsOf, investigationTemplate, qaTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
+import { agentTemplate, checkInit, expectedInit, fetchDomainsOf, finishLaunch, prepareLaunch, removeLaunch, investigationCapsOf, investigationTemplate, qaTemplate, e2eTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
 import { agentOverlay } from '../trust/overlays.js';
 import { containsToken, parseStream, redact } from '../redteam/claude.js';
 import { resolveClaude } from '../redteam/key.js';
@@ -22,6 +22,7 @@ import { withSeq } from '../store/journal.js';
 import { readRunLog, runIds } from '../store/run-log.js';
 import { newRunId, readRunState, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
 import { snapshot, trustedConfig, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
+import { protectionRules } from '../trust/protected.js';
 import { agentsJson as renderAgentsJson } from '../adapters/claude-code.js';
 import { fullNameIn } from './persona.js';
 import { trustFingerprint, verifyTrustRoot } from '../trust/verify.js';
@@ -214,6 +215,12 @@ export function agentFor(trust, name, role, template, { structured = false, stor
   if (registry.agents[name].cage === 'investigation' && used.mode === 'read-only' && !used.overlay) used = investigationTemplate(used, { agent: name, ...investigationCapsOf(trustedConfig(trust)) });
   // Unit 50: the QA agent, under her own template (agent-mirai-qa-read-only), with her levels.
   if (registry.agents[name].cage === 'qa' && used.mode === 'read-only' && !used.overlay) used = qaTemplate(used, { agent: name, config: trustedConfig(trust) });
+  // Unit 51: Ivy's E2E step, under her E2E template (agent-mirai-qa-e2e-read-only), writing only under
+  // the project's e2e_paths.
+  if (registry.agents[name].cage === 'qa-e2e' && used.mode === 'read-only' && !used.overlay) {
+    const config = trustedConfig(trust);
+    used = e2eTemplate(used, { agent: name, config, rules: protectionRules(registry, config).rules });
+  }
   return { name, json: renderAgentsJson(def, prompt, launchTools(used, { structured })), template: used, change, why: own ? own.overlay.result.why : [], overlay: own ? own.path : null };
 }
 
@@ -272,6 +279,15 @@ export async function preGate({ cwd, env, store, trust, role: roleName, ticket =
   const tested = claude ? null : (await claudeForLaunch({ env, store, item: ticket, tested: testedClaude })).claude;
   const c = tested ? { path: tested.path, real: tested.real } : resolveClaude(env, claude);
   checkRedTeam(await status({ cwd, env, trust, template, claude: c.real }), store);
+}
+
+// What a launch may change, for the after-launch scope check: its role's paths, and (unit 51) under
+// Ivy's E2E template also the E2E folders her hook lets her write, though her role, qa, is read-only.
+// Nothing else widens: the template's write roots come from the trust root's e2e_paths.
+export function scopeRole(role, template) {
+  const roots = template?.e2e?.write ?? [];
+  if (!roots.length) return role;
+  return { ...role, may_write: { ...(role.may_write ?? {}), paths: [...new Set([...(role.may_write?.paths ?? []), ...roots.map((r) => `${r}/**`)])] } };
 }
 
 // One launch inside a run whose lock the caller holds (unit 19c, for unit 28's `mirai run`):
@@ -540,7 +556,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     // What the run changed, against its role: after its processes have ended.
     let scope;
     try {
-      scope = scopeViolations({ root: store.checkout, env: store.gitEnv, role, before });
+      scope = scopeViolations({ root: store.checkout, env: store.gitEnv, role: scopeRole(role, template), before });
     } catch (err) {
       scope = { violations: [], partial: true, failed: err.message };
     }

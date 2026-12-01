@@ -109,10 +109,11 @@ export async function approvedTicket({ config = CONFIG, extra = {} } = {}) {
 }
 export const PLAN_TEXT = PLAN;
 
-export async function passed({ reviewed = true, baseline = { unit: PASSED, feature: PASSED }, config = CONFIG, extra = {} } = {}) {
+// Unit 51: `plan`, another plan text (an e2e ticket's names its journey's Kind e2e row).
+export async function passed({ reviewed = true, baseline = { unit: PASSED, feature: PASSED }, config = CONFIG, extra = {}, plan = PLAN } = {}) {
   const f = await approvedTicket({ config, extra });
   const io = f.io;
-  const p = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claudeWith([{ plan: PLAN }])) });
+  const p = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claudeWith([{ plan }])) });
   assert.equal(p.outcome, 'waiting', JSON.stringify(p.problems));
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], io, ['a', 'PMT-31'])).code, EXIT.OK);
   const store = openStore(io);

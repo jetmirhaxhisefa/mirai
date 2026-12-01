@@ -53,6 +53,11 @@ required = true
 type = "enum"
 values = ["story", "bug"]
 
+# Unit 51: MIRAI writes it from an e2e: true ticket, so the plan's lint asks for the journey's Kind
+# e2e row (the end-to-end test Ivy writes). Plans from before unit 51 have none.
+[frontmatter.fields.e2e]
+type = "boolean"
+
 # Unit 37: what MIRAI's machinery reads, which no overlay may drop (an overlay may rename one
 # through its map). Each names what reads it.
 

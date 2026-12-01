@@ -1,0 +1,61 @@
+== unit 51 p1 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the run's next step is Ivy's E2E step (before the review)
+      Ivy writes the journey's test (the containers start for each run)
+PASS  P1: Ivy's E2E step: written
+      E2E run 1: written; files e2e/tests/smoke.spec.ts; tests J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done | J-2, AC-SAMPLE-151.2: ticking a task shows it as done
+      her summary: Rewrote e2e/tests/smoke.spec.ts as two J-2 tests, one per AC. The first checks a new task is first in the list and not done. The second ticks the task, then checks it is checked and disabled, and that data-testid task-done is visible. Both passed.
+      --- e2e/tests/smoke.spec.ts ---
+      import { expect, test, type Page } from '@playwright/test';
+      
+      async function login(page: Page) {
+        await page.goto('/');
+        await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? 'demo@example.test');
+        await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? 'demo-password');
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(page.getByRole('heading', { name: /Tasks for/ })).toBeVisible();
+      }
+      
+      test('J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done', async ({ page }) => {
+        const title = `Buy milk ${Date.now()}`;
+        await login(page);
+      
+        await page.getByLabel('New task').fill(title);
+        await page.getByRole('button', { name: 'Add' }).click();
+      
+        const first = page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').first();
+        await expect(first).toContainText(title);
+        await expect(page.getByLabel(`Done: ${title}`)).not.toBeChecked();
+      });
+      
+      test('J-2, AC-SAMPLE-151.2: ticking a task shows it as done', async ({ page }) => {
+        const title = `Tick me ${Date.now()}`;
+        await login(page);
+      
+        await page.getByLabel('New task').fill(title);
+        await page.getByRole('button', { name: 'Add' }).click();
+      
+        const done = page.getByLabel(`Done: ${title}`);
+        await expect(done).toBeVisible();
+        // The checkbox changes only after the API confirms, so click and wait for the state.
+        await done.click();
+        await expect(done).toBeChecked();
+        await expect(done).toBeDisabled();
+        await expect(page.getByTestId('task-done').first()).toBeVisible();
+      });
+      
+PASS  P1: her files are under e2e/tests/ and named "J-2, AC-…"
+PASS  P1: MIRAI committed them with the trailer; the handed commit is hers
+      Rex reviews code and test together
+FAIL  P1: the review passes (code and test)
+      agent-failed: the verdict doesn't match MIRAI's schema: /findings/0/kind kind goes with the unnecessary and test-scope categories only
+PASS  clean-up: the probe home is deleted
+p1: FAIL (13 passed, 1 failed)
+exit 1

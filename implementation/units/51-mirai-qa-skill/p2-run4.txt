@@ -1,0 +1,65 @@
+== unit 51 p2 (/Users/jetmir.haxhisefa/Projects/mirai-sample-app)
+PASS  prep: setup's e2e_paths for the sample app: e2e/tests/**
+PASS  prep: SAMPLE-151 approved (e2e: true, probe key)
+PASS  prep: .mirai/context/feature-map.md approved (probe key)
+PASS  prep: .mirai/context/journeys.md approved (probe key)
+PASS  prep: the plan (a Kind e2e row, the data-testids) waits at its gate, its lint clean
+PASS  prep: the plan approved (probe key)
+PASS  prep: the trust root's config has e2e_paths and the e2e level
+PASS  prep: the stand-in build is handed over (MIRAI's checks stood in)
+PASS  prep: the run's next step is Ivy's E2E step (before the review)
+      Ivy writes the journey's test (the containers start for each run)
+PASS  P1: Ivy's E2E step: written
+      E2E run 1: written; files e2e/tests/smoke.spec.ts; tests J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done | J-2, AC-SAMPLE-151.2: ticking a task shows it as done
+      her summary: Rewrote e2e/tests/smoke.spec.ts for J-2 as two tests, one per AC. Both use the plan's `task-done` testid, which is the task's checkbox. The first adds a task and checks it is first in the list and not ticked. The second ticks the task and waits for it to show as checked after the API confirms. Both passed in run t-20261201-005008-8b9ce0.
+      --- e2e/tests/smoke.spec.ts ---
+      import { expect, test } from '@playwright/test';
+      
+      async function login(page: import('@playwright/test').Page) {
+        await page.goto('/');
+        await page.getByLabel('Email').fill(process.env.E2E_EMAIL ?? 'demo@example.test');
+        await page.getByLabel('Password').fill(process.env.E2E_PASSWORD ?? 'demo-password');
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(page.getByRole('heading', { name: /Tasks for/ })).toBeVisible();
+      }
+      
+      async function addTask(page: import('@playwright/test').Page, title: string) {
+        await page.getByLabel('New task').fill(title);
+        await page.getByRole('button', { name: 'Add' }).click();
+      }
+      
+      test('J-2, AC-SAMPLE-151.1: a new task shows at the top of the list, not done', async ({ page }) => {
+        const title = `Buy milk ${Date.now()}`;
+        await login(page);
+        await addTask(page, title);
+      
+        const first = page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').first();
+        const box = first.getByTestId('task-done');
+        await expect(box).toBeVisible();
+        await expect(box).toHaveAccessibleName(`Done: ${title}`);
+        await expect(box).not.toBeChecked();
+      });
+      
+      test('J-2, AC-SAMPLE-151.2: ticking a task shows it as done', async ({ page }) => {
+        const title = `Finish me ${Date.now()}`;
+        await login(page);
+        await addTask(page, title);
+      
+        const box = page.getByRole('listitem').getByTestId('task-done').first();
+        await expect(box).toHaveAccessibleName(`Done: ${title}`);
+        await box.click();
+        // The box changes only after the API confirms.
+        await expect(box).toBeChecked();
+      });
+      
+PASS  P1: her files are under e2e/tests/ and named "J-2, AC-…"
+PASS  P1: MIRAI committed them with the trailer; the handed commit is hers
+      Rex reviews code and test together
+PASS  P1: the review passes (code and test)
+      Ivy checks the ticket on the running app
+PASS  P1: QA passes
+FAIL  P1: mirai gate record mints review, gate and qa proofs
+      trace-failed: trace: the plan's test "a task can be added and ticked, end to end" (e2e/tests/tasks-done.spec.ts, for AC-SAMPLE-151.1, AC-SAMPLE-151.2) isn't in the gate's results: missing, or renamed 
+PASS  clean-up: the probe home is deleted
+p2: FAIL (15 passed, 1 failed)
+exit 1
