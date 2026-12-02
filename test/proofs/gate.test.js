@@ -39,9 +39,10 @@ launchTest('25a: gate record mints a review and a gate proof for HEAD, signed, i
   const before = f.git('rev-parse', 'HEAD');
   const r = await f.record();
   assert.equal(r.outcome, 'recorded', r.why);
-  assert.equal(r.written.length, 2);
+  assert.equal(r.written.length, 3);
   assert.match(r.written[0], /^\.mirai\/records\/PMT-31\/review-r1-[0-9a-f]{12}\.json$/);
   assert.match(r.written[1], /^\.mirai\/records\/PMT-31\/gate-r1-[0-9a-f]{12}\.json$/);
+  assert.match(r.written[2], /^\.mirai\/records\/PMT-31\/qa-r1-[0-9a-f]{12}\.json$/);
   assert.equal(f.git('rev-parse', 'HEAD^'), before);
   assert.deepEqual(f.git('diff', '--name-only', 'HEAD^', 'HEAD').split('\n').sort(), [...r.written].sort());
   assert.match(f.git('log', '-1', '--format=%s%n%b%n%cn'), /PMT-31: proofs[\s\S]*Mirai-Ticket: PMT-31[\s\S]*MIRAI/);
@@ -49,7 +50,9 @@ launchTest('25a: gate record mints a review and a gate proof for HEAD, signed, i
   assert.equal(review.kind, 'review');
   assert.equal(review.code_hash, r.hash);
   // Unit 43 (Scope 4): the trace result, signed with the rest (was 'n/a').
-  assert.deepEqual(review.trace, { result: 'pass', scope: 'ticket', links: 6, qa: 'no QA pass of this code' });
+  const { qa, ...rest } = review.trace;
+  assert.deepEqual(rest, { result: 'pass', scope: 'ticket', links: 6 });
+  assert.match(qa, /^pass \(QA run 1 at [0-9a-f]{7}\)$/);
   assert.equal(review.findings, undefined, 'a proof holds no findings (Q9)');
   assert.ok(review.signature.key_id);
   const gate = JSON.parse(readFileSync(join(f.root, r.written[1]), 'utf8'));

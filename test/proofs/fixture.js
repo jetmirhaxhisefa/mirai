@@ -130,7 +130,14 @@ export async function passed({ reviewed = true, baseline = { unit: PASSED, featu
     const config = trustedConfig(trust);
     return checkProofs({ root: store.checkout, env: store.gitEnv, ticket: 'PMT-31', commit, integration: trust.baseSha, codePaths: config.gate.code_paths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs.root });
   };
-  return { ...f, io, store, check, record: (o = {}) => recordProofs({ cwd: f.root, env: f.env, ticket: 'PMT-31', run: passing, ...o }) };
+  // Since unit 51's cut-off (2026-12-02) a branch needs the QA proof, so minting stands in for Ivy's
+  // step, as the run does it, unless the test is about QA: it gives its own cut-off, or has a QA record.
+  const record = (o = {}) => {
+    const reviewedCommit = reviewsOf(store, 'PMT-31').at(-1)?.record.commit;
+    if (!('qaCutoff' in o) && reviewedCommit && qaRecords(store, 'PMT-31').at(-1)?.record.commit !== reviewedCommit) qaPass(store);
+    return recordProofs({ cwd: f.root, env: f.env, ticket: 'PMT-31', run: passing, ...o });
+  };
+  return { ...f, io, store, check, record };
 }
 
 // Unit 50: every ticket gets QA after Rex's pass. Tests that aren't about QA stand in for Ivy's step

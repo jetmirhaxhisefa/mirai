@@ -236,7 +236,7 @@ launchTest('46 T6: handback --rex-only: your range signed, registered again; the
   assert.equal(rec.outcome, 'recorded', rec.why);
   let p = f.push(f.branch);
   assert.equal(p.code, 0, p.err);
-  assert.match(p.err, /PMT-31: the review and gate proofs match/);
+  assert.match(p.err, /PMT-31: the review, gate and qa proofs match/);
   // A commit after the record without the trailer: a mix again.
   f.commit('later.txt', 'later\n', 'later by hand');
   p = f.push(f.branch);
