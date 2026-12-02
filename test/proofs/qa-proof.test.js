@@ -20,6 +20,7 @@ const launchTest = needsTest('macos', 'an agent launch: its scratch folder is ma
 // unit 51's approval commit).
 
 const PAST = '2000-01-01T00:00:00.000Z';
+const FUTURE = '9999-01-01T00:00:00.000Z'; // "before the cut-off", whatever the clock's date
 const check = (f, qaCutoff = QA_CUTOFF) => {
   const trust = snapshot(f.io);
   const config = trustedConfig(trust);
@@ -31,7 +32,9 @@ test('51 T7: the cut-off: review and gate before it; review, gate and qa on or a
   assert.deepEqual(requiredProofs('2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'), ['review', 'gate', 'qa']);
   assert.deepEqual(requiredProofs(null, '2026-12-01T00:00:00.000Z', () => new Date('2027-01-01T00:00:00Z')), ['review', 'gate', 'qa']);
   assert.deepEqual(requiredProofs('garbage', '2026-12-01T00:00:00.000Z', () => new Date('2026-01-01T00:00:00Z')), ['review', 'gate']);
-  assert.ok(QA_CUTOFF > new Date().toISOString(), 'not in force until the approval commit sets it');
+  // The cut-off in force (set in 51's approval commit: the end of 2026-12-01 UTC); no test depends on
+  // the clock's date, which passed it on 2026-12-02 (CI failed that day on the old `QA_CUTOFF > now`).
+  assert.equal(QA_CUTOFF, '2026-12-02T00:00:00.000Z');
 });
 
 launchTest('51 T7: a QA pass of the reviewed code mints a qa proof beside review and gate; checkProofs needs it after the cut-off and passes with it', async () => {
@@ -67,11 +70,11 @@ launchTest('51 T7: no qa proof (no QA pass, a FAIL, a pass of other code): mirai
   writeFileSync(qaPath(f.store, 'PMT-31', 1), JSON.stringify({ ...rec, commit: 'f'.repeat(40) }));
   await assert.rejects(f.record({ qaCutoff: PAST }), (e) => e.code === 'no-qa');
   // Before the cut-off: review and gate only, and the branch passes on them.
-  const r = await f.record();
+  const r = await f.record({ qaCutoff: FUTURE });
   assert.equal(r.outcome, 'recorded', r.why);
   assert.equal(r.written.length, 2);
-  assert.equal(check(f).outcome, 'pass');
-  assert.equal(proofNames(check(f)), 'review and gate');
+  assert.equal(check(f, FUTURE).outcome, 'pass');
+  assert.equal(proofNames(check(f, FUTURE)), 'review and gate');
   const c = check(f, PAST);
   assert.equal(c.outcome, 'no-proof');
   assert.deepEqual(c.missing, ['qa']);
@@ -85,7 +88,7 @@ launchTest('51 T7: with the qa gate human, a QA pass mints a qa proof only after
   const f = await passed({ config: `\n[gates]\nqa = "human"\n${(await import('./fixture.js')).CONFIG}` });
   qaPass(f.store);
   await assert.rejects(f.record({ qaCutoff: PAST }), (e) => e.code === 'no-qa' && /approval/.test(e.message));
-  const r = await f.record();
+  const r = await f.record({ qaCutoff: FUTURE });
   assert.equal(r.written.length, 2, 'no qa proof without your approval');
 });
 
