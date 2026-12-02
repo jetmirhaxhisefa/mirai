@@ -24,7 +24,7 @@ import { commitOf } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../../src/trust/snapshot.js';
 import { needsTest } from '../helpers/needs.js';
-import { approvedTicket, CASES, casesFolder, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, qaStep, tty, watch } from './fixture.js';
+import { approvedTicket, CASES, casesFolder, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, qaPass, qaStep, tty, watch } from './fixture.js';
 import { runPlan } from '../../src/agent/plan.js';
 import { writeBaseline } from '../../src/baseline/store.js';
 import { takeOutWrapper } from '../probes/trace-probes.js';
@@ -77,7 +77,9 @@ launchTest('43 T3 and T6: a passing test in the work tree that isn\'t in the gat
   const ok = await f.record();
   assert.equal(ok.outcome, 'recorded', ok.why);
   const gate = JSON.parse(readFileSync(join(f.root, ok.written.find((p) => p.includes('/gate-'))), 'utf8'));
-  assert.deepEqual(gate.trace, { result: 'pass', scope: 'ticket', links: 6, qa: 'no QA pass of this code' });
+  const { qa: gateQa, ...gateRest } = gate.trace;
+  assert.deepEqual(gateRest, { result: 'pass', scope: 'ticket', links: 6 });
+  assert.match(gateQa, /^pass \(QA run \d+ at [0-9a-f]{7}\)$/);
   assert.equal(f.check().outcome, 'pass');
   // Changing the trace in the signed proof breaks its signature.
   const name = ok.written.find((p) => p.includes('/gate-'));
@@ -98,9 +100,10 @@ launchTest('43 T6: after its rounds, a failing trace parks the ticket with the t
   assert.deepEqual(proofsIn(f), []);
   // The gate's CLI says what happened, through the terminal.
   const g = await passed();
+  qaPass(g.store); // 51: the CLI mints only with a QA pass of the reviewed code
   const out = await tty(['gate', 'record', 'PMT-31'], g.io);
   assert.equal(out.code, EXIT.OK, out.err);
-  assert.match(out.out, /trace: pass, 6 links \(qa: no QA pass of this code\)/);
+  assert.match(out.out, /trace: pass, 6 links/);
 });
 
 // The proofs re-signed with your key with another trace (and minting time), committed: what CI and

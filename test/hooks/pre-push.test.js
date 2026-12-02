@@ -72,7 +72,7 @@ launchTest('26a: a MIRAI branch with its proofs pushes; after a code change it\'
   const tip = f.git('rev-parse', 'HEAD');
   let r = f.push(branch);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.err, /mirai pre-push: .*: pass: PMT-31: the review and gate proofs match/);
+  assert.match(r.err, /mirai pre-push: .*: pass: PMT-31: the review, gate and qa proofs match/);
   // Unit 26b: the gate proof's diff coverage (no level here measures app/Team.php).
   assert.match(r.err, /diff coverage: no changed lines to measure/);
 
@@ -82,7 +82,7 @@ launchTest('26a: a MIRAI branch with its proofs pushes; after a code change it\'
   r = f.push(branch);
   assert.notEqual(r.code, 0);
   assert.match(r.err, /blocked \(stale\)/);
-  assert.match(r.err, /mirai gate record PMT-31/);
+  assert.match(r.err, /mirai run PMT-31/); // 51: with the QA proof required, mirai run mints them again
 
   // A commit without the trailer: a mix (whatever the proofs say).
   f.git('reset', '-q', '--hard', tip);
@@ -301,6 +301,6 @@ launchTest('26b: the push warns from the gate proof\'s diff coverage, and still 
   const f = await withRemote(f0);
   const r = f.push(f.git('rev-parse', '--abbrev-ref', 'HEAD'));
   assert.equal(r.code, 0, r.err);
-  assert.match(r.err, /: pass: PMT-31: the review and gate proofs match/);
+  assert.match(r.err, /: pass: PMT-31: the review, gate and qa proofs match/);
   assert.match(r.err, /\n {2}warning: diff coverage 0 of 1 changed lines ran \(0%\); no test ran these lines:\n {4}app\/Team\.php 4\n/);
 });
