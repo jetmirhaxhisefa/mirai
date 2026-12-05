@@ -7,6 +7,9 @@ import { CHANGES, symbolsIn } from './checks.js';
 //
 // `files`: the repo's files at the plan's base (a Set of repo-relative paths), or null to skip the
 // Test ID rule.
+// Unit 51f (F62, F22): other words whose meaning is certain.
+const CHANGE_WORDS = Object.freeze({ new: 'add', added: 'add', adds: 'add', create: 'add', created: 'add', modify: 'change', modified: 'change', changed: 'change', changes: 'change', update: 'change', updated: 'change', edit: 'change', delete: 'remove', deleted: 'remove', removed: 'remove' });
+
 export function normalizePlan(text, { files = null } = {}) {
   const lines = text.split('\n');
   const changes = [];
@@ -23,9 +26,11 @@ export function normalizePlan(text, { files = null } = {}) {
         const cell = r.cells[ci];
         const word = cell.replace(/`/g, '').trim();
         if (!CHANGES.includes(word.toLowerCase())) {
-          const m = /^(add|change|remove|read)\b\s*[:,;—–-]?\s*(.*)$/is.exec(word);
-          if (m) {
-            r.cells[ci] = m[1].toLowerCase();
+          const m = /^([a-z]+)\b\s*[:,;(—–-]?\s*(.*)$/is.exec(word);
+          const first = m?.[1].toLowerCase();
+          const meant = m && (CHANGES.includes(first) ? first : Object.hasOwn(CHANGE_WORDS, first) ? CHANGE_WORDS[first] : null);
+          if (meant) {
+            r.cells[ci] = meant;
             note(r.line, `Code map Change "${clip(cell)}" → "${r.cells[ci]}"${m[2] ? ` (the rest: ${clip(m[2], 120)})` : ''}`);
           }
         }

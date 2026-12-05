@@ -411,3 +411,17 @@ launchTest('51f F63: when the unlocked round ends with failing checks, the next 
   assert.equal(r.rounds.length, 2);
   assert.equal(readUnlocks(f.store, 'PMT-31').length, 2);
 });
+
+launchTest('51f F62: a re-plan on a branch with a build counts the branch\'s files in the lint and tells the developer which they are', async () => {
+  const f = await ready();
+  const failing = async (o) => (o.path || o.test ? runner()(o) : { ...(await runner()(o)), outcome: 'fail', failing: [{ id: 'tests/X::y', kind: 'assertion', message: 'no' }] });
+  await build(f, claudeSessions([RED, DONE], [writeRedTests, writeCode]), failing);
+  const branch = f.git('rev-parse', '--abbrev-ref', 'HEAD').toString().trim();
+  f.git('checkout', '-q', 'main');
+  assert.equal((await tty(['approve', 'PMT-31', '--plan'], { cwd: f.root, env: f.env }, ['r', 'the test was weak', 'PMT-31'])).code, EXIT.OK);
+  const claude = claudeSessions([{ plan: PLAN }]);
+  const r = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claude) });
+  assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
+  assert.match(claude.args(0).join('\n'), /branch-files\.json names the files/);
+  assert.ok(branch.startsWith('feature/PMT-31'), branch);
+});
