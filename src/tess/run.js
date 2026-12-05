@@ -26,6 +26,7 @@ import { openStore } from '../store/home.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { contentHash } from '../sign/sign.js';
+import { projectInputs } from '../install/render.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { handoffText, resultState, verifyOn } from '../verify/gate.js';
@@ -99,6 +100,20 @@ function readAt(s, abs) {
 }
 export const readDoc = (s, type) => readAt(s, s.conn.pathOf(type, s.initiative));
 
+// Unit 51f (F47): MIRAI reads the config of the integration branch, so say where the line goes, and
+// when it's only on the branch you're on.
+function noPrefix(store, branch) {
+  let here = null;
+  try {
+    here = projectInputs(store.checkout).config.tickets?.key_prefix ?? null;
+  } catch {
+    here = null;
+  }
+  return refuse(here
+    ? `the ticket key prefix "${here}" is in your work tree's .mirai/config.toml but not on ${branch}, which is what MIRAI reads, so ${who()} can't name the tickets`
+    : `the project has no ticket key prefix, so ${who()} can't name the tickets`, 'no-key-prefix', `put it in .mirai/config.toml on ${branch}: [tickets] key_prefix = "PROJ" (capital letters, such as your tracker's project key), commit it there, then start her again`);
+}
+
 // The subject, checked before anything runs: { store, conn, config, trust, registry, initiative,
 // one, dir, rel, ticketsAbs, ticketsRel, prefix, interview, prd? }. Refused: no key prefix; on
 // `set` a PRD that isn't approved as it is now; on `one` an interview that isn't a confirmed
@@ -121,7 +136,7 @@ export function tessSubject({ cwd, env, initiative, one = false, fix = null, ans
   // Scope 6 item 5 (37's "For later"): the ticket keys' prefix. With no tracker yet (38's
   // connectors come later), the project sets it.
   s.prefix = config.tickets?.key_prefix ?? null;
-  if (!s.prefix) throw refuse(`the project has no ticket key prefix, so ${who()} can't name the tickets`, 'no-key-prefix', 'set it in .mirai/config.toml: [tickets] key_prefix = "PROJ" (capital letters, such as your tracker\'s project key), commit it, then start her again');
+  if (!s.prefix) throw noPrefix(store, trust.branch);
   s.finding = one && finding ? finding : null;
   const interview = s.finding ? null : readDoc(s, 'interview');
   if (one && !s.finding) {

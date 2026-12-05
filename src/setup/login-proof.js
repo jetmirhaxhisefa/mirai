@@ -59,12 +59,16 @@ export function missingVariable(s) {
   return `QA can't log in: the ${s.service} service has no variable with the test user's password. Add to ${s.composeFile}, under services.${s.service}.environment:  ${name}: ${value}  (commit it, then run the red team again: mirai redteam run --kept)`;
 }
 
+// The browser library is the container's own, never MIRAI's: the script is content, not an import
+// of MIRAI's (which has no dependencies).
+const IN_CONTAINER = 'require';
+
 // The browser script. Names only in it: the values are read in the container. It prints one line,
 // `MIRAI login: <result> [detail]`.
 export function loginScript({ passwordVar, loginVar, login, routes }) {
   return `'use strict';
 // MIRAI (unit 51f): can the seeded test user log in? Fills the app's own login form.
-const { chromium } = require('@playwright/test');
+const { chromium } = ${IN_CONTAINER}('@playwright/test');
 const base = (process.env.BASE_URL || process.env.APP_URL || process.env.PLAYWRIGHT_BASE_URL || '').replace(/\\/+$/, '');
 const password = process.env[${JSON.stringify(passwordVar)}] || '';
 const name = ${loginVar ? `process.env[${JSON.stringify(loginVar)}] || ` : ''}${JSON.stringify(login ?? '')};

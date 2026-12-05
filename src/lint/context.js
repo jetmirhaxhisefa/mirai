@@ -467,6 +467,16 @@ function checkMapJourneys(doc, ctx, add, names) {
 // Unit 49 (Decision 1): how a test logs in. seeded: the user, its login name and the variable that
 // holds its password (never the value: the value, read from the committed env file the map names,
 // anywhere in the map is an error); stub: login_note says how; none: no login.
+// Unit 51f (F41): whether the map shows the test user's password: as a whole word, outside MIRAI's
+// own keys and variable names. A dummy value that is an ordinary word ("password", Laravel's seed
+// default) is no secret and is in any login screen's words, so it isn't looked for.
+const ORDINARY_DUMMIES = new Set(['password', 'passwort', 'secret', 'test', 'testing', 'demo', 'admin', 'user', 'login', 'changeme', 'example']);
+export function showsPassword(text, value) {
+  if (value.length < 4 || ORDINARY_DUMMIES.has(value.toLowerCase())) return false;
+  const body = text.replace(/^(?:login|login_\w+|script_\w+):/gm, ':').replace(/\b[A-Z][A-Z0-9_]*_[A-Z0-9_]+\b/g, '');
+  return new RegExp(`(?<![A-Za-z0-9_])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_])`).test(body);
+}
+
 function checkMapLogin(doc, ctx, add) {
   const v = doc.value;
   if (v.login === undefined) return;
@@ -485,7 +495,7 @@ function checkMapLogin(doc, ctx, add) {
   }
   const value = envValues(text).get(v.login_password_env);
   if (value === undefined) add({ code: 'feature-map-login', ...at('login_password_env'), reason: `${v.login_password_env} isn't set in ${clip(v.login_env_file)}`, hint: 'name the variable that file sets to the test user\'s password' });
-  else if (value.length >= 4 && doc.text?.includes(value)) add({ code: 'feature-map-login', ...at('login_password_env'), reason: 'the map shows the test user\'s password', hint: 'name only the variable that holds it; take the value out' });
+  else if (showsPassword(doc.text ?? '', value)) add({ code: 'feature-map-login', ...at('login_password_env'), reason: 'the map shows the test user\'s password', hint: 'name only the variable that holds it; take the value out' });
 }
 
 // ---- project-<service>.md ------------------------------------------------------------------

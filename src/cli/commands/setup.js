@@ -111,7 +111,7 @@ const STEP = Object.freeze({
   scan: 'mirai setup scan, then review the ledger and commit it; then: mirai setup done scan',
   migrate: 'each undecided item, one at a time: research it, talk it through, then mirai custom add <item> (keep) or delete it (drop), and mirai setup decide <item> --keep <where> | --drop; then approve, render, commit the stage and: mirai setup done migrate',
   context: 'write the context files from your sources, then: mirai setup review; answer each (open) line and approve (or mirai setup defer); commit, then: mirai setup done context',
-  connect: 'the host, the store ([docs] store) and CI; then commit and: mirai setup done connect',
+  connect: 'the host, the store ([docs] store), CI and the ticket key prefix ([tickets] key_prefix, asked of the owner); then commit and: mirai setup done connect',
   'verify-app': 'mirai setup verify-app (a project with no app: --no-app); show the owner the journeys to confirm or fix, and the proposed QA commands to keep or drop (--qa-commands <names>|none); they approve the map (mirai approve --file .mirai/context/feature-map.md), commit, then: mirai setup done verify-app',
   finish: 'mirai setup checklist, until every line is done; then: mirai setup done finish',
 });
@@ -482,6 +482,10 @@ function stageGaps(stage, { store, state, env, items = null }) {
     }
     out.push(...staleKeeps(store, state));
     return out;
+  }
+  // Unit 51f (F47): without a ticket key prefix, tickets can't be named: found here, not after the PRD.
+  if (stage === 'connect') {
+    return projectInputs(store.checkout).config?.tickets?.key_prefix ? [] : ['.mirai/config.toml has no ticket key prefix: add [tickets] key_prefix = "PROJ" (capital letters, such as your tracker\'s project key) and commit it on the integration branch'];
   }
   if (stage === 'context') {
     const { config } = projectInputs(store.checkout);

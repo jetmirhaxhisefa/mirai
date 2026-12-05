@@ -190,7 +190,10 @@ test('42 T2: refused before she starts: a PRD not approved, a PRD changed since 
   g.git('commit', '-qam', 'changed');
   await assert.rejects(tess(g, { steps: [writeSet()] }), (e) => e.code === 'prd-not-approved' && /as it is now \(it changed since your approval\)/.test(e.message));
   const h = await fixture({ config: '' });
-  await assert.rejects(tess(h, { steps: [writeSet()] }), (e) => e.code === 'no-key-prefix' && /\[tickets\] key_prefix = "PROJ"/.test(e.hint));
+  await assert.rejects(tess(h, { steps: [writeSet()] }), (e) => e.code === 'no-key-prefix' && /on main: \[tickets\] key_prefix = "PROJ"/.test(e.hint));
+  // Unit 51f (F47): set only in the work tree, the refusal says so.
+  writeFileSync(join(h.root, '.mirai/config.toml'), `${readFileSync(join(h.root, '.mirai/config.toml'), 'utf8')}\n[tickets]\nkey_prefix = "BKT"\n`);
+  await assert.rejects(tess(h, { steps: [writeSet()] }), (e) => e.code === 'no-key-prefix' && /"BKT" is in your work tree's .mirai\/config\.toml but not on main/.test(e.message));
   const i = await fixture({ branch: null });
   await assert.rejects(tess(i, { steps: [writeSet()] }), (e) => e.code === 'integration-branch' && /git switch -c tickets-due-dates/.test(e.hint));
   assert.equal(tessLines(i).length, 0, 'no tess_run is written');

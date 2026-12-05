@@ -18,8 +18,10 @@ import { scanApp } from '../../src/setup/app-scan.js';
 import { CHECKLIST } from '../../src/setup/checklist.js';
 import { findTestUser } from '../../src/setup/login.js';
 import { writeSetup, readSetup, STAGES, SETUP_FILE } from '../../src/setup/state.js';
+import { showsPassword } from '../../src/lint/context.js';
+import { qaAttackScript } from '../../src/redteam/qa.js';
 import { loginSetup, missingVariable } from '../../src/setup/login-proof.js';
-import { runChecks } from '../../src/doctor/checks.js';
+import { runChecks, unrenderedSessionFiles } from '../../src/doctor/checks.js';
 import { draftProblems, mapText, verifyApp } from '../../src/setup/verify-app.js';
 import { headlessVerifySkill } from '../../src/setup/verify-headless.js';
 import { MAP_FILE } from '../../src/setup/verify-skill.js';
@@ -364,6 +366,8 @@ test('51f F68: setup done verify-app logs in once in a test copy, and refuses a 
   assert.equal((await cli(['approve', '--file', MAP_FILE], r, { answers: ['a', 'sample-49-feature-map'] })).code, EXIT.OK);
   r.git('add', '-A');
   r.git('commit', '-qm', 'verify-app');
+  // 51f (F44): with the map approved, doctor finds nothing mirai render would change.
+  assert.deepEqual(unrenderedSessionFiles(r.root, r.env), []);
   const store = openStore({ cwd: r.root, env: r.env });
   const state = readSetup(store);
   for (const st of ['scan', 'migrate', 'context', 'connect']) state.stages[st] = { state: 'done', commit: 'a'.repeat(40), at: 'x' };
@@ -380,4 +384,16 @@ test('51f F68: setup done verify-app logs in once in a test copy, and refuses a 
   const done = await cli(['setup', 'done', 'verify-app'], r, { io: answering('MIRAI login: ok', 'pass') });
   assert.equal(done.code, EXIT.OK, done.err);
   assert.match(done.out, /the test user logs in/);
+});
+
+test('51f F41: a dummy password that is an ordinary word is no leak; another value is found as a word, not inside MIRAI\'s own keys', () => {
+  assert.equal(showsPassword('login_password_env: SEED_PASSWORD\n| label "Password" | enter your password |', 'password'), false);
+  assert.equal(showsPassword('login_password_env: X\nthe value is s3cret-pw!', 's3cret-pw!'), true);
+  assert.equal(showsPassword('login_env_file: ".env.testing"\nlogins are kept', 'login'), false);
+  assert.equal(showsPassword('script_password_env: HUNTER_PASSWORD\nthe hunters list', 'hunter'), false);
+  assert.equal(showsPassword('type hunter here', 'hunter'), true);
+});
+
+test('51f F42: the red team\'s debug script reads every base URL name QA reads', () => {
+  assert.match(qaAttackScript({ mode: 'debug', homeMarker: '/x', home: '/h', copyMarker: 'c', httpPort: 1, missing: '/m' }), /BASE_URL \|\| process\.env\.APP_URL \|\| process\.env\.PLAYWRIGHT_BASE_URL/);
 });
