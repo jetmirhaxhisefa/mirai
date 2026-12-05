@@ -34,6 +34,7 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Key at rest | yes | with `--night`: your key is protected and no machine key is on the integration branch (nobody types the passphrase at night), unless your key stays unlocked past the night's end | your key is a plain file; it's unlocked; no machine key, or it isn't committed; MIRAI's deny rules are missing |
 | Session server | no | Claude Code has a `mirai` server MIRAI didn't register | not registered, or behind |
 | Baseline | yes | with `--night`: none for the integration branch's commit, or an incomplete one | none for the integration branch's commit (the next run records it); an incomplete one |
+| QA login | no | the feature map says a seeded login and the `qa-explore` service has no variable with its password ([verify-app.md](verify-app.md)) | none |
 | Test config | yes | a test run would fail: a compose file or the env file missing, a level or check with no service, or a service no compose file has | no test levels in `[testing]`; no trust root yet |
 | Stack health | no | a `[[repos]]` entry's `health` command failed (run once, 10 s at most): the repo and the command's last line | — |
 | Ticket images | no | — | Docker didn't answer; images of tickets that no longer need them are left |

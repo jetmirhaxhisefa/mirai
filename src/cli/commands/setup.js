@@ -24,6 +24,7 @@ import { agentNamer } from '../../agent/names.js';
 import { requireHooks } from '../../hooks/install.js';
 import { contextApproval } from './approve.js';
 import { verifyApp } from '../../setup/verify-app.js';
+import { proveLogin } from '../../setup/login-proof.js';
 import { MAP_FILE, scriptLevel } from '../../setup/verify-skill.js';
 import { keepQaCommands, noAppText, proposeQaCommands } from '../../setup/qa-commands.js';
 import { e2ePathsText } from '../../setup/e2e-paths.js';
@@ -354,6 +355,8 @@ export default {
       say(r.journeys.length ? 'the critical journeys, to confirm or fix:' : 'no critical journeys in the draft: add them with the owner');
       for (const j of r.journeys) say(`  ${plain(j)}`);
       showProposals(proposals());
+      if (r.loginTodo) say(`before this stage can finish: ${r.loginTodo}`);
+      if (r.login === 'seeded') say('mirai setup done verify-app starts the app and logs in as the test user; the test database must be migrated and seeded by the app\'s own start');
       say(`next: confirm or fix the journeys and the screens, then approve the map: mirai approve --file ${MAP_FILE}; commit; mirai setup done verify-app`);
       return EXIT.OK;
     }
@@ -377,6 +380,12 @@ export default {
     }
     if (workTreeChanges(store.checkout, store.gitEnv).length) {
       throw Object.assign(new MiraiError(`the work tree has changes: a stage is done at a commit, with everything in it`, EXIT.BLOCKED), { hint: 'review them, commit the stage (git add -A && git commit), then run this again' });
+    }
+    // Unit 51f (F68, F69): QA logs in, so the stage finishes only when a login really works.
+    if (arg === 'verify-app') {
+      const proof = await proveLogin({ cwd: io.cwd, env: io.env, root: store.checkout, config: projectInputs(store.checkout).config, say, ...(io.verifyApp?.runTest ? { run: io.verifyApp.runTest } : {}) });
+      if (!proof.ok) throw Object.assign(new MiraiError(`stage verify-app isn't done: ${proof.why}`, EXIT.BLOCKED), { code: 'qa-login', hint: 'fix it, commit, then: mirai setup done verify-app' });
+      if (!proof.skipped) say('the test user logs in, in a fresh test copy');
     }
     const commit = commitOf(store.checkout, 'HEAD', store.gitEnv);
     markStage(state, arg, { state: 'done', commit, at: now });

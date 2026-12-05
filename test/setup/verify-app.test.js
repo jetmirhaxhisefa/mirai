@@ -17,7 +17,9 @@ import { loadRegistry } from '../../src/config/registry.js';
 import { scanApp } from '../../src/setup/app-scan.js';
 import { CHECKLIST } from '../../src/setup/checklist.js';
 import { findTestUser } from '../../src/setup/login.js';
-import { readSetup, STAGES, SETUP_FILE } from '../../src/setup/state.js';
+import { writeSetup, readSetup, STAGES, SETUP_FILE } from '../../src/setup/state.js';
+import { loginSetup, missingVariable } from '../../src/setup/login-proof.js';
+import { runChecks } from '../../src/doctor/checks.js';
 import { draftProblems, mapText, verifyApp } from '../../src/setup/verify-app.js';
 import { headlessVerifySkill } from '../../src/setup/verify-headless.js';
 import { MAP_FILE } from '../../src/setup/verify-skill.js';
@@ -331,4 +333,51 @@ test('50b T2: mirai setup status lines up, verify-app included (F31)', async () 
   }
   assert.match(res.out, /^verify-app not started/m);
   assert.match(res.out, /^scan {7}not started/m);
+});
+
+// ---- Unit 51f (pilot findings F65, F68, F69): a login that works, or the stage isn't done ----
+
+const NO_PASSWORD = COMPOSE_49.replace(`      E2E_PASSWORD: ${PASSWORD}\n`, '');
+
+test('51f F65: no password variable is said by verify-app and doctor, with what to add; ${VAR} and the same name count', async () => {
+  const r = app({ files: { 'compose.yml': NO_PASSWORD } });
+  const drafted = await run(r);
+  assert.equal(drafted.state, 'drafted');
+  assert.match(drafted.loginTodo, /services\.playwright\.environment: {2}DEMO_USER_PASSWORD: .*mirai redteam run --kept/);
+  r.git('add', '-A');
+  r.git('commit', '-qm', 'verify-app');
+  const item = async () => (await runChecks({ cwd: r.root, env: r.env })).find((i) => i.id === 'qa-login');
+  assert.equal((await item()).state, 'red');
+  const config = projectInputs(r.root).config;
+  for (const line of ['      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD}\n', '      SEEDED_PW: ${DEMO_USER_PASSWORD:-x}\n', '      - DEMO_USER_PASSWORD=whatever\n']) {
+    writeFileSync(join(r.root, 'compose.yml'), line.startsWith('      - ') ? NO_PASSWORD.replace(/environment:\n(      .*\n)+?    depends_on/, `environment:\n${line}    depends_on`) : NO_PASSWORD.replace('      E2E_EMAIL:', `${line}      E2E_EMAIL:`));
+    const s = loginSetup({ root: r.root, config });
+    assert.equal(missingVariable(s), null, line);
+    assert.equal((await item()).state, 'ok', line);
+  }
+});
+
+test('51f F68: setup done verify-app logs in once in a test copy, and refuses a login the app rejects', async () => {
+  const r = app();
+  installHooks({ store: openStore({ cwd: r.root, env: r.env }), env: r.env, node: process.execPath, launcher: LAUNCHER });
+  assert.equal((await run(r)).state, 'drafted');
+  assert.equal((await cli(['approve', '--file', MAP_FILE], r, { answers: ['a', 'sample-49-feature-map'] })).code, EXIT.OK);
+  r.git('add', '-A');
+  r.git('commit', '-qm', 'verify-app');
+  const store = openStore({ cwd: r.root, env: r.env });
+  const state = readSetup(store);
+  for (const st of ['scan', 'migrate', 'context', 'connect']) state.stages[st] = { state: 'done', commit: 'a'.repeat(40), at: 'x' };
+  writeSetup(store, state);
+  const asked = [];
+  const answering = (line, outcome) => ({ verifyApp: { runTest: async (o) => { asked.push(o); return { id: 't-login', outcome, output: { tail: `${line}\n` } }; } } });
+  const refused = await cli(['setup', 'done', 'verify-app'], r, { io: answering('MIRAI login: refused 422 /api/login', 'fail') });
+  assert.equal(refused.code, EXIT.BLOCKED, refused.err);
+  assert.match(refused.err, /the app refused the login \(422 \/api\/login\).*seeded/);
+  assert.notEqual(readSetup(store).stages['verify-app'].state, 'done');
+  assert.equal(asked[0].name, 'qa-explore');
+  assert.match(asked[0].script, /process\.env\["E2E_PASSWORD"\]/);
+  assert.ok(!asked[0].script.includes(PASSWORD), 'names only, never the value');
+  const done = await cli(['setup', 'done', 'verify-app'], r, { io: answering('MIRAI login: ok', 'pass') });
+  assert.equal(done.code, EXIT.OK, done.err);
+  assert.match(done.out, /the test user logs in/);
 });

@@ -63,6 +63,17 @@ export function composeEnvironment(text, service) {
   return out;
 }
 
+// A compose value that is `${NAME}`, `${NAME:-…}` or `$NAME`.
+const refers = (v, name) => new RegExp(`^\\$(?:\\{${name}(?:[:?+-][^}]*)?\\}|${name})$`).test(v);
+
+// The variable of the script's service that holds `name`'s value: the same name, or one set to
+// ${name}, ${name:-…}, $name.
+export function referencingVar(env, name) {
+  if (!name) return null;
+  for (const [k, v] of env) if (refers(v, name)) return k;
+  return env.has(name) && env.get(name) !== '' ? name : null;
+}
+
 // A PHP expression as the seeder writes a value: { literal } | { config: 'file.key' } | { env: 'VAR' }
 // | { variable: 'name' } | null. Hash::make(…) and bcrypt(…) around it are looked through.
 function phpValue(expr) {
@@ -145,8 +156,9 @@ export function findTestUser({ reader, config, scriptService = null }) {
           for (const f of config?.compose?.files ?? []) {
             const env = composeEnvironment(reader.text(f), scriptService);
             for (const [k, v] of env) {
-              if (v === set.value && !scriptEnv.password) scriptEnv.password = k;
-              if (login !== null && v === login && !scriptEnv.login) scriptEnv.login = k;
+              // The value itself, or (unit 51f, F65) a reference to the variable that holds it.
+              if ((v === set.value || refers(v, pw.env)) && !scriptEnv.password) scriptEnv.password = k;
+              if (((login !== null && v === login) || (mail?.env && refers(v, mail.env))) && !scriptEnv.login) scriptEnv.login = k;
             }
           }
         }

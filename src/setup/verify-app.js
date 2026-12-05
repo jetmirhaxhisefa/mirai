@@ -18,6 +18,7 @@ import { effectiveRegistry } from '../trust/overlays.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { artisanRoutes, scanApp } from './app-scan.js';
 import { findTestUser } from './login.js';
+import { loginSetup, missingVariable } from './login-proof.js';
 import { JOURNEYS_FILE, MAP_FILE, scriptLevel } from './verify-skill.js';
 
 // `mirai setup verify-app` (unit 49, Scope 3–5): setup's step after context and connect, and its
@@ -334,5 +335,7 @@ export async function verifyApp({ cwd, env, login: answered = null, nextToken, l
     say(`the skill wasn't rendered: ${one(err.message)}; run: mirai render`);
   }
   const journeys = [...text.matchAll(/^\| (J-[0-9]+: [^|]+) \| ([^|]+) \|$/gm)].map((m) => `${m[1].trim()}: ${m[2].trim()}`);
-  return { state: 'drafted', app, map: MAP_FILE, journeys, launches, configAdded, routesFrom, login: login.kind, rendered, launch_ids: ids };
+  // Unit 51f (F65): said now, before the red team and the commit.
+  const loginTodo = missingVariable(loginSetup({ root, config }));
+  return { loginTodo, state: 'drafted', app, map: MAP_FILE, journeys, launches, configAdded, routesFrom, login: login.kind, rendered, launch_ids: ids };
 }

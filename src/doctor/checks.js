@@ -1,4 +1,5 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { loginSetup, missingVariable } from '../setup/login-proof.js';
 import { fileURLToPath } from 'node:url';
 import { readInstall, ticketImages } from '../agent/install.js';
 import { join } from 'node:path';
@@ -482,6 +483,13 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     return night && item.state !== 'ok' ? red(item.detail, item.hint) : item;
   });
   // Unit 47: what a test run reads, as the integration branch has it.
+  // Unit 51f (F65): a seeded login QA can't use would park every ticket behind it.
+  await check('qa-login', 'QA login', () => {
+    const s = loginSetup({ root: store.checkout, config: config() });
+    if (!s.needed) return ok(`no test login to check (${s.why})`);
+    const missing = missingVariable(s);
+    return missing ? red(missing, 'then: mirai setup done verify-app (it logs in once)') : ok(`the ${s.service} service has the test password as ${s.passwordVar} (mirai setup done verify-app tries the login)`);
+  });
   await check('run-tests-config', 'Test config', () => testConfigCheck({ store, trust, config: config() }));
   // Unit 47: each repo's own health command (a note: a stack that's down is worth knowing, and a
   // test run starts its own containers).
