@@ -27,7 +27,7 @@ import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
 import { noteAgainstTicket } from '../../agent/review-notes.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
-import { lintText, parseDocument, projectOf as projectOfConfig, readTicketFolder } from '../../lint/lint.js';
+import { lintPaths, lintText, parseDocument, projectOf as projectOfConfig, readTicketFolder } from '../../lint/lint.js';
 import { ticketsOf } from '../../lint/graph.js';
 import { linkLinesOf, upstreamLine } from '../../lint/rules.js';
 import { readerResultFor } from '../../store/reader-tests.js';
@@ -1058,6 +1058,15 @@ function epicState({ id, file, store, io, registry, config, project, base, conn,
     const signed = (lastSet?.files ?? []).find((f) => f.path === t.path);
     const previous = signed && repoStore ? approvedText(store, t.path, signed.content_hash) : null;
     results.push({ path: t.path, errors: lintText(t.bytes.toString('utf8'), { source: t.path, registry, project, approving: true, previous, ...(lldText ? { linked: { '../lld.md': lldText } } : {}) }) });
+  }
+  // Unit 51f (F54): the docs merge lints the whole folder, links included; approve nothing it would
+  // then refuse to merge.
+  if (repoStore) {
+    const seen = new Set(results.flatMap((r) => r.errors.map((e) => `${r.path}:${e.line}`)));
+    const whole = lintPaths({ root: base, paths: [join(base, posix.dirname(file.path))], files: null, registry, docsRoot: conn?.docsRoot ?? config.docs?.root ?? 'docs/mirai', project, repo: store.checkout });
+    // Only the files this approval signs: the others have their own approval and its lint.
+    const signing = new Set(results.map((r) => r.path));
+    for (const p of whole.problems.filter((x) => x.severity === 'error' && signing.has(x.file) && !seen.has(`${x.file}:${x.line}`))) results.find((r) => r.path === p.file).errors.push(p);
   }
   refuseOnLint(io, results);
   // Unit 43 (Scope 2): trace's documents scope, once more as the gate (Tess's run already ran it

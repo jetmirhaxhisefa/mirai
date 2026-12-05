@@ -36,6 +36,16 @@ interview, propose how much process the request needs:
      rule; no new service");
    - `full`: the brief approved first, then a full PRD.
 
+   With the proposal, show in one line each what the owner will be asked to approve, so the
+   choice is informed:
+
+   - `quick`: the ticket, then its plan;
+   - `standard`: the brief and PRD, the technical note, the ticket set, then each ticket and its
+     plan;
+   - `full`: the brief, the PRD, the design, the ticket set, then each ticket and its plan.
+
+   When one ticket covers a clear request, recommend `quick`.
+
    **Never propose `quick` for a request your intake found unclear.** The one-ticket path asks at
    most 3 questions.
 4. **Record it** at the top of `interview.md`, under `## Intake` (before `## Questions`): the

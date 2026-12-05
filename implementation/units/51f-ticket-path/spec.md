@@ -85,8 +85,14 @@ Decided without a question, as asked.
 | F45, F46, F48: `write`, `tickets`, `design`, `approve --file` and `show <initiative>` end with "Where you are": step n of 4, what comes after, what a change costs now, one `Next:` | Four more lines per document command; the document links are no longer the last lines (38) |
 | F46: the interview skill names the order and hands over to Arlo before Tess; the restatement says what comes next | The number of approval stages is unchanged (a lighter track stays a B-checkpoint question) |
 | F56: the next ticket number also skips keys on every local and remote-tracking branch and in MIRAI's journal | A branch not fetched is not seen. F56's branch syncing for a lone ticket is not done |
+| F68: `mirai run` logs the test user in before it plans a ticket | A few minutes and the app's containers at each new ticket |
+| The track question shows what each track asks you to approve, and recommends `quick` when one ticket covers it | Model behaviour |
+| F53: `mirai tickets` runs the epic's reader test when its set is ready | One more short model run per set; not covered by a unit test |
+| F54: the set's approval also runs the merge's folder lint on the files it signs | Links in documents it doesn't sign are still only caught at the merge |
+| F60: the inbox's plan line gives the plan's full path | No link or summary |
+| F46: after the set's approval the block names each ticket's own approval | One approval per ticket stays |
 
-Not done: F49-F51, F53-F55, F60.
+Not done: F49-F51, F55; a `resolve` command for dead ends (from the other projects' research), a desktop notification.
 
 ## What's logged
 

@@ -526,3 +526,16 @@ test('33 T8: mirai show due-dates lists the brief, the PRD and the epic, each wi
   writeFileSync(f.at('tickets/SAMPLE-56.md'), swap(TICKETS[T('SAMPLE-56')], 'size: S', 'size: M'));
   assert.match((await show()).out, /^ {2}epic-due-dates\.md +epic \(7 tickets\) +SAMPLE-50 +changed since approval +\//m);
 });
+
+test('51f F54: a ticket the docs merge would refuse (a link to nothing) is refused at the approval', async () => {
+  const f = setFixture();
+  await passReader(f, `${D}/prd.md`);
+  await passReader(f, `${D}/epic-due-dates.md`);
+  assert.equal((await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd'])).code, EXIT.OK);
+  const name = readdirSync(join(f.root, D, 'tickets')).sort()[0];
+  const path = join(f.root, D, 'tickets', name);
+  writeFileSync(path, `${readFileSync(path, 'utf8')}\nSee [the plan](../nothing-here.md).\n`);
+  const r = await tty(APPROVE_EPIC, f.io, ['a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.BLOCKED, r.out);
+  assert.match(r.err, /tickets\/SAMPLE-\d+\.md:\d+: a link points to a file that does not exist/);
+});
