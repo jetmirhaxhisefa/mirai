@@ -165,9 +165,16 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
     else if (inFolder) want(fileName('adr', adr), inFolder.path, `governed_by ${adr} (${inFolder.status})`, inFolder.text);
     else missing.push({ id: adr, why: 'governed_by names a document that is not on the integration branch' });
   }
+  // Unit 51f (rehearsal): FR-1 and AC-FR-1.1 are numbered per initiative, so a ticket in an
+  // initiative's folder reads them from that folder (its PRD first), never another initiative's.
+  const home = ticket.path.startsWith(`${docsRoot}/`) ? ticket.path.slice(docsRoot.length + 1).split('/') : [];
+  const folder = home.length > 2 && home[1] === 'tickets' ? `${docsRoot}/${home[0]}/` : null;
+  const own = folder ? docs.filter((x) => x.path.startsWith(folder)) : [];
+  const rank = (x) => (x.fm?.type === 'prd' ? 0 : x.fm?.type === 'epic' ? 2 : 1);
+  const defining = [...own].sort((a, b) => rank(a) - rank(b));
   for (const ref of forPlan ? [...ids(fm.covers_fr).filter((x) => DOC_ID.test(x)), ...ids(fm.covers_ac).filter((x) => AC_ID.test(x))] : []) {
     const word = new RegExp(`(^|[^A-Za-z0-9-])${escapeRe(ref)}($|[^A-Za-z0-9])`);
-    const d = docs.find((x) => x !== ticket && x.fm && !TICKET_TYPES.includes(x.fm.type) && x.fm.type !== 'plan' && word.test(x.text));
+    const d = (own.some((x) => x.fm?.type === 'prd') ? defining : docs).find((x) => x !== ticket && x.fm && !TICKET_TYPES.includes(x.fm.type) && x.fm.type !== 'plan' && word.test(x.text));
     if (d) want(fileName('doc', d.fm.id ?? d.path), d.path, `defines ${ref}`, d.text);
     else missing.push({ id: ref, why: 'no document on the integration branch defines it' });
   }
