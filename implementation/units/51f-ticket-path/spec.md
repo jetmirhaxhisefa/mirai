@@ -2,7 +2,7 @@
 unit: "51f"
 name: ticket-path
 status: "built unattended (Jet approved unattended work); waiting for Jet's review. Not merged."
-roadmap: none (fixes from the pilot; findings F33, F39, F41, F42, F44, F47, F57-F59, F61-F63, F65-F69)
+roadmap: none (fixes from the pilot; findings F33, F39, F41, F42, F44-F48, F52, F56-F59, F61-F63, F65-F69)
 depends_on: ["23", "24a", "28", "39", "49", "50", "51", "18a", "21f"]
 ---
 
@@ -74,11 +74,25 @@ lint and gives the developer `branch-files.json`. A `bad-plan` park prints its f
   branch and says when the key is only in your work tree. MIRAI proposes no prefix.
 - **F66** (already on the branch): QA checks the ticket's own criteria.
 
+### 6. What would recur on Thudos (added 2026-12-05, Jet's "go")
+
+Decided without a question, as asked.
+
+| Decision | Trade-off |
+|---|---|
+| F52, F57: `mirai_status` waits up to 45 s for news, so the session calls it again instead of pacing itself or asking whether to keep checking. The command text and skill say what runs, whether you act, and the `Next:` line | One status call can hold for 45 s. What the model says is not proven by a unit test; the rehearsal watches it |
+| F52: your typed `/mirai <command>` is the yes; for anything else the session says what starts and waits | Relies on the model; Claude Code's permission prompt stays the hard gate |
+| F45, F46, F48: `write`, `tickets`, `design`, `approve --file` and `show <initiative>` end with "Where you are": step n of 4, what comes after, what a change costs now, one `Next:` | Four more lines per document command; the document links are no longer the last lines (38) |
+| F46: the interview skill names the order and hands over to Arlo before Tess; the restatement says what comes next | The number of approval stages is unchanged (a lighter track stays a B-checkpoint question) |
+| F56: the next ticket number also skips keys on every local and remote-tracking branch and in MIRAI's journal | A branch not fetched is not seen. F56's branch syncing for a lone ticket is not done |
+
+Not done: F49-F51, F53-F55, F60.
+
 ## What's logged
 
 Checked against design/13 §2 and design/09 §4: no MVP field changes. New: the run-log line
 `test_unlock` (round, source, files, finding ids); store files `tickets/<t>/test-unlocks.json` and
-`red-confirmed.json`; the QA login check's test run is kept like any test run.
+`red-confirmed.json`; the QA login check's test run is kept like any test run. Section 6 logs nothing new.
 
 ## Tests
 
