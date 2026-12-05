@@ -224,7 +224,7 @@ function checkStart(store, ticket, trust) {
   }
   const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
   if (here === trust.branch || own.has(here)) return;
-  throw fail(`the checkout is on ${here ?? 'no branch'}; a run starts on ${trust.branch} or on ${ticket}'s own branch`, 'wrong-branch', `git switch ${[...own].at(-1) ?? trust.branch}`);
+  throw fail(`the checkout is on ${here ?? 'no branch'}; a run starts on ${trust.branch} or on ${ticket}'s own branch`, 'wrong-branch', own.size ? `git switch ${[...own].at(-1)}` : `git switch ${trust.branch} && git pull --ff-only (merged documents are on the host's ${trust.branch} first)`);
 }
 
 // A stopped run of another ticket is open until it's resumed or given up (decision 6).
@@ -257,6 +257,8 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   // Unit 51f (F68): before a ticket is planned, the test user logs in once, so a broken login stops
   // the run in minutes, not at QA after the build and the review.
   if (preflight && !resume && loginCheck && readTicketStatus(store, ticket)?.status?.state === 'ready-for-dev') {
+    // The cheap refusals first: a wrong branch or a dirty tree is said before the app is started.
+    checkStart(store, ticket, snapshot({ cwd, env }));
     const proof = await loginCheck({ cwd, env, root: store.checkout, config: projectInputs(store.checkout).config, say: (line) => say({ type: 'paused', line }) });
     if (!proof.ok) throw fail(`QA couldn't log in, so ${ticket} isn't started: ${proof.why}`, 'qa-login', `fix it, commit, then: mirai run ${ticket}`);
   }

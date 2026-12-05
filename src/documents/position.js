@@ -9,6 +9,7 @@ import { readFrontmatter } from '../lint/frontmatter.js';
 import { plain } from '../status/text.js';
 import { readyLines } from '../tickets/pick.js';
 import { readTicketStatus } from '../store/tickets.js';
+import { lsTree, symbolicBranch } from '../store/git.js';
 import { readTicketFolder } from '../lint/lint.js';
 
 // Unit 51f (pilot findings F45, F46, F48): where an initiative stands on its way from your request
@@ -91,6 +92,10 @@ export function initiativePosition({ cwd, env, initiative }) {
     } else if (first) {
       next = `mirai run ${first}`;
       say = `the documents are approved${conn.kind === 'repo' ? ' and merged' : ''}; the tickets are built one at a time`;
+      // A run starts on the integration branch, and the merge happened on the host: say the one
+      // line that gets your checkout there.
+      const move = conn.kind === 'repo' ? switchFirst({ store, rel: `${conn.docsRoot}/${initiative}/${epic.rel ? posix.basename(epic.rel) : `epic-${initiative}.md`}` }) : null;
+      if (move) say = `${say}. First: ${move}`;
     } else {
       // The set's approval signs the documents; each ticket is still approved before its run.
       const t = unstarted({ store, conn, initiative, epic: epic.id })[0];
@@ -125,6 +130,16 @@ export function initiativeOfPath(path) {
   if (at < 1) return null;
   const folder = parts[at] === 'tickets' ? parts[at - 1] : parts[at];
   return folder === 'tickets' ? null : folder;
+}
+
+function switchFirst({ store, rel }) {
+  try {
+    if (!lsTree(store.checkout, store.branch, rel, store.gitEnv)?.length) return `git switch ${store.branch} && git pull --ff-only (your ${store.branch} doesn't have the merged documents yet)`;
+    const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+    return here && here !== store.branch && /^docs[-/]/.test(here) ? `git switch ${store.branch}` : null;
+  } catch {
+    return null;
+  }
 }
 
 // The set's tickets MIRAI has no status for yet, those waiting on nothing first, then the epic's order.

@@ -23,6 +23,9 @@ while True:
         except OSError: break
         if not d: break
         out += d
+        # What the terminal shows so far, so a step waiting at a prompt can be seen.
+        os.makedirs(os.path.join(work, 'log'), exist_ok=True)
+        open(os.path.join(work, 'log', label + '.live'), 'wb').write(re.sub(rb'sk-ant-[A-Za-z0-9_-]+', b'[redacted]', out))
     if used < len(answers):
         text = out.decode('utf8', 'replace')
         m = answers[used][0].search(text, pos)
