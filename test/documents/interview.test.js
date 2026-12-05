@@ -297,3 +297,12 @@ test('35 T6: mirai show due-dates lists the interview with its state and full pa
   writeFileSync(join(dir, 'interview.md'), swap(INTERVIEW, 'state: confirmed', 'state: open'));
   assert.match((await tty(['show', 'due-dates'], f.io, [])).out, line('open'));
 });
+
+test('51f: with an intake an interview may ask no further question; without one it must ask', () => {
+  const noQuestion = (text) => text.slice(0, text.indexOf('### Q-1')) + text.slice(text.indexOf('## Restatement'));
+  const example = readFileSync(join(REGISTRY_DIR, 'examples', 'interview.md'), 'utf8');
+  const withIntake = noQuestion(example).replace('## Questions', '## Intake\n\n### I-1: How big it is\n\nWhat does it change?\n\n- A: one screen\n- B: more\n\nGuess: A, because of the code.\n\nAnswer: A\n\nTrack: standard, because the owner chose it.\n\nTrack confirmed: yes (2026-12-05)\n\n## Questions');
+  const codes = (text) => lintText(text, { source: 'interview.md', registry: loadRegistry(REGISTRY_DIR) }).filter((p) => p.severity === 'error').map((p) => p.code);
+  assert.deepEqual(codes(withIntake), []);
+  assert.ok(codes(noQuestion(example)).includes('interview-no-question'));
+});

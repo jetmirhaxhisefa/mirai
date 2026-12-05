@@ -191,6 +191,12 @@ export function checkInterview(doc, def, ctx, add) {
     add({ code: 'interview-cap', line: questions[TICKET_QUESTION_CAP].line, column: 1, reason: `an interview for one ticket asks at most ${TICKET_QUESTION_CAP} questions; this one has ${questions.length}`, hint: intake ? 'keep the three that matter most, and put the rest in the ticket\'s Notes as "Open: …", or take the standard track instead (an initiative\'s interview, then the brief and the PRD): change the intake\'s Track to standard and remove for: ticket' : 'keep the three that matter most, and put the rest in the ticket\'s Notes as "Open: …", or ask for an initiative instead (/mirai-new)' });
   }
 
+  // Unit 51f: with an intake, the look-ahead's assumptions can settle everything; without one, an
+  // interview that asked nothing isn't an interview.
+  if (!questions.length && !intake && value.state === 'confirmed') {
+    add({ code: 'interview-no-question', line: top.line, column: 1, reason: 'the interview asked no question', hint: 'add a heading such as ### Q-1: …, with the question, its options, your guess and the owner\'s answer' });
+  }
+
   // ---- Each question -----------------------------------------------------------------------
   questions.forEach((q, i) => {
     const at = { line: q.line, column: 1 };
