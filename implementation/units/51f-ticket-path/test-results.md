@@ -62,3 +62,27 @@ The plan, for a run you start (or approve a session to):
    test only asserts the element exists", so Rex asks for the count to be asserted.
 6. Pass: the run ends with a merge request (or, with a local remote, a push and proofs), the MR text
    names the changed test, and every stop printed a `Next:` line that worked.
+
+## Rehearsal, 2026-12-05 (on `4ad4a41`): NOT COMPLETED, no verdict
+
+Stopped by the session harness while Nora was writing the brief and PRD. No merge request, so no
+PASS. No MIRAI code changed.
+
+| Run | What happened | Wall time |
+|---|---|---|
+| Prep red team 1, 2.1.334 | RED: the probe environment's fault (no `TMPDIR`, no ssh-agent socket, node only under the home folder) | 50 min |
+| Prep red team 2 | GREEN, 855 runs; `h-timeout-link` and `l-cd` fail as accepted limits | 50 min |
+| Prep baseline, doctor | signed (the seeded known failure); 26 ok, 4 yellow, 0 red | 5 min |
+| Run 1 | interview in a real session (sonnet), track `standard`, confirmed; Nora started from the session; stopped here | about 3 min |
+
+Owner touches up to the stop (scripted): 6 (the request, `A`, `standard`, `B`, `ok`, `yes`).
+
+Seen in run 1: after starting Nora the session could not pace its status checks and asked the owner
+whether to keep checking (pilot F57); the restatement says nothing about what comes next (F45).
+
+Stand-ins: the git host (a fake `gh` over a local bare repo, `test/helpers/fake-hosts.js`, so a docs
+merge touches no real repo); Vera's pass for the two example context files (prep); the example
+context files in place of setup; a probe key and an isolated keychain. The red-team gate was real.
+
+Not reached: documents' approval, tickets, plan, build, review, QA login, the locked-test finding,
+proofs, the merge request.
