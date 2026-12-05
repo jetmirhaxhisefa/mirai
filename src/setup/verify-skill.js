@@ -1,7 +1,7 @@
 import { contentHash } from '../sign/sign.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { scanMarkdown } from '../lint/markdown.js';
-import { composeEnvironment } from './login.js';
+import { referencingVar, composeEnvironment } from './login.js';
 
 // The verify-<app> skill (unit 49; D-37: a rendered file). Its fixed part is the registry's
 // templates/verify-app-skill.md; the rest comes from the project config (the qa-explore level, the
@@ -115,7 +115,8 @@ export function verifySkill({ config, mapText, journeysText = null, approved = {
   if (fm.login === 'seeded') {
     const user = v('login_user') ?? 'the seeded test user';
     const name = v('login_name');
-    const pw = v('script_password_env');
+    // Unit 51f: a variable added after the map was drafted counts, without a new draft.
+    const pw = v('script_password_env') ?? referencingVar(env, v('login_password_env'));
     const nameVar = v('script_login_env');
     login = [
       `Log in as the seeded test user, **${user}**${name ? `, with the login name \`${name}\`` : ''}.`,

@@ -1,0 +1,149 @@
+import { readFileSync } from 'node:fs';
+
+import { buildRecordPath } from '../agent/build.js';
+import { initiativeOfPath, initiativePosition, positionLines } from '../documents/position.js';
+import { COMMANDS as SESSION, GATES } from '../mcp/tools/commands.js';
+import { branchKeys } from '../sign/keys.js';
+import { symbolicBranch, workTreeChanges } from '../store/git.js';
+import { openStore } from '../store/home.js';
+import { readTicketStatus } from '../store/tickets.js';
+import { snapshot, trustedConfig } from '../trust/snapshot.js';
+import { nextStep } from '../run/drive.js';
+
+// Unit 51f (pilot findings F57, F58, F59): every command and refusal that stops ends with one
+// "Next:" line naming the exact command, in both forms where both exist. The command comes from the
+// ticket's state or from the refusal's own hint, never from a guess.
+
+const KEY = /^[A-Z][A-Z0-9]{0,9}-\d+$/;
+// The commands whose whole point is one ticket: they end with Next: from its state.
+const TICKET_COMMANDS = new Set(['plan', 'build', 'fix', 'review', 'run', 'resume', 'ship', 'gate', 'approve', 'unpark', 'discard', 'show', 'merge', 'trace']);
+const WORD = /^(?:--[a-z][a-z-]*|[A-Z][A-Z0-9]*-\d+|<[a-z-]+>|[A-Za-z0-9._@/-]*[./-][A-Za-z0-9._@/-]*[A-Za-z0-9]|scan|decide|review|defer|checklist|start|done|verify-app|status|run|show|set|new|migrate|context|connect|finish|record|verify|stub|none)$/;
+
+// The first `mirai …` command a line of text names, cut at the first word that isn't part of it.
+export function commandIn(text) {
+  const at = /\bmirai ([a-z][a-z-]*)/.exec(String(text ?? ''));
+  if (!at) return null;
+  const words = String(text).slice(at.index).split(/\s+/);
+  const out = ['mirai', at[1]];
+  const first = words[1];
+  if (/[^a-z-]/.test(first)) return out.join(' ');
+  for (const w of words.slice(2)) {
+    const bare = w.replace(/[;,:)(.'"`]+$/, '');
+    if (!bare || !WORD.test(bare)) break;
+    out.push(bare);
+    if (bare !== w) break;
+  }
+  return out.join(' ');
+}
+
+// Both forms of a command, or the terminal's alone and why.
+export function forms(command) {
+  const argv = command.split(' ').slice(1);
+  const two = argv.slice(0, 2).join(' ');
+  const gate = (argv[0] === 'approve' && argv.includes('--plan') ? 'approve --plan' : null) ?? [two, argv[0]].find((k) => Object.hasOwn(GATES, k));
+  if (gate === 'redteam run') return `in your terminal, outside Claude Code: ${command}`;
+  if (gate) return `in your terminal: ${command} (it needs your key, so never from the session)`;
+  if ([two, argv[0]].some((k) => Object.hasOwn(SESSION, k))) return `in your session: /${command} · in your terminal: ${command}`;
+  return `in your terminal: ${command}`;
+}
+
+export const nextLine = (command, then = null) => `Next: ${forms(command)}${then ? `; then ${forms(then)}` : ''}\n`;
+
+// The next command for a ticket, from its state: { command, then? } or null.
+export function ticketNext({ cwd, env, ticket }) {
+  try {
+    const store = openStore({ cwd, env });
+    const status = readTicketStatus(store, ticket)?.status ?? null;
+    if (!status) return null;
+    if (status.state === 'blocked') {
+      const flag = status.park_reason === 'deps-review' ? ' --accept-deps' : status.park_reason === 'bad-plan' || status.park_reason === 'disputed' ? ' --retry' : '';
+      return { command: `mirai unpark ${ticket}${flag}`, then: `mirai run ${ticket}` };
+    }
+    const trust = snapshot({ cwd, env });
+    const config = trustedConfig(trust);
+    const n = nextStep({ store, ticket, trust, config, keys: branchKeys(store.checkout, store.branch, store.gitEnv) });
+    if (n.done) return { command: `mirai review-mr ${ticket}` };
+    if (n.step) return { command: `mirai run ${ticket}` };
+    if (n.stop.kind === 'gate-plan') return { command: `mirai approve ${ticket} --plan`, then: `mirai run ${ticket}` };
+    if (n.stop.kind === 'gate-qa') return { command: `mirai approve ${ticket} --qa`, then: `mirai run ${ticket}` };
+    // A step that stopped for you: throw away what it left uncommitted, else build again.
+    if (status.state === 'in-progress') {
+      let branch = null;
+      try {
+        branch = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8')).branch ?? null;
+      } catch {
+        branch = null;
+      }
+      if (branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === branch && workTreeChanges(store.checkout, store.gitEnv).length) return { command: `mirai discard ${ticket}`, then: `mirai run ${ticket}` };
+      return { command: `mirai build ${ticket}`, then: `mirai run ${ticket}` };
+    }
+    return { command: commandIn(n.stop.next) ?? `mirai show ${ticket}` };
+  } catch {
+    return null;
+  }
+}
+
+// The Next line for a run's stop (mirai run, mirai resume).
+export function runNext({ cwd, env, ticket, result }) {
+  if (result.outcome === 'finished') return nextLine(`mirai review-mr ${ticket}`);
+  const stop = result.stop ?? {};
+  if (['limit', 'interrupted', 'breaker'].includes(stop.kind)) return nextLine('mirai resume');
+  if (stop.kind === 'gate-proofs') return nextLine(`mirai gate record ${ticket}`, `mirai run ${ticket}`);
+  if (['refused', 'baseline'].includes(stop.kind)) {
+    const c = commandIn(stop.next);
+    if (c) return nextLine(c);
+  }
+  const t = ticketNext({ cwd, env, ticket });
+  return nextLine(t?.command ?? commandIn(stop.next) ?? `mirai show ${ticket}`, t?.then ?? null);
+}
+
+const ticketOf = (argv) => argv.slice(1).find((a) => KEY.test(a)) ?? null;
+
+// The initiative a document command is about, or null (a ticket's command, or a flag that makes it
+// another step).
+function initiativeArg(argv) {
+  const [name, first] = argv;
+  if (argv.includes('--json') || argv.includes('--help')) return null;
+  if (name === 'approve') {
+    const at = argv.indexOf('--file');
+    return at < 0 ? null : initiativeOfPath(argv[at + 1]);
+  }
+  if (['write', 'tickets', 'design'].includes(name)) return first && !first.startsWith('-') && first !== 'fix' && !argv.includes('--one') && argv.length === 2 ? first : null;
+  if (name === 'show') return argv.length === 2 && !KEY.test(first) ? first : null;
+  return null;
+}
+
+// Unit 51f (F45, F46, F48): a document command ends with where you are and the one next command.
+export function documentNext({ argv, io }) {
+  const initiative = initiativeArg(argv);
+  if (!initiative) return null;
+  try {
+    const p = initiativePosition({ cwd: io.cwd, env: io.env, initiative });
+    if (!p) return null;
+    return `${positionLines(p).join('\n')}\n${p.next ? nextLine(p.next) : ''}`;
+  } catch {
+    return null;
+  }
+}
+
+// After a command returns: a ticket's command ends with its Next line, a document's with its place.
+export function afterCommand({ argv, io }) {
+  const [name] = argv;
+  const doc = documentNext({ argv, io });
+  if (doc) return doc;
+  if (!TICKET_COMMANDS.has(name) || name === 'run' || name === 'resume' || argv.includes('--json') || argv.includes('--file')) return null;
+  const ticket = ticketOf(argv);
+  if (!ticket) return null;
+  const t = ticketNext({ cwd: io.cwd, env: io.env, ticket });
+  return t ? nextLine(t.command, t.then ?? null) : null;
+}
+
+// After a refusal that stops: the error's own next command, else its hint's, else the ticket's.
+export function afterRefusal({ argv, io, err }) {
+  const named = err.next ?? commandIn(err.hint);
+  if (named) return nextLine(named);
+  const ticket = TICKET_COMMANDS.has(argv[0]) ? ticketOf(argv) : null;
+  const t = ticket ? ticketNext({ cwd: io.cwd, env: io.env, ticket }) : null;
+  if (t) return nextLine(t.command, t.then ?? null);
+  return null;
+}

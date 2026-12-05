@@ -18,7 +18,7 @@ mirai setup status            # in a terminal or a session: where it stands, and
 | 1. scan | `mirai setup scan` writes the ledger, `.mirai/setup/ledger.md`: every AI item the project has, one row each | you've read the ledger and committed it |
 | 2. migrate | each item, one at a time: setup reads it, tells you what it does, recommends where it fits, and asks until it's settled: keep (where) or drop | every item is decided, moved or deleted, approved, rendered and committed |
 | 3. context | the five context files (docs/context.md), from your sources and the migrated documents; then the review | each file you approve is approved, or put off for later |
-| 4. connect | the host, the document store (docs/stores.md) and CI; Playwright only with your yes | committed |
+| 4. connect | the host, the document store (docs/stores.md), CI and the ticket key prefix (`[tickets] key_prefix`); Playwright only with your yes | committed |
 | 5. verify-app | `mirai setup verify-app`: the feature map drafted from the code, its journeys confirmed with you, the `qa-explore` level and the `verify-<app>` skill (docs/verify-app.md) | the map is approved (or put off), the skill rendered and committed |
 | 6. finish | the hand checklist | every line is done, `mirai doctor` green |
 

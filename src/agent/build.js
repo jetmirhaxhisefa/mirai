@@ -19,7 +19,7 @@ import { move } from '../status/move.js';
 import { branchKeys } from '../sign/keys.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir, readPrivateFile } from '../store/files.js';
-import { commitOf, lsTree, symbolicBranch } from '../store/git.js';
+import { commitOf, lsTree, symbolicBranch, isAncestor, changedNames } from '../store/git.js';
 import { readJournal, withSeq } from '../store/journal.js';
 import { ownerWorkInputs } from '../handover/inputs.js';
 import { readRunState, writeRunState } from '../store/run.js';
@@ -45,6 +45,7 @@ import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun, preGate } from './run.js';
 import { checkNothingHidden } from './scope.js';
 import { trustedAdapters } from '../tests/adapters.js';
+import { addConfirmedRed, addUnlocks, fewerTests, plannedTestsKept, readConfirmedRed } from './unlock.js';
 import { floorGuard, markersOf, MAX_RED_ROUNDS, redCheck, redProblems, redRows, rowCounts, tddOf, testFilesOf, testRows } from './tdd.js';
 
 // The build step (unit 21b; design/01 §7, R-M4, R3-C2, R3-M2). Kai, as developer, works from the plan
@@ -99,12 +100,13 @@ export function buildPrompt({ ticket, branch, ownerWork = false }) {
 }
 
 // Unit 23: the red handover, a red round's, and the green resume after it.
-export function redPrompt({ ticket, branch }) {
+export function redPrompt({ ticket, branch, earlier = [] }) {
   return [
     `Your step: build, its red half. The ticket: ${ticket}. You're on its branch, ${branch}.`,
     'The input folder holds plan.md (the plan the human approved: your only source of truth), ticket.md and index.json.',
     'Write the tests the plan\'s test list names (its red and characterization rows; after rows come later), the way this project already writes tests. For each new symbol they call, add a stub that compiles and returns a wrong value, so each red test fails by its check, not by an error. Write no implementation yet.',
     'Run them with mcp__mirai__run_tests: red rows must fail by an assertion, characterization rows must pass. Change nothing else, add no dependency, and never commit.',
+    ...(earlier.length ? [`This branch already has code from an earlier plan of this ticket. MIRAI confirmed these tests red then, so they may pass now; keep their test IDs and don't break the code to make them fail: ${earlier.join(', ')}. A new red row must still fail by an assertion.`] : []),
     'Hand over with your structured output: status red, or blocked with the reason. MIRAI then runs them itself and, when it confirms red, sends you on to green.',
   ].join('\n');
 }
@@ -241,7 +243,7 @@ export function observe({ store, base, rules, ignoredBefore }) {
 // `e2e: true`. On such a ticket the journey changes on purpose, so failures in the E2E level alone
 // don't stop the handover: they're recorded (`e2e_red`) and Ivy's E2E step takes them (it updates the
 // test, or FAILs the app back). Every other level must still be green. See e2eOnlyRed.
-async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, seen = null, stage = null, rows = [], red = null, ticketE2e = false }) {
+async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, seen = null, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, ticket = null }) {
   const declared = declaredChanges(plan);
   // Unit 30c (F25): a CRLF file the agent wrote back as LF gets its CRLF again, before anything is
   // looked at, so the checks, the commit and the MR see only the real change.
@@ -298,7 +300,7 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
   // Unit 51: E2E files are Ivy's (the rule `e2e`): the developer can't change them, so the floor guard,
   // which holds his tests to their floor, leaves them out (her updates may change a journey's test).
   const e2eFiles = e2ePathsOf(config);
-  const guard = (testFiles) => floorGuard({ root: store.checkout, env: store.gitEnv, base: branchBase, red, testFiles: testFiles.filter((f) => !isE2ePath(e2eFiles, f)), declared: testChanges, markers });
+  const guard = (testFiles) => floorGuard({ root: store.checkout, env: store.gitEnv, base: branchBase, red, testFiles: testFiles.filter((f) => !isE2ePath(e2eFiles, f)), declared: testChanges, markers, unlocked: unlock?.paths ?? [] });
   if (stage === 'red') {
     let baseline = null;
     try {
@@ -308,7 +310,8 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
       return { ...base, outcome: 'needs-you', why: `${err.message}: it may have been changed; record it again (mirai baseline --force)` };
     }
     const known = (level) => new Set((knownFailures(baseline, level) ?? []).filter((k) => k.scope === 'test' && typeof k.id === 'string').map((k) => k.id));
-    const check = await redCheck({ rows, run: testRun ?? runTest, cwd, env, store, trust, known, signal, onCheck });
+    const confirmed = new Set(readConfirmedRed(store, ticket).filter((r) => isAncestor(store.checkout, r.commit, 'HEAD', store.gitEnv)).map((r) => r.id));
+    const check = await redCheck({ rows, run: testRun ?? runTest, cwd, env, store, trust, known, signal, onCheck, confirmed });
     const floor = guard(check.files);
     if (floor.length) return { ...base, red_check: check, floor, outcome: 'needs-you', why: floor.map((f) => `${f.path}: ${f.why}`).join('; ') };
     base.safe = true;
@@ -326,6 +329,12 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
   // The floor guard (unit 23) on the test files MIRAI's own run saw: an existing test only grows,
   // a locked red test doesn't change, no new skip or focus marker. A stop is yours, not committed.
   const floor = guard([...testFilesOf(t.runs)]);
+  // Unit 51f: a round that changed a locked test (a finding named it) loses no test by it.
+  const unlockedChanged = unlock ? unlock.paths.filter((p) => change.changes.includes(p)) : [];
+  if (unlockedChanged.length) {
+    floor.push(...fewerTests(unlock, t));
+    floor.push(...await plannedTestsKept({ rows: red?.rows, paths: unlockedChanged, run: testRun ?? runTest, cwd, env, store, trust, signal }));
+  }
   if (floor.length) return { ...base, tests: t, floor, outcome: 'needs-you', why: floor.map((f) => `${f.path}: ${f.why}`).join('; ') };
   // Past every safety check: what's left is the test run's word (unit 22 commits from here on).
   base.safe = true;
@@ -395,7 +404,7 @@ export const buildRecordPath = (store, ticket) => join(store.dir, 'tickets', tic
 // another reason (a usage limit, a fault, Ctrl-C) doesn't lose the way back (21c review).
 export function keepBuild(store, ticket, given) {
   // The one before is kept too, so a discard back to it can start there again (21c re-review).
-  const from = { commit: given.head, branch: given.branch, tests: given.tests ?? null, plan_sha256: given.plan_sha256 ?? null, launch: given.launch ?? null };
+  const from = { commit: given.head, branch: given.branch, tests: given.tests ?? null, plan_sha256: given.plan_sha256 ?? null, launch: given.launch ?? null, ...(given.unlock ? { unlock: given.unlock } : {}) };
   const record = given.outcome === 'checks-failed' && given.head
     ? { ...given, fix_from: from, fix_from_prev: given.fix_from && given.fix_from.commit !== from.commit ? given.fix_from : given.fix_from_prev ?? null }
     : given;
@@ -403,6 +412,14 @@ export function keepBuild(store, ticket, given) {
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(buildRecordPath(store, ticket), `${JSON.stringify(record, null, 2)}\n`);
 }
+
+const readLast = (store, ticket) => {
+  try {
+    return JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+  } catch {
+    return null;
+  }
+};
 
 // What the build's outcome does to the ticket: green moves it to in-review; an auto-run path parks
 // it (scope); anything else leaves it in-progress for you or 21c's fix round.
@@ -507,6 +524,11 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       const reds = redRows(testRows(plan), tddOf(fm, config));
       if (reds.length && typeof nextToken !== 'function') throw fail('a test-first build needs a token for each of its launches', 'no-launch-token', EXIT.BLOCKED);
       const planHash = contentHash(Buffer.from(plan));
+      // Unit 51f: rows confirmed red earlier on this ticket (a re-plan), and, for a build record from
+      // before this unit, the last build's.
+      const earlierRecord = readLast(store, ticket);
+      if (earlierRecord?.red?.commit) addConfirmedRed(store, ticket, { commit: earlierRecord.red.commit, rows: earlierRecord.red.rows });
+      const earlier = readConfirmedRed(store, ticket).filter((r) => isAncestor(store.checkout, r.commit, 'HEAD', store.gitEnv)).map((r) => r.id);
       let base = stepBase;
       let resumeFrom = null;
       let red = null;
@@ -545,7 +567,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         for (let attempt = 0; attempt <= MAX_RED_ROUNDS && !red; attempt++) {
           const k = await kai({
             token: attempt === 0 ? launchToken : nextToken(),
-            prompt: attempt === 0 ? redPrompt({ ticket, branch }) : redRoundPrompt({ ticket, round: attempt }),
+            prompt: attempt === 0 ? redPrompt({ ticket, branch, earlier: reds.map((r) => r.id).filter((id) => earlier.includes(id)) }) : redRoundPrompt({ ticket, round: attempt }),
             schema: RED_HANDOVER_SCHEMA,
             inputs: attempt === 0 ? given.inputs : { ...given.inputs, 'red.json': `${JSON.stringify({ round: attempt, rows: problems }, null, 2)}\n` },
             step: attempt === 0 ? 'build-red' : `build-red-${attempt}`, stage: 'red',
@@ -555,8 +577,10 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
           writeRedCheck(store, runId, ticket, attempt, k.after.red_check);
           resumeFrom = k.r.launchId;
           if (k.after.outcome === 'red-confirmed') {
-            red = { commit: k.after.commit, files: k.after.red_check.files, rows: k.after.red_check.rows, rounds: attempt };
-            base = k.after.commit;
+            // A branch that already holds every test (a re-plan) has nothing new to commit: HEAD is red's.
+          red = { commit: k.after.commit ?? commitOf(store.checkout, 'HEAD', store.gitEnv), files: k.after.red_check.files, rows: k.after.red_check.rows, rounds: attempt };
+            addConfirmedRed(store, ticket, { commit: red.commit, rows: red.rows });
+            base = red.commit;
             break;
           }
           if (k.after.outcome !== 'red-failed') return { ...result, ...k.after };
@@ -590,7 +614,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
 // After a build's or a fix round's launch (units 21b, 21c, 22): the handover, MIRAI's checks, its
 // commit when the safety checks pass, the run log's checks line, the record, and the ticket's state.
 // Returns the result's fields: { outcome, why, handover, commit, protectedPaths, dependencies, tests }.
-export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false }) {
+export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, round = null, now = () => new Date() }) {
   if (r.outcome !== 'ok') {
     record({ outcome: r.outcome, why: r.why });
     return { outcome: r.outcome, why: r.why };
@@ -607,7 +631,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
   }
   let checked;
   try {
-    checked = await checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck, stage, rows, red, ticketE2e });
+    checked = await checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck, stage, rows, red, ticketE2e, unlock, ticket });
     // Past the safety checks, whatever the tests said: MIRAI commits what Kai produced, so the
     // next step starts from a clean tree (unit 22, open point 3). A safety stop never is.
     if (checked.safe) {
@@ -636,7 +660,20 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     throw err;
   }
   if (checked.tests) writeChecks(store, runId, ticket, { fm, t: checked.tests, red });
-  record({ outcome: checked.outcome, why: checked.why ?? null, handover, commit: checked.commit ?? null, checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
+  // Unit 51f: what the round changed of the locked tests it was allowed to: recorded, and, once the
+  // checks are green, locked again from this commit.
+  let relock = {};
+  if (unlock && checked.commit) {
+    const changed = (changedNames(store.checkout, stepBase, checked.commit, store.gitEnv) ?? []).filter((p) => unlock.paths.includes(p));
+    addUnlocks(store, ticket, changed.map((path) => ({ path, round, source: unlock.source, review: unlock.review, from: stepBase, commit: checked.commit, at: now().toISOString(), findings: unlock.findings })));
+    if (changed.length && runId) withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: ticket, event: 'test_unlock', round: round ?? 0, source: unlock.source, files: changed, findings: unlock.findings.map((f) => f.id) }));
+    if (red && checked.outcome === 'handed-over') {
+      const relocked = { ...(red.relocked ?? {}) };
+      for (const path of changed) relocked[path] = [...(relocked[path] ?? []), checked.commit];
+      relock = { red: { ...red, relocked } };
+    }
+  }
+  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, handover, commit: checked.commit ?? null, checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
   return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined };
 }

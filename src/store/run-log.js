@@ -133,6 +133,13 @@ export const RUN_EVENTS = Object.freeze({
       items: { type: 'table', fields: { test: text, kind: { type: 'enum', values: ['red', 'characterization'] }, verdict: { type: 'enum', values: ['ok', 'passes', 'wrong-reason', 'fails', 'unknown'] } }, required: ['test', 'kind', 'verdict'] },
     },
   },
+  // Unit 51f: a fix round changed a test file locked by the red check, because a finding named it.
+  test_unlock: {
+    round: count,
+    source: { type: 'enum', values: ['review', 'qa', 'e2e', 'sent-back'] },
+    files: { type: 'array', items: text },
+    findings: { type: 'array', items: text },
+  },
   // Your authoring session's run id (unit 19c): its start, with the skill, and its end.
   session_started: { skill: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a skill name' } },
   session_ended: { note: { type: 'string', pattern: /^[^\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]{1,500}$/, patternHint: 'one line' } },

@@ -25,7 +25,7 @@ import { findTarget, runTest } from '../tests/run.js';
 import { trustedFile } from '../trust/snapshot.js';
 import { buildRecordPath, preflight } from './build.js';
 import { latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
-import { ticketAcs } from './inputs.js';
+import { behaviourAcs, ticketAcs } from './inputs.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { checkLaunchToken } from './requests.js';
 import { acceptedFindings, reviewsOf } from './review.js';
@@ -393,7 +393,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
     const n = (past.at(-1)?.n ?? 0) + 1;
     // A re-run: QA ran before on earlier code (Decision 4 checks every criterion again; logged).
     const rerun = past.filter((x) => x.record.commit !== head && x.record.launches > 0).length;
-    const acs = list(fm.acs).length ? list(fm.acs) : ticketAcs(given.ticket);
+    const acs = behaviourAcs(list(fm.acs).length ? list(fm.acs) : ticketAcs(given.ticket), ticket);
     if (!acs.length) throw fail(`${ticket} has no acceptance criterion for QA to check`, 'no-acs');
     const ticketType = /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/.test(String(given.ticket.fm.ticket_type ?? '')) ? given.ticket.fm.ticket_type : /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/.test(String(given.ticket.fm.type ?? '')) ? given.ticket.fm.type : 'story';
     const acTexts = acTextsOf(given.ticket.text, acs);

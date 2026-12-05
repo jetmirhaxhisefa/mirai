@@ -130,6 +130,7 @@ export function callArgs(policy, name, args) {
 // The server, without its transport: `handle(message)` for each parsed message; `send(msg)`
 // writes one. `deps.runTest` and `deps.repoState` are for tests.
 export function createServer({ policy, send, deps = {} }) {
+  const closing = new AbortController(); // ends a mirai_status wait when the server closes
   const state = deps.repoState ?? ((top) => repoState(top).hash);
   const env = Object.freeze({ HOME: policy.home });
   let stopped = null;
@@ -192,7 +193,7 @@ export function createServer({ policy, send, deps = {} }) {
         throw err;
       }
       const ctx = {
-        policy, env, trust, deps, clean, sameRepo, stop, signal: controller?.signal ?? null,
+        policy, env, trust, deps, clean, sameRepo, stop, signal: controller?.signal ?? null, closing: closing.signal,
         note: (n) => (note = n),
         token: () => readToken(env),
       };
@@ -234,6 +235,7 @@ export function createServer({ policy, send, deps = {} }) {
 
   // Ends the run under way (stdin closed, a signal): its Docker call is killed, cleanup runs.
   function close() {
+    closing.abort();
     current?.controller.abort();
     return current;
   }

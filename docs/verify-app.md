@@ -92,6 +92,24 @@ mirai approve --file .mirai/context/feature-map.md
 
 Commit the map, the config and the skill, then run `mirai setup done verify-app`.
 
+## A login that works (unit 51f)
+
+QA can only check screens behind a login if it can log in. Setup checks that, not that a seeder
+exists:
+
+- **The password variable.** The `qa-explore` service needs a variable with the test password: the
+  value itself, `${DEMO_USER_PASSWORD}` (from the test env file), or a variable of the same name.
+  `mirai setup verify-app` and `mirai doctor` (item **QA login**) say exactly what to add, and
+  where. MIRAI doesn't edit your compose file.
+- **A real login.** `mirai setup done verify-app` starts the app in a fresh test copy, the way QA's
+  runs do, opens the login screen in a browser and logs in as the test user. No model. The stage
+  doesn't finish until it works; the refusal says what to fix. The usual cause of a refused login:
+  the app's start in tests doesn't migrate and seed its database (MIRAI doesn't do it for you).
+
+The check handles a form with a password field (the name first, then the password, also works).
+For an app that logs in another way, say how with `--login stub --note "<how>"`: nothing is tried
+then.
+
 ## The feature map
 
 `.mirai/context/feature-map.md` (template `feature-map@v2`) is approved now, like the other context

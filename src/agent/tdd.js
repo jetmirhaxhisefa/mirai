@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { symbolsIn, tableIn } from '../lint/checks.js';
 import { scanMarkdown } from '../lint/markdown.js';
-import { changedLines, lsTree } from '../store/git.js';
+import { changedLines, isAncestor, lsTree } from '../store/git.js';
 
 // Test-first, proven (unit 23; Q7, Q8, R2-M7; Jet's decisions 2026-11-15):
 // 1. a red handover: Kai writes the plan's tests and a stub for each new symbol, MIRAI commits it
@@ -85,7 +85,9 @@ export const rowWhy = (v) => (typeof WHY[v.verdict] === 'function' ? WHY[v.verdi
 // The red check: each row's Test ID run at its level, through `run` (runTest's options). Returns
 // { verdict: 'ok' | 'fail' | 'unknown', rows: [{ id, level, kind, verdict, message, run_id }], files }
 // where `files` are the test files its runs saw (what the lock keeps).
-export async function redCheck({ rows, run, cwd, env, store, trust, known = () => new Set(), signal = null, onCheck = null }) {
+// `confirmed` (unit 51f, F63): the rows confirmed red earlier on this ticket; on a branch that
+// already has the code, such a row that passes now is as it should be.
+export async function redCheck({ rows, run, cwd, env, store, trust, known = () => new Set(), signal = null, onCheck = null, confirmed = new Set() }) {
   const out = [];
   const files = new Set();
   for (const row of rows) {
@@ -100,12 +102,14 @@ export async function redCheck({ rows, run, cwd, env, store, trust, known = () =
     } catch (err) {
       result = err.result ?? { outcome: 'env-fault', message: String(err.message).slice(0, 300) };
     }
-    const v = rowVerdict(row, result, known(row.level));
+    let v = rowVerdict(row, result, known(row.level));
+    const earlier = row.kind === 'red' && v.verdict === 'passes' && confirmed.has(row.id) && (result?.tests?.passed ?? 0) > 0;
+    if (earlier) v = { verdict: 'ok', message: 'passes now; MIRAI confirmed it red earlier on this ticket' };
     for (const f of result?.case_files ?? []) files.add(f);
     if (row.path) files.add(row.path);
     out.push({ id: row.id, level: row.level, kind: row.kind, verdict: v.verdict, message: v.message ?? null, ...(v.kind ? { failure_kind: v.kind } : {}), run_id: result?.id ?? null });
     try {
-      onCheck?.({ kind: 'check', name: `red: ${row.id}`.slice(0, 120), state: v.verdict === 'ok' ? (row.kind === 'red' ? 'red, as it should be' : 'passes, as it should') : v.verdict });
+      onCheck?.({ kind: 'check', name: `red: ${row.id}`.slice(0, 120), state: v.verdict === 'ok' ? (earlier ? 'passes, confirmed red earlier' : row.kind === 'red' ? 'red, as it should be' : 'passes, as it should') : v.verdict });
     } catch {
       // a display only
     }
@@ -131,9 +135,11 @@ const exists = (root, ref, path, env) => (lsTree(root, ref, path, env) ?? []).so
 // - `red`: { commit, files } once the red check passed: those files only grow from then on, declared
 //   or not (and from a fix round, the same);
 // - `testFiles`: the files MIRAI's runs saw cases in, now;
-// - `markers`: regexes for a skip or focus marker; a new line matching one in any test file stops.
+// - `markers`: regexes for a skip or focus marker; a new line matching one in any test file stops;
+// - `unlocked` (unit 51f): red files a blocking finding of this round names, free of the red lock;
+//   `red.relocked[path]`: the commits after such a change, from which the file is locked again.
 // Returns [{ path, why }].
-export function floorGuard({ root, env, base, red = null, testFiles, declared = [], markers = [] }) {
+export function floorGuard({ root, env, base, red = null, testFiles, declared = [], markers = [], unlocked = [] }) {
   const stops = [];
   const seen = new Set();
   const diff = (from) => {
@@ -165,9 +171,14 @@ export function floorGuard({ root, env, base, red = null, testFiles, declared = 
     }
   }
   if (red?.commit) {
-    for (const f of diff(red.commit) ?? []) {
-      if (seen.has(f.path) || !(red.files ?? []).includes(f.path)) continue;
-      if ((f.removed?.length ?? 0) > 0) stops.push({ path: f.path, why: `a test from the red commit changed (${f.removed.length} line(s)); the tests are locked once red is confirmed (a new plan unlocks them)` });
+    const cache = new Map();
+    for (const path of red.files ?? []) {
+      if (seen.has(path) || unlocked.includes(path)) continue;
+      // The newest relock this branch still has (a discard takes one away), else the red commit.
+      const from = [...(red.relocked?.[path] ?? [])].reverse().find((c) => isAncestor(root, c, 'HEAD', env)) ?? red.commit;
+      if (!cache.has(from)) cache.set(from, diff(from) ?? []);
+      const f = cache.get(from).find((x) => x.path === path);
+      if (f && (f.removed?.length ?? 0) > 0) stops.push({ path, why: `a test from the red commit changed (${f.removed.length} line(s)); the tests are locked once red is confirmed (only a blocking finding that names the file, or a new plan, unlocks it)` });
     }
   }
   return stops;

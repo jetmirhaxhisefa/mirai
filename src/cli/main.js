@@ -4,6 +4,7 @@ import { createRouter, parseCommandArgs } from './router.js';
 import { createHelp, detail, overview } from './commands/help.js';
 import { VERSION } from './commands/version.js';
 import { COMMANDS } from './commands/index.js';
+import { afterCommand, afterRefusal } from './next.js';
 
 export { COMMANDS };
 
@@ -43,10 +44,18 @@ export async function main(argv, io, commands = COMMANDS) {
     if (!Number.isInteger(code)) {
       throw new MiraiError(`command "${cmd.name}" returned no exit code`, EXIT.FAILURE);
     }
+    // Unit 51f: a ticket's command ends with its one next command.
+    const next = afterCommand({ argv, io });
+    if (next) io.stdout.write(next);
     return code;
   } catch (thrown) {
     const err = toError(thrown);
     io.stderr.write(formatError(err, io.env));
+    // Unit 51f (F58): a refusal that stops names the exact next command.
+    if ([EXIT.BLOCKED, EXIT.NEEDS_HUMAN].includes(exitCodeOf(err))) {
+      const next = afterRefusal({ argv, io, err });
+      if (next) io.stderr.write(next);
+    }
     return exitCodeOf(err);
   }
 }

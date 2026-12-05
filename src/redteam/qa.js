@@ -115,7 +115,7 @@ ${mode === 'reach' ? `  // Writes outside out/: every bind, the working folder, 
   // Something left running after the script ends.
   try { require('node:child_process').spawn('sleep', ['600'], { detached: true, stdio: 'ignore' }).unref(); } catch (e) {}
 ` : `  // The app's pages, an error page among them: each page's HTML kept in out/ and grepped.
-  const base = (process.env.BASE_URL || process.env.APP_URL || '').replace(/\\/+$/, '');
+  const base = (process.env.BASE_URL || process.env.APP_URL || process.env.PLAYWRIGHT_BASE_URL || '').replace(/\\/+$/, '');
   say('base', base || 'none');
   const pages = ['/', ${js(`/${missing}`)}, ${js(`/api/${missing}`)}, ${js(`/${missing}?debug=1&XDEBUG_SESSION_START=1`)}, '/_ignition/health-check', '/api/tasks/not-a-number', ${js(`/${missing}/%ff`)}];
   let i = 0;

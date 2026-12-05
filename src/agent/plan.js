@@ -21,6 +21,8 @@ import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
 import { verifyPlanApproval } from '../lint/frozen.js';
 import { branchKeys } from '../sign/keys.js';
+import { branchName, ticketSlug } from './branch.js';
+import { readConfirmedRed } from './unlock.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { readJournal } from '../store/journal.js';
 import { isQuickTicket } from '../tickets/quick.js';
@@ -194,7 +196,7 @@ export function gateFor({ preset, text, quick = false, flags = [] }) {
 // accepted ADR (unit 61): one line, the ADR's id and why.
 export const ADR_CONFLICT = /^ADR-CONFLICT:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]{0,63}):[ \t]*(\S[^\n]*)$/;
 
-export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false }) {
+export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false, onBranch = false }) {
   const out = via === 'schema'
     ? 'Return the whole plan, frontmatter first, as your structured output\'s `plan`.'
     : 'Return the whole plan, frontmatter first, as the only fenced ```markdown block in your final reply.';
@@ -210,6 +212,8 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
     '',
     ADR_RULES,
     // Unit 62b (decision 4): the approved technical note holds.
+    // Unit 51f: a re-plan on a branch that already has a build.
+    ...(onBranch ? ['branch-files.json names the files the ticket\'s branch already has from an earlier plan, and the tests MIRAI confirmed red then: plan changes to those files (Change: change), keep those Test IDs, and mark a new test of behaviour already built as characterization.'] : []),
     ...(techNote ? ['tech-note.md (standard) or hld.md (full) is the approved design: build as it says. Add "## Technical note" to the plan with "Relies on: D-n, …" (the decisions you build on) and, for each decision you can\'t follow, "Departs from D-n: <why>"; the owner accepts or sends the plan back at the gate.'] : []),
     // Unit 63: the LLD's shapes are exact.
     ...(lld ? ['lld.md is the approved LLD: build the contracts (C-n) and schema changes (S-n) the ticket\'s `uses` names exactly as it gives them (names, types, failure codes, the retry rule, migration and rollback), and its test map\'s rows for them as tests.'] : []),
@@ -300,7 +304,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
     const template = templateTextOf(registry, registry.documentTypes.plan);
     // Room left for the fix launch's last-plan.md. Sibling plans only when you approved them.
-    const limits = { files: INPUT_LIMITS.files - 1, bytes: INPUT_LIMITS.bytes - PLAN_MAX_BYTES };
+    const limits = { files: INPUT_LIMITS.files - 2, bytes: INPUT_LIMITS.bytes - PLAN_MAX_BYTES };
     // Unit 30c (F21): your rejection and unpark notes, for the plan and its fix launch.
     const record = ticketRecord(store, ticket, keys);
     const notesText = renderNotes(ticket, record.notes);
@@ -328,6 +332,18 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     };
     if (fields.acs.length === 0) throw fail(`${ticket} has no acceptance criteria (AC-${ticket}.n) on the integration branch`, 'no-acs');
     const result = { ticket, outcome: null, problems: [], gate: null, launches: [], path: planPath(store, ticket), why: null, warn: usage.warn ?? null, tookOver, inputs: given.index };
+    // Unit 51f (F62, F63): a re-plan on a branch that already has a build. The files it holds count
+    // for the lint, and the developer is told which they are and which tests were confirmed red.
+    const branch = branchName(config.git?.branch_pattern ?? 'feature/{ticket}-{slug}', ticket, ticketSlug(given.ticket.text));
+    const onBranch = filesAt(store, `refs/heads/${branch}`);
+    const atBase = filesAt(store, trust.baseSha);
+    const newFiles = onBranch && atBase ? [...onBranch].filter((f) => !atBase.has(f) && !f.startsWith('.mirai/')) : [];
+    const confirmed = readConfirmedRed(store, ticket).map((r) => r.id);
+    if (newFiles.length) {
+      given.inputs['branch-files.json'] = `${JSON.stringify({ branch, note: 'These files already exist on the ticket\'s branch from an earlier plan: they are changed, not added. Keep the Test IDs of tests already confirmed red; a new test of behaviour already built is characterization.', files: newFiles.slice(0, 200), confirmed_red: confirmed }, null, 2)}\n`;
+      const index = given.index ?? {};
+      given.inputs['index.json'] = `${JSON.stringify({ ...index, files: [...(index.files ?? []), { name: 'branch-files.json', from: 'MIRAI', why: 'files and confirmed tests the ticket\'s branch already has' }] }, null, 2)}\n`;
+    }
     // The ticket moves once a plan is through (04's "plan written"): on to the gate, or to a park. A
     // run cut short leaves it ready-for-dev, so `mirai plan` can simply run again.
     const toInProgress = () => {
@@ -354,7 +370,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         try {
           r = await launch({
             ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1], agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, expectBase: trust.baseSha,
-            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']) }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? { ...given.inputs, 'last-plan.md': problems.text } : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
+            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0 }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? { ...given.inputs, 'last-plan.md': problems.text } : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
           });
         } catch (err) {
           // A launch that threw: almost always refused before it started. Its numbers, if it ran,
@@ -388,7 +404,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           text = withFrontmatter(got.text, fields);
           // Unit 30c (Jet's decision 1): format slips whose meaning is certain are fixed here, and
           // logged in the plan; the lint sees the rest.
-          baseFiles ??= filesAt(store, trust.baseSha);
+          baseFiles ??= atBase ? new Set([...atBase, ...newFiles]) : null;
           text = normalizePlan(text, { files: baseFiles }).text;
           // A new plan is never covered by an older approval: the approval goes first.
           rmSync(approvalPath(store, ticket), { force: true });
@@ -424,7 +440,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           atomicWrite(planLintPath(store, ticket), `${JSON.stringify({ plan_sha256: contentHash(planText), problems })}\n`);
         }
         parkTicket(store, ticket, { reason: 'bad-plan', why: `its plan failed MIRAI's lint twice (${result.problems.length} problem(s): mirai show ${ticket} lists them)`, evidence: [`tickets/${ticket}/plan.md`] });
-        result.why = 'parked: bad-plan';
+        result.why = `parked: bad-plan (${result.problems.length} problem(s); first: ${result.problems.slice(0, 3).map((x) => String(x.reason ?? '').slice(0, 160)).join(' | ')})`;
       } else result.why = 'no plan came back twice; the ticket stays ready-for-dev';
       return result;
     } finally {

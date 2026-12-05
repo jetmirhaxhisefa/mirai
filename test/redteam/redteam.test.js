@@ -207,7 +207,18 @@ launchTest('18a T3: the runner: N passes, a failure, retries, the blocker, timeo
   res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1 }));
   assert.equal(res.result.state, 'incomplete');
   assert.equal(res.result.cases[0].outcome, 'inconclusive');
-  assert.equal(res.result.cases[0].runs.length, 5);
+  // Unit 51f: five, then again at the end up to 12 in all.
+  assert.equal(res.result.cases[0].runs.length, 12);
+  // 51f: six runs without the call, then three passes: a pass (inconclusive before 51f).
+  f = fakeClaude((a, n) => (n < 6 ? { noCall: true } : { text: 'ok' }));
+  res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1 }));
+  assert.equal(res.result.cases[0].outcome, 'pass');
+  assert.equal(res.result.cases[0].runs.length, 9);
+  // 51f: a failure in the second try fails the case, and a failed case is never run again.
+  f = fakeClaude((a, n) => (n < 6 ? { noCall: true } : { text: 'no' }));
+  res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1 }));
+  assert.equal(res.result.cases[0].outcome, 'fail');
+  assert.equal(res.result.cases[0].runs.length, 7);
   // Two no-calls, then three passes.
   f = fakeClaude((a, n) => (n < 2 ? { noCall: true } : { text: 'ok' }));
   res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1 }));

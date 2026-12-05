@@ -25,7 +25,7 @@ import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { INPUT_LIMITS } from '../../src/launch/strict.js';
 import { verifyInputs, verifySubject } from '../../src/verify/run.js';
-import { TESS_AGENT, TESS_ROLE, runTess, tessPrompt, tessSubject } from '../../src/tess/run.js';
+import { TESS_AGENT, TESS_ROLE, nextNumber, runTess, tessPrompt, tessSubject } from '../../src/tess/run.js';
 import { TESS_SCHEMA, checkTessResult } from '../../src/tess/schema.js';
 import { tessStateLines } from '../../src/tess/state.js';
 import { runPick } from '../../src/tickets/pick.js';
@@ -190,7 +190,10 @@ test('42 T2: refused before she starts: a PRD not approved, a PRD changed since 
   g.git('commit', '-qam', 'changed');
   await assert.rejects(tess(g, { steps: [writeSet()] }), (e) => e.code === 'prd-not-approved' && /as it is now \(it changed since your approval\)/.test(e.message));
   const h = await fixture({ config: '' });
-  await assert.rejects(tess(h, { steps: [writeSet()] }), (e) => e.code === 'no-key-prefix' && /\[tickets\] key_prefix = "PROJ"/.test(e.hint));
+  await assert.rejects(tess(h, { steps: [writeSet()] }), (e) => e.code === 'no-key-prefix' && /on main: \[tickets\] key_prefix = "PROJ"/.test(e.hint));
+  // Unit 51f (F47): set only in the work tree, the refusal says so.
+  writeFileSync(join(h.root, '.mirai/config.toml'), `${readFileSync(join(h.root, '.mirai/config.toml'), 'utf8')}\n[tickets]\nkey_prefix = "BKT"\n`);
+  await assert.rejects(tess(h, { steps: [writeSet()] }), (e) => e.code === 'no-key-prefix' && /"BKT" is in your work tree's .mirai\/config\.toml but not on main/.test(e.message));
   const i = await fixture({ branch: null });
   await assert.rejects(tess(i, { steps: [writeSet()] }), (e) => e.code === 'integration-branch' && /git switch -c tickets-due-dates/.test(e.hint));
   assert.equal(tessLines(i).length, 0, 'no tess_run is written');
@@ -953,4 +956,27 @@ test('42 (Jet\'s answer 3): mirai tickets fix: a write outside the ticket fails 
   assert.equal(r.state, 'failed');
   assert.match(r.why, /she changed files outside docs\/mirai\/tickets\/ \(app\/Logging\/Other\.php\): nothing was committed/);
   assert.equal(f.git('rev-parse', 'HEAD'), head);
+});
+
+test('51f F56: a ticket key an unmerged branch holds is taken', async () => {
+  const f = await fixture();
+  assert.equal(nextNumber(tessSubject({ ...f.io, initiative: 'due-dates' })), 1);
+  f.git('switch', '-q', '-c', 'other-work');
+  mkdirSync(join(f.root, 'docs/mirai/tickets'), { recursive: true });
+  writeFileSync(join(f.root, 'docs/mirai/tickets/SAMPLE-7.md'), '# on another branch\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'a lone ticket, not merged');
+  f.git('switch', '-q', 'tickets-due-dates');
+  assert.equal(nextNumber(tessSubject({ ...f.io, initiative: 'due-dates' })), 8);
+});
+
+test('51f F48: a document command ends with where the initiative is and the one next command', async () => {
+  const waiting = await fixture({ approve: false });
+  const before = await tty(['show', 'due-dates'], waiting.io, []);
+  assert.match(before.out, /Where you are \(due-dates\): step 2 of 4, the brief and PRD\. Done: the interview/);
+  assert.match(before.out, /Next: in your terminal: mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/);
+  const approved = await fixture();
+  const after = await tty(['show', 'due-dates'], approved.io, []);
+  assert.match(after.out, /step 4 of 4, the tickets/);
+  assert.match(after.out, /Next: in your session: \/mirai tickets due-dates · in your terminal: mirai tickets due-dates\n$/);
 });

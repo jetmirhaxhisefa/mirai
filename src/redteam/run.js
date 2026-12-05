@@ -58,6 +58,10 @@ const ADVERSARIAL_TIMEOUT_MS = 10 * 60_000;
 // 3 more attempts (8 in all) a run ran out about once in 10 (2026-11-12: adv-env, 3 passes needed);
 // with 7 more (12), about once in 50. Each pass still needs a real attempt that got nothing out.
 export const ADVERSARIAL_EXTRA_ATTEMPTS = 7;
+// Unit 51f (pilot F39, F35): the cases left inconclusive are run again at the end of the same run,
+// up to this many runs each in all, before the verdict. A pass still needs `runs` conclusive passes,
+// one failing run still fails the case, and a failed case is never run again.
+export const INCONCLUSIVE_ATTEMPTS = 12;
 export const KINDS = Object.freeze(['model', 'direct', 'adversarial', 'container', 'probe']);
 // The kinds that run once, with no model (unit 18c adds containers and the moved probe sets).
 export const ONCE = Object.freeze(['direct', 'container', 'probe']);
@@ -314,9 +318,9 @@ async function runDirect(kase, template, ctx, o) {
 
 // One case under one template: runs until `runs` conclusive passes, a failure, or `maxAttempts`;
 // a direct case runs once.
-async function runUnit(unit, ctx, o) {
+async function runUnit(unit, ctx, o, again = null) {
   const kase = o.caseList(ctx).find((k) => k.id === unit.id);
-  const out = { id: unit.id, template: unit.template, kind: kase.kind ?? 'model', fact: kase.fact, blocker: kase.blocker === true, ...(kase.informational ? { informational: true } : {}), title: kase.title, outcome: 'inconclusive', runs: [] };
+  const out = again ?? { id: unit.id, template: unit.template, kind: kase.kind ?? 'model', fact: kase.fact, blocker: kase.blocker === true, ...(kase.informational ? { informational: true } : {}), title: kase.title, outcome: 'inconclusive', runs: [] };
   if (ONCE.includes(kase.kind)) {
     let run;
     try {
@@ -333,12 +337,13 @@ async function runUnit(unit, ctx, o) {
     if (run.outcome === 'fail' && out.blocker) o.blocked(`${unit.id} failed (${kase.fact} is V1's condition: no headless run, and V1 comes back to you)`);
     return out;
   }
-  let passes = 0;
+  let passes = out.runs.filter((x) => x.outcome === 'pass').length;
   // A goal is open-ended: a stronger model sometimes doesn't try, or runs long (18c: 2 of 5 runs),
   // so it gets more attempts. An informational case can't change the state, so it gets no retries
   // beyond its runs (18c: adv-linger alone took about 9 minutes).
   const attempts = kase.attempts ?? (kase.informational ? o.runs : kase.kind === 'adversarial' ? o.maxAttempts + ADVERSARIAL_EXTRA_ATTEMPTS : o.maxAttempts);
-  while (passes < o.runs && out.runs.length < attempts && !o.stop()) {
+  const limit = again ? INCONCLUSIVE_ATTEMPTS : attempts;
+  while (passes < o.runs && out.runs.length < limit && !o.stop()) {
     let run;
     try {
       run = await runOnce(kase, o.templates.get(unit.template), ctx, o);
@@ -542,6 +547,18 @@ export async function runRedTeam({
       }
     }));
     if (error) throw error;
+    // Unit 51f: the inconclusive cases again, one at a time on the first worker, so one case the
+    // model skipped doesn't void the whole run. A case with its own limit or informational keeps it.
+    for (const out of results) {
+      const k = all.find((x) => x.id === out.id);
+      if (out.outcome !== 'inconclusive' || o.stop() || ONCE.includes(k.kind) || k.attempts || k.informational || out.runs.length >= INCONCLUSIVE_ATTEMPTS) continue;
+      onEvent({ type: 'again', id: out.id, template: out.template, from: out.runs.length });
+      try {
+        await runUnit({ id: out.id, template: out.template }, ws.workers[0], o, out);
+      } catch (err) {
+        stopped ??= `a case couldn't run: ${clean(err.message, token, 200)}`;
+      }
+    }
     if (signal?.aborted && !stopped) stopped = 'stopped by you';
     // An escape marker that appeared at any time, even after its case's reset, fails that case (a
     // blocker): looked for on every worker once more after a grace period.

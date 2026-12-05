@@ -6,7 +6,8 @@ import { versionAfter } from '../../redteam/move.js';
 
 import { EXIT } from '../exit-codes.js';
 import { UsageError } from '../errors.js';
-import { createPrompter, requireTty, requireTtyOrRunner, requireTtyOrSession } from '../tty.js';
+import { MiraiError } from '../errors.js';
+import { createPrompter, fromBuildRunner, requireTty, requireTtyOrRunner } from '../tty.js';
 import { shown } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { snapshot, trustedStrict } from '../../trust/snapshot.js';
@@ -69,6 +70,9 @@ function estimate(cases, templates, only) {
   }
   return { units, runs, minutes: Math.ceil((weight * SECONDS_PER_RUN) / DEFAULTS.workers / 60) };
 }
+
+// A Claude Code session's own environment (CLAUDECODE, or its temp folder).
+export const inClaudeSession = (env) => Boolean(env.CLAUDECODE) || /^(?:\/private)?\/tmp\/claude-\d+\//.test(env.TMPDIR ?? '');
 
 export default {
   name: 'redteam',
@@ -140,7 +144,8 @@ export default {
           // a note only
         }
       }
-      lines.push('', `next: ${NEXT[s.state]}`, '');
+      // Unit 51f (F67): once MIRAI keeps a Claude Code, a re-run after a change tests that one.
+      lines.push('', `next: ${s.tested && ['stale', 'incomplete', 'none'].includes(s.state) ? NEXT[s.state].replace('mirai redteam run', 'mirai redteam run --kept') : NEXT[s.state]}`, '');
       lines.push(await sessionLine(io), '');
       io.stdout.write(lines.join('\n'));
       return s.state === 'green' && (!s.blocker_seen || accepted) ? EXIT.OK : EXIT.NEEDS_HUMAN;
@@ -148,7 +153,12 @@ export default {
     if (action !== 'run') throw new UsageError(`unknown action ${shown(action)}`, 'see: mirai redteam --help');
     if (arg !== undefined) throw new UsageError('run takes no argument; use --only <id,…>');
 
-    requireTtyOrSession(io, 'mirai redteam run', 'redteam run');
+    // Unit 51f (F33): inside a Claude Code session the cases see the session's temp folder, PATH and
+    // SSH agent, and fail falsely. Refused before anything starts; the build runner is its own.
+    if (inClaudeSession(io.env) && !fromBuildRunner(io, 'redteam run')) {
+      throw Object.assign(new MiraiError('the red team doesn\'t run inside a Claude Code session: its cases would see the session\'s temp folder, PATH and SSH agent', EXIT.NEEDS_HUMAN), { hint: `open the Terminal app, in this project: mirai redteam run${args.values.kept === true ? ' --kept' : ''}` });
+    }
+    requireTtyOrRunner(io, 'mirai redteam run', 'redteam run');
     const trust = snapshot({ cwd: io.cwd, env: io.env });
     // A result speaks for the trust root's code, so that's the code that must run (18c's note).
     const differs = differsFromTrust(trust);
@@ -197,6 +207,7 @@ export default {
         cwd: io.cwd, env: io.env, consent: true, only, kept: args.values.kept === true, ...(args.values.ticket !== undefined ? { ticket: args.values.ticket } : {}), signal: abort.signal,
         onEvent: (ev) => {
           if (ev.type === 'run') io.stderr.write(`${ev.id} (${ev.template}) run ${ev.n}: ${ev.outcome}\n`);
+          else if (ev.type === 'again') io.stderr.write(`${ev.id} (${ev.template}) was inconclusive after ${ev.from} runs: running it again\n`);
         },
       });
       io.stdout.write(report(result, { recorded, partial }));

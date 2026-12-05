@@ -6,6 +6,12 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 import { buildRecordPath, runBuild } from '../../src/agent/build.js';
+import { runFix } from '../../src/agent/fix.js';
+import { runReview } from '../../src/agent/review.js';
+import { readConfirmedRed, readUnlocks, unlockFor } from '../../src/agent/unlock.js';
+import { packetData, packetText } from '../../src/review/packet.js';
+import { renderMrDescription } from '../../src/reports/render.js';
+import { describeTicket } from '../../src/ship/describe.js';
 import { gateFor, planPath, runPlan } from '../../src/agent/plan.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { floorGuard, rowVerdict, testRows, redRows, tddOf, markersOf } from '../../src/agent/tdd.js';
@@ -77,11 +83,12 @@ if [ -n "$prev" ] && [ -f "$CLAUDE_CONFIG_DIR/projects/p/$prev.jsonl" ]; then si
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/p" && echo "{\\"launch\\":$n}" >> "$CLAUDE_CONFIG_DIR/projects/p/$sid.jsonl"
 inputs=$(sed -n '/^--add-dir$/{n;p;}' ${dir}/args$n)
 [ -f "$inputs/red.json" ] && cp "$inputs/red.json" ${dir}/red$n.json
+[ -f "$inputs/test-unlocks.json" ] && cp "$inputs/test-unlocks.json" ${dir}/unlocks$n.json
 . ${dir}/b$n.sh
 echo '{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"'$sid'"}'; cat ${dir}/r$n.json
 `, { mode: 0o755 });
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null);
-  return { path, args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), red: (n) => JSON.parse(read(`red${n}.json`) ?? 'null'), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
+  return { path, unlocks: (n) => JSON.parse(read(`unlocks${n}.json`) ?? 'null'), args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), red: (n) => JSON.parse(read(`red${n}.json`) ?? 'null'), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
 }
 const watch = (claude) => ({ claude: claude.path, status: green, check: () => [] });
 
@@ -205,6 +212,10 @@ test('23: the floor guard: an existing test only grows unless declared; a skip m
   const red = { commit: git('rev-parse', 'HEAD'), files: ['tests/B.php'] };
   writeFileSync(join(root, 'tests/B.php'), '<?php\nfunction t() { assert(true); }\n');
   assert.ok(guard({ red, declared: ['tests/B.php'] }).some((s) => s.path === 'tests/B.php' && /locked/.test(s.why)));
+  // Unit 51f: unlocked, it may change, and a skip marker still stops it.
+  assert.deepEqual(guard({ red, unlocked: ['tests/B.php'] }), []);
+  writeFileSync(join(root, 'tests/B.php'), '<?php\nfunction t() { $this->markTestSkipped("later"); }\n');
+  assert.ok(guard({ red, unlocked: ['tests/B.php'] }).some((s) => /skips or focuses/.test(s.why)));
 });
 
 launchTest('23: the red handover: tests and stubs committed as red, MIRAI\'s red check confirms each row, the same session goes green; the evidence is in the record, the run log and the proof', async () => {
@@ -300,4 +311,117 @@ launchTest('23: an existing test weakened in the build stops it; declared, it pa
   const r2 = await build(g, claudeSessions([DONE], [`${writeCode} && ${weaken}`]), runner());
   assert.equal(r2.outcome, 'handed-over', r2.why);
   assert.ok(planPath);
+});
+
+// ---- Unit 51f (pilot findings F61, F63): the ways out of the red lock ----
+
+const TEST_FILE = 'tests/Feature/TeamRenameTest.php';
+const weakFinding = (file) => ({ verdict: 'changes', findings: [{ id: 'F1', severity: 'blocking', category: 'correctness', file, line: file === TEST_FILE ? 3 : 2, symbol: 'test_members_stay', basis: { kind: 'ac', ref: 'AC-PMT-31.1' }, claim: 'The test can pass with the feature broken.' }] });
+const FIXED = { status: 'done', summary: 'Strengthened the test.', replies: [{ id: 'F1', outcome: 'fixed' }] };
+const strengthen = `sed -i.bak 's/assertSame(2, 0)/assertSame(2, count_members())/' ${TEST_FILE} && rm ${TEST_FILE}.bak`;
+
+async function reviewed(file, { fixBefore = strengthen, more = [], moreBefore = [] } = {}) {
+  const f = await ready();
+  const claude = claudeSessions([RED, DONE, weakFinding(file), FIXED, ...more], [writeRedTests, writeCode, ':', fixBefore, ...moreBefore]);
+  assert.equal((await build(f, claude, runner())).outcome, 'handed-over');
+  const rex = () => runReview({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions: watch(claude) });
+  const rv = await rex();
+  assert.equal(rv.outcome, 'changes', rv.why);
+  const fix = (testRun) => runFix({ cwd: f.root, env: f.env, ticket: 'PMT-31', nextToken: mintLaunchToken, launchOptions: watch(claude), testRun });
+  return { ...f, claude, rex, fix };
+}
+
+launchTest('51f F63: a fix round answering a blocking finding about a locked test may change it: handed over, recorded, Rex is told, the MR and review-mr show it, and it locks again', async () => {
+  const f = await reviewed(TEST_FILE, { more: [{ verdict: 'pass', findings: [] }] });
+  const r = await f.fix(runner());
+  assert.equal(r.outcome, 'handed-over', r.rounds.at(-1)?.why ?? r.why);
+  assert.match(f.claude.args(3).join('\n'), /with one exception for this round: a finding names tests\/Feature\/TeamRenameTest\.php/);
+  const [u] = readUnlocks(f.store, 'PMT-31');
+  assert.deepEqual([u.path, u.source, u.findings[0].id], [TEST_FILE, 'review', 'F1']);
+  const record = JSON.parse(readFileSync(buildRecordPath(f.store, 'PMT-31'), 'utf8'));
+  assert.deepEqual(record.red.relocked[TEST_FILE], [commitOf(f.root, 'HEAD', f.store.gitEnv)]);
+  assert.equal(record.unlock, null);
+  assert.ok(runIds(f.store).flatMap((id) => readRunLog(f.store, id).lines).some((l) => l.event === 'test_unlock' && l.files.includes(TEST_FILE)));
+  assert.equal((await f.rex()).outcome, 'pass');
+  assert.equal(f.claude.unlocks(4).test_unlocks[0].path, TEST_FILE);
+  assert.match(packetText(packetData({ cwd: f.root, env: f.env, ticket: 'PMT-31', withHost: false })), /CHANGED A LOCKED TEST: tests\/Feature\/TeamRenameTest\.php/);
+  const { data } = describeTicket({ store: f.store, ticket: 'PMT-31', head: commitOf(f.root, 'HEAD', f.store.gitEnv), ticketPath: 'docs/mirai/tickets/PMT-31.md' });
+  assert.match(renderMrDescription(data, { root: f.root, home: f.env.HOME }), /tests that were locked[\s\S]*TeamRenameTest\.php/);
+});
+
+launchTest('51f F63: no finding names the file, and the locked test stays locked', async () => {
+  const f = await reviewed('app/Team.php');
+  const r = await f.fix(runner());
+  assert.equal(r.outcome, 'needs-you');
+  assert.match(r.why, /tests are locked/);
+  assert.deepEqual(readUnlocks(f.store, 'PMT-31'), []);
+});
+
+launchTest('51f F63: an unlocked round still can\'t run fewer tests or lose a planned test', async () => {
+  const fewer = await reviewed(TEST_FILE);
+  const base = runner();
+  const less = async (o) => {
+    const out = await base(o);
+    return o.path || o.test ? out : { ...out, tests: { ...out.tests, total: 2, passed: 2 } };
+  };
+  const r = await fewer.fix(less);
+  assert.equal(r.outcome, 'needs-you', r.why);
+  assert.match(r.why, /fewer tests ran|can't be|than before/);
+  const lost = await reviewed(TEST_FILE);
+  const g = await lost.fix(runner({ red: (id) => (id.endsWith('test_two_renames') ? 'not-found' : 'assertion') }));
+  assert.equal(g.outcome, 'needs-you');
+  assert.match(g.why, /test_two_renames no longer runs/);
+});
+
+test('51f F63: a finding names a file by its file field or its full path, nothing looser', () => {
+  const red = ['tests/a.test.js'];
+  const of = (finding) => unlockFor({ findings: [{ id: 'F1', ...finding }], redFiles: red, source: 'qa' })?.paths ?? [];
+  assert.deepEqual(of({ file: 'tests/a.test.js' }), red);
+  assert.deepEqual(of({ claim: 'tests/a.test.js asserts nothing.' }), red);
+  assert.deepEqual(of({ claim: 'old/tests/a.test.js and tests/a.test.jsx are fine' }), []);
+  assert.deepEqual(of({ file: 'app/a.js', claim: 'the a test is weak' }), []);
+});
+
+launchTest('51f F63: a re-plan on a branch that has the build isn\'t refused for rows confirmed red earlier', async () => {
+  const f = await ready();
+  const failing = async (o) => (o.path || o.test ? runner()(o) : { ...(await runner()(o)), outcome: 'fail', failing: [{ id: 'tests/X::y', kind: 'assertion', message: 'no' }] });
+  const first = await build(f, claudeSessions([RED, DONE], [writeRedTests, writeCode]), failing);
+  assert.notEqual(first.outcome, 'handed-over');
+  assert.equal(readConfirmedRed(f.store, 'PMT-31').length, 3);
+  // The build record a re-plan's red rounds overwrite is gone; the confirmed rows stay.
+  const claude = claudeSessions([RED, DONE], [':', 'echo "// more" >> app/Team.php']);
+  const again = await build(f, claude, runner({ red: () => 'passes' }));
+  assert.equal(again.outcome, 'handed-over', again.why);
+  assert.match(claude.args(0).join('\n'), /MIRAI confirmed these tests red then/);
+});
+
+launchTest('51f F63: when the unlocked round ends with failing checks, the next round keeps the file until they are green', async () => {
+  const again = `sed -i.bak 's/count_members()/count_members($team)/' ${TEST_FILE} && rm ${TEST_FILE}.bak`;
+  const f = await reviewed(TEST_FILE, { more: [{ status: 'done', summary: 'Fixed the test again.' }], moreBefore: [again] });
+  const base = runner();
+  let levels = 0;
+  const flaky = async (o) => {
+    const out = await base(o);
+    // The first round's whole levels: the feature level fails.
+    if (!o.path && !o.test && o.name === 'feature' && levels++ === 0) return { ...out, outcome: 'fail', tests: { ...out.tests, passed: 2, failed: 1 }, failing: [{ id: `${TEST_FILE}::test_members_stay`, kind: 'assertion', message: 'no' }] };
+    return out;
+  };
+  const r = await f.fix(flaky);
+  assert.equal(r.outcome, 'handed-over', JSON.stringify(r.rounds.map((x) => [x.outcome, x.why])));
+  assert.equal(r.rounds.length, 2);
+  assert.equal(readUnlocks(f.store, 'PMT-31').length, 2);
+});
+
+launchTest('51f F62: a re-plan on a branch with a build counts the branch\'s files in the lint and tells the developer which they are', async () => {
+  const f = await ready();
+  const failing = async (o) => (o.path || o.test ? runner()(o) : { ...(await runner()(o)), outcome: 'fail', failing: [{ id: 'tests/X::y', kind: 'assertion', message: 'no' }] });
+  await build(f, claudeSessions([RED, DONE], [writeRedTests, writeCode]), failing);
+  const branch = f.git('rev-parse', '--abbrev-ref', 'HEAD').toString().trim();
+  f.git('checkout', '-q', 'main');
+  assert.equal((await tty(['approve', 'PMT-31', '--plan'], { cwd: f.root, env: f.env }, ['r', 'the test was weak', 'PMT-31'])).code, EXIT.OK);
+  const claude = claudeSessions([{ plan: PLAN }]);
+  const r = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claude) });
+  assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
+  assert.match(claude.args(0).join('\n'), /branch-files\.json names the files/);
+  assert.ok(branch.startsWith('feature/PMT-31'), branch);
 });
