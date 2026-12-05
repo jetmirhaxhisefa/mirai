@@ -70,7 +70,7 @@ builtin_agents = ["Explore", "Plan", "claude", "general-purpose", "statusline-se
 # listed here is red until someone reads what it does and adds it (a MIRAI change, not a local
 # one). Removed lines are reported, never red.
 [strict.binary]
-seen_on = "2.1.330"
+seen_on = "2.1.337"
 settings_keys = [
   "accessKeyIdVar",
   "allowAllUnixSockets",
@@ -78,6 +78,12 @@ settings_keys = [
   "allowLocalBinding",
   "allowMachLookup",
   "allowManagedDomainsOnly",
+  # 2.1.337: sandbox.allowManagedExcludedCommandsOnly, set in managed (admin) settings only: when
+  # true, only the managed list of excludedCommands counts; entries from user, project, local and
+  # --settings sources are ignored and /sandbox exclude is refused. It only tightens: it neither
+  # turns the sandbox on nor lifts anything (the binary's own description, read 2026-12-05).
+  # Not used by MIRAI.
+  "allowManagedExcludedCommandsOnly",
   "allowManagedReadPathsOnly",
   "allowNestedUserNamespaces",
   "allowPlaintextInject",
@@ -142,7 +148,7 @@ settings_keys = [
 settings_objects = [
   "accessKeyIdVar secretAccessKeyVar sessionTokenVar",
   "allowAllUnixSockets allowLocalBinding allowMachLookup allowManagedDomainsOnly allowUnixSockets allowedDomains deniedDomains httpProxyPort socksProxyPort strictAllowlist tlsTerminate",
-  "allowAppleEvents allowNestedUserNamespaces allowUnsandboxedCommands autoAllowBashIfSandboxed bwrapPath credentials enableWeakerNestedSandbox enableWeakerNetworkIsolation enabled excludedCommands failIfUnavailable filesystem ignoreViolations network ripgrep socatPath windows",
+  "allowAppleEvents allowManagedExcludedCommandsOnly allowNestedUserNamespaces allowUnsandboxedCommands autoAllowBashIfSandboxed bwrapPath credentials enableWeakerNestedSandbox enableWeakerNetworkIsolation enabled excludedCommands failIfUnavailable filesystem ignoreViolations network ripgrep socatPath windows",
   "allowManagedReadPathsOnly allowRead allowWrite denyRead denyWrite disabled",
   "allowPlaintextInject awsPairs envVars files sigv4",
   "args command",
