@@ -15,10 +15,14 @@ pid, fd = pty.fork()
 if pid == 0:
     os.chdir(os.path.join(work, 'repo'))
     os.execve(os.path.join(work, 'bin', 'node'), ['node', os.path.join(S, 'mi.mjs')] + args, env)
-out = b''; pos = 0; used = 0
+out = b''; pos = 0; used = 0; last = time.time()
 while True:
     r, _, _ = select.select([fd], [], [], 1)
+    # A prompt no --answer covers would wait for ever: after 2 quiet minutes at one, Ctrl-D ends it.
+    if not r and time.time() - last > 120 and re.search(rb'(\]|\?|\)):? $', out[-200:]):
+        os.write(fd, b'\x04'); last = time.time()
     if r:
+        last = time.time()
         try: d = os.read(fd, 65536)
         except OSError: break
         if not d: break
