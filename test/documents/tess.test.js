@@ -25,7 +25,7 @@ import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { INPUT_LIMITS } from '../../src/launch/strict.js';
 import { verifyInputs, verifySubject } from '../../src/verify/run.js';
-import { TESS_AGENT, TESS_ROLE, runTess, tessPrompt, tessSubject } from '../../src/tess/run.js';
+import { TESS_AGENT, TESS_ROLE, nextNumber, runTess, tessPrompt, tessSubject } from '../../src/tess/run.js';
 import { TESS_SCHEMA, checkTessResult } from '../../src/tess/schema.js';
 import { tessStateLines } from '../../src/tess/state.js';
 import { runPick } from '../../src/tickets/pick.js';
@@ -956,4 +956,27 @@ test('42 (Jet\'s answer 3): mirai tickets fix: a write outside the ticket fails 
   assert.equal(r.state, 'failed');
   assert.match(r.why, /she changed files outside docs\/mirai\/tickets\/ \(app\/Logging\/Other\.php\): nothing was committed/);
   assert.equal(f.git('rev-parse', 'HEAD'), head);
+});
+
+test('51f F56: a ticket key an unmerged branch holds is taken', async () => {
+  const f = await fixture();
+  assert.equal(nextNumber(tessSubject({ ...f.io, initiative: 'due-dates' })), 1);
+  f.git('switch', '-q', '-c', 'other-work');
+  mkdirSync(join(f.root, 'docs/mirai/tickets'), { recursive: true });
+  writeFileSync(join(f.root, 'docs/mirai/tickets/SAMPLE-7.md'), '# on another branch\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'a lone ticket, not merged');
+  f.git('switch', '-q', 'tickets-due-dates');
+  assert.equal(nextNumber(tessSubject({ ...f.io, initiative: 'due-dates' })), 8);
+});
+
+test('51f F48: a document command ends with where the initiative is and the one next command', async () => {
+  const waiting = await fixture({ approve: false });
+  const before = await tty(['show', 'due-dates'], waiting.io, []);
+  assert.match(before.out, /Where you are \(due-dates\): step 2 of 4, the brief and PRD\. Done: the interview/);
+  assert.match(before.out, /Next: in your terminal: mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/);
+  const approved = await fixture();
+  const after = await tty(['show', 'due-dates'], approved.io, []);
+  assert.match(after.out, /step 4 of 4, the tickets/);
+  assert.match(after.out, /Next: in your session: \/mirai tickets due-dates · in your terminal: mirai tickets due-dates\n$/);
 });

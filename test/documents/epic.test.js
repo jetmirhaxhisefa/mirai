@@ -513,7 +513,8 @@ test('33 T8: mirai show due-dates lists the brief, the PRD and the epic, each wi
   assert.match(first.out, new RegExp(`^  interview\\.md +interview +due-dates-interview +confirmed +${esc(join(dir, 'interview.md'))}$`, 'm'));
   // Unit 43: one line more, the documents' trace as they are now.
   assert.match(first.out, /^  trace: pass, \d+ links \(mirai trace due-dates lists them\)$/m);
-  assert.equal(first.out.split('\n').filter(Boolean).length, 6, 'the tickets are counted on the epic line, not listed');
+  // Unit 51f: the "Where you are" block comes after the list.
+  assert.equal(first.out.split('\nWhere you are')[0].split('\n').filter(Boolean).length, 6, 'the tickets are counted on the epic line, not listed');
   await passReader(f, `${D}/prd.md`);
   await passReader(f, `${D}/epic-due-dates.md`);
   assert.equal((await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd'])).code, EXIT.OK);

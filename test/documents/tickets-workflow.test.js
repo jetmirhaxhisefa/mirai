@@ -103,7 +103,8 @@ test('45 T1 (64 built): approving the PRD on standard with no technical note nam
   assert.match(no.out, /Start Tess \(mirai-ticket-planner\) on the ticket set now\? \[y\/N\] \nnot started; when you're ready: mirai tickets due-dates \(\/mirai tickets due-dates in your session\)\n/);
   assert.deepEqual(s.calls, []);
   // 38's rule holds: the documents' lines come last.
-  assert.match(no.out.trimEnd().split('\n').at(-1), /docs\/mirai\/due-dates\/prd\.md$/);
+  assert.match(no.out.split('\nWhere you are')[0].trimEnd().split('\n').at(-1), /docs\/mirai\/due-dates\/prd\.md$/);
+  assert.match(no.out, /\nNext: .*mirai tickets due-dates\n$/);
   // The default is no: an empty answer, or the input closing, starts nothing.
   const empty = await approvePrd(f, ['a', 'due-dates-prd', ''], s);
   assert.equal(empty.code, EXIT.OK, empty.err);

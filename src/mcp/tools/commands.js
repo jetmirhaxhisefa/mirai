@@ -397,7 +397,7 @@ export const miraiCommand = Object.freeze({
         await new Promise((done) => setTimeout(done, 200));
       }
     }
-    return { body: { request: id, state: 'running', command: args.command, next: 'ask mirai_status with this request id about every 30 seconds' }, isError: false };
+    return { body: { request: id, state: 'running', command: args.command, next: 'call mirai_status with this request id now, and again after each answer until state is done or lost (the call waits for news itself)' }, isError: false };
   },
 });
 
@@ -407,9 +407,14 @@ function shownStatus(s) {
   return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, typeof v === 'string' ? escapeInvisible(v) : Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? escapeInvisible(x) : x)) : v]));
 }
 
+// How long one mirai_status call waits for news, and how often it looks. Under Claude Code's own
+// time limit for a tool call.
+export const STATUS_WAIT_MS = 45_000;
+const STATUS_POLL_MS = 500;
+
 export const miraiStatus = Object.freeze({
   name: 'mirai_status',
-  description: 'Where a command started by mirai_command stands: running (with its newest progress lines) or done (with what it printed and its exit code).',
+  description: 'Where a command started by mirai_command stands: running (with its newest progress lines) or done (with what it printed and its exit code). While it runs, the call waits up to 45 seconds for something new, so call it again at once; never ask the person whether to keep checking.',
   exclusive: false,
   contexts: Object.freeze(['interactive']),
   enabled: (policy) => Boolean(policy.tools.mirai_status),
@@ -418,9 +423,21 @@ export const miraiStatus = Object.freeze({
     return typeof args.request === 'string' && REQUEST_ID.test(args.request) ? { args: { request: args.request } } : { refused: 'request must be a request id from mirai_command' };
   },
   async run({ request }, ctx) {
-    let s = readStatus(storeOf(ctx.policy), request);
+    const read = () => {
+      const s = readStatus(storeOf(ctx.policy), request);
+      return s && ['queued', 'running'].includes(s.state) && workerGone(s) ? { ...s, state: 'lost', why: 'its worker is gone' } : s;
+    };
+    let s = read();
     if (!s) return refuse('unknown-request', `no request ${request} here`);
-    if (['queued', 'running'].includes(s.state) && workerGone(s)) s = { ...s, state: 'lost', why: 'its worker is gone' };
-    return { body: shownStatus(s), isError: false };
+    // Unit 51f (F57): the call itself waits for news, so the session never has to pace its checks
+    // (it can't sleep) or ask you whether to keep checking.
+    const seen = JSON.stringify([s.state, s.lines ?? []]);
+    const until = Date.now() + (ctx.deps.statusWaitMs ?? STATUS_WAIT_MS);
+    while (['queued', 'running'].includes(s.state) && JSON.stringify([s.state, s.lines ?? []]) === seen && Date.now() < until && !ctx.closing?.aborted) {
+      await new Promise((done) => setTimeout(done, STATUS_POLL_MS));
+      s = read() ?? s;
+    }
+    const running = ['queued', 'running'].includes(s.state);
+    return { body: { ...shownStatus(s), ...(running ? { next: 'still running, nothing for the person to do: call mirai_status again now with this request id (the call waits for news itself)' } : {}) }, isError: false };
   },
 });

@@ -21,7 +21,7 @@ import { checkInitiative } from '../store/connectors/common.js';
 import { linkLinesOf } from '../lint/rules.js';
 import { subjectHash, verifyResultFor } from '../store/verify-results.js';
 import { docsStoreFor } from '../store/connectors/index.js';
-import { commitAll, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { branchRefs, catBlobs, commitAll, lsTree, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
@@ -307,7 +307,41 @@ export function nextNumber(s) {
       if (d) seen(d.value.id);
     }
   }
+  // Unit 51f (F56): keys an unmerged branch or MIRAI's own record holds are taken too, so two
+  // sets (or a set and a lone ticket) never share one.
+  try {
+    for (const e of readJournal(s.store).events) for (const v of [e.item, e.ticket]) seen(v);
+  } catch {
+    // no store here: the files stand alone
+  }
+  for (const id of keysOnBranches(s)) seen(id);
   return max + 1;
+}
+
+// The ids of ticket and epic files under the docs root on every local and remote-tracking branch:
+// a ticket file is named by its key; an epic's key is in its frontmatter.
+function keysOnBranches(s) {
+  if (s.conn.kind !== 'repo') return [];
+  const out = [];
+  const epics = new Set();
+  const { checkout, gitEnv } = s.store;
+  try {
+    for (const ref of branchRefs(checkout, gitEnv)) {
+      for (const f of lsTree(checkout, ref, s.conn.docsRoot, gitEnv, { recursive: true }) ?? []) {
+        if (f.type !== 'blob' || !f.path.endsWith('.md')) continue;
+        const name = posix.basename(f.path, '.md');
+        if (name.startsWith('epic-')) epics.add(f.sha);
+        else out.push(name);
+      }
+    }
+    for (const bytes of catBlobs(checkout, [...epics], gitEnv, { maxBytes: 256 * 1024, maxTotal: 32 * 1024 * 1024 }).values()) {
+      const id = /^id: *["']?([A-Za-z0-9-]+)/m.exec(bytes?.toString('utf8') ?? '')?.[1];
+      if (id) out.push(id);
+    }
+  } catch {
+    // git failed here: the work tree and the record still count
+  }
+  return out;
 }
 
 // The set's files as they are now: { epic: readAt result or null, tickets: [{ abs, rel, text, value }] }.

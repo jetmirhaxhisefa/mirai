@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
-import { checkCommand, COMMANDS, GATES, miraiCommand } from '../../src/mcp/tools/commands.js';
+import { checkCommand, COMMANDS, GATES, miraiCommand, miraiStatus } from '../../src/mcp/tools/commands.js';
 import { runCommand } from '../../src/agent/command-worker.js';
-import { createRequest, readStatus } from '../../src/agent/requests.js';
+import { createRequest, readStatus, writeStatus } from '../../src/agent/requests.js';
 import { TOOLS } from '../../src/mcp/tools.js';
 import { buildBundle } from '../../src/adapters/bundle.js';
 import { MIRAI_COMMAND, renderAgent } from '../../src/adapters/claude-code.js';
@@ -192,4 +192,22 @@ test('28: the standing rule: every command of the CLI runs from your session, is
   const r = await miraiCommand.run({ command: 'gate record', ticket: 'SAMPLE-1' }, { policy: {}, deps: { spawn: () => { spawned += 1; } } });
   assert.deepEqual([r.body.outcome, r.body.run_in_your_terminal, spawned], ['yours', 'mirai gate record SAMPLE-1', 0]);
   for (const words of ['run', 'resume', 'show', 'ship', '--abandon', '--full', '--json']) assert.ok(MIRAI_COMMAND.includes(words), words);
+});
+
+test('51f F57: mirai_status waits for news while a command runs, so the session never paces its checks', async () => {
+  const f = installed();
+  const store = openStore({ cwd: f.root, env: f.env });
+  const { id } = createRequest(store, { kind: 'command', command: 'status' });
+  writeStatus(store, id, { state: 'running', lines: ['one'] });
+  const ctx = { policy: { store: { dir: store.dir, repo_id: store.repoId } }, deps: { statusWaitMs: 5_000 } };
+  setTimeout(() => writeStatus(store, id, { state: 'running', lines: ['one', 'two'] }), 700);
+  const started = Date.now();
+  const news = await miraiStatus.run({ request: id }, ctx);
+  assert.deepEqual(news.body.lines, ['one', 'two']);
+  assert.ok(Date.now() - started >= 600 && Date.now() - started < 4_000);
+  assert.match(news.body.next, /call mirai_status again now/);
+  writeStatus(store, id, { state: 'done', outcome: 'ok' });
+  const done = await miraiStatus.run({ request: id }, ctx);
+  assert.equal(done.body.state, 'done');
+  assert.equal(done.body.next, undefined);
 });

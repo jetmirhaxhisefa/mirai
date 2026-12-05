@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { buildRecordPath } from '../agent/build.js';
+import { initiativeOfPath, initiativePosition, positionLines } from '../documents/position.js';
 import { COMMANDS as SESSION, GATES } from '../mcp/tools/commands.js';
 import { branchKeys } from '../sign/keys.js';
 import { symbolicBranch, workTreeChanges } from '../store/git.js';
@@ -98,9 +99,38 @@ export function runNext({ cwd, env, ticket, result }) {
 
 const ticketOf = (argv) => argv.slice(1).find((a) => KEY.test(a)) ?? null;
 
-// After a command returns: a ticket's command ends with its Next line.
+// The initiative a document command is about, or null (a ticket's command, or a flag that makes it
+// another step).
+function initiativeArg(argv) {
+  const [name, first] = argv;
+  if (argv.includes('--json') || argv.includes('--help')) return null;
+  if (name === 'approve') {
+    const at = argv.indexOf('--file');
+    return at < 0 ? null : initiativeOfPath(argv[at + 1]);
+  }
+  if (['write', 'tickets', 'design'].includes(name)) return first && !first.startsWith('-') && first !== 'fix' && !argv.includes('--one') && argv.length === 2 ? first : null;
+  if (name === 'show') return argv.length === 2 && !KEY.test(first) ? first : null;
+  return null;
+}
+
+// Unit 51f (F45, F46, F48): a document command ends with where you are and the one next command.
+export function documentNext({ argv, io }) {
+  const initiative = initiativeArg(argv);
+  if (!initiative) return null;
+  try {
+    const p = initiativePosition({ cwd: io.cwd, env: io.env, initiative });
+    if (!p) return null;
+    return `${positionLines(p).join('\n')}\n${p.next ? nextLine(p.next) : ''}`;
+  } catch {
+    return null;
+  }
+}
+
+// After a command returns: a ticket's command ends with its Next line, a document's with its place.
 export function afterCommand({ argv, io }) {
   const [name] = argv;
+  const doc = documentNext({ argv, io });
+  if (doc) return doc;
   if (!TICKET_COMMANDS.has(name) || name === 'run' || name === 'resume' || argv.includes('--json') || argv.includes('--file')) return null;
   const ticket = ticketOf(argv);
   if (!ticket) return null;
