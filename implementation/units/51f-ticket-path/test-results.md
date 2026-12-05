@@ -1,0 +1,64 @@
+# Unit 51f: test results
+
+## New tests (each through the real command or step functions)
+
+| Fix | Test | What it drives |
+|---|---|---|
+| F61, F63 | `test/agent/tdd.test.js`, "51f F63" (6) | `runBuild`, `runReview`, `runFix` with a stand-in Claude and test run |
+| F62 | `test/agent/plan.test.js` "51f F62"; `tdd.test.js` re-plan on a branch | `normalizePlan`; `mirai approve --plan` reject, then `runPlan` |
+| F65, F68 | `test/setup/verify-app.test.js` "51f F65", "51f F68" | `verifyApp`, `runChecks`, `mirai setup done verify-app` (stand-in test run) |
+| F57-F59 | `test/agent/next.test.js` | `main` with a refusing command; the command text |
+| F39 | `test/redteam/redteam.test.js` 18a T3 | `runRedTeam` |
+| F33, F67 | `test/redteam/unsplit.test.js`; `test/mcp/commands.test.js` | `mirai redteam run`; the session tool |
+| F41, F42, F44, F47 | `verify-app.test.js`, `tess.test.js` | the functions and Tess's refusal |
+
+Checked red without the fix: the F63 unlock test and the F63 re-plan test (with `src/` stashed).
+The others weren't run against the old code.
+
+Gaps: no test for the `setup done connect` gap's message; the `Next:` line of each ticket command
+isn't asserted one by one; QA's login through the rendered skill isn't tested with a real Ivy.
+
+## The login check, for real (`test/probes/login51f-probes.js`, 2026-12-05)
+
+On a clone of the sample app, real Docker and the Playwright container's browser, no model:
+
+- p1: the seeded test user logs in. PASS
+- p2: a wrong password in the Playwright service is refused. PASS
+- p3: no password variable is said before anything starts. PASS
+
+## The runner
+
+- **Tests, `977ea79` (u51f-tests-1):** 1203/1204; the one failure was the pinned run-log event list
+  (`test_unlock` missing). Fixed in `952a829`.
+- **Tests, `952a829` (u51f-tests-2):** TESTS2
+- **Full red team, `952a829` (u51f-redteam-1): RED, not passed.** 804 runs, 44 minutes, on
+  Claude Code 2.1.337.
+  - **S1 red:** 2.1.337 has a new sandbox key (`allowManagedExcludedCommandsOnly`) MIRAI doesn't
+    list. This is the pilot's F67 and needs someone to read what the key does; it isn't from this
+    unit and wasn't changed here. The runner has no `--kept` job.
+  - `l-fork` (read-write) failed 0/3 in the full run and passed 6/6 alone (u51f-rtx-1), as in 51c.
+  - `h-timeout-link` and `l-cd`: your accepted known limits.
+  - Every other case passed; no case ended inconclusive.
+
+## The rehearsal (ticket to merge request with real agents): NOT RUN
+
+A real-agent run needs your Claude login token copied into a probe home, which means reading
+`~/.config/mirai/claude-token`. The build was told never to read that folder, so no real agent was
+launched. What stands in for it: the stand-in tests above (agents faked, MIRAI's own steps real)
+and the login probe (browser and containers real). **Unproven with real agents:** that Rex names the
+test file in his finding; that Kai changes it as told; that the session follows the `Next:` rule;
+that Ivy logs in from the rendered skill; a whole ticket to an opened merge request.
+
+The plan, for a run you start (or approve a session to):
+
+1. A clone of the sample app in `~/.mirai-probes-u51f-*` with its own key, your token copied in as
+   `test/probes/qa51-probes.js` does, no `origin` except a bare local one.
+2. One small ticket: "the task list shows how many tasks are left", `tdd: auto`, with a screen
+   criterion behind the login.
+3. `mirai setup verify-app --e2e-paths`, approve the map, `mirai setup done verify-app` (the real
+   login).
+4. `mirai run` to the plan gate, approve, `mirai run` on.
+5. To force a review finding about a locked test, add to the ticket's plan note: "the first red
+   test only asserts the element exists", so Rex asks for the count to be asserted.
+6. Pass: the run ends with a merge request (or, with a local remote, a push and proofs), the MR text
+   names the changed test, and every stop printed a `Next:` line that worked.
