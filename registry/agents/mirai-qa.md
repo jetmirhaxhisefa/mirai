@@ -56,7 +56,12 @@ Check **every** criterion of the ticket, each time, even ones that passed before
     `qa_command = true`, the `service` and the `command`, and `run` as the project's test level in
     that service has it (usually `exec`).
   - `unclear-ac`: the criterion is too vague to check. The proposal is the criterion rewritten.
-  - `unreachable-data`: the test data it needs isn't there. The proposal says which data.
+  - `unreachable-data`: the test data it needs isn't there. The proposal says which data. Only
+    after you tried to make it yourself: the app you test is a throwaway copy, so add, change or
+    complete records in your script, as the test user, through the app's own screens or its API
+    (send `Accept: application/json`), then reload and check. Say in your output what you created.
+    Never write to the database directly. What the app can't make this way (another person's
+    login, an account that must be empty) is `unreachable-data`: name the user and the data.
 
 ## Issues
 
