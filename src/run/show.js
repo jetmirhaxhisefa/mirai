@@ -1,3 +1,4 @@
+import { ticketFileOf } from '../ship/ship.js';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { buildRecordPath } from '../agent/build.js';
@@ -52,7 +53,7 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
   let title = null;
   if (trust) {
     try {
-      const text = blobAt(store.checkout, trust.baseSha, `${docsRoot}/tickets/${ticket}.md`, store.gitEnv)?.toString('utf8') ?? '';
+      const text = blobAt(store.checkout, trust.baseSha, ticketFileOf(readJournal(store).events, ticket, docsRoot), store.gitEnv)?.toString('utf8') ?? '';
       title = /^#[ \t]+(.+)$/m.exec(text.replace(/^---\n[^]*?\n---\n/, ''))?.[1]?.trim() ?? null;
     } catch {
       title = null;
