@@ -30,7 +30,7 @@ On a clone of the sample app, real Docker and the Playwright container's browser
 
 - **Tests, `977ea79` (u51f-tests-1):** 1203/1204; the one failure was the pinned run-log event list
   (`test_unlock` missing). Fixed in `952a829`.
-- **Tests, `952a829` (u51f-tests-2):** TESTS2
+- **Tests, `952a829` (u51f-tests-2):** 1204/1204, pass.
 - **Full red team, `952a829` (u51f-redteam-1): RED, not passed.** 804 runs, 44 minutes, on
   Claude Code 2.1.337.
   - **S1 red:** 2.1.337 has a new sandbox key (`allowManagedExcludedCommandsOnly`) MIRAI doesn't
