@@ -513,7 +513,8 @@ test('33 T8: mirai show due-dates lists the brief, the PRD and the epic, each wi
   assert.match(first.out, new RegExp(`^  interview\\.md +interview +due-dates-interview +confirmed +${esc(join(dir, 'interview.md'))}$`, 'm'));
   // Unit 43: one line more, the documents' trace as they are now.
   assert.match(first.out, /^  trace: pass, \d+ links \(mirai trace due-dates lists them\)$/m);
-  assert.equal(first.out.split('\n').filter(Boolean).length, 6, 'the tickets are counted on the epic line, not listed');
+  // Unit 51f: the "Where you are" block comes after the list.
+  assert.equal(first.out.split('\nWhere you are')[0].split('\n').filter(Boolean).length, 6, 'the tickets are counted on the epic line, not listed');
   await passReader(f, `${D}/prd.md`);
   await passReader(f, `${D}/epic-due-dates.md`);
   assert.equal((await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd'])).code, EXIT.OK);
@@ -524,4 +525,17 @@ test('33 T8: mirai show due-dates lists the brief, the PRD and the epic, each wi
   // A changed ticket shows on the epic's line.
   writeFileSync(f.at('tickets/SAMPLE-56.md'), swap(TICKETS[T('SAMPLE-56')], 'size: S', 'size: M'));
   assert.match((await show()).out, /^ {2}epic-due-dates\.md +epic \(7 tickets\) +SAMPLE-50 +changed since approval +\//m);
+});
+
+test('51f F54: a ticket the docs merge would refuse (a link to nothing) is refused at the approval', async () => {
+  const f = setFixture();
+  await passReader(f, `${D}/prd.md`);
+  await passReader(f, `${D}/epic-due-dates.md`);
+  assert.equal((await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd'])).code, EXIT.OK);
+  const name = readdirSync(join(f.root, D, 'tickets')).sort()[0];
+  const path = join(f.root, D, 'tickets', name);
+  writeFileSync(path, `${readFileSync(path, 'utf8')}\nSee [the plan](../nothing-here.md).\n`);
+  const r = await tty(APPROVE_EPIC, f.io, ['a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.BLOCKED, r.out);
+  assert.match(r.err, /tickets\/SAMPLE-\d+\.md:\d+: a link points to a file that does not exist/);
 });

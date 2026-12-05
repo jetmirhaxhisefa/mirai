@@ -150,7 +150,7 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
     pushed = true;
   }
   if (pushed || facts.head !== head) appendEvent(store, { type: 'pushed', by: 'script', ticket, branch, sha: head, proofs: 'pass' });
-  const { data, title: rawTitle } = describeTicket({ store, ticket, head, ticketPath: `${config.docs?.root ?? 'docs/mirai'}/tickets/${ticket}.md` });
+  const { data, title: rawTitle } = describeTicket({ store, ticket, head, ticketPath: ticketFileOf(events, ticket, config.docs?.root ?? 'docs/mirai') });
   const title = cleanTitle(rawTitle);
   const body = renderMrDescription(data, { host: host.renderAs, root: store.checkout, home: env.HOME });
   if (!mr) {
@@ -163,6 +163,13 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   if (edited) host.updateMr(mr.number, { title, body });
   if (facts.mr !== 'open' || facts.url !== mr.url) appendEvent(store, { type: 'mr_opened', by: 'script', ticket, head, target: integration, number: mr.number, url: mr.url });
   return { ticket, outcome: pushed || edited ? 'updated' : 'unchanged', mr: { number: mr.number, url: mr.url }, head, pushed, branch, words: w };
+}
+
+// Where the ticket's file is (unit 51f, rehearsal): the path you approved it at, so a ticket of an
+// initiative is read from <docs root>/<initiative>/tickets/; <docs root>/tickets/<KEY>.md otherwise.
+export function ticketFileOf(events, ticket, docsRoot) {
+  const path = events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'ticket' && e.item === ticket && e.decision !== 'rejected').at(-1)?.path;
+  return typeof path === 'string' && path.startsWith(`${docsRoot}/`) && path.endsWith('.md') && !path.split('/').includes('..') ? path : `${docsRoot}/tickets/${ticket}.md`;
 }
 
 // A lone ticket's own file (unit 38, decision 6): the path you approved the ticket at, when it is

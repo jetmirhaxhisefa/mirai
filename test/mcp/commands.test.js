@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
-import { checkCommand, COMMANDS, GATES, miraiCommand } from '../../src/mcp/tools/commands.js';
+import { checkCommand, COMMANDS, GATES, miraiCommand, miraiStatus } from '../../src/mcp/tools/commands.js';
 import { runCommand } from '../../src/agent/command-worker.js';
-import { createRequest, readStatus } from '../../src/agent/requests.js';
+import { createRequest, readStatus, writeStatus } from '../../src/agent/requests.js';
 import { TOOLS } from '../../src/mcp/tools.js';
 import { buildBundle } from '../../src/adapters/bundle.js';
 import { MIRAI_COMMAND, renderAgent } from '../../src/adapters/claude-code.js';
@@ -157,7 +157,7 @@ test('21f T6: the real chain, no model: mirai_command → a detached worker from
   assert.equal(r.body.output.split('\n')[0], mine.split('\n')[0]);
 });
 
-test('21f review: plan through the real worker is not refused for a terminal; the red team asks for its cost first', async () => {
+test('21f review: plan through the real worker is not refused for a terminal; the red team is yours (51f)', async () => {
   const f = installed();
   const store = openStore({ cwd: f.root, env: f.env });
   const { id } = createRequest(store, { kind: 'command', command: 'plan', ticket: 'NOPE-1' });
@@ -166,18 +166,11 @@ test('21f review: plan through the real worker is not refused for a terminal; th
   assert.equal(s.state, 'done');
   assert.equal(/needs you, in a real terminal/.test(s.output), false, s.output);
   assert.match(s.output, /NOPE-1/, 'the plan command itself answered (the ticket isn\'t approved)');
-  // The red team: the first call gives the cost and a code; a wrong code gives it again; the right one runs.
+  // Unit 51f (F33): the red team is never run from a session: the answer is the terminal command.
   let spawned = 0;
-  const ctx = { policy: { trust_dir: '/nowhere', checkout: f.root, home: f.env.HOME, store: { dir: store.dir, repo_id: store.repoId }, tools: {} }, deps: { spawn: () => { spawned += 1; throw new Error('stop here'); }, randomCode: () => 'abcdef0123456789' } };
-  const first = await miraiCommand.run({ command: 'redteam run' }, ctx);
-  assert.equal(first.body.outcome, 'confirm');
-  assert.match(first.body.cost, /about 320 short Claude Code runs/);
-  assert.equal(spawned, 0);
-  const wrong = await miraiCommand.run({ command: 'redteam run', confirm: '0000000000000000' }, ctx);
-  assert.equal(wrong.body.outcome, 'confirm');
-  const right = await miraiCommand.run({ command: 'redteam run', confirm: 'abcdef0123456789' }, ctx);
-  assert.equal(right.body.code, 'no-worker', 'past the consent, to the worker');
-  assert.match(checkCommand({ command: 'status', confirm: 'abcdef0123456789' }).refused, /one-time code/);
+  const r = await miraiCommand.run({ command: 'redteam run', kept: true }, { policy: {}, deps: { spawn: () => { spawned += 1; } } });
+  assert.deepEqual([r.body.outcome, spawned], ['yours', 0]);
+  assert.match(r.body.run_in_your_terminal, /^mirai redteam run --kept {3}\(in a terminal outside Claude Code/);
 });
 
 test('28: the standing rule: every command of the CLI runs from your session, is a gate, or is named as not from a session with why; run, resume, show and ship run, gate record is a gate', async () => {
@@ -199,4 +192,22 @@ test('28: the standing rule: every command of the CLI runs from your session, is
   const r = await miraiCommand.run({ command: 'gate record', ticket: 'SAMPLE-1' }, { policy: {}, deps: { spawn: () => { spawned += 1; } } });
   assert.deepEqual([r.body.outcome, r.body.run_in_your_terminal, spawned], ['yours', 'mirai gate record SAMPLE-1', 0]);
   for (const words of ['run', 'resume', 'show', 'ship', '--abandon', '--full', '--json']) assert.ok(MIRAI_COMMAND.includes(words), words);
+});
+
+test('51f F57: mirai_status waits for news while a command runs, so the session never paces its checks', async () => {
+  const f = installed();
+  const store = openStore({ cwd: f.root, env: f.env });
+  const { id } = createRequest(store, { kind: 'command', command: 'status' });
+  writeStatus(store, id, { state: 'running', lines: ['one'] });
+  const ctx = { policy: { store: { dir: store.dir, repo_id: store.repoId } }, deps: { statusWaitMs: 5_000 } };
+  setTimeout(() => writeStatus(store, id, { state: 'running', lines: ['one', 'two'] }), 700);
+  const started = Date.now();
+  const news = await miraiStatus.run({ request: id }, ctx);
+  assert.deepEqual(news.body.lines, ['one', 'two']);
+  assert.ok(Date.now() - started >= 600 && Date.now() - started < 4_000);
+  assert.match(news.body.next, /call mirai_status again now/);
+  writeStatus(store, id, { state: 'done', outcome: 'ok' });
+  const done = await miraiStatus.run({ request: id }, ctx);
+  assert.equal(done.body.state, 'done');
+  assert.equal(done.body.next, undefined);
 });

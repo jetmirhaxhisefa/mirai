@@ -236,3 +236,17 @@ test('47c T2: --machine and --repo are refused as unknown, with the hint mirai r
   assert.equal(code, EXIT.USAGE);
   assert.match(err, /see: mirai redteam --help/);
 });
+
+test('51f F33: redteam run refuses inside a Claude Code session, and names the terminal command', async () => {
+  for (const env of [{ CLAUDECODE: '1' }, { TMPDIR: '/private/tmp/claude-502/x/' }]) {
+    let err = '';
+    const code = await main(['redteam', 'run', '--kept'], { stdin: { isTTY: true }, stdout: { isTTY: true, write: () => {} }, stderr: { write: (s) => (err += s) }, env, cwd: process.cwd() });
+    assert.equal(code, EXIT.NEEDS_HUMAN);
+    assert.match(err, /doesn't run inside a Claude Code session[\s\S]*Terminal app[\s\S]*mirai redteam run --kept[\s\S]*\nNext: /);
+  }
+});
+
+test('51f F67: after a project change the refusal names redteam run --kept once MIRAI keeps a Claude Code', () => {
+  assert.throws(() => checkRedTeam({ state: 'stale', changed: ['config'], tested: true }, null), (e) => /mirai redteam run --kept/.test(e.hint));
+  assert.throws(() => checkRedTeam({ state: 'none', tested: false }, null), (e) => /mirai redteam run$/.test(e.hint));
+});

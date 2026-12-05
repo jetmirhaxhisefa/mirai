@@ -8,6 +8,8 @@ import { recordBaseline } from '../baseline/record.js';
 import { runBuild, buildRecordPath } from '../agent/build.js';
 import { fixFrom, CARRIED, runFix } from '../agent/fix.js';
 import { planApproval, planPath, runPlan } from '../agent/plan.js';
+import { proveLogin } from '../setup/login-proof.js';
+import { projectInputs } from '../install/render.js';
 import { mintLaunchToken } from '../agent/requests.js';
 import { reviewsOf, runReview } from '../agent/review.js';
 import { qaNext, runQa } from '../agent/qa.js';
@@ -222,7 +224,7 @@ function checkStart(store, ticket, trust) {
   }
   const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
   if (here === trust.branch || own.has(here)) return;
-  throw fail(`the checkout is on ${here ?? 'no branch'}; a run starts on ${trust.branch} or on ${ticket}'s own branch`, 'wrong-branch', `git switch ${[...own].at(-1) ?? trust.branch}`);
+  throw fail(`the checkout is on ${here ?? 'no branch'}; a run starts on ${trust.branch} or on ${ticket}'s own branch`, 'wrong-branch', own.size ? `git switch ${[...own].at(-1)}` : `git switch ${trust.branch} && git pull --ff-only (merged documents are on the host's ${trust.branch} first)`);
 }
 
 // A stopped run of another ticket is open until it's resumed or given up (decision 6).
@@ -236,7 +238,7 @@ export function openStoppedRun(store) {
 // { ticket, runId, outcome: 'finished' | 'stopped', stop, steps, mr, branch, notes }.
 // `preflight` (unit 47): doctor's 2-second check, before the run lock; null skips it (the tests
 // whose stand-in steps aren't about it).
-export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume = null, launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight }) {
+export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume = null, launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight, loginCheck = proveLogin }) {
   const store = openStore({ cwd, env });
   const notes = [];
   const say = (e) => {
@@ -252,6 +254,14 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   // Unit 47 (Scope 4): the night checks first, before the run lock: a red stops the run with
   // doctor's fix line, instead of at its first launch.
   if (preflight) await preflight({ cwd, env, what: `${resume ? 'mirai resume' : 'mirai run'} ${ticket}`, launchOptions });
+  // Unit 51f (F68): before a ticket is planned, the test user logs in once, so a broken login stops
+  // the run in minutes, not at QA after the build and the review.
+  if (preflight && !resume && loginCheck && readTicketStatus(store, ticket)?.status?.state === 'ready-for-dev') {
+    // The cheap refusals first: a wrong branch or a dirty tree is said before the app is started.
+    checkStart(store, ticket, snapshot({ cwd, env }));
+    const proof = await loginCheck({ cwd, env, root: store.checkout, config: projectInputs(store.checkout).config, say: (line) => say({ type: 'paused', line }) });
+    if (!proof.ok) throw fail(`QA couldn't log in, so ${ticket} isn't started: ${proof.why}`, 'qa-login', `fix it, commit, then: mirai run ${ticket}`);
+  }
   const runId = resume?.runId ?? newRunId(now());
   const { release } = acquireRunLock(store, runId, env);
   let awake = { stop: () => {} };

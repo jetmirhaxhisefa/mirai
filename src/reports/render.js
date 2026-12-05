@@ -186,6 +186,7 @@ const MR_INPUT = compileSchema(obj({
   links: arr(obj({ label: text(80), url }), 20),
   files: arr(obj({ label: text(80), path: repoPath }), 20),
   stack: obj({ number: { type: 'integer', minimum: 1, maximum: 1e9 } }),
+  locked_tests_changed: arr(repoPath, 20),
 }, ['ticket', 'why', 'what_changed', 'review', 'followups', 'risk', 'links']));
 
 const RUN_INPUT = compileSchema(obj({
@@ -283,6 +284,8 @@ export function renderMrDescription(data, { host = 'github', root, home } = {}) 
 function mrBody(data, h, keep, where) {
   const t = (x) => inline(x, { start: false });
   const review = [`Review: PASS after ${plural(data.review.rounds, 'round')} (MIRAI)`];
+  // Unit 51f: said first, so it's never missed.
+  if (data.locked_tests_changed?.length) review.push('', 'Check these: a fix round changed tests that were locked after they failed first (to answer a finding; the reviewer passed the result):', '', list(data.locked_tests_changed.map((p) => codeSpan(p))));
   if (data.followups.length) review.push('', 'Follow-ups worth knowing:', '', list(data.followups.map(item)));
   let qa = 'QA hasn\'t run for this ticket.';
   if (data.qa) {

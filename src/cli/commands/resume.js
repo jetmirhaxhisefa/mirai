@@ -14,6 +14,7 @@ import { readTicketStatus } from '../../store/tickets.js';
 import { eventPrinter, exitOf, runSummary, withSignals } from './run.js';
 import { agentNamer } from '../../agent/names.js';
 import { projectWords } from '../../ship/words.js';
+import { runNext } from '../next.js';
 
 // mirai resume [--abandon] (unit 28, decision 6; design/01 §14): your last run, continued. It says
 // what was in progress, what's parked and what waits for you; a crashed run is taken over; then
@@ -83,6 +84,7 @@ export default {
         const move = (st) => resumeRun(st, { runId: s.run_id, via, request, signer });
         const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, resume: { runId: s.run_id, move }, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
         io.stdout.write(runSummary(r, ticket, projectWords({ cwd: io.cwd, env: io.env, store })));
+        io.stdout.write(runNext({ cwd: io.cwd, env: io.env, ticket, result: r }));
         return exitOf(r);
       } finally {
         progress.stop();

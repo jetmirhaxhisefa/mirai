@@ -494,6 +494,12 @@ test('30c T3: the normalizer fixes BKT-49\'s format slips, logs each, and leaves
   assert.equal(unsure.changes.length, 0);
 });
 
+test('51f F62: "new" (and its family) means add or change; a word that isn\'t certain stays for the lint', () => {
+  const rows = ['| `a.js` | `one` | new |', '| `b.js` | `two` | New: the helper |', '| `c.js` | `three` | modified |', '| `d.js` | `four` | delete |', '| `e.js` | `five` | newline |', '| `f.js` | `six` | rework |'];
+  const r = normalizePlan(['## Code map', '', '| Path | Symbols | Change |', '|---|---|---|', ...rows, ''].join('\n'));
+  assert.deepEqual([...r.text.matchAll(/^\| `[a-f]\.js` \| `[a-z]+` \| (.*) \|$/gm)].map((m) => m[1]), ['add', 'add', 'change', 'remove', 'newline', 'rework']);
+});
+
 test('30c T4 + T5: refusals quote the cell; a Test ID\'s folder must be in the repo and its file a type its level runs', () => {
   const lintWith = (text, files) => lintPlan(text, { registry: loadRegistry(REGISTRY_DIR), config: { testing: { levels: [{ name: 'unit', adapter: 'phpunit' }, { name: 'frontend-unit', adapter: 'vitest' }] } }, ticket: 'PMT-31', files });
   const codeMap = PLAN.split('\n').find((l) => /^\| `app\/.*\| change \|$/.test(l));

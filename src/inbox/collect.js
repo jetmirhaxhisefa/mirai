@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { BASELINE_FOLDER, readBaseline } from '../baseline/store.js';
 import { StatusError, StoreError } from '../cli/errors.js';
-import { planApproval, readPlan } from '../agent/plan.js';
+import { planApproval, planPath, readPlan } from '../agent/plan.js';
 import { seeHandMerges } from '../handover/host-merge.js';
 import { waitingInvestigations } from '../investigate/summary.js';
 import { waitingLine } from '../nora/state.js';
@@ -65,7 +65,7 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
   for (const r of rows) {
     if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket], ...(r.park_reason === 'qa-blocked' ? { details: qaDetails(store, r.ticket) } : {}) });
     else if (r.state === 'built') needs.push({ kind: 'mr', item: r.ticket, text: `its ${words.short} is built and waits for your review`, argv: ['review-mr', r.ticket] });
-    else if (r.state === 'in-progress' && readPlan(store, r.ticket) !== null && !planApproval(store, r.ticket, keys).ok) needs.push({ kind: 'plan', item: r.ticket, text: 'its plan waits for your approval', argv: ['approve', r.ticket, '--plan'] });
+    else if (r.state === 'in-progress' && readPlan(store, r.ticket) !== null && !planApproval(store, r.ticket, keys).ok) needs.push({ kind: 'plan', item: r.ticket, text: `its plan waits for your approval; read it first: ${planPath(store, r.ticket)}`, argv: ['approve', r.ticket, '--plan'] });
     else if (r.state === 'unreadable') needs.push({ kind: 'broken', item: r.ticket, text: `its status can't be read: ${r.error}`, argv: ['doctor'] });
   }
   for (const w of waitingInvestigations(rows, events)) needs.push({ kind: 'investigation', item: w.ticket, text: w.answer ? `its finding: ${plain(w.answer)}` : 'its finding waits for your choice', argv: ['investigate', w.ticket, '--decide'] });

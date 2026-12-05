@@ -1,5 +1,7 @@
+import { describeTicket } from '../../src/ship/describe.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { behaviourAcs } from '../../src/agent/inputs.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -187,6 +189,13 @@ test('50 T1: evidence not returned to this launch, evidence of the wrong kind, a
 
 // ---- T2: the step in the run ----------------------------------------------------------------
 
+test('51f (F66): QA checks the ticket\'s own criteria; covers_ac ids are traced, not tested', () => {
+  assert.deepEqual(behaviourAcs(['AC-PMT-31.1', 'AC-PMT-31.2', 'AC-FR-2.2', 'AC-FR-4.2'], 'PMT-31'), ['AC-PMT-31.1', 'AC-PMT-31.2']);
+  assert.deepEqual(behaviourAcs(['AC-FR-2.2'], 'PMT-31'), ['AC-FR-2.2'], 'no criterion of its own: the list stays');
+  assert.deepEqual(behaviourAcs(['AC-PMT-310.1', 'AC-PMT-31.1'], 'PMT-31'), ['AC-PMT-31.1'], 'another ticket\'s id is not its own');
+  for (const f of ['qa.js', 'e2e.js']) assert.match(readFileSync(new URL(`../../src/agent/${f}`, import.meta.url), 'utf8'), /behaviourAcs\(list\(fm\.acs\)/, f);
+});
+
 launchTest('50 T2: after a passed review at the head, QA comes before the proofs; a QA pass of that code goes on to the proofs; other code means QA again', async () => {
   const f = await passed({ config: QA_CONFIG });
   assert.equal(nextStep(ctx(f)).step, 'qa');
@@ -363,6 +372,24 @@ launchTest('50: a verdict MIRAI refuses gets one more launch with the problems; 
   assert.equal(state(f).park_reason, 'bad-verdict');
   assert.equal((await tty(['unpark', 'PMT-31', '--retry'], f.io, ['looked at it', 'PMT-31'])).code, EXIT.OK);
   assert.equal(state(f).state, 'in-review');
+});
+
+launchTest('51f: the retry may cite what the first launch ran: a refused verdict keeps its screenshots', async () => {
+  const f = await passed({ config: QA_CONFIG });
+  let first = null;
+  const refused = (store, id) => {
+    first = evidence(store, id);
+    return { verdict: 'pass', acs: [{ ac: 'AC-PMT-31.1', surface: 'internal', result: 'pass', evidence: [{ kind: 'test', ref: first.level }] }, { ac: 'AC-PMT-31.2', surface: 'screen', result: 'pass', evidence: [] }], issues: [] };
+  };
+  const cites = () => ({ verdict: 'pass', acs: [{ ac: 'AC-PMT-31.1', surface: 'internal', result: 'pass', evidence: [{ kind: 'test', ref: first.level }] }, { ac: 'AC-PMT-31.2', surface: 'screen', result: 'pass', evidence: [{ kind: 'screenshot', ref: first.shot }] }], issues: [] });
+  const i = ivy(f.store, [refused, cites]);
+  const r = await qa(f, { launch: i.launch });
+  assert.equal(r.outcome, 'pass', r.why ?? '');
+  assert.ok(i.calls[1].inputs['problems.json'].includes(first.shot));
+  // The merge request says QA ran, with each criterion's evidence.
+  const { data } = describeTicket({ store: f.store, ticket: 'PMT-31', head: f.git('rev-parse', 'HEAD').trim(), ticketPath: 'docs/mirai/tickets/PMT-31.md' });
+  assert.deepEqual(data.qa.acs.map((a) => a.ac), ['AC-PMT-31.1', 'AC-PMT-31.2']);
+  assert.match(data.qa.acs[1].tests[0], /^screenshot .*\.png$/);
 });
 
 test('50: MIRAI reads the outcome itself; a FAIL\'s findings are its failed criteria and serious issues', () => {

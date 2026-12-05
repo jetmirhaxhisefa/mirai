@@ -21,3 +21,19 @@ The pilot project (`/Users/jetmir.haxhisefa/Projects/people-management-tool/plat
 Note: BMAD `main` is the **v7 preview alpha** (stable is v6.12 on branch `V6.12`). The analysis targets `main`, because that is where the method is heading; v6-only behavior from the user's notes is called out where it differs.
 
 Cloned on 2026-10-17. File paths cited in the research docs are relative to `~/Projects/mirai-sources/`.
+
+## Copies cloned again, 2026-12-05
+
+The local copies were gone after the laptop move. Jet agreed: research the five main sources by
+default (the others only when a problem touches their area), at every new spec and every failure a
+probe, rehearsal or experiment finds; anything outside the plan is proposed, never built.
+Cloned `--depth 1` into `~/Projects/mirai-sources/`, read-only, nothing run. The analyses in this
+folder describe the October commits above.
+
+| Path | Commit | Commit date |
+|---|---|---|
+| `bmad-method/` | `c978bf8542c3f13f734dc70356266d40514c3a94` | 2026-12-03 |
+| `cursor-plugins/` (pstack/) | `a19705b938adff9da71d626b13e8c7901370f8ef` | 2026-12-04 |
+| `addyosmani-agent-skills/` | `57d90c8b288b6d87787e6451f24af6e095ef4488` | 2026-12-02 |
+| `bmad-tea/` | `c54253c304c812c7e6ac8a313378a526b019c73d` | 2026-12-04 |
+| `bmad-loop/` | `f58086849aae4c3326da922b9282b71a4b1ba4de` | 2026-12-03 |

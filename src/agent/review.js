@@ -21,6 +21,7 @@ import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { buildRecordPath, preflight } from './build.js';
+import { readUnlocks } from './unlock.js';
 import { baselineRevision } from './checkpoints.js';
 import { ticketAcs } from './inputs.js';
 import { ADR_RULES } from '../adr/context.js';
@@ -52,7 +53,7 @@ const DIFF_CONTEXT = 3;
 export const COMBINED = 'combined';
 // Room the plan inputs may take, so the diff fits beside them (the launch's input folder: 32 files,
 // 4 MiB). The diff gets what's left, less a margin for the round-2 files and the index.
-const PLAN_INPUT_LIMITS = Object.freeze({ files: INPUT_LIMITS.files - 4, bytes: Math.floor(INPUT_LIMITS.bytes / 4) });
+const PLAN_INPUT_LIMITS = Object.freeze({ files: INPUT_LIMITS.files - 5, bytes: Math.floor(INPUT_LIMITS.bytes / 4) });
 const MARGIN_BYTES = 64 * 1024;
 
 const fail = (message, code, exit = EXIT.BLOCKED, hint) => Object.assign(new MiraiError(message, exit), { code, hint });
@@ -233,7 +234,7 @@ function givenAdrIds(inputs) {
   return out;
 }
 
-export function reviewPrompt({ ticket, round, testChanges = false, ownerWork = false, e2ePaths = [] }) {
+export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks = false, ownerWork = false, e2ePaths = [] }) {
   const lines = [
     `Your step: review, round ${round}, for ticket ${ticket}. MIRAI's checks are green; the change is committed.`,
     'The input folder holds review.diff (the whole change since the branch started), plan.md, ticket.md and index.json; read index.json first.',
@@ -242,6 +243,9 @@ export function reviewPrompt({ ticket, round, testChanges = false, ownerWork = f
   if (ownerWork) lines.push('owner-work.md names the human owner\'s commits and the acceptance criteria they marked done: review those commits as any other code, and raise a blocking finding (basis: that AC) for each AC marked done that the owner\'s commits don\'t cover.');
   // Unit 23: an existing test the plan declares it changes is where a weakened test would hide.
   if (testChanges) lines.push('test-changes.json lists existing test files the plan declares it changes, with why: check in review.diff that each change is the one the plan says, and that no expectation got weaker than its AC.');
+  // Unit 51f: a fix round changed a test the red check had locked, to answer a finding.
+  if (testUnlocks) lines.push('test-unlocks.json lists test files confirmed red before the code that a later fix round changed to answer a finding: read each change in review.diff, and raise a blocking finding if an expectation got weaker than its AC, a case was dropped, or the change goes beyond the finding.');
+  lines.push('When a finding is that a test is wrong or too weak, name that test file as its file: that is what lets the developer change it.');
   // Unit 51 (design/01 §9: "code and any E2E test"): the E2E test is part of the change you review.
   if (e2ePaths.length) lines.push(`Files under ${e2ePaths.join(', ')} are the journey's end-to-end test, which ${fullName('mirai-qa-e2e')} wrote black-box from the criteria: review it with the code (its names, its stable selectors, that it checks what the criteria say). A finding on it, with its file and line, goes to her; one on the code goes to the developer.`);
   if (round > 1) lines.push('This is a later round: prior-findings.json has your earlier blocking findings, and delta.diff what changed since. Raise an earlier finding again with `prior` set to its id; a new one only if it is blocking and inside delta.diff.');
@@ -363,8 +367,10 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     const droppedPrints = accepted.map((a) => a.fingerprint).filter((x) => typeof x === 'string');
     const priorBlocking = prior ? prior.record.findings.filter((f) => f.severity === 'blocking' && !droppedPrints.includes(f.fingerprint ?? findingFingerprint(f))) : [];
     const testChanges = declaredChanges(plan).filter((r) => r.kind === 'test-change').map((r) => ({ path: r.item, why: r.why }));
+    const testUnlocks = readUnlocks(store, ticket).map(({ path, round: r, source, commit, findings }) => ({ path, fix_round: r, source, commit, findings }));
     const added = {
       'review.diff': diff.patch,
+      ...(testUnlocks.length ? { 'test-unlocks.json': `${JSON.stringify({ test_unlocks: testUnlocks }, null, 2)}\n` } : {}),
       ...(testChanges.length ? { 'test-changes.json': `${JSON.stringify({ test_changes: testChanges }, null, 2)}\n` } : {}),
       'review-files.json': `${JSON.stringify({ base: from, head, files: diff.files }, null, 2)}\n`,
       ...(prior ? {
@@ -375,7 +381,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // index.json names every file in the folder, the review's own included: Rex reads it first, and
     // one that listed only plan.md and ticket.md led it to review the checkout instead of the diff
     // (unit 27b's P2, 2026-11-11).
-    const ADDED_WHY = { 'review.diff': 'the whole change since the branch started', 'review-files.json': 'the changed files, with the base and head commits', 'delta.diff': 'the change since the last review', 'prior-findings.json': 'the last review\'s blocking findings', 'test-changes.json': 'existing tests the plan declares it changes (unit 23)' };
+    const ADDED_WHY = { 'review.diff': 'the whole change since the branch started', 'review-files.json': 'the changed files, with the base and head commits', 'delta.diff': 'the change since the last review', 'prior-findings.json': 'the last review\'s blocking findings', 'test-changes.json': 'existing tests the plan declares it changes (unit 23)', 'test-unlocks.json': 'locked tests a fix round changed, with the findings that named them' };
     const index = { ...given.index, files: [...(given.index?.files ?? []), ...Object.entries(added).map(([name, text]) => ({ name, from: 'MIRAI', why: ADDED_WHY[name], bytes: Buffer.byteLength(text) }))] };
     const inputs = { ...given.inputs, ...added, 'index.json': `${JSON.stringify(index, null, 2)}\n` };
     const depth = risk === 'high' ? 'high' : 'normal';
@@ -443,7 +449,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         const lens = name !== COMBINED;
         const got = await once({
           label: lens ? `${who(REVIEW_AGENT)} (${name})` : who(REVIEW_AGENT),
-          prompt: lens ? lensPrompt(name, { ticket }) : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [] }),
+          prompt: lens ? lensPrompt(name, { ticket }) : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [] }),
           files: lens ? lensInputs(name, inputs, { plan }) : inputs,
           schema: REVIEW_SCHEMA,
           read: verdictFrom,

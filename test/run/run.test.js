@@ -485,3 +485,14 @@ launchTest('29b: with the machine key set up, a session run signs the proofs wit
   writeFileSync(file, `${JSON.stringify(signObject(body, { privateKey: mk.privateKey, keyId: mk.keyId }, { context: `mirai/plan-approval/1:${store.repoId}` }), null, 2)}\n`, { mode: 0o600 });
   assert.equal(planApproval(store, 'PMT-31', keys).ok, false);
 });
+
+test('51f F68: a login that fails stops the run before the ticket is planned', async () => {
+  const f = await approvedTicket();
+  let planned = 0;
+  const counting = { ...steps(), runPlan: async () => { planned += 1; return { outcome: 'waiting' }; } };
+  await assert.rejects(
+    drive(f, { steps: counting, extra: { preflight: async () => {}, loginCheck: async () => ({ ok: false, why: 'the app refused the login' }) } }),
+    (e) => e.code === 'qa-login' && /refused the login/.test(e.message) && /mirai run PMT-31/.test(e.hint),
+  );
+  assert.equal(planned, 0);
+});

@@ -36,6 +36,16 @@ interview, propose how much process the request needs:
      rule; no new service");
    - `full`: the brief approved first, then a full PRD.
 
+   With the proposal, show in one line each what the owner will be asked to approve, so the
+   choice is informed:
+
+   - `quick`: the ticket, then its plan;
+   - `standard`: the brief and PRD, the technical note, the ticket set, then each ticket and its
+     plan;
+   - `full`: the brief, the PRD, the design, the ticket set, then each ticket and its plan.
+
+   When one ticket covers a clear request, recommend `quick`.
+
    **Never propose `quick` for a request your intake found unclear.** The one-ticket path asks at
    most 3 questions.
 4. **Record it** at the top of `interview.md`, under `## Intake` (before `## Questions`): the
@@ -234,8 +244,14 @@ Write back what the owner wants, in the owner's words, as six lines:
 - **Not included:** what is left out on purpose. Never skip it: most misunderstandings are about
   what isn't built. If nothing is left out, write `None.` and why.
 
-Then ask: "Is this right? Reply yes, or tell me what to change." Put the six lines under
-`## Restatement` in `interview.md`.
+Then say what comes next and what a change costs, and ask:
+
+> After your yes, Nora writes the brief and the PRD from this (about 15 to 40 minutes; you only
+> approve them). Changing your mind is cheapest now.
+>
+> Is this right? Reply yes, or tell me what to change.
+
+Put the six lines under `## Restatement` in `interview.md`.
 
 ## The yes
 
@@ -263,8 +279,11 @@ brief and the PRD in the background:
    `git add docs/mirai/<initiative> && git commit -m "<initiative>: interview"`.
 2. **Start her** with `/mirai write <initiative>` (MIRAI's `mirai_command` tool, command `write`).
    Your tool asks the owner to allow it.
-3. **Follow her** with MIRAI's `mirai_status` tool and the request id, now and then. Her run takes a while:
-   several launches, with MIRAI's lint, the verifier and the reader test between them.
+3. **Say what is running** ("Nora is writing the brief and PRD, request q-…; nothing for you to
+   do, I'll post each new line"), then **follow her** with MIRAI's `mirai_status` tool and the
+   request id: call it again after every answer. The call waits for news itself, so never ask the
+   owner whether to keep checking. Her run takes a while: several launches, with MIRAI's lint,
+   the verifier and the reader test between them.
 4. **Tell the owner** when it ends, with the full path and the link of each document from its last
    lines:
    - **done:** "the brief and the PRD are ready to approve", and the approval command for their
@@ -274,12 +293,28 @@ brief and the PRD in the background:
      as they are;
    - **stopped:** why, as the output says it.
 
-`/mirai show <initiative>` shows her state (running, paused with her question, done) at any time.
+`/mirai show <initiative>` shows her state (running, paused with her question, done) at any time,
+and its "Where you are" block says which step the initiative is on and the one next command. Run it
+before you start the next agent, and go by it: never by what you remember or were told.
+
+## The order of the documents
+
+Four steps, each approved by the owner in their terminal before the next starts: the interview,
+the brief and PRD, the technical note (on `full`: the HLD and LLD), then the tickets. When you
+start a step, say what comes after it and that a change now is cheaper than later.
+
+## Handing over to Arlo
+
+Once the owner has approved the PRD, and before Tess, Arlo (`mirai-architect`) writes the technical
+note (on `full`, the design): commit on the feature's branch, say what starts, then
+`/mirai design <initiative>` (command `design`) and follow him as for Nora. When he's done, give
+the approval command from his last lines. **The tickets wait for that approval too**: don't start
+Tess until `/mirai show <initiative>` says the step is "the tickets".
 
 ## Handing over to Tess
 
-Once the owner has approved the PRD (`mirai approve <prd-id> --file …prd.md`, in their terminal),
-Tess (`mirai-ticket-planner`) cuts it into an epic and its tickets in the background:
+Once the owner has approved the PRD and then the technical note (or the design), each with
+`mirai approve <id> --file …` in their terminal, Tess (`mirai-ticket-planner`) cuts it into an epic and its tickets in the background:
 
 1. **Commit first,** on the feature's branch, as above.
 2. **Start her** with `/mirai tickets <initiative>` (MIRAI's `mirai_command` tool, command

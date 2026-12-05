@@ -192,7 +192,7 @@ test('38 T5 and T8 (GitHub): docs merge refuses each gap with nothing merged, wa
   // The PRD and its brief approved (T8: approve's last line is the PRD's path and its link, since
   // the docs branch holds these bytes); the epic not yet: no ticket-set approval.
   const prdOk = await p.approvePrd();
-  assert.equal(prdOk.out.trimEnd().split('\n').at(-1), `${prdAbs}   https://github.com/acme/app/blob/docs/due-dates/${D}/prd.md`);
+  assert.equal(prdOk.out.split('\nWhere you are')[0].trimEnd().split('\n').at(-1), `${prdAbs}   https://github.com/acme/app/blob/docs/due-dates/${D}/prd.md`);
   err = await refused(() => p.merge(), 'docs-gaps');
   gaps = err.gaps.map((g) => `${g.path}: ${g.gap}`).join('\n');
   assert.doesNotMatch(gaps, /prd\.md: a missing approval/);
@@ -338,7 +338,9 @@ test('45 T6: signing the set publishes the initiative and MIRAI merges its docs 
   assert.match(ok.out, /^published: due-dates, updated \(pull request #1: https:\/\/github\.com\/acme\/app\/pull\/1\)$/m);
   assert.match(ok.out, /^merged: https:\/\/github\.com\/acme\/app\/pull\/1 at [0-9a-f]{12} as [0-9a-f]{12} into main \(documents only\)$/m);
   // The epic's line still comes last (38's rule).
-  assert.match(ok.out.trimEnd().split('\n').at(-1), /docs\/mirai\/due-dates\/epic-due-dates\.md   https:\/\/github\.com\//);
+  assert.match(ok.out.split('\nWhere you are')[0].trimEnd().split('\n').at(-1), /docs\/mirai\/due-dates\/epic-due-dates\.md   https:\/\/github\.com\//);
+  // Unit 51f: each ticket is still approved before its run.
+  assert.match(ok.out, /\nNext: in your terminal: mirai approve SAMPLE-\d+ --file docs\/mirai\/due-dates\/tickets\/SAMPLE-\d+\.md/);
   const ev = readJournal(p.store).events;
   const published = ev.filter((e) => e.type === 'docs_published').at(-1);
   const merged = ev.filter((e) => e.type === 'docs_merged');

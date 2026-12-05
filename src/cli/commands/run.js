@@ -8,6 +8,7 @@ import { requireHooks } from '../../hooks/install.js';
 import { openStore } from '../../store/home.js';
 import { agentNamer } from '../../agent/names.js';
 import { hostWords, projectWords } from '../../ship/words.js';
+import { runNext } from '../next.js';
 import { isInvestigationKey, runInvestigation } from '../../investigate/run.js';
 import { mintLaunchToken } from '../../agent/requests.js';
 
@@ -27,11 +28,11 @@ export function runSummary(r, ticket, words = hostWords(null)) {
   for (const s of r.steps) out.push(`  ${s.step}: ${s.outcome}${s.why ? `: ${plain(s.why).slice(0, 300)}` : ''}`);
   if (r.outcome === 'finished') {
     out.push('', `${ticket}: built${r.mr ? `, ${words.short} ${plain(r.mr)}` : ''}`);
-    out.push(`  next: review and merge the ${words.long} on the host; your merge is the gate (mirai show ${ticket})`);
+    out.push(`  what to do: review and merge the ${words.long} on the host; your merge is the gate (mirai show ${ticket})`);
   } else {
     out.push('', `${ticket}: stopped: ${plain(r.stop?.why ?? 'unknown')}`);
     if (r.here) out.push(`  you're on ${plain(r.here)}`);
-    out.push(`  next: ${plain(r.stop?.next ?? `mirai show ${ticket}`)}`);
+    out.push(`  what to do: ${plain(r.stop?.next ?? `mirai show ${ticket}`)}`);
   }
   return `${out.join('\n')}\n`;
 }
@@ -100,6 +101,7 @@ export default {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
         const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
         io.stdout.write(runSummary(r, ticket, projectWords({ cwd: io.cwd, env: io.env, store })));
+        io.stdout.write(runNext({ cwd: io.cwd, env: io.env, ticket, result: r }));
         return exitOf(r);
       } finally {
         progress.stop();

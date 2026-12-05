@@ -10,6 +10,7 @@ import { documentLine } from '../../store/connectors/links.js';
 import { openStore } from '../../store/home.js';
 import { readJournal } from '../../store/journal.js';
 import { VERIFY_AGENT } from '../../verify/gate.js';
+import { needsReaderTest, runReaderTest } from '../../write/reader.js';
 import { readDoc, runTess, TESS_AGENT } from '../../tess/run.js';
 import { tessStateLines } from '../../tess/state.js';
 import { readTicketFolder } from '../../lint/lint.js';
@@ -24,7 +25,7 @@ import { readApprovedFile } from '../human-move.js';
 // line>" after its short interview). The output ends with her state, as `mirai show <initiative>`
 // prints it, and each document's full path and link.
 
-export function createTicketsCommand({ launch = null, verifyLaunch = null } = {}) {
+export function createTicketsCommand({ launch = null, verifyLaunch = null, readerLaunch = null } = {}) {
   return {
     name: 'tickets',
     summary: `Have ${fullName(TESS_AGENT)} cut an approved PRD into an epic and its tickets, write one ticket from its short interview, or fix a lone ticket from the verifier's findings`,
@@ -72,6 +73,19 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null } = {}
         });
         progress.stop();
         const s = r.subject;
+        // Unit 51f (F53): the set's approval needs the reader test of the epic's summary, so it runs
+        // here, not as a refusal at your approval. (With a stand-in launcher it needs its own.)
+        if (r.state === 'done' && !one && (readerLaunch || !launch)) {
+          const epic = readDoc(s, 'epic');
+          if (epic && s.registry.documentTypes.epic && needsReaderTest(s.registry.documentTypes.epic, epic.value)) {
+            try {
+              const t = await runReaderTest({ cwd: io.cwd, env: io.env, file: epic.abs, now, ...(readerLaunch ? { launch: readerLaunch } : {}), ...(io.claude ? { claude: io.claude } : {}) });
+              say(`reader test, the epic: ${t.entry.result}, round ${t.entry.round}`);
+            } catch (err) {
+              say(`reader test, the epic: not run (${plain(String(err.message)).slice(0, 200)}); before approving: mirai reader-test ${plain(epic.shown)}`);
+            }
+          }
+        }
         const out = [...(s.notBuilt ? [`inputs: ${s.notBuilt}`] : []), ...tessStateLines(readJournal(s.store).events, initiative, { who })];
         if (r.commits.length) out.push(`committed on your branch: ${r.commits.map((c) => c.slice(0, 12)).join(', ')} (MIRAI's commit${r.commits.length === 1 ? '' : 's'}, you as author)`);
         const line = (abs, bytes) => documentLine({ store: s.store, config: s.config, conn: s.conn, abs, rel: s.conn.relOf(abs) ?? abs, bytes });

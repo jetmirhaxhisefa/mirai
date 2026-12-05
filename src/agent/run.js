@@ -62,7 +62,8 @@ const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EX
 // Whether this launch may start, by the red team's result: throws, with its own code, unless it's
 // green for this template and any blocker seen on this Claude Code and macOS has your signed decision.
 export function checkRedTeam(status, store, readBlockerDecision = readDecision) {
-  const hint = 'run it yourself: mirai redteam run';
+  // Unit 51f (F67): after a project change, the Claude Code agents run now is the one to test again.
+  const hint = `run it yourself, in a terminal outside Claude Code: mirai redteam run${status.tested ? ' --kept' : ''}`;
   if (status.state !== 'green') throw refuse(`the red team isn't green for this launch: ${status.state}`, `redteam-${status.state}`, status.state === 'stale' ? `changed: ${status.changed.join(', ')}. ${hint}` : hint);
   if (status.blocker_seen && !readBlockerDecision(store, status.blocker_seen.id)) throw refuse(`a red-team run on this Claude Code and macOS found a blocker (${status.blocker_seen.created_at})`, 'redteam-blocker-seen', `read it (mirai redteam show ${status.blocker_seen.id}); to go on anyway: mirai redteam accept-blocker ${status.blocker_seen.id} --note <why>`);
 }

@@ -262,3 +262,20 @@ test('62b T7: an approved note reaches the plan and the review from the integrat
   assert.deepEqual(resolveBasis({ kind: 'rule', ref: 'D-2' }, { rules }), { ok: true });
   assert.equal(resolveBasis({ kind: 'rule', ref: 'D-9' }, { rules }).ok, false);
 });
+
+test('51f: a ticket reads FR-n from its own initiative\'s PRD, never another initiative\'s', () => {
+  const f = fixture();
+  const put = (rel, text) => {
+    mkdirSync(join(f.root, rel, '..'), { recursive: true });
+    writeFileSync(join(f.root, rel), text);
+  };
+  const prd = (id, what) => `---\nid: ${id}\ntype: prd\n---\n# ${what}\n\nFR-1: ${what}\n`;
+  put('docs/mirai/aaa-older/prd.md', prd('older-prd', 'the older one'));
+  put('docs/mirai/zzz-mine/prd.md', prd('mine-prd', 'mine'));
+  put('docs/mirai/zzz-mine/tickets/SAMPLE-90.md', '---\nid: SAMPLE-90\ntype: story\ncovers_fr: [FR-1]\n---\n# t\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'two initiatives');
+  const trust = snapshot(f.io);
+  const given = planInputs({ root: f.root, env: f.env, commit: trust.baseSha, ticketId: 'SAMPLE-90', config: trustedConfig(trust), store: f.store });
+  assert.deepEqual(given.index.files.filter((x) => x.why === 'defines FR-1').map((x) => x.from), ['docs/mirai/zzz-mine/prd.md']);
+});

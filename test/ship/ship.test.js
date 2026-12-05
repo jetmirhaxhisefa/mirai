@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { MR_MARKER } from '../../src/reports/render.js';
 import { hostConfig, hostFor, remoteHost, repoPath, TOOLS_FILE } from '../../src/ship/host.js';
 import { describeTicket, section } from '../../src/ship/describe.js';
-import { shipTicket } from '../../src/ship/ship.js';
+import { shipTicket, ticketFileOf } from '../../src/ship/ship.js';
 import { pushBranch } from '../../src/store/git.js';
 import { readJournal, ticketFacts } from '../../src/store/journal.js';
 import { passed, tty } from '../proofs/fixture.js';
@@ -136,7 +136,7 @@ launchTest('27a: ship opens one MR, a second run changes nothing, an edited desc
   assert.equal(pr.title, 'PMT-31: Renaming a team hides its members');
   assert.ok(pr.body.startsWith(MR_MARKER));
   assert.match(pr.body, /Review: PASS after 1 round \(MIRAI\)/);
-  assert.match(pr.body, /QA hasn't run/);
+  assert.match(pr.body, /\| AC-PMT-31\.1 \| pass \|/);
   // The CLI's environment: your gh config folder and the host, nothing else of the project's.
   assert.ok(f.gh.read().calls.every((c) => c.env.GH_CONFIG_DIR === join(f.home, '.config', 'gh') && c.env.GH_HOST === 'github.com'));
   // The journal: the push with its checked proofs, the MR with its address; status says built.
@@ -247,4 +247,12 @@ launchTest('27a: pushBranch: to a bare repo by path, a lease that no longer hold
   assert.throws(() => pushBranch(f.root, 'https://u:p@github.com/a/b.git', 'feature/x', head, f.env), (e) => e.code === 'bad-url');
   assert.throws(() => pushBranch(f.root, bare, '../x', head, f.env), (e) => e.code === 'bad-branch');
   assert.throws(() => pushBranch(f.root, bare, 'feature/x', head, f.env, { helper: { command: 'gh', home: '/h', configDir: '/c', configVar: 'GH_CONFIG_DIR' } }), (e) => e.code === 'bad-helper');
+});
+
+test('51f: ship reads the ticket where you approved it, an initiative\'s folder included', () => {
+  const at = (path, decision = 'accepted') => ({ type: 'approval', by: 'human', kind: 'ticket', item: 'PMT-31', decision, path });
+  const nested = 'docs/mirai/slug-history/tickets/PMT-31.md';
+  assert.equal(ticketFileOf([at(nested)], 'PMT-31', 'docs/mirai'), nested);
+  assert.equal(ticketFileOf([], 'PMT-31', 'docs/mirai'), 'docs/mirai/tickets/PMT-31.md');
+  assert.equal(ticketFileOf([at('docs/mirai/../x.md')], 'PMT-31', 'docs/mirai'), 'docs/mirai/tickets/PMT-31.md');
 });

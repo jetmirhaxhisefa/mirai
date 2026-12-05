@@ -45,7 +45,15 @@ approval, before the build: one MIRAI commit with the manifest and lock, and the
 
 ## Where it stops
 
-Each stop ends with one line saying what to do next, ending in the exact command:
+Each stop says what to do, and ends with one `Next:` line naming the exact command, in your
+session's form and your terminal's where both exist (unit 51f; gates are the terminal's only):
+
+```
+Next: in your session: /mirai run SAMPLE-1 · in your terminal: mirai run SAMPLE-1
+```
+
+Ticket commands (`plan`, `build`, `fix`, `review`, `ship`, `show`, `approve`, …) end with it too,
+from the ticket's state, and so does a refusal that names a command. The stops:
 
 - **Before it starts** (unit 47): `mirai run` and `mirai resume` first run doctor's night checks, without its smoke launch (about 2 seconds, no launch). A red one, such as a stale red team or a run already holding the run lock, stops the run before it takes the lock, with doctor's fix (exit 4). See [doctor.md](doctor.md), "Before every run".
 - **A gate:** the plan approval; the QA pass when `gates.qa` is `"human"` (`mirai approve <ticket> --qa`); or, from your session with no machine key, the proofs.
