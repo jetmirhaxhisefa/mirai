@@ -57,6 +57,16 @@ if (w.text) cfg = w.text;
 if (!/^host\s*=/m.test(cfg)) cfg = cfg.replace('integration_branch = "main"', 'integration_branch = "main"\nhost = "github"');
 cfg += '\n[tickets]\nkey_prefix = "SAMPLE"\n';
 writeFileSync(cfgPath, cfg);
+// Stand-in for the owner's setup answer (verify-app, "more test accounts"): a second user and an
+// empty account in the seed, their dummy logins in the script container.
+const edit = (rel, old, text) => {
+  const path = join(root, rel);
+  const before = readFileSync(path, 'utf8');
+  if (!before.includes(old)) throw new Error(`${rel} doesn't have what the rehearsal edits`);
+  writeFileSync(path, before.replace(old, text));
+};
+edit('backend/database/seeders/DatabaseSeeder.php', "            $user->tasks()->create(['title' => 'Try the task list'])->markDone();\n        }\n", "            $user->tasks()->create(['title' => 'Try the task list'])->markDone();\n        }\n\n        // A second user with four open tasks, and an account with none (for checks of the app).\n        $second = User::updateOrCreate(['email' => 'second@example.test'], ['name' => 'Second User', 'password' => $password]);\n        if ($second->tasks()->doesntExist()) {\n            foreach (range(1, 4) as $n) {\n                $second->tasks()->create(['title' => \"Second task {$n}\"]);\n            }\n        }\n        User::updateOrCreate(['email' => 'empty@example.test'], ['name' => 'Empty User', 'password' => $password]);\n");
+edit('docker-compose.yml', '      E2E_PASSWORD: demo-password\n', '      E2E_PASSWORD: demo-password\n      E2E_SECOND_EMAIL: second@example.test\n      E2E_SECOND_PASSWORD: demo-password\n      E2E_EMPTY_EMAIL: empty@example.test\n      E2E_EMPTY_PASSWORD: demo-password\n');
 // The owner's token, by code only; never printed. The probe home is deleted afterwards.
 writeToken(env, readToken(process.env));
 git('add', '-A');

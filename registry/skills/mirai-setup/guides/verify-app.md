@@ -21,6 +21,13 @@ uses to check the running app (docs/verify-app.md).
      saying how a test logs in through it (one line);
    - (c) no login: call `setup verify-app` with `login` `none`.
    Never ask for a password, and never write one anywhere.
+2b. **More test accounts.** QA can only check what a test login can reach. Ask the owner, with
+   your guess from the code: do checks need a second user (does one person see another's data?)
+   or an account with nothing in it (empty screens), or a particular role? If so, it's their code
+   change: the seeder makes each account with its data, and the script container's service in the
+   compose file gets its login variables (`E2E_SECOND_EMAIL`, `E2E_SECOND_PASSWORD`,
+   `E2E_EMPTY_EMAIL`, `E2E_EMPTY_PASSWORD`, or by role), with dummy values only. Ivy finds them
+   there. Without them, such a check parks the ticket as `unreachable-data`.
 3. **The journeys.** Show the owner the journeys it lists, each with the screens it goes through,
    and the map's full path. Ask, one question at a time: is each journey one that loses users or
    money when it breaks? Is one missing? Are its screens right, in order? Their fix goes into
