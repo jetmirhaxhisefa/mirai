@@ -86,3 +86,29 @@ context files in place of setup; a probe key and an isolated keychain. The red-t
 
 Not reached: documents' approval, tickets, plan, build, review, QA login, the locked-test finding,
 proofs, the merge request.
+
+## Rehearsal, 2026-12-05, from the main session: PASSED (replaces the two statements above)
+
+Scripts: `test/probes/rehearsal51f/`. Real agents, real Docker, the real red-team gate (green
+before each run, `h-timeout-link` and `l-cd` failing as accepted limits), Claude Code 2.1.334.
+
+| Run | Result |
+|---|---|
+| 1 (fixing as it went) | Request to merge request for SAMPLE-62; findings F70-F78 (PR #183), all fixed |
+| Clean 1 | Untouched to the review; QA parked `unreachable-data` (a second user, an empty account) |
+| Clean 2 | **Passed:** request to merge request, nothing fixed or repaired; QA 6/6 screen criteria on its first launch, in the merge request |
+
+After clean 1, Jet chose: test accounts come from the project's seed (setup asks; Ivy looks for
+them and makes other data through the app). Guidance only, no new code.
+
+**Full suite on the final code:** 1213/1213, 0 skipped.
+
+**Stand-ins:** the git host (a fake `gh` over a bare repo), so the pull after the documents merge
+was played by the script; Vera's pass for the two example context files; the example context files;
+a probe key and keychain; the two extra accounts in the sample app's seed (the owner's change);
+the owner's answers and approvals, typed by script.
+
+**Not exercised with real agents:** a review finding on a locked test; a build started from the
+session; a criterion that needs the second or empty account (none in clean 2); tickets 2 and 3 of
+the set; `mirai setup done verify-app` (earlier setup stages weren't run). Agents vary run to run:
+one pass is evidence, not a guarantee.
