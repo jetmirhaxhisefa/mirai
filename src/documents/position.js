@@ -1,4 +1,4 @@
-import { posix } from 'node:path';
+import { join, posix } from 'node:path';
 
 import { readApprovedFile } from '../cli/human-move.js';
 import { documentRows } from '../store/connectors/state.js';
@@ -8,6 +8,8 @@ import { readJournal } from '../store/journal.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { plain } from '../status/text.js';
 import { readyLines } from '../tickets/pick.js';
+import { readTicketStatus } from '../store/tickets.js';
+import { readTicketFolder } from '../lint/lint.js';
 
 // Unit 51f (pilot findings F45, F46, F48): where an initiative stands on its way from your request
 // to code, from its documents and your signed approvals, never from memory. Every document command
@@ -42,7 +44,8 @@ export function initiativePosition({ cwd, env, initiative }) {
   const design = full ? ['hld', 'lld'] : ['tech-note'];
   const approved = (d) => d?.state === 'approved';
   const epic = row('epic');
-  const approveOf = (d) => `mirai approve ${plain(String(d.id ?? '<id>'))} --file ${plain(d.rel)}`;
+  const fileArg = (d) => plain(conn.kind === 'repo' ? d.rel : d.path);
+  const approveOf = (d) => `mirai approve ${plain(String(d.id ?? '<id>'))} --file ${fileArg(d)}`;
   const steps = [
     { key: 'interview', name: NAMES.interview, done: Boolean(prd) || interview?.state === 'confirmed' },
     { key: 'prd', name: NAMES.prd, done: approved(prd) },
@@ -88,6 +91,13 @@ export function initiativePosition({ cwd, env, initiative }) {
     } else if (first) {
       next = `mirai run ${first}`;
       say = `the documents are approved${conn.kind === 'repo' ? ' and merged' : ''}; the tickets are built one at a time`;
+    } else {
+      // The set's approval signs the documents; each ticket is still approved before its run.
+      const t = unstarted({ store, conn, initiative, epic: epic.id })[0];
+      if (t) {
+        next = `mirai approve ${plain(t.id)} --file ${fileArg(t)}`;
+        say = `each ticket is approved before it is built; ${plain(t.id)} is the first`;
+      }
     }
   }
   return { initiative, track, steps, current, next, say };
@@ -115,6 +125,22 @@ export function initiativeOfPath(path) {
   if (at < 1) return null;
   const folder = parts[at] === 'tickets' ? parts[at - 1] : parts[at];
   return folder === 'tickets' ? null : folder;
+}
+
+// The set's tickets MIRAI has no status for yet, those waiting on nothing first, then the epic's order.
+function unstarted({ store, conn, initiative, epic }) {
+  let all = [];
+  try {
+    all = readTicketFolder(conn.dir(initiative), { root: conn.base }).all;
+  } catch {
+    return [];
+  }
+  const order = (t) => (Number.isInteger(t.value.order) ? t.value.order : Infinity);
+  const waits = (t) => (Array.isArray(t.value.after) && t.value.after.length ? 1 : 0);
+  return all
+    .filter((t) => t.value.epic === epic && typeof t.value.id === 'string' && !readTicketStatus(store, t.value.id)?.status)
+    .sort((a, b) => waits(a) - waits(b) || order(a) - order(b) || a.value.id.localeCompare(b.value.id, 'en', { numeric: true }))
+    .map((t) => ({ id: t.value.id, rel: `${conn.docsRoot}/${initiative}/${t.path}`, path: join(conn.dir(initiative), t.path) }));
 }
 
 function textOf(conn, rel) {

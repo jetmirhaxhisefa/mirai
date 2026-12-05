@@ -56,7 +56,7 @@ test('38 T3: with the local store, lint, approve --file, show <initiative> and r
   assert.equal(ok.code, EXIT.OK, ok.err);
   assert.match(ok.out, /approved: the brief due-dates-brief and the PRD due-dates-prd, as docs\/due-dates\/brief\.md and docs\/due-dates\/prd\.md are now/);
   // The last line is the PRD's full path; a local document has no host link.
-  assert.equal(ok.out.trimEnd().split('\n').at(-1), prd);
+  assert.equal(ok.out.split('\nWhere you are')[0].trimEnd().split('\n').at(-1), prd);
   const lines = readJournal(f.store).events.filter((e) => e.type === 'approval');
   assert.deepEqual(lines.map((e) => [e.kind, e.path]), [['brief', 'docs/due-dates/brief.md'], ['prd', 'docs/due-dates/prd.md']]);
   // mirai show <initiative> lists them with their states and full paths in MIRAI's store.
