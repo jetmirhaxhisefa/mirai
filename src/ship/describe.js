@@ -1,5 +1,6 @@
 import { reviewsOf } from '../agent/review.js';
 import { readPlan } from '../agent/plan.js';
+import { readUnlocks } from '../agent/unlock.js';
 import { readInstall } from '../agent/install.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { CITES_CODE } from '../reports/render.js';
@@ -109,5 +110,8 @@ export function describeTicket({ store, ticket, head, ticketPath }) {
     links: [],
     files: [{ label: 'Ticket', path: ticketPath }],
   };
+  // Unit 51f: a test locked by the red check that a fix round changed is yours to look at.
+  const unlocked = [...new Set(readUnlocks(store, ticket).map((u) => u.path))].slice(0, 20);
+  if (unlocked.length) data.locked_tests_changed = unlocked;
   return { data, title: `${ticket}: ${titleText}`.slice(0, 256), leftOut };
 }

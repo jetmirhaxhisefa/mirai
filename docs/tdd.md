@@ -64,9 +64,8 @@ After every handover (the build, each fix round), MIRAI checks the test files it
   declares it: a `test-change` row under Declared changes, with the exact file and why. A declared
   test change always brings the plan to you, whatever the preset.
 - **The red tests are locked.** From the red commit on, a removed or changed line in one of its
-  test files stops the ticket, declared or not, in green and in every fix round. Only a new plan
-  (a re-plan) unlocks them. If a review finding needs one changed, Kai disputes it or stops, and
-  you decide.
+  test files stops the ticket, declared or not, in green and in every fix round. Two things unlock
+  one: a new plan (a re-plan), or a blocking finding that names the file (below).
 - **No new skip or focus marker,** declared or not: `markTestSkipped(`, `it.skip`, `test.only`,
   `xit(` and the like, per test adapter (`[classify] skip_markers`).
 - **No level runs fewer tests** than at the baseline (since unit 21b).
@@ -75,6 +74,28 @@ A floor-guard stop isn't committed: the work stays in the tree for you to look a
 
 What this can't catch: a new line that weakens a test without a marker (an early `return`, say).
 Rex reads the whole diff, and `review-mr` shows it to you.
+
+## When a finding is about a locked test (unit 51f)
+
+A fix round that answers a blocking finding (the reviewer's, QA's, or yours sent back) may change a
+red-check test file the finding names, as its file or by its full path. No stop and no re-plan.
+
+- **Only those files,** in that round and in the failing-test rounds after it until MIRAI's checks
+  are green. Then the file is locked again from that commit.
+- **The other guards stay:** a test that existed when the branch started still only grows (or needs
+  a `test-change`); no new skip or focus marker; no level runs fewer tests, or skips more, than
+  before the round; each of the plan's tests in a changed file still runs.
+- **It's looked at again:** the reviewer gets `test-unlocks.json` and checks the change.
+- **You see it:** in the MR description ("tests that were locked"), in `mirai review-mr`
+  ("CHANGED A LOCKED TEST" with the finding), and in the run log (`test_unlock`).
+
+The limit: a weakened assertion that keeps the test count is for the reviewer and you to catch.
+
+## A re-plan on a branch that has the code (unit 51f)
+
+MIRAI remembers the rows it confirmed red on a ticket. When a later plan builds on the same branch,
+such a row (same Test ID) may pass at the red check. A new `red` row must still fail by an
+assertion.
 
 ## Where you see it
 

@@ -3,6 +3,7 @@ import { join, relative, sep } from 'node:path';
 
 import { buildRecordPath } from '../agent/build.js';
 import { planPath } from '../agent/plan.js';
+import { readUnlocks } from '../agent/unlock.js';
 import { reviewsOf } from '../agent/review.js';
 import { readBaseline } from '../baseline/store.js';
 import { tableIn } from '../lint/checks.js';
@@ -175,6 +176,8 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   out.tests = (build?.tests?.runs ?? []).map((t) => ({ name: t.name, verdict: t.verdict }));
   // Unit 23: test-first as MIRAI saw it, and the existing tests the plan declared it changes.
   out.tdd = tddEvidence(build);
+  // Unit 51f: tests locked by the red check that a fix round changed.
+  out.test_unlocks = readUnlocks(store, ticket);
   // Unit 18h: the Claude Code the ticket ran on.
   out.claude_code = claudeOf(store, ticket);
   try {
@@ -252,6 +255,10 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
     const red = d.tdd.red;
     row('Test-first', `${c.red ?? 0} red, ${c.characterization ?? 0} characterization, ${c.after ?? 0} after${c.no_test ? `, ${c.no_test} no-test` : ''} · ${red ? `red confirmed at ${String(red.commit ?? '').slice(0, 7)}${red.rounds ? ` after ${word(red.rounds, 'red round')}` : ''}` : 'no red check (no red rows)'}`);
     for (const r of red?.rows ?? []) out.push(`  ${plain(r.test)}: ${r.kind === 'red' ? `failed first${r.message ? `: ${plain(r.message).slice(0, 160)}` : ''}` : 'passed on today\'s code'}`);
+  }
+  for (const u of d.test_unlocks ?? []) {
+    out.push(`  CHANGED A LOCKED TEST: ${plain(u.path)} in fix round ${u.round} (${plain(u.commit.slice(0, 7))}; mirai review-mr ${d.ticket} --diff shows it)`);
+    for (const f of u.findings ?? []) out.push(`    because of ${plain(f.id)}: ${plain(f.claim)}`);
   }
   if (d.claude_code) out.push(`Claude Code ${plain(String(d.claude_code.version ?? 'unknown version'))}, every launch of this ticket (its pin)`);
   for (const t of d.test_changes ?? []) out.push(`  changes an existing test (declared): ${plain(t.path)}: ${plain(t.why)} (mirai review-mr ${d.ticket} --diff shows it)`);
