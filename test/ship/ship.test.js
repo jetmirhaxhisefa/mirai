@@ -136,7 +136,7 @@ launchTest('27a: ship opens one MR, a second run changes nothing, an edited desc
   assert.equal(pr.title, 'PMT-31: Renaming a team hides its members');
   assert.ok(pr.body.startsWith(MR_MARKER));
   assert.match(pr.body, /Review: PASS after 1 round \(MIRAI\)/);
-  assert.match(pr.body, /QA hasn't run/);
+  assert.match(pr.body, /\| AC-PMT-31\.1 \| pass \|/);
   // The CLI's environment: your gh config folder and the host, nothing else of the project's.
   assert.ok(f.gh.read().calls.every((c) => c.env.GH_CONFIG_DIR === join(f.home, '.config', 'gh') && c.env.GH_HOST === 'github.com'));
   // The journal: the push with its checked proofs, the MR with its address; status says built.

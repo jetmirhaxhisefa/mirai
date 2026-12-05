@@ -1,3 +1,4 @@
+import { describeTicket } from '../../src/ship/describe.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { behaviourAcs } from '../../src/agent/inputs.js';
@@ -385,6 +386,10 @@ launchTest('51f: the retry may cite what the first launch ran: a refused verdict
   const r = await qa(f, { launch: i.launch });
   assert.equal(r.outcome, 'pass', r.why ?? '');
   assert.ok(i.calls[1].inputs['problems.json'].includes(first.shot));
+  // The merge request says QA ran, with each criterion's evidence.
+  const { data } = describeTicket({ store: f.store, ticket: 'PMT-31', head: f.git('rev-parse', 'HEAD').trim(), ticketPath: 'docs/mirai/tickets/PMT-31.md' });
+  assert.deepEqual(data.qa.acs.map((a) => a.ac), ['AC-PMT-31.1', 'AC-PMT-31.2']);
+  assert.match(data.qa.acs[1].tests[0], /^screenshot .*\.png$/);
 });
 
 test('50: MIRAI reads the outcome itself; a FAIL\'s findings are its failed criteria and serious issues', () => {

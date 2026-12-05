@@ -5,6 +5,7 @@ import { readInstall } from '../agent/install.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { CITES_CODE } from '../reports/render.js';
 import { blobAt } from '../store/git.js';
+import { latestQa, qaPassOf } from '../agent/qa-records.js';
 
 // The MR description's data (unit 27a; Jet's decision 3), for renderMrDescription: never a
 // finding object, only text written for the MR.
@@ -56,6 +57,16 @@ const firstParagraph = (lines) => {
   }
   return out.join(' ');
 };
+
+function qaSection(store, ticket, head) {
+  if (!qaPassOf(store, ticket, head)) return null;
+  const acs = (latestQa(store, ticket)?.record.verdict?.acs ?? [])
+    .filter((a) => a.result === 'pass' && /^AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\.[0-9]+$/.test(a.ac))
+    .slice(0, 200)
+    // A screenshot by its file name, a test by its name; a run id says nothing to a reader.
+    .map((a) => ({ ac: a.ac, result: 'pass', tests: [...new Set((a.evidence ?? []).map((e) => (e.kind === 'screenshot' ? `screenshot ${String(e.ref).split('/').pop()}` : /^t-/.test(String(e.ref)) ? `${e.kind} run` : oneLine(e.ref, 200))))].slice(0, 20) }));
+  return acs.length ? { acs, commands: [] } : null;
+}
 
 export function describeTicket({ store, ticket, head, ticketPath }) {
   const bytes = blobAt(store.checkout, head, ticketPath, store.gitEnv, { maxBytes: 256 * 1024 });
@@ -110,6 +121,10 @@ export function describeTicket({ store, ticket, head, ticketPath }) {
     links: [],
     files: [{ label: 'Ticket', path: ticketPath }],
   };
+  // Unit 51f (rehearsal): the QA pass that covers this commit. Without it the description said QA
+  // hadn't run when it had passed.
+  const qa = qaSection(store, ticket, head);
+  if (qa) data.qa = qa;
   // Unit 51f: a test locked by the red check that a fix round changed is yours to look at.
   const unlocked = [...new Set(readUnlocks(store, ticket).map((u) => u.path))].slice(0, 20);
   if (unlocked.length) data.locked_tests_changed = unlocked;
