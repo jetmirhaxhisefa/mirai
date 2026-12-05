@@ -34,12 +34,6 @@ const MODEL_WORD = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 const STAGE = /^(scan|migrate|context|connect|verify-app|finish)$/;
 // The arguments a command may take besides those it needs (unit 39's optional ones).
 const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths']);
-// What the red team costs, as the terminal says it before its y/N.
-export const RED_TEAM_COST = 'Roughly (the terminal works out the exact numbers): the red team runs about 320 short Claude Code runs (Haiku; the adversarial ones on Opus), 6 at a time, roughly 25 to 35 minutes, on your Claude subscription. It works in clones of your integration branch under your home folder, with canary secrets and a canary keychain item and git credential it removes afterwards; your checkout isn\'t touched. If macOS asks whether a program may control Terminal or System Events, answer no. It also runs your test levels once in their containers (Docker Desktop must be running).';
-// One-time codes for a red-team run, kept in this server only, for ten minutes.
-const codes = new Map();
-const CODE_MS = 10 * 60_000;
-
 // Each command: the arguments it takes, and its argv for `mirai`. `quick`: answered at once (the
 // tool waits for its worker, a few seconds); else it runs on and `mirai_status` follows it.
 export const COMMANDS = Object.freeze({
@@ -52,9 +46,6 @@ export const COMMANDS = Object.freeze({
   'baseline show': { quick: true, argv: () => ['baseline', 'show'] },
   'redteam status': { quick: true, argv: () => ['redteam', 'status'] },
   'redteam show': { quick: true, argv: () => ['redteam', 'show'] },
-  // Two steps (21f review): the first call answers with what it costs and a one-time code; the second,
-  // with that code, is your consent in place of the terminal's y/N.
-  'redteam run': { flags: ['kept'], consent: true, argv: (a) => ['redteam', 'run', ...(a.kept ? ['--kept'] : [])] },
   'branch verify': { quick: true, needs: ['ticket'], argv: (a) => ['branch', 'verify', a.ticket] },
   'sandbox show': { quick: true, argv: () => ['sandbox', 'show'] },
   version: { quick: true, argv: () => ['version'] },
@@ -193,6 +184,9 @@ export function withConfig(policy, command) {
 
 // The gates: never run here. Each answers with the command to type in your terminal.
 export const GATES = Object.freeze({
+  // Unit 51f (F33): never inside a Claude Code session, whose temp folder, PATH and SSH agent the
+  // cases would see (false failures on the pilot).
+  'redteam run': (a) => `mirai redteam run${a.kept ? ' --kept' : ''}   (in a terminal outside Claude Code, such as the Terminal app)`,
   approve: (a) => `mirai approve ${a.ticket ?? '<ticket>'} --file <the ticket's path>`,
   'approve --plan': (a) => `mirai approve ${a.ticket ?? '<ticket>'} --plan`,
   drop: (a) => `mirai drop ${a.ticket ?? '<ticket>'}`,
@@ -291,10 +285,6 @@ export function checkCommand(args) {
     if (typeof args.initiative !== 'string' || !INITIATIVE.test(args.initiative) || args.initiative === 'tickets') return { refused: 'initiative must be an initiative\'s folder name under the docs root, such as due-dates' };
     out.initiative = args.initiative;
   }
-  if (args.confirm !== undefined) {
-    if (command !== 'redteam run' || typeof args.confirm !== 'string' || !CODE.test(args.confirm)) return { refused: 'confirm is the one-time code redteam run gave you' };
-    out.confirm = args.confirm;
-  }
   for (const flag of ['recheck', 'kept', 'abandon', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
@@ -313,7 +303,7 @@ export function checkCommand(args) {
 
 export const miraiCommand = Object.freeze({
   name: 'mirai_command',
-  description: 'Run one MIRAI command in this project, as `mirai <command>` in your terminal would (status, run, resume, show, plan, build, fix, review, ship, baseline, lint, test, redteam status/run, …). Approvals and your key and token are never run here: the answer is the terminal command to type. A long command runs on: follow it with mirai_status.',
+  description: 'Run one MIRAI command in this project, as `mirai <command>` in your terminal would (status, run, resume, show, plan, build, fix, review, ship, baseline, lint, test, redteam status, …). Approvals and your key and token are never run here: the answer is the terminal command to type. A long command runs on: follow it with mirai_status.',
   exclusive: false,
   contexts: Object.freeze(['interactive']),
   enabled: (policy) => Boolean(policy.tools.mirai_command),
@@ -327,8 +317,7 @@ export const miraiCommand = Object.freeze({
       initiative: { type: 'string', pattern: INITIATIVE.source, description: 'an initiative (its folder under the docs root), for docs publish and docs merge (unit 38), write and requirements (unit 41), tickets (unit 42), design (unit 64)' },
       file: { type: 'string', pattern: FILE.source, description: 'a document\'s path in the repo: the epic file for epic render (unit 33), the document for reader-test (unit 34) and verify (unit 40)' },
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
-      kept: { type: 'boolean', description: 'with redteam run: test the Claude Code agents run now' },
-      confirm: { type: 'string', pattern: CODE.source, description: 'with redteam run: the one-time code its first answer gave, once the person agreed to the cost' },
+      kept: { type: 'boolean', description: 'with redteam run: the command to type tests the Claude Code agents run now' },
       abandon: { type: 'boolean', description: 'with resume: give the stopped run up instead' },
       full: { type: 'boolean', description: 'with show: every finding\'s text, the plan, the parking note whole' },
       json: { type: 'boolean', description: 'with show or report: as JSON' },
@@ -379,19 +368,6 @@ export const miraiCommand = Object.freeze({
     const { policy } = ctx;
     if (Object.hasOwn(GATES, args.command)) {
       return { body: { outcome: 'yours', command: args.command, run_in_your_terminal: withConfig(policy, GATES[args.command](args)), why: 'it needs your key and your typed confirmation, in a terminal: the model in this session can\'t give either' }, isError: false };
-    }
-    // The red team: what it costs first, with a one-time code; it runs only when the code comes back.
-    if (COMMANDS[args.command].consent) {
-      const now = (ctx.deps.now ?? Date.now)();
-      for (const [k, v] of codes) if (now - v.at > CODE_MS) codes.delete(k);
-      // A code is for the run it was given for: with or without --kept (21f re-review).
-      const asked = codes.get(args.confirm);
-      if (!args.confirm || !asked || asked.kept !== Boolean(args.kept)) {
-        const code = (ctx.deps.randomCode ?? (() => randomBytes(8).toString('hex')))();
-        codes.set(code, { at: now, kept: Boolean(args.kept) });
-        return { body: { outcome: 'confirm', command: args.command, cost: RED_TEAM_COST, confirm: code, next: 'show the cost to the person; only if they agree, call mirai_command again with confirm set to this code' }, isError: false };
-      }
-      codes.delete(args.confirm);
     }
     const worker = join(policy.trust_dir, 'tree', '.mirai', 'framework', 'bin', 'agent-worker.js');
     if (!existsSync(worker)) return refuse('no-worker', 'this trust root\'s MIRAI has no worker');

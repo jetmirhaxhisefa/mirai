@@ -296,7 +296,7 @@ From a session, `protected`, `sandbox show`, `config show` and `redteam show` ta
 **How it works:**
 - `mirai init` installs `.claude/commands/mirai.md` (MIRAI's, in the lock). It tells your session to call MIRAI's tool `mirai_command` on your session's MIRAI server (`mirai session-server install`), and to show MIRAI's progress lines and output as they are.
 - **Claude Code asks you before each command:** `mirai_command` gets no allow rule and an `ask` rule, and your session's model can't start `/mirai` on its own. If a file talks your session into a call, you see the prompt.
-- **`/mirai redteam run`** first answers with what it roughly costs (about 320 short runs, 25 to 35 minutes, on your subscription) and a one-time code. Your session is told to show you the cost and ask; your real yes is Claude Code's prompt on the second call, which carries the code.
+- **`/mirai redteam run`** runs nothing (unit 51f): it answers with the command for a terminal outside Claude Code.
 - **Not from a session:** `init` and `render`. Run them in your terminal: a session's copy of MIRAI is the trust root's, so it couldn't bring in a newer MIRAI anyway. `trust snapshot` neither: MIRAI builds the trust root itself before every step.
 - **A session form of their own instead:** `agent` is `start_agent`, `log` is `log_event`, `feedback` is `log_event`'s feedback type, `session` is `session_start` and `session_end`. Git runs `hook`.
 - **Every new command follows this rule** (your standing rule, 2026-11-12): it runs from your session, or it's a gate, or it's named as not from a session with the reason. A test holds the whole command list to it.

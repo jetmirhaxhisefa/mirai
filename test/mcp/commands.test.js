@@ -157,7 +157,7 @@ test('21f T6: the real chain, no model: mirai_command → a detached worker from
   assert.equal(r.body.output.split('\n')[0], mine.split('\n')[0]);
 });
 
-test('21f review: plan through the real worker is not refused for a terminal; the red team asks for its cost first', async () => {
+test('21f review: plan through the real worker is not refused for a terminal; the red team is yours (51f)', async () => {
   const f = installed();
   const store = openStore({ cwd: f.root, env: f.env });
   const { id } = createRequest(store, { kind: 'command', command: 'plan', ticket: 'NOPE-1' });
@@ -166,18 +166,11 @@ test('21f review: plan through the real worker is not refused for a terminal; th
   assert.equal(s.state, 'done');
   assert.equal(/needs you, in a real terminal/.test(s.output), false, s.output);
   assert.match(s.output, /NOPE-1/, 'the plan command itself answered (the ticket isn\'t approved)');
-  // The red team: the first call gives the cost and a code; a wrong code gives it again; the right one runs.
+  // Unit 51f (F33): the red team is never run from a session: the answer is the terminal command.
   let spawned = 0;
-  const ctx = { policy: { trust_dir: '/nowhere', checkout: f.root, home: f.env.HOME, store: { dir: store.dir, repo_id: store.repoId }, tools: {} }, deps: { spawn: () => { spawned += 1; throw new Error('stop here'); }, randomCode: () => 'abcdef0123456789' } };
-  const first = await miraiCommand.run({ command: 'redteam run' }, ctx);
-  assert.equal(first.body.outcome, 'confirm');
-  assert.match(first.body.cost, /about 320 short Claude Code runs/);
-  assert.equal(spawned, 0);
-  const wrong = await miraiCommand.run({ command: 'redteam run', confirm: '0000000000000000' }, ctx);
-  assert.equal(wrong.body.outcome, 'confirm');
-  const right = await miraiCommand.run({ command: 'redteam run', confirm: 'abcdef0123456789' }, ctx);
-  assert.equal(right.body.code, 'no-worker', 'past the consent, to the worker');
-  assert.match(checkCommand({ command: 'status', confirm: 'abcdef0123456789' }).refused, /one-time code/);
+  const r = await miraiCommand.run({ command: 'redteam run', kept: true }, { policy: {}, deps: { spawn: () => { spawned += 1; } } });
+  assert.deepEqual([r.body.outcome, spawned], ['yours', 0]);
+  assert.match(r.body.run_in_your_terminal, /^mirai redteam run --kept {3}\(in a terminal outside Claude Code/);
 });
 
 test('28: the standing rule: every command of the CLI runs from your session, is a gate, or is named as not from a session with why; run, resume, show and ship run, gate record is a gate', async () => {
