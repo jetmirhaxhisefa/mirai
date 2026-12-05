@@ -86,7 +86,7 @@ Not applicable — replace this line with the reasoning behind a non-obvious app
 
 ## Technical note
 
-<!-- done when: with tech-note.md in your inputs, one line "Relies on: D-1, D-3" naming the note's decisions this plan builds on, and one line "Departs from D-n: <why>" for each it goes against (a decision a later ticket builds is not a departure: leave it out); with no technical note, delete this section -->
+<!-- done when: with tech-note.md in your inputs, one line "Relies on: D-1, D-3" naming the note's decisions this plan builds on, and one line "Departs from D-n: <why>" for each it goes against; with no technical note, delete this section -->
 Relies on: D-1, the decision of the technical note this plan builds on.
 
 ## Implementation log
