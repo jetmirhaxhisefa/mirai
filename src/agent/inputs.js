@@ -70,6 +70,15 @@ export function ticketAcs(ticket) {
   return [...own, ...covered];
 }
 
+// Unit 51f (pilot F66): the criteria QA checks on the running app: the ticket's own (AC-<id>.n),
+// whose text is in the ticket. Its `covers_ac` (PRD criteria, no text there) are traced, not tested:
+// handed to QA as bare ids they came back `unclear-ac` and parked every such ticket. A ticket with
+// no criterion of its own keeps the list it has.
+export function behaviourAcs(acs, ticketId) {
+  const own = acs.filter((ac) => ac.startsWith(`AC-${ticketId}.`));
+  return own.length ? own : acs;
+}
+
 // { inputs: { name: text }, index, ticket: { id, path, fm, text, bytes }, commit }. `config`: the trust
 // root's; `store`: where sibling plans are; `template`: the plan template's text.
 // `approved(id)`: whether a sibling's plan carries your approval; only those are given.

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { behaviourAcs } from '../../src/agent/inputs.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -186,6 +187,13 @@ test('50 T1: evidence not returned to this launch, evidence of the wrong kind, a
 });
 
 // ---- T2: the step in the run ----------------------------------------------------------------
+
+test('51f (F66): QA checks the ticket\'s own criteria; covers_ac ids are traced, not tested', () => {
+  assert.deepEqual(behaviourAcs(['AC-PMT-31.1', 'AC-PMT-31.2', 'AC-FR-2.2', 'AC-FR-4.2'], 'PMT-31'), ['AC-PMT-31.1', 'AC-PMT-31.2']);
+  assert.deepEqual(behaviourAcs(['AC-FR-2.2'], 'PMT-31'), ['AC-FR-2.2'], 'no criterion of its own: the list stays');
+  assert.deepEqual(behaviourAcs(['AC-PMT-310.1', 'AC-PMT-31.1'], 'PMT-31'), ['AC-PMT-31.1'], 'another ticket\'s id is not its own');
+  for (const f of ['qa.js', 'e2e.js']) assert.match(readFileSync(new URL(`../../src/agent/${f}`, import.meta.url), 'utf8'), /behaviourAcs\(list\(fm\.acs\)/, f);
+});
 
 launchTest('50 T2: after a passed review at the head, QA comes before the proofs; a QA pass of that code goes on to the proofs; other code means QA again', async () => {
   const f = await passed({ config: QA_CONFIG });

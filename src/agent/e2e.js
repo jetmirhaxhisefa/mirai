@@ -28,7 +28,7 @@ import { trustedFile } from '../trust/snapshot.js';
 import { buildRecordPath, keepBuild, preflight } from './build.js';
 import { commitStep } from './commit.js';
 import { e2ePath, e2eRecords, e2eRef, latestE2e } from './e2e-records.js';
-import { documentsAt, ticketAcs } from './inputs.js';
+import { behaviourAcs, documentsAt, ticketAcs } from './inputs.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { fullName } from './names.js';
 import { startApp } from './qa.js';
@@ -440,7 +440,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
     const why = next.why ?? 'new';
     const n = (past.at(-1)?.n ?? 0) + 1;
     const rerun = past.filter((x) => x.record.base !== head && x.record.launches > 0).length;
-    const acs = list(fm.acs).length ? list(fm.acs) : ticketAcs(given.ticket);
+    const acs = behaviourAcs(list(fm.acs).length ? list(fm.acs) : ticketAcs(given.ticket), ticket);
     const ticketType = /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/.test(String(given.ticket.fm.ticket_type ?? '')) ? given.ticket.fm.ticket_type : /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/.test(String(given.ticket.fm.type ?? '')) ? given.ticket.fm.type : 'story';
     const level = e2eLevelOf(config);
     const paths = e2ePathsOf(config);
