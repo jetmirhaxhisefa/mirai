@@ -373,6 +373,20 @@ launchTest('50: a verdict MIRAI refuses gets one more launch with the problems; 
   assert.equal(state(f).state, 'in-review');
 });
 
+launchTest('51f: the retry may cite what the first launch ran: a refused verdict keeps its screenshots', async () => {
+  const f = await passed({ config: QA_CONFIG });
+  let first = null;
+  const refused = (store, id) => {
+    first = evidence(store, id);
+    return { verdict: 'pass', acs: [{ ac: 'AC-PMT-31.1', surface: 'internal', result: 'pass', evidence: [{ kind: 'test', ref: first.level }] }, { ac: 'AC-PMT-31.2', surface: 'screen', result: 'pass', evidence: [] }], issues: [] };
+  };
+  const cites = () => ({ verdict: 'pass', acs: [{ ac: 'AC-PMT-31.1', surface: 'internal', result: 'pass', evidence: [{ kind: 'test', ref: first.level }] }, { ac: 'AC-PMT-31.2', surface: 'screen', result: 'pass', evidence: [{ kind: 'screenshot', ref: first.shot }] }], issues: [] });
+  const i = ivy(f.store, [refused, cites]);
+  const r = await qa(f, { launch: i.launch });
+  assert.equal(r.outcome, 'pass', r.why ?? '');
+  assert.ok(i.calls[1].inputs['problems.json'].includes(first.shot));
+});
+
 test('50: MIRAI reads the outcome itself; a FAIL\'s findings are its failed criteria and serious issues', () => {
   const v = { verdict: 'fail', acs: [{ ac: 'AC-X.1', surface: 'screen', result: 'fail', evidence: [{ kind: 'screenshot', ref: 't-1/a.png' }] }, { ac: 'AC-X.2', surface: 'screen', result: 'pass', evidence: [] }], issues: [{ id: 'I1', title: 'Slow', category: 'performance', severity: 'low', description: 'x', steps: ['a'], evidence: [] }, { id: 'I2', title: 'Crash', category: 'console', severity: 'critical', description: 'y', steps: ['b'], evidence: [] }] };
   assert.equal(qaOutcome(v), 'fail');
