@@ -45,6 +45,10 @@ When the plan has `red` or `characterization` rows, Kai's build is two handovers
    - a `red` row must **fail by an assertion**. An error, a load or compile failure, or "no test
      found" is the wrong reason, and a row that **passes already** is refused too;
    - a `characterization` row must **pass**.
+
+   Then MIRAI runs the project's named checks (format, lint, …). One that newly fails **and names
+   a red test file** is a red round too, with its output in `red.json`: once locked, nobody could
+   change that file, and the green step would fail on it for good (unit 51g).
 3. **Green.** The same session goes on: Kai writes the code and the `after` rows' tests. MIRAI's
    usual checks run, and the work is committed as `<ticket>: green: …`.
 

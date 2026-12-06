@@ -5,7 +5,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { buildRecordPath, runBuild } from '../../src/agent/build.js';
+import { buildRecordPath, namesFile, runBuild } from '../../src/agent/build.js';
 import { runFix } from '../../src/agent/fix.js';
 import { runReview } from '../../src/agent/review.js';
 import { readConfirmedRed, readUnlocks, unlockFor } from '../../src/agent/unlock.js';
@@ -93,8 +93,8 @@ echo '{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":
 const watch = (claude) => ({ claude: claude.path, status: green, check: () => [] });
 
 // A repo with the ticket and its plan approved, ready to build.
-async function ready({ tdd = 'auto', plan = PLAN } = {}) {
-  const f = installed({ config: CONFIG, files: files(tdd) });
+async function ready({ tdd = 'auto', plan = PLAN, config = CONFIG, checks = {} } = {}) {
+  const f = installed({ config, files: files(tdd) });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   writeToken(f.env, TOKEN);
@@ -108,7 +108,7 @@ async function ready({ tdd = 'auto', plan = PLAN } = {}) {
   assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], io, ['a', 'PMT-31'])).code, EXIT.OK);
   const store = openStore(io);
-  writeBaseline(store, { schema_version: 1, sha: snapshot(io).baseSha, levels: { unit: PASSED, feature: PASSED } }, loadSigner(f.env, store));
+  writeBaseline(store, { schema_version: 1, sha: snapshot(io).baseSha, levels: { unit: PASSED, feature: PASSED, ...checks } }, loadSigner(f.env, store));
   return { ...f, store };
 }
 const build = (f, claude, testRun) => runBuild({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions: watch(claude), testRun });
@@ -424,4 +424,30 @@ launchTest('51f F62: a re-plan on a branch with a build counts the branch\'s fil
   assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
   assert.match(claude.args(0).join('\n'), /branch-files\.json names the files/);
   assert.ok(branch.startsWith('feature/PMT-31'), branch);
+});
+
+test('51g F86: a check names a file whole or from its workdir, never by the file name alone', () => {
+  const file = 'backend/tests/Unit/Holidays/HolidayCalendarTest.php';
+  assert.ok(namesFile('  \u2a2f tests/Unit/Holidays/HolidayCalendarTest.php   space_after_semicolon, braces\u2026', file));
+  assert.ok(namesFile('/var/www/html/tests/Unit/Holidays/HolidayCalendarTest.php:12', file));
+  assert.ok(!namesFile('HolidayCalendarTest.php', file));
+  assert.ok(!namesFile('tests/Unit/Holidays/HolidayCalendarTest.phpx', file));
+});
+
+launchTest('51g F86: a check that fails on a red test sends Kai a red round, before the tests are locked', async () => {
+  const f = await ready({ config: `${CONFIG}\n[checks]\nformat = { command = ["pint", "--test"], service = "app" }\n`, checks: { format: { state: 'pass', known_failures: [] } } });
+  const kai = claudeSessions([RED, RED, DONE], [writeRedTests, 'echo "// formatted" >> tests/Feature/TeamRenameTest.php', writeCode]);
+  const base = runner();
+  let formatRuns = 0;
+  const run = async (opts) => {
+    if (opts.name !== 'format') return base(opts);
+    // A check has no test counts.
+    return ++formatRuns === 1 ? { outcome: 'fail', id: 't-format', output: { tail: '  \u2a2f tests/Feature/TeamRenameTest.php   braces' } } : { outcome: 'pass', id: 't-format' };
+  };
+  const r = await build(f, kai, run);
+  assert.equal(r.outcome, 'handed-over', r.why);
+  assert.equal(kai.launches(), 3);
+  const problem = kai.red(1).rows.find((x) => x.check === 'format');
+  assert.deepEqual(problem.files, ['tests/Feature/TeamRenameTest.php']);
+  assert.match(problem.output, /braces/);
 });
