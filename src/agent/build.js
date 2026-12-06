@@ -106,6 +106,7 @@ export function redPrompt({ ticket, branch, earlier = [] }) {
     'The input folder holds plan.md (the plan the human approved: your only source of truth), ticket.md and index.json.',
     'Write the tests the plan\'s test list names (its red and characterization rows; after rows come later), the way this project already writes tests. For each new symbol they call, add a stub that compiles and returns a wrong value, so each red test fails by its check, not by an error. Write no implementation yet.',
     'Run them with mcp__mirai__run_tests: red rows must fail by an assertion, characterization rows must pass. Change nothing else, add no dependency, and never commit.',
+    'Run the named checks with mcp__mirai__run_check too: nothing they report may be in your test files, which are locked after this step.',
     ...(earlier.length ? [`This branch already has code from an earlier plan of this ticket. MIRAI confirmed these tests red then, so they may pass now; keep their test IDs and don't break the code to make them fail: ${earlier.join(', ')}. A new red row must still fail by an assertion.`] : []),
     'Hand over with your structured output: status red, or blocked with the reason. MIRAI then runs them itself and, when it confirms red, sends you on to green.',
   ].join('\n');
@@ -114,6 +115,7 @@ export function redRoundPrompt({ ticket, round }) {
   return [
     `Your step: build, red again (red round ${round}). The ticket: ${ticket}.`,
     'MIRAI ran the red and characterization tests itself, and red.json in the input folder lists the rows that aren\'t right yet, with why.',
+    'An entry with `check` is a named check that fails on your test files: its output says what; fix those files and run that check again.',
     'Fix exactly those: a test that passes already doesn\'t test the new behaviour; one that fails with an error or a load failure needs its stub (a wrong value, not a missing symbol); a characterization test must pass on today\'s code. Still no implementation.',
     'Hand over again with status red, or blocked with the reason.',
   ].join('\n');
@@ -315,7 +317,19 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
     const floor = guard(check.files);
     if (floor.length) return { ...base, red_check: check, floor, outcome: 'needs-you', why: floor.map((f) => `${f.path}: ${f.why}`).join('; ') };
     base.safe = true;
-    if (check.verdict === 'ok') return { ...base, red_check: check, outcome: 'red-confirmed' };
+    if (check.verdict === 'ok') {
+      // Unit 51g (pilot F86): a red test a named check rejects (format, lint) is fixed now: once
+      // locked, nobody can change it, and the green step fails on it for good.
+      let found;
+      try {
+        found = await checksOnTests({ cwd, env, store, trust, config, keys, base: branchBase, files: check.files, tests, testRun, signal, onCheck });
+      } catch (err) {
+        if (err.code !== 'baseline-invalid') throw err;
+        return { ...base, red_check: check, outcome: 'needs-you', why: `${err.message}: it may have been changed; record it again (mirai baseline --force)` };
+      }
+      if (found.length) return { ...base, red_check: check, check_problems: found, outcome: 'red-failed', why: found.map((p) => `the ${p.check} check fails on ${p.files.join(', ')}`).join('; ') };
+      return { ...base, red_check: check, outcome: 'red-confirmed' };
+    }
     if (check.verdict === 'unknown') return { ...base, red_check: check, outcome: 'needs-you', why: `the red check couldn't judge every row: ${redProblems(check).map((p) => `${p.test}: ${p.problem}`).join('; ')}` };
     return { ...base, red_check: check, outcome: 'red-failed', why: redProblems(check).map((p) => `${p.test}: ${p.problem}`).join('; ') };
   }
@@ -343,6 +357,25 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
   if (t.verdict === 'fail') return { ...base, tests: t, outcome: 'checks-failed', why: t.runs.filter((x) => x.verdict === 'fail').map((x) => `${x.name}: ${x.why}`).join('; ') };
   if (t.verdict === 'unknown') return { ...base, tests: t, outcome: 'needs-you', why: [t.why, ...t.runs.filter((x) => x.verdict === 'unknown').map((x) => `${x.name}: ${x.why}`)].filter(Boolean).join('; ') };
   return { ...base, tests: t, outcome: 'handed-over' };
+}
+
+// Unit 51g: whether `output` names `path`, whole or from a check's workdir inside the repo (at
+// least the file and its folder).
+export function namesFile(output, path) {
+  const parts = path.split('/');
+  const tails = parts.length < 2 ? [path] : parts.slice(0, -1).map((_, i) => parts.slice(i).join('/'));
+  return tails.some((t) => new RegExp(`(^|[^A-Za-z0-9_.-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_/-])`, 'm').test(output));
+}
+
+// The named checks (no test level) that newly fail and name a red test file: [{ check, files,
+// output }]. A check that fails without naming one is the green step's to judge.
+async function checksOnTests({ cwd, env, store, trust, config, keys, base, files, tests, testRun, signal, onCheck }) {
+  if (!Object.keys(config.checks ?? {}).length || !files?.length) return [];
+  const t = await tests({ cwd, env, store, trust, config: { ...config, testing: { ...config.testing, levels: [] } }, keys, base, signal, onCheck, ...(testRun ? { run: testRun } : {}) });
+  return (t.runs ?? []).filter((r) => r.verdict === 'fail' && Object.hasOwn(config.checks, r.name)).map((r) => {
+    const output = [r.output_tail, ...(r.failing ?? []).map((f) => [f.id, f.message].filter(Boolean).join(' '))].filter(Boolean).join('\n');
+    return { check: r.name, files: files.filter((f) => namesFile(output, f)), output: output.slice(-4000) };
+  }).filter((p) => p.files.length);
 }
 
 // Unit 51 (J-1, recommendation A, isolated here so another answer is a small change): MIRAI's run is
@@ -584,12 +617,12 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
             break;
           }
           if (k.after.outcome !== 'red-failed') return { ...result, ...k.after };
-          problems = redProblems(k.after.red_check);
+          problems = [...redProblems(k.after.red_check), ...(k.after.check_problems ?? [])];
           lastWhy = k.after.why;
           base = k.after.commit ?? base;
         }
         if (!red) {
-          const why = `the red check failed ${MAX_RED_ROUNDS + 1} times; the plan's tests may not fit the code: ${lastWhy}`;
+          const why = `the red check failed ${MAX_RED_ROUNDS + 1} times; the plan's tests may not fit the code or the project's checks: ${lastWhy}`;
           keepBuild(store, ticket, { ...JSON.parse(String(readPrivateFile(buildRecordPath(store, ticket), { maxBytes: 4 * 1024 * 1024 }))), outcome: 'needs-you', why });
           return { ...result, outcome: 'needs-you', why };
         }
