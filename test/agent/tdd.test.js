@@ -212,6 +212,12 @@ test('23: the floor guard: an existing test only grows unless declared; a skip m
   const red = { commit: git('rev-parse', 'HEAD'), files: ['tests/B.php'] };
   writeFileSync(join(root, 'tests/B.php'), '<?php\nfunction t() { assert(true); }\n');
   assert.ok(guard({ red, declared: ['tests/B.php'] }).some((s) => s.path === 'tests/B.php' && /locked/.test(s.why)));
+  // Unit 51h: only whitespace moved (a brace on its own line): not a change of the test.
+  writeFileSync(join(root, 'tests/B.php'), '<?php\nfunction t() { assert(2 === 0);\n}\n');
+  assert.deepEqual(guard({ red }), []);
+  writeFileSync(join(root, 'tests/B.php'), '<?php\nfunction t() { assert(2 === 1);\n}\n');
+  assert.ok(guard({ red }).some((s) => s.path === 'tests/B.php' && /locked/.test(s.why)));
+  writeFileSync(join(root, 'tests/B.php'), '<?php\nfunction t() { assert(true); }\n');
   // Unit 51f: unlocked, it may change, and a skip marker still stops it.
   assert.deepEqual(guard({ red, unlocked: ['tests/B.php'] }), []);
   writeFileSync(join(root, 'tests/B.php'), '<?php\nfunction t() { $this->markTestSkipped("later"); }\n');
@@ -432,6 +438,26 @@ test('51g F86: a check names a file whole or from its workdir, never by the file
   assert.ok(namesFile('/var/www/html/tests/Unit/Holidays/HolidayCalendarTest.php:12', file));
   assert.ok(!namesFile('HolidayCalendarTest.php', file));
   assert.ok(!namesFile('tests/Unit/Holidays/HolidayCalendarTest.phpx', file));
+  // Unit 51h: a tool that shortens the path names the file only; that counts when it's the one file of that name.
+  assert.ok(namesFile('  \u2a2f ...HolidayCalendarTest.php   braces', file, { among: [file, 'backend/tests/Feature/HolidayIndexTest.php'] }));
+  assert.ok(!namesFile('  \u2a2f ...HolidayCalendarTest.php   braces', file, { among: [file, 'backend/tests/Feature/HolidayCalendarTest.php'] }));
+});
+
+launchTest('51h: a style check whose output names no file still sends Kai a red round', async () => {
+  const f = await ready({ config: `${CONFIG}\n[checks]\nformat = { command = ["pint", "--test"], service = "app" }\n`, checks: { format: { state: 'pass', known_failures: [] } } });
+  const kai = claudeSessions([RED, RED, DONE], [writeRedTests, 'echo "// formatted" >> tests/Feature/TeamRenameTest.php', writeCode]);
+  const base = runner();
+  let formatRuns = 0;
+  const run = async (opts) => {
+    if (opts.name !== 'format') return base(opts);
+    return ++formatRuns === 1 ? { outcome: 'fail', id: 't-format', output: { tail: 'FAIL  8 files, 1 style issue' } } : { outcome: 'pass', id: 't-format' };
+  };
+  const r = await build(f, kai, run);
+  assert.equal(r.outcome, 'handed-over', r.why);
+  assert.equal(kai.launches(), 3);
+  const problem = kai.red(1).rows.find((x) => x.check === 'format');
+  assert.deepEqual(problem.files, []);
+  assert.match(problem.output, /1 style issue/);
 });
 
 launchTest('51g F86: a check that fails on a red test sends Kai a red round, before the tests are locked', async () => {

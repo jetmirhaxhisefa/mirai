@@ -327,7 +327,7 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
         if (err.code !== 'baseline-invalid') throw err;
         return { ...base, red_check: check, outcome: 'needs-you', why: `${err.message}: it may have been changed; record it again (mirai baseline --force)` };
       }
-      if (found.length) return { ...base, red_check: check, check_problems: found, outcome: 'red-failed', why: found.map((p) => `the ${p.check} check fails on ${p.files.join(', ')}`).join('; ') };
+      if (found.length) return { ...base, red_check: check, check_problems: found, outcome: 'red-failed', why: found.map((p) => `the ${p.check} check fails${p.files.length ? ` on ${p.files.join(', ')}` : ''}`).join('; ') };
       return { ...base, red_check: check, outcome: 'red-confirmed' };
     }
     if (check.verdict === 'unknown') return { ...base, red_check: check, outcome: 'needs-you', why: `the red check couldn't judge every row: ${redProblems(check).map((p) => `${p.test}: ${p.problem}`).join('; ')}` };
@@ -361,21 +361,26 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
 
 // Unit 51g: whether `output` names `path`, whole or from a check's workdir inside the repo (at
 // least the file and its folder).
-export function namesFile(output, path) {
+export function namesFile(output, path, { among = null } = {}) {
   const parts = path.split('/');
   const tails = parts.length < 2 ? [path] : parts.slice(0, -1).map((_, i) => parts.slice(i).join('/'));
-  return tails.some((t) => new RegExp(`(^|[^A-Za-z0-9_.-])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_/-])`, 'm').test(output));
+  const at = (t, before = '[^A-Za-z0-9_.-]') => new RegExp(`(^|${before})${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_/-])`, 'm').test(output);
+  if (tails.some((t) => at(t))) return true;
+  // Unit 51h (pilot, BKT-52 second run): a tool that shortens long paths ("...HolidayCalendarTest.php")
+  // names only the file. That counts when no other red file has the same name.
+  const base = parts[parts.length - 1];
+  return among !== null && among.filter((f) => f.split('/').pop() === base).length === 1 && at(base, '[^A-Za-z0-9_-]');
 }
-
-// The named checks (no test level) that newly fail and name a red test file: [{ check, files,
-// output }]. A check that fails without naming one is the green step's to judge.
+// The checks that only judge style: when one fails newly and its output names no red test file
+// (a summary only), it is still the red step's to fix, with its output, before the tests are locked.
+const STYLE_CHECKS = new Set(['format', 'lint']);
 async function checksOnTests({ cwd, env, store, trust, config, keys, base, files, tests, testRun, signal, onCheck }) {
   if (!Object.keys(config.checks ?? {}).length || !files?.length) return [];
   const t = await tests({ cwd, env, store, trust, config: { ...config, testing: { ...config.testing, levels: [] } }, keys, base, signal, onCheck, ...(testRun ? { run: testRun } : {}) });
   return (t.runs ?? []).filter((r) => r.verdict === 'fail' && Object.hasOwn(config.checks, r.name)).map((r) => {
     const output = [r.output_tail, ...(r.failing ?? []).map((f) => [f.id, f.message].filter(Boolean).join(' '))].filter(Boolean).join('\n');
-    return { check: r.name, files: files.filter((f) => namesFile(output, f)), output: output.slice(-4000) };
-  }).filter((p) => p.files.length);
+    return { check: r.name, files: files.filter((f) => namesFile(output, f, { among: files })), output: output.slice(-4000) };
+  }).filter((p) => p.files.length || STYLE_CHECKS.has(p.check));
 }
 
 // Unit 51 (J-1, recommendation A, isolated here so another answer is a small change): MIRAI's run is
