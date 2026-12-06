@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { symbolsIn, tableIn } from '../lint/checks.js';
 import { scanMarkdown } from '../lint/markdown.js';
-import { changedLines, isAncestor, lsTree } from '../store/git.js';
+import { changedLines, fileAt, isAncestor, lsTree } from '../store/git.js';
 
 // Test-first, proven (unit 23; Q7, Q8, R2-M7; Jet's decisions 2026-11-15):
 // 1. a red handover: Kai writes the plan's tests and a stub for each new symbol, MIRAI commits it
@@ -130,6 +130,22 @@ export function testFilesOf(runs) {
 
 const exists = (root, ref, path, env) => (lsTree(root, ref, path, env) ?? []).some((e) => e.path === path);
 
+// Unit 51h (pilot, BKT-52): a change to a locked test that moves only whitespace (a formatter
+// putting a brace on its own line, indenting) is not a change of the test: every character that
+// isn't whitespace is the same, in the same order, as at `from`. A changed word or number, a deleted
+// or added statement, never passes. (A change inside a string literal's spaces can't be told apart;
+// the diff is still in the merge request.)
+function whitespaceOnly(root, from, path, env) {
+  let now;
+  try {
+    now = readFileSync(join(root, path), 'utf8');
+  } catch {
+    return false;
+  }
+  const then = fileAt(root, from, path, env);
+  return then !== null && then.replace(/\s+/g, '') === now.replace(/\s+/g, '');
+}
+
 // The floor guard (decision 2, and the lock of decision 1) on the work tree, from git's own diff:
 // - `base`: the branch's base commit; a test file there only grows, unless `declared` names it;
 // - `red`: { commit, files } once the red check passed: those files only grow from then on, declared
@@ -178,6 +194,7 @@ export function floorGuard({ root, env, base, red = null, testFiles, declared = 
       const from = [...(red.relocked?.[path] ?? [])].reverse().find((c) => isAncestor(root, c, 'HEAD', env)) ?? red.commit;
       if (!cache.has(from)) cache.set(from, diff(from) ?? []);
       const f = cache.get(from).find((x) => x.path === path);
+      if (f && (f.removed?.length ?? 0) > 0 && whitespaceOnly(root, from, path, env)) continue;
       if (f && (f.removed?.length ?? 0) > 0) stops.push({ path, why: `a test from the red commit changed (${f.removed.length} line(s)); the tests are locked once red is confirmed (only a blocking finding that names the file, or a new plan, unlocks it)` });
     }
   }

@@ -121,6 +121,12 @@ function git(root, args, env, opts) {
   return pinned(root, args, env, opts);
 }
 
+// A file's content at a commit (a string), or null when it isn't there or isn't readable (unit 51h).
+export function fileAt(root, ref, path, env, { maxBytes = 1024 * 1024 } = {}) {
+  const r = git(root, ['show', `${ref}:${path}`], env, { raw: true, maxBuffer: maxBytes * 2 });
+  return r.ok && r.out.length <= maxBytes ? String(r.out) : null;
+}
+
 // The checkout's top folder (its real path), or null when `cwd` is not inside one: the first
 // folder up from `cwd` holding `.git`. Found without git, so a `core.worktree` can't move it;
 // a `.git` that is a file (a worktree, a submodule, a link to another repo) is refused.

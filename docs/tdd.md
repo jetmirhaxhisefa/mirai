@@ -48,7 +48,11 @@ When the plan has `red` or `characterization` rows, Kai's build is two handovers
 
    Then MIRAI runs the project's named checks (format, lint, …). One that newly fails **and names
    a red test file** is a red round too, with its output in `red.json`: once locked, nobody could
-   change that file, and the green step would fail on it for good (unit 51g).
+   change that file, and the green step would fail on it for good (unit 51g). A path the tool
+   shortens ("...HolidayCalendarTest.php") still names the file when no other red file has that
+   name; a `format` or `lint` check that fails with only a summary is a round too, its output
+   shown to Kai (unit 51h). Later, a change to a locked test that moves only whitespace (a brace
+   onto its own line) is not a change of the test and doesn't stop a fix round (unit 51h).
 3. **Green.** The same session goes on: Kai writes the code and the `after` rows' tests. MIRAI's
    usual checks run, and the work is committed as `<ticket>: green: …`.
 
