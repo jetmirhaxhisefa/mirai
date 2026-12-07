@@ -1,0 +1,18 @@
+# Pilot checkpoint numbers (Thudos), 2026-12-07
+
+Success = ticket merged without hand edits and at most 30 min of active review (stop below 40%).
+BKT-51 not counted. Review minutes are Jet's own estimate (MIRAI recorded none: tickets were merged with `mirai merge`).
+
+| Ticket | Merged | Active review | Hand edits | Counted as |
+|---|---|---|---|---|
+| BKT-52 | PR #6, 39857e3 | about 10 min | none | success |
+| BKT-53 | PR #7 | about 5 min | none | success |
+| BKT-54 | PR #10, 0eb4cd1 | about 5 min | none | success |
+
+**3 of 3 counted tickets met the rule (100%, the stop line is 40%).**
+
+What the numbers don't show (findings F-numbers in `findings.md`):
+- Time to merge, not review: BKT-52 needed three stops and two framework releases (F86, F92); the cost was Jet's waiting and re-running, not review.
+- Reviewer depth: BKT-53 and BKT-54 passed with 0 findings while the reviewer read less than the change (F96, F102).
+- Dead ends, not in the count: BKT-59 (a lone ticket found in review) had no way onto `mirai/pilot` and no re-plan once red-locked (F98–F100); BKT-51's re-plan (F63).
+- Working: red round before the lock (F103), review packet answering the owner's earlier questions (F97).
