@@ -1,8 +1,8 @@
 ---
 unit: "51k"
 name: test-only-tickets
-status: "proposed; Jet chose option A 2026-12-07 (fix in MIRAI, then BKT-59 runs again). Waiting for Jet's review."
-roadmap: none (fixes from the pilot; findings F108, F109, F110, F111)
+status: "Jet chose option A 2026-12-07; 2026-12-08 Jet: \"make sure 51k is a real fix; test it in the sample app before Thudos\" (go to build). Not merged."
+roadmap: none (fixes from the pilot; findings F108, F109, F110, F111, F112)
 depends_on: ["23", "30c", "51i"]
 ---
 
@@ -85,6 +85,13 @@ Each decision is mine unless marked; change any at review.
 |---|---|
 | `CONFIG_HINT` prints only when the install registered in one config; with two or more it says "registered in every Claude Code config MIRAI knows for this project" | |
 
+### 6. A ticket waiting at a gate doesn't block the others (F112)
+
+| Decision | Trade-off |
+|---|---|
+| A run stopped at a human gate (the plan or QA waiting for your approval) no longer blocks `mirai run <other ticket>`: the waiting ticket keeps its state, and `mirai run <it>` continues it after your approval, as today | A gate-stopped run is no longer "open" for the run-open check; other stops (needs-you, a crash, a limit) still are |
+| When another run is open, the refusal names which kind and the one command that matters | |
+
 Not done: F98 (51j, still to propose), F101 (interview first), a ticket-level `tdd` override without
 a new ticket approval (would touch the ticket's signed hash), the other open findings.
 
@@ -104,5 +111,12 @@ block's note and test-only lines; the reject prompt's suggested line; discard th
 
 ## Done when
 
-The suite and the red team are green, Jet reviews; then release 0.4.6 with the update steps, and
-BKT-59 is re-planned (`mirai approve BKT-59 --plan`, r) and runs to its MR on the pilot.
+1. The suite and the red team are green.
+2. **A sample-app rehearsal, before any Thudos step** (Jet, 2026-12-08): a test-only ticket shaped
+   like BKT-59 (an existing test file whose older tests must change, plus a shared helper) goes from
+   plan to MR with the real agents, **no hand edits and no reject or unpark**. If a plan is still wrong,
+   MIRAI is fixed (lint, rules), not the ticket, and the rehearsal runs again.
+3. BKT-59's three real plan shapes go through the lint: the red-lock shape and the duplicate path are
+   refused with a hint that names the way; the test-only shape is accepted.
+4. Jet reviews; then release 0.4.6 with the update steps, and BKT-59 is re-planned
+   (`mirai approve BKT-59 --plan`, r) and runs to its MR on the pilot.
