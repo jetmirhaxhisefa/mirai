@@ -61,7 +61,7 @@ The red commit is pushed with the branch, so the MR's history shows the tests be
 **When the red check fails,** Kai gets `red.json` with each row that isn't right and why, in the
 same session: a red round. After 2 red rounds (3 checks in all) the ticket stops for you
 (`needs-you`): the plan's tests may not fit the code. Look at it with `mirai show <ticket>`, then
-`mirai discard <ticket>`, or reject the plan for a re-plan.
+`mirai discard <ticket>`, or reject the plan for a re-plan (`mirai approve <ticket> --plan`, answer `r`, allowed after a build too).
 
 ## The floor guard: tests only get stronger
 
@@ -74,6 +74,12 @@ After every handover (the build, each fix round), MIRAI checks the test files it
 - **The red tests are locked.** From the red commit on, a removed or changed line in one of its
   test files stops the ticket, declared or not, in green and in every fix round. Two things unlock
   one: a new plan (a re-plan), or a blocking finding that names the file (below).
+  **When the plan itself needs a locked file changed** (unit 51i, pilot F99): the red tests sit in
+  a file the green step must also edit (a stub, older tests in it), so every rerun stops the same
+  way. The stop says so and names the way on, and `Next:` gives it: `mirai discard <ticket>` if
+  work is uncommitted, then `mirai approve <ticket> --plan`, answer `r`, with a note such as "put
+  shared helpers in a support file; do all edits of existing tests in the red step". The plan gate
+  warns before the build when red tests go into a file the Code map also changes.
 - **No new skip or focus marker,** declared or not: `markTestSkipped(`, `it.skip`, `test.only`,
   `xit(` and the like, per test adapter (`[classify] skip_markers`).
 - **No level runs fewer tests** than at the baseline (since unit 21b).

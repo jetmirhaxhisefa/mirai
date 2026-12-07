@@ -75,11 +75,16 @@ export function unparkCommand(ticket, reason) {
 }
 
 // What to do next for `ticket`, from the store and the checkout (the spec's table). Returns
-// { step } for a step to run, or { stop: { kind, why, next } } for a stop, or { done: { mr } }.
+// { step } for a step to run, or { stop: { kind, why, next } } for a stop, or { done: { mr } }, or
+// { merged: { mr, mergeSha } } for a ticket merged into the integration branch (unit 51i).
 export function nextStep({ store, ticket, trust, config, keys }) {
   const status = readTicketStatus(store, ticket)?.status ?? null;
   if (!status) throw fail(`${ticket} has no status in MIRAI`, 'unknown-ticket', `approve the ticket first: mirai approve ${ticket} --file <path>`);
   if (REFUSED_STATES[status.state]) throw fail(`${ticket} is ${status.state}: ${REFUSED_STATES[status.state]}`, 'not-runnable');
+  // Unit 51i (F81): merged into the integration branch is done, whatever state the ticket's last
+  // status line kept (a merge writes `mr_merged`, not a status move).
+  const merged = ticketFacts(readJournal(store).events, ticket);
+  if (merged.mr === 'merged' && merged.mergedInto === 'integration') return { merged: { mr: merged.url ?? null, mergeSha: merged.mergeSha ?? null } };
   if (status.state === 'blocked') return { stop: { kind: 'parked', why: `${ticket} is parked (${status.park_reason ?? 'no reason'})${status.note ? `: ${status.note}` : ''}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, status.park_reason)}` } };
   if (status.state === 'ready-for-dev') return { step: 'plan' };
   let last = null;
@@ -270,6 +275,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   let stopped = null;
   let mr = null;
   let branch = null;
+  let merged = null;
   try {
     const took = await takeOver(store);
     if (took) notes.push(took);
@@ -324,6 +330,13 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       const config = configOverride ?? trustedConfig(trust);
       const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
       const n = nextStep({ store, ticket, trust, config, keys });
+      if (n.merged) {
+        merged = n.merged;
+        mr = n.merged.mr;
+        endState = 'finished';
+        notes.push(`${ticket} is done: merged${n.merged.mergeSha ? ` as ${String(n.merged.mergeSha).slice(0, 7)}` : ''}; nothing to run`);
+        break;
+      }
       if (n.done) {
         mr = n.done.mr;
         branch = n.done.branch;
@@ -444,5 +457,5 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     // a note only
   }
   const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
-  return { ticket, runId, outcome: endState, stop: stopped, steps: done, mr, branch: branch ?? here, here, notes };
+  return { ticket, runId, outcome: endState, stop: stopped, steps: done, mr, branch: branch ?? here, here, notes, ...(merged ? { merged } : {}) };
 }

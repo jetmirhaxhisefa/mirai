@@ -1,4 +1,6 @@
 import { EXIT } from '../exit-codes.js';
+import { gateBlockFor } from '../../run/gate-block.js';
+import { readTextOrNull } from '../../run/read-text.js';
 import { MiraiError } from '../errors.js';
 import { progressPrinter } from '../progress.js';
 import { viaOf } from '../tty.js';
@@ -84,6 +86,7 @@ export default {
         const move = (st) => resumeRun(st, { runId: s.run_id, via, request, signer });
         const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, resume: { runId: s.run_id, move }, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
         io.stdout.write(runSummary(r, ticket, projectWords({ cwd: io.cwd, env: io.env, store })));
+        io.stdout.write(gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull }));
         io.stdout.write(runNext({ cwd: io.cwd, env: io.env, ticket, result: r }));
         return exitOf(r);
       } finally {

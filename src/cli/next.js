@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { buildRecordPath } from '../agent/build.js';
+import { redLocked } from '../agent/tdd.js';
 import { initiativeOfPath, initiativePosition, positionLines } from '../documents/position.js';
 import { COMMANDS as SESSION, GATES } from '../mcp/tools/commands.js';
 import { branchKeys } from '../sign/keys.js';
@@ -8,7 +9,8 @@ import { symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
-import { nextStep } from '../run/drive.js';
+import { nextStep, openStoppedRun } from '../run/drive.js';
+import { docsRootOf, nextTicket, ticketFiles, ticketStates } from '../tickets/overview.js';
 
 // Unit 51f (pilot findings F57, F58, F59): every command and refusal that stops ends with one
 // "Next:" line naming the exact command, in both forms where both exist. The command comes from the
@@ -62,19 +64,28 @@ export function ticketNext({ cwd, env, ticket }) {
     const trust = snapshot({ cwd, env });
     const config = trustedConfig(trust);
     const n = nextStep({ store, ticket, trust, config, keys: branchKeys(store.checkout, store.branch, store.gitEnv) });
+    // Unit 51i (F81): a merged ticket is done; what comes next is the next ticket's step.
+    if (n.merged) {
+      const after = projectNext({ store, cwd, env, skip: ticket });
+      return after ? { command: after.command.split(' (')[0] } : null;
+    }
     if (n.done) return { command: `mirai review-mr ${ticket}` };
     if (n.step) return { command: `mirai run ${ticket}` };
     if (n.stop.kind === 'gate-plan') return { command: `mirai approve ${ticket} --plan`, then: `mirai run ${ticket}` };
     if (n.stop.kind === 'gate-qa') return { command: `mirai approve ${ticket} --qa`, then: `mirai run ${ticket}` };
     // A step that stopped for you: throw away what it left uncommitted, else build again.
     if (status.state === 'in-progress') {
-      let branch = null;
+      let last = null;
       try {
-        branch = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8')).branch ?? null;
+        last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
       } catch {
-        branch = null;
+        last = null;
       }
-      if (branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === branch && workTreeChanges(store.checkout, store.gitEnv).length) return { command: `mirai discard ${ticket}`, then: `mirai run ${ticket}` };
+      const branch = last?.branch ?? null;
+      const dirty = Boolean(branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === branch && workTreeChanges(store.checkout, store.gitEnv).length);
+      // Unit 51i (F99, F100): stopped by the red lock, the same plan stops the same way: re-plan.
+      if (last?.outcome === 'needs-you' && redLocked(last.floor)) return dirty ? { command: `mirai discard ${ticket}`, then: `mirai approve ${ticket} --plan` } : { command: `mirai approve ${ticket} --plan` };
+      if (dirty) return { command: `mirai discard ${ticket}`, then: `mirai run ${ticket}` };
       return { command: `mirai build ${ticket}`, then: `mirai run ${ticket}` };
     }
     return { command: commandIn(n.stop.next) ?? `mirai show ${ticket}` };
@@ -83,8 +94,29 @@ export function ticketNext({ cwd, env, ticket }) {
   }
 }
 
+// The project's next ticket (unit 51i), or null; `skip`: a ticket not to name (the one just done).
+export function projectNext({ store, cwd, env, skip = null }) {
+  try {
+    const states = ticketStates(store);
+    if (skip) states.set(skip, 'done');
+    return nextTicket({ files: ticketFiles(store.checkout, docsRootOf(store.checkout)), states, stopped: openStoppedRun(store), nextFor: (k) => (k === skip ? null : ticketNext({ cwd, env, ticket: k })?.command ?? null) });
+  } catch {
+    return null;
+  }
+}
+
 // The Next line for a run's stop (mirai run, mirai resume).
 export function runNext({ cwd, env, ticket, result }) {
+  if (result.outcome === 'finished' && result.merged) {
+    const after = (() => {
+      try {
+        return projectNext({ store: openStore({ cwd, env }), cwd, env, skip: ticket });
+      } catch {
+        return null;
+      }
+    })();
+    return after ? nextLine(after.command.split(' (')[0]) : '';
+  }
   if (result.outcome === 'finished') return nextLine(`mirai review-mr ${ticket}`);
   const stop = result.stop ?? {};
   if (['limit', 'interrupted', 'breaker'].includes(stop.kind)) return nextLine('mirai resume');

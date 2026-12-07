@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRequest, readStatus, REQUEST_ID, writeStatus } from '../../agent/requests.js';
@@ -369,6 +369,12 @@ export const miraiCommand = Object.freeze({
     if (Object.hasOwn(GATES, args.command)) {
       return { body: { outcome: 'yours', command: args.command, run_in_your_terminal: withConfig(policy, GATES[args.command](args)), why: 'it needs your key and your typed confirmation, in a terminal: the model in this session can\'t give either' }, isError: false };
     }
+    // Unit 51i (pilot F92): the commands run from the framework copy this server was registered
+    // with; after an update that copy is old, so a command would run old code without a word.
+    const behind = (ctx.deps?.sessionBehind ?? sessionBehind)(policy);
+    if (behind) {
+      return { body: { outcome: 'refused', code: 'session-behind', why: `this session's MIRAI server runs MIRAI ${behind.registered}, the project has ${behind.project}: its commands would run the old code`, steps: [`1. in your terminal, in ${policy.checkout}: ${withConfig(policy, 'mirai session-server install')}`, '2. close this Claude Code session and start a new one (a session reads its server when it starts)', '3. run the command again'], run_in_your_terminal: withConfig(policy, 'mirai session-server install') }, isError: true };
+    }
     const worker = join(policy.trust_dir, 'tree', '.mirai', 'framework', 'bin', 'agent-worker.js');
     if (!existsSync(worker)) return refuse('no-worker', 'this trust root\'s MIRAI has no worker');
     const claude = policy.tools.start_agent?.claude ?? '';
@@ -441,3 +447,27 @@ export const miraiStatus = Object.freeze({
     return { body: { ...shownStatus(s), ...(running ? { next: 'still running, nothing for the person to do: call mirai_status again now with this request id (the call waits for news itself)' } : {}) }, isError: false };
   },
 });
+
+// Unit 51i (F92): { registered, project } versions when the framework this server was registered
+// from is older than the checkout's (`.mirai/mirai.lock`'s framework hash), else null. A lock MIRAI can't
+// read on either side says nothing: the command runs as before.
+export function sessionBehind(policy) {
+  const read = (root) => {
+    try {
+      const lock = JSON.parse(readFileSync(join(root, '.mirai', 'mirai.lock'), 'utf8'));
+      return typeof lock.framework_sha256 === 'string' ? { sha: lock.framework_sha256, version: String(lock.mirai_version ?? '?') } : null;
+    } catch {
+      return null;
+    }
+  };
+  const mine = read(join(policy.trust_dir, 'tree'));
+  const project = read(policy.checkout);
+  if (!mine || !project || mine.sha === project.sha) return null;
+  // Only an older server: a ticket branch cut before an update carries the older lock, and the
+  // newer server runs it as any newer MIRAI does.
+  const parts = (v) => (/^\d+\.\d+\.\d+/.exec(v)?.[0] ?? '').split('.').map(Number);
+  const [a, b] = [parts(mine.version), parts(project.version)];
+  if (a.length !== 3 || b.length !== 3) return null;
+  const older = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  return older < 0 ? { registered: mine.version, project: project.version } : null;
+}

@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { installHooks } from '../../src/hooks/install.js';
 import { readSavedReport, writeRunReport } from '../../src/reports/run-report.js';
 import { renderRunReport } from '../../src/reports/render.js';
+import { runSummary } from '../../src/cli/commands/run.js';
 import { existsSync } from 'node:fs';
 import logEvent from '../../src/mcp/tools/log-event.js';
 import { LOG_TYPES, SESSION_LOG_TYPES } from '../../src/store/journal.js';
@@ -126,6 +127,16 @@ launchTest('28: one ticket to its MR: the run stops at the plan gate; after your
   assert.equal(r3.outcome, 'finished');
   assert.deepEqual(r3.steps, [], 'built: nothing to do');
   assert.equal(r3.mr, MR_URL);
+
+  // Unit 51i (pilot F81): merged into the integration branch, the ticket is done: run says so.
+  appendEvent(store, { type: 'mr_merged', by: 'script', ticket: 'PMT-31', target: 'integration', head: 'a'.repeat(40), merge_sha: 'b'.repeat(40) });
+  const trust = snapshot(f.io);
+  assert.deepEqual(nextStep({ store, ticket: 'PMT-31', trust, config: trustedConfig(trust), keys: branchKeys(store.checkout, store.branch, store.gitEnv) }), { merged: { mr: MR_URL, mergeSha: 'b'.repeat(40) } });
+  const r4 = await drive(f);
+  assert.equal(r4.outcome, 'finished');
+  assert.deepEqual(r4.steps, []);
+  assert.equal(r4.merged.mergeSha, 'b'.repeat(40));
+  assert.match(runSummary(r4, 'PMT-31'), /PMT-31: done, merged as bbbbbbb/);
 });
 
 launchTest('28: from your session the run stops before the proofs, with the terminal command; the terminal then signs and ships', async () => {

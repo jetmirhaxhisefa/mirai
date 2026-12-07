@@ -1,7 +1,7 @@
 ---
 unit: "51i"
 name: pilot-fixes
-status: "spec, waiting for Jet's approval. Not built."
+status: "approved by Jet 2026-12-07; built (section 5 moved out); waiting for review. Not merged."
 roadmap: none (fixes from the pilot; findings F81, F92, F95, F98, F99, F100; Jet's question on a ticket list, 2026-12-07)
 depends_on: ["21a", "28", "30c", "51f", "51h", "15b"]
 ---
@@ -44,7 +44,7 @@ Each decision is mine unless marked; change any at review.
 | A build stopped by the red lock ends with a block naming both ways: (a) a fix the lock allows (whitespace, or a blocking finding naming the file), (b) **a re-plan**: `mirai discard <t>` if work is uncommitted, then `mirai approve <t> --plan`, answer `r` with your note | The re-plan uses the ticket's one re-plan |
 | The rejection note goes to the planner as today (unit 30c); the stop suggests a note when the locked file holds a stub or old tests the green half changed ("put shared helpers in a support file; do all edits of existing tests in the red step") | The note is advice; the plan gate is where you check it |
 | The planner's rules say the same, so a first plan avoids it | Model behaviour, not a lint |
-| `mirai drop` is also allowed from `in-progress` and `blocked` (a signed move); it ends a stopped run of that ticket and says what it did | A dropped ticket's branch stays, as today |
+| `mirai drop` is also allowed from `in-progress` (a signed move; a parked ticket already has `mirai unpark`'s drop choice); it ends a stopped run of that ticket and says what it did | A dropped ticket's branch stays, as today |
 | `docs/tdd.md` and `docs/run.md` say the plan can be rejected after a build | |
 
 ### 2. A merged ticket says it's done (F81)
@@ -72,14 +72,15 @@ Each decision is mine unless marked; change any at review.
 | `mirai status` groups tickets by initiative (lone tickets under "No initiative"), each initiative with its documents' step and how many tickets are done (Jet, 2026-12-07); `mirai status --initiatives` lists only the initiatives | A longer list; `--json` keeps its shape and adds `initiative` per ticket |
 | An epic's approval says that each ticket still needs its own approval, and names the first one's command (F94) | |
 
-### 5. A lone ticket reaches the integration branch (F98)
+### 5. A lone ticket reaches the integration branch (F98): moved out
 
-| Decision | Trade-off |
-|---|---|
-| `mirai docs publish <KEY>` and `mirai docs merge <KEY>` take a lone ticket: its file and its interview, no epic or brief; the merge needs the ticket's signed approval | One more docs PR per lone ticket |
-| `run` on a lone ticket whose file isn't on the integration branch names those two commands | |
+Moved to its own unit (51j, to propose) during the build, 2026-12-07: the docs merge decides which
+signed approval covers each file it lets onto the integration branch, and a lone ticket's interview
+is bound today by a brief that a lone ticket doesn't have. Changing that rule is a trust change,
+not a message fix. BKT-59's file is already on the pilot's integration branch (PRs #8 and #9), so
+this unit doesn't need it.
 
-Not done: F101 (a workflow for work found in review: interview first), F79, F82 beyond the merge,
+Not done: F98 (section 5), F101 (a workflow for work found in review: interview first), F79, F82 beyond the merge,
 F83–F85, F87–F91, F96/F102 (the reviewer's depth), F104, F106, F107.
 
 ## What's logged
@@ -92,7 +93,7 @@ existing `ticket_status` move with `from: "in-progress"`.
 
 Unit tests per decision (approve-reject after a build; drop from in-progress ends the stopped run;
 `nextStep`/`ticketNext` for done; install in two configs; the server's behind check; the gate block
-text; `status`'s next ticket; docs publish/merge of a lone ticket). A sample-app rehearsal: a ticket
+text; `status`'s next ticket). A sample-app rehearsal: a ticket
 built into the red lock, then re-planned through the block's steps, merged, and the next `Next:`.
 
 ## Done when

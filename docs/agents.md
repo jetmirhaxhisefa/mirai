@@ -154,7 +154,7 @@ The ticket must be `ready-for-dev`. The ticket on the integration branch must be
 
 Automatic approval comes with the autonomous preset (unit 55), which needs row 29b's machine key to sign it. Until then, every plan waits for you, `mirai run` included (unit 28): it stops at the plan gate whatever the preset.
 
-**What you sign.** In a real terminal, after reading the plan. You type the ticket's key to confirm, or your passphrase for a protected key (`docs/signing.md`). The plan is linted again first: a plan that fails can't be approved, but you can always reject it, an approved one too, until the build.
+**What you sign.** In a real terminal, after reading the plan. You type the ticket's key to confirm, or your passphrase for a protected key (`docs/signing.md`). The plan is linted again first: a plan that fails can't be approved, but you can always reject it, an approved one too, even after a build (unit 51i): the ticket goes back to `ready-for-dev` for its one re-plan, and the branch stays.
 
 - **Approved:** your signature over the plan's approval hash (unit 08b), under `mirai/plan-approval/1:<repo>`. The hash covers the frozen block (Intent, Boundaries, Edge cases), the Declared changes and the fields `ticket`, `acs`, `risk`, `tdd`, `tests` and `round`. The signature is kept beside the plan, and an approval line goes into the journal.
 - **Rejected:** the line, with your reason. The ticket goes back to `ready-for-dev`, and that counts as its one re-plan. A rejection by you also uses up the orchestrator's one re-plan (loop rule L4), so a later repeat parks the ticket. You can always reject again. Each new plan is one round on (round 2, 3, …): every plan you rejected and the orchestrator's re-plan count. A plan launch cut short doesn't.

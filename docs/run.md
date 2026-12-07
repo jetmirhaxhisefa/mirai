@@ -26,6 +26,7 @@ The next step is read from the ticket every time, never remembered. So running `
 | `built` (an MR with valid proofs at its head) | nothing: prints the MR |
 | `blocked` | stops with the parking note and `mirai unpark <ticket> --retry` |
 | `draft`, `dropped`, `done`, `waiting` | refused, with why |
+| merged into the integration branch (`mr_merged`, unit 51i) | nothing: "done, merged as <commit>", exit 0; `Next:` names the next ticket |
 
 **An investigation** (a ticket that runs as `investigation`, unit 42b) has no plan, build or MR.
 `ready-for-dev`, the run investigates it, as `mirai investigate <ticket>` does: the web launch when
@@ -107,6 +108,31 @@ Continues your last run. It first says what was in progress, what's parked and w
 - After a crash with uncommitted changes in the tree, the run stops and names `mirai discard <ticket>` (your typed confirmation): the half-finished step goes back to its checkpoint, then `mirai resume`.
 - Moving the run from stopped to running is yours: signed from your terminal, or, from your session, confirmed by the request the store holds. The journal's `run_resumed` line says which.
 - `mirai resume --abandon` gives the run up. While a stopped run is open, `mirai run` of another ticket says to resume it or give it up.
+
+## `mirai status`: every ticket, by initiative, and the next one (unit 51i)
+
+`mirai status` (or `/mirai status`) lists the tickets grouped by initiative, each group with how
+many are done, lone tickets last under "No initiative". `--initiatives` prints only the groups.
+It ends with one line:
+
+```text
+Next ticket: BKT-55 (ready, blocks 2): mirai run BKT-55
+```
+
+In order: a stopped run (it blocks every other run: `mirai resume`, or `--abandon`); a ticket in
+flight (`in-progress`, `in-review`, `built`, `blocked`), with its own next command; the first ready
+ticket in the run's pick order; else the first draft whose `after` tickets are done, with its
+approval command (an epic's approval doesn't approve its tickets one by one).
+
+## Gate stops: one block (unit 51i)
+
+A run stopped at the plan gate (or the QA gate) prints one block: what it is, what to read (a link
+you can click), what to check (from the plan: the test rows and criteria, the files it may change,
+a red test in a file the code also edits, no red test at all, a departure), when to approve, the
+commands one per line with what you should see, and what happens next.
+
+`mirai drop <ticket>` (unit 51i) works on an `in-progress` ticket too; it gives up a
+stopped run of that ticket, and leaves its branch.
 
 ## `mirai show <ticket>`
 

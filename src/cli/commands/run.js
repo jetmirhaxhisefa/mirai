@@ -1,4 +1,6 @@
 import { EXIT } from '../exit-codes.js';
+import { gateBlockFor } from '../../run/gate-block.js';
+import { readTextOrNull } from '../../run/read-text.js';
 import { progressPrinter } from '../progress.js';
 import { viaOf } from '../tty.js';
 import { checkTicketArg } from '../human-move.js';
@@ -26,7 +28,9 @@ export function runSummary(r, ticket, words = hostWords(null)) {
   for (const n of r.notes ?? []) out.push(`note: ${plain(n)}`);
   out.push('');
   for (const s of r.steps) out.push(`  ${s.step}: ${s.outcome}${s.why ? `: ${plain(s.why).slice(0, 300)}` : ''}`);
-  if (r.outcome === 'finished') {
+  if (r.outcome === 'finished' && r.merged) {
+    out.push('', `${ticket}: done, merged${r.merged.mergeSha ? ` as ${plain(String(r.merged.mergeSha).slice(0, 7))}` : ''}${r.mr ? ` (${plain(r.mr)})` : ''}; nothing to run`);
+  } else if (r.outcome === 'finished') {
     out.push('', `${ticket}: built${r.mr ? `, ${words.short} ${plain(r.mr)}` : ''}`);
     out.push(`  what to do: review and merge the ${words.long} on the host; your merge is the gate (mirai show ${ticket})`);
   } else {
@@ -101,6 +105,7 @@ export default {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
         const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
         io.stdout.write(runSummary(r, ticket, projectWords({ cwd: io.cwd, env: io.env, store })));
+        io.stdout.write(gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull }));
         io.stdout.write(runNext({ cwd: io.cwd, env: io.env, ticket, result: r }));
         return exitOf(r);
       } finally {
