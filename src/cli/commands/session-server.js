@@ -3,7 +3,7 @@ import { UsageError } from '../errors.js';
 import { plain, shown } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { snapshot } from '../../trust/snapshot.js';
-import { install, remove, sessionDir, startAgentAllowedIn, status } from '../../mcp/session.js';
+import { claudeConfigDir, install, otherConfigs, remove, sessionDir, startAgentAllowedIn, status } from '../../mcp/session.js';
 import { sessionSettingsWarnings } from '../../store/session-settings.js';
 
 // mirai session-server install | remove | status (unit 15b; D-53): MIRAI's MCP server in your own
@@ -43,11 +43,27 @@ export default {
     const store = openStore({ cwd: io.cwd, env: io.env });
     if (action === 'install') {
       const trust = snapshot({ cwd: io.cwd, env: io.env });
-      const r = install({ store, trust, env: io.env });
-      io.stdout.write(r.done
-        ? `registered MIRAI's server for your sessions in this project (Claude Code, local scope, in ${claudeConfigOf(io.env)}), from the trust root at ${trust.baseSha.slice(0, 12)}\n  tools: ${Object.keys(r.policy.tools).join(', ')}\n  start a new Claude Code session with that config to use it\n${CONFIG_HINT}\n`
-        : `claude isn't on your PATH; to register MIRAI's server, run:\n  ${r.command}\n`);
-      if (r.note) io.stderr.write(`note: ${r.note}\n`);
+      // Unit 51i (pilot F92): every Claude Code config MIRAI's server was registered in for this
+      // folder is brought up to date, not only this terminal's (the pilot's session used another).
+      const mine = claudeConfigDir(io.env);
+      const others = otherConfigs(store, mine);
+      const kept = [];
+      let r = null;
+      for (const config of [mine, ...others]) {
+        const env = { ...io.env };
+        if (config) env.CLAUDE_CONFIG_DIR = config;
+        else delete env.CLAUDE_CONFIG_DIR;
+        r = install({ store, trust, env, keep: kept });
+        if (!r.done) break;
+        kept.push(r.policySha256);
+        io.stdout.write(`registered MIRAI's server for your sessions in this project (Claude Code, local scope, in ${claudeConfigOf(env)}), from the trust root at ${trust.baseSha.slice(0, 12)}\n`);
+        if (r.note) io.stderr.write(`note: ${r.note}\n`);
+      }
+      if (!r.done) {
+        io.stdout.write(`claude isn't on your PATH; to register MIRAI's server, run:\n  ${r.command}\n`);
+        return EXIT.OK;
+      }
+      io.stdout.write(`  tools: ${Object.keys(r.policy.tools).join(', ')}\n  start a new Claude Code session (close the open ones) to use it\n${CONFIG_HINT}\n`);
       return EXIT.OK;
     }
     if (action === 'remove') {

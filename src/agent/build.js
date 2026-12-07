@@ -46,7 +46,7 @@ import { inRun, launchInRun, preGate } from './run.js';
 import { checkNothingHidden } from './scope.js';
 import { trustedAdapters } from '../tests/adapters.js';
 import { addConfirmedRed, addUnlocks, fewerTests, plannedTestsKept, readConfirmedRed } from './unlock.js';
-import { floorGuard, markersOf, MAX_RED_ROUNDS, redCheck, redProblems, redRows, rowCounts, tddOf, testFilesOf, testRows } from './tdd.js';
+import { floorGuard, markersOf, MAX_RED_ROUNDS, RED_LOCK_WAY, redLocked, redCheck, redProblems, redRows, rowCounts, tddOf, testFilesOf, testRows } from './tdd.js';
 
 // The build step (unit 21b; design/01 §7, R-M4, R3-C2, R3-M2). Kai, as developer, works from the plan
 // you approved, on the ticket's own branch, and runs the tests and checks itself through MIRAI's
@@ -349,7 +349,7 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
     floor.push(...fewerTests(unlock, t));
     floor.push(...await plannedTestsKept({ rows: red?.rows, paths: unlockedChanged, run: testRun ?? runTest, cwd, env, store, trust, signal }));
   }
-  if (floor.length) return { ...base, tests: t, floor, outcome: 'needs-you', why: floor.map((f) => `${f.path}: ${f.why}`).join('; ') };
+  if (floor.length) return { ...base, tests: t, floor, outcome: 'needs-you', why: `${floor.map((f) => `${f.path}: ${f.why}`).join('; ')}${redLocked(floor) ? `; ${RED_LOCK_WAY(ticket)}` : ''}` };
   // Past every safety check: what's left is the test run's word (unit 22 commits from here on).
   base.safe = true;
   const e2eRed = ticketE2e ? e2eOnlyRed(t, e2eLevelOf(config)?.name ?? null) : null;
@@ -741,7 +741,7 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticket, keys, pla
   const seen = observe({ store, base: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null });
   if (seen.fingerprint !== last.fingerprint) throw fail(`the tree changed since ${ticket}'s build; only ${fullName(AGENT)}'s work is checked again`, 'tree-changed', EXIT.BLOCKED, 'put it back as the build left it, or start the ticket again');
   // A recheck runs no launch and no run state, so no heartbeat is shown for it: its checks print only.
-  const checked = await checkAfter({ onCheck: watch.onCheck ?? null, cwd, env, store, trust, config, registry, keys, plan, branchBase: last.base, stepBase: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null, tests, testRun, signal: watch.signal ?? null, seen, ticketE2e: fm.e2e === true });
+  const checked = await checkAfter({ onCheck: watch.onCheck ?? null, cwd, env, store, trust, config, registry, keys, plan, branchBase: last.base, stepBase: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null, tests, testRun, signal: watch.signal ?? null, seen, ticketE2e: fm.e2e === true, ticket });
   // A tree that wasn't committed (stopped before the safety checks passed, under older rules) and
   // passes them now is committed here, so the next step starts from a clean tree.
   let commit = last.commit ?? null;

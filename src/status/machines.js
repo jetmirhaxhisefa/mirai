@@ -85,6 +85,9 @@ export const TICKET = machine('ticket', {
       { from: 'blocked', to, by: human, needs: ['note', 'choice'], choice, why: `unpark: ${choice}` })),
     { from: 'draft', to: 'dropped', by: human, why: 'you drop it' },
     { from: 'ready-for-dev', to: 'dropped', by: human, why: 'you drop it' },
+    // Unit 51i (pilot F100): a ticket half built, or parked, can be dropped too (its branch stays).
+    { from: 'in-progress', to: 'dropped', by: human, why: 'you drop it' },
+    { from: 'blocked', to: 'dropped', by: human, why: 'you drop it' },
     // Unit 42b: an investigation's finding, closed without a follow-up (your choice 3, signed). Its
     // `done` (choices 1 and 2) is derived from your signed approval, as no MR exists (derive.js).
     { from: 'in-review', to: 'dropped', by: human, why: 'an investigation closed without a follow-up' },

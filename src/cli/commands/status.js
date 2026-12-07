@@ -20,6 +20,9 @@ import { gapNote } from '../../redteam/move.js';
 import { waitingInvestigations } from '../../investigate/summary.js';
 import { planApproval, readPlan } from '../../agent/plan.js';
 import { branchKeys } from '../../sign/keys.js';
+import { docsRootOf, groupTickets, nextTicket, ticketFiles } from '../../tickets/overview.js';
+import { openStoppedRun } from '../../run/drive.js';
+import { ticketNext } from '../next.js';
 
 // mirai status [<ticket>] [--json] (unit 05a, moved from unit 04). Reads the ticket status
 // files and the journal from the store, and shows each ticket's effective state: derived from
@@ -28,10 +31,11 @@ import { branchKeys } from '../../sign/keys.js';
 export default {
   name: 'status',
   summary: 'Show the state of every ticket, or of one',
-  usage: 'mirai status [<ticket>] [--json]',
+  usage: 'mirai status [<ticket>] [--initiatives] [--json]',
   positionals: { min: 0, max: 1 },
   options: {
     json: { type: 'boolean', description: 'print the result as JSON' },
+    initiatives: { type: 'boolean', description: 'only the initiatives, each with how many of its tickets are done (unit 51i)' },
   },
   run(args, io) {
     const [only] = args.positionals;
@@ -82,8 +86,13 @@ export default {
     // Unit 42b: investigations whose finding waits for your choice (until the inbox, unit 46).
     const waiting = waitingInvestigations(rows, events);
 
+    // Unit 51i: the tickets grouped by initiative, and the one next ticket.
+    const overview = only === undefined ? overviewOf({ store, io, rows }) : null;
+    if (args.values.initiatives && only !== undefined) throw new UsageError('--initiatives lists every initiative, not one ticket', 'mirai status --initiatives');
+
     if (args.values.json) {
-      const out = { repo_id: store.repoId, torn_lines: torn, run, global_lock: lock, session_settings: sessionSettingsWarnings(store), tickets: rows, waiting_for_your_choice: waiting };
+      const initiativeOf = new Map((overview?.groups ?? []).flatMap((g) => g.tickets.map((k) => [k, g.initiative])));
+      const out = { repo_id: store.repoId, torn_lines: torn, run, global_lock: lock, session_settings: sessionSettingsWarnings(store), tickets: rows.map((r) => ({ ...r, ...(overview ? { initiative: initiativeOf.get(r.ticket) ?? null } : {}) })), waiting_for_your_choice: waiting, ...(overview ? { initiatives: overview.groups.map(({ initiative, done, total }) => ({ initiative, done, total })), next_ticket: overview.next } : {}) };
       if (only !== undefined) out.events = events.filter((e) => e.ticket === only);
       io.stdout.write(`${escapeInvisible(JSON.stringify(out, null, 2))}\n`);
       return failed ? EXIT.BLOCKED : EXIT.OK;
@@ -110,7 +119,15 @@ export default {
     if (rows.length === 0) io.stdout.write('\nno tickets yet\n');
     else io.stdout.write('\n');
     const width = Math.max(...rows.map((r) => shown(r.ticket).length), 0);
-    for (const r of rows) io.stdout.write(`${line(r, width)}\n`);
+    if (overview && rows.length) {
+      const byKey = new Map(rows.map((r) => [r.ticket, r]));
+      for (const g of overview.groups) {
+        io.stdout.write(`${plain(g.initiative)}  (${g.done} of ${g.total} done)\n`);
+        if (!args.values.initiatives) for (const k of g.tickets) io.stdout.write(`  ${line(byKey.get(k), width)}\n`);
+      }
+    } else {
+      for (const r of rows) io.stdout.write(`${line(r, width)}\n`);
+    }
     if (waiting.length) {
       io.stdout.write('\ninvestigations waiting for your choice:\n');
       for (const w of waiting) io.stdout.write(`  ${shown(w.ticket).padEnd(width)}  ${w.answer ? plain(w.answer) : 'its finding is in the ticket'}\n  ${' '.repeat(width)}  choose: ${plain(w.command)}\n`);
@@ -123,6 +140,7 @@ export default {
       const need = rows.filter((r) => r.state === 'blocked' || r.state === 'built').length + plans + waiting.length;
       if (need) io.stdout.write(`\ninbox: ${need} ticket${need === 1 ? '' : 's'} need${need === 1 ? 's' : ''} you (mirai inbox goes through them)\n`);
     }
+    if (overview) io.stdout.write(overview.next ? `\nNext ticket: ${shown(overview.next.ticket)} (${plain(overview.next.why)}): ${plain(overview.next.command)}\n` : '\nNext ticket: none (every known ticket is done, dropped or waiting)\n');
     if (only !== undefined) {
       const mine = events.filter((e) => e.ticket === only);
       io.stdout.write(mine.length === 0 ? '\nno journal events\n' : '\n');
@@ -131,6 +149,19 @@ export default {
     return failed ? EXIT.BLOCKED : EXIT.OK;
   },
 };
+
+// The groups and the next ticket, from the checkout's ticket files and the rows' states; never fatal.
+function overviewOf({ store, io, rows }) {
+  try {
+    const files = ticketFiles(store.checkout, docsRootOf(store.checkout));
+    const states = new Map(rows.filter((r) => r.state).map((r) => [r.ticket, r.state]));
+    const groups = groupTickets(rows.map((r) => r.ticket), files, states);
+    const next = nextTicket({ files, states, stopped: openStoppedRun(store), nextFor: (k) => ticketNext({ cwd: io.cwd, env: io.env, ticket: k })?.command ?? null });
+    return { groups, next };
+  } catch {
+    return null;
+  }
+}
 
 function line(r, width) {
   const id = shown(r.ticket).padEnd(width);

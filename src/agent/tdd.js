@@ -146,6 +146,11 @@ function whitespaceOnly(root, from, path, env) {
   return then !== null && then.replace(/\s+/g, '') === now.replace(/\s+/g, '');
 }
 
+// Unit 51i (pilot F99, F100): a build the red lock stopped because the plan itself needs a locked
+// file changed has one way on: a re-plan, by rejecting the plan (allowed after a build, approve.js).
+export const RED_LOCK_WAY = (ticket) => `if the plan needs this file changed (a stub or older tests in it that the code step has to edit), re-plan: mirai approve ${ticket ?? "<ticket>"} --plan, answer r, with a note such as "put shared helpers in a support file; do all edits of existing tests in the red step"`;
+export const redLocked = (floor) => Array.isArray(floor) && floor.some((f) => f?.kind === 'red-lock');
+
 // The floor guard (decision 2, and the lock of decision 1) on the work tree, from git's own diff:
 // - `base`: the branch's base commit; a test file there only grows, unless `declared` names it;
 // - `red`: { commit, files } once the red check passed: those files only grow from then on, declared
@@ -195,7 +200,7 @@ export function floorGuard({ root, env, base, red = null, testFiles, declared = 
       if (!cache.has(from)) cache.set(from, diff(from) ?? []);
       const f = cache.get(from).find((x) => x.path === path);
       if (f && (f.removed?.length ?? 0) > 0 && whitespaceOnly(root, from, path, env)) continue;
-      if (f && (f.removed?.length ?? 0) > 0) stops.push({ path, why: `a test from the red commit changed (${f.removed.length} line(s)); the tests are locked once red is confirmed (only a blocking finding that names the file, or a new plan, unlocks it)` });
+      if (f && (f.removed?.length ?? 0) > 0) stops.push({ path, kind: 'red-lock', why: `a test from the red commit changed (${f.removed.length} line(s)); the tests are locked once red is confirmed (only a blocking finding that names the file, or a new plan, unlocks it)` });
     }
   }
   return stops;

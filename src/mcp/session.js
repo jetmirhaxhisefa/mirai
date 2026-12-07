@@ -164,8 +164,9 @@ export function sessionServer({ store, trust, env, write = true }) {
 
 // Removes every policy file but `keep` (a sha, or null for all).
 function prunePolicies(store, keep) {
+  const kept = new Set([keep].flat().filter(Boolean));
   for (const p of policyFiles(store)) {
-    if (p.sha === keep) continue;
+    if (kept.has(p.sha)) continue;
     chmodSync(p.file, 0o600);
     rmSync(p.file, { force: true });
   }
@@ -286,7 +287,7 @@ function localAllows(store, env, add) {
 // Registers (or registers again) your sessions' server. Without `claude` on your PATH, nothing
 // changes in Claude Code: the command to run is returned instead. A `mirai` server that isn't
 // MIRAI's is never replaced.
-export function install({ store, trust, env, run, timeout }) {
+export function install({ store, trust, env, run, timeout, keep = [] }) {
   const server = sessionServer({ store, trust, env });
   const checkout = realpathSync(store.checkout);
   const claude = findClaude(env, checkout);
@@ -307,7 +308,7 @@ export function install({ store, trust, env, run, timeout }) {
       hint: `${now.found ? 'the earlier registration was removed; ' : ''}run it yourself: ${commandText(checkout, args)}`,
     });
   }
-  prunePolicies(store, server.policySha256);
+  prunePolicies(store, [server.policySha256, ...keep]);
   const note = localAllows(store, env, true);
   return { ...server, done: true, command: commandText(checkout, args), note };
 }
