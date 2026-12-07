@@ -40,3 +40,35 @@ test('51f F58: a refusal that stops ends with its Next line; a usage mistake doe
 test('51f F58: the session command text starts tickets with run and never invents a next step', () => {
   assert.match(MIRAI_COMMAND, /`run <ticket>`[\s\S]*Never start a ticket with `build`[\s\S]*never work one out/);
 });
+
+// Unit 51k (pilot F109, F110): a red-lock build, then discarded, names the re-plan while the plan is
+// the one that build used; the plan rejection suggests the note for it.
+test('51k F109/F110: after a discarded red-lock build, Next is the re-plan; the reject suggests the note', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { contentHash } = await import('../../src/sign/sign.js');
+  const { discardedRedLock } = await import('../../src/cli/next.js');
+  const { suggestedPlanNote } = await import('../../src/run/gate-block.js');
+  const { RED_LOCK_NOTE } = await import('../../src/agent/tdd.js');
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-51k-'));
+  const store = { dir };
+  mkdirSync(join(dir, 'tickets', 'BKT-59'), { recursive: true });
+  const plan = '---\nticket: BKT-59\n---\n# plan\n';
+  writeFileSync(join(dir, 'tickets', 'BKT-59', 'plan.md'), plan);
+  const record = (o) => writeFileSync(join(dir, 'tickets', 'BKT-59', 'build.json'), JSON.stringify({ branch: 'b', plan_sha256: contentHash(Buffer.from(plan)), floor: [{ path: 't.php', kind: 'red-lock', why: 'locked' }], ...o }));
+  record({ outcome: 'discarded' });
+  assert.equal(discardedRedLock(store, 'BKT-59'), true);
+  assert.equal(suggestedPlanNote(store, 'BKT-59', plan), RED_LOCK_NOTE);
+  record({ outcome: 'needs-you' });
+  assert.equal(discardedRedLock(store, 'BKT-59'), false, 'not discarded: 51i\'s own way applies');
+  assert.equal(suggestedPlanNote(store, 'BKT-59', plan), RED_LOCK_NOTE);
+  record({ outcome: 'discarded', plan_sha256: 'sha256:other' });
+  assert.equal(discardedRedLock(store, 'BKT-59'), false, 'a new plan since: run it');
+  record({ outcome: 'discarded', floor: [{ path: 't.php', why: 'a changed line' }] });
+  assert.equal(discardedRedLock(store, 'BKT-59'), false);
+  assert.equal(suggestedPlanNote(store, 'BKT-59', plan), null);
+  // A plan whose red tests go into a file it also changes gets the suggestion before any build.
+  const watched = '---\nticket: BKT-59\n---\n\n## Test list\n\n| Test | Test ID | AC | Level | Kind |\n|---|---|---|---|---|\n| y | `t/HolidayTest.php::test_y` | AC-1 | unit | red |\n\n## Code map\n\n| Path | Change | Why |\n|---|---|---|\n| t/HolidayTest.php | change | old tests |\n';
+  assert.equal(suggestedPlanNote({ dir: join(dir, 'none') }, 'BKT-59', watched), RED_LOCK_NOTE);
+});

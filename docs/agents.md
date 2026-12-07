@@ -140,7 +140,7 @@ The ticket must be `ready-for-dev`. The ticket on the integration branch must be
    - **If no plan comes back at all**, twice, nothing is stored and the ticket stays `ready-for-dev`.
 7. **Your notes reach Kai** (unit 30c). Before 30c, none did. Every reason you gave when rejecting a plan, and every unpark note, go to the next plan and its fix launch, oldest first, as `review-notes.md`.
    - Kai is told each note still holds unless a later note or the ticket says otherwise.
-   - Where a note and the approved ticket disagree, Kai follows the ticket, and the reject warns you to edit the ticket instead.
+   - A note on **how** to plan (the tests' shape and kinds, which file holds what) is an instruction Kai follows (unit 51k). Only where a note contradicts the approved ticket's **what** (its criteria, its values) does Kai follow the ticket, and the reject warns you to edit the ticket instead. The plan gate shows your last note, so you can check the plan follows it.
 8. **The gate.** A plan that passes waits for you.
 9. **Test names** (unit 43). Each test row's name starts with the AC it proves and a colon (`AC-SAMPLE-53.2: a day is sent once`), an e2e test's with its journey too (`J-1, AC-SAMPLE-53.1: …`), and the Test ID carries that name. In PHPUnit, whose report names the method, the method name starts with the ID in snake case: `test_ac_sample_53_2_a_day_is_sent_once`. `mirai trace` reads them from the gate's results at ship time ([trace.md](trace.md)); Kai and Rex have the read-only `trace` tool to see what's missing.
 

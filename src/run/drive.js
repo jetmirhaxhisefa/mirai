@@ -238,6 +238,25 @@ export function openStoppedRun(store) {
   return s && s.state === 'stopped' && s.ticket && s.abandoned !== true ? s : null;
 }
 
+// Unit 51k (pilot F112): the gate a ticket waits at for you ('gate-plan', 'gate-qa'), or null.
+export function waitsAtGate(store, ticket, { cwd, env }) {
+  try {
+    const trust = snapshot({ cwd, env });
+    const n = nextStep({ store, ticket, trust, config: trustedConfig(trust), keys: branchKeys(store.checkout, store.branch, store.gitEnv) });
+    return ['gate-plan', 'gate-qa'].includes(n.stop?.kind) ? n.stop.kind : null;
+  } catch {
+    return null;
+  }
+}
+
+// The stopped run that keeps other tickets from running, or null (unit 51k, F112): a run stopped
+// only because its ticket waits for your approval doesn't; the ticket keeps its state, and
+// `mirai run <it>` goes on after the approval.
+export function blockingStoppedRun(store, { cwd, env }) {
+  const open = openStoppedRun(store);
+  return open && !waitsAtGate(store, open.ticket, { cwd, env }) ? open : null;
+}
+
 // The run. `via`: 'terminal' or 'session'. `resume`: { runId, move(store) } to continue a stopped
 // run: `move` makes your stopped → running move (signed, or request-confirmed). Returns
 // { ticket, runId, outcome: 'finished' | 'stopped', stop, steps, mr, branch, notes }.
@@ -254,8 +273,8 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     }
   };
   // Another ticket's stopped run is resumed or given up first.
-  const open = openStoppedRun(store);
-  if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon`);
+  const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env });
+  if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);
   // Unit 47 (Scope 4): the night checks first, before the run lock: a red stops the run with
   // doctor's fix line, instead of at its first launch.
   if (preflight) await preflight({ cwd, env, what: `${resume ? 'mirai resume' : 'mirai run'} ${ticket}`, launchOptions });
