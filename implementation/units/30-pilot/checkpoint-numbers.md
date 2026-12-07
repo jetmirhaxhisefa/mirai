@@ -22,3 +22,4 @@ What the numbers don't show (findings F-numbers in `findings.md`):
 | Ticket | Merged | Active review | Hand edits | Note |
 |---|---|---|---|---|
 | BKT-55 | PR #11 (head 52770c5), merge pending Jet | about 6–7 min (two questions, both answered by the code) | none, no changes requested | Rex: 0 blocking, 1 follow-up (two duplicate tests); read only the diff and the plan (F102 again); red round: 4 red, 2 passed on old code |
+| BKT-56 | merged (PR number in the session's report), by Jet | ? (ask Jet) | none reported | a lock-in ticket: tests only, no red check (F104) |
