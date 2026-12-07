@@ -69,6 +69,7 @@ Each decision is mine unless marked; change any at review.
 |---|---|
 | Every gate stop (ticket, plan, QA, merge) prints one fixed block: **What this is** / **Read** (a clickable `file://` link, F84) / **Check** (from the plan: ACs covered, test rows, Code map files, anything marked departure) / **Approve if** / **Commands**, each in its own line with the line you should see / **Then** | Longer output; the old one-line `Next:` stays last, for the session |
 | `mirai status` ends with `Next ticket: <KEY> (<why>): <command>`, from the run's pick order and the states; a ticket stuck in `in-progress` with a stopped run is named first | |
+| `mirai status` groups tickets by initiative (lone tickets under "No initiative"), each initiative with its documents' step and how many tickets are done (Jet, 2026-12-07); `mirai status --initiatives` lists only the initiatives | A longer list; `--json` keeps its shape and adds `initiative` per ticket |
 | An epic's approval says that each ticket still needs its own approval, and names the first one's command (F94) | |
 
 ### 5. A lone ticket reaches the integration branch (F98)
