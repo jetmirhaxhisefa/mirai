@@ -131,7 +131,7 @@ you can click), what to check (from the plan: the test rows and criteria, the fi
 a red test in a file the code also edits, no red test at all, a departure), when to approve, the
 commands one per line with what you should see, and what happens next.
 
-`mirai drop <ticket>` (unit 51i) works on an `in-progress` or `blocked` ticket too; it gives up a
+`mirai drop <ticket>` (unit 51i) works on an `in-progress` ticket too; it gives up a
 stopped run of that ticket, and leaves its branch.
 
 ## `mirai show <ticket>`

@@ -20,7 +20,7 @@ import { gapNote } from '../../redteam/move.js';
 import { waitingInvestigations } from '../../investigate/summary.js';
 import { planApproval, readPlan } from '../../agent/plan.js';
 import { branchKeys } from '../../sign/keys.js';
-import { docsRootOf, groupTickets, nextTicket, ticketFiles } from '../../tickets/overview.js';
+import { docsRootOf, groupTickets, NO_INITIATIVE, nextTicket, ticketFiles } from '../../tickets/overview.js';
 import { openStoppedRun } from '../../run/drive.js';
 import { ticketNext } from '../next.js';
 
@@ -119,7 +119,8 @@ export default {
     if (rows.length === 0) io.stdout.write('\nno tickets yet\n');
     else io.stdout.write('\n');
     const width = Math.max(...rows.map((r) => shown(r.ticket).length), 0);
-    if (overview && rows.length) {
+    // Grouped only when some ticket belongs to an initiative: a project without any looks as before.
+    if (overview && rows.length && overview.groups.some((g) => g.initiative !== NO_INITIATIVE)) {
       const byKey = new Map(rows.map((r) => [r.ticket, r]));
       for (const g of overview.groups) {
         io.stdout.write(`${plain(g.initiative)}  (${g.done} of ${g.total} done)\n`);

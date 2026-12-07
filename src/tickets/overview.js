@@ -75,6 +75,8 @@ export function nextTicket({ files, states, stopped = null, nextFor = () => null
   const flying = known.find((k) => IN_FLIGHT.has(states.get(k)));
   if (flying) return { ticket: flying, why: `${states.get(flying)}, not finished`, command: nextFor(flying) ?? `mirai show ${flying}` };
   const tickets = [...files.entries()].map(([key, f]) => ({ value: f.value, state: states.get(key) ?? 'draft' }));
+  // A ready ticket MIRAI knows whose file isn't in this checkout's docs root still counts.
+  for (const [key, state] of states) if (!files.has(key) && state === 'ready-for-dev') tickets.push({ value: { id: key }, state });
   const picked = runPick(tickets);
   if (picked.length) {
     const t = picked[0];
@@ -83,7 +85,7 @@ export function nextTicket({ files, states, stopped = null, nextFor = () => null
   const doneIds = new Set(tickets.filter((t) => FINISHED.has(t.state)).map((t) => String(t.value.id).toLowerCase()));
   const draft = runPick(tickets.map((t) => ({ ...t, state: t.state === 'draft' ? 'ready-for-dev' : t.state === 'ready-for-dev' ? 'other' : t.state })))
     .find((t) => (Array.isArray(t.value.after) ? t.value.after : []).every((a) => doneIds.has(String(a).toLowerCase())));
-  if (draft) return { ticket: draft.value.id, why: 'approved with its set, it still needs its own approval', command: `mirai approve ${draft.value.id} --file ${files.get(draft.value.id).path}` };
+  if (draft && files.has(draft.value.id)) return { ticket: draft.value.id, why: 'approved with its set, it still needs its own approval', command: `mirai approve ${draft.value.id} --file ${files.get(draft.value.id).path}` };
   return null;
 }
 

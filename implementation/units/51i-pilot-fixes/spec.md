@@ -44,7 +44,7 @@ Each decision is mine unless marked; change any at review.
 | A build stopped by the red lock ends with a block naming both ways: (a) a fix the lock allows (whitespace, or a blocking finding naming the file), (b) **a re-plan**: `mirai discard <t>` if work is uncommitted, then `mirai approve <t> --plan`, answer `r` with your note | The re-plan uses the ticket's one re-plan |
 | The rejection note goes to the planner as today (unit 30c); the stop suggests a note when the locked file holds a stub or old tests the green half changed ("put shared helpers in a support file; do all edits of existing tests in the red step") | The note is advice; the plan gate is where you check it |
 | The planner's rules say the same, so a first plan avoids it | Model behaviour, not a lint |
-| `mirai drop` is also allowed from `in-progress` and `blocked` (a signed move); it ends a stopped run of that ticket and says what it did | A dropped ticket's branch stays, as today |
+| `mirai drop` is also allowed from `in-progress` (a signed move; a parked ticket already has `mirai unpark`'s drop choice); it ends a stopped run of that ticket and says what it did | A dropped ticket's branch stays, as today |
 | `docs/tdd.md` and `docs/run.md` say the plan can be rejected after a build | |
 
 ### 2. A merged ticket says it's done (F81)

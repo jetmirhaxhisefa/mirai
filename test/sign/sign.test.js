@@ -294,7 +294,7 @@ test('T8b: a move refused at the last moment leaves no approval behind', async (
   assert.equal(readJournal(store).events.filter((e) => e.type === 'approval').length, 0, 'no orphaned approval');
 });
 
-test('T9: drop: signed from draft, ready-for-dev and built; refused from in-progress; same terminal rule', async () => {
+test('T9: drop: signed from draft, ready-for-dev, built and (unit 51i) in-progress; refused once done; same terminal rule', async () => {
   const { env, repo, store } = await withKey();
   approveAs(store, env, 'T-1');
   let r = await run(['drop', 'T-1', '--note', 'not needed any more'], { cwd: repo, env }, { answers: ['T-1'] });
@@ -314,9 +314,14 @@ test('T9: drop: signed from draft, ready-for-dev and built; refused from in-prog
 
   approveAs(store, env, 'T-3');
   writeTicketStatus(store, { ticket: 'T-3', state: 'in-progress' });
-  r = await run(['drop', 'T-3'], { cwd: repo, env }, { answers: ['T-3'] });
-  assert.equal(r.code, EXIT.BLOCKED);
   assert.equal((await run(['drop', 'T-3'], { cwd: repo, env }, { tty: false })).code, EXIT.NEEDS_HUMAN);
+  // Unit 51i (pilot F100): a ticket half built can be dropped; its branch stays.
+  r = await run(['drop', 'T-3'], { cwd: repo, env }, { answers: ['T-3'] });
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.equal(readTicketStatus(store, 'T-3').status.state, 'dropped');
+  assert.match(r.out, /its branch stays/);
+  // Dropped is final: a second drop is refused.
+  assert.equal((await run(['drop', 'T-3'], { cwd: repo, env }, { answers: ['T-3'] })).code, EXIT.BLOCKED);
 });
 
 test('T10: the store: unsigned, tampered, moved and revoked human lines fail closed; status shows who signed', async () => {
