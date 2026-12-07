@@ -23,3 +23,7 @@ What the numbers don't show (findings F-numbers in `findings.md`):
 |---|---|---|---|---|
 | BKT-55 | PR #11 (head 52770c5), merge pending Jet | about 6–7 min (two questions, both answered by the code) | none, no changes requested | Rex: 0 blocking, 1 follow-up (two duplicate tests); read only the diff and the plan (F102 again); red round: 4 red, 2 passed on old code |
 | BKT-56 | merged (PR number in the session's report), by Jet | ? (ask Jet) | none reported | a lock-in ticket: tests only, no red check (F104) |
+| BKT-57 | merged, PR #13 (epic done) | about 5 min | none | e2e step cost 114 turns, 1.1 M tokens, 21 min (F106) |
+
+Jet, 2026-12-07: "all PRs were pretty small". The epic was cut into small tickets (+48 to +224 lines), which is
+what makes a 5-minute review possible; the numbers say nothing yet about a large ticket.
