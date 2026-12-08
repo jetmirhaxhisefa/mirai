@@ -35,7 +35,7 @@ const TICKET_INTERVIEW = INTERVIEW.replace('id: due-dates-interview', 'id: log-f
 const LONE = `---
 id: SAMPLE-1
 type: story
-template: story@v2
+template: story@v3
 ticket_type: Story
 repo: "."
 risk: normal

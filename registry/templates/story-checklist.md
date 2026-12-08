@@ -10,6 +10,8 @@ and the context files before it reaches you; a story of an epic is checked with 
 - [vera] Could the reviewer test each acceptance criterion with what the ticket says: a value, a
   screen, a record or a log line they can observe? A system-facing criterion ("the log entries use
   the structure in ADR-12") counts when a check can read it.
+- [vera] Is every acceptance criterion behaviour, not a rule about the change itself? Which files
+  change, a source search or a manual run is a `Limit: …` line in Boundaries, never an AC.
 - Does `covers_ac` list exactly the PRD ACs it delivers (none on the quick track)?
 - [vera] Is `repo` the one repo the work belongs to?
 - [vera] Is `e2e: true` set only when it creates or changes a critical journey in journeys.md? An NFR

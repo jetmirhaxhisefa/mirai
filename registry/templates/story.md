@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: story
-template: story@v2
+template: story@v3
 ticket_type: Story
 repo: "."
 risk: normal
@@ -52,7 +52,7 @@ What the user can do when this ships, end to end.
 
 ## Boundaries
 
-<!-- done when: names the nearby behaviour a valid change could break, as behaviour, not files -->
+<!-- done when: names the nearby behaviour a valid change could break, as behaviour, not files; and each limit on the change itself (the files it may touch, a search that must find nothing) as one line `Limit: …` -->
 Not applicable — replace this line with the behaviour that must not change, or say why there is none.
 
 ## References

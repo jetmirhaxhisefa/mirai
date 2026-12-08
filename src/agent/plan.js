@@ -23,6 +23,7 @@ import { verifyPlanApproval } from '../lint/frozen.js';
 import { branchKeys } from '../sign/keys.js';
 import { branchName, ticketSlug } from './branch.js';
 import { readConfirmedRed } from './unlock.js';
+import { noTestRows, testRows } from './tdd.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { readJournal } from '../store/journal.js';
 import { isQuickTicket } from '../tickets/quick.js';
@@ -187,6 +188,10 @@ export function gateFor({ preset, text, quick = false, flags = [] }) {
   if (rows.some((r) => r.kind === 'test-change')) required.push('it changes existing tests');
   // Unit 62b (Scope 6): a departure from the approved technical note is yours to accept or send back.
   if (flags.length) required.push(`it departs from the technical note (${flags.map((f) => f.d ?? 'no D-n cited').join(', ')})`);
+  // Unit 51n (G1): a no-test row's reason is a claim only a human accepts: such a plan is always yours,
+  // under every preset, the quick track and any automatic plan approval included.
+  const noTest = noTestRows(testRows(text));
+  if (noTest.length) required.push(`it leaves ${noTest.map((n) => n.acs.join(', ') || 'an unnamed AC').join(', ')} without a test (${noTest.map((n) => n.reason || 'no reason given').join('; ').slice(0, 300)})`);
   const byPreset = quick ? 'auto' : PRESETS[preset]?.plan ?? 'human';
   const why = [...(byPreset === 'human' ? [`the ${preset} preset`] : []), ...required];
   return { gate: why.length ? 'human' : 'auto', required: required.length > 0, why };

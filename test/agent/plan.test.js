@@ -604,3 +604,31 @@ launchTest('51n F117: a lint-failing plan asks [r/N]; a is refused with "answer 
   assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'ready-for-dev');
   assert.equal(readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind === 'plan').at(-1).reason, 'fix the declared changes');
 });
+
+// Unit 51n (G1): a plan with a no-test row is always yours: its gate is human under every preset,
+// the quick track included. Unit 55's automatic plan approval must keep this test green.
+test('51n G1: gateFor on a plan with a no-test row is human and required under autonomous + quick; without it, auto', () => {
+  const row = '| only one file | | | AC-PMT-31.2 | no-test: diff fact; the review checks the diff | |';
+  const withRow = PLAN.replace('| two renames both redirect |', `${row}\n| two renames both redirect |`);
+  const g = gateFor({ preset: 'autonomous', quick: true, text: withRow });
+  assert.equal(g.gate, 'human');
+  assert.equal(g.required, true);
+  assert.deepEqual(g.why, ['it leaves AC-PMT-31.2 without a test (diff fact; the review checks the diff)']);
+  assert.deepEqual(gateFor({ preset: 'autonomous', quick: true, text: PLAN }), { gate: 'auto', required: false, why: [] });
+  assert.equal(gateFor({ preset: 'autonomous', text: withRow }).gate, 'human');
+});
+
+// Unit 51n (pilot F119): ACs are behaviour (Tess); a diff fact is a no-test row, never a test that
+// proves nothing (Kai); each reason is checked against the diff (Rex); the story template's limits.
+test('51n F119: Tess, Kai and Rex rules and the story template carry the no-test split', () => {
+  const read = (rel) => readFileSync(join(REGISTRY_DIR, rel), 'utf8').replace(/\s+/g, ' ');
+  assert.match(read('agents/mirai-ticket-planner.md'), /\*\*An AC states behaviour\*\* someone can observe in the running system or its tests\. A rule about \*\*which files change\*\* .* is not an AC: it goes in a story's \*\*Boundaries\*\*, one line each, as `Limit: …`/);
+  const kai = read('agents/mirai-developer.md');
+  assert.match(kai, /\*\*An AC that is a review or diff fact\*\* \(which files change, a source search, a manual run\) gets one row whose level is `no-test: <how it is checked>`/);
+  assert.match(kai, /\*\*Never write a test that proves nothing\*\*/);
+  const rex = read('agents/mirai-reviewer.md');
+  assert.match(rex, /Check each reason against the diff: a reason that doesn't hold .* is a `blocking` finding with that AC as its basis/);
+  assert.match(rex, /A reason that holds gets one `nit` finding, category `no-test`/);
+  assert.match(read('templates/story.md'), /each limit on the change itself \(the files it may touch, a search that must find nothing\) as one line `Limit: …`/);
+  assert.match(read('templates/story-checklist.md'), /Is every acceptance criterion behaviour, not a rule about the change itself\?/);
+});

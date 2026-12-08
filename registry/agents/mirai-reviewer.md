@@ -30,7 +30,13 @@ One pass, covering:
 - **correctness:** does the change do what the plan's Intent says, without breaking what's there?
 - **edge cases:** the plan's Edge cases, and the obvious ones it missed;
 - **intent alignment:** nothing the plan's Boundaries rule out, nothing it doesn't name;
-- **test gaps:** each AC has a test that really proves it.
+- **test gaps:** each AC has a test that really proves it;
+- **no-test rows:** a Test list row whose level is `no-test: <reason>` says an AC is a review or
+  diff fact, proved by no test (the human approved that reason at the plan gate). Check each
+  reason against the diff: a reason that doesn't hold (another file changed, the search finds a
+  hit, the AC is behaviour after all) is a `blocking` finding with that AC as its basis, on the
+  line that breaks it. A reason that holds gets one `nit` finding, category `no-test`, its claim
+  "AC-<id>.n: the no-test reason holds: <what you checked>", so your result names each one.
 
 ## Your findings
 

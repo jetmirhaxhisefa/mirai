@@ -16,7 +16,8 @@ import { openStore } from '../../src/store/home.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runTess } from '../../src/tess/run.js';
 import { traceDocuments } from '../../src/trace/documents.js';
-import { QA_NEEDED, namedIds, traceTicket } from '../../src/trace/ticket.js';
+import { QA_NEEDED, namedIds, proofTrace, traceTicket } from '../../src/trace/ticket.js';
+import { traceLines } from '../../src/trace/item.js';
 import { checkCommand, COMMANDS } from '../../src/mcp/tools/commands.js';
 import { MIRAI_COMMAND } from '../../src/adapters/claude-code.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, tty, seedApprovedNote } from '../helpers/docs-fixtures.js';
@@ -395,4 +396,27 @@ test('43 (P1 and P2\'s first runs): the probe says PASS only when its pass line 
   assert.equal(shipVerdict({ p2: true, gates: [failed, ok], fixes: [{ outcome: 'handed-over' }], check: 'pass', mr: 'u' }).pass, true);
   assert.match(shipVerdict({ p2: true, gates: [{ outcome: 'review changes' }, ok], fixes: [{ outcome: 'handed-over' }], check: 'pass', mr: 'u' }).why, /not a trace failure naming AC-SAMPLE-1\.2/);
   assert.match(shipVerdict({ p2: true, gates: [failed], fixes: [], check: 'no-proof', mr: null }).why, /no fix round handed over/);
+});
+
+// Unit 51n (pilot F119, Q-1 A): an AC whose approved rows are all no-test: <reason> is a no-test link.
+test('51n F119: an AC with only no-test rows is a no-test link, the trace passes; with a failing test row beside it, missing', () => {
+  const planOf = (rows) => `---\nid: SAMPLE-53-plan\ntype: plan\nticket: SAMPLE-53\nacs: [AC-SAMPLE-53.1]\nrisk: normal\ntdd: auto\ntests: required\nround: 1\n---\n## Test list\n\n| Test | Test ID | Symbol | AC | Level | Kind |\n|---|---|---|---|---|---|\n${rows.join('\n')}\n`;
+  const fact = '| only one file | | | AC-SAMPLE-53.2 | no-test: diff fact; the review checks the diff | |';
+  const cases = ALL.filter((c) => !/53\.2:/.test(c.name));
+  const t = traceTicket({ ticket: TICKET(), cases, plan: planOf([fact]) });
+  assert.equal(t.result, 'pass', JSON.stringify(t.missing));
+  assert.deepEqual(t.links.find((l) => l.from === 'AC-SAMPLE-53.2'), { from: 'AC-SAMPLE-53.2', to: null, state: 'no-test', where: 'plan.md, Test list, line 15', why: 'diff fact; the review checks the diff' });
+  assert.ok(traceLines(t).includes('  no-test  AC-SAMPLE-53.2: diff fact; the review checks the diff'));
+  assert.deepEqual(proofTrace(t), { result: 'pass', scope: 'ticket', links: 4, no_test: 1, qa: t.qa });
+  assert.equal(Object.hasOwn(proofTrace(traceTicket({ ticket: TICKET(), cases: ALL })), 'no_test'), false, 'no no_test when there is none');
+  // A no-test row and a test row for the same AC: the test must pass.
+  const both = traceTicket({ ticket: TICKET(), cases: [...cases, { ...pass('AC-SAMPLE-53.2: a day is sent once'), outcome: 'fail' }], plan: planOf([fact, '| sent once | `tests/Feature/RemindersTest.php::AC-SAMPLE-53.2: a day is sent once` | `X` | AC-SAMPLE-53.2 | feature | after |']) });
+  assert.equal(both.result, 'fail');
+  assert.ok(both.missing.some((m) => m.id === 'AC-SAMPLE-53.2'));
+  // A no-test row with no reason (the lint refuses it) counts for nothing.
+  assert.equal(traceTicket({ ticket: TICKET(), cases, plan: planOf(['| only one file | | | AC-SAMPLE-53.2 | no-test | |']) }).result, 'fail');
+  // No plan: missing, as before. tests: optional: unchanged (QA evidence).
+  assert.equal(traceTicket({ ticket: TICKET(), cases }).result, 'fail');
+  const optional = traceTicket({ ticket: TICKET({ tests: 'optional' }), cases, plan: planOf([fact]) });
+  assert.ok(optional.missing.every((m) => m.what.includes(QA_NEEDED)) && optional.links.every((l) => l.state !== 'no-test'));
 });

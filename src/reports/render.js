@@ -187,6 +187,8 @@ const MR_INPUT = compileSchema(obj({
   files: arr(obj({ label: text(80), path: repoPath }), 20),
   stack: obj({ number: { type: 'integer', minimum: 1, maximum: 1e9 } }),
   locked_tests_changed: arr(repoPath, 20),
+  // Unit 51n (G2): each AC the approved plan leaves without a test, with its reason.
+  not_tested: arr(obj({ ac: AC, reason: text(300) }), 50),
 }, ['ticket', 'why', 'what_changed', 'review', 'followups', 'risk', 'links']));
 
 const RUN_INPUT = compileSchema(obj({
@@ -257,7 +259,8 @@ export const CITES_CODE = /\S+\.[A-Za-z0-9]{1,8}:\d+|[A-Za-z0-9_.-]+\/[A-Za-z0-9
 
 // `data`: { ticket: { id, title }, why, what_changed[], review: { rounds }, followups[],
 // qa?: { acs: [{ ac, result: "pass", tests[] }], commands: [{ command, output }] }, risk: {
-// level, reason? }, links: [{ label, url }], files?: [{ label, path }], stack?: { number } }.
+// level, reason? }, links: [{ label, url }], files?: [{ label, path }], stack?: { number },
+// locked_tests_changed?: [path], not_tested?: [{ ac, reason }] (unit 51n, G2) }.
 // `options`: { host: "github" | "gitlab", root, home } (root and home for redaction).
 // Unknown keys are refused, so a findings list can't be passed in.
 export function renderMrDescription(data, { host = 'github', root, home } = {}) {
@@ -286,6 +289,8 @@ function mrBody(data, h, keep, where) {
   const review = [`Review: PASS after ${plural(data.review.rounds, 'round')} (MIRAI)`];
   // Unit 51f: said first, so it's never missed.
   if (data.locked_tests_changed?.length) review.push('', 'Check these: a fix round changed tests that were locked after they failed first (to answer a finding; the reviewer passed the result):', '', list(data.locked_tests_changed.map((p) => codeSpan(p))));
+  // Unit 51n (G2): what the plan gate showed, at the merge too.
+  if (data.not_tested?.length) review.push('', 'Not proved by a test (the plan\'s no-test rows, approved at the plan gate; the review checked each reason against the diff):', '', list(data.not_tested.map((n) => `${t(n.ac)}: ${t(n.reason)}`)));
   if (data.followups.length) review.push('', 'Follow-ups worth knowing:', '', list(data.followups.map(item)));
   let qa = 'QA hasn\'t run for this ticket.';
   if (data.qa) {
