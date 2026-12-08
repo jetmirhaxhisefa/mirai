@@ -46,6 +46,10 @@ helper in that test file freezes the clock, and the older tests use it. No appli
 
 - Limit: only \`backend/tests/Feature/TaskApiTest.php\` changes outside \`docs/\`; no application code.
 
+## References
+
+Not applicable — written by hand for the 51n rehearsal.
+
 ## Notes
 
 Not applicable — no notes.
@@ -68,6 +72,10 @@ freezes it, and the older tests use it. No application code changes.
 
 - Limit: only \`backend/tests/Feature/AuthTest.php\` changes outside \`docs/\`.
 
+## References
+
+Not applicable — written by hand for the 51n rehearsal.
+
 ## Notes
 
 Not applicable — no notes.
@@ -84,6 +92,14 @@ A request to the task summary without a sign-in is refused, as the task list is.
   - Given no signed-in user
   - When the task summary is requested
   - Then the answer is 401 and holds no counts
+
+## Boundaries
+
+Not applicable — a test-and-route change, no limit beyond the AC.
+
+## References
+
+Not applicable — written by hand for the 51n rehearsal.
 
 ## Notes
 
