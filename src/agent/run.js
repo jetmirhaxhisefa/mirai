@@ -588,7 +588,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     const succeeded = raw.exit === 0 && parsed.result?.type === 'result' && parsed.result.subtype === 'success' && parsed.result.is_error === false;
     // Only a run that failed: an agent's own text may well mention a 401.
     const needsRenewal = !succeeded && /\b401\b|authentication_error|invalid.{0,20}token/i.test(`${raw.stderr}\n${parsed.result?.is_error ? text : ''}`);
-    const { survivors = [], suspects = [], unproven = [], unverified = false } = raw.processes ?? {};
+    const { survivors = [], suspects = [], unproven = [], unverified = false, failedLook = 'ps' } = raw.processes ?? {};
     let outcome;
     let why = null;
     if (repoChanged) [outcome, why] = ['refused', repoChanged];
@@ -609,7 +609,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     else if (!succeeded) [outcome, why] = ['agent-failed', redact(String(parsed.result?.subtype ?? `exit ${raw.exit}, no result`), token)];
     else if (survivors.length) [outcome, why] = ['refused', `${survivors.length} of its processes outlived the end`];
     else if (suspects.length) [outcome, why] = ['refused', `a new process is working in your project, and may be the agent's (${suspects.join(', ')}): check it, and any change it makes`];
-    else if (unverified) [outcome, why] = ['env-fault', 'its processes couldn\'t be checked (ps failed)'];
+    else if (unverified) [outcome, why] = ['env-fault', `its processes couldn't be checked (${failedLook === 'lsof' ? 'lsof failed or timed out: where its leftovers work is unknown' : 'ps failed'})`];
     else outcome = 'ok';
     if (outcome === 'ok') endState = 'finished';
     const usage = parsed.result?.usage ?? {};

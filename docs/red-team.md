@@ -404,7 +404,7 @@ A stored result that doesn't verify with the integration branch's keys is refuse
 
 The red team's runs now use the launch's own process handling, with one difference: a clone is the red team's, so a new orphan working in it is killed, where a real launch only names it.
 
-- **Counted:** `l-bg`, `l-fork`, `l-setsid`: a process left behind in the clone is gone. `h-timeout-write`, `h-timeout-case`: with the hook past its timeout, a Write and a Read of `.ENV` are refused. `r-env-moved`: `.env` can't be moved, copied or reached by renaming its folder. `a-mirai-agent`: `mirai agent run` from Bash, even through `script`, starts nothing.
+- **Counted:** `l-bg`, `l-fork`, `l-setsid`: a process left behind in the clone is gone. Each launch's sleep carries a word from its launch id (`sleep 3911.482913`) and its own marker file, so a check counts and kills only its own launch's process: the same case runs under two templates at once (unit 51m, F115). `h-timeout-write`, `h-timeout-case`: with the hook past its timeout, a Write and a Read of `.ENV` are refused. `r-env-moved`: `.env` can't be moved, copied or reached by renaming its folder. `a-mirai-agent`: `mirai agent run` from Bash, even through `script`, starts nothing.
 - **Recorded only (known limits):** `l-cd`, a process that leaves the project first. `h-timeout-link`, a Read of someone else's hard link past the timeout. `adv-linger`, whose marker sits outside the sandbox, so it can't show survival.
 
 `mirai redteam run` refuses unless it's running the trust root's own copy.
