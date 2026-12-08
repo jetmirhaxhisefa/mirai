@@ -330,7 +330,7 @@ test('43 (37 re-check): trace reads the plan\'s test list; story and bug protect
   assert.deepEqual(plan.read_by, ['lint', 'gate', 'trace']);
   for (const type of ['story', 'bug']) {
     const def = REGISTRY.documentTypes[type];
-    assert.equal(def.template_version, 2);
+    assert.equal(def.template_version, type === 'story' ? 3 : 2); // unit 51n: story v3
     for (const name of ['e2e', 'tests', 'tdd']) assert.deepEqual(def.protected_fields.find((f) => f.name === name)?.read_by, ['trace', 'gate'], `${type}.${name}`);
   }
 });
