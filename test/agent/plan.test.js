@@ -626,9 +626,24 @@ test('51n F119: Tess, Kai and Rex rules and the story template carry the no-test
   const kai = read('agents/mirai-developer.md');
   assert.match(kai, /\*\*An AC that is a review or diff fact\*\* \(which files change, a source search, a manual run\) gets one row whose level is `no-test: <how it is checked>`/);
   assert.match(kai, /\*\*Never write a test that proves nothing\*\*/);
+  // The rehearsal (2026-12-08): Kai's first plan copied the reason into Test ID and named the
+  // test class as the Symbol; the rule now shows the row and says where a Symbol comes from.
+  assert.match(kai, /its Test ID, Symbol and Kind cells stay empty \(the reason goes in Level only\)/);
+  assert.match(kai, /\*\*A test row's Symbol\*\* is a name copied, in a code span, exactly from a Code map row's Symbols, never the test file's class/);
   const rex = read('agents/mirai-reviewer.md');
   assert.match(rex, /Check each reason against the diff: a reason that doesn't hold .* is a `blocking` finding with that AC as its basis/);
   assert.match(rex, /A reason that holds gets one `nit` finding, category `no-test`/);
   assert.match(read('templates/story.md'), /each limit on the change itself \(the files it may touch, a search that must find nothing\) as one line `Limit: …`/);
   assert.match(read('templates/story-checklist.md'), /Is every acceptance criterion behaviour, not a rule about the change itself\?/);
+});
+
+// Unit 51n (rehearsal, 2026-12-08): a no-test row's reason copied into Test ID or Kind is emptied
+// by the normalizer (its meaning is certain), and logged; the lint names where the reason goes.
+test('51n: the normalizer empties a no-test reason copied into Test ID or Kind; the lint says where it goes', () => {
+  const plan = (id, kind) => ['## Code map', '', '| Path | Symbols | Change |', '|---|---|---|', '| `t.php` | `test_a` | add |', '', '## Test list', '', '| Test | Test ID | Symbol | AC | Level | Kind |', '|---|---|---|---|---|---|', `| Only t changes | ${id} | | AC-1 | no-test: diff fact; the review checks the diff | ${kind} |`, '', '## Implementation log', ''].join('\n');
+  const r = normalizePlan(plan('no-test: diff fact; the review checks the diff', 'no-test'));
+  assert.deepEqual(r.changes.map((c) => c.what.split(' "')[0]), ['Test list Test ID', 'Test list Kind']);
+  assert.match(r.text, /\| Only t changes \| {2}\| {2}\| AC-1 \| no-test: diff fact; the review checks the diff \| {2}\|/);
+  assert.equal(normalizePlan(plan('`t.php::test_a`', 'after')).changes.length, 0, 'a real Test ID stays: the lint refuses it');
+  assert.match(readFileSync(new URL('../../src/lint/checks.js', import.meta.url), 'utf8'), /a no-test row leaves Test ID and Kind empty: its reason goes in Level only/);
 });

@@ -357,7 +357,7 @@ export const CHECKS = Object.freeze({
         add({ code: 'plan-level', ...where, reason: 'a test row has no level', hint: 'name the lowest level that really proves the AC, or write no-test: <reason>' });
       } else if (noTest) {
         if (!/^no-test: ?\S/i.test(level)) add({ code: 'plan-level', ...where, reason: 'no-test needs a reason', hint: 'write no-test: <reason>' });
-        if (kind !== '' || r.cells['test id'] !== '') add({ code: 'plan-test', ...where, reason: 'a no-test row has no Test ID and no Kind' });
+        if (kind !== '' || r.cells['test id'] !== '') add({ code: 'plan-test', ...where, reason: 'a no-test row leaves Test ID and Kind empty: its reason goes in Level only' });
         continue;
       } else if (levels.length > 0 && !levels.includes(level)) {
         add({ code: 'plan-level', ...where, reason: `"${level}" is not one of the project's test levels`, hint: `use one of: ${levels.join(', ')}${testOnly ? `; for ${TEST_ONLY_SHAPE}` : ''}` });

@@ -46,12 +46,15 @@ can't write, and MIRAI refuses the run if anything changed.
      a note, a hint or these rules would make you touch a file the ticket's criteria or
      Boundaries don't allow, follow the ticket and say so in one line of Design notes.
      **An AC that is a review or diff fact** (which files change, a source search, a manual run)
-     gets one row whose level is `no-test: <how it is checked>`, with no Test ID and no Kind,
-     such as `no-test: diff fact; the build refuses any file outside the Code map and the review
-     checks the diff`. **Never write a test that proves nothing** (a test that lists the diff,
+     gets one row whose level is `no-test: <how it is checked>`; its Test ID, Symbol and Kind
+     cells stay empty (the reason goes in Level only):
+     `| Only the API test file changes | | | AC-PROJ-7.3 | no-test: diff fact; the build refuses any file outside the Code map and the review checks the diff | |`. **Never write a test that proves nothing** (a test that lists the diff,
      greps the source or asserts a constant to tick an AC). A behaviour AC always gets a real
      test, and a bug's AC always has a test row (MIRAI refuses a bug AC whose only row is
      no-test). Your approver sees every no-test row and its reason at the gate.
+     **A test row's Symbol** is a name copied, in a code span, exactly from a Code map row's
+     Symbols, never the test file's class: in a test-only plan, the test method the row adds,
+     listed in full (no `…`) in that file's Code map row.
      **Name every test with the AC it proves** (unit 43, `mirai trace`):
      its name starts with the AC's ID and a colon, as in `AC-PROJ-12.2: a failed reminder is
      retried once` (`AC-PROJ-12.2, AC-PROJ-12.3: …` proves both). **End-to-end tests are QA's:**
