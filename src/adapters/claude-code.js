@@ -106,6 +106,7 @@ Run MIRAI's command \`$ARGUMENTS\` through MIRAI's own tools, and nothing else:
 ## A ticket's life, and what comes next
 
 - A ticket is started and carried on with one command: \`run <ticket>\` (it plans, builds, reviews, checks and ships, and stops where the person is needed). Never start a ticket with \`build\`, \`fix\` or \`review\`.
+- A ticket's plan, tests and code are the agents' work: never write them yourself in this session, not as a draft, not in a scratch file. Say which agent does it and give the command that starts it. A plan you think is wrong is rejected with a note (the reject's reason is what the next plan reads): \`mirai approve <ticket> --plan\` in the person's terminal, answer r; you may draft that note's wording with the person.
 - MIRAI's output ends with a \`Next:\` line when something is next. Show that line word for word. It is the only next step you suggest: never work one out from command names, files or memory.
 - With no \`Next:\` line and you aren't sure, run \`show <ticket>\` (or \`status\`) and show its \`Next:\` line.
 - Every message you end a turn with says, in this order: what is running (or nothing), whether the person waits or acts, and the \`Next:\` line.

@@ -1,7 +1,7 @@
 ---
 id: PMT-12
 type: story
-template: story@v2
+template: story@v3
 repo: "."
 risk: normal
 size: M

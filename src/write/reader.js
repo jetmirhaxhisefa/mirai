@@ -15,7 +15,6 @@ import { aliased } from '../lint/rules.js';
 import { summaryOf } from '../lint/summary.js';
 import { containsToken, parseStream, redact, runClaude } from '../redteam/claude.js';
 import { resolveClaude } from '../redteam/key.js';
-import { claudeForLaunch } from '../redteam/pin.js';
 import { testedClaude } from '../redteam/tested.js';
 import { contentHash } from '../sign/sign.js';
 import { readToken } from '../sign/token.js';
@@ -224,7 +223,7 @@ export async function runReaderTest({ cwd, env, file, launch = runClaude, claude
   if (!model) throw new UsageError(`no model for the tier ${picked.tier} in the trust root's config`);
   const token = readToken(env);
   if (!token) throw refuse('there is no Claude login token for agent runs', 'no-token', 'in your terminal: claude setup-token, then mirai token set', EXIT.NEEDS_HUMAN);
-  const kept = claude ? null : (await claudeForLaunch({ env, store, item: null, tested: testedClaude })).claude;
+  const kept = claude ? null : await testedClaude({ env, store });
   const bin = claude ?? kept?.real ?? resolveClaude(env).real;
   const round = nextRound(store, id);
 

@@ -72,3 +72,14 @@ test('51k F109/F110: after a discarded red-lock build, Next is the re-plan; the 
   const watched = '---\nticket: BKT-59\n---\n\n## Test list\n\n| Test | Test ID | AC | Level | Kind |\n|---|---|---|---|---|\n| y | `t/HolidayTest.php::test_y` | AC-1 | unit | red |\n\n## Code map\n\n| Path | Change | Why |\n|---|---|---|\n| t/HolidayTest.php | change | old tests |\n';
   assert.equal(suggestedPlanNote({ dir: join(dir, 'none') }, 'BKT-59', watched), RED_LOCK_NOTE);
 });
+
+// Unit 51n (pilot F117): the Next line's `how`, after the command; a refusal's own `nextHow`.
+test('51n F117: nextLine prints how after the command; a refusal with next and nextHow prints both', async () => {
+  const { nextLine } = await import('../../src/cli/next.js');
+  const { REJECT_ONLY_HOW } = await import('../../src/run/gate-block.js');
+  assert.equal(nextLine('mirai approve BKT-59 --plan', 'mirai run BKT-59', REJECT_ONLY_HOW), 'Next: in your terminal: mirai approve BKT-59 --plan (it needs your key, so never from the session); answer r: the plan fails the lint, so it can only be rejected; then in your session: /mirai run BKT-59 · in your terminal: mirai run BKT-59\n');
+  assert.equal(nextLine('mirai approve BKT-59 --plan', 'mirai run BKT-59'), 'Next: in your terminal: mirai approve BKT-59 --plan (it needs your key, so never from the session); then in your session: /mirai run BKT-59 · in your terminal: mirai run BKT-59\n');
+  let out = '';
+  await main(['boom'], { stdout: { write: () => {} }, stderr: { write: (s) => (out += s) }, env: {}, cwd: '/' }, [{ name: 'boom', summary: 'x', usage: 'mirai boom', options: {}, run: async () => { throw Object.assign(new MiraiError('a is refused', EXIT.BLOCKED), { next: 'mirai approve BKT-59 --plan', nextHow: REJECT_ONLY_HOW }); } }]);
+  assert.match(out, /Next: in your terminal: mirai approve BKT-59 --plan \(it needs your key, so never from the session\); answer r: the plan fails the lint/);
+});

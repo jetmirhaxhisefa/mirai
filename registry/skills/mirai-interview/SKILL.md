@@ -337,10 +337,12 @@ change that needs no PRD.
    up front, before asking anything, and offer two ways on: (a) a small feature through
    `/mirai-new`, with a full interview and no cap; (b) a sharper line from the owner, which you
    then take as a new `/mirai ticket`. Never write a ticket interview from a guess.
-2. **At most 3 questions.** Pick the three that decide the ticket: what the reviewer must see to
-   call it done, whether it's a story or a bug (something that works wrongly today), and the one
+2. **At most 3 questions.** Pick the three that decide the ticket: what someone can observe when
+   it works, whether it's a story or a bug (something that works wrongly today), and the one
    limit or edge case that matters. Fewer is better. `mirai lint` fails a ticket interview with a
-   fourth question.
+   fourth question. A limit on the change the owner names (the files it may touch, a search that
+   must find nothing) goes in the interview as a limit, for the ticket's Boundaries, never as a
+   criterion.
 3. **The record:** `interview.md` in a folder of its own under the docs root, named for the ticket
    in a few words (`docs/mirai/<name>/interview.md`), with `for: ticket` in its frontmatter, then
    the restatement and "Confirmed: yes (date)" as for any interview.
@@ -348,6 +350,8 @@ change that needs no PRD.
    (`mirai_command`, command `tickets`, `initiative` the folder's name, `one` true). Tess writes one
    lone ticket in `docs/mirai/tickets/`, with no epic, and MIRAI runs the lint and Vera on it. It
    doesn't pause: anything still open goes in the ticket's Notes.
+   You write the interview, never the ticket's plan, tests or code: those are the agents' work
+   (`/mirai run <KEY>` starts them).
 5. **Tell the owner** its path and link, and the approval command: they approve it on its own
    (`mirai approve <KEY> --file docs/mirai/tickets/<KEY>.md`, in their terminal), which binds the
    interview too. Then it reaches the integration branch through its own docs merge request:

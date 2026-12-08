@@ -149,7 +149,9 @@ function whitespaceOnly(root, from, path, env) {
 // Unit 51i (pilot F99, F100): a build the red lock stopped because the plan itself needs a locked
 // file changed has one way on: a re-plan, by rejecting the plan (allowed after a build, approve.js).
 // Unit 51k: the note a re-plan out of the red lock needs (the plan check refuses the locked shapes too).
-export const RED_LOCK_NOTE = 'helpers and stubs go in a support file, never in a test file; new red tests go in a new test file, not one whose older tests change; if the ticket changes only tests, every row is after: test-only';
+// Unit 51n (pilot F116): the support file only where the lock is real (a plan with red rows); a
+// test-only ticket keeps its helper in the test file when the ticket allows no other file.
+export const RED_LOCK_NOTE = 'with red rows, helpers and stubs go in a support file, never in a red test file, and new red tests go in a new test file, not one whose older tests change; if the ticket changes only tests, every row is after: test-only, and a helper may stay in the test file';
 export const RED_LOCK_WAY = (ticket) => `if the plan needs this file changed (a stub or older tests in it that the code step has to edit), re-plan: mirai approve ${ticket ?? "<ticket>"} --plan, answer r, and press Enter for the suggested note ("${RED_LOCK_NOTE}")`;
 export const redLocked = (floor) => Array.isArray(floor) && floor.some((f) => f?.kind === 'red-lock');
 
@@ -221,6 +223,12 @@ export function markersOf(config, adapters) {
     }
   }
   return out;
+}
+
+// Unit 51n (pilot F119): the plan's no-test rows, [{ acs, reason, line }]: a row whose level is
+// `no-test: <reason>` (a review or diff fact, design/01, D-35). A row with no reason has reason ''.
+export function noTestRows(rows) {
+  return rows.filter((r) => r.kind === null && /^no-test\b/i.test(r.level)).map((r) => ({ acs: r.acs, reason: (/^no-test\s*:\s*(.*)$/i.exec(r.level)?.[1] ?? '').trim(), line: r.line }));
 }
 
 // The counts a report shows: { red, after, characterization, no_test }.

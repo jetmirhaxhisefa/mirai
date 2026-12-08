@@ -31,9 +31,10 @@ export function renderNotes(ticket, notes) {
     '',
     'Each note still holds unless a later note says otherwise. A note on **how** to plan (the',
     'shape of the tests, their kinds, which file holds what) is an instruction: follow it, unless',
-    'MIRAI\'s plan check refuses it, and then say so in Design notes. Only a note that contradicts',
-    'the approved ticket\'s **what** (its criteria, its values) yields to the ticket: say so in the',
-    'plan\'s Design notes.',
+    'MIRAI\'s plan check refuses it, or it would change a file the approved ticket doesn\'t allow',
+    '(its criteria or Boundaries): then the ticket wins, and say so in Design notes. Only a note',
+    'that contradicts the approved ticket\'s **what** (its criteria, its values) yields to the',
+    'ticket: say so in the plan\'s Design notes.',
     '',
   ];
   const body = notes.map((n, i) => `${i + 1}. ${n.at ? `${String(n.at).slice(0, 16).replace('T', ' ')} ` : ''}(${n.kind}): ${n.text.replace(/\s+/g, ' ')}`);

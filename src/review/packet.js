@@ -10,7 +10,8 @@ import { tableIn } from '../lint/checks.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { scanMarkdown } from '../lint/markdown.js';
 import { codeFiles } from '../proofs/hash.js';
-import { claudeOf, tddEvidence } from '../proofs/record.js';
+import { claudeLine, claudeOf, tddEvidence } from '../proofs/record.js';
+import { notTestedOf } from '../ship/describe.js';
 import { declaredChanges } from '../agent/plan.js';
 import { checkProofs } from '../proofs/check.js';
 import { hostFor } from '../ship/host.js';
@@ -178,12 +179,19 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   out.tdd = tddEvidence(build);
   // Unit 51f: tests locked by the red check that a fix round changed.
   out.test_unlocks = readUnlocks(store, ticket);
-  // Unit 18h: the Claude Code the ticket ran on.
+  // Unit 51n (F120): the Claude Code each step ran on.
   out.claude_code = claudeOf(store, ticket);
   try {
     out.test_changes = declaredChanges(readFileSync(planPath(store, ticket), 'utf8')).filter((r) => r.kind === 'test-change').map((r) => ({ path: r.item, why: r.why }));
   } catch {
     out.test_changes = [];
+  }
+  // Unit 51n (F119, G2): each AC the plan leaves without a test, with its reason (design/01: "the
+  // reviewer sees that reason"); the merge shows what the plan gate showed.
+  try {
+    out.not_tested = notTestedOf(readFileSync(planPath(store, ticket), 'utf8'));
+  } catch {
+    out.not_tested = [];
   }
   let known = [];
   try {
@@ -260,8 +268,12 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
     out.push(`  CHANGED A LOCKED TEST: ${plain(u.path)} in fix round ${u.round} (${plain(u.commit.slice(0, 7))}; mirai review-mr ${d.ticket} --diff shows it)`);
     for (const f of u.findings ?? []) out.push(`    because of ${plain(f.id)}: ${plain(f.claim)}`);
   }
-  if (d.claude_code) out.push(`Claude Code ${plain(String(d.claude_code.version ?? 'unknown version'))}, every launch of this ticket (its pin)`);
+  if (d.claude_code) out.push(`Claude Code: ${plain(claudeLine(d.claude_code))}`);
   for (const t of d.test_changes ?? []) out.push(`  changes an existing test (declared): ${plain(t.path)}: ${plain(t.why)} (mirai review-mr ${d.ticket} --diff shows it)`);
+  if (d.not_tested?.length) {
+    out.push('Not proved by a test (the plan\'s no-test rows, approved at the plan gate; the review checked each reason against the diff):');
+    for (const n of d.not_tested) out.push(`  ${plain(n.ac)}: ${plain(n.reason)}`);
+  }
   if (d.review) {
     const dp = d.review.depth;
     const depth = dp ? [dp.model ? `by ${plain(dp.model)}` : null, dp.minutes != null ? `${dp.minutes} min` : null, dp.kept ? `read ${word(dp.read.length, 'file')}${dp.read.length ? ` (${dp.read.slice(0, 6).map(plain).join(', ')}${dp.read.length > 6 ? ', …' : ''})` : ''}, ${word(dp.searches, 'search', 'searches')}` : 'what it read is no longer kept'].filter(Boolean).join(', ') : '';

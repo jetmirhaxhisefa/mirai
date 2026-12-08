@@ -1,5 +1,6 @@
 import { reviewsOf } from '../agent/review.js';
 import { readPlan } from '../agent/plan.js';
+import { noTestRows, testRows } from '../agent/tdd.js';
 import { readUnlocks } from '../agent/unlock.js';
 import { readInstall } from '../agent/install.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
@@ -68,6 +69,15 @@ function qaSection(store, ticket, head) {
   return acs.length ? { acs, commands: [] } : null;
 }
 
+// Unit 51n (G2): the plan's no-test rows as [{ ac, reason }], one per AC, in order.
+export function notTestedOf(plan) {
+  const out = [];
+  for (const n of noTestRows(testRows(plan ?? ''))) {
+    for (const ac of n.acs) if (/^AC-[A-Za-z0-9][A-Za-z0-9._-]{0,63}?\.[0-9]+$/.test(ac) && !out.some((x) => x.ac === ac)) out.push({ ac, reason: oneLine(n.reason || 'no reason given', 300) });
+  }
+  return out.slice(0, 50);
+}
+
 export function describeTicket({ store, ticket, head, ticketPath }) {
   const bytes = blobAt(store.checkout, head, ticketPath, store.gitEnv, { maxBytes: 256 * 1024 });
   if (bytes === null) throw Object.assign(new Error(`${ticketPath} isn't in the shipped commit`), { code: 'no-ticket-file' });
@@ -128,5 +138,8 @@ export function describeTicket({ store, ticket, head, ticketPath }) {
   // Unit 51f: a test locked by the red check that a fix round changed is yours to look at.
   const unlocked = [...new Set(readUnlocks(store, ticket).map((u) => u.path))].slice(0, 20);
   if (unlocked.length) data.locked_tests_changed = unlocked;
+  // Unit 51n (G2): the ACs the plan leaves without a test, each with its reason, under "Not proved by a test".
+  const notTested = notTestedOf(plan);
+  if (notTested.length) data.not_tested = notTested;
   return { data, title: `${ticket}: ${titleText}`.slice(0, 256), leftOut };
 }

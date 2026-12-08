@@ -74,6 +74,18 @@ export function normalizePlan(text, { files = null } = {}) {
           note(r.line, `Test list Symbol "${clip(cell)}" → "${clip(r.cells[yi])}"`);
         }
       }
+      // Unit 51n (rehearsal): a no-test row whose reason was copied into Test ID or Kind as well:
+      // the reason is in Level, so the copy is certain to mean nothing else.
+      const li = tests.columns.indexOf('level');
+      const ki = tests.columns.indexOf('kind');
+      if (li >= 0 && /^no-test\b/i.test(r.cells[li].trim())) {
+        for (const [i, name] of [[ti, 'Test ID'], [ki, 'Kind']]) {
+          if (i >= 0 && /^`?no-test\b/i.test(r.cells[i].trim())) {
+            note(r.line, `Test list ${name} "${clip(r.cells[i])}" emptied (a no-test row's reason goes in Level)`);
+            r.cells[i] = '';
+          }
+        }
+      }
       if (ti >= 0 && files && r.cells[ti].trim()) {
         const cell = r.cells[ti];
         const id = cell.replace(/`/g, '').trim();

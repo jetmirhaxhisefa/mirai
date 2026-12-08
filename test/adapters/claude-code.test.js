@@ -506,3 +506,17 @@ test('40a T2: the adapter keeps ship-local and steward off, never in builtin_ski
   writeFileSync(toml, readFileSync(toml, 'utf8').replace('builtin_skills_off = ["claude-approvals", "ship-local", "steward"]', 'builtin_skills_off = ["claude-approvals", "ship-local", "steward", "dataviz"]'));
   assert.throws(() => loadRegistry(dir), (err) => err instanceof ConfigError && err.errors.some((e) => /dataviz is in builtin_skills too/.test(e.reason)));
 });
+
+// Unit 51n (pilot F118): the /mirai command file says the session never writes a ticket's plan,
+// tests or code, and that a wrong plan is rejected with a note.
+test('51n F118: MIRAI_COMMAND has the session rule in "A ticket\'s life"', async () => {
+  const { MIRAI_COMMAND } = await import('../../src/adapters/claude-code.js');
+  const life = MIRAI_COMMAND.slice(MIRAI_COMMAND.indexOf('## A ticket\'s life'));
+  assert.match(life, /A ticket's plan, tests and code are the agents' work: never write them yourself in this session, not as a draft, not in a scratch file\./);
+  assert.match(life, /A plan you think is wrong is rejected with a note \(the reject's reason is what the next plan reads\): `mirai approve <ticket> --plan` in the person's terminal, answer r; you may draft that note's wording with the person\./);
+  const docs = readFileSync(fileURLToPath(new URL('../../registry/skills/mirai-docs/SKILL.md', import.meta.url)), 'utf8').replace(/\s+/g, ' ');
+  assert.match(docs, /Never a ticket's plan, tests or code\*\*: those are the agents' work/);
+  const interview = readFileSync(fileURLToPath(new URL('../../registry/skills/mirai-interview/SKILL.md', import.meta.url)), 'utf8').replace(/\s+/g, ' ');
+  assert.match(interview, /You write the interview, never the ticket's plan, tests or code/);
+  assert.match(interview, /what someone can observe when it works/);
+});

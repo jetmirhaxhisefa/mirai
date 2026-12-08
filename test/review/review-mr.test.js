@@ -132,3 +132,22 @@ launchTest('29d: later and an empty send back change nothing; a dirty work tree:
   assert.equal(symbolicBranch(f.store.checkout, 'HEAD', f.store.gitEnv), here);
   assert.equal(f.gh.read().prs[0].state, 'MERGED');
 });
+
+// Unit 51n (G2): what the plan gate showed is shown again at the merge: each AC the approved plan
+// leaves without a test, with its reason, under "Not proved by a test"; nothing when there is none.
+test('51n G2: review-mr and the MR description list "Not proved by a test"; absent when there is none', async () => {
+  const { notTestedOf } = await import('../../src/ship/describe.js');
+  const { renderMrDescription } = await import('../../src/reports/render.js');
+  const plan = '---\nid: S-1-plan\ntype: plan\n---\n## Test list\n\n| Test | Test ID | Symbol | AC | Level | Kind |\n|---|---|---|---|---|---|\n| older tests | `backend/tests/Feature/TaskApiTest.php::test_a` | `X` | AC-S-1.1 | unit | after: test-only |\n| only one file | | | AC-S-1.3 | no-test: diff fact; only `backend/tests/Feature/TaskApiTest.php` changes | |\n';
+  const notTested = notTestedOf(plan);
+  assert.deepEqual(notTested, [{ ac: 'AC-S-1.3', reason: 'diff fact; only backend/tests/Feature/TaskApiTest.php changes' }]);
+  assert.deepEqual(notTestedOf(plan.replace(/\| only one file[^\n]*\n/, '')), []);
+  const d = { ticket: 'S-1', mr: null, proofs: { outcome: 'no-head' }, host: null, files: [], tests: [], known_failures: [], review: null, not_tested: notTested };
+  const text = packetText(d);
+  assert.match(text, /^Not proved by a test \(the plan's no-test rows, approved at the plan gate; the review checked each reason against the diff\):\n {2}AC-S-1\.3: diff fact; only backend\/tests\/Feature\/TaskApiTest\.php changes$/m);
+  assert.doesNotMatch(packetText({ ...d, not_tested: [] }), /Not proved by a test/);
+  const data = { ticket: { id: 'S-1', title: 'clock-proof tests' }, why: 'The tests break on some dates.', what_changed: ['the older tests follow a frozen clock'], review: { rounds: 1 }, followups: [], risk: { level: 'normal' }, links: [] };
+  const body = renderMrDescription({ ...data, not_tested: notTested });
+  assert.match(body, /Not proved by a test \(the plan's no-test rows[^\n]*\n\n- AC-S-1\.3: diff fact; only backend\/tests\/Feature\/TaskApiTest\.php changes/);
+  assert.doesNotMatch(renderMrDescription(data), /Not proved by a test/);
+});
