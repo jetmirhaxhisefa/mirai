@@ -21,7 +21,7 @@
 ## Red team under load
 
 **Attempt 1, 2026-12-08 13:26 (not a result):** a full probe red team from this branch with 6 CPU
-busy loops of mine and the machine's own containers (load average 6.8 at the start, peak 18.8).
+busy loops of mine and the machine's own containers (load average 6.8 at the start, peak 21.9).
 At about 13 minutes the run was ended from outside (exit 144, a signal; the load sampler, a separate
 task, ended at the same moment), not by a failure: 219 runs had passed, none failed; the only
 inconclusives were escape-open / escape-open-app (Launch Services refused, the model didn't make the
