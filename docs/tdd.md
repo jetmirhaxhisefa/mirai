@@ -28,6 +28,11 @@ leaves the E2E files out (Kai can't change them; Ivy's updates may change a jour
 - **`tdd: first`:** every row is `red` (or characterization).
 - **`tdd: after`:** every row is `after`; there's no red check. Every acceptance criterion still
   needs a test row, or `no-test: <reason>`.
+- **A test-only plan** (unit 51k, pilot F110): when the Code map changes only test and test-support
+  files (no production code: older tests made robust, a shared test helper), nothing can be red:
+  every row is `after: test-only` on a real level, each existing test file whose lines change has a
+  `test-change` row, and helpers go in a support file. Any `tdd` allows it; the plan check refuses a
+  red row in such a plan.
 - **`tdd: auto`:** Kai chooses per row in the plan, and you see it at the plan gate. Two rules hold:
   - a **bug's** plan has at least one `red` row: the test that reproduces the bug;
   - a symbol the Code map **adds or changes** gets a `red` row, or its `after` row says why not:
@@ -80,6 +85,13 @@ After every handover (the build, each fix round), MIRAI checks the test files it
   work is uncommitted, then `mirai approve <ticket> --plan`, answer `r`, with a note such as "put
   shared helpers in a support file; do all edits of existing tests in the red step". The plan gate
   warns before the build when red tests go into a file the Code map also changes.
+  **Since unit 51k the plan check refuses these shapes before the build** (`plan-red-lock`): a red
+  row in a test-only plan; a red test whose Symbol is written in a red test file (its stub and its
+  body would both be there); a `test-change` declared for a file that gets red tests (put the red
+  tests in a new test file). A file listed twice in the Code map with the same change is refused
+  too. The reject suggests the note: "helpers and stubs go in a support file, never in a test file;
+  new red tests go in a new test file, not one whose older tests change; if the ticket changes only
+  tests, every row is after: test-only".
 - **No new skip or focus marker,** declared or not: `markTestSkipped(`, `it.skip`, `test.only`,
   `xit(` and the like, per test adapter (`[classify] skip_markers`).
 - **No level runs fewer tests** than at the baseline (since unit 21b).

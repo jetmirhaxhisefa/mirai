@@ -33,7 +33,16 @@ can't write, and MIRAI refuses the run if anything changed.
      after the code), or `characterization` (pins today's behaviour of a function the ticket
      changes; it passes before the change). With `tdd: auto`, new or changed logic gets a red
      row; an after row for it reads `after: <why not red>`; a bug's plan has a red row that
-     reproduces the bug. **Name every test with the AC it proves** (unit 43, `mirai trace`):
+     reproduces the bug. **A red test's file is locked from the red step on** (unit 51k): the
+     code step can't change a line of it, so never put a red test's subject (a helper, a stub)
+     in a test file, and never put red tests into an existing test file whose older tests this
+     ticket also changes: put the new red tests in a new test file instead. **A ticket that
+     changes only tests** (no production code: older tests made robust, a test helper, a
+     fixture) has no red rows: every row is `after: test-only` on one of the project's real
+     levels, a `test-change` row declares each existing test file whose lines change, shared
+     helpers go in a support file (beside the tests, such as `tests/Support/`), and each file is
+     listed once per change in the Code map. MIRAI's plan check refuses the other shapes.
+     **Name every test with the AC it proves** (unit 43, `mirai trace`):
      its name starts with the AC's ID and a colon, as in `AC-PROJ-12.2: a failed reminder is
      retried once` (`AC-PROJ-12.2, AC-PROJ-12.3: …` proves both). **End-to-end tests are QA's:**
      you never write or change a file under the project's E2E paths (`[testing] e2e_paths`;

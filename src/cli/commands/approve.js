@@ -19,6 +19,7 @@ import { checkTicketStatusWrite, writeTicketStatusIn } from '../../store/tickets
 import { contentHash, signObject } from '../../sign/sign.js';
 import { approvalPath, declaredChanges, gateFor, lintPlan, planApproval, planContext, planPath, readPlan, ticketRecord } from '../../agent/plan.js';
 import { approvalHash } from '../../lint/frozen.js';
+import { suggestedPlanNote } from '../../run/gate-block.js';
 import { plain } from '../../status/text.js';
 import { atomicWrite } from '../../store/files.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../../trust/snapshot.js';
@@ -326,7 +327,12 @@ async function approvePlan(ticket, io, now) {
       if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
     }
     if (decision === 'rejected') {
+      // Unit 51k (pilot F110): the next plan reads your line as its instructions; after the red lock,
+      // or for a plan in a locked shape, MIRAI suggests the line, taken with Enter.
+      const suggested = suggestedPlanNote(store, ticket, text);
+      io.stdout.write(`the next plan reads your line as its instructions: say how to change the plan${suggested ? `\nsuggested (press Enter to use it): ${suggested}` : ''}\n`);
       reason = await prompter.ask('reason (optional, one line): ');
+      if (reason === '' && suggested) reason = suggested;
       if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
       if (reason === '') reason = undefined;
       // Unit 30c (F21): a note can't overrule the approved ticket; Kai follows the ticket.
