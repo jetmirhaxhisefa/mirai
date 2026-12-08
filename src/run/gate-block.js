@@ -1,8 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { codeMap } from '../review/packet.js';
 import { plain } from '../status/text.js';
-import { rowCounts, testRows } from '../agent/tdd.js';
+import { RED_LOCK_NOTE, redLocked, rowCounts, testRows } from '../agent/tdd.js';
+import { reviewNotes } from '../agent/review-notes.js';
+import { isTestPath } from '../lint/checks.js';
+import { branchKeys } from '../sign/keys.js';
+import { readJournal } from '../store/journal.js';
 
 // Unit 51i (pilot F95, Jet 2026-12-06: "explain properly, step by step what to do, what to read,
 // how to approve or not … and list the commands to write in terminal very separately and clear").
@@ -26,24 +32,30 @@ export function planChecks(planText) {
   const acs = [...new Set(rows.flatMap((r) => r.acs))];
   const out = [];
   out.push(`- Tests: ${rows.length} row(s): ${c.red} red (written first, must fail before the code), ${c.characterization} characterization, ${c.after} after${c.e2e ? `, ${c.e2e} e2e (Ivy's)` : ''}. Each acceptance criterion should have one: ${acs.length ? acs.join(', ') : 'none named'}.`);
-  if (rows.length && c.red === 0 && c.characterization === 0) out.push('- No red test: nothing will be seen failing before the code. If the behaviour already exists, the ticket only adds tests that lock it in (pilot F104); say so, or ask for a red test.');
+  const testOnly = rows.length > 0 && map.filter((m) => m.change !== 'read').every((m) => isTestPath(m.path));
+  if (rows.length && !testOnly && c.red === 0 && c.characterization === 0) out.push('- No red test: nothing will be seen failing before the code. If the behaviour already exists, the ticket only adds tests that lock it in (pilot F104); say so, or ask for a red test.');
   const files = map.filter((m) => m.change !== 'read');
+  // Unit 51k (pilot F110): a plan that changes no production code.
+  if (testOnly) out.push('- Test-only: it changes no production code, so nothing can be red; the proof is the tests passing, the ticket\'s verify and the review. Check that each changed older test still tests what it did.');
   if (files.length) out.push(`- Files it may change (${files.length}): ${files.slice(0, 12).map((m) => `${m.path} (${m.change})`).join(', ')}${files.length > 12 ? ', …' : ''}. Anything outside these stops the build.`);
   // Pilot F99: red tests in a file the code step must also edit run into the red lock.
   const redFiles = new Set(rows.filter((r) => r.kind === 'red' && r.path).map((r) => r.path));
   const both = map.filter((m) => m.change === 'change' && redFiles.has(m.path)).map((m) => m.path);
-  if (both.length) out.push(`- Watch: red tests go into ${both.join(', ')}, which already exists. After the red step its lines are locked: if the code step has to edit anything in it (a stub, older tests), the build stops. Reject with "do all edits of that file in the red step; shared helpers in a support file" if so.`);
+  if (both.length) out.push(`- Watch: red tests go into ${both.join(', ')}, which already exists. After the red step its lines are locked: if the code step has to edit anything in it (a stub, older tests), the build stops. Reject if so; the reject suggests the note.`);
   if (/departure/i.test(planText ?? '')) out.push('- It names a departure from the technical note: read why, you sign a reason to accept it.');
   return out;
 }
 
 // The block for a plan waiting at its gate. `then`: the command that goes on after it.
-export function planGateBlock({ ticket, planPath, planText, checkout = null }) {
+// `note`: your last note on this ticket's plans (a rejection's or an unpark's reason), or null.
+export function planGateBlock({ ticket, planPath, planText, checkout = null, note = null }) {
   return [
     `What this is: ${ticket}'s plan, written by the developer agent, waits for your approval. Nothing is built until you approve it.`,
     '',
     `Read: ${planPath ? link(planPath) : `mirai show ${ticket} --full`}`,
     '',
+    // Unit 51k (pilot F111): the note this plan was asked to follow, so you can see whether it does.
+    ...(note ? [`Your note for this plan: "${plain(note)}". Check that the plan follows it.`, ''] : []),
     'Check:',
     ...planChecks(planText).map(plain),
     '',
@@ -79,11 +91,35 @@ export function qaGateBlock({ ticket, checkout = null }) {
 }
 
 // The block for a run's stop at a gate, or '' (unit 51i). `store`: the open store.
-export function gateBlockFor(stop, ticket, { store, readText }) {
+// Your last signed note on a ticket's plans (unit 51k), or null.
+export function lastPlanNote(store, ticket) {
+  try {
+    const { events } = readJournal(store, { keys: branchKeys(store.checkout, store.branch, store.gitEnv) });
+    return reviewNotes(events, ticket).at(-1)?.text ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function gateBlockFor(stop, ticket, { store, readText, note = undefined }) {
   if (stop?.kind === 'gate-plan') {
     const path = `${store.dir}/tickets/${ticket}/plan.md`;
-    return `\n${planGateBlock({ ticket, planPath: path, planText: readText(path), checkout: store.checkout }).join('\n')}\n`;
+    return `\n${planGateBlock({ ticket, planPath: path, planText: readText(path), checkout: store.checkout, note: note === undefined ? lastPlanNote(store, ticket) : note }).join('\n')}\n`;
   }
   if (stop?.kind === 'gate-qa') return `\n${qaGateBlock({ ticket, checkout: store.checkout }).join('\n')}\n`;
   return '';
+}
+
+// Unit 51k (pilot F110): the note a plan rejection should carry, or null: after a build stopped by the
+// red lock (also once discarded), or for a plan whose red tests go into a file it also changes.
+export function suggestedPlanNote(store, ticket, planText) {
+  let last = null;
+  try {
+    last = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8'));
+  } catch {
+    last = null;
+  }
+  if (last && ['needs-you', 'discarded'].includes(last.outcome) && redLocked(last.floor)) return RED_LOCK_NOTE;
+  if (planChecks(planText ?? '').some((l) => l.startsWith('- Watch:'))) return RED_LOCK_NOTE;
+  return null;
 }
