@@ -19,7 +19,7 @@ const git = (...a) => execFileSync('/usr/bin/git', a, { cwd: root, env: gitEnv }
 const fm = (o) => `---\n${Object.entries(o).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n`;
 const base = { type: 'story', template: 'story@v3', repo: '"."', risk: 'normal', size: 'S', covers_fr: '[]', covers_ac: '[]', governed_by: '[]', after: '[]', e2e: 'false', ticket_type: 'Story', priority: 'normal' };
 const tickets = {
-  'SAMPLE-70': fm({ id: 'SAMPLE-70', ...base, verify: '"In backend/, php artisan test passes with the clock set to 2020-01-15 and to 2040-06-30."', files_likely: '[backend/tests/Feature/TaskApiTest.php]', tests: 'required', tdd: 'auto' }) + `# The task API tests don't depend on today's date
+  'SAMPLE-70': fm({ id: 'SAMPLE-70', ...base, verify: '"In backend/, php artisan test passes with the clock set to 2020-01-15 and to 2037-06-30."', files_likely: '[backend/tests/Feature/TaskApiTest.php]', tests: 'required', tdd: 'auto' }) + `# The task API tests don't depend on today's date
 
 ## Description
 
@@ -34,7 +34,7 @@ helper in that test file freezes the clock, and the older tests use it. No appli
   - When the task API tests run
   - Then they all pass
 - AC-SAMPLE-70.2: The task API tests pass in the future
-  - Given the clock set to 2040-06-30 23:30
+  - Given the clock set to 2037-06-30 23:30
   - When the task API tests run
   - Then they all pass
 - AC-SAMPLE-70.3: Only the task API test file changes

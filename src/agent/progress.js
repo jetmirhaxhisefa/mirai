@@ -106,6 +106,9 @@ export function progressLine(p) {
 
 // A check or level, starting or done: { kind: 'check', name, state: 'running' | verdict, seconds }.
 export function checkLine(c) {
+  // A note is a line MIRAI wrote (an install step, an old pin removed: unit 51n): shown as it is,
+  // made plain. Before 51n every note showed as "a check note".
+  if (c.state === 'note') return `MIRAI's checks: ${plain(String(c.name)).slice(0, 240)}`;
   const name = NAME.test(String(c.name)) ? c.name : 'a check';
   if (c.state === 'running') return `MIRAI's checks: ${name} running…`;
   return `MIRAI's checks: ${name} ${plain(String(c.state)).slice(0, 60)}${Number.isFinite(c.seconds) ? ` (${Math.round(c.seconds)} s)` : ''}`;

@@ -19,7 +19,7 @@ out = b''; pos = 0; used = 0; last = time.time()
 while True:
     r, _, _ = select.select([fd], [], [], 1)
     # A prompt no --answer covers would wait for ever: after 2 quiet minutes at one, Ctrl-D ends it.
-    if not r and time.time() - last > 120 and re.search(rb'(\]|\?|\)|:) ?$', out[-200:]):
+    if not r and time.time() - last > 120 and re.search(rb'(\]\w*|\?|\)|:) ?$', out[-200:]):
         os.write(fd, b'\x04'); last = time.time()
     if r:
         last = time.time()
