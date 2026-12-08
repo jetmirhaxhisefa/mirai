@@ -1,12 +1,13 @@
 ---
 unit: "51n"
 name: plan-rules
-status: "Jet approved the unit 2026-12-08 (\"go with your recommendation\"); Q-1 decided A with guards G1-G3 the same day. Spec for review; not built, not merged."
-roadmap: none (fixes from the pilot; findings F116, F117, F118, F119)
-depends_on: ["23", "43", "51k"]
+status: "Jet approved the unit 2026-12-08 (\"go with your recommendation\"); Q-1 decided A with guards G1-G3 the same day; section 5 (drop the per-ticket Claude Code pin, F120) added the same day (Jet: \"make sure the last discussion about pinned claude version is tested and fixed later\"). Spec for review; not built, not merged."
+roadmap: none (fixes from the pilot; findings F116, F117, F118, F119, F120)
+depends_on: ["18g", "18h", "23", "43", "51k"]
+supersedes: "18h decision 1 (one Claude Code per ticket)"
 ---
 
-# Unit 51n: a plan follows the ticket's limits, every AC is proved honestly, and only agents write plans
+# Unit 51n: a plan follows the ticket's limits, every AC is proved honestly, only agents write plans, and every launch runs the newest tested Claude Code
 
 ## Why
 
@@ -29,12 +30,20 @@ around it showed four gaps, all logged on PR #208 (`pilot/f116`):
   list), not behaviour. A test for "only this file changes" proves nothing, and the plan lint checks
   shape, not meaning. The lint already accepts `no-test: <reason>` rows (checked on the 0.4.6 lint:
   BKT-59's shape with AC-1 and AC-6 as no-test gives 0 problems), but no rule says when to use them.
+- **F120** (PR #210, `pilot/f120`). BKT-59 is pinned to Claude Code 2.1.337, the binary of its first
+  launch (unit 18h, decision 1: one Claude Code per ticket). After 0.4.6 every older red-team result
+  was stale, Jet's green run tested 2.1.339, and BKT-59's plan launch stopped twice: "stale …
+  changed: claude_code. run it yourself: mirai redteam run", while `mirai redteam status` said
+  green. The right command, `mirai redteam run --ticket BKT-59` (about 70 minutes), was only in the
+  docs. Jet's wider point: a ticket planned now and resumed a month later would run on an old
+  Claude Code, maybe one past its deadline (the 2.1.336/337 sandbox-key date).
 
 The bar: a test-only ticket that allows one file gets a plan the lint accepts on the first try,
 with the helper in that file, a no-test row for each AC that is a diff or review fact, and a gate
 block that shows those rows; the plan travels to its MR without the trace sending it back; a
-lint-failing plan offers only the reject; and the session never writes a plan, a test or code for a
-MIRAI ticket.
+lint-failing plan offers only the reject; the session never writes a plan, a test or code for a
+MIRAI ticket; and every agent launch runs the newest Claude Code that passed the red team, with each
+step's version on record.
 
 ## What the code does today (read 2026-12-08 on main, 0.4.6)
 
@@ -85,6 +94,7 @@ MIRAI ticket.
 | An AC with no test, checked another way (decision 4, `no-test` + trace) | **Partly supports, partly contradicts** | bmad-method's story has a Verification table with a "Check Method" column, and manual checks are judged at review (`story-template.md:44-48`, `bmad-build-auto/step-03-implement.md:55`); bmad-tea records a criterion with no observable outcome as `{ id, text, reason }` and reports it untested (`bmad-tea-automate/red/steps-c/step-01-preflight-and-context.md:81-83`). **But** bmad-tea's trace has no "covered by review" status (FULL/PARTIAL/NONE…, `bmad-tea-trace/checklist.md:250`): manual coverage "caps the gate at CONCERNS", and "a waiver never changes gate_status" (`step-04-analyze-gaps.md:485`, `workflow.yaml:56`). See the open question below |
 | Never a test that proves nothing (decision 4, Kai) | **Supports** | "A test that passes immediately proves nothing" (`addyosmani-agent-skills/skills/test-driven-development/SKILL.md:51`); "Break the behavior… If the test still passes, it proves nothing" (`cursor-plugins/pstack/skills/principle-test-behavior-not-implementation/SKILL.md:13`); "A test that cannot fail reports coverage it does not have" (`bmad-tea/skills/bmod-tea/knowledge/evidence-integrity.md:5`) |
 | The session doesn't do the agents' work (decision 3) | **Mixed** | Supports: pstack's coordinator "doesn't write code. It directs subagents" (`cursor-plugins/pstack/docs/guide/07-overnight.md:96`); bmad-loop's sweep "never edit code" (`bmad-loop/skills/bmad-loop-sweep/SKILL.md:11`). Contradicts: bmad-method's dev agent makes "an obvious, low-risk edit" itself and falls back to "implement directly" without subagents (`bmad-agent-dev/workflow.md:47`, `bmad-build/step-03-implement.md:31`). MIRAI differs on purpose: its gates and proofs only mean something when the agent's launch made the work, so we take the coordinator rule |
+| One agent CLI version per ticket vs the newest vetted one (section 5) | **Supports dropping the pin; nothing per ticket** | No repo pins the agent CLI per work item. bmad-tea's CI review pins `claude-code-version` per **workflow** "to versions you vetted" (`bmad-tea/docs/how-to/workflows/run-test-review-in-ci.md:20`): one vetted version for all work, as `testedClaude` is. addyosmani's evals record the Claude Code version with every run, "because the CLI updates itself" (`addyosmani-agent-skills/evals/README.md:80, 125`), and bmad-tea's evaluation records take `claudeCodeVersion` per run (`bmad-tea/_bmad-output/implementation-artifacts/evaluate/story-1.84.md:102`): that supports recording each step's version (section 5) rather than fixing one |
 | Helper in the test file vs a support file (decision 1) | **Nothing direct; weakly supports** | addyosmani prefers DAMP tests readable "without requiring the reader to trace through shared helpers" (`test-driven-development/SKILL.md:213`) |
 
 We take bmad-method's split (behaviour ACs, limits in Boundaries), the three "proves nothing"
@@ -169,6 +179,38 @@ such limits in Boundaries, so a new bug ticket never needs one; an older one get
 Trade-off of G1: a no-test plan always waits for you, even overnight. That is the point: the
 reason is a claim only a human should accept.
 
+### 5. Every launch runs the newest tested Claude Code; no per-ticket pin (F120; Jet 2026-12-08)
+
+**Why 18h's pin goes.** Unit 18h (decision 1, Jet's, 2026-11-16) pinned a ticket to the Claude
+Code of its first launch, so a ticket is never planned on one version and built on another. The
+pilot showed the cost: (a) a MIRAI update that changes the cage makes every older result stale, so
+each pinned ticket needs its **own** red team (`--ticket`, about 70 minutes) on top of the one for
+the kept binary; (b) `redteam status` and the launch judge different binaries, so the stop and the
+status disagree (F120); (c) a ticket paused for weeks resumes on an old binary, possibly past a
+deadline Anthropic set for it. What the pin protected, one version per ticket, buys little: every
+version agents run has passed the same red team, and a plan is text that any version builds from.
+This decision supersedes 18h's decision 1; 18h's decisions 2 and 3 (the move at a start, the 7-day
+gap) and D-69 (MIRAI moves by itself) stay.
+
+| Decision | Trade-off |
+|---|---|
+| Every agent launch (`launchInRun`, `preGate`, the reader test's launch) runs `testedClaude`: the newest kept Claude Code with a green red team. The binary is chosen once per launch, before its checks, and never changes inside it; a move happens only between launches | One ticket may span versions (plan on 2.1.337, build on 2.1.339). Each step's version is on record (below) |
+| `src/redteam/pin.js` goes: no `claude-code.json` is written or read; `claudeForLaunch` is replaced by `testedClaude`; `pinnedIn`, `pinnedEverywhere`, `pinnedGreens` (result pruning) and `releaseFinished` go, so `pruneTested` and the results' rotation keep only what the repos' records name (current and previous) | A pinned binary's copy is pruned at the next keep. After a downgrade to 0.4.6, a ticket whose pin file is already gone just pins again |
+| `mirai redteam run --ticket` is removed. Given, it is refused: "--ticket is gone: every ticket runs the newest tested Claude Code; run: mirai redteam run" | |
+| **An existing pin file is deleted at the ticket's next launch**, after its checks pass (where `writePin` was), with a check line ("BKT-59's old Claude Code pin (2.1.337) is removed: tickets now run the newest tested one") and `old_pin: <version>` on that launch's `agent_run` line. **Why delete, not ignore:** a signed file that says "this ticket runs 2.1.337" would mislead anyone reading the store, and 0.4.6 itself, after a downgrade, would read it, find the copy pruned and refuse the ticket ("isn't where MIRAI kept it"; its hint already says to remove the file). One launch's delete is cheap and leaves nothing stale | A ticket never launched again keeps its file until then; nothing reads it |
+| `moveAtStart` and `checkGap` no longer ask for a pin. "A ticket's start" means its state is `ready-for-dev` with no agent launch on record; the 7-day gap stops only new tickets, as 18h decision 3 says. A ticket in flight keeps running on the newest green binary | |
+| **The stale stop names the right command** (`checkRedTeam`, `src/agent/run.js:66`): with no pin, the launch and `redteam status` judge the same binary, so F120's mismatch can't happen. The stop says in words what changed ("MIRAI's agent settings changed since the last green run", "a newer Claude Code is kept") and the one command: `mirai redteam run --kept` when only the cage or macOS changed (it re-tests the binary agents run), `mirai redteam run` when the Claude Code changed. Its Next line is the same command | |
+| **Each step's version is on record.** The `agent_run` line already carries `claude_code` (version); it gains `claude_sha256`. `claudeOf` (`src/proofs/record.js`) reads the ticket's `agent_run` lines instead of the pin and returns `[{ version, sha256, steps: [...] }]`, one entry per binary, in order. The proof's `claude_code` field carries that list; `review-mr` (`src/review/packet.js:263`) prints "Claude Code: 2.1.337 (plan), 2.1.339 (build, review, fix)", or one version when there was one | The proof's field changes shape: `checkProofs` and the verifier read it as list or (older proofs) object |
+| Docs: `docs/red-team.md` (the pin section, `--ticket`, "after a MIRAI refresh"), `docs/run.md` (line 66), and unit 18h's spec gets a note under decision 1: "Superseded 2026-12-08 by unit 51n (Jet): every launch runs the newest tested Claude Code; see 51n §5". design/04 gets a decision entry (D-n) recording it beside D-69 | |
+
+**Open question for Jet (Q-2, the rehearsal's move).** To move the kept binary between the plan
+and the build in the rehearsal: (A) fake it in the probe home: a green result for 2.1.339 signed
+with the probe's record key, the way `test/redteam/moves.test.js` does; (B) a real red team on
+2.1.339 in the probe home (about 45–70 minutes, on your subscription, when the machine is free).
+**Recommended: A.** This unit changes which kept binary a launch picks, not the red team or how a
+binary gets kept (18g/18h, proven then and by every red team since); A proves the pick end to end
+in minutes and needs no free machine. Pick %: ~85 (mechanical).
+
 Not done: a lint that judges whether an AC's wording is behaviour (no reliable signal; Vera's
 checklist item is the place, later); a hard block on session writes (above); F96, F102 (the
 review's depth on plan quality) beyond the no-test check; re-writing BKT-59's approved ACs (it uses
@@ -187,6 +229,11 @@ Checked against design/13 §2 and design/09 §4 (rows 2, 7, 8, 9): no MVP field 
   `decision: rejected` and its reason.
 - F118: nothing new; a session's tool calls are design/13's "Agent tool calls" row, which is about
   agent launches (unit 56), not the owner's session.
+- Section 5: design/13 §2's "Cost" row (per step, per agent) is unchanged; each `agent_run` line
+  gains `claude_sha256` (it already has `claude_code`), and the deleting launch gains `old_pin`. The
+  proof's `claude_code` becomes a list of versions with their steps; the run report's red-team line
+  (`src/reports/run-report.js:193`) is unchanged. The pin file, and so its record of the first
+  launch's binary, goes: the run log keeps that fact.
 - Vera's misses (design/13 §2): a diff-fact AC that Tess writes after this unit and Jet catches at
   the plan gate is a "problem you named when rejecting"; logged as today through the reject's reason.
 
@@ -218,11 +265,20 @@ Unit tests, by decision:
    `test/lint/plan-red-lock.test.js` (or `test/agent/tdd.test.js`, beside the bug rule): a bug's
    plan with an AC whose only row is no-test → `plan-tdd`; the same AC with a red row plus a no-test
    row → accepted; a story's no-test-only AC → accepted.
+6. Section 5, in `test/redteam/moves.test.js` and `test/agent/run.test.js` (or where `launchInRun`
+   is tested): no `claude-code.json` is written by a ticket's first launch; a ticket planned on kept
+   binary A launches its build on B once B is kept green, with no stop; an old pin file (signed, and
+   one that doesn't verify) neither blocks nor changes the launch, is deleted, and the line carries
+   `old_pin`; `redteam run --ticket` is refused with the new text; the stale stop's text and Next
+   line for a cage change (`--kept`) and a Claude Code change (plain); `pruneTested` drops a copy
+   only a pin named; `checkGap` stops a new ticket and not one in flight; `claudeOf` over a run log
+   with two versions; `review-mr`'s line with one and with two versions; `checkProofs` accepts the
+   old object form and the new list.
    Tests that pin agent and template text updated where they break.
 
 The touched test files only, while the red team runs on this machine; the full suite on CI; the
-full red team after the build, when the machine is free (the agents' rules change, the launch
-doesn't).
+full red team after the build, when the machine is free (the agents' rules change; the launch's
+cage doesn't, only which kept binary it picks).
 
 ## Done when
 
@@ -258,9 +314,19 @@ doesn't).
    - **Tess, one check:** `/mirai ticket "…"` in the session for a second test-only request that
      names one file: Tess's ticket has behaviour ACs only and the file rule as a `Limit:` line in
      Boundaries. Ticket only; no build.
+   - **The Claude Code move between steps (section 5):** a second ticket, SAMPLE-7z (any small
+     story), is planned on kept binary A (2.1.337, the probe's first kept copy) and stops at the
+     plan gate. Then the kept binary moves to B (2.1.339): by the probe's way, a green result for B
+     signed with the probe's record key and `keepTested`, as `test/redteam/moves.test.js` does
+     (Q-2 below). Then the plan approval and `mirai run SAMPLE-7z`. Pass: the build, review and QA
+     launches run on B (their `agent_run` lines say `claude_code: 2.1.339`) with **no stop**; no
+     `claude-code.json` exists for either ticket; `review-mr` prints "2.1.337 (plan), 2.1.339
+     (build, …)"; `mirai redteam status` and the launch name the same binary. A pin file planted
+     by the prep for SAMPLE-7z (0.4.6's shape) is deleted at its first launch, with the check line.
    - If any step fails, MIRAI is fixed (rules, lint, trace), not the ticket, and the rehearsal runs
      again. Results go in `implementation/units/51n-plan-rules/test-results.md`, as 51k's did.
 3. Jet reviews; then the release with the update steps (`npm install -g`, a new terminal,
-   `mirai --version`, `mirai init --refresh` for the block, the command file and the templates), and
+   `mirai --version`, `mirai init --refresh` for the block, the command file and the templates; no
+   `redteam run --ticket` any more: BKT-59's next launch runs the kept 2.1.339 and deletes its pin), and
    BKT-59 is re-planned on the pilot (`mirai approve BKT-59 --plan`, r, with the note: helper in the
    test file, AC-1 and AC-6 as `no-test:`) and runs to its MR.
