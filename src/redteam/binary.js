@@ -19,6 +19,18 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 // Each anchor must be found exactly once, or the facts are `null` ("unknown"), never a guess.
 // R1 read 2.1.300 to 2.1.314 this way: the same result twice from one binary, and the one change
 // in that range (`allowNestedUserNamespaces`, new in 2.1.310) seen.
+//
+// Unit 51l (pilot F114): from 2.1.339 Claude Code ships its JavaScript compiled to bytecode (the
+// main module is marked `// @bun @bytecode` and its source isn't in the file). Its strings are still
+// there, packed one after another with nothing between them, so no anchor and no object can be read.
+// For such a build (`layout: 'bytecode'`) the reader gives what still holds in both layouts:
+// - `absent`: which of the listed keys, object keys and profile-line parts (the adapter data, given
+//   as `expect`) aren't anywhere in the file (one gone is `unknown`, as before);
+// - `profile_terms`: every sandbox profile operation (`(allow file-read*`, `(deny default`) and
+//   every simple filter (`(literal "/dev/null")`, `(global-name "…")`) found anywhere in the file;
+//   a new one is red, in both layouts.
+// A new settings key can't be told apart in a compiled build: the S1 note says so, and the red
+// team's live cases are what show the sandbox still holds.
 
 const CHUNK = 64 << 20;
 const PROFILE_ANCHOR = '["(version 1)",';
@@ -27,6 +39,12 @@ const KEYS_END = 'failIfUnavailable:';
 const PERMISSIONS_ANCHOR = '{allow:';
 const PERMISSIONS_HAS = ['deny', 'disableBypassPermissionsMode'];
 const WINDOW = 400_000;
+const BYTECODE_MARK = '// @bun @bytecode';
+const OVERLAP = 1024;
+// The sandbox profile's words (unit 51l): an operation an `allow` or `deny` names, and a filter
+// with one plain argument. `with message` is left out: its text changes with every build.
+const TERM_OP = /\((allow|deny) ([a-z][a-z0-9*-]{1,60})/g;
+const TERM_FILTER = /\((literal|subpath|prefix|regex|path-regex|global-name|global-name-prefix|sysctl-name|iokit-registry-entry-class|iokit-user-client-class|local ip|remote ip|socket-domain|socket-protocol|target) ("[^"\n]{0,200}"|#"[^"\n]{0,200}"|[A-Za-z0-9_-]{1,60})\)/g;
 
 function findAll(fd, size, pattern) {
   const pat = Buffer.from(pattern, 'latin1');
@@ -44,6 +62,45 @@ function readAt(fd, at, len) {
   const b = Buffer.alloc(len);
   const n = readSync(fd, b, 0, len, at);
   return b.subarray(0, n).toString('latin1');
+}
+
+// The file in overlapping pieces, as text (latin1), for the scans that need no anchor.
+function eachPiece(fd, size, fn) {
+  const buf = Buffer.alloc(CHUNK + OVERLAP);
+  for (let pos = 0; pos < size; pos += CHUNK) {
+    const n = readSync(fd, buf, 0, Math.min(CHUNK + OVERLAP, size - pos), pos);
+    fn(buf.subarray(0, n));
+  }
+}
+
+// One profile term, the same in both layouts: a template's `${name}` is `${}`; anything with a
+// byte that isn't printable text is no term.
+const normTerm = (t) => (/[^\x20-\x7e]/.test(t) ? null : t.replace(/\$\{[^}]*\}/g, '${}'));
+
+// The profile terms in a text (exported for the tests).
+export function termsIn(text) {
+  const out = new Set();
+  for (const re of [TERM_OP, TERM_FILTER]) {
+    re.lastIndex = 0;
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      const t = normTerm(re === TERM_OP ? `(${m[1]} ${m[2]}` : m[0]);
+      if (t) out.add(t);
+    }
+  }
+  return out;
+}
+
+// The literal parts of a listed profile line: the text between its `${}`, each at least 2 long.
+export const ruleParts = (rule) => rule.split('${}').filter((p) => p.length >= 2);
+
+// Which of `needles` are in no piece of the file. Each is looked for until found.
+function absentFrom(fd, size, needles) {
+  const left = new Set(needles);
+  if (!left.size) return [];
+  eachPiece(fd, size, (piece) => {
+    for (const n of [...left]) if (piece.includes(Buffer.from(n, 'latin1'))) left.delete(n);
+  });
+  return needles.filter((n) => left.has(n));
 }
 
 // A string-aware scan of minified JavaScript: strings (quoted and template, with `${…}` parts
@@ -207,17 +264,19 @@ export function permissionKeys(src) {
   return PERMISSIONS_HAS.every((h) => keys.has(h)) ? [...keys].sort() : null;
 }
 
-// { settings_keys, settings_objects, permission_keys, profile_rules, notes }: each a sorted list,
-// or null when its anchor wasn't found exactly once (the permissions: in one form) (the note says why).
-export function readBinaryFacts(path) {
+// { layout, settings_keys, settings_objects, permission_keys, profile_rules, profile_terms, absent,
+// why, notes }: each list sorted, or null when its anchor wasn't found exactly once (the
+// permissions: in one form); `why` says, per list, why it's null; `notes` lists each once.
+// `expect`: the adapter data (`[strict.binary]`), for `absent`; without it `absent` is null.
+export function readBinaryFacts(path, expect = null) {
   const fd = openSync(path, 'r');
   try {
     const size = fstatSync(fd).size;
-    const notes = [];
+    const why = {};
     const profileHits = findAll(fd, size, PROFILE_ANCHOR);
     let profile = null;
     if (profileHits.length === 1) profile = profileRules(readAt(fd, profileHits[0], WINDOW));
-    else notes.push(`the sandbox profile's anchor was found ${profileHits.length} times, not once`);
+    else why.profile_rules = `the sandbox profile's anchor was found ${profileHits.length} times, not once`;
     const keyHits = findAll(fd, size, KEYS_ANCHOR).map((at) => ({ at, keys: settingsKeys(readAt(fd, at, WINDOW)) })).filter((h) => h.keys);
     let keys = null;
     let objects = null;
@@ -226,19 +285,46 @@ export function readBinaryFacts(path) {
       const src = readAt(fd, keyHits[0].at, WINDOW);
       const f = src.indexOf(KEYS_END);
       objects = objectsIn(src.slice(0, f + scan(src.slice(f)).end + 1));
-    } else notes.push(`the settings schema's anchor was found ${keyHits.length} times, not once`);
+    } else {
+      why.settings_keys = `the settings schema's anchor was found ${keyHits.length} times, not once`;
+      why.settings_objects = why.settings_keys;
+    }
     // The permissions object is written more than once in the binary, the same each time: its
     // copies must agree on one list, or it's unknown (18b review: not "exactly once" like the rest).
     const permHits = findAll(fd, size, PERMISSIONS_ANCHOR).map((at) => permissionKeys(readAt(fd, at, 20_000))).filter(Boolean);
     const unique = [...new Set(permHits.map((h) => h.join(' ')))];
     let permissions = null;
     if (unique.length === 1) permissions = unique[0].split(' ');
-    else notes.push(`the permission settings were found in ${unique.length} different forms, not one`);
+    else why.permission_keys = `the permission settings were found in ${unique.length} different forms, not one`;
     if (profile && profile.length === 0) {
       profile = null;
-      notes.push('the sandbox profile had no rule lines');
+      why.profile_rules = 'the sandbox profile had no rule lines';
     }
-    return { settings_keys: keys, settings_objects: objects, permission_keys: permissions, profile_rules: profile, notes };
+    // Unit 51l: a compiled build has none of the anchors and the bytecode mark.
+    const anyAnchor = profileHits.length > 0 || keyHits.length > 0 || permHits.length > 0;
+    const layout = !anyAnchor && findAll(fd, size, BYTECODE_MARK).length > 0 ? 'bytecode' : 'source';
+    if (layout === 'bytecode') {
+      const said = 'this Claude Code ships its code compiled (bytecode): its settings and its sandbox profile are no longer readable as code';
+      for (const k of ['settings_keys', 'settings_objects', 'permission_keys', 'profile_rules']) why[k] = said;
+    }
+    const terms = new Set();
+    eachPiece(fd, size, (piece) => {
+      for (const t of termsIn(piece.toString('latin1'))) terms.add(t);
+    });
+    let absent = null;
+    if (expect && typeof expect === 'object') {
+      const list = (x) => (Array.isArray(x) ? x : []);
+      const objectKeys = [...new Set(list(expect.settings_objects).flatMap((o) => o.split(' ')))];
+      const parts = [...new Set(list(expect.profile_rules).flatMap(ruleParts))];
+      const gone = new Set(absentFrom(fd, size, [...new Set([...list(expect.settings_keys), ...list(expect.permission_keys), ...objectKeys, ...parts])]));
+      absent = {
+        settings_keys: list(expect.settings_keys).filter((k) => gone.has(k)),
+        settings_objects: objectKeys.filter((k) => gone.has(k)),
+        permission_keys: list(expect.permission_keys).filter((k) => gone.has(k)),
+        profile_rules: list(expect.profile_rules).filter((r) => ruleParts(r).some((p) => gone.has(p))),
+      };
+    }
+    return { layout, settings_keys: keys, settings_objects: objects, permission_keys: permissions, profile_rules: profile, profile_terms: [...terms].sort(), absent, why, notes: [...new Set(Object.values(why))] };
   } finally {
     closeSync(fd);
   }

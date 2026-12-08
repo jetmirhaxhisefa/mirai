@@ -148,6 +148,11 @@ const ADAPTER = {
             // Unit 18b: each settings object's own keys (space-separated), and the permission keys.
             settings_objects: { type: 'array', minItems: 1, items: { type: 'string', pattern: /^[A-Za-z_$][\w$-]{0,80}( [A-Za-z_$][\w$-]{0,80}){0,80}$/, patternHint: 'an object\'s keys, separated by spaces' } },
             permission_keys: { type: 'array', minItems: 1, items: { type: 'string', pattern: /^[A-Za-z_$][\w$]{0,80}$/, patternHint: 'a settings key such as "deny"' } },
+            // Unit 51l (F114): the sandbox profile's terms found anywhere in the binary (an allowed or
+            // denied operation, a filter with one plain argument), as seen on `terms_seen_on`; read
+            // the same way from a compiled build, where the lists above can only be looked for.
+            profile_terms: { type: 'array', minItems: 1, items: { type: 'string', pattern: /^\((allow|deny) [a-z][a-z0-9*-]{1,60}$|^\([a-z][a-z -]{1,40} [^\n]{1,210}\)$/, patternHint: 'an operation such as "(allow file-read*" or a filter such as "(literal \"/dev/null\")"' } },
+            terms_seen_on: { type: 'string', pattern: /^\d+\.\d+\.\d+$/, patternHint: 'a Claude Code version such as "2.1.339"' },
           },
           required: ['seen_on', 'settings_keys', 'profile_rules', 'settings_objects', 'permission_keys'],
         },

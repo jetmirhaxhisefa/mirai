@@ -457,7 +457,7 @@ export async function runRedTeam({
     for (const [n, t] of widenedTemplates(trust, store, templates)) templates.set(n, t);
     // Unit 64: the architect's web template, with the mode's cases and the web cases.
     if (withWeb) for (const [n, t] of webTemplates(trust, templates)) templates.set(n, t);
-    const checks = binaryCheck(binaryFacts(c.real), strict.binary);
+    const checks = binaryCheck(binaryFacts(c.real, strict.binary), strict.binary);
     onEvent({ type: 'static', checks });
 
     host.sweep(env.HOME);
@@ -661,7 +661,7 @@ export async function redTeamStatus({ cwd, env, hostEnv = env, trust = null, tem
     try {
       const path = resolveClaude(hostEnv);
       const sha256 = await binaryHash(join(store.dir, RESULT_FOLDER), path.real);
-      if (sha256 !== tested.sha256) status.installed = { version: path.version, sha256, checks: [].concat(binaryCheck(readBinaryFacts(path.real), trustedRegistry(t).adapters['claude-code'].strict.binary)) };
+      if (sha256 !== tested.sha256) status.installed = { version: path.version, sha256, checks: (() => { const b = trustedRegistry(t).adapters['claude-code'].strict.binary; return [].concat(binaryCheck(readBinaryFacts(path.real, b), b)); })() };
     } catch {
       // a note only
     }

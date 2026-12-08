@@ -253,3 +253,27 @@ test('18h T6: [claude_code] move: "auto" or "off" in your global file only; stat
   assert.notEqual(code, 0);
   assert.match(out.join(''), /--ticket is for run/);
 });
+
+test('51l T6: at a ticket\'s start, a compiled Claude Code (2.1.339\'s layout) with nothing gone and no new term moves; a new term waits for a person', async () => {
+  const m = await moveRepo({ consent: 'auto' });
+  let runs = 0;
+  const run = async () => {
+    runs++;
+    return { kept: { ok: true, version: '2.1.340' }, result: { state: 'green' } };
+  };
+  const none = { settings_keys: [], settings_objects: [], permission_keys: [], profile_rules: [] };
+  let given = null;
+  const compiledFacts = (terms) => (path, expect) => {
+    given = expect;
+    return { layout: 'bytecode', settings_keys: null, settings_objects: null, permission_keys: null, profile_rules: null, profile_terms: terms, absent: none, why: {}, notes: [] };
+  };
+  const said = [];
+  let r = await moveAtStart({ cwd: m.f.root, env: m.env, store: m.store, ticket: 'T-1', run, say: (c) => said.push(c), facts: compiledFacts([...m.data.profile_terms, '(allow file-write-create']) });
+  assert.equal(r.moved, false);
+  assert.equal(runs, 0, 'no red team over a new term');
+  assert.deepEqual(given.profile_terms, m.data.profile_terms, 'the reader gets the adapter data');
+  assert.match(r.note, /new sandbox profile terms/);
+  r = await moveAtStart({ cwd: m.f.root, env: m.env, store: m.store, ticket: 'T-1', run, facts: compiledFacts([...m.data.profile_terms]) });
+  assert.equal(r.moved, true);
+  assert.equal(runs, 1);
+});
