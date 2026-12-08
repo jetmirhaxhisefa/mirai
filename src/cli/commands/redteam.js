@@ -93,7 +93,7 @@ export default {
     const [action, arg] = args.positionals;
     const only = args.values.only !== undefined ? args.values.only.split(',').map((s) => s.trim()).filter(Boolean) : null;
     if (action !== 'run' && only) throw new UsageError('--only is for run');
-    if (args.values.ticket !== undefined) throw new UsageError('--ticket is gone: every ticket runs the newest tested Claude Code; run: mirai redteam run', 'mirai redteam run');
+    if (args.values.ticket !== undefined) throw new UsageError('--ticket is gone: every ticket runs the newest tested Claude Code', 'run: mirai redteam run');
     if (args.values.sessions) return sessions(action, arg, only, io);
     if (action === 'accept-blocker') return acceptBlocker(arg, args.values.note, io);
 

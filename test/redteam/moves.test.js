@@ -278,7 +278,8 @@ test('18h T6: [claude_code] move: "auto" or "off" in your global file only; stat
     out.length = 0;
     const code = await main(['redteam', action, '--ticket', 'T-1'], io);
     assert.notEqual(code, 0);
-    assert.match(out.join(''), /--ticket is gone: every ticket runs the newest tested Claude Code; run: mirai redteam run/);
+    assert.match(out.join(''), /--ticket is gone: every ticket runs the newest tested Claude Code\n.*run: mirai redteam run/);
+    assert.equal(out.join('').match(/mirai redteam run/g).length, 1, 'the command once');
   }
 });
 
