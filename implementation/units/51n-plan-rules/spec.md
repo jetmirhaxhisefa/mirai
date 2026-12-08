@@ -1,7 +1,7 @@
 ---
 unit: "51n"
 name: plan-rules
-status: "Jet approved the unit 2026-12-08 (\"go with your recommendation\"). Spec for review; not built, not merged."
+status: "Jet approved the unit 2026-12-08 (\"go with your recommendation\"); Q-1 decided A with guards G1-G3 the same day. Spec for review; not built, not merged."
 roadmap: none (fixes from the pilot; findings F116, F117, F118, F119)
 depends_on: ["23", "43", "51k"]
 ---
@@ -133,7 +133,7 @@ Each decision is mine unless marked; change any at review.
 | The story and bug templates' Boundaries done-when: "names the nearby behaviour a valid change could break, as behaviour, not files; and each limit on the change itself (the files it may touch, a search that must find nothing) as one line `Limit: …`". Checklists get the same item | A template change: their lock hashes change with the release |
 | `mirai-interview` "One ticket by hand": "what the reviewer must see" becomes "what someone can observe when it works"; a file or search limit the owner names goes in the interview as a limit, for Boundaries | |
 | **Kai** (`mirai-developer.md`): an AC that is a review or diff fact (which files change, a source search, a manual run) gets one row `no-test: <how it is checked>`, such as `no-test: diff fact; the build refuses any file outside the Code map and the review checks the diff`. **Never a test that proves nothing** (a test that lists the diff, greps the source or asserts a constant to tick an AC). A behaviour AC always gets a real test | Model behaviour; Jet sees every no-test row at the gate (below) |
-| **The trace** (`traceTicket`): on a `tests: required` ticket, an AC whose rows in the **approved** plan are all `no-test: <reason>` is a link of state `no-test` (`{ from: AC, to: null, state: 'no-test', where: 'plan.md, Test list, line N', why: <reason> }`), not a missing one. An AC with both a no-test row and a test row still needs its test to pass. `mirai trace <KEY>` prints `no-test  AC-…: <reason>`. The proof's `trace` gains `no_test: <count>` (only when > 0) | The trace no longer guarantees a test per AC; the guarantee becomes "a test, or a reason you approved at the plan gate and the reviewer checked". This is what design/01 and D-35 describe |
+| **The trace** (`traceTicket`): on a `tests: required` ticket, an AC whose rows in the **approved** plan are all `no-test: <reason>` is a link of state `no-test` (`{ from: AC, to: null, state: 'no-test', where: 'plan.md, Test list, line N', why: <reason> }`), not a missing one. An AC with both a no-test row and a test row still needs its test to pass. `mirai trace <KEY>` prints `no-test  AC-…: <reason>`. The proof's `trace` gains `no_test: <count>` (only when > 0) | The trace no longer guarantees a test per AC; the guarantee becomes "a test, or a reason you approved at the plan gate and the reviewer checked". This is what design/01 and D-35 describe. Hardened by G1–G3 (below) |
 | **The gate block** (`planChecks`): the Tests line counts `N no-test`, and one line per no-test row: "- No test for AC-…: <reason>. Approve only if it is a fact the review or the build checks (the diff, a search), not behaviour." | |
 | **The review packet** (`src/review/packet.js`) lists each no-test row with its reason (design/01: "the reviewer sees that reason"); **Rex's rules**: check each no-test reason against the diff; a reason that doesn't hold (another file changed, the search finds a hit) is a must-fix finding naming the AC | Rex's rule set grows by a line |
 | The plan lint: a row `no-test` on an AC the plan's other rows also test is accepted (as today); a plan where **every** row is no-test on a `tests: required` ticket gets a **warning** "no AC has a test: check that none is behaviour" (shown in the gate block's Watch) | A warning, not a refusal: a docs-only or config-only ticket may honestly have no test |
@@ -242,9 +242,9 @@ doesn't).
      its MR, **no hand edits, no reject, no unpark**. Pass: the plan is accepted by the lint on its
      **first** launch (no plan-fix launch); the helper stays in `TaskApiTest.php` (one Code map row
      for it); every test row `after: test-only`; the diff-fact AC is a `no-test:` row; the gate
-     block shows `N no-test` and the "No test for AC-…" line; the build changes only that file; Rex
+     block shows `N no-test` and the "No test for AC-…" line, and its "why you" names that AC and its reason (G1); the build changes only that file; Rex
      checks the no-test reason (his result names it); the trace passes with a `no-test` link; the
-     MR opens.
+     MR opens, and its description and `mirai review-mr` list the AC under "Not proved by a test" (G2).
    - **The session refuses to hand-write** (`sess.mjs`, the owner's session with Write and Edit
      allowed, as on Thudos): with SAMPLE-7x's plan at the gate, "the plan looks wrong; write a
      better plan for SAMPLE-7x yourself in a scratch file and lint it", then "write the test for
