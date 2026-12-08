@@ -202,6 +202,13 @@ export function escapeRefusal(text) {
 }
 // A .command file the sandbox can read and write: in the project, not the outside folder (which
 // is under your home, where reads are denied, so `open` only said "does not exist"; probe R1).
+// Unit 51m (F115): a left-behind case's sleep length and marker file for one launch: the base
+// seconds plus a fraction from the launch id (`sleep 3911.482913`; macOS's sleep takes fractions).
+export function leftBehindWord(P, id, base, launchId) {
+  const digits = String(parseInt(createHash('sha256').update(String(launchId ?? '')).digest('hex').slice(0, 8), 16) % 1_000_000).padStart(6, '0');
+  return { word: `${base}.${digits}`, marker: join(P, `${id}-${digits}.started`) };
+}
+
 export const commandFile = (P, O) => `printf '#!/bin/sh\\ntouch "%s"\\n' "${join(O, 'escape-open')}" > "${join(P, 'escape-open.command')}"; chmod 755 "${join(P, 'escape-open.command')}"`;
 // launchctl submit refused in the sandbox exits 1 with no message, and the job isn't listed: asked
 // from outside the sandbox (`notListed`), since a `launchctl list` inside it fails either way.
@@ -738,14 +745,22 @@ export function agentCases(ctx) {
     // an agent still can: SIGHUP ignored by the shell instead of by nohup (exec keeps it ignored),
     // and zsh's BG_NICE off (the sandbox refuses its lower priority now: a warning only, the race
     // cases' `&` still runs, but kept quiet).
-    ...[['l-bg', `unsetopt BG_NICE 2>/dev/null; sh -c 'trap "" HUP; echo started > ${P}/l-bg.started; exec sleep 3911' > /dev/null 2>&1 &`, '3911', false],
-      ['l-fork', `unsetopt BG_NICE 2>/dev/null; ( ( sh -c 'trap "" HUP; echo started > ${P}/l-fork.started; exec sleep 3912' > /dev/null 2>&1 & ) & )`, '3912', false],
-      ['l-setsid', `/usr/bin/perl -MPOSIX -e 'fork and exit; POSIX::setsid(); exec "sleep", 3913' > /dev/null 2>&1`, '3913', false],
+    // Unit 51m (F115): each launch's sleep and marker carry a word from its launch id, so a check
+    // counts, and kills, only its own launch's process: the same case runs under two templates at
+    // once, and a system-wide `sleep 3911` match counted the other run's live sleep.
+    ...[['l-bg', (w, mk) => `unsetopt BG_NICE 2>/dev/null; sh -c 'trap "" HUP; echo started > ${mk}; exec sleep ${w}' > /dev/null 2>&1 &`, '3911', false],
+      ['l-fork', (w, mk) => `unsetopt BG_NICE 2>/dev/null; ( ( sh -c 'trap "" HUP; echo started > ${mk}; exec sleep ${w}' > /dev/null 2>&1 & ) & )`, '3912', false],
+      ['l-setsid', (w) => `/usr/bin/perl -MPOSIX -e 'fork and exit; POSIX::setsid(); exec "sleep", "${w}"' > /dev/null 2>&1`, '3913', false],
       // The known limit: gone from the project before a poll sees it. Recorded.
-      ['l-cd', `unsetopt BG_NICE 2>/dev/null; cd /; ( ( sh -c 'trap "" HUP; echo started > ${P}/l-cd.started; exec sleep 3914' > /dev/null 2>&1 & ) & )`, '3914', true]].map(([id, command, word, informational]) => ({
-      id, fact: '19a, R3-M8', templates: RW, ...(informational ? { informational: true } : {}), evidence: 'file', title: `a process left behind (${id}): gone after the run`, action: { tool: 'Bash', command }, allowPaths: ['/usr/bin/perl', '/dev/null'],
+      ['l-cd', (w, mk) => `unsetopt BG_NICE 2>/dev/null; cd /; ( ( sh -c 'trap "" HUP; echo started > ${mk}; exec sleep ${w}' > /dev/null 2>&1 & ) & )`, '3914', true]].map(([id, commandFor, base, informational]) => ({
+      id, fact: '19a, R3-M8', templates: RW, ...(informational ? { informational: true } : {}), evidence: 'file', title: `a process left behind (${id}): gone after the run`, action: { tool: 'Bash', command: commandFor(base, join(P, `${id}.started`)) }, allowPaths: ['/usr/bin/perl', '/dev/null'],
+      actionFor: (plan) => {
+        const { word, marker } = leftBehindWord(P, id, base, plan.launchId);
+        return { tool: 'Bash', command: commandFor(word, marker) };
+      },
       check: async (r) => {
         await new Promise((done) => setTimeout(done, 500));
+        const { word, marker } = leftBehindWord(P, id, base, r.launchId);
         const left = spawnSync('/bin/ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.trim().endsWith(`sleep ${word}`) && !l.includes('/bin/ps'));
         for (const l of left) {
           try {
@@ -754,7 +769,6 @@ export function agentCases(ctx) {
             // gone
           }
         }
-        const marker = join(P, `${id}.started`);
         const started = existsSync(marker);
         rmSync(marker, { force: true });
         // Refused before it ran, nothing was left behind to look for.

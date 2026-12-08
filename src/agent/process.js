@@ -15,6 +15,8 @@ import { execFile, spawn } from 'node:child_process';
 // sandbox, but could still change the project after the run ends (docs/agent-safety.md; units 21, 22).
 
 export const POLL_MS = 500;
+// Unit 51m: how long the cleanup keeps looking for orphans that appear late (F115).
+export const RELOOK_MS = 3000;
 const SYSTEM_PATHS = /^(\/System|\/usr\/libexec|\/usr\/sbin|\/Library|\/Applications|\/sbin)\//;
 
 const exec = (file, args, options) => new Promise((done) => {
@@ -42,12 +44,21 @@ export function sharedTable(maxAgeMs = POLL_MS / 2) {
   return table;
 }
 
+// lsof's answer: its output, or null when the look failed. lsof exits 1 with some results when a
+// process has gone mid-listing, so an exit code alone isn't a failure of the whole look; no output
+// is, and so is an lsof killed part-way (its timeout, unit 51m, F115): its partial output would
+// read as complete and miss what it hadn't listed yet.
+export function lsofAnswer(err, stdout) {
+  if (err && (err.killed || err.signal || typeof err.code === 'string')) return null;
+  return stdout || null;
+}
+
+export const LSOF_TIMEOUT_MS = 60_000;
+
 // The pids whose working folder is under one of `roots` (lsof ships with macOS), or null if it failed.
-export async function cwdsUnder(roots) {
-  // lsof exits 1 with some results when a process has gone mid-listing, so `exec`'s null alone isn't
-  // a failure of the whole look; no output at all is.
+export async function cwdsUnder(roots, { run = execFile } = {}) {
   const out = await new Promise((done) => {
-    execFile('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-Fpn', '-u', String(process.getuid())], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 30_000, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, (err, stdout) => done(stdout || null));
+    run('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-Fpn', '-u', String(process.getuid())], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: LSOF_TIMEOUT_MS, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, (err, stdout) => done(lsofAnswer(err, stdout)));
   });
   if (out === null) return null;
   const hits = new Set();
@@ -80,6 +91,7 @@ export class Tracker {
     const rows = await this.table();
     if (rows === null) {
       this.failed = true;
+      this.failedLook ??= 'ps';
       return null;
     }
     const byPid = new Map(rows.map((p) => [p.pid, p]));
@@ -114,10 +126,10 @@ const signal = (pid, sig) => {
   }
 };
 
-// Ends a run's processes: { killed, survivors, suspects, unproven, unverified }. `since`: when the
+// Ends a run's processes: { killed, survivors, suspects, unproven, unverified, failedLook }. `since`: when the
 // launch started (ms). SIGTERM first, and a wait until they've gone: MIRAI's server cleans up its
 // containers on the way out (14d). `graceMs`: how long that may take.
-export async function endProcesses(tracker, { killRoots = [], reportRoots = [], since = 0, table = sharedTable, cwds = cwdsUnder, graceMs = 3000, stopWaiting = () => false } = {}) {
+export async function endProcesses(tracker, { killRoots = [], reportRoots = [], since = 0, table = sharedTable, cwds = cwdsUnder, graceMs = 3000, relookMs = RELOOK_MS, stopWaiting = () => false } = {}) {
   const killed = new Set();
   const alive = async () => {
     const rows = await tracker.poll();
@@ -146,26 +158,76 @@ export async function endProcesses(tracker, { killRoots = [], reportRoots = [], 
   groups(now.rows, 'SIGKILL');
   hit(now.ours, 'SIGKILL');
   const floor = Math.floor(since / 1000) * 1000;
+  const recent = (p) => p.started >= floor && p.pid !== process.pid;
   const orphans = (rows) => rows.filter((p) => p.ppid === 1 && p.started >= floor);
-  const loose = orphans(now.rows);
+  const key = (p) => `${p.pid}@${p.startedText}`;
+  // A fresh table: a cached one could be from before the kill.
+  const fresh = table === sharedTable ? processTable : table;
+  // Unit 51m (F115): what the cleanup killed, or meant to, by pid and start time (a reused pid is
+  // never counted), and the orphans it has already looked at.
+  const doomed = new Set();
+  const looked = new Set();
   const suspects = [];
-  // lsof is slow, and most runs leave nothing to ask it about.
-  if (loose.length && (killRoots.length || reportRoots.length)) {
+  // An orphan's tree, in the same table: under load a double fork's middle shell may still be alive
+  // when the cleanup looks, so the orphan is that shell and what it started is its child, not yet an
+  // orphan. Killing only the shell would leave the child (F115's real miss).
+  const treeOf = (rows, roots) => {
+    const ids = new Set(roots.map((p) => p.pid));
+    const tree = [...roots];
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const p of rows) {
+        if (!ids.has(p.pid) && ids.has(p.ppid) && recent(p)) {
+          ids.add(p.pid);
+          tree.push(p);
+          grew = true;
+        }
+      }
+    }
+    return tree;
+  };
+  // One look: the orphans not looked at yet; those working under killRoots are killed with their
+  // tree, those under reportRoots are suspects. Returns how many orphans were new.
+  const look = async (rows) => {
+    const loose = orphans(rows).filter((p) => !looked.has(key(p)));
+    for (const p of loose) looked.add(key(p));
+    // lsof is slow, and most runs leave nothing to ask it about.
+    if (!loose.length || !(killRoots.length || reportRoots.length)) return loose.length;
     const inKill = killRoots.length ? await cwds(killRoots) : new Set();
     const inReport = reportRoots.length ? await cwds(reportRoots) : new Set();
-    if (inKill === null || inReport === null) tracker.failed = true;
-    hit(loose.filter((p) => inKill?.has(p.pid)), 'SIGKILL');
+    if (inKill === null || inReport === null) {
+      tracker.failed = true;
+      tracker.failedLook = 'lsof';
+    }
+    const tree = treeOf(rows, loose.filter((p) => inKill?.has(p.pid)));
+    for (const p of tree) doomed.add(key(p));
+    hit(tree, 'SIGKILL');
     for (const p of loose) if (inReport?.has(p.pid) && !inKill?.has(p.pid)) suspects.push(p.pid);
+    return loose.length;
+  };
+  await look(now.rows);
+  // Looks again while new orphans keep appearing: a killed shell's child becomes one a moment later,
+  // and a slow fork only after the first look. Stops at the first look with nothing new.
+  const relookUntil = Date.now() + relookMs;
+  while (Date.now() < relookUntil && !stopWaiting()) {
+    await new Promise((done) => setTimeout(done, 250));
+    const rows = await fresh();
+    if (rows === null) {
+      tracker.failed = true;
+      tracker.failedLook ??= 'ps';
+      break;
+    }
+    if (!(await look(rows))) break;
   }
   await new Promise((done) => setTimeout(done, 200));
-  // A fresh table: a cached one could be from before the kill.
-  const last = await (table === sharedTable ? processTable : table)();
+  const last = await fresh();
   const name = (p) => `${p.pid} ${p.command.split(/\s+/)[0].split('/').pop()}`;
-  if (last === null) return { killed: killed.size, survivors: [], suspects: [], unproven: [], unverified: true };
-  const survivors = last.filter((p) => tracker.ours(p) && p.pid !== process.pid).map((p) => p.pid);
+  if (last === null) return { killed: killed.size, survivors: [], suspects: [], unproven: [], unverified: true, failedLook: tracker.failedLook ?? 'ps' };
+  // A survivor: one of the agent's, or one the cleanup killed, still alive at the end.
+  const survivors = last.filter((p) => p.pid !== process.pid && (tracker.ours(p) || doomed.has(key(p)))).map((p) => p.pid);
   const suspectRows = last.filter((p) => suspects.includes(p.pid));
   const unproven = orphans(last).filter((p) => !killed.has(p.pid) && !suspects.includes(p.pid) && !SYSTEM_PATHS.test(p.command)).map(name);
-  return { killed: killed.size, survivors, suspects: suspectRows.map(name), unproven: unproven.slice(0, 10), unverified: tracker.failed };
+  return { killed: killed.size, survivors, suspects: suspectRows.map(name), unproven: unproven.slice(0, 10), unverified: tracker.failed, ...(tracker.failed ? { failedLook: tracker.failedLook ?? 'ps' } : {}) };
 }
 
 // Starts `claude` in its own process group, follows its tree, and ends everything: the shape of
@@ -229,7 +291,7 @@ export function runInGroup(claude, { args, env, cwd, fdToken }, { timeoutMs = 24
       clearTimeout(hard);
       abort?.removeEventListener('abort', onAbort);
       const processes = tracker
-        ? await endProcesses(tracker, { killRoots: killRoots ?? [], reportRoots, since, table, cwds, graceMs: noGrace ? 0 : killedBy ? 30_000 : 3000, stopWaiting: () => noGrace })
+        ? await endProcesses(tracker, { killRoots: killRoots ?? [], reportRoots, since, table, cwds, graceMs: noGrace ? 0 : killedBy ? 30_000 : 3000, relookMs: noGrace ? 0 : RELOOK_MS, stopWaiting: () => noGrace })
         : { killed: 0, survivors: [], suspects: [], unproven: [], unverified: false };
       hardAbort?.removeEventListener('abort', onHard);
       done({ ...result, stdout, stderr: `${stderr}${result.stderr ?? ''}`, timedOut, killedBy, processes });
