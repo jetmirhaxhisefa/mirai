@@ -131,7 +131,8 @@ export async function moveAtStart({ cwd, env, store, ticket, run, say = () => {}
   // S1/S2 first: anything new waits for a person.
   let checks;
   try {
-    checks = [].concat(binaryCheck(facts(installed.real), trustedRegistry(snapshot({ cwd, env })).adapters['claude-code'].strict.binary));
+    const b = trustedRegistry(snapshot({ cwd, env })).adapters['claude-code'].strict.binary;
+    checks = [].concat(binaryCheck(facts(installed.real, b), b));
   } catch (err) {
     const g = gap('unread', `its settings and sandbox profile couldn't be read (${String(err.message).slice(0, 120)})`, 'mirai redteam status');
     return { moved: false, note: g.why };

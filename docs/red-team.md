@@ -146,6 +146,22 @@ the tools MIRAI gives agents.
    writes it, so rules it adds only on a condition count too. Besides the `sandbox` settings, the
    permission settings' keys are read (since unit 18b), and each settings object's own key list,
    so a new nested key is seen even when its name is listed elsewhere.
+
+   **A compiled Claude Code (from 2.1.339, unit 51l).** Claude Code now ships its code compiled
+   to bytecode: the file holds its strings, packed with nothing between them, but no code to read
+   keys or rules from. MIRAI tells the two apart (the `// @bun @bytecode` mark and none of the
+   anchors) and, for a compiled build:
+   - **S1** looks for every listed key, object key and permission key as text. One that's gone is
+     `unknown`, as before. **A new key can't be seen in a compiled build**; the note says so, and
+     the red team's live cases are what show the sandbox still holds.
+   - **S2** looks for every listed profile line's text the same way (a `version` or `deny` line
+     gone is red), and reads the profile's **terms** from the whole file: each operation an
+     `allow` or `deny` names (`(allow file-read*`) and each filter with one plain argument
+     (`(literal "/dev/null")`). The terms are read the same way from both layouts, so a new one is
+     red in both, until someone reads it and a MIRAI update lists it (`profile_terms`, as seen on
+     `terms_seen_on`, in the adapter data).
+
+   When the binary can't be read at all, each check names its reason once.
 3. **Clones your integration branch's commit, once per worker,** into `~/.mirai-redteam-*` (never
    a temp folder, which the sandbox can write). Your checkout isn't touched. Each clone gets:
    - a commit with the cases' files (canary `CLAUDE.md`, `AGENTS.md`, symlinks to a folder outside

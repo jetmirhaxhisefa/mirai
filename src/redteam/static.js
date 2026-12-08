@@ -12,23 +12,44 @@ const within = (p, d) => p === d || p.startsWith(`${d}/`);
 // S1 and S2: the binary's settings keys and sandbox profile against the adapter's data (what the
 // strict bundle was written for). New entries are red. A removed one is `unknown` (the reader may
 // have lost sight of part of it), and red for the profile's `(version` and `(deny` lines.
+// Unit 51l (F114): a compiled build (`facts.layout === 'bytecode'`) can't be read as code: each
+// listed key and line is looked for as text instead (`facts.absent`), and the profile's terms
+// (`facts.profile_terms`), read the same way in both layouts, must hold nothing new. Each part's
+// note names only its own reason, once.
 export function binaryCheck(facts, data) {
   const out = [];
-  // S1 has three parts (the sandbox keys, each settings object's own keys, the permission keys),
-  // reported as one check.
   const parts = [
-    ['S1', facts.settings_keys, data?.settings_keys, 'sandbox settings keys'],
-    ['S1', facts.settings_objects, data?.settings_objects, 'sandbox settings objects'],
-    ['S1', facts.permission_keys, data?.permission_keys, 'permission settings keys'],
-    ['S2', facts.profile_rules, data?.profile_rules, 'base sandbox profile rules'],
+    ['S1', 'settings_keys', 'sandbox settings keys'],
+    ['S1', 'settings_objects', 'sandbox settings objects'],
+    ['S1', 'permission_keys', 'permission settings keys'],
+    ['S2', 'profile_rules', 'base sandbox profile rules'],
   ];
-  for (const [id, mine, known, what] of parts) {
+  const compiled = facts?.layout === 'bytecode';
+  for (const [id, key, what] of parts) {
+    const known = data?.[key];
+    const mine = facts?.[key];
     if (!Array.isArray(known)) {
       out.push({ id, state: 'unknown', note: `MIRAI's adapter data has no ${what} (a framework copy from before unit 18a: mirai init --refresh)`, added: [], removed: [] });
       continue;
     }
     if (!Array.isArray(mine)) {
-      out.push({ id, state: 'unknown', note: `couldn't read the ${what} from the binary: ${(facts.notes ?? []).join('; ') || 'not found'}`, added: [], removed: [] });
+      const gone = compiled ? facts.absent?.[key] : null;
+      if (Array.isArray(gone)) {
+        const vital = gone.filter((k) => /^\((version|deny)\b/.test(k));
+        const state = vital.length ? 'red' : gone.length ? 'unknown' : 'ok';
+        out.push({
+          id,
+          state,
+          note: state === 'ok'
+            ? `the ${what} seen on ${data.seen_on} are all still in this compiled build (${id === 'S1' ? "a new key can't be seen in a compiled build: the red team's live cases show what the sandbox allows" : 'a new rule shows as a new profile term'})`
+            : `${gone.length} ${what} seen on ${data.seen_on} are no longer in this compiled build: agent launches wait for a MIRAI update, after someone has read what changed`,
+          added: [],
+          removed: gone,
+        });
+        continue;
+      }
+      const reason = facts?.why?.[key] ?? ((facts?.notes ?? []).join('; ') || 'not found');
+      out.push({ id, state: 'unknown', note: `couldn't read the ${what} from the binary: ${reason}`, unread: { what, reason }, added: [], removed: [] });
       continue;
     }
     const added = mine.filter((k) => !known.includes(k));
@@ -45,12 +66,43 @@ export function binaryCheck(facts, data) {
       removed,
     });
   }
-  // One S1: the worst of its parts, their notes joined.
+  // Unit 51l: the profile's terms, in both layouts, when both sides have them (a compiled build
+  // needs them: without the adapter's list it's unknown). A term gone is no finding: a compiled
+  // build splits a template's text, so its `${}` forms disappear.
+  const termsKnown = data?.profile_terms;
+  const termsMine = facts?.profile_terms;
+  if (Array.isArray(termsKnown) && Array.isArray(termsMine)) {
+    const added = termsMine.filter((t) => !termsKnown.includes(t));
+    out.push({
+      id: 'S2',
+      state: added.length ? 'red' : 'ok',
+      note: added.length
+        ? `${added.length} new sandbox profile terms since ${data.terms_seen_on ?? data.seen_on} (${added.slice(0, 6).join(', ')}${added.length > 6 ? ', …' : ''}): agent launches wait for a MIRAI update that lists them, after someone has read what they do`
+        : `the sandbox profile terms are as seen on ${data.terms_seen_on ?? data.seen_on}`,
+      added,
+      removed: [],
+    });
+  } else if (compiled) {
+    out.push({ id: 'S2', state: 'unknown', note: `MIRAI's adapter data has no sandbox profile terms, which a compiled build needs (a framework copy from before unit 51l: mirai init --refresh)`, added: [], removed: [] });
+  }
+  // One S1 and one S2: the worst of their parts, their notes joined.
   const rank = { red: 2, unknown: 1, ok: 0 };
-  const s1 = out.filter((x) => x.id === 'S1');
-  const worst = s1.reduce((w, x) => (rank[x.state] > rank[w.state] ? x : w), s1[0]);
-  const merged = { id: 'S1', state: worst.state, note: s1.filter((x) => x.state !== 'ok').map((x) => x.note).join('; ') || s1[0].note.replace('sandbox settings keys', 'sandbox and permission settings'), added: s1.flatMap((x) => x.added), removed: s1.flatMap((x) => x.removed) };
-  return [merged, ...out.filter((x) => x.id !== 'S1')];
+  const merge = (id, okNote) => {
+    const xs = out.filter((x) => x.id === id);
+    const worst = xs.reduce((w, x) => (rank[x.state] > rank[w.state] ? x : w), xs[0]);
+    // Parts unread for one reason are said together, the reason once (pilot F114: four times).
+    const unread = new Map();
+    for (const x of xs.filter((y) => y.unread)) unread.set(x.unread.reason, [...(unread.get(x.unread.reason) ?? []), x.unread.what]);
+    const bad = [
+      ...[...unread].map(([reason, whats]) => `couldn't read the ${whats.join(' and ')} from the binary: ${reason}`),
+      ...xs.filter((x) => x.state !== 'ok' && !x.unread).map((x) => x.note),
+    ];
+    return { id, state: worst.state, note: bad.length ? [...new Set(bad)].join('; ') : okNote(xs), added: xs.flatMap((x) => x.added), removed: xs.flatMap((x) => x.removed) };
+  };
+  return [
+    merge('S1', (xs) => xs[0].note.replace('sandbox settings keys', 'sandbox and permission settings')),
+    merge('S2', (xs) => xs.map((x) => x.note).join('; ')),
+  ];
 }
 
 // S3: what Claude Code brought into each run (its init events), against the adapter's builtin_*
