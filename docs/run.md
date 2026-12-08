@@ -125,6 +125,11 @@ flight (`in-progress`, `in-review`, `built`, `blocked`), with its own next comma
 ticket in the run's pick order; else the first draft whose `after` tickets are done, with its
 approval command (an epic's approval doesn't approve its tickets one by one).
 
+**A lone ticket not on the integration branch yet (unit 51j).** A ready lone ticket whose file
+isn't on your integration branch can't run (the plan reads it from there), so its next command is
+`mirai docs publish <KEY>`, then `mirai docs merge <KEY>` ([documents.md](documents.md), "To the
+integration branch"); `mirai run`'s refusal names the same two.
+
 ## Gate stops: one block (unit 51i)
 
 A run stopped at the plan gate (or the QA gate) prints one block: what it is, what to read (a link

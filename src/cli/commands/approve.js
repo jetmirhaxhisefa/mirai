@@ -158,10 +158,15 @@ export default {
       if (contentHash(readApprovedFile(base, io.cwd, args.values.file).bytes) !== hash) {
         throw new MiraiError(`${file.path} changed while you were answering; nothing was written`, EXIT.FAILURE);
       }
+      const bound = lone?.interview ? { path: lone.interview.path, content_hash: contentHash(lone.interview.bytes) } : null;
+      if (bound && contentHash(readApprovedFile(base, base, lone.interview.arg).bytes) !== bound.content_hash) {
+        throw new MiraiError(`${bound.path} changed while you were answering; nothing was written`, EXIT.FAILURE);
+      }
 
       const approval = checkEvent({
         type: 'approval', by: 'human', item: ticket, kind: 'ticket', path: file.path, content_hash: hash, decision,
         ...(reason ? { reason } : {}), answered_after_s: answeredAfter, ...(lone ? verifierField(lone.vera) : {}),
+        ...(bound ? { files: [bound] } : {}),
       });
       const moveTo = { ticket, state: 'ready-for-dev', written_by: 'human' };
       const seq = withSeq(store, (ctx) => {
@@ -392,6 +397,7 @@ function loneTicketGate({ io, store, file, ticket, base }) {
   const config = trustedConfig(trust);
   const registry = withOverlays(trust, store, io, [type, 'interview']);
   const own = linkLinesOf(doc.scan, registry.documentTypes[type]).find((l) => l.link.label === 'Interview');
+  let interviewFile = null;
   if (own) {
     const target = own.targets[0].split('#')[0];
     let interview;
@@ -401,10 +407,13 @@ function loneTicketGate({ io, store, file, ticket, base }) {
       throw Object.assign(new MiraiError(`${file.path} links its interview ${plain(target)}, which isn't a file; nothing was written`, EXIT.BLOCKED), { hint: 'correct the "Interview:" line, then approve again' });
     }
     refuseOnLint(io, [{ path: file.path, errors: lintText(file.bytes.toString('utf8'), { source: file.path, registry, project: projectOfConfig(config), approving: true, linked: { [target]: interview.bytes.toString('utf8') } }) }]);
+    // Unit 51j: the signed line binds the interview as it is now, so its docs merge request carries
+    // exactly what you approved.
+    interviewFile = { path: interview.path, bytes: interview.bytes, arg: posix.normalize(posix.join(posix.dirname(file.path), target)) };
   }
   const byTess = readJournal(store).events.some((e) => e.type === 'tess_run' && e.by === 'script' && typeof e.ticket === 'string' && e.ticket.toLowerCase() === String(ticket).toLowerCase());
   const vera = verifierFor({ store, config, def: registry.documentTypes[type], id: ticket, path: file.path, bytes: file.bytes, early: !byTess });
-  return { vera, byTess };
+  return { vera, byTess, interview: interviewFile };
 }
 
 // The approved ticket's text on the integration branch, checked against a rejection note.

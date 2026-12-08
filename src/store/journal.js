@@ -87,6 +87,8 @@ export const EVENT_TYPES = Object.freeze({
       // lists each of its ticket files with its hash, so one signed line covers every byte you
       // approved, and a later change to any of them needs a new approval. Unit 35: a `brief` line
       // may have `files` too, the interview it links, so a changed interview needs a new approval.
+      // Unit 51j: so may a lone ticket's (`ticket`) line: the interview it links, which its docs
+      // merge request carries with it.
       // `context` (unit 36): a context file in .mirai/context/ you approved as a whole; `path` is
       // the file, `file_type` its kind (business, journeys, conventions), `item` its id.
       // `overlay` (unit 37): a file in .mirai/custom/ you approved; `path` is its main file,
@@ -152,7 +154,8 @@ export const EVENT_TYPES = Object.freeze({
       if (e.reason !== undefined && e.decision === 'accepted' && e.departures === undefined) report('reason', 'a reason goes with edited or rejected only');
       if (e.departures !== undefined && (e.kind !== 'plan' || e.decision !== 'accepted' || e.reason === undefined)) report('departures', 'departures go with an accepted plan, with your reason');
       if (e.kind === 'epic' && e.files === undefined) report('files', 'an epic\'s approval lists its ticket files');
-      if (e.files !== undefined && !['epic', 'brief', 'overlay', 'business-change', 'adr'].includes(e.kind)) report('files', 'files goes with an epic\'s, a brief\'s, an overlay\'s, a business change\'s or a superseding ADR\'s approval only');
+      // Unit 51j: a lone ticket's line binds the interview it links.
+      if (e.files !== undefined && !['epic', 'brief', 'overlay', 'business-change', 'adr', 'ticket'].includes(e.kind)) report('files', 'files goes with an epic\'s, a brief\'s, an overlay\'s, a business change\'s, a superseding ADR\'s or a lone ticket\'s approval only');
       if (e.proposal !== undefined && e.kind !== 'context') report('proposal', 'proposal goes with a context file\'s approval only');
       if ((e.template_version !== undefined || e.template_hash !== undefined) && e.kind !== 'overlay') report('template_hash', 'template_version and template_hash go with an overlay\'s approval only');
       if (e.reader_test !== undefined && !['brief', 'prd', 'epic', 'hld'].includes(e.kind)) report('reader_test', 'reader_test goes with a document approved from its summary only');

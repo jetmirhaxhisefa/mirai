@@ -10,6 +10,8 @@ import { contentHash } from '../sign/sign.js';
 import { symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { readTicketStatus } from '../store/tickets.js';
+import { readJournal } from '../store/journal.js';
+import { loneLanding } from '../store/connectors/lone.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { nextStep, openStoppedRun } from '../run/drive.js';
 import { docsRootOf, nextTicket, ticketFiles, ticketStates } from '../tickets/overview.js';
@@ -21,7 +23,7 @@ import { docsRootOf, nextTicket, ticketFiles, ticketStates } from '../tickets/ov
 const KEY = /^[A-Z][A-Z0-9]{0,9}-\d+$/;
 // The commands whose whole point is one ticket: they end with Next: from its state.
 const TICKET_COMMANDS = new Set(['plan', 'build', 'fix', 'review', 'run', 'resume', 'ship', 'gate', 'approve', 'unpark', 'discard', 'show', 'merge', 'trace']);
-const WORD = /^(?:--[a-z][a-z-]*|[A-Z][A-Z0-9]*-\d+|<[a-z-]+>|[A-Za-z0-9._@/-]*[./-][A-Za-z0-9._@/-]*[A-Za-z0-9]|scan|decide|review|defer|checklist|start|done|verify-app|status|run|show|set|new|migrate|context|connect|finish|record|verify|stub|none)$/;
+const WORD = /^(?:--[a-z][a-z-]*|[A-Z][A-Z0-9]*-\d+|<[a-z-]+>|[A-Za-z0-9._@/-]*[./-][A-Za-z0-9._@/-]*[A-Za-z0-9]|scan|decide|review|defer|checklist|start|done|verify-app|status|run|show|set|new|migrate|context|connect|finish|record|verify|stub|none|publish|merge)$/;
 
 // The first `mirai …` command a line of text names, cut at the first word that isn't part of it.
 export function commandIn(text) {
@@ -65,6 +67,12 @@ export function ticketNext({ cwd, env, ticket }) {
     }
     const trust = snapshot({ cwd, env });
     const config = trustedConfig(trust);
+    // Unit 51j (F98, F113): a lone ticket whose file isn't on the integration branch yet gets there
+    // through its own docs merge request first; a run before that only refuses.
+    if (status.state === 'ready-for-dev') {
+      const landing = loneLanding({ store, events: readJournal(store).events, ticket, docsRoot: config.docs?.root ?? 'docs/mirai', integration: config.git?.integration_branch ?? store.branch });
+      if (landing) return landing;
+    }
     const n = nextStep({ store, ticket, trust, config, keys: branchKeys(store.checkout, store.branch, store.gitEnv) });
     // Unit 51i (F81): a merged ticket is done; what comes next is the next ticket's step.
     if (n.merged) {
@@ -181,8 +189,11 @@ export function afterCommand({ argv, io }) {
   const [name] = argv;
   const doc = documentNext({ argv, io });
   if (doc) return doc;
-  if (!TICKET_COMMANDS.has(name) || name === 'run' || name === 'resume' || argv.includes('--json') || argv.includes('--file')) return null;
-  const ticket = ticketOf(argv);
+  // Unit 51j: a lone ticket's approval and its docs merge request end with the ticket's next step.
+  const loneDocs = (name === 'approve' && argv.includes('--file') && ticketOf(argv)) || (name === 'docs' && KEY.test(argv[2] ?? ''));
+  if (!loneDocs && (!TICKET_COMMANDS.has(name) || name === 'run' || name === 'resume' || argv.includes('--json') || argv.includes('--file'))) return null;
+  if (argv.includes('--json')) return null;
+  const ticket = name === 'docs' ? argv[2] : ticketOf(argv);
   if (!ticket) return null;
   const t = ticketNext({ cwd: io.cwd, env: io.env, ticket });
   return t ? nextLine(t.command, t.then ?? null) : null;
@@ -192,7 +203,8 @@ export function afterCommand({ argv, io }) {
 export function afterRefusal({ argv, io, err }) {
   const named = err.next ?? commandIn(err.hint);
   if (named) return nextLine(named);
-  const ticket = TICKET_COMMANDS.has(argv[0]) ? ticketOf(argv) : null;
+  // Unit 51j: a lone ticket's docs command, refused, ends with the ticket's step too.
+  const ticket = TICKET_COMMANDS.has(argv[0]) ? ticketOf(argv) : argv[0] === 'docs' && KEY.test(argv[2] ?? '') ? argv[2] : null;
   const t = ticket ? ticketNext({ cwd: io.cwd, env: io.env, ticket }) : null;
   if (t) return nextLine(t.command, t.then ?? null);
   return null;

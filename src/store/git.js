@@ -787,7 +787,7 @@ const shQuote = (s) => `'${String(s).replace(/'/g, '\'\\\'\'')}'`;
 // parent's, so there is nothing to commit and `sha` is the parent).
 // Unit 61: `extra` ({ folder, files }) adds or replaces files in one other folder (the ADR folder),
 // without taking out the rest of it: an initiative's ADRs ride in its docs merge request.
-export function docsCommit(root, env, { parent, folder, files, message, author, committer, extra = null }) {
+export function docsCommit(root, env, { parent, folder, files, message, author, committer, extra = null, keep = false }) {
   checkGuards(root);
   checkRepo(root, env);
   if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(parent)) throw new StoreError('not a commit id', { code: 'bad-ref' });
@@ -803,7 +803,8 @@ export function docsCommit(root, env, { parent, folder, files, message, author, 
   };
   try {
     run(['read-tree', parent]);
-    run(['rm', '--cached', '-r', '-q', '--force', '--ignore-unmatch', '--', `:(literal)${folder}`]);
+    // Unit 51j: a lone ticket's commit adds its files to the tickets folder and keeps the others.
+    if (!keep) run(['rm', '--cached', '-r', '-q', '--force', '--ignore-unmatch', '--', `:(literal)${folder}`]);
     const lines = [...files, ...(extra?.files ?? [])].map((f) => `100644 ${run(['hash-object', '-w', '--stdin'], { input: f.bytes })}\t${f.path}\n`).join('');
     if (lines) run(['update-index', '--index-info'], { input: lines });
     const tree = run(['write-tree']);
