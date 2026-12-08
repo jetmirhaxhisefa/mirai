@@ -138,13 +138,36 @@ Each decision is mine unless marked; change any at review.
 | **The review packet** (`src/review/packet.js`) lists each no-test row with its reason (design/01: "the reviewer sees that reason"); **Rex's rules**: check each no-test reason against the diff; a reason that doesn't hold (another file changed, the search finds a hit) is a must-fix finding naming the AC | Rex's rule set grows by a line |
 | The plan lint: a row `no-test` on an AC the plan's other rows also test is accepted (as today); a plan where **every** row is no-test on a `tests: required` ticket gets a **warning** "no AC has a test: check that none is behaviour" (shown in the gate block's Watch) | A warning, not a refusal: a docs-only or config-only ticket may honestly have no test |
 
-**Open question for Jet (Q-1, the trace and `no-test`).** (A) The trace counts an AC whose
-approved rows are all `no-test` as covered (state `no-test`, result pass), as above. (B) It counts
-it, but the result is `pass-with-no-test` and the MR description and `review-mr` list those ACs
-for your eye before the merge (bmad-tea's CONCERNS). (C) No trace change: Tess's new rule keeps
-such ACs out of new tickets, and BKT-59's AC-1 and AC-6 are moved to Boundaries by a ticket change
-and a new approval. **Recommended: A**, with the gate block and Rex's check: you already sign each
-reason at the plan gate, and (C) leaves every older ticket with the same trap. Pick %: ~75 (design).
+#### The trace and `no-test`: decided A, hardened (Q-1; Jet 2026-12-08: "I would go with your recommendation")
+
+The options were: (A) the trace counts an AC whose approved rows are all `no-test` as covered;
+(B) it counts it as `pass-with-no-test` and lists those ACs at the merge (bmad-tea's CONCERNS);
+(C) no trace change, and BKT-59's AC-1 and AC-6 move to Boundaries by a ticket change. C leaves
+every older ticket with the same trap, so the choice was A. A double-check found that **plain A
+has two holes**:
+
+1. **Nobody might sign the reason.** A's guard is "you sign each no-test reason at the plan gate".
+   But the plan gate isn't always yours: the `autonomous` preset already sets `plan: 'auto'`
+   (`src/config/defaults.js:16`), and unit 55 will let it (and the quick track) approve plans with
+   the machine key. Then a `no-test` row on a behaviour AC would pass the lint, the gate and the
+   trace with no human ever reading it.
+2. **"Rex checks it" is not a real guard yet.** The review is shallow on plan quality today (F96,
+   F102), so a wrong reason could pass the review too.
+
+So A ships with three guards; each closes a hole without giving up A's point (an older ticket's
+diff-fact AC doesn't force a test that proves nothing):
+
+| Guard | Decision | Closes |
+|---|---|---|
+| **G1: a no-test plan is always yours** | `gateFor` (`src/agent/plan.js`) puts a plan with any `no-test` row in `required`, like protected paths and test changes: its gate is `human` under every preset, the quick track and unit 55's automatic approval included. The "why you" line names each no-test AC and its reason: "it leaves AC-BKT-59.1, AC-BKT-59.6 without a test (diff fact; …)". A test pins it: `gateFor` with `preset: 'autonomous'` and `quick: true` on a plan with a no-test row returns `gate: 'human'`, `required: true`; the same plan without the row returns `auto`. Unit 55's spec must keep that test green (noted in the roadmap row's dependencies at build time) | Hole 1 |
+| **G2: you see them again at the merge** (B's visibility, without B's extra result) | `review-mr` and the MR description (`registry/templates/mr-description.md`, rendered at ship) list each no-test AC with its reason under one heading, "Not proved by a test", so the merge shows what the plan gate showed. The trace's result stays `pass` | Hole 2, partly: a second human look, at the diff itself |
+| **G3: a bug's reproduction is always a red test** | The lint's bug rule (`plan-tdd`, `src/lint/checks.js`, "a bug's plan needs a red row") is extended: on a bug ticket, an AC whose only rows are `no-test` is refused ("a bug's AC needs a test; a no-test row can't be its only row"). The existing "at least one red row" rule stays | A bug "fixed" with no test that reproduces it |
+| Kept | The lint's warning when every row is `no-test` on a `tests: required` ticket; Rex checks each reason against the diff (a reason that doesn't hold is a must-fix finding) | |
+
+Trade-off of G3: a bug ticket can't carry a diff-fact AC at all. Tess's rule (above) already puts
+such limits in Boundaries, so a new bug ticket never needs one; an older one gets a ticket change.
+Trade-off of G1: a no-test plan always waits for you, even overnight. That is the point: the
+reason is a claim only a human should accept.
 
 Not done: a lint that judges whether an AC's wording is behaviour (no reliable signal; Vera's
 checklist item is the place, later); a hard block on session writes (above); F96, F102 (the
@@ -158,6 +181,8 @@ Checked against design/13 §2 and design/09 §4 (rows 2, 7, 8, 9): no MVP field 
 - The trace record (`trace.json`) and `mirai trace --json` gain links of state `no-test` with their
   reason; the signed proof's `trace` gains `no_test` when there is one. The run report's
   `tdd.no_test` count is already there (`src/reports/run-report.js:143`).
+- G1: the plan approval's existing `approval` event already carries the gate's why; no new field.
+  G2: the MR description's list is text, not a record.
 - F117: a refused `a` writes nothing (as today). The reject is the existing `approval` event with
   `decision: rejected` and its reason.
 - F118: nothing new; a session's tool calls are design/13's "Agent tool calls" row, which is about
@@ -185,6 +210,14 @@ Unit tests, by decision:
    trace (the lint refuses it) but is treated as missing if it does; `tests: optional` unchanged;
    `proofTrace` carries `no_test`. `test/run/gate-block.test.js`: the no-test count and lines.
    `test/review/review-time.test.js` (the packet): the no-test rows listed. The lint's all-no-test warning.
+5. The guards: **G1** in `test/agent/plan.test.js`: `gateFor({ preset: 'autonomous', quick: true })`
+   on a plan with a no-test row → `human`, `required`, and the why line names the AC and its reason;
+   without the row → `auto` (this test fails if unit 55's automatic gate ever skips such a plan).
+   **G2** in `test/review/review-mr.test.js` and the MR description's render test: the "Not proved
+   by a test" list with each AC and reason; absent when there is none. **G3** in
+   `test/lint/plan-red-lock.test.js` (or `test/agent/tdd.test.js`, beside the bug rule): a bug's
+   plan with an AC whose only row is no-test → `plan-tdd`; the same AC with a red row plus a no-test
+   row → accepted; a story's no-test-only AC → accepted.
    Tests that pin agent and template text updated where they break.
 
 The touched test files only, while the red team runs on this machine; the full suite on CI; the
