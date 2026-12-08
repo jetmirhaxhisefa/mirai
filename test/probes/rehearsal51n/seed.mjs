@@ -121,6 +121,6 @@ const store = openStore({ cwd: root, env });
 const kept = await testedClaude({ env, store });
 const signer = loadSigner(env, store);
 const pin = signObject({ schema_version: 1, ticket: 'SAMPLE-72', version: kept.version, sha256: kept.sha256, path: kept.path, pinned_at: new Date().toISOString() }, signer, { context: `mirai/ticket-claude/1:${store.repoId}` });
-mkdirSync(join(store.dir, 'tickets', 'SAMPLE-72'), { recursive: true });
+mkdirSync(join(store.dir, 'tickets', 'SAMPLE-72'), { recursive: true, mode: 0o700 });
 writeFileSync(join(store.dir, 'tickets', 'SAMPLE-72', 'claude-code.json'), `${JSON.stringify(pin, null, 2)}\n`, { mode: 0o600 });
 console.log(`seeded SAMPLE-70..72; SAMPLE-72's 0.4.6 pin names ${kept.version}`);
