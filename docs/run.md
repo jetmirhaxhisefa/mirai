@@ -108,6 +108,7 @@ Continues your last run. It first says what was in progress, what's parked and w
 - After a crash with uncommitted changes in the tree, the run stops and names `mirai discard <ticket>` (your typed confirmation): the half-finished step goes back to its checkpoint, then `mirai resume`.
 - Moving the run from stopped to running is yours: signed from your terminal, or, from your session, confirmed by the request the store holds. The journal's `run_resumed` line says which.
 - `mirai resume --abandon` gives the run up. While a stopped run is open, `mirai run` of another ticket says to resume it or give it up.
+- **A run stopped only at an approval doesn't block** (unit 51k, pilot F112): when its ticket waits at the plan gate or the QA gate, `mirai run <another ticket>` goes ahead. The waiting ticket keeps its state; after your approval, `mirai run <it>` continues it.
 
 ## `mirai status`: every ticket, by initiative, and the next one (unit 51i)
 
@@ -119,17 +120,29 @@ It ends with one line:
 Next ticket: BKT-55 (ready, blocks 2): mirai run BKT-55
 ```
 
-In order: a stopped run (it blocks every other run: `mirai resume`, or `--abandon`); a ticket in
+In order: a stopped run (it blocks every other run unless it waits at an approval: `mirai resume`, or `--abandon`); a ticket in
 flight (`in-progress`, `in-review`, `built`, `blocked`), with its own next command; the first ready
 ticket in the run's pick order; else the first draft whose `after` tickets are done, with its
 approval command (an epic's approval doesn't approve its tickets one by one).
+
+**A lone ticket not on the integration branch yet (unit 51j).** A ready lone ticket whose file
+isn't on your integration branch can't run (the plan reads it from there), so its next command is
+`mirai docs publish <KEY>`, then `mirai docs merge <KEY>` ([documents.md](documents.md), "To the
+integration branch"); `mirai run`'s refusal names the same two.
 
 ## Gate stops: one block (unit 51i)
 
 A run stopped at the plan gate (or the QA gate) prints one block: what it is, what to read (a link
 you can click), what to check (from the plan: the test rows and criteria, the files it may change,
-a red test in a file the code also edits, no red test at all, a departure), when to approve, the
-commands one per line with what you should see, and what happens next.
+a red test in a file the code also edits, no red test at all, a test-only plan, a departure), when
+to approve, the commands one per line with what you should see, and what happens next. Since unit
+51k it also shows your last note on the ticket's plans (a rejection's or an unpark's line), so you
+can see whether the plan follows it. When you reject, MIRAI says the next plan reads your line as
+its instructions, and after a red-lock stop it suggests the line (Enter takes it).
+
+After a build stopped by the red lock and then discarded, `Next:` and `mirai status` name
+`mirai approve <ticket> --plan` (a re-plan), not `mirai run`, while the plan is the one that build
+used (unit 51k, pilot F109).
 
 `mirai drop <ticket>` (unit 51i) works on an `in-progress` ticket too; it gives up a
 stopped run of that ticket, and leaves its branch.

@@ -11,6 +11,8 @@ import { blobAt, catBlobs, lsTree } from '../store/git.js';
 import { documentApproval } from '../documents/approval.js';
 import { adrSettings, listAdrs, treeReader } from '../adr/adr.js';
 import { adrInputs } from '../adr/context.js';
+import { readJournal } from '../store/journal.js';
+import { loneTicketPath } from '../store/connectors/lone.js';
 
 // The input folder for a ticket's launch (unit 21a; R3-C3, 15a). Everything comes from one commit
 // of the integration branch, the trust root's own (D-54), never the work tree: a branch can't plant
@@ -117,6 +119,17 @@ function approvedDesignDoc({ root, env, commit, docsRoot, ticketPath, store, typ
   return { path, text: bytes.toString('utf8'), id: fm.id };
 }
 
+// Unit 51j (F98, F113): a lone ticket gets there through its own docs merge request; any other
+// ticket with its initiative's.
+export function noTicketHint(store, ticketId, docsRoot) {
+  try {
+    if (store && loneTicketPath(readJournal(store).events, ticketId, docsRoot)) return `mirai docs publish ${ticketId}, then mirai docs merge ${ticketId} (its ticket and interview reach the integration branch; then run it again)`;
+  } catch {
+    // the generic hint
+  }
+  return 'merge the approved ticket into the integration branch first (an initiative\'s tickets: mirai docs publish <initiative>, then mirai docs merge <initiative>)';
+}
+
 export function planInputs({ root, env, commit, ticketId, config, store, template = '', limits = INPUT_LIMITS, approved = () => false, plan = null, extra = [], adrContext = plan === null }) {
   const docsRoot = config.docs?.root ?? 'docs/mirai';
   const docs = documentsAt(root, commit, docsRoot, env);
@@ -124,7 +137,7 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
   const found = byId(ticketId).filter((d) => TICKET_TYPES.includes(d.fm.type));
   // Unit 42b: an investigation has no plan or build; it runs as mirai investigate.
   if (found.length === 0 && byId(ticketId).some((d) => d.fm.type === 'investigation')) throw fail(`${ticketId} is an investigation: research and a written finding, with no code merge, so it has no plan`, 'investigation-not-yet', `run it: mirai investigate ${ticketId} (or mirai run ${ticketId})`);
-  if (found.length === 0) throw fail(`there's no ticket ${ticketId} under ${docsRoot}/ on the integration branch (${commit.slice(0, 12)})`, 'no-ticket', 'merge the approved ticket into the integration branch first');
+  if (found.length === 0) throw fail(`there's no ticket ${ticketId} under ${docsRoot}/ on the integration branch (${commit.slice(0, 12)})`, 'no-ticket', noTicketHint(store, ticketId, docsRoot));
   if (found.length > 1) throw fail(`${found.length} documents on the integration branch have the id ${ticketId}: ${found.map((d) => d.path).join(', ')}`, 'duplicate-ticket');
   const ticket = found[0];
 

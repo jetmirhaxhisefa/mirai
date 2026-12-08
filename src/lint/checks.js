@@ -110,6 +110,14 @@ const E2E_HINT = 'E2E files are Ivy\'s: name the test in the Test list as kind e
 const JOURNEY = /^J-[0-9]+$/;
 export const CHANGES = ['add', 'change', 'remove', 'read'];
 
+// Unit 51k (pilot F110): a test file or a test support file, by its path: a tests/, __tests__/,
+// spec/ or e2e/ folder, or a test file name (x.test.ts, x.spec.js, XTest.php, x_test.go,
+// test_x.py). A plan whose Code map changes only such files changes no production code.
+const TEST_PATH = /(?:^|\/)(?:__tests__|tests?|e2e|spec)\/|\.(?:test|spec)\.[a-z]+$|Test\.php$|_test\.(?:go|py|rb|exs?)$|(?:^|\/)test_[^/]+\.py$/i;
+export const isTestPath = (path) => TEST_PATH.test(String(path ?? '').replace(/^\.\//, ''));
+// The note every test-only hint gives (unit 51k).
+export const TEST_ONLY_SHAPE = 'a ticket that changes only tests: every row Kind "after: test-only" on a real level, a test-change row for each existing test file whose lines change, shared helpers in a support file';
+
 const clip = (x, n = 80) => {
   const t = String(x ?? '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
@@ -274,6 +282,9 @@ export const CHECKS = Object.freeze({
     // The code map: which symbols each row adds, changes, removes or reads.
     const map = need('Code map', ['path', 'symbols', 'change']);
     const changesOf = new Map(); // symbol -> Set of changes
+    const pathsOf = new Map(); // symbol -> Set of the Code map paths that name it (unit 51k)
+    const mapSeen = new Set(); // path|change (unit 51k: a file listed twice with the same change)
+    const changedPaths = []; // every path a non-read row names (unit 51k)
     const addedPaths = [];
     // Unit 51 (Decision 2): the project's E2E paths (setup fills them) and its E2E level.
     const e2ePaths = ctx.project?.e2ePaths ?? [];
@@ -294,9 +305,18 @@ export const CHECKS = Object.freeze({
       }
       const symbols = symbolsIn(r.raw.symbols);
       if (change === 'add' && symbols.length === 0) add({ code: 'plan-table', ...row(r), reason: 'a Code map row that adds code names its new symbols', hint: 'each new symbol gets a stub step before its red test' });
+      const rowPaths = cellPaths(r.raw.path, r.cells.path);
       for (const symbol of symbols) {
         if (!changesOf.has(symbol)) changesOf.set(symbol, new Set());
         changesOf.get(symbol).add(change);
+        if (!pathsOf.has(symbol)) pathsOf.set(symbol, new Set());
+        for (const x of rowPaths) pathsOf.get(symbol).add(x);
+      }
+      // Unit 51k (pilot F111): one row per file and change; its Symbols cell names them all.
+      for (const x of rowPaths) {
+        if (mapSeen.has(`${x}|${change}`)) add({ code: 'plan-table', ...row(r), reason: `${clip(x)} is listed twice with the change "${change}"`, hint: 'list each file once per change: one row whose Symbols cell names all its symbols' });
+        mapSeen.add(`${x}|${change}`);
+        if (change !== 'read' && CHANGES.includes(change)) changedPaths.push(x);
       }
     }
 
@@ -306,6 +326,11 @@ export const CHECKS = Object.freeze({
     const covered = new Set();
     const tddRows = [];
     const e2eRows = [];
+    // Unit 51k (pilot F110): a plan whose Code map changes no production code is test-only. Its tests
+    // can't be red (no code step makes them pass, and a red test file is locked from the red step on,
+    // so the code step couldn't edit it), and tdd's "new code needs a red row" doesn't apply to it.
+    const testOnly = Boolean(tests?.rows?.length) && changedPaths.every((x) => isTestPath(x));
+    const redFiles = new Map(); // a red row's test file -> its first row
     for (const r of tests?.rows ?? []) {
       const where = row(r);
       const rowAcs = r.cells.ac.split(',').map((x) => x.trim()).filter(Boolean);
@@ -328,7 +353,7 @@ export const CHECKS = Object.freeze({
         if (kind !== '' || r.cells['test id'] !== '') add({ code: 'plan-test', ...where, reason: 'a no-test row has no Test ID and no Kind' });
         continue;
       } else if (levels.length > 0 && !levels.includes(level)) {
-        add({ code: 'plan-level', ...where, reason: `"${level}" is not one of the project's test levels`, hint: `use one of: ${levels.join(', ')}` });
+        add({ code: 'plan-level', ...where, reason: `"${level}" is not one of the project's test levels`, hint: `use one of: ${levels.join(', ')}${testOnly ? `; for ${TEST_ONLY_SHAPE}` : ''}` });
       }
       // Unit 51: a Kind e2e row is Ivy's test: its Test ID a file under the E2E paths, its level the E2E
       // level, its Symbol the journey (J-n); no other row may name an E2E file (Kai would write it).
@@ -346,12 +371,13 @@ export const CHECKS = Object.freeze({
       if (r.cells['test id'] === '') add({ code: 'plan-test', ...where, reason: 'a test row has no Test ID', hint: "the test file's path from the repo root, optionally ::<test name>" });
       else testIdProblem(r.cells['test id'], level, { files: ctx.files ?? null, added: addedPaths, adapters: ctx.project?.adapters ?? {} }, (reason, hint) => add({ code: 'plan-test', ...where, reason, hint }));
       if (!KINDS.includes(kind)) add({ code: 'plan-test', ...where, reason: `a test row's Kind must be one of: ${KINDS.join(', ')}` });
-      if (kind === 'after' && value.tdd === 'first') add({ code: 'plan-test', ...where, reason: 'with tdd: first, tests come before the code, so no row is "after"' });
+      if (kind === 'red' && idPath && !redFiles.has(idPath)) redFiles.set(idPath, r);
+      if (kind === 'after' && value.tdd === 'first' && !testOnly) add({ code: 'plan-test', ...where, reason: 'with tdd: first, tests come before the code, so no row is "after"' });
       if (kind === 'red' && value.tdd === 'after') add({ code: 'plan-test', ...where, reason: 'with tdd: after there is no red check, so no row is "red"', hint: 'use after' });
       // Unit 51: an e2e row is never red-checked and names a journey, not code.
       if (kind === 'e2e') continue;
       const named = symbolsIn(r.raw.symbol);
-      tddRows.push({ kind, reason: kindReason, symbols: named, where });
+      tddRows.push({ kind, reason: kindReason, symbols: named, where, idPath });
       if (kind === 'characterization') {
         if (named.length === 0 || named.some((x) => !changesOf.get(x)?.has('change'))) {
           add({ code: 'plan-characterization', ...where, reason: 'a characterization test must name, in Symbol, a symbol the Code map marks "change"', hint: 'characterization tests cover only the existing functions or methods this ticket changes (D-45)' });
@@ -363,6 +389,19 @@ export const CHECKS = Object.freeze({
         if (missing.length) add({ code: 'plan-test', ...where, reason: `a test row's Symbol ${missing.map((x) => `"${x.slice(0, 80)}"`).join(', ')} is not in the Code map`, hint: `write it as a code span, exactly as a Code map row's Symbols do (${known || 'the Code map names none'}), or add it there` });
       }
     }
+    // Unit 51k (pilot F99, F110, F111): the red lock's shapes, refused before the build. From the red
+    // commit on, a red test's file is locked: the code step can't change a line of it.
+    const redLockHint = (what) => `${what}; ${TEST_ONLY_SHAPE}, or put the red tests in a new test file`;
+    for (const t of tddRows) {
+      if (t.kind !== 'red') continue;
+      if (testOnly) {
+        add({ code: 'plan-red-lock', ...t.where, reason: 'this plan changes no production code (its Code map changes only test files), so a red test has no code step to make it pass, and the code step can\'t edit the locked test file', hint: `make every row after: test-only. This is ${TEST_ONLY_SHAPE}` });
+        continue;
+      }
+      // The symbol a red test proves lives in a red test file: its stub and its body both go there.
+      const inRed = t.symbols.flatMap((x) => [...(pathsOf.get(x) ?? [])]).filter((x) => redFiles.has(x));
+      if (inRed.length) add({ code: 'plan-red-lock', ...t.where, reason: `the red test's Symbol is written in ${clip(inRed[0])}, a red test file: the code step would have to change its stub there, after the lock`, hint: redLockHint('move that symbol to a support file outside the red test files') });
+    }
     // Unit 51: an e2e: true ticket's plan names its journey's end-to-end test (Ivy writes it), when
     // the project has an E2E level (with none, the E2E step parks qa-blocked, no-e2e-level).
     if (value.e2e === true && tests && !e2eRows.length && e2ePaths.length && e2eLevel) {
@@ -372,7 +411,7 @@ export const CHECKS = Object.freeze({
     // Unit 23, `tdd: auto` (Jet's decision 3): a bug's plan has a red row, its reproduction; a
     // symbol the Code map adds or changes, named by a test row, has a red row, or its after row
     // says why not.
-    if (value.tdd !== 'after' && value.ticket_type === 'bug' && tests && !tddRows.some((t) => t.kind === 'red')) {
+    if (value.tdd !== 'after' && !testOnly && value.ticket_type === 'bug' && tests && !tddRows.some((t) => t.kind === 'red')) {
       const h = doc.scan.headings.find((x) => x.level === 2 && x.text === 'Test list');
       add({ code: 'plan-tdd', line: h?.line ?? 1, column: 1, reason: 'a bug\'s plan needs a red row: the test that reproduces the bug, failing before the fix', hint: 'mark the reproducing test\'s row red' });
     }
@@ -380,7 +419,8 @@ export const CHECKS = Object.freeze({
       const red = new Set(tddRows.filter((t) => t.kind === 'red').flatMap((t) => t.symbols));
       for (const t of tddRows) {
         if (t.kind !== 'after' || t.reason) continue;
-        const logic = t.symbols.filter((x) => (changesOf.get(x)?.has('add') || changesOf.get(x)?.has('change')) && !red.has(x));
+        // Unit 51k: code in test and support files only (a helper) is the tests' own, never logic.
+        const logic = t.symbols.filter((x) => (changesOf.get(x)?.has('add') || changesOf.get(x)?.has('change')) && !red.has(x) && ![...(pathsOf.get(x) ?? [])].every((p) => isTestPath(p)));
         if (logic.length) add({ code: 'plan-tdd', ...t.where, reason: `${logic.map((x) => `"${x.slice(0, 80)}"`).join(', ')} is new or changed code with no red row`, hint: 'make the row red (a stub first, then the test fails by its check), or write after: <why not red>' });
       }
     }
@@ -406,6 +446,7 @@ export const CHECKS = Object.freeze({
       else if (kind === 'protected-path' && e2ePaths.length && isE2ePath(e2ePaths, r.cells.item.replace(/`/g, '').trim())) add({ code: 'plan-e2e', ...where, reason: `${clip(r.cells.item)} is under the project's E2E paths: a plan can't declare it for the developer`, hint: E2E_HINT });
       else if (kind === 'protected-path' && (!REPO_PATH.test(r.cells.item) || /[*?[\]{}]/.test(r.cells.item))) add({ code: 'plan-table', ...where, reason: 'a protected path is one exact file path inside the repo (no patterns: a plan names each file, unit 12)', hint: 'no *, ?, [ ] or { }, no leading /, no drive letter, no ..' });
       else if (kind === 'test-change' && (!REPO_PATH.test(r.cells.item) || /[*?[\]{}]/.test(r.cells.item))) add({ code: 'plan-table', ...where, reason: 'a test-change is one exact test file path inside the repo (no patterns)', hint: 'name each existing test file whose lines change, with why' });
+      else if (kind === 'test-change' && redFiles.has(r.cells.item.replace(/`/g, '').replace(/^\.\//, '').trim())) add({ code: 'plan-red-lock', ...where, reason: `${clip(r.cells.item)} gets red tests and changes to its existing tests: from the red commit on it's locked, so the code step can't make those changes`, hint: 'put the red tests in a new test file, and keep the existing tests\' changes in this one' });
       else if (DEPENDENCY_KINDS.includes(kind)) {
         // Unit 30b: an exact version, for an ecosystem MIRAI can install; you approve exactly it.
         const d = parseDependency(r.cells.item);

@@ -346,6 +346,14 @@ test('15b T6: the commands, and mirai render: only a registration that\'s behind
   moveOn(r, 'after-remove');
   assert.equal(await main(['render'], io(true)), EXIT.OK, err);
   assert.equal(fake.entry(), null, 'render undid remove');
+  // Unit 51k (pilot F108): installed in a second config too, the hint says every known config has it.
+  out = '';
+  assert.equal(await main(['session-server', 'install'], { ...io(), env: { ...env, CLAUDE_CONFIG_DIR: join(env.HOME, '.claude-other') } }), EXIT.OK, err);
+  out = '';
+  assert.equal(await main(['session-server', 'install'], io()), EXIT.OK, err);
+  assert.equal((out.match(/^registered MIRAI's server/gm) ?? []).length, 2, out);
+  assert.match(out, /registered in every Claude Code config MIRAI knows for this project \(2\)/);
+  assert.doesNotMatch(out, /won't see it/);
 });
 
 test('15b T7: the allow rules: in your git-ignored settings.local.json, never the committed file; only MIRAI\'s are taken out', () => {

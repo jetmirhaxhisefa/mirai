@@ -7,7 +7,7 @@ import { runFix } from '../../src/agent/fix.js';
 import { writeBaseline } from '../../src/baseline/store.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { recordProofs } from '../../src/proofs/record.js';
-import { afterStep, driveTicket, nextStep, STEPS, stayAwake } from '../../src/run/drive.js';
+import { afterStep, blockingStoppedRun, driveTicket, nextStep, STEPS, stayAwake } from '../../src/run/drive.js';
 import { nextClock, waitForReset } from '../../src/run/pause.js';
 import { showData, showText } from '../../src/run/show.js';
 import { loadSigner } from '../../src/sign/signer.js';
@@ -105,6 +105,11 @@ launchTest('28: one ticket to its MR: the run stops at the plan gate; after your
   assert.equal(again.stop.kind, 'gate-plan', 'still waiting, nothing launched');
   assert.match(again.stop.next, /less '[^']*\/tickets\/PMT-31\/plan\.md'/);
   assert.deepEqual(again.steps, []);
+  // Unit 51k (pilot F112): a run stopped at an approval doesn't block another ticket's run (PMT-99 has
+  // no status here, so it's refused for that, never as run-open); the waiting ticket keeps its state.
+  assert.equal(blockingStoppedRun(store, { cwd: f.root, env: f.env }), null);
+  await assert.rejects(driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-99', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code !== 'run-open');
+  assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'in-progress');
 
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['a', 'PMT-31'])).code, EXIT.OK);
   baselineFor(f);
