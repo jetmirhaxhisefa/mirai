@@ -148,7 +148,9 @@ function whitespaceOnly(root, from, path, env) {
 
 // Unit 51i (pilot F99, F100): a build the red lock stopped because the plan itself needs a locked
 // file changed has one way on: a re-plan, by rejecting the plan (allowed after a build, approve.js).
-export const RED_LOCK_WAY = (ticket) => `if the plan needs this file changed (a stub or older tests in it that the code step has to edit), re-plan: mirai approve ${ticket ?? "<ticket>"} --plan, answer r, with a note such as "put shared helpers in a support file; do all edits of existing tests in the red step"`;
+// Unit 51k: the note a re-plan out of the red lock needs (the plan check refuses the locked shapes too).
+export const RED_LOCK_NOTE = 'helpers and stubs go in a support file, never in a test file; new red tests go in a new test file, not one whose older tests change; if the ticket changes only tests, every row is after: test-only';
+export const RED_LOCK_WAY = (ticket) => `if the plan needs this file changed (a stub or older tests in it that the code step has to edit), re-plan: mirai approve ${ticket ?? "<ticket>"} --plan, answer r, and press Enter for the suggested note ("${RED_LOCK_NOTE}")`;
 export const redLocked = (floor) => Array.isArray(floor) && floor.some((f) => f?.kind === 'red-lock');
 
 // The floor guard (decision 2, and the lock of decision 1) on the work tree, from git's own diff:

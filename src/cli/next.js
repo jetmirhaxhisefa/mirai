@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 
 import { buildRecordPath } from '../agent/build.js';
+import { planPath } from '../agent/plan.js';
 import { redLocked } from '../agent/tdd.js';
 import { initiativeOfPath, initiativePosition, positionLines } from '../documents/position.js';
 import { COMMANDS as SESSION, GATES } from '../mcp/tools/commands.js';
 import { branchKeys } from '../sign/keys.js';
+import { contentHash } from '../sign/sign.js';
 import { symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { readTicketStatus } from '../store/tickets.js';
@@ -70,6 +72,9 @@ export function ticketNext({ cwd, env, ticket }) {
       return after ? { command: after.command.split(' (')[0] } : null;
     }
     if (n.done) return { command: `mirai review-mr ${ticket}` };
+    // Unit 51k (pilot F109): a build stopped by the red lock, then discarded, would stop the same way
+    // on the same plan: while the plan is the one that build used, the way is a re-plan.
+    if (n.step && status.state === 'in-progress' && discardedRedLock(store, ticket)) return { command: `mirai approve ${ticket} --plan` };
     if (n.step) return { command: `mirai run ${ticket}` };
     if (n.stop.kind === 'gate-plan') return { command: `mirai approve ${ticket} --plan`, then: `mirai run ${ticket}` };
     if (n.stop.kind === 'gate-qa') return { command: `mirai approve ${ticket} --qa`, then: `mirai run ${ticket}` };
@@ -91,6 +96,19 @@ export function ticketNext({ cwd, env, ticket }) {
     return { command: commandIn(n.stop.next) ?? `mirai show ${ticket}` };
   } catch {
     return null;
+  }
+}
+
+// Unit 51k (pilot F109): the ticket's last build stopped at the red lock and was discarded, and its
+// approved plan is still the one that build used.
+export function discardedRedLock(store, ticket) {
+  try {
+    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    if (last?.outcome !== 'discarded' || !redLocked(last.floor)) return false;
+    const plan = readFileSync(planPath(store, ticket));
+    return !last.plan_sha256 || last.plan_sha256 === contentHash(plan);
+  } catch {
+    return false;
   }
 }
 

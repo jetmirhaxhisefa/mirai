@@ -63,7 +63,9 @@ export default {
         io.stdout.write(`claude isn't on your PATH; to register MIRAI's server, run:\n  ${r.command}\n`);
         return EXIT.OK;
       }
-      io.stdout.write(`  tools: ${Object.keys(r.policy.tools).join(', ')}\n  start a new Claude Code session (close the open ones) to use it\n${CONFIG_HINT}\n`);
+      // Unit 51k (pilot F108): with more than one config registered, every config MIRAI knows has it.
+      const hint = kept.length > 1 ? `  registered in every Claude Code config MIRAI knows for this project (${kept.length}); a config MIRAI never saw: CLAUDE_CONFIG_DIR=<its folder> mirai session-server install` : CONFIG_HINT;
+      io.stdout.write(`  tools: ${Object.keys(r.policy.tools).join(', ')}\n  start a new Claude Code session (close the open ones) to use it\n${hint}\n`);
       return EXIT.OK;
     }
     if (action === 'remove') {
