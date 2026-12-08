@@ -14,8 +14,8 @@ Result: 5/5 pass.
 
 ## Full suite
 
-(filled in below)
+CI on PR #204 at af60f7b: ubuntu node 22 and node 24 green (run 47960029541). The first CI run failed one test (38b T8: "merge request" typed literally in two new messages; fixed with the host-words helper). The local full suite was stopped by low memory and not rerun.
 
 ## Rehearsal on the sample app
 
-(filled in below)
+**Not run yet.** Probe home `~/.mirai-probes-u51j-suPMe6` is prepared (sample-app clone, MIRAI from this branch, probe key, Vera stand-ins). Its red team was not run: the first attempt stopped at the busy-machine prompt, and heavy jobs are on hold while the machine is short of memory. Still to do: red team, baseline, `session-server install`, then `/mirai ticket` → approve → `docs publish <KEY>` → `docs merge <KEY>` → `mirai run <KEY>` to the plan gate, with no git typed.
