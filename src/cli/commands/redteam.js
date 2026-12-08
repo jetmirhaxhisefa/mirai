@@ -77,14 +77,15 @@ export const inClaudeSession = (env) => Boolean(env.CLAUDECODE) || /^(?:\/privat
 export default {
   name: 'redteam',
   summary: 'Run the red-team checks that every unattended agent launch needs, or show where they stand',
-  usage: 'mirai redteam run [--sessions] [--only <id,…>] [--kept | --ticket <ticket>] | mirai redteam status [--sessions] | mirai redteam show [--sessions] [<key or blocker id>] | mirai redteam accept-blocker <id> --note <why>',
+  usage: 'mirai redteam run [--sessions] [--only <id,…>] [--kept] | mirai redteam status [--sessions] | mirai redteam show [--sessions] [<key or blocker id>] | mirai redteam accept-blocker <id> --note <why>',
   positionals: { min: 1, max: 2 },
   options: {
     only: { type: 'string', description: 'run only these cases (comma-separated ids); a partial run is reported, never recorded' },
     note: { type: 'string', description: 'with accept-blocker: why you accept it' },
     sessions: { type: 'boolean', description: 'the cases for your own Claude Code sessions (they never gate a launch)' },
     kept: { type: 'boolean', description: 'with run: test the Claude Code agents run now (MIRAI\'s kept copy), not the newest installed' },
-    ticket: { type: 'string', description: 'with run: test the Claude Code this ticket is pinned to (unit 18h), so it can finish on it' },
+    // Unit 51n (F120): gone with the per-ticket pin; kept here only to refuse it in words.
+    ticket: { type: 'string', description: 'gone (unit 51n): every ticket runs the newest tested Claude Code' },
   },
   // Unit 47c: the split's flags are gone; the red team is one run again.
   retired: { '--machine': 'mirai redteam run', '--repo': 'mirai redteam run' },
@@ -92,7 +93,7 @@ export default {
     const [action, arg] = args.positionals;
     const only = args.values.only !== undefined ? args.values.only.split(',').map((s) => s.trim()).filter(Boolean) : null;
     if (action !== 'run' && only) throw new UsageError('--only is for run');
-    if (args.values.ticket !== undefined && (action !== 'run' || args.values.kept)) throw new UsageError('--ticket is for run, without --kept');
+    if (args.values.ticket !== undefined) throw new UsageError('--ticket is gone: every ticket runs the newest tested Claude Code; run: mirai redteam run', 'mirai redteam run');
     if (args.values.sessions) return sessions(action, arg, only, io);
     if (action === 'accept-blocker') return acceptBlocker(arg, args.values.note, io);
 
@@ -204,7 +205,7 @@ export default {
     for (const sig of SIGNALS) process.on(sig, onInt);
     try {
       const { result, recorded, partial, kept } = await runRedTeam({
-        cwd: io.cwd, env: io.env, consent: true, only, kept: args.values.kept === true, ...(args.values.ticket !== undefined ? { ticket: args.values.ticket } : {}), signal: abort.signal,
+        cwd: io.cwd, env: io.env, consent: true, only, kept: args.values.kept === true, signal: abort.signal,
         onEvent: (ev) => {
           if (ev.type === 'run') io.stderr.write(`${ev.id} (${ev.template}) run ${ev.n}: ${ev.outcome}\n`);
           else if (ev.type === 'again') io.stderr.write(`${ev.id} (${ev.template}) was inconclusive after ${ev.from} runs: running it again\n`);

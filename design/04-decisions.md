@@ -2271,3 +2271,16 @@ ones that **change the MVP**. Each is carried by a roadmap row in `07` version 6
   move can never skip it.
 - **Consequences:** `13` §7: P13 only adds the scheduled background check, the report and the
   project's proven version in the repo.
+
+### D-70 · Every launch runs the newest tested Claude Code; no per-ticket pin
+
+- **Context:** unit 18h (decision 1) pinned a ticket to the Claude Code of its first launch. On
+  the pilot (F120), a MIRAI update made every older red-team result stale, so each pinned ticket
+  needed its own 70-minute red team, `redteam status` and the launch judged different binaries,
+  and a paused ticket would resume on an old binary, maybe past a deadline Anthropic set for it.
+- **Decision** (2026-12-08, Jet, unit 51n §5): **no pin.** Every agent launch runs the newest kept
+  Claude Code with a green red team, chosen once per launch; a move happens only between launches.
+  Each step's version is on record (the run log's `claude_code` and `claude_sha256`, the proof's
+  list). Supersedes 18h's decision 1; 18h's decisions 2 and 3 and D-69 stay.
+- **Consequences:** `mirai redteam run --ticket` is removed; an old `claude-code.json` is deleted
+  at the ticket's next launch; the 7-day gap stops only new tickets.

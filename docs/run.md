@@ -63,7 +63,7 @@ from the ticket's state, and so does a refusal that names a command. The stops:
 - **The baseline:** a new known failure on the integration branch (`baseline-grew`) or an incomplete baseline. A test that was flaky before and passed first time is carried over, not new.
 - **The breaker:** `loop.breaker` environment faults in a row (3 by default). A single fault runs the step again.
 - **A usage limit** it can't wait out (below), or Ctrl-C.
-- **A Claude Code move that waited too long** (unit 18h): a ticket with no pinned Claude Code doesn't start once a newer one has waited more than 7 days; the line names what to read or run (see [red-team.md](red-team.md)). Before that, a ticket's start may run the red team on the newer one first, with your consent (`[claude_code] move = "auto"`), and the run's last lines say what's waiting.
+- **A Claude Code move that waited too long** (unit 18h): a new ticket (no agent launch yet) doesn't start once a newer one has waited more than 7 days, while a ticket in flight goes on (unit 51n: no per-ticket pin); the line names what to read or run (see [red-team.md](red-team.md)). Before that, a ticket's start may run the red team on the newer one first, with your consent (`[claude_code] move = "auto"`), and the run's last lines say what's waiting.
 
 The exit code: 0 for the MR, 5 for a gate or a stop for you, 4 for a park or a refusal (such as no `origin` remote, or a closed MR), 130 for Ctrl-C.
 

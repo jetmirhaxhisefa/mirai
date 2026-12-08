@@ -1,3 +1,4 @@
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MiraiError } from '../cli/errors.js';
@@ -7,21 +8,25 @@ import { atomicWrite, ensurePrivateDir, readPrivateFile } from '../store/files.j
 import { snapshot, trustedRegistry } from '../trust/snapshot.js';
 import { readBinaryFacts } from './binary.js';
 import { binaryHash, resolveClaude } from './key.js';
-import { isTicket, readPin } from './pin.js';
+import { TICKET_ID } from '../status/ticket-file.js';
+import { readTicketStatus } from '../store/tickets.js';
+import { readRunLog, runIds } from '../store/run-log.js';
 import { binaryCheck } from './static.js';
 import { RESULT_FOLDER } from './store.js';
 import { testedClaude } from './tested.js';
 
 // MIRAI moves to a newer Claude Code at a ticket's start (unit 18h, Jet's decisions 2 and 3). A
-// ticket with no pin starting while a newer Claude Code is installed than the one agents run:
+// ticket starting (unit 51n: ready-for-dev with no agent launch on record) while a newer Claude Code
+// is installed than the one agents run:
 // - S1/S2 (no model) find something new: no move; a person reads it, and a MIRAI update lists it;
 // - clean, and you consented once (`[claude_code] move = "auto"` in ~/.config/mirai/config.toml):
-//   the full red team on it, as `mirai redteam run` does. Green: it's kept (18g), and the ticket's
-//   first launch pins it. Not green: the ticket pins the current one, and the next automatic try on
+//   the full red team on it, as `mirai redteam run` does. Green: it's kept (18g), and every launch
+//   from then on runs it. Not green: launches stay on the current one, and the next automatic try on
 //   the same binary waits a day;
 // - clean, no consent: no move, and you're told once how to give it.
 // Meanwhile the gap is on record: from the first day it's named in every run, `mirai status` and
-// doctor; after GAP_DAYS a ticket with no pin doesn't start until you act. A pinned one finishes.
+// doctor; after GAP_DAYS a new ticket doesn't start until you act. One in flight goes on, on the
+// newest kept binary with a green red team (unit 51n, F120: no per-ticket pin any more).
 
 export const GAP_DAYS = 7;
 export const RETRY_MS = 24 * 3_600_000;
@@ -75,9 +80,70 @@ export function gapNote(store, { now = () => new Date() } = {}) {
   };
 }
 
-// The stop (decision 3): a ticket with no pin doesn't start once the gap is GAP_DAYS old.
+// Whether `item` is a ticket in this store (a launch's item can be a run's own, such as `run`).
+export const isTicket = (store, item) => {
+  try {
+    return typeof item === 'string' && TICKET_ID.test(item) && readTicketStatus(store, item) !== null;
+  } catch {
+    return false;
+  }
+};
+
+// Whether some agent launch for `ticket` is on record in the run logs (a log that can't be read is
+// passed over).
+export function launchedBefore(store, ticket) {
+  for (const id of runIds(store)) {
+    try {
+      if (readRunLog(store, id).lines.some((l) => l.event === 'agent_run' && l.item === ticket)) return true;
+    } catch {
+      // passed over
+    }
+  }
+  return false;
+}
+
+// Unit 51n (F120): a ticket's start: ready-for-dev with no agent launch on record. A ticket in flight
+// (a re-plan included) is not starting.
+export function isStart(store, ticket) {
+  try {
+    return isTicket(store, ticket) && readTicketStatus(store, ticket)?.status?.state === 'ready-for-dev' && !launchedBefore(store, ticket);
+  } catch {
+    return false;
+  }
+}
+
+// Unit 51n (F120): 18h's per-ticket pin file, gone since this unit. `oldPinOf`: { path, version } or
+// null, read without checking its signature (it decides nothing: the file is only removed).
+export const OLD_PIN_FILE = 'claude-code.json';
+export function oldPinOf(store, ticket) {
+  if (!TICKET_ID.test(ticket ?? '')) return null;
+  const path = join(store.dir, 'tickets', ticket, OLD_PIN_FILE);
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+  let version = null;
+  try {
+    const v = JSON.parse(text);
+    if (typeof v?.version === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(v.version)) version = v.version;
+  } catch {
+    // unreadable: removed all the same
+  }
+  return { path, version };
+}
+// Removes it: the removed pin ({ path, version }), or null when there was none.
+export function removeOldPin(store, ticket) {
+  const pin = oldPinOf(store, ticket);
+  if (!pin) return null;
+  rmSync(pin.path, { force: true });
+  return pin;
+}
+
+// The stop (decision 3): a new ticket doesn't start once the gap is GAP_DAYS old; one in flight goes on.
 export function checkGap(store, ticket, { now = () => new Date() } = {}) {
-  if (readPin(store, ticket)) return;
+  if (!isStart(store, ticket)) return;
   const g = gapNote(store, { now });
   if (g?.stopping) throw Object.assign(new MiraiError(`${ticket} doesn't start: ${g.line}`, EXIT.BLOCKED), { code: 'claude-gap', hint: g.next ?? 'mirai redteam run' });
 }
@@ -103,7 +169,7 @@ export async function moveAtStart({ cwd, env, store, ticket, run, say = () => {}
       // a display only
     }
   };
-  if (!isTicket(store, ticket) || readPin(store, ticket)) return { moved: false, note: null };
+  if (!isStart(store, ticket)) return { moved: false, note: null };
   const kept = await testedClaude({ env, store });
   if (!kept) return { moved: false, note: null };
   let installed;
@@ -172,7 +238,7 @@ export async function moveAtStart({ cwd, env, store, ticket, run, say = () => {}
   }
   if (r?.kept?.ok) {
     writeMove(store, { ...readMove(store), gap: null });
-    tell(`agents now run Claude Code ${r.kept.version}; ${ticket} pins it`, 'green');
+    tell(`agents now run Claude Code ${r.kept.version}; ${ticket} runs on it`, 'green');
     return { moved: true, note: null };
   }
   writeMove(store, { ...readMove(store), tries: { ...readMove(store).tries, [sha256]: now().toISOString() } });

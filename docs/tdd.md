@@ -31,8 +31,16 @@ leaves the E2E files out (Kai can't change them; Ivy's updates may change a jour
 - **A test-only plan** (unit 51k, pilot F110): when the Code map changes only test and test-support
   files (no production code: older tests made robust, a shared test helper), nothing can be red:
   every row is `after: test-only` on a real level, each existing test file whose lines change has a
-  `test-change` row, and helpers go in a support file. Any `tdd` allows it; the plan check refuses a
-  red row in such a plan.
+  `test-change` row, and a shared helper may stay in the test file, or go in a support file when
+  the ticket allows another file (unit 51n, F116: the ticket's limits win). Any `tdd` allows it; the
+  plan check refuses a red row in such a plan.
+- **`no-test: <reason>` rows** (unit 51n, F119): an AC that is a review or diff fact (which files
+  change, a source search, a manual run) gets one row whose level is `no-test: <how it is checked>`,
+  never a test that proves nothing. You see each one at the plan gate ("No test for AC-…"), such a
+  plan is always yours to approve (under every preset), the trace counts the AC as `no-test` (not
+  missing), the reviewer checks each reason against the diff, and the MR description lists them
+  under "Not proved by a test". A bug's AC can't rest on a no-test row alone; a plan where every row
+  is no-test gets a warning.
 - **`tdd: auto`:** Kai chooses per row in the plan, and you see it at the plan gate. Two rules hold:
   - a **bug's** plan has at least one `red` row: the test that reproduces the bug;
   - a symbol the Code map **adds or changes** gets a `red` row, or its `after` row says why not:
@@ -89,9 +97,10 @@ After every handover (the build, each fix round), MIRAI checks the test files it
   row in a test-only plan; a red test whose Symbol is written in a red test file (its stub and its
   body would both be there); a `test-change` declared for a file that gets red tests (put the red
   tests in a new test file). A file listed twice in the Code map with the same change is refused
-  too. The reject suggests the note: "helpers and stubs go in a support file, never in a test file;
-  new red tests go in a new test file, not one whose older tests change; if the ticket changes only
-  tests, every row is after: test-only".
+  too. The reject suggests the note: "with red rows, helpers and stubs go in a support file, never
+  in a red test file, and new red tests go in a new test file, not one whose older tests change; if
+  the ticket changes only tests, every row is after: test-only, and a helper may stay in the test
+  file".
 - **No new skip or focus marker,** declared or not: `markTestSkipped(`, `it.skip`, `test.only`,
   `xit(` and the like, per test adapter (`[classify] skip_markers`).
 - **No level runs fewer tests** than at the baseline (since unit 21b).

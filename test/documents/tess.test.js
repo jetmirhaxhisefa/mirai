@@ -675,7 +675,8 @@ test('42 (re-check, 37\'s items): the files_likely warning is one per file namin
   assert.deepEqual(graphProblems({ epicId: 'E', track: 'standard', tickets: [t('K-1', ['a.php']), t('K-2', ['a.php'], ['K-1'])], all: [], items: null }).filter((p) => p.code === 'graph-files'), []);
   for (const type of ['story', 'bug']) {
     const fm = parseDocument(read(`templates/${type}.md`), 'x').value;
-    assert.deepEqual([fm.template, fm.epic, fm.priority, fm.order], [`${type}@v2`, 'PMT-10', 'normal', 1]);
+    // Unit 51n: the story template is v3 (Boundaries' Limit: lines).
+    assert.deepEqual([fm.template, fm.epic, fm.priority, fm.order], [`${type}@v${type === 'story' ? 3 : 2}`, 'PMT-10', 'normal', 1]);
   }
   for (const line of ['near-identical', 'end-to-end test only through a critical journey', 'cite it (NFR-n in `covers_fr`)', 'a section the project added to the PRD']) assert.ok(read('templates/epic-checklist.md').includes(line), line);
 });
