@@ -554,3 +554,53 @@ launchTest('45b T4: your personal file\'s step tier reaches a launch: the model 
   assert.match(lines.at(-1).tier_reason, /plan: deep from your personal file/);
   assert.equal(f.git('status', '--porcelain', '--', '.mirai/config.toml').trim(), '');
 });
+
+// Unit 51n (pilot F116): a note can't widen the ticket's files; the ticket wins.
+test('51n F116: the notes rank a note that would change a file the ticket doesn\'t allow below the ticket', () => {
+  const text = renderNotes('BKT-59', [{ at: null, kind: 'plan rejected', text: 'helpers go in a support file' }]);
+  assert.match(text.replace(/\s+/g, ' '), /unless MIRAI's plan check refuses it, or it would change a file the approved ticket doesn't allow \(its criteria or Boundaries\): then the ticket wins, and say so in Design notes/);
+  const agent = readFileSync(join(REGISTRY_DIR, 'agents', 'mirai-developer.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /a shared helper may stay in the test file, or go in a support file \(beside the tests, such as `tests\/Support\/`\) when the ticket allows another file/);
+  assert.match(agent, /\*\*The ticket's limits win\.\*\* When a note, a hint or these rules would make you touch a file the ticket's criteria or Boundaries don't allow, follow the ticket and say so in one line of Design notes/);
+  assert.doesNotMatch(agent, /shared helpers go in a support file/);
+});
+
+// Unit 51n (pilot F117): a plan that fails the lint offers only the reject.
+launchTest('51n F117: a lint-failing plan asks [r/N]; a is refused with "answer r"; Enter writes nothing; r records the reject', async () => {
+  const { ticketNext } = await import('../../src/cli/next.js');
+  const f = await repo();
+  assert.equal((await plan(f, claudeAnswering([{ plan: PLAN }]))).outcome, 'waiting');
+  const io = { cwd: f.root, env: f.env };
+  // A clean plan: the usual question, and the Next line without the clause.
+  assert.equal(ticketNext({ ...io, ticket: 'PMT-31' }).how, undefined);
+  writeFileSync(planPath(f.store, 'PMT-31'), PLAN.replace('| none | | |', '| nothing | | |'));
+  const events = () => readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind === 'plan').length;
+  const before = events();
+  const t = ticketNext({ ...io, ticket: 'PMT-31' });
+  assert.equal(t.command, 'mirai approve PMT-31 --plan');
+  assert.equal(t.how, 'answer r: the plan fails the lint, so it can only be rejected');
+  // a: refused at once, nothing written; the Next line names the reject.
+  const a = await tty(['approve', 'PMT-31', '--plan'], io, ['a']);
+  assert.equal(a.code, EXIT.BLOCKED);
+  assert.match(a.out, /why it can't be approved \(1 lint problem\):\n {2}line \d+: /);
+  assert.match(a.out, /this plan can only be rejected; reject it and send it back to the developer agent\? \[r\/N\] /);
+  assert.doesNotMatch(a.out, /approved \/ rejected\?/);
+  assert.match(a.err, /a is refused: PMT-31's plan fails the lint \(1 problem\(s\), such as line \d+: .*\); answer r to reject it; nothing was written/);
+  assert.match(a.err, /Next: in your terminal: mirai approve PMT-31 --plan \(it needs your key, so never from the session\); answer r: the plan fails the lint, so it can only be rejected/);
+  assert.equal(events(), before);
+  // Enter (and n): nothing written, exit 0.
+  for (const answer of ['', 'n']) {
+    const enter = await tty(['approve', 'PMT-31', '--plan'], io, [answer]);
+    assert.equal(enter.code, EXIT.OK, enter.err);
+    assert.match(enter.out, /nothing was written/);
+    assert.match(enter.out, /Next: .*answer r: the plan fails the lint/);
+  }
+  assert.equal(events(), before);
+  assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'in-progress');
+  // r: the reason prompt, as today, and the reject recorded.
+  const r = await tty(['approve', 'PMT-31', '--plan'], io, ['r', 'fix the declared changes', 'PMT-31']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /recorded: PMT-31's plan rejected/);
+  assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'ready-for-dev');
+  assert.equal(readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind === 'plan').at(-1).reason, 'fix the declared changes');
+});

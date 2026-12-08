@@ -118,3 +118,61 @@ test('51k T6: what counts as a test file', () => {
   for (const p of ['backend/tests/Feature/X.php', 'tests/Support/Y.php', 'src/__tests__/a.ts', 'web/a.test.tsx', 'b.spec.js', 'app/XTest.php', 'pkg/a_test.go', 'test_a.py', 'spec/models/a_spec.rb', 'frontend/e2e/a.ts']) assert.ok(isTestPath(p), p);
   for (const p of ['app/Http/Controllers/HolidayController.php', 'src/testing-utils.ts', 'frontend/src/holidays.ts', 'contest/a.js']) assert.ok(!isTestPath(p), p);
 });
+
+// Unit 51n (pilot F116, F119): BKT-59's shape as its ticket allows it: one test file, the helper in it.
+const ONE_FILE = 'diff fact; the build refuses any file outside the Code map and the review checks the diff';
+const bkt59 = ({ type = null, tests = null } = {}) => plan({
+  type,
+  map: [`| \`${F}\` | \`HolidayIndexTest::yearAt\`, \`HolidayIndexTest::setUp\` | change |`],
+  tests: tests ?? [
+    `| no fixed year is left | | | AC-PMT-31.1 | no-test: a source search; the review checks it | |`,
+    `| older tests pass on any date | \`${F}::test_lists_holidays\` | \`HolidayIndexTest::yearAt\` | AC-PMT-31.2 | unit | after: test-only |`,
+  ],
+  declared: `| test-change | \`${F}\` | the older tests' years follow the frozen clock |`,
+});
+
+test('51n T1: BKT-59\'s shape with the helper in the one allowed test file and a no-test row: 0 problems', () => {
+  assert.deepEqual(lint(bkt59()).map((p) => `${p.code}: ${p.reason}`), []);
+  // A diff-fact AC as a no-test row beside the same AC's test is accepted too (as before).
+  const both = bkt59({ tests: [
+    `| only one file | | | AC-PMT-31.1 | no-test: ${ONE_FILE} | |`,
+    `| the window follows the clock | \`${F}::test_window\` | \`HolidayIndexTest::yearAt\` | AC-PMT-31.1 | unit | after: test-only |`,
+    `| older tests pass | \`${F}::test_lists_holidays\` | \`HolidayIndexTest::setUp\` | AC-PMT-31.2 | unit | after: test-only |`,
+  ] });
+  assert.deepEqual(codes(both), []);
+});
+
+test('51n T1: the test-only hints no longer ask for a support file; RED_LOCK_NOTE has its two halves', async () => {
+  const { TEST_ONLY_SHAPE } = await import('../../src/lint/checks.js');
+  const { RED_LOCK_NOTE } = await import('../../src/agent/tdd.js');
+  assert.equal(TEST_ONLY_SHAPE, 'a ticket that changes only tests: every row Kind "after: test-only" on a real level, a test-change row for each existing test file whose lines change, each file once in the Code map; a shared helper may stay in the test file, or go in a support file when the ticket allows another file');
+  const unknown = lint(bkt59().replace('| unit | after: test-only |', '| none | after: test-only |')).find((p) => p.code === 'plan-level');
+  assert.match(unknown.hint, /a shared helper may stay in the test file/);
+  assert.doesNotMatch(unknown.hint, /shared helpers in a support file/);
+  const red = lint(bkt59().replace('| unit | after: test-only |', '| unit | red |')).find((p) => p.code === 'plan-red-lock');
+  assert.match(red.hint, /make every row after: test-only\. This is a ticket that changes only tests: .*a shared helper may stay in the test file/);
+  assert.match(RED_LOCK_NOTE, /^with red rows, helpers and stubs go in a support file, never in a red test file, and new red tests go in a new test file, not one whose older tests change; /);
+  assert.match(RED_LOCK_NOTE, /if the ticket changes only tests, every row is after: test-only, and a helper may stay in the test file$/);
+});
+
+test('51n G3: a bug\'s AC whose only row is no-test is refused; with a red row beside it, accepted; a story\'s, accepted', () => {
+  const MAP = [`| \`app/Holidays/Window.php\` | \`Window::allows\` | change |`];
+  const bug = (tests) => plan({ type: 'bug', map: MAP, tests });
+  const red = `| a year past the window | \`tests/Unit/WindowTest.php::test_beyond\` | \`Window::allows\` | AC-PMT-31.1 | unit | red |`;
+  const only = bug([red, `| only one file | | | AC-PMT-31.2 | no-test: ${ONE_FILE} | |`]);
+  const g3 = lint(only).filter((p) => p.code === 'plan-tdd');
+  assert.equal(g3.length, 1, JSON.stringify(lint(only)));
+  assert.match(g3[0].reason, /a bug's AC needs a test; a no-test row can't be its only row \(AC-PMT-31\.2\)/);
+  assert.deepEqual(codes(bug([red, `| only one file | | | AC-PMT-31.1 | no-test: ${ONE_FILE} | |`, `| two | \`tests/Unit/WindowTest.php::test_two\` | \`Window::allows\` | AC-PMT-31.2 | unit | red |`])), []);
+  // The "at least one red row" rule stays.
+  assert.ok(codes(bug([`| a | \`tests/Unit/WindowTest.php::test_a\` | \`Window::allows\` | AC-PMT-31.1, AC-PMT-31.2 | unit | after: a config read |`])).includes('plan-tdd'));
+  // A story's no-test-only AC is fine.
+  assert.deepEqual(codes(plan({ map: MAP, tests: [red, `| only one file | | | AC-PMT-31.2 | no-test: ${ONE_FILE} | |`] })), []);
+});
+
+test('51n F119: every row no-test on a tests: required ticket is a warning, not a refusal', () => {
+  const all = plan({ map: ['| `docs/x.md` | `x` | change |'], tests: [`| a | | | AC-PMT-31.1, AC-PMT-31.2 | no-test: docs only; the review reads them | |`] });
+  const p = lint(all);
+  assert.deepEqual(p.map((x) => `${x.severity} ${x.code}: ${x.reason}`), ['warning plan-no-test: no AC has a test: check that none is behaviour']);
+  assert.deepEqual(lint(all.replace('tests: required', 'tests: optional')), []);
+});

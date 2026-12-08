@@ -10,7 +10,7 @@ import { requireHooks } from '../../hooks/install.js';
 import { openStore } from '../../store/home.js';
 import { agentNamer } from '../../agent/names.js';
 import { hostWords, projectWords } from '../../ship/words.js';
-import { runNext } from '../next.js';
+import { planLintCount, runNext } from '../next.js';
 import { isInvestigationKey, runInvestigation } from '../../investigate/run.js';
 import { mintLaunchToken } from '../../agent/requests.js';
 
@@ -105,7 +105,7 @@ export default {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
         const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
         io.stdout.write(runSummary(r, ticket, projectWords({ cwd: io.cwd, env: io.env, store })));
-        io.stdout.write(gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull }));
+        io.stdout.write(gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }) }));
         io.stdout.write(runNext({ cwd: io.cwd, env: io.env, ticket, result: r }));
         return exitOf(r);
       } finally {

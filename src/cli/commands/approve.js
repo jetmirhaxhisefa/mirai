@@ -19,7 +19,7 @@ import { checkTicketStatusWrite, writeTicketStatusIn } from '../../store/tickets
 import { contentHash, signObject } from '../../sign/sign.js';
 import { approvalPath, declaredChanges, gateFor, lintPlan, planApproval, planContext, planPath, readPlan, ticketRecord } from '../../agent/plan.js';
 import { approvalHash } from '../../lint/frozen.js';
-import { suggestedPlanNote } from '../../run/gate-block.js';
+import { REJECT_ONLY_HOW, suggestedPlanNote } from '../../run/gate-block.js';
 import { plain } from '../../status/text.js';
 import { atomicWrite } from '../../store/files.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../../trust/snapshot.js';
@@ -197,6 +197,8 @@ export default {
 // the plan, and an approval line in the journal. Rejected: the line, and the ticket goes back to
 // ready-for-dev for a re-plan, which counts as its one (04, 20). The plan is linted again first.
 const PLAN_DECISIONS = { a: 'accepted', r: 'rejected' };
+// Unit 51n (pilot F117): the question for a plan that fails the lint.
+export const ONLY_REJECT = 'this plan can only be rejected; reject it and send it back to the developer agent? [r/N] ';
 
 // What a plan approval shows and checks, before any answer (unit 46: the inbox's batch uses it
 // too): the ticket's state, the plan, its hash, the lint, the gate, the technical note's flags.
@@ -295,7 +297,7 @@ async function approveQa(ticket, io, now) {
 
 async function approvePlan(ticket, io, now) {
   const store = openStore({ cwd: io.cwd, env: io.env });
-  const { keys, current, text, already, hash, unapprovable, note, flags, gate, declared } = planForApproval(store, ticket, io);
+  const { keys, current, text, already, problems, hash, unapprovable, note, flags, gate, declared } = planForApproval(store, ticket, io);
   void keys;
 
   // The plan itself, so what you approve is in front of you (Jet, 2026-11-15): Kai's text, each
@@ -307,12 +309,31 @@ async function approvePlan(ticket, io, now) {
   if (note) io.stdout.write(`technical note: ${plain(note.id)} (${plain(note.path)}), approved${flags.length ? '' : '; the plan follows it'}\n`);
   for (const f of flags) io.stdout.write(`flag (${f.code}): the plan ${plain(f.why)}\n`);
   if (flags.length) io.stdout.write('accept the departure with a reason (signed), or reject the plan to send it back\n');
+  // Unit 51n (pilot F117): a plan that fails the lint can only be rejected, so only the reject is
+  // asked (an already approved one keeps "answer r to take that back").
+  const onlyReject = Boolean(unapprovable) && !already;
+  if (onlyReject && problems.length) {
+    io.stdout.write(`why it can't be approved (${problems.length} lint problem${problems.length === 1 ? '' : 's'}${problems.length > 5 ? ', the first 5' : ''}):\n`);
+    for (const p of problems.slice(0, 5)) io.stdout.write(`  line ${p.line}: ${plain(p.reason)}${p.hint ? ` (${plain(p.hint)})` : ''}\n`);
+  }
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('approved / rejected? [a/r] ')).toLowerCase();
-    const decision = PLAN_DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a or r; nothing was written`, 'run it again');
+    let decision;
+    if (onlyReject) {
+      const answer = (await prompter.ask(ONLY_REJECT)).trim().toLowerCase();
+      if (answer === 'a') throw Object.assign(new MiraiError(`a is refused: ${ticket}'s plan ${unapprovable.replace(/^it /, '')}; answer r to reject it; nothing was written`, EXIT.BLOCKED), { next: `mirai approve ${ticket} --plan`, nextHow: REJECT_ONLY_HOW });
+      if (answer === '' || answer === 'n') {
+        io.stdout.write(`nothing was written; ${ticket}'s plan still waits, and only a reject moves it on\n`);
+        return EXIT.OK;
+      }
+      if (answer !== 'r') throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not r or n; nothing was written`, 'run it again');
+      decision = 'rejected';
+    } else {
+      const answer = (await prompter.ask('approved / rejected? [a/r] ')).toLowerCase();
+      decision = PLAN_DECISIONS[answer];
+      if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a or r; nothing was written`, 'run it again');
+    }
     if (decision === 'accepted' && already) {
       io.stdout.write(`${ticket}'s plan stays approved; nothing was written\n`);
       return EXIT.OK;

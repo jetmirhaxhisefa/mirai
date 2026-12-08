@@ -220,7 +220,7 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
     `To stop on an ADR, return instead of the plan exactly one line: ADR-CONFLICT: <the ADR's id>: <why the ticket can't be planned within it>${via === 'schema' ? ' (as your structured output\'s `plan`)' : ' (as the only fenced ```markdown block)'}.`,
   ];
   if (notes > 0) {
-    lines.push('', `Your reviewer rejected or sent back earlier plans for ${ticket}: review-notes.md in the input folder holds ${notes === 1 ? 'the note' : `all ${notes} notes`}, oldest first. Each still holds unless a later note says otherwise. A note on how to plan (the tests' shape and kinds, which file holds what) is an instruction you follow; only a note that contradicts the approved ticket's criteria or values yields to the ticket, and you say so in Design notes.`);
+    lines.push('', `Your reviewer rejected or sent back earlier plans for ${ticket}: review-notes.md in the input folder holds ${notes === 1 ? 'the note' : `all ${notes} notes`}, oldest first. Each still holds unless a later note says otherwise. A note on how to plan (the tests' shape and kinds, which file holds what) is an instruction you follow, unless it would change a file the approved ticket doesn't allow (its criteria or Boundaries): then the ticket wins; and a note that contradicts the approved ticket's criteria or values yields to the ticket. Say so in Design notes either way.`);
   }
   if (problems) {
     // Unit 30c: grouped by rule, so one fix covers every row a rule names.
