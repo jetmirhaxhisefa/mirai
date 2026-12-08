@@ -80,7 +80,11 @@ export function nextTicket({ files, states, stopped = null, nextFor = () => null
   const picked = runPick(tickets);
   if (picked.length) {
     const t = picked[0];
-    return { ticket: t.value.id, why: `ready${t.blocks ? `, blocks ${t.blocks}` : ''}`, command: `mirai run ${t.value.id}` };
+    // Unit 51j (F98, F113): a lone ticket not on the integration branch yet goes through its docs
+    // merge request first; a run before that only refuses.
+    const own = nextFor(t.value.id);
+    const command = typeof own === 'string' && own.startsWith('mirai docs ') ? own : `mirai run ${t.value.id}`;
+    return { ticket: t.value.id, why: `ready${t.blocks ? `, blocks ${t.blocks}` : ''}${command === own ? ', its file isn\'t on the integration branch yet' : ''}`, command };
   }
   const doneIds = new Set(tickets.filter((t) => FINISHED.has(t.state)).map((t) => String(t.value.id).toLowerCase()));
   const draft = runPick(tickets.map((t) => ({ ...t, state: t.state === 'draft' ? 'ready-for-dev' : t.state === 'ready-for-dev' ? 'other' : t.state })))

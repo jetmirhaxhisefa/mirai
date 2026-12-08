@@ -185,7 +185,8 @@ export function afterCommand({ argv, io }) {
 export function afterRefusal({ argv, io, err }) {
   const named = err.next ?? commandIn(err.hint);
   if (named) return nextLine(named);
-  const ticket = TICKET_COMMANDS.has(argv[0]) ? ticketOf(argv) : null;
+  // Unit 51j: a lone ticket's docs command, refused, ends with the ticket's step too.
+  const ticket = TICKET_COMMANDS.has(argv[0]) ? ticketOf(argv) : argv[0] === 'docs' && KEY.test(argv[2] ?? '') ? argv[2] : null;
   const t = ticket ? ticketNext({ cwd: io.cwd, env: io.env, ticket }) : null;
   if (t) return nextLine(t.command, t.then ?? null);
   return null;

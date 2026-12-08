@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { main } from '../../src/cli/main.js';
-import { ticketNext } from '../../src/cli/next.js';
+import { afterRefusal, ticketNext } from '../../src/cli/next.js';
 import { init } from '../../src/install/init.js';
 import { checkCommand } from '../../src/mcp/tools/commands.js';
 import { hostFor, TOOLS_FILE } from '../../src/ship/host.js';
@@ -223,6 +223,8 @@ test('51j: refusals name the way: no approval, a ticket of an initiative, the in
   assert.equal(p.host.read().prs.length, 0, 'nothing opened');
   assert.match(noTicketHint(p.store, 'SAMPLE-1', 'docs/mirai'), /^mirai docs publish SAMPLE-1, then mirai docs merge SAMPLE-1/);
   assert.match(noTicketHint(p.store, 'SAMPLE-9', 'docs/mirai'), /^merge the approved ticket into the integration branch first/);
+  // A refused docs command for a lone ticket still ends with the ticket's step.
+  assert.match(afterRefusal({ argv: ['docs', 'publish', 'SAMPLE-1'], io: { cwd: p.root, env: p.env }, err: { hint: 'look at the branch on the host, then run it again' } }), /^Next: .*mirai docs publish SAMPLE-1/);
 });
 
 test('51j: the session takes docs publish and docs merge with a lone ticket\'s key, or an initiative, one of them', () => {
