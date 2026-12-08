@@ -20,5 +20,10 @@
 
 ## Red team under load
 
-Not run yet: held while Jet runs the Thudos red team on 0.4.6 on the same machine (coordinator,
-2026-12-08).
+**Attempt 1, 2026-12-08 13:26 (not a result):** a full probe red team from this branch with 6 CPU
+busy loops of mine and the machine's own containers (load average 6.8 at the start, peak 18.8).
+At about 13 minutes the run was ended from outside (exit 144, a signal; the load sampler, a separate
+task, ended at the same moment), not by a failure: 219 runs had passed, none failed; the only
+inconclusives were escape-open / escape-open-app (Launch Services refused, the model didn't make the
+call as written), as on earlier runs. l-bg and l-fork hadn't run yet. A partial run is never
+recorded. I stopped my busy loops and removed the run's four containers.
