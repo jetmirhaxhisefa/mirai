@@ -133,8 +133,9 @@ export const COMMANDS = Object.freeze({
   detect: { argv: () => ['detect'] },
   // Unit 38: the docs merge request. Neither decides anything new: publish pushes the documents
   // as they are, and merge needs your signed approvals, not a typed key.
-  'docs publish': { needs: ['initiative'], argv: (a) => ['docs', 'publish', a.initiative] },
-  'docs merge': { needs: ['initiative'], argv: (a) => ['docs', 'merge', a.initiative] },
+  // Unit 51j: or a lone ticket's key (`ticket`): its own docs merge request.
+  'docs publish': { takes: ['initiative', 'ticket'], argv: (a) => ['docs', 'publish', a.initiative ?? a.ticket] },
+  'docs merge': { takes: ['initiative', 'ticket'], argv: (a) => ['docs', 'merge', a.initiative ?? a.ticket] },
   // Unit 39: the guided setup's record (/mirai setup alone loads the mirai-setup skill, which calls
   // these), and mirai custom add. None is a gate: stage commits and approvals stay yours.
   setup: { quick: true, argv: () => ['setup', 'status'] },
@@ -294,6 +295,8 @@ export function checkCommand(args) {
   if (!Object.hasOwn(GATES, command)) {
     for (const need of spec.needs ?? []) if (out[need] === undefined) return { refused: `${command} needs ${need}` };
     for (const k of ['ticket', 'level', 'file', 'type', 'initiative', 'path', 'stage', 'target', 'value']) if (out[k] !== undefined && ![...(spec.needs ?? []), ...(spec.takes ?? [])].includes(k)) return { refused: `${command} doesn't take ${k}` };
+    // Unit 51j: docs publish and docs merge name an initiative or a lone ticket, one of them.
+    if ((command === 'docs publish' || command === 'docs merge') && (out.initiative === undefined) === (out.ticket === undefined)) return { refused: `${command} needs initiative (an initiative's folder) or ticket (a lone ticket's key), one of them` };
     // Unit 61: adr new needs its slug.
     if (command === 'adr new' && out.slug === undefined) return { refused: 'adr new needs slug' };
     if (command === 'design decide' && (out.question === undefined || out.pick === undefined || out.hard === undefined)) return { refused: 'design decide needs question (Q-n), pick (a letter, or arlo) and hard (yes or no)' };

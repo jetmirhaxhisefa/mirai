@@ -49,6 +49,15 @@ test('51i: a stopped run comes first, then a ticket in flight, then the run\'s p
   assert.deepEqual([ready.ticket, ready.command], ['BKT-55', 'mirai run BKT-55']);
 });
 
+test('51j: a ready lone ticket whose file isn\'t on the integration branch: its docs publish, not a run', () => {
+  const files = ticketFiles(repo());
+  const states = new Map([['BKT-54', 'done'], ['BKT-55', 'ready-for-dev'], ['BKT-59', 'done']]);
+  const lone = nextTicket({ files, states, nextFor: (k) => `mirai docs publish ${k}` });
+  assert.deepEqual([lone.ticket, lone.command, lone.why], ['BKT-55', 'mirai docs publish BKT-55', 'ready, its file isn\'t on the integration branch yet']);
+  // Any other step of a ready ticket stays the run.
+  assert.equal(nextTicket({ files, states, nextFor: () => 'mirai approve BKT-55 --plan' }).command, 'mirai run BKT-55');
+});
+
 test('51i: with nothing ready, a draft whose after-tickets are done needs its own approval (F94)', () => {
   const files = ticketFiles(repo());
   const states = new Map([['BKT-54', 'done'], ['BKT-59', 'done']]);

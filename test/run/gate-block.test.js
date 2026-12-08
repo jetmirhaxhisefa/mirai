@@ -23,8 +23,21 @@ test('51i: a red test in a file the code step also changes is called out (F99)',
 });
 
 test('51i: a plan with no red test says nothing will be seen failing (F104)', () => {
-  const text = plan(['| window | `frontend/src/test/window.test.tsx` | AC-BKT-56.1 | frontend-unit | after |'], ['| frontend/src/test/window.test.tsx | add | tests |']);
+  const text = plan(['| window | `frontend/src/test/window.test.tsx` | AC-BKT-56.1 | frontend-unit | after |'], ['| frontend/src/test/window.test.tsx | add | tests |', '| frontend/src/window.ts | change | the window |']);
   assert.ok(planChecks(text).some((l) => l.startsWith('- No red test')));
+});
+
+test('51k: a test-only plan says so (F110), not "no red test"; the block shows your last note (F111)', () => {
+  const text = plan(['| older tests | `backend/tests/Feature/HolidayIndexTest.php::test_a` | AC-BKT-59.1 | unit | after: test-only |'], ['| backend/tests/Feature/HolidayIndexTest.php | change | years |', '| backend/tests/Support/CurrentYear.php | add | helper |', '| backend/app/Http/HolidayController.php | read | the rule |']);
+  const checks = planChecks(text);
+  assert.ok(checks.some((l) => l.startsWith('- Test-only: it changes no production code')), checks.join('\n'));
+  assert.ok(!checks.some((l) => l.startsWith('- No red test')));
+  const block = planGateBlock({ ticket: 'BKT-59', planPath: '/p/plan.md', planText: text, note: 'NO red rows: all after' });
+  const at = (s) => block.findIndex((l) => l.startsWith(s));
+  assert.ok(at('Your note for this plan: "NO red rows: all after"') > at('Read:') && at('Your note for this plan') < at('Check:'));
+  assert.ok(!planGateBlock({ ticket: 'BKT-59', planPath: '/p/plan.md', planText: text }).some((l) => l.startsWith('Your note')));
+  // gateBlockFor passes the note it's given.
+  assert.match(gateBlockFor({ kind: 'gate-plan' }, 'BKT-59', { store: { dir: '/s', checkout: '/c' }, readText: () => text, note: 'shape it so' }), /Your note for this plan: "shape it so"/);
 });
 
 test('51i: other stops get no block', () => {

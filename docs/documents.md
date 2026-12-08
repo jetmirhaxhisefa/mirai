@@ -410,8 +410,23 @@ question; when three can't settle the request, the session says so before asking
 `docs/mirai/tickets/<KEY>.md`: no epic, an `Interview:` line under its title, and anything still
 open in its Notes (she doesn't pause). MIRAI lints it and Vera checks it against its interview and
 the context files. You approve it on its own (`mirai approve <KEY> --file
-docs/mirai/tickets/<KEY>.md`: the lint and Vera's result first, as for a document). It gets its own
-branch, and its documents travel in its code merge request.
+docs/mirai/tickets/<KEY>.md`: the lint and Vera's result first, as for a document). Your signed
+line binds the interview the ticket links too (unit 51j), so both reach the integration branch as
+you approved them.
+
+**To the integration branch (unit 51j).** A ticket is built from the integration branch, so it gets
+there before its run, through its own docs merge request:
+
+```
+mirai docs publish <KEY>    # the ticket and its interview, on docs/ticket-<key>, one PR
+mirai docs merge <KEY>      # merged once your signed approval matches both; your checkout moves to the integration branch
+mirai run <KEY>
+```
+
+Both work from any branch (publish reads the files as you approved them, from the branch
+`/mirai ticket` wrote them on) and from your session (`/mirai docs publish <KEY>`). No git command,
+no merge by hand on the host. A ticket approved before 0.4.6 doesn't bind its interview yet: the
+merge says so, and `mirai approve <KEY> --file …` again (no state change) closes it.
 
 ## An investigation's run sections
 

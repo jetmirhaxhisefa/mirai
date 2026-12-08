@@ -349,8 +349,11 @@ change that needs no PRD.
    lone ticket in `docs/mirai/tickets/`, with no epic, and MIRAI runs the lint and Vera on it. It
    doesn't pause: anything still open goes in the ticket's Notes.
 5. **Tell the owner** its path and link, and the approval command: they approve it on its own
-   (`mirai approve <KEY> --file docs/mirai/tickets/<KEY>.md`). It gets its own branch, and its
-   documents travel in its code merge request.
+   (`mirai approve <KEY> --file docs/mirai/tickets/<KEY>.md`, in their terminal), which binds the
+   interview too. Then it reaches the integration branch through its own docs merge request:
+   `/mirai docs publish <KEY>` (`mirai_command`, command `docs publish`, `ticket` the key), then
+   `/mirai docs merge <KEY>`, then `/mirai run <KEY>`. No git commands and no merge by hand on the
+   host: never push the ticket's branch yourself (MIRAI's pre-push hook refuses it).
 
 ## Questions from a finding
 

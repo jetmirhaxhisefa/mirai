@@ -112,8 +112,13 @@ unchanged, because the docs root is outside `gate.code_paths`. Any other documen
 branch is refused by `mirai ship`: an initiative's documents reach main through their docs merge
 request.
 
-Today a ticket is built only once its file is on the integration branch (D-54), so a lone
-ticket's file is usually already there.
+A ticket is built only once its file is on the integration branch (D-54), so a lone ticket gets
+there first, through its own docs merge request (unit 51j): `mirai docs publish <KEY>` commits
+exactly the ticket file and the interview its approval binds on `docs/ticket-<key>` (from the host's
+integration branch, adding to the tickets folder), and `mirai docs merge <KEY>` merges it once every
+file matches your signed approval of the ticket (its `files` bind the interview). No epic and no
+brief: the ticket's own approval is the set. Then MIRAI moves your checkout to the integration branch
+(clean work tree only). `docs_published` and `docs_merged` carry the key in `item`.
 
 ## The `local` store
 
