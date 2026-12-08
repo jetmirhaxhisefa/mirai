@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { parseJsonStrict } from '../findings/schema.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
-import { testRows } from '../agent/tdd.js';
+import { noTestRows, testRows } from '../agent/tdd.js';
 import { ticketTypeNamed } from '../tickets/types.js';
 import { verifySigned } from '../sign/sign.js';
 import { resultContext } from '../tests/run.js';
@@ -142,7 +142,7 @@ export function gateCases(results) {
 }
 
 // The trace of one ticket: { result: 'pass' | 'fail' | 'n/a', scope: 'ticket', item, runs_as,
-// links: [{ from, to, state, where }], missing: [{ id, what, where, kind }], qa, why? }.
+// links: [{ from, to, state, where, why? }] (state 'no-test' since unit 51n, with its reason as why), missing: [{ id, what, where, kind }], qa, why? }.
 // `qa` (unit 50): the QA pass that covers this code, { n, commit, passed }, or null.
 // `ticket`: { fm, text, path }; `plan`: the approved plan's text or null; `cases`: gateCases'
 // cases (passing or not); `journeys`: journeys.md's text or null; `problems`: the results' own.
@@ -189,9 +189,20 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
     }
     return { ...base, tests, result: missing.length ? 'fail' : 'pass', links, missing };
   }
+  // Unit 51n (pilot F119, Q-1 A): an AC whose rows in the approved plan are all `no-test: <reason>`
+  // (a review or diff fact you signed at the plan gate, G1, and the reviewer checks) is a no-test
+  // link, not a missing one. One with a test row beside it still needs that test to pass; a no-test
+  // row with no reason (the lint refuses it) counts for nothing.
+  const noTestOf = (ac) => {
+    const rows = planRows.filter((r) => r.acs.includes(ac));
+    const none = noTestRows(rows);
+    return rows.length && none.length === rows.length && none.every((n) => n.reason) ? none[0] : null;
+  };
   for (const ac of acs) {
     const hit = passed.find((c) => ids(c).includes(ac));
+    const noTest = hit ? null : noTestOf(ac);
     if (hit) links.push({ from: ac, to: shown(hit), state: 'pass', where: hit.level });
+    else if (noTest) links.push({ from: ac, to: null, state: 'no-test', where: `plan.md, Test list, line ${noTest.line}`, why: noTest.reason });
     else {
       const failed = cases.find((c) => ids(c).includes(ac));
       miss(ac, failed ? `${ac} has no passing test: ${shown(failed)} ${failed.outcome === 'skip' ? 'was skipped' : 'failed'} in the gate's run` : `${ac} has no passing test named with its ID in the gate's run${ranGate ? '' : ' (no gate run yet)'}`, 'plan.md, Test list', 'test');
@@ -246,7 +257,8 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
 
 // The proof's `trace` field for a pass (Scope 4): signed with the rest of the proof.
 export function proofTrace(t) {
-  return { result: t.result, scope: 'ticket', links: t.links.filter((l) => l.state === 'pass').length, qa: t.qa ?? QA_NONE };
+  const noTest = t.links.filter((l) => l.state === 'no-test').length;
+  return { result: t.result, scope: 'ticket', links: t.links.filter((l) => l.state === 'pass').length, ...(noTest ? { no_test: noTest } : {}), qa: t.qa ?? QA_NONE };
 }
 
 // One must-fix finding per missing link (09a's schema, a review finding's fields), for Kai's fix round.

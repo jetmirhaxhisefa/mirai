@@ -554,3 +554,96 @@ launchTest('45b T4: your personal file\'s step tier reaches a launch: the model 
   assert.match(lines.at(-1).tier_reason, /plan: deep from your personal file/);
   assert.equal(f.git('status', '--porcelain', '--', '.mirai/config.toml').trim(), '');
 });
+
+// Unit 51n (pilot F116): a note can't widen the ticket's files; the ticket wins.
+test('51n F116: the notes rank a note that would change a file the ticket doesn\'t allow below the ticket', () => {
+  const text = renderNotes('BKT-59', [{ at: null, kind: 'plan rejected', text: 'helpers go in a support file' }]);
+  assert.match(text.replace(/\s+/g, ' '), /unless MIRAI's plan check refuses it, or it would change a file the approved ticket doesn't allow \(its criteria or Boundaries\): then the ticket wins, and say so in Design notes/);
+  const agent = readFileSync(join(REGISTRY_DIR, 'agents', 'mirai-developer.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /a shared helper may stay in the test file, or go in a support file \(beside the tests, such as `tests\/Support\/`\) when the ticket allows another file/);
+  assert.match(agent, /\*\*The ticket's limits win\.\*\* When a note, a hint or these rules would make you touch a file the ticket's criteria or Boundaries don't allow, follow the ticket and say so in one line of Design notes/);
+  assert.doesNotMatch(agent, /shared helpers go in a support file/);
+});
+
+// Unit 51n (pilot F117): a plan that fails the lint offers only the reject.
+launchTest('51n F117: a lint-failing plan asks [r/N]; a is refused with "answer r"; Enter writes nothing; r records the reject', async () => {
+  const { ticketNext } = await import('../../src/cli/next.js');
+  const f = await repo();
+  assert.equal((await plan(f, claudeAnswering([{ plan: PLAN }]))).outcome, 'waiting');
+  const io = { cwd: f.root, env: f.env };
+  // A clean plan: the usual question, and the Next line without the clause.
+  assert.equal(ticketNext({ ...io, ticket: 'PMT-31' }).how, undefined);
+  writeFileSync(planPath(f.store, 'PMT-31'), PLAN.replace('| none | | |', '| nothing | | |'));
+  const events = () => readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind === 'plan').length;
+  const before = events();
+  const t = ticketNext({ ...io, ticket: 'PMT-31' });
+  assert.equal(t.command, 'mirai approve PMT-31 --plan');
+  assert.equal(t.how, 'answer r: the plan fails the lint, so it can only be rejected');
+  // a: refused at once, nothing written; the Next line names the reject.
+  const a = await tty(['approve', 'PMT-31', '--plan'], io, ['a']);
+  assert.equal(a.code, EXIT.BLOCKED);
+  assert.match(a.out, /why it can't be approved \(1 lint problem\):\n {2}line \d+: /);
+  assert.match(a.out, /this plan can only be rejected; reject it and send it back to the developer agent\? \[r\/N\] /);
+  assert.doesNotMatch(a.out, /approved \/ rejected\?/);
+  assert.match(a.err, /a is refused: PMT-31's plan fails the lint \(1 problem\(s\), such as line \d+: .*\); answer r to reject it; nothing was written/);
+  assert.match(a.err, /Next: in your terminal: mirai approve PMT-31 --plan \(it needs your key, so never from the session\); answer r: the plan fails the lint, so it can only be rejected/);
+  assert.equal(events(), before);
+  // Enter (and n): nothing written, exit 0.
+  for (const answer of ['', 'n']) {
+    const enter = await tty(['approve', 'PMT-31', '--plan'], io, [answer]);
+    assert.equal(enter.code, EXIT.OK, enter.err);
+    assert.match(enter.out, /nothing was written/);
+    assert.match(enter.out, /Next: .*answer r: the plan fails the lint/);
+  }
+  assert.equal(events(), before);
+  assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'in-progress');
+  // r: the reason prompt, as today, and the reject recorded.
+  const r = await tty(['approve', 'PMT-31', '--plan'], io, ['r', 'fix the declared changes', 'PMT-31']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /recorded: PMT-31's plan rejected/);
+  assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'ready-for-dev');
+  assert.equal(readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind === 'plan').at(-1).reason, 'fix the declared changes');
+});
+
+// Unit 51n (G1): a plan with a no-test row is always yours: its gate is human under every preset,
+// the quick track included. Unit 55's automatic plan approval must keep this test green.
+test('51n G1: gateFor on a plan with a no-test row is human and required under autonomous + quick; without it, auto', () => {
+  const row = '| only one file | | | AC-PMT-31.2 | no-test: diff fact; the review checks the diff | |';
+  const withRow = PLAN.replace('| two renames both redirect |', `${row}\n| two renames both redirect |`);
+  const g = gateFor({ preset: 'autonomous', quick: true, text: withRow });
+  assert.equal(g.gate, 'human');
+  assert.equal(g.required, true);
+  assert.deepEqual(g.why, ['it leaves AC-PMT-31.2 without a test (diff fact; the review checks the diff)']);
+  assert.deepEqual(gateFor({ preset: 'autonomous', quick: true, text: PLAN }), { gate: 'auto', required: false, why: [] });
+  assert.equal(gateFor({ preset: 'autonomous', text: withRow }).gate, 'human');
+});
+
+// Unit 51n (pilot F119): ACs are behaviour (Tess); a diff fact is a no-test row, never a test that
+// proves nothing (Kai); each reason is checked against the diff (Rex); the story template's limits.
+test('51n F119: Tess, Kai and Rex rules and the story template carry the no-test split', () => {
+  const read = (rel) => readFileSync(join(REGISTRY_DIR, rel), 'utf8').replace(/\s+/g, ' ');
+  assert.match(read('agents/mirai-ticket-planner.md'), /\*\*An AC states behaviour\*\* someone can observe in the running system or its tests\. A rule about \*\*which files change\*\* .* is not an AC: it goes in a story's \*\*Boundaries\*\*, one line each, as `Limit: …`/);
+  const kai = read('agents/mirai-developer.md');
+  assert.match(kai, /\*\*An AC that is a review or diff fact\*\* \(which files change, a source search, a manual run\) gets one row whose level is `no-test: <how it is checked>`/);
+  assert.match(kai, /\*\*Never write a test that proves nothing\*\*/);
+  // The rehearsal (2026-12-08): Kai's first plan copied the reason into Test ID and named the
+  // test class as the Symbol; the rule now shows the row and says where a Symbol comes from.
+  assert.match(kai, /its Test ID, Symbol and Kind cells stay empty \(the reason goes in Level only\)/);
+  assert.match(kai, /\*\*A test row's Symbol\*\* is a name copied, in a code span, exactly from a Code map row's Symbols, never the test file's class/);
+  const rex = read('agents/mirai-reviewer.md');
+  assert.match(rex, /Check each reason against the diff: a reason that doesn't hold .* is a `blocking` finding with that AC as its basis/);
+  assert.match(rex, /A reason that holds gets one `nit` finding, category `no-test`/);
+  assert.match(read('templates/story.md'), /each limit on the change itself \(the files it may touch, a search that must find nothing\) as one line `Limit: …`/);
+  assert.match(read('templates/story-checklist.md'), /Is every acceptance criterion behaviour, not a rule about the change itself\?/);
+});
+
+// Unit 51n (rehearsal, 2026-12-08): a no-test row's reason copied into Test ID or Kind is emptied
+// by the normalizer (its meaning is certain), and logged; the lint names where the reason goes.
+test('51n: the normalizer empties a no-test reason copied into Test ID or Kind; the lint says where it goes', () => {
+  const plan = (id, kind) => ['## Code map', '', '| Path | Symbols | Change |', '|---|---|---|', '| `t.php` | `test_a` | add |', '', '## Test list', '', '| Test | Test ID | Symbol | AC | Level | Kind |', '|---|---|---|---|---|---|', `| Only t changes | ${id} | | AC-1 | no-test: diff fact; the review checks the diff | ${kind} |`, '', '## Implementation log', ''].join('\n');
+  const r = normalizePlan(plan('no-test: diff fact; the review checks the diff', 'no-test'));
+  assert.deepEqual(r.changes.map((c) => c.what.split(' "')[0]), ['Test list Test ID', 'Test list Kind']);
+  assert.match(r.text, /\| Only t changes \| {2}\| {2}\| AC-1 \| no-test: diff fact; the review checks the diff \| {2}\|/);
+  assert.equal(normalizePlan(plan('`t.php::test_a`', 'after')).changes.length, 0, 'a real Test ID stays: the lint refuses it');
+  assert.match(readFileSync(new URL('../../src/lint/checks.js', import.meta.url), 'utf8'), /a no-test row leaves Test ID and Kind empty: its reason goes in Level only/);
+});

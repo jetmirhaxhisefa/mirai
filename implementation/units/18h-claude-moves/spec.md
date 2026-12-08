@@ -26,6 +26,8 @@ or sandbox profile rules (S1/S2) are only listed after a person has read what th
    every later launch for that ticket uses that binary: plan, re-plan, build, fix rounds, review.
    The next ticket starts on the newest green one. (Epics, units 33 and 67, are sets of tickets;
    the same rule can apply there later.)
+   **Superseded 2026-12-08 by unit 51n (Jet):** every launch runs the newest tested Claude Code;
+   see 51n §5 (`implementation/units/51n-plan-rules/spec.md`). Decisions 2 and 3 stay.
 2. **MIRAI moves at a ticket's start.** When a ticket with no pin starts and a newer Claude Code is
    installed, MIRAI checks S1/S2 on it; if they're clean, it runs the red team on it first, under a
    consent you give once in your personal config. Green: the ticket pins the new version. Not

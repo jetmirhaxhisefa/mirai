@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { readPin } from '../redteam/pin.js';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
@@ -99,14 +98,43 @@ export function tddEvidence(last) {
   };
 }
 
-// The ticket's pinned Claude Code for its evidence (unit 18h): { version, sha256 }, or null.
+// The Claude Code each step of the ticket ran on, for its evidence (unit 51n, F120: no per-ticket pin):
+// from its agent_run lines in the run logs, [{ version, sha256, steps: [...] }], one entry per binary
+// in the order first used, each step named once; null when no launch is on record. A log that can't
+// be read is passed over.
 export function claudeOf(store, ticket) {
-  try {
-    const pin = readPin(store, ticket);
-    return pin ? { version: pin.version ?? null, sha256: pin.sha256 } : null;
-  } catch {
-    return null;
+  const out = [];
+  for (const id of runIds(store)) {
+    let lines;
+    try {
+      ({ lines } = readRunLog(store, id));
+    } catch {
+      continue;
+    }
+    for (const l of lines) {
+      if (l.event !== 'agent_run' || l.item !== ticket || (l.claude_code === undefined && l.claude_sha256 === undefined)) continue;
+      const version = l.claude_code ?? null;
+      const sha256 = l.claude_sha256 ?? null;
+      let entry = out.find((e) => (sha256 && e.sha256 ? e.sha256 === sha256 : e.version === version));
+      if (!entry) {
+        entry = { version, sha256, steps: [] };
+        out.push(entry);
+      }
+      if (entry.sha256 === null && sha256) entry.sha256 = sha256;
+      const step = typeof l.step === 'string' ? l.step : 'agent';
+      if (!entry.steps.includes(step)) entry.steps.push(step);
+    }
   }
+  return out.length ? out : null;
+}
+
+// The Claude Code line of a ticket's evidence: "2.1.337 (plan), 2.1.339 (build, review, fix)", or one
+// version alone; an older proof's object form ({ version, sha256 }, 18h's pin) reads as its version.
+export function claudeLine(c) {
+  if (!c) return null;
+  if (!Array.isArray(c)) return typeof c === 'object' ? String(c.version ?? 'unknown version') : null;
+  if (c.length === 1) return String(c[0].version ?? 'unknown version');
+  return c.map((e) => `${e.version ?? 'unknown version'} (${e.steps.join(', ')})`).join(', ');
 }
 
 // Unit 51: `qaCutoff` is for the tests only (QA_CUTOFF, src/proofs/records.js, is the one in force).
@@ -267,7 +295,8 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
     // Unit 23: test-first, as MIRAI saw it: the plan's rows by kind, and the red check's evidence
     // (each row's verdict and assertion message, the red commit) when the build had one.
     tdd: tddEvidence(last),
-    // Unit 18h: the Claude Code the ticket ran on (its pin), or null for a ticket from before.
+    // Unit 51n (F120): the Claude Code of each step, [{ version, sha256, steps }] (18h's proofs: one
+    // object, its pin), or null for a ticket from before.
     claude_code: claudeOf(store, ticket),
   };
   // Unit 51 (Scope 7): the qa proof: the QA run (its number, commit and record's hash), the criteria by

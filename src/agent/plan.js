@@ -23,6 +23,7 @@ import { verifyPlanApproval } from '../lint/frozen.js';
 import { branchKeys } from '../sign/keys.js';
 import { branchName, ticketSlug } from './branch.js';
 import { readConfirmedRed } from './unlock.js';
+import { noTestRows, testRows } from './tdd.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { readJournal } from '../store/journal.js';
 import { isQuickTicket } from '../tickets/quick.js';
@@ -187,6 +188,10 @@ export function gateFor({ preset, text, quick = false, flags = [] }) {
   if (rows.some((r) => r.kind === 'test-change')) required.push('it changes existing tests');
   // Unit 62b (Scope 6): a departure from the approved technical note is yours to accept or send back.
   if (flags.length) required.push(`it departs from the technical note (${flags.map((f) => f.d ?? 'no D-n cited').join(', ')})`);
+  // Unit 51n (G1): a no-test row's reason is a claim only a human accepts: such a plan is always yours,
+  // under every preset, the quick track and any automatic plan approval included.
+  const noTest = noTestRows(testRows(text));
+  if (noTest.length) required.push(`it leaves ${noTest.map((n) => n.acs.join(', ') || 'an unnamed AC').join(', ')} without a test (${noTest.map((n) => n.reason || 'no reason given').join('; ').slice(0, 300)})`);
   const byPreset = quick ? 'auto' : PRESETS[preset]?.plan ?? 'human';
   const why = [...(byPreset === 'human' ? [`the ${preset} preset`] : []), ...required];
   return { gate: why.length ? 'human' : 'auto', required: required.length > 0, why };
@@ -220,7 +225,7 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
     `To stop on an ADR, return instead of the plan exactly one line: ADR-CONFLICT: <the ADR's id>: <why the ticket can't be planned within it>${via === 'schema' ? ' (as your structured output\'s `plan`)' : ' (as the only fenced ```markdown block)'}.`,
   ];
   if (notes > 0) {
-    lines.push('', `Your reviewer rejected or sent back earlier plans for ${ticket}: review-notes.md in the input folder holds ${notes === 1 ? 'the note' : `all ${notes} notes`}, oldest first. Each still holds unless a later note says otherwise. A note on how to plan (the tests' shape and kinds, which file holds what) is an instruction you follow; only a note that contradicts the approved ticket's criteria or values yields to the ticket, and you say so in Design notes.`);
+    lines.push('', `Your reviewer rejected or sent back earlier plans for ${ticket}: review-notes.md in the input folder holds ${notes === 1 ? 'the note' : `all ${notes} notes`}, oldest first. Each still holds unless a later note says otherwise. A note on how to plan (the tests' shape and kinds, which file holds what) is an instruction you follow, unless it would change a file the approved ticket doesn't allow (its criteria or Boundaries): then the ticket wins; and a note that contradicts the approved ticket's criteria or values yields to the ticket. Say so in Design notes either way.`);
   }
   if (problems) {
     // Unit 30c: grouped by rule, so one fix covers every row a rule names.
@@ -287,8 +292,9 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
     const status = readTicketStatus(store, ticket)?.status ?? null;
     if (status?.state !== 'ready-for-dev') throw fail(`${ticket} is ${status?.state ?? 'not approved yet'}; a plan starts from ready-for-dev`, 'not-ready', EXIT.BLOCKED, status ? undefined : 'approve the ticket first: mirai approve <ticket> --file <path>');
-    // Unit 18h: a ticket with no pin starts on the newest Claude Code MIRAI can move to (a red team
-    // first, with your consent), and doesn't start once a move has waited too long. A Claude Code
+    // Unit 18h: a ticket's start (unit 51n: ready-for-dev, no launch on record yet) moves to the newest
+    // Claude Code MIRAI can move to (a red team first, with your consent), and a new ticket doesn't
+    // start once a move has waited too long; a re-plan goes on. A Claude Code
     // given for the launch (a test, a probe) is used as it is.
     if (!watch.claude) {
       await moveAtStart({ cwd, env, store, ticket, run: runRedTeam, say: watch.onCheck ?? (() => {}), now });

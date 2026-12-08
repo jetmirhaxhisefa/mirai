@@ -10,6 +10,9 @@ context files before it reaches you; a bug of an epic is checked with its epic.
   passes on the fix prove each one?
 - [vera] Could the reviewer test each acceptance criterion with what the ticket says: a value, a
   screen, a record or a log line they can observe?
+- [vera] Is every acceptance criterion behaviour, not a rule about the change itself? Which files
+  change, a source search or a manual run is never a bug's AC (its plan can't prove it with a
+  test); it goes in Notes as a `Limit: …` line.
 - If nothing is wrong, is the ticket dropped with the evidence, rather than "fixed"?
 - [vera] Is `repo` the one repo the fix belongs to?
 - [vera] Is `e2e: true` set only when the fix changes a critical journey in journeys.md?

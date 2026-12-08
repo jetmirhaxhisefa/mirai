@@ -70,3 +70,12 @@ test('21e review: init --refresh names the baseline step', async () => {
   assert.equal(code, 0, out);
   assert.match(out, /mirai baseline\s+\(on the integration branch, after the commit: a build is judged against it\)/);
 });
+
+// Unit 51n (rehearsal, 2026-12-08): a note's text is shown, not "a check note".
+test('51n: a check note shows its text, made plain', async () => {
+  const { checkLine } = await import('../../src/agent/progress.js');
+  assert.equal(checkLine({ kind: 'check', name: "SAMPLE-72's old Claude Code pin (2.1.337) is removed: tickets now run the newest tested one", state: 'note' }), "MIRAI's checks: SAMPLE-72's old Claude Code pin (2.1.337) is removed: tickets now run the newest tested one");
+  assert.equal(checkLine({ kind: 'check', name: 'a\u001b[2Jb', state: 'note' }), "MIRAI's checks: a\\u001b[2Jb");
+  assert.equal(checkLine({ kind: 'check', name: 'unit', state: 'pass' }), "MIRAI's checks: unit pass");
+});
+

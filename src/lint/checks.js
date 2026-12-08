@@ -115,8 +115,9 @@ export const CHANGES = ['add', 'change', 'remove', 'read'];
 // test_x.py). A plan whose Code map changes only such files changes no production code.
 const TEST_PATH = /(?:^|\/)(?:__tests__|tests?|e2e|spec)\/|\.(?:test|spec)\.[a-z]+$|Test\.php$|_test\.(?:go|py|rb|exs?)$|(?:^|\/)test_[^/]+\.py$/i;
 export const isTestPath = (path) => TEST_PATH.test(String(path ?? '').replace(/^\.\//, ''));
-// The note every test-only hint gives (unit 51k).
-export const TEST_ONLY_SHAPE = 'a ticket that changes only tests: every row Kind "after: test-only" on a real level, a test-change row for each existing test file whose lines change, shared helpers in a support file';
+// The note every test-only hint gives (unit 51k). Unit 51n (pilot F116): the lint never needed a
+// support file for a test-only plan, and a ticket may allow only the one test file.
+export const TEST_ONLY_SHAPE = 'a ticket that changes only tests: every row Kind "after: test-only" on a real level, a test-change row for each existing test file whose lines change, each file once in the Code map; a shared helper may stay in the test file, or go in a support file when the ticket allows another file';
 
 const clip = (x, n = 80) => {
   const t = String(x ?? '').replace(/\s+/g, ' ').trim();
@@ -331,6 +332,9 @@ export const CHECKS = Object.freeze({
     // so the code step couldn't edit it), and tdd's "new code needs a red row" doesn't apply to it.
     const testOnly = Boolean(tests?.rows?.length) && changedPaths.every((x) => isTestPath(x));
     const redFiles = new Map(); // a red row's test file -> its first row
+    // Unit 51n (pilot F119, G3): the ACs with a test row, and each AC's first no-test row.
+    const testedAcs = new Set();
+    const noTestAt = new Map();
     for (const r of tests?.rows ?? []) {
       const where = row(r);
       const rowAcs = r.cells.ac.split(',').map((x) => x.trim()).filter(Boolean);
@@ -338,6 +342,9 @@ export const CHECKS = Object.freeze({
       for (const ac of rowAcs) {
         if (!acs.includes(ac)) add({ code: 'plan-test', ...where, reason: `${ac} is not one of the plan's acs` });
         covered.add(ac);
+        if (/^no-test\b/i.test(r.cells.level)) {
+          if (!noTestAt.has(ac)) noTestAt.set(ac, where);
+        } else testedAcs.add(ac);
       }
       const level = r.cells.level;
       // `after: <reason>` (unit 23): an after row that says why it isn't red.
@@ -350,7 +357,7 @@ export const CHECKS = Object.freeze({
         add({ code: 'plan-level', ...where, reason: 'a test row has no level', hint: 'name the lowest level that really proves the AC, or write no-test: <reason>' });
       } else if (noTest) {
         if (!/^no-test: ?\S/i.test(level)) add({ code: 'plan-level', ...where, reason: 'no-test needs a reason', hint: 'write no-test: <reason>' });
-        if (kind !== '' || r.cells['test id'] !== '') add({ code: 'plan-test', ...where, reason: 'a no-test row has no Test ID and no Kind' });
+        if (kind !== '' || r.cells['test id'] !== '') add({ code: 'plan-test', ...where, reason: 'a no-test row leaves Test ID and Kind empty: its reason goes in Level only' });
         continue;
       } else if (levels.length > 0 && !levels.includes(level)) {
         add({ code: 'plan-level', ...where, reason: `"${level}" is not one of the project's test levels`, hint: `use one of: ${levels.join(', ')}${testOnly ? `; for ${TEST_ONLY_SHAPE}` : ''}` });
@@ -427,6 +434,19 @@ export const CHECKS = Object.freeze({
     acs.forEach((ac, i) => {
       if (acs.indexOf(ac) === i && !covered.has(ac)) add({ code: 'plan-level', ...posOf(positions, `acs[${i}]`), reason: `${ac} has no test row`, hint: 'add a row with its level, or no-test: <reason>' });
     });
+    // Unit 51n (G3): a bug's reproduction is always a test: a bug's AC can't rest on a no-test row
+    // alone (the "at least one red row" rule above stays).
+    if (String(value.ticket_type ?? '').toLowerCase() === 'bug') {
+      for (const [ac, where] of noTestAt) {
+        if (!testedAcs.has(ac)) add({ code: 'plan-tdd', ...where, reason: `a bug's AC needs a test; a no-test row can't be its only row (${ac})`, hint: 'add the test that proves it; a limit on the change belongs in the ticket\'s Boundaries' });
+      }
+    }
+    // Unit 51n (F119): a plan where no row is a test, on a tests: required ticket, is shown, not
+    // refused: a docs-only or config-only ticket may honestly have none.
+    if (tests?.rows?.length && testedAcs.size === 0 && noTestAt.size > 0 && (value.tests ?? 'required') === 'required') {
+      const h = doc.scan.headings.find((x) => x.level === 2 && x.text === 'Test list');
+      add({ severity: 'warning', code: 'plan-no-test', line: h?.line ?? 1, column: 1, reason: 'no AC has a test: check that none is behaviour' });
+    }
 
     // Declared changes: a fixed format; a new dependency makes the ticket high risk.
     const declared = need('Declared changes', ['kind', 'item', 'why']);

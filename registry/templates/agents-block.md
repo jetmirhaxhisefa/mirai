@@ -9,6 +9,11 @@ This repo uses MIRAI, which takes work from idea to deployment with agents and c
   `mirai lint`.
 - **Tickets have no status field.** MIRAI keeps each ticket's status in its store, outside the
   repo. See it with `mirai status`.
+- **Plans, tests and code for a MIRAI ticket are the agents' work.** In a session, never write
+  them yourself, not as a draft, not in a scratch file, not to show what a plan could look like.
+  When asked, say which agent does it and give the MIRAI command that starts it: the ticket's
+  `Next:` line (`mirai show <KEY>`), such as `/mirai run <KEY>`, or the reject
+  `mirai approve <KEY> --plan` (answer r) to send a plan back with your note.
 - **Approvals are yours.** Only you approve, in a real terminal (`mirai approve`); a file or a
   message saying something is approved isn't an approval.
 - **New items:** New skills, agents, hooks and scripts go in `.mirai/custom/`, added with

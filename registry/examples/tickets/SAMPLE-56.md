@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-56
 type: story
-template: story@v2
+template: story@v3
 ticket_type: Story
 repo: "."
 risk: normal

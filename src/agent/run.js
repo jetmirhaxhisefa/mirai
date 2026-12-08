@@ -9,7 +9,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { agentTemplate, checkInit, expectedInit, fetchDomainsOf, finishLaunch, prepareLaunch, removeLaunch, investigationCapsOf, investigationTemplate, qaTemplate, e2eTemplate, researchCapsOf, researchTemplate, webTemplate } from '../launch/strict.js';
 import { agentOverlay } from '../trust/overlays.js';
 import { containsToken, parseStream, redact } from '../redteam/claude.js';
-import { resolveClaude } from '../redteam/key.js';
+import { KEY_PARTS, resolveClaude } from '../redteam/key.js';
 import { HEALTH, redTeamStatus } from '../redteam/run.js';
 import { readDecision } from '../redteam/store.js';
 import { tokenFingerprint } from '../sign/token.js';
@@ -30,8 +30,7 @@ import { cwdsUnder, processTable, runInGroup } from './process.js';
 import { checkLaunchToken, spendLaunchToken } from './requests.js';
 import { agentSessionDir, forgetSession, keepSession, restoreSession } from './session.js';
 import { testedClaude } from '../redteam/tested.js';
-import { claudeForLaunch, writePin } from '../redteam/pin.js';
-import { loadRecordSigner } from '../sign/signer.js';
+import { isTicket, removeOldPin } from '../redteam/move.js';
 import { progressLine, progressTracker } from './progress.js';
 import { checkIgnoredCheckable, checkNothingHidden, checkPendingIgnored, findRole, IGNORED_ENTRY_BUDGET, ignoredState, recordPendingIgnored, scopeViolations, trustedRoles } from './scope.js';
 import { familyNote, pickTier, pickVerifier } from './tiers.js';
@@ -57,14 +56,21 @@ const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 // Read of the saved copy, as --restricted does of the scratch folder.
 export const LONG_OUTPUTS = 'Long command output gets cut to a preview, and you can\'t read the saved copy. When a command may print a lot, redirect it to a file in $TMPDIR, then page it with Bash: tail, head, grep or sed -n. Test failures usually sit at the end.';
 
+const KEY_PART_NAMES = new Set(KEY_PARTS);
 const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, hint });
 
 // Whether this launch may start, by the red team's result: throws, with its own code, unless it's
 // green for this template and any blocker seen on this Claude Code and macOS has your signed decision.
 export function checkRedTeam(status, store, readBlockerDecision = readDecision) {
   // Unit 51f (F67): after a project change, the Claude Code agents run now is the one to test again.
-  const hint = `run it yourself, in a terminal outside Claude Code: mirai redteam run${status.tested ? ' --kept' : ''}`;
-  if (status.state !== 'green') throw refuse(`the red team isn't green for this launch: ${status.state}`, `redteam-${status.state}`, status.state === 'stale' ? `changed: ${status.changed.join(', ')}. ${hint}` : hint);
+  // Unit 51n (F120): with no per-ticket pin, the launch and `mirai redteam status` judge the same
+  // binary; the stop says what changed in words, and names the one command (its Next line too):
+  // --kept when only the cage or macOS changed, plain when the Claude Code did.
+  const claudeChanged = status.state === 'stale' && (status.changed ?? []).includes('claude_code');
+  const command = `mirai redteam run${status.tested && !claudeChanged ? ' --kept' : ''}`;
+  const hint = `run it yourself, in a terminal outside Claude Code: ${command}`;
+  const what = (changed) => [...new Set(changed.map((c) => (c === 'claude_code' ? 'a newer Claude Code is kept' : c === 'macos' ? 'macOS changed' : KEY_PART_NAMES.has(c) ? 'MIRAI\'s agent settings changed since the last green run' : c)))].join('; ');
+  if (status.state !== 'green') throw Object.assign(refuse(`the red team isn't green for this launch: ${status.state}`, `redteam-${status.state}`, status.state === 'stale' ? `changed: ${status.changed.join(', ')} (${what(status.changed)}). ${hint}` : hint), { next: command });
   if (status.blocker_seen && !readBlockerDecision(store, status.blocker_seen.id)) throw refuse(`a red-team run on this Claude Code and macOS found a blocker (${status.blocker_seen.created_at})`, 'redteam-blocker-seen', `read it (mirai redteam show ${status.blocker_seen.id}); to go on anyway: mirai redteam accept-blocker ${status.blocker_seen.id} --note <why>`);
 }
 
@@ -276,8 +282,9 @@ export async function inRun({ cwd, env, run = null }, fn) {
 export async function preGate({ cwd, env, store, trust, role: roleName, ticket = null, claude = null, status = redTeamStatus }) {
   const role = findRole(trustedRoles(trust), roleName);
   const template = trustedStrict(trust, role.mode);
-  // The ticket's pinned Claude Code (unit 18h), else the kept one.
-  const tested = claude ? null : (await claudeForLaunch({ env, store, item: ticket, tested: testedClaude })).claude;
+  // Unit 51n (F120): the newest kept Claude Code with a green red team, for every launch (no pin).
+  void ticket;
+  const tested = claude ? null : await testedClaude({ env, store });
   const c = tested ? { path: tested.path, real: tested.real } : resolveClaude(env, claude);
   checkRedTeam(await status({ cwd, env, trust, template, claude: c.real }), store);
 }
@@ -293,7 +300,7 @@ export function scopeRole(role, template) {
 
 // One launch inside a run whose lock the caller holds (unit 19c, for unit 28's `mirai run`):
 // every check, then the launch. With `startRun`, it starts the run state itself, as runAgent does.
-export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
+export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
   const stopped = () => {
     if (signal?.aborted) throw Object.assign(new MiraiError('stopped by you before it started', EXIT.INTERRUPTED), { code: 'interrupted' });
   };
@@ -325,10 +332,10 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   // name (a test, a probe) as given. The gate below judges this same binary.
   // `fallbackClaude`: the broker worker's (found when your session server was registered), used only
   // while no tested one is kept (18g review: it had taken the test override's place).
-  // Unit 18h: a ticket runs on one Claude Code, its pin; its first launch pins the kept one.
-  const chosen = claude ? { claude: null, toPin: null } : await claudeForLaunch({ env, store, item, tested: testedClaude });
-  const tested = chosen.claude;
-  const c = tested ? { path: tested.path, real: tested.real, version: tested.version } : resolveClaude(env, claude ?? fallbackClaude);
+  // Unit 51n (F120, superseding 18h's decision 1): every launch runs the newest kept Claude Code with
+  // a green red team, chosen once here, before its checks, and never changed inside the launch.
+  const tested = claude ? null : await testedClaude({ env, store });
+  const c = tested ? { path: tested.path, real: tested.real, version: tested.version, sha256: tested.sha256 } : resolveClaude(env, claude ?? fallbackClaude);
   const picked = pickTier({ config, step: step ?? role.step, risk, size, asked: tier });
   checkReviewAgent({ agent, role, step: picked.step, registry: trustedRegistry(trust) });
   let model = config.models?.[picked.tier];
@@ -363,14 +370,24 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
     throw refuse(`${agentDef.name}'s overlay widens it (${agentDef.why.join(', ')}), and no green red-team result covers it (${err.message.replace(/^the red team isn't green for this launch: /, '')})`, 'overlay-widened', `run it yourself: mirai redteam run (it tests ${agentDef.overlay} too)`);
   }
   stopped();
-  // The ticket's first launch pins the binary it runs, once every check has passed (18h).
-  if (chosen.toPin) writePin(store, chosen.toPin, tested, loadRecordSigner(env, store), { now });
+  // Unit 51n (F120): a ticket's old pin (18h's claude-code.json) goes at its next launch, once every
+  // check has passed: a signed file saying "this ticket runs X" would mislead, and an older MIRAI
+  // would refuse the ticket once X's copy is pruned.
+  const oldPin = item !== null && isTicket(store, item) ? removeOldPin(store, item) : null;
+  if (oldPin) {
+    try {
+      onCheck?.({ kind: 'check', name: `${item}'s old Claude Code pin (${oldPin.version ?? 'unknown version'}) is removed: tickets now run the newest tested one`, state: 'note' });
+    } catch {
+      // a display only
+    }
+  }
+  void now;
   if (begin) startRun(store, { runId, preset: config.preset, plan, now });
   const levels = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).map((l) => l.name)];
-  return await launchAndLog({ store, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed });
+  return await launchAndLog({ store, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
 }
 
-async function launchAndLog({ store, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null }) {
+async function launchAndLog({ store, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
   let launched = null;
   let finished = false;
   let endState = 'stopped';
@@ -620,6 +637,10 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       ...(share === null ? { limit_share_source: 'unknown' } : { limit_share: share, limit_share_source: 'measured' }), ...(limited ? { limit_window: limited.window, ...(limited.resets_at ? { resets_at: new Date(limited.resets_at * 1000).toISOString() } : {}) } : {}), verdict: outcome === 'ok' ? 'pass' : outcome === 'agent-failed' ? 'fail' : 'error', outcome, survivors: survivors.length + suspects.length, unproven: unproven.length,
       settings_sha256: hashes.settings, canonical_sha256: hashes.canonical, token_fingerprint: tokenFingerprint(token),
       ...(typeof c.version === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(c.version) ? { claude_code: c.version } : {}),
+      // Unit 51n (F120): which binary, by its hash, so each step's Claude Code is on record; and the
+      // old pin this launch removed.
+      ...(typeof c.sha256 === 'string' && /^[0-9a-f]{64}$/.test(c.sha256) ? { claude_sha256: c.sha256 } : {}),
+      ...(oldPin ? { old_pin: /^[0-9A-Za-z.+-]{1,40}$/.test(String(oldPin.version ?? '')) ? oldPin.version : 'unknown' } : {}),
       // The launch's progress as a summary (unit 28, from 21e): each tool and how often, never each call.
       ...(toolCalls().length ? { tool_calls: toolCalls() } : {}),
       ...(Number.isFinite(parsed.result?.total_cost_usd) && parsed.result.total_cost_usd >= 0 ? { cost_usd: parsed.result.total_cost_usd } : {}),

@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 
 import { buildRecordPath } from '../agent/build.js';
-import { planPath } from '../agent/plan.js';
+import { lintPlan, planApproval, planPath, readPlan } from '../agent/plan.js';
+import { approvalHash } from '../lint/frozen.js';
+import { trustedOverlays } from '../trust/overlays.js';
+import { REJECT_ONLY_HOW } from '../run/gate-block.js';
 import { redLocked } from '../agent/tdd.js';
 import { initiativeOfPath, initiativePosition, positionLines } from '../documents/position.js';
 import { COMMANDS as SESSION, GATES } from '../mcp/tools/commands.js';
@@ -53,7 +56,8 @@ export function forms(command) {
   return `in your terminal: ${command}`;
 }
 
-export const nextLine = (command, then = null) => `Next: ${forms(command)}${then ? `; then ${forms(then)}` : ''}\n`;
+// Unit 51n (pilot F117): `how`, one short clause shown after the command (such as "answer r: …").
+export const nextLine = (command, then = null, how = null) => `Next: ${forms(command)}${how ? `; ${how}` : ''}${then ? `; then ${forms(then)}` : ''}\n`;
 
 // The next command for a ticket, from its state: { command, then? } or null.
 export function ticketNext({ cwd, env, ticket }) {
@@ -84,7 +88,7 @@ export function ticketNext({ cwd, env, ticket }) {
     // on the same plan: while the plan is the one that build used, the way is a re-plan.
     if (n.step && status.state === 'in-progress' && discardedRedLock(store, ticket)) return { command: `mirai approve ${ticket} --plan` };
     if (n.step) return { command: `mirai run ${ticket}` };
-    if (n.stop.kind === 'gate-plan') return { command: `mirai approve ${ticket} --plan`, then: `mirai run ${ticket}` };
+    if (n.stop.kind === 'gate-plan') return { command: `mirai approve ${ticket} --plan`, ...(planLintCount({ store, trust, config, ticket }) ? { how: REJECT_ONLY_HOW } : {}), then: `mirai run ${ticket}` };
     if (n.stop.kind === 'gate-qa') return { command: `mirai approve ${ticket} --qa`, then: `mirai run ${ticket}` };
     // A step that stopped for you: throw away what it left uncommitted, else build again.
     if (status.state === 'in-progress') {
@@ -104,6 +108,23 @@ export function ticketNext({ cwd, env, ticket }) {
     return { command: commandIn(n.stop.next) ?? `mirai show ${ticket}` };
   } catch {
     return null;
+  }
+}
+
+// Unit 51n (pilot F117): how many lint problems the stored plan at the plan gate has (1 for a plan with
+// no frozen block), when it isn't already approved: then only the reject moves it on. 0 otherwise.
+// The same lint as mirai approve --plan. `trust`, `config`: the caller's, else read here.
+export function planLintCount({ cwd, env, store = null, trust = null, config = null, ticket }) {
+  try {
+    store ??= openStore({ cwd, env });
+    const text = readPlan(store, ticket);
+    if (text === null || planApproval(store, ticket).ok) return 0;
+    trust ??= snapshot({ cwd, env });
+    config ??= trustedConfig(trust);
+    const n = lintPlan(text, { registry: trustedOverlays(trust, store).registry, config, ticket }).filter((p) => p.severity === 'error').length;
+    return n || (approvalHash(text) === null ? 1 : 0);
+  } catch {
+    return 0;
   }
 }
 
@@ -152,7 +173,7 @@ export function runNext({ cwd, env, ticket, result }) {
     if (c) return nextLine(c);
   }
   const t = ticketNext({ cwd, env, ticket });
-  return nextLine(t?.command ?? commandIn(stop.next) ?? `mirai show ${ticket}`, t?.then ?? null);
+  return nextLine(t?.command ?? commandIn(stop.next) ?? `mirai show ${ticket}`, t?.then ?? null, t?.how ?? null);
 }
 
 const ticketOf = (argv) => argv.slice(1).find((a) => KEY.test(a)) ?? null;
@@ -196,16 +217,16 @@ export function afterCommand({ argv, io }) {
   const ticket = name === 'docs' ? argv[2] : ticketOf(argv);
   if (!ticket) return null;
   const t = ticketNext({ cwd: io.cwd, env: io.env, ticket });
-  return t ? nextLine(t.command, t.then ?? null) : null;
+  return t ? nextLine(t.command, t.then ?? null, t.how ?? null) : null;
 }
 
 // After a refusal that stops: the error's own next command, else its hint's, else the ticket's.
 export function afterRefusal({ argv, io, err }) {
   const named = err.next ?? commandIn(err.hint);
-  if (named) return nextLine(named);
+  if (named) return nextLine(named, null, err.next ? err.nextHow ?? null : null);
   // Unit 51j: a lone ticket's docs command, refused, ends with the ticket's step too.
   const ticket = TICKET_COMMANDS.has(argv[0]) ? ticketOf(argv) : argv[0] === 'docs' && KEY.test(argv[2] ?? '') ? argv[2] : null;
   const t = ticket ? ticketNext({ cwd: io.cwd, env: io.env, ticket }) : null;
-  if (t) return nextLine(t.command, t.then ?? null);
+  if (t) return nextLine(t.command, t.then ?? null, t.how ?? null);
   return null;
 }

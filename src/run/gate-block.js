@@ -4,7 +4,8 @@ import { pathToFileURL } from 'node:url';
 
 import { codeMap } from '../review/packet.js';
 import { plain } from '../status/text.js';
-import { RED_LOCK_NOTE, redLocked, rowCounts, testRows } from '../agent/tdd.js';
+import { RED_LOCK_NOTE, noTestRows, redLocked, rowCounts, testRows } from '../agent/tdd.js';
+import { readFrontmatter } from '../lint/frontmatter.js';
 import { reviewNotes } from '../agent/review-notes.js';
 import { isTestPath } from '../lint/checks.js';
 import { branchKeys } from '../sign/keys.js';
@@ -16,11 +17,23 @@ import { readJournal } from '../store/journal.js';
 // what to check (from the plan itself), the rule, each command on its own line with the line you
 // should see, and what comes next. No model: every line comes from the files.
 
+// Unit 51n (pilot F117): the clause the Next line adds at a plan that fails the lint.
+export const REJECT_ONLY_HOW = 'answer r: the plan fails the lint, so it can only be rejected';
+
 const link = (path) => {
   try {
     return pathToFileURL(path).href;
   } catch {
     return path;
+  }
+};
+
+// The plan's `tests` field is `required` (the default when it can't be read).
+const testsRequired = (planText) => {
+  try {
+    return (readFrontmatter(planText ?? '')?.value?.tests ?? 'required') === 'required';
+  } catch {
+    return true;
   }
 };
 
@@ -31,9 +44,13 @@ export function planChecks(planText) {
   const c = rowCounts(rows);
   const acs = [...new Set(rows.flatMap((r) => r.acs))];
   const out = [];
-  out.push(`- Tests: ${rows.length} row(s): ${c.red} red (written first, must fail before the code), ${c.characterization} characterization, ${c.after} after${c.e2e ? `, ${c.e2e} e2e (Ivy's)` : ''}. Each acceptance criterion should have one: ${acs.length ? acs.join(', ') : 'none named'}.`);
+  out.push(`- Tests: ${rows.length} row(s): ${c.red} red (written first, must fail before the code), ${c.characterization} characterization, ${c.after} after${c.e2e ? `, ${c.e2e} e2e (Ivy's)` : ''}${c.no_test ? `, ${c.no_test} no-test` : ''}. Each acceptance criterion should have one: ${acs.length ? acs.join(', ') : 'none named'}.`);
+  // Unit 51n (pilot F119): each no-test row, so you sign its reason knowingly (G1: such a plan is yours).
+  const none = noTestRows(rows);
+  for (const n of none) out.push(`- No test for ${n.acs.join(', ') || 'an unnamed AC'}: ${n.reason || 'no reason given'}. Approve only if it is a fact the review or the build checks (the diff, a search), not behaviour.`);
+  if (rows.length && none.length === rows.length && testsRequired(planText)) out.push('- Watch: no AC has a test: check that none is behaviour.');
   const testOnly = rows.length > 0 && map.filter((m) => m.change !== 'read').every((m) => isTestPath(m.path));
-  if (rows.length && !testOnly && c.red === 0 && c.characterization === 0) out.push('- No red test: nothing will be seen failing before the code. If the behaviour already exists, the ticket only adds tests that lock it in (pilot F104); say so, or ask for a red test.');
+  if (rows.length > none.length && !testOnly && c.red === 0 && c.characterization === 0) out.push('- No red test: nothing will be seen failing before the code. If the behaviour already exists, the ticket only adds tests that lock it in (pilot F104); say so, or ask for a red test.');
   const files = map.filter((m) => m.change !== 'read');
   // Unit 51k (pilot F110): a plan that changes no production code.
   if (testOnly) out.push('- Test-only: it changes no production code, so nothing can be red; the proof is the tests passing, the ticket\'s verify and the review. Check that each changed older test still tests what it did.');
@@ -48,7 +65,9 @@ export function planChecks(planText) {
 
 // The block for a plan waiting at its gate. `then`: the command that goes on after it.
 // `note`: your last note on this ticket's plans (a rejection's or an unpark's reason), or null.
-export function planGateBlock({ ticket, planPath, planText, checkout = null, note = null }) {
+// Unit 51n (pilot F117): `lintProblems`, how many lint problems the plan has (0: none): such a plan
+// can only be rejected, so step 2 says so.
+export function planGateBlock({ ticket, planPath, planText, checkout = null, note = null, lintProblems = 0 }) {
   return [
     `What this is: ${ticket}'s plan, written by the developer agent, waits for your approval. Nothing is built until you approve it.`,
     '',
@@ -64,7 +83,7 @@ export function planGateBlock({ ticket, planPath, planText, checkout = null, not
     'In your terminal (it needs your key):',
     `  1.  cd ${checkout ?? '<this project>'}`,
     `  2.  mirai approve ${ticket} --plan`,
-    '      answer a to approve, or r to reject and give your line',
+    lintProblems ? `      answer r (this plan fails the lint: ${lintProblems} problem(s); a is refused) and give your line` : '      answer a to approve, or r to reject and give your line',
     `      you should see: approved: ${ticket}'s plan (signed …)   or   recorded: ${ticket}'s plan rejected …`,
     '',
     `Then, in your session: /mirai run ${ticket}   (or in your terminal: mirai run ${ticket})`,
@@ -101,10 +120,10 @@ export function lastPlanNote(store, ticket) {
   }
 }
 
-export function gateBlockFor(stop, ticket, { store, readText, note = undefined }) {
+export function gateBlockFor(stop, ticket, { store, readText, note = undefined, lintProblems = () => 0 }) {
   if (stop?.kind === 'gate-plan') {
     const path = `${store.dir}/tickets/${ticket}/plan.md`;
-    return `\n${planGateBlock({ ticket, planPath: path, planText: readText(path), checkout: store.checkout, note: note === undefined ? lastPlanNote(store, ticket) : note }).join('\n')}\n`;
+    return `\n${planGateBlock({ ticket, planPath: path, planText: readText(path), checkout: store.checkout, note: note === undefined ? lastPlanNote(store, ticket) : note, lintProblems: lintProblems() }).join('\n')}\n`;
   }
   if (stop?.kind === 'gate-qa') return `\n${qaGateBlock({ ticket, checkout: store.checkout }).join('\n')}\n`;
   return '';
@@ -120,6 +139,6 @@ export function suggestedPlanNote(store, ticket, planText) {
     last = null;
   }
   if (last && ['needs-you', 'discarded'].includes(last.outcome) && redLocked(last.floor)) return RED_LOCK_NOTE;
-  if (planChecks(planText ?? '').some((l) => l.startsWith('- Watch:'))) return RED_LOCK_NOTE;
+  if (planChecks(planText ?? '').some((l) => l.startsWith('- Watch: red tests go into'))) return RED_LOCK_NOTE;
   return null;
 }

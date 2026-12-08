@@ -374,3 +374,13 @@ test('T9: mirai render renders the block again from the installed copy and your 
   assert.equal(await main(['render'], io, COMMANDS), EXIT.OK);
   assert.match(out, /^AGENTS\.md: rendered again\nCLAUDE\.md: unchanged\n(?:.*: unchanged\n)+Review and commit the change, with \.mirai\/mirai\.lock\.\n$/);
 });
+
+// Unit 51n (pilot F118): every session in a MIRAI repo reads that plans, tests and code are the agents'.
+test('51n F118: the rendered block has the session rule and stays under the cap', async () => {
+  const { BLOCK_MAX_BYTES } = await import('../../src/install/agents-block.js');
+  const { root, env } = repo();
+  init({ cwd: root, env, branch: 'main' });
+  const block = blockOf(readFileSync(join(root, 'AGENTS.md'), 'utf8'));
+  assert.match(block.replace(/\s+/g, ' '), /\*\*Plans, tests and code for a MIRAI ticket are the agents' work\.\*\* In a session, never write them yourself, not as a draft, not in a scratch file, not to show what a plan could look like\. When asked, say which agent does it and give the MIRAI command that starts it: the ticket's `Next:` line \(`mirai show <KEY>`\), such as `\/mirai run <KEY>`, or the reject `mirai approve <KEY> --plan` \(answer r\) to send a plan back with your note\./);
+  assert.ok(Buffer.byteLength(block) < BLOCK_MAX_BYTES, `${Buffer.byteLength(block)} bytes`);
+});

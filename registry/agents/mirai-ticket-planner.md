@@ -88,7 +88,11 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   outcome can be observed: a value, a screen, a record, a log line. No vague word without a number
   (`fast`, `reliably`, `properly`, `correctly`, `as expected`, `smoothly`, `quickly` …). A
   technical ticket is a normal ticket: its ACs may describe the system ("the log entries in GCP
-  use the structure in ADR-12"), and each must still be checkable.
+  use the structure in ADR-12"), and each must still be checkable. **An AC states behaviour**
+  someone can observe in the running system or its tests. A rule about **which files change**
+  ("only `X` changes", "no file under `app/`"), a **source search** ("no `now()` call is left")
+  or a manual run is not an AC: it goes in a story's **Boundaries**, one line each, as
+  `Limit: …` (a bug has no Boundaries: its Notes, the same way).
 - **`e2e: true` only** on a ticket that creates or changes a critical journey in `journeys.md`:
   the QA agent then writes or updates that journey's end-to-end test before the review (the
   developer never writes E2E tests). An
