@@ -171,7 +171,7 @@ function loneInterviewFolder({ store, conn, initiative, files }) {
   }
   if (fm?.for !== 'ticket') return;
   const key = readJournal(store).events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'ticket' && e.decision !== 'rejected' && (e.files ?? []).some((f) => f.path === md[0].path)).at(-1)?.item ?? null;
-  throw fail(`${conn.docsRoot}/${initiative}/ holds a ticket's interview (for: ticket), not an initiative's documents: its ticket's own docs merge request carries it`, 'lone-ticket-interview', key ? `mirai docs publish ${key}` : `approve its ticket first (mirai approve <KEY> --file ${conn.docsRoot}/tickets/<KEY>.md), then mirai docs publish <KEY>`, EXIT.USAGE);
+  throw fail(`${conn.docsRoot}/${initiative}/ holds a ticket's interview (for: ticket), not an initiative's documents: its ticket's own docs ${hostWords(null).long} carries it`, 'lone-ticket-interview', key ? `mirai docs publish ${key}` : `approve its ticket first (mirai approve <KEY> --file ${conn.docsRoot}/tickets/<KEY>.md), then mirai docs publish <KEY>`, EXIT.USAGE);
 }
 
 // `mirai docs publish <initiative>`. Returns { outcome: 'opened' | 'updated' | 'unchanged' |
@@ -339,7 +339,7 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   // Your signed approvals against the files at the head, and the lint.
   const files = set ? pathsAt(store, live.head, publishedPaths) : filesAt(store, live.head, folder);
   const adrDocs = set ? [] : adrAt.paths.filter((p) => p !== adrAt.index).map((p) => ({ rel: p, bytes: adrAt.reader.read(p) })).filter((d) => d.bytes);
-  const gaps = set ? loneGaps({ set, docs: files }) : approvalGaps({ store, docs: [...files, ...adrDocs], events, words: w });
+  const gaps = set ? loneGaps({ set, docs: files, words: w }) : approvalGaps({ store, docs: [...files, ...adrDocs], events, words: w });
   // The index at the head is the index of the ADRs there.
   if (adrDocs.length) {
     const index = adrAt.reader.read(adrAt.index);

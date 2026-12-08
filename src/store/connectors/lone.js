@@ -4,6 +4,7 @@ import { join, posix } from 'node:path';
 import { MiraiError } from '../../cli/errors.js';
 import { EXIT } from '../../cli/exit-codes.js';
 import { contentHash } from '../../sign/sign.js';
+import { hostWords } from '../../ship/words.js';
 import { branchRefs, catBlobs, fetchBranch, isAncestor, commitOf, lsTree, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../git.js';
 
 // Unit 51j (pilot F98, F113): a lone ticket (no initiative, written by /mirai ticket) reaches the
@@ -94,7 +95,7 @@ export function approvedFiles({ store, base, set }) {
 }
 
 // The gaps between the set at the merge request's head and your signed approval: [{ path, gap, hint }].
-export function loneGaps({ set, docs }) {
+export function loneGaps({ set, docs, words = hostWords(null) }) {
   const gaps = [];
   for (const d of docs) {
     const h = contentHash(d.bytes);
@@ -105,10 +106,10 @@ export function loneGaps({ set, docs }) {
     } else if (!set.bound && d.rel === linkedInterview(set.ticket, docs.find((x) => x.rel === set.ticket)?.bytes.toString('utf8') ?? '')) {
       gaps.push({ path: d.rel, gap: `the interview isn't bound by ${set.key}'s approval (approved before MIRAI bound a lone ticket's interview)`, hint: `approve the ticket again, which binds it: mirai approve ${set.key} --file ${set.ticket}; then mirai docs publish ${set.key}` });
     } else {
-      gaps.push({ path: d.rel, gap: `isn't part of ${set.key}'s approval: a lone ticket's docs merge request carries its ticket and its interview only`, hint: `mirai docs publish ${set.key} publishes exactly those` });
+      gaps.push({ path: d.rel, gap: `isn't part of ${set.key}'s approval: a lone ticket's docs ${words.long} carries its ticket and its interview only`, hint: `mirai docs publish ${set.key} publishes exactly those` });
     }
   }
-  if (!docs.some((d) => d.rel === set.ticket)) gaps.push({ path: set.ticket, gap: 'the ticket isn\'t in the merge request', hint: `mirai docs publish ${set.key}` });
+  if (!docs.some((d) => d.rel === set.ticket)) gaps.push({ path: set.ticket, gap: `the ticket isn't in the docs ${words.long}`, hint: `mirai docs publish ${set.key}` });
   return gaps;
 }
 
