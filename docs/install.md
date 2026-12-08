@@ -7,7 +7,7 @@ Unit 12c. MIRAI installs with npm from a GitHub tag, with one command. You need:
   (`git config --global user.name …` and `user.email …`), since MIRAI's commits carry them.
 
 ```bash
-npm install -g github:jetmirhaxhisefa/mirai#v0.4.5
+npm install -g github:jetmirhaxhisefa/mirai#v0.4.6
 ```
 
 Open a new terminal, then:
