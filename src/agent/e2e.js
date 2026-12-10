@@ -530,8 +530,8 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       let changed = [];
       for (let attempt = 1; attempt <= E2E_TRIES; attempt++) {
         if (attempt > 1) {
-          const u = usageCheck({ env, unattended });
-          if (!u.go) throw usageStop(u);
+          const u = usageCheck({ env, unattended, store, ticket });
+          if (!u.go) throw usageStop(u, ticket);
         }
         const guard = beforeLaunch(store, ticket, { round: false, risk: fm.risk === 'high' ? 'high' : 'normal' });
         if (!guard.go) return { ...result, outcome: 'parked', park_reason: guard.park.reason, why: guard.park.why ?? guard.park.reason };

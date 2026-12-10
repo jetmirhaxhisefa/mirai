@@ -301,8 +301,8 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
       checkGap(store, ticket, { now });
     }
     // The usage check before a ticket (unit 20), then the trust root and the inputs.
-    const usage = usageCheck({ env, unattended });
-    if (!usage.go) throw usageStop(usage);
+    const usage = usageCheck({ env, unattended, store, ticket });
+    if (!usage.go) throw usageStop(usage, ticket);
     const trust = snapshot({ cwd, env });
     const config = trustedConfig(trust);
     // Unit 37: with the project's approved overlays (the plan's template as the project renders it).

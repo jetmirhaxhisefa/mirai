@@ -465,8 +465,8 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       let launchId = null;
       for (let attempt = 1; attempt <= QA_VERDICT_TRIES; attempt++) {
         if (attempt > 1) {
-          const u = usageCheck({ env, unattended });
-          if (!u.go) throw usageStop(u);
+          const u = usageCheck({ env, unattended, store, ticket });
+          if (!u.go) throw usageStop(u, ticket);
         }
         // A QA launch isn't a round (unit 20): the fix round after a FAIL is.
         const guard = beforeLaunch(store, ticket, { round: false, risk: fm.risk === 'high' ? 'high' : 'normal' });

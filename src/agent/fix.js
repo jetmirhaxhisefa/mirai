@@ -246,8 +246,8 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         if (watch.signal?.aborted) return { ...result, outcome: 'killed', why: 'stopped by you' };
         // The caps again before each round after the first: a night's usage moves (21c review).
         if (i > 0) {
-          const u = usageCheck({ env, unattended });
-          if (!u.go) throw usageStop(u);
+          const u = usageCheck({ env, unattended, store, ticket });
+          if (!u.go) throw usageStop(u, ticket);
         }
         // The loop guard first: a fix launch is a round (unit 20). Rounds used up park the ticket.
         const guard = beforeLaunch(store, ticket, { round: true, risk, caps });

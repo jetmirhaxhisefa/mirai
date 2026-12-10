@@ -59,7 +59,9 @@ export const COMMANDS = Object.freeze({
   // which stops before the proofs from here (they're signed with your key, in your terminal); its
   // resume; a ticket's page; and ship, which signs nothing.
   run: { needs: ['ticket'], tty: true, run: true, argv: (a) => ['run', a.ticket] },
-  resume: { flags: ['abandon'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : [])] },
+  // Unit 51o (F127): `over_reserve`, only after a reserve stop and the person's yes in this session
+  // (the /mirai command file asks); the CLI refuses it from anywhere else.
+  resume: { flags: ['abandon', 'over_reserve'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : []), ...(a.over_reserve ? ['--over-reserve'] : [])] },
   show: { quick: true, needs: ['ticket'], flags: ['full', 'json', 'docs'], argv: (a) => ['show', a.ticket, ...(a.full ? ['--full'] : []), ...(a.json ? ['--json'] : []), ...(a.docs ? ['--docs'] : [])] },
   // Unit 37: a type's template as the project's approved overlays render it (read-only). The
   // overlay list is `show` with ticket "overlays", as `show context` is.
@@ -220,7 +222,7 @@ export function checkCommand(args) {
   const out = { command };
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -286,7 +288,7 @@ export function checkCommand(args) {
     if (typeof args.initiative !== 'string' || !INITIATIVE.test(args.initiative) || args.initiative === 'tickets') return { refused: 'initiative must be an initiative\'s folder name under the docs root, such as due-dates' };
     out.initiative = args.initiative;
   }
-  for (const flag of ['recheck', 'kept', 'abandon', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check']) {
+  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
     if (!(spec.flags ?? []).includes(flag)) return { refused: `${command} doesn't take ${flag}` };
@@ -322,6 +324,7 @@ export const miraiCommand = Object.freeze({
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
       kept: { type: 'boolean', description: 'with redteam run: the command to type tests the Claude Code agents run now' },
       abandon: { type: 'boolean', description: 'with resume: give the stopped run up instead' },
+      over_reserve: { type: 'boolean', description: 'with resume, only after a stop on the usage reserve and the person\'s yes to the question the /mirai command gives: the ticket goes past the reserve (night_max and week_max still apply)' },
       full: { type: 'boolean', description: 'with show: every finding\'s text, the plan, the parking note whole' },
       json: { type: 'boolean', description: 'with show or report: as JSON' },
       docs: { type: 'boolean', description: 'with show: the initiative\'s documents (docs/mirai/<name>/), when the name is also a ticket (unit 32)' },

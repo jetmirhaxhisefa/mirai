@@ -217,3 +217,34 @@ test('review: your signed unpark gives rounds once; the move\'s proof can\'t be 
   assert.deepEqual([after.parked, after.granted, after.grants[0].proof], [null, 1, seq]);
   assert.throws(() => grantRounds(s, 'T-11', { rounds: 5, proof: seq }), (e) => e.code === 'grant-used');
 });
+
+test('51o F127: a grant lifts the reserve for its ticket only; never night_max or week_max, never unattended, not after the reset; the stop names the lever', async () => {
+  const { writeGrant, activeGrant, wentOverReserve } = await import('../../src/loop/over-reserve.js');
+  const { usageStop } = await import('../../src/loop/ledger.js');
+  const { f, store: s } = store();
+  const env = f.env;
+  const resets = Math.floor(Date.now() / 1000) + 3 * 86_400;
+  recordReadings(env, [{ window: 'seven_day', utilization: 0.77, resets_at: resets, status: 'allowed' }], { repoId: REPO, runId: RUN });
+  const hi = { ...caps, night_max: 100, week_max: 100 };
+  const stop = usageCheck({ env, caps: hi, unattended: false, store: s, ticket: 'PMT-31' });
+  assert.deepEqual([stop.go, stop.cap], [false, 'reserve']);
+  const err = usageStop(stop, 'PMT-31');
+  assert.equal(err.code, 'usage-reserve');
+  assert.equal(err.hint, 'the reserve is usage.reserve in ~/.config/mirai/config.toml (now 40%). From your Claude Code session you can let PMT-31 go past it: the session asks you');
+  assert.deepEqual(err.usage, { used: 77, night: 0, week: 0, next: 2, night_max: 100, week_max: 100, reserve: 40 });
+  writeGrant(s, 'PMT-31', { numbers: { used: 77, left: 23, reserve: 40 }, request: 'q-20261210104200-0123abcd', resetsAt: resets });
+  assert.ok(activeGrant(s, 'PMT-31'));
+  const went = usageCheck({ env, caps: hi, unattended: false, store: s, ticket: 'PMT-31' });
+  assert.deepEqual([went.go, went.over_reserve], [true, true]);
+  assert.equal(wentOverReserve('PMT-31'), true);
+  // Another ticket: stops on the reserve as before.
+  assert.equal(usageCheck({ env, caps: hi, unattended: false, store: s, ticket: 'PMT-32' }).cap, 'reserve');
+  // A night run never reads a grant.
+  assert.equal(usageCheck({ env, caps: hi, unattended: true, store: s, ticket: 'PMT-31' }).cap, 'reserve');
+  // week_max and night_max still apply.
+  appendUsage(env, { repoId: REPO, runId: RUN, limitShare: 50, kind: 'run', uptoSeq: 1 });
+  assert.equal(usageCheck({ env, caps: { ...hi, week_max: 51 }, unattended: false, store: s, ticket: 'PMT-31' }).cap, 'week_max');
+  assert.equal(usageCheck({ env, caps: { ...hi, night_max: 51 }, unattended: false, store: s, ticket: 'PMT-31' }).cap, 'night_max');
+  // After the weekly reset the grant is gone.
+  assert.equal(activeGrant(s, 'PMT-31', (resets + 1) * 1000), null);
+});

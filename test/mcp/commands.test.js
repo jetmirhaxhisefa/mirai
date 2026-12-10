@@ -211,3 +211,57 @@ test('51f F57: mirai_status waits for news while a command runs, so the session 
   assert.equal(done.body.state, 'done');
   assert.equal(done.body.next, undefined);
 });
+
+test('51o F127: resume --over-reserve: only from a verified session request after a reserve stop; the grant and its run-log line; mirai_command takes over_reserve with resume only', async () => {
+  const { startRun, writeRunState } = await import('../../src/store/run.js');
+  const { withSeq } = await import('../../src/store/journal.js');
+  const { writeWorkerRecord } = await import('../../src/agent/requests.js');
+  const { readGrant } = await import('../../src/loop/over-reserve.js');
+  const { readRunLog } = await import('../../src/store/run-log.js');
+  const { reserveNextLine, runNext } = await import('../../src/cli/next.js');
+  assert.deepEqual(checkCommand({ command: 'resume', over_reserve: true }).args, { command: 'resume', over_reserve: true });
+  assert.deepEqual(COMMANDS.resume.argv({ over_reserve: true }), ['resume', '--over-reserve']);
+  assert.match(checkCommand({ command: 'run', ticket: 'S-1', over_reserve: true }).refused, /run doesn't take over_reserve/);
+  assert.match(checkCommand({ command: 'resume', over_reserve: 'yes' }).refused, /over_reserve is true or false/);
+  const f = installed();
+  const store = openStore({ cwd: f.root, env: f.env });
+  const runId = 'r-20261210-104000-abcd';
+  startRun(store, { runId, preset: 'supervised' });
+  writeRunState(store, 'stopped', { ticket: 'PMT-31' });
+  const finish = (extra) => withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: 0, tickets_parked: 0, limit_share: 0, ...extra }));
+  const io = (env, tty = false) => {
+    const out = { s: '' };
+    return { out, io: { stdin: { isTTY: tty }, stdout: { isTTY: tty, write: (t) => (out.s += t) }, stderr: { write: (t) => (out.s += t) }, env: { ...f.env, ...env }, cwd: f.root } };
+  };
+  // From a terminal (TTY): refused with the words, before anything.
+  let a = io({}, true);
+  assert.equal(await main(['resume', '--over-reserve'], a.io), EXIT_NEEDS_HUMAN);
+  assert.match(a.out.s, /going past the reserve is a yes in your Claude Code session; here, change usage\.reserve in ~\/\.config\/mirai\/config\.toml/);
+  // From a script (no TTY, no session request): the same.
+  a = io({});
+  assert.equal(await main(['resume', '--over-reserve'], a.io), EXIT_NEEDS_HUMAN);
+  assert.match(a.out.s, /going past the reserve is a yes in your Claude Code session/);
+  // From a verified session request, but the run didn't stop on the reserve.
+  const { id } = createRequest(store, { kind: 'command', command: 'resume', over_reserve: true });
+  writeWorkerRecord(store, id, { pid: process.ppid, command: 'resume' });
+  writeStatus(store, id, { state: 'running', pid: process.ppid, command: 'resume' });
+  finish({ stop_code: 'usage-night_max' });
+  a = io({ MIRAI_SESSION_REQUEST: id });
+  assert.notEqual(await main(['resume', '--over-reserve'], a.io), 0);
+  assert.match(a.out.s, /nothing stopped on the reserve/);
+  assert.equal(readGrant(store, 'PMT-31'), null);
+  // After a reserve stop: the grant, and one over_reserve line with the numbers.
+  finish({ stop_code: 'usage-reserve', usage: { used: 77, night: 1, week: 3, next: 2, night_max: 15, week_max: 60, reserve: 40 } });
+  a = io({ MIRAI_SESSION_REQUEST: id });
+  await main(['resume', '--over-reserve'], a.io);
+  assert.match(a.out.s, /going past the reserve for PMT-31 \(23% left, reserve 40%\): your yes in the session/);
+  const g = readGrant(store, 'PMT-31');
+  assert.deepEqual([g.request, g.numbers.left, g.numbers.reserve], [id, 23, 40]);
+  const lines = readRunLog(store, runId).lines.filter((l) => l.event === 'over_reserve');
+  assert.equal(lines.length, 1);
+  assert.deepEqual({ ...lines[0], schema_version: 0, seq: 0, ts: '' }, { schema_version: 0, run_id: runId, seq: 0, ts: '', item: 'PMT-31', by: 'script', event: 'over_reserve', ticket: 'PMT-31', used: 77, left: 23, reserve: 40, next: 2, night: 1, week: 3, night_max: 15, week_max: 60, request: id });
+  // The reserve stop's Next line never says a bare mirai resume.
+  assert.equal(runNext({ cwd: f.root, env: f.env, ticket: 'PMT-31', result: { outcome: 'stopped', stop: { kind: 'limit', code: 'usage-reserve' } } }), reserveNextLine('PMT-31'));
+  assert.equal(reserveNextLine('PMT-31'), 'Next: in your session, say yes when asked to go past the reserve for PMT-31; or change usage.reserve in ~/.config/mirai/config.toml, then mirai resume\n');
+});
+const EXIT_NEEDS_HUMAN = 5;

@@ -166,6 +166,8 @@ export function runNext({ cwd, env, ticket, result }) {
   }
   if (result.outcome === 'finished') return nextLine(`mirai review-mr ${ticket}`);
   const stop = result.stop ?? {};
+  // Unit 51o (F127): a reserve stop never says a bare mirai resume, which only stops again.
+  if (stop.kind === 'limit' && stop.code === 'usage-reserve') return reserveNextLine(ticket);
   if (['limit', 'interrupted', 'breaker'].includes(stop.kind)) return nextLine('mirai resume');
   if (stop.kind === 'gate-proofs') return nextLine(`mirai gate record ${ticket}`, `mirai run ${ticket}`);
   if (['refused', 'baseline'].includes(stop.kind)) {
@@ -175,6 +177,8 @@ export function runNext({ cwd, env, ticket, result }) {
   const t = ticketNext({ cwd, env, ticket });
   return nextLine(t?.command ?? commandIn(stop.next) ?? `mirai show ${ticket}`, t?.then ?? null, t?.how ?? null);
 }
+
+export const reserveNextLine = (ticket) => `Next: in your session, say yes when asked to go past the reserve for ${ticket}; or change usage.reserve in ~/.config/mirai/config.toml, then mirai resume\n`;
 
 const ticketOf = (argv) => argv.slice(1).find((a) => KEY.test(a)) ?? null;
 

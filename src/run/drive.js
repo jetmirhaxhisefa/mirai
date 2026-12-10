@@ -397,7 +397,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       try {
         r = await runStep(n.step, { cwd, env, ticket, run: { store, runId }, launchOptions, steps });
       } catch (err) {
-        stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null };
+        stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}) };
         break;
       }
       done.push({ step: n.step, outcome: r.outcome, why: r.why ?? null });
@@ -454,7 +454,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       } catch {
         share = 0;
       }
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: endState === 'finished' ? 1 : 0, tickets_parked: stopped?.kind === 'parked' ? 1 : 0, limit_share: Math.min(100, Math.round(share * 100) / 100) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: endState === 'finished' ? 1 : 0, tickets_parked: stopped?.kind === 'parked' ? 1 : 0, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stopped?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stopped.code) ? { stop_code: stopped.code } : {}), ...(stopped?.usage ? { usage: usageNumbers(stopped.usage) } : {}) }));
     } finally {
       awake.stop();
       release();
@@ -477,4 +477,17 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   }
   const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
   return { ticket, runId, outcome: endState, stop: stopped, steps: done, mr, branch: branch ?? here, here, notes, ...(merged ? { merged } : {}) };
+}
+
+// Unit 51o (F127): a usage stop's numbers as the run log keeps them (numbers only).
+const USAGE_KEYS = ['used', 'night', 'week', 'next', 'night_max', 'week_max', 'reserve'];
+export const usageNumbers = (u) => Object.fromEntries(USAGE_KEYS.filter((k) => Number.isFinite(u?.[k])).map((k) => [k, u[k]]));
+
+// Unit 51o (F127): the last run_finished line of a run, or null: how the run stopped.
+export function lastRunEnd(store, runId) {
+  try {
+    return readRunLog(store, runId).lines.filter((l) => l.event === 'run_finished').at(-1) ?? null;
+  } catch {
+    return null;
+  }
 }

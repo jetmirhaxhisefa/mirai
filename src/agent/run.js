@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { wentOverReserve } from '../loop/over-reserve.js';
 import { loadavg } from 'node:os';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
@@ -640,6 +641,8 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       // Unit 51n (F120): which binary, by its hash, so each step's Claude Code is on record; and the
       // old pin this launch removed.
       ...(typeof c.sha256 === 'string' && /^[0-9a-f]{64}$/.test(c.sha256) ? { claude_sha256: c.sha256 } : {}),
+      // Unit 51o (F127): this step went on past the usage reserve, on your yes in your session.
+      ...(item && wentOverReserve(item) ? { over_reserve: true } : {}),
       ...(oldPin ? { old_pin: /^[0-9A-Za-z.+-]{1,40}$/.test(String(oldPin.version ?? '')) ? oldPin.version : 'unknown' } : {}),
       // The launch's progress as a summary (unit 28, from 21e): each tool and how often, never each call.
       ...(toolCalls().length ? { tool_calls: toolCalls() } : {}),

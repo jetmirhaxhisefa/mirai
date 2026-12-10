@@ -90,7 +90,7 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     } catch {
       continue;
     }
-    for (const l of ls) if (l.event === 'agent_run' && touched.includes(l.item)) launches.push({ ...l, run: rid });
+    for (const l of ls) if ((l.event === 'agent_run' || l.event === 'over_reserve') && touched.includes(l.item)) launches.push({ ...l, run: rid });
   }
 
   const tickets = [];
@@ -108,6 +108,11 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     }
     const steps = [];
     for (const l of launches.filter((x) => x.item === ticket)) {
+      // Unit 51o (F127): your yes in the session to go past the usage reserve.
+      if (l.event === 'over_reserve') {
+        steps.push({ seq: l.seq, kind: 'approval', earlier: l.run !== id, ...(iso(l.ts) ? { at: l.ts } : {}), text: overReserveText(l) });
+        continue;
+      }
       steps.push({
         seq: l.seq, kind: 'launch', earlier: l.run !== id, ...(iso(l.ts) ? { at: l.ts } : {}), text: launchText(l), ...(typeof l.agent === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(l.agent) ? { agent: l.agent } : {}), ...(l.step ? { step: l.step } : {}),
         ...(Number.isInteger(l.round) ? { round: l.round } : {}), ...(l.model ? { model: l.model } : {}), ...(l.model_used ? { model_used: l.model_used } : {}),
@@ -242,4 +247,11 @@ export async function writeRunReport({ cwd, env, runId, redTeam }) {
   const store = openStore({ cwd, env });
   const data = await runReportData({ cwd, env, runId, ...(redTeam ? { redTeam } : {}) });
   return saveRunReport(store, data);
+}
+
+// Unit 51o (F127): "went past the reserve for BKT-59 (23% left, reserve 40%), your yes in the session at 10:42".
+export function overReserveText(l) {
+  const d = new Date(l.ts);
+  const at = Number.isFinite(d.getTime()) ? ` at ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '';
+  return `went past the reserve for ${l.ticket} (${l.left ?? '?'}% left, reserve ${l.reserve ?? '?'}%), your yes in the session${at}`;
 }
