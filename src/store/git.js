@@ -570,7 +570,7 @@ export function uncommittedPatch(root, env, { maxBytes = 64 * 1024 * 1024 } = {}
   try {
     if (!git(root, ['read-tree', 'HEAD'], env, { identity: index }).ok) throw new StoreError('git couldn\'t read HEAD', { code: 'git-failed' });
     if (!git(root, ['add', '--all', '--', '.'], env, { identity: index, timeout: 120_000 }).ok) throw new StoreError('git couldn\'t list the changes', { code: 'git-failed' });
-    const d = git(root, ['diff', '--cached', '--binary', '--no-color', 'HEAD'], env, { identity: index, raw: true, maxBuffer: maxBytes, timeout: 120_000 });
+    const d = git(root, ['diff', '--cached', '--binary', ...DIFF_FLAGS, '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', 'HEAD'], env, { identity: index, raw: true, maxBuffer: maxBytes, timeout: 120_000 });
     if (!d.ok) throw new StoreError('git couldn\'t write the patch', { code: 'git-failed' });
     const u = git(root, ['ls-files', '-z', '--others', '--exclude-standard'], env, { raw: true });
     return { patch: d.out, untracked: u.ok ? nulList(u.out) : [] };

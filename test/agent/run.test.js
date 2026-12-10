@@ -449,3 +449,40 @@ launchTest('21e review: malformed events never throw; made-up tools, padded and 
   assert.equal(beat.ticket, undefined);
   assert.match(beat.progress, /handed over/);
 });
+
+// ---- Unit 52-12: Claude's API failing is an environment fault, read from Claude Code's own result ----
+
+const apiResult = (text, isError = true) => JSON.stringify({ type: 'result', subtype: 'success', is_error: isError, result: text, num_turns: 1 });
+// The real binary's words (bmad-loop's capture of Claude Code 2.1.317, CLAUDE_CODE_MAX_RETRIES=0).
+const SHAPES = [
+  ['API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment.', 529],
+  ['API Error: Request rejected (429) · Number of request tokens has exceeded your per-minute rate limit', 429],
+  ['API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}', 500],
+  ['API Error: 503 Service Unavailable', 503],
+  ['API Error: Connection lost mid-response. The response above may be incomplete.', null],
+  ['{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', 529],
+];
+
+test('52-12: apiErrorOf reads the API\'s failure only from an is_error result; the words alone are nothing', async () => {
+  const { apiErrorOf } = await import('../../src/agent/run.js');
+  for (const [text, status] of SHAPES) assert.equal(apiErrorOf(JSON.parse(apiResult(text)))?.status ?? null, status, text);
+  for (const [text] of SHAPES) assert.equal(apiErrorOf(JSON.parse(apiResult(text, false))), null, `a reply that says "${text.slice(0, 20)}" is no fault`);
+  assert.equal(apiErrorOf(JSON.parse(apiResult('API Error: 402 billing_error'))), null, 'billing is not an API fault');
+  assert.equal(apiErrorOf(null), null);
+});
+
+launchTest('52-12: a stand-in claude printing each shape: env-fault, code api; the same words as a normal reply: ok; a usage-limit stream: usage-limit', async () => {
+  const f = repo();
+  for (const [text, status] of SHAPES) {
+    const r = await run(f, { claude: claudeWith(`echo '${INIT}'; echo '${apiResult(text).replace(/'/g, "'\\''")}'`) });
+    assert.equal(r.outcome, 'env-fault', text);
+    assert.equal(r.fault_code, 'api', text);
+    assert.equal(r.api_status ?? null, status, text);
+    assert.equal(r.refundable, true, 'it changed nothing: its round comes back');
+  }
+  const words = await run(f, { claude: claudeWith(`echo '${INIT}'; echo '${apiResult('I saw API Error: 529 Overloaded in the log and fixed the retry', false)}'`) });
+  assert.equal(words.outcome, 'ok');
+  const limit = JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1793800000, rateLimitType: 'five_hour', unifiedWindows: {} } });
+  const limited = await run(f, { claude: claudeWith(`echo '${INIT}'; echo '${limit}'; echo '${apiResult('API Error: Request rejected (429) · usage limit')}'`) });
+  assert.equal(limited.outcome, 'usage-limit');
+});

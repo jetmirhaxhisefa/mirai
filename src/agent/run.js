@@ -738,7 +738,10 @@ export function knownIn(trust) {
 // in its result text (429 not from the usage limit, 500, 502, 503, 504, 529; the error types; a
 // connection lost mid-response). Returns { status, text } or null. An agent can't set is_error, so
 // its reply alone never makes one.
-const API_TEXT = /\bAPI Error: (429|500|502|503|504|529)\b|\b(overloaded_error|rate_limit_error|api_error)\b|Connection lost mid-response|Request timed out/i;
+// The shapes, as the real binary prints them (bmad-loop's capture of 2.1.317): "API Error: 529
+// Overloaded. …", "API Error: Request rejected (429) · …", "API Error: 500 …", "API Error: Connection
+// lost mid-response. …".
+const API_TEXT = /\bAPI Error:[^\n]{0,40}?\b(429|500|502|503|504|529)\b|\b(overloaded_error|rate_limit_error|api_error)\b|\bAPI Error: Connection lost mid-response|\bConnection lost mid-response/i;
 const TYPE_STATUS = { overloaded_error: 529, rate_limit_error: 429, api_error: 500 };
 export function apiErrorOf(result) {
   if (!result || result.type !== 'result' || result.is_error !== true) return null;

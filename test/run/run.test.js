@@ -739,3 +739,38 @@ test('52-23: a 47-minute sleep during a step: one note and the run goes on when 
   assert.equal(r2.stop.next, 'start Docker Desktop; then mirai resume');
   assert.equal(e2.waits.reduce((a, b) => a + b, 0), 180_000, 'waited 3 minutes, polling');
 });
+
+launchTest('52-8: a build whose unit level ends stack-down: the run waits, rechecks MIRAI\'s checks on the same tree (no second launch) and goes on to the review; two stack-downs in a row stop breaker with the build record kept', async () => {
+  const f = await approvedTicket();
+  await drive(f, { launchOptions: watch(claudeWith([{ plan: PLAN_TEXT }])) });
+  assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['a', 'PMT-31'])).code, EXIT.OK);
+  baselineFor(f);
+  let n = 0;
+  const down = async (o) => (o.name === 'unit' && n++ === 0 ? { outcome: 'env-fault', code: 'stack-down', id: 't-down', message: 'the services didn\'t start: db exited (1)' } : passing(o));
+  const claude = claudeWith([done, { verdict: 'pass', findings: [] }], ['printf "// renamed\\n" >> app/Team.php']);
+  const waits = [];
+  let shift = 0;
+  const clock = { now: () => new Date(Date.now() + shift), sleep: async (ms) => { waits.push(ms); shift += ms; } };
+  const r = await drive(f, { launchOptions: watch(claude), steps: steps({ runBuild: (o) => runBuild({ ...o, testRun: down }) }), extra: clock });
+  assert.deepEqual(r.steps.slice(0, 3).map((s) => [s.step, s.outcome]), [['build', 'env-fault'], ['recheck', 'handed-over'], ['review', 'pass']]);
+  assert.ok(waits.reduce((a, b) => a + b, 0) >= 59_000, 'the 60 s wait (the real clock moves a little too)');
+  const store = openStore(f.io);
+  assert.equal(readRunLog(store, r.runId).lines.filter((l) => l.event === 'agent_run' && l.step === 'build').length, 1, 'no second launch');
+  assert.equal(readLoop(store, 'PMT-31').rounds_used, 0);
+
+  // Two stack-downs in a row: the breaker, the build record kept for a later recheck.
+  const g = await approvedTicket();
+  await drive(g, { launchOptions: watch(claudeWith([{ plan: PLAN_TEXT }])) });
+  assert.equal((await tty(['approve', 'PMT-31', '--plan'], g.io, ['a', 'PMT-31'])).code, EXIT.OK);
+  baselineFor(g);
+  const always = async (o) => (o.name === 'unit' ? { outcome: 'env-fault', code: 'stack-down', id: 't-down', message: 'the services didn\'t start: db exited (1)' } : passing(o));
+  const r2 = await drive(g, { launchOptions: watch(claudeWith([done], ['printf "// renamed\\n" >> app/Team.php'])), steps: steps({ runBuild: (o) => runBuild({ ...o, testRun: always }) }), extra: { sleep: async () => {} } });
+  assert.equal(r2.stop.kind, 'breaker');
+  assert.equal(r2.stop.fault_code, 'stack-down');
+  const gs = openStore(g.io);
+  const kept = JSON.parse(readFileSync(buildRecordPath(gs, 'PMT-31'), 'utf8'));
+  assert.equal(kept.outcome, 'env-fault');
+  assert.equal(kept.fault.code, 'stack-down');
+  const trust = snapshot(g.io);
+  assert.equal(nextStep({ store: gs, ticket: 'PMT-31', trust, config: trustedConfig(trust), keys: branchKeys(gs.checkout, gs.branch, gs.gitEnv) }).step, 'recheck', 'a later resume rechecks');
+});

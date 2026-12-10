@@ -1026,3 +1026,42 @@ launchTest('30c T7: a CRLF file the agent wrote back as LF is committed with its
   assert.match(git('log', '-1', '--format=%B'), /MIRAI kept the CRLF line endings of: app\/Team\.php/);
   assert.equal(git('diff', '--numstat', 'HEAD~1', 'HEAD', '--', 'app/Team.php').trim(), '1\t0\tapp/Team.php');
 });
+
+// ---- Unit 52-14: a launch cut short by Claude's API leaves a clean tree, its edits kept as a patch ----
+
+// A stand-in claude whose launch runs `before` (shell, in the project), then ends with Claude Code's
+// own API error result.
+function apiFailing(before) {
+  const dir = realpathSync(tempDir('claude'));
+  const path = join(dir, 'claude');
+  const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: true, num_turns: 3, result: 'API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment.' });
+  writeFileSync(path, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.316 (Claude Code)"; exit 0; fi\n${before}\necho '${INIT}'; echo '${result}'\n`, { mode: 0o755 });
+  return { path };
+}
+
+launchTest('52-14: a fix round that edits then ends api: the patch holds the edit, the tree is clean, the round kept; an empty patch gives the round back; the next try starts from the checkpoint', async () => {
+  const c = claudeSessions([done], ['echo "// x" >> app/Team.php']);
+  const f = await failedBuild(c);
+  const head = f.git('rev-parse', 'HEAD').trim();
+  const cut = await fixIt(f, apiFailing('echo "// half done" >> app/Team.php; echo new > app/New.php'));
+  assert.equal(cut.outcome, 'env-fault', JSON.stringify(cut));
+  assert.equal(f.git('status', '--porcelain').trim(), '', `a clean tree ${JSON.stringify(cut)}`);
+  assert.equal(f.git('rev-parse', 'HEAD').trim(), head, 'never a commit');
+  const { cutShortPatches } = await import('../../src/agent/cut-short.js');
+  const patches = cutShortPatches(f.store, 'PMT-31');
+  assert.equal(patches.length, 1);
+  const patch = readFileSync(join(f.store.dir, patches[0]), 'utf8');
+  assert.match(patch, /\+\/\/ half done/);
+  assert.match(patch, /app\/New\.php/);
+  assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 1, 'it changed something: the round is kept');
+  // The next try starts from the checkpoint: no dirty-tree refusal.
+  const again = await fixIt(f, claudeSessions([fixed], ['echo "// a" >> app/Team.php']));
+  assert.notEqual(again.outcome, 'env-fault');
+  // An api end that changed nothing: no patch, the round given back.
+  const c2 = claudeSessions([done], ['echo "// x" >> app/Team.php']);
+  const g = await failedBuild(c2);
+  const clean = await fixIt(g, apiFailing(':'));
+  assert.equal(clean.outcome, 'env-fault');
+  assert.deepEqual(cutShortPatches(g.store, 'PMT-31'), []);
+  assert.equal(readLoop(g.store, 'PMT-31').rounds_used, 0);
+});
