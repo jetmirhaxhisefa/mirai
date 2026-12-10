@@ -1,6 +1,7 @@
 import { UsageError } from '../errors.js';
 import { EXIT } from '../exit-codes.js';
-import { fixAll } from '../../doctor/fix.js';
+import { endStopped, fixAll, stoppedLocks } from '../../doctor/fix.js';
+import { createPrompter } from '../tty.js';
 import { runChecks, summary } from '../../doctor/checks.js';
 import { doctorNight } from '../../doctor/night.js';
 import { runSmoke } from '../../doctor/smoke.js';
@@ -38,7 +39,23 @@ export default {
     if (args.values.fix) {
       // One item can hide the next (the Store item shows its first problem), so it checks again
       // after each round and repairs what's newly red, each kind of repair at most once.
-      const tried = new Set();
+      const tried = new Set(['stopped']);
+      // Unit 52 (52-38, F89): a stopped process's lock: ended only after you type its pid.
+      if (items.some((i) => i.state === 'red' && i.fix === 'stopped')) {
+        const locks = stoppedLocks({ cwd: io.cwd, env: io.env });
+        if (locks.length) {
+          const prompter = createPrompter(io);
+          try {
+            for (const l of locks) {
+              const typed = await prompter.ask(`pid ${l.holder.pid} is stopped and holds ${l.path}. Type its pid to end it (SIGTERM), or Enter to leave it: `);
+              fixed.push(typed ? await endStopped(l, typed, io.endStopped ?? {}) : { fix: 'stopped', done: false, detail: `left pid ${l.holder.pid} as it is` });
+            }
+          } finally {
+            prompter.close();
+          }
+          items = await runChecks({ cwd: io.cwd, env: io.env, ...(io.doctor ?? {}) });
+        }
+      }
       for (;;) {
         const wanted = new Set(items.filter((i) => i.state === 'red' && i.fix && !tried.has(i.fix)).map((i) => i.fix));
         if (!wanted.size) break;

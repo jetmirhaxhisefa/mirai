@@ -23,7 +23,7 @@ import { RENEW_AFTER_DAYS, readToken, tokenSetAt } from '../sign/token.js';
 import { readRegistry } from '../store/branches.js';
 import { blobAt, commitOf, isAncestor, remotes } from '../store/git.js';
 import { runLockHolder, globalPaths } from '../store/global.js';
-import { checkPrivateDir, lockHolder } from '../store/files.js';
+import { checkPrivateDir, lockHolder, stoppedWords } from '../store/files.js';
 import { openStore } from '../store/home.js';
 import { checkCounter, readJournal } from '../store/journal.js';
 import { miraiHome } from '../store/mirai-home.js';
@@ -354,6 +354,9 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     } catch (err) {
       return red(err.message, 'mirai doctor --fix rebuilds it from the run log', 'run-state');
     }
+    // Unit 52 (52-38, F89): a lock a stopped process holds (Ctrl-Z): it never ends by itself.
+    const stopped = locks.filter((l) => l.holder.alive && l.holder.stopped);
+    if (stopped.length) return red(`${stopped.length} lock${stopped.length === 1 ? '' : 's'} ${stopped.map((l) => stoppedWords(l.holder, l.holder)).slice(0, 2).join('; ')}`, 'bring it back with fg in its terminal, or: mirai doctor --fix (it ends the process after you type its pid)', 'stopped');
     if (dead.length) return red(`${dead.length} lock${dead.length === 1 ? '' : 's'} left by a process that's gone (${dead.map((l) => `pid ${l.holder.pid}`).slice(0, 3).join(', ')})`, 'mirai doctor --fix removes them', 'locks');
     if (state === null && ids.length) return red(`the run state is missing; the newest run log is ${ids.at(-1)}`, 'mirai doctor --fix rebuilds it from the run log', 'run-state');
     if (state !== null && !runStateMatchesLog(store)) return red(`the run state (${state.state}) doesn't match run ${state.run_id}'s log`, 'mirai doctor --fix rebuilds it from the run log', 'run-state');

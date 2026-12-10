@@ -2,6 +2,7 @@ import {
   closeSync, constants, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync,
   readSync, renameSync, unlinkSync, writeSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -301,11 +302,49 @@ export function isAlive(pid) {
   }
 }
 
-// The current holder of a lock, `{ ...record, alive }`, or null when it's free. For reports.
+// Unit 52 (52-38, F89): a living holder may be stopped (Ctrl-Z, state T in ps): it holds its lock
+// and never ends. `ps -o stat=,command=` says so; the reader is swapped in tests.
+const psRead = (pid) => {
+  const r = spawnSync('ps', ['-o', 'stat=,command=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000 });
+  if (r.status !== 0) return null;
+  const m = /^\s*(\S+)\s+(.*)$/.exec(String(r.stdout ?? '').trim());
+  return m ? { stat: m[1], command: m[2] } : null;
+};
+let readProcess = psRead;
+export function setProcessReader(fn) {
+  const before = readProcess;
+  readProcess = fn ?? psRead;
+  return before;
+}
+// { stopped, command } of a living pid, or null when ps can't say.
+export function processInfo(pid) {
+  try {
+    const p = readProcess(pid);
+    return p ? { stopped: /^T/.test(p.stat), command: String(p.command ?? '') } : null;
+  } catch {
+    return null;
+  }
+}
+// A MIRAI command line ("node …/bin/launch.js redteam run", "…/bin/mirai redteam run") in words
+// ("mirai redteam run"), or null when it isn't one.
+export function miraiCommand(command) {
+  const m = /^(?:\S*\/)?(?:node|nodejs)?\s*(?:\S*\/)?(?:mirai|bin\/launch\.js|bin\/mirai\.js|bin\/agent-worker\.js|bin\/mcp\.js|bin\/hook\.js)(?:\s+(.*))?$/.exec(String(command ?? '').trim());
+  if (!m) return null;
+  return `mirai${m[1] ? ` ${m[1].split(/\s+/).slice(0, 4).join(' ')}` : ''}`;
+}
+// The words for a stopped holder (F89).
+export function stoppedWords(h, info) {
+  return `held by pid ${h.pid} (${miraiCommand(info.command) ?? h.purpose ?? 'another process'}), which is stopped (Ctrl-Z in its terminal): bring it back with fg there, or end it: mirai doctor --fix`;
+}
+
+// The current holder of a lock, `{ ...record, alive, stopped }`, or null when it's free. For reports.
 export function lockHolder(path) {
   const lock = readLock(path);
   if (lock === null) return null;
-  return lock.holder ? { ...lock.holder, alive: isAlive(lock.holder.pid) } : { unreadable: true, alive: false };
+  if (!lock.holder) return { unreadable: true, alive: false };
+  const alive = isAlive(lock.holder.pid);
+  const info = alive ? processInfo(lock.holder.pid) : null;
+  return { ...lock.holder, alive, ...(info?.stopped ? { stopped: true, command: info.command } : {}) };
 }
 
 function readLock(path) {
@@ -390,6 +429,8 @@ export function acquireLock(path, purpose, { waitMs = SHORT_LOCK_WAIT_MS, descri
     if (Date.now() >= deadline) {
       const h = lock.holder;
       const who = h ? `pid ${h.pid}${h.purpose ? `, ${h.purpose}` : ''}` : 'another process';
+      const info = h ? processInfo(h.pid) : null;
+      if (info?.stopped) throw new StoreError(`${path}: ${stoppedWords(h, info)}`, { path, code: 'locked', exitCode: EXIT.BLOCKED });
       throw new StoreError(describe ? describe(h) : `${path}: held by ${who}`, { path, code: 'locked', exitCode: EXIT.BLOCKED, hint: h ? `if pid ${h.pid} isn't a MIRAI process, run: mirai doctor` : undefined });
     }
     sleep(5 + Math.floor(Math.random() * 20));
