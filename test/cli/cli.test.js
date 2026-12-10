@@ -240,3 +240,16 @@ test('T13: the test script runs only MIRAI tests under test/', () => {
 test('T14: the real command list is pinned, so every new command is a reviewed test change', () => {
   assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'baseline', 'branch', 'build', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'key', 'lint', 'log', 'merge', 'models', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'resume', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
 });
+
+test('52-39 (F90): discard\'s "goes away" line: each porcelain v2 record kind in words', async () => {
+  const { changeWords } = await import('../../src/cli/commands/discard.js');
+  const z = '0'.repeat(40);
+  const records = [
+    `1 .M N... 100644 100644 100644 ${z} ${z} backend/app/Http/Requests/HolidayIndexRequest.php`,
+    `1 D. N... 100644 000000 000000 ${z} ${z} b.txt`,
+    `1 A. N... 000000 100644 100644 ${z} ${z} a file with spaces.txt`,
+    `2 R. N... 100644 100644 100644 ${z} ${z} R100 new.txt`, 'old.txt',
+    '? u.txt',
+  ];
+  assert.deepEqual(changeWords(records), ['modified: backend/app/Http/Requests/HolidayIndexRequest.php', 'deleted: b.txt', 'added: a file with spaces.txt', 'renamed: old.txt → new.txt', 'untracked: u.txt']);
+});

@@ -44,6 +44,31 @@ export default {
   },
 };
 
+// `git status --porcelain=v2 -z` records → "modified: <path>", "added: …", "deleted: …",
+// "renamed: <from> → <to>", "untracked: …", "conflict: …". A rename's record is followed by its
+// original path (its own NUL field).
+export function changeWords(records) {
+  const out = [];
+  for (let i = 0; i < records.length; i++) {
+    const r = String(records[i]);
+    if (r.startsWith('? ')) out.push(`untracked: ${r.slice(2)}`);
+    else if (r.startsWith('! ')) out.push(`ignored: ${r.slice(2)}`);
+    else if (r.startsWith('1 ')) {
+      const f = r.split(' ');
+      const xy = f[1] ?? '';
+      const path = f.slice(8).join(' ');
+      out.push(`${xy.includes('A') ? 'added' : xy.includes('D') ? 'deleted' : 'modified'}: ${path}`);
+    } else if (r.startsWith('2 ')) {
+      const path = r.split(' ').slice(9).join(' ');
+      const from = records[i + 1] ?? '?';
+      i += 1;
+      out.push(`${/^2 .C/.test(r) || /^2 C/.test(r) ? 'copied' : 'renamed'}: ${from} → ${path}`);
+    } else if (r.startsWith('u ')) out.push(`conflict: ${r.split(' ').slice(10).join(' ')}`);
+    else out.push(r);
+  }
+  return out;
+}
+
 async function discard(ticket, io, store) {
   const state = readTicketStatus(store, ticket)?.status?.state ?? null;
   if (state !== 'in-progress') throw new MiraiError(`${ticket} is ${state ?? 'not started'}; only an in-progress ticket's step can be discarded`, EXIT.BLOCKED);
@@ -70,7 +95,9 @@ async function discard(ticket, io, store) {
   if (!isAncestor(store.checkout, cp.sha, 'HEAD', store.gitEnv)) throw new MiraiError(`the checkpoint ${cp.sha.slice(0, 12)} isn't in ${branch}'s history`, EXIT.BLOCKED);
   const commits = commitsSince(store.checkout, cp.sha, 'HEAD', store.gitEnv) ?? [];
   const changes = workTreeChanges(store.checkout, store.gitEnv);
-  io.stdout.write(`ticket:     ${ticket} on ${branch}\ncheckpoint: ${cp.n} (${cp.step}), ${cp.sha.slice(0, 12)}\ngoes away:  ${commits.length} commit(s), ${changes.length} uncommitted change(s)${changes.length ? ` (such as ${plain(changes[0])})` : ''}\n`);
+  // Unit 52 (52-39, F90): each change in words (modified: <path>), never git's raw record.
+  const words = changeWords(changes);
+  io.stdout.write(`ticket:     ${ticket} on ${branch}\ncheckpoint: ${cp.n} (${cp.step}), ${cp.sha.slice(0, 12)}\ngoes away:  ${commits.length} commit(s), ${words.length} uncommitted change(s)${words.length ? ` (such as ${plain(words[0])})` : ''}\n`);
   const prompter = createPrompter(io);
   try {
     await confirmByTyping(prompter, ticket);
