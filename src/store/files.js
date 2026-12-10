@@ -357,6 +357,8 @@ function readLock(path) {
   }
   if (text === null) return null;
   try {
+    // The trust root's lock holds only its pid (src/trust/snapshot.js): a holder too (unit 52, F89).
+    if (/^\d+\n?$/.test(text)) return { text, holder: { pid: Number.parseInt(text, 10), purpose: 'building the trust root' } };
     const holder = JSON.parse(text);
     const ok = holder !== null && typeof holder === 'object' && Number.isSafeInteger(holder.pid) && holder.pid > 0;
     return { text, holder: ok ? holder : null };
@@ -430,7 +432,7 @@ export function acquireLock(path, purpose, { waitMs = SHORT_LOCK_WAIT_MS, descri
       const h = lock.holder;
       const who = h ? `pid ${h.pid}${h.purpose ? `, ${h.purpose}` : ''}` : 'another process';
       const info = h ? processInfo(h.pid) : null;
-      if (info?.stopped) throw new StoreError(`${path}: ${stoppedWords(h, info)}`, { path, code: 'locked', exitCode: EXIT.BLOCKED });
+      if (info?.stopped) throw Object.assign(new StoreError(`${path}: ${stoppedWords(h, info)}`, { path, code: 'locked', exitCode: EXIT.BLOCKED }), { stopped: stoppedWords(h, info) });
       throw new StoreError(describe ? describe(h) : `${path}: held by ${who}`, { path, code: 'locked', exitCode: EXIT.BLOCKED, hint: h ? `if pid ${h.pid} isn't a MIRAI process, run: mirai doctor` : undefined });
     }
     sleep(5 + Math.floor(Math.random() * 20));

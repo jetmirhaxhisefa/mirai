@@ -46,9 +46,12 @@ export default {
         if (locks.length) {
           const prompter = createPrompter(io);
           try {
-            for (const l of locks) {
-              const typed = await prompter.ask(`pid ${l.holder.pid} is stopped and holds ${l.path}. Type its pid to end it (SIGTERM), or Enter to leave it: `);
-              fixed.push(typed ? await endStopped(l, typed, io.endStopped ?? {}) : { fix: 'stopped', done: false, detail: `left pid ${l.holder.pid} as it is` });
+            // One question per process, however many locks it holds (found in R7: a baseline holds two).
+            const byPid = new Map();
+            for (const l of locks) byPid.set(l.holder.pid, [...(byPid.get(l.holder.pid) ?? []), l]);
+            for (const [pid, held] of byPid) {
+              const typed = await prompter.ask(`pid ${pid} is stopped and holds ${held.map((l) => l.path).join(', ')}. Type its pid to end it (SIGTERM), or Enter to leave it: `);
+              fixed.push(typed ? await endStopped(held[0], typed, { ...(io.endStopped ?? {}), also: held.slice(1) }) : { fix: 'stopped', done: false, detail: `left pid ${pid} as it is` });
             }
           } finally {
             prompter.close();

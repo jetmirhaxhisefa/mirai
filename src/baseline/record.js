@@ -148,6 +148,8 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
   try {
     lock = acquireLock(join(store.dir, BASELINE_FOLDER, 'record.lock'), 'recording the test baseline', { waitMs: 0 });
   } catch (err) {
+    // Unit 52 (F89, found in R7): a recording stopped with Ctrl-Z never finishes: say so.
+    if (err.stopped) throw new StoreError(`another test baseline is ${err.stopped}`, { code: 'baseline-busy', cause: err });
     throw new StoreError('another test baseline is being recorded for this repo', { code: 'baseline-busy', hint: 'wait for it to finish', cause: err });
   }
   try {

@@ -25,7 +25,7 @@ export function stoppedLocks({ cwd, env }) {
 // Ends a stopped holder you named by its pid (typed), then removes its lock: only a MIRAI process
 // (its command line), SIGTERM, then SIGCONT so it can run its exit; the lock goes only once the
 // process is gone and the lock is still its. `signal`, `alive`, `wait`: for tests.
-export async function endStopped(lock, typed, { signal = (pid, sig) => process.kill(pid, sig), info = processInfo, alive = isAlive, wait = (ms) => new Promise((r) => setTimeout(r, ms)), waitMs = 5000 } = {}) {
+export async function endStopped(lock, typed, { signal = (pid, sig) => process.kill(pid, sig), info = processInfo, alive = isAlive, wait = (ms) => new Promise((r) => setTimeout(r, ms)), waitMs = 15000, also = [] } = {}) {
   const pid = lock.holder.pid;
   if (String(typed ?? '').trim() !== String(pid)) return { fix: 'stopped', done: false, detail: `you typed "${String(typed ?? '').slice(0, 20)}", not ${pid}: nothing was ended` };
   const now = info(pid);
@@ -36,15 +36,23 @@ export async function endStopped(lock, typed, { signal = (pid, sig) => process.k
   signal(pid, 'SIGCONT');
   for (let waited = 0; alive(pid) && waited < waitMs; waited += 100) await wait(100);
   if (alive(pid)) return { fix: 'stopped', done: false, detail: `pid ${pid} (${words}) didn't end after SIGTERM: kill -9 ${pid}, then mirai doctor --fix` };
-  let text = null;
-  try {
-    text = JSON.parse(readFileSync(lock.path, 'utf8'));
-  } catch {
-    text = null;
+  // Its locks go only while they are still its (a process that exited cleanly removed its own).
+  const gone = [];
+  for (const l of [lock, ...also]) {
+    let text = null;
+    try {
+      text = JSON.parse(readFileSync(l.path, 'utf8'));
+    } catch {
+      text = null;
+    }
+    if (pidOf(text) === pid) unlinkSync(l.path);
+    gone.push(l.path);
   }
-  if (text?.pid === pid) unlinkSync(lock.path);
-  return { fix: 'stopped', done: true, detail: `ended pid ${pid} (${words}); its lock ${lock.path} is gone` };
+  return { fix: 'stopped', done: true, detail: `ended pid ${pid} (${words}); ${gone.length === 1 ? `its lock ${gone[0]} is gone` : `its locks are gone: ${gone.join(', ')}`}` };
 }
+
+// A lock file's pid: a JSON record's, or the trust root's bare pid.
+const pidOf = (x) => (Number.isSafeInteger(x) ? x : x?.pid);
 
 const BRANCHES = 'branches.json';
 const STATE = 'state.json';
@@ -71,7 +79,7 @@ export function fixAll({ cwd, env, wanted }) {
       } catch {
         continue;
       }
-      if (text?.pid !== l.holder.pid || isAlive(text.pid)) continue;
+      if (pidOf(text) !== l.holder.pid || isAlive(pidOf(text))) continue;
       unlinkSync(l.path);
       removed.push(`${l.path} (pid ${l.holder.pid})`);
     }

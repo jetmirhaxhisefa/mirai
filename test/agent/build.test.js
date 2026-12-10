@@ -387,10 +387,11 @@ launchTest('review: a deleted file the code map doesn\'t remove stops; --recheck
   assert.equal(del.outcome, 'needs-you');
   assert.match(del.why, /deleted files the plan's code map doesn't remove: app\/Team\.php/);
 
-  // Docker down: needs you; once it's back, --recheck runs MIRAI's checks again, no agent.
+  // Docker down: an environment fault (unit 52; was needs-you); once it's back, --recheck runs
+  // MIRAI's checks again, no agent.
   const g = await ready();
   const down = await build(g, claudeWith([done], ['echo "// x" >> app/Team.php']), { testRun: async () => { throw Object.assign(new Error('Docker isn\'t running'), { code: 'no-docker' }); } });
-  assert.equal(down.outcome, 'needs-you');
+  assert.equal(down.outcome, 'env-fault');
   const kept = JSON.parse(readFileSync(join(g.store.dir, 'tickets', 'PMT-31', 'build.json'), 'utf8'));
   assert.match(kept.fingerprint, /^[0-9a-f]{64}$/);
   const again = await runBuild({ cwd: g.root, env: g.env, ticket: 'PMT-31', recheck: true, testRun: passing });
@@ -535,7 +536,7 @@ launchTest('22 T6: G8: conventional subjects where set; a committed rule MIRAI c
 launchTest('22 T7: --recheck on a committed step: a clean tree at the step\'s commit, anything else refused', async () => {
   const f = await ready();
   const down = await build(f, claudeWith([done], ['echo "// x" >> app/Team.php']), { testRun: docker });
-  assert.equal(down.outcome, 'needs-you');
+  assert.equal(down.outcome, 'env-fault', 'unit 52: Docker down is an environment fault');
   assert.match(down.commit, /^[0-9a-f]{40}$/, 'past the safety checks: committed');
   const again = await runBuild({ cwd: f.root, env: f.env, ticket: 'PMT-31', recheck: true, testRun: passing });
   assert.equal(again.outcome, 'handed-over');

@@ -21,6 +21,7 @@ test('52-38 (F89): a stand-in ps saying T: the refusal and lockHolder say the ho
   t.after(() => setProcessReader(before));
   assert.throws(() => acquireLock(path, 'running the red team', { waitMs: 0 }), (err) => {
     assert.equal(err.message, `${path}: held by pid ${c.pid} (mirai redteam run), which is stopped (Ctrl-Z in its terminal): bring it back with fg there, or end it: mirai doctor --fix`);
+    assert.match(err.stopped, /^held by pid \d+ \(mirai redteam run\), which is stopped/, 'for a caller that words its own refusal (the baseline)');
     return true;
   });
   const h = lockHolder(path);
@@ -37,4 +38,17 @@ test('52-38: a MIRAI command line in words; other programs are not MIRAI', () =>
   assert.equal(miraiCommand('node /p/node_modules/mirai/bin/launch.js run BKT-1'), 'mirai run BKT-1');
   assert.equal(miraiCommand('vim notes.txt'), null);
   assert.equal(miraiCommand('node server.js'), null);
+});
+
+test('52-38 (found in R7): the trust root\'s pid-only lock is a holder too; a stopped one is said at once', async (t) => {
+  const c = child();
+  t.after(() => c.kill('SIGKILL'));
+  const path = join(dir(), 'trust.lock');
+  writeFileSync(path, `${c.pid}\n`, { mode: 0o600 });
+  const before = setProcessReader(() => ({ stat: 'T', command: 'node /x/bin/launch.js baseline' }));
+  t.after(() => setProcessReader(before));
+  const h = lockHolder(path);
+  assert.equal(h.pid, c.pid);
+  assert.equal(h.stopped, true);
+  assert.equal(h.purpose, 'building the trust root');
 });
