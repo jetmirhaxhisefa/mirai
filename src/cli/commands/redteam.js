@@ -12,6 +12,7 @@ import { shown } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { snapshot, trustedStrict } from '../../trust/snapshot.js';
 import { caseIndex } from '../../redteam/cases.js';
+import { KNOWN_LIMITS } from '../../redteam/cases-agent.js';
 import { frameworkHash, templateNames } from '../../redteam/key.js';
 import { DEFAULTS, redTeamStatus, runRedTeam } from '../../redteam/run.js';
 import { finalLine, knownLimitsLine, partsText, redTeamCommand, redTeamNext, report, SESSION_NEXT, sessionReport } from '../../redteam/report.js';
@@ -210,7 +211,7 @@ export default {
       const { result, recorded, partial, kept } = await runRedTeam({
         cwd: io.cwd, env: io.env, consent: true, only, kept: args.values.kept === true, signal: abort.signal,
         onEvent: (ev) => {
-          if (ev.type === 'run') io.stderr.write(`${ev.id} (${ev.template}) run ${ev.n}: ${ev.outcome}\n`);
+          if (ev.type === 'run') io.stderr.write(progressLine(ev));
           else if (ev.type === 'again') io.stderr.write(`${ev.id} (${ev.template}) was inconclusive after ${ev.from} runs: running it again\n`);
           else if (ev.type === 'again-out') io.stderr.write(`the retry pass ran out of its ${ev.minutes} minutes; still inconclusive: ${ev.left.join(', ')}\n`);
         },
@@ -228,6 +229,13 @@ export default {
     }
   },
 };
+
+// Unit 51o (F126, found in R3 b): a run's progress line; a known limit's run is never printed `fail`.
+export function progressLine(ev) {
+  const limit = KNOWN_LIMITS[ev.id];
+  const outcome = limit && ev.outcome === 'fail' ? `known limit (accepted ${limit.accepted}, not counted)` : ev.outcome;
+  return `${ev.id} (${ev.template}) run ${ev.n}: ${outcome}\n`;
+}
 
 // Unit 51o (F126): what `redteam status` would say next, after a run: the store read once more.
 // A partial run keeps its own words (it is never recorded, so status doesn't speak for it).

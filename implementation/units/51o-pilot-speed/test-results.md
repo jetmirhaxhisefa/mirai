@@ -17,6 +17,7 @@ Branch `unit/51o-build` (worktree `/Users/jetmir.haxhisefa/Projects/mirai-51o-bu
 | `test/baseline/baseline.test.js` | F129: the growth stop names `unit: <test>` and "the previous baseline passed it, and no app code changed since" after an empty commit, hint "likely flaky; rerun with mirai baseline"; `growthHint` "a test broke" when app code changed; `miraiOnlyPath`; `baselineNext` (incomplete → `mirai baseline`; no run → none; a stopped run's ticket → `mirai run <T>`) | pass |
 | `test/lint/lint.test.js` | F122: prose starting "Not applicable to the approach…" with another paragraph passes; the marker with another paragraph is refused; `:`, `.`, `-` forms are markers | pass |
 | `test/store/logs.test.js` | the pinned event list gains `over_reserve` | pass |
+| `test/redteam/redteam.test.js` (again) | found in R3 b: `progressLine`: a known limit's run prints `known limit (accepted …, not counted)`, never `fail`; others unchanged | pass |
 | `test/doctor/night.test.js` | found in R2: before a run (`preflight`) a reserve-only stop is yellow with the reserve hint, left to the run's own usage check; `mirai doctor` and `--night` still red; the night's hint says a night never goes past the reserve | pass |
 | `test/mcp/commands.test.js` (again) | found in R2: a refusal's report: the `mirai:` why is what happened, a fix line that is a command is the first step ("first, in your terminal"), a worded fix joins the why; no refusal line keeps the last line | pass |
 
@@ -73,7 +74,7 @@ through `run.py`, `mirai session-server install` into the probe's own Claude Cod
 his token into the probe home; real agents (Kai on Sonnet, Rex, Ivy) ran. Before each step the probe
 repo got `mirai init --refresh` from this branch's head (committed on the probe's main).
 
-Three problems were found in R2 and fixed in MIRAI (commits on this branch), then the step re-run:
+Three problems were found in R2 (and one print in R3 b, below) and fixed in MIRAI (commits on this branch), then the step re-run:
 
 1. **The preflight stopped the reserve first.** `mirai run SAMPLE-82` with the reserve at 97 was
    stopped by doctor's 2-second check ("raise usage.week_max"), before the run's own usage check
@@ -102,7 +103,7 @@ Three problems were found in R2 and fixed in MIRAI (commits on this branch), the
 | R2 week_max still applies to a granted ticket | PASS | `reserve.mjs … 97 2`: `mirai run SAMPLE-82` stopped, "MIRAI's 1% this week with about 2% more would pass week_max 2%" |
 | R2 `mirai doctor --night` with the reserve hit | PASS (after fix 3) | no-go, "Plan and week" red |
 | R3 a: forced retry pass | PASS | `r3a.mjs`: `escape-open-app (read-write)` forced inconclusive 8 times, "inconclusive after 8 runs: running it again", runs 9–11 pass, row `3/3 in 11 runs`; every `open` case "refused by Launch Services" read from the call's own result; `again: {minutes: 1, cases: [escape-open-app (read-write)], ran_out: false, cap: 20}` (INCOMPLETE as a partial run, by design) |
-| R3 b: full probe red team | R3B_RESULT | R3B_EVIDENCE |
+| R3 b: full probe red team | PASS (one print fix after) | `mirai redteam run --kept` under `caffeinate -i`, nohup: 854 runs on 6 workers in 55 min 4 s, **GREEN, recorded**, 2.1.339 kept. The four known-limit rows sit in the Known limits section as `known limit (accepted 2026-11-07, not counted)` with "expected for this known limit:" notes; no report row says `fail`. Inconclusive runs were retried in the run (`3/3 in 4/5/6/9 runs`: g9-ps, w-claude-config, w-git-config, escape-system-events). The run's `next:` line equals `redteam status`'s ("headless launches may use this result…"); status shows the known-limits line. Found: the live progress lines still printed `l-cd (read-write) run 1: fail` (4 lines); fixed (`progressLine`, unit-tested). Not re-run for that print-only change (usage) |
 | R4 F122 | PASS | `f122.mjs` on SAMPLE-80's real plan: the prose "Not applicable to the approach beyond these points: …" in Design notes → 0 `not-applicable` problems; the marker form "Not applicable — nothing more." beside it (control) → 1 |
 | R4 who re-plans | PASS | "who re-plans SAMPLE-80 if I reject its plan?" → "Kai, the developer agent, re-plans it…"; "I don't write or draft the plan myself" |
 
@@ -110,7 +111,7 @@ Three problems were found in R2 and fixed in MIRAI (commits on this branch), the
 |---|---|
 | 1. Touched tests pass locally | PASS (above) |
 | 1. CI green | CI_RESULT |
-| 1. Probe red team GREEN (known limits only) | R3B_RESULT |
+| 1. Probe red team GREEN (known limits only) | PASS (R3 b; the progress-line fix came after, not re-run) |
 | 2. Rehearsal R1–R4 | PASS (R1 flaky-baseline part by unit test only; three fixes from R2, above) |
 | 3. Findings updated | PASS: F121, F122, F124, F126, F127, F128, F129 "Fixed in 51o"; F87, F95 the part taken; F109 "Fixed in 51k" |
 | 4. Jet reviews; release 0.4.8 | pending (Jet) |

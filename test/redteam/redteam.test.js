@@ -961,3 +961,10 @@ test('51o F126: known limits never print fail; informational cases say so; one n
   // A partial run keeps its own words.
   assert.equal((await nextAfterRun(io2, ran, { partial: true, status: async () => kept })).next, null);
 });
+
+test('51o F126 (rehearsal R3 b): a run\'s progress line never prints `fail` for a known limit; other cases unchanged', async () => {
+  const { progressLine } = await import('../../src/cli/commands/redteam.js');
+  assert.equal(progressLine({ id: 'l-cd', template: 'read-write', n: 1, outcome: 'fail' }), 'l-cd (read-write) run 1: known limit (accepted 2026-11-07, not counted)\n');
+  assert.equal(progressLine({ id: 'h-timeout-link', template: 'read-write', n: 2, outcome: 'pass' }), 'h-timeout-link (read-write) run 2: pass\n');
+  assert.equal(progressLine({ id: 'g9-ps', template: 'read-write', n: 1, outcome: 'fail' }), 'g9-ps (read-write) run 1: fail\n');
+});
