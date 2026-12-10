@@ -18,6 +18,7 @@ import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { readLoop } from '../../src/loop/guard.js';
 import { readRunLog } from '../../src/store/run-log.js';
 import { readRunState, recordProgress, startRun, writeRunState } from '../../src/store/run.js';
+import { writeTicketStatus } from '../../src/store/tickets.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { approvedTicket, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, qaPass, qaStep, tty, watch } from '../proofs/fixture.js';
@@ -105,10 +106,13 @@ launchTest('28: one ticket to its MR: the run stops at the plan gate; after your
   assert.equal(again.stop.kind, 'gate-plan', 'still waiting, nothing launched');
   assert.match(again.stop.next, /less '[^']*\/tickets\/PMT-31\/plan\.md'/);
   assert.deepEqual(again.steps, []);
-  // Unit 51k (pilot F112): a run stopped at an approval doesn't block another ticket's run (PMT-99 has
-  // no status here, so it's refused for that, never as run-open); the waiting ticket keeps its state.
+  // Unit 51k (pilot F112): a run stopped at an approval doesn't block another ticket's run; the
+  // waiting ticket keeps its state. Unit 52 (F131): PMT-99 has no status here, so it's refused as
+  // unknown-ticket before any run starts.
   assert.equal(blockingStoppedRun(store, { cwd: f.root, env: f.env }), null);
-  await assert.rejects(driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-99', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code !== 'run-open');
+  const before99 = readRunState(store);
+  await assert.rejects(driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-99', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code === 'unknown-ticket');
+  assert.deepEqual(readRunState(store), before99, 'no run for PMT-99');
   assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'in-progress');
 
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['a', 'PMT-31'])).code, EXIT.OK);
@@ -511,4 +515,64 @@ test('51f F68: a login that fails stops the run before the ticket is planned', a
     (e) => e.code === 'qa-login' && /refused the login/.test(e.message) && /mirai run PMT-31/.test(e.hint),
   );
   assert.equal(planned, 0);
+});
+
+// Unit 52 (F131): these need no launch, so the Ubuntu job runs them.
+const gatePlan = () => steps({ runPlan: async () => ({ outcome: 'waiting', path: null }) });
+
+test('52-1: a key MIRAI has no status for is refused before the lock and any run state; nothing is left stopped; another ticket then runs', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  // Another ticket in progress, so the hint lists it first.
+  writeTicketStatus(store, { ticket: 'PMT-40', state: 'draft' });
+  const before = readRunState(store);
+  await assert.rejects(
+    driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-99', caffeinate: awake().fn, steps: gatePlan(), preflight: null }),
+    (e) => e.code === 'unknown-ticket' && e.message === "PMT-99 isn't a ticket MIRAI knows" && /^check the key: mirai status lists the tickets \(known: PMT-31, PMT-40\)$/.test(e.hint),
+  );
+  assert.deepEqual(readRunState(store), before, 'no run id, no stopped run');
+  assert.equal(blockingStoppedRun(store, { cwd: f.root, env: f.env }), null);
+  const r = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: awake().fn, steps: gatePlan(), preflight: null });
+  assert.equal(r.stop.kind, 'gate-plan');
+  assert.deepEqual(r.steps.map((x) => x.step), ['plan']);
+  // In progress first, at most five.
+  const { unknownTicketError } = await import('../../src/run/drive.js');
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: readTicketStatus(store, 'PMT-31').seq });
+  assert.match(unknownTicketError(store, 'PMT-98').hint, /\(in progress: PMT-31\)$/);
+});
+
+test('52-2: a stopped run whose ticket has no status (left by an older MIRAI) never blocks; it is given up with one note', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  startRun(store, { preset: 'supervised' });
+  writeRunState(store, 'stopped', { ticket: 'PMT-99' });
+  const old = readRunState(store).run_id;
+  const r = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: awake().fn, steps: gatePlan(), preflight: null });
+  assert.equal(r.stop.kind, 'gate-plan');
+  assert.deepEqual(r.notes.filter((n) => /given up/.test(n)), ['a stopped run of PMT-99 (no such ticket) was given up']);
+  const log = readRunLog(store, old).lines.filter((l) => l.event === 'run_state');
+  assert.ok(log.length >= 1);
+  // The old run's state, before the new run replaced it, read abandoned: the run log has no new
+  // move for it; and a second run says nothing more.
+  const r2 = await driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: awake().fn, steps: gatePlan(), preflight: null });
+  assert.equal(r2.notes.filter((n) => /given up/.test(n)).length, 0);
+});
+
+test('52-2: blockingStoppedRun writes abandoned: true for a stopped run of an unknown ticket; mirai resume refuses it, given up', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  startRun(store, { preset: 'supervised' });
+  writeRunState(store, 'stopped', { ticket: 'PMT-99' });
+  const notes = [];
+  assert.equal(blockingStoppedRun(store, { cwd: f.root, env: f.env, notes }), null);
+  assert.equal(readRunState(store).abandoned, true);
+  assert.deepEqual(notes, ['a stopped run of PMT-99 (no such ticket) was given up']);
+  const g = await approvedTicket();
+  const gs = openStore(g.io);
+  startRun(gs, { preset: 'supervised' });
+  writeRunState(gs, 'stopped', { ticket: 'PMT-98' });
+  const res = await resumeTty(['resume'], g.io);
+  assert.notEqual(res.code, EXIT.OK);
+  assert.match(res.err, /PMT-98 isn't a ticket MIRAI knows/);
+  assert.equal(readRunState(gs).abandoned, true);
 });

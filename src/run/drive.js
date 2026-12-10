@@ -30,9 +30,9 @@ import { acquireRunLock } from '../store/global.js';
 import { commitOf, isAncestor, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
-import { newRunId, readRunState, recordProgress, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
+import { giveUpRun, newRunId, readRunState, recordProgress, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
 import { readRunLog } from '../store/run-log.js';
-import { readTicketStatus } from '../store/tickets.js';
+import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { waitForReset } from './pause.js';
 import { fullName } from '../agent/names.js';
@@ -252,9 +252,48 @@ export function waitsAtGate(store, ticket, { cwd, env }) {
 // The stopped run that keeps other tickets from running, or null (unit 51k, F112): a run stopped
 // only because its ticket waits for your approval doesn't; the ticket keeps its state, and
 // `mirai run <it>` goes on after the approval.
-export function blockingStoppedRun(store, { cwd, env }) {
+// Unit 52 (F131): a stopped run whose ticket has no status never blocks another ticket. It is given
+// up (`abandoned: true`, as `resume --abandon` does); `notes` gets one line saying so.
+export function blockingStoppedRun(store, { cwd, env, notes = null }) {
   const open = openStoppedRun(store);
-  return open && !waitsAtGate(store, open.ticket, { cwd, env }) ? open : null;
+  if (!open) return null;
+  if (!knownTicket(store, open.ticket)) {
+    if (giveUpRun(store, open.run_id)) notes?.push(`a stopped run of ${open.ticket} (no such ticket) was given up`);
+    return null;
+  }
+  return !waitsAtGate(store, open.ticket, { cwd, env }) ? open : null;
+}
+
+// Whether MIRAI has a status for `ticket` (a read error counts as known: it's a store problem, said
+// where it's read, never a reason to give a run up).
+function knownTicket(store, ticket) {
+  try {
+    return Boolean(readTicketStatus(store, ticket)?.status);
+  } catch {
+    return true;
+  }
+}
+
+// Unit 52 (F131): the refusal for a key MIRAI has no status for, before any lock or run state. The
+// hint lists up to 5 keys, those in progress first.
+export function unknownTicketError(store, ticket) {
+  let keys = [];
+  try {
+    keys = ticketsInStore(store).map((t) => {
+      try {
+        return { t, state: readTicketStatus(store, t)?.status?.state ?? null };
+      } catch {
+        return { t, state: null };
+      }
+    }).filter((k) => k.state);
+  } catch {
+    keys = [];
+  }
+  const busy = keys.filter((k) => k.state === 'in-progress' || k.state === 'in-review');
+  const pool = busy.length ? busy : keys;
+  const shown = pool.slice(0, 5).map((k) => k.t);
+  const list = shown.length ? ` (${busy.length ? 'in progress' : 'known'}: ${shown.join(', ')}${pool.length > shown.length ? ', …' : ''})` : ' (none yet: mirai approve <ticket> --file <path> adds one)';
+  return fail(`${ticket} isn't a ticket MIRAI knows`, 'unknown-ticket', `check the key: mirai status lists the tickets${list}`);
 }
 
 // The run. `via`: 'terminal' or 'session'. `resume`: { runId, move(store) } to continue a stopped
@@ -272,8 +311,11 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       // a display only
     }
   };
+  // Unit 52 (F131): a key MIRAI has no status for is refused first, before any lock or run state,
+  // so a mistyped key leaves nothing behind.
+  if (!knownTicket(store, ticket)) throw unknownTicketError(store, ticket);
   // Another ticket's stopped run is resumed or given up first.
-  const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env });
+  const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env, notes });
   if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);
   // Unit 47 (Scope 4): the night checks first, before the run lock: a red stops the run with
   // doctor's fix line, instead of at its first launch.
