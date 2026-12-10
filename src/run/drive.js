@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { versionNote } from '../doctor/preflight.js';
+import { VERSION } from '../cli/commands/version.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { gapNote } from '../redteam/move.js';
 
@@ -349,6 +351,12 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   if (warn) {
     notes.push(warn);
     say({ type: 'paused', line: `note: ${warn}` });
+  }
+  // Unit 52 (52-40, F93): the launcher and this project's copy at different versions: one note.
+  const vnote = versionNote(env, VERSION);
+  if (vnote) {
+    notes.push(vnote);
+    say({ type: 'paused', line: `note: ${vnote}` });
   }
   const runId = resume?.runId ?? newRunId(now());
   const { release } = acquireRunLock(store, runId, env);

@@ -378,3 +378,12 @@ test('12c T3: a launcher older than the repo\'s pin is refused with the install 
   const same = installed();
   assert.doesNotMatch(mirai(same.root, same.env, 'which').stdout, /note:/);
 });
+
+test('52-40 (F93): mirai --version in a project prints the launcher\'s version and path when they differ', () => {
+  const old = installed(OLD);
+  const r = mirai(old.root, old.env, '--version');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `0.0.9 (this project's copy)\nlauncher ${CURRENT} (${LAUNCHER})\n`);
+  const now = installed();
+  assert.equal(mirai(now.root, now.env, '--version').stdout, `${CURRENT}\n`, 'equal: the version alone');
+});

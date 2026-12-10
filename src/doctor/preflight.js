@@ -41,3 +41,22 @@ export async function preflight({ cwd, env, what = 'this command', checks = {}, 
     items: reds,
   });
 }
+
+// Unit 52 (52-40, F93): the launcher on your PATH and this project's copy at different versions.
+// The launcher passes its version and path (MIRAI_LAUNCHER_VERSION, MIRAI_LAUNCHER_PATH, set by
+// bin/launch.js). One note, never a stop; none when they match or the launcher isn't known.
+const parts = (v) => String(v ?? '').split(/[.+-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0);
+export function compareVersions(a, b) {
+  const x = parts(a);
+  const y = parts(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+}
+export function versionNote(env, copyVersion) {
+  const launcher = env?.MIRAI_LAUNCHER_VERSION;
+  if (!launcher || !/^\d+\.\d+\.\d+/.test(launcher) || !copyVersion) return null;
+  const c = compareVersions(copyVersion, launcher);
+  if (c === 0) return null;
+  if (c > 0) return `this terminal runs launcher ${launcher} (${env.MIRAI_LAUNCHER_PATH ?? 'its path not known'}); an update needs a new terminal: close this one, open a new one, then mirai --version`;
+  return `this project's copy is ${copyVersion}: refresh it (mirai init --refresh) as the update steps say`;
+}

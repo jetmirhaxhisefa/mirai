@@ -18,6 +18,13 @@ const { copyDigest, sealedCopy } = await import('../src/launch/runtime.js');
 const argv = process.argv.slice(2);
 const env = Object.freeze({ ...process.env });
 const SELF_ENTRY = fileURLToPath(new URL('./mirai.js', import.meta.url));
+const { readFileSync } = await import('node:fs');
+let LAUNCHER_VERSION = '';
+try {
+  LAUNCHER_VERSION = String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version ?? '');
+} catch {
+  LAUNCHER_VERSION = '';
+}
 
 let decision;
 try {
@@ -69,7 +76,8 @@ if (decision.run === 'self') {
   let child = null;
   process.on('SIGINT', () => {});
   for (const sig of ['SIGTERM', 'SIGHUP']) process.on(sig, () => child?.kill(sig));
-  child = spawn(process.execPath, [join(sealed.dir, 'bin', 'mirai.js'), ...argv], { stdio: 'inherit', env });
+  // Unit 52 (52-40, F93): the copy learns which launcher runs it, for --version and the run's note.
+  child = spawn(process.execPath, [join(sealed.dir, 'bin', 'mirai.js'), ...argv], { stdio: 'inherit', env: { ...env, MIRAI_LAUNCHER_VERSION: LAUNCHER_VERSION, MIRAI_LAUNCHER_PATH: fileURLToPath(import.meta.url) } });
   child.on('error', (err) => {
     process.stderr.write(`mirai: ${sealed.dir} couldn't be started (${err.code})\n`);
     process.exit(1);

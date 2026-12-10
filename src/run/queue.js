@@ -1,4 +1,6 @@
 import { MiraiError } from '../cli/errors.js';
+import { versionNote } from '../doctor/preflight.js';
+import { VERSION } from '../cli/commands/version.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { preflight as doctorPreflight } from '../doctor/preflight.js';
 import { recordFault } from '../loop/guard.js';
@@ -57,6 +59,8 @@ export async function driveQueue({ cwd, env, tickets, via = 'terminal', launchOp
   if (low0) throw fail(`the run didn't start: ${low0.why}`, 'power', 'plug in, then run it again');
   const warn = batteryWarning(power0);
   if (warn) notes.push(warn);
+  const vnote = versionNote(env, VERSION);
+  if (vnote) notes.push(vnote);
   const runId = newRunId(now());
   const { release } = acquireRunLock(store, runId, env);
   const config0 = configOverride ?? trustedConfig(snapshot({ cwd, env }));

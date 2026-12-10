@@ -452,3 +452,13 @@ launchTest('52-18, 52-36: Test config names a missing image, its levels and the 
   const fine = item(await runChecks({ cwd: f.root, env: f.env, ...stubs({ levelImagesOf: async () => ({ missing: [] }) }) }), 'run-tests-config');
   assert.equal(fine.state, 'ok');
 });
+
+test('52-40 (F93): the run\'s version note: the copy newer, the launcher newer, none when equal or unknown; never a stop', async () => {
+  const { versionNote } = await import('../../src/doctor/preflight.js');
+  const env = { MIRAI_LAUNCHER_VERSION: '0.4.6', MIRAI_LAUNCHER_PATH: '/usr/local/lib/node_modules/mirai/bin/launch.js' };
+  assert.equal(versionNote(env, '0.4.7'), 'this terminal runs launcher 0.4.6 (/usr/local/lib/node_modules/mirai/bin/launch.js); an update needs a new terminal: close this one, open a new one, then mirai --version');
+  assert.equal(versionNote({ ...env, MIRAI_LAUNCHER_VERSION: '0.4.8' }, '0.4.7'), 'this project\'s copy is 0.4.7: refresh it (mirai init --refresh) as the update steps say');
+  assert.equal(versionNote({ ...env, MIRAI_LAUNCHER_VERSION: '0.4.7' }, '0.4.7'), null);
+  assert.equal(versionNote({}, '0.4.7'), null);
+  assert.equal(versionNote({ MIRAI_LAUNCHER_VERSION: '0.10.0' }, '0.9.9').startsWith('this project\'s copy is 0.9.9'), true, 'compared as numbers');
+});

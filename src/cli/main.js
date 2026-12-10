@@ -24,7 +24,9 @@ export async function main(argv, io, commands = COMMANDS) {
     }
     if (first === '--version') {
       noTrailing(rest, '--version');
-      io.stdout.write(`${VERSION}\n`);
+      // Unit 52 (52-40, F93): in a project, the launcher's version and path when they differ.
+      const launcher = io.env?.MIRAI_LAUNCHER_VERSION;
+      io.stdout.write(launcher && launcher !== VERSION ? `${VERSION} (this project's copy)\nlauncher ${launcher} (${io.env.MIRAI_LAUNCHER_PATH ?? 'its path not known'})\n` : `${VERSION}\n`);
       return EXIT.OK;
     }
     if (first.startsWith('-')) {
