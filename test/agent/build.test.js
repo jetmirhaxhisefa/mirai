@@ -1054,6 +1054,9 @@ launchTest('52-14: a fix round that edits then ends api: the patch holds the edi
   assert.match(patch, /\+\/\/ half done/);
   assert.match(patch, /app\/New\.php/);
   assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 1, 'it changed something: the round is kept');
+  // mirai show names it.
+  const { showData, showText } = await import('../../src/run/show.js');
+  assert.match(showText(showData({ cwd: f.root, env: f.env, ticket: 'PMT-31' })), new RegExp(`^  cut short: ${patches[0].replace(/[.]/g, '\\.')} \\(the work a launch cut short`, 'm'));
   // The next try starts from the checkpoint: no dirty-tree refusal.
   const again = await fixIt(f, claudeSessions([fixed], ['echo "// a" >> app/Team.php']));
   assert.notEqual(again.outcome, 'env-fault');
