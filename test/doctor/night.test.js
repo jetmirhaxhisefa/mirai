@@ -428,4 +428,5 @@ test('51o F127 (rehearsal R2): before a run, a reserve-only stop is left to the 
   assert.equal(pre.state, 'yellow');
   assert.match(pre.hint, /usage\.reserve.*the session asks you/);
   for (const mode of ['full', 'night']) assert.equal(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode }), 'usage').state, 'red', mode);
+  assert.match(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'night' }), 'usage').hint, /a night never goes past the reserve/);
 });

@@ -335,7 +335,7 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     // usage check, which knows the ticket: it honours the ticket's grant and stops with usage-reserve
     // and the session's question. Doctor and the night still show it red.
     if (!c.go && c.cap === 'reserve' && mode === 'preflight') return yellow(c.why, reserveHint(n.reserve));
-    if (!c.go) return red(c.why, c.cap === 'reserve' ? reserveHint(n.reserve) : 'wait for the week to reset, or raise usage.week_max in ~/.config/mirai/config.toml');
+    if (!c.go) return red(c.why, c.cap === 'reserve' ? (night ? `a night never goes past the reserve: lower usage.reserve in ~/.config/mirai/config.toml (now ${n.reserve}%), or wait for the week to reset` : reserveHint(n.reserve)) : 'wait for the week to reset, or raise usage.week_max in ~/.config/mirai/config.toml');
     return ok(`MIRAI ${n.week}% of your week so far (cap ${n.week_max}%), ${n.night}% in the last 12 hours (cap ${n.night_max}%); ${100 - n.used}% of the week left`);
   });
   await check('store', 'Store', () => {
