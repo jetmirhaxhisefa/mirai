@@ -13,7 +13,7 @@ import { signObject } from '../sign/sign.js';
 import { readToken } from '../sign/token.js';
 import { snapshot, trustedConfig, trustedFile, trustedRegistry } from '../trust/snapshot.js';
 import { adapterRun, findAdapter, trustedAdapters } from './adapters.js';
-import { checkAllowlist, nestedBinds, prescan, tighten } from './compose.js';
+import { checkAllowlist, nestedBinds, prescan, startedServices, tighten } from './compose.js';
 import { copyTree, removeCopy } from './copy.js';
 import { checkDockerRunning, dockerCall, dockerSetup, TestRunError } from './docker.js';
 import { gateRecheck } from './gate.js';
@@ -299,7 +299,9 @@ function pruneRuns(testsDir, keep) {
 
 // Codes that mean a check refused the run; anything else that stops a run is an environment
 // fault, never a failing test.
-const REFUSED = new Set(['qa-command-fixed', 'no-script-level', 'needs-script', 'bad-script', 'compose-refused', 'compose-prescan', 'frozen-changed', 'copy-link', 'copy-hardlink', 'copy-type', 'copy-too-large', 'repo-nested', 'repo-config', 'repo-shape', 'repo-lfs', 'no-image', 'no-service', 'inspect-mismatch', 'bad-path', 'gate-branch', 'gate-dirty', 'repo-changed', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage']);
+const REFUSED = new Set(['qa-command-fixed', 'no-script-level', 'needs-script', 'bad-script', 'compose-refused', 'compose-prescan', 'frozen-changed', 'copy-link', 'copy-hardlink', 'copy-type', 'copy-too-large', 'repo-nested', 'repo-config', 'repo-shape', 'repo-lfs', 'no-service', 'inspect-mismatch', 'bad-path', 'gate-branch', 'gate-dirty', 'repo-changed', 'no-adapter', 'unknown-adapter', 'bad-adapter', 'no-coverage']);
+// Unit 52 (52-37): a missing image is an environment fault (`no-image`), no longer a refusal: the
+// level that starts that service can't run on this Mac until it's built.
 
 // Runs one level or check. For tests and probes: `docker` ({ client, plugins, socket }) instead
 // of Docker Desktop's, and `minuteMs` to shorten the timeout. Unit 14d:
@@ -400,7 +402,30 @@ export async function runTest({ cwd, env, name, path = null, test = null, covera
     onTurn();
     await sweepStale(setup, call, store.repoId, storeLabel(store.dir));
     pruneRuns(testsDir, KEEP_TEST_RUNS - 1);
-    return await runLocked({ store, trust, config, target, name, path: testPath, testName: testId?.name ?? null, adapter, coverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script });
+    const runOnce = (withCoverage) => runLocked({ store, trust, config, target, name, path: testPath, testName: testId?.name ?? null, adapter, coverage: withCoverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script });
+    if (!coverage) return await runOnce(false);
+    // Unit 52 (F10, the run half): a runner that can't find its coverage package runs once more
+    // without coverage; the level's result is that run, its coverage `missing-package`.
+    let first;
+    let firstError = null;
+    try {
+      first = await runOnce(true);
+    } catch (err) {
+      firstError = err;
+      first = err.result ?? null;
+    }
+    const pkg = missingCoveragePackage(first?.output?.tail ?? '');
+    if (!pkg) {
+      if (firstError) throw firstError;
+      return first;
+    }
+    const missing = { state: 'missing-package', package: pkg, note: coverageNote(pkg) };
+    try {
+      return { ...await runOnce(false), coverage: missing };
+    } catch (err) {
+      if (err.result) err.result = { ...err.result, coverage: missing };
+      throw err;
+    }
   } finally {
     slot?.release();
     lock.release();
@@ -507,7 +532,9 @@ async function runLocked({ store, trust, config, target, name, path, testName, a
     reportBase = target.reportRoot ? toServicePath(mounts, target.reportRoot, target.service) : serviceDir;
     serviceDirOf = serviceDir;
     readMounts = mounts;
-    const check = (isolated) => checkAllowlist(tightened, { project, copy: copyReal, out: outReal, imageOk: (ref) => Boolean(images[ref]), allow: config.compose.allow ?? [], isolated });
+    // Unit 52 (F38): only the images of the services this run starts must be here.
+    const starts = startedServices(tightened, target.service);
+    const check = (isolated) => checkAllowlist(tightened, { project, copy: copyReal, out: outReal, imageOk: (ref) => Boolean(images[ref]), allow: config.compose.allow ?? [], isolated, starts });
     check([]);
     // Binds another service could swap before this one starts get their own copy.
     const nested = nestedBinds(tightened);
@@ -681,6 +708,10 @@ async function runLocked({ store, trust, config, target, name, path, testName, a
     result.code = error.code ?? 'error';
     error.message = clean(String(error.message));
     result.message = error.message;
+    // Unit 52: what the fault needs to name its fix (the service, the image, the hint).
+    if (error.service) result.service = error.service;
+    if (error.image) result.image = error.image;
+    if (error.hint) result.hint = String(error.hint).slice(0, 300);
     if (result.outcome === 'env-fault') error.exitCode = EXIT.NEEDS_HUMAN;
   }
   const listed = listOut(outDir);
@@ -716,6 +747,14 @@ async function runLocked({ store, trust, config, target, name, path, testName, a
   }
   return { ...stored, dir };
 }
+
+// Unit 52 (F10): the coverage package a runner says it can't find ("Cannot find dependency '<pkg>'",
+// "Cannot find module '<pkg>'", a package whose name says coverage), or null.
+export function missingCoveragePackage(output) {
+  const m = /Cannot find (?:dependency|module|package) ['"]((?:@[a-z0-9._-]+\/)?[a-z0-9._-]*(?:coverage|istanbul|nyc|c8)[a-z0-9._-]*)['"]/i.exec(String(output));
+  return m ? m[1] : null;
+}
+export const coverageNote = (pkg) => `ran without coverage: ${pkg} isn't installed (add it to the image to measure coverage)`;
 
 // Removes a test run's folder.
 export const removeTestRun = (dir) => rmSync(dir, { recursive: true, force: true });

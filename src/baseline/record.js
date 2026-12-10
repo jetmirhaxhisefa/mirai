@@ -163,6 +163,8 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
         const refused = first.result?.outcome === 'refused';
         entries[name] = {
           kind: target.kind, state: refused ? 'refused' : 'env-fault', code: first.error?.code ?? 'error', message: String(first.error?.message ?? '').slice(0, 300),
+          // Unit 52 (F38): the refusal's or fault's fix, printed beside the level.
+          ...(first.error?.hint ? { hint: String(first.error.hint).slice(0, 300) } : {}),
           recorded_at: now().toISOString(), mirai_version: RUNNING_VERSION, ...(first.result?.id ? { run: { id: first.result.id } } : {}), known_failures: [],
         };
         continue;
@@ -228,7 +230,8 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
       if (!target.adapter) gap(name, 'no-adapter', 'no test adapter: no counts, no test IDs, no known failures by test');
       else if (!findAdapter(adapters, target.adapter).coverage) gap(name, 'no-coverage', `the ${target.adapter} adapter has no coverage`);
       if (e.tests?.skipped) gap(name, 'skipped', `${e.tests.skipped} tests skipped`);
-      if (e.coverage && e.coverage.state !== 'ok') gap(name, 'coverage-missing', `no coverage from this run (${e.coverage.state})`);
+      if (e.coverage?.state === 'missing-package') gap(name, 'coverage-missing', e.coverage.note ?? `ran without coverage: ${e.coverage.package} isn't installed (add it to the image to measure coverage)`);
+      else if (e.coverage && e.coverage.state !== 'ok') gap(name, 'coverage-missing', `no coverage from this run (${e.coverage.state})`);
     }
     const levels = config.testing?.levels ?? [];
     // A name or a requirement, not a stack: the end-to-end level is whichever you called that.

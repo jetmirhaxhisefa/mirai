@@ -26,6 +26,7 @@ export function report(b, { reused = false } = {}) {
     const cov = e.coverage?.state === 'ok' ? `, coverage ${e.coverage.covered} of ${e.coverage.lines} lines in ${e.measured.files.length} files` : '';
     out.push(`${plain(name)} (${e.kind}): ${e.state}${e.code ? ` (${plain(e.code)})` : ''} in ${secs(e.duration_ms)}${t}${cov}`);
     if (e.message) out.push(`  ${plain(e.message)}`);
+    if (e.hint) out.push(`  fix: ${plain(e.hint)}`);
     const by = (s) => e.known_failures.filter((k) => k.state === s);
     for (const s of ['failing', 'flaky', 'unchecked']) {
       const list = by(s);
