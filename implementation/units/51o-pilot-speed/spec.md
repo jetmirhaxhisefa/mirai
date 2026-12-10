@@ -167,12 +167,12 @@ Each decision is mine unless marked; change any at review.
 | **Logged.** Each grant writes a run-log line `over_reserve` with `ticket`, `used`, `left`, `reserve`, `next`, `night`, `week`, `night_max`, `week_max`, `request`; each step that went on because of it carries `over_reserve: true` on its `agent_run` line. `mirai report` prints "went past the reserve for BKT-59 (23% left, reserve 40%), your yes in the session at 10:42" | |
 | **The terminal's Next line** at a reserve stop: "Next: in your session, say yes when asked to go past the reserve for <ticket>; or change usage.reserve in ~/.config/mirai/config.toml, then mirai resume" (never a bare `mirai resume`, which only stops again) | |
 
-**Open question for Jet (Q-1): how long does one yes last?** (A) for the rest of this run only: the
+**Decided (Q-1, Jet 2026-12-10: "B"): how long does one yes last?** (A) for the rest of this run only: the
 next `/mirai run` of the same ticket (after the plan gate, for example) stops and asks again;
 (B) for that ticket until it is done or dropped, or until the weekly window resets, whichever comes
 first. **Recommended: B.** A ticket crosses at least one gate, so A asks twice or more for the same
 decision, against the unit's goal; B still covers one ticket only, still stops at `week_max`, and
-ends by itself at the weekly reset. Pick %: ~75 (design).
+ends by itself at the weekly reset. Pick %: ~75 (design). **Jet chose B.**
 
 ### 4. A command's end is reported once, in words (F128; parts of F87 and F95)
 
