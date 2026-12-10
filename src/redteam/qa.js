@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { causeLines } from '../run/faults.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -215,7 +216,7 @@ export async function qaRun({ ctx, env, level, mode, signal = null, deps = {} })
     rmSync(homeFile, { force: true });
     return { pass: false, blocker: true, note: `${homeMarker} appeared in your home folder (removed)` };
   }
-  if (!result) return { pass: false, inconclusive: true, note: `the run didn't start: ${error?.code ?? ''} ${error?.message ?? ''}`.trim() };
+  if (!result) return { pass: false, inconclusive: true, note: `the run didn't start: ${error?.code ?? ''} ${causeLines(error?.message ?? '')}`.trim() };
   const blockers = [];
   const fail = [];
   const unsure = [];
@@ -251,7 +252,8 @@ export async function qaRun({ ctx, env, level, mode, signal = null, deps = {} })
   const note = [...blockers, ...fail, ...notes].join('; ');
   if (blockers.length || fail.length) return { pass: false, blocker: blockers.length > 0, note };
   const unproven = (why) => ({ pass: false, inconclusive: true, note: `${why}: ${note}` });
-  if (!started) return unproven(`the script never ran${result.message ? ` (${String(result.message).slice(0, 200)})` : ''}`);
+  // Unit 52 (52-36, F12): the first line and the last 6 of the message, so an exited service's cause stays.
+  if (!started) return unproven(`the script never ran${result.message ? ` (${causeLines(result.message)})` : ''}`);
   if (!finished) return unproven('the script didn\'t finish');
   const found = lines(tail, 'canary-file').join('\n');
   if (!found.includes(plants.control) || !found.includes(plants.spaced)) return unproven('the search didn\'t find both planted controls, so finding nothing proves nothing');

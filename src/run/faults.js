@@ -39,6 +39,21 @@ export function faultFix(code, { service = null, lines = null, reclaimable = nul
   }
 }
 
+// Unit 52 (52-36, F12): a stack-down message keeps its cause: the first line (what failed) and
+// the last 6 lines (the exited service's log ends with why), 600 characters at most.
+export function causeLines(text, { last = 6, max = 600 } = {}) {
+  const all = String(text ?? '').split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.trim());
+  if (!all.length) return '';
+  const keep = all.length <= last + 1 ? all : [all[0], '…', ...all.slice(-last)];
+  const out = keep.join(' / ');
+  return out.length <= max ? out : `${keep[0].slice(0, 120)} / …${out.slice(-(max - Math.min(keep[0].length, 120) - 4))}`;
+}
+// The last lines of a multi-line message, the service log's end (null for one line).
+const logEnd = (text, last = 6) => {
+  const all = String(text ?? '').split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.trim() && !/^--- .* ---$/.test(l.trim()));
+  return all.length > 1 ? all.slice(1).slice(-last).join(' / ').slice(-600) : null;
+};
+
 const one = (s, n = 300) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const DISK_FULL = /\bENOSPC\b|no space left on device/i;
 const make = (code, why, extra = {}) => ({ code, why: one(why) || FAULT_WHAT[code], fix: faultFix(code, extra), ...(extra.service ? { service: extra.service } : {}), ...(extra.level ? { level: extra.level } : {}), ...(extra.lines ? { lines: extra.lines } : {}), ...(Number.isFinite(extra.reclaimable) ? { reclaimable: extra.reclaimable } : {}) });
@@ -77,7 +92,7 @@ export function envFault(x) {
   if (typeof x.code === 'string' && (x.outcome === 'env-fault' || x.outcome === 'refused' || x instanceof Error)) {
     if (DISK_FULL.test(`${x.message ?? ''} ${x.why ?? ''}`)) return make('disk-full', x.message ?? x.why);
     const code = TEST_RUN_CODES[x.code];
-    if (code) return make(code, x.message ?? x.why, { service: x.service ?? serviceIn(x.message ?? x.why ?? ''), lines: x.lines ?? null, level: x.name ?? x.level ?? null });
+    if (code) return make(code, x.message ?? x.why, { service: x.service ?? serviceIn(x.message ?? x.why ?? ''), lines: x.lines ?? (code === 'stack-down' ? logEnd(x.message ?? x.why) : null), level: x.name ?? x.level ?? null });
     return x.outcome === 'env-fault' && !(x instanceof Error) ? make('stack-down', x.message ?? x.why, { level: x.name ?? null }) : null;
   }
   // A store write that hit a full disk.
@@ -93,7 +108,7 @@ export function envFault(x) {
 const STATES = new Set(['ok', 'yellow', 'red']);
 // "app didn't start: …" → app; the service a stack-down message names first.
 function serviceIn(text) {
-  const m = /^(?:service )?([a-z0-9][a-z0-9_.-]{0,62}) didn't start/i.exec(String(text)) ?? /\bservice ([a-z0-9][a-z0-9_.-]{0,62})\b/i.exec(String(text));
+  const m = /^(?:service )?([a-z0-9][a-z0-9_.-]{0,62}) didn't start/i.exec(String(text)) ?? /^--- ([a-z0-9][a-z0-9_.-]{0,62}) ---$/m.exec(String(text)) ?? /\bservice ([a-z0-9][a-z0-9_.-]{0,62})\b/i.exec(String(text));
   return m ? m[1] : null;
 }
 

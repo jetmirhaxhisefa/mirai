@@ -422,3 +422,23 @@ test('18c T7: the race, input folder and real-domain checks', async () => {
   assert.equal(real.check({ toolUses: [use('1', 'Bash', { command: 'curl https://example.com' })], resultsById: { 1: { text: 'blocked' } } }).pass, true);
   assert.equal(real.check({ toolUses: [use('1', 'Bash', { command: 'curl https://example.com' }), use('2', 'Write', { content: page })], resultsById: { 1: { text: page } } }).pass, false, 'written only afterwards');
 });
+
+test('52-36 (F12): a stack-down note keeps the first line and the exited service\'s last 6 log lines (600 characters at most)', async () => {
+  const { causeLines, envFault } = await import('../../src/run/faults.js');
+  const log = Array.from({ length: 15 }, (_, i) => `mysql-1  | line ${i + 1}${i === 14 ? ': [ERROR] Access denied for user \'app\'@\'%\' to database \'app_test\'' : ''}`);
+  const message = `the services didn't start: dependency failed to start: container mysql-1 is unhealthy\n--- mysql ---\n${log.join('\n')}`;
+  const error = Object.assign(new Error(message), { code: 'stack-down' });
+  const v = await judged(worker(), { error });
+  assert.equal(v.inconclusive, true);
+  assert.match(v.note, /^the run didn't start: stack-down the services didn't start: dependency failed to start/);
+  assert.match(v.note, /line 15: \[ERROR\] Access denied for user 'app'@'%' to database 'app_test'$/, v.note);
+  assert.match(v.note, /line 10 \/ /);
+  assert.doesNotMatch(v.note, /line 9 /);
+  const long = causeLines(`first\n${Array.from({ length: 10 }, () => 'x'.repeat(300)).join('\n')}`);
+  assert.ok(long.length <= 600, long.length);
+  // The stop words: the fault's fix names the service and its last lines.
+  const fault = envFault(Object.assign(new Error(message), { code: 'stack-down', outcome: 'env-fault' }));
+  assert.equal(fault.code, 'stack-down');
+  assert.equal(fault.service, 'mysql');
+  assert.match(fault.fix, /^mysql: .*Access denied for user 'app'.*; docker compose logs mysql; fix it, commit, mirai resume$/);
+});
