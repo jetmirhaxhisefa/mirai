@@ -11,7 +11,7 @@ export const MAX_WAIT_DEFAULT = 300;
 export const RESET_GRACE_MS = 60_000;
 const BEAT_MS = 30_000;
 
-const defaultSleep = (ms, signal) => new Promise((done) => {
+export const defaultSleep = (ms, signal) => new Promise((done) => {
   const t = setTimeout(done, ms);
   signal?.addEventListener?.('abort', () => {
     clearTimeout(t);
@@ -35,14 +35,22 @@ const span = (ms) => {
 };
 
 // Decides and, when it's a wait, waits. Returns { stop } or { resumed: true }.
-export async function waitForReset({ store, runId, ticket, step, line, config, signal = null, now = () => new Date(), sleep = defaultSleep, say = () => {}, env = null }) {
+// Unit 52 (52-15; design/01 §8, step 2): a 5-hour limit whose reset time Claude Code didn't give
+// is waited out by probing: one usage launch (`probe`) every 30 minutes, within
+// run.max_wait_minutes and run.stop_by; the first probe that isn't a usage limit resumes.
+export const PROBE_EVERY_MS = 30 * 60_000;
+
+export async function waitForReset({ store, runId, ticket, step, line, config, signal = null, now = () => new Date(), sleep = defaultSleep, say = () => {}, env = null, probe = null }) {
   const window = line?.limit_window ?? null;
   const resetsAt = line?.resets_at ? Date.parse(line.resets_at) : NaN;
   const resume = 'continue: mirai resume';
   const until = Number.isFinite(resetsAt) ? ` (it resets at ${local(new Date(resetsAt))})` : '';
   if (window !== 'five_hour') return { stop: { kind: 'limit', why: `your ${window === 'seven_day' ? 'weekly' : 'usage'} limit was reached${until}`, next: `after the reset: ${resume}` } };
   if ((config.run?.on_limit ?? 'wait') === 'stop') return { stop: { kind: 'limit', why: `your 5-hour usage limit was reached${until}; run.on_limit is "stop"`, next: `after the reset: ${resume}` } };
-  if (!Number.isFinite(resetsAt)) return { stop: { kind: 'limit', why: 'your 5-hour usage limit was reached, and Claude Code didn\'t say when it resets', next: resume } };
+  if (!Number.isFinite(resetsAt)) {
+    if (!probe) return { stop: { kind: 'limit', why: 'your 5-hour usage limit was reached, and Claude Code didn\'t say when it resets', next: resume } };
+    return await probeUntilReset({ store, runId, ticket, step, config, signal, now, sleep, say, probe, resume });
+  }
   const t0 = now();
   const wake = resetsAt + RESET_GRACE_MS;
   const waitMs = wake - t0.getTime();
@@ -75,4 +83,44 @@ export async function waitForReset({ store, runId, ticket, step, line, config, s
   }
   say({ type: 'resumed', line: `the usage limit reset: ${step} again` });
   return { resumed: true };
+}
+
+// The wait without a reset time: a probe every 30 minutes until one isn't a usage limit.
+async function probeUntilReset({ store, runId, ticket, step, config, signal, now, sleep, say, probe, resume }) {
+  const t0 = now().getTime();
+  const maxMin = config.run?.max_wait_minutes ?? MAX_WAIT_DEFAULT;
+  const by = config.run?.stop_by ? nextClock(config.run.stop_by, new Date(t0)).getTime() : Infinity;
+  const stopAt = Math.min(t0 + maxMin * 60_000, by);
+  writeRunState(store, 'paused', { ticket, step });
+  say({ type: 'paused', line: `paused: usage limit, and Claude Code didn't say when it resets: checking every 30 min (one small launch). Ctrl-C stops; mirai resume continues later` });
+  for (let next = t0 + PROBE_EVERY_MS; ; next += PROBE_EVERY_MS) {
+    if (next > stopAt) {
+      if (readRunState(store)?.state === 'paused') writeRunState(store, 'stopped', { ticket, step });
+      const why = next > by ? `the next check would be after run.stop_by (${config.run.stop_by})` : `longer than run.max_wait_minutes (${maxMin})`;
+      return { stop: { kind: 'limit', why: `your 5-hour usage limit was reached, Claude Code didn't say when it resets, and ${why}`, next: resume, already: true } };
+    }
+    while (now().getTime() < next) {
+      if (signal?.aborted) {
+        writeRunState(store, 'stopped', { ticket, step });
+        return { stop: { kind: 'interrupted', why: 'stopped by you while paused for the usage limit', next: resume, already: true } };
+      }
+      try {
+        writeHeartbeat(store, { runId, ticket, step, progress: 'paused: usage limit, checking every 30 min' });
+      } catch {
+        // a status detail
+      }
+      await sleep(Math.min(BEAT_MS, Math.max(0, next - now().getTime())), signal);
+    }
+    let p;
+    try {
+      p = await probe();
+    } catch {
+      p = { outcome: 'usage-limit' };
+    }
+    if (p?.outcome !== 'usage-limit') {
+      if (readRunState(store)?.state === 'paused') writeRunState(store, 'running', { ticket, step });
+      say({ type: 'resumed', line: `the usage limit lifted: ${step} again` });
+      return { resumed: true };
+    }
+  }
 }

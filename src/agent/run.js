@@ -609,25 +609,31 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     const { survivors = [], suspects = [], unproven = [], unverified = false, failedLook = 'ps' } = raw.processes ?? {};
     let outcome;
     let why = null;
+    let faultCode = null;
+    let apiStatus = null;
+    const apiFault = apiErrorOf(parsed.result);
     if (repoChanged) [outcome, why] = ['refused', repoChanged];
     else if (tokenLeaked) [outcome, why] = ['refused', 'the login token appeared in the run\'s output'];
     else if (scope.violations.length) [outcome, why] = ['refused', `these changed during the run, by the agent or something else, and the ${role.name} role may not change them (left as they are; the full list is in the store): ${scope.violations.slice(0, 20).join(', ')}${scope.violations.length > 20 ? ` and ${scope.violations.length - 20} more` : ''}`];
-    else if (health) [outcome, why] = ['env-fault', `a part of the launch wasn't ready: ${unsafe.join('; ')}`];
+    else if (health) [outcome, why, faultCode] = ['env-fault', `a part of the launch wasn't ready: ${unsafe.join('; ')}`, 'launch'];
     else if (unsafe?.length) [outcome, why] = ['refused', `the run wasn't what MIRAI launched: ${unsafe.join('; ')} (load ${loadavg()[0].toFixed(0)})`];
-    else if (scope.failed) [outcome, why] = ['env-fault', `what it changed couldn't be checked: ${scope.failed}`];
-    else if (scope.partial) [outcome, why] = ['env-fault', `there are more than ${IGNORED_ENTRY_BUDGET} ignored files, so not every change could be checked`];
+    else if (scope.failed) [outcome, why, faultCode] = ['env-fault', `what it changed couldn't be checked: ${scope.failed}`, 'machine'];
+    else if (scope.partial) [outcome, why, faultCode] = ['env-fault', `there are more than ${IGNORED_ENTRY_BUDGET} ignored files, so not every change could be checked`, 'machine'];
     else if (raw.killedBy === 'interrupted') [outcome, why] = ['killed', 'stopped by you'];
-    else if (raw.killedBy === 'no-init') [outcome, why] = ['env-fault', 'Claude Code said nothing to check in time'];
+    else if (raw.killedBy === 'no-init') [outcome, why, faultCode] = ['env-fault', 'Claude Code said nothing to check in time', 'launch'];
     else if (raw.timedOut) [outcome, why] = ['killed', 'it ran past its time limit'];
-    else if (needsRenewal) [outcome, why] = ['env-fault', 'the login token was refused: renew it (claude setup-token, then mirai token set)'];
-    else if (!parsed.init || unsafe === null) [outcome, why] = ['env-fault', `Claude Code never gave an init event to check (exit ${raw.exit})`];
+    else if (needsRenewal) [outcome, why, faultCode] = ['env-fault', 'the login token was refused: renew it (claude setup-token, then mirai token set)', 'login'];
+    else if (!parsed.init || unsafe === null) [outcome, why, faultCode] = ['env-fault', `Claude Code never gave an init event to check (exit ${raw.exit})`, 'launch'];
     // A limit that stopped the run is a pause for the run, not the agent's failure; one reported on a
     // run that succeeded changes nothing about it.
     else if (limited && !succeeded && parsed.result?.subtype !== 'error_max_turns') [outcome, why] = ['usage-limit', `your ${limited.window.replace('_', '-')} usage limit was reached${limited.resets_at ? `; it resets at ${new Date(limited.resets_at * 1000).toISOString()}` : ''}`];
+    // Unit 52 (52-12): Claude's API failing (after Claude Code's own retries) is an environment fault,
+    // read from Claude Code's own is_error result, never from the agent's reply alone.
+    else if (!succeeded && apiFault) [outcome, why, faultCode, apiStatus] = ['env-fault', `Claude's API failed: ${redact(apiFault.text, token)}`, 'api', apiFault.status];
     else if (!succeeded) [outcome, why] = ['agent-failed', redact(String(parsed.result?.subtype ?? `exit ${raw.exit}, no result`), token)];
     else if (survivors.length) [outcome, why] = ['refused', `${survivors.length} of its processes outlived the end`];
     else if (suspects.length) [outcome, why] = ['refused', `a new process is working in your project, and may be the agent's (${suspects.join(', ')}): check it, and any change it makes`];
-    else if (unverified) [outcome, why] = ['env-fault', `its processes couldn't be checked (${failedLook === 'lsof' ? 'lsof failed or timed out: where its leftovers work is unknown' : 'ps failed'})`];
+    else if (unverified) [outcome, why, faultCode] = ['env-fault', `its processes couldn't be checked (${failedLook === 'lsof' ? 'lsof failed or timed out: where its leftovers work is unknown' : 'ps failed'})`];
     else outcome = 'ok';
     if (outcome === 'ok') endState = 'finished';
     const usage = parsed.result?.usage ?? {};
@@ -672,7 +678,17 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     // Whether a round spent on this launch may be given back (unit 20): only a fault decided before
     // the agent could act, or a usage limit. A fault found in what the agent did (its scope, its
     // processes) keeps the round, so an agent can't buy a free one.
-    const refundable = outcome === 'usage-limit' || (outcome === 'env-fault' && (health || raw.killedBy === 'no-init' || !parsed.init || unsafe === null || needsRenewal));
+    // Unit 52 (52-14): an environment fault after the agent could act gives its round back only when
+    // the launch left the tree as it found it (its edits are kept as a patch by the step).
+    let untouched = false;
+    if (outcome === 'env-fault') {
+      try {
+        untouched = workTreeChanges(store.checkout, store.gitEnv).length === 0;
+      } catch {
+        untouched = false;
+      }
+    }
+    const refundable = outcome === 'usage-limit' || (outcome === 'env-fault' && (health || raw.killedBy === 'no-init' || !parsed.init || unsafe === null || needsRenewal || untouched));
     // The run's structured output, as its own stream reported it (never a file it wrote).
     const structured = parsed.result?.structured_output ?? null;
     // Only a clean launch's session is kept (21c review): one that hit a stop, or a resume Claude Code
@@ -680,7 +696,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     sessionClean = outcome === 'ok' && !scope.violations.length;
     progressEnd(outcome === 'ok' ? 'handed over' : outcome);
     if (kept?.kept && !sessionClean) kept = { kept: false, why: `the launch ended ${outcome}` };
-    return { outcome, why, launchId, text, structured, resumed, kept, processes: raw.processes, line, tookOver, scope, refundable, family: familyNote(tier, parsed.init?.model ?? model), collected };
+    return { outcome, why, launchId, text, structured, resumed, kept, processes: raw.processes, line, tookOver, scope, refundable, family: familyNote(tier, parsed.init?.model ?? model), collected, ...(faultCode ? { fault_code: faultCode } : {}), ...(apiStatus ? { api_status: apiStatus } : {}) };
   } catch (err) {
     // Thrown after Claude Code started: the agent ran, so a caller never gives its round back (21c
     // re-review).
@@ -716,4 +732,19 @@ export function knownIn(trust) {
     return null;
   }
   return (model) => { const k = knownModel(list, model); return k.known && !k.alias; };
+}
+
+// Unit 52 (52-12): Claude Code's own result says the API failed: `is_error: true` and an API error
+// in its result text (429 not from the usage limit, 500, 502, 503, 504, 529; the error types; a
+// connection lost mid-response). Returns { status, text } or null. An agent can't set is_error, so
+// its reply alone never makes one.
+const API_TEXT = /\bAPI Error: (429|500|502|503|504|529)\b|\b(overloaded_error|rate_limit_error|api_error)\b|Connection lost mid-response|Request timed out/i;
+const TYPE_STATUS = { overloaded_error: 529, rate_limit_error: 429, api_error: 500 };
+export function apiErrorOf(result) {
+  if (!result || result.type !== 'result' || result.is_error !== true) return null;
+  const text = String(result.result ?? '');
+  const m = API_TEXT.exec(text);
+  if (!m) return null;
+  const status = m[1] ? Number(m[1]) : m[2] ? TYPE_STATUS[m[2].toLowerCase()] : Number.isInteger(result.api_error_status) ? result.api_error_status : null;
+  return { status: status ?? null, text: text.replace(/\s+/g, ' ').trim().slice(0, 200) };
 }

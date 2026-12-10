@@ -9,6 +9,7 @@ import { findingFingerprint } from '../findings/findings.js';
 import { checkReplies } from '../findings/verdicts.js';
 import { INPUT_LIMITS } from '../launch/strict.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
+import { envFault } from '../run/faults.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { parkTicket } from '../loop/park.js';
 import { MAP_FILE } from '../setup/verify-skill.js';
@@ -486,10 +487,16 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       }
       // 2. The app (a start that fails parks `environment`, Ivy isn't launched, no round).
       const started = await startApp({ cwd, env, config, testRun, signal: watch.signal ?? null });
-      if (!started.ok) {
-        keep({ result: 'app-down', why_text: started.why, app_start: { run: started.run ?? null, ok: false } });
+      if (!started.ok && started.config) {
+        keep({ result: 'app-down', why_text: started.why, app_start: { run: null, ok: false } });
         journal({ res: 'app-down', reason: 'environment', note: started.why });
         return park('environment', started.why);
+      }
+      if (!started.ok) {
+        // Unit 52 (52-7): an environment fault (stack-down), never a park: the run checks again.
+        keep({ result: 'app-down', why_text: started.why, app_start: { run: started.run ?? null, ok: false } });
+        journal({ res: 'app-down', note: started.why });
+        return { ...result, outcome: 'env-fault', why: started.why, fault: started.fault ?? envFault({ source: 'e2e', outcome: 'app-down', why: started.why, service: started.service ?? null, lines: started.lines ?? null }) };
       }
       record.app_start = started.skipped ? { skipped: started.skipped } : { run: started.run, ok: true };
 
@@ -549,7 +556,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         }
         settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
         launchId = r.launchId ?? null;
-        result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line };
+        result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line, ...(r.fault_code ? { fault_code: r.fault_code } : {}), ...(r.api_status ? { api_status: r.api_status } : {}) };
         result.launches.push({ label: who(E2E_AGENT), ...result.launch });
         record.launches = result.launches.length;
         // MIRAI's own reading of her change (actor qa): only files under the E2E paths.
@@ -601,8 +608,9 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         const w = `${who(E2E_AGENT)}: the app stopped answering: ${one(checked.blocked_reason, 240)}`;
         if (changed.length) resetTo(store.checkout, head, store.gitEnv);
         keep({ result: 'blocked', launch: launchId, why_text: w, journey_proposals: proposals });
-        journal({ res: 'blocked', reason: 'environment', note: w, launchId, proposals: proposals.length });
-        return park('environment', w);
+        journal({ res: 'blocked', note: w, launchId, proposals: proposals.length });
+        // Unit 52 (52-7): an environment fault (stack-down), never a park.
+        return { ...result, outcome: 'env-fault', why: w, fault: envFault({ source: 'e2e', outcome: 'blocked', why: w }) };
       }
 
       // 5. Her files, committed by MIRAI on the branch (as Kai's), whatever she found: a failing test

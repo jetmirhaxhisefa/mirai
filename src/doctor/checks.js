@@ -614,7 +614,7 @@ export function dockerDiskCheck(d, { min = 10, night = false } = {}) {
   if (!d || d.error) return (night ? red : yellow)(`Docker didn't answer, so its free disk wasn't checked${d?.error ? ` (${d.error})` : ''}`, 'start Docker Desktop');
   if (d.free === null) return yellow(`Docker uses ${gb(d.used)} GB; its free disk couldn't be told (no Docker Desktop disk limit found)`, 'check it in Docker Desktop (Settings, Resources)');
   const line = `${gb(d.free)} GB free${d.limit ? ` of Docker's ${gb(d.limit)} GB disk` : ''} (${gb(d.used)} GB used${d.reclaimable ? `, ${gb(d.reclaimable)} GB reclaimable` : ''})`;
-  if (d.free < (min * 1e9) / 2) return red(`${line}: under half of ${min} GB, so a test run may fail partway`, hint);
+  if (d.free < (min * 1e9) / 2) return { ...red(`${line}: under half of ${min} GB, so a test run may fail partway`, hint), ...(d.reclaimable ? { reclaimable: d.reclaimable } : {}) };
   if (d.free < min * 1e9) return yellow(`${line}: under ${min} GB`, hint);
   return ok(line);
 }

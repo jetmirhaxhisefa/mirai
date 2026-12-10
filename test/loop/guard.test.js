@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterRound, beforeLaunch, countingFindings, grantRounds, parkLoop, readLoop, recordFault, settleLaunch } from '../../src/loop/guard.js';
+import { afterRound, BREAKER_DEFAULT, beforeLaunch, countingFindings, grantRounds, parkLoop, readLoop, recordFault, settleLaunch } from '../../src/loop/guard.js';
 import { parkingNote, parkTicket } from '../../src/loop/park.js';
 import { latestWeekly, rateLimits, recordReadings, usageCheck, usageLimit } from '../../src/loop/ledger.js';
 import { findingFingerprint } from '../../src/findings/findings.js';
@@ -144,13 +144,23 @@ test('T7: rate_limit_event readings; only "rejected" is a limit', () => {
   assert.deepEqual(rateLimits('{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"x;rm":{"utilization":9}}}}'), []);
 });
 
-test('T8: the circuit breaker trips after N faults in a row, resets on a success, and an unreadable file trips it', () => {
+test('T8, 52-5: the circuit breaker trips after N faults in a row (2 by default), resets on a step without a fault, and an unreadable file trips it', () => {
   const { store: s } = store();
+  assert.equal(BREAKER_DEFAULT, 2);
+  // fault, fault → stop.
   assert.equal(recordFault(s, RUN, { fault: true }).trip, false);
+  assert.equal(recordFault(s, RUN, { fault: true }).trip, true);
+  // fault, good step, fault → no stop.
+  assert.equal(recordFault(s, RUN, { fault: false }).count, 0);
   assert.equal(recordFault(s, RUN, { fault: true }).trip, false);
   assert.equal(recordFault(s, RUN, { fault: false }).count, 0);
-  for (let i = 0; i < 2; i++) recordFault(s, RUN, { fault: true });
-  assert.equal(recordFault(s, RUN, { fault: true }).trip, true);
+  // The faults in a row are kept for the stop's words; a reset (mirai resume) clears them.
+  recordFault(s, RUN, { fault: true, detail: { code: 'docker-down', where: 'preflight', ticket: 'T-2' } });
+  assert.deepEqual(recordFault(s, RUN, { fault: true, detail: { code: 'docker-down', where: 'recheck', ticket: 'T-2' } }).faults.map((f) => f.where), ['preflight', 'recheck']);
+  assert.deepEqual(recordFault(s, RUN, { fault: false, reset: true }), { trip: false, count: 0, faults: [] });
+  // loop.breaker = 3 still means 3.
+  for (let i = 0; i < 2; i++) assert.equal(recordFault(s, RUN, { fault: true, limit: 3 }).trip, false);
+  assert.equal(recordFault(s, RUN, { fault: true, limit: 3 }).trip, true);
   writeFileSync(join(s.dir, 'loop', 'breakers', 'r-20261102-000000-ffff.json'), 'nope');
   assert.throws(() => recordFault(s, '../../escaped', { fault: true }));
   assert.equal(recordFault(s, 'r-20261102-000000-ffff', { fault: true }).trip, true);

@@ -8,6 +8,7 @@ import { findingFingerprint } from '../findings/findings.js';
 import { checkQaVerdict, SCHEMA_DIR, namesUi } from '../findings/verdicts.js';
 import { INPUT_LIMITS } from '../launch/strict.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
+import { envFault } from '../run/faults.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { parkTicket } from '../loop/park.js';
 import { renderQaReport } from '../reports/render.js';
@@ -336,17 +337,19 @@ req.on('error', (e) => { console.log('MIRAI start: ' + (e.code || e.message)); p
 export async function startApp({ cwd, env, config, testRun = runTest, signal = null }) {
   if (config.qa?.app === false) return { ok: true, skipped: 'no app ([qa] app = false)' };
   const level = scriptLevel(config);
-  if (!level) return { ok: false, why: 'no script level (qa-explore) is configured, so the app can\'t be started for QA: run mirai setup verify-app (or mirai setup verify-app --no-app for a project with no app)' };
+  if (!level) return { ok: false, config: true, why: 'no script level (qa-explore) is configured, so the app can\'t be started for QA: run mirai setup verify-app (or mirai setup verify-app --no-app for a project with no app)' };
   let r;
   try {
     r = await testRun({ cwd, env, name: level.name, script: START_SCRIPT, by: 'you', signal });
   } catch (err) {
     r = err.result ?? null;
-    if (!r) return { ok: false, why: `the app's start check couldn't run: ${one(err.message, 300)}` };
+    if (!r) return { ok: false, why: `the app's start check couldn't run: ${one(err.message, 300)}`, ...(envFault(err) ? { fault: envFault(err) } : {}) };
   }
   if (r.outcome === 'pass') return { ok: true, run: r.id };
   const tail = one(String(r.output?.tail ?? r.message ?? '').split('\n').filter(Boolean).slice(-2).join(' / '), 240);
-  return { ok: false, run: r.id ?? null, why: `the app didn't start (${r.outcome}${r.code ? `, ${r.code}` : ''})${tail ? `: ${tail}` : ''}` };
+  // Unit 52: Docker gone or an image missing is said as that fault; anything else, the app's stack.
+  const fault = r.outcome === 'env-fault' || r.code === 'no-image' ? envFault(r) : null;
+  return { ok: false, run: r.id ?? null, why: `the app didn't start (${r.outcome}${r.code ? `, ${r.code}` : ''})${tail ? `: ${tail}` : ''}`, ...(fault && fault.code !== 'stack-down' ? { fault } : {}), service: r.service ?? level.service ?? null, lines: tail || null };
 }
 
 const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).filter((x) => typeof x === 'string');
@@ -433,10 +436,17 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
     try {
       // 1. The app (Decision 3: a start that fails parks `environment`, Ivy isn't launched, no round).
       const started = await startApp({ cwd, env, config, testRun, signal: watch.signal ?? null });
-      if (!started.ok) {
-        keep({ outcome: 'app-down', why: started.why, app_start: { run: started.run ?? null, ok: false } });
+      if (!started.ok && started.config) {
+        keep({ outcome: 'app-down', why: started.why, app_start: { run: null, ok: false } });
         journal({ verdict: 'app-down', reason: 'environment', why: started.why });
         return park('environment', started.why);
+      }
+      if (!started.ok) {
+        // Unit 52 (52-7): an app that won't start is an environment fault (stack-down, or Docker's
+        // own): no park, no launch, no round; the run waits, checks again and runs QA again.
+        keep({ outcome: 'app-down', why: started.why, app_start: { run: started.run ?? null, ok: false } });
+        journal({ verdict: 'app-down', why: started.why });
+        return { ...result, outcome: 'env-fault', why: started.why, fault: started.fault ?? envFault({ source: 'qa', outcome: 'app-down', why: started.why, service: started.service ?? null, lines: started.lines ?? null }) };
       }
       record.app_start = started.skipped ? { skipped: started.skipped } : { run: started.run, ok: true };
 
@@ -485,7 +495,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         }
         settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
         launchId = r.launchId ?? null;
-        result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line };
+        result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line, ...(r.fault_code ? { fault_code: r.fault_code } : {}), ...(r.api_status ? { api_status: r.api_status } : {}) };
         result.launches.push({ label: who(QA_AGENT), ...result.launch });
         record.launches = result.launches.length;
         if (r.outcome !== 'ok') {
@@ -525,7 +535,8 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       if (outcome === 'fail' && !findings.length) outcome = checked.acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : 'pass';
       const inconclusive = checked.acs.filter((a) => a.result === 'inconclusive');
       const why = outcome === 'fail' ? `${findings.length} QA finding${findings.length === 1 ? '' : 's'}: ${findings.slice(0, 3).map((f) => f.symbol).join(', ')}`
-        : outcome === 'inconclusive' ? inconclusive.slice(0, 3).map((a) => `${a.ac} ${a.cause ?? 'inconclusive'}`).join('; ')
+        // Unit 52 (52-34, F130): every inconclusive criterion is named, with its cause.
+        : outcome === 'inconclusive' ? inconclusiveWhy(inconclusive)
         : outcome === 'blocked' ? `${who(QA_AGENT)}: the app stopped answering: ${one(checked.blocked_reason, 240)}` : null;
       keep({ outcome, why, launch: launchId, verdict: checked, findings, ...(accepted.length ? { accepted } : {}), evidence: Object.fromEntries(cited.map((ref) => [ref, { kinds: evidence[ref]?.kinds ?? [], via: evidence[ref]?.via ?? null, run: evidence[ref]?.run?.id ?? null, ...(kept[ref] ?? {}) }])) });
       try {
@@ -533,8 +544,10 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       } catch {
         // the record stands; mirai show reads it
       }
-      const reason = outcome === 'inconclusive' ? 'qa-blocked' : outcome === 'blocked' ? 'environment' : null;
+      const reason = outcome === 'inconclusive' ? 'qa-blocked' : null;
       journal({ verdict: outcome, criteria: checked.acs, issues: checked.issues, reason, why, launchId });
+      // Unit 52 (52-7): the app stopped answering during QA: an environment fault, never a park.
+      if (outcome === 'blocked') return { ...result, outcome: 'env-fault', why, fault: envFault({ source: 'qa', outcome: 'blocked', why }) };
       result.path = qaPath(store, ticket, n);
       if (outcome === 'pass') {
         endState = 'finished';
@@ -554,4 +567,11 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       if (!outer && rs?.state === 'running' && rs.run_id === runId) writeRunState(store, endState, { clear: true });
     }
   });
+}
+
+// Unit 52 (52-34, F130): every inconclusive criterion with its cause, in one line ("AC-1.2 needs-command:
+// …; AC-1.3 …"), at most 20 named, then "and N more".
+export function inconclusiveWhy(list) {
+  const named = list.slice(0, 20).map((a) => `${a.ac} ${a.cause ?? 'inconclusive'}${a.note ? `: ${one(a.note, 120)}` : ''}`);
+  return `${list.length} criteri${list.length === 1 ? 'on' : 'a'} inconclusive: ${named.join('; ')}${list.length > 20 ? `; and ${list.length - 20} more` : ''}`;
 }

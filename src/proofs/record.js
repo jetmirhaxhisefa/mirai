@@ -6,6 +6,7 @@ import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { knownFailures, readBaseline, baselinePath } from '../baseline/store.js';
 import { buildRecordPath, checkJudgeable, testsAfter } from '../agent/build.js';
+import { checksFault } from '../run/faults.js';
 import { commitStep } from '../agent/commit.js';
 import { reviewsOf } from '../agent/review.js';
 import { parkTicket } from '../loop/park.js';
@@ -235,7 +236,10 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
   const tests = await testsAfter({ cwd, env, store, trust, config, keys, base, run: signedRun, signal, onCheck });
   if (treeState(store) !== before || commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail('the work tree changed while the gate ran', 'dirty', EXIT.BLOCKED, 'look for a process still working in the project, then run it again');
   if (tests.verdict === 'fail') return { ticket, outcome: 'gate-failed', why: tests.runs.filter((x) => x.verdict === 'fail').map((x) => `${x.name}: ${x.why}${x.fresh?.length ? ` (${x.fresh.slice(0, 5).join(', ')})` : ''}`).join('; '), tests, hash: code.hash };
-  if (tests.verdict !== 'pass') return { ticket, outcome: 'cant-tell', why: [tests.why, ...tests.runs.filter((x) => x.verdict === 'unknown').map((x) => `${x.name}: ${x.why}`)].filter(Boolean).join('; '), tests, hash: code.hash };
+  // Unit 52 (52-8): can't tell only because a test run hit an environment fault: said, so the run
+  // tries the proofs again after its wait and recheck.
+  const cut = checksFault(tests);
+  if (tests.verdict !== 'pass') return { ticket, outcome: 'cant-tell', ...(cut ? { fault: cut } : {}), why: [tests.why, ...tests.runs.filter((x) => x.verdict === 'unknown').map((x) => `${x.name}: ${x.why}`)].filter(Boolean).join('; '), tests, hash: code.hash };
 
   // Unit 43 (Scope 4): trace, on this run's signed results only (never the work tree).
   const traced = traceAtGate({ store, trust, config, keys, ticket, results: tests.runs.filter((x) => results.has(x.name)).map((x) => ({ ...results.get(x.name), level: x.name })) });

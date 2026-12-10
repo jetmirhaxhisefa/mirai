@@ -78,8 +78,11 @@ const baselineFor = (f) => {
   writeBaseline(store, { schema_version: 1, sha: snapshot(f.io).baseSha, levels: { unit: PASSED, feature: PASSED } }, loadSigner(f.env, store));
 };
 // Unit 47: these runs aren't about doctor's check before a run (test/doctor/night.test.js is).
-const drive = (f, o = {}) => driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: o.caffeinate ?? awake().fn, steps: o.steps ?? steps(), launchOptions: o.launchOptions ?? {}, preflight: null, ...o.extra });
+// Unit 52: the machine's own readers stood in (on power, no sleep, a recheck that passes).
+const MACHINE = { recheck: async () => ({ ok: true, line: 'ok' }), power: () => ({ source: 'ac', percent: 100 }), wake: () => null };
+const drive = (f, o = {}) => driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: o.caffeinate ?? awake().fn, steps: o.steps ?? steps(), launchOptions: o.launchOptions ?? {}, preflight: null, ...MACHINE, ...o.extra });
 const resumeTty = (argv, io) => tty(argv, io, [], { preflight: null });
+
 // Unit 50: a reviewed ticket with QA passed too (Ivy's step comes before the proofs); these tests
 // are about what comes after.
 const passedQa = async (o = {}) => {
@@ -192,23 +195,24 @@ launchTest('28: the next step is read from the ticket: review, proofs, ship; ref
   assert.equal(afterStep('ship', { outcome: 'unchanged' }, 'T-1').shipped, true);
 });
 
-launchTest('28: the breaker stops the run after loop.breaker environment faults in a row; a good launch in between resets it', async () => {
+launchTest('28, 52-5: the breaker stops the run after loop.breaker environment faults in a row; a good step in between resets it', async () => {
   const f = await passedQa({ reviewed: false });
-  // An agent failure stops on its own; so the good launch's reset is shown with an ok review after it.
-  const seq = ['env-fault', 'env-fault', 'pass-ok'];
+  const fast = { sleep: async () => {} };
+  // An agent failure stops on its own; so the good step's reset is shown with an ok review after it.
+  const seq = ['env-fault', 'pass-ok'];
   let m = 0;
   const flaky = async () => {
     const o = seq[m++];
     if (o === 'pass-ok') return { outcome: 'agent-failed', why: 'stop here', launch: { outcome: 'ok' } };
-    return { outcome: 'env-fault', why: 'Docker isn\'t answering', launch: { outcome: 'env-fault', why: 'Docker isn\'t answering' } };
+    return { outcome: 'env-fault', why: 'Claude Code said nothing to check in time', launch: { outcome: 'env-fault', why: 'Claude Code said nothing to check in time' } };
   };
-  const r0 = await drive(f, { steps: steps({ runReview: flaky }) });
-  assert.equal(r0.stop.kind, 'needs-you', 'two faults then a good launch: no breaker');
-  assert.equal(r0.steps.length, 3);
-  const r = await drive(f, { steps: steps({ runReview: async () => ({ outcome: 'env-fault', why: 'Docker isn\'t answering', launch: { outcome: 'env-fault', why: 'Docker isn\'t answering' } }) }) });
+  const r0 = await drive(f, { steps: steps({ runReview: flaky }), extra: fast });
+  assert.equal(r0.stop.kind, 'needs-you', 'a fault then a good step: no breaker');
+  assert.equal(r0.steps.length, 2);
+  const r = await drive(f, { steps: steps({ runReview: async () => ({ outcome: 'env-fault', why: 'Claude Code said nothing to check in time', launch: { outcome: 'env-fault', why: 'Claude Code said nothing to check in time' } }) }), extra: fast });
   assert.equal(r.stop.kind, 'breaker');
-  assert.equal(r.steps.length, 3, 'loop.breaker defaults to 3');
-  assert.match(r.stop.why, /3 environment faults in a row/);
+  assert.equal(r.steps.length, 2, 'loop.breaker defaults to 2');
+  assert.match(r.stop.why, /^2 environment faults in a row: Claude Code didn't start as MIRAI launched it/);
   assert.equal(readRunState(openStore(f.io)).state, 'stopped');
 });
 
@@ -300,8 +304,10 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   const gs = openStore(g.io);
   startRun(gs, { preset: 'supervised' });
   writeRunState(gs, 'stopped', { ticket: 'PMT-31' });
-  // `mirai run` of another ticket waits for an open stopped run.
-  await assert.rejects(driveTicket({ cwd: g.root, env: g.env, ticket: 'PMT-99', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code === 'run-open' && /mirai resume/.test(e.hint));
+  // `mirai run` of another ticket waits for an open stopped run (unit 52: a ticket MIRAI knows; an
+  // unknown key is refused as unknown-ticket before this).
+  writeTicketStatus(gs, { ticket: 'PMT-40', state: 'draft' });
+  await assert.rejects(driveTicket({ cwd: g.root, env: g.env, ticket: 'PMT-40', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code === 'run-open' && /mirai resume/.test(e.hint));
   const ab = await resumeTty(['resume', '--abandon'], { ...g.io });
   assert.equal(ab.code, EXIT.OK, ab.out + ab.err);
   assert.match(ab.out, /given up/);
@@ -575,4 +581,161 @@ test('52-2: blockingStoppedRun writes abandoned: true for a stopped run of an un
   assert.notEqual(res.code, EXIT.OK);
   assert.match(res.err, /PMT-98 isn't a ticket MIRAI knows/);
   assert.equal(readRunState(gs).abandoned, true);
+});
+
+// ---- Unit 52: environment faults, the breaker, the API backoff, power and sleep (no launch) ----
+
+// A fake clock and sleep, a recheck that answers from a list, power and wake readers.
+const env52 = ({ rechecks = [], power = () => ({ source: 'ac', percent: 100 }), wake = () => null } = {}) => {
+  let clock = new Date('2026-12-10T10:00:00Z').getTime();
+  const waits = [];
+  const calls = { recheck: 0 };
+  return {
+    waits, calls, at: () => clock,
+    extra: {
+      now: () => new Date(clock),
+      sleep: async (ms) => { waits.push(ms); clock += ms; },
+      recheck: async () => { const r = rechecks[calls.recheck] ?? { ok: true, line: 'ok' }; calls.recheck += 1; return r; },
+      power, wake: () => wake(clock), random: () => 0.5,
+    },
+  };
+};
+const planSeq = (outcomes) => {
+  let i = 0;
+  const fn = async () => outcomes[Math.min(i++, outcomes.length - 1)]();
+  return { fn, count: () => i };
+};
+const docker = () => ({ outcome: 'env-fault', why: 'Docker Desktop isn\'t running', fault: { code: 'docker-down', why: 'Docker Desktop isn\'t running' } });
+const waiting = () => ({ outcome: 'waiting', path: null });
+const api529 = () => ({ outcome: 'env-fault', why: 'Claude\'s API failed: API Error: 529 Overloaded', launches: [{ id: 'l-1', outcome: 'env-fault', fault_code: 'api', api_status: 529, why: 'Claude\'s API failed: API Error: 529 Overloaded' }] });
+const run52 = (f, plan, e, more = {}) => driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', caffeinate: awake().fn, steps: steps({ runPlan: plan.fn }), preflight: null, ...e.extra, ...more });
+
+test('52-6: a fault once, then the step passes: one 60 s wait, the recheck, the step run twice, the run goes on', async () => {
+  const f = await approvedTicket();
+  const e = env52();
+  const plan = planSeq([docker, waiting]);
+  const r = await run52(f, plan, e);
+  assert.equal(r.stop.kind, 'gate-plan');
+  assert.equal(plan.count(), 2, 'the same step again, never the next ticket');
+  assert.equal(e.calls.recheck, 1);
+  assert.equal(e.waits.reduce((a, b) => a + b, 0), 60_000, 'one 60 s wait');
+  const log = readRunLog(openStore(f.io), r.runId).lines;
+  assert.deepEqual(log.filter((l) => l.event === 'env_fault').map((l) => [l.code, l.count, l.where, l.step]), [['docker-down', 1, 'step', 'plan']]);
+});
+
+test('52-5, 52-9: two faults in a row stop the run (breaker), a passing recheck between them doesn\'t reset it; the words, the fix, mirai resume', async () => {
+  const f = await approvedTicket();
+  const e = env52();
+  const r = await run52(f, planSeq([docker, docker, waiting]), e);
+  assert.equal(r.stop.kind, 'breaker');
+  assert.equal(r.stop.fault_code, 'docker-down');
+  assert.equal(r.stop.why, '2 environment faults in a row: Docker doesn\'t answer (during plan of PMT-31, and during plan of PMT-31)');
+  assert.equal(r.stop.next, 'start Docker Desktop and wait until it says "Engine running"; then mirai resume');
+  const { runStateWords } = await import('../../src/run/end-report.js');
+  assert.equal(runStateWords(r, 'PMT-31').state, 'stopped: 2 environment faults in a row: Docker doesn\'t answer (during plan of PMT-31, and during plan of PMT-31)');
+  const store = openStore(f.io);
+  assert.equal(readRunState(store).state, 'stopped');
+  const fin = readRunLog(store, r.runId).lines.find((l) => l.event === 'run_finished');
+  assert.equal(fin.fault_code, 'docker-down');
+  // A recheck that fails is the next fault: fault, failed recheck → stop, "again 60 s later".
+  const g = await approvedTicket();
+  const e2 = env52({ rechecks: [{ ok: false, fault: { code: 'docker-down', why: 'Docker Desktop isn\'t running' } }] });
+  const r2 = await run52(g, planSeq([docker, waiting]), e2);
+  assert.equal(r2.stop.why, '2 environment faults in a row: Docker doesn\'t answer (during plan of PMT-31, and again 60 s later)');
+  // loop.breaker = 3 in the config still means 3.
+  const h = await approvedTicket({ config: `${(await import('../proofs/fixture.js')).CONFIG}\n[loop]\nbreaker = 3\n` });
+  const r3 = await run52(h, planSeq([docker, docker, waiting]), env52());
+  assert.equal(r3.stop.kind, 'gate-plan', 'two faults under a breaker of 3 go on');
+});
+
+test('52-13: Claude\'s API: 529, 529, ok waits about 1 and 4 min with its lines and goes on, the breaker untouched; four 529s are one fault; eight stop the run; stop_by; Ctrl-C', async () => {
+  const f = await approvedTicket();
+  const e = env52();
+  const lines = [];
+  const r = await run52(f, planSeq([api529, api529, waiting]), e, { onEvent: (x) => { if (x.line) lines.push(x.line); } });
+  assert.equal(r.stop.kind, 'gate-plan');
+  assert.deepEqual(e.waits.filter((w) => w > 0).reduce((acc, w) => acc + w, 0), (60 + 240) * 1000, 'random 0.5: exactly 1 and 4 min');
+  assert.ok(lines.includes('waiting 1 min: Claude\'s API is overloaded (529); retry 1 of 3. Ctrl-C stops; mirai resume continues later'), lines.join('\n'));
+  assert.ok(lines.includes('waiting 4 min: Claude\'s API is overloaded (529); retry 2 of 3. Ctrl-C stops; mirai resume continues later'));
+  const store = openStore(f.io);
+  const log = readRunLog(store, r.runId).lines;
+  assert.deepEqual(log.filter((l) => l.event === 'api_retry').map((l) => [l.attempt, l.wait_s, l.status]), [[1, 60, 529], [2, 240, 529]]);
+  assert.equal(log.filter((l) => l.event === 'env_fault').length, 0, 'the breaker count stays 0');
+  // ±20%: the jitter's bounds.
+  const lo = env52();
+  lo.extra.random = () => 0;
+  await run52(await approvedTicket(), planSeq([api529, waiting]), lo);
+  assert.equal(lo.waits.reduce((a, b) => a + b, 0), 48_000);
+  // Four 529s: one fault (a 60 s wait and a recheck after the three retries); then it goes on.
+  const g = await approvedTicket();
+  const e4 = env52();
+  const r4 = await run52(g, planSeq([api529, api529, api529, api529, waiting]), e4);
+  assert.equal(r4.stop.kind, 'gate-plan');
+  assert.deepEqual(readRunLog(openStore(g.io), r4.runId).lines.filter((l) => l.event === 'env_fault').map((l) => [l.code, l.count]), [['api', 1]]);
+  assert.equal(e4.calls.recheck, 1);
+  // Eight: the breaker, code api.
+  const h = await approvedTicket();
+  const r8 = await run52(h, planSeq([api529]), env52());
+  assert.equal(r8.stop.kind, 'breaker');
+  assert.equal(r8.stop.fault_code, 'api');
+  assert.match(r8.stop.why, /^2 environment faults in a row: Claude's API kept failing/);
+  // A wait that would end after run.stop_by stops at once, saying so.
+  const k = await approvedTicket();
+  const stopBy = new Date(new Date('2026-12-10T10:00:00Z').getTime() + 60_000);
+  const hhmm = `${String(stopBy.getHours()).padStart(2, '0')}:${String(stopBy.getMinutes()).padStart(2, '0')}`;
+  const ek = env52();
+  ek.extra.random = () => 1; // a 72 s wait, past the minute
+  const rk = await run52(k, planSeq([api529, waiting]), ek, { configOverride: { ...trustedConfig(snapshot(k.io)), run: { stop_by: hhmm } } });
+  assert.equal(rk.stop.kind, 'fault');
+  assert.match(rk.stop.why, /would be after run\.stop_by/);
+  assert.equal(ek.waits.length, 0);
+  // Ctrl-C during a wait: interrupted.
+  const m = await approvedTicket();
+  const ac = new AbortController();
+  const em = env52();
+  em.extra.sleep = async () => { ac.abort(); };
+  const rm = await run52(m, planSeq([api529, waiting]), em, { launchOptions: { signal: ac.signal } });
+  assert.equal(rm.stop.kind, 'interrupted');
+});
+
+test('52-22: on battery under 20%: a clean stop before the next step, with the words; 25% goes on; on AC at 5% goes on; under 20% at the start, the run doesn\'t start', async () => {
+  const f = await approvedTicket();
+  let n = 0;
+  const e = env52({ power: () => (n++ === 0 ? { source: 'battery', percent: 64 } : { source: 'battery', percent: 18 }) });
+  const r = await run52(f, planSeq([waiting]), e);
+  assert.equal(r.stop.kind, 'power');
+  assert.equal(r.stop.why, 'stopped before plan: the battery is at 18% (on battery)');
+  assert.equal(r.stop.next, 'Plug in, then mirai resume');
+  assert.ok(r.notes.some((x) => x.startsWith('on battery (64%): MIRAI stops before a step if it falls under 20%')));
+  const { runStateWords } = await import('../../src/run/end-report.js');
+  assert.equal(runStateWords(r, 'PMT-31').state, 'stopped before plan: the battery is at 18% (on battery). Plug in, then mirai resume');
+  assert.equal(readRunState(openStore(f.io)).state, 'stopped', 'resumable');
+  const ok25 = await run52(await approvedTicket(), planSeq([waiting]), env52({ power: () => ({ source: 'battery', percent: 25 }) }));
+  assert.equal(ok25.stop.kind, 'gate-plan');
+  const ac5 = await run52(await approvedTicket(), planSeq([waiting]), env52({ power: () => ({ source: 'ac', percent: 5 }) }));
+  assert.equal(ac5.stop.kind, 'gate-plan');
+  const g = await approvedTicket();
+  await assert.rejects(run52(g, planSeq([waiting]), env52({ power: () => ({ source: 'battery', percent: 12 }) })), (err) => err.code === 'power' && /the battery is at 12%/.test(err.message));
+  assert.equal(readRunState(openStore(g.io)), null, 'no run started');
+});
+
+test('52-23: a 47-minute sleep during a step: one note and the run goes on when Docker answers; Docker dead for 3 min: stop sleep with its fix', async () => {
+  const f = await approvedTicket();
+  // The reader says the Mac slept right after the step began (a stand-in sysctl).
+  const slept = (clock) => ({ sleep: clock + 1000, wake: clock + 1000 + 47 * 60_000 });
+  const e = env52({ wake: slept });
+  const r = await run52(f, planSeq([waiting]), e);
+  assert.equal(r.stop.kind, 'gate-plan');
+  assert.deepEqual(r.notes.filter((x) => /slept/.test(x)), ['the Mac slept 47 min during plan (lid closed?); Docker came back']);
+  const log = readRunLog(openStore(f.io), r.runId).lines;
+  assert.deepEqual(log.filter((l) => l.event === 'wake_gap').map((l) => [l.step, l.recheck]), [['plan', 'ok']]);
+  const g = await approvedTicket();
+  const dead = { ok: false, fault: { code: 'docker-down', why: 'Docker Desktop isn\'t running' } };
+  const e2 = env52({ wake: slept, rechecks: Array(30).fill(dead) });
+  const r2 = await run52(g, planSeq([waiting]), e2);
+  assert.equal(r2.stop.kind, 'fault');
+  assert.equal(r2.stop.fault_code, 'sleep');
+  assert.match(r2.stop.why, /^the Mac slept 47 min during plan \(lid closed\?\), and Docker didn't come back in 3 minutes$/);
+  assert.equal(r2.stop.next, 'start Docker Desktop; then mirai resume');
+  assert.equal(e2.waits.reduce((a, b) => a + b, 0), 180_000, 'waited 3 minutes, polling');
 });

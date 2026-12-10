@@ -319,20 +319,22 @@ launchTest('50 T4: an inconclusive criterion parks qa-blocked with no round; the
 
 // ---- T5: the app won't start ----------------------------------------------------------------
 
-launchTest('50 T5: the app won\'t start: park environment, Ivy not launched, no round', async () => {
+launchTest('50 T5, 52-7: the app won\'t start: an environment fault (stack-down), no park, Ivy not launched, no round; the next step is QA again', async () => {
   const f = await passed({ config: QA_CONFIG });
   const i = ivy(f.store, [passVerdict]);
   const down = async () => ({ outcome: 'env-fault', code: 'stack-down', id: 't-down', message: 'the services didn\'t start: app exited (1)' });
   const r = await qa(f, { launch: i.launch, testRun: down });
-  assert.equal(r.outcome, 'parked');
-  assert.deepEqual([state(f).state, state(f).park_reason], ['blocked', 'environment']);
+  assert.equal(r.outcome, 'env-fault');
+  assert.equal(r.fault.code, 'stack-down');
+  assert.equal(state(f).state, 'in-review', 'no park');
   assert.equal(i.calls.length, 0, 'Ivy isn\'t launched');
   assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 0);
   assert.equal(latestQa(f.store, 'PMT-31').record.outcome, 'app-down');
-  assert.deepEqual(qaRuns(f).map((e) => [e.verdict, e.reason, e.launches]), [['app-down', 'environment', 0]]);
-  // Retry once it's fixed: back to in-review, QA again.
-  assert.equal((await tty(['unpark', 'PMT-31', '--retry'], f.io, ['Docker restarted', 'PMT-31'])).code, EXIT.OK);
-  assert.equal(nextStep(ctx(f)).step, 'qa');
+  assert.deepEqual(qaRuns(f).map((e) => [e.verdict, e.reason, e.launches]), [['app-down', undefined, 0]]);
+  assert.equal(nextStep(ctx(f)).step, 'qa', 'QA again once the run has checked again');
+  // Docker itself gone: said as docker-down.
+  const gone = await qa(f, { launch: i.launch, testRun: async () => { throw Object.assign(new Error('Docker Desktop isn\'t running'), { code: 'docker-down' }); } });
+  assert.equal(gone.fault?.code, 'docker-down');
 });
 
 test('50 T5: the start check through MIRAI\'s real executor (a fake docker): the script level runs MIRAI\'s start script; a failing start isn\'t ok; no app, no start', async () => {

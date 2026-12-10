@@ -44,6 +44,8 @@ export function runStateWords(r, ticket) {
     case 'parked': return { outcome: 'stopped', state: `stopped: ${ticket} parked (${why.replace(new RegExp(`^${ticket} is parked \\(`), '').replace(/\).*$/, '')})` };
     case 'breaker':
     case 'fault': return { outcome: 'stopped', state: `stopped: ${why.replace(/ \(the last:.*$/, '')}` };
+    // Unit 52 (52-22): the battery stop says where and the fix.
+    case 'power': return { outcome: 'stopped', state: `${why}. ${plain(stop.next ?? 'Plug in, then mirai resume')}` };
     case 'interrupted': return { outcome: 'stopped', state: 'stopped: you stopped it' };
     default:
       if (String(stop.code ?? '').startsWith('redteam-')) return { outcome: 'waiting', state: 'waiting for you: a red-team run' };

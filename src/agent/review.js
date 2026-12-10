@@ -423,7 +423,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         throw err;
       }
       settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
-      result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line };
+      result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line, ...(r.fault_code ? { fault_code: r.fault_code } : {}), ...(r.api_status ? { api_status: r.api_status } : {}) };
       result.launches.push({ label, ...result.launch });
       if (r.outcome !== 'ok') return { ok: false, outcome: r.outcome, why: r.why, launchId: r.launchId };
       const got = read(r.structured);

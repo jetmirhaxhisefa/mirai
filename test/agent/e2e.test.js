@@ -114,15 +114,17 @@ test('51 T1: e2eNext: no e2e ticket goes on; a first run, a red E2E level, Rex\'
   assert.deepEqual(e2eNext({ store, ticket: 'T-1', last: { outcome: 'checks-failed' }, ticketFm: { e2e: true } }), { go: true });
 });
 
-launchTest('51 T1: an e2e: true ticket goes build → checks → e2e → review; no E2E level parks qa-blocked (no-e2e-level) and the app not starting parks environment, with no launch', async () => {
+launchTest('51 T1: an e2e: true ticket goes build → checks → e2e → review; no E2E level parks qa-blocked (no-e2e-level) and the app not starting is an environment fault (52-7), with no launch', async () => {
   const f = await e2eReady();
   assert.equal(state(f).state, 'in-review');
   assert.equal(nextStep(ctx(f)).step, 'e2e');
   // The app won't start: environment, Ivy not launched.
   const none = ivy([]);
   const down = await e2e(f, { launch: none.launch, testRun: async () => ({ outcome: 'fail', id: 't-down', output: { tail: 'connection refused' } }) });
-  assert.equal(down.outcome, 'parked');
-  assert.equal(down.park_reason, 'environment');
+  // Unit 52 (52-7): an environment fault, no park.
+  assert.equal(down.outcome, 'env-fault');
+  assert.equal(down.fault.code, 'stack-down');
+  assert.equal(state(f).state, 'in-review');
   assert.equal(none.calls.length, 0);
   assert.equal(e2eRuns(f).at(-1).result, 'app-down');
 

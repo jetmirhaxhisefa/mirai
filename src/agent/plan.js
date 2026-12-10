@@ -386,7 +386,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         }
         started = true;
         settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
-        result.launches.push({ id: r.launchId, outcome: r.outcome, why: r.why, line: r.line });
+        result.launches.push({ id: r.launchId, outcome: r.outcome, why: r.why, line: r.line, ...(r.fault_code ? { fault_code: r.fault_code } : {}), ...(r.api_status ? { api_status: r.api_status } : {}) });
         if (r.outcome !== 'ok') {
           result.outcome = r.outcome;
           result.why = r.why;
