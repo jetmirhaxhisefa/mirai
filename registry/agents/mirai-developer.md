@@ -73,6 +73,13 @@ can't write, and MIRAI refuses the run if anything changed.
      MIRAI reads the gate's own results, and an AC with no passing test named with its ID (or a
      row whose test is missing or renamed) sends the ticket back to you. `mcp__mirai__trace` with
      the ticket's key shows what is still missing;
+   - **QA needs** (plan@v3, unit 52): one row per AC that QA can't check with the app's screens,
+     the test levels and the existing QA commands: a date or time other than today, a scheduled
+     job, an import, a state only a command makes. Each row names the AC, what state it needs
+     ("the holiday list at a date in 2027") and a command like it, named and written to work on a
+     copy outside the repo (`qa-holiday-dates`: copy the test file to `$(mktemp -d)`, set the clock
+     there, run it there). One row "none" when QA can check every AC with what exists. Your
+     approver sees each row at the gate and adds a missing command before the build;
    - **Declared changes**: every protected path, every new package and every existing test
      file whose lines you'd change or remove (`test-change`, one exact path; adding new tests to
      a file isn't a change), each with why, or one row `none`. A package is

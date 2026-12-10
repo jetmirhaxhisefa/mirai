@@ -142,6 +142,71 @@ export function journeyNotes(store, rows) {
   return out.slice(0, FYI_MAX);
 }
 
+// Unit 52 (52-33, F130): a needs-command proposal that writes a path of the repo. A heuristic,
+// said as one: test runs work on MIRAI's own copy of the tree, so your checkout is never written
+// either way. A write is fine under /tmp, $TMPDIR or a mktemp variable.
+export const EDITS_REPO = 'this proposal edits a repo file: rewrite it to work on a copy before you add it';
+// The commands of a shell line, split on && || ; and new lines outside quotes; quoted text is kept
+// as it is, so a sed expression holding a ; stays whole.
+function shellParts(text) {
+  const out = [];
+  let cur = '';
+  let q = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === q) q = null;
+      cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      q = ch;
+      cur += ch;
+      continue;
+    }
+    const two = text.slice(i, i + 2);
+    if (two === '&&' || two === '||') {
+      out.push(cur);
+      cur = '';
+      i += 1;
+      continue;
+    }
+    if (ch === ';' || ch === '\n' || ch === '⏎') {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+export function editsRepo(proposal) {
+  const text = String(proposal ?? '');
+  const temps = new Set([...text.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)=["']?\$\(mktemp\b/g)].map((m) => m[1]));
+  const safe = (path) => {
+    const p = String(path ?? '').replace(/^["']|["']$/g, '');
+    if (!p || p.startsWith('/tmp') || p.startsWith('/private/tmp') || /^\$\{?TMPDIR\b/.test(p) || /^\$\(mktemp\b/.test(p) || p === '/dev/null') return true;
+    const v = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)/.exec(p)?.[1];
+    return Boolean(v && temps.has(v));
+  };
+  for (const cmd of shellParts(text)) {
+    const c = cmd.trim();
+    if (/\bgit\s+(checkout|restore)\b/.test(c)) return true;
+    let m = /\b(?:sed|perl)\s+(?:-[A-Za-z]*\s+)*-[A-Za-z]*i[A-Za-z]*\b.*?\s(\S+)\s*$/.exec(c);
+    if (m && !safe(m[1])) return true;
+    for (const r of c.matchAll(/(?:^|[^0-9&>])>>?\s*(\S+)/g)) if (!safe(r[1])) return true;
+    m = /\btee\s+(?:-a\s+)?(\S+)/.exec(c);
+    if (m && !safe(m[1])) return true;
+    m = /\b(?:cp|mv)\s+(?:-\S+\s+)*\S+\s+(\S+)\s*$/.exec(c);
+    if (m && !safe(m[1])) return true;
+    m = /\btruncate\b.*\s(\S+)\s*$/.exec(c);
+    if (m && !safe(m[1])) return true;
+  }
+  return false;
+}
+
 // Unit 50 (Scope 7): a qa-blocked park's criteria, each with its cause and Ivy's proposal (the
 // command's config lines, the criterion rewritten, the data it needs), shown, never acted on.
 export function qaDetails(store, ticket) {
@@ -152,7 +217,11 @@ export function qaDetails(store, ticket) {
     return ['its QA record can\'t be read: mirai show ' + ticket];
   }
   const acs = (q?.record?.verdict?.acs ?? []).filter((a) => a.result === 'inconclusive');
-  return acs.slice(0, 10).map((a) => `${plain(a.ac)} (${plain(a.cause ?? 'inconclusive')}): ${plain(String(a.proposal ?? 'no proposal').replace(/\r?\n/g, ' ⏎ ')).slice(0, 400)}`);
+  // Unit 52 (52-33, 52-34; F130): every inconclusive criterion, up to 20, then "and N more"; a
+  // needs-command proposal that writes a repo file is said to be one.
+  const lines = acs.slice(0, 20).map((a) => `${plain(a.ac)} (${plain(a.cause ?? 'inconclusive')}): ${plain(String(a.proposal ?? 'no proposal').replace(/\r?\n/g, ' ⏎ ')).slice(0, 400)}${a.cause === 'needs-command' && editsRepo(a.proposal) ? ` (${EDITS_REPO})` : ''}`);
+  if (acs.length > 20) lines.push(`and ${acs.length - 20} more`);
+  return lines;
 }
 
 // Whose line it is (15a, 15b): an agent's, with its launch, or your session's, never yours.

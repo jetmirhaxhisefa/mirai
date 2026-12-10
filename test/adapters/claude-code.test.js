@@ -538,3 +538,12 @@ test('51o: MIRAI_COMMAND step 6, the reserve question, the gate rule and who doe
   const docs = readFileSync(fileURLToPath(new URL('../../registry/skills/mirai-docs/SKILL.md', import.meta.url)), 'utf8').replace(/\s+/g, ' ');
   assert.match(docs, /Kai, the developer agent, writes the plan, the tests and the code/);
 });
+
+test('52-30, 52-33: Kai\'s agent file says when a plan names a QA need; Ivy\'s says a proposed command works on a copy outside the repo', () => {
+  const dir = new URL('../../registry/agents/', import.meta.url).pathname;
+  const kai = readFileSync(join(dir, 'mirai-developer.md'), 'utf8');
+  assert.match(kai, /\*\*QA needs\*\* \(plan@v3, unit 52\)/);
+  assert.match(kai, /a date or time other than today, a scheduled\s+job, an import, a state only a command makes/);
+  const ivy = readFileSync(join(dir, 'mirai-qa.md'), 'utf8');
+  assert.match(ivy, /never writes a file of the repo:\s+copy what it changes to `\$\(mktemp -d\)` and run it there; one command per need, not per value/);
+});

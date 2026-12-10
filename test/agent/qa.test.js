@@ -453,3 +453,38 @@ launchTest('50 T8: qa_run carries its fields; mirai show shows the last verdict 
   assert.match(rep.out, /QA on story: 1 run \(0 re-runs\) on 1 ticket, 0 failures found/);
   assert.equal(qaRecords(f.store, 'PMT-31').length, 1);
 });
+
+// ---- Unit 52: the plan's QA needs reach Ivy; her proposals work on a copy; every inconclusive named ----
+
+test('52-32: the plan\'s QA needs rows are in Ivy\'s tools text: a named command to check with, or a needs-command', async () => {
+  const { qaToolsText } = await import('../../src/agent/qa.js');
+  const tools = { app: true, script: { name: 'qa-explore', service: 'app' }, tests: [{ name: 'unit' }], commands: [{ name: 'qa-holiday-dates', service: 'app', command: ['sh', '-c', 'x'] }] };
+  const text = qaToolsText(tools, [{ ac: 'AC-BKT-59.2', needs: 'the holiday list at a date in 2027', name: 'qa-holiday-dates' }, { ac: 'AC-BKT-59.5', needs: 'a scheduled run', name: 'qa-schedule' }]);
+  assert.match(text, /- \*\*The plan's QA needs\*\*/);
+  assert.match(text, /AC-BKT-59\.2: the holiday list at a date in 2027: check it with `qa-holiday-dates`/);
+  assert.match(text, /AC-BKT-59\.5: a scheduled run: `qa-schedule` isn't a QA command yet: inconclusive, cause `needs-command`/);
+  assert.doesNotMatch(qaToolsText(tools, []), /QA needs/);
+});
+
+test('52-33 (F130): a needs-command proposal that edits a repo file is flagged; the committed copy-in-/tmp shape is not', async () => {
+  const { editsRepo, EDITS_REPO } = await import('../../src/inbox/collect.js');
+  // F130's real shape: copy the test file inside the repo, add a line, run, restore.
+  const f130 = 'cp backend/tests/Unit/HolidayIndexTest.php backend/tests/Unit/HolidayIndexTest.php.orig && sed -i "1a Carbon::setTestNow(\'2027-01-01\');" backend/tests/Unit/HolidayIndexTest.php && php artisan test backend/tests/Unit/HolidayIndexTest.php; mv backend/tests/Unit/HolidayIndexTest.php.orig backend/tests/Unit/HolidayIndexTest.php';
+  assert.equal(editsRepo(f130), true);
+  // qa-holiday-dates as committed (822f93b): a copy in a mktemp folder.
+  const committed = 'd="$(mktemp -d)" && cp backend/tests/Unit/HolidayIndexTest.php "$d/" && sed -i "1a Carbon::setTestNow(\'2027-01-01\');" "$d/HolidayIndexTest.php" && php artisan test "$d/HolidayIndexTest.php"';
+  assert.equal(editsRepo(committed), false);
+  for (const bad of ['echo x >> app/config.php', 'git checkout -- app/x.php', 'git restore app/x.php', 'truncate -s 0 storage/x.log', 'perl -pi -e "s/a/b/" app/x.php', 'printf x | tee app/x.php']) assert.equal(editsRepo(bad), true, bad);
+  for (const fine of ['php artisan schedule:run > /tmp/out.txt', 'php artisan import:run fixtures/a.csv', 'echo $TMPDIR', 'cmd > "$TMPDIR/x"']) assert.equal(editsRepo(fine), false, fine);
+  assert.equal(EDITS_REPO, 'this proposal edits a repo file: rewrite it to work on a copy before you add it');
+});
+
+test('52-34 (F130): every inconclusive criterion is named in the park\'s why, with its cause', async () => {
+  const { inconclusiveWhy } = await import('../../src/agent/qa.js');
+  const four = ['AC-BKT-59.2', 'AC-BKT-59.3', 'AC-BKT-59.4', 'AC-BKT-59.5'].map((ac) => ({ ac, cause: 'needs-command' }));
+  const why = inconclusiveWhy(four);
+  for (const a of four) assert.match(why, new RegExp(`${a.ac.replace('.', '\\.')} needs-command`));
+  assert.match(why, /^4 criteria inconclusive: /);
+  const many = Array.from({ length: 23 }, (_, i) => ({ ac: `AC-X.${i + 1}`, cause: 'unclear-ac' }));
+  assert.match(inconclusiveWhy(many), /; and 3 more$/);
+});

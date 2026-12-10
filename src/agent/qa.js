@@ -9,6 +9,7 @@ import { checkQaVerdict, SCHEMA_DIR, namesUi } from '../findings/verdicts.js';
 import { INPUT_LIMITS } from '../launch/strict.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { envFault } from '../run/faults.js';
+import { qaNeeds } from '../run/gate-block.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { parkTicket } from '../loop/park.js';
 import { renderQaReport } from '../reports/render.js';
@@ -286,7 +287,9 @@ export function qaToolsOf(config) {
     commands: levels.filter((l) => l.qa_command === true).map((l) => ({ name: l.name, service: l.service, command: l.command, ...(l.purpose ? { purpose: one(l.purpose, 200) } : {}) })),
   };
 }
-export function qaToolsText(tools) {
+// Unit 52 (52-32): `needs`, the plan's QA needs rows ({ ac, needs, name }): a criterion with a named
+// command is checked with it.
+export function qaToolsText(tools, needs = []) {
   const lines = ['# Your test tools', '', 'Everything runs through `run_tests`, in the project\'s own containers, with no network out.', ''];
   if (tools.app && tools.script) lines.push(`- **The app, in a browser:** \`run_tests(level: "${tools.script.name}", script: …)\`, as \`verify-<app>.md\` says. Its screenshots are \`<run id>/<file>.png\`; its output is \`<run id>\`.`);
   else if (!tools.app) lines.push('- **No app:** this project has no app to start (the config says `[qa] app = false`). Check each criterion through the named QA commands and the test levels.');
@@ -296,6 +299,12 @@ export function qaToolsText(tools) {
     lines.push('- **The named QA commands** (run by name alone, exactly as the config writes them; you can\'t change their text): their output is `<run id>`.');
     for (const c of tools.commands) lines.push(`  - \`${c.name}\`: \`${(c.command ?? []).join(' ')}\` in \`${c.service}\`${c.purpose ? `: ${c.purpose}` : ''}`);
   } else lines.push('- **The named QA commands:** none yet. A criterion that needs one is `inconclusive`, cause `needs-command`, with its config lines as the proposal.');
+  const named = needs.filter((q) => q.ac && q.name);
+  if (named.length) {
+    const have = new Set(tools.commands.map((c) => c.name));
+    lines.push('- **The plan\'s QA needs** (the developer named a command for these criteria):');
+    for (const q of named) lines.push(`  - ${q.ac}: ${one(q.needs, 200) || 'a state the app can\'t make'}: ${have.has(q.name) ? `check it with \`${q.name}\`` : `\`${q.name}\` isn't a QA command yet: inconclusive, cause \`needs-command\`, with its config lines as the proposal`}`);
+  }
   return `${lines.join('\n')}\n`;
 }
 
@@ -461,7 +470,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       const qaJson = { ticket, run: n, rerun: rerun > 0, ticket_type: ticketType, criteria: acs.map((ac) => ({ ac, text: one(acTexts[ac] ?? '', 1000), ...(namesUi(acTexts[ac], uiNames) ? { surface_must_be: 'screen or endpoint, never internal (it names a route, a screen or a data-testid)' } : {}) })), app: tools.app, tools, touched: touched.slice(0, 300), evidence_refs: 'a screenshot: <run id>/<file>.png; an output or a test: <run id> (or the test ID you ran)' };
       const added = {
         'qa.json': `${JSON.stringify(qaJson, null, 2)}\n`,
-        'qa-tools.md': qaToolsText(tools),
+        'qa-tools.md': qaToolsText(tools, qaNeeds(given.inputs?.['plan.md'] ?? '')),
         ...(skill ? { [`${skill.name}.md`]: skill.text } : {}),
       };
       const WHY = { 'qa.json': 'the criteria, your tools and the files the change touched', 'qa-tools.md': 'your test tools, in words', ...(skill ? { [`${skill.name}.md`]: 'how to check the app (start, log in, find your way, capture evidence)' } : {}) };

@@ -1,4 +1,5 @@
 import { EXIT } from '../exit-codes.js';
+import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { gateBlockFor } from '../../run/gate-block.js';
 import { readTextOrNull } from '../../run/read-text.js';
 import { progressPrinter } from '../progress.js';
@@ -52,9 +53,20 @@ export function runSummary(r, ticket, words = hostWords(null), { quiet = false }
 // Unit 51o (F128): the end of mirai run and mirai resume: the steps and one state line, the gate
 // block once, one Next line; and under a verified session request, the end record the session
 // renders (requests/<id>.end.json).
+// The names of the integration branch's QA commands (qa_command levels), or null.
+function qaCommandsOf(io) {
+  try {
+    return (trustedConfig(snapshot({ cwd: io.cwd, env: io.env })).testing?.levels ?? []).filter((l) => l.qa_command === true).map((l) => l.name);
+  } catch {
+    return null;
+  }
+}
+
 export function finishRun(io, r, ticket, { store, via }) {
   const words = projectWords({ cwd: io.cwd, env: io.env, store });
-  const block = gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }) });
+  // Unit 52 (52-31): the plan's QA needs against the integration branch's QA commands.
+  const qaCommands = r.stop?.kind === 'gate-plan' ? qaCommandsOf(io) : null;
+  const block = gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }), qaCommands });
   const next = runNext({ cwd: io.cwd, env: io.env, ticket, result: r });
   const named = commandIn(r.stop?.next);
   const quiet = Boolean(block) || (named !== null && next.includes(named)) || r.stop?.code === 'usage-reserve';
@@ -65,7 +77,7 @@ export function finishRun(io, r, ticket, { store, via }) {
     try {
       const planText = r.stop?.kind === 'gate-plan' ? readTextOrNull(`${store.dir}/tickets/${ticket}/plan.md`) : null;
       const redTeamMinutes = String(r.stop?.code ?? '').startsWith('redteam-') ? lastRedTeamMinutes(store) : null;
-      writeEnd(store, io.env.MIRAI_SESSION_REQUEST, runEndReport(r, ticket, { store, planText, next, redTeamMinutes }));
+      writeEnd(store, io.env.MIRAI_SESSION_REQUEST, runEndReport(r, ticket, { store, planText, next, redTeamMinutes, qaCommands }));
     } catch {
       // the worker makes a minimal report from the output
     }

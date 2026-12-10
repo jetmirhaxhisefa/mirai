@@ -55,14 +55,15 @@ export function runStateWords(r, ticket) {
 
 // A run's end report (mirai run, mirai resume). `next`: the Next line MIRAI printed. `planText`: the
 // plan at a plan gate (its check lines); `redTeamMinutes`: your last full red-team run's minutes.
-export function runEndReport(r, ticket, { store = null, planText = null, next = '', redTeamMinutes = null } = {}) {
+export function runEndReport(r, ticket, { store = null, planText = null, next = '', redTeamMinutes = null, qaCommands = null } = {}) {
   const { outcome, state } = runStateWords(r, ticket);
-  const happened = (r.steps ?? []).map((s) => `${s.step}: ${s.outcome}`).join('; ') || (r.stop?.why ? plain(r.stop.why) : 'no step ran');
-  const report = { outcome, state, happened: plain(happened).slice(0, 400), running: 'nothing', you: youFromNext(next), next: String(next).trim() };
+  // Unit 52 (52-34, F130): a QA park says every inconclusive criterion, so its why is kept.
+  const happened = (r.steps ?? []).map((s) => `${s.step}: ${s.outcome}${s.outcome === 'parked' && s.step === 'qa' && s.why ? ` (${s.why})` : ''}`).join('; ') || (r.stop?.why ? plain(r.stop.why) : 'no step ran');
+  const report = { outcome, state, happened: plain(happened).slice(0, 1500), running: 'nothing', you: youFromNext(next), next: String(next).trim() };
   const stop = r.stop ?? {};
   if (stop.kind === 'gate-plan') {
     if (store) report.read = link(`${store.dir}/tickets/${ticket}/plan.md`);
-    report.check = planChecks(planText ?? '').map((l) => plain(l.replace(/^- /, '')));
+    report.check = planChecks(planText ?? '', { qaCommands }).map((l) => plain(l.replace(/^- /, '')));
     report.you = [
       { say: 'in your terminal (it needs your key): answer a to approve, or r to reject and give your line', command: `mirai approve ${ticket} --plan`, expect: `approved: ${ticket}'s plan (signed …)   or   recorded: ${ticket}'s plan rejected …` },
       { say: 'then, in your session', command: `/mirai run ${ticket}` },

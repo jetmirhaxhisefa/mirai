@@ -7,7 +7,8 @@ import { plain } from '../status/text.js';
 import { RED_LOCK_NOTE, noTestRows, redLocked, rowCounts, testRows } from '../agent/tdd.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { reviewNotes } from '../agent/review-notes.js';
-import { isTestPath } from '../lint/checks.js';
+import { isTestPath, qaCommandName, tableIn } from '../lint/checks.js';
+import { scanMarkdown } from '../lint/markdown.js';
 import { branchKeys } from '../sign/keys.js';
 import { readJournal } from '../store/journal.js';
 
@@ -38,7 +39,23 @@ const testsRequired = (planText) => {
 };
 
 // What to check in a plan, from its Test list and Code map. Lines, plain.
-export function planChecks(planText) {
+// Unit 52 (52-31, F64): the plan's QA needs rows: { ac, needs, command, name }; none for "none".
+export function qaNeeds(planText) {
+  let body = String(planText ?? '');
+  try {
+    const fm = readFrontmatter(body);
+    if (fm) body = fm.body;
+  } catch {
+    // the text as it is
+  }
+  const t = tableIn({ scan: scanMarkdown(body) }, 'QA needs');
+  return (t?.rows ?? []).map((r) => ({ ac: String(r.cells.ac ?? '').replace(/`/g, '').trim(), needs: String(r.cells.needs ?? '').trim(), command: String(r.cells['a command like'] ?? '').trim() }))
+    .filter((r) => r.ac && r.ac.toLowerCase() !== 'none').map((r) => ({ ...r, name: qaCommandName(r.command) }));
+}
+
+// `qaCommands`: the names of the integration branch's qa_command levels (null: not known, so no
+// QA needs line is said).
+export function planChecks(planText, { qaCommands = null } = {}) {
   const rows = testRows(planText ?? '');
   const map = codeMap(planText ?? '');
   const c = rowCounts(rows);
@@ -60,6 +77,14 @@ export function planChecks(planText) {
   const both = map.filter((m) => m.change === 'change' && redFiles.has(m.path)).map((m) => m.path);
   if (both.length) out.push(`- Watch: red tests go into ${both.join(', ')}, which already exists. After the red step its lines are locked: if the code step has to edit anything in it (a stub, older tests), the build stops. Reject if so; the reject suggests the note.`);
   if (/departure/i.test(planText ?? '')) out.push('- It names a departure from the technical note: read why, you sign a reason to accept it.');
+  // Unit 52 (52-31): each QA need, said at the gate: a command that doesn't exist yet is a warning.
+  if (Array.isArray(qaCommands)) {
+    for (const q of qaNeeds(planText)) {
+      if (!q.name) continue;
+      if (qaCommands.includes(q.name)) out.push(`- QA checks ${q.ac} with \`${q.name}\``);
+      else out.push(`- ${q.ac} needs a QA command like \`${q.name}\` (${q.needs || 'a state the app can\'t make'}). It doesn't exist yet: add it before the build (.mirai/config.toml, [[testing.levels]] with qa_command = true), commit it on the integration branch, then mirai redteam run (a short run, about 12 minutes). Otherwise QA parks it after the build.`);
+    }
+  }
   return out;
 }
 
@@ -67,7 +92,7 @@ export function planChecks(planText) {
 // `note`: your last note on this ticket's plans (a rejection's or an unpark's reason), or null.
 // Unit 51n (pilot F117): `lintProblems`, how many lint problems the plan has (0: none): such a plan
 // can only be rejected, so step 2 says so.
-export function planGateBlock({ ticket, planPath, planText, checkout = null, note = null, lintProblems = 0 }) {
+export function planGateBlock({ ticket, planPath, planText, checkout = null, note = null, lintProblems = 0, qaCommands = null }) {
   return [
     `What this is: ${ticket}'s plan, written by the developer agent, waits for your approval. Nothing is built until you approve it.`,
     '',
@@ -76,7 +101,7 @@ export function planGateBlock({ ticket, planPath, planText, checkout = null, not
     // Unit 51k (pilot F111): the note this plan was asked to follow, so you can see whether it does.
     ...(note ? [`Your note for this plan: "${plain(note)}". Check that the plan follows it.`, ''] : []),
     'Check:',
-    ...planChecks(planText).map(plain),
+    ...planChecks(planText, { qaCommands }).map(plain),
     '',
     'Approve if the tests cover every criterion, the files are the ones you expect, and nothing surprises you. Otherwise reject it, with one line saying what to change: the next plan reads it.',
     '',
@@ -119,10 +144,10 @@ export function lastPlanNote(store, ticket) {
   }
 }
 
-export function gateBlockFor(stop, ticket, { store, readText, note = undefined, lintProblems = () => 0 }) {
+export function gateBlockFor(stop, ticket, { store, readText, note = undefined, lintProblems = () => 0, qaCommands = null }) {
   if (stop?.kind === 'gate-plan') {
     const path = `${store.dir}/tickets/${ticket}/plan.md`;
-    return `\n${planGateBlock({ ticket, planPath: path, planText: readText(path), checkout: store.checkout, note: note === undefined ? lastPlanNote(store, ticket) : note, lintProblems: lintProblems() }).join('\n')}\n`;
+    return `\n${planGateBlock({ ticket, planPath: path, planText: readText(path), checkout: store.checkout, note: note === undefined ? lastPlanNote(store, ticket) : note, lintProblems: lintProblems(), qaCommands }).join('\n')}\n`;
   }
   if (stop?.kind === 'gate-qa') return `\n${qaGateBlock({ ticket, checkout: store.checkout }).join('\n')}\n`;
   return '';
