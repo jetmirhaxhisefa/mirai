@@ -67,7 +67,15 @@ test('T11: run log: a line with tier, model and limit_share validates; bad lines
   // A finding keeps bulky text out of the line, by reference.
   buildRunLine(run.run_id, 9, { item: 'T-1', event: 'finding', id: 'F-1', round: 2, severity: 'should-fix', category: 'security', downgraded: true, file: 'src/a.js', line: 42, symbol: 'save', basis_ref: 'AC-12.3', fingerprint: 'a'.repeat(64), text_ref: { ref: 'tickets/T-1/review-r1.md', sha256: 'b'.repeat(64) } });
 
-  assert.deepEqual(Object.keys(RUN_EVENTS), ['run_started', 'run_state', 'agent_run', 'checks', 'finding', 'finding_outcome', 'template_gap', 'red_check', 'test_unlock', 'session_started', 'session_ended', 'run_finished', 'over_reserve']);
+  assert.deepEqual(Object.keys(RUN_EVENTS), ['run_started', 'run_state', 'agent_run', 'checks', 'finding', 'finding_outcome', 'template_gap', 'red_check', 'test_unlock', 'session_started', 'session_ended', 'run_finished', 'over_reserve', 'env_fault', 'api_retry', 'cut_short', 'wake_gap', 'power']);
+  // Unit 52: the fault lines, as the spec's "What's logged" lists them.
+  buildRunLine(run.run_id, 9, { item: 'T-1', event: 'env_fault', ticket: 'T-1', step: 'build', code: 'docker-down', count: 1, why: 'Docker Desktop isn\'t running', where: 'preflight' });
+  assert.throws(() => buildRunLine(run.run_id, 9, { item: 'T-1', event: 'env_fault', code: 'flaky', count: 1, why: 'x', where: 'step' }), /code/);
+  buildRunLine(run.run_id, 9, { item: 'T-1', event: 'api_retry', ticket: 'T-1', step: 'plan', attempt: 2, wait_s: 240, status: 529, launch_id: 'l-1' });
+  buildRunLine(run.run_id, 9, { item: 'T-1', event: 'cut_short', ticket: 'T-1', launch_id: 'l-1', patch: 'tickets/T-1/cut-short/l-1.patch', files: 2, refunded: false });
+  buildRunLine(run.run_id, 9, { item: 'run', event: 'wake_gap', step: 'build', slept_s: 2820, recheck: 'ok' });
+  buildRunLine(run.run_id, 9, { item: 'run', event: 'power', source: 'battery', percent: 64 });
+  buildRunLine(run.run_id, 9, { item: 'run', event: 'run_finished', tickets_done: 0, tickets_parked: 0, limit_share: 0, stop_code: 'breaker', fault_code: 'docker-down', untouched: ['T-2', 'T-3'] });
 
   // limit_share: measured or entered by hand (D-38), or left out when unknown.
   buildRunLine(run.run_id, 9, launched({ limit_share_source: 'manual' }));
