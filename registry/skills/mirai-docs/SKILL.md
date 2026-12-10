@@ -39,7 +39,8 @@ under the docs folder that `AGENTS.md` names. MIRAI checks each one against its 
 ## What you write, and what you don't
 
 You write a document (a ticket by hand, when the owner asks). **Never a ticket's plan, tests or
-code**: those are the agents' work, started by a MIRAI command (`/mirai run <KEY>`). A plan you think
+code**: those are the agents' work, started by a MIRAI command (`/mirai run <KEY>`): Kai, the
+developer agent, writes the plan, the tests and the code; Rex reviews; Ivy runs QA. A plan you think
 is wrong is rejected with a note, in the owner's terminal (`mirai approve <KEY> --plan`, answer r).
 
 ## Checking it

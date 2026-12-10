@@ -418,3 +418,15 @@ test('47 T8: /mirai doctor takes --night and --smoke from your session', () => {
   assert.deepEqual(COMMANDS.doctor.argv({ smoke: true }), ['doctor', '--smoke']);
   assert.ok(['fix', 'json', 'night', 'smoke'].every((x) => COMMANDS.doctor.flags.includes(x)));
 });
+
+launchTest('51o F127 (rehearsal R2): before a run, a reserve-only stop is left to the run\'s own usage check (it knows the ticket\'s grant); doctor and the night still show it red', async () => {
+  const f = await passed();
+  mkdirSync(join(f.env.HOME, '.config', 'mirai'), { recursive: true });
+  writeFileSync(join(f.env.HOME, '.config', 'mirai', 'config.toml'), '[usage]\nreserve = 97\nweek_max = 100\nnight_max = 100\n');
+  reading(f);
+  const pre = item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'preflight' }), 'usage');
+  assert.equal(pre.state, 'yellow');
+  assert.match(pre.hint, /usage\.reserve.*the session asks you/);
+  for (const mode of ['full', 'night']) assert.equal(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode }), 'usage').state, 'red', mode);
+  assert.match(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'night' }), 'usage').hint, /a night never goes past the reserve/);
+});

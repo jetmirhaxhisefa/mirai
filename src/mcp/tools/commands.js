@@ -59,7 +59,9 @@ export const COMMANDS = Object.freeze({
   // which stops before the proofs from here (they're signed with your key, in your terminal); its
   // resume; a ticket's page; and ship, which signs nothing.
   run: { needs: ['ticket'], tty: true, run: true, argv: (a) => ['run', a.ticket] },
-  resume: { flags: ['abandon'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : [])] },
+  // Unit 51o (F127): `over_reserve`, only after a reserve stop and the person's yes in this session
+  // (the /mirai command file asks); the CLI refuses it from anywhere else.
+  resume: { flags: ['abandon', 'over_reserve'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : []), ...(a.over_reserve ? ['--over-reserve'] : [])] },
   show: { quick: true, needs: ['ticket'], flags: ['full', 'json', 'docs'], argv: (a) => ['show', a.ticket, ...(a.full ? ['--full'] : []), ...(a.json ? ['--json'] : []), ...(a.docs ? ['--docs'] : [])] },
   // Unit 37: a type's template as the project's approved overlays render it (read-only). The
   // overlay list is `show` with ticket "overlays", as `show context` is.
@@ -220,7 +222,7 @@ export function checkCommand(args) {
   const out = { command };
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -286,7 +288,7 @@ export function checkCommand(args) {
     if (typeof args.initiative !== 'string' || !INITIATIVE.test(args.initiative) || args.initiative === 'tickets') return { refused: 'initiative must be an initiative\'s folder name under the docs root, such as due-dates' };
     out.initiative = args.initiative;
   }
-  for (const flag of ['recheck', 'kept', 'abandon', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check']) {
+  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
     if (!(spec.flags ?? []).includes(flag)) return { refused: `${command} doesn't take ${flag}` };
@@ -322,6 +324,7 @@ export const miraiCommand = Object.freeze({
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
       kept: { type: 'boolean', description: 'with redteam run: the command to type tests the Claude Code agents run now' },
       abandon: { type: 'boolean', description: 'with resume: give the stopped run up instead' },
+      over_reserve: { type: 'boolean', description: 'with resume, only after a stop on the usage reserve and the person\'s yes to the question the /mirai command gives: the stopped run\'s ticket goes past the reserve (night_max and week_max still apply). Give no ticket: resume takes none' },
       full: { type: 'boolean', description: 'with show: every finding\'s text, the plan, the parking note whole' },
       json: { type: 'boolean', description: 'with show or report: as JSON' },
       docs: { type: 'boolean', description: 'with show: the initiative\'s documents (docs/mirai/<name>/), when the name is also a ticket (unit 32)' },
@@ -412,8 +415,11 @@ export const miraiCommand = Object.freeze({
 
 // A status for the session: strings stripped of invisible characters; the progress lines are 21e's
 // filtered ones, and the output is MIRAI's own text for the command.
+// Unit 51o (F128): the exit code stays in the status file for the logs, never in what the session
+// gets: the state is in words (`outcome`, `result`, `report`).
+const shown = (v) => (typeof v === 'string' ? escapeInvisible(v) : Array.isArray(v) ? v.map(shown) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shown(x)])) : v);
 function shownStatus(s) {
-  return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, typeof v === 'string' ? escapeInvisible(v) : Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? escapeInvisible(x) : x)) : v]));
+  return Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'exit_code').map(([k, v]) => [k, shown(v)]));
 }
 
 // How long one mirai_status call waits for news, and how often it looks. Under Claude Code's own
@@ -423,7 +429,7 @@ const STATUS_POLL_MS = 500;
 
 export const miraiStatus = Object.freeze({
   name: 'mirai_status',
-  description: 'Where a command started by mirai_command stands: running (with its newest progress lines) or done (with what it printed and its exit code). While it runs, the call waits up to 45 seconds for something new, so call it again at once; never ask the person whether to keep checking.',
+  description: 'Where a command started by mirai_command stands: running (with its newest progress lines) or done (its state in words: outcome done, waiting, stopped or failed; result; and report, the end to show in the /mirai command\'s shape; its full output only if the person asks). While it runs, the call waits up to 45 seconds for something new, so call it again at once; never ask the person whether to keep checking.',
   exclusive: false,
   contexts: Object.freeze(['interactive']),
   enabled: (policy) => Boolean(policy.tools.mirai_status),
@@ -434,7 +440,8 @@ export const miraiStatus = Object.freeze({
   async run({ request }, ctx) {
     const read = () => {
       const s = readStatus(storeOf(ctx.policy), request);
-      return s && ['queued', 'running'].includes(s.state) && workerGone(s) ? { ...s, state: 'lost', why: 'its worker is gone' } : s;
+      // Unit 51o: a lost command's end is reported in the same shape as any other.
+      return s && ['queued', 'running'].includes(s.state) && workerGone(s) ? { ...s, state: 'lost', why: 'its worker is gone', outcome: 'failed', result: 'failed: its worker is gone', report: { state: 'failed: its worker is gone', happened: 'its worker is gone: the command stopped without an end', running: 'nothing', you: [], next: '' } } : s;
     };
     let s = read();
     if (!s) return refuse('unknown-request', `no request ${request} here`);

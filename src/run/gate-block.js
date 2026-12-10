@@ -86,8 +86,9 @@ export function planGateBlock({ ticket, planPath, planText, checkout = null, not
     lintProblems ? `      answer r (this plan fails the lint: ${lintProblems} problem(s); a is refused) and give your line` : '      answer a to approve, or r to reject and give your line',
     `      you should see: approved: ${ticket}'s plan (signed …)   or   recorded: ${ticket}'s plan rejected …`,
     '',
-    `Then, in your session: /mirai run ${ticket}   (or in your terminal: mirai run ${ticket})`,
-    'It builds the tests first, then the code, then the review and QA, and stops again only if it needs you.',
+    // Unit 51o (F128): the run's Next line ends with what comes after ("…; then in your session:
+    // /mirai run <T>"), so the block no longer says it too.
+    'After your approval, the run builds the tests first, then the code, then the review and QA, and stops again only if it needs you.',
   ];
 }
 
@@ -104,8 +105,6 @@ export function qaGateBlock({ ticket, checkout = null }) {
     `  1.  cd ${checkout ?? '<this project>'}`,
     `  2.  mirai approve ${ticket} --qa`,
     '      answer a or r',
-    '',
-    `Then, in your session: /mirai run ${ticket}`,
   ];
 }
 

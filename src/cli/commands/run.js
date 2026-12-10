@@ -10,7 +10,10 @@ import { requireHooks } from '../../hooks/install.js';
 import { openStore } from '../../store/home.js';
 import { agentNamer } from '../../agent/names.js';
 import { hostWords, projectWords } from '../../ship/words.js';
-import { planLintCount, runNext } from '../next.js';
+import { commandIn, planLintCount, runNext } from '../next.js';
+import { runEndReport, runStateWords } from '../../run/end-report.js';
+import { writeEnd } from '../../agent/requests.js';
+import { listResults, readResult } from '../../redteam/store.js';
 import { isInvestigationKey, runInvestigation } from '../../investigate/run.js';
 import { mintLaunchToken } from '../../agent/requests.js';
 
@@ -23,7 +26,9 @@ import { mintLaunchToken } from '../../agent/requests.js';
 export const STOP_EXIT = Object.freeze({ 'gate-plan': EXIT.NEEDS_HUMAN, 'gate-proofs': EXIT.NEEDS_HUMAN, 'needs-you': EXIT.NEEDS_HUMAN, limit: EXIT.NEEDS_HUMAN, baseline: EXIT.NEEDS_HUMAN, breaker: EXIT.NEEDS_HUMAN, fault: EXIT.NEEDS_HUMAN, parked: EXIT.BLOCKED, refused: EXIT.BLOCKED, interrupted: EXIT.INTERRUPTED });
 
 // The run's text, shared with `mirai resume`.
-export function runSummary(r, ticket, words = hostWords(null)) {
+// Unit 51o (F128): a stop says its state once, in words; `quiet`: its "what to do" is said by the
+// gate block or the Next line already, so it isn't said here again.
+export function runSummary(r, ticket, words = hostWords(null), { quiet = false } = {}) {
   const out = [];
   for (const n of r.notes ?? []) out.push(`note: ${plain(n)}`);
   out.push('');
@@ -34,11 +39,51 @@ export function runSummary(r, ticket, words = hostWords(null)) {
     out.push('', `${ticket}: built${r.mr ? `, ${words.short} ${plain(r.mr)}` : ''}`);
     out.push(`  what to do: review and merge the ${words.long} on the host; your merge is the gate (mirai show ${ticket})`);
   } else {
-    out.push('', `${ticket}: stopped: ${plain(r.stop?.why ?? 'unknown')}`);
+    const { state } = runStateWords(r, ticket);
+    out.push('', `${ticket}: ${state.split(`${ticket}'s `).join('the ')}`);
+    const why = plain(r.stop?.why ?? '');
+    if (why && !state.includes(why) && !['gate-plan', 'gate-qa', 'interrupted'].includes(r.stop?.kind)) out.push(`  why: ${why}`);
     if (r.here) out.push(`  you're on ${plain(r.here)}`);
-    out.push(`  what to do: ${plain(r.stop?.next ?? `mirai show ${ticket}`)}`);
+    if (!quiet) out.push(`  what to do: ${plain(r.stop?.next ?? `mirai show ${ticket}`)}`);
   }
   return `${out.join('\n')}\n`;
+}
+
+// Unit 51o (F128): the end of mirai run and mirai resume: the steps and one state line, the gate
+// block once, one Next line; and under a verified session request, the end record the session
+// renders (requests/<id>.end.json).
+export function finishRun(io, r, ticket, { store, via }) {
+  const words = projectWords({ cwd: io.cwd, env: io.env, store });
+  const block = gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }) });
+  const next = runNext({ cwd: io.cwd, env: io.env, ticket, result: r });
+  const named = commandIn(r.stop?.next);
+  const quiet = Boolean(block) || (named !== null && next.includes(named)) || r.stop?.code === 'usage-reserve';
+  io.stdout.write(runSummary(r, ticket, words, { quiet }));
+  io.stdout.write(block);
+  io.stdout.write(next);
+  if (via === 'session' && io.env?.MIRAI_SESSION_REQUEST) {
+    try {
+      const planText = r.stop?.kind === 'gate-plan' ? readTextOrNull(`${store.dir}/tickets/${ticket}/plan.md`) : null;
+      const redTeamMinutes = String(r.stop?.code ?? '').startsWith('redteam-') ? lastRedTeamMinutes(store) : null;
+      writeEnd(store, io.env.MIRAI_SESSION_REQUEST, runEndReport(r, ticket, { store, planText, next, redTeamMinutes }));
+    } catch {
+      // the worker makes a minimal report from the output
+    }
+  }
+  return exitOf(r);
+}
+
+// Your last full red-team run's minutes, or null (the session's step names how long it takes).
+function lastRedTeamMinutes(store) {
+  for (const k of listResults(store).slice(0, 5)) {
+    try {
+      const res = readResult(store, k);
+      if (res?.duration_ms) return Math.round(res.duration_ms / 60000);
+    } catch {
+      // a result that doesn't verify says nothing about time
+    }
+  }
+  return null;
 }
 
 export function exitOf(r) {
@@ -104,10 +149,7 @@ export default {
       try {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
         const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
-        io.stdout.write(runSummary(r, ticket, projectWords({ cwd: io.cwd, env: io.env, store })));
-        io.stdout.write(gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }) }));
-        io.stdout.write(runNext({ cwd: io.cwd, env: io.env, ticket, result: r }));
-        return exitOf(r);
+        return finishRun(io, r, ticket, { store, via });
       } finally {
         progress.stop();
       }

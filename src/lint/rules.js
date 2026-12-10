@@ -12,7 +12,9 @@ import { frozenBlock, FROZEN_START, FROZEN_END } from './frozen.js';
 export const DEFAULT_ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,63}';
 const TEMPLATE = /^([a-z][a-z0-9-]*)@v([1-9][0-9]{0,5})$/;
 const DATE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
-const NOT_APPLICABLE = /^Not applicable\b/i;
+// Unit 51o (F122): the marker only: "Not applicable" followed by a dash, a colon, a full stop or the
+// paragraph's end. "Not applicable to the approach beyond these points…" is prose.
+const NOT_APPLICABLE = /^Not applicable\s*(?:[—–:.-]|$)/i;
 const NOT_APPLICABLE_OK = /^Not applicable — \S/;
 
 export const MERMAID_KEYWORDS = Object.freeze([

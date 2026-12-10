@@ -477,8 +477,8 @@ export function preflight({ cwd, env, store, ticket, unattended, state = 'in-pro
   const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
   const approved = planApproval(store, ticket, keys);
   if (!approved.ok) throw fail(`${ticket}'s plan can't be built: ${approved.reason}`, 'plan-not-approved', EXIT.BLOCKED, `read it, then: mirai approve ${ticket} --plan`);
-  const usage = usageCheck({ env, unattended });
-  if (!usage.go) throw usageStop(usage);
+  const usage = usageCheck({ env, unattended, store, ticket });
+  if (!usage.go) throw usageStop(usage, ticket);
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const registry = trustedRegistry(trust);

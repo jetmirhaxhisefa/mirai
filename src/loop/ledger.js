@@ -6,6 +6,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { globalConfigPath, readConfigFile } from '../config/load.js';
 import { appendLine, readJsonLines, withLock } from '../store/files.js';
 import { ensureGlobal, globalPaths, usageSince } from '../store/global.js';
+import { activeGrant, markOverReserve } from './over-reserve.js';
 
 // Your usage of the subscription, measured (unit 20; D-57). Claude Code puts a rate_limit_event in
 // every stream: each window's `utilization` (0 to 1, in hundredths), when it resets, and its
@@ -91,7 +92,9 @@ export function usageCaps(env) {
 //   at most 12 hours old); the reserve is checked against it;
 // - `next`: the largest ticket so far tonight, or `ticket_estimate`.
 // Anything it can't tell refuses an unattended run, and warns in your terminal.
-export function usageCheck({ env, largest = 0, unattended = true, caps = usageCaps(env), now = Date.now() }) {
+// Unit 51o (F127): with `store` and `ticket`, a grant you gave in your session for that ticket
+// (src/loop/over-reserve.js) lifts the reserve, and only the reserve; never in an unattended run.
+export function usageCheck({ env, largest = 0, unattended = true, caps = usageCaps(env), now = Date.now(), store = null, ticket = null }) {
   const unknown = (why) => (unattended ? { go: false, cap: 'unknown', why, numbers: {} } : { go: true, warn: `${why}, so the caps weren't checked`, numbers: {} });
   if (caps.error) return unknown(`your usage caps can't be read (${caps.error})`);
   const latest = latestWeekly(env);
@@ -115,8 +118,20 @@ export function usageCheck({ env, largest = 0, unattended = true, caps = usageCa
     week + next > caps.week_max && ['week_max', `MIRAI's ${week}% this week with about ${next}% more would pass week_max ${caps.week_max}%`],
     100 - used - next < caps.reserve && ['reserve', `${100 - used}% of the week is left; the next ticket would take it under the reserve of ${caps.reserve}%`],
   ].find(Boolean);
+  if (over?.[0] === 'reserve' && !unattended && ticket && activeGrant(store, ticket, now)) {
+    markOverReserve(ticket, true);
+    return { go: true, numbers, over_reserve: true };
+  }
+  if (ticket) markOverReserve(ticket, false);
   return over ? { go: false, cap: over[0], why: over[1], numbers } : { go: true, numbers };
 }
 
-// For a refusal: a MiraiError naming the cap.
-export const usageStop = (check) => Object.assign(new MiraiError(`no new ticket: ${check.why}`, EXIT.NEEDS_HUMAN), { code: `usage-${check.cap}` });
+// For a refusal: a MiraiError naming the cap, with its numbers. Unit 51o (F127): the reserve's
+// stop names the setting, its file, and the yes in your session.
+export const usageStop = (check, ticket = null) => Object.assign(new MiraiError(`no new ticket: ${check.why}`, EXIT.NEEDS_HUMAN), {
+  code: `usage-${check.cap}`,
+  ...(check.numbers && Object.keys(check.numbers).length ? { usage: check.numbers } : {}),
+  ...(check.cap === 'reserve' ? { hint: reserveHint(check.numbers?.reserve, ticket) } : {}),
+});
+
+export const reserveHint = (reserve, ticket) => `the reserve is usage.reserve in ~/.config/mirai/config.toml (now ${reserve ?? '?'}%). From your Claude Code session you can let ${ticket ?? 'this ticket'} go past it: the session asks you`;

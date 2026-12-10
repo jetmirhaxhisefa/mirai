@@ -1,6 +1,6 @@
 {
   "name": "mirai",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "MIRAI: agents, skills and workflows that take work from idea to deployment",
   "private": true,
   "type": "module",

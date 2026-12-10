@@ -7,6 +7,7 @@ import { RUNNING_VERSION } from '../install/lock.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { acquireLock, ensurePrivateDir } from '../store/files.js';
 import { openStore } from '../store/home.js';
+import { changedNames } from '../store/git.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { findAdapter, trustedAdapters } from '../tests/adapters.js';
 import { gateCheck, gateRecheck } from '../tests/gate.js';
@@ -77,11 +78,31 @@ function summarize(kind, r, now) {
 
 // A known failure's key, for comparing two baselines.
 // What grew, said as what it is (unit 28, decision 4b): a newly flaky test isn't "something broke".
-export function growthMessage(added, prevSha) {
+// Unit 51o (F129): each new failure named (level, test id), and whether the previous baseline, at
+// the same app code, passed it.
+export function growthMessage(added, prevSha, { unchanged = false } = {}) {
   const flaky = added.filter((a) => a.state === 'flaky').length;
   const broke = added.length - flaky;
   const parts = [...(broke ? [`${broke} new known failure${broke === 1 ? '' : 's'}`] : []), ...(flaky ? [`${flaky} newly flaky test${flaky === 1 ? '' : 's'}`] : [])];
-  return `${parts.join(' and ')} since the previous baseline (${String(prevSha).slice(0, 12)})`;
+  const named = added.filter((a) => a.level).slice(0, 5).map((a) => `${a.level}: ${a.id ?? `(the whole level: ${a.kind})`}`);
+  const list = named.length ? `: ${named.join(', ')}${added.length > named.length ? ` and ${added.length - named.length} more` : ''}; the previous baseline passed ${added.length === 1 ? 'it' : 'them'}${unchanged ? ', and no app code changed since' : ''}` : '';
+  return `${parts.join(' and ')} since the previous baseline (${String(prevSha).slice(0, 12)})${list}`;
+}
+
+// Unit 51o (F129): no file outside MIRAI's own (.mirai/, AGENTS.md, .claude/) changed between two
+// commits: a new failure then is most likely flaky, not a test that broke.
+export const miraiOnlyPath = (p) => p.startsWith('.mirai/') || p === 'AGENTS.md' || p.startsWith('.claude/');
+export function appUnchanged(store, from, to) {
+  try {
+    return changedNames(store.checkout, from, to, store.gitEnv).every(miraiOnlyPath);
+  } catch {
+    return false;
+  }
+}
+
+export function growthHint(added, unchanged) {
+  if (unchanged) return 'no app code changed since the last baseline: likely flaky; rerun with mirai baseline';
+  return added.every((a) => a.state === 'flaky') ? 'a test there fails only sometimes: look at it, then record the baseline yourself (mirai baseline)' : 'a test broke on the integration branch: look at it, then record the baseline yourself (mirai baseline)';
 }
 
 const keyOf = (name, k) => `${name}\0${k.scope}\0${k.scope === 'test' ? k.id : k.kind}`;
@@ -232,7 +253,10 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
     }
     const before = new Set(prev ? Object.entries(prev.baseline.levels ?? {}).flatMap(([n, e]) => (e.known_failures ?? []).map((k) => keyOf(n, k))) : []);
     const added = prev ? Object.entries(ordered).flatMap(([n, e]) => e.known_failures.filter((k) => !before.has(keyOf(n, k))).map((k) => ({ level: n, scope: k.scope, ...(k.scope === 'test' ? { id: k.id } : { kind: k.kind }), ...(k.state ? { state: k.state } : {}) }))) : [];
-    if (refuseGrowth && added.length) throw new StoreError(growthMessage(added, prev.baseline.sha), { code: 'baseline-grew', hint: added.every((a) => a.state === 'flaky') ? 'a test there fails only sometimes: look at it, then record the baseline yourself (mirai baseline)' : 'a test broke on the integration branch: look at it, then record the baseline yourself (mirai baseline)' });
+    if (refuseGrowth && added.length) {
+      const unchanged = appUnchanged(store, prev.baseline.sha, trust.baseSha);
+      throw new StoreError(growthMessage(added, prev.baseline.sha, { unchanged }), { code: 'baseline-grew', hint: growthHint(added, unchanged) });
+    }
     // The tree and HEAD once more before signing.
     gateRecheck(store.checkout, gate, env);
     sameCommit();

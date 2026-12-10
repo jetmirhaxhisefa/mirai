@@ -520,3 +520,21 @@ test('51n F118: MIRAI_COMMAND has the session rule in "A ticket\'s life"', async
   assert.match(interview, /You write the interview, never the ticket's plan, tests or code/);
   assert.match(interview, /what someone can observe when it works/);
 });
+
+// Unit 51o (F128, F127, F124, F95): the command file's step 6 (one report, in a fixed shape), the
+// reserve question, the gate rule and who does what.
+test('51o: MIRAI_COMMAND step 6, the reserve question, the gate rule and who does what', async () => {
+  const { MIRAI_COMMAND } = await import('../../src/adapters/claude-code.js');
+  const flat = MIRAI_COMMAND.replace(/\s+/g, ' ');
+  assert.match(flat, /6\. When `state` is `done` or `lost`, report the command's end \*\*once\*\*, from the result's `report` only, in this shape, and nothing else: \(1\) \*\*What happened\*\*: the `state` in bold, then `happened` \(one or two lines\)\. \(2\) \*\*Running now\*\*: `running` \("nothing" when nothing runs\)\. \(3\) \*\*What you do\*\*, only when `you` has steps: `read` as a link and the `check` lines when given, then for each step its `say` line and its `command` alone in its own code block, with `expect` under it\. \(4\) The `next` line, word for word, once\. Never paste MIRAI's whole `output`, never write your own summary of it, never show an exit code, and never call a `waiting` state a failure\. If the person asks for the full output, show `output` then\./);
+  assert.doesNotMatch(flat, /outcome and exit code in one line/);
+  assert.match(flat, /ask exactly: "Only <left>% of the week is left \(your reserve is <reserve>%; the next step takes about <next>%\)\. Go past the reserve for <ticket>\? It applies to <ticket> only; night_max and week_max still apply\. \(yes \/ no\)"/);
+  assert.match(flat, /On \*\*yes\*\*: call `mcp__mirai__mirai_command` with `resume` and `over_reserve` set to true/);
+  assert.match(flat, /On anything else: run nothing, and say the reserve is `usage\.reserve` in `~\/\.config\/mirai\/config\.toml`/);
+  const life = flat.slice(flat.indexOf('## A ticket\'s life'));
+  assert.match(life, /At a gate, give only MIRAI's checks \(`check`\); never add checks of your own, and don't judge the plan unless the person asks\./);
+  assert.match(life, /Who does what: Tess writes tickets, Kai \(the developer agent\) writes plans, tests and code, Rex reviews, Ivy runs QA and writes the E2E tests; you approve\./);
+  assert.match(life, /after a command, that is the shape in step 6, said once/);
+  const docs = readFileSync(fileURLToPath(new URL('../../registry/skills/mirai-docs/SKILL.md', import.meta.url)), 'utf8').replace(/\s+/g, ' ');
+  assert.match(docs, /Kai, the developer agent, writes the plan, the tests and the code/);
+});
