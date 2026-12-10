@@ -90,11 +90,18 @@ mirai redteam run --kept, in your terminal
 
 `mirai build --recheck` launches nothing, so it goes on. Each launch still makes its own checks, as before; this only finds the problem at the start instead of at the first launch, minutes in.
 
+## Test images and the database health check (unit 52)
+
+- **Missing test images** (F38): the `Test config` item is yellow and names each level whose image isn't built, with `docker compose build <service>`. The preflight doesn't stop on it: only a level a ticket runs needs its image, and that run's fault (`no-image`) says the same.
+- **A MySQL or MariaDB health check that pings the socket** (F12): `mysqladmin ping` without `-h 127.0.0.1`, `--protocol=tcp` or `--host=127.0.0.1` is yellow: "the health check pings MySQL's socket, which its first-start setup already answers: check over TCP as the app's user, as the sample app does".
+- **Docker's disk** is red in the preflight too, with the space `docker system prune` would free.
+
 ## What `--fix` repairs
 
 Only what MIRAI can rebuild from what it trusts, and only when its item is red:
 
 - **A lock or a lock breaker left by a process that's gone** (its pid isn't running). A live process's lock is never touched.
+- **A lock a stopped process holds** (unit 52, F89: a `mirai redteam run` stopped with Ctrl-Z, state `T`). Doctor shows "held by pid 70991 (mirai redteam run), which is stopped (Ctrl-Z in its terminal)"; `--fix` asks you to type its pid, and only when its command line is MIRAI's ends it (SIGTERM, then SIGCONT so it can exit) and removes the lock. Bringing it back with `fg` in its terminal works too.
 - **The run state** (`state.json`), rebuilt from the run log, only while no run holds the run lock.
 - **The branch registry** (`branches.json`), rebuilt from the journal's branch lines and each branch's signed record (verified with the integration branch's keys). An entry whose record can't be read in this clone (its commit isn't here) is kept as it was.
 

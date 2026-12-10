@@ -94,7 +94,7 @@ A whole list (an array) is replaced, never merged.
 |---|---|---|---|
 | `loop.rounds` | project | `2` | Fix rounds a ticket gets (checks, review and QA together) before it parks. |
 | `loop.rounds_high_risk` | project | `3` | Fix rounds a high-risk ticket gets before it parks; never fewer than `loop.rounds`. |
-| `loop.breaker` | project | `3` | Environment faults in a row (Docker, the login, the machine) that stop a `mirai run`; a good launch resets the count. |
+| `loop.breaker` | project | `2` | Environment faults in a row (Docker, the login, the API, the machine) that stop a `mirai run`; each one waits 60 seconds and checks again first; a good step resets the count (unit 52: was 3). |
 | `loop.ticket_turns` | project | none | A cap on one ticket's agent turns, unset until calibration; nothing reads it yet. |
 | `loop.ticket_tokens` | project | none | A cap on one ticket's tokens, unset until calibration; nothing reads it yet. |
 | `loop.ticket_minutes` | project | none | A cap on one ticket's minutes, unset until calibration; nothing reads it yet. |
