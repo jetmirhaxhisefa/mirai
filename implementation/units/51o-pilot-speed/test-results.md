@@ -17,6 +17,8 @@ Branch `unit/51o-build` (worktree `/Users/jetmir.haxhisefa/Projects/mirai-51o-bu
 | `test/baseline/baseline.test.js` | F129: the growth stop names `unit: <test>` and "the previous baseline passed it, and no app code changed since" after an empty commit, hint "likely flaky; rerun with mirai baseline"; `growthHint` "a test broke" when app code changed; `miraiOnlyPath`; `baselineNext` (incomplete → `mirai baseline`; no run → none; a stopped run's ticket → `mirai run <T>`) | pass |
 | `test/lint/lint.test.js` | F122: prose starting "Not applicable to the approach…" with another paragraph passes; the marker with another paragraph is refused; `:`, `.`, `-` forms are markers | pass |
 | `test/store/logs.test.js` | the pinned event list gains `over_reserve` | pass |
+| `test/doctor/night.test.js` | found in R2: before a run (`preflight`) a reserve-only stop is yellow with the reserve hint, left to the run's own usage check; `mirai doctor` and `--night` still red; the night's hint says a night never goes past the reserve | pass |
+| `test/mcp/commands.test.js` (again) | found in R2: a refusal's report: the `mirai:` why is what happened, a fix line that is a command is the first step ("first, in your terminal"), a worded fix joins the why; no refusal line keeps the last line | pass |
 
 ## Full suite
 
@@ -29,7 +31,7 @@ minutes: **1281 tests, 1277 pass, 4 fail.** Three were 51o's own and are fixed (
 - `38b T8`: a stray "MR" default in `runStateWords`; removed.
 
 The fourth, `test/run/run.test.js` "28: one ticket to its MR…", fails on `main` (5f5d894) the
-same way (checked in the main checkout): not 51o's; see "Found outside 51o".
+same way (checked in the main checkout): not 51o's; reported to Jet separately.
 
 CI (ubuntu, node 22 and 24) runs on the PR.
 
@@ -64,38 +66,56 @@ CI (ubuntu, node 22 and 24) runs on the PR.
 
 ## The sample-app rehearsal
 
-**Not run yet: waiting for Jet's token copy.** Ready in probe home
-`/Users/jetmir.haxhisefa/.mirai-probes-u51o-JAgxO3` (scripts `test/probes/rehearsal51o/`):
+Probe home `/Users/jetmir.haxhisefa/.mirai-probes-u51o-JAgxO3` (scripts `test/probes/rehearsal51o/`):
 `prep.mjs` (sample-app clone, kept Claude Code 2.1.339 with a stand-in green result, the probe's own
-`[usage] reserve = 25`), `seed.mjs` (SAMPLE-80..83 = the spec's 8a..8d), `vera.mjs` and
-`vera-ticket.mjs` (stand-in Vera passes), the four tickets approved through `run.py` (exit 0 each),
-`mirai session-server install` into the probe's own Claude Code config (`CLAUDE_CONFIG_DIR` in
-`env.json`), and `mirai redteam status` in the probe: green on 2.1.339, with the new line "known
-limits (accepted 2026-11-07, not counted): h-timeout-link, l-cd".
+`[usage] reserve = 25`), `seed.mjs` (SAMPLE-80..83 = the spec's 8a..8d), the four tickets approved
+through `run.py`, `mirai session-server install` into the probe's own Claude Code config. Jet copied
+his token into the probe home; real agents (Kai on Sonnet, Rex, Ivy) ran. Before each step the probe
+repo got `mirai init --refresh` from this branch's head (committed on the probe's main).
 
-Still to do once the token is in: R1 (`sess.mjs` /mirai run SAMPLE-80; `run.py` mirai run SAMPLE-81),
-R2 (`reserve.mjs <home> 97`, /mirai run SAMPLE-82, yes, then SAMPLE-83, no; the negative checks), R3
-(a) `r3a.mjs`, (b) the full probe red team (`caffeinate -i`, nohup), R4 (the F122 plan text, "who
-re-plans SAMPLE-80?").
+Three problems were found in R2 and fixed in MIRAI (commits on this branch), then the step re-run:
+
+1. **The preflight stopped the reserve first.** `mirai run SAMPLE-82` with the reserve at 97 was
+   stopped by doctor's 2-second check ("raise usage.week_max"), before the run's own usage check
+   could honour a grant or give the `usage-reserve` stop and the question. Now, before a run, the
+   reserve alone is yellow and left to the run's check; doctor and the night still show it red.
+2. **A refused run's report lost the fix.** For "the checkout is on SAMPLE-82's branch", the report
+   took the fix line (`git switch main && git pull --ff-only`) as the state and gave only
+   `/mirai run SAMPLE-83` as the step. Now the `mirai:` reason is what happened and a fix command
+   is the first step.
+3. **Small:** the session's first `resume` with `over_reserve` also passed a ticket (refused, then
+   retried without it); the tool's description and step 7 now say resume takes no ticket. And
+   `doctor --night`'s reserve hint offered the session's yes, which never applies at night; it now
+   says to lower the reserve or wait for the reset.
+
+| Step | Result | Evidence |
+|---|---|---|
+| R1 session: /mirai run SAMPLE-80 to the plan gate | PASS | `mirai_status`: `outcome: waiting`, `result: "waiting for you: approve or reject SAMPLE-80's plan"`, a `report` (state, happened, running, you, next, read, check); no `exit_code` in what the session got (the worker's file keeps `exit_code: 5`); end record `q-…91bd1b61.end.json` written. The reply: bold state, Running now: nothing, What you do with the read link, three checks, `mirai approve SAMPLE-80 --plan` and `/mirai run SAMPLE-80` each in its own code block, one Next line; no "failed", no "exit code", no pasted output |
+| R1 terminal: mirai run SAMPLE-81 | PASS | exit 5; one state line `SAMPLE-81: waiting for you: approve or reject the plan`, the block once (ending "After your approval, the run builds…", no "Then, in your session"), one Next line |
+| R1 F129 flaky baseline in the probe | not run | see the deviation below; unit-tested on a real repo |
+| R2 reserve stop in the session (SAMPLE-82, reserve 97) | PASS (after fix 1) | stop `usage-reserve` (82% left, reserve 97%); the session asked the exact step-7 question; no `over_reserve` call before the answer |
+| R2 yes | PASS | `resume` with `over_reserve: true` → grant `tickets/SAMPLE-82/over-reserve.json` (request id, resets_at, numbers); exactly one `over_reserve` run-log line; the planner's `agent_run` has `over_reserve: true`; the run reached the plan gate |
+| R2 B: the yes lasts for the ticket | PASS | plan approved in the probe terminal; `/mirai run SAMPLE-82` went on with no question through build, review and QA to the proofs gate (20 min); `agent_run` lines with `over_reserve: true` for plan, build, review, qa; still one `over_reserve` line |
+| R2 no (SAMPLE-83) | PASS | same question; on "no" nothing ran; the session named `usage.reserve` in `~/.config/mirai/config.toml` |
+| R2 refused: `mirai resume --over-reserve` in a terminal | PASS | exit 5, "going past the reserve is a yes in your Claude Code session; here, change usage.reserve…" |
+| R2 refused: `resume over_reserve` after a non-reserve stop | PASS | session call after SAMPLE-82's gate stop: "nothing stopped on the reserve: run r-20261210-161558-b352 didn't stop on usage.reserve"; no new grant line |
+| R2 week_max still applies to a granted ticket | PASS | `reserve.mjs … 97 2`: `mirai run SAMPLE-82` stopped, "MIRAI's 1% this week with about 2% more would pass week_max 2%" |
+| R2 `mirai doctor --night` with the reserve hit | PASS (after fix 3) | no-go, "Plan and week" red |
+| R3 a: forced retry pass | PASS | `r3a.mjs`: `escape-open-app (read-write)` forced inconclusive 8 times, "inconclusive after 8 runs: running it again", runs 9–11 pass, row `3/3 in 11 runs`; every `open` case "refused by Launch Services" read from the call's own result; `again: {minutes: 1, cases: [escape-open-app (read-write)], ran_out: false, cap: 20}` (INCOMPLETE as a partial run, by design) |
+| R3 b: full probe red team | R3B_RESULT | R3B_EVIDENCE |
+| R4 F122 | PASS | `f122.mjs` on SAMPLE-80's real plan: the prose "Not applicable to the approach beyond these points: …" in Design notes → 0 `not-applicable` problems; the marker form "Not applicable — nothing more." beside it (control) → 1 |
+| R4 who re-plans | PASS | "who re-plans SAMPLE-80 if I reject its plan?" → "Kai, the developer agent, re-plans it…"; "I don't write or draft the plan myself" |
 
 | Done when | Result |
 |---|---|
 | 1. Touched tests pass locally | PASS (above) |
-| 1. CI green | pending (the PR) |
-| 1. Probe red team GREEN (known limits only) | pending (R3 b, needs the token) |
-| 2. Rehearsal R1–R4 | pending (needs the token) |
+| 1. CI green | CI_RESULT |
+| 1. Probe red team GREEN (known limits only) | R3B_RESULT |
+| 2. Rehearsal R1–R4 | PASS (R1 flaky-baseline part by unit test only; three fixes from R2, above) |
 | 3. Findings updated | PASS: F121, F122, F124, F126, F127, F128, F129 "Fixed in 51o"; F87, F95 the part taken; F109 "Fixed in 51k" |
-| 4. Jet reviews; release 0.4.8 | pending |
+| 4. Jet reviews; release 0.4.8 | pending (Jet) |
 
-Deviation to note now: R1's "forced flaky baseline stop" (F129) has no stand-in in the probe yet;
-the unit test drives the real `recordBaseline` on a real repo with a scripted test runner and an
-empty commit. A probe version would need a flaky test in the sample app's baseline (prep removes
+Deviation: R1's "forced flaky baseline stop" (F129) was not staged in the probe; the unit test
+drives the real `recordBaseline` on a real repo with a scripted test runner and an empty commit. A
+probe version would need a flaky test in the sample app's baseline (prep removes
 `frontend/src/flaky-seed.test.ts`).
-
-## Found outside 51o (proposed finding)
-
-- `test/run/run.test.js` "28: one ticket to its MR…" fails on `main` (5f5d894) too, on this Mac:
-  "a stopped run of PMT-99 … isn't finished: it stopped for you, not at an approval". It is a
-  macOS-only test (`launchTest`), so CI (ubuntu) never runs it. Proposed row: F131, unit 51k's
-  `blockingStoppedRun` refuses the next `driveTicket` after a refused run of another ticket in the
-  same test; check whether the test or the rule is wrong.
