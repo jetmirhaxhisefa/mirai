@@ -197,6 +197,10 @@ ends by itself at the weekly reset. Pick %: ~75 (design).
 | Not taken from F87: the session saying at its **start** whether a red-team result is needed (a session-start banner is a new concept); stays open. Not taken from F95: one fixed block for the ticket approval and the merge gates (51i did the plan and QA gates); stays open | |
 | **F109:** nothing left for this unit. Its Next line after a discarded red-lock build was fixed in unit 51k (`discardedRedLock`, `src/cli/next.js:133`); the findings row is marked so | |
 
+### 4b. A baseline stop names the test (F129, added 2026-12-10)
+
+The run's baseline stop said "1 new known failure since the previous baseline" with no test name; only MIRAI refresh commits had landed since the last baseline, and a rerun passed (flaky). The stop names each new failure (level, test id) and whether the previous baseline at an unchanged app tree passed it; when no file outside `.mirai/`, `AGENTS.md` and `.claude/` changed since that baseline, it says "no app code changed since the last baseline: likely flaky; rerun with mirai baseline" instead of "a test broke". `mirai baseline` ends with a Next line (`/mirai run <ticket>` when a ticket is in progress). Tests: a unit test for each wording; the rehearsal's R1 includes one forced flaky baseline stop.
+
 ### 5. Two small ones (F122, F124)
 
 | Decision | Trade-off |
