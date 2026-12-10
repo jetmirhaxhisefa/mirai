@@ -440,6 +440,6 @@ Interview: ~95%. Pick: ~75 (design).
   command. Unit 55 puts it behind its queue and `mirai run --plan` preview, as row 55 says.
 - (B) 52 also adds `mirai run A B C` now (supervised: each ticket stops at its gates, the run goes
   on to the next).
-**Recommended: A.** Row 55 owns the queue's command and its preview; adding one now means deciding
+**Decided: A** (Jet, 2026-12-10). **Recommended: A.** Row 55 owns the queue's command and its preview; adding one now means deciding
 55's gate behaviour twice. Nothing in daytime use needs several tickets in one command today: each
 `/mirai run` already stops only where you're needed.
