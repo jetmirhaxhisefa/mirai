@@ -8,7 +8,7 @@ import { latestOther, readBaseline } from '../baseline/store.js';
 import { readHooksRecord, hooksState } from '../hooks/install.js';
 import { checkLock, readLock } from '../install/lock.js';
 import { agentTemplate, canonicalSha256, MODES } from '../launch/strict.js';
-import { usageCaps, usageCheck } from '../loop/ledger.js';
+import { reserveHint, usageCaps, usageCheck } from '../loop/ledger.js';
 import { claudeConfigDir, otherConfigs, status as sessionStatus } from '../mcp/session.js';
 import { redTeamStatus } from '../redteam/run.js';
 import { oldMachineResults } from '../redteam/store.js';
@@ -331,7 +331,11 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     // any launch; night.js checks again after it (`refresh`).
     if (night && c.probe) return { ...advisoryYellow(`${c.why}: the smoke launch reads it`, 'the smoke launch reads it; if it still can\'t, run any launch in your terminal'), refresh: true };
     const n = c.numbers;
-    if (!c.go) return red(c.why, 'wait for the week to reset, or raise usage.week_max in ~/.config/mirai/config.toml');
+    // Unit 51o (F127, found in rehearsal R2): before a run, the reserve alone is left to the run's own
+    // usage check, which knows the ticket: it honours the ticket's grant and stops with usage-reserve
+    // and the session's question. Doctor and the night still show it red.
+    if (!c.go && c.cap === 'reserve' && mode === 'preflight') return yellow(c.why, reserveHint(n.reserve));
+    if (!c.go) return red(c.why, c.cap === 'reserve' ? reserveHint(n.reserve) : 'wait for the week to reset, or raise usage.week_max in ~/.config/mirai/config.toml');
     return ok(`MIRAI ${n.week}% of your week so far (cap ${n.week_max}%), ${n.night}% in the last 12 hours (cap ${n.night_max}%); ${100 - n.used}% of the week left`);
   });
   await check('store', 'Store', () => {
