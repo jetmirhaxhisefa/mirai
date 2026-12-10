@@ -110,7 +110,7 @@ Three problems were found in R2 (and one print in R3 b, below) and fixed in MIRA
 | Done when | Result |
 |---|---|
 | 1. Touched tests pass locally | PASS (above) |
-| 1. CI green | CI_RESULT |
+| 1. CI green | PASS: PR #220, ubuntu node 22 and 24 (run 48606787016); macOS runs after merge |
 | 1. Probe red team GREEN (known limits only) | PASS (R3 b; the progress-line fix came after, not re-run) |
 | 2. Rehearsal R1–R4 | PASS (R1 flaky-baseline part by unit test only; three fixes from R2, above) |
 | 3. Findings updated | PASS: F121, F122, F124, F126, F127, F128, F129 "Fixed in 51o"; F87, F95 the part taken; F109 "Fixed in 51k" |
