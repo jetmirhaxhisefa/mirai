@@ -324,7 +324,7 @@ export const miraiCommand = Object.freeze({
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
       kept: { type: 'boolean', description: 'with redteam run: the command to type tests the Claude Code agents run now' },
       abandon: { type: 'boolean', description: 'with resume: give the stopped run up instead' },
-      over_reserve: { type: 'boolean', description: 'with resume, only after a stop on the usage reserve and the person\'s yes to the question the /mirai command gives: the ticket goes past the reserve (night_max and week_max still apply)' },
+      over_reserve: { type: 'boolean', description: 'with resume, only after a stop on the usage reserve and the person\'s yes to the question the /mirai command gives: the stopped run\'s ticket goes past the reserve (night_max and week_max still apply). Give no ticket: resume takes none' },
       full: { type: 'boolean', description: 'with show: every finding\'s text, the plan, the parking note whole' },
       json: { type: 'boolean', description: 'with show or report: as JSON' },
       docs: { type: 'boolean', description: 'with show: the initiative\'s documents (docs/mirai/<name>/), when the name is also a ticket (unit 32)' },

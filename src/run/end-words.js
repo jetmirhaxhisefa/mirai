@@ -4,6 +4,9 @@ import { plain } from '../status/text.js';
 // run's own code (the worker is in the red team's cage: src/redteam/cage.js). src/run/end-report.js
 // builds a run's report on these.
 
+// A fix line that is a command to type, not words.
+const COMMAND_LINE = /^(?:git|mirai|cd|npm|docker|brew|gh|glab) \S/;
+
 export const OUTCOMES = Object.freeze(['done', 'waiting', 'stopped', 'failed']);
 
 // The outcome from an exit code: 0 done; 5 (NEEDS_HUMAN, a gate) waiting; 4 (BLOCKED) and 130
@@ -36,9 +39,17 @@ export function reportFromOutput({ code, output = '', why = null, timedOut = fal
   const outcome = timedOut ? 'failed' : outcomeOf(code);
   const lines = String(output).split('\n').map((l) => l.trim()).filter(Boolean);
   const next = [...lines].reverse().find((l) => l.startsWith('Next: ')) ?? '';
-  const last = [...lines].reverse().find((l) => !l.startsWith('Next: ')) ?? '';
+  // A refusal prints `mirai: <why>`, then its fix line, then Next (src/cli/main.js). The why is what
+  // happened; a fix line that is a command is the first step (rehearsal R2: the fix line was taken
+  // as the state and the step to take it was lost).
+  const at = lines.findLastIndex((l) => l.startsWith('mirai: '));
+  const fix = at >= 0 && lines[at + 1] && !lines[at + 1].startsWith('Next: ') ? lines[at + 1] : null;
+  const fixStep = fix && COMMAND_LINE.test(fix) ? { say: 'first, in your terminal', command: fix.replace(/\s*\(.*\)\s*$/, '').trim() } : null;
+  const last = at >= 0 ? `${lines[at].slice('mirai: '.length)}${fix && !fixStep ? `; ${fix}` : ''}` : ([...lines].reverse().find((l) => !l.startsWith('Next: ')) ?? '');
   const happened = plain(why ?? last ?? '').slice(0, 300) || 'nothing to say';
   const word = { done: 'done', waiting: 'waiting for you', stopped: 'stopped', failed: 'failed' }[outcome];
   const first = happened.split(/[.;]\s/)[0].slice(0, 160);
-  return { outcome, state: first.includes(`${word}:`) ? first : `${word}: ${first}`, happened, running: 'nothing', you: youFromNext(next), next };
+  const you = youFromNext(next);
+  if (fixStep && !you.some((y) => y.command === fixStep.command)) you.unshift(fixStep);
+  return { outcome, state: first.includes(`${word}:`) ? first : `${word}: ${first}`, happened, running: 'nothing', you, next };
 }

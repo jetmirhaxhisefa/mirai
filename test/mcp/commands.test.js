@@ -356,3 +356,17 @@ test('51o F128: a run\'s end: state words per stop; at a plan gate one state lin
   assert.doesNotMatch(block, /Then, in your session/);
   assert.deepEqual(youFromNext('Next: in your terminal: mirai approve X-1 --plan (it needs your key, so never from the session); then in your session: /mirai run X-1 · in your terminal: mirai run X-1'), [{ say: 'in your terminal (it needs your key)', command: 'mirai approve X-1 --plan' }, { say: 'in your session', command: '/mirai run X-1' }]);
 });
+
+test('51o F128 (rehearsal R2): a refusal\'s report: the why is what happened; a fix line that is a command is the first step; a fix in words joins the why', async () => {
+  const { reportFromOutput } = await import('../../src/run/end-words.js');
+  const r = reportFromOutput({ code: 4, output: 'last run: r-1, stopped\nmirai: the checkout is on feature/X-1-a; a run starts on main or on X-2\'s own branch\ngit switch main && git pull --ff-only (merged documents are on the host\'s main first)\nNext: in your session: /mirai run X-2 · in your terminal: mirai run X-2\n' });
+  assert.equal(r.outcome, 'stopped');
+  assert.match(r.happened, /^the checkout is on feature\/X-1-a/);
+  assert.match(r.state, /^stopped: the checkout is on/);
+  assert.deepEqual(r.you, [{ say: 'first, in your terminal', command: 'git switch main && git pull --ff-only' }, { say: 'in your session', command: '/mirai run X-2' }]);
+  const w = reportFromOutput({ code: 5, output: 'mirai: going past the reserve is a yes in your Claude Code session\nchange usage.reserve in ~/.config/mirai/config.toml, then: mirai resume\nNext: in your terminal: mirai resume\n' });
+  assert.match(w.happened, /session; change usage\.reserve/);
+  assert.deepEqual(w.you, [{ say: 'in your terminal', command: 'mirai resume' }]);
+  // No refusal line: the last line, as before.
+  assert.equal(reportFromOutput({ code: 0, output: 'all good\nNext: in your terminal: mirai status\n' }).happened, 'all good');
+});
