@@ -403,8 +403,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     const once = async ({ label, prompt, files, schema, read }) => {
       // The caps again before each launch after the first: a high-risk review is several (24b).
       if (launched > 0) {
-        const u = usageCheck({ env, unattended });
-        if (!u.go) throw usageStop(u);
+        const u = usageCheck({ env, unattended, store, ticket });
+        if (!u.go) throw usageStop(u, ticket);
       }
       launched++;
       // A review launch isn't a round (unit 20): the fix round that follows blocking findings is.

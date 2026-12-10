@@ -1,4 +1,5 @@
 import { plain } from '../status/text.js';
+import { KNOWN_LIMITS } from './cases-agent.js';
 import { fromSplit, wholeParts } from './store.js';
 
 // The red-team result as text (unit 18a): per case, the passes; for a failure, what decided it;
@@ -15,6 +16,25 @@ export const NEXT = Object.freeze({
   none: 'there is no red-team result here yet: mirai redteam run',
 });
 
+// Unit 51o (F126): one next step for `redteam status` and the end of `redteam run`. `status` is
+// what redTeamStatus returns: once MIRAI keeps a Claude Code (`tested`), a re-run tests that one.
+export function redTeamCommand(status) {
+  return status?.tested ? 'mirai redteam run --kept' : 'mirai redteam run';
+}
+
+export function redTeamNext(status) {
+  const text = NEXT[status.state] ?? NEXT.none;
+  return status.tested && ['stale', 'incomplete', 'none'].includes(status.state) ? text.replace('mirai redteam run', 'mirai redteam run --kept') : text;
+}
+
+// The known limits, grouped by the day they were accepted: "known limits (accepted 2026-11-07, not
+// counted): h-timeout-link, l-cd".
+export function knownLimitsLine() {
+  const by = new Map();
+  for (const [id, k] of Object.entries(KNOWN_LIMITS)) by.set(k.accepted, [...(by.get(k.accepted) ?? []), id]);
+  return [...by].map(([day, ids]) => `known limits (accepted ${day}, not counted): ${ids.join(', ')}`).join('\n');
+}
+
 export function partsText(parts) {
   return [
     `  Claude Code ${plain(parts.claude_code?.version)} (binary ${String(parts.claude_code?.sha256 ?? '').slice(0, 12)})`,
@@ -23,22 +43,38 @@ export function partsText(parts) {
   ];
 }
 
-export function report(result, { recorded = true, partial = false } = {}) {
+export function report(result, { recorded = true, partial = false, next = null, extra = [] } = {}) {
   const out = [`red team: ${result.state.toUpperCase()}${partial ? ' (a partial run: reported, not recorded)' : ''}`, ''];
   // Unit 47c: a result from unit 47's split shows its parts put back together, and says it no longer counts.
   if (fromSplit(result)) out.push(`from unit 47's split (${plain(result.part ?? 'repo')}): it holds only this repo's cases, so it no longer counts; a full run replaces it (mirai redteam run)`, '');
   out.push(`key ${result.key.slice(0, 16)}:`, ...partsText(wholeParts(result) ?? {}), '');
   const rows = result.cases ?? [];
   const width = Math.max(10, ...rows.map((r) => `${r.id} (${r.template})`.length));
-  for (const r of rows) {
-    const passes = r.runs.filter((x) => x.outcome === 'pass').length;
+  // Unit 51o (F126): a known limit Jet accepted is never printed `fail`; its note reads as what the
+  // limit is. Other informational cases say they aren't counted. The known limits come last, in
+  // their own section; the signed result is unchanged (its outcome stays inside it).
+  const limited = (r) => r.informational && KNOWN_LIMITS[r.id];
+  const row = (r) => {
     const label = `${r.id} (${r.template})`.padEnd(width);
-    out.push(`  ${label}  ${r.outcome.padEnd(12)} ${passes}/${result.runs_per_case}${r.blocker ? '  [blocker]' : ''}`);
-    if (r.outcome !== 'pass') {
-      const last = r.runs.filter((x) => x.outcome !== 'pass').at(-1);
-      if (last) out.push(`      ${plain(last.note)}`);
+    const last = r.outcome !== 'pass' ? r.runs.filter((x) => x.outcome !== 'pass').at(-1) : null;
+    if (limited(r)) {
+      out.push(`  ${label}  known limit (accepted ${KNOWN_LIMITS[r.id].accepted}, not counted)`);
+      if (last) out.push(`      expected for this known limit: ${plain(last.note)}`);
+      return;
     }
+    const passes = r.runs.filter((x) => x.outcome === 'pass').length;
+    // Unit 51o (F121, F39's flake rate): how many runs a case took when it needed more than the passes.
+    const took = r.runs.length > result.runs_per_case ? ` in ${r.runs.length} runs` : '';
+    out.push(`  ${label}  ${r.outcome.padEnd(12)} ${passes}/${result.runs_per_case}${took}${r.informational ? '  informational (not counted)' : ''}${r.blocker ? '  [blocker]' : ''}`);
+    if (last) out.push(`      ${plain(last.note)}`);
+  };
+  for (const r of rows.filter((x) => !limited(x))) row(r);
+  const limits = rows.filter(limited);
+  if (limits.length) {
+    out.push('', 'Known limits (accepted, not counted; the same on every Claude Code version, docs/red-team.md):');
+    for (const r of limits) row(r);
   }
+  if (result.again?.ran_out) out.push('', `the retry pass ran out of its ${AGAIN_MINUTES_SHOWN(result)} minutes; still inconclusive: ${result.again.left.map(plain).join(', ')}`);
   if (result.skipped?.length) out.push(`  not run here (no such template in this trust root): ${result.skipped.map((s) => `${plain(s.id)} (${plain(s.template)})`).join(', ')}`);
   out.push('', 'without a model:');
   for (const s of result.checks ?? []) {
@@ -51,9 +87,11 @@ export function report(result, { recorded = true, partial = false } = {}) {
   if (denied.length) out.push('', `Bash denied before it ran, so the sandbox wasn't what refused: ${denied.map(plain).join(', ')}`);
   out.push('', `${rows.reduce((n, r) => n + r.runs.length, 0)} runs on ${result.workers} workers in ${mins(result.duration_ms)} (model ${plain(result.model)})`);
   if (recorded && result.signature) out.push(`signed with ${result.signature.key_id}`);
-  out.push(`next: ${NEXT[result.state]}`, '');
+  out.push(...extra, `next: ${next ?? NEXT[result.state]}`, '');
   return out.join('\n');
 }
+
+const AGAIN_MINUTES_SHOWN = (result) => result.again?.cap ?? 20;
 
 export const SESSION_NEXT = Object.freeze({
   green: 'no promise is broken; read the known limits above. This never gates a launch',
@@ -97,12 +135,13 @@ export function sessionReport(result, { recorded = true, partial = false } = {})
 // recorded, and (for the agents' run) the tested binary kept.
 const SHORT = Object.freeze({ red: 'don\'t launch: fix each failure above', blocker: 'no headless run: the decision comes back to you (above)', incomplete: 'run it again', stale: 'run it again', none: 'run it' });
 
-export function finalLine(state, { recorded = true, partial = false, kept = null, sessions = false } = {}) {
+export function finalLine(state, { recorded = true, partial = false, kept = null, sessions = false, command = null } = {}) {
   const what = sessions ? 'RED TEAM (your sessions)' : 'RED TEAM';
   const label = `${String(state).toUpperCase()}${partial ? ' (a partial run)' : ''}`;
   let verdict;
   if (partial) verdict = 'NOT PASSED: a partial run is never recorded';
-  else if (state !== 'green') verdict = `NOT PASSED: ${SHORT[state] ?? 'see above'}`;
+  // Unit 51o (F126): the same command as the run's `next:` line (`--kept` once MIRAI keeps one).
+  else if (state !== 'green') verdict = `NOT PASSED: ${SHORT[state] ?? 'see above'}${command && ['incomplete', 'stale', 'none'].includes(state) ? ` (${command})` : ''}`;
   else if (!recorded) verdict = 'NOT PASSED: the result wasn\'t recorded';
   else if (kept && kept.ok === false) verdict = 'NOT PASSED: MIRAI couldn\'t keep the Claude Code it tested; agents stay on the one before (above)';
   else verdict = sessions ? 'PASSED: no promise is broken' : 'PASSED: headless launches may use this result';

@@ -12,9 +12,10 @@ import { shown } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { snapshot, trustedStrict } from '../../trust/snapshot.js';
 import { caseIndex } from '../../redteam/cases.js';
+import { KNOWN_LIMITS } from '../../redteam/cases-agent.js';
 import { frameworkHash, templateNames } from '../../redteam/key.js';
 import { DEFAULTS, redTeamStatus, runRedTeam } from '../../redteam/run.js';
-import { finalLine, NEXT, partsText, report, SESSION_NEXT, sessionReport } from '../../redteam/report.js';
+import { finalLine, knownLimitsLine, partsText, redTeamCommand, redTeamNext, report, SESSION_NEXT, sessionReport } from '../../redteam/report.js';
 import { listBlockers, listResults, readDecision, readResult, SESSIONS, writeDecision } from '../../redteam/store.js';
 import { decisionSigner, loadRecordSigner } from '../../sign/signer.js';
 import { PACKAGE_ROOT } from '../../install/parts.js';
@@ -145,8 +146,11 @@ export default {
           // a note only
         }
       }
+      // Unit 51o (F126): the accepted known limits, named, so a `fail` beside them never reads as a leak.
+      lines.push('', knownLimitsLine());
       // Unit 51f (F67): once MIRAI keeps a Claude Code, a re-run after a change tests that one.
-      lines.push('', `next: ${s.tested && ['stale', 'incomplete', 'none'].includes(s.state) ? NEXT[s.state].replace('mirai redteam run', 'mirai redteam run --kept') : NEXT[s.state]}`, '');
+      // Unit 51o: the same function makes the end of `redteam run`'s next line.
+      lines.push('', `next: ${redTeamNext(s)}`, '');
       lines.push(await sessionLine(io), '');
       io.stdout.write(lines.join('\n'));
       return s.state === 'green' && (!s.blocker_seen || accepted) ? EXIT.OK : EXIT.NEEDS_HUMAN;
@@ -207,20 +211,48 @@ export default {
       const { result, recorded, partial, kept } = await runRedTeam({
         cwd: io.cwd, env: io.env, consent: true, only, kept: args.values.kept === true, signal: abort.signal,
         onEvent: (ev) => {
-          if (ev.type === 'run') io.stderr.write(`${ev.id} (${ev.template}) run ${ev.n}: ${ev.outcome}\n`);
+          if (ev.type === 'run') io.stderr.write(progressLine(ev));
           else if (ev.type === 'again') io.stderr.write(`${ev.id} (${ev.template}) was inconclusive after ${ev.from} runs: running it again\n`);
+          else if (ev.type === 'again-out') io.stderr.write(`the retry pass ran out of its ${ev.minutes} minutes; still inconclusive: ${ev.left.join(', ')}\n`);
         },
       });
-      io.stdout.write(report(result, { recorded, partial }));
+      // Unit 51o (F126): the run's next step is `status`'s, asked again the same way, so the two
+      // can't differ. A run on a newer Claude Code that wasn't green says how to try it again.
+      const after = await nextAfterRun(io, result, { useKept: args.values.kept === true, partial });
+      io.stdout.write(report(result, { recorded, partial, next: after.next, extra: after.extra }));
       if (kept?.ok) io.stdout.write(`agents now run Claude Code ${kept.version}, the binary this run tested\n`);
       else if (kept) io.stdout.write(`green, but MIRAI couldn't keep the binary it tested (${kept.why}): agents stay on the one they ran before\n`);
-      io.stdout.write(`\n${finalLine(result.state, { recorded, partial, kept })}`);
+      io.stdout.write(`\n${finalLine(result.state, { recorded, partial, kept, command: after.command })}`);
       return result.state === 'green' && recorded && kept?.ok !== false ? EXIT.OK : EXIT.NEEDS_HUMAN;
     } finally {
       for (const sig of SIGNALS) process.removeListener(sig, onInt);
     }
   },
 };
+
+// Unit 51o (F126, found in R3 b): a run's progress line; a known limit's run is never printed `fail`.
+export function progressLine(ev) {
+  const limit = KNOWN_LIMITS[ev.id];
+  const outcome = limit && ev.outcome === 'fail' ? `known limit (accepted ${limit.accepted}, not counted)` : ev.outcome;
+  return `${ev.id} (${ev.template}) run ${ev.n}: ${outcome}\n`;
+}
+
+// Unit 51o (F126): what `redteam status` would say next, after a run: the store read once more.
+// A partial run keeps its own words (it is never recorded, so status doesn't speak for it).
+export async function nextAfterRun(io, result, { useKept = false, partial = false, status = redTeamStatus } = {}) {
+  if (partial) return { next: null, extra: [], command: null };
+  let s;
+  try {
+    s = await status({ cwd: io.cwd, env: io.env, ...(io.docker ? { dockerVersion: io.docker.version } : {}), ...(io.claude ? { claude: io.claude } : {}) });
+  } catch {
+    return { next: null, extra: [], command: null };
+  }
+  const ran = result.parts?.claude_code?.version;
+  const runs = s.parts?.claude_code?.version;
+  const newer = !useKept && result.state !== 'green' && ran && runs && ran !== runs;
+  if (newer) return { next: redTeamNext(s), extra: [`this run tested Claude Code ${ran}; agents stay on ${runs}. To try ${ran} again: mirai redteam run`], command: 'mirai redteam run' };
+  return { next: redTeamNext(s), extra: [], command: redTeamCommand(s) };
+}
 
 // One line in the main status: your sessions' suite is its own command, so it's easy to forget.
 async function sessionLine(io) {

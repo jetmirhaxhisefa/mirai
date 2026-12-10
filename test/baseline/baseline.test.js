@@ -374,8 +374,23 @@ test('28: a flaky test from the previous baseline is carried over when it passes
   const other = 'tests/ATest.php::test_other';
   r.git('commit', '-q', '--allow-empty', '-m', 'new flaky');
   const fresh = scripted((name, path, n) => (name !== 'unit' ? { cases: [], noTests: true } : { cases: [T(id, 'pass'), T(other, n === 0 ? 'fail' : 'pass')] }));
-  await assert.rejects(recordBaseline({ cwd: r.root, env: r.env, run: fresh.runner, refuseGrowth: true, ...lim }), (e) => e.code === 'baseline-grew' && /1 newly flaky test since/.test(e.message) && !/new known failure/.test(e.message) && /fails only sometimes/.test(e.hint));
+  // Unit 51o (F129): the stop names the test, and with no app code changed since (an empty commit) says likely flaky.
+  await assert.rejects(recordBaseline({ cwd: r.root, env: r.env, run: fresh.runner, refuseGrowth: true, ...lim }), (e) => e.code === 'baseline-grew' && /1 newly flaky test since/.test(e.message) && !/new known failure/.test(e.message) && e.message.includes(`unit: ${other}; the previous baseline passed it, and no app code changed since`) && e.hint === 'no app code changed since the last baseline: likely flaky; rerun with mirai baseline');
   assert.equal(growthMessage([{ state: 'failing' }, { state: 'flaky' }], 'a'.repeat(40)), `1 new known failure and 1 newly flaky test since the previous baseline (${'a'.repeat(12)})`);
+  assert.equal(growthMessage([{ level: 'unit', id: 't::a', state: 'failing' }], 'a'.repeat(40)), `1 new known failure since the previous baseline (${'a'.repeat(12)}): unit: t::a; the previous baseline passed it`);
+  // An app file changed: "a test broke", as before.
+  const { growthHint, miraiOnlyPath } = await import('../../src/baseline/record.js');
+  assert.match(growthHint([{ state: 'failing' }], false), /a test broke on the integration branch/);
+  assert.deepEqual(['.mirai/mirai.lock', 'AGENTS.md', '.claude/commands/mirai.md', 'app/A.php', 'CLAUDE.md'].map(miraiOnlyPath), [true, true, true, false, false]);
+  // mirai baseline ends with a Next line naming the run's ticket.
+  const { baselineNext } = await import('../../src/cli/commands/baseline.js');
+  assert.match(baselineNext({ cwd: r.root, env: r.env, complete: false }), /^Next: in your session: \/mirai baseline · in your terminal: mirai baseline\n$/);
+  assert.equal(baselineNext({ cwd: r.root, env: r.env }), null, 'no run, no ticket');
+  const { startRun, writeRunState } = await import('../../src/store/run.js');
+  const st = openStore({ cwd: r.root, env: r.env });
+  startRun(st, { preset: 'supervised' });
+  writeRunState(st, 'stopped', { ticket: 'PMT-31' });
+  assert.equal(baselineNext({ cwd: r.root, env: r.env }), 'Next: in your session: /mirai run PMT-31 · in your terminal: mirai run PMT-31\n');
 });
 
 test('49 T1: a level that takes a script (qa-explore) is never part of a baseline: left out, the baseline complete; --level qa-explore refused', { timeout: 180_000 }, async () => {

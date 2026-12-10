@@ -108,6 +108,21 @@ export function readWorkerRecord(store, id) {
   }
 }
 
+// Unit 51o (F128): a command's end record, written by the CLI under a verified session request
+// (`requests/<id>.end.json` beside the status): the report the session renders, in words.
+export function writeEnd(store, id, report) {
+  ensurePrivateDir(dir(store));
+  atomicWrite(file(store, id, 'end.json'), `${JSON.stringify(report)}\n`);
+}
+export function readEnd(store, id) {
+  try {
+    return JSON.parse(readFileSync(file(store, id, 'end.json'), 'utf8'));
+  } catch (err) {
+    if (err.code === 'bad-request-id') throw err;
+    return null;
+  }
+}
+
 export function readStatus(store, id) {
   try {
     return JSON.parse(readFileSync(file(store, id, 'status'), 'utf8'));
@@ -120,5 +135,5 @@ export function readStatus(store, id) {
 function prune(store) {
   const ids = [...new Set(readdirSync(dir(store)).map((n) => /^(q-\d{14}-[0-9a-f]{8})\./.exec(n)?.[1]).filter(Boolean))];
   const aged = ids.map((id) => ({ id, t: statSync(file(store, id, 'status'), { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((a, b) => b.t - a.t);
-  for (const { id } of aged.slice(KEEP).filter((x) => { const st = readStatus(store, x.id); return !['queued', 'running'].includes(st?.state) || (Number.isInteger(st.pid) && !pidAlive(st.pid)); })) for (const ext of ['json', 'claimed', 'status', 'worker']) rmSync(file(store, id, ext), { force: true });
+  for (const { id } of aged.slice(KEEP).filter((x) => { const st = readStatus(store, x.id); return !['queued', 'running'].includes(st?.state) || (Number.isInteger(st.pid) && !pidAlive(st.pid)); })) for (const ext of ['json', 'claimed', 'status', 'worker', 'end.json']) rmSync(file(store, id, ext), { force: true });
 }

@@ -6,6 +6,8 @@ import { readBaseline } from '../../baseline/store.js';
 import { openStore } from '../../store/home.js';
 import { baseCommit, snapshot, trustedConfig, trustedRegistry } from '../../trust/snapshot.js';
 import { staleImages } from '../../agent/install.js';
+import { readRunState } from '../../store/run.js';
+import { nextLine } from '../next.js';
 
 // mirai baseline [--level <name>]… [--force] | mirai baseline show [<commit>] (unit 17b): records
 // the test baseline of the integration branch's commit (src/baseline/record.js), or prints a
@@ -41,6 +43,19 @@ export function report(b, { reused = false } = {}) {
   if (b.gaps.length) out.push('', `gaps (reported, never tickets): ${b.gaps.length}`, ...b.gaps.map((g) => `  - ${g.level ? `${plain(g.level)}: ` : ''}${plain(g.text)}`));
   out.push('', `signed with ${b.signature.key_id}`, '');
   return out.join('\n');
+}
+
+// The Next line after a baseline: `mirai run <ticket>` when a run's ticket is in progress (its run
+// stopped, as on a baseline stop), else none. An incomplete baseline: record it again first.
+export function baselineNext({ cwd, env, complete = true }) {
+  if (!complete) return nextLine('mirai baseline');
+  try {
+    const s = readRunState(openStore({ cwd, env }));
+    if (s?.ticket && s.state !== 'finished' && !s.abandoned) return nextLine(`mirai run ${s.ticket}`);
+  } catch {
+    // no Next line
+  }
+  return null;
 }
 
 export default {
@@ -86,6 +101,9 @@ export default {
       onEvent: (text) => io.stderr.write(`${text}\n`),
     });
     io.stdout.write(report(baseline, { reused }));
+    // Unit 51o (F129): the baseline ends with a Next line: the ticket in progress goes on.
+    const next = baselineNext({ cwd: io.cwd, env: io.env, complete: baseline.complete });
+    if (next) io.stdout.write(next);
     return baseline.complete ? EXIT.OK : EXIT.NEEDS_HUMAN;
   },
 };

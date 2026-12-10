@@ -1,6 +1,4 @@
 import { EXIT } from '../exit-codes.js';
-import { gateBlockFor } from '../../run/gate-block.js';
-import { readTextOrNull } from '../../run/read-text.js';
 import { MiraiError } from '../errors.js';
 import { progressPrinter } from '../progress.js';
 import { viaOf } from '../tty.js';
@@ -13,10 +11,16 @@ import { runLockHolder } from '../../store/global.js';
 import { openStore } from '../../store/home.js';
 import { readHeartbeat, readRunState, resumeRun, writeRunState } from '../../store/run.js';
 import { readTicketStatus } from '../../store/tickets.js';
-import { eventPrinter, exitOf, runSummary, withSignals } from './run.js';
+import { eventPrinter, finishRun, withSignals } from './run.js';
 import { agentNamer } from '../../agent/names.js';
-import { projectWords } from '../../ship/words.js';
-import { planLintCount, runNext } from '../next.js';
+import { lastRunEnd } from '../../run/drive.js';
+import { latestWeekly } from '../../loop/ledger.js';
+import { writeGrant } from '../../loop/over-reserve.js';
+import { withSeq } from '../../store/journal.js';
+
+// Unit 51o (F127): going past the usage reserve is a yes in your Claude Code session, never a
+// terminal command or a script; in a terminal you change the setting yourself.
+export const OVER_RESERVE_REFUSED = 'going past the reserve is a yes in your Claude Code session; here, change usage.reserve in ~/.config/mirai/config.toml';
 
 // mirai resume [--abandon] (unit 28, decision 6; design/01 §14): your last run, continued. It says
 // what was in progress, what's parked and what waits for you; a crashed run is taken over; then
@@ -36,13 +40,24 @@ const alive = (pid) => {
 export default {
   name: 'resume',
   summary: 'Continue your last run from where it stopped (or give it up: --abandon)',
-  usage: 'mirai resume [--abandon]',
+  usage: 'mirai resume [--abandon | --over-reserve]',
   positionals: { min: 0, max: 0 },
   options: {
     abandon: { type: 'boolean', description: 'give the stopped run up: nothing runs, and mirai run of another ticket may start' },
+    'over-reserve': { type: 'boolean', description: 'from your Claude Code session only, after your yes: the ticket goes past the usage reserve' },
   },
   async run(args, io) {
-    const via = viaOf(io, 'mirai resume', 'resume');
+    const overReserve = args.values['over-reserve'] === true;
+    let via;
+    if (overReserve) {
+      if (args.values.abandon) throw Object.assign(new MiraiError('--over-reserve and --abandon don\'t go together', EXIT.USAGE), { code: 'usage' });
+      try {
+        via = viaOf(io, 'mirai resume', 'resume');
+      } catch {
+        via = null;
+      }
+      if (via !== 'session') throw Object.assign(new MiraiError(OVER_RESERVE_REFUSED, EXIT.NEEDS_HUMAN), { code: 'over-reserve-not-session', hint: 'change usage.reserve in ~/.config/mirai/config.toml, then: mirai resume' });
+    } else via = viaOf(io, 'mirai resume', 'resume');
     const store = openStore({ cwd: io.cwd, env: io.env });
     let s = readRunState(store);
     if (!s) throw Object.assign(new MiraiError('there\'s no run to resume', EXIT.BLOCKED), { code: 'no-run', hint: 'start one: mirai run <ticket>' });
@@ -72,6 +87,16 @@ export default {
       }
     }
     const request = via === 'session' ? io.env.MIRAI_SESSION_REQUEST : null;
+    if (overReserve) {
+      const end = lastRunEnd(store, s.run_id);
+      if (end?.stop_code !== 'usage-reserve') throw Object.assign(new MiraiError(`nothing stopped on the reserve: run ${s.run_id} didn't stop on usage.reserve`, EXIT.BLOCKED), { code: 'not-reserve-stop', hint: 'mirai resume' });
+      const n = end.usage ?? {};
+      const numbers = { used: n.used, left: Number.isFinite(n.used) ? 100 - n.used : undefined, reserve: n.reserve, next: n.next, night: n.night, week: n.week, night_max: n.night_max, week_max: n.week_max };
+      const known = Object.fromEntries(Object.entries(numbers).filter(([, v]) => Number.isFinite(v)));
+      writeGrant(store, ticket, { numbers: known, request, resetsAt: latestWeekly(io.env)?.resets_at ?? null, now: io.now ? io.now() : new Date() });
+      withSeq(store, ({ take, runLine }) => runLine(s.run_id, take(), { item: ticket, event: 'over_reserve', ticket, ...known, request }));
+      io.stdout.write(`going past the reserve for ${ticket} (${known.left ?? '?'}% left, reserve ${known.reserve ?? '?'}%): your yes in the session (request ${request}). It lasts for ${ticket} until it is done or dropped, or the weekly reset; night_max and week_max still apply\n`);
+    }
     if (args.values.abandon) {
       if (s.state !== 'stopped') throw Object.assign(new MiraiError(`run ${s.run_id} is ${s.state}: run mirai resume to take it over first`, EXIT.BLOCKED), { code: 'not-stopped' });
       resumeRun(store, { runId: s.run_id, via, request, signer, abandon: true });
@@ -85,10 +110,7 @@ export default {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
         const move = (st) => resumeRun(st, { runId: s.run_id, via, request, signer });
         const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, resume: { runId: s.run_id, move }, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
-        io.stdout.write(runSummary(r, ticket, projectWords({ cwd: io.cwd, env: io.env, store })));
-        io.stdout.write(gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }) }));
-        io.stdout.write(runNext({ cwd: io.cwd, env: io.env, ticket, result: r }));
-        return exitOf(r);
+        return finishRun(io, r, ticket, { store, via });
       } finally {
         progress.stop();
       }

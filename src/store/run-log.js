@@ -26,6 +26,9 @@ const text = { type: 'string', pattern: /\S/, patternHint: 'some text' };
 const name = { type: 'string', pattern: /^[a-z0-9][a-z0-9-]{0,63}$/, patternHint: 'a lower-case name' };
 // Percent of the weekly usage limit (D-57).
 const share = { type: 'number', min: 0, max: 100 };
+// Unit 51o: a usage percentage (MIRAI's own may pass 100 on a bad reading; never negative).
+const pct = { type: 'number', min: -100, max: 1000 };
+const USAGE_NUMBERS = { type: 'table', fields: { used: pct, night: pct, week: pct, next: pct, night_max: pct, week_max: pct, reserve: pct }, required: [] };
 // A file inside the store: relative, no `..`, no backslashes.
 const storeRef = {
   type: 'string',
@@ -85,6 +88,8 @@ export const RUN_EVENTS = Object.freeze({
     // Unit 51n (F120): that binary's sha256, and the version of an old per-ticket pin this launch removed.
     claude_sha256: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a sha256' },
     old_pin: { type: 'string', pattern: /^[0-9A-Za-z.+-]{1,40}$/, patternHint: 'a Claude Code version' },
+    // Unit 51o (F127): this step went on past the usage reserve, on your yes in your session.
+    over_reserve: { type: 'boolean' },
   },
   checks: {
     // The setting (auto/on/off) and what it resolved to for this ticket (D-23).
@@ -147,14 +152,28 @@ export const RUN_EVENTS = Object.freeze({
   session_started: { skill: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a skill name' } },
   session_ended: { note: { type: 'string', pattern: /^[^\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]{1,500}$/, patternHint: 'one line' } },
   // The run's whole share. (The usage ledger holds the same total as deltas: global.js.)
-  run_finished: { tickets_done: count, tickets_parked: count, limit_share: share },
+  run_finished: {
+    tickets_done: count, tickets_parked: count, limit_share: share,
+    // Unit 51o (F127): the stop's code (such as usage-reserve), and a usage stop's numbers, so a
+    // later resume knows the run stopped on the reserve.
+    stop_code: { type: 'string', pattern: /^[a-z][a-z0-9_-]{0,63}$/, patternHint: 'a stop code' },
+    usage: USAGE_NUMBERS,
+  },
+  // Unit 51o (F127): your yes in your session to go past the usage reserve for one ticket.
+  over_reserve: {
+    ticket: { type: 'string', pattern: /^[A-Z][A-Z0-9]{0,9}-\d+$/, patternHint: 'a ticket key' },
+    used: pct, left: pct, reserve: pct, next: pct, night: pct, week: pct, night_max: pct, week_max: pct,
+    request: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/, patternHint: 'a session request id' },
+  },
 });
 const OPTIONAL = {
   finding: ['symbol', 'line', 'basis_ref', 'downgraded', 'kind'],
   session_ended: ['note'],
   // What tdd resolved to (unit 23): first when a red check confirmed the plan's red rows.
   checks: ['tdd_applied'],
-  agent_run: ['tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
+  run_finished: ['stop_code', 'usage'],
+  over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],
+  agent_run: ['over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
 };
 // Rules across fields, per event.
 const CHECKS = {

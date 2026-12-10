@@ -70,8 +70,8 @@ export async function waitForReset({ store, runId, ticket, step, line, config, s
   if (readRunState(store)?.state === 'paused') writeRunState(store, 'running', { ticket, step });
   // The caps again before going on: the window reset, the week may not have.
   if (env) {
-    const u = usageCheck({ env, unattended: false });
-    if (!u.go) return { stop: { kind: 'limit', why: u.why ?? 'your usage caps', next: resume } };
+    const u = usageCheck({ env, unattended: false, store, ticket });
+    if (!u.go) return { stop: { kind: 'limit', why: u.why ?? 'your usage caps', next: resume, ...(u.cap ? { code: `usage-${u.cap}` } : {}), ...(u.numbers && Object.keys(u.numbers).length ? { usage: u.numbers } : {}) } };
   }
   say({ type: 'resumed', line: `the usage limit reset: ${step} again` });
   return { resumed: true };
