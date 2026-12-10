@@ -51,7 +51,7 @@ test('21f T2: a command runs as `mirai <command>` from MIRAI\'s copy, naming its
   assert.equal(r.exit, 0);
   const s = readStatus(store, id);
   assert.equal(s.state, 'done');
-  assert.equal(s.outcome, 'ok');
+  assert.equal(s.outcome, 'done');
   assert.equal(s.output.trim(), mine.trim());
   // A gate in a request (written by hand into the store) is refused by the worker too.
   const g = createRequest(store, { kind: 'command', command: 'approve --plan', ticket: 'X-1' });

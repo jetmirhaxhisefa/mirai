@@ -11,7 +11,7 @@ test('51i: the plan block has every part, in order, each command on its own line
   const text = plan(['| year | `backend/tests/HolidayIndexTest.php::test_year` | AC-BKT-59.1 | unit | red |'], ['| backend/app/Year.php | add | helper |']);
   const block = planGateBlock({ ticket: 'BKT-59', planPath: '/Users/x/Library/Application Support/mirai/plan.md', planText: text, checkout: '/Users/x/thudos' });
   const at = (s) => block.findIndex((l) => l.startsWith(s));
-  assert.ok(at('What this is:') < at('Read:') && at('Read:') < at('Check:') && at('Check:') < at('Approve if') && at('Approve if') < at('In your terminal') && at('In your terminal') < at('Then,'));
+  assert.ok(at('What this is:') < at('Read:') && at('Read:') < at('Check:') && at('Check:') < at('Approve if') && at('Approve if') < at('In your terminal') && at('In your terminal') < at('After your approval'));
   assert.match(block[at('Read:')], /file:\/\/\/Users\/x\/Library\/Application%20Support\/mirai\/plan\.md/);
   assert.ok(block.includes('  1.  cd /Users/x/thudos'));
   assert.ok(block.includes('  2.  mirai approve BKT-59 --plan'));
