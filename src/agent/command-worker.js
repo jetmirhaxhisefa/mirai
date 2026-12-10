@@ -8,7 +8,7 @@ import { readToken } from '../sign/token.js';
 import { plain } from '../status/text.js';
 import { startOf } from '../mcp/tools/agents.js';
 import { readEnd, writeStatus, writeWorkerRecord } from './requests.js';
-import { outcomeOf, reportFromOutput } from '../run/end-report.js';
+import { outcomeOf, reportFromOutput } from '../run/end-words.js';
 
 // A command from your session's `/mirai` (unit 21f), in the detached worker: `mirai <command>` run
 // as its own process, from this copy of MIRAI (the trust root's), naming its request

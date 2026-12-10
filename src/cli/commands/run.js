@@ -39,7 +39,7 @@ export function runSummary(r, ticket, words = hostWords(null), { quiet = false }
     out.push('', `${ticket}: built${r.mr ? `, ${words.short} ${plain(r.mr)}` : ''}`);
     out.push(`  what to do: review and merge the ${words.long} on the host; your merge is the gate (mirai show ${ticket})`);
   } else {
-    const { state } = runStateWords(r, ticket, words);
+    const { state } = runStateWords(r, ticket);
     out.push('', `${ticket}: ${state.split(`${ticket}'s `).join('the ')}`);
     const why = plain(r.stop?.why ?? '');
     if (why && !state.includes(why) && !['gate-plan', 'gate-qa', 'interrupted'].includes(r.stop?.kind)) out.push(`  why: ${why}`);
@@ -65,7 +65,7 @@ export function finishRun(io, r, ticket, { store, via }) {
     try {
       const planText = r.stop?.kind === 'gate-plan' ? readTextOrNull(`${store.dir}/tickets/${ticket}/plan.md`) : null;
       const redTeamMinutes = String(r.stop?.code ?? '').startsWith('redteam-') ? lastRedTeamMinutes(store) : null;
-      writeEnd(store, io.env.MIRAI_SESSION_REQUEST, runEndReport(r, ticket, { store, planText, next, redTeamMinutes, words }));
+      writeEnd(store, io.env.MIRAI_SESSION_REQUEST, runEndReport(r, ticket, { store, planText, next, redTeamMinutes }));
     } catch {
       // the worker makes a minimal report from the output
     }
