@@ -1,4 +1,4 @@
-import { stayAwake } from '../../run/drive.js';
+import { stayAwake } from '../../platform/awake.js';
 import { batteryStop, batteryWarning, readPower } from '../../platform/power.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

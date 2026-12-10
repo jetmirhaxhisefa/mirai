@@ -94,8 +94,9 @@ test('62b T1: the type, its template, checklist and example; the example lints c
   // The four files it marks (new) warn, so you see them.
   assert.deepEqual(lintNote(NOTE).filter((p) => p.severity === 'warning').map((p) => p.code), ['tech-note-new-file', 'tech-note-new-file', 'tech-note-new-file', 'tech-note-new-file']);
   assert.match(read('templates/tech-note-checklist.md'), /\[vera\] Does any D-n line pass the ADR test/);
-  // The plan template gains its "Technical note" section (v2), protected, read by the gate.
-  assert.equal(REGISTRY.documentTypes.plan.template_version, 2);
+  // The plan template gains its "Technical note" section (v2), protected, read by the gate; unit 52's
+  // v3 adds "QA needs".
+  assert.equal(REGISTRY.documentTypes.plan.template_version, 3);
   assert.ok(REGISTRY.documentTypes.plan.protected_sections.some((p) => p.name === 'Technical note' && p.read_by.includes('gate')));
   assert.match(read('templates/plan.md'), /^## Technical note$/m);
 });

@@ -1,4 +1,4 @@
-import { stayAwake } from '../../run/drive.js';
+import { stayAwake } from '../../platform/awake.js';
 import { MiraiError } from '../errors.js';
 import { batteryStop, batteryWarning, readPower } from '../../platform/power.js';
 import { EXIT } from '../exit-codes.js';

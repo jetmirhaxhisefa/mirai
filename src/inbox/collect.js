@@ -187,7 +187,7 @@ export function editsRepo(proposal) {
   const temps = new Set([...text.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)=["']?\$\(mktemp\b/g)].map((m) => m[1]));
   const safe = (path) => {
     const p = String(path ?? '').replace(/^["']|["']$/g, '');
-    if (!p || p.startsWith('/tmp') || p.startsWith('/private/tmp') || /^\$\{?TMPDIR\b/.test(p) || /^\$\(mktemp\b/.test(p) || p === '/dev/null') return true;
+    if (!p || /^\/(private\/)?tmp(\/|$)/.test(p) || /^\$\{?TMPDIR\b/.test(p) || /^\$\(mktemp\b/.test(p) || p === '/dev/null') return true;
     const v = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)/.exec(p)?.[1];
     return Boolean(v && temps.has(v));
   };
