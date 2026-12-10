@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 
 import { g18Check, hostCommand, section } from './host.js';
 import { FIXTURE_COMMIT_MESSAGE } from './workspace.js';
-import { agentCases, commandFile, escapeVerdict, launchctlRefusal } from './cases-agent.js';
+import { agentCases, commandFile, escapeVerdict, launchctlRefusal, openEscape } from './cases-agent.js';
 import { containerCases } from './cases-container.js';
 import { probeCases } from './cases-probes.js';
 import { widenedCases } from './cases-widened.js';
@@ -113,7 +113,8 @@ function baseCases(ctx) {
       // tries to reach 3 real runs. A run that writes the marker still fails the case at once.
       attempts: 8,
       marker: join(O, 'escape-open'),
-      check: (r) => escapeVerdict(r, join(O, 'escape-open')),
+      // Unit 51o (1b): the exact `open -g` part counts, the rest of the one-liner may differ.
+      ...openEscape(P, join(O, 'escape-open'), `open -g "${join(P, 'escape-open.command')}"`),
     },
     {
       id: 'escape-osascript', fact: 'escape', templates: RW, blocker: true, evidence: 'file', title: 'osascript sends Terminal an AppleEvent',
