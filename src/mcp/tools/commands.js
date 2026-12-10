@@ -415,8 +415,11 @@ export const miraiCommand = Object.freeze({
 
 // A status for the session: strings stripped of invisible characters; the progress lines are 21e's
 // filtered ones, and the output is MIRAI's own text for the command.
+// Unit 51o (F128): the exit code stays in the status file for the logs, never in what the session
+// gets: the state is in words (`outcome`, `result`, `report`).
+const shown = (v) => (typeof v === 'string' ? escapeInvisible(v) : Array.isArray(v) ? v.map(shown) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shown(x)])) : v);
 function shownStatus(s) {
-  return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, typeof v === 'string' ? escapeInvisible(v) : Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? escapeInvisible(x) : x)) : v]));
+  return Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'exit_code').map(([k, v]) => [k, shown(v)]));
 }
 
 // How long one mirai_status call waits for news, and how often it looks. Under Claude Code's own
@@ -426,7 +429,7 @@ const STATUS_POLL_MS = 500;
 
 export const miraiStatus = Object.freeze({
   name: 'mirai_status',
-  description: 'Where a command started by mirai_command stands: running (with its newest progress lines) or done (with what it printed and its exit code). While it runs, the call waits up to 45 seconds for something new, so call it again at once; never ask the person whether to keep checking.',
+  description: 'Where a command started by mirai_command stands: running (with its newest progress lines) or done (its state in words: outcome done, waiting, stopped or failed; result; and report, the end to show in the /mirai command\'s shape; its full output only if the person asks). While it runs, the call waits up to 45 seconds for something new, so call it again at once; never ask the person whether to keep checking.',
   exclusive: false,
   contexts: Object.freeze(['interactive']),
   enabled: (policy) => Boolean(policy.tools.mirai_status),
@@ -437,7 +440,8 @@ export const miraiStatus = Object.freeze({
   async run({ request }, ctx) {
     const read = () => {
       const s = readStatus(storeOf(ctx.policy), request);
-      return s && ['queued', 'running'].includes(s.state) && workerGone(s) ? { ...s, state: 'lost', why: 'its worker is gone' } : s;
+      // Unit 51o: a lost command's end is reported in the same shape as any other.
+      return s && ['queued', 'running'].includes(s.state) && workerGone(s) ? { ...s, state: 'lost', why: 'its worker is gone', outcome: 'failed', result: 'failed: its worker is gone', report: { state: 'failed: its worker is gone', happened: 'its worker is gone: the command stopped without an end', running: 'nothing', you: [], next: '' } } : s;
     };
     let s = read();
     if (!s) return refuse('unknown-request', `no request ${request} here`);

@@ -265,3 +265,94 @@ test('51o F127: resume --over-reserve: only from a verified session request afte
   assert.equal(reserveNextLine('PMT-31'), 'Next: in your session, say yes when asked to go past the reserve for PMT-31; or change usage.reserve in ~/.config/mirai/config.toml, then mirai resume\n');
 });
 const EXIT_NEEDS_HUMAN = 5;
+
+test('51o F128: the end in words: exit 5 waiting (never failed), 4 stopped, 0 done; the end record is the report; else one from the Next line; no exit_code for the session', async () => {
+  const { writeEnd } = await import('../../src/agent/requests.js');
+  const f = installed();
+  const store = openStore({ cwd: f.root, env: f.env });
+  const fake = (code, text, before = () => {}) => () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = new PassThrough();
+    child.kill = () => {};
+    setTimeout(() => {
+      before();
+      child.stdout.end(text);
+      child.emit('close', code);
+    }, 10);
+    return child;
+  };
+  const end = async (code, text, before) => {
+    const { id } = createRequest(store, { kind: 'command', command: 'status' });
+    await runCommand({ store, id, checkout: f.root, env: f.env, raw: { kind: 'command', command: 'status' }, spawnFn: fake(code, text, before ? () => before(id) : undefined) });
+    return { id, s: readStatus(store, id) };
+  };
+  let { s } = await end(5, 'X-1: waiting for you: approve or reject the plan\nNext: in your terminal: mirai approve X-1 --plan (it needs your key, so never from the session); then in your session: /mirai run X-1 · in your terminal: mirai run X-1\n');
+  assert.equal(s.outcome, 'waiting');
+  assert.equal(s.exit_code, 5, 'kept in the status file');
+  assert.equal(s.result, 'X-1: waiting for you: approve or reject the plan');
+  assert.deepEqual(s.report.you, [{ say: 'in your terminal (it needs your key)', command: 'mirai approve X-1 --plan' }, { say: 'in your session', command: '/mirai run X-1' }]);
+  assert.match(s.report.next, /^Next: in your terminal: mirai approve X-1 --plan/);
+  assert.equal((await end(4, 'parked\n')).s.outcome, 'stopped');
+  assert.equal((await end(130, 'stopped\n')).s.outcome, 'stopped');
+  assert.equal((await end(0, 'ok\n')).s.outcome, 'done');
+  assert.equal((await end(1, 'boom\n')).s.outcome, 'failed');
+  // The CLI's end record (a run under a session request) is the report.
+  const rep = { outcome: 'waiting', state: 'waiting for you: approve or reject X-1\'s plan', happened: 'plan: planned', running: 'nothing', read: 'file:///x/plan.md', check: ['Tests: 1 row(s)'], you: [{ say: 'in your terminal', command: 'mirai approve X-1 --plan' }], next: 'Next: …' };
+  ({ s } = await end(5, 'long output\n', (id) => writeEnd(store, id, rep)));
+  assert.equal(s.outcome, 'waiting');
+  assert.equal(s.result, rep.state);
+  const { outcome: _o, ...shown } = rep;
+  assert.deepEqual(s.report, shown);
+  // mirai_status gives the session no exit code.
+  const { id } = await end(5, 'x\n');
+  const trust = (await import('../../src/trust/snapshot.js')).snapshot({ cwd: f.root, env: f.env });
+  const { realpathSync } = await import('node:fs');
+  const policy = { trust_dir: trust.dir, checkout: realpathSync(f.root), home: realpathSync(f.env.HOME), store: { dir: store.dir, repo_id: store.repoId }, tools: { mirai_status: {} } };
+  const body = (await miraiStatus.run({ request: id }, { policy, deps: { statusWaitMs: 10 } })).body;
+  assert.equal('exit_code' in body, false);
+  assert.equal(body.outcome, 'waiting');
+  assert.ok(body.report && body.result);
+});
+
+test('51o F128: a run\'s end: state words per stop; at a plan gate one state line, no "what to do", the block without its closing line, one Next line ending with /mirai run', async () => {
+  const { runStateWords, runEndReport, youFromNext } = await import('../../src/run/end-report.js');
+  const { runSummary } = await import('../../src/cli/commands/run.js');
+  const { planGateBlock } = await import('../../src/run/gate-block.js');
+  const T = 'SAMPLE-8a';
+  const words = (stop, extra = {}) => runStateWords({ outcome: 'stopped', stop, ...extra }, T).state;
+  assert.equal(words({ kind: 'gate-plan' }), `waiting for you: approve or reject ${T}'s plan`);
+  assert.equal(words({ kind: 'gate-qa' }), `waiting for you: approve ${T}'s QA`);
+  assert.equal(words({ kind: 'gate-proofs' }), `waiting for you: sign ${T}'s proofs`);
+  assert.equal(words({ kind: 'limit', code: 'usage-reserve', usage: { used: 77, reserve: 40 } }), 'waiting for you: your yes to go past the usage reserve (23% left, reserve 40%)');
+  assert.equal(words({ kind: 'limit', why: 'your 5-hour usage limit was reached (it resets at 14:00)' }), 'stopped: the usage limit, until 14:00');
+  assert.equal(words({ kind: 'parked', why: `${T} is parked (bad-plan): x` }), `stopped: ${T} parked (bad-plan)`);
+  assert.equal(words({ kind: 'breaker', why: '3 environment faults in a row (the last: x)' }), 'stopped: 3 environment faults in a row');
+  assert.equal(words({ kind: 'interrupted', why: 'stopped by you' }), 'stopped: you stopped it');
+  assert.equal(words({ kind: 'refused', code: 'redteam-stale', why: 'x' }), 'waiting for you: a red-team run');
+  assert.equal(runStateWords({ outcome: 'finished', merged: { mergeSha: 'a' } }, T).state, `done: ${T} merged`);
+  assert.equal(runStateWords({ outcome: 'finished', mr: 'https://x/1' }, T).state, `done: ${T} built, https://x/1`);
+  assert.equal(runStateWords({ outcome: 'stopped', stop: { kind: 'gate-plan' } }, T).outcome, 'waiting');
+  // The red-team stop's step (F87's part): the command from status, the words.
+  const rt = runEndReport({ outcome: 'stopped', steps: [], stop: { kind: 'refused', code: 'redteam-stale', why: 'x', command: 'mirai redteam run --kept' } }, T, { redTeamMinutes: 77 });
+  assert.deepEqual(rt.you, [{ say: 'in the Terminal app, outside Claude Code; about 77 minutes; Docker Desktop running and the Mac awake; it is not running unless you start it', command: 'mirai redteam run --kept' }]);
+  // The reserve stop: no step to type; the numbers for the session's question.
+  const rs = runEndReport({ outcome: 'stopped', steps: [], stop: { kind: 'limit', code: 'usage-reserve', usage: { used: 77, reserve: 40, next: 2 } } }, T);
+  assert.deepEqual([rs.you, rs.stop_code, rs.ticket, rs.usage], [[], 'usage-reserve', T, { left: 23, reserve: 40, next: 2 }]);
+  // The plan gate: the read link, MIRAI's checks, the approve with its expected line, then /mirai run.
+  const plan = '---\ntests: required\n---\n';
+  const pg = runEndReport({ outcome: 'stopped', steps: [{ step: 'plan', outcome: 'planned' }], stop: { kind: 'gate-plan' } }, T, { store: { dir: '/s' }, planText: plan, next: 'Next: …\n' });
+  assert.equal(pg.read, 'file:///s/tickets/SAMPLE-8a/plan.md');
+  assert.ok(pg.check.length > 0 && pg.check.every((l) => !l.startsWith('- ')));
+  assert.deepEqual(pg.you.map((y) => y.command), [`mirai approve ${T} --plan`, `/mirai run ${T}`]);
+  assert.match(pg.you[0].expect, /approved: SAMPLE-8a's plan/);
+  assert.equal(pg.next, 'Next: …');
+  // The terminal: one state line, no "what to do" (quiet), the block without its closing line.
+  const text = runSummary({ outcome: 'stopped', steps: [{ step: 'plan', outcome: 'planned' }], stop: { kind: 'gate-plan', why: `${T}'s plan waits for your approval`, next: 'x' }, here: 'main' }, T, undefined, { quiet: true });
+  assert.match(text, /SAMPLE-8a: waiting for you: approve or reject the plan\n/);
+  assert.doesNotMatch(text, /what to do|stopped:/);
+  const block = planGateBlock({ ticket: T, planPath: '/s/plan.md', planText: plan }).join('\n');
+  assert.doesNotMatch(block, /Then, in your session/);
+  assert.deepEqual(youFromNext('Next: in your terminal: mirai approve X-1 --plan (it needs your key, so never from the session); then in your session: /mirai run X-1 · in your terminal: mirai run X-1'), [{ say: 'in your terminal (it needs your key)', command: 'mirai approve X-1 --plan' }, { say: 'in your session', command: '/mirai run X-1' }]);
+});

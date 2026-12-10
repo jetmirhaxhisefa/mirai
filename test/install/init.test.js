@@ -381,6 +381,8 @@ test('51n F118: the rendered block has the session rule and stays under the cap'
   const { root, env } = repo();
   init({ cwd: root, env, branch: 'main' });
   const block = blockOf(readFileSync(join(root, 'AGENTS.md'), 'utf8'));
-  assert.match(block.replace(/\s+/g, ' '), /\*\*Plans, tests and code for a MIRAI ticket are the agents' work\.\*\* In a session, never write them yourself, not as a draft, not in a scratch file, not to show what a plan could look like\. When asked, say which agent does it and give the MIRAI command that starts it: the ticket's `Next:` line \(`mirai show <KEY>`\), such as `\/mirai run <KEY>`, or the reject `mirai approve <KEY> --plan` \(answer r\) to send a plan back with your note\./);
+  assert.match(block.replace(/\s+/g, ' '), /\*\*Plans, tests and code for a MIRAI ticket are the agents' work\.\*\* Tess writes tickets, Kai \(the developer agent\) writes plans, tests and code, Rex reviews, Ivy runs QA and writes the E2E tests; you approve\. In a session, never write them yourself, not as a draft, not in a scratch file, not to show what a plan could look like\. When asked, say which agent does it and give the MIRAI command that starts it: the ticket's `Next:` line \(`mirai show <KEY>`\), such as `\/mirai run <KEY>`, or the reject `mirai approve <KEY> --plan` \(answer r\) to send a plan back with your note\./);
   assert.ok(Buffer.byteLength(block) < BLOCK_MAX_BYTES, `${Buffer.byteLength(block)} bytes`);
+  // Unit 51o (F128): a command's end, reported once.
+  assert.match(block.replace(/\s+/g, ' '), /\*\*A MIRAI command's end is reported once\*\*, in the shape the `\/mirai` command gives: what happened, what's running, what you do \(each command in its own block\), one `Next:` line\. A stop for your approval is waiting, not a failure\./);
 });

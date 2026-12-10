@@ -140,6 +140,10 @@ test('T4: optional sections: Not applicable needs a reason and must stand alone;
   const required = replace(LOGIN, 'Staff log in with SSO. See', 'Not applicable — none.\n\nSee');
   assert.deepEqual(problemsOf(required), [`${lineOf(required, 'Not applicable — none')}:1 not-applicable`]);
   assert.deepEqual(problemsOf(replace(LOGIN, NA, 'Real risks: an SSO outage.')), []);
+  // Unit 51o (F122): prose that starts with the words is no marker; the marker with other paragraphs still is.
+  assert.deepEqual(problemsOf(replace(LOGIN, NA, 'Not applicable to the approach beyond these points: the SSO outage is the one risk.\n\nAnd a second paragraph.')), []);
+  assert.deepEqual(problemsOf(replace(LOGIN, NA, `${NA}\n\nAnd a second paragraph.`)).map((p) => p.split(' ')[1]), ['not-applicable']);
+  for (const mark of ['Not applicable: none.', 'Not applicable.', 'Not applicable - none']) assert.deepEqual(problemsOf(replace(LOGIN, NA, `${mark}\n\nMore.`)).map((p) => p.split(' ')[1]), ['not-applicable'], mark);
 });
 
 test('T5: the template version: missing, wrong type, older (a warning) and newer (an error)', () => {

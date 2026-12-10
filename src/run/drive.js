@@ -397,7 +397,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       try {
         r = await runStep(n.step, { cwd, env, ticket, run: { store, runId }, launchOptions, steps });
       } catch (err) {
-        stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}) };
+        stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}) };
         break;
       }
       done.push({ step: n.step, outcome: r.outcome, why: r.why ?? null });
