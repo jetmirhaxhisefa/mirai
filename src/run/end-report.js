@@ -79,6 +79,10 @@ export function runEndReport(r, ticket, { store = null, planText = null, next = 
     report.stop_code = 'usage-reserve';
     report.ticket = ticket;
     report.usage = { left: Number.isFinite(u.used) ? 100 - u.used : null, reserve: u.reserve ?? null, next: u.next ?? null };
+  } else if (['breaker', 'fault', 'power'].includes(stop.kind)) {
+    // Unit 52 (52-9): the fault's fix, then mirai resume (the same step, the count at 0).
+    if (stop.fix ?? stop.next) report.fix = plain(stop.fix ?? stop.next);
+    if (Array.isArray(r.untouched) && r.untouched.length) report.untouched = `not started, as they were: ${r.untouched.map(plain).join(', ')}`;
   } else if (String(stop.code ?? '').startsWith('redteam-')) {
     // Unit 51o (F87, the part about stops): the red-team run is yours, in the Terminal app.
     const command = stop.command ?? 'mirai redteam run';

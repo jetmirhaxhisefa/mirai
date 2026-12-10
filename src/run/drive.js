@@ -226,7 +226,7 @@ export function afterStep(step, r, ticket) {
 
 // Where the run may start: the integration branch with a clean tree, or the ticket's own branch
 // (its build record's, or one registered to it: a build killed before its record leaves only that).
-function checkStart(store, ticket, trust) {
+export function checkStart(store, ticket, trust) {
   let last = null;
   try {
     last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
@@ -278,7 +278,7 @@ export function blockingStoppedRun(store, { cwd, env, notes = null }) {
 
 // Whether MIRAI has a status for `ticket` (a read error counts as known: it's a store problem, said
 // where it's read, never a reason to give a run up).
-function knownTicket(store, ticket) {
+export function knownTicket(store, ticket) {
   try {
     return Boolean(readTicketStatus(store, ticket)?.status);
   } catch {
@@ -497,10 +497,10 @@ export function breakerStop(faults, last) {
   const list = faults.length ? faults : [{ code: last.code, where: 'step', ticket: '?' }];
   const same = list.every((f) => f.code === list[0].code);
   const what = same ? `${FAULT_WHAT[list[0].code]} (${list.map(whereWords).join(', and ')})` : list.map((f) => `${FAULT_WHAT[f.code]} ${whereWords(f)}`).join(', then ');
-  return { kind: 'breaker', fault_code: last.code, why: `${list.length} environment faults in a row: ${what}`, next: last.fix ?? faultFix(last.code), fix: last.fix ?? faultFix(last.code) };
+  return { kind: 'breaker', fault_code: last.code, why: `${list.length} environment faults in a row: ${what}`, next: last.fix ?? faultFix(last.code, last), fix: last.fix ?? faultFix(last.code, last) };
 }
 
-const logLine = (store, runId, line) => {
+export const logLine = (store, runId, line) => {
   try {
     withSeq(store, ({ take, runLine }) => runLine(runId, take(), line));
   } catch {
@@ -556,7 +556,7 @@ async function afterSleep(fx, { ticket, step, sleptMs }) {
 
 // The steps of one ticket, under a run that has started (driveTicket, driveQueue). Returns
 // { stopped, endState, mr, branch, merged }.
-async function ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say, now, sleep, configOverride, done, notes, fx }) {
+export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say, now, sleep, configOverride, done, notes, fx }) {
   let stopped = null;
   let endState = 'stopped';
   let mr = null;

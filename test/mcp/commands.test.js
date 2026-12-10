@@ -226,6 +226,8 @@ test('51o F127: resume --over-reserve: only from a verified session request afte
   const f = installed();
   const store = openStore({ cwd: f.root, env: f.env });
   const runId = 'r-20261210-104000-abcd';
+  // Unit 52 (F131): a run of a ticket MIRAI has no status for is given up; this one has one.
+  (await import('../../src/store/tickets.js')).writeTicketStatus(store, { ticket: 'PMT-31', state: 'draft' });
   startRun(store, { runId, preset: 'supervised' });
   writeRunState(store, 'stopped', { ticket: 'PMT-31' });
   const finish = (extra) => withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: 0, tickets_parked: 0, limit_share: 0, ...extra }));
@@ -329,6 +331,20 @@ test('51o F128: a run\'s end: state words per stop; at a plan gate one state lin
   assert.equal(words({ kind: 'limit', why: 'your 5-hour usage limit was reached (it resets at 14:00)' }), 'stopped: the usage limit, until 14:00');
   assert.equal(words({ kind: 'parked', why: `${T} is parked (bad-plan): x` }), `stopped: ${T} parked (bad-plan)`);
   assert.equal(words({ kind: 'breaker', why: '3 environment faults in a row (the last: x)' }), 'stopped: 3 environment faults in a row');
+  // Unit 52 (52-9): the breaker's words name the fault, for each code; the fix; the untouched line.
+  const { FAULT_CODES, FAULT_WHAT, faultFix } = await import('../../src/run/faults.js');
+  const { breakerStop } = await import('../../src/run/drive.js');
+  for (const code of FAULT_CODES) {
+    const stop = breakerStop([{ code, where: 'preflight', ticket: 'SAMPLE-91' }, { code, where: 'recheck', ticket: 'SAMPLE-91' }], { code, service: 'playwright', reclaimable: '12 GB' });
+    assert.equal(words(stop), `stopped: 2 environment faults in a row: ${FAULT_WHAT[code]} (before SAMPLE-91, and again 60 s later)`, code);
+    assert.equal(stop.fix, faultFix(code, { service: 'playwright', reclaimable: '12 GB' }), code);
+    assert.equal(stop.fault_code, code);
+  }
+  assert.equal(words({ kind: 'breaker', why: '2 environment faults in a row: Docker doesn\'t answer (before SAMPLE-91, and again 60 s later)' }), 'stopped: 2 environment faults in a row: Docker doesn\'t answer (before SAMPLE-91, and again 60 s later)');
+  const br = runEndReport({ outcome: 'stopped', steps: [], untouched: ['SAMPLE-92', 'SAMPLE-93'], stop: { kind: 'breaker', fault_code: 'docker-down', why: 'x', fix: faultFix('docker-down') } }, 'SAMPLE-91');
+  assert.equal(br.fix, faultFix('docker-down'));
+  assert.equal(br.untouched, 'not started, as they were: SAMPLE-92, SAMPLE-93');
+  assert.equal(words({ kind: 'power', why: 'stopped before review: the battery is at 18% (on battery)', next: 'Plug in, then mirai resume' }), 'stopped before review: the battery is at 18% (on battery). Plug in, then mirai resume');
   assert.equal(words({ kind: 'interrupted', why: 'stopped by you' }), 'stopped: you stopped it');
   assert.equal(words({ kind: 'refused', code: 'redteam-stale', why: 'x' }), 'waiting for you: a red-team run');
   assert.equal(runStateWords({ outcome: 'finished', merged: { mergeSha: 'a' } }, T).state, `done: ${T} merged`);
