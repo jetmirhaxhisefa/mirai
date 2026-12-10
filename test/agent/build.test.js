@@ -267,7 +267,9 @@ launchTest('T5: MIRAI\'s own test run decides: green moves to in-review, a new f
   assert.match(kept.commit, /^[0-9a-f]{40}$/);
   const g = await ready();
   const down = await build(g, claudeWith([done], ['echo "// x" >> app/Team.php']), { testRun: async () => { throw Object.assign(new Error('Docker isn\'t running'), { code: 'no-docker' }); } });
-  assert.equal(down.outcome, 'needs-you');
+  // Unit 52 (52-4): Docker down is an environment fault with its code, never "needs you".
+  assert.equal(down.outcome, 'env-fault');
+  assert.equal(down.fault?.code, 'docker-down');
 });
 
 launchTest('T6 + T7: the usage check and the loop guard first; a build session isn\'t a round; the run log has both lines', async () => {
