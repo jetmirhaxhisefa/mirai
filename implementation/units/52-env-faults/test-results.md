@@ -26,8 +26,19 @@ Branch `unit/52-build` (worktree `/Users/jetmir.haxhisefa/Projects/mirai-52-buil
 
 `caffeinate -i npm test` on this Mac (macOS, every `launchTest` included), 2026-12-10, first
 pass: 3 failures, all 52's own and fixed: T5, `22 T7` and the build review test expected
-`needs-you` for Docker down in a build; it is `env-fault docker-down` now (52-4). The full suite
-runs again after the rehearsal fixes; its result is added here before the PR leaves draft.
+`needs-you` for Docker down in a build; it is `env-fault docker-down` now (52-4). Five more,
+also 52's and fixed:
+- `18f T1`: the red-team command (a cage file) imported `stayAwake` from `src/run/drive.js`,
+  pulling the run (and `src/agent/build.js`) into the cage. `stayAwake` moved to
+  `src/platform/awake.js`; `drive.js` re-exports it.
+- `30a T4`: the proposal check named `/private/tmp` as a literal; now a pattern.
+- `37`: plan@v3's template hash added to `test/lint/template-versions.json`.
+- `51 T4`: its plan edit replaced the first `| none |` row, now QA needs'; it targets Declared
+  changes.
+- `62b T1`: the plan's `template_version` is 3.
+
+The full suite runs again after these fixes and the rehearsal; its result is added here before
+the PR leaves draft.
 
 ## Decisions made while building
 
