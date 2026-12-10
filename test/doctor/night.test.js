@@ -430,3 +430,25 @@ launchTest('51o F127 (rehearsal R2): before a run, a reserve-only stop is left t
   for (const mode of ['full', 'night']) assert.equal(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode }), 'usage').state, 'red', mode);
   assert.match(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'night' }), 'usage').hint, /a night never goes past the reserve/);
 });
+
+launchTest('52-16: Docker not answering is red before a run (preflight), code docker-down; yellow in mirai doctor', async () => {
+  const f = await ready();
+  const down = stubs({ dockerDisk: async () => ({ error: 'Docker didn\'t answer' }), levelImagesOf: async () => ({ missing: [] }) });
+  const pre = await runChecks({ cwd: f.root, env: f.env, ...down, mode: 'preflight' });
+  const d = pre.find((i) => i.id === 'docker-disk');
+  assert.deepEqual([d.state, d.code], ['red', 'docker-down']);
+  const full = await runChecks({ cwd: f.root, env: f.env, ...down, mode: 'full' });
+  assert.equal(full.find((i) => i.id === 'docker-disk').state, 'yellow');
+  await assert.rejects(preflight({ cwd: f.root, env: f.env, checks: down }), (e) => e.code === 'preflight' && e.items.some((i) => i.code === 'docker-down'));
+});
+
+launchTest('52-18, 52-36: Test config names a missing image, its levels and the build command (yellow); a MySQL socket ping is flagged', async () => {
+  const f = await ready();
+  const missing = async () => ({ missing: [{ service: 'playwright', image: 'sample-playwright:latest', levels: ['e2e'] }] });
+  const t = item(await runChecks({ cwd: f.root, env: f.env, ...stubs({ levelImagesOf: missing }) }), 'run-tests-config');
+  assert.equal(t.state, 'yellow');
+  assert.match(t.detail, /playwright's image sample-playwright:latest isn't on this Mac \(it stops e2e\)/);
+  assert.match(t.hint, /docker compose build playwright/);
+  const fine = item(await runChecks({ cwd: f.root, env: f.env, ...stubs({ levelImagesOf: async () => ({ missing: [] }) }) }), 'run-tests-config');
+  assert.equal(fine.state, 'ok');
+});

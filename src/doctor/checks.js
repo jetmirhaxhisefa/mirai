@@ -1,3 +1,4 @@
+import { levelImages, missingImagesLine } from './images.js';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { loginSetup, missingVariable } from '../setup/login-proof.js';
 import { fileURLToPath } from 'node:url';
@@ -210,7 +211,7 @@ export const historyHint = (err) => (HISTORY.has(err?.code)
 // `mode` (unit 47): 'full', 'preflight' or 'night' (CHECK_MODES). The machine's own answers are
 // passed in, so tests stand them in: `claudeAuth` (claude auth status), `dockerDisk`, `health` (a
 // repo's health command), `hostOf` (the host, for the public-repo note), `settings` ([doctor]).
-export async function runChecks({ cwd, env, now = () => new Date(), redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null }) {
+export async function runChecks({ cwd, env, now = () => new Date(), levelImagesOf = levelImages, redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null }) {
   if (!CHECK_MODES.includes(mode)) throw new TypeError(`no doctor mode ${mode}`);
   const nightOnly = mode !== 'full';
   const night = mode === 'night';
@@ -494,7 +495,24 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     const missing = missingVariable(s);
     return missing ? red(missing, 'then: mirai setup done verify-app (it logs in once)') : ok(`the ${s.service} service has the test password as ${s.passwordVar} (mirai setup done verify-app tries the login)`);
   });
-  await check('run-tests-config', 'Test config', () => testConfigCheck({ store, trust, config: config() }));
+  await check('run-tests-config', 'Test config', async () => {
+    const c = testConfigCheck({ store, trust, config: config() });
+    if (c.state !== 'ok') return c;
+    const notes = [];
+    // Unit 52 (52-36, F12): a MySQL health check over the socket passes during its first-start setup.
+    const ping = socketPingCheck({ store, trust, config: config() });
+    if (ping) notes.push(ping);
+    // Unit 52 (52-18, F38): the images of the services each level starts.
+    let im = null;
+    try {
+      im = await levelImagesOf({ trust, config: config(), env });
+    } catch (err) {
+      im = { error: String(err.message).slice(0, 160) };
+    }
+    if (im?.missing?.length) notes.push({ detail: missingImagesLine(im.missing), hint: im.missing.map((m) => `docker compose build ${m.service}`).join('; ') });
+    if (!notes.length) return c;
+    return { ...yellow(`${c.detail}; but ${notes.map((n) => n.detail).join('; ')}`, notes.map((n) => n.hint).join('; then ')), ...(im?.missing?.length ? { missing_images: im.missing } : {}) };
+  });
   // Unit 47: each repo's own health command (a note: a stack that's down is worth knowing, and a
   // test run starts its own containers).
   await check('stack', 'Stack health', () => stackCheck({ store, env, config: config(), health }));
@@ -519,7 +537,8 @@ export async function runChecks({ cwd, env, now = () => new Date(), redTeam = re
     return ok(found.length ? `${found.length} ticket image(s), each for a ticket with installed packages` : 'no ticket has its own image');
   });
   // Unit 47: Docker's free disk: a test run that fills it fails partway (`[doctor] docker_min_free_gb`).
-  await check('docker-disk', 'Docker disk', async () => dockerDiskCheck(await dockerDisk({ env }), { min: doctorConf.docker_min_free_gb, night }));
+  // Unit 52 (52-16): Docker not answering is red before a run too (every run needs it); yellow in doctor.
+  await check('docker-disk', 'Docker disk', async () => dockerDiskCheck(await dockerDisk({ env }), { min: doctorConf.docker_min_free_gb, night: nightOnly }));
   await check('word-list', 'Banned words', () => wordListCheck(readFileSync(WORDS_FILE, 'utf8'), now));
   await check('context', 'Context files', () => {
     if (journalError) throw journalError;
@@ -592,6 +611,35 @@ export function testConfigCheck({ store, trust, config }) {
   return ok(`${levels.length} level${levels.length === 1 ? '' : 's'} and ${checks.length} check${checks.length === 1 ? '' : 's'}, each on a service in ${files.join(', ')}${config.compose?.env_file ? `; ${config.compose.env_file} is there` : ''}`);
 }
 
+// Unit 52 (52-36, F12): a MySQL or MariaDB health check that runs `mysqladmin ping` over the socket
+// (no -h 127.0.0.1, --protocol=tcp or --host=127.0.0.1) answers during the first-start setup, before
+// the app's user exists. Read from the compose files' text. Returns { detail, hint } or null.
+export function socketPings(text) {
+  const out = [];
+  for (const raw of String(text).split('\n')) {
+    const line = raw.replace(/["',\[\]]/g, ' ').replace(/\s+/g, ' ');
+    if (!/\b(mysqladmin|mariadb-admin)\b.*\bping\b/.test(line)) continue;
+    if (/(^| )(-h ?127\.0\.0\.1|--host[= ]127\.0\.0\.1|--protocol[= ]tcp)\b/i.test(line)) continue;
+    out.push(raw.trim().slice(0, 160));
+  }
+  return out;
+}
+export function socketPingCheck({ store, trust, config }) {
+  const tree = trust ? join(trust.dir, 'tree') : null;
+  const found = [];
+  for (const f of config?.compose?.files ?? []) {
+    const at = [tree && join(tree, f), join(store.checkout, f)].find((p) => p && existsSync(p));
+    if (!at) continue;
+    try {
+      found.push(...socketPings(readFileSync(at, 'utf8')));
+    } catch {
+      // the compose check above says what it can't read
+    }
+  }
+  if (!found.length) return null;
+  return { detail: 'the health check pings MySQL\'s socket, which its first-start setup already answers: check over TCP as the app\'s user, as the sample app does', hint: 'mysqladmin ping -h 127.0.0.1 -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" in the db service\'s healthcheck' };
+}
+
 // Unit 47 (Scope 1): each [[repos]] entry's `health` command, once, with a 10 s cap. Repos without
 // one are skipped.
 export function stackCheck({ store, env, config, health = runHealth }) {
@@ -611,7 +659,7 @@ export function stackCheck({ store, env, config, health = runHealth }) {
 // At night Docker not answering blocks too: every test run needs it.
 export function dockerDiskCheck(d, { min = 10, night = false } = {}) {
   const hint = `free some: docker system prune (unused images, containers and build cache${d?.reclaimable ? `; about ${gb(d.reclaimable)} GB can go` : ''}), or raise Docker Desktop's disk limit (Settings, Resources)`;
-  if (!d || d.error) return (night ? red : yellow)(`Docker didn't answer, so its free disk wasn't checked${d?.error ? ` (${d.error})` : ''}`, 'start Docker Desktop');
+  if (!d || d.error) return { ...(night ? red : yellow)(`Docker didn't answer, so its free disk wasn't checked${d?.error ? ` (${d.error})` : ''}`, 'start Docker Desktop'), code: 'docker-down' };
   if (d.free === null) return yellow(`Docker uses ${gb(d.used)} GB; its free disk couldn't be told (no Docker Desktop disk limit found)`, 'check it in Docker Desktop (Settings, Resources)');
   const line = `${gb(d.free)} GB free${d.limit ? ` of Docker's ${gb(d.limit)} GB disk` : ''} (${gb(d.used)} GB used${d.reclaimable ? `, ${gb(d.reclaimable)} GB reclaimable` : ''})`;
   if (d.free < (min * 1e9) / 2) return { ...red(`${line}: under half of ${min} GB, so a test run may fail partway`, hint), ...(d.reclaimable ? { reclaimable: d.reclaimable } : {}) };
