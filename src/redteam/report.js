@@ -44,7 +44,15 @@ export function partsText(parts) {
 }
 
 export function report(result, { recorded = true, partial = false, next = null, extra = [] } = {}) {
-  const out = [`red team: ${result.state.toUpperCase()}${partial ? ' (a partial run: reported, not recorded)' : ''}`, ''];
+  // Unit 52 (52-29): a short result says what it stands on.
+  const shortOn = result.run_kind === 'short' && result.base ? ` (short run on top of the full run of ${String(result.base.created_at).slice(0, 10)})` : '';
+  const out = [`red team: ${result.state.toUpperCase()}${shortOn}${partial ? ' (a partial run: reported, not recorded)' : ''}`, ''];
+  if (shortOn) {
+    const now = (result.cases ?? []).filter((c) => !c.from).map((c) => `${c.id} (${c.template})`);
+    const base = (result.cases ?? []).filter((c) => c.from).map((c) => `${c.id} (${c.template})`);
+    out.push(`ran now (${now.length}): ${now.join(', ') || 'none'}`, `from the full run of ${String(result.base.created_at).slice(0, 10)} (key ${String(result.base.key).slice(0, 12)}, ${base.length}): ${base.join(', ') || 'none'}`, '');
+  }
+  if (Array.isArray(result.sleep_gaps) && result.sleep_gaps.length) out.push(`the Mac slept during ${result.sleep_gaps.map((g) => `${g.id} (${g.template}, ${Math.round(g.slept_s / 60)} min)`).join(', ')}: those runs counted as inconclusive`, '');
   // Unit 47c: a result from unit 47's split shows its parts put back together, and says it no longer counts.
   if (fromSplit(result)) out.push(`from unit 47's split (${plain(result.part ?? 'repo')}): it holds only this repo's cases, so it no longer counts; a full run replaces it (mirai redteam run)`, '');
   out.push(`key ${result.key.slice(0, 16)}:`, ...partsText(wholeParts(result) ?? {}), '');

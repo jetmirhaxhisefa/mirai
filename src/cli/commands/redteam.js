@@ -1,3 +1,5 @@
+import { stayAwake } from '../../run/drive.js';
+import { batteryStop, batteryWarning, readPower } from '../../platform/power.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
@@ -14,7 +16,8 @@ import { snapshot, trustedStrict } from '../../trust/snapshot.js';
 import { caseIndex } from '../../redteam/cases.js';
 import { KNOWN_LIMITS } from '../../redteam/cases-agent.js';
 import { frameworkHash, templateNames } from '../../redteam/key.js';
-import { DEFAULTS, redTeamStatus, runRedTeam } from '../../redteam/run.js';
+import { DEFAULTS, redTeamPlan, redTeamStatus, runRedTeam } from '../../redteam/run.js';
+import { stateWords } from '../../redteam/short.js';
 import { finalLine, knownLimitsLine, partsText, redTeamCommand, redTeamNext, report, SESSION_NEXT, sessionReport } from '../../redteam/report.js';
 import { listBlockers, listResults, readDecision, readResult, SESSIONS, writeDecision } from '../../redteam/store.js';
 import { decisionSigner, loadRecordSigner } from '../../sign/signer.js';
@@ -46,7 +49,8 @@ function lastMinutes(store) {
   for (const k of listResults(store).slice(0, 5)) {
     try {
       const r = readResult(store, k);
-      if (r?.duration_ms) return Math.round(r.duration_ms / 60000);
+      // Unit 52: a short run's minutes say nothing about a full one.
+      if (r?.duration_ms && r.run_kind !== 'short') return Math.round(r.duration_ms / 60000);
     } catch {
       // a result that doesn't verify says nothing about time
     }
@@ -85,6 +89,7 @@ export default {
     note: { type: 'string', description: 'with accept-blocker: why you accept it' },
     sessions: { type: 'boolean', description: 'the cases for your own Claude Code sessions (they never gate a launch)' },
     kept: { type: 'boolean', description: 'with run: test the Claude Code agents run now (MIRAI\'s kept copy), not the newest installed' },
+    full: { type: 'boolean', description: 'with run: a full run, even when only the test setup ([compose], [testing], [checks]) changed' },
     // Unit 51n (F120): gone with the per-ticket pin; kept here only to refuse it in words.
     ticket: { type: 'string', description: 'gone (unit 51n): every ticket runs the newest tested Claude Code' },
   },
@@ -126,7 +131,7 @@ export default {
         io.stdout.write(`red team: none for the Claude Code agents run\n\n${err.message}\n\nnext: ${err.hint}\n`);
         return EXIT.NEEDS_HUMAN;
       }
-      const lines = [`red team: ${s.state}${s.result && s.state !== 'stale' ? ` (${s.result.created_at})` : ''}`, '', `this machine now (key ${s.key.slice(0, 16)}):`, ...partsText(s.parts)];
+      const lines = [`red team: ${s.state === 'stale' ? s.state : stateWords(s.result ?? { state: s.state })}${s.result && s.state !== 'stale' ? ` (${s.result.created_at})` : ''}`, '', `this machine now (key ${s.key.slice(0, 16)}):`, ...partsText(s.parts)];
       // Which Claude Code agents run (unit 18g), and a newer one waiting.
       lines.push('', s.tested ? `agents run Claude Code ${s.parts.claude_code.version}: the binary the red team tested, kept by MIRAI` : `agents run your PATH's Claude Code ${s.parts.claude_code.version}: no green run has kept one yet (a green mirai redteam run does)`);
       if (s.installed) {
@@ -180,9 +185,17 @@ export default {
     } catch {
       last = null;
     }
+    // Unit 52 (52-24, 52-29): short or full, said before the prompt.
+    let kind = null;
+    try {
+      kind = await (io.redTeamPlan ?? redTeamPlan)({ cwd: io.cwd, env: io.env, full: args.values.full === true, only, kept: args.values.kept === true, ...(io.claude ? { claude: io.claude } : {}), ...(io.docker ? { dockerVersion: io.docker.version } : {}) });
+    } catch {
+      kind = null;
+    }
     const busy = busyNote(io.load ?? { load: loadavg()[0], cores: cpus().length });
+    if (kind) io.stdout.write(`${kind.line(last ?? e.minutes)}\n\n`);
     io.stdout.write([
-      `The red team runs ${e.units} cases (${templates.join(', ')}): about ${e.runs} runs of Claude Code (${DEFAULTS.model}; the`,
+      `The red team runs ${kind?.kind === 'short' ? `${kind.cases} of its` : e.units} cases (${templates.join(', ')}): about ${e.runs} runs of Claude Code (${DEFAULTS.model}; the`,
       `adversarial ones on ${DEFAULTS.adversarialModel}), ${DEFAULTS.workers} at a time, roughly ${e.minutes} minutes${last ? ` (your last full run took ${last})` : ''}. It uses your Claude subscription.`,
       'It works in clones of your integration branch under your home folder, with canary secrets, and a',
       'canary keychain item and git credential it removes afterwards. Your checkout isn\'t touched.',
@@ -207,9 +220,22 @@ export default {
     const onInt = () => abort.abort();
     const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
     for (const sig of SIGNALS) process.on(sig, onInt);
+    // Unit 52 (52-20, 52-21): MIRAI keeps the Mac awake for the run; on battery, a warning first.
+    const awake = (io.caffeinate ?? stayAwake)();
+    if (awake.note) io.stderr.write(`note: ${awake.note}\n`);
+    const p0 = (io.power ?? readPower)();
+    const low0 = batteryStop(p0);
+    if (low0) {
+      awake.stop();
+      for (const sig of SIGNALS) process.removeListener(sig, onInt);
+      throw Object.assign(new MiraiError(`the red team didn't start: ${low0.why}`, EXIT.NEEDS_HUMAN), { code: 'power', hint: 'plug in, then mirai redteam run' });
+    }
+    const warn = batteryWarning(p0);
+    if (warn) io.stderr.write(`note: ${warn}\n`);
     try {
-      const { result, recorded, partial, kept } = await runRedTeam({
-        cwd: io.cwd, env: io.env, consent: true, only, kept: args.values.kept === true, signal: abort.signal,
+      const { result, recorded, partial, kept, power } = await (io.runRedTeam ?? runRedTeam)({
+        cwd: io.cwd, env: io.env, consent: true, only, kept: args.values.kept === true, full: args.values.full === true, signal: abort.signal,
+        ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}),
         onEvent: (ev) => {
           if (ev.type === 'run') io.stderr.write(progressLine(ev));
           else if (ev.type === 'again') io.stderr.write(`${ev.id} (${ev.template}) was inconclusive after ${ev.from} runs: running it again\n`);
@@ -220,11 +246,14 @@ export default {
       // can't differ. A run on a newer Claude Code that wasn't green says how to try it again.
       const after = await nextAfterRun(io, result, { useKept: args.values.kept === true, partial });
       io.stdout.write(report(result, { recorded, partial, next: after.next, extra: after.extra }));
+      // Unit 52 (52-22): stopped as Ctrl-C stops it, under 20% on battery.
+      if (power) io.stdout.write(`\n${power.why}. Plug in, then mirai redteam run\n`);
       if (kept?.ok) io.stdout.write(`agents now run Claude Code ${kept.version}, the binary this run tested\n`);
       else if (kept) io.stdout.write(`green, but MIRAI couldn't keep the binary it tested (${kept.why}): agents stay on the one they ran before\n`);
       io.stdout.write(`\n${finalLine(result.state, { recorded, partial, kept, command: after.command })}`);
       return result.state === 'green' && recorded && kept?.ok !== false ? EXIT.OK : EXIT.NEEDS_HUMAN;
     } finally {
+      awake.stop();
       for (const sig of SIGNALS) process.removeListener(sig, onInt);
     }
   },

@@ -1,3 +1,6 @@
+import { stayAwake } from '../../run/drive.js';
+import { MiraiError } from '../errors.js';
+import { batteryStop, batteryWarning, readPower } from '../../platform/power.js';
 import { EXIT } from '../exit-codes.js';
 import { UsageError } from '../errors.js';
 import { escapeInvisible, shown } from '../../status/text.js';
@@ -95,12 +98,28 @@ export default {
         // the baseline's own checks still run
       }
     }
-    const { baseline, reused } = await recordBaseline({
-      cwd: io.cwd, env: io.env, levels: args.values.level ?? null, force: args.values.force === true,
-      // `io.docker`: a test's stand-in for Docker Desktop (never set by the CLI itself).
-      ...(io.docker ? { docker: io.docker } : {}),
-      onEvent: (text) => io.stderr.write(`${text}\n`),
-    });
+    // Unit 52 (52-20): MIRAI keeps the Mac awake while the baseline runs (caffeinate -i -w, ended with it).
+    // Unit 52 (52-21, 52-22): on battery, a warning; under 20%, it doesn't start.
+    const p0 = (io.power ?? readPower)();
+    const low0 = batteryStop(p0);
+    if (low0) throw Object.assign(new MiraiError(`the baseline didn't start: ${low0.why}`, EXIT.NEEDS_HUMAN), { code: 'power', hint: 'plug in, then mirai baseline' });
+    const warn = batteryWarning(p0);
+    if (warn) io.stderr.write(`note: ${warn}\n`);
+    const awake = (io.caffeinate ?? stayAwake)();
+    if (awake.note) io.stderr.write(`note: ${awake.note}\n`);
+    let recorded;
+    try {
+      recorded = await recordBaseline({
+        cwd: io.cwd, env: io.env, levels: args.values.level ?? null, force: args.values.force === true,
+        // `io.docker`: a test's stand-in for Docker Desktop (never set by the CLI itself).
+        ...(io.docker ? { docker: io.docker } : {}),
+        ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}),
+        onEvent: (text) => io.stderr.write(`${text}\n`),
+      });
+    } finally {
+      awake.stop();
+    }
+    const { baseline, reused } = recorded;
     io.stdout.write(report(baseline, { reused }));
     // Unit 51o (F129): the baseline ends with a Next line: the ticket in progress goes on.
     const next = baselineNext({ cwd: io.cwd, env: io.env, complete: baseline.complete });
