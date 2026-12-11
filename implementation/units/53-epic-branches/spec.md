@@ -370,6 +370,7 @@ journal, which the MCP server imports). 52 already makes the 55 update need **on
 Every mechanical choice above is made and marked "mine". Four product questions:
 
 **Q-1 (53, epic branches) — can Jet merge an epic before all its tickets are in?**
+**Decided: A** (Jet, 2026-12-11).
 Interview: ~95%. Pick: ~70 (design).
 - (A) No: `review-mr <EPIC>` merges only when every ticket is `integrated` or `dropped`. To ship
   part of an epic, drop or move the rest.
@@ -380,6 +381,7 @@ and makes the chain, the epic state and the morning report harder for a case the
 had.
 
 **Q-2 (53, epic branches) — must Jet review every landed ticket before merging the epic?**
+**Decided: A** (Jet, 2026-12-11).
 Interview: ~95%. Pick: ~70 (design).
 - (A) No: the epic packet lists the tickets you haven't marked `ok` or sent back, and the merge
   asks you to type their count to go on.
@@ -401,6 +403,7 @@ retargets, the squash case), and pstack, the closest reference, avoids stacks on
 of waiting: a chained lone ticket starts a day later. The spec stays here, ready.
 
 **Q-4 (53, unit 38) — does 53 build unit 38's personal auto-merge opt-in?**
+**Decided: A, post-MVP** (Jet, 2026-12-11): recorded as P47 in `design/09-post-mvp-plan.md`.
 Interview: ~95%. Pick: ~75 (product).
 - (A) No: post-MVP. Nothing merges into the integration branch without your typed key.
 - (B) Yes: `[merge] auto = true` in your personal config only; while it is on, every MIRAI command
