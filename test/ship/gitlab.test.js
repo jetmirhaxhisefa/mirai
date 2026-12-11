@@ -14,6 +14,7 @@ import { passed } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
 import { shortRef } from '../../src/ship/words.js';
+import { fakeGlab, stackedBare } from '../helpers/fake-hosts.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
 const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
@@ -274,4 +275,114 @@ test('27b: GitLab\'s markdown: quick actions and every reference form come out i
   }
   for (const t of ['Draft: x', '[Draft] x', '(draft) x', 'WIP: x', 'draft: [WIP] x']) assert.equal(cleanTitle(t), 'x', t);
   assert.equal(cleanTitle('PMT-1: Draft: notes'), 'PMT-1: Draft: notes', 'only a leading marker');
+});
+
+// Unit 53 (53-39): the GitLab host's verbs for epics and stacks, over the shared stand-in glab
+// (test/helpers/fake-hosts.js: project acme/app). No network, no Docker, nothing macOS-only.
+function gitlab() {
+  const repo = stackedBare();
+  const glab = fakeGlab(repo.bare);
+  const store = { dir: tempDir('store') };
+  writeFileSync(join(store.dir, TOOLS_FILE), JSON.stringify({ schema_version: 1, gitlab: glab.path }));
+  const home = tempDir('home');
+  const host = hostFor({ config: { git: {} }, remoteUrl: 'https://gitlab.com/acme/app.git', store, env: { HOME: home, GLAB_CONFIG_DIR: join(home, 'glab-personal') } });
+  const calls = () => glab.read().calls.map((c) => c.args);
+  const method = (a) => a[a.indexOf('--method') + 1];
+  return { ...repo, glab, host, calls, method, home };
+}
+const MRS = 'projects/acme%2Fapp/merge_requests';
+
+test('53-39 GitLab: openMr without draft is the call it always was; a draft gets GitLab\'s Draft: prefix after cleaning', () => {
+  const f = gitlab();
+  assert.deepEqual(f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'body A' }), { number: 1, url: 'https://gitlab.com/acme/app/-/merge_requests/1' });
+  assert.equal(f.glab.read().mrs[0].title, 'PMT-1: A');
+  assert.equal(f.host.openMr({ base: 'feature/A', head: 'feature/B', title: 'WIP: PMT-2: B', body: 'body B', draft: true }).number, 2);
+  const post = f.calls().filter((a) => f.method(a) === 'POST');
+  assert.equal(post.length, 2);
+  assert.ok(post.every((a) => a.at(-1) === MRS && a.includes('--input') && !a.includes('body B')));
+  assert.equal(f.glab.read().mrs[1].title, 'Draft: PMT-2: B');
+  const st = f.host.mrState(2);
+  assert.deepEqual({ base: st.base, draft: st.draft, mergeable: st.mergeable, why: st.why }, { base: 'feature/A', draft: true, mergeable: false, why: 'it\'s a draft' });
+  assert.deepEqual({ base: f.host.mrState(1).base, draft: f.host.mrState(1).draft }, { base: 'main', draft: false });
+  assert.equal(f.host.findMr('feature/B').base, 'feature/A');
+  // Only the GLAB_CONFIG_DIR given, every call.
+  assert.ok(f.glab.read().calls.every((c) => c.env.GLAB_CONFIG_DIR === join(f.home, 'glab-personal')));
+});
+
+test('53-39 GitLab: setDraft reads the MR, then PUTs the title with or without Draft:; none when already so', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'b', draft: true });
+  let n = f.calls().length;
+  f.host.setDraft(1, true);
+  assert.deepEqual(f.calls().slice(n).map(f.method), ['GET'], 'already a draft: a read, no write');
+  f.host.setDraft(1, false);
+  const put = f.calls().slice(n).filter((a) => f.method(a) === 'PUT');
+  assert.equal(put.length, 1);
+  assert.equal(put[0].at(-1), `${MRS}/1`);
+  assert.equal(f.glab.read().mrs[0].title, 'PMT-1: A');
+  assert.equal(f.glab.read().mrs[0].description, 'b', 'the description untouched');
+  assert.equal(f.host.mrState(1).draft, false);
+  n = f.calls().length;
+  f.host.setDraft(1, false);
+  assert.deepEqual(f.calls().slice(n).map(f.method), ['GET']);
+  f.host.setDraft(1, true);
+  assert.equal(f.glab.read().mrs[0].title, 'Draft: PMT-1: A');
+  assert.throws(() => f.host.setDraft(9, true), (e) => e.code === 'no-mr');
+});
+
+test('53-39 GitLab: retarget reads the target first: equal → no PUT; else one PUT of target_branch', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'feature/A', head: 'feature/B', title: 'PMT-2: B', body: 'b' });
+  let n = f.calls().length;
+  assert.deepEqual(f.host.retarget(1, 'feature/A'), { changed: false, from: 'feature/A' });
+  assert.deepEqual(f.calls().slice(n).map(f.method), ['GET']);
+  n = f.calls().length;
+  assert.deepEqual(f.host.retarget(1, 'main'), { changed: true, from: 'feature/A' });
+  assert.deepEqual(f.calls().slice(n).map((a) => [f.method(a), a.at(-1)]), [['GET', `${MRS}/1`], ['PUT', `${MRS}/1`]]);
+  assert.equal(f.glab.read().mrs[0].target_branch, 'main');
+  assert.equal(f.glab.read().mrs[0].title, 'PMT-2: B', 'the title untouched');
+});
+
+test('53-38/53-39 GitLab: mergeMr with a base mismatch is refused before any merge call; with the right base it merges', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'feature/A', head: 'feature/B', title: 'PMT-2: B', body: 'b' });
+  assert.throws(() => f.host.mergeMr(1, { head: f.sha['feature/B'], base: 'main' }), (e) => e.code === 'mr-base-mismatch' && e.message === '!1 targets feature/A, not main: MIRAI merges it only into main');
+  assert.equal(f.calls().filter((a) => /\/merge$/.test(a.at(-1))).length, 0, 'no merge API call');
+  assert.equal(f.git('rev-parse', 'refs/heads/main'), f.sha.main);
+  f.host.retarget(1, 'main');
+  const { mergeSha } = f.host.mergeMr(1, { head: f.sha['feature/B'], base: 'main' });
+  assert.equal(f.git('rev-parse', 'refs/heads/main'), mergeSha);
+  // Without a base: the merge call alone, as before 53.
+  const g = gitlab();
+  g.host.openMr({ base: 'feature/A', head: 'feature/B', title: 'PMT-2: B', body: 'b' });
+  const n = g.calls().length;
+  g.host.mergeMr(1, { head: g.sha['feature/B'] });
+  assert.deepEqual(g.calls().slice(n).map((a) => [g.method(a), a.at(-1)]), [['PUT', `${MRS}/1/merge`]]);
+});
+
+test('53-39 GitLab: comment POSTs a note through --input; deleteBranch removes it, gone is fine', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'b' });
+  f.host.comment(1, 'restarted from a clean branch; the next MR replaces this one');
+  const c = f.calls().at(-1);
+  assert.deepEqual([f.method(c), c.at(-1)], ['POST', `${MRS}/1/notes`]);
+  assert.ok(c.includes('--input') && !c.some((x) => /restarted/.test(x)));
+  assert.deepEqual(f.glab.read().mrs[0].notes, ['restarted from a clean branch; the next MR replaces this one']);
+  f.host.deleteBranch('feature/A');
+  assert.equal(f.host.branchTip('feature/A'), null);
+  assert.deepEqual(f.glab.read().deleted, ['feature/A']);
+  f.host.deleteBranch('feature/A');
+});
+
+test('53-39 GitLab stand-in: squash: true is one commit on the target with the head\'s tree', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'main', head: 'feature/B', title: 'PMT-2: B', body: 'b' });
+  const input = join(tempDir('in'), 'body.json');
+  writeFileSync(input, JSON.stringify({ sha: f.sha['feature/B'], squash: true }));
+  const out = JSON.parse(execFileSync(f.glab.path, ['api', '--method', 'PUT', '--input', input, `${MRS}/1/merge`], { encoding: 'utf8' }));
+  assert.equal(out.state, 'merged');
+  assert.equal(out.squash_commit_sha, out.merge_commit_sha);
+  assert.deepEqual(f.git('rev-list', '--parents', '-n', '1', out.merge_commit_sha).split(' ').slice(1), [f.sha.main]);
+  assert.equal(f.git('rev-parse', `${out.merge_commit_sha}^{tree}`), f.git('rev-parse', `${f.sha['feature/B']}^{tree}`));
+  assert.equal(f.git('rev-parse', 'refs/heads/main'), out.merge_commit_sha);
 });

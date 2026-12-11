@@ -15,8 +15,9 @@ import { hostWords, longRef } from './words.js';
 // it comes from the remote. GitHub (`gh`) is built here; GitLab (`glab`, unit 27b) in gitlab.js.
 //
 // A host: { name, hostUrl, repo, pushUrl, helper, renderAs, checkAuth(), branchTip(branch),
-// findMr(branch) (with `mergeSha`, the commit a merged MR became: unit 29a), openMr({ base, head, title, body }), updateMr(number, { title, body }),
-// listComments(number) (unit 46: the MR's open comments) }.
+// findMr(branch) (with `mergeSha`, the commit a merged MR became: unit 29a), openMr({ base, head, title, body, draft }), updateMr(number, { title, body }),
+// listComments(number) (unit 46: the MR's open comments), and for unit 53's epics and stacks:
+// setDraft(number, on), retarget(number, base), comment(number, body), mergeMr(number, { head, base }) }.
 
 export const CLOUD = Object.freeze({ github: 'https://github.com', gitlab: 'https://gitlab.com' });
 const CLI = Object.freeze({ github: 'gh', gitlab: 'glab' });
@@ -166,6 +167,13 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
     if (/HTTP 404/.test(r.err ?? '')) return null;
     throw failed(`gh api ${path}`, r);
   };
+  // One read of the MR, for its base (no wait for mergeability, no checks): retarget and the
+  // merge's base check.
+  const readPr = (number) => {
+    const pr = api(`repos/${repo}/pulls/${Number(number)}`);
+    if (!pr) throw hostError(`${repo} has no ${longRef(hostWords('github'), number)}`, 'no-mr');
+    return { base: pr.base?.ref ?? null, draft: pr.draft === true };
+  };
   return {
     name: 'github',
     renderAs: 'github',
@@ -199,8 +207,10 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
       const list = JSON.parse(r.out).map((p) => ({ number: p.number, state: String(p.state).toLowerCase(), url: p.url, body: p.body ?? '', title: p.title ?? '', base: p.baseRefName, head: p.headRefOid, mergeSha: p.mergeCommit?.oid ?? null }));
       return list.find((p) => p.state === 'open') ?? list.sort((a, b) => b.number - a.number)[0] ?? null;
     },
-    openMr({ base, head, title, body }) {
-      const r = withBodyFile(body, (file) => gh(['pr', 'create', '--repo', repo, '--base', base, '--head', head, '--title', title, '--body-file', file]));
+    // Unit 53 (53-39): `draft` opens it as a draft (the epic's MR, until its last ticket lands).
+    // Without it the call is the same as before 53.
+    openMr({ base, head, title, body, draft = false }) {
+      const r = withBodyFile(body, (file) => gh(['pr', 'create', '--repo', repo, '--base', base, '--head', head, '--title', title, '--body-file', file, ...(draft ? ['--draft'] : [])]));
       if (!r.ok) throw failed('gh pr create', r);
       const url = r.out.trim().split('\n').at(-1);
       const m = /\/pull\/(\d+)$/.exec(url ?? '');
@@ -211,9 +221,30 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
       const r = withBodyFile(body, (file) => gh(['pr', 'edit', String(number), '--repo', repo, '--title', title, '--body-file', file]));
       if (!r.ok) throw failed('gh pr edit', r);
     },
-    // Unit 29d: the MR as the review and the merge need it: { state, head, mergeable: true |
-    // false | null (still being worked out), why, ci: { state: 'none' | 'pending' | 'passed' |
-    // 'failed', checks: [{ name, state }] } }.
+    // Unit 53 (53-39): a draft MR marked ready for review (`on` false), or back to a draft (`on`
+    // true). gh says so and exits 0 when it's already in that state, so no read first.
+    setDraft(number, on) {
+      const r = gh(['pr', 'ready', String(Number(number)), '--repo', repo, ...(on ? ['--undo'] : [])]);
+      if (!r.ok) throw failed(on ? 'gh pr ready --undo' : 'gh pr ready', r);
+    },
+    // Unit 53 (53-37, 53-39): the MR's base changed to `base`. Its current base is read first:
+    // GitHub retargets a child itself when its parent's branch is deleted after the merge, so
+    // the change may already be done; then nothing is written. Returns { changed, from }.
+    retarget(number, base) {
+      const from = readPr(number).base;
+      if (from === base) return { changed: false, from };
+      const r = withJsonFile({ base }, (file) => gh(['api', '--method', 'PATCH', `repos/${repo}/pulls/${Number(number)}`, '--input', file]));
+      if (!r.ok) throw failed('gh api retarget', r);
+      return { changed: true, from };
+    },
+    // Unit 53 (53-39): a comment on the MR's conversation; the body through a private file.
+    comment(number, body) {
+      const r = withBodyFile(body, (file) => gh(['pr', 'comment', String(Number(number)), '--repo', repo, '--body-file', file]));
+      if (!r.ok) throw failed('gh pr comment', r);
+    },
+    // Unit 29d: the MR as the review and the merge need it: { state, head, base, draft, mergeable:
+    // true | false | null (still being worked out), why, ci: { state: 'none' | 'pending' | 'passed' |
+    // 'failed', checks: [{ name, state }] } }. `base` and `draft`: unit 53.
     mrState(number) {
       let pr = null;
       for (let i = 0; i < 6; i++) {
@@ -232,12 +263,16 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
         ...runs.map((c) => ({ name: String(c.name ?? 'check').slice(0, 80), state: c.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(c.conclusion) ? 'passed' : 'failed' })),
         ...statuses.map((c) => ({ name: String(c.context ?? 'status').slice(0, 80), state: c.state === 'success' ? 'passed' : c.state === 'pending' ? 'pending' : 'failed' })),
       ];
-      return { state, head, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks } };
+      return { state, head, base: pr.base?.ref ?? null, draft: pr.draft === true, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks } };
     },
     // Merges with a merge commit, only if the head is still `head` (GitHub's own sha check).
     // Returns { mergeSha }. A head that moved is `mr-head-moved`; one GitHub can't merge, `mr-not-mergeable`.
-    mergeMr(number, { head }) {
+    // Unit 53 (53-38): with `base`, the MR's base is read first and must be it, so no MIRAI path
+    // merges a stacked child into its parent's branch; a mismatch is `mr-base-mismatch`, before
+    // any merge call. GitHub's merge API takes no expected base, so the check is ours.
+    mergeMr(number, { head, base }) {
       if (!SHA.test(head ?? '')) throw new TypeError('the head is a full commit id');
+      if (base !== undefined) baseCheck(hostWords('github'), number, readPr(number).base, base);
       const r = withJsonFile({ merge_method: 'merge', sha: head }, (file) => gh(['api', '--method', 'PUT', `repos/${repo}/pulls/${Number(number)}/merge`, '--input', file]));
       if (!r.ok) {
         const text = `${r.err} ${r.out}`;
@@ -290,6 +325,12 @@ export function hostComment({ id, author, body, file, line, url }) {
   };
 }
 
+// Unit 53 (53-38): the MR's base must be the one the merge expects. Both hosts.
+export function baseCheck(words, number, actual, expected) {
+  if (actual === expected) return;
+  throw hostError(`${words.ref(number)} targets ${actual ?? 'no branch MIRAI can read'}, not ${expected}: MIRAI merges it only into ${expected}`, 'mr-base-mismatch', `retarget it to ${expected} first; a stacked ticket's MR is retargeted after its parent merges`);
+}
+
 // The CI state of a head from its checks (unit 29d).
 export function ciState(checks) {
   if (!checks.length) return 'none';
@@ -303,7 +344,7 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 export function hostFor({ config, remoteUrl, store, env, root, cliHome }) {
   if (!remoteUrl) throw hostError('the repo has no remote named origin', 'no-remote', 'add it: git remote add origin <url>');
   const h = hostConfig(config, remoteUrl);
-  if (h.name === 'gitlab') return gitlabHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}) }, { runCli, withJsonFile, hostError, failed, hostComment });
+  if (h.name === 'gitlab') return gitlabHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}) }, { runCli, withJsonFile, hostError, failed, hostComment, cleanTitle, baseCheck });
   return githubHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}) });
 }
 
