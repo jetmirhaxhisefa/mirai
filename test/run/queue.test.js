@@ -63,9 +63,11 @@ test('52-10, 52-17: a gate on the first ticket goes on to the second; the prefli
   const f = await threeTickets();
   planned.length = 0;
   const pre = [];
+  const own = [];
   const c = fake();
-  const r = await driveQueue({ cwd: f.root, env: f.env, tickets: ['PMT-31', 'PMT-32', 'PMT-33'], steps, preflight: async ({ what }) => { pre.push(what); }, ...MACHINE, ...c });
+  const r = await driveQueue({ cwd: f.root, env: f.env, tickets: ['PMT-31', 'PMT-32', 'PMT-33'], steps, preflight: async ({ what, ownRun }) => { pre.push(what); own.push(ownRun); }, ...MACHINE, ...c });
   assert.equal(r.outcome, 'finished');
+  assert.deepEqual([...new Set(own)], [r.runId], 'found in R2: the preflight knows its own run, so its run lock is no red');
   assert.deepEqual(planned, ['PMT-31', 'PMT-32', 'PMT-33']);
   assert.deepEqual(Object.values(r.tickets).map((t) => [t.state, t.stop?.kind]), [['stopped', 'gate-plan'], ['stopped', 'gate-plan'], ['stopped', 'gate-plan']]);
   assert.equal(pre.length, 3, 'the preflight before each ticket');

@@ -92,7 +92,7 @@ export async function driveQueue({ cwd, env, tickets, via = 'terminal', launchOp
       if (preflight) {
         for (;;) {
           try {
-            await preflight({ cwd, env, what: `the run's ticket ${ticket}`, launchOptions });
+            await preflight({ cwd, env, what: `the run's ticket ${ticket}`, launchOptions, ownRun: runId });
             break;
           } catch (err) {
             const fault = preflightFault(err);

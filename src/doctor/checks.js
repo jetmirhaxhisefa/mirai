@@ -211,7 +211,7 @@ export const historyHint = (err) => (HISTORY.has(err?.code)
 // `mode` (unit 47): 'full', 'preflight' or 'night' (CHECK_MODES). The machine's own answers are
 // passed in, so tests stand them in: `claudeAuth` (claude auth status), `dockerDisk`, `health` (a
 // repo's health command), `hostOf` (the host, for the public-repo note), `settings` ([doctor]).
-export async function runChecks({ cwd, env, now = () => new Date(), levelImagesOf = levelImages, redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null }) {
+export async function runChecks({ cwd, env, now = () => new Date(), levelImagesOf = levelImages, redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null, ownRun = null }) {
   if (!CHECK_MODES.includes(mode)) throw new TypeError(`no doctor mode ${mode}`);
   const nightOnly = mode !== 'full';
   const night = mode === 'night';
@@ -370,7 +370,7 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     if (h.unreadable) return red('the run lock can\'t be read', `if no MIRAI command is running, remove it: rm '${globalPaths(env).runLock}'`);
     if (!h.alive) return ok(`left by a run that's gone (pid ${h.pid}); the next run takes it over`);
     // Unit 52 (found in R2): a queue's preflight runs inside its own run, which holds the lock.
-    if (h.pid === process.pid) return ok(`this run holds it (run ${h.run_id ?? '(no id)'})`);
+    if (ownRun && h.run_id === ownRun) return ok(`this run holds it (run ${ownRun})`);
     const what = `run ${h.run_id ?? '(no id)'} holds it in ${h.repo_id === store.repoId ? 'this repo' : 'another project'} (pid ${h.pid})`;
     return nightOnly ? red(`${what}: one run at a time (D-57)`, 'wait for it to end (mirai status), or stop it') : yellow(`${what}: a new run waits for it`, 'mirai status shows it; a new run starts once it ends');
   });

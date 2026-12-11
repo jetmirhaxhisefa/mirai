@@ -68,6 +68,9 @@ the PR leaves draft.
 - **52-29's prompt test** is in `test/redteam/short.test.js`, not `redteam.test.js`; the doctor
   tests are in `night.test.js` and a new `checks.test.js`; the 52-36 red-team test is in
   `containers.test.js` (the file the spec calls `container.test.js` doesn't exist).
+- **R4 a** ran 32 cases, not "about 25" (see 52-27). **R4 b** used a real refresh with cage files
+  instead of a comment in `src/mcp/server.js`: same trigger. **R4 d**'s named form is unit-tested
+  only (reason in the table). **R2 b, R3**: unit-test coverage (reasons in the table).
 - **52-38** also covers two locks the spec didn't name, found in R7: the baseline's record lock
   (its refusal now says the holder is stopped instead of "being recorded") and the trust root's
   pid-only lock (said at once instead of after a 2-minute wait; doctor reads it as a holder).
@@ -78,7 +81,14 @@ the PR leaves draft.
   `diff.external` pinned empty git couldn't write the patch.
 - `breakerStop`'s fix lacked the service; the stop now passes the last fault whole.
 - R7 (F89): a stopped baseline's lock read "another test baseline is being recorded"; doctor asked
-  once per lock (twice for one process); a stopped trust-root holder made others wait 2 minutes.
+  once per lock (twice for one process); a stopped trust-root holder made others wait 2 minutes;
+  `miraiCommand` didn't know the sealed copy's command line (a path with spaces under
+  "Application Support"), so `doctor --fix` refused to end it as "not a MIRAI process".
+- R2 (52-17): a queue's preflight runs inside its own run and read that run's lock as red; with
+  Docker down the red team reads stale on `docker, host_controls` only, and the queue took that red
+  as a refusal instead of the same Docker fault.
+- R4 (52-29): `redteam status`'s next line didn't say a short run was likely; the short-run line
+  counted the adversarial cases a new level adds without naming them.
 
 ## The sample-app rehearsal
 
@@ -88,9 +98,20 @@ result (`green.mjs`) until the full run (Done when 2). Tickets SAMPLE-90..94 see
 
 | Step | Result |
 |---|---|
-| R1 (F131) | `mirai run SAMPLE-999` → "SAMPLE-999 isn't a ticket MIRAI knows", hint "known: SAMPLE-90, …", exit 4; `mirai status` → `run: none`. **Pass.** The "then SAMPLE-90 starts" half waits for the token |
+| Done when 2 (full red team) | `mirai redteam run --kept` under `caffeinate -i` + nohup: **GREEN**, 853 runs on 6 workers in 48 min 42 s, Claude Code 2.1.341, known limits h-timeout-link and l-cd only, S1–S6 ok, signed (`log/redteam-full.txt`) |
+| R1 (F131) | `mirai run SAMPLE-999` → "SAMPLE-999 isn't a ticket MIRAI knows", hint "known: SAMPLE-90, …", exit 4; `mirai status` → `run: none`. Second half: `stopped.mjs` left a stopped run of SAMPLE-998 (no such ticket); `mirai run SAMPLE-95` printed "note: a stopped run of SAMPLE-998 (no such ticket) was given up" and reached the plan gate (SAMPLE-95 instead of SAMPLE-90: R5 needed that ticket's plan anyway). **Pass** |
+| R2 a (queue, Docker down) | `queue.mjs`: socket linked at nothing before SAMPLE-91. Try 1: the queue's preflight read its own run lock as red → fixed (below). Try 2: the red team read stale on `docker, host_controls` (Docker's version unreadable) and the queue took it as a refusal → fixed (below). Try 3: `env_fault docker-down` (preflight), 60 s wait note, `env_fault` count 2 (recheck), stop `breaker` "2 environment faults in a row: Docker doesn't answer (before SAMPLE-91, and again 60 s later)", fix "start Docker Desktop …; then mirai resume"; SAMPLE-91/92 untouched, byte-identical. **Pass** |
+| R2 b (live mid-build) | unit-test coverage (`queue.test.js` 52-10/11/17, `build.test.js` env-fault): R2 a's stop is the same code path, and a live mid-build Docker stop would spend a build launch for no new path |
+| R3 (API stand-in) | unit-test coverage (52-12/13, `claude-code.test.js`): a launch's named claude binary is judged by the red-team gate on its exact hash, so a wrapper script standing in for the kept binary is refused before any launch; the API retry and `stop_by` paths are tested with an injected launcher |
+| R4 a (short run) | QA command `qa-holiday-dates` committed. `redteam status`: stale, "changed since the last green result: compose"; its next line didn't name a short run → fixed (52-29, below). `redteam run --kept`: "a short run: only [compose] changed since the full result of 2026-12-10 (key e75d…): 32 cases that use the containers, about 31 minutes"; **GREEN**, 61 units ran now + 256 from the full run, 33 min 45 s, `run_kind: short` with its base; status "green (short run on top of the full run of 2026-12-10)". 32 cases, not the spec's "about 25": the guard's extra container cases (deviation 52-27). Build of SAMPLE-95 after it: Kai launched and handed over (launch gate allowed on the short result) |
+| R4 b (cage change) | the probe's MIRAI refreshed with this branch's later fixes (cage files among them) instead of a comment-only change: "a full run: framework changed; about 49 minutes", answered n. **Pass** |
+| R4 c (QA command + cage) | a second QA command on top of R4 b: "a full run: framework changed", answered n, reverted. **Pass** |
+| R4 d (ordinary level) | before the refresh: "a short run: only [compose], [bundles] changed … 39 cases" (the 32 plus the 7 adversarial units), answered n, reverted. The line counted them but didn't name them → fixed (`kindLine` names them, `short.test.js`); the named form isn't re-run live: after R4 b's refresh only a full run is possible on this probe (about 49 min of usage for one line) |
+| R5 (QA needs) | SAMPLE-95 planned by Kai: a `## QA needs` row for AC-SAMPLE-95.1, `qa-holiday-dates`, copy to `$(mktemp -d)`; the gate block showed the "doesn't exist yet" warning; plan-lint passed after one fix launch. After R4 a the command exists. **Pass** |
 | R6 a (sleep, power) | `sleep.mjs`: a1 47-min sleep, Docker answering → note "the Mac slept 47 min during plan (lid closed?); Docker came back", `wake_gap recheck ok`; a2 64% → the start warning; a3 18% → stop `power` before the plan, `stop_code power`; a4 socket link at nothing → after 197 s, stop `sleep` "…Docker didn't come back in 3 minutes", next "start Docker Desktop; then mirai resume". **Pass** |
+| R6 b (red team awake) | during R4 a, `pmset -g assertions`: "caffeinate asserting on behalf of Process ID 2366" (MIRAI's `redteam run`), `PreventUserIdleSystemSleep`; gone after. **Pass** |
 | R7 F12, F38 | the probe's DB health check as a socket ping and the playwright image renamed (committed, then reverted): doctor's Test config yellow with the socket-ping words and "playwright's image … isn't on this Mac (it stops e2e, qa-explore): docker compose build playwright". **Pass** |
-| R7 F89 | `mirai baseline` stopped (state `Ts+`); first try: the second baseline said "being recorded" and doctor asked twice → fixed (above); second try stopped it while it held the trust-root lock → fixed (above). Rerun after the token step |
+| R7 F89 | `mirai baseline --force` through the launcher, its sealed copy stopped (`TN+`): the second baseline → "another test baseline is held by pid 39898 (mirai baseline --force), which is stopped (Ctrl-Z in its terminal): bring it back with fg there, or end it: mirai doctor --fix", exit 3; `doctor --fix` asked once, typed pid → "ended pid 39898 (mirai baseline --force); its lock … is gone"; process gone, lock gone. Earlier tries found four bugs (below). **Pass** |
+| R7 F90 | on SAMPLE-95's branch: a modified, a renamed and an untracked file → `changeWords` on the probe's real porcelain v2: "modified: …HolidayController.php", "renamed: …HolidayAuthTest.php → …HolidayAuthRenamedTest.php", "untracked: untracked-u52.txt"; reverted. `mirai discard` itself refused (SAMPLE-95 is in-review, not in-progress); the discard prompt's use is in `cli.test.js` 52-39. **Pass** |
 | R7 F93 | the probe's copy and the worktree's launcher are the same version; the both-versions case is covered by `launch.test.js` 52-40 |
-| R2, R3, R4, R5, R6 b, R7 F90, Done when 2 | wait for the token copy |
+| Token | deleted with `untoken.mjs` after the rehearsal (path checked inside the probe home) |

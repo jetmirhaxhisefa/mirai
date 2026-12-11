@@ -236,6 +236,10 @@ launchTest('47 T1: every check on a store: the new ones green, the night marks, 
     const r = item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'preflight' }), 'run-lock');
     assert.equal(r.state, 'red');
     assert.match(r.detail, /run r-20261129-000000-abcd holds it in this repo/);
+    // Unit 52 (found in R2): a queue's own preflight, inside that run: its own lock is fine.
+    const own = item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'preflight', ownRun: 'r-20261129-000000-abcd' }), 'run-lock');
+    assert.equal(own.state, 'ok');
+    assert.match(own.detail, /this run holds it/);
   } finally {
     held.release();
   }

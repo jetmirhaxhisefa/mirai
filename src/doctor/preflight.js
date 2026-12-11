@@ -26,11 +26,11 @@ export class PreflightError extends MiraiError {
 
 // Returns the night items when none is red; throws PreflightError when one is. `what`: the
 // command, for the message ("mirai run PMT-31").
-export async function preflight({ cwd, env, what = 'this command', checks = {}, launchOptions = {} }) {
+export async function preflight({ cwd, env, what = 'this command', checks = {}, launchOptions = {}, ownRun = null }) {
   const items = await runChecks({
     cwd, env, ...(launchOptions.status ? { redTeam: launchOptions.status } : {}),
     ...(launchOptions.claude ? { claudeAuth: (o) => claudeAuthStatus({ ...o, binary: launchOptions.claude }) } : {}),
-    ...checks, mode: 'preflight',
+    ...checks, mode: 'preflight', ...(ownRun ? { ownRun } : {}),
   });
   const reds = items.filter((i) => i.night && i.state === 'red');
   if (!reds.length) return items;
