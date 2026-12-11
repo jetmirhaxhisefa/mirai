@@ -766,6 +766,8 @@ export const EVENT_TYPES = Object.freeze({
       blocking: { type: 'array', items: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'a doctor check id' } },
       smoke: { type: 'enum', values: ['pass', 'fail', 'not-run'] },
       smoke_launch: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' },
+      // Unit 54 (56 clash C8): the merge gate's state as of this run's check (doctor's merge-gate item).
+      merge_gate: { type: 'enum', values: ['enforced', 'advisory', 'not set up', 'waiting for the default branch', 'unknown'] },
     },
     required: ['outcome', 'blocking', 'smoke'],
     check(e, report) {

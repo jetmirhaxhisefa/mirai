@@ -50,10 +50,12 @@ launchTest('29c: the checks on a healthy store; the yellows that are always ther
   const store = openStore(f.io);
   installHooks({ store, env: f.env, node: process.execPath, launcher: LAUNCHER });
   const items = await runChecks({ cwd: f.root, env: f.env, ...stubs });
-  assert.deepEqual(items.map((i) => i.id), ['login', 'claude-auth', 'strict', 'redteam', 'trust', 'registry', 'merge-gate', 'usage', 'store', 'run-lock', 'hook', 'host-cli', 'cpu', 'claude-move', 'key', 'key-rest', 'session', 'baseline', 'qa-login', 'run-tests-config', 'stack', 'ticket-images', 'docker-disk', 'word-list', 'context', 'docs-store', 'public-repo', 'overlays', 'custom', 'one-machine']);
+  assert.deepEqual(items.map((i) => i.id), ['login', 'claude-auth', 'strict', 'redteam', 'trust', 'registry', 'merge-gate', 'merge-method', 'usage', 'store', 'run-lock', 'hook', 'host-cli', 'cpu', 'claude-move', 'key', 'keys', 'key-rest', 'session', 'baseline', 'qa-login', 'run-tests-config', 'stack', 'ticket-images', 'docker-disk', 'word-list', 'context', 'docs-store', 'public-repo', 'overlays', 'custom', 'one-machine']);
   for (const id of ['login', 'redteam', 'registry', 'store', 'hook', 'key', 'session']) assert.equal(item(items, id).state, 'ok', `${id}: ${item(items, id).detail}`);
   assert.equal(item(items, 'merge-gate').state, 'yellow');
-  assert.match(item(items, 'merge-gate').detail, /local-only/);
+  // Unit 54 (54-24): no CI on the integration branch: `not set up`, advisory, no host call.
+  assert.match(item(items, 'merge-gate').detail, /^not set up: .*your merge \(mirai review-mr\) is the final gate$/);
+  assert.equal(item(items, 'merge-gate').advisory, true);
   assert.equal(item(items, 'host-cli').state, 'yellow', 'no gh or glab recorded in the fixture');
   for (const i of items) if (i.state !== 'ok') assert.ok(i.hint, `${i.id} has a hint`);
   assert.equal(summary([{ state: 'ok' }, { state: 'yellow' }, { state: 'red' }]), 'doctor: 1 ok, 1 yellow, 1 red');
@@ -62,7 +64,7 @@ launchTest('29c: the checks on a healthy store; the yellows that are always ther
   assert.match(r.out, /^to do:$/m);
   assert.match(r.out, /^doctor: \d+ ok, \d+ yellow, 0 red$/m);
   const j = JSON.parse((await run(f, { json: true })).out);
-  assert.equal(j.items.length, 30);
+  assert.equal(j.items.length, 32); // unit 54: merge-method and keys
   // On the session list, with its flags (decision 3).
   assert.deepEqual(COMMANDS.doctor.argv({ fix: true, json: true }), ['doctor', '--fix', '--json']);
   assert.equal(COMMANDS.doctor.quick, true);

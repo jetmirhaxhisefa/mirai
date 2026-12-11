@@ -2,6 +2,7 @@ import { usageCheck } from '../loop/ledger.js';
 import { openStore } from '../store/home.js';
 import { appendEvent } from '../store/journal.js';
 import { runChecks } from './checks.js';
+import { GATE_STATES } from './merge-gate.js';
 import { runSmoke } from './smoke.js';
 
 // `mirai doctor --night` (unit 47, Scope 2; Jet's decisions 1–3): may a night start? The night
@@ -38,7 +39,9 @@ export async function doctorNight({ cwd, env, checks = {}, smoke = runSmoke, smo
     // What's logged (unit 47): MIRAI's line, for unit 55's report. A store that can't take it is
     // already a blocking item (the Store item), never a reason to change the answer.
     try {
-      appendEvent(openStore({ cwd, env }), { type: 'doctor_night', by: 'script', outcome, blocking: [...new Set(blocking.map((b) => b.id))], smoke: s ? (s.pass ? 'pass' : 'fail') : 'not-run', ...(s?.launchId ? { smoke_launch: s.launchId } : {}) });
+      // Unit 54 (56 clash C8): the merge gate's state as of this run's check, a per-run value.
+      const gate = items.find((i) => i.id === 'merge-gate')?.gate;
+      appendEvent(openStore({ cwd, env }), { type: 'doctor_night', by: 'script', outcome, blocking: [...new Set(blocking.map((b) => b.id))], smoke: s ? (s.pass ? 'pass' : 'fail') : 'not-run', ...(s?.launchId ? { smoke_launch: s.launchId } : {}), ...(GATE_STATES.includes(gate) ? { merge_gate: gate } : {}) });
     } catch (err) {
       result.note = `the journal line wasn't written: ${String(err.message).slice(0, 200)}`;
     }

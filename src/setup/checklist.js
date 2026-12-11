@@ -63,15 +63,15 @@ export const CHECKLIST = Object.freeze([
   {
     n: 8, title: 'mirai doctor until it\'s green',
     command: 'mirai doctor',
-    see: 'no red item, and every yellow one is either fixed, one MIRAI expects until a later unit (today: Merge gate, local-only until unit 54), or advisory (a session server behind that still starts; no baseline yet at the head with one at an earlier commit; an old reading of your usage, which the next run refreshes); a yellow item names its fix on the line under it',
+    see: 'no red item, and every yellow one is either fixed, one MIRAI expects until a later unit, or advisory (a merge gate not set up or advisory: mirai review-mr is the gate; a session server behind that still starts; no baseline yet at the head with one at an earlier commit; an old reading of your usage, which the next run refreshes); a yellow item names its fix on the line under it',
     default: 'no choice to make',
     doctor: ['*'],
   },
 ]);
 
 // Doctor's items still to act on: every red and every yellow, except a yellow doctor marks as
-// expected until a named later unit (`expected_until`; P1's F4: the Merge gate is local-only until
-// unit 54, so "doctor green" could never be reached). The last line and P1's probe use it.
+// expected until a named later unit (`expected_until`; P1's F4: the Merge gate was local-only until
+// unit 54, so "doctor green" could never be reached; since 54 a merge gate without CI is advisory). The last line and P1's probe use it.
 // Advisory yellows (F8, F10: `advisory: true`, a note doctor gives with its hint, not a fault) don't
 // count either; they're listed apart.
 const isExpected = (i) => i.state === 'yellow' && typeof i.expected_until === 'string' && i.expected_until;
