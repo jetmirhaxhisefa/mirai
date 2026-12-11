@@ -443,6 +443,9 @@ test('54-21/54-26 GitLab: gateFacts reads settings, variables (names and protect
     };
   });
   const g = f.host.gateFacts({ integration: 'main' });
+  // R5: the CI files are read on the integration branch (an MR pipeline runs its source branch's config).
+  f.glab.write((s) => { s.api['repository/files/.gitlab-ci.yml/raw?ref=mirai%2Fpilot'] = 'include:\n  - local: .mirai/ci/gitlab-verify.yml\n'; s.api['repository/files/.gitlab-ci.yml/raw?ref=main'] = 'stages: [build]\n'; });
+  assert.match(f.host.gateFacts({ integration: 'mirai/pilot' }).ciFile, /gitlab-verify\.yml/);
   assert.deepEqual(g.variables, [{ key: 'DEPLOY_TOKEN', protected: false }, { key: 'X', protected: true }]);
   assert.ok(!JSON.stringify(g).includes('hunter2'), 'never a value');
   assert.deepEqual([g.settings.only_allow_merge_if_pipeline_succeeds, g.settings.ci_config_path, g.jobTokenPush, g.defaultBranch], [true, null, true, 'main']);

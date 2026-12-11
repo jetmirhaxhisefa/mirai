@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ciSetup, withCiTable } from '../../src/ci/setup.js';
+import { ciSetup, pushRefusedHint, withCiTable } from '../../src/ci/setup.js';
 import { parseLock, renderedHash } from '../../src/install/lock.js';
 import { ciRepo } from '../helpers/ci.js';
 
@@ -124,4 +124,10 @@ test('54-19: mirai init --refresh renders the CI files again: the lock keeps lis
   const bytes = readFileSync(join(s.f.root, '.github/workflows/mirai-verify.yml'));
   assert.equal(lock.files.get('.github/workflows/mirai-verify.yml').sha256, renderedHash(bytes));
   assert.match(bytes.toString('utf8'), /^name: mirai-verify$/m);
+});
+
+test('F141 (rehearsal R1): a push GitHub refuses for gh\'s missing `workflow` scope names `gh auth refresh -s workflow`; another refusal keeps the plain hint', () => {
+  assert.match(pushRefusedHint('github', '[remote rejected] (refusing to allow an OAuth App to create or update workflow `.github/workflows/mirai-verify.yml` without `workflow` scope)'), /gh auth refresh -h github\.com -s workflow/);
+  assert.equal(pushRefusedHint('github', '[rejected] (fetch first)'), 'look at the branch on the host, then run it again');
+  assert.equal(pushRefusedHint('gitlab', 'without workflow scope'), 'look at the branch on the host, then run it again');
 });

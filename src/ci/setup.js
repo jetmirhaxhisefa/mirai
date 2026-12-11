@@ -123,6 +123,13 @@ export function setupPlan({ root, env, base, trusted, host, tests }) {
   return { files, owned, lockTextNew: lock, digest: sha256(Buffer.from(lock)), notes, removed, integration, tests: wantTests };
 }
 
+// GitHub refuses a push that adds a workflow file unless gh's login has the `workflow` scope (unit 54
+// rehearsal, F141): the hint names the one command that adds it.
+export function pushRefusedHint(hostName, why) {
+  if (hostName !== 'gitlab' && /workflow.{0,4}scope/i.test(String(why))) return 'your gh login can\'t push workflow files: run `gh auth refresh -h github.com -s workflow` in your terminal (it opens the browser), then run mirai ci setup again';
+  return 'look at the branch on the host, then run it again';
+}
+
 export async function ciSetup({ cwd, env, tests = false, signer, say = () => {}, hostOf = hostFor, now = () => new Date() }) {
   const store = openStore({ cwd, env });
   const root = store.checkout;
@@ -160,7 +167,9 @@ export async function ciSetup({ cwd, env, tests = false, signer, say = () => {},
   if (commit.same) return { outcome: 'same', lines: ['nothing to change: the CI files are already MIRAI\'s'] };
   const branch = `mirai/ci-setup-${plan.digest.slice(0, 12)}`;
   const p = pushBranch(root, host.pushUrl, branch, commit.sha, genv, { helper: host.helper, ca: host.ca ?? null });
-  if (!p.ok) throw fail(`the push of ${branch} was refused: ${p.why}`, 'push-refused', 'look at the branch on the host, then run it again');
+  if (!p.ok) {
+    throw Object.assign(fail(`the push of ${branch} was refused: ${p.why}`, 'push-refused', pushRefusedHint(host.name, p.why)), { branch, sha: commit.sha });
+  }
   const existing = host.findMr(branch);
   const mr = existing && existing.state === 'open' ? existing : host.openMr({ base: integration, head: branch, title: 'MIRAI CI check (mirai ci setup)', body: `MIRAI's CI check, set up by \`mirai ci setup\`: ${plan.owned.map((f) => `\`${f.path}\``).join(', ')}, its lock entries and your signed CI record (\`${recPath}\`).\n\nReview and merge it with \`mirai review-mr --ci ${'<number>'}\` (it checks the record and the files).\n` });
   const lines = [`pushed ${branch} and opened ${mr.url ?? `MR ${mr.number}`} into ${integration}`, `merge it with: mirai review-mr --ci ${mr.number}`];

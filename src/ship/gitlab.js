@@ -317,9 +317,13 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
       }
       let jobTokenPush = null;
       if (typeof pr.ci_push_repository_for_job_token_allowed === 'boolean') jobTokenPush = pr.ci_push_repository_for_job_token_allowed;
+      // The CI files on the integration branch (unit 54 rehearsal R5): a GitLab MR pipeline runs its
+      // source branch's .gitlab-ci.yml, and MIRAI's branches start from the integration branch, so
+      // the job there is the job that runs (the default branch's copy doesn't matter).
+      const ref = integration ?? pr.default_branch;
       const fileAt = (path) => {
-        if (!pr.default_branch) return null;
-        const r = glab(['api', '--hostname', host, '--method', 'GET', `${project}/repository/files/${encodeURIComponent(path)}/raw?ref=${encodeURIComponent(pr.default_branch)}`]);
+        if (!ref) return null;
+        const r = glab(['api', '--hostname', host, '--method', 'GET', `${project}/repository/files/${encodeURIComponent(path)}/raw?ref=${encodeURIComponent(ref)}`]);
         return r.ok ? r.out.slice(0, 256 * 1024) : null;
       };
       return { host: 'gitlab', integration, visibility: pr.visibility ?? null, defaultBranch: pr.default_branch ?? null, settings, variables, jobTokenPush, ciFile: fileAt('.gitlab-ci.yml'), verifyFile: fileAt('.mirai/ci/gitlab-verify.yml') };

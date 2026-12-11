@@ -130,7 +130,7 @@ function gitlabGate({ integration, facts, local, setUpHere }) {
     else if (w.duplicates && inRepo) notes.push('branch and merge request pipelines both run for a push to an MR branch (workflow: rules would keep one)');
   }
   if (!external && !inRepo && !local.gitlabJob && !setUpHere) return { ...item('not set up', 'yellow', 'no mirai-verify job in the project\'s pipeline', 'mirai ci setup, in your terminal', { advisory: true }), notes };
-  if (!external && !inRepo) return { ...item('not set up', 'yellow', `the job is on ${integration}, not in ${facts.defaultBranch ?? 'the default branch'}'s .gitlab-ci.yml yet`, 'merge mirai ci setup\'s merge request', { advisory: true }), notes };
+  if (!external && !inRepo) return { ...item('not set up', 'yellow', `the job isn't in the host's ${integration} .gitlab-ci.yml yet`, 'merge mirai ci setup\'s merge request', { advisory: true }), notes };
   if (external) {
     if (!s.only_allow_merge_if_pipeline_succeeds) return { ...item('advisory', 'ok', 'the pipeline lives in another project, but a failed pipeline doesn\'t block the merge', 'Settings → Merge requests → "Pipelines must succeed": on'), notes };
     if (s.allow_merge_on_skipped_pipeline) return { ...item('advisory', 'ok', 'a skipped pipeline counts as passed', 'Settings → Merge requests → "Skipped pipelines are considered successful": off'), notes };
