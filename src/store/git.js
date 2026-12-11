@@ -551,6 +551,22 @@ export function setRef(root, ref, sha, env, { create = false } = {}) {
   if (!r.ok) throw new StoreError(`git couldn't set ${ref}`, { code: 'git-failed' });
 }
 
+// Unit 53: refs/heads/<branch> set to `sha`, only if it is still at `expect` (null: only if it
+// doesn't exist yet). Never the checked-out branch: the caller switches away first, or resets it.
+export function moveBranchRef(root, branch, sha, expect, env) {
+  if (!BRANCH_NAME.test(branch)) throw new StoreError(`${JSON.stringify(String(branch).slice(0, 60))} isn't a branch name MIRAI uses`, { code: 'bad-branch' });
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) || (expect !== null && !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(expect))) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  const r = git(root, ['update-ref', `refs/heads/${branch}`, sha, expect ?? '0'.repeat(sha.length)], env);
+  if (!r.ok) throw new StoreError(`git couldn't move ${branch} (it moved, or it exists already)`, { code: 'ref-moved' });
+}
+
+// Unit 53: a branch deleted locally, only if it is still at `expect` (never the checked-out one).
+export function deleteBranchRef(root, branch, expect, env) {
+  if (!BRANCH_NAME.test(branch) || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(expect)) throw new StoreError('a branch and its commit', { code: 'bad-ref' });
+  const r = git(root, ['update-ref', '-d', `refs/heads/${branch}`, expect], env);
+  if (!r.ok) throw new StoreError(`git couldn't delete ${branch}`, { code: 'git-failed' });
+}
+
 // Puts the checkout back at commit `sha` (unit 22's discard): tracked files reset, and new files
 // git sees removed. Ignored files are never touched.
 export function resetTo(root, sha, env) {

@@ -774,3 +774,102 @@ launchTest('52-8: a build whose unit level ends stack-down: the run waits, reche
   const trust = snapshot(g.io);
   assert.equal(nextStep({ store: gs, ticket: 'PMT-31', trust, config: trustedConfig(trust), keys: branchKeys(gs.checkout, gs.branch, gs.gitEnv) }).step, 'recheck', 'a later resume rechecks');
 });
+
+// Unit 53 (F82): MIRAI brings the integration branch up to date and switches to it itself.
+import { execFileSync } from 'node:child_process';
+import { prepareCheckout } from '../../src/run/checkout.js';
+import { tempDir } from '../tests/run-fixture.js';
+
+// A host whose git is a bare repo, `main` pushed; `ahead` commits only the host has. `calls` counts
+// the host lookups (a fetch needs one).
+function bareHost(f, { ahead = 0 } = {}) {
+  const bare = join(tempDir('host53'), 'app.git');
+  execFileSync('/usr/bin/git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  f.git('push', '-q', bare, 'main');
+  if (ahead) {
+    const tmp = join(tempDir('clone53'), 'c');
+    execFileSync('/usr/bin/git', ['clone', '-q', bare, tmp]);
+    for (let i = 0; i < ahead; i++) {
+      writeFileSync(join(tmp, `host-${i}.txt`), `${i}\n`);
+      execFileSync('/usr/bin/git', ['-C', tmp, 'add', '-A']);
+      execFileSync('/usr/bin/git', ['-C', tmp, '-c', 'user.email=h@example.com', '-c', 'user.name=h', 'commit', '-qm', `host ${i}`]);
+    }
+    execFileSync('/usr/bin/git', ['-C', tmp, 'push', '-q', 'origin', 'main']);
+  }
+  const calls = { n: 0 };
+  const hostOf = () => {
+    calls.n++;
+    return { pushUrl: bare, helper: null, ca: null };
+  };
+  const tip = () => execFileSync('/usr/bin/git', ['--git-dir', bare, 'rev-parse', 'main']).toString().trim();
+  return { bare, hostOf, calls, tip };
+}
+const refsOf = (f) => f.git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads');
+
+test('53-1: on another branch with a clean tree and the host one commit ahead: switched, fast-forwarded, one note; the run goes on to the plan', async () => {
+  const f = await approvedTicket();
+  const h = bareHost(f, { ahead: 1 });
+  f.git('checkout', '-qb', 'feature-x');
+  const r = await drive(f, { steps: steps({ runPlan: async () => ({ outcome: 'waiting' }) }), launchOptions: { hostOf: h.hostOf } });
+  assert.ok(r.notes.includes('switched from feature-x to main and brought it up to date (1 new commit)'), r.notes.join('\n'));
+  assert.equal(r.stop.kind, 'gate-plan', 'the run reached the plan gate');
+  const store = openStore(f.io);
+  assert.equal(symbolicBranch(store.checkout, 'HEAD', store.gitEnv), 'main');
+  assert.equal(commitOf(store.checkout, 'refs/heads/main', store.gitEnv), h.tip());
+});
+
+test('53-1: a ticket in flight goes to its own branch, with no fetch; with the host out of reach the local refs are used with a note', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  // In flight: on its registered branch.
+  const h = bareHost(f);
+  f.git('checkout', '-qb', 'feature/PMT-31-x');
+  f.git('commit', '-q', '--allow-empty', '-m', 'x');
+  const { registerBranch } = await import('../../src/store/branches.js');
+  registerBranch(store, { branch: 'feature/PMT-31-x', creation_sha: f.git('rev-parse', 'HEAD'), ticket: 'PMT-31', base_sha: f.git('rev-parse', 'main') });
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: readTicketStatus(store, 'PMT-31').status.seq });
+  f.git('checkout', '-q', 'main');
+  const own = prepareCheckout({ store, cwd: f.root, env: f.env, ticket: 'PMT-31', hostOf: h.hostOf });
+  assert.equal(symbolicBranch(store.checkout, 'HEAD', store.gitEnv), 'feature/PMT-31-x');
+  assert.equal(h.calls.n, 0, 'no fetch for a ticket in flight');
+  assert.match(own.notes[0], /switched from main to feature\/PMT-31-x/);
+  // Out of reach: a ready ticket on main, the host refuses.
+  const g = await approvedTicket();
+  const gs = openStore(g.io);
+  const off = prepareCheckout({ store: gs, cwd: g.root, env: g.env, ticket: 'PMT-31', hostOf: () => { throw new Error('no network'); } });
+  assert.deepEqual(off.notes, ['couldn\'t reach the host (no network): using the local refs']);
+  assert.equal(symbolicBranch(gs.checkout, 'HEAD', gs.gitEnv), 'main');
+});
+
+test('53-2: what\'s in the way, said exactly; nothing switched or moved', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  const h = bareHost(f, { ahead: 1 });
+  f.git('checkout', '-qb', 'feature-x');
+  writeFileSync(join(f.root, 'x.txt'), 'x\n');
+  writeFileSync(join(f.root, 'app/Team.php'), '<?php\n// changed\n');
+  const before = [refsOf(f), f.git('rev-parse', 'HEAD')];
+  assert.throws(() => prepareCheckout({ store, cwd: f.root, env: f.env, ticket: 'PMT-31', hostOf: h.hostOf }), (e) => e.code === 'dirty-tree' && e.message === '2 uncommitted changes: modified: app/Team.php, untracked: x.txt: commit or stash them, then run it again');
+  assert.deepEqual([refsOf(f), f.git('rev-parse', 'HEAD')], before);
+  assert.equal(symbolicBranch(store.checkout, 'HEAD', store.gitEnv), 'feature-x');
+  f.git('checkout', '-q', '--', 'app/Team.php');
+  rmSync(join(f.root, 'x.txt'));
+  // The local main has a commit the host's doesn't (and the host none of its own).
+  const g = await approvedTicket();
+  const gs = openStore(g.io);
+  const gh = bareHost(g);
+  g.git('commit', '-q', '--allow-empty', '-m', 'mine');
+  g.git('commit', '-q', '--allow-empty', '-m', 'mine too');
+  const gBefore = refsOf(g);
+  assert.throws(() => prepareCheckout({ store: gs, cwd: g.root, env: g.env, ticket: 'PMT-31', hostOf: gh.hostOf }), (e) => e.message === 'your main has 2 commits the host\'s doesn\'t: push them: git push origin main');
+  assert.equal(refsOf(g), gBefore);
+  // Both moved: the counts.
+  const b = await approvedTicket();
+  const bs = openStore(b.io);
+  const bh = bareHost(b, { ahead: 1 });
+  b.git('commit', '-q', '--allow-empty', '-m', 'mine');
+  assert.throws(() => prepareCheckout({ store: bs, cwd: b.root, env: b.env, ticket: 'PMT-31', hostOf: bh.hostOf }), (e) => /^your main \(1 commit the host's doesn't have\) and the host's \(1 you don't have\) have both moved on: bring them together first$/.test(e.message));
+  // checkStart no longer prints git switch … && git pull.
+  const src = readFileSync(join(fileURLToPath(new URL('../../src/run/drive.js', import.meta.url))), 'utf8');
+  assert.doesNotMatch(src, /git pull --ff-only/);
+});

@@ -1,9 +1,10 @@
 ---
 id: PMT-10
 type: epic
-template: epic@v3
+template: epic@v4
 track: standard
 release: per-ticket
+branches: epic
 owner: mirai-ticket-planner
 created: "2026-01-01"
 upstream: [initiative-prd]
@@ -39,6 +40,10 @@ any line or the id left word for word from this template.
 - A new critical journey: write it under "New critical journeys" in journeys.md's own form and
   list it under "Decisions for you" with its ticket key; approving the set adds it to
   journeys.md. With none, that section keeps one line: Not applicable — <why>.
+- Branches (unit 53): `branches: epic` (the default) gives the epic its own branch; MIRAI lands each
+  proven ticket into it, and the approver merges the epic's one MR into the integration branch.
+  `branches: direct` sends each ticket's MR to the integration branch instead: only on request,
+  with an item under "Decisions for you" saying why, and never with `release: together`.
 - Plain sentences of 25 words or fewer.
 -->
 # The outcome this ticket set delivers, in a few words
@@ -66,7 +71,7 @@ What the tickets build together, and why they come in this order.
 
 ### Decisions for you
 
-<!-- done when: one item per ticket that needs the approver's call, each by ticket key with a one-line reason: every risk: high ticket, every e2e: true ticket, every tdd or tests override, and the release mode when it is together, cited by the epic's own key; or one line: None — <why nothing needs your call> -->
+<!-- done when: one item per ticket that needs the approver's call, each by ticket key with a one-line reason: every risk: high ticket, every e2e: true ticket, every tdd or tests override, the release mode when it is together, and branches: direct with its reason, cited by the epic's own key; or one line: None — <why nothing needs your call> -->
 1. A ticket that needs your call (PMT-12): what it is, and why it needs you.
 2. A new critical journey, J-9 (PMT-12): approving the set adds it to journeys.md.
 

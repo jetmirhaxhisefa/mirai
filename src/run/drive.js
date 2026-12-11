@@ -44,6 +44,7 @@ import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { defaultSleep, nextClock, waitForReset } from './pause.js';
 import { fullName } from '../agent/names.js';
 import { preflight as doctorPreflight } from '../doctor/preflight.js';
+import { prepareCheckout } from './checkout.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
 const shellQuote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
@@ -234,8 +235,17 @@ export function checkStart(store, ticket, trust) {
   }
   const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
   if (here === trust.branch || own.has(here)) return;
-  throw fail(`the checkout is on ${here ?? 'no branch'}; a run starts on ${trust.branch} or on ${ticket}'s own branch`, 'wrong-branch', own.size ? `git switch ${[...own].at(-1)}` : `git switch ${trust.branch} && git pull --ff-only (merged documents are on the host's ${trust.branch} first)`);
+  // Unit 53 (F82): MIRAI switches and brings the branch up to date itself (prepareCheckout); this
+  // is said only when that couldn't happen.
+  throw fail(`the checkout is on ${here ?? 'no branch'}; a run starts on ${trust.branch} or on ${ticket}'s own branch`, 'wrong-branch', `run it again: mirai run ${ticket} switches there itself when the work tree is clean`);
 }
+
+// Unit 53: the epic branch a ticket's start fetches beside the integration branch (none for a
+// direct ticket). Replaced once the epic flow is known (src/epic/flow.js).
+export let epicFetch = () => [];
+export const setEpicFetch = (fn) => {
+  epicFetch = fn;
+};
 
 // A stopped run of another ticket is open until it's resumed or given up (decision 6).
 export function openStoppedRun(store) {
@@ -335,6 +345,11 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   // Another ticket's stopped run is resumed or given up first.
   const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env, notes });
   if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);
+  // Unit 53 (F82): the checkout where the ticket starts, fetched and fast-forwarded by MIRAI.
+  for (const n of prepareCheckout({ store, cwd, env, ticket, extra: epicFetch(store, ticket), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes) {
+    notes.push(n);
+    say({ type: 'paused', line: `note: ${n}` });
+  }
   // Unit 47 (Scope 4): the night checks first, before the run lock: a red stops the run with
   // doctor's fix line, instead of at its first launch.
   if (preflight) await preflight({ cwd, env, what: `${resume ? 'mirai resume' : 'mirai run'} ${ticket}`, launchOptions });
