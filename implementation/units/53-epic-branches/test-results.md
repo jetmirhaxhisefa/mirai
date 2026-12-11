@@ -39,6 +39,8 @@ and the whole `run.test.js` (26 tests) then pass. Earlier runs at 222593a found 
 (`epic_checked`, `restart`), the host's word in the epic texts, and the rebase of a base that
 moved only in `.mirai/` (all fixed, listed under bugs).
 
+**Final run at 38065e6: 1418 tests, 1418 pass, 0 fail** (`caffeinate -i npm test`, macOS).
+
 CI on the PR: ubuntu node 22 and 24 pass (macOS is skipped on PRs).
 
 ## Rehearsal on the sample app
