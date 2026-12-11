@@ -296,3 +296,29 @@ test('54-10 (C5) guard: nothing in src/ci/ verifies with a machine key as a deci
     assert.doesNotMatch(s, /allowMachine|machine.*decision:\s*true|approved\s*:|approval\s*:/i, n);
   }
 });
+
+test('54-9: a handed-over ticket → green handed-over, "MIRAI review covers up to <at_sha>", your commit after it scanned only; the record moved to another commit → red bad-record', async () => {
+  const { signHandover, handoverPath } = await import('../../src/store/handover-record.js');
+  const f = ciRepo();
+  const t = f.ticket('BKT-9', { proofs: false });
+  f.git('checkout', '-q', t.branch);
+  const at = f.sha('HEAD');
+  const rec = signHandover({ ticket: 'BKT-9', branch: t.branch, atSha: at, signer: f.you(), repoId: f.store.repoId });
+  f.commit('BKT-9: handed over to you\n\nMirai-Ticket: BKT-9', { [handoverPath('BKT-9')]: recordText(rec) });
+  const head = f.commit('my own change', { 'mine.txt': 'mine\n' });
+  f.git('checkout', '-q', 'main');
+  const r = f.verify({ head, headBranch: t.branch });
+  assert.equal(r.ok, true, JSON.stringify(r.findings));
+  assert.equal(r.kind, 'handed-over');
+  assert.match(r.notes.join(' '), new RegExp(`MIRAI review covers up to ${at}`));
+  // The same record, signed for another commit (it says at_sha = the head before the code).
+  const t2 = f.ticket('BKT-10', { proofs: false });
+  f.git('checkout', '-q', t2.branch);
+  const moved = signHandover({ ticket: 'BKT-10', branch: t2.branch, atSha: f.sha('HEAD~1'), signer: f.you(), repoId: f.store.repoId });
+  f.commit('BKT-10: handed over to you\n\nMirai-Ticket: BKT-10', { [handoverPath('BKT-10')]: recordText(moved) });
+  const head2 = f.commit('my own change', { 'mine2.txt': 'mine\n' });
+  f.git('checkout', '-q', 'main');
+  const b = f.verify({ head: head2, headBranch: t2.branch });
+  assert.equal(b.ok, false);
+  assert.equal(b.findings[0].rule, 'bad-record');
+});
