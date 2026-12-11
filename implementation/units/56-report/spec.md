@@ -75,6 +75,12 @@ below.
 | C16 | **Unit A** (setup and detect; F91's closing rehearsal from the findings) | No overlap in code. A's closing rehearsal can read 56's report as evidence. F55's template change (56-39) is in the document templates, not in setup. | No |
 | C17 | **Two answers of Jet's that meet:** Q-3 B "the report leads with the week's numbers" and Q-2 C "needs-you first". | The week's numbers are a **header of at most three lines**; the first section is Needs you (mine; Pick 85). | No |
 
+**Applied to 55's spec (2026-12-12, this PR; each marked "(56 clash Cn, 2026-12-12)"):** C1 in
+55-22 (`notify({ title, body, open })`, terminal-notifier per Q-1 A) and its test; C2 in 55-24; C4 in
+55-42 (rewritten), C17's row 56, "Moved out" and "What's logged"'s "For 56" line; C15 (Q-2 A) in
+Done when 2 and 6 and Thudos impact (the update's heading, step 3, the red team's cost). 54's C8 is
+taken by 54's builder.
+
 **Changes other specs must take:** 55: four text edits (C1, C2, C4; C15 only if Q-2 = A). 54: one
 sentence (C8). 58: one line when its spec is written (C10). 53: nothing in its spec; 56 adds the
 review clock to two of 53's code paths (C5).

@@ -67,7 +67,7 @@ cited below.
 | C14 | **18a / row 55: "park cleanly when the red-team result goes stale mid-night".** 52 ends the run on a stale red team at the next ticket's preflight (a refusal), and 51n launches the newest green Claude Code version. | A stale red team is a machine fact, not the ticket's fault: the ticket stops at the step boundary as a **resumable** stop (not a ticket park, which would need `unpark`), the run ends with reason `redteam-stale`, and the notification says the one command (55-9). | No |
 | C15 | **F95: "the same block for every gate (ticket, plan, QA, merge)"**; 51i built the plan and QA blocks (`src/run/gate-block.js`). | 55 adds the ticket-approval and merge blocks with the same parts (55-27, 55-28), and the plan block says why a plan waits under the autonomous preset. | No |
 | C16 | **Row 55's exit: "an unattended run of 3 small pilot tickets ends in MRs".** With 53 the tickets land and end in one epic MR. | The exit becomes: "ends in landed tickets and a ready epic MR" (on the sample app first, then on Thudos). The build PR updates row 55 and Milestone C's row. | No |
-| C17 | **Row 56** (morning report) reads the run's lines; **row 57** writes measured budgets and tiers "into the presets"; **row 58** escalates tiers. | 56 gets every run-level line it needs from 55 (55's "What's logged": stop reason, automatic approvals, waits, notifications). 57: presets now carry only the gates (autonomy is personal), so 57's measured defaults go into the framework defaults, the same for both presets; row 57's text is updated in the build PR. 58: no clash. | No |
+| C17 | **Row 56** (end-of-run report; 56 clash C4, 2026-12-12) reads the run's lines; **row 57** writes measured budgets and tiers "into the presets"; **row 58** escalates tiers. | 56 gets every run-level line it needs from 55 (55's "What's logged": stop reason, automatic approvals, waits, notifications). 57: presets now carry only the gates (autonomy is personal), so 57's measured defaults go into the framework defaults, the same for both presets; row 57's text is updated in the build PR. 58: no clash. | No |
 
 **Changes 53 and 54 must take:** 54 two sentences (C1, C5), text only, in PR #229 or 54's
 build. 53's spec nothing; three small code changes to 53's queue, pick and start are made in 55
@@ -156,9 +156,9 @@ marked "Jet".
 
 | # | Requirement | Done when |
 |---|---|---|
-| 55-22 | **Desktop**, in `src/os` (`notify({ title, body }, platform)`), sent by the orchestrator only, never from a launch. macOS: `osascript -e 'display notification (system attribute "MIRAI_NOTIFY_BODY") with title (system attribute "MIRAI_NOTIFY_TITLE")'` with the text in those two environment variables (bmad-loop's rule: no text inside the script). Ubuntu: `notify-send -- <title> <body>` as argv. Windows through WSL: `powershell.exe -NoProfile -NonInteractive -Command <fixed WinRT toast script>` reading the text from `$env:`, passed through `WSLENV=MIRAI_NOTIFY_TITLE/u:MIRAI_NOTIFY_BODY/u`, with PowerShell's registered AppUserModelID. macOS runs live; Ubuntu and WSL are built and unit-tested here, run live in post-MVP 0b (PM-40 keeps the MVP macOS-only). A notifier that is missing or fails is logged and never stops a run. `[notify] desktop = true` by default (personal config) | `test/os/notify.test.js`: per platform the exact argv and env, a title with quotes, `$(…)`, a newline and AppleScript/PowerShell syntax stays data (it is in the env, not the command); a failing notifier → `notify_failed` line, the run goes on; live on Jet's Mac in R1 |
+| 55-22 | **Desktop**, in `src/os` (`notify({ title, body, open }, platform)`; `open` is an optional `file://` link to 56's report page, never part of the shown text. A click opens it through `terminal-notifier -open <link>` (title and body as argv, no shell) when `terminal-notifier` is on PATH; MIRAI never installs it, and `mirai doctor` names it as optional. Without it the click does nothing and the body ends "mirai report --open" (56 clash C1, 2026-12-12)), sent by the orchestrator only, never from a launch. macOS: `osascript -e 'display notification (system attribute "MIRAI_NOTIFY_BODY") with title (system attribute "MIRAI_NOTIFY_TITLE")'` with the text in those two environment variables (bmad-loop's rule: no text inside the script). Ubuntu: `notify-send -- <title> <body>` as argv. Windows through WSL: `powershell.exe -NoProfile -NonInteractive -Command <fixed WinRT toast script>` reading the text from `$env:`, passed through `WSLENV=MIRAI_NOTIFY_TITLE/u:MIRAI_NOTIFY_BODY/u`, with PowerShell's registered AppUserModelID. macOS runs live; Ubuntu and WSL are built and unit-tested here, run live in post-MVP 0b (PM-40 keeps the MVP macOS-only). A notifier that is missing or fails is logged and never stops a run. `[notify] desktop = true` by default (personal config) | `test/os/notify.test.js`: per platform the exact argv and env (with `terminal-notifier` on PATH: its argv with `-open`, the link never in the text; 56 clash C1), a title with quotes, `$(…)`, a newline and AppleScript/PowerShell syntax stays data (it is in the env, not the command); a failing notifier → `notify_failed` line, the run goes on; live on Jet's Mac in R1 |
 | 55-23 | **Phone push**, optional, **off by default**: `[notify] phone = "https://ntfy.sh/<topic>"` (any `https` URL that takes a plain-text POST, ntfy's form) in the personal config only (refused in project files: the topic name is its password). Sent by Node's `https` from the orchestrator with a 10 s timeout, the same one line as the desktop's body, nothing else (no headers carrying data, no attachments). `mirai notify test` sends one "MIRAI: test" to each channel | `test/os/notify.test.js` (stand-in server): one POST, the body exactly the line; `http://` refused at config load; a project file with `[notify]` → config error; `test/cli/notify.test.js` |
-| 55-24 | **When and what** (Jet): one notification when the run ends (any reason) and one when a ticket waits for a person (`gate-plan`, `gate-qa`, `needs-you`, a park; not a skip, which isn't the person's to act on). The text is built from a fixed template with **ticket and epic keys (checked against the key pattern), counts and stop-reason words only**; never code, file paths, branch names, MR titles, agent output or secrets. Examples: "MIRAI: run ended: nothing ready. 3 landed, SAMPLE-94 waits for your plan approval"; "MIRAI: SAMPLE-94 waits for your plan approval (high risk)"; "MIRAI: run stopped: red team stale. mirai redteam run --kept, then mirai resume" | `test/run/notify-text.test.js`: each event's line; a ticket title, a path and an agent message seeded into the inputs → absent from the line; a key that fails the pattern → "a ticket" |
+| 55-24 | **When and what** (Jet): one notification when the run ends (any reason; sent after 56's report is saved, and a report failure never holds it back (56 clash C2, 2026-12-12)) and one when a ticket waits for a person (`gate-plan`, `gate-qa`, `needs-you`, a park; not a skip, which isn't the person's to act on). The text is built from a fixed template with **ticket and epic keys (checked against the key pattern), counts and stop-reason words only**; never code, file paths, branch names, MR titles, agent output or secrets. Examples: "MIRAI: run ended: nothing ready. 3 landed, SAMPLE-94 waits for your plan approval"; "MIRAI: SAMPLE-94 waits for your plan approval (high risk)"; "MIRAI: run stopped: red team stale. mirai redteam run --kept, then mirai resume" | `test/run/notify-text.test.js`: each event's line; a ticket title, a path and an agent message seeded into the inputs → absent from the line; a key that fails the pattern → "a ticket" |
 
 ### 6. The gate blocks that were left (F95's rest; Jet)
 
@@ -201,12 +201,12 @@ marked "Jet".
 | # | Requirement | Done when |
 |---|---|---|
 | 55-41 | **`/mirai run`** takes the same forms (names, `--all`, `--plan`) through the detached worker (21f); `/mirai run --plan` is quick (read-only); `/mirai autonomous` per 55-12; `/mirai notify test`. A queue started from the session signs records with the machine key and lands (C11); `commands.js`'s note corrected | `test/mcp/commands.test.js`: the argv for each form; `test/run/session-queue.test.js` (stand-ins): a session-started queue reaches a land |
-| 55-42 | **End words** of a queue run: one line per ticket (landed, MR open, waits for you + why, parked + reason, skipped + why, not started), the stop reason, the effective preset, and each waiting item's block (55-25). The full morning report is 56's | `test/run/end-words.test.js` |
+| 55-42 | **End words** of a queue run are 56's text view of the run's report (needs you, ready to merge, the rest, one `Next:` line), carrying this run's facts: each ticket's outcome (landed, MR open, waits for you + why, parked + reason, skipped + why, not started), the stop reason and the effective preset. A waiting item shows one line and its command; the command prints its block (55-25) (56 clash C4, 2026-12-12) | `test/run/end-words.test.js` |
 | 55-43 | **docs**: `docs/run.md` (queue, `--plan`, stops, `max_hours`, two laptops), `docs/autonomous.md` (new: the three conditions, the always-wait list, how to read an automatic approval, how to turn it off), `docs/notify.md` (new), `docs/config.md` (`autonomous_allowed`, `[autonomy]`, `[notify]`, `run.max_hours`), `docs/review-mr.md` (unread files, automatic approvals), `docs/doctor.md` (`--unattended`); design/01 §6 and §8, design/02 "Gates by track" (C7), D-34's note; roadmap rows 55, 57 and Milestone C (C16, C17) | The docs test that every command has its reference (77) passes with `autonomous` and `notify` |
 
 ### Moved out and not done
 
-- **Morning report and metrics** (56), **auto-merge into the integration branch** (P47),
+- **End-of-run report and metrics** (56; 56 clash C4, 2026-12-12), **auto-merge into the integration branch** (P47),
   **lone-ticket stacking** (P48), **Slack** (P17), **live Ubuntu and Windows notifications**
   (0b) (Jet).
 - **Parallel tickets on one laptop**: one checkout runs one ticket at a time (D2), as 53 says.
@@ -250,7 +250,7 @@ gains no reason; `ticket decisions`, `decision questions` and `store kind` are u
   `breaker`, `max-hours`, `redteam-stale`, `interrupted`, `limit`, `refused`) and the counts
   `auto_approved`, `waits`, `skipped`.
 - **Review record:** `changed_given`, `not_given`, `related_tests` (path, why), `unread`.
-- **For 56's morning report:** landed, waiting with reasons, parked, skipped, the stop reason,
+- **For 56's end-of-run report** (56 clash C4, 2026-12-12)**:** landed, waiting with reasons, parked, skipped, the stop reason,
   automatic approvals per developer and the notifications sent all come from these lines.
 
 ## Tests
@@ -273,7 +273,7 @@ system.
 1. The touched tests pass locally, CI is green, and the full suite passes under `caffeinate -i` on
    Jet's Mac three times in a row.
 2. **A full probe red team is GREEN** if the cage hash changes (likely: `src/agent/review.js`'s
-   inputs and the journal's new lines). It rides in the one full run the 52–55 update needs
+   inputs and the journal's new lines). It rides in the one full run the 52–56 update needs (56 clash C15, 2026-12-12)
    anyway (Thudos impact).
 3. **Rehearsals on the sample app, before any Thudos step** (Jet, 2026-12-08). Scripts in
    `test/probes/rehearsal55/`, from `test/probes/rehearsal53/` (`prep.mjs`, `seed.mjs`, `run.py`
@@ -333,7 +333,7 @@ system.
      Results go in `implementation/units/55-unattended/test-results.md`.
 4. Findings updated: F14, F95, F96, F102, F104 → "fixed in 55"; R7's findings logged.
 5. docs: 55-43.
-6. Jet reviews. The release that carries 52–55 ships after 55 (Jet, 2026-12-10: no release per
+6. Jet reviews. The release that carries 52–56 ships after 56 (56 clash C15, 2026-12-12; Jet, 2026-12-10: no release per
    unit).
 
 ## Thudos impact
@@ -342,10 +342,10 @@ Thudos is paused until 55 (Jet, 2026-12-10); 55 is where it resumes. Thudos's pi
 epic BKT-50 on the integration branch `mirai/pilot`. Read-only facts checked today: the org is on
 GitHub Free (54 C14); `mirai/pilot` has no `.github/` folder (54).
 
-**The update (52–55 in one release), in this order, after R7 passed:**
+**The update (52–56 in one release; 56 clash C15, 2026-12-12), in this order, after R7 and 56's rehearsals passed:**
 1. `npm install -g` the release, close and reopen the terminal, `mirai --version`.
 2. `mirai init --refresh` on `mirai/pilot` (by MR, 54-13; Jet's typed key).
-3. **One full `mirai redteam run --kept`, about 75–80 minutes**, in Jet's terminal.
+3. **One full `mirai redteam run --kept`, about 75–80 minutes**, in Jet's terminal; it covers 52–56 (56 clash C15, 2026-12-12).
 4. The machine key, if Thudos has none: `mirai key new --machine`, `mirai key publish` (54-55),
    Jet merges the key MR (53 needs it anyway).
 5. The ruleset check 53 named (`gh api repos/…/rulesets`, read-only).
@@ -356,7 +356,7 @@ GitHub Free (54 C14); `mirai/pilot` has no `.github/` folder (54).
 
 **The red team's cost: no extra run.** 55 likely changes the cage hash (Rex's inputs, the
 journal's new lines). 52 already makes the update need one full run (step 3); 53's, 54's and 55's
-changes ride in it. Only if 55 shipped alone after a 52–54 release would it cost a second full
+changes ride in it, and so do 56's (56 clash C15, 2026-12-12): the one full run covers 52–56. Only if 55 or 56 shipped alone would it cost a second full
 run of the same length; the plan is one release.
 
 **Files `mirai init --refresh` rewrites:** `.mirai/framework/**` (among them `src/run/*`,
