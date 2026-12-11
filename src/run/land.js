@@ -35,7 +35,8 @@ import { matches } from '../util/glob.js';
 // deleted on the host, and the local epic branch fast-forwarded. No clock or night window is read
 // to decide anything (53-40): `now` and `sleep` only pace the CI wait.
 
-export const OWN_FILES = Object.freeze(['.mirai/keys/**', '.mirai/framework/**', '.mirai/mirai.lock']);
+// Unit 54 (C10, 54-12): MIRAI's CI files too (the launcher, the test workflow, .mirai/ci/**).
+export const OWN_FILES = Object.freeze(['.mirai/keys/**', '.mirai/framework/**', '.mirai/mirai.lock', '.mirai/ci/**', '.github/workflows/mirai-verify.yml', '.github/workflows/mirai-tests.yml']);
 export const CI_POLL_MS = 60_000;
 export const CI_WAIT_DEFAULT = 20;
 
@@ -53,7 +54,8 @@ export function codeCommitOf(root, head, env) {
 // 53-9: the paths in the ticket's diff from its parent that MIRAI never lands.
 export function ownFilesIn(names, rules) {
   const autoRun = rules.rules.filter((r) => r.class === 'auto-run').flatMap((r) => r.paths);
-  return names.filter((n) => OWN_FILES.some((p) => matches(p, n)) || autoRun.some((p) => matches(p, n)));
+  // 54-12, 54-59 (d): any workflow file too: never part of a MIRAI ticket.
+  return names.filter((n) => OWN_FILES.some((p) => matches(p, n)) || n.startsWith('.github/workflows/') || autoRun.some((p) => matches(p, n)));
 }
 
 // The conditions at H. Returns { ok, failed: { condition, why } | null, ... } and never writes.
@@ -73,7 +75,7 @@ export function landConditions({ store, trust, config, keys, ticket, head, epicT
   if (gate.headSha !== code || gate.baseSha !== epicTip) return no('gate-head', `the gate proof ran on ${String(gate.headSha).slice(0, 7)} from ${String(gate.baseSha).slice(0, 7)}, not on ${code.slice(0, 7)} from ${epicTip.slice(0, 7)}`);
   for (const kind of ['review', 'qa']) if (!proofs.matched[kind] || proofs.matched[kind].codeHash !== gate.codeHash) return no(kind, `the ${kind} proof isn't a pass of this code`);
   const own = ownFilesIn(changedNames(root, epicTip, head, env) ?? [], rules);
-  if (own.length) return no('own-files', `${ticket} changes MIRAI's own files (${own.slice(0, 5).join(', ')}): MIRAI never lands them`);
+  if (own.length) return no('own-files', `${ticket} changes MIRAI's own files (${own.slice(0, 5).join(', ')}): MIRAI never lands them${own.some((n) => n.startsWith('.github/workflows/') && n !== '.github/workflows/mirai-verify.yml') ? '; do this as a plain PR' : ''}`);
   if (!machine) return no('machine-key', 'the machine key isn\'t set up on this Mac and on the integration branch');
   if (!mrState || mrState.state !== 'open') return no('mr-open', `it is ${mrState?.state ?? 'not found'} on the host`);
   if (mrState.head !== head) return no('mr-head', `its head on the host is ${String(mrState.head).slice(0, 7)}, not MIRAI's last push ${head.slice(0, 7)}`);

@@ -959,6 +959,38 @@ export function docsCommit(root, env, { parent, folder, files, message, author, 
   }
 }
 
+// Unit 54 (54-19, 54-54): a commit of whole files on top of `parent`, made on a private index
+// (the work tree is never read or written): `mirai ci setup`'s commit on its own branch. Each file
+// is added or replaced (mode 100644); nothing else changes. The same calls as docsCommit's.
+// Returns { sha, same }.
+export function filesCommit(root, env, { parent, files, message, author, committer }) {
+  checkGuards(root);
+  checkRepo(root, env);
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(parent)) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  const safe = (p) => typeof p === 'string' && /^[A-Za-z0-9._/@+-]{1,400}$/.test(p) && !p.split('/').some((x) => x === '' || x === '.' || x === '..' || x === '.git');
+  if (!files.length || files.some((f) => !safe(f.path))) throw new StoreError('a files commit names repo paths only', { code: 'bad-path' });
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'mirai-files-index-')));
+  const index = { GIT_INDEX_FILE: join(tmp, 'index') };
+  const run = (args, opts = {}) => {
+    const r = pinned(root, args, env, { ...opts, identity: { ...index, ...(opts.identity ?? {}) } });
+    if (!r.ok) throw new StoreError(`git ${args[0]} failed while making the commit`, { code: 'git-failed' });
+    return r.out;
+  };
+  try {
+    run(['read-tree', parent]);
+    const lines = files.map((f) => `100644 ${run(['hash-object', '-w', '--stdin'], { input: f.bytes })}\t${f.path}\n`).join('');
+    run(['update-index', '--index-info'], { input: lines });
+    const tree = run(['write-tree']);
+    if (tree === run(['rev-parse', `${parent}^{tree}`])) return { sha: parent, same: true };
+    const ident = { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
+    const sha = run(['commit-tree', tree, '-p', parent, '-F', '-'], { input: message, identity: ident });
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('the commit has no id', { code: 'git-failed' });
+    return { sha, same: false };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 // Unit 38: moves a docs branch (refs/heads/docs/<initiative>) to `sha`, only if it is still at
 // `old` (null: only if it doesn't exist yet).
 export function setDocsBranch(root, branch, sha, old, env) {
