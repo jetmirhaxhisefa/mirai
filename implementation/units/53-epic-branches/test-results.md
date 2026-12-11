@@ -84,7 +84,28 @@ hand (6b5f29f) and the bad sync on top of it (235f77b), both taken off the host 
   first `tip-unchecked` rule). 53-23's checks on the tip are now built: `review-mr <EPIC>` runs
   them once (`src/epic/tipcheck.js`), with a machine-signed `epic_checked` line.
 
+Found by the full suite:
+
+- **A main that moved only in MIRAI's own files (a key committed) rebased every in-flight
+  ticket** (and then wanted a new baseline). `baseMoved` now ignores moves in `.mirai/` and the
+  docs root only. Test: `rebase.test.js` 53-22 (the second test).
+- **New epic texts named "MR" directly** instead of the host's word (38b). They use the words
+  helper now (GitHub: pull request / PR).
+
 ## Decisions made while building
+
+- **53-24, the accept record (unit 54's clash check C4, from the coordinator 2026-12-11).**
+  `mirai epic sync <EPIC> --accept` also commits `.mirai/records/<EPIC>/accept-<n>.json` on the
+  epic branch, by itself on top of your merge, and pushes it with a lease on the merge. The
+  record is signed with your **human** key, in the context `mirai/epic-sync-accept/1:<repo id>`,
+  and verifies with `verifySigned(…, { decision: true })`: a machine-key signature is refused.
+  It names `merge_sha`, `epic_tip` (the merge's first parent), `integration_tip` (its second) and
+  `integration_branch`, so CI (unit 54) can see the acceptance from the branch alone. The
+  journal's `epic_unblocked` names the record commit too (`record_sha`, `record_path`). The epic
+  chain takes a record commit, and the merge it names, from the branch, whichever machine
+  accepted it (53-41). Tests: `sync.test.js` 53-24 (the record, its parents, its one file, its
+  fields, the decision signature, a tampered copy refused, the chain) and 53-24 (54's C4: a
+  machine-key record doesn't verify). `src/epic/accept.js`.
 
 - **A sibling parked on another laptop holds the epic there** (53-41 (2)): the other machine can't
   see its state, only its ticket branch on the host, so it waits. On the same machine a parked

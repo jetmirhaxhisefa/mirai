@@ -184,8 +184,8 @@ async function epicSyncCommand(epic, args, io) {
   const prompter = createPrompter(io);
   try {
     const signer = await decisionSigner(io, store, { prompter, ticket: epic, confirm: confirmByTyping });
-    const r = acceptSync({ store, trust, epic, branch: e.branch, host, signer });
-    io.stdout.write(`${epic} is unblocked: your merge ${r.mergeSha.slice(0, 7)} on ${e.branch} is accepted\n`);
+    const r = acceptSync({ store, env: io.env, trust, epic, branch: e.branch, host, signer });
+    io.stdout.write(`${epic} is unblocked: your merge ${r.mergeSha.slice(0, 7)} on ${e.branch} is accepted (signed record ${r.recordPath}, commit ${r.recordSha.slice(0, 7)}, pushed)\n`);
     return EXIT.OK;
   } finally {
     prompter.close?.();

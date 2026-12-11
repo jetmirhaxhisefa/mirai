@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { epicChain } from '../../src/epic/chain.js';
 import { epicFlowFn, registeredEpics } from '../../src/epic/flow.js';
 import { acceptSync, epicBlocked, syncEpic } from '../../src/epic/sync.js';
-import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { acceptContext, makeAcceptRecord, verifyAcceptRecord } from '../../src/epic/accept.js';
+import { branchKeys, createKeyPair, createMachineKey, loadMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
+import { verifySigned } from '../../src/sign/sign.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { readJournal } from '../../src/store/journal.js';
 import { runPick } from '../../src/tickets/pick.js';
@@ -73,7 +75,7 @@ test('53-24: a conflict blocks the epic: its next ticket isn\'t picked, another 
   f.git('push', '-q', f.bare, 'main');
   const trust = snapshot(f.io);
   const signer = loadSigner(f.env, f.store);
-  const accept = () => acceptSync({ store: f.store, trust, epic: 'BKT-50', branch: 'epic/BKT-50', host: f.host, signer });
+  const accept = () => acceptSync({ store: f.store, env: f.env, trust, epic: 'BKT-50', branch: 'epic/BKT-50', host: f.host, signer });
   // A plain commit on the epic tip, not a merge → refused.
   f.git('checkout', '-q', 'epic/BKT-50');
   writeFileSync(join(f.root, 'shared.txt'), 'by hand\n');
@@ -84,11 +86,27 @@ test('53-24: a conflict blocks the epic: its next ticket isn\'t picked, another 
   f.git('merge', '-q', 'main', '-m', 'merge main', '-X', 'ours');
   f.git('push', '-q', f.bare, 'epic/BKT-50');
   f.git('checkout', '-q', 'main');
+  const merge = f.hostTip('epic/BKT-50');
   const a = accept();
-  assert.equal(a.mergeSha, f.hostTip('epic/BKT-50'));
+  assert.equal(a.mergeSha, merge);
+  // 54's C4: the decision is a signed record on the epic branch too, by itself on top of your merge.
+  assert.equal(f.hostTip('epic/BKT-50'), a.recordSha, 'the record commit pushed');
+  assert.equal(f.git('rev-parse', `${a.recordSha}^`), merge);
+  assert.equal(a.recordPath, '.mirai/records/BKT-50/accept-1.json');
+  assert.deepEqual(f.git('diff-tree', '--no-commit-id', '--name-only', '-r', a.recordSha).trim().split('\n'), [a.recordPath]);
+  const rec = JSON.parse(f.git('show', `${a.recordSha}:${a.recordPath}`));
+  assert.deepEqual([rec.merge_sha, rec.epic_tip, rec.integration_tip, rec.integration_branch, rec.epic], [merge, f.git('rev-parse', `${merge}^1`).trim(), f.git('rev-parse', `${merge}^2`).trim(), 'main', 'BKT-50']);
+  const ctx = acceptContext(f.store.repoId);
+  assert.equal(verifySigned(rec, f.keys(), { context: ctx, decision: true }).ok, true, 'your key, as a decision');
+  assert.equal(verifySigned({ ...rec, integration_tip: rec.epic_tip }, f.keys(), { context: ctx, decision: true }).ok, false, 'tampered');
+  // The chain accounts for your merge and the record from the branch alone (another machine, CI).
+  const keys = branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv);
+  const chain = epicChain({ store: f.store, epic: 'BKT-50', branch: 'epic/BKT-50', keys, ref: a.recordSha, integration: snapshot(f.io).baseSha, events: [] });
+  const named = chain.foreign.map((x) => x.sha);
+  assert.ok(!named.includes(merge) && !named.includes(a.recordSha), JSON.stringify(chain.foreign));
   const events = readJournal(f.store, { keys: f.keys() }).events;
   const line = events.find((e) => e.type === 'epic_unblocked');
-  assert.deepEqual([line.by, line.merge_sha, Boolean(line.signature)], ['human', a.mergeSha, true]);
+  assert.deepEqual([line.by, line.merge_sha, line.record_sha, line.record_path, Boolean(line.signature)], ['human', a.mergeSha, a.recordSha, a.recordPath, true]);
   assert.equal(epicBlocked(events, 'BKT-50'), null);
   assert.equal(registeredEpics(f.store).get('BKT-50').flow, 'epic');
 });
@@ -124,4 +142,22 @@ test('53-23 (rehearsal R5 fix): a commit pushed by hand on the epic branch → n
   assert.equal(r.outcome, 'foreign');
   assert.equal(f.hostTip('epic/BKT-50'), before);
   assert.ok(!readJournal(f.store).events.some((e) => e.type === 'epic_synced'));
+});
+
+test('53-24 (54\'s C4): an accept record signed with the machine key is no decision: it doesn\'t verify', () => {
+  const f = epicRepo();
+  f.make();
+  if (!loadMachineKey(f.env)) {
+    const m = createMachineKey(f.env);
+    writePublicKeyFile(f.root, m.keyId, m.publicPem, { machine: true });
+    f.git('add', '-A');
+    f.git('commit', '-qm', 'machine key');
+    f.git('push', '-q', f.bare, 'main');
+  }
+  const keys = branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv);
+  const tip = f.git('rev-parse', 'epic/BKT-50').trim();
+  const rec = makeAcceptRecord({ epic: 'BKT-50', n: 1, mergeSha: tip, epicTip: tip, integrationTip: tip, integrationBranch: 'main', branch: 'epic/BKT-50', repoId: f.store.repoId, signer: { ...loadMachineKey(f.env), keys } });
+  const v = verifyAcceptRecord(Buffer.from(JSON.stringify(rec)), { epic: 'BKT-50', keys, repoId: f.store.repoId });
+  assert.equal(v.ok, false);
+  assert.match(v.reason, /machine key/);
 });

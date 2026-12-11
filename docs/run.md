@@ -133,11 +133,11 @@ git switch epic/BKT-50 && git merge mirai/pilot   # resolve, commit, push
 mirai epic sync BKT-50 --accept                   # yours: a real terminal, your typed key
 ```
 
-`--accept` checks the epic tip is a merge of the epic's last tip and an integration commit, and signs your approval of it (`epic_unblocked`). Anything else is refused.
+`--accept` checks the epic tip is a merge of the epic's last tip and an integration commit, and signs your approval of it (`epic_unblocked`). It also commits your decision on the epic branch, by itself on top of your merge, and pushes it: `.mirai/records/<EPIC>/accept-<n>.json`, signed with your key (never the machine key), naming the merge commit and the epic and integration tips it joined. CI and other laptops read the acceptance from the branch. Anything else is refused.
 
 ### The epic chain
 
-Every commit on the epic branch that the integration branch doesn't have must be one MIRAI can account for: the epic branch record, a landed ticket's commits and the host's merge commit for that land (its tree exactly git's own merge of the two), a clean sync merge, or a merge you accepted. Anything else is **foreign**: the next land refuses, and `mirai review-mr <EPIC>` can't merge, naming the commit. Take it out (revert it) on the epic branch, or accept a sync you made. A land is checked from the repo alone (its signed proofs, starting exactly at the tip it merged onto), so a land made on another laptop verifies here too.
+Every commit on the epic branch that the integration branch doesn't have must be one MIRAI can account for: the epic branch record, a landed ticket's commits and the host's merge commit for that land (its tree exactly git's own merge of the two), a clean sync merge, or a merge you accepted (with its accept record). Anything else is **foreign**: the next land refuses, and `mirai review-mr <EPIC>` can't merge, naming the commit. Take it out (revert it) on the epic branch, or accept a sync you made. A land is checked from the repo alone (its signed proofs, starting exactly at the tip it merged onto), so a land made on another laptop verifies here too.
 
 ### Two laptops on one epic
 

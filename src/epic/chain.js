@@ -3,6 +3,7 @@ import { checkProofs } from '../proofs/check.js';
 import { protectionRules } from '../trust/protected.js';
 import { trustedRegistry } from '../trust/snapshot.js';
 import { verifyEpicAt } from '../store/branch-record.js';
+import { acceptCommit } from './accept.js';
 import { readJournal } from '../store/journal.js';
 
 // Unit 53 (53-25): the epic chain. Every commit on the epic branch that the integration branch
@@ -56,6 +57,16 @@ export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branc
     add([...pulled], 'an integration commit a sync brought in');
   }
   const accepted = new Set(mine.filter((x) => x.type === 'epic_unblocked' && x.by === 'human').map((x) => x.merge_sha));
+  for (const x of mine.filter((e) => e.type === 'epic_unblocked' && e.by === 'human' && e.record_sha)) accepted.add(x.record_sha);
+  // Unit 54's C4: an accept record on the branch (signed with your key) accounts for itself and
+  // the merge it names, whichever machine accepted it.
+  for (const c of commits) {
+    const a = acceptCommit({ root, env, c, epic, keys, repoId: store.repoId });
+    if (a) {
+      okay.set(c.sha, `your accept record ${a.path}`);
+      if (!okay.has(a.record.merge_sha)) okay.set(a.record.merge_sha, `a sync merge you accepted (${a.path})`);
+    }
+  }
   const fromIntegration = (sha) => integrationTips.some((t) => commitOf(root, t, env) && isAncestor(root, sha, t, env));
   // Another machine's lands first (53-41): their merges come after their commits in the walk, so
   // they are accounted for before any commit is judged.

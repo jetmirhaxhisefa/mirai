@@ -839,7 +839,8 @@ export const EVENT_TYPES = Object.freeze({
   ticket_reviewed: { privileged: true, human: true, fields: { ticket: f.ticket, mr: { type: 'integer', min: 1 }, head: f.sha, answered_after_s: { type: 'number', min: 0 } }, required: ['ticket', 'head'] },
   ticket_restarted: { privileged: true, human: true, fields: { ticket: f.ticket, old_branch: f.branch, new_branch: f.branch, replan: { type: 'boolean' } }, required: ['ticket', 'old_branch', 'new_branch', 'replan'] },
   epic_blocked: { privileged: true, fields: { epic: f.ticket, reason: { type: 'enum', values: ['sync-conflict'] }, sync_branch: f.branch }, required: ['epic', 'reason'] },
-  epic_unblocked: { privileged: true, human: true, fields: { epic: f.ticket, merge_sha: f.sha }, required: ['epic', 'merge_sha'] },
+  // Unit 53 (54's C4): the accept record committed on the epic branch (record_sha) and its path.
+  epic_unblocked: { privileged: true, human: true, fields: { epic: f.ticket, merge_sha: f.sha, record_sha: f.sha, record_path: { type: 'string', pattern: /^\.mirai\/records\/[A-Za-z0-9._-]{1,80}\/accept-[1-9][0-9]{0,5}\.json$/, patternHint: 'an accept record path' } }, required: ['epic', 'merge_sha'] },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });
