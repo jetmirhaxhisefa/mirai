@@ -13,6 +13,12 @@ import { remotes } from '../../store/git.js';
 import { join, joinPlan } from '../../install/join.js';
 import { UsageError } from '../errors.js';
 import { createPrompter, requireTty } from '../tty.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { makeUpdateRecord, recordText, updatePath } from '../../ci/records.js';
+import { readLock, sha256 } from '../../install/lock.js';
+import { decisionSigner } from '../../sign/signer.js';
+import { confirmByTyping } from '../human-move.js';
 
 // mirai init [--branch <name>] [--refresh] (units 10, 11). Installs MIRAI into this repo: the
 // framework copy and its git rules, the config and context stub, the rendered files (MIRAI's
@@ -59,6 +65,8 @@ export default {
     }
     const r = init({ cwd: io.cwd, env: io.env, branch: args.values.branch, refresh: Boolean(args.values.refresh) });
     for (const w of r.warnings) io.stderr.write(`warning: ${w}\n`);
+    // Unit 54 (54-13): a refresh's update MR carries your signed update record.
+    if (r.previous) r.wrote.push(...(await updateRecord(io, r)));
     const hooks = await setUpHooks(io, r.root, io.hookPaths ?? {});
     const host = noteHost(io, r.root);
     io.stdout.write([
@@ -81,6 +89,34 @@ export default {
     return EXIT.OK;
   },
 };
+
+// Unit 54 (54-13): `.mirai/records/_mirai/update-<version>-<digest>.json`, signed with your key (a
+// decision), naming the new lock's digest and the version, for the refresh's MR (verifyMr's kind
+// `update`). In a terminal only; without one (or without your key) it says how. Returns what it wrote.
+async function updateRecord(io, r) {
+  if (io.stdin?.isTTY !== true || io.stdout?.isTTY !== true) {
+    io.stderr.write('note: the refresh\'s MR needs your signed update record: run mirai init --refresh in your terminal\n');
+    return [];
+  }
+  const lockBytes = readFileSync(joinPath(r.root, '.mirai', 'mirai.lock'));
+  const digest = sha256(lockBytes);
+  const store = openStore({ cwd: r.root, env: io.env });
+  const prompter = createPrompter(io);
+  try {
+    io.stdout.write(`the update record for MIRAI ${r.version} (lock ${digest.slice(0, 12)}), signed with your key:\n`);
+    const signer = await decisionSigner(io, store, { prompter, ticket: 'update', confirm: confirmByTyping });
+    const rec = makeUpdateRecord({ version: readLock(r.root).miraiVersion, lockDigest: digest, previous: r.previous ?? null, repoId: store.repoId, signer });
+    const rel = updatePath(r.version, digest);
+    mkdirSync(dirname(joinPath(r.root, rel)), { recursive: true });
+    writeFileSync(joinPath(r.root, rel), recordText(rec));
+    return [rel];
+  } catch (err) {
+    io.stderr.write(`note: no update record was written (${String(err.message ?? err).slice(0, 200)}): the refresh's MR is red until it has one; run mirai init --refresh again in your terminal\n`);
+    return [];
+  } finally {
+    prompter.close();
+  }
+}
 
 // MIRAI's hooks (unit 26a): installed, forwarding to the repo's own hooks after your yes (Jet's
 // decision 7). A no, or no terminal to ask in, leaves them off: MIRAI then starts no agents

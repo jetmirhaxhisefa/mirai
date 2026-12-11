@@ -108,3 +108,20 @@ test('54-19: [ci] edits: a new table appended; an existing one gets host_checks 
   assert.match(withCiTable('schema_version = 1\n', { tests: null }), /\n\[ci\]\nhost_checks = true\n$/);
   assert.equal(withCiTable('a = 1\n[ci]\nhost_checks = false\ntimeout_minutes = 7\n[git]\nx = 1\n', { tests: true }), 'a = 1\n[ci]\ntests = true\nhost_checks = true\ntimeout_minutes = 7\n[git]\nx = 1\n');
 });
+
+test('54-19: mirai init --refresh renders the CI files again: the lock keeps listing the launcher with the template\'s bytes', async () => {
+  const { init } = await import('../../src/install/init.js');
+  const s = setup('github');
+  const r = await s.run();
+  s.f.git('fetch', '-q', s.bare, `${r.branch}:${r.branch}`);
+  s.f.git('merge', '-q', '--ff-only', r.branch);
+  // The launcher edited by hand: the refresh renders it again.
+  const { writeFileSync, readFileSync } = await import('node:fs');
+  writeFileSync(join(s.f.root, '.github/workflows/mirai-verify.yml'), 'name: hand-edited\n');
+  const out = init({ cwd: s.f.root, env: s.f.env, refresh: true });
+  assert.ok(out.wrote.includes('.github/workflows/mirai-verify.yml'));
+  const lock = parseLock(readFileSync(join(s.f.root, '.mirai/mirai.lock'), 'utf8'));
+  const bytes = readFileSync(join(s.f.root, '.github/workflows/mirai-verify.yml'));
+  assert.equal(lock.files.get('.github/workflows/mirai-verify.yml').sha256, renderedHash(bytes));
+  assert.match(bytes.toString('utf8'), /^name: mirai-verify$/m);
+});
