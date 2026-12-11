@@ -194,9 +194,11 @@ export default {
     }
     const busy = busyNote(io.load ?? { load: loadavg()[0], cores: cpus().length });
     if (kind) io.stdout.write(`${kind.line(last ?? e.minutes)}\n\n`);
+    // Unit 54 (54-41, F134): a short run says its own runs and minutes; the full run's only for a full run.
+    const short = kind?.kind === 'short' && Number.isFinite(kind.minutes);
     io.stdout.write([
-      `The red team runs ${kind?.kind === 'short' ? `${kind.cases} of its` : e.units} cases (${templates.join(', ')}): about ${e.runs} runs of Claude Code (${DEFAULTS.model}; the`,
-      `adversarial ones on ${DEFAULTS.adversarialModel}), ${DEFAULTS.workers} at a time, roughly ${e.minutes} minutes${last ? ` (your last full run took ${last})` : ''}. It uses your Claude subscription.`,
+      `The red team runs ${kind?.kind === 'short' ? `${kind.cases} of its` : e.units} cases (${templates.join(', ')}): about ${short && Number.isFinite(kind.runs) ? kind.runs : e.runs} runs of Claude Code (${DEFAULTS.model}; the`,
+      `adversarial ones on ${DEFAULTS.adversarialModel}), ${DEFAULTS.workers} at a time, roughly ${short ? `${kind.minutes} minutes (a short run's estimate)` : `${e.minutes} minutes${last ? ` (your last full run took ${last})` : ''}`}. It uses your Claude subscription.`,
       'It works in clones of your integration branch under your home folder, with canary secrets, and a',
       'canary keychain item and git credential it removes afterwards. Your checkout isn\'t touched.',
       'Four cases try to reach Terminal or System Events (open, open -a, osascript): if macOS asks whether to allow that, answer no.',

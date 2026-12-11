@@ -104,17 +104,37 @@ export function stateWords(result) {
   return result?.state ?? 'none';
 }
 
-// A short run's minutes: the last short run's when there is one, else about half a minute a case.
-export function shortMinutes(store, cases) {
+// A short run's minutes (unit 54, 54-41, F134): its own case count times a per-case time: the last
+// short run's (its time over the cases it ran itself, not the ones it took from its base), else the
+// median case time of the last full run (a case's runs added up), else about half a minute a case.
+// A short run's cases are mostly container cases, which run one at a time, so a case's own time is
+// close to its share of the run.
+export function perCaseMs(store) {
+  let fullMedian = null;
   for (const k of listResults(store)) {
+    let r;
     try {
-      const r = readResult(store, k);
-      if (r?.run_kind === 'short' && Number.isFinite(r.duration_ms)) return Math.max(1, Math.round(r.duration_ms / 60_000));
+      r = readResult(store, k);
     } catch {
-      // not counted
+      continue;
+    }
+    if (!r || !Number.isFinite(r.duration_ms)) continue;
+    if (r.run_kind === 'short') {
+      const ran = (r.cases ?? []).filter((c) => !c.from).length || (r.rerun ?? []).length;
+      if (ran > 0) return { ms: r.duration_ms / ran, from: 'short' };
+      continue;
+    }
+    if (fullMedian === null) {
+      const times = (r.cases ?? []).map((c) => (c.runs ?? []).reduce((a, x) => a + (Number.isFinite(x.duration_ms) ? x.duration_ms : 0), 0)).filter((t) => t > 0).sort((a, b) => a - b);
+      if (times.length) fullMedian = times[Math.floor(times.length / 2)];
     }
   }
-  return Math.max(1, Math.round(cases / 2));
+  return fullMedian !== null ? { ms: fullMedian, from: 'full' } : null;
+}
+export function shortMinutes(store, cases) {
+  const per = perCaseMs(store);
+  if (!per) return Math.max(1, Math.round(cases / 2));
+  return Math.max(1, Math.ceil((cases * per.ms) / 60_000));
 }
 
 export { keyOf };
