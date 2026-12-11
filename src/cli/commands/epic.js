@@ -169,10 +169,14 @@ async function epicSyncCommand(epic, args, io) {
   const config = trustedConfig(trust);
   const e = registeredEpics(store).get(epic);
   if (!e || e.flow !== 'epic') throw new MiraiError(`${epic} has no epic branch MIRAI made`, EXIT.BLOCKED);
-  const host = epicHost({ store, env: io.env, config });
+  const host = epicHost({ store, env: io.env, config, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
   if (!host) throw new MiraiError('the host can\'t be reached from here', EXIT.BLOCKED);
   if (!args.values.accept) {
     const r = syncEpic({ store, env: io.env, trust, config, epic, branch: e.branch, host });
+    if (r.outcome === 'foreign') {
+      io.stdout.write(`${e.branch} has a commit MIRAI can't account for (${r.foreign[0].sha.slice(0, 12)}: ${r.foreign[0].why}): nothing was merged\n`);
+      return EXIT.BLOCKED;
+    }
     io.stdout.write(r.outcome === 'current' ? `${e.branch} already holds ${trust.branch}\n` : r.outcome === 'synced' ? `merged ${trust.branch} into ${e.branch} (${r.mergeSha.slice(0, 7)}) and pushed it\n` : `${epic} is blocked: ${trust.branch} doesn't merge cleanly into ${e.branch}${r.files?.length ? ` (${r.files.slice(0, 5).join(', ')})` : ''}: merge it yourself, resolve, push, then: mirai epic sync ${epic} --accept\n`);
     return r.outcome === 'blocked' ? EXIT.BLOCKED : EXIT.OK;
   }

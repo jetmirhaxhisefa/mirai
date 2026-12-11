@@ -131,3 +131,11 @@ test('53-39 stand-in: a squash merge is one commit on the base with the head\'s 
   g.host.deleteBranch('feature/A');
   assert.equal(g.host.mrState(1).state, 'closed');
 });
+
+test('53-33: closeMr closes the MR on GitHub (gh pr close), unmerged', () => {
+  const f = github();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'a' });
+  f.host.closeMr(1);
+  assert.deepEqual(f.calls().at(-1), ['pr', 'close', '1', '--repo', 'acme/app']);
+  assert.equal(f.host.mrState(1).state, 'closed');
+});

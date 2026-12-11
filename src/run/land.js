@@ -12,7 +12,7 @@ import { hostFor } from '../ship/host.js';
 import { loadRecordSigner, machineReady } from '../sign/signer.js';
 import { branchKeys } from '../sign/keys.js';
 import { ticketStart } from '../store/branch-record.js';
-import { changedNames, commitOf, fetchBranch, isAncestor, moveBranchRef, resetTo, symbolicBranch, treeId } from '../store/git.js';
+import { changedNames, commitOf, fetchBranch, fetchHostIntegration, isAncestor, moveBranchRef, resetTo, symbolicBranch, treeId } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
@@ -118,6 +118,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   const epicTip = commitOf(root, `refs/remotes/origin/${flow.branch}`, genv);
   if (!epicTip) return { ticket, outcome: 'refused', condition: 'epic-branch', why: `the host has no ${flow.branch}`, epic: flow.branch };
   // The epic chain first: a commit nobody accounts for stops every land (53-25).
+  fetchHostIntegration(root, host, trust.branch, genv);
   const chain = chainOf({ store, epic: flow.epic, branch: flow.branch, keys, ref: epicTip, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
   if (!chain.ok) return { ticket, outcome: 'refused', condition: 'epic-chain', why: `${flow.branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, epic: flow.branch };
   const machine = machineReady(env, store);

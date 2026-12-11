@@ -111,3 +111,20 @@ test('53-30 guard: the only caller of the epic merge is your typed decision (src
   const at = text.indexOf('mergeEpic({');
   assert.ok(text.lastIndexOf('decisionSigner(io, c.store', at) > 0, 'your typed key comes first');
 });
+
+test('53-23: a sync after the last land → refused as unchecked until the checks on that tip pass (a machine-signed epic_checked line), or CI passes', async () => {
+  const { syncEpic } = await import('../../src/epic/sync.js');
+  const { snapshot, trustedConfig } = await import('../../src/trust/snapshot.js');
+  const { loadRecordSigner } = await import('../../src/sign/signer.js');
+  const f = epicDone();
+  writeFileSync(join(f.root, 'later.txt'), 'x\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'main moved');
+  f.git('push', '-q', f.bare, 'main');
+  const trust = snapshot({ cwd: f.root, env: f.env });
+  assert.equal(syncEpic({ store: f.store, env: f.env, trust, config: trustedConfig(trust), epic: 'BKT-50', branch: 'epic/BKT-50', host: f.host }).outcome, 'synced');
+  f.host.mrState = () => ({ state: 'open', head: f.hostTip('epic/BKT-50'), mergeable: true, why: null, ci: { state: 'none', checks: [] } });
+  assert.ok(f.checks().problems.some((p) => p.code === 'tip-unchecked'));
+  appendEvent(f.store, { type: 'epic_checked', by: 'machine', epic: 'BKT-50', tip: f.hostTip('epic/BKT-50'), verdict: 'pass' }, { signer: loadRecordSigner(f.env, f.store) });
+  assert.deepEqual(f.checks().problems, []);
+});

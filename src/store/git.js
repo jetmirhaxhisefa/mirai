@@ -722,6 +722,18 @@ export function patchIdOf(root, from, to, env) {
   return r.ok ? (r.out.split(' ')[0] || null) : null;
 }
 
+// Unit 53 (53-41): the host's integration tip, fetched into a private ref (never origin/<branch>,
+// which the trust root compares with the local branch). Null when out of reach.
+export const HOST_INTEGRATION_REF = (branch) => `refs/mirai/host/${branch}`;
+export function fetchHostIntegration(root, host, branch, env) {
+  if (!host) return null;
+  try {
+    return fetchBranch(root, host.pushUrl, branch, env, { helper: host.helper ?? null, ca: host.ca ?? null, into: HOST_INTEGRATION_REF(branch) });
+  } catch {
+    return null;
+  }
+}
+
 // Unit 53 (53-23): a commit of `tree` with these parents, made without touching any ref, index or
 // work tree (commit-tree). Returns its id.
 export function commitTreeOf(root, env, { tree, parents, message, author, committer }) {
@@ -879,15 +891,17 @@ export function fetchObjects(root, url, ref, env, { helper = null, ca = null, ti
 
 // Fetches the integration branch from the host into refs/remotes/origin/<branch> (unit 29d: your
 // main after mirai merge), through the host's credential helper as the push. Returns its commit.
-export function fetchBranch(root, url, branch, env, { helper = null, ca = null, timeout = 300_000 } = {}) {
+// `into` (unit 53, 53-41): a private ref to fetch into (refs/mirai/host/<branch>), so the epic
+// chain can read the host's integration tip without moving origin/<branch> under the trust root.
+export function fetchBranch(root, url, branch, env, { helper = null, ca = null, timeout = 300_000, into = null } = {}) {
   checkGuards(root);
   checkRepo(root, env);
   if (!HOST_URL(url)) throw new StoreError('MIRAI reads from an https URL', { code: 'bad-url' });
   if (!BRANCH_NAME.test(branch)) throw new StoreError(`${JSON.stringify(branch.slice(0, 60))} isn't a branch name MIRAI uses`, { code: 'bad-branch' });
   const { path: excludesFile } = excludesFor(env, root, gitBinary);
-  const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', url, `+refs/heads/${branch}:refs/remotes/origin/${branch}`], pinEnv({ top: root }), { timeout });
+  const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', url, `+refs/heads/${branch}:${into ?? `refs/remotes/origin/${branch}`}`], pinEnv({ top: root }), { timeout });
   if (!r.ok) throw new StoreError(`git couldn't fetch ${branch} from the host`, { code: 'fetch-failed' });
-  return commitOf(root, `refs/remotes/origin/${branch}`, env);
+  return commitOf(root, into ?? `refs/remotes/origin/${branch}`, env);
 }
 
 const shQuote = (s) => `'${String(s).replace(/'/g, '\'\\\'\'')}'`;

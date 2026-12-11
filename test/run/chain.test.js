@@ -58,3 +58,27 @@ test('53-25: a land merge commit with an edited tree is foreign; a landed line t
   g.git('checkout', '-q', 'main');
   assert.equal(chainOf(g).foreign.length, 2);
 });
+
+test('53-41 (rehearsal R10 fix): another machine\'s land (no line in this journal) is accounted for by its proofs, whatever the walk order; proofs from another base → foreign', async () => {
+  const { mkdirSync } = await import('node:fs');
+  const f = epicRepo();
+  f.make();
+  f.git('checkout', '-q', 'epic/BKT-50');
+  const parent = f.git('rev-parse', 'HEAD');
+  f.git('checkout', '-qb', 'feature/BKT-51-x');
+  mkdirSync(join(f.root, '.mirai', 'records', 'BKT-51'), { recursive: true });
+  writeFileSync(join(f.root, '.mirai', 'records', 'BKT-51', 'branch.json'), '{}\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'BKT-51: branch record');
+  writeFileSync(join(f.root, 'a.txt'), 'BKT-51\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'BKT-51: change');
+  const head = f.git('rev-parse', 'HEAD');
+  f.git('checkout', '-q', 'epic/BKT-50');
+  f.git('merge', '-q', '--no-ff', '-m', 'Merge pull request #7', 'feature/BKT-51-x');
+  f.git('checkout', '-q', 'main');
+  const run = (proven) => epicChain({ store: f.store, epic: 'BKT-50', branch: 'epic/BKT-50', keys: f.keys(), integration: snapshot(f.io).baseSha, proven });
+  assert.deepEqual(run((t, h) => (t === 'BKT-51' && h === head ? parent : null)).foreign, []);
+  assert.equal(run(() => '0'.repeat(40)).ok, false);
+  assert.equal(run(null).ok, false);
+});

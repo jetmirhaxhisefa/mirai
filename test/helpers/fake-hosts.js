@@ -71,6 +71,12 @@ if (a[0] === 'pr' && (a[1] === 'ready' || a[1] === 'comment')) {
   else pr.comments = (pr.comments ?? []).concat(fs.readFileSync(opt('--body-file'), 'utf8'));
   save(); process.stdout.write(pr.url + '\\n'); process.exit(0);
 }
+if (a[0] === 'pr' && a[1] === 'close') {
+  const pr = s.prs.find((x) => x.number === Number(a[2]));
+  if (!pr) err(404, 'Not Found');
+  if (pr.state === 'OPEN') pr.state = 'CLOSED';
+  save(); process.exit(0);
+}
 if (a[0] === 'api') {
   const method = opt('--method') ?? 'GET';
   const p = a.find((x, i) => i > 0 && !x.startsWith('-') && a[i - 1] !== '--method' && a[i - 1] !== '--input');

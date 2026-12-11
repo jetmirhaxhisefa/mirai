@@ -829,6 +829,8 @@ export const EVENT_TYPES = Object.freeze({
     fields: { epic: f.ticket, from: f.sha, integration_sha: f.sha, merge_sha: f.sha, clean: { type: 'boolean' }, sync_proof: { type: 'string', pattern: /^\.mirai\/records\/[A-Za-z0-9._-]{1,64}\/sync-[1-9][0-9]{0,4}\/$/, patternHint: 'the sync proof folder' } },
     required: ['epic', 'from', 'integration_sha', 'merge_sha'],
   },
+  // 53-23: the checks run once on an epic tip no ticket's checks ran on (a sync after the last land).
+  epic_checked: { privileged: true, machine: true, fields: { epic: f.ticket, tip: f.sha, verdict: { type: 'enum', values: ['pass', 'fail', 'unknown'] } }, required: ['epic', 'tip', 'verdict'] },
   epic_branch_made: { privileged: true, fields: { epic: f.ticket, branch: f.branch, base_sha: f.sha, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['epic', 'branch', 'base_sha', 'flow'] },
   // 53-20, 53-21: MIRAI's rebase of a ticket onto a moved base, and the one conflict attempt's round.
   rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },

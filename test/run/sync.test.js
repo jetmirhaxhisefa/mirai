@@ -54,10 +54,8 @@ test('53-23: the integration branch one commit ahead → one merge commit by MIR
 test('53-24: a conflict blocks the epic: its next ticket isn\'t picked, another epic\'s is; --accept refuses a tip that isn\'t a merge of the old tip and an integration commit, and takes yours', () => {
   const f = epicRepo({ docs: epicDocs() });
   f.make();
-  f.git('checkout', '-q', 'epic/BKT-50');
-  writeFileSync(join(f.root, 'shared.txt'), 'epic side\n');
-  f.git('add', '-A');
-  f.git('commit', '-qm', 'epic side');
+  // The epic side: a land (a commit by hand would be foreign, and nothing syncs on top of that).
+  f.land('BKT-51', 'shared.txt');
   f.git('push', '-q', f.bare, 'epic/BKT-50');
   onMain(f, 'shared.txt', 'main side\n', 'main side');
   const r = sync(f);
@@ -93,4 +91,37 @@ test('53-24: a conflict blocks the epic: its next ticket isn\'t picked, another 
   assert.deepEqual([line.by, line.merge_sha, Boolean(line.signature)], ['human', a.mergeSha, true]);
   assert.equal(epicBlocked(events, 'BKT-50'), null);
   assert.equal(registeredEpics(f.store).get('BKT-50').flow, 'epic');
+});
+
+test('53-23 (rehearsal R3 fix): a sync whose fetch moved origin/main brings the local main along (a fast-forward), so the trust root never sees them differ', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { tempDir } = await import('../tests/run-fixture.js');
+  const f = epicRepo();
+  f.make();
+  f.git('checkout', '-q', 'epic/BKT-50');
+  const side = join(tempDir('side53'), 'w');
+  execFileSync('/usr/bin/git', ['clone', '-q', f.bare, side]);
+  writeFileSync(join(side, 'data.sql'), 'insert 2;\n');
+  execFileSync('/usr/bin/git', ['-C', side, 'add', '-A']);
+  execFileSync('/usr/bin/git', ['-C', side, '-c', 'user.email=s@example.com', '-c', 'user.name=side', 'commit', '-qm', 'from another clone']);
+  execFileSync('/usr/bin/git', ['-C', side, 'push', '-q', 'origin', 'main']);
+  assert.equal(sync(f).outcome, 'synced');
+  assert.equal(f.git('rev-parse', 'main'), f.hostTip('main'));
+  assert.doesNotThrow(() => snapshot(f.io));
+});
+
+test('53-23 (rehearsal R5 fix): a commit pushed by hand on the epic branch → no sync merge on top of it', () => {
+  const f = epicRepo();
+  f.make();
+  f.git('checkout', '-q', 'epic/BKT-50');
+  writeFileSync(join(f.root, 'by-hand.txt'), 'x\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'by hand');
+  f.git('push', '-q', f.bare, 'epic/BKT-50');
+  const before = f.hostTip('epic/BKT-50');
+  onMain(f, 'data.sql', 'insert 3;\n', 'main moved');
+  const r = sync(f);
+  assert.equal(r.outcome, 'foreign');
+  assert.equal(f.hostTip('epic/BKT-50'), before);
+  assert.ok(!readJournal(f.store).events.some((e) => e.type === 'epic_synced'));
 });

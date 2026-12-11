@@ -81,7 +81,7 @@ export function sendBackCheck({ cwd, env, ticket }) {
 // `findings`: [{ source: 'owner', claim, file?, line? } | { source: 'host', comment, author, claim,
 // file?, line? } | the reviewer's], as given; `note`: your one line; `signer`: your key (mirai's
 // decisionSigner). Returns { ticket, round, seq, branch, head, findings } (the findings with ids).
-export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = () => new Date() }) {
+export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = () => new Date(), hostOf = undefined }) {
   if (!signer) throw new TypeError('a send-back is signed with your key');
   if (typeof note !== 'string' || !NOTE.test(note) || !/\S/.test(note)) throw fail('the note is one line of 1 to 500 characters: why it goes back; nothing was written', 'bad-note');
   const sent = normalizeFindings(findings);
@@ -92,7 +92,7 @@ export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = (
   // in .mirai/records/<ticket>/fix-<n>/; the epic branch's history is only added to.
   let fix = null;
   if (checked.landed) {
-    fix = fixRoundBranch({ cwd, env, store, ticket, last, landed: checked.landed, note, now });
+    fix = fixRoundBranch({ cwd, env, store, ticket, last, landed: checked.landed, note, now, hostOf });
     branch = fix.branch;
     head = fix.head;
   }
@@ -125,7 +125,7 @@ export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = (
 // review screen signs your marks there); what it throws is returned as `afterMoveError`, never the
 // send-back's.
 export async function sendBack({ cwd, env, ticket, findings, note, signer, now = () => new Date(), drive = driveTicket, launchOptions = {}, steps, onEvent, caffeinate, sleep, preflight, afterMove = null }) {
-  const moved = sendBackMove({ cwd, env, ticket, findings, note, signer, now });
+  const moved = sendBackMove({ cwd, env, ticket, findings, note, signer, now, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
   let afterMoveError = null;
   if (afterMove) {
     try {
@@ -158,10 +158,10 @@ export function openComments({ cwd, env, ticket, hostOf = hostFor }) {
 // 53-27: the fix round's branch: `<ticket branch>-fix-<n>` from the host's latest epic tip, made by
 // MIRAI with its signed record (round fix-<n>, parent the tip), registered, and the build record
 // pointing at it (the same launch, so the fix round starts from your send-back).
-function fixRoundBranch({ cwd, env, store, ticket, last, landed, note, now }) {
+function fixRoundBranch({ cwd, env, store, ticket, last, landed, note, now, hostOf }) {
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
-  const host = epicHost({ store, env, config });
+  const host = epicHost({ store, env, config, ...(hostOf ? { hostOf } : {}) });
   if (host) {
     try {
       fetchBranch(store.checkout, host.pushUrl, landed.epicBranch, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null });

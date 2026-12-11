@@ -2,8 +2,10 @@ import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { identity } from '../agent/commit.js';
 import { loadRecordSigner } from '../sign/signer.js';
-import { commitOf, commitTreeOf, fetchBranch, isAncestor, mergeTreeOf, moveBranchRef, pushBranch, symbolicBranch, resetTo } from '../store/git.js';
+import { commitOf, commitTreeOf, fetchBranch, isAncestor, mergeTreeOf, moveBranchRef, pushBranch, symbolicBranch, resetTo, workTreeChanges, fetchHostIntegration } from '../store/git.js';
 import { appendEvent, readJournal } from '../store/journal.js';
+import { branchKeys } from '../sign/keys.js';
+import { epicChain, provenWith } from './chain.js';
 
 // Unit 53 (53-23, 53-24; Jet asked me to decide): the integration branch moved, so the epic branch
 // takes its new commits: MIRAI merges them in before each ticket of the epic starts, and when
@@ -27,7 +29,21 @@ export function epicBlocked(events, epic) {
   return blocked;
 }
 
-// Returns { outcome: 'current' | 'synced' | 'blocked', mergeSha?, files? }.
+// The fetch above moved origin/<integration>; the local branch follows when it is strictly behind
+// (F82's rule: a fast-forward only, never with changes in the work tree when it's checked out), so
+// the trust root's "main here and origin/main differ" never comes from MIRAI's own fetch.
+export function followIntegration(root, integration, genv) {
+  const remote = commitOf(root, `refs/remotes/origin/${integration}`, genv);
+  const local = commitOf(root, `refs/heads/${integration}`, genv);
+  if (!remote || !local || local === remote || !isAncestor(root, local, remote, genv)) return false;
+  if (symbolicBranch(root, 'HEAD', genv) === integration) {
+    if (workTreeChanges(root, genv).length) return false;
+    resetTo(root, remote, genv);
+  } else moveBranchRef(root, integration, remote, local, genv);
+  return true;
+}
+
+// Returns { outcome: 'current' | 'synced' | 'blocked' | 'foreign', mergeSha?, files?, foreign? }.
 export function syncEpic({ store, env, trust, config, epic, branch, host }) {
   const root = store.checkout;
   const genv = store.gitEnv;
@@ -35,9 +51,15 @@ export function syncEpic({ store, env, trust, config, epic, branch, host }) {
   for (const b of [integration, branch]) fetchBranch(root, host.pushUrl, b, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
   const intTip = commitOf(root, `refs/remotes/origin/${integration}`, genv);
   const tip = commitOf(root, `refs/remotes/origin/${branch}`, genv);
+  followIntegration(root, integration, genv);
   if (!intTip || !tip) throw refuse(`the host has no ${!intTip ? integration : branch}`, 'epic-branch');
   if (epicBlocked(readJournal(store).events, epic)) return { outcome: 'blocked', already: true };
   if (isAncestor(root, intTip, tip, genv)) return { outcome: 'current' };
+  // Never a merge on top of a commit MIRAI can't account for (the chain's refusal stands first).
+  const keys = branchKeys(root, store.branch, genv);
+  fetchHostIntegration(root, host, integration, genv);
+  const chain = epicChain({ store, epic, branch, keys, ref: tip, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
+  if (!chain.ok) return { outcome: 'foreign', foreign: chain.foreign };
   const merged = mergeTreeOf(root, tip, intTip, genv);
   if (!merged) throw refuse(`git can't merge ${integration} into ${branch} here (git 2.38 or later is needed)`, 'git-old', 'mirai doctor');
   if (!merged.clean) {
@@ -70,6 +92,7 @@ export function acceptSync({ store, trust, epic, branch, host, signer }) {
   for (const b of [trust.branch, branch]) fetchBranch(root, host.pushUrl, b, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
   const tip = commitOf(root, `refs/remotes/origin/${branch}`, genv);
   const intTip = commitOf(root, `refs/remotes/origin/${trust.branch}`, genv);
+  followIntegration(root, trust.branch, genv);
   const parents = [commitOf(root, `${tip}^1`, genv), commitOf(root, `${tip}^2`, genv)];
   const before = [...events].reverse().find((e) => (e.type === 'landed' || e.type === 'epic_synced') && e.epic === epic);
   const oldTip = before ? (before.type === 'landed' ? null : before.merge_sha) : null;

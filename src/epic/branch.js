@@ -3,7 +3,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { commitFormat, identity, subjectFor } from '../agent/commit.js';
 import { epicRecordPath, signEpicRecord, verifyEpicAt } from '../store/branch-record.js';
 import { lookupBranch, registerBranch, ticketBranches } from '../store/branches.js';
-import { commitOf, docsCommit, fetchBranch, isAncestor, moveBranchRef, pushBranch, remoteHeads, remotes, symbolicBranch } from '../store/git.js';
+import { commitOf, docsCommit, fetchBranch, fetchHostIntegration, isAncestor, moveBranchRef, pushBranch, remoteHeads, remotes, symbolicBranch } from '../store/git.js';
 import { readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { hostFor } from '../ship/host.js';
@@ -26,7 +26,8 @@ const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EX
 
 // Returns { branch, tip, created, notes }. `host`: the host (pushUrl, helper, ca), or null (no
 // push: refused for a new branch). `signer()`: as prepareBranch's.
-export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic, branch, flow = 'epic', host = null, unattended = false, now = () => new Date() }) {
+// `proven`: the chain's proof check (provenWith by default; a stand-in in rehearsals).
+export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic, branch, flow = 'epic', host = null, unattended = false, now = () => new Date(), proven = null }) {
   const root = store.checkout;
   const genv = store.gitEnv;
   const notes = [];
@@ -52,7 +53,8 @@ export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic
     if (!v.ok) throw refuse(`${branch} isn't ${epic}'s MIRAI epic branch: ${v.reason}`, 'epic-branch-not-mirai', `look at it; rename or delete it yourself: git branch -m ${branch} <other>`);
     if (!registered.length) registerBranch(store, { branch, creation_sha: v.creationSha, ticket: epic, base_sha: v.record.base_sha, kind: 'epic', flow: v.record.flow });
     else if (registered.at(-1).creation_sha !== v.creationSha) throw refuse(`${branch}'s record isn't the one registered for it`, 'epic-branch-not-mirai');
-    const chain = epicChain({ store, epic, branch, keys, ref: local, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
+    fetchHostIntegration(root, host, trust.branch, genv);
+    const chain = epicChain({ store, epic, branch, keys, ref: local, integration: trust.baseSha, proven: proven ?? provenWith({ store, trust, config, keys }) });
     if (!chain.ok) throw refuse(`${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, 'epic-branch-not-mirai', `look at it on the host; take it out (revert it) on ${branch}, or accept a sync you made: mirai epic sync ${epic} --accept`);
     // Made here, never pushed (a push that failed): pushed now.
     if (host && local && (!remote || (remote !== local && isAncestor(root, remote, local, genv)))) {
@@ -92,7 +94,7 @@ export function epicHost({ store, env, config, hostOf = hostFor }) {
 // Before an epic-flow ticket's branch is made or used (53-6, 53-11): its epic branch, made or
 // checked, at the host's latest tip. Returns null for a direct ticket, else { flow, epic, branch,
 // release, tip, notes }.
-export function epicFor({ store, env, trust, config, keys, signer, ticket, unattended = false, hostOf = hostFor, now = () => new Date() }) {
+export function epicFor({ store, env, trust, config, keys, signer, ticket, unattended = false, hostOf = hostFor, now = () => new Date(), proven = null }) {
   const f = ticketFlow({ store, trust, config, ticket });
   if (f.flow !== 'epic') return null;
   const host = epicHost({ store, env, config, hostOf });
@@ -101,11 +103,12 @@ export function epicFor({ store, env, trust, config, keys, signer, ticket, unatt
     const busy = busyElsewhere({ store, trust, config, ticket, epic: f.epic, epicBranch: f.branch, host });
     if (busy) throw refuse(`${busy.ticket} is in progress on another machine (${busy.branch} is on the host, not landed in ${f.branch}): ${ticket} waits`, 'epic-busy', `${ticket} starts once ${busy.ticket} lands; run it again then`);
   }
-  const e = ensureEpicBranch({ store, env, trust, config, keys, signer, epic: f.epic, branch: f.branch, flow: 'epic', host, unattended, now });
+  const e = ensureEpicBranch({ store, env, trust, config, keys, signer, epic: f.epic, branch: f.branch, flow: 'epic', host, unattended, now, proven });
   let tip = e.tip;
   // 53-23: a ticket starts from an epic branch that holds the integration branch's latest commits.
   if (host && !ticketBranches(store, ticket).length) {
     const sync = syncEpic({ store, env, trust, config, epic: f.epic, branch: f.branch, host });
+    if (sync.outcome === 'foreign') throw refuse(`${f.branch} has a commit MIRAI can't account for (${sync.foreign[0].sha.slice(0, 12)}: ${sync.foreign[0].why})`, 'epic-branch-not-mirai', `look at it on the host; take it out (revert it) on ${f.branch}`);
     if (sync.outcome === 'blocked') throw refuse(`${f.epic} is blocked: ${trust.branch}'s new commits don't merge cleanly into ${f.branch}${sync.files?.length ? ` (${sync.files.slice(0, 5).join(', ')})` : ''}: ${ticket} waits`, 'epic-blocked', `merge ${trust.branch} into ${f.branch} yourself, resolve, push, then: mirai epic sync ${f.epic} --accept`);
     if (sync.outcome === 'synced') {
       tip = sync.mergeSha;

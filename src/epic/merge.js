@@ -3,7 +3,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { hostFor } from '../ship/host.js';
 import { contentHash } from '../sign/sign.js';
 import { branchKeys } from '../sign/keys.js';
-import { commitOf, fetchBranch, isAncestor, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, fetchBranch, fetchHostIntegration, isAncestor, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
@@ -12,6 +12,7 @@ import { epicChain, provenWith } from './chain.js';
 import { registeredEpics } from './flow.js';
 import { epicMrFacts, epicRows } from './mr.js';
 import { syncEpic } from './sync.js';
+import { tipChecked } from './tipcheck.js';
 
 // Unit 53 (53-30; Jet's decision 2, Q-1 A, Q-2 A): `mirai review-mr <EPIC>` and `mirai merge <EPIC>`.
 // Only you merge an epic: the merge below is called from your typed decision only (a guard test
@@ -42,6 +43,7 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
   const intTip = commitOf(store.checkout, `refs/remotes/origin/${trust.branch}`, store.gitEnv);
   const events = readJournal(store, { keys }).events;
   const rows = epicRows({ store, trust, config, keys, epic, events });
+  fetchHostIntegration(store.checkout, host, trust.branch, store.gitEnv);
   const chain = epicChain({ store, epic, branch, keys, ref: tip, integration: trust.baseSha, events, proven: provenWith({ store, trust, config, keys }) });
   const mr = epicMrFacts(events, epic);
   const live = mr?.number ? host.mrState(mr.number) : null;
@@ -56,10 +58,10 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
     if (live.head !== tip) problems.push({ code: 'mr-head-moved', why: `the epic MR's head ${String(live.head).slice(0, 7)} isn't ${branch}'s tip ${String(tip).slice(0, 7)}` });
     if (live.mergeable !== true) problems.push({ code: 'mr-not-mergeable', why: `the host can't merge it${live.why ? `: ${live.why}` : ''}` });
     if (live.ci?.state === 'failed' || live.ci?.state === 'pending') problems.push({ code: `ci-${live.ci.state}`, why: `CI is ${live.ci.state} on ${String(tip).slice(0, 7)}` });
-    // A tip no ticket's checks ran on (a sync after the last land): CI's pass is needed (a deviation
-    // from 53-23's "the checks once on the epic tip": see test-results).
+    // A tip no ticket's checks ran on (a sync after the last land): CI's pass, or MIRAI's checks on
+    // that tip (53-23: review-mr runs them once, src/epic/tipcheck.js).
     const lastLand = [...events].reverse().find((e) => e.type === 'mr_merged' && e.target === 'epic' && e.epic === epic);
-    if (lastLand && lastLand.merge_sha !== tip && live.ci?.state !== 'passed') problems.push({ code: 'tip-unchecked', why: `${branch}'s tip is a sync no ticket's checks ran on, and CI hasn't passed on it` });
+    if (lastLand && lastLand.merge_sha !== tip && live.ci?.state !== 'passed' && !tipChecked(events, epic, tip)) problems.push({ code: 'tip-unchecked', why: `${branch}'s tip is a sync no ticket's checks ran on: the checks run on it first (review-mr does it)` });
   }
   const unreviewed = rows.filter((r) => (r.state === 'integrated' || r.state === 'done') && !r.reviewed).map((r) => r.key);
   return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events };

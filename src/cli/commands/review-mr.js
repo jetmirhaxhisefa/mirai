@@ -8,6 +8,7 @@ import { IDLE_MINUTES, logMarks, logReviewTime, reviewClock } from '../../review
 import { mergeDecided, mergeEpicDecided } from './merge.js';
 import { epicMergeChecks, epicPacketText, isEpicKey } from '../../epic/merge.js';
 import { landedInfo } from '../../epic/mr.js';
+import { checkEpicTip } from '../../epic/tipcheck.js';
 import { registeredEpics } from '../../epic/flow.js';
 import { appendEvent, readJournal, ticketFacts } from '../../store/journal.js';
 import { sendBackDecided } from './send-back.js';
@@ -46,7 +47,14 @@ export default {
     // Unit 53 (53-30): an epic's packet: a sync first when the integration branch moved, the chain,
     // each ticket, the ones you haven't reviewed; [m]erge in your terminal.
     if (isEpicKey(openStore({ cwd: io.cwd, env: io.env }), ticket)) {
-      const c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, sync: true, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+      let c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, sync: true, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+      // 53-23: a tip no ticket's checks ran on (a sync after the last land): the checks, once, now.
+      if (c.problems.some((p) => p.code === 'tip-unchecked') && !args.values.json) {
+        io.stdout.write(`${c.branch}'s tip ${c.tip.slice(0, 7)} is a sync no ticket's checks ran on: running the checks on it once\n`);
+        const t = await checkEpicTip({ cwd: io.cwd, env: io.env, epic: ticket, branch: c.branch, tip: c.tip, ...(io.runTest ? { run: io.runTest } : {}) });
+        io.stdout.write(`the checks on ${c.tip.slice(0, 7)}: ${t.verdict}${t.why ? ` (${plain(String(t.why)).slice(0, 300)})` : ''}\n\n`);
+        c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+      }
       io.stdout.write(epicPacketText(c));
       const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
       if (!terminal || c.problems.length) {

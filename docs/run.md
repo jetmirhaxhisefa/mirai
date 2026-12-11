@@ -22,8 +22,9 @@ The next step is read from the ticket every time, never remembered. So running `
 | `in-review`, review passed, no QA pass of this code | Ivy's QA ([qa.md](qa.md)): a pass goes on; a FAIL goes back to Kai's fix round; an inconclusive criterion or the app down parks |
 | `in-review`, QA passed, `gates.qa = "human"` | stops: `mirai approve <ticket> --qa` |
 | `in-review`, review and QA passed | signs the proofs, or stops (your session, with no machine key) |
-| `in-review`, proofs valid at the head | ships: pushes and opens the MR |
-| `built` (an MR with valid proofs at its head) | nothing: prints the MR |
+| `in-review`, proofs valid at the head | ships: pushes and opens the MR (an epic ticket's MR targets its epic branch, unit 53) |
+| `built` (an MR with valid proofs at its head) | a direct or lone ticket: nothing, prints the MR. An epic ticket: MIRAI lands it in the epic branch, or rebases it first when the epic tip moved (below, "An epic's tickets") |
+| `integrated` (landed in its epic branch) | nothing: the epic's MR is yours (`mirai review-mr <EPIC>`) |
 | `blocked` | stops with the parking note and `mirai unpark <ticket> --retry` |
 | `draft`, `dropped`, `done`, `waiting` | refused, with why |
 | merged into the integration branch (`mr_merged`, unit 51i) | nothing: "done, merged as <commit>", exit 0; `Next:` names the next ticket |
@@ -35,7 +36,14 @@ committed on your current branch. It then stops at `in-review`, waiting for your
 `mirai investigate <ticket> --decide`. `mirai plan` on one says to use `mirai investigate`. See
 [tickets.md](tickets.md), "Running an investigation".
 
-**Where it starts:** on the integration branch with a clean tree, or on the ticket's own branch. The build step makes the ticket's branch, named by `[git] branch_pattern` (default `feature/{ticket}-{slug}`). After the MR, the run goes back to the integration branch. After any other stop, it stays where it is, and says which branch you're on.
+**Where it starts:** on the integration branch, or on the ticket's own branch. MIRAI goes there itself (unit 53, F82); you never type `git switch` or `git pull` before a run. Before `mirai run`, `mirai resume` and each ticket of a queue:
+
+- a ticket in flight goes to its own branch (a switch only; nothing is fetched);
+- any other ticket starts on the integration branch: MIRAI fetches it from `origin` (and, for an epic ticket, its epic branch) through the host's credential helper, as `mirai merge` does, switches to it, and fast-forwards it when it is behind. One note says so: `switched from feature-x to mirai/pilot and brought it up to date (3 new commits)`.
+- **Nothing moves** when the tree has changes (`3 uncommitted changes: modified: backend/…/HolidayController.php, untracked: x.txt (and 1 more): commit or stash them, then run it again`), when your integration branch has commits the host's doesn't (`push them: git push origin mirai/pilot`), or when both moved on (`bring them together first`, with both counts).
+- **The host out of reach:** the local refs are used, with a note, unless they disagree with `origin/<integration>`; then the run is refused.
+
+The build step makes the ticket's branch, named by `[git] branch_pattern` (default `feature/{ticket}-{slug}`). After the MR, the run goes back to the integration branch. After any other stop, it stays where it is, and says which branch you're on.
 
 **Every plan waits for you.** There's no automatic approval until the autonomous preset (unit 55, with row 29b's machine key), whatever `[gates] plan` says.
 
@@ -68,6 +76,80 @@ from the ticket's state, and so does a refusal that names a command. The stops:
 - **A Claude Code move that waited too long** (unit 18h): a new ticket (no agent launch yet) doesn't start once a newer one has waited more than 7 days, while a ticket in flight goes on (unit 51n: no per-ticket pin); the line names what to read or run (see [red-team.md](red-team.md)). Before that, a ticket's start may run the red team on the newer one first, with your consent (`[claude_code] move = "auto"`), and the run's last lines say what's waiting.
 
 The exit code: 0 for the MR, 5 for a gate or a stop for you, 4 for a park or a refusal (such as no `origin` remote, or a closed MR), 130 for Ctrl-C.
+
+## An epic's tickets: the epic branch and the land (unit 53)
+
+Which flow a ticket takes comes from its epic's `branches` field ([tickets.md](tickets.md), "Which branch a ticket's MR goes to"):
+
+- **`epic`** (the default): the epic gets its own branch. Its tickets run one after another, each from the latest epic branch. MIRAI merges each proven ticket into the epic branch itself (the **land**). Your gate is one MR per epic, from the epic branch to the integration branch, which only you merge ([review-mr.md](review-mr.md), "An epic").
+- **`direct`**, and every lone ticket (a bug with no epic): each ticket's MR goes to the integration branch, and you merge it, as above.
+
+### The epic branch
+
+When the epic's first ticket starts, MIRAI makes the epic branch, named by `[git] epic_branch_pattern` (default `epic/{epic}`, such as `epic/BKT-50`). It starts at the integration branch's commit, with a signed epic branch record as its first commit (`.mirai/records/<EPIC>/epic-branch.json`: the epic, the branch, the commit it started from, the flow, when). MIRAI registers it and pushes it at once, so ticket MRs can target it. The record fixes the flow: changing `branches` after that is a lint error.
+
+Tickets of the epic merged into the integration branch before unit 53 stay `done`. The branch starts from the integration commit that holds them.
+
+Each ticket's branch starts at the host's latest epic tip. Its branch record names that tip as its parent. The ticket's checks, review diff and proofs cover its own change from that parent only. The baseline stays the integration branch's.
+
+### The land
+
+After `ship` opens the ticket's MR, the run goes on to the land. MIRAI merges only when all of these hold at one head, its last push (also the MR's head on the host and the local branch's head):
+
+1. `mirai gate check` passes at that head, against the host's epic tip;
+2. the gate proof ran on exactly that code, from that tip;
+3. the review and QA proofs are passes of the same code;
+4. the host says the MR is open and mergeable, and CI on the head hasn't failed and isn't running (a project with no CI: the land says `CI none`);
+5. the ticket leaves MIRAI's own files alone: `.mirai/keys/**`, `.mirai/framework/**`, `.mirai/mirai.lock` and any `auto-run` path. A `protected` path the approved plan declared (such as `package.json`) lands, and the epic MR lists it under "Protected paths changed";
+6. the machine key is on this Mac, committed on the integration branch and not revoked.
+
+Then, in order: a `landed` journal line signed with the machine key (`by: 'machine'`, never your key: [signing.md](signing.md)); the host's merge, pinned to that head, with a merge commit (never a squash); `mr_merged` with `target: 'epic'`; the ticket is `integrated`; its branch is deleted on the host; your local epic branch is fast-forwarded. MIRAI opens or updates the epic MR, and the run goes on to the next ticket of the queue.
+
+Anything else, and nothing is merged: the run stops for you, naming the condition that failed and why. The ticket stays built.
+
+- **CI still running:** MIRAI checks again every 60 seconds, up to `[land] ci_wait_minutes` (20 by default, [config.md](config.md)), then stops for you with the pending checks.
+- **CI failed:** it stops for you at once, with the failing checks. A check the ticket's own gate passed and CI failed is worth your eyes.
+- **No machine key:** an epic ticket is refused before anything starts: `landing into epic/BKT-50 needs the machine key: mirai key new --machine, then commit its .machine.pub on mirai/pilot and push it`. MIRAI never lands with your key instead.
+
+### A moved base: a rebase, and one attempt at a conflict
+
+The epic tip moves when another ticket lands, an epic sync merges, a fix round lands, or someone commits on it. When the host's epic tip isn't the ticket's recorded parent, or the host says the MR can't be merged, MIRAI (never an agent) moves the ticket onto the latest tip:
+
+- **Clean:** the ticket's branch record is made again on the new tip, its own commits are replayed on top, and the branch is pushed with `--force-with-lease`, naming MIRAI's last push. The checks run again. Rex's review stands when the change is the same patch (git's patch id), else Rex reviews again. **QA always runs again**, because the app under the ticket changed. Then the land, as above.
+- **A conflict: one attempt.** MIRAI applies the ticket's change on the new tip with a three-way merge, commits it with the conflict markers in it, and gives Kai **one** launch to resolve them so the plan's intent holds. Then the checks, Rex's full review and Ivy's QA. Any failure (Kai's handover not green, a red check, a blocking finding, a QA FAIL) parks the ticket `rebase-conflict`, naming the step and the files. There are no further fix rounds inside the attempt. The head before is kept locally as `refs/mirai/pre-rebase/<ticket>/<n>`. The attempt gets its own round (`rebase_grant` in the journal), so a ticket at its round cap still gets it.
+
+The same rebase runs when a ticket is picked up again and its base moved: below, "`mirai resume`".
+
+### The integration branch moved: the epic sync
+
+**MIRAI merges the integration branch into the epic branch, and never rebases the epic branch.** A rebase would rewrite the commits your landed ticket MRs point to. A merge only adds.
+
+Before each ticket of the epic starts, and when `mirai review-mr <EPIC>` opens, MIRAI checks whether the host's integration branch has commits the epic branch doesn't. If so, it merges them in: a merge commit by MIRAI's committer, with the trailers `Mirai-Epic: <EPIC>` and `Mirai-Sync: <integration sha>`; a machine-signed `epic_synced` journal line; a push with the lease set to the epic tip it read. No agent is involved; the next ticket's checks run on the synced tree, or, with no next ticket, `mirai review-mr <EPIC>` runs them once on the epic tip. MIRAI never merges on top of a commit it can't account for (the epic chain): the sync then says so and does nothing. `mirai epic sync <EPIC>` does the same by hand, in your terminal, from a script or as `/mirai epic sync` in your session.
+
+**A sync conflict blocks the epic** (`sync-conflict`). MIRAI doesn't try to resolve it. The epic's next tickets wait, and other epics go on. Your way out:
+
+```
+git switch epic/BKT-50 && git merge mirai/pilot   # resolve, commit, push
+mirai epic sync BKT-50 --accept                   # yours: a real terminal, your typed key
+```
+
+`--accept` checks the epic tip is a merge of the epic's last tip and an integration commit, and signs your approval of it (`epic_unblocked`). Anything else is refused.
+
+### The epic chain
+
+Every commit on the epic branch that the integration branch doesn't have must be one MIRAI can account for: the epic branch record, a landed ticket's commits and the host's merge commit for that land (its tree exactly git's own merge of the two), a clean sync merge, or a merge you accepted. Anything else is **foreign**: the next land refuses, and `mirai review-mr <EPIC>` can't merge, naming the commit. Take it out (revert it) on the epic branch, or accept a sync you made. A land is checked from the repo alone (its signed proofs, starting exactly at the tip it merged onto), so a land made on another laptop verifies here too.
+
+### Two laptops on one epic
+
+Several people may run MIRAI on one project, each on their own laptop, against one host:
+
+- **Nothing MIRAI pushes to the epic branch is forced.** A land is the host's merge pinned to the proven head, and MIRAI reads the host's epic tip again right before it. A tip another laptop moved is a moved base (a rebase, above), never an overwrite. A sync is a fast-forward push with a lease.
+- **An epic ticket's branch is pushed right after its record commit,** so its start is on the host. Before a ticket of an epic starts, MIRAI reads the host's branches (one `git ls-remote --heads`). A sibling's ticket branch there that isn't landed in the epic branch, and that this laptop doesn't have in flight itself, holds the start: `BKT-51 is in progress on another machine (feature/BKT-51-… is on the host, not landed in epic/BKT-50): BKT-52 waits` (`epic-busy`). A sibling parked on the other laptop looks the same from here, so it holds the start too.
+- **Each laptop has its own machine key.** Commit each one's `.machine.pub` on the integration branch; every committed machine key verifies.
+
+### Any time, not only at night
+
+Nothing here reads the clock. Landing, the conflict attempt, the epic sync and the epic MR work the same in any run, at any hour. `[run]` settings limit usage, never whether an epic can finish.
 
 ## Usage limits
 
@@ -134,6 +216,25 @@ Continues your last run. It first says what was in progress, what's parked and w
 - Moving the run from stopped to running is yours: signed from your terminal, or, from your session, confirmed by the request the store holds. The journal's `run_resumed` line says which.
 - `mirai resume --abandon` gives the run up. While a stopped run is open, `mirai run` of another ticket says to resume it or give it up.
 - **A run stopped only at an approval doesn't block** (unit 51k, pilot F112): when its ticket waits at the plan gate or the QA gate, `mirai run <another ticket>` goes ahead. The waiting ticket keeps its state; after your approval, `mirai run <it>` continues it.
+- **A base that moved meanwhile** (unit 53, F79): a ticket picked up again (`mirai resume`, a new `mirai run`, or after `mirai unpark <ticket> --retry`) whose base moved is rebased onto the latest one before its next step, as in "A moved base" above. Its base is the epic tip for an epic ticket, or the integration branch for a direct one. So commits made meanwhile, such as test data you added, reach the ticket.
+
+## `mirai restart`: a ticket from a clean branch (unit 53)
+
+```
+mirai restart SAMPLE-1             # the approved plan stands
+mirai restart SAMPLE-1 --replan    # the plan goes back too (the ticket's one re-plan)
+mirai restart SAMPLE-1 --note "the branch went the wrong way"
+```
+
+Yours: a real terminal and your typed key (`/mirai restart` answers with the command). For a ticket `in-progress`, `blocked` or `built` (MR open, not landed):
+
+- the old branch is renamed locally to `<branch>-restart-<n>`, kept and never pushed;
+- an open MR is closed with a comment: "restarted from a clean branch; the next MR replaces this one";
+- without `--replan`, a new branch is made at once from the latest base (the epic tip, or the integration branch), and the approved plan stands; with `--replan`, the ticket goes back to `ready-for-dev` under the one re-plan rule;
+- one fresh round budget is granted and logged, as `mirai unpark --retry` does;
+- your signed `ticket_restarted` journal line records it, with your signed move where the state changes.
+
+Then `mirai run <ticket>`. Refused for a ticket landed in its epic branch (send it back instead: `mirai review-mr <ticket>`, then `s`), for one that's `done`, and for `--replan` once the re-plan is used.
 
 ## `mirai status`: every ticket, by initiative, and the next one (unit 51i)
 
@@ -145,7 +246,7 @@ It ends with one line:
 Next ticket: BKT-55 (ready, blocks 2): mirai run BKT-55
 ```
 
-In order: a stopped run (it blocks every other run unless it waits at an approval: `mirai resume`, or `--abandon`); a ticket in
+In order: a stopped run (it blocks every other run unless it waits at an approval: `mirai resume`, or `--abandon`; since unit 53 `status` reads it as `mirai run` does, so a stopped run of a ticket MIRAI doesn't know says "the next mirai run gives it up"); a ticket in
 flight (`in-progress`, `in-review`, `built`, `blocked`), with its own next command; the first ready
 ticket in the run's pick order; else the first draft whose `after` tickets are done, with its
 approval command (an epic's approval doesn't approve its tickets one by one).

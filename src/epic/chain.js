@@ -1,4 +1,4 @@
-import { changedNames, commitOf, isAncestor, mergeTreeOf, rangeCommits, revList, treeOf } from '../store/git.js';
+import { changedNames, commitOf, HOST_INTEGRATION_REF, isAncestor, mergeTreeOf, rangeCommits, revList, treeOf } from '../store/git.js';
 import { checkProofs } from '../proofs/check.js';
 import { protectionRules } from '../trust/protected.js';
 import { trustedRegistry } from '../trust/snapshot.js';
@@ -14,7 +14,8 @@ import { readJournal } from '../store/journal.js';
 //     git's own merge of the two (merge-tree), so nothing was edited into it;
 //   - a clean sync merge: an integration commit as second parent, its tree git's merge of both;
 //   - a sync proof's commits (an `epic_synced` line names the tip before it and the merge after);
-//   - a merge Jet accepted with `mirai epic sync <EPIC> --accept` (his signed line names it).
+//   - a merge Jet accepted with `mirai epic sync <EPIC> --accept` (his signed line names it);
+//   - a commit of the host's integration branch (53-41: another machine's sync brought it in).
 // Anything else is foreign: the next land refuses, and `review-mr <EPIC>` can't merge. CI (unit 54)
 // runs this same function. It reads, never writes. { ok, foreign: [{ sha, why }], checked }.
 // 53-41 (two laptops): `proven(ticket, head)` → the commit the ticket's proofs at `head` start from,
@@ -43,7 +44,10 @@ export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branc
     landedHeads.add(e.head);
     add(revList(root, `${e.parent}..${e.head}`, env), `${e.ticket}'s landed commits`);
   }
-  const integrationTips = [integration];
+  // 53-41: the host's integration tip too (fetched by the caller into a private ref): another
+  // machine's sync may bring in integration commits this machine's trust root doesn't have yet.
+  const hostIntegration = commitOf(root, HOST_INTEGRATION_REF(store.branch), env);
+  const integrationTips = [integration, ...(hostIntegration ? [hostIntegration] : [])];
   for (const e of mine.filter((x) => x.type === 'epic_synced' && x.by === 'machine')) {
     if (!commitOf(root, e.merge_sha, env)) continue;
     integrationTips.push(e.integration_sha);
@@ -53,19 +57,26 @@ export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branc
   }
   const accepted = new Set(mine.filter((x) => x.type === 'epic_unblocked' && x.by === 'human').map((x) => x.merge_sha));
   const fromIntegration = (sha) => integrationTips.some((t) => commitOf(root, t, env) && isAncestor(root, sha, t, env));
+  // Another machine's lands first (53-41): their merges come after their commits in the walk, so
+  // they are accounted for before any commit is judged.
+  if (proven) {
+    for (const c of commits) {
+      if (c.parents.length !== 2 || landedHeads.has(c.parents[1])) continue;
+      const [a, b] = c.parents;
+      const t = ticketOf(root, a, b, env);
+      if (t && proven(t, b) === a) {
+        landedHeads.add(b);
+        for (const x of revList(root, `${a}..${b}`, env) ?? []) if (!okay.has(x)) okay.set(x, `${t}'s proven commits`);
+      }
+    }
+  }
   const foreign = [];
   for (const c of [...commits].reverse()) {
     if (okay.has(c.sha)) continue;
     if (accepted.has(c.sha)) continue;
+    if (c.parents.length < 2 && hostIntegration && isAncestor(root, c.sha, hostIntegration, env)) continue;
     if (c.parents.length === 2) {
       const [a, b] = c.parents;
-      if (!landedHeads.has(b) && proven) {
-        const t = ticketOf(root, a, b, env);
-        if (t && proven(t, b) === a) {
-          landedHeads.add(b);
-          for (const x of revList(root, `${a}..${b}`, env) ?? []) if (!okay.has(x)) okay.set(x, `${t}'s proven commits`);
-        }
-      }
       const isLand = landedHeads.has(b);
       const isSync = !isLand && fromIntegration(b);
       if (isLand || isSync) {
