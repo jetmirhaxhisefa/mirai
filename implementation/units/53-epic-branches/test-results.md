@@ -30,7 +30,16 @@ spec's order.
 
 ## Full suite
 
-FULL_SUITE_RESULTS
+`caffeinate -i npm test` on macOS (arm64, Node 22), nothing stopped, at cfea1a4: **1418 tests,
+1417 pass, 1 fail** (50 min). The fail: "28: resume after a crash …": F82's checkout step refused
+a dirty tree on the ticket's own branch *before* the crashed run was taken over, so the run was
+left `running`, not `stopped`. Fixed: on the ticket's own branch, `prepareCheckout` switches
+nothing and leaves the dirty-tree refusal to the run's own check, after the takeover. That test
+and the whole `run.test.js` (26 tests) then pass. Earlier runs at 222593a found the pinned lists
+(`epic_checked`, `restart`), the host's word in the epic texts, and the rebase of a base that
+moved only in `.mirai/` (all fixed, listed under bugs).
+
+CI on the PR: ubuntu node 22 and 24 pass (macOS is skipped on PRs).
 
 ## Rehearsal on the sample app
 

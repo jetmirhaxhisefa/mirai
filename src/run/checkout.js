@@ -70,13 +70,9 @@ export function prepareCheckout({ store, cwd, env, ticket, extra = [], hostOf = 
   const changes = workTreeChanges(root, genv);
   // A ticket in flight goes to its own branch.
   if (own.length && IN_FLIGHT.has(state)) {
-    if (own.includes(here)) {
-      if (changes.length) {
-        const mid = state === 'in-progress';
-        throw fail(`the work tree has ${changesLine(changes)}`, 'dirty-tree', mid ? `a step of ${ticket} was cut short: throw it away (your typed key): mirai discard ${ticket}; then mirai resume` : 'commit or stash them, then run it again');
-      }
-      return { switched: false, from: here, to: here, notes };
-    }
+    // Already there: nothing to switch. A dirty tree here (a step cut short) is the run's own check,
+    // after a crashed run is taken over, so the takeover happens first.
+    if (own.includes(here)) return { switched: false, from: here, to: here, notes };
     const target = own.at(-1);
     if (!commitOf(root, `refs/heads/${target}`, genv)) return { switched: false, from: here, to: here, notes };
     if (changes.length) throw fail(`${changesLine(changes)}: commit or stash them, then run it again`, 'dirty-tree', 'commit or stash them, then run it again');
