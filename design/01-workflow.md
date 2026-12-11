@@ -131,7 +131,7 @@ everything waiting for you: documents, plans, disputed findings, parked tickets 
 be approved in a batch from a short review packet. A parked ticket comes back only through
 `mirai unpark <ticket>`, which asks for a note on what you changed and one of three choices:
 **re-plan**, **retry** (same plan, a fresh round budget you grant, logged) or **drop** (R-M2,
-R2-M3). Merges into `feature/<epic>` are also approved here (§12a).
+R2-M3). Landed tickets you haven't reviewed are listed here too (unit 53: MIRAI lands proven tickets into the epic branch; your gate is the epic's MR, §12).
 
 **Cost model per track (shape only; numbers come from a calibration run, R-M4):**
 
@@ -676,7 +676,7 @@ BR-n  →  FR-n / NFR-n  →  AC-FR-n.m / AC-NFR-n.m  →  ticket covers_ac  →
 
 | | |
 |---|---|
-| **Trigger** | the orchestrator or you pick the next `ready-for-dev` ticket whose `after` tickets are `done`; or `integrated` in the same `release: together` epic; or `built` in the same epic within the stacking depth (see "Branches" below, R2-M5). `mirai run --plan` previews what tonight can do. |
+| **Trigger** | the orchestrator or you pick the next `ready-for-dev` ticket whose `after` tickets are `done`, or `integrated` into the same epic branch; in an epic with `branches: epic`, only while no other ticket of that epic is in flight (see "Branches" below, R2-M5, unit 53). `mirai run --plan` previews what tonight can do. |
 | **Author** | `mirai-developer` (persona proposed: **Kai**) |
 | **Checker** | script lint always; `mirai-verifier` only on high-risk tickets |
 | **Inputs** | the ticket, its epic, the docs it cites (`covers`, `governed_by`), conventions, sibling plans, copied by the orchestrator into a **per-launch read-only input folder** (R3-C3) |
@@ -701,7 +701,10 @@ BR-n  →  FR-n / NFR-n  →  AC-FR-n.m / AC-NFR-n.m  →  ticket covers_ac  →
 
 **Gates:**
 - **Pre-step guard** (script, before every step): a clean tree, the right branch, and a healthy
-  project stack. Otherwise stop (R-C5).
+  project stack. Otherwise stop (R-C5). With a clean tree, MIRAI goes to the right branch itself:
+  it fetches the integration branch (and an epic ticket's epic branch), switches and
+  fast-forwards; it never moves anything when the tree has changes or the local integration
+  branch has unpushed commits (unit 53, F82).
 - **Multi-goal check:** a second goal is split into a new ticket.
 - **Open questions:** in supervised mode they stop for you; in autonomous mode they park the ticket.
 
@@ -712,33 +715,47 @@ BR-n  →  FR-n / NFR-n  →  AC-FR-n.m / AC-NFR-n.m  →  ticket covers_ac  →
   back with parallel lanes (see 07, Later).
 - **Branch names** follow the project's branch pattern from setup; MIRAI adds no prefix. MIRAI
   work is recognised by the `Mirai-Ticket: <id>` commit trailer (§11), not by the branch name.
-- **The base branch:**
-  - a ticket with no open dependency branches from the **integration branch**, or from
-    `feature/<epic>` when the epic is `release: together` (§12a);
-  - **stacking:** if ticket B depends on ticket A and A is `built` (MR open, not merged), B starts
-    from **A's branch**. B's MR targets A's branch, so it shows only B's changes.
-- **Stacking limits:**
-  - at most **2 levels deep** (A → B → C);
-  - **only within one epic**;
-  - nothing ever merges without you;
-  - **a child never merges into its parent** (R3-M10). B's MR targets A's branch only so you see
-    B's diff; it is retargeted to the integration branch before it can be merged.
-- **The trust root and lock always come from the integration branch**, never from the parent
-  branch (R2-M6). A stacked ticket must not run under rules from an unmerged, agent-written
-  branch. CI verifies a stacked MR against the integration branch too (§11).
-- **When A changes (R2-M6):**
-  - **You merge A:** MIRAI rebases B with `git rebase --onto <integration-branch>
-    <old-parent-head>`, using A's head recorded in the store. That record is **updated every time
-    the orchestrator pushes A**, so it never goes stale. This survives squash and rebase merges, which
-    would otherwise replay A's commits and fake a conflict. Then it re-runs the quality gate. If
-    B's code hash is unchanged, its review proof still holds (§9), so B doesn't pay for a second
-    review. B's MR is retargeted (idempotent: MIRAI reads the current target first).
-  - **You request changes on A:** B is marked `waiting` on A. It is rebased after A is fixed.
-  - **The orchestrator pushes a rebased branch with `--force-with-lease=<branch>:<expected-sha>`**,
-    naming the exact commit it last pushed, never a plain force push. Agents never push.
-  - **Cascade:** a child of a child (C on B) is rebased after its own parent, one level at a
-    time.
-  - **The rebase conflicts:** B is parked with reason `rebase-conflict`.
+- **The base branch (unit 53, Jet's decision 2, 2026-12-11):**
+  - **An epic gets its own branch** (`branches: epic`, the default): `epic/<EPIC>` (by
+    `git.epic_branch_pattern`), made from the integration branch when the epic's first ticket
+    starts, with a signed epic branch record as its first commit, and pushed at once. Its tickets
+    run **one at a time**, each from the host's latest epic tip; each ticket's MR targets the epic
+    branch. MIRAI **lands** a ticket (merges it into the epic branch, by script, signed with the
+    machine key) only when its checks, review and QA proofs pass at one head, the host says the MR
+    is mergeable and CI isn't failed or pending (§11). The epic's MR to the integration branch is
+    yours (§12).
+  - **`branches: direct`** (on request, with a reason under "Decisions for you") and every **lone
+    ticket** (a bug with no epic): the ticket branches from the **integration branch**, and its
+    MR targets it.
+  - **Stacking a lone ticket** on another lone ticket's open MR is **post-MVP (P48**, Jet,
+    2026-12-11, unit 53 Q-3): until then such a ticket waits until its `after` ticket is merged.
+    Inside an epic the epic branch does what stacking was for, so epic tickets never stack.
+- **The trust root and lock always come from the integration branch**, never from the epic branch
+  or a parent branch (R2-M6). A ticket must not run under rules from an unmerged, agent-written
+  branch. MIRAI never lands a ticket that touches `.mirai/keys/**`, `.mirai/framework/**`,
+  `.mirai/mirai.lock` or an `auto-run` path. CI verifies against the integration branch too (§11).
+- **When the epic tip moves** (another land, an epic sync, a fix round): MIRAI, never an agent,
+  rebases the ticket onto the new tip and pushes with `--force-with-lease=<branch>:<its last
+  push>`. The checks run again; the review stands when the patch id is unchanged; **QA always runs
+  again**. A conflict gets **one attempt**: Kai gets one launch on the three-way result with the
+  conflict markers, then the checks, Rex's full review and Ivy's QA; any failure parks the ticket
+  `rebase-conflict`, the old head kept as `refs/mirai/pre-rebase/<ticket>/<n>`. The same rebase
+  runs when a resumed or unparked ticket's base moved (F79).
+- **When the integration branch moves: the epic sync.** MIRAI **merges** the integration branch
+  into the epic branch, never rebases it (a rebase would rewrite commits that landed ticket MRs
+  point to). Before each ticket of the epic starts, and when `review-mr <EPIC>` opens: a merge
+  commit with `Mirai-Epic` and `Mirai-Sync` trailers, a machine-signed `epic_synced` line, a push
+  with a lease. A conflicting sync blocks the epic (`sync-conflict`); its tickets wait, other
+  epics go on; you resolve it yourself and run `mirai epic sync <EPIC> --accept`.
+- **The epic chain:** every commit on the epic branch must be MIRAI's record, a land, a clean sync
+  merge or a merge you accepted; anything else is foreign, and the next land and the epic merge
+  refuse.
+- **Two laptops on one epic** (53-41): MIRAI never force-pushes the epic branch; a tip another
+  laptop moved is a moved base, never an overwrite. A ticket's branch is pushed at its start, and a
+  sibling's branch on the host that isn't landed holds the next ticket ("in progress on another
+  machine"). Each laptop signs with its own machine key.
+- **No time-of-day rule:** landing, the conflict attempt, the sync and the epic MR work the same
+  at any hour.
 
 **Prior art:** `bmad-method/skills/bmad-build/`:
 - `plan-template.md` (frozen block);
@@ -1136,7 +1153,7 @@ them: a restart can't grant fresh rounds.
   added and removed line, whitespace and binary content included. So a clean rebase onto a moved
   base keeps the same hash, and any real change to the code changes it. `git patch-id --stable`
   isn't used, because it ignores whitespace and doesn't hash binary content. The merge-base is
-  always against the integration branch (or `feature/<epic>`), never a stacked parent. The `[gate] code_paths` setting excludes
+  always against the integration branch; for an epic ticket, the hash starts at its recorded parent, the epic tip it started from (unit 53). The `[gate] code_paths` setting excludes
   `.mirai/**`, the docs root and MIRAI bookkeeping by default. E2E test files **are** code paths;
   that's why they're written before review (§8a).
 - **Why:** MIRAI's bookkeeping after review doesn't invalidate the record. A clean rebase keeps
@@ -1275,9 +1292,9 @@ starts.
 | **Trigger** | QA PASS |
 | **Who** | `mirai-ship` skill (mostly script), run by the **orchestrator, outside the agent**: the commits already exist (the orchestrator commits after each green step with the `Mirai-Ticket: <id>` trailer, §7); ship runs `mirai trace` and writes the signed proof (§9), pushes the ticket branch, and opens the MR with the host CLI (`gh` / `glab`). Agents hold no push credentials (§7a). |
 | **Output** | MR with a description from the template: Why / What changed / `Review: PASS after N rounds (MIRAI)` plus the non-blocking follow-ups worth knowing / QA as text (AC table, test names, command output) / Risk / Links (ticket, PRD, ADRs) / stack position ("based on !A"). **No review comments are posted on the git host**: review results stay local (§15a). **No run-log lines are committed or exported** (Q9, U3); CI checks only the signed proofs. |
-| **Target branch** | the **integration branch**; A's branch when stacked, for review only, retargeted before merge (§6); `feature/<epic>` when the epic is `release: together` (§12a) |
+| **Target branch** | the **epic branch** for a ticket of an epic with `branches: epic` (§6), where MIRAI then lands it; the **integration branch** for a `direct` or lone ticket, and for the epic's own MR (unit 53) |
 | **Statuses** | none written. The ticket *is* `built` because an open MR exists whose head has valid proofs (R-C4), unless a later written state overrides it (§12). |
-| **Human checkpoint** | **none at ship** (U4, R2-M3): push and MR are automatic in both presets, because nothing is merged here. **Your merge is the gate. Agents never merge code: not into the integration branch, not into a feature branch, not into a stacked parent.** The only merge MIRAI performs is the docs MR, after your signed approval (V3). |
+| **Human checkpoint** | **none at ship** (U4, R2-M3): push and MR are automatic in both presets, because nothing is merged here. **Your merge is the gate into the integration branch. Agents never merge code.** MIRAI's script merges in two cases only: the docs MR, after your signed approval (V3), and the **land** of a proven ticket into its epic branch, signed with the machine key (§6, unit 53). |
 
 **Which branches the gates apply to (`08` Q8):**
 - **MIRAI work is marked by a commit trailer,** `Mirai-Ticket: <id>`, written by the
@@ -1346,18 +1363,26 @@ You merge the MR. The merge is the human act.
   tracker, MIRAI mirrors that status to the tracker; the tracker's copy is advisory (R2-M13).
 - **`built`, `integrated` and `done` are derived, never written** (R-C4):
   - `built`: an open MR whose head has valid proofs;
-  - `integrated`: the MR is merged into `feature/<epic>` (a `release: together` epic). Without
-    this state a `together` epic would deadlock: the next ticket waits for an `after` ticket that
-    is neither `built` nor `done`;
-  - `done`: the MR is merged into the integration branch (from git or the host API), or, in a
-    `together` epic, the feature branch is merged into the integration branch.
+  - `integrated`: MIRAI landed the ticket in its epic branch (`mr_merged` with `target: 'epic'`,
+    unit 53), in either release mode. The next ticket of the epic counts it as met;
+  - `done`: the MR is merged into the integration branch (from git or the host API), or the
+    ticket's epic branch is merged into the integration branch.
 - **Precedence: derived states win** (R3-M12). `done` and `integrated` always win: a merged
   ticket is never `blocked`. `built` wins over every written state from before the MR's latest
   head push; a written `in-progress` (after MR comments) or `waiting` **after** that push takes
   over until the next push with valid proofs makes it `built` again.
-- **No code reaches the integration branch without your merge.** Ticket work reaches it through
-  ticket MRs that you merge; documents through the docs MR, which the orchestrator merges after
-  your signed ticket-set approval (§3 step 8, V3). No status files are written there.
+- **No code reaches the integration branch without your merge.** A person merges every epic into
+  the integration branch (unit 53, restating unit 38's "a person merges every MR"): one MR per
+  epic, `mirai review-mr <EPIC>` or `mirai merge <EPIC>`, your typed key and a signed `approval`
+  of kind `epic-merge`. It merges only when every ticket is landed or dropped (Q-1 A); the tickets
+  you haven't reviewed are listed, and you type their count to go on (Q-2 A). A `direct` or lone
+  ticket keeps its own MR to the integration branch, merged by you. Documents reach it through the
+  docs MR, which the orchestrator merges after your signed ticket-set approval (§3 step 8, V3).
+  No status files are written there. Unit 38's personal auto-merge opt-in is post-MVP (P47).
+- **A landed ticket's review:** `mirai review-mr <ticket>` shows the land, then ok (your signed
+  `ticket_reviewed`), send back, or later. A send-back is a **fix round on top**: a new branch
+  `<branch>-fix-<n>` from the latest epic tip, landed like any ticket; the landed MR stays merged.
+  Once the epic is merged, a change is a new ticket.
 - **An epic** has its own small state machine: `open → integrating → final-e2e → ready-to-merge →
   done`, with `final-e2e-failed`, after which you choose which bug ticket in the epic gets the fix
   (§12a).
@@ -1368,7 +1393,7 @@ You merge the MR. The merge is the human act.
   that you grant in `mirai inbox`, and the grant is logged.
 - **MR closed without merge:** the ticket goes to `dropped`, or back to `ready-for-dev`. You
   choose.
-- **Stacked tickets on top:** they follow §6, "When A changes".
+- **An epic ticket after its land:** see "A landed ticket's review" above.
 
 ---
 
@@ -1382,7 +1407,9 @@ later is a config change. Each epic chooses one release mode (D3):
 
 ### `release: per-ticket` (the default)
 
-Each ticket is released on its own after you merge it.
+Each ticket's release record is its own. With `branches: epic` (the default), the tickets go
+live when you merge the epic branch into the integration branch; a `direct` or lone ticket goes
+live after you merge its own MR (unit 53).
 1. The project's CD deploys the merged change (to staging first, if the project has one).
 2. Ivy runs a smoke test plus the ticket's ACs on the deployed environment, with evidence.
 3. You give the production go/no-go (`deploy_prod`, always human).
@@ -1395,22 +1422,21 @@ might ask when a ticket isn't safe to release on its own. MIRAI never adds a fla
 ### `release: together` (you choose it per epic)
 
 For an epic that should go live as one piece:
-1. **The feature branch.** At the ticket gate, MIRAI creates `feature/<epic>` from the
-   integration branch.
-2. **Ticket MRs target it.** Every ticket MR targets `feature/<epic>` (stacking still applies
-   inside it). You approve each merge into it, either by merging on the host or by approving it
-   in `mirai inbox`, which can batch them; after an inbox approval the orchestrator performs
-   exactly that merge, and your signed approval is logged. `feature/*` branches are protected
-   with the same required checks as the integration branch.
-3. **Final E2E test.** When all tickets are merged into it, the final E2E runs on the feature
-   branch, in the project containers: **the epic's E2E tests plus one exploratory pass by Ivy**
-   over the epic's ACs, with evidence per AC ID.
+1. **The epic branch.** The same `epic/<EPIC>` branch as every epic with `branches: epic` (§6,
+   unit 53); `release: together` with `branches: direct` is a lint error.
+2. **Ticket MRs target it, and MIRAI lands each proven one** (§6). This replaces "you merge each
+   one via the inbox": landing is MIRAI's script, signed with the machine key, never an agent, so
+   "no agent merges any code" still holds. You review each landed ticket after
+   (`mirai review-mr <ticket>`).
+3. **Final E2E test** (unit 67, not built yet). When every ticket is landed, the final E2E runs
+   on the epic branch, in the project containers: **the epic's E2E tests plus one exploratory pass
+   by Ivy** over the epic's ACs, with evidence per AC ID.
 4. **One MR to the integration branch.** It carries the E2E report. You merge it.
 5. **One release,** with the same steps 1–4 as per-ticket.
 
 ### Several repos (`08` Q3)
 
-- **`release: together` across repos:** each repo gets its own `feature/<epic>` branch and its own
+- **`release: together` across repos:** each repo gets its own epic branch and its own
   MR to its integration branch. The release order is recorded (for example backend first, then frontend).
 - **Cross-repo E2E**, chosen per workspace in config:
   - `local`: start each repo in order, wait for every health check, then run the E2E;
@@ -1531,7 +1557,7 @@ your yes. The morning report notes when something is due. Automatic deletion is 
 |---|---|
 | Quick fix | approve the ticket, merge: **2**; + production go/no-go once the release stage exists: **3** |
 | Standard feature, 5 tickets | approve brief + PRD, approve the ticket set, one plan batch, 5 merges: **8**; + go/no-go per release |
-| Full-track epic | approve brief, PRD, design, ticket set, plan batches, the merges; with `release: together` the merges into `feature/<epic>` can be one inbox batch, then one merge to the integration branch and one go/no-go |
+| Full-track epic | approve brief, PRD, design, ticket set, plan batches, the merges; MIRAI lands each proven ticket into the epic branch, then one merge of the epic to the integration branch (yours) and one go/no-go |
 
 The docs MR is merged by the orchestrator after your signed ticket-set approval (V3), so it adds
 no action.
@@ -1550,7 +1576,7 @@ no action.
 | Ship (push + MR) | auto, no gate (your merge is the gate, U4) | auto | n/a |
 | Docs MR merge | orchestrator, after your signed ticket-set approval (V3); documents only | same | yes (V3); a docs MR touching code paths or adding a second key always waits for you |
 | Instruction-file change (`CLAUDE.md`, `AGENTS.md`, skills) | human (blocks) | human (parks) | no |
-| Merge of code (into the integration branch or `feature/<epic>`; never into a stacked parent) | human | human | **never in MVP** |
+| Merge of code into the integration branch (an epic's MR, a direct or lone ticket's MR) | human | human | **never in MVP** (the land into an epic branch is MIRAI's script, unit 53) |
 | New round budget after MR comments | human | human | no |
 | Unpark (re-plan / retry / drop) | human | human | no |
 | Business context update, critical-journeys list, template change | human | human | no |

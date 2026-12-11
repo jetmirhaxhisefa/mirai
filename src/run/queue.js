@@ -14,6 +14,9 @@ import { readRunLog } from '../store/run-log.js';
 import { newRunId, readRunState, recordProgress, startRun, writeRunState } from '../store/run.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { envFault } from './faults.js';
+import { prepareCheckout } from './checkout.js';
+import { epicFetch, machineKeyMissing } from '../epic/flow.js';
+import { machineReady } from '../sign/signer.js';
 import { checkStart, faultContext, knownTicket, logLine, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError } from './drive.js';
 import { envRecheck } from './recheck.js';
 
@@ -113,6 +116,11 @@ export async function driveQueue({ cwd, env, tickets, via = 'terminal', launchOp
         break;
       }
       try {
+        // Unit 53 (F82): MIRAI switches and fast-forwards itself.
+        // Unit 53 (53-16): an epic ticket without the machine key is refused before its steps.
+        const noMachine = machineKeyMissing({ store, cwd, env, ticket, ready: machineReady });
+        if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine; then commit the .machine.pub file by itself and push it');
+        notes.push(...prepareCheckout({ store, cwd, env, ticket, ownRun: runId, extra: epicFetch({ store, cwd, env, ticket }), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes);
         checkStart(store, ticket, snapshot({ cwd, env }));
       } catch (err) {
         stop = { kind: 'refused', why: err.message, next: err.hint ?? null, code: err.code, ticket };

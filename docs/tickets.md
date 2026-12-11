@@ -170,6 +170,43 @@ So a ticket three others wait for goes first, and an urgent bug that blocks noth
 every other ticket that blocks nothing. `mirai show <initiative>` lists the ready tickets in this
 order. The night run (unit 55) takes them the same way.
 
+**In an epic with `branches: epic`** (unit 53), these rules hold too:
+
+- **One ticket in flight per epic.** A ticket is ready only when no other ticket of its epic is in
+  flight (in progress, in review, built and not landed yet, or waiting). A parked sibling holds
+  nobody, unless a ticket names it in `after`. Tickets of different epics don't hold each other.
+- **An `after` sibling counts once it's landed** (`integrated`) in the same epic branch, not only
+  once it's `done`. The next ticket starts from the epic tip that holds it.
+- **A blocked epic waits** (an epic sync that conflicts, [run.md](run.md), "The epic sync"): none
+  of its tickets is picked until you resolve it; other epics go on.
+- **Another laptop:** a sibling in flight on another machine (its branch is on the host, not
+  landed) holds the start too: "BKT-51 is in progress on another machine (…): BKT-52 waits".
+
+## Which branch a ticket's MR goes to (unit 53)
+
+An epic's frontmatter names its flow:
+
+```yaml
+branches: epic      # the default when the field is absent
+```
+
+- **`epic`:** the epic gets its own branch (`epic/<EPIC>`, by `[git] epic_branch_pattern`). Each
+  ticket's MR targets it, and MIRAI lands each proven ticket there. Your gate is one MR per epic,
+  from the epic branch to the integration branch ([run.md](run.md), "An epic's tickets";
+  [review-mr.md](review-mr.md), "An epic").
+- **`direct`:** each ticket's MR goes straight to the integration branch, and you merge each one.
+  Only on request (for a complicated feature where rolling back one small change is safer), so it
+  needs an item under the epic's "Decisions for you" with the reason, or the epic lint fails.
+- **A lone ticket** (no `epic`, such as a bug) is always direct.
+
+The lint also fails `release: together` with `branches: direct` (a together release goes live
+from the epic branch), and a `branches` value changed after the epic's first ticket started: the
+epic branch record fixed the flow then.
+
+**Stacking a lone ticket** on another lone ticket's open MR is post-MVP (P48). Until then, a lone
+ticket whose `after` ticket has an open MR waits until that MR is merged. Inside an epic, the epic
+branch does what stacking was for.
+
 ## Ticket types
 
 Each project names its own ticket types, as its tracker does (`[[tickets.types]]`,

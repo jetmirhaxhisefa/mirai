@@ -54,17 +54,21 @@ function check({ branch, creation_sha: sha, ticket }) {
 }
 
 // Registers a branch MIRAI created: the index and its `branch_registered` event, one seq.
-export function registerBranch(store, { branch, creation_sha, ticket, base_sha }) {
+// Unit 53: an epic's branch is registered too, with `kind: 'epic'` (its epic key in `ticket`) and
+// the flow its record fixed.
+export function registerBranch(store, { branch, creation_sha, ticket, base_sha, kind = null, flow = null }) {
   check({ branch, creation_sha, ticket });
   if (!SHA.test(base_sha ?? '')) throw new TypeError('base_sha is not a full commit id');
+  if (kind !== null && kind !== 'epic') throw new TypeError('kind is epic when given');
+  if (flow !== null && !['epic', 'direct'].includes(flow)) throw new TypeError('flow is epic or direct');
   return withSeq(store, ({ take, event }) => {
     const entries = readRegistry(store);
     if (entries.some((e) => e.branch === branch && e.creation_sha === creation_sha)) {
       throw new StoreError(`${branch} is already registered`, { code: 'registered', exitCode: EXIT.BLOCKED });
     }
     const seq = take();
-    writeRegistry(store, [...entries, { branch, creation_sha, ticket, base_sha, seq }]);
-    event(seq, { type: 'branch_registered', by: 'script', branch, creation_sha, ticket });
+    writeRegistry(store, [...entries, { branch, creation_sha, ticket, base_sha, seq, ...(kind ? { kind } : {}), ...(flow ? { flow } : {}) }]);
+    event(seq, { type: 'branch_registered', by: 'script', branch, creation_sha, ticket, ...(kind ? { kind } : {}), ...(flow ? { flow } : {}) });
     return seq;
   });
 }
@@ -87,7 +91,7 @@ export function clearBranch(store, { branch, creation_sha }) {
 // The ticket's registered branches (unit 28: a build killed before its record was written leaves
 // only the registration), newest last.
 export function ticketBranches(store, ticket) {
-  return readRegistry(store).filter((e) => e.ticket === ticket).map((e) => e.branch);
+  return readRegistry(store).filter((e) => e.ticket === ticket && e.kind !== 'epic').map((e) => e.branch);
 }
 
 export function lookupBranch(store, branch) {

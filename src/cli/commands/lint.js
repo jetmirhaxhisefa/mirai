@@ -11,6 +11,7 @@ import { projectOverlays } from '../../trust/overlays.js';
 import { frameworkDefaults } from '../../config/defaults.js';
 import { topLevel, lsFiles } from '../../store/git.js';
 import { lintPaths, LintPathError, projectOf } from '../../lint/lint.js';
+import { registeredEpics } from '../../epic/flow.js';
 import { openStore } from '../../store/home.js';
 import { docsStoreFor } from '../../store/connectors/index.js';
 
@@ -59,7 +60,10 @@ export function createLintCommand({ registryDir = REGISTRY_DIR } = {}) {
       const localPaths = asked.filter(inLocal);
       let result = { files: 0, skipped: 0, problems: [] };
       try {
-        if (!asked.length || repoPaths.length) result = lintPaths({ root, paths: repoPaths, files, registry, docsRoot, project });
+        // Unit 53 (53-5): a started epic's flow, from its branch record in the store (none without one).
+        const epics = top ? storeEpics(io) : null;
+        const epicFlow = epics ? (id) => epics.get(id) ?? null : null;
+        if (!asked.length || repoPaths.length) result = lintPaths({ root, paths: repoPaths, files, registry, docsRoot, project, epicFlow });
         const own = local && (asked.length ? localPaths : existsSync(local.docs) ? [local.docs] : []);
         if (own && own.length) {
           const r = lintPaths({ root: local.base, paths: own, files: null, registry, docsRoot: local.docsRoot, project });
@@ -124,4 +128,13 @@ function projectSettings(root) {
     config = checkConfig([{ kind: 'project', file }]).config;
   }
   return { docsRoot: config.docs.root, project: projectOf(config) };
+}
+
+// The epic branch records registered in this checkout's store, or null without a store.
+function storeEpics(io) {
+  try {
+    return registeredEpics(openStore({ cwd: io.cwd, env: io.env }));
+  } catch {
+    return null;
+  }
 }

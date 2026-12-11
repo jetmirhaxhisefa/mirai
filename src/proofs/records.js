@@ -50,7 +50,8 @@ export function traceAccepted(p) {
 }
 
 export const proofName = ({ kind, round, codeHash }) => `${kind}-r${round}-${codeHash.slice('sha256:'.length, 'sha256:'.length + 12)}.json`;
-export const proofPath = (ticket, proof) => `${RECORDS_DIR}/${ticket}/${proofName(proof)}`;
+// Unit 53 (53-27): a fix round's proofs sit in its own folder, `<ticket>/fix-<n>/`.
+export const proofPath = (ticket, proof, fixRound = null) => `${RECORDS_DIR}/${ticket}/${fixRound ? `${fixRound}/` : ''}${proofName(proof)}`;
 export const proofText = (proof) => `${JSON.stringify(proof, null, 2)}\n`;
 
 // A proof's fields, checked before signing and after reading: a problem (string) or null.

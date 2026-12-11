@@ -1,3 +1,4 @@
+import { epicFlowFn } from '../../epic/flow.js';
 import { lstatSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -128,7 +129,7 @@ function initiativeOf({ cwd, env, name }) {
       // no interview, or not a file: nothing waits
     }
     // Unit 42 (Scope 2, 5, 9): the ticket planner's state, and the ready tickets in the run's pick order.
-    nora.push(...designStateLines(events, name, { who: agentNamer(), runState }), ...tessStateLines(events, name, { who: agentNamer(), runState }), ...ticketDecisionLines(events, name), ...readyLines({ store, dir, base: conn.base, events }));
+    nora.push(...designStateLines(events, name, { who: agentNamer(), runState }), ...tessStateLines(events, name, { who: agentNamer(), runState }), ...ticketDecisionLines(events, name), ...readyLines({ store, dir, base: conn.base, events, flowOf: epicFlowFn({ store, cwd, env }) }));
     docs = documentRows({ store, conn, initiative: name }).map((d) => {
       let bytes = null;
       try {

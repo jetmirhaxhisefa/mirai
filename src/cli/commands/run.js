@@ -36,6 +36,11 @@ export function runSummary(r, ticket, words = hostWords(null), { quiet = false }
   for (const s of r.steps) out.push(`  ${s.step}: ${s.outcome}${s.why ? `: ${plain(s.why).slice(0, 300)}` : ''}`);
   if (r.outcome === 'finished' && r.merged) {
     out.push('', `${ticket}: done, merged${r.merged.mergeSha ? ` as ${plain(String(r.merged.mergeSha).slice(0, 7))}` : ''}${r.mr ? ` (${plain(r.mr)})` : ''}; nothing to run`);
+  } else if (r.outcome === 'finished' && r.landed) {
+    // Unit 53 (found in rehearsal R1): an epic ticket MIRAI landed: nothing of it waits for your merge.
+    const epic = r.landed.epic ? plain(r.landed.epic) : null;
+    out.push('', `${ticket}: landed in ${r.landed.branch ? plain(r.landed.branch) : 'its epic branch'}${r.landed.mergeSha ? ` as ${plain(String(r.landed.mergeSha).slice(0, 7))}` : ''}${r.mr ? ` (${words.short} ${plain(r.mr)})` : ''}`);
+    out.push(`  what to do: nothing for now; see it with mirai review-mr ${ticket}${epic ? `, and the epic's ${words.long} is yours to merge: mirai review-mr ${epic}` : ''}`);
   } else if (r.outcome === 'finished') {
     out.push('', `${ticket}: built${r.mr ? `, ${words.short} ${plain(r.mr)}` : ''}`);
     out.push(`  what to do: review and merge the ${words.long} on the host; your merge is the gate (mirai show ${ticket})`);

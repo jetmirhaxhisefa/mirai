@@ -197,12 +197,25 @@ export function parkLoop(store, ticket, { reason, why, evidence = [] }) {
 export function grantRounds(store, ticket, { rounds, note, proof, now = () => new Date() }) {
   if (!Number.isSafeInteger(rounds) || rounds < 1 || rounds > 10) throw new TypeError('rounds is a whole number from 1 to 10');
   const move = readJournal(store).events.find((e) => e.seq === proof);
-  if (!move || move.type !== 'status_written' || move.by !== 'human' || move.ticket !== ticket || !move.signature) {
+  // Unit 53 (53-33): your signed `ticket_restarted` line grants too (a restart in-progress moves no state).
+  if (!move || !['status_written', 'ticket_restarted'].includes(move.type) || move.by !== 'human' || move.ticket !== ticket || !move.signature) {
     throw Object.assign(new MiraiError(`rounds are yours to give: no signed move of yours for ${ticket} at seq ${proof}`, EXIT.BLOCKED), { code: 'no-grant-proof' });
   }
   return change(store, ticket, (state) => {
     if (state.grants.some((g) => g.proof === proof)) throw Object.assign(new MiraiError('that move already gave its rounds', EXIT.BLOCKED), { code: 'grant-used' });
     return { next: { ...state, granted: state.granted + rounds, parked: null, grants: [...state.grants, { at: now().toISOString(), rounds, proof, note: String(note ?? '').slice(0, 300), was: state.parked }] }, result: { granted: state.granted + rounds } };
+  });
+}
+
+// Unit 53 (53-21, Jet): the one conflict attempt after a moved base gets its own round, once per
+// moved base, so a ticket at its round cap still gets it. The proof is MIRAI's `rebase_grant`
+// journal line (never a decision of yours: it gives one round, for that attempt only).
+export function grantRebaseRound(store, ticket, { seq, now = () => new Date() }) {
+  const line = readJournal(store).events.find((e) => e.seq === seq);
+  if (!line || line.type !== 'rebase_grant' || line.ticket !== ticket) throw Object.assign(new MiraiError(`no rebase grant for ${ticket} at seq ${seq}`, EXIT.BLOCKED), { code: 'no-grant-proof' });
+  return change(store, ticket, (state) => {
+    if (state.grants.some((g) => g.proof === seq)) throw Object.assign(new MiraiError('that grant already gave its round', EXIT.BLOCKED), { code: 'grant-used' });
+    return { next: { ...state, granted: state.granted + 1, parked: null, grants: [...state.grants, { at: now().toISOString(), rounds: 1, proof: seq, note: 'the conflict attempt after a moved base', was: state.parked }] }, result: { granted: state.granted + 1 } };
   });
 }
 
