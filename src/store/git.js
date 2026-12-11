@@ -667,6 +667,24 @@ export function mergeBase(root, a, b, env) {
   return r.ok && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(r.out) ? r.out : null;
 }
 
+// Unit 53: a commit's tree id, or null.
+export function treeOf(root, rev, env) {
+  const r = git(root, ['rev-parse', '--verify', '--quiet', `${rev}^{tree}`], env);
+  return r.ok && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(r.out) ? r.out : null;
+}
+
+// Unit 53 (53-25): the tree git's own merge of `a` and `b` makes, without touching any ref, index
+// or work tree (`merge-tree --write-tree`, git 2.38 or later): { tree, clean, files } (the
+// conflicting paths when not clean), or null when git can't say.
+export function mergeTreeOf(root, a, b, env) {
+  const r = git(root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', a, b], env, { maxBuffer: 4 * MAX_OUTPUT });
+  if (!r.ok && r.status !== 1) return null;
+  const lines = String(r.out ?? '').split('\n').filter(Boolean);
+  const tree = lines[0];
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(tree ?? '')) return null;
+  return { tree, clean: r.ok, files: r.ok ? [] : lines.slice(1) };
+}
+
 // Whether commit `a` is an ancestor of (or equal to) commit `b`.
 export function isAncestor(root, a, b, env) {
   return git(root, ['merge-base', '--is-ancestor', a, b], env).ok;

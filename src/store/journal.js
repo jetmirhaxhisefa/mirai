@@ -826,8 +826,8 @@ export const EVENT_TYPES = Object.freeze({
   epic_synced: {
     privileged: true,
     machine: true,
-    fields: { epic: f.ticket, integration_sha: f.sha, merge_sha: f.sha, clean: { type: 'boolean' }, sync_proof: { type: 'string', pattern: /^\.mirai\/records\/[A-Za-z0-9._-]{1,64}\/sync-[1-9][0-9]{0,4}\/$/, patternHint: 'the sync proof folder' } },
-    required: ['epic', 'integration_sha', 'merge_sha'],
+    fields: { epic: f.ticket, from: f.sha, integration_sha: f.sha, merge_sha: f.sha, clean: { type: 'boolean' }, sync_proof: { type: 'string', pattern: /^\.mirai\/records\/[A-Za-z0-9._-]{1,64}\/sync-[1-9][0-9]{0,4}\/$/, patternHint: 'the sync proof folder' } },
+    required: ['epic', 'from', 'integration_sha', 'merge_sha'],
   },
   epic_branch_made: { privileged: true, fields: { epic: f.ticket, branch: f.branch, base_sha: f.sha, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['epic', 'branch', 'base_sha', 'flow'] },
   // 53-20, 53-21: MIRAI's rebase of a ticket onto a moved base, and the one conflict attempt's round.
