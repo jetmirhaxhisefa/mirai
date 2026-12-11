@@ -371,6 +371,7 @@ The built-in notifier (55-22, `osascript`) can't open a file on a click (C1).
 - (C) **Text only**: no click; the body ends "mirai report --open", and `/mirai report` gives the
   link. Cost: Jet's "click the notification" doesn't happen.
 
+**Answered by Jet 2026-12-12: A.**
 **Recommended: A.** It is the only way to get the click Jet asked for without writing a signed
 macOS app. It stays optional, so nothing breaks without it, and the fallback is C's line.
 
