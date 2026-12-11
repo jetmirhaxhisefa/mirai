@@ -292,7 +292,7 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   writeFileSync(join(h.root, 'half-done.txt'), 'a step cut short\n');
   const refused = await resumeTty(['resume'], hio);
   assert.notEqual(refused.code, EXIT.OK);
-  assert.match(refused.err, /uncommitted changes/);
+  assert.match(refused.err, /uncommitted change/);
   assert.deepEqual([readRunState(hs).state, readRunState(hs).ticket, readRunState(hs).run_id], ['stopped', 'PMT-31', crashedH], 'the taken-over run keeps its ticket');
   rmSync(join(h.root, 'half-done.txt'));
   const again = await resumeTty(['resume'], hio);

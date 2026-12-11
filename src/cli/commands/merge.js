@@ -7,7 +7,7 @@ import { createPrompter, requireTty } from '../tty.js';
 import { mergeChecks, mergeTicket } from '../../review/merge.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { plain } from '../../status/text.js';
-import { hostWords, longRef } from '../../ship/words.js';
+import { hostWords, longRef, wordsOfHost } from '../../ship/words.js';
 
 // mirai merge <ticket> (unit 29d; D-34: your merge is the gate): the ticket's MR merged from MIRAI,
 // with a merge commit pinned to the head you reviewed. Yours only: a real terminal and the ticket
@@ -57,7 +57,7 @@ export async function mergeEpicDecided(epic, io, { now = () => new Date(), check
   let typed = null;
   try {
     if (c.unreviewed.length) typed = (await p.ask(`${c.unreviewed.length} ticket(s) you haven't reviewed (${c.unreviewed.join(', ')}): type their number to merge them anyway: `)).trim();
-    io.stdout.write(`merge ${epic}'s epic MR at ${c.tip.slice(0, 7)} into ${c.trust.branch}, with a merge commit, signed with your key\n`);
+    io.stdout.write(`merge ${epic}'s epic ${wordsOfHost(c.host).long} at ${c.tip.slice(0, 7)} into ${c.trust.branch}, with a merge commit, signed with your key\n`);
     signer = await decisionSigner(io, c.store, { prompter: p, ticket: epic, confirm: confirmByTyping });
   } finally {
     if (!prompter) p.close();

@@ -239,7 +239,12 @@ export function baseMoved({ cwd, env, store, ticket, hostOf = hostFor, flowOf = 
     const { onto } = latestBase({ store, env, trust, config, ticket, hostOf, flowOf });
     if (!onto) return false;
     const parent = ticketStart({ root: store.checkout, env: store.gitEnv, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha }).base;
-    return parent !== onto && !isAncestor(store.checkout, onto, parent, store.gitEnv);
+    if (parent === onto || isAncestor(store.checkout, onto, parent, store.gitEnv)) return false;
+    // Only MIRAI's own files or documents moved (a key committed, a ticket file): nothing the
+    // ticket's code or checks read, so no rebase (and no new baseline needed for it).
+    const docsRoot = config.docs?.root ?? 'docs/mirai';
+    const moved = changedNames(store.checkout, parent, onto, store.gitEnv);
+    return !Array.isArray(moved) || moved.some((n) => !n.startsWith('.mirai/') && n !== docsRoot && !n.startsWith(`${docsRoot}/`));
   } catch {
     return false;
   }

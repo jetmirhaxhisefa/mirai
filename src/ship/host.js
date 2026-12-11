@@ -333,7 +333,7 @@ export function hostComment({ id, author, body, file, line, url }) {
 // Unit 53 (53-38): the MR's base must be the one the merge expects. Both hosts.
 export function baseCheck(words, number, actual, expected) {
   if (actual === expected) return;
-  throw hostError(`${words.ref(number)} targets ${actual ?? 'no branch MIRAI can read'}, not ${expected}: MIRAI merges it only into ${expected}`, 'mr-base-mismatch', `retarget it to ${expected} first; a stacked ticket's MR is retargeted after its parent merges`);
+  throw hostError(`${words.ref(number)} targets ${actual ?? 'no branch MIRAI can read'}, not ${expected}: MIRAI merges it only into ${expected}`, 'mr-base-mismatch', `retarget it to ${expected} first; a stacked ticket's ${words.short} is retargeted after its parent merges`);
 }
 
 // The CI state of a head from its checks (unit 29d).

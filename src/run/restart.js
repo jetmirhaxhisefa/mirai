@@ -1,3 +1,4 @@
+import { wordsOfHost } from '../ship/words.js';
 import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
@@ -73,11 +74,11 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
   if (facts.mr === 'open' && facts.number) {
     try {
       if (!host) throw new Error('the host can\'t be reached from here');
-      host.comment(facts.number, 'restarted from a clean branch; the next MR replaces this one');
+      host.comment(facts.number, `restarted from a clean branch; the next ${wordsOfHost(host).long} replaces this one`);
       host.closeMr(facts.number);
       appendEvent(store, { type: 'mr_closed', by: 'script', ticket });
     } catch (err) {
-      notes.push(`the MR #${facts.number} wasn't closed (${String(err.message).slice(0, 160)}): close it on the host`);
+      notes.push(`${host ? wordsOfHost(host).long : 'it'} ${host ? wordsOfHost(host).ref(facts.number) : facts.number} wasn't closed (${String(err.message).slice(0, 160)}): close it on the host`);
     }
   }
   // The move, signed, where the state changes; the restart line; the rounds.

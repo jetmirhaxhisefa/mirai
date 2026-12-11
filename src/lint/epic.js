@@ -89,7 +89,7 @@ export function checkEpic(doc, def, ctx, add) {
   // branch record fixed the flow, the field can't change (ctx.epicFlow: the store's record).
   const flow = value.branches ?? 'epic';
   if (flow === 'direct' && value.release === 'together') add({ code: 'epic-branches', ...(at), reason: 'release: together goes live from the epic branch, so branches: direct can\'t go with it', hint: 'drop branches: direct (the epic branch is the default), or release per-ticket' });
-  if (flow === 'direct' && !/\bdirect\b/i.test(decisionText)) add({ code: 'epic-decision', ...at, reason: 'branches: direct, but "Decisions for you" doesn\'t ask you', hint: 'add an item: branches direct (each ticket\'s MR to the integration branch), the reason, and the alternative (the epic branch, the default)' });
+  if (flow === 'direct' && !/\bdirect\b/i.test(decisionText)) add({ code: 'epic-decision', ...at, reason: 'branches: direct, but "Decisions for you" doesn\'t ask you', hint: 'add an item: branches direct (each ticket goes to the integration branch by itself), the reason, and the alternative (the epic branch, the default)' });
   const fixed = typeof ctx.epicFlow === 'function' ? ctx.epicFlow(String(value.id)) : null;
   if (fixed && fixed.flow !== flow) add({ code: 'epic-branches', ...top, reason: `the epic's flow is ${fixed.flow}, fixed by ${fixed.branch}'s record when its first ticket started; the file now says ${flow}`, hint: `set branches: ${fixed.flow} again; a started epic keeps its flow` });
   for (const t of tickets ?? []) {

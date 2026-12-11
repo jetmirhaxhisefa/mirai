@@ -1,3 +1,4 @@
+import { wordsOfHost } from '../ship/words.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { hostFor } from '../ship/host.js';
@@ -52,10 +53,11 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
   const open = rows.filter((r) => !['integrated', 'done', 'dropped'].includes(r.state));
   if (open.length) problems.push({ code: 'epic-not-finished', why: `${open.map((r) => `${r.key} is ${r.state}`).join(', ')}: an epic merges once every ticket is landed or dropped` });
   if (!intTip || !isAncestor(store.checkout, intTip, tip, store.gitEnv)) problems.push({ code: 'sync-pending', why: synced?.outcome === 'blocked' ? `${trust.branch} doesn't merge cleanly into ${branch}` : `${trust.branch} has commits ${branch} doesn't` });
-  if (!live) problems.push({ code: 'no-mr', why: `${epic} has no MR MIRAI opened` });
+  const w = wordsOfHost(host);
+  if (!live) problems.push({ code: 'no-mr', why: `${epic} has no ${w.long} MIRAI opened` });
   else {
-    if (live.state !== 'open') problems.push({ code: 'mr-closed', why: `the epic MR is ${live.state}` });
-    if (live.head !== tip) problems.push({ code: 'mr-head-moved', why: `the epic MR's head ${String(live.head).slice(0, 7)} isn't ${branch}'s tip ${String(tip).slice(0, 7)}` });
+    if (live.state !== 'open') problems.push({ code: 'mr-closed', why: `the epic ${w.long} is ${live.state}` });
+    if (live.head !== tip) problems.push({ code: 'mr-head-moved', why: `the epic ${w.long}'s head ${String(live.head).slice(0, 7)} isn't ${branch}'s tip ${String(tip).slice(0, 7)}` });
     if (live.mergeable !== true) problems.push({ code: 'mr-not-mergeable', why: `the host can't merge it${live.why ? `: ${live.why}` : ''}` });
     if (live.ci?.state === 'failed' || live.ci?.state === 'pending') problems.push({ code: `ci-${live.ci.state}`, why: `CI is ${live.ci.state} on ${String(tip).slice(0, 7)}` });
     // A tip no ticket's checks ran on (a sync after the last land): CI's pass, or MIRAI's checks on
@@ -69,7 +71,7 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
 
 // The packet, as text.
 export function epicPacketText(c) {
-  const lines = [`${c.epic}: the epic MR ${c.mr?.url ?? '(none yet)'} from ${c.branch} into ${c.trust.branch}`, ''];
+  const lines = [`${c.epic}: the epic ${wordsOfHost(c.host).long} ${c.mr?.url ?? '(none yet)'} from ${c.branch} into ${c.trust.branch}`, ''];
   if (c.synced?.outcome === 'synced') lines.push(`MIRAI merged ${c.trust.branch}'s new commits into ${c.branch} first (${c.synced.mergeSha.slice(0, 7)})`, '');
   lines.push(`epic chain: ${c.chain.ok ? `every commit accounted for (${c.chain.checked})` : `FOREIGN: ${c.chain.foreign.map((x) => `${x.sha.slice(0, 12)} (${x.why})`).join('; ')}`}`);
   for (const r of c.rows) lines.push(`  ${r.key}  ${r.state}${r.head ? `  landed ${r.head.slice(0, 7)} by MIRAI${r.keyId ? ` (machine key ${r.keyId})` : ''}` : ''}  proofs: ${r.proofs ?? '-'}  ${r.reviewed ? 'reviewed by you' : 'not reviewed by you'}${r.fixRounds ? `  fix rounds: ${r.fixRounds}` : ''}`);

@@ -1,3 +1,4 @@
+import { hostWords, wordsOfHost } from '../ship/words.js';
 import { checkProofs } from '../proofs/check.js';
 import { deriveTicketState } from '../status/derive.js';
 import { blobAt, changedNames, commitOf } from '../store/git.js';
@@ -63,18 +64,18 @@ const FINISHED = new Set(['integrated', 'done', 'dropped']);
 export const allLanded = (rows) => rows.length > 0 && rows.every((r) => FINISHED.has(r.state));
 
 // The epic MR's title, body and draft flag.
-export function epicMrText({ store, trust, config, keys, epic, events }) {
+export function epicMrText({ store, trust, config, keys, epic, events, words = hostWords(config.git?.host ?? null) }) {
   const rows = epicRows({ store, trust, config, keys, epic, events });
   const landed = rows.filter((r) => r.state === 'integrated' || r.state === 'done');
   const name = epicTitle({ store, trust, config, epic });
   const title = `${epic}: ${plain(name ?? 'epic')} (${landed.length} of ${rows.length} tickets)`;
   const qa = (c) => (c ? `${c.pass ?? 0} pass, ${c.fail ?? 0} fail, ${c.inconclusive ?? 0} inconclusive` : '-');
   const lines = [
-    `MIRAI landed each ticket below into this epic branch once its checks, review and QA passed at its head. This MR to ${trust.branch} is yours: \`mirai review-mr ${epic}\`, then merge it with your typed key.`,
+    `MIRAI landed each ticket below into this epic branch once its checks, review and QA passed at its head. This ${words.short} to ${trust.branch} is yours: \`mirai review-mr ${epic}\`, then merge it with your typed key.`,
     '',
-    '| Ticket | Title | MR | Landed head | Proofs at that head | QA criteria | You reviewed it | Fix rounds |',
+    `| Ticket | Title | ${words.short} | Landed head | Proofs at that head | QA criteria | You reviewed it | Fix rounds |`,
     '|---|---|---|---|---|---|---|---|',
-    ...landed.map((r) => `| ${r.key} | ${plain(r.title)} | ${r.url ? `[MR](${r.url})` : '-'} | \`${String(r.head).slice(0, 7)}\` | ${r.proofs === 'pass' ? 'review, gate, QA: verified' : plain(r.proofs ?? '-')} | ${qa(r.qa)} | ${r.reviewed ? 'yes' : 'not yet'} | ${r.fixRounds} |`),
+    ...landed.map((r) => `| ${r.key} | ${plain(r.title)} | ${r.url ? `[${words.short}](${r.url})` : '-'} | \`${String(r.head).slice(0, 7)}\` | ${r.proofs === 'pass' ? 'review, gate, QA: verified' : plain(r.proofs ?? '-')} | ${qa(r.qa)} | ${r.reviewed ? 'yes' : 'not yet'} | ${r.fixRounds} |`),
     '',
     '### Protected paths changed',
     '',
@@ -94,7 +95,7 @@ export function epicMrText({ store, trust, config, keys, epic, events }) {
 // Opens the epic MR, or updates it (title, body, draft → ready). Returns { outcome: 'opened' |
 // 'updated' | 'unchanged', number, url, draft }.
 export function ensureEpicMr({ store, trust, config, keys, epic, branch, host, events }) {
-  const text = epicMrText({ store, trust, config, keys, epic, events });
+  const text = epicMrText({ store, trust, config, keys, epic, events, words: wordsOfHost(host) });
   const tip = commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv) ?? commitOf(store.checkout, `refs/remotes/origin/${branch}`, store.gitEnv);
   const mr = host.findMr(branch);
   if (!mr || mr.state !== 'open') {

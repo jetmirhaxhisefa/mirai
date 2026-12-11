@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { prepareBranch } from '../../src/agent/branch.js';
 import { keepBuild } from '../../src/agent/build.js';
@@ -23,7 +23,7 @@ const EPIC = () => ({ flow: 'epic', epic: 'BKT-50', branch: 'epic/BKT-50', relea
 // BKT-52 built on the epic's first tip (record, one code commit by MIRAI), reviewed (a pass),
 // pushed; then BKT-51 lands, so the host's epic tip moves on. `same`: whether BKT-51 changes the
 // file BKT-52 changes (a conflict).
-function moved({ same = false } = {}) {
+function moved({ same = false, file = null } = {}) {
   const f = epicRepo();
   f.make();
   const tip = f.hostTip('epic/BKT-50');
@@ -51,7 +51,8 @@ function moved({ same = false } = {}) {
   f.git('checkout', '-q', 'main');
   // BKT-51 lands meanwhile (by hand here: a merge into the epic branch, pushed).
   f.git('checkout', '-q', '-b', 'feature/BKT-51-x', start);
-  writeFileSync(join(f.root, same ? 'shared.txt' : 'other.txt'), same ? 'one\nTWO by BKT-51\nthree\n' : 'BKT-51\n');
+  if (file) mkdirSync(join(f.root, dirname(file)), { recursive: true });
+  writeFileSync(join(f.root, file ?? (same ? 'shared.txt' : 'other.txt')), same ? 'one\nTWO by BKT-51\nthree\n' : 'BKT-51\n');
   f.git('add', '-A');
   f.git('commit', '-qm', 'BKT-51');
   f.git('checkout', '-q', 'epic/BKT-50');
@@ -116,4 +117,11 @@ test('53-21: a conflict → the patch applied three-way and committed with its m
   const st = readTicketStatus(f.store, 'BKT-52').status;
   assert.deepEqual([st.state, st.park_reason], ['blocked', 'rebase-conflict']);
   assert.equal(existsSync(attemptPath(f.store, 'BKT-52')), false);
+});
+
+test('53-22: a base that moved only in MIRAI\'s own files or the docs (a key, a ticket file) isn\'t a moved base: no rebase', () => {
+  for (const file of ['.mirai/keys/k-other.machine.pub', 'docs/mirai/tickets/BKT-53.md']) {
+    const f = moved({ file });
+    assert.equal(baseMoved({ cwd: f.root, env: f.env, store: f.store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC }), false, file);
+  }
 });

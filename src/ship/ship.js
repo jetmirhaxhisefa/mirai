@@ -18,7 +18,7 @@ import { protectionRules } from '../trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { describeTicket } from './describe.js';
 import { cleanTitle, hostFor } from './host.js';
-import { projectWords, wordsFor, wordsOfHost } from './words.js';
+import { hostWords, projectWords, wordsFor, wordsOfHost } from './words.js';
 
 // `mirai ship <ticket>` (unit 27a; design/01 §11; Jet's decisions 1–5): MIRAI, never an agent,
 // pushes a reviewed ticket's branch and opens or updates its one MR against the integration
@@ -160,7 +160,7 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   // Unit 53 (53-27): a landed ticket's fix round: "BKT-52 fix 1: <your note>".
   const title = cleanTitle(last?.fix_round ? `${ticket} fix ${last.fix_round.n}: ${last.fix_round.note}` : rawTitle);
   const rendered = renderMrDescription(data, { host: host.renderAs, root: store.checkout, home: env.HOME });
-  const body = flow.flow === 'epic' ? `${rendered.trimEnd()}\n\n${epicMrNote(flow.branch, config.git.integration_branch)}\n` : rendered;
+  const body = flow.flow === 'epic' ? `${rendered.trimEnd()}\n\n${epicMrNote(flow.branch, config.git.integration_branch, w)}\n` : rendered;
   if (!mr) {
     const made = host.openMr({ base: integration, head: branch, title, body });
     appendEvent(store, { type: 'mr_opened', by: 'script', ticket, head, target: integration, number: made.number, url: made.url });
@@ -184,7 +184,7 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
 // Where the ticket's file is (unit 51f, rehearsal): the path you approved it at, so a ticket of an
 // initiative is read from <docs root>/<initiative>/tickets/; <docs root>/tickets/<KEY>.md otherwise.
 // Unit 53 (53-13): what an epic ticket's MR says about who merges it.
-export const epicMrNote = (epicBranch, integration) => `MIRAI lands it in ${epicBranch} once its checks, review and QA pass at its head; the epic's MR to ${integration} is yours.`;
+export const epicMrNote = (epicBranch, integration, words = hostWords(null)) => `MIRAI lands it in ${epicBranch} once its checks, review and QA pass at its head; the epic's ${words.short} to ${integration} is yours.`;
 
 export function ticketFileOf(events, ticket, docsRoot) {
   const path = events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'ticket' && e.item === ticket && e.decision !== 'rejected').at(-1)?.path;

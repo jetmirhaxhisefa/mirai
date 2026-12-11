@@ -75,8 +75,8 @@ export function landConditions({ store, trust, config, keys, ticket, head, epicT
   const own = ownFilesIn(changedNames(root, epicTip, head, env) ?? [], rules);
   if (own.length) return no('own-files', `${ticket} changes MIRAI's own files (${own.slice(0, 5).join(', ')}): MIRAI never lands them`);
   if (!machine) return no('machine-key', 'the machine key isn\'t set up on this Mac and on the integration branch');
-  if (!mrState || mrState.state !== 'open') return no('mr-open', `the MR is ${mrState?.state ?? 'not found'}`);
-  if (mrState.head !== head) return no('mr-head', `the MR's head on the host is ${String(mrState.head).slice(0, 7)}, not MIRAI's last push ${head.slice(0, 7)}`);
+  if (!mrState || mrState.state !== 'open') return no('mr-open', `it is ${mrState?.state ?? 'not found'} on the host`);
+  if (mrState.head !== head) return no('mr-head', `its head on the host is ${String(mrState.head).slice(0, 7)}, not MIRAI's last push ${head.slice(0, 7)}`);
   if (mrState.mergeable === false) return { ...no('mergeable', `the host can't merge it${mrState.why ? `: ${mrState.why}` : ''}`), moved: /conflict|behind/.test(mrState.why ?? '') };
   if (mrState.mergeable !== true) return no('mergeable', 'the host hasn\'t worked out whether it can merge it');
   if (mrState.ci?.state === 'failed') return no('ci-failed', `CI failed on ${head.slice(0, 7)}: ${mrState.ci.checks.filter((c) => c.state === 'failed').map((c) => c.name).slice(0, 5).join(', ')}`);
@@ -93,12 +93,12 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   const root = store.checkout;
   const genv = store.gitEnv;
   const status = readTicketStatus(store, ticket)?.status ?? null;
-  if (status?.state !== 'in-review') throw refuse(`${ticket} is ${status?.state ?? 'unknown'}: MIRAI lands a ticket after its MR is open with valid proofs`, 'not-reviewed');
+  if (status?.state !== 'in-review') throw refuse(`${ticket} is ${status?.state ?? 'unknown'}: MIRAI lands a ticket once it's shipped with valid proofs`, 'not-reviewed');
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const keys = branchKeys(root, store.branch, genv);
   const flow = flowOf({ store, trust, config, ticket });
-  if (flow.flow !== 'epic') throw refuse(`${ticket} isn't in an epic-flow epic: its MR is yours to merge`, 'not-epic', `mirai review-mr ${ticket}`);
+  if (flow.flow !== 'epic') throw refuse(`${ticket} isn't in an epic-flow epic: you merge it yourself`, 'not-epic', `mirai review-mr ${ticket}`);
   let last = null;
   try {
     last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
@@ -109,7 +109,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   if (typeof branch !== 'string') throw refuse(`${ticket} has no branch MIRAI built`, 'no-branch');
   const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
   if (facts.mr === 'merged' && facts.mergedInto === 'epic') return { ticket, outcome: 'landed', mergeSha: facts.mergeSha ?? null, epic: flow.branch, already: true };
-  if (facts.mr !== 'open' || !facts.number) throw refuse(`${ticket} has no open MR MIRAI opened`, 'no-mr', `mirai ship ${ticket}`);
+  if (facts.mr !== 'open' || !facts.number) throw refuse(`${ticket} isn't shipped: MIRAI opened nothing for it on the host`, 'no-mr', `mirai ship ${ticket}`);
   const head = commitOf(root, `refs/heads/${branch}`, genv);
   if (!head || head !== facts.head || facts.proofsValidAtHead !== true) return { ticket, outcome: 'refused', condition: 'last-push', why: `${branch}'s head isn't MIRAI's last push with valid proofs`, epic: flow.branch };
   const host = epicHost({ store, env, config, hostOf });

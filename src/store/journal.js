@@ -55,7 +55,7 @@ export const EVENT_TYPES = Object.freeze({
     fields: { ticket: f.ticket, head: f.sha, target: f.branch, number: { type: 'integer', min: 1 }, url: { type: 'string', pattern: /^https:\/\/[^\s"'<>\\]{1,500}$/, patternHint: 'an https URL' }, draft: { type: 'boolean' } },
     required: ['head', 'target'],
     check(e, report) {
-      if ((e.ticket === undefined) === (e.item === undefined)) report('ticket', 'a ticket\'s MR names the ticket; an epic\'s MR names the epic in item, and no ticket');
+      if ((e.ticket === undefined) === (e.item === undefined)) report('ticket', 'mr_opened names a ticket, or an epic in item (and no ticket)');
     },
   },
   // A merge into feature/<epic> names the epic, so `done` can be derived once the epic merges.

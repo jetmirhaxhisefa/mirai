@@ -678,7 +678,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     // Unit 53 (53-21): inside the conflict attempt Kai gets one launch, never a second.
     const attempt = readAttempt(store, ticket);
     if (attempt && n.step === 'fix' && attempt.kai) {
-      const note = attemptFailed(store, ticket, 'kai', 'a second fix round: the attempt gives Kai one launch');
+      const note = attemptFailed(store, ticket, 'kai', 'a second fix round: the attempt gives the developer one launch');
       stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
       break;
     }
