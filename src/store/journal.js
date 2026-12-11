@@ -819,6 +819,33 @@ export const EVENT_TYPES = Object.freeze({
   },
   // Unit 53: MIRAI's own acts, signed with the machine key (`by: 'machine'`, never a decision of
   // yours): a land of a proven ticket into its epic branch (53-15), and an epic sync (53-23).
+  // Unit 54 (What's logged; 54-27, 54-51, 54-57): the CI check before a merge: the host's
+  // mirai-verify state and the local result, the first red rule, and a host error's reason.
+  ci_checked: {
+    privileged: true,
+    fields: {
+      item: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._/-]{0,250}$/, patternHint: 'a ticket, an epic or a branch' },
+      mr: { type: 'integer', min: 1 },
+      head: f.sha,
+      host: { type: 'enum', values: ['green', 'red', 'pending', 'none', 'host-error'] },
+      local: { type: 'enum', values: ['green', 'red'] },
+      rule: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'a mirai-verify rule' },
+      reason: { type: 'string', pattern: /^[^\n\r]{1,200}$/, patternHint: 'one line' },
+    },
+    required: ['item', 'head', 'host', 'local'],
+  },
+  // Unit 54 (54-44; M9 for 56): a red mirai-verify on a MIRAI-scoped MR's head.
+  ci_bypass: {
+    privileged: true,
+    fields: { ticket: f.ticket, head: f.sha, rule: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'a mirai-verify rule' }, mr: { type: 'integer', min: 1 } },
+    required: ['ticket', 'head', 'rule'],
+  },
+  // Unit 54 (54-55): a key published by `mirai key publish`, one line per key, both sharing the MR.
+  key_published: {
+    privileged: true,
+    fields: { key_id: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' }, kind: { type: 'enum', values: ['human', 'machine'] }, mr: { type: 'integer', min: 1 } },
+    required: ['key_id', 'kind', 'mr'],
+  },
   landed: {
     privileged: true,
     machine: true,

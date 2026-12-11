@@ -213,13 +213,18 @@ export const REVOKE_REASONS = Object.freeze(['retired', 'lost']);
 
 // Writes a revocation for a key id, for you to commit (a key MR: mirai key revoke).
 // `reason`: 'retired' or 'lost' (54-31); `note`: one line of your own words, optional.
+// Unit 54 (54-31): a revocation file's text: its date and reason (retired or lost), and a note.
+export function revocationText({ reason, note = null, now = () => new Date() }) {
+  if (!REVOKE_REASONS.includes(reason)) throw new StoreError('a revocation needs its reason: retired (a laptop replaced) or lost (it may be in someone else\'s hands)', { code: 'revoke-reason' });
+  return `${JSON.stringify({ revoked_at: now().toISOString(), reason, ...(note ? { note: String(note).slice(0, 200) } : {}) }, null, 2)}\n`;
+}
+
 export function writeRevocation(checkout, keyId, { reason, note = null, now = () => new Date() } = {}) {
   if (!KEY_ID.test(keyId)) throw new TypeError('not a key id');
   if (!REVOKE_REASONS.includes(reason)) throw new StoreError('a revocation needs its reason: retired (a laptop replaced) or lost (it may be in someone else\'s hands)', { code: 'revoke-reason' });
   const file = join(keysDirIn(checkout), `${keyId}.revoked`);
-  const body = { revoked_at: now().toISOString(), reason, ...(note ? { note: String(note).slice(0, 200) } : {}) };
   try {
-    writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: 0o644 });
+    writeFileSync(file, revocationText({ reason, note, now }), { flag: 'wx', mode: 0o644 });
   } catch (err) {
     if (err.code === 'EEXIST') throw new StoreError(`${keyId} is already revoked`, { code: 'revoked' });
     throw err;
