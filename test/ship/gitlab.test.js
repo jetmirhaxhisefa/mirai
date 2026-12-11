@@ -386,3 +386,67 @@ test('53-39 GitLab stand-in: squash: true is one commit on the target with the h
   assert.equal(f.git('rev-parse', `${out.merge_commit_sha}^{tree}`), f.git('rev-parse', `${f.sha['feature/B']}^{tree}`));
   assert.equal(f.git('rev-parse', 'refs/heads/main'), out.merge_commit_sha);
 });
+
+// Unit 54 (54-23, 54-51, 54-53, 54-58): the MR pipeline's mirai-verify job; skipped is no CI.
+test('54-23 GitLab: a skipped or manual pipeline is none, not passed; a green pipeline without a mirai-verify job → verify none', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'b' });
+  f.glab.write((s) => { s.pipeline = 'skipped'; });
+  let st = f.host.mrState(1);
+  assert.deepEqual([st.ci.state, st.verify.state], ['none', 'none']);
+  f.glab.write((s) => { s.pipeline = 'manual'; });
+  assert.equal(f.host.mrState(1).ci.state, 'none');
+  f.glab.write((s) => { s.pipeline = 'success'; s.jobs = { 7: [{ id: 70, name: 'tests', status: 'success' }] }; });
+  st = f.host.mrState(1);
+  assert.deepEqual([st.ci.state, st.verify.state], ['passed', 'none']);
+});
+
+test('54-58 GitLab: branch + MR pipelines for the head → the MR pipeline\'s mirai-verify job, with its trace marks', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'b' });
+  const head = f.sha['feature/A'];
+  f.glab.write((s) => {
+    s.pipeline = 'success';
+    s.pipelines = [{ id: 20, sha: head, source: 'push', status: 'success' }, { id: 21, sha: head, source: 'merge_request_event', status: 'failed' }];
+    s.jobs = { 20: [{ id: 200, name: 'mirai-verify', status: 'success' }], 21: [{ id: 210, name: 'mirai-verify', status: 'failed', failure_reason: 'script_failure' }] };
+    s.traces = { 210: `mirai-verify: red stale SAMPLE-1: a commit after the proofs\nmirai-verify result: ${JSON.stringify({ base: 'a'.repeat(40), head, verifier: '0.4.9' })}\n` };
+  });
+  const st = f.host.mrState(1);
+  assert.deepEqual([st.verify.state, st.verify.rule, st.verify.result.head, st.ci.state], ['red', 'stale', head, 'failed']);
+  assert.ok(f.calls().some((a) => a.at(-1) === 'projects/acme%2Fapp/jobs/210/trace'));
+  // Runner trouble → host-error; the failed pipeline then isn't red either (54-51).
+  f.glab.write((s) => { s.jobs[21][0].failure_reason = 'runner_system_failure'; s.traces = {}; });
+  const h = f.host.mrState(1);
+  assert.deepEqual([h.verify.state, h.verify.reason, h.ci.state], ['host-error', 'runner_system_failure', 'none']);
+});
+
+test('54-53 GitLab: merge method and forced squash → the one setting; merge commits → fine', async () => {
+  const { mergeMethodProblem } = await import('../../src/ship/verify-check.js');
+  const f = gitlab();
+  const at = (settings) => {
+    f.glab.write((s) => { s.api = { '': settings }; });
+    return mergeMethodProblem(f.host);
+  };
+  assert.equal(at({ merge_method: 'ff' }).why, 'MIRAI merges with merge commits: Settings → Merge requests → Merge method: "Merge commit"');
+  assert.equal(at({ merge_method: 'rebase_merge' }).setting, 'Settings → Merge requests → Merge method: "Merge commit"');
+  assert.match(at({ merge_method: 'merge', squash_option: 'always' }).why, /Squash commits when merging/);
+  assert.equal(at({ merge_method: 'merge', squash_option: 'default_off' }), null);
+});
+
+test('54-21/54-26 GitLab: gateFacts reads settings, variables (names and protected only), the job-token push, the CI files; read-only', () => {
+  const f = gitlab();
+  f.glab.write((s) => {
+    s.api = {
+      '': { visibility: 'private', default_branch: 'main', only_allow_merge_if_pipeline_succeeds: true, allow_merge_on_skipped_pipeline: false, ci_config_path: '', merge_method: 'merge', squash_option: 'default_off', ci_push_repository_for_job_token_allowed: true },
+      'variables?per_page=100': [{ key: 'DEPLOY_TOKEN', value: 'hunter2', protected: false }, { key: 'X', value: 'y', protected: true }],
+      'repository/files/.gitlab-ci.yml/raw?ref=main': 'include:\n  - local: .mirai/ci/gitlab-verify.yml\n',
+    };
+  });
+  const g = f.host.gateFacts({ integration: 'main' });
+  assert.deepEqual(g.variables, [{ key: 'DEPLOY_TOKEN', protected: false }, { key: 'X', protected: true }]);
+  assert.ok(!JSON.stringify(g).includes('hunter2'), 'never a value');
+  assert.deepEqual([g.settings.only_allow_merge_if_pipeline_succeeds, g.settings.ci_config_path, g.jobTokenPush, g.defaultBranch], [true, null, true, 'main']);
+  assert.match(g.ciFile, /gitlab-verify\.yml/);
+  assert.equal(g.verifyFile, null);
+  assert.deepEqual(f.calls().filter((a) => a[0] === 'api' && f.method(a) !== 'GET'), []);
+});

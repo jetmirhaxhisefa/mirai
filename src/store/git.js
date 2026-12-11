@@ -743,6 +743,23 @@ export function commitTreeOf(root, env, { tree, parents, message, author, commit
   return r.out;
 }
 
+// Unit 54 (54-33): the commit that added each file under `.mirai/keys/` on `ref`, and its author:
+// Map path → { sha, author, email } (the oldest adding commit wins). One `git log --diff-filter=A
+// --name-only` limited to that folder; no signature check, no mailmap. null when git can't list it.
+export function keyFileOrigins(root, ref, env, { max = 2000 } = {}) {
+  const r = git(root, ['log', `--max-count=${max}`, '--diff-filter=A', '--no-renames', '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--no-mailmap', '--encoding=UTF-8', '--format=%x01%H%x00%an%x00%ae', '--name-only', `${ref}^{commit}`, '--', '.mirai/keys/'], env, { maxBuffer: 16 * MAX_OUTPUT });
+  if (!r.ok) return null;
+  const out = new Map();
+  for (const block of r.out.split('\x01').filter(Boolean)) {
+    const [head, ...files] = block.split('\n');
+    const [sha, author, email] = head.split('\0');
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha ?? '')) continue;
+    // Newest first: an older adding commit (a file deleted and added again) overwrites.
+    for (const f of files.map((x) => x.trim()).filter(Boolean)) out.set(f, { sha, author: author ?? '', email: email ?? '' });
+  }
+  return out;
+}
+
 // Whether commit `a` is an ancestor of (or equal to) commit `b`.
 export function isAncestor(root, a, b, env) {
   return git(root, ['merge-base', '--is-ancestor', a, b], env).ok;

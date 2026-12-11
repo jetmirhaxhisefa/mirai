@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
 import { hostWords } from './words.js';
+import { checkStateOf, gitlabVerify, hostCiState, mrPipelineFor, VERIFY_CHECK } from './verify-check.js';
 
 // The GitLab host behind `mirai ship` (unit 27b; Jet's decisions 2026-11-11): gitlab.com, or a
 // self-hosted server on its own address, through `glab`. Everything goes through GitLab's API
@@ -149,6 +150,11 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
     if (!m) throw hostError(`${repo} has no merge request !${number}`, 'no-mr');
     return m;
   };
+  // A job's log is text, not JSON: its last 64 KB, for mirai-verify's marker lines (54-51, 54-57).
+  const traceOf = (jobId) => {
+    const r = glab(['api', '--hostname', host, '--method', 'GET', `${project}/jobs/${Number(jobId)}/trace`]);
+    return r.ok ? String(r.out).slice(-64 * 1024) : '';
+  };
   let tls = null;
   const readTls = () => {
     if (tls) return tls;
@@ -259,11 +265,60 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
       const state = STATES[m.state] ?? String(m.state);
       const dms = m.detailed_merge_status;
       const WHY = { conflict: 'it has conflicts with its base', draft_status: 'it\'s a draft', not_approved: 'it needs an approval', discussions_not_resolved: 'it has open threads', ci_must_pass: 'its pipeline must pass first', ci_still_running: 'its pipeline is still running', need_rebase: 'it needs a rebase', blocked_status: 'another MR blocks it', not_open: 'it isn\'t open' };
-      const p = m.head_pipeline ?? null;
+      // Unit 54 (54-23, 54-58): the MR pipeline for the head (a branch pipeline for the same sha
+      // doesn't count), and its job named exactly mirai-verify. A skipped or manual pipeline is no
+      // CI at all for the merge gate ('none'), never a pass.
+      const pipes = state === 'open' ? (api('GET', `${project}/merge_requests/${Number(number)}/pipelines?per_page=50`, { missing: /Not Found/i }) ?? []) : [];
+      const p = mrPipelineFor(pipes, m.sha, m.head_pipeline ?? null) ?? (state === 'open' ? null : m.head_pipeline ?? null);
       const ps = p?.status;
-      const checks = p ? [{ name: `pipeline ${p.id ?? ''}`.trim(), state: ps === 'success' ? 'passed' : ['failed', 'canceled'].includes(ps) ? 'failed' : ['skipped', 'manual'].includes(ps) ? 'passed' : 'pending' }] : [];
-      const ci = checks.length ? (checks[0].state === 'passed' ? 'passed' : checks[0].state) : 'none';
-      return { state, head: m.sha, base: m.target_branch ?? null, draft: isDraft(m), mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks } };
+      let verify = { state: 'none', rule: null, reason: null, result: null };
+      if (p && Number.isSafeInteger(p.id) && state === 'open') {
+        const jobs = api('GET', `${project}/pipelines/${p.id}/jobs?per_page=100&include_retried=false`, { missing: /Not Found/i }) ?? [];
+        const job = (Array.isArray(jobs) ? jobs : []).filter((j) => j?.name === VERIFY_CHECK).sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0))[0] ?? null;
+        const done = job && ['failed', 'success', 'canceled'].includes(job.status);
+        verify = gitlabVerify(job, done && Number.isSafeInteger(job.id) ? traceOf(job.id) : '');
+      }
+      const pipeState = ps === 'success' ? 'passed' : ['failed', 'canceled'].includes(ps) ? 'failed' : ['skipped', 'manual'].includes(ps) ? null : 'pending';
+      const checks = [
+        ...(p && pipeState ? [{ name: `pipeline ${p.id ?? ''}`.trim(), state: pipeState }] : []),
+        ...(verify.state !== 'none' ? [{ name: VERIFY_CHECK, state: checkStateOf(verify) }] : []),
+      ];
+      // The pipeline fails when mirai-verify could only fail as a host error: that's the job's, not
+      // a red pipeline (54-51).
+      if (verify.state === 'host-error' && checks[0]?.state === 'failed' && checks[0].name !== VERIFY_CHECK) checks[0].state = 'host-error';
+      const ci = hostCiState(checks);
+      return { state, head: m.sha, base: m.target_branch ?? null, draft: isDraft(m), mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks }, verify };
+    },
+    // Unit 54 (54-53): merge commits, not fast-forward or rebase, and squash not forced.
+    mergeSettings() {
+      const pr = api('GET', project);
+      if (!pr) throw hostError(`${repo} can't be read on ${host}`, 'host-failed');
+      if (pr.merge_method && pr.merge_method !== 'merge') return { ok: false, why: `the merge method is ${pr.merge_method}`, setting: 'Settings → Merge requests → Merge method: "Merge commit"' };
+      if (pr.squash_option === 'always') return { ok: false, why: 'squash is forced', setting: 'Settings → Merge requests → Squash commits when merging: not "Require"' };
+      return { ok: true, why: null, setting: null };
+    },
+    // Unit 54 (54-21, 54-26, 54-58): read-only facts for doctor's merge gate. Variables: names and
+    // the protected flag only, never a value. { host, visibility, defaultBranch, settings,
+    // variables: [{ key, protected }] | null, jobTokenPush, ciFile: text | null, verifyFile: text | null }.
+    gateFacts({ integration }) {
+      const pr = api('GET', project);
+      if (!pr) throw hostError(`${repo} can't be read on ${host}`, 'host-failed');
+      const settings = { only_allow_merge_if_pipeline_succeeds: pr.only_allow_merge_if_pipeline_succeeds === true, allow_merge_on_skipped_pipeline: pr.allow_merge_on_skipped_pipeline === true, ci_config_path: typeof pr.ci_config_path === 'string' && pr.ci_config_path ? pr.ci_config_path : null, merge_method: pr.merge_method ?? null, squash_option: pr.squash_option ?? null };
+      let variables = null;
+      try {
+        const list = api('GET', `${project}/variables?per_page=100`, { missing: /Not Found|Forbidden/i });
+        variables = Array.isArray(list) ? list.map((v) => ({ key: String(v?.key ?? '').slice(0, 100), protected: v?.protected === true })) : null;
+      } catch {
+        variables = null; // needs a maintainer: unknown
+      }
+      let jobTokenPush = null;
+      if (typeof pr.ci_push_repository_for_job_token_allowed === 'boolean') jobTokenPush = pr.ci_push_repository_for_job_token_allowed;
+      const fileAt = (path) => {
+        if (!pr.default_branch) return null;
+        const r = glab(['api', '--hostname', host, '--method', 'GET', `${project}/repository/files/${encodeURIComponent(path)}/raw?ref=${encodeURIComponent(pr.default_branch)}`]);
+        return r.ok ? r.out.slice(0, 256 * 1024) : null;
+      };
+      return { host: 'gitlab', integration, visibility: pr.visibility ?? null, defaultBranch: pr.default_branch ?? null, settings, variables, jobTokenPush, ciFile: fileAt('.gitlab-ci.yml'), verifyFile: fileAt('.mirai/ci/gitlab-verify.yml') };
     },
     // Merges with a merge commit, only if the head is still `head` (GitLab's own sha check), and
     // removes the source branch. Returns { mergeSha }.

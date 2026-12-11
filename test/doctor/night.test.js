@@ -256,6 +256,8 @@ launchTest('47 T2: --night: go; no-go on each night check, one at a time then se
   assert.equal(s.calls.length, 1);
   assert.deepEqual(go.items.map((i) => i.id).sort(), [...NIGHT_CHECKS].sort(), 'only the night checks');
   assert.deepEqual([lastNight(f).outcome, lastNight(f).blocking, lastNight(f).smoke, lastNight(f).smoke_launch, lastNight(f).by], ['go', [], 'pass', '20261129010203-0123abcd', 'script']);
+  // Unit 54 (56 clash C8): the merge gate's state as of this run's check, on the same line.
+  assert.equal(lastNight(f).merge_gate, 'not set up');
 
   // No-go, one at a time: each names the check and its fix.
   const one = async (o, id, fix) => {
