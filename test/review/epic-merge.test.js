@@ -48,7 +48,7 @@ function epicDone({ land = ['BKT-51', 'BKT-52', 'BKT-53'] } = {}) {
   return { ...f, host, calls, checks, tip, signer: () => loadSigner(f.env, f.store) };
 }
 
-test('53-30: the packet; a ticket not landed refuses (Q-1 A); the unreviewed count typed (Q-2 A); the merge signed, pinned to the epic tip; every ticket done', () => {
+test('53-30: the packet; a ticket not landed refuses (Q-1 A); the unreviewed count typed (Q-2 A); the merge signed, pinned to the epic tip; every ticket done', async () => {
   const g = epicDone({ land: ['BKT-51', 'BKT-52'] });
   const cg = g.checks();
   assert.deepEqual(cg.problems.map((p) => p.code), ['epic-not-finished']);
@@ -75,6 +75,10 @@ test('53-30: the packet; a ticket not landed refuses (Q-1 A); the unreviewed cou
   for (const k of ['BKT-51', 'BKT-52', 'BKT-53']) assert.equal(deriveTicketState(readTicketStatus(f.store, k)?.status ?? null, ticketFacts(events, k)).state, 'done', k);
   assert.ok(events.some((e) => e.type === 'epic_merged' && e.epic === 'BKT-50'));
   assert.equal(f.git('rev-parse', 'HEAD'), r.mergeSha, 'your checkout on main, fast-forwarded');
+  // Rehearsal R5: mirai status shows the epic done.
+  const { tty } = await import('../proofs/fixture.js');
+  const st = await tty(['status'], f.io);
+  assert.match(st.out, /BKT-50 +done +derived +its epic merge request merged into the integration branch/, st.out);
 });
 
 test('53-30: a foreign commit on the epic branch, a sync pending, CI pending → refused before your key', () => {

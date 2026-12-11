@@ -73,6 +73,9 @@ export default {
       if (mismatch) return { ...base, state: null, source: null, why: null, error: mismatch };
       try {
         const fact = facts.get(ticket) ?? { mr: 'none' };
+        // Unit 53 (53-30, found in rehearsal R5): an epic whose MR you merged is done.
+        const epicMerged = events.findLast((e) => e.type === 'epic_merged' && e.epic === ticket);
+        if (epicMerged) return { ...base, state: 'done', source: 'derived', why: `its epic ${words.long} merged into the integration branch`, mr_url: null, error: null };
         const { state, source, why } = deriveTicketState(status, fact, words);
         // Unit 27a: the MR's address, as `mirai ship` recorded it.
         return { ...base, state, source, why: status === null && source === 'written' ? 'no status file yet' : why, mr_url: fact.url ?? null, error: null };

@@ -402,6 +402,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   let mr = null;
   let branch = null;
   let merged = null;
+  let landed = null;
   try {
     const took = await takeOver(store);
     if (took) notes.push(took);
@@ -453,7 +454,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     const fx = faultContext({ store, runId, config: configOverride ?? trustedConfig(snapshot({ cwd, env })), say, now, sleep, signal: launchOptions.signal ?? null, recheck, power, wake, random, cwd, env });
     if (!stopped) {
       const t = await ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say, now, sleep, configOverride, done, notes, fx });
-      ({ stopped, endState, mr, branch, merged } = { stopped: t.stopped, endState: t.endState, mr: t.mr, branch: t.branch, merged: t.merged });
+      ({ stopped, endState, mr, branch, merged, landed } = { stopped: t.stopped, endState: t.endState, mr: t.mr, branch: t.branch, merged: t.merged, landed: t.landed ?? null });
     }
   } finally {
     try {
@@ -497,7 +498,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     // a note only
   }
   const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
-  return { ticket, runId, outcome: endState, stop: stopped, steps: done, mr, branch: branch ?? here, here, notes, ...(merged ? { merged } : {}) };
+  return { ticket, runId, outcome: endState, stop: stopped, steps: done, mr, branch: branch ?? here, here, notes, ...(merged ? { merged } : {}), ...(landed ? { landed } : {}) };
 }
 
 // Unit 52 (Scope 2–5): what a run does around its steps when the environment fails, all of it
@@ -617,6 +618,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   let mr = null;
   let branch = null;
   let merged = null;
+  let landed = null;
   let api = { key: null, tries: 0 };
   for (let i = 0; i < MAX_STEPS && !stopped; i++) {
     if (launchOptions.signal?.aborted) {
@@ -637,6 +639,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     if (n.done) {
       mr = n.done.mr;
       branch = n.done.branch;
+      if (n.done.landed) landed = { epic: flowEpic({ store, cwd, env, ticket }), branch: n.done.epicBranch ?? null };
       endState = 'finished';
       break;
     }
@@ -777,6 +780,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     if (a.shipped) {
       mr = r.mr?.url ?? null;
       branch = r.branch ?? null;
+      if (n.step === 'land') landed = { epic: flowEpic({ store, cwd, env, ticket }), branch: r.epic ?? null, mergeSha: r.mergeSha ?? null };
       endState = 'finished';
       break;
     }
@@ -786,7 +790,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     }
   }
   if (!stopped && endState !== 'finished') stopped = { kind: 'needs-you', why: `${MAX_STEPS} steps in one run`, next: `mirai show ${ticket}` };
-  return { stopped, endState, mr, branch, merged };
+  return { stopped, endState, mr, branch, merged, landed };
 }
 
 // Unit 51o (F127): a usage stop's numbers as the run log keeps them (numbers only).
@@ -797,6 +801,16 @@ export const usageNumbers = (u) => Object.fromEntries(USAGE_KEYS.filter((k) => N
 export function lastRunEnd(store, runId) {
   try {
     return readRunLog(store, runId).lines.filter((l) => l.event === 'run_finished').at(-1) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// The epic a landed ticket went into (the run's end words), or null.
+function flowEpic({ store, cwd, env, ticket }) {
+  try {
+    const trust = snapshot({ cwd, env });
+    return ticketFlow({ store, trust, config: trustedConfig(trust), ticket }).epic ?? null;
   } catch {
     return null;
   }

@@ -149,6 +149,11 @@ launchTest('28: one ticket to its MR: the run stops at the plan gate; after your
   assert.deepEqual(r4.steps, []);
   assert.equal(r4.merged.mergeSha, 'b'.repeat(40));
   assert.match(runSummary(r4, 'PMT-31'), /PMT-31: done, merged as bbbbbbb/);
+  // Unit 53 (rehearsal R1): an epic ticket MIRAI landed isn't "built, merge it on the host".
+  const landedText = runSummary({ outcome: 'finished', steps: [{ step: 'land', outcome: 'landed' }], mr: 'https://github.com/acme/app/pull/9', landed: { epic: 'BKT-50', branch: 'epic/BKT-50', mergeSha: 'c'.repeat(40) } }, 'BKT-52');
+  assert.match(landedText, /BKT-52: landed in epic\/BKT-50 as ccccccc/);
+  assert.match(landedText, /mirai review-mr BKT-50/);
+  assert.doesNotMatch(landedText, /your merge is the gate/);
 });
 
 launchTest('28: from your session the run stops before the proofs, with the terminal command; the terminal then signs and ships', async () => {
