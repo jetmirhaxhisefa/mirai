@@ -289,6 +289,10 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
       const ci = hostCiState(checks);
       return { state, head: m.sha, base: m.target_branch ?? null, draft: isDraft(m), mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks }, verify };
     },
+    // Unit 54 (54-19): the project's default branch, or null.
+    defaultBranch() {
+      return api('GET', project)?.default_branch ?? null;
+    },
     // Unit 54 (54-53): merge commits, not fast-forward or rebase, and squash not forced.
     mergeSettings() {
       const pr = api('GET', project);

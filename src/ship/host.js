@@ -275,6 +275,10 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
       ];
       return { state, head, base: pr.base?.ref ?? null, draft: pr.draft === true, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks }, verify };
     },
+    // Unit 54 (54-19): the repo's default branch, or null.
+    defaultBranch() {
+      return api(`repos/${repo}`)?.default_branch ?? null;
+    },
     // Unit 54 (54-53): merge commits allowed? { ok, why, setting }.
     mergeSettings() {
       const r = api(`repos/${repo}`);

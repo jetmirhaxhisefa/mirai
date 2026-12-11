@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { checkProofs } from '../proofs/check.js';
 import { readProof, traceAccepted } from '../proofs/records.js';
+import { parseToml } from '../config/toml.js';
 import { RUNNING_VERSION, parseLock, renderedHash, sha256 } from '../install/lock.js';
 import { checkKeyChange } from '../sign/key-rule.js';
 import { strictKeys } from '../sign/keys.js';
@@ -187,7 +188,7 @@ export function verifyMr({ root, env, repoId, base, target, head: headIn, truste
   }
   if (ciRec.length) {
     out.kind = 'ci';
-    ciMr({ root, env, repoId, from, head: head.sha, touched, files: ciRec, T, strict, findings, intoIntegration, target });
+    ciMr({ root, env, repoId, base, head: head.sha, touched, files: ciRec, T, strict, findings, intoIntegration, target });
     return finish();
   }
   if (docsMatch && intoIntegration && !signs.hasTrailer && !signs.miraiCommitter) {
@@ -373,7 +374,7 @@ function updateMr({ root, env, repoId, from, base, head, touched, files, T, stri
 }
 
 // 54-54: a CI-config MR.
-function ciMr({ root, env, repoId, head, touched, files, T, strict, findings, intoIntegration, target }) {
+function ciMr({ root, env, repoId, base, head, touched, files, T, strict, findings, intoIntegration, target }) {
   if (!intoIntegration) findings.push(red('ci', `a CI MR into ${target.branch}, not ${T.integration}`, `target ${T.integration}`));
   if (files.length !== 1) return void findings.push(red('ci', `${files.length} CI records in one MR`, 'one setup, one record'));
   const lockBytes = blobAt(root, head, '.mirai/mirai.lock', env, { maxBytes: 8 * 1024 * 1024 });
@@ -396,7 +397,20 @@ function ciMr({ root, env, repoId, head, touched, files, T, strict, findings, in
   const ciPath = (p) => CI_FILES.some((g) => matches(g, p));
   for (const [p, e] of lock.files) if (!ciPath(p) && JSON.stringify(T.lock.files.get(p) ?? null) !== JSON.stringify(e)) findings.push(red('lock', `the CI MR changes the lock's entry for ${p}`, 'run mirai ci setup again'));
   for (const p of T.lock.files.keys()) if (!ciPath(p) && !lock.files.has(p)) findings.push(red('lock', `the CI MR drops ${p} from the lock`, 'run mirai ci setup again'));
-  const allowed = (p) => p === '.mirai/mirai.lock' || p === files[0] || ciPath(p) || p === GITLAB_ROOT || /^(renovate\.json5?|\.github\/renovate\.json5?|\.renovaterc(\.json)?|\.github\/dependabot\.ya?ml)$/.test(p);
+  // `[ci]` in the project config (54-19): only that table may change.
+  const onlyCi = () => {
+    try {
+      const at = (rev) => {
+        const v = parseToml((blobAt(root, rev, '.mirai/config.toml', env, { maxBytes: 1024 * 1024 }) ?? Buffer.alloc(0)).toString('utf8'));
+        delete v.ci;
+        return JSON.stringify(v);
+      };
+      return at(base) === at(head);
+    } catch {
+      return false;
+    }
+  };
+  const allowed = (p) => p === '.mirai/mirai.lock' || p === files[0] || ciPath(p) || p === GITLAB_ROOT || (p === '.mirai/config.toml' && onlyCi()) || /^(renovate\.json5?|\.github\/renovate\.json5?|\.renovaterc(\.json)?|\.github\/dependabot\.ya?ml)$/.test(p);
   const other = touched.filter((p) => !allowed(p));
   if (other.length) findings.push(red('ci', `the CI MR also changes ${other.slice(0, 3).join(', ')}`, 'a CI MR holds what mirai ci setup wrote, nothing else'));
 }

@@ -4,6 +4,7 @@ import approve from './approve.js';
 import baseline from './baseline.js';
 import branchCmd from './branch.js';
 import build from './build.js';
+import ci from './ci.js';
 import config from './config.js';
 import custom from './custom.js';
 import detect from './detect.js';
@@ -60,4 +61,4 @@ import version from './version.js';
 // The real command list, fixed in code: a file dropped into this folder does nothing.
 // Later units add their commands here, by name. `help` is added by main.js, because it
 // needs the router itself.
-export const COMMANDS = [adr, agent, approve, baseline, branchCmd, build, config, custom, design, detect, discard, docs, doctor, drop, epic, feedback, fix, gate, handback, handover, hook, inbox, init, investigate, key, lint, log, merge, models, plan, protectedCmd, readerTest, redteam, render, report, requirements, restart, resume, review, reviewMr, run, sandbox, sendBack, session, sessionServer, setup, ship, show, status, test, tickets, token, trace, trust, unpark, verify, version, write];
+export const COMMANDS = [adr, agent, approve, baseline, branchCmd, build, ci, config, custom, design, detect, discard, docs, doctor, drop, epic, feedback, fix, gate, handback, handover, hook, inbox, init, investigate, key, lint, log, merge, models, plan, protectedCmd, readerTest, redteam, render, report, requirements, restart, resume, review, reviewMr, run, sandbox, sendBack, session, sessionServer, setup, ship, show, status, test, tickets, token, trace, trust, unpark, verify, version, write];
