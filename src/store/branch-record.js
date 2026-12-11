@@ -159,3 +159,17 @@ export function ticketStart({ root, env, ticket, head, keys, repoId, integration
   }
   return { base: mergeBase(root, integration, head, env), round: null, parent: null };
 }
+
+// Unit 53 (53-41, found in rehearsal R2a): whether `sha` is MIRAI's own start of `branch`, as the
+// early push left it on the host: one commit on its record's base that adds only the branch's
+// record, which verifies for this branch. Ship takes such a host head as its own push (a lease),
+// after a restart or a rebase made the branch again.
+export function isStartCommit({ root, env, sha, branch, keys, repoId }) {
+  const parent = commitOf(root, `${sha}^1`, env);
+  if (!parent || commitOf(root, `${sha}^2`, env)) return false;
+  const added = changedNames(root, parent, sha, env) ?? [];
+  if (added.length !== 1 || !/^\.mirai\/records\/[^/]+\/(fix-[1-9][0-9]{0,3}\/)?branch\.json$/.test(added[0])) return false;
+  const bytes = blobAt(root, sha, added[0], env, { maxBytes: 64 * 1024 });
+  const v = bytes ? verifyBranchRecord(bytes, { branch, keys, repoId }) : { ok: false };
+  return Boolean(v.ok && added[0] === recordPath(v.record.ticket, v.record.round ?? null) && startOf(v.record) === parent);
+}

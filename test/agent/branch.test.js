@@ -130,3 +130,20 @@ test('53-41 (2): a sibling\'s branch on the host, not landed → epic-busy with 
   signHumanMove(f.store, signer, { ticket: 'BKT-51', state: 'dropped' }, { expectSeq: cur?.seq ?? null });
   assert.equal(busyElsewhere(args), null);
 });
+
+test('53-41 (rehearsal R2a fix): the early-pushed start of a ticket branch is MIRAI\'s own (isStartCommit): ship leases over it after a restart or a rebase; a code commit or another branch\'s start isn\'t', async () => {
+  const { isStartCommit } = await import('../../src/store/branch-record.js');
+  const { commitStep } = await import('../../src/agent/commit.js');
+  const f = epicRepo();
+  f.make();
+  const trust = snapshot(f.io);
+  const config = trustedConfig(trust);
+  const tip = f.git('rev-parse', 'epic/BKT-50').trim();
+  const p = prepareBranch({ store: f.store, env: f.env, trust, config, keys: f.keys(), signer: () => loadRecordSigner(f.env, f.store), ticket: 'BKT-51', ticketText: '# BKT-51\n', unattended: true, epic: { branch: 'epic/BKT-50', tip } });
+  const o = { root: f.root, env: f.store.gitEnv, keys: f.keys(), repoId: f.store.repoId };
+  assert.equal(isStartCommit({ ...o, sha: p.head, branch: p.branch }), true);
+  assert.equal(isStartCommit({ ...o, sha: p.head, branch: 'feature/BKT-99-other' }), false, 'another branch');
+  writeFileSync(join(f.root, 'x.txt'), 'x\n');
+  const code = commitStep({ store: f.store, env: f.env, config, ticket: 'BKT-51', what: 'x' });
+  assert.equal(isStartCommit({ ...o, sha: code, branch: p.branch }), false, 'a code commit');
+});

@@ -1,5 +1,5 @@
 import { ticketFlow } from '../epic/flow.js';
-import { ticketStart } from '../store/branch-record.js';
+import { isStartCommit, ticketStart } from '../store/branch-record.js';
 import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
@@ -143,7 +143,7 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   if (remoteSha && remoteSha !== head) {
     const forward = commitOf(store.checkout, remoteSha, store.gitEnv) && isAncestor(store.checkout, remoteSha, head, store.gitEnv);
     if (!forward) {
-      if (remoteSha !== lastPushed) throw fail(`${branch} on the host is at ${remoteSha.slice(0, 12)}, a commit MIRAI didn't push`, 'remote-moved', 'someone pushed to the branch: look at it on the host; MIRAI never overwrites it');
+      if (remoteSha !== lastPushed && !isStartCommit({ root: store.checkout, env: store.gitEnv, sha: remoteSha, branch, keys, repoId: store.repoId })) throw fail(`${branch} on the host is at ${remoteSha.slice(0, 12)}, a commit MIRAI didn't push`, 'remote-moved', 'someone pushed to the branch: look at it on the host; MIRAI never overwrites it');
       lease = remoteSha; // MIRAI's own branch, rebased since it last pushed it
     }
   }

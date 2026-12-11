@@ -105,6 +105,24 @@ Found by the full suite:
 - **New epic texts named "MR" directly** instead of the host's word (38b). They use the words
   helper now (GitHub: pull request / PR).
 
+Found by the real-agent rehearsal (R1's real ticket, R2a; after the token):
+
+- **The build's start ignored the run's host** (`LAUNCH_OPTIONS` drops `hostOf`): the start's
+  fetch went to the real remote. The build reads it from the run's options now.
+- **A sibling dropped here still held the epic** (its branch was left on the host): a sibling this
+  machine dropped or finished holds nothing now; the `epic-busy` hint says how to delete a
+  given-up ticket's branch. Test: `branch.test.js` 53-41 (2) (the spec's test, missing until now).
+- **After `mirai restart` the run stopped** ("the last step ended restarted"): it builds the clean
+  branch now. Test: `run.test.js` 28 (the next step).
+- **The gate asked for a baseline of the epic tip** ("no test baseline for d0bcbf17…"): an epic
+  ticket's base is its parent, which has no baseline; 53-12 says the baseline stays the
+  integration commit under it. `recordProofs` judges against `baselineBase` now. Test:
+  `epic-base.test.js`.
+- **The push check refused an epic ticket's branch** (`merge-commit`: the epic's own land and
+  sync merges sit under the ticket's parent). The check reads an epic ticket's commits from the
+  parent its signed record names. Test: `pre-push.test.js` 53-12. The stand-in rehearsal steps
+  pushed without MIRAI's hook, so neither showed before the real ticket.
+
 ## Decisions made while building
 
 - **53-24, the accept record (unit 54's clash check C4, from the coordinator 2026-12-11).**
@@ -154,3 +172,14 @@ Found by the full suite:
 - **F137**: a second laptop on a repo where MIRAI is committed sets up with `mirai init --join`,
   but `mirai status` / `run` say "set it up with: mirai init", which refuses ("already installed").
   The hint should name `--join` (seen in R10).
+- **F138**: `mirai drop` of a ticket whose MR you closed on the host is refused ("can't be written
+  while its MR is open") until `mirai merge` or `review-mr` has read the close; and a dropped
+  epic ticket's branch stays on the host, where other laptops see it in progress (53-41 (2)). The
+  drop could read the host's MR state and offer to delete the ticket's own branch.
+- **F139**: after a rejected plan (the re-plan), the branch keeps round 1's committed red tests;
+  the next plan read one as "already on the branch, unchanged", and it stayed locked with the
+  same flaw (R2a: two builds blocked on it, the third plan removed it). The re-plan could start
+  from a clean branch (as `mirai restart` does) or name the earlier rounds' red tests.
+- **F140**: Ctrl-C during the review step stopped the run with "git took longer than 10 s"
+  instead of the interrupted words.
+
