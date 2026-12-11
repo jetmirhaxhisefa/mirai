@@ -72,3 +72,8 @@ reaches you (unit 40).
 - [vera] Are the epic's own non-goals the things a reader would otherwise expect, such as a refactor
   sweep left out on purpose?
 - [vera] Is anything left from the template: a guidance line, a placeholder, the sample id?
+
+## Branches (unit 53)
+
+- [vera] With `branches: direct`, does "Decisions for you" say why the tickets go straight to the
+  integration branch instead of the epic branch (the default)?

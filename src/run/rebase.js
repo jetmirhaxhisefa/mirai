@@ -1,0 +1,251 @@
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { MiraiError } from '../cli/errors.js';
+import { EXIT } from '../cli/exit-codes.js';
+import { buildRecordPath, keepBuild } from '../agent/build.js';
+import { commitStep, identity } from '../agent/commit.js';
+import { reviewPath, reviewsOf } from '../agent/review.js';
+import { epicHost } from '../epic/branch.js';
+import { ticketFlow } from '../epic/flow.js';
+import { grantRebaseRound } from '../loop/guard.js';
+import { parkTicket } from '../loop/park.js';
+import { writeSentBack, sentBacksOf } from '../sendback/record.js';
+import { hostFor } from '../ship/host.js';
+import { loadRecordSigner } from '../sign/signer.js';
+import { branchKeys } from '../sign/keys.js';
+import { branchRecordText, recordPath, signBranchRecord, ticketStart, verifyBranchAt } from '../store/branch-record.js';
+import { atomicWrite, ensurePrivateDir } from '../store/files.js';
+import { applyThreeWay, pushBranch, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { openStore } from '../store/home.js';
+import { appendEvent } from '../store/journal.js';
+import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
+import { snapshot, trustedConfig } from '../trust/snapshot.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+// Unit 53 (53-19 to 53-22; F79): a ticket whose base moved (the epic tip, after a land, a sync or a
+// fix round; the integration branch for a direct ticket) is replayed onto the latest base by MIRAI,
+// never by an agent: the signed branch record made again on the new tip with the new parent (its
+// first `created_at` kept), then the ticket's own commits cherry-picked (MIRAI's records left
+// behind: the proofs no longer hold). This is `git rebase --onto <new> <parent> <branch>` done one
+// commit at a time, so the record stays the branch's first commit (a deviation, in test-results).
+// - Clean, the same patch (git's patch id): the review stands, copied to the new commit; QA runs
+//   again (the app under the ticket changed); the checks run again with the proofs.
+// - Clean, another patch: Rex reviews again, then QA, then the proofs.
+// - A conflict: one attempt (Jet). The ticket's patch applied with a three-way merge on the new
+//   tip, committed with its conflict markers, and Kai gets ONE launch to resolve it, granted its
+//   own round (`rebase_grant`). Then the checks, Rex's full review, Ivy's QA. Any failure on the way
+//   parks the ticket `rebase-conflict`, naming the step (attemptFailed, called by the run).
+// The head before is kept locally as refs/mirai/pre-rebase/<ticket>/<n>.
+
+const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, ...(hint ? { hint } : {}) });
+const ATTEMPT = 'rebase-attempt.json';
+export const attemptPath = (store, ticket) => join(store.dir, 'tickets', ticket, ATTEMPT);
+
+export function readAttempt(store, ticket) {
+  try {
+    return JSON.parse(readFileSync(attemptPath(store, ticket), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+export function clearAttempt(store, ticket) {
+  rmSync(attemptPath(store, ticket), { force: true });
+}
+
+// The ticket's own commits after its record: those that change more than MIRAI's records.
+function ownCommits(root, creationSha, head, env) {
+  const all = revList(root, `${creationSha}..${head}`, env, { reverse: true, firstParent: true }) ?? [];
+  return all.filter((c) => {
+    const parent = commitOf(root, `${c}^1`, env);
+    const names = parent ? changedNames(root, parent, c, env) ?? [] : [];
+    return !(names.length && names.every((n) => n.startsWith('.mirai/records/')));
+  });
+}
+
+// The pre-rebase refs kept for the ticket so far.
+function preRebaseCount(store, ticket) {
+  try {
+    return readdirSync(join(store.checkout, '.git', 'refs', 'mirai', 'pre-rebase', ticket)).length;
+  } catch {
+    return 0;
+  }
+}
+
+// The latest base a ticket should sit on: the host's epic tip, or the integration commit.
+export function latestBase({ store, env, trust, config, ticket, hostOf = hostFor, flowOf = ticketFlow }) {
+  const flow = flowOf({ store, trust, config, ticket });
+  if (flow.flow !== 'epic') return { flow, onto: trust.baseSha };
+  const host = epicHost({ store, env, config, hostOf });
+  if (host) {
+    try {
+      fetchBranch(store.checkout, host.pushUrl, flow.branch, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null });
+    } catch {
+      // the local copy below
+    }
+  }
+  return { flow, onto: commitOf(store.checkout, `refs/remotes/origin/${flow.branch}`, store.gitEnv) ?? commitOf(store.checkout, `refs/heads/${flow.branch}`, store.gitEnv) };
+}
+
+// Returns { ticket, outcome: 'unchanged' | 'rebased' | 'attempted', patchSame?, files?, head }.
+export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = () => new Date(), flowOf = ticketFlow }) {
+  const store = openStore({ cwd, env });
+  const root = store.checkout;
+  const genv = store.gitEnv;
+  const trust = snapshot({ cwd, env });
+  const config = trustedConfig(trust);
+  const keys = branchKeys(root, store.branch, genv);
+  let last;
+  try {
+    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+  } catch {
+    last = null;
+  }
+  const branch = last?.branch;
+  if (typeof branch !== 'string') throw refuse(`${ticket} has no branch MIRAI built`, 'no-branch');
+  const head = commitOf(root, `refs/heads/${branch}`, genv);
+  if (!head) throw refuse(`${branch} isn't here`, 'no-branch');
+  const { flow, onto } = latestBase({ store, env, trust, config, ticket, hostOf, flowOf });
+  if (!onto) throw refuse(`${ticket}'s base can't be found`, 'no-base');
+  const start = ticketStart({ root, env: genv, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha });
+  const oldParent = start.base;
+  if (oldParent === onto || isAncestor(root, onto, oldParent, genv)) return { ticket, outcome: 'unchanged', head };
+  const v = verifyBranchAt({ root, env: genv, branch, keys, repoId: store.repoId });
+  if (!v.ok || v.record.ticket !== ticket) throw refuse(`${branch} isn't ${ticket}'s MIRAI branch: ${v.ok ? v.record.ticket : v.reason}`, 'branch-not-mirai');
+  const changes = workTreeChanges(root, genv);
+  if (changes.length) throw refuse(`the work tree has ${changes.length} uncommitted change(s); MIRAI rebases only a clean tree`, 'dirty-tree', 'commit or stash them, then run it again');
+  const signer = loadRecordSigner(env, store);
+  const commits = ownCommits(root, v.creationSha, head, genv);
+  const oldCode = commits.length ? commits.at(-1) : v.creationSha;
+  const n = preRebaseCount(store, ticket) + 1;
+  setRef(root, `refs/mirai/pre-rebase/${ticket}/${n}`, head, genv, { create: true });
+  if (symbolicBranch(root, 'HEAD', genv) !== branch) switchBranch(root, branch, null, genv);
+  resetTo(root, onto, genv);
+  // The record again, at the new tip, with the new parent; its first time kept.
+  const parent = flow.flow === 'epic' ? { kind: 'epic', branch: flow.branch, sha: onto } : null;
+  const round = v.record.round ?? null;
+  const record = signBranchRecord({ ticket, branch, baseSha: flow.flow === 'epic' ? trust.baseSha : onto, parent, round, signer, repoId: store.repoId, now: () => new Date(v.record.created_at) });
+  mkdirSync(join(root, '.mirai', 'records', ticket, ...(round ? [round] : [])), { recursive: true });
+  writeFileSync(join(root, recordPath(ticket, round)), branchRecordText(record));
+  const creation = commitStep({ store, env, config, ticket, what: 'branch record' });
+  const committer = identity(env, config).committer;
+  let clean = true;
+  for (const c of commits) {
+    if (!cherryPick(root, c, genv, { committer }).ok) {
+      clean = false;
+      break;
+    }
+  }
+  if (clean) {
+    const newHead = commitOf(root, 'HEAD', genv);
+    const before = patchIdOf(root, oldParent, oldCode, genv);
+    const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
+    if (patchSame) copyReview(store, ticket, last, newHead, now);
+    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, outcome: 'handed-over', why: null, at: now().toISOString() });
+    appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame });
+    const lease = pushRebased({ store, env, config, branch, oldHead: head, newHead, hostOf });
+    return { ticket, outcome: 'rebased', patchSame, head: newHead, from: head, onto, lease };
+  }
+  // The conflict attempt (53-21): the ticket's whole patch, three-way, on the record's commit.
+  resetTo(root, creation, genv);
+  const applied = applyThreeWay(root, codePatch(root, oldParent, oldCode, genv), genv);
+  const files = applied.conflicted.length ? applied.conflicted : (changedNames(root, oldParent, oldCode, genv) ?? []).slice(0, 30);
+  const conflictHead = commitStep({ store, env, config, ticket, what: `the change on the latest ${flow.flow === 'epic' ? flow.branch : store.branch}, with conflicts to resolve`, body: `Conflicts in: ${files.join(', ')}` }) ?? creation;
+  const status = readTicketStatus(store, ticket)?.status ?? null;
+  if (status && status.state !== 'in-progress') writeTicketStatus(store, { ticket, state: 'in-progress', ...(status.replans !== undefined ? { replans: status.replans } : {}) }, { expectSeq: status.seq });
+  const grant = appendEvent(store, { type: 'rebase_grant', by: 'script', ticket, round: n });
+  grantRebaseRound(store, ticket, { seq: grant, now });
+  const where = flow.flow === 'epic' ? flow.branch : store.branch;
+  const k = (sentBacksOf(store, ticket).at(-1)?.n ?? 0) + 1;
+  writeSentBack(store, ticket, k, {
+    ticket, round: k, at: now().toISOString(), branch, commit: conflictHead, launch: last.launch ?? null, conflict: true, onto: where, note: `doesn't apply cleanly on the latest ${where}`,
+    findings: files.map((f, i) => ({ id: `C-${i + 1}`, source: 'reviewer', category: 'rebase-conflict', file: f, claim: `your change doesn't apply cleanly here on the latest ${where}: resolve the conflict markers so the plan's intent holds; the other side's change is in the tip` })),
+  });
+  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, outcome: 'handed-over', why: null, at: now().toISOString() });
+  ensurePrivateDir(join(store.dir, 'tickets', ticket));
+  atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);
+  appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: conflictHead, clean: false, patch_same: false });
+  const lease = pushRebased({ store, env, config, branch, oldHead: head, newHead: conflictHead, hostOf });
+  return { ticket, outcome: 'attempted', files, head: conflictHead, from: head, onto, lease };
+}
+
+// A clean rebase of the same patch: Rex's last pass stands, copied to the new commit (no launch).
+function copyReview(store, ticket, last, newHead, now) {
+  const latest = reviewsOf(store, ticket).at(-1);
+  if (!latest || latest.record.outcome !== 'pass' || latest.record.complete !== true) return;
+  const n = latest.n + 1;
+  atomicWrite(reviewPath(store, ticket, n), `${JSON.stringify({ ...latest.record, commit: newHead, rebased_from: { review: latest.n, commit: latest.record.commit }, at: now().toISOString() }, null, 2)}\n`);
+}
+
+// 53-21: a step of the conflict attempt failed (Kai's handover not green, a red check, a blocking
+// finding, a QA FAIL): the ticket parks `rebase-conflict`, naming the step and the files; no further
+// fix rounds inside the attempt. Returns the park's note.
+export function attemptFailed(store, ticket, step, why = null) {
+  const a = readAttempt(store, ticket);
+  if (!a) return null;
+  const note = `the conflict attempt on the latest base failed at ${step}${why ? ` (${String(why).slice(0, 160)})` : ''}; files: ${a.files.slice(0, 8).join(', ')}; the head before is ${a.pre_rebase}`;
+  parkTicket(store, ticket, { reason: 'rebase-conflict', why: note, evidence: [`tickets/${ticket}/${ATTEMPT}`] });
+  clearAttempt(store, ticket);
+  return note;
+}
+
+export const attemptOpen = (store, ticket) => existsSync(attemptPath(store, ticket));
+
+// The rebased branch on the host (53-20): only over MIRAI's own last push (a commit in the old
+// head's history), with --force-with-lease naming it; a branch someone else moved is left alone,
+// and ship says so. Returns the lease, or null when nothing was pushed.
+function pushRebased({ store, env, config, branch, oldHead, newHead, hostOf }) {
+  const host = epicHost({ store, env, config, hostOf });
+  if (!host) return null;
+  let there = null;
+  try {
+    there = remoteHeads(store.checkout, host.pushUrl, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null }).get(branch) ?? null;
+  } catch {
+    return null;
+  }
+  if (!there || !commitOf(store.checkout, there, store.gitEnv) || !isAncestor(store.checkout, there, oldHead, store.gitEnv)) return null;
+  const p = pushBranch(store.checkout, host.pushUrl, branch, newHead, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null, lease: there });
+  return p.ok ? there : null;
+}
+
+// 53-21: what a step's outcome means inside the conflict attempt: the step name that failed, or null.
+// Kai's launch is one: a second fix round in the attempt fails it before it starts.
+export function attemptStep(step, r) {
+  const o = r?.outcome;
+  if (step === 'fix') return o === 'handed-over' ? null : o === 'checks-failed' ? 'checks' : 'kai';
+  if (step === 'review') return o === 'pass' ? null : 'review';
+  if (step === 'qa') return o === 'pass' ? null : 'qa';
+  if (step === 'e2e') return o === 'written' ? null : 'e2e';
+  if (step === 'proofs') return o === 'recorded' ? null : 'checks';
+  return null;
+}
+export function markKai(store, ticket) {
+  const a = readAttempt(store, ticket);
+  if (a) atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ...a, kai: true }, null, 2)}\n`);
+}
+
+// 53-22 (F79): whether a ticket picked up again (a resume, a new run, an unpark) sits on an old
+// base: it has a branch MIRAI built, it isn't merged, and the latest base isn't in its history.
+export function baseMoved({ cwd, env, store, ticket, hostOf = hostFor, flowOf = ticketFlow }) {
+  try {
+    const state = readTicketStatus(store, ticket)?.status?.state ?? null;
+    if (!['in-progress', 'in-review'].includes(state)) return false;
+    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    const head = typeof last?.branch === 'string' ? commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) : null;
+    if (!head) return false;
+    const trust = snapshot({ cwd, env });
+    const config = trustedConfig(trust);
+    const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+    const { onto } = latestBase({ store, env, trust, config, ticket, hostOf, flowOf });
+    if (!onto) return false;
+    const parent = ticketStart({ root: store.checkout, env: store.gitEnv, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha }).base;
+    if (parent === onto || isAncestor(store.checkout, onto, parent, store.gitEnv)) return false;
+    // Only MIRAI's own files or documents moved (a key committed, a ticket file): nothing the
+    // ticket's code or checks read, so no rebase (and no new baseline needed for it).
+    const docsRoot = config.docs?.root ?? 'docs/mirai';
+    const moved = changedNames(store.checkout, parent, onto, store.gitEnv);
+    return !Array.isArray(moved) || moved.some((n) => !n.startsWith('.mirai/') && n !== docsRoot && !n.startsWith(`${docsRoot}/`));
+  } catch {
+    return false;
+  }
+}

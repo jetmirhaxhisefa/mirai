@@ -11,7 +11,7 @@ kind = "document-type"
 schema_version = 1
 name = "epic"
 template = "templates/epic.md"
-template_version = 3
+template_version = 4
 checklist = "templates/epic-checklist.md"
 status = "forbidden"
 required_sections = ["Summary for approval", "Order", "Release", "Not in this epic", "Tickets", "Dependencies", "Coverage", "Design decisions"]
@@ -47,6 +47,15 @@ required = true
 type = "enum"
 values = ["per-ticket", "together"]
 required = true
+
+# Unit 53 (Jet's decision 2): how the epic's tickets reach the integration branch. `epic` (the
+# default when absent): one branch per epic, MIRAI lands each proven ticket into it, and your gate is
+# the epic's one MR. `direct`: each ticket's own MR to the integration branch, merged by you; it
+# needs an item under "Decisions for you" with a reason, and never goes with `release: together`.
+[frontmatter.fields.branches]
+type = "enum"
+values = ["epic", "direct"]
+required = false
 
 # The PRD's IDs, cited here (in the summary, the order and the generated tables), never defined.
 [[ids]]
@@ -133,6 +142,10 @@ read_by = ["gate", "approval", "reader-test"]
 [[protected_fields]]
 name = "release"
 read_by = ["lint"]
+
+[[protected_fields]]
+name = "branches"
+read_by = ["lint", "run-pick"]
 
 [[protected_fields]]
 link = "PRD"

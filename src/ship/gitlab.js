@@ -109,8 +109,14 @@ export const openRetry = { delaysMs: [1000, 2000, 3000, 4000, 5000, 5000, 5000, 
 const NO_SOURCE = /source_branch\W{0,6}does not exist/i;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// `deps`: { runCli, withJsonFile, hostError, failed, hostComment } from host.js (shared with the
-// GitHub host).
+// Unit 53 (53-39): GitLab's own draft marker. GitLab drafts an MR whose title starts with any of
+// the forms cleanTitle strips (Draft:, [Draft], (Draft), WIP:); MIRAI writes the first.
+const DRAFT = 'Draft: ';
+const DRAFT_TITLE = /^\s*(?:\[\s*(?:draft|wip)\s*\]|\(\s*(?:draft|wip)\s*\)|(?:draft|wip)\s*:|draft\s+-)/i;
+const isDraft = (m) => m?.draft === true || m?.work_in_progress === true || DRAFT_TITLE.test(String(m?.title ?? ''));
+
+// `deps`: { runCli, withJsonFile, hostError, failed, hostComment, cleanTitle, baseCheck } from
+// host.js (shared with the GitHub host; passed in, as host.js imports this file).
 export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps) {
   const { runCli, withJsonFile, hostError, failed, hostComment } = deps;
   const host = new URL(hostUrl).host;
@@ -136,6 +142,12 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
     if (missing && /\b404\b/.test(r.err ?? '') && missing.test(`${r.err} ${r.out}`)) return null;
     if (/\b404\b/.test(r.err ?? '') && /Project Not Found/i.test(`${r.err} ${r.out}`)) throw hostError(`${repo} isn't on ${host}, or your login can't see it`, 'host-failed', 'check the remote and that glab is logged in as a member of the project');
     throw failed(`glab api ${method} ${path}`, r);
+  };
+  // One read of the MR (no wait for its merge status): setDraft, retarget, the merge's base check.
+  const readMr = (number) => {
+    const m = api('GET', `${project}/merge_requests/${Number(number)}`, { missing: /Not Found/i });
+    if (!m) throw hostError(`${repo} has no merge request !${number}`, 'no-mr');
+    return m;
   };
   let tls = null;
   const readTls = () => {
@@ -194,16 +206,47 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
       const mrs = list.filter((m) => m.source_branch === branch).map((m) => ({ number: m.iid, state: STATES[m.state] ?? String(m.state), url: m.web_url, body: m.description ?? '', title: m.title ?? '', base: m.target_branch, head: m.sha, mergeSha: m.squash_commit_sha ?? m.merge_commit_sha ?? null }));
       return mrs.find((m) => m.state === 'open') ?? mrs.sort((a, b) => b.number - a.number)[0] ?? null;
     },
-    openMr({ base, head, title, body }) {
-      const m = api('POST', `${project}/merge_requests`, { body: { source_branch: head, target_branch: base, title, description: body }, retry: NO_SOURCE });
+    // Unit 53 (53-39): `draft` opens it as a draft. GitLab has no draft switch on create; its
+    // marker is the title's `Draft: ` prefix, put on after cleaning (cleanTitle strips it from
+    // MIRAI's titles). Without it the call is the same as before 53.
+    openMr({ base, head, title, body, draft = false }) {
+      const t = draft ? `${DRAFT}${deps.cleanTitle(title)}` : title;
+      const m = api('POST', `${project}/merge_requests`, { body: { source_branch: head, target_branch: base, title: t, description: body }, retry: NO_SOURCE });
       if (!Number.isInteger(m?.iid) || typeof m.web_url !== 'string') throw hostError('GitLab didn\'t name the new merge request', 'host-failed');
       return { number: m.iid, url: m.web_url };
     },
     updateMr(number, { title, body }) {
       api('PUT', `${project}/merge_requests/${Number(number)}`, { body: { title, description: body } });
     },
+    // Unit 53 (53-39): a draft marked ready (`on` false) or back to a draft (`on` true), through
+    // the title, as GitLab marks drafts. The MR is read first: nothing is written when it's
+    // already in that state.
+    setDraft(number, on) {
+      const m = readMr(number);
+      if (isDraft(m) === Boolean(on)) return;
+      const clean = deps.cleanTitle(m.title ?? '');
+      api('PUT', `${project}/merge_requests/${Number(number)}`, { body: { title: on ? `${DRAFT}${clean}` : clean } });
+    },
+    // Unit 53 (53-37, 53-39): the MR's target branch changed to `base`, after reading the current
+    // one (GitLab may have retargeted it already); nothing is written when it's equal. Returns
+    // { changed, from }.
+    retarget(number, base) {
+      const from = readMr(number).target_branch ?? null;
+      if (from === base) return { changed: false, from };
+      api('PUT', `${project}/merge_requests/${Number(number)}`, { body: { target_branch: base } });
+      return { changed: true, from };
+    },
+    // Unit 53 (53-39): a note on the MR; the body through a private JSON file.
+    comment(number, body) {
+      api('POST', `${project}/merge_requests/${Number(number)}/notes`, { body: { body } });
+    },
+    // Unit 53 (53-33): the MR closed (mirai restart), unmerged.
+    closeMr(number) {
+      api('PUT', `${project}/merge_requests/${Number(number)}`, { body: { state_event: 'close' } });
+    },
     // Unit 29d: the MR for the review and the merge (as the GitHub host's): its state, head,
-    // whether it can be merged, and the head pipeline as CI.
+    // whether it can be merged, and the head pipeline as CI. Unit 53: its `base` (the target
+    // branch) and whether it's a `draft`.
     mrState(number) {
       let m = null;
       for (let i = 0; i < 6; i++) {
@@ -220,12 +263,15 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
       const ps = p?.status;
       const checks = p ? [{ name: `pipeline ${p.id ?? ''}`.trim(), state: ps === 'success' ? 'passed' : ['failed', 'canceled'].includes(ps) ? 'failed' : ['skipped', 'manual'].includes(ps) ? 'passed' : 'pending' }] : [];
       const ci = checks.length ? (checks[0].state === 'passed' ? 'passed' : checks[0].state) : 'none';
-      return { state, head: m.sha, mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks } };
+      return { state, head: m.sha, base: m.target_branch ?? null, draft: isDraft(m), mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks } };
     },
     // Merges with a merge commit, only if the head is still `head` (GitLab's own sha check), and
     // removes the source branch. Returns { mergeSha }.
-    mergeMr(number, { head }) {
+    // Unit 53 (53-38): with `base`, the MR's target is read first and must be it (a stacked child
+    // never merges into its parent's branch); a mismatch is `mr-base-mismatch`, before any merge call.
+    mergeMr(number, { head, base }) {
       if (!/^[0-9a-f]{40}$/.test(head ?? '')) throw new TypeError('the head is a full commit id');
+      if (base !== undefined) deps.baseCheck(hostWords('gitlab'), number, readMr(number).target_branch ?? null, base);
       let m;
       try {
         m = api('PUT', `${project}/merge_requests/${Number(number)}/merge`, { body: { sha: head, should_remove_source_branch: true, squash: false } });
@@ -239,6 +285,7 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
       if (m?.state !== 'merged' || !/^[0-9a-f]{40}$/.test(sha ?? '')) throw hostError('GitLab didn\'t say the merge happened', 'host-failed');
       return { mergeSha: sha };
     },
+    // Deletes the branch on the host; one that's already gone is fine.
     deleteBranch(branch) {
       api('DELETE', `${project}/repository/branches/${encodeURIComponent(branch)}`, { missing: /Branch Not Found|Not Found/i });
     },

@@ -27,6 +27,12 @@ import { prdItems } from '../../lint/graph.js';
 import { REGISTRY_DIR } from './lint.js';
 import { openStore } from '../../store/home.js';
 import { baseForArg, docsStoreFor } from '../../store/connectors/index.js';
+import { registeredEpics } from '../../epic/flow.js';
+import { epicHost } from '../../epic/branch.js';
+import { acceptSync, syncEpic } from '../../epic/sync.js';
+import { decisionSigner } from '../../sign/signer.js';
+import { confirmByTyping } from '../human-move.js';
+import { createPrompter, requireTty } from '../tty.js';
 
 // mirai epic render <epic file> (unit 33, Jet's decision 2). Writes the epic's four generated
 // sections (Tickets, Dependencies, Coverage, Design decisions) from its ticket files (every
@@ -40,12 +46,15 @@ export function createEpicCommand({ registryDir = REGISTRY_DIR } = {}) {
   return {
     name: 'epic',
     summary: 'Write an epic\'s generated sections (tickets, dependencies, coverage, design decisions) from its ticket files',
-    usage: 'mirai epic render <epic file>',
+    usage: 'mirai epic render <epic file> | mirai epic sync <EPIC> [--accept]',
     positionals: { min: 2, max: 2 },
-    options: {},
+    options: { accept: { type: 'boolean' } },
     run(args, io) {
       const [action, file] = args.positionals;
-      if (action !== 'render') throw new UsageError(`unknown action ${shown(action)}`, 'run: mirai epic render <epic file>');
+      // Unit 53 (53-23, 53-24): the epic branch takes the integration branch's new commits.
+      if (action === 'sync') return epicSyncCommand(file, args, io);
+      if (args.values.accept) throw new UsageError('--accept is for mirai epic sync', 'run: mirai epic sync <EPIC> --accept');
+      if (action !== 'render') throw new UsageError(`unknown action ${shown(action)}`, 'run: mirai epic render <epic file>, or mirai epic sync <EPIC>');
       const root = topLevel(io.cwd);
       if (!root) throw new UsageError('not inside a git repo', 'run it in the repo that holds the epic');
       // Unit 38: through the project's store: an epic in the local store is read and written there.
@@ -147,5 +156,38 @@ function writeKeepingMode(abs, text) {
   } catch (err) {
     rmSync(tmp, { force: true });
     throw new MiraiError(`${abs} couldn't be written (${err.code ?? err.message})`, EXIT.FAILURE);
+  }
+}
+
+// mirai epic sync <EPIC> [--accept] (unit 53): without --accept, MIRAI merges the integration
+// branch's new commits into the epic branch (a clean merge only; a conflict blocks the epic). With
+// --accept, in your terminal, your typed key approves the merge you made and pushed yourself.
+async function epicSyncCommand(epic, args, io) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(String(epic ?? ''))) throw new UsageError(`${shown(String(epic))} isn't an epic key`, 'run: mirai epic sync <EPIC>');
+  const store = openStore({ cwd: io.cwd, env: io.env });
+  const trust = snapshot({ cwd: io.cwd, env: io.env });
+  const config = trustedConfig(trust);
+  const e = registeredEpics(store).get(epic);
+  if (!e || e.flow !== 'epic') throw new MiraiError(`${epic} has no epic branch MIRAI made`, EXIT.BLOCKED);
+  const host = epicHost({ store, env: io.env, config, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+  if (!host) throw new MiraiError('the host can\'t be reached from here', EXIT.BLOCKED);
+  if (!args.values.accept) {
+    const r = syncEpic({ store, env: io.env, trust, config, epic, branch: e.branch, host });
+    if (r.outcome === 'foreign') {
+      io.stdout.write(`${e.branch} has a commit MIRAI can't account for (${r.foreign[0].sha.slice(0, 12)}: ${r.foreign[0].why}): nothing was merged\n`);
+      return EXIT.BLOCKED;
+    }
+    io.stdout.write(r.outcome === 'current' ? `${e.branch} already holds ${trust.branch}\n` : r.outcome === 'synced' ? `merged ${trust.branch} into ${e.branch} (${r.mergeSha.slice(0, 7)}) and pushed it\n` : `${epic} is blocked: ${trust.branch} doesn't merge cleanly into ${e.branch}${r.files?.length ? ` (${r.files.slice(0, 5).join(', ')})` : ''}: merge it yourself, resolve, push, then: mirai epic sync ${epic} --accept\n`);
+    return r.outcome === 'blocked' ? EXIT.BLOCKED : EXIT.OK;
+  }
+  requireTty(io, `mirai epic sync ${epic} --accept`);
+  const prompter = createPrompter(io);
+  try {
+    const signer = await decisionSigner(io, store, { prompter, ticket: epic, confirm: confirmByTyping });
+    const r = acceptSync({ store, env: io.env, trust, epic, branch: e.branch, host, signer });
+    io.stdout.write(`${epic} is unblocked: your merge ${r.mergeSha.slice(0, 7)} on ${e.branch} is accepted (signed record ${r.recordPath}, commit ${r.recordSha.slice(0, 7)}, pushed)\n`);
+    return EXIT.OK;
+  } finally {
+    prompter.close?.();
   }
 }

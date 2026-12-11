@@ -551,6 +551,22 @@ export function setRef(root, ref, sha, env, { create = false } = {}) {
   if (!r.ok) throw new StoreError(`git couldn't set ${ref}`, { code: 'git-failed' });
 }
 
+// Unit 53: refs/heads/<branch> set to `sha`, only if it is still at `expect` (null: only if it
+// doesn't exist yet). Never the checked-out branch: the caller switches away first, or resets it.
+export function moveBranchRef(root, branch, sha, expect, env) {
+  if (!BRANCH_NAME.test(branch)) throw new StoreError(`${JSON.stringify(String(branch).slice(0, 60))} isn't a branch name MIRAI uses`, { code: 'bad-branch' });
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) || (expect !== null && !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(expect))) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  const r = git(root, ['update-ref', `refs/heads/${branch}`, sha, expect ?? '0'.repeat(sha.length)], env);
+  if (!r.ok) throw new StoreError(`git couldn't move ${branch} (it moved, or it exists already)`, { code: 'ref-moved' });
+}
+
+// Unit 53: a branch deleted locally, only if it is still at `expect` (never the checked-out one).
+export function deleteBranchRef(root, branch, expect, env) {
+  if (!BRANCH_NAME.test(branch) || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(expect)) throw new StoreError('a branch and its commit', { code: 'bad-ref' });
+  const r = git(root, ['update-ref', '-d', `refs/heads/${branch}`, expect], env);
+  if (!r.ok) throw new StoreError(`git couldn't delete ${branch}`, { code: 'git-failed' });
+}
+
 // Puts the checkout back at commit `sha` (unit 22's discard): tracked files reset, and new files
 // git sees removed. Ignored files are never touched.
 export function resetTo(root, sha, env) {
@@ -649,6 +665,82 @@ export function firstParentsWithParents(root, range, env, { max = 5_000 } = {}) 
 export function mergeBase(root, a, b, env) {
   const r = git(root, ['merge-base', a, b], env);
   return r.ok && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(r.out) ? r.out : null;
+}
+
+// Unit 53: a commit's tree id, or null.
+export function treeOf(root, rev, env) {
+  const r = git(root, ['rev-parse', '--verify', '--quiet', `${rev}^{tree}`], env);
+  return r.ok && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(r.out) ? r.out : null;
+}
+
+// Unit 53 (53-25): the tree git's own merge of `a` and `b` makes, without touching any ref, index
+// or work tree (`merge-tree --write-tree`, git 2.38 or later): { tree, clean, files } (the
+// conflicting paths when not clean), or null when git can't say.
+export function mergeTreeOf(root, a, b, env) {
+  const r = git(root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', a, b], env, { maxBuffer: 4 * MAX_OUTPUT });
+  if (!r.ok && r.status !== 1) return null;
+  const lines = String(r.out ?? '').split('\n').filter(Boolean);
+  const tree = lines[0];
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(tree ?? '')) return null;
+  return { tree, clean: r.ok, files: r.ok ? [] : lines.slice(1) };
+}
+
+// Unit 53 (53-20): one commit replayed on the checked-out branch, its author and message kept,
+// MIRAI as committer (`committer`: { name, email }). A conflict aborts it: { ok: false }.
+export function cherryPick(root, sha, env, { committer }) {
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  const identity = { GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
+  const r = git(root, ['cherry-pick', '--allow-empty', '--keep-redundant-commits', sha], env, { identity, timeout: 120_000 });
+  if (r.ok) return { ok: true };
+  git(root, ['cherry-pick', '--abort'], env);
+  return { ok: false };
+}
+
+// Unit 53 (53-21): the code change from `from` to `to` as a binary patch (MIRAI's records left out).
+export function codePatch(root, from, to, env) {
+  const r = git(root, ['diff', '--binary', '--no-color', '--no-ext-diff', '--no-renames', from, to, '--', '.', ':(exclude).mirai/records'], env, { raw: true, maxBuffer: 64 * MAX_OUTPUT });
+  return r.ok ? r.out : null;
+}
+
+// Unit 53 (53-21): `patch` applied to the work tree with a three-way merge. The files git couldn't
+// merge keep conflict markers. { ok, conflicted: [paths] }.
+export function applyThreeWay(root, patch, env) {
+  if (!patch || !patch.length) return { ok: true, conflicted: [] };
+  const r = git(root, ['apply', '--3way', '--whitespace=nowarn', '-'], env, { input: patch, timeout: 120_000 });
+  const u = git(root, ['diff', '--name-only', '--diff-filter=U', '-z'], env);
+  const conflicted = String(u.out ?? '').split('\0').filter(Boolean);
+  return { ok: r.ok && conflicted.length === 0, conflicted, failed: !r.ok && conflicted.length === 0 };
+}
+
+// Unit 53 (53-20): git's stable patch id of the code change from `from` to `to` (the patch-id
+// rule: equal ids mean the same change, wherever it sits), or null.
+export function patchIdOf(root, from, to, env) {
+  const patch = git(root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', from, to, '--', '.', ':(exclude).mirai/records'], env, { maxBuffer: 64 * MAX_OUTPUT });
+  if (!patch.ok) return null;
+  if (!patch.out) return 'empty';
+  const r = git(root, ['patch-id', '--stable'], env, { input: `${patch.out}\n` });
+  return r.ok ? (r.out.split(' ')[0] || null) : null;
+}
+
+// Unit 53 (53-41): the host's integration tip, fetched into a private ref (never origin/<branch>,
+// which the trust root compares with the local branch). Null when out of reach.
+export const HOST_INTEGRATION_REF = (branch) => `refs/mirai/host/${branch}`;
+export function fetchHostIntegration(root, host, branch, env) {
+  if (!host) return null;
+  try {
+    return fetchBranch(root, host.pushUrl, branch, env, { helper: host.helper ?? null, ca: host.ca ?? null, into: HOST_INTEGRATION_REF(branch) });
+  } catch {
+    return null;
+  }
+}
+
+// Unit 53 (53-23): a commit of `tree` with these parents, made without touching any ref, index or
+// work tree (commit-tree). Returns its id.
+export function commitTreeOf(root, env, { tree, parents, message, author, committer }) {
+  const ident = { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
+  const r = git(root, ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-F', '-'], env, { input: message, identity: ident });
+  if (!r.ok || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(r.out)) throw new StoreError('git couldn\'t make the merge commit', { code: 'git-failed' });
+  return r.out;
 }
 
 // Whether commit `a` is an ancestor of (or equal to) commit `b`.
@@ -768,6 +860,23 @@ export function remoteRef(root, url, ref, env, { helper = null, ca = null, timeo
   return m ? m[1] : null;
 }
 
+// Unit 53 (53-41): the host's branches and their tips, in one read (ls-remote --heads): a Map from
+// branch name to sha. Two laptops see each other's work only on the host.
+export function remoteHeads(root, url, env, { helper = null, ca = null, timeout = 60_000 } = {}) {
+  checkGuards(root);
+  checkRepo(root, env);
+  if (!HOST_URL(url)) throw new StoreError('MIRAI reads from an https URL', { code: 'bad-url' });
+  const { path: excludesFile } = excludesFor(env, root, gitBinary);
+  const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'ls-remote', '--heads', '--', url], pinEnv({ top: root }), { timeout, maxBuffer: 16 * MAX_OUTPUT });
+  if (!r.ok) throw new StoreError('git couldn\'t read the host\'s branches', { code: 'remote-failed' });
+  const out = new Map();
+  for (const line of String(r.out).split('\n')) {
+    const m = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\trefs\/heads\/(.+)$/.exec(line);
+    if (m && BRANCH_NAME.test(m[2])) out.set(m[2], m[1]);
+  }
+  return out;
+}
+
 // Fetches an MR head ref's commits into the object store only: no ref, no FETCH_HEAD, no tags
 // (unit 29a: a squash-merged MR's head isn't on the integration branch).
 export function fetchObjects(root, url, ref, env, { helper = null, ca = null, timeout = 300_000 } = {}) {
@@ -782,15 +891,17 @@ export function fetchObjects(root, url, ref, env, { helper = null, ca = null, ti
 
 // Fetches the integration branch from the host into refs/remotes/origin/<branch> (unit 29d: your
 // main after mirai merge), through the host's credential helper as the push. Returns its commit.
-export function fetchBranch(root, url, branch, env, { helper = null, ca = null, timeout = 300_000 } = {}) {
+// `into` (unit 53, 53-41): a private ref to fetch into (refs/mirai/host/<branch>), so the epic
+// chain can read the host's integration tip without moving origin/<branch> under the trust root.
+export function fetchBranch(root, url, branch, env, { helper = null, ca = null, timeout = 300_000, into = null } = {}) {
   checkGuards(root);
   checkRepo(root, env);
   if (!HOST_URL(url)) throw new StoreError('MIRAI reads from an https URL', { code: 'bad-url' });
   if (!BRANCH_NAME.test(branch)) throw new StoreError(`${JSON.stringify(branch.slice(0, 60))} isn't a branch name MIRAI uses`, { code: 'bad-branch' });
   const { path: excludesFile } = excludesFor(env, root, gitBinary);
-  const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', url, `+refs/heads/${branch}:refs/remotes/origin/${branch}`], pinEnv({ top: root }), { timeout });
+  const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--', url, `+refs/heads/${branch}:${into ?? `refs/remotes/origin/${branch}`}`], pinEnv({ top: root }), { timeout });
   if (!r.ok) throw new StoreError(`git couldn't fetch ${branch} from the host`, { code: 'fetch-failed' });
-  return commitOf(root, `refs/remotes/origin/${branch}`, env);
+  return commitOf(root, into ?? `refs/remotes/origin/${branch}`, env);
 }
 
 const shQuote = (s) => `'${String(s).replace(/'/g, '\'\\\'\'')}'`;

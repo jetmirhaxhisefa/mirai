@@ -198,6 +198,9 @@ export const RUN_EVENTS = Object.freeze({
   wake_gap: { step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' }, slept_s: count, recheck: { type: 'enum', values: ['ok', 'failed'] } },
   // Unit 52: the power source at the start, and again on a battery stop.
   power: { source: { type: 'enum', values: ['ac', 'battery', 'unknown'] }, percent: { type: 'integer', min: 0, max: 100 } },
+  // Unit 53: a land step's outcome (the failed condition when refused), and a wait for CI at land.
+  land: { ticket: TICKET_KEY, outcome: { type: 'enum', values: ['landed', 'refused', 'rebased', 'attempt', 'parked', 'waiting'] }, condition: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a condition name' } },
+  ci_wait: { ticket: TICKET_KEY, waited_s: count, state: { type: 'enum', values: ['passed', 'failed', 'pending', 'none'] } },
 });
 const OPTIONAL = {
   finding: ['symbol', 'line', 'basis_ref', 'downgraded', 'kind'],
@@ -208,6 +211,7 @@ const OPTIONAL = {
   env_fault: ['ticket', 'step', 'launch_id'],
   api_retry: ['launch_id', 'status'],
   power: ['percent'],
+  land: ['condition'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],
   agent_run: ['over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
 };

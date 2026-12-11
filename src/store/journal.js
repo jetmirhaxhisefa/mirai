@@ -49,7 +49,15 @@ export const EVENT_TYPES = Object.freeze({
   // `note` is in the line, so a signed move's note is signed too (unit 06).
   status_written: { privileged: true, human: true, fields: { ticket: f.ticket, state: f.state, park_reason: f.park_reason, note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' } }, required: ['ticket', 'state'] },
   pushed: { privileged: true, fields: { ticket: f.ticket, branch: f.branch, sha: f.sha, proofs: { type: 'enum', values: ['pass'] } }, required: ['ticket', 'branch', 'sha'] },
-  mr_opened: { privileged: true, fields: { ticket: f.ticket, head: f.sha, target: f.branch, number: { type: 'integer', min: 1 }, url: { type: 'string', pattern: /^https:\/\/[^\s"'<>\\]{1,500}$/, patternHint: 'an https URL' } }, required: ['ticket', 'head', 'target'] },
+  // Unit 53 (53-29): an epic's MR names the epic in `item` and no ticket (and `draft` while it is one).
+  mr_opened: {
+    privileged: true,
+    fields: { ticket: f.ticket, head: f.sha, target: f.branch, number: { type: 'integer', min: 1 }, url: { type: 'string', pattern: /^https:\/\/[^\s"'<>\\]{1,500}$/, patternHint: 'an https URL' }, draft: { type: 'boolean' } },
+    required: ['head', 'target'],
+    check(e, report) {
+      if ((e.ticket === undefined) === (e.item === undefined)) report('ticket', 'mr_opened names a ticket, or an epic in item (and no ticket)');
+    },
+  },
   // A merge into feature/<epic> names the epic, so `done` can be derived once the epic merges.
   // Unit 29a: the MR's final head and the commit the host merged it as (merge or squash), when
   // the host names them, so M1 can compare the code you merged with MIRAI's last push.
@@ -63,12 +71,13 @@ export const EVENT_TYPES = Object.freeze({
     check(e, report) {
       if (e.by_hand === false) report('by_hand', 'by_hand is true when given');
       if (e.target === 'epic' && e.epic === undefined) report('epic', 'a merge into an epic branch needs epic');
-      if (e.target !== 'epic' && e.epic !== undefined) report('epic', 'epic is only for a merge into an epic branch');
+      // Unit 53 (53-30): the epic merge writes one line per landed ticket, target integration, with its epic.
     },
   },
   mr_closed: { privileged: true, fields: { ticket: f.ticket }, required: ['ticket'] },
   epic_merged: { privileged: true, fields: { epic: f.ticket }, required: ['epic'] },
-  branch_registered: { privileged: true, fields: { branch: f.branch, creation_sha: f.sha, ticket: f.ticket }, required: ['branch', 'creation_sha', 'ticket'] },
+  // Unit 53: an epic's branch (`kind: 'epic'`, the epic in `ticket`) with the flow its record fixed.
+  branch_registered: { privileged: true, fields: { branch: f.branch, creation_sha: f.sha, ticket: f.ticket, kind: { type: 'enum', values: ['epic'] }, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['branch', 'creation_sha', 'ticket'] },
   branch_cleared: { privileged: true, fields: { branch: f.branch, creation_sha: f.sha, ticket: f.ticket }, required: ['branch', 'creation_sha', 'ticket'] },
   checkout_moved: { privileged: true, fields: { from: f.path, to: f.path }, required: ['from', 'to'] },
   lock_broken: { privileged: true, fields: { lock: f.text, pid: f.pid }, required: ['lock', 'pid'] },
@@ -106,7 +115,7 @@ export const EVENT_TYPES = Object.freeze({
       // `path` is the ticket file, `content_hash` its hash with the finding in it.
       // `qa` (unit 50): a QA pass you approved at the `qa` gate (gates.qa = human); `path` is the QA
       // record in the store (qa/<ticket>/r<n>.json), `content_hash` its hash.
-      kind: { type: 'enum', values: ['ticket', 'plan', 'merge', 'brief', 'prd', 'epic', 'context', 'overlay', 'business-change', 'adr', 'tech-note', 'hld', 'lld', 'finding', 'qa'] },
+      kind: { type: 'enum', values: ['ticket', 'plan', 'merge', 'brief', 'prd', 'epic', 'context', 'overlay', 'business-change', 'adr', 'tech-note', 'hld', 'lld', 'finding', 'qa', 'epic-merge'] },
       proposal: { type: 'string', pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,512}$/, patternHint: 'a path in the repo or the docs store' },
       template_version: { type: 'integer', min: 1 },
       template_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
@@ -806,6 +815,32 @@ export const EVENT_TYPES = Object.freeze({
     },
     required: ['ticket', 'head', 'active_seconds', 'idle_seconds', 'keys', 'idle_minutes', 'ended'],
   },
+  // Unit 53: MIRAI's own acts, signed with the machine key (`by: 'machine'`, never a decision of
+  // yours): a land of a proven ticket into its epic branch (53-15), and an epic sync (53-23).
+  landed: {
+    privileged: true,
+    machine: true,
+    fields: { ticket: f.ticket, epic: f.ticket, mr: { type: 'integer', min: 1 }, head: f.sha, parent: f.sha, code_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' }, proofs: { type: 'table', fields: { review: f.sha, gate: f.sha, qa: f.sha }, required: ['review', 'gate'] } },
+    required: ['ticket', 'epic', 'mr', 'head', 'parent', 'code_hash', 'proofs'],
+  },
+  epic_synced: {
+    privileged: true,
+    machine: true,
+    fields: { epic: f.ticket, from: f.sha, integration_sha: f.sha, merge_sha: f.sha, clean: { type: 'boolean' }, sync_proof: { type: 'string', pattern: /^\.mirai\/records\/[A-Za-z0-9._-]{1,64}\/sync-[1-9][0-9]{0,4}\/$/, patternHint: 'the sync proof folder' } },
+    required: ['epic', 'from', 'integration_sha', 'merge_sha'],
+  },
+  // 53-23: the checks run once on an epic tip no ticket's checks ran on (a sync after the last land).
+  epic_checked: { privileged: true, machine: true, fields: { epic: f.ticket, tip: f.sha, verdict: { type: 'enum', values: ['pass', 'fail', 'unknown'] } }, required: ['epic', 'tip', 'verdict'] },
+  epic_branch_made: { privileged: true, fields: { epic: f.ticket, branch: f.branch, base_sha: f.sha, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['epic', 'branch', 'base_sha', 'flow'] },
+  // 53-20, 53-21: MIRAI's rebase of a ticket onto a moved base, and the one conflict attempt's round.
+  rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
+  rebase_grant: { privileged: true, fields: { ticket: f.ticket, round: { type: 'integer', min: 1 } }, required: ['ticket', 'round'] },
+  // 53-26: your ok on a landed ticket; 53-33: your restart of a ticket from a clean branch.
+  ticket_reviewed: { privileged: true, human: true, fields: { ticket: f.ticket, mr: { type: 'integer', min: 1 }, head: f.sha, answered_after_s: { type: 'number', min: 0 } }, required: ['ticket', 'head'] },
+  ticket_restarted: { privileged: true, human: true, fields: { ticket: f.ticket, old_branch: f.branch, new_branch: f.branch, replan: { type: 'boolean' } }, required: ['ticket', 'old_branch', 'new_branch', 'replan'] },
+  epic_blocked: { privileged: true, fields: { epic: f.ticket, reason: { type: 'enum', values: ['sync-conflict'] }, sync_branch: f.branch }, required: ['epic', 'reason'] },
+  // Unit 53 (54's C4): the accept record committed on the epic branch (record_sha) and its path.
+  epic_unblocked: { privileged: true, human: true, fields: { epic: f.ticket, merge_sha: f.sha, record_sha: f.sha, record_path: { type: 'string', pattern: /^\.mirai\/records\/[A-Za-z0-9._-]{1,80}\/accept-[1-9][0-9]{0,5}\.json$/, patternHint: 'an accept record path' } }, required: ['epic', 'merge_sha'] },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });
@@ -822,7 +857,8 @@ export const SESSION_LOG_TYPES = Object.freeze([...LOG_TYPES, 'feedback']);
 // always with the launch it came from. `session` is your own Claude Code session's, through the
 // same server (unit 15b), with its registration's id (one per repo; unit 19's session runs add
 // their own run ids next to it): your Claude wrote it, not you.
-const BY = ['script', 'unverified', 'human', 'agent', 'session'];
+// Unit 53: `machine`, MIRAI's own act signed with the machine key (a land, a sync): never yours.
+const BY = ['script', 'unverified', 'human', 'agent', 'session', 'machine'];
 const LAUNCH_ID = /^[0-9]{14}-[0-9a-f]{8}$/;
 export const REGISTRATION_ID = /^s-[0-9a-f]{12}$/;
 const ENVELOPE = ['schema_version', 'seq', 'ts', 'type', 'by', 'item'];
@@ -841,6 +877,13 @@ const PLACEHOLDER_SIGNATURE = { alg: 'ed25519', key_id: 'k-0000000000000000', ts
 
 // What a journal signature is for, and where: a signed line from another repo's journal, or
 // another kind of record, doesn't verify here (unit 06).
+// Unit 53 (53-15): a machine line verifies only with a committed `.machine.pub` key, not revoked.
+function verifyMachine(line, keys, context) {
+  const k = keys.get(line.signature?.key_id);
+  if (k && k.kind !== 'machine') return { ok: false, reason: `key ${line.signature.key_id} is a person's key; MIRAI's acts are signed with the machine key` };
+  return verifySigned(line, keys, { context });
+}
+
 export const journalContext = (store) => `mirai/journal/${JOURNAL_SCHEMA_VERSION}:${store.repoId}`;
 
 const paths = (store) => ({ counter: join(store.dir, 'seq'), journal: join(store.dir, 'journal.jsonl'), lock: join(store.dir, 'locks', 'journal.lock') });
@@ -848,11 +891,14 @@ const paths = (store) => ({ counter: join(store.dir, 'seq'), journal: join(store
 function eventProblems(event) {
   const spec = EVENT_TYPES[event.type];
   if (!spec) return [`unknown event type ${JSON.stringify(String(event.type)).slice(0, 40)}`];
-  if (spec.privileged && event.by !== 'script' && !(event.by === 'human' && spec.human) && !(event.by === 'session' && spec.session)) {
+  if (spec.machine && event.by !== 'machine') return [`${event.type} is MIRAI's own act, signed with the machine key (by must be machine)`];
+  if (event.by === 'machine' && !spec.machine) return [`${event.type} is never a machine-signed line`];
+  if (spec.privileged && event.by !== 'script' && event.by !== 'machine' && !(event.by === 'human' && spec.human) && !(event.by === 'session' && spec.session)) {
     return [`${event.type} is written only by MIRAI itself${spec.human ? ' or by you, signed' : ''}${spec.session ? ' or by your session' : ''} (by must be script${spec.human ? ' or human' : ''}${spec.session ? ' or session' : ''})`];
   }
   if (!spec.privileged && event.by === 'human') return [`${event.type} is never a signed human line`];
-  if ((event.by === 'human') !== (event.signature !== undefined)) return [event.by === 'human' ? 'a human line must be signed' : 'only a human line carries a signature'];
+  const signed = event.by === 'human' || event.by === 'machine';
+  if (signed !== (event.signature !== undefined)) return [signed ? `a ${event.by} line must be signed` : 'only a human or machine line carries a signature'];
   if ((event.by === 'agent') !== (event.launch_id !== undefined)) return [event.by === 'agent' ? 'an agent line names its launch (launch_id)' : 'only an agent line carries a launch_id'];
   if ((event.by === 'session') !== (event.registration_id !== undefined)) return [event.by === 'session' ? 'a session line names its registration (registration_id)' : 'only a session line carries a registration_id'];
   const node = {
@@ -936,7 +982,7 @@ export function withSeq(store, fn, { lock } = {}) {
 // number is taken, so a bad event never uses one up.
 export function checkEvent(event) {
   const { schema_version: _v, seq: _s, ts: _t, signature: _g, ...rest } = event;
-  const line = { schema_version: JOURNAL_SCHEMA_VERSION, seq: 1, ts: new Date().toISOString(), ...rest, ...(rest.by === 'human' ? { signature: PLACEHOLDER_SIGNATURE } : {}) };
+  const line = { schema_version: JOURNAL_SCHEMA_VERSION, seq: 1, ts: new Date().toISOString(), ...rest, ...(rest.by === 'human' || rest.by === 'machine' ? { signature: PLACEHOLDER_SIGNATURE } : {}) };
   const problems = eventProblems(line);
   if (problems.length > 0) throw new TypeError(`journal event ${event.type}: ${problems.join('; ')}`);
   jsonLine(line);
@@ -950,6 +996,12 @@ function appendRaw(p, seq, event, signer, context) {
     line = signObject(line, signer, { context });
     const v = verifySigned(line, signer.keys, { context, decision: true });
     if (!v.ok) throw new StoreError(`your signature can't be verified: ${v.reason}`, { code: 'unverifiable', hint: 'commit and push your public key (.mirai/keys/<id>.pub) to the integration branch, or pull it' });
+  }
+  if (line.by === 'machine') {
+    if (!signer || signer.kind !== 'machine') throw new TypeError(`journal event ${event.type}: a machine line is signed with the machine key only`);
+    line = signObject(line, signer, { context });
+    const v = verifyMachine(line, signer.keys, context);
+    if (!v.ok) throw new StoreError(`the machine key's signature can't be verified: ${v.reason}`, { code: 'unverifiable', hint: 'commit and push the machine key\'s .machine.pub to the integration branch' });
   }
   const problems = eventProblems(line);
   if (problems.length > 0) throw new TypeError(`journal event ${event.type}: ${problems.join('; ')}`);
@@ -990,6 +1042,11 @@ export function readJournal(store, { keys } = {}) {
     }
     if (value.seq <= last) {
       throw new StoreError(`${p.journal}:${line}: seq ${value.seq} is not after ${last}`, { path: p.journal, line, code: 'order', hint: 'run: mirai doctor' });
+    }
+    if (value.by === 'machine') {
+      known ??= branchKeys(store.checkout, store.branch, store.gitEnv);
+      const v = verifyMachine(value, known, `mirai/journal/${value.schema_version}:${store.repoId}`);
+      if (!v.ok) throw new StoreError(`${p.journal}:${line}: a machine-signed line doesn't verify (${v.reason})`, { path: p.journal, line, code: 'bad-signature', hint: 'run: mirai doctor' });
     }
     if (value.by === 'human') {
       known ??= branchKeys(store.checkout, store.branch, store.gitEnv);
@@ -1055,6 +1112,8 @@ export function allTicketFacts(events) {
     if (e.type === 'mr_opened' || e.type === 'mr_closed') t.latestMr = e;
     if (e.type === 'pushed') [t.pushSeq, t.head, t.proofs, t.lastPush] = [e.seq, e.sha, e.proofs === 'pass', e.sha];
     if (e.type === 'mr_opened') {
+      // Unit 53 (53-27): a fix round's MR after a land into the epic branch: the ticket is open again.
+      if (t.merged?.target === 'epic') t.merged = null;
       if (e.head !== t.head) t.proofs = false;
       [t.openSeq, t.head] = [e.seq, e.head];
       if (e.url) t.url = e.url;
@@ -1078,7 +1137,7 @@ export function allTicketFacts(events) {
   for (const [ticket, t] of seen) {
     // Unit 29a: what M1 needs: MIRAI's last push, and the MR's final head and merge commit.
     const mrFacts = { ...(t.number ? { number: t.number } : {}), ...(t.url ? { url: t.url } : {}), ...(t.lastPush ? { lastPush: t.lastPush } : {}) };
-    if (t.merged) facts.set(ticket, { mr: 'merged', mergedInto: t.merged.target, epicMerged: t.merged.target === 'epic' && mergedEpics.has(t.merged.epic), ...mrFacts, ...(t.merged.head ? { finalHead: t.merged.head } : {}), ...(t.merged.merge_sha ? { mergeSha: t.merged.merge_sha } : {}) });
+    if (t.merged) facts.set(ticket, { mr: 'merged', mergedInto: t.merged.target, mergeSeq: t.merged.seq, ...(t.merged.epic ? { epic: t.merged.epic } : {}), epicMerged: t.merged.target === 'epic' && mergedEpics.has(t.merged.epic), ...mrFacts, ...(t.merged.head ? { finalHead: t.merged.head } : {}), ...(t.merged.merge_sha ? { mergeSha: t.merged.merge_sha } : {}) });
     // Unit 27a: MIRAI pushes a head only after its proofs checked (`proofs: "pass"` on the push).
     else if (t.latestMr?.type === 'mr_opened') facts.set(ticket, { mr: 'open', pushSeq: t.pushSeq ?? t.openSeq, head: t.head, proofsValidAtHead: t.proofs, ...mrFacts });
     else if (t.latestMr?.type === 'mr_closed') facts.set(ticket, { mr: 'closed', closeSeq: t.closeSeq, ...mrFacts });

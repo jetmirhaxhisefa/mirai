@@ -1,0 +1,127 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import { prepareBranch } from '../../src/agent/branch.js';
+import { keepBuild } from '../../src/agent/build.js';
+import { commitStep } from '../../src/agent/commit.js';
+import { reviewPath, reviewsOf } from '../../src/agent/review.js';
+import { attemptFailed, attemptPath, attemptStep, baseMoved, readAttempt, rebaseTicket } from '../../src/run/rebase.js';
+import { sentBacksOf } from '../../src/sendback/record.js';
+import { loadRecordSigner } from '../../src/sign/signer.js';
+import { verifyBranchAt } from '../../src/store/branch-record.js';
+import { atomicWrite, ensurePrivateDir } from '../../src/store/files.js';
+import { readJournal } from '../../src/store/journal.js';
+import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
+import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
+import { epicRepo } from '../helpers/epic.js';
+
+// Unit 53 (53-19 to 53-22): a moved base, rebased by MIRAI; a conflict, one attempt.
+const EPIC = () => ({ flow: 'epic', epic: 'BKT-50', branch: 'epic/BKT-50', release: 'per-ticket' });
+
+// BKT-52 built on the epic's first tip (record, one code commit by MIRAI), reviewed (a pass),
+// pushed; then BKT-51 lands, so the host's epic tip moves on. `same`: whether BKT-51 changes the
+// file BKT-52 changes (a conflict).
+function moved({ same = false, file = null } = {}) {
+  const f = epicRepo();
+  f.make();
+  const tip = f.hostTip('epic/BKT-50');
+  const trust = snapshot(f.io);
+  const config = trustedConfig(trust);
+  writeFileSync(join(f.root, 'shared.txt'), 'one\ntwo\nthree\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'shared');
+  f.git('push', '-q', f.bare, 'main');
+  const t2 = snapshot(f.io);
+  // The epic branch takes main's new commit (as a sync would) before BKT-52 starts.
+  f.git('checkout', '-q', 'epic/BKT-50');
+  f.git('merge', '-q', '--no-ff', '-m', 'sync', 'main');
+  f.git('push', '-q', f.bare, 'epic/BKT-50');
+  f.git('checkout', '-q', 'main');
+  const start = f.git('rev-parse', 'epic/BKT-50');
+  const p = prepareBranch({ store: f.store, env: f.env, trust: t2, config: trustedConfig(t2), keys: f.keys(), signer: () => loadRecordSigner(f.env, f.store), ticket: 'BKT-52', ticketText: '# Second\n', unattended: true, epic: { branch: 'epic/BKT-50', tip: start } });
+  writeFileSync(join(f.root, 'shared.txt'), 'one\nTWO by BKT-52\nthree\n');
+  const code = commitStep({ store: f.store, env: f.env, config, ticket: 'BKT-52', what: 'second' });
+  f.git('push', '-q', f.bare, p.branch);
+  writeTicketStatus(f.store, { ticket: 'BKT-52', state: 'in-review' });
+  keepBuild(f.store, 'BKT-52', { branch: p.branch, head: code, commit: code, base: t2.baseSha, code_base: start, creation_sha: p.creationSha, launch: 'L-1', outcome: 'handed-over' });
+  ensurePrivateDir(join(f.store.dir, 'tickets', 'BKT-52'));
+  atomicWrite(reviewPath(f.store, 'BKT-52', 1), `${JSON.stringify({ ticket: 'BKT-52', outcome: 'pass', complete: true, commit: code, findings: [] })}\n`);
+  f.git('checkout', '-q', 'main');
+  // BKT-51 lands meanwhile (by hand here: a merge into the epic branch, pushed).
+  f.git('checkout', '-q', '-b', 'feature/BKT-51-x', start);
+  if (file) mkdirSync(join(f.root, dirname(file)), { recursive: true });
+  writeFileSync(join(f.root, file ?? (same ? 'shared.txt' : 'other.txt')), same ? 'one\nTWO by BKT-51\nthree\n' : 'BKT-51\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'BKT-51');
+  f.git('checkout', '-q', 'epic/BKT-50');
+  f.git('merge', '-q', '--no-ff', '-m', 'Merge BKT-51', 'feature/BKT-51-x');
+  f.git('push', '-q', f.bare, 'epic/BKT-50');
+  f.git('checkout', '-q', 'main');
+  const host = { pushUrl: f.bare, helper: null, ca: null };
+  const rebase = () => rebaseTicket({ cwd: f.root, env: f.env, ticket: 'BKT-52', hostOf: () => host, flowOf: EPIC });
+  return { ...f, tip, start, branch: p.branch, code, newTip: f.hostTip('epic/BKT-50'), rebase, host };
+}
+
+test('53-20: a moved tip with no overlap → rebased by MIRAI: the record made again on the new tip, the lease names the old head, the review stands (same patch), QA and the checks run again', async () => {
+  const f = moved();
+  const before = f.hostTip(f.branch);
+  assert.equal(baseMoved({ cwd: f.root, env: f.env, store: f.store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC }), true);
+  const r = await f.rebase();
+  assert.equal(r.outcome, 'rebased', JSON.stringify(r));
+  assert.equal(r.patchSame, true);
+  assert.equal(r.lease, before, 'the lease names the head MIRAI pushed before');
+  assert.equal(f.hostTip(f.branch), r.head, 'pushed');
+  const v = verifyBranchAt({ root: f.store.checkout, env: f.store.gitEnv, branch: f.branch, keys: f.keys(), repoId: f.store.repoId });
+  assert.equal(v.ok, true, v.reason);
+  assert.equal(v.record.parent.sha, f.newTip);
+  assert.equal(f.git('rev-parse', `${v.creationSha}^`), f.newTip);
+  assert.equal(f.git('show', `${r.head}:shared.txt`), 'one\nTWO by BKT-52\nthree');
+  assert.equal(f.git('show', `${r.head}:other.txt`), 'BKT-51', 'the other ticket\'s change is under it');
+  const reviews = reviewsOf(f.store, 'BKT-52');
+  assert.equal(reviews.at(-1).record.commit, r.head, 'the review copied to the new commit: no second review launch');
+  assert.equal(reviews.at(-1).record.rebased_from.commit, f.code);
+  assert.equal(f.git('rev-parse', `refs/mirai/pre-rebase/BKT-52/1`), f.code, 'the head before kept');
+  const ev = readJournal(f.store).events.find((e) => e.type === 'rebased');
+  assert.deepEqual([ev.from_parent, ev.to_parent, ev.old_head, ev.new_head, ev.clean, ev.patch_same], [f.start, f.newTip, f.code, r.head, true, true]);
+  assert.equal(baseMoved({ cwd: f.root, env: f.env, store: f.store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC }), false);
+  assert.equal((await f.rebase()).outcome, 'unchanged');
+});
+
+test('53-21: a conflict → the patch applied three-way and committed with its markers, one Kai launch granted its own round, the attempt recorded', async () => {
+  const f = moved({ same: true });
+  const r = await f.rebase();
+  assert.equal(r.outcome, 'attempted', JSON.stringify(r));
+  assert.deepEqual(r.files, ['shared.txt']);
+  assert.match(f.git('show', `${r.head}:shared.txt`), /<<<<<<<[^]*=======[^]*>>>>>>>/);
+  assert.equal(readTicketStatus(f.store, 'BKT-52').status.state, 'in-progress');
+  const sent = sentBacksOf(f.store, 'BKT-52').at(-1).record;
+  assert.equal(sent.conflict, true);
+  assert.equal(sent.commit, r.head);
+  assert.deepEqual(sent.findings.map((x) => [x.id, x.file, x.category]), [['C-1', 'shared.txt', 'rebase-conflict']]);
+  assert.match(sent.findings[0].claim, /doesn't apply cleanly here on the latest epic\/BKT-50/);
+  const events = readJournal(f.store).events;
+  assert.ok(events.some((e) => e.type === 'rebase_grant' && e.ticket === 'BKT-52' && e.round === 1));
+  assert.ok(events.some((e) => e.type === 'rebased' && e.clean === false));
+  const a = readAttempt(f.store, 'BKT-52');
+  assert.deepEqual([a.files, a.kai, a.pre_rebase], [['shared.txt'], false, 'refs/mirai/pre-rebase/BKT-52/1']);
+  // A red check after Kai's launch → parked rebase-conflict, naming checks; the attempt closed.
+  assert.equal(attemptStep('fix', { outcome: 'handed-over' }), null);
+  assert.equal(attemptStep('fix', { outcome: 'checks-failed' }), 'checks');
+  assert.equal(attemptStep('review', { outcome: 'changes' }), 'review');
+  assert.equal(attemptStep('qa', { outcome: 'fail' }), 'qa');
+  assert.equal(attemptStep('proofs', { outcome: 'trace-failed' }), 'checks');
+  const note = attemptFailed(f.store, 'BKT-52', 'checks', 'unit: 1 new failure');
+  assert.match(note, /failed at checks[^]*shared\.txt[^]*refs\/mirai\/pre-rebase\/BKT-52\/1/);
+  const st = readTicketStatus(f.store, 'BKT-52').status;
+  assert.deepEqual([st.state, st.park_reason], ['blocked', 'rebase-conflict']);
+  assert.equal(existsSync(attemptPath(f.store, 'BKT-52')), false);
+});
+
+test('53-22: a base that moved only in MIRAI\'s own files or the docs (a key, a ticket file) isn\'t a moved base: no rebase', () => {
+  for (const file of ['.mirai/keys/k-other.machine.pub', 'docs/mirai/tickets/BKT-53.md']) {
+    const f = moved({ file });
+    assert.equal(baseMoved({ cwd: f.root, env: f.env, store: f.store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC }), false, file);
+  }
+});

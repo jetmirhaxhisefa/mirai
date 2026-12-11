@@ -1,0 +1,240 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { keepBuild } from '../../src/agent/build.js';
+import { codeCommitOf, landConditions, landTicket, ownFilesIn } from '../../src/run/land.js';
+import { createMachineKey, loadMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
+import { writeTicketStatus } from '../../src/store/tickets.js';
+import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
+import { epicRepo } from '../helpers/epic.js';
+import { tempDir } from '../tests/run-fixture.js';
+
+// Unit 53 (53-9, 53-14 to 53-19, 53-40, 53-41): MIRAI's land.
+
+const EPIC = { flow: 'epic', epic: 'BKT-50', branch: 'epic/BKT-50', release: 'per-ticket' };
+const HASH = `sha256:${'c'.repeat(64)}`;
+const bareGit = (bare, ...a) => execFileSync('/usr/bin/git', ['--git-dir', bare, ...a]).toString().trim();
+
+// The epic branch made, BKT-51 built on its tip, pushed, its MR open with valid proofs; a host
+// stand-in that merges as GitHub does (a merge commit, never squash) and counts its calls.
+function landable({ file = 'a.txt', ci = 'passed' } = {}) {
+  const f = epicRepo();
+  f.make();
+  const tip = f.hostTip('epic/BKT-50');
+  const branch = 'feature/BKT-51-holiday';
+  f.git('checkout', '-q', '-b', branch, tip);
+  mkdirSync(join(f.root, file, '..'), { recursive: true });
+  writeFileSync(join(f.root, file), 'BKT-51\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'BKT-51: holiday');
+  const head = f.git('rev-parse', 'HEAD');
+  f.git('push', '-q', f.bare, branch);
+  f.git('checkout', '-q', 'main');
+  writeTicketStatus(f.store, { ticket: 'BKT-51', state: 'in-review' });
+  keepBuild(f.store, 'BKT-51', { branch, head, commit: head, base: snapshot(f.io).baseSha, code_base: tip, outcome: 'handed-over' });
+  appendEvent(f.store, { type: 'pushed', by: 'script', ticket: 'BKT-51', branch, sha: head, proofs: 'pass' });
+  appendEvent(f.store, { type: 'mr_opened', by: 'script', ticket: 'BKT-51', head, target: 'epic/BKT-50', number: 7, url: 'https://github.com/o/r/pull/7' });
+  const calls = { merge: [], deleted: [], state: 0 };
+  const host = {
+    pushUrl: f.bare, helper: null, ca: null,
+    state: { state: 'open', head, mergeable: true, why: null, ci: { state: ci, checks: ci === 'none' ? [] : [{ name: 'ci/test', state: ci }] } },
+    tipOverride: null,
+    mrState() {
+      calls.state++;
+      return typeof host.state === 'function' ? host.state(calls.state) : host.state;
+    },
+    branchTip(b) {
+      return host.tipOverride ?? bareGit(f.bare, 'rev-parse', b);
+    },
+    mergeMr(number, { head: h, base }) {
+      calls.merge.push({ number, head: h, base });
+      const work = join(tempDir('merge53'), 'w');
+      execFileSync('/usr/bin/git', ['clone', '-q', '-b', base, f.bare, work]);
+      execFileSync('/usr/bin/git', ['-C', work, '-c', 'user.email=h@example.com', '-c', 'user.name=host', 'merge', '-q', '--no-ff', '-m', `Merge pull request #${number}`, `origin/${branch}`]);
+      execFileSync('/usr/bin/git', ['-C', work, 'push', '-q', 'origin', base]);
+      return { mergeSha: execFileSync('/usr/bin/git', ['-C', work, 'rev-parse', 'HEAD']).toString().trim() };
+    },
+    deleteBranch(b) {
+      calls.deleted.push(b);
+    },
+  };
+  const ok = () => ({ ok: true, failed: null, ci, code: head, proofs: { matched: { review: { path: 'r.json', codeHash: HASH }, gate: { path: 'g.json', codeHash: HASH }, qa: { path: 'q.json', codeHash: HASH } } } });
+  const land = (o = {}) => landTicket({ cwd: f.root, env: f.env, ticket: 'BKT-51', hostOf: () => host, flowOf: () => EPIC, conditions: ok, sleep: async () => {}, ...o });
+  return { ...f, tip, head, branch, host, calls, land, ok };
+}
+
+test('53-14, 53-15: all conditions hold → the signed line, then one merge pinned to H into the epic branch, then mr_merged; the merge commit\'s parents are the epic tip and H', async () => {
+  const f = landable();
+  const r = await f.land();
+  assert.equal(r.outcome, 'landed', JSON.stringify(r));
+  assert.deepEqual(f.calls.merge, [{ number: 7, head: f.head, base: 'epic/BKT-50' }]);
+  assert.deepEqual(f.calls.deleted, [f.branch]);
+  const events = readJournal(f.store, { keys: f.keys() }).events;
+  const i = events.findIndex((e) => e.type === 'landed');
+  const j = events.findIndex((e) => e.type === 'mr_merged');
+  assert.ok(i >= 0 && j > i, 'the signed line before the merge\'s line');
+  assert.equal(events[i].by, 'machine');
+  assert.ok(events[i].signature);
+  assert.deepEqual([events[i].ticket, events[i].epic, events[i].mr, events[i].head, events[i].parent, events[i].code_hash], ['BKT-51', 'BKT-50', 7, f.head, f.tip, HASH]);
+  assert.deepEqual([events[j].target, events[j].epic, events[j].head, events[j].merge_sha], ['epic', 'BKT-50', f.head, r.mergeSha]);
+  assert.deepEqual(bareGit(f.bare, 'rev-list', '--parents', '-n', '1', r.mergeSha).split(' ').slice(1), [f.tip, f.head]);
+  assert.equal(f.git('rev-parse', 'epic/BKT-50'), r.mergeSha, 'the local epic branch fast-forwarded');
+  // Again: landed already, nothing more.
+  assert.equal((await f.land()).already, true);
+  assert.equal(f.calls.merge.length, 1);
+});
+
+test('53-14: a failing condition → no merge call, no landed line, the condition named', async () => {
+  const f = landable();
+  const r = await f.land({ conditions: () => ({ ok: false, failed: { condition: 'review', why: 'the review proof isn\'t a pass of this code' } }) });
+  assert.deepEqual([r.outcome, r.condition], ['refused', 'review']);
+  assert.equal(f.calls.merge.length, 0);
+  assert.equal(readJournal(f.store).events.some((e) => e.type === 'landed'), false);
+});
+
+test('53-14 (each condition), 53-9, 53-19: landConditions says which one failed', () => {
+  const f = landable({ file: '.mirai/keys/k-evil.pub' });
+  const trust = snapshot(f.io);
+  const config = trustedConfig(trust);
+  const code = f.head;
+  const proofs = (o = {}) => ({ outcome: 'pass', base: f.tip, matched: { review: { codeHash: HASH }, gate: { codeHash: HASH, headSha: code, baseSha: f.tip }, qa: { codeHash: HASH }, ...o } });
+  const mr = (o = {}) => ({ state: 'open', head: f.head, mergeable: true, why: null, ci: { state: 'passed', checks: [] }, ...o });
+  const at = (o = {}) => landConditions({ store: f.store, trust, config, keys: f.keys(), ticket: 'BKT-51', head: f.head, epicTip: f.tip, mrState: mr(o.mr), machine: o.machine ?? true, check: () => o.proofs ?? proofs(), start: () => ({ base: o.parent ?? f.tip }) });
+  const failed = (o) => at(o).failed?.condition;
+  // 53-9 first among these: the branch adds a key file.
+  assert.equal(failed({}), 'own-files');
+  assert.match(at({}).failed.why, /\.mirai\/keys\/k-evil\.pub/);
+  const g = landable();
+  const at2 = (o = {}) => landConditions({ store: g.store, trust: snapshot(g.io), config: trustedConfig(snapshot(g.io)), keys: g.keys(), ticket: 'BKT-51', head: g.head, epicTip: g.tip, mrState: { state: 'open', head: g.head, mergeable: true, why: null, ci: { state: 'passed', checks: [] }, ...(o.mr ?? {}) }, machine: o.machine ?? true, check: () => o.proofs ?? { outcome: 'pass', base: g.tip, matched: { review: { codeHash: HASH }, gate: { codeHash: HASH, headSha: g.head, baseSha: g.tip }, qa: { codeHash: HASH }, ...(o.matched ?? {}) } }, start: () => ({ base: o.parent ?? g.tip }) });
+  const c2 = (o) => at2(o).failed?.condition ?? 'ok';
+  assert.equal(c2({}), 'ok');
+  const moved = at2({ parent: f.tip });
+  assert.deepEqual([moved.failed.condition, moved.moved], ['base-moved', true]);
+  assert.equal(c2({ proofs: { outcome: 'stale', base: g.tip, matched: {}, missing: [] } }), 'proofs');
+  assert.equal(c2({ matched: { gate: { codeHash: HASH, headSha: f.head, baseSha: g.tip } } }), 'gate-head');
+  assert.equal(c2({ matched: { review: null } }), 'review');
+  assert.equal(c2({ matched: { qa: { codeHash: `sha256:${'d'.repeat(64)}` } } }), 'qa');
+  assert.equal(c2({ machine: false }), 'machine-key');
+  assert.equal(c2({ mr: { state: 'closed' } }), 'mr-open');
+  assert.equal(c2({ mr: { head: f.head } }), 'mr-head');
+  const conflict = at2({ mr: { mergeable: false, why: 'it has conflicts with its base' } });
+  assert.deepEqual([conflict.failed.condition, conflict.moved], ['mergeable', true]);
+  assert.equal(c2({ mr: { mergeable: null } }), 'mergeable');
+  assert.equal(c2({ mr: { ci: { state: 'failed', checks: [{ name: 'ci/test', state: 'failed' }] } } }), 'ci-failed');
+  assert.equal(c2({ mr: { ci: { state: 'pending', checks: [{ name: 'ci/test', state: 'pending' }] } } }), 'ci-pending');
+  assert.equal(c2({ mr: { ci: { state: 'none', checks: [] } } }), 'ok');
+});
+
+test('53-9: MIRAI\'s own files and auto-run paths never land; a declared package.json does', () => {
+  const rules = { rules: [{ name: 'hooks', class: 'auto-run', paths: ['.husky/**'] }, { name: 'manifests', class: 'protected', paths: ['package.json'] }] };
+  assert.deepEqual(ownFilesIn(['.mirai/keys/k-1.pub', '.mirai/framework/x.md', '.mirai/mirai.lock', '.husky/pre-commit', 'package.json', 'app/x.php'], rules), ['.mirai/keys/k-1.pub', '.mirai/framework/x.md', '.mirai/mirai.lock', '.husky/pre-commit']);
+});
+
+test('53-14: H\'s code commit is H, or its parent when H only adds MIRAI\'s records', () => {
+  const f = landable();
+  assert.equal(codeCommitOf(f.store.checkout, f.head, f.store.gitEnv), f.head);
+  f.git('checkout', '-q', f.branch);
+  mkdirSync(join(f.root, '.mirai', 'records', 'BKT-51'), { recursive: true });
+  writeFileSync(join(f.root, '.mirai', 'records', 'BKT-51', 'review-1.json'), '{}\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'records');
+  assert.equal(codeCommitOf(f.store.checkout, f.git('rev-parse', 'HEAD'), f.store.gitEnv), f.head);
+  f.git('checkout', '-q', 'main');
+});
+
+test('53-17: CI pending → MIRAI waits, checking every 60 s on a fake clock; landed once it passes; past the wait → needs-you, the ticket kept', async () => {
+  const f = landable({ ci: 'pending' });
+  let t = Date.parse('2026-12-11T14:00:00Z');
+  const slept = [];
+  const now = () => new Date(t);
+  const sleep = async (ms) => {
+    slept.push(ms);
+    t += ms;
+  };
+  let calls = 0;
+  const pending = { ok: false, failed: { condition: 'ci-pending', why: 'CI is still running' } };
+  const r = await f.land({ now, sleep, conditions: () => (++calls < 3 ? pending : f.ok()) });
+  assert.equal(r.outcome, 'landed');
+  assert.deepEqual(slept, [60_000, 60_000]);
+  const g = landable({ ci: 'pending' });
+  const slept2 = [];
+  const r2 = await g.land({ now, sleep: async (ms) => { slept2.push(ms); t += ms; }, conditions: () => pending });
+  assert.deepEqual([r2.outcome, r2.condition], ['needs-you', 'ci-pending']);
+  assert.equal(slept2.length, 20, 'the default wait: 20 minutes');
+  assert.equal(g.calls.merge.length, 0);
+  const failedCi = await g.land({ conditions: () => ({ ok: false, failed: { condition: 'ci-failed', why: 'CI failed: ci/test' } }) });
+  assert.deepEqual([failedCi.outcome, failedCi.condition], ['needs-you', 'ci-failed']);
+});
+
+test('53-41: the host\'s epic tip moved between the check and the merge (another machine landed) → moved, no merge, no landed line', async () => {
+  const f = landable();
+  f.host.tipOverride = 'f'.repeat(40);
+  const r = await f.land();
+  assert.deepEqual([r.outcome, r.condition], ['moved', 'base-moved']);
+  assert.equal(f.calls.merge.length, 0);
+  assert.equal(readJournal(f.store).events.some((e) => e.type === 'landed'), false);
+});
+
+test('53-15, 53-41: a machine line verifies with any committed .machine.pub (two laptops), is refused unsigned or with your key, and is never a decision', () => {
+  const f = epicRepo();
+  // A second laptop's machine key, committed beside the first.
+  const home2 = tempDir('home2');
+  mkdirSync(join(home2, '.config'), { recursive: true, mode: 0o700 });
+  chmodSync(join(home2, '.config'), 0o700);
+  const env2 = { ...f.env, HOME: home2 };
+  const m2 = createMachineKey(env2);
+  writePublicKeyFile(f.root, m2.keyId, m2.publicPem, { machine: true });
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'the second laptop\'s machine key');
+  const keys = f.keys();
+  const one = loadMachineKey(f.env);
+  const two = loadMachineKey(env2);
+  const line = (ticket) => ({ type: 'landed', by: 'machine', ticket, epic: 'BKT-50', mr: 1, head: 'a'.repeat(40), parent: 'b'.repeat(40), code_hash: HASH, proofs: { review: 'c'.repeat(40), gate: 'd'.repeat(40) } });
+  appendEvent(f.store, line('BKT-51'), { signer: { privateKey: one.privateKey, keyId: one.keyId, keys, kind: 'machine' } });
+  appendEvent(f.store, line('BKT-52'), { signer: { privateKey: two.privateKey, keyId: two.keyId, keys, kind: 'machine' } });
+  const landed = readJournal(f.store, { keys }).events.filter((e) => e.type === 'landed');
+  assert.deepEqual(landed.map((e) => [e.ticket, e.signature.key_id]), [['BKT-51', one.keyId], ['BKT-52', two.keyId]]);
+  assert.throws(() => appendEvent(f.store, line('BKT-53')), /machine key only/);
+  assert.throws(() => appendEvent(f.store, { ...line('BKT-53'), by: 'script' }), /by must be machine/);
+  assert.throws(() => appendEvent(f.store, { type: 'note', by: 'machine', message: 'x' }), /never a machine-signed line|by must be/);
+  assert.equal(keys.get(one.keyId).kind, 'machine');
+});
+
+test('53-40: no time-of-day rule: the land at 14:00 and at 03:00 gives the same events and result; 53\'s modules read no hour', async () => {
+  const outcomes = [];
+  for (const iso of ['2026-12-11T14:00:00', '2026-12-11T03:00:00']) {
+    const f = landable();
+    const r = await f.land({ now: () => new Date(iso) });
+    outcomes.push([r.outcome, readJournal(f.store).events.filter((e) => ['landed', 'mr_merged'].includes(e.type)).map((e) => e.type)]);
+  }
+  assert.deepEqual(outcomes[0], outcomes[1]);
+  assert.deepEqual(outcomes[0], ['landed', ['landed', 'mr_merged']]);
+  const { readFileSync } = await import('node:fs');
+  for (const file of ['src/run/land.js', 'src/run/rebase.js', 'src/epic/branch.js', 'src/epic/chain.js', 'src/epic/flow.js', 'src/epic/sync.js', 'src/epic/mr.js']) {
+    let text;
+    try {
+      text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+    } catch {
+      continue;
+    }
+    assert.doesNotMatch(text, /getHours|getUTCHours|stop_by|night_window|isNight|\bnight\b\s*[=:(]/, `${file} reads no hour or night window`);
+  }
+});
+
+test('53-16: an epic-flow ticket without the machine key is refused before the run lock, with the way out; never your key instead', async () => {
+  const { epicDocs } = await import('../helpers/epic.js');
+  const { driveTicket } = await import('../../src/run/drive.js');
+  const { runLockHolder } = await import('../../src/store/global.js');
+  const f = epicRepo({ machine: false, docs: epicDocs() });
+  writeTicketStatus(f.store, { ticket: 'BKT-51', state: 'in-progress' });
+  await assert.rejects(() => driveTicket({ cwd: f.root, env: f.env, ticket: 'BKT-51', preflight: null }), (err) => err.code === 'needs-machine-key' && err.message === 'landing into epic/BKT-50 needs the machine key: mirai key new --machine, then commit its .machine.pub on main and push it');
+  assert.equal(runLockHolder(f.env), null, 'no run lock taken');
+  // A direct epic needs no machine key.
+  const g = epicRepo({ machine: false, docs: epicDocs({ branches: 'direct' }) });
+  const { machineKeyMissing } = await import('../../src/epic/flow.js');
+  assert.equal(machineKeyMissing({ store: g.store, cwd: g.root, env: g.env, ticket: 'BKT-51', ready: () => false }), null);
+});

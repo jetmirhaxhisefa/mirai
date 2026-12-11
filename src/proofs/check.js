@@ -1,6 +1,6 @@
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { verifyBranchRecord } from '../store/branch-record.js';
+import { verifyBranchRecord, ticketStart } from '../store/branch-record.js';
 import { handoverState } from '../store/handover-record.js';
 import { blobAt, commitOf, lsTree, mergeBase } from '../store/git.js';
 import { codeHash, codePathsHide } from './hash.js';
@@ -30,12 +30,14 @@ export function checkProofs({ root, env, ticket, commit, integration, codePaths,
   if (hidden.length) throw Object.assign(new MiraiError(`gate.code_paths leaves protected paths out of the proof hash (${hidden.slice(0, 3).map((h) => h.path).join(', ')})`, EXIT.CONFIG), { code: 'code-paths-hide', hint: 'only .mirai/** and the docs root may be excluded: fix [gate] code_paths on the integration branch' });
   const head = commitOf(root, commit, env);
   if (!head) throw Object.assign(new MiraiError(`${String(commit).slice(0, 64)} isn't a commit here`, EXIT.USAGE), { code: 'no-commit' });
-  const base = mergeBase(root, integration, head, env);
+  // Unit 53 (53-12): the base is the ticket's parent when its record names one.
+  const start = ticketStart({ root, env, ticket, head, keys, repoId, integration });
+  const base = start.base;
   if (!base) throw Object.assign(new MiraiError(`${head.slice(0, 12)} shares no history with the integration branch`, EXIT.BLOCKED), { code: 'no-base' });
   const { hash, files } = codeHash({ root, env, base, head, codePaths });
   const out = { ticket, commit: head, base, hash, files, matched: { review: null, gate: null, qa: null }, required: ['review', 'gate', 'qa'], missing: [], bad: [], others: [] };
   let createdAt = null;
-  const folder = `${RECORDS_DIR}/${ticket}`;
+  const folder = `${RECORDS_DIR}/${ticket}${start.round ? `/${start.round}` : ''}`;
   const entries = lsTree(root, head, `${folder}/`, env, { recursive: true }) ?? [];
   // Unit 46: the handover and owner-commits records, checked once, where they sit.
   let handed = null;
@@ -43,6 +45,8 @@ export function checkProofs({ root, env, ticket, commit, integration, codePaths,
   for (const e of entries) {
     const rel = e.path.slice(folder.length + 1);
     const bad = (reason) => out.bad.push({ path: e.path, reason });
+    // Unit 53: a fix round's folder (fix-<n>/) is its own; the first round's proofs stay as landed.
+    if (!start.round && /^fix-[1-9][0-9]{0,3}\//.test(rel)) continue;
     if (e.type !== 'blob' || e.mode !== '100644' || rel.includes('/')) {
       bad('not a plain file in the ticket\'s records folder');
       continue;
@@ -79,7 +83,7 @@ export function checkProofs({ root, env, ticket, commit, integration, codePaths,
       bad(r.reason);
       continue;
     }
-    const p = { path: e.path, kind: r.proof.kind, round: r.proof.round, keyId: r.keyId, codeHash: r.proof.code_hash, trace: traceAccepted(r.proof), traceResult: r.proof.trace, ...(r.proof.kind === 'gate' ? { diffCoverage: r.proof.diff_coverage ?? null } : {}) };
+    const p = { path: e.path, kind: r.proof.kind, round: r.proof.round, keyId: r.keyId, codeHash: r.proof.code_hash, trace: traceAccepted(r.proof), traceResult: r.proof.trace, headSha: r.proof.head_sha ?? null, baseSha: r.proof.base_sha ?? null, ...(r.proof.kind === 'gate' ? { diffCoverage: r.proof.diff_coverage ?? null } : {}) };
     if (r.proof.code_hash === hash && (r.proof.kind === 'review' || r.proof.kind === 'gate' || r.proof.kind === 'qa')) {
       // The newest round or attempt of each kind for this hash.
       if (!out.matched[r.proof.kind] || out.matched[r.proof.kind].round < p.round) out.matched[r.proof.kind] = p;

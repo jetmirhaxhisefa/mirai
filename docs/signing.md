@@ -44,7 +44,7 @@ signed part needs a new approval. The code map, the tasks and the logs may chang
 
 ## Branch records (unit 22)
 
-Every ticket branch MIRAI makes starts with a commit of `.mirai/records/<ticket>/branch.json` (D-15): the ticket, the branch, the commit it started from and when. It's signed with your key, or the machine key once it's set up, under its own context, `mirai/branch-record/1:<repo-id>`. So CI and the pre-push hook (unit 26) can see the branch is MIRAI's even without the store. `mirai branch verify [<branch>]` checks it with the integration branch's public keys, as CI will. Unattended, only the machine key signs one (unit 29b).
+Every ticket branch MIRAI makes starts with a commit of `.mirai/records/<ticket>/branch.json` (D-15): the ticket, the branch, the commit it started from and when. It's signed with your key, or the machine key once it's set up, under its own context, `mirai/branch-record/1:<repo-id>`. So CI and the pre-push hook (unit 26) can see the branch is MIRAI's even without the store. `mirai branch verify [<branch>]` checks it with the integration branch's public keys, as CI will. Unattended, only the machine key signs one (unit 29b). An epic's branch starts with a signed epic branch record the same way (`.mirai/records/<EPIC>/epic-branch.json`, unit 53).
 
 ## Proofs (unit 25a)
 
@@ -56,11 +56,36 @@ Two keys, each for its own kind of signature:
 
 | Your key | The machine key |
 |---|---|
-| your decisions: approving a ticket or a plan, merge, drop, unpark, resume, accepting a red-team blocker | MIRAI's records: the baseline, red-team results, the tested Claude Code, branch records, review, gate and QA proofs |
+| your decisions: approving a ticket or a plan, merge, drop, unpark, resume, accepting a red-team blocker | MIRAI's records: the baseline, red-team results, the tested Claude Code, branch records, review, gate and QA proofs; and MIRAI's own acts, a land and an epic sync (unit 53) |
 | `~/.config/mirai/signing.ed25519`, **encrypted with your passphrase** | `~/.config/mirai/machine.ed25519`, plain (MIRAI signs with nobody there) |
 | `.mirai/keys/<id>.pub` | `.mirai/keys/<id>.machine.pub` |
 
 **A decision signed by the machine key never counts**: the journal, plan approvals and accepted blockers verify only with your key. Records verify with either, so everything your key signed before stays valid.
+
+## MIRAI's own acts in the journal: `by: 'machine'` (unit 53)
+
+Two things MIRAI does on its own are journal lines signed with the **machine key**, marked
+`by: 'machine'`:
+
+- **`landed`:** MIRAI merged a proven ticket into its epic branch ([run.md](run.md), "The land").
+  The line names the ticket, the epic, the MR, the head, the parent it landed on, the code hash
+  and the three proofs' file hashes. It's written before the host is asked to merge.
+- **`epic_synced`:** MIRAI merged the integration branch's new commits into an epic branch.
+
+Such a line must be signed, and verifies only with a `.machine.pub` key committed on the
+integration branch and not revoked; one signed with your key, or with none, is refused. **It never
+counts as your decision**: nothing that needs your signature (an approval, a merge, an ok on a
+landed ticket) is satisfied by a machine line. Your decisions on an epic stay `by: 'human'`: your
+`ticket_reviewed` ok, a send-back, `mirai restart`, `mirai epic sync <EPIC> --accept`, and the
+`approval` of kind `epic-merge` when you merge the epic.
+
+**No machine key, no land.** An epic ticket is refused before its run starts until the machine
+key is set up: `mirai key new --machine`, then commit its `.machine.pub` on the integration branch
+by itself and push it. MIRAI never lands with your key instead.
+
+**Several laptops:** each one has its own machine key (`mirai key new --machine` on each), and
+each `.machine.pub` is committed on the integration branch. Every committed machine key verifies,
+so a land made on one laptop checks on the other, and in CI.
 
 Setting it up, in your terminal:
 

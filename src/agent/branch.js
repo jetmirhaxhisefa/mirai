@@ -3,7 +3,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { branchRecordText, recordPath, signBranchRecord, verifyBranchAt } from '../store/branch-record.js';
+import { branchRecordText, recordPath, signBranchRecord, startOf, verifyBranchAt } from '../store/branch-record.js';
 import { lookupBranch, registerBranch } from '../store/branches.js';
 import { handoverState } from '../store/handover-record.js';
 import { BRANCH_NAME, commitOf, commitsBetween, commitsSince, isAncestor, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
@@ -44,7 +44,11 @@ export function branchName(pattern, ticket, slug) {
 // an existing MIRAI branch checked and checked out as it is. Returns { branch, base, created, head,
 // creationSha }. `signer()`: your key (loadSigner), asked for only when a branch is made, and from
 // your terminal only (open point 5: night runs need 29b's key).
-export function prepareBranch({ store, env, trust, config, keys, signer, ticket, ticketText, unattended = false, now = () => new Date() }) {
+// Unit 53 (53-11, 53-12): `epic` ({ branch, tip } from epicFor): the branch starts at the epic tip,
+// its record (schema 2) names that parent; `codeBase` is where the ticket's own changes start (the
+// parent), `base` stays the integration commit (the baseline's and the trust root's).
+// `branchOverride` (53-33, mirai restart): the name the restarted branch keeps.
+export function prepareBranch({ store, env, trust, config, keys, signer, ticket, ticketText, unattended = false, epic = null, now = () => new Date(), branchOverride = null }) {
   const root = store.checkout;
   const genv = store.gitEnv;
   // The ticket's key names refs and a records folder: git's ref rules apply (unit 22 review).
@@ -52,13 +56,13 @@ export function prepareBranch({ store, env, trust, config, keys, signer, ticket,
   // What a commit needs, before anything is switched or written: a refusal here leaves nothing behind.
   identity(env, config);
   commitFormat({ config, store });
-  const branch = branchName(config.git?.branch_pattern ?? 'feature/{ticket}-{slug}', ticket, ticketSlug(ticketText));
+  const branch = branchOverride ?? branchName(config.git?.branch_pattern ?? 'feature/{ticket}-{slug}', ticket, ticketSlug(ticketText));
   if (branch === trust.branch) throw refuse(`the branch pattern names the integration branch (${branch})`, 'bad-branch', 'fix [git] branch_pattern in .mirai/config.toml');
   const head = commitOf(root, `refs/heads/${branch}`, genv);
   const trailer = config.git?.trailer ?? 'Mirai-Ticket';
   if (head !== null) {
-    const own = commitsBetween(root, trust.baseSha, `refs/heads/${branch}`, genv);
     const v = verifyBranchAt({ root, env: genv, branch, keys, repoId: store.repoId });
+    const own = commitsBetween(root, v.ok ? startOf(v.record) : (epic?.tip ?? trust.baseSha), `refs/heads/${branch}`, genv);
     let entry = lookupBranch(store, branch).filter((e) => isAncestor(root, e.creation_sha, `refs/heads/${branch}`, genv)).at(-1) ?? null;
     if (!entry && own === 0) {
       // 21b's kind: never registered, nothing on it. Started again below.
@@ -92,7 +96,7 @@ export function prepareBranch({ store, env, trust, config, keys, signer, ticket,
         if (changes.length) throw refuse(`the work tree has ${changes.length} uncommitted change(s), which switching to ${branch} would carry over`, 'dirty-tree', 'commit or stash them first');
         switchBranch(root, branch, null, genv);
       }
-      return { branch, base: v.record.base_sha, created: false, head: commitOf(root, 'HEAD', genv), creationSha: v.creationSha };
+      return { branch, base: v.record.base_sha, codeBase: startOf(v.record), parent: v.record.parent ?? null, created: false, head: commitOf(root, 'HEAD', genv), creationSha: v.creationSha };
     }
   }
   // A new branch is signed with your key: from your terminal only.
@@ -101,11 +105,12 @@ export function prepareBranch({ store, env, trust, config, keys, signer, ticket,
   if (unattended && key.kind !== 'machine') throw refuse(`making ${branch} needs a key MIRAI may sign with unattended: the machine key isn't set up`, 'needs-terminal', 'mirai key new --machine, then commit its .machine.pub by itself and push it');
   const changes = workTreeChanges(root, genv);
   if (changes.length) throw refuse(`the work tree has ${changes.length} uncommitted change(s), which switching to ${branch} would carry over`, 'dirty-tree', 'commit or stash them first');
-  switchBranch(root, branch, trust.baseSha, genv);
-  const record = signBranchRecord({ ticket, branch, baseSha: trust.baseSha, signer: key, repoId: store.repoId, now });
+  const parent = epic ? { kind: 'epic', branch: epic.branch, sha: epic.tip } : null;
+  switchBranch(root, branch, parent?.sha ?? trust.baseSha, genv);
+  const record = signBranchRecord({ ticket, branch, baseSha: trust.baseSha, parent, signer: key, repoId: store.repoId, now });
   mkdirSync(join(root, '.mirai', 'records', ticket), { recursive: true });
   writeFileSync(join(root, recordPath(ticket)), branchRecordText(record));
   const sha = commitStep({ store, env, config, ticket, what: 'branch record' });
   registerBranch(store, { branch, creation_sha: sha, ticket, base_sha: trust.baseSha });
-  return { branch, base: trust.baseSha, created: true, head: sha, creationSha: sha };
+  return { branch, base: trust.baseSha, codeBase: parent?.sha ?? trust.baseSha, parent, created: true, head: sha, creationSha: sha };
 }

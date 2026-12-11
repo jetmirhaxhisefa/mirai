@@ -5,7 +5,8 @@ import { readToken } from '../sign/token.js';
 import { TICKET_ID } from '../status/ticket-file.js';
 import { pushScope } from '../store/branches.js';
 import { handoverState } from '../store/handover-record.js';
-import { changedNames, commitOf, hasTrackingRefs, isAncestor, mergeBase, rangeCommits } from '../store/git.js';
+import { blobAt, changedNames, commitOf, hasTrackingRefs, isAncestor, mergeBase, rangeCommits } from '../store/git.js';
+import { recordPath, ticketStart } from '../store/branch-record.js';
 import { openStore } from '../store/home.js';
 import { protectionRules } from '../trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
@@ -140,7 +141,9 @@ export function prePushCheck({ cwd, env, remote, updates, checkHooks = true }) {
       done('pass', `the integration branch: only the secret scan applies (your merge is the gate)`);
       continue;
     }
-    const base = mergeBase(root, trust.baseSha, u.localSha, genv);
+    // Unit 53 (53-12, found in rehearsal R2a): a ticket on an epic branch starts at its parent (an
+    // epic tip, with the epic's own merges under it): its commits are the ones after that parent.
+    const base = epicParentOf({ root, genv, branch, head: u.localSha, keys, repoId: store.repoId, integration: trust.baseSha, trailer }) ?? mergeBase(root, trust.baseSha, u.localSha, genv);
     const commits = rangeCommits(root, base ? `${base}..${u.localSha}` : u.localSha, genv, { max: MAX_COMMITS + 1 });
     if (commits === null || commits.length > MAX_COMMITS) {
       done('too-many-commits', 'the branch\'s commits can\'t all be read', 'push from a branch closer to the integration branch');
@@ -215,4 +218,26 @@ export function prePushCheck({ cwd, env, remote, updates, checkHooks = true }) {
     done(p.outcome, `${ticket}: ${detail}`, hint, { ticket, ...(p.missing?.includes('qa') ? { missing: p.missing } : {}) });
   }
   return { ok: refs.every((x) => x.outcome === 'pass'), base: trust.baseSha, refs };
+}
+
+// The parent a ticket branch's signed record names (an epic tip), when the record names this
+// branch and the parent is under the head; null for any other branch. The ticket is read from the
+// trailers of the commits after the integration branch.
+function epicParentOf({ root, genv, branch, head, keys, repoId, integration, trailer }) {
+  const mb = mergeBase(root, integration, head, genv);
+  const all = rangeCommits(root, mb ? `${mb}..${head}` : head, genv, { max: 2000 }) ?? [];
+  const named = [...new Set(all.flatMap((c) => trailerValues(c.message, trailer)))].filter((t) => TICKET_ID.test(t));
+  for (const t of named) {
+    const st = ticketStart({ root, env: genv, ticket: t, head, keys, repoId, integration });
+    if (st.parent?.sha && branchNamedBy(root, genv, head, recordPath(t, st.round), branch)) return st.parent.sha;
+  }
+  return null;
+}
+function branchNamedBy(root, genv, head, path, branch) {
+  const bytes = blobAt(root, head, path, genv, { maxBytes: 64 * 1024 });
+  try {
+    return JSON.parse(bytes.toString('utf8'))?.branch === branch;
+  } catch {
+    return false;
+  }
 }
