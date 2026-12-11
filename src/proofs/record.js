@@ -211,14 +211,17 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
   const needsQa = requiredProofs(mine.record.created_at, qaCutoff, now).includes('qa');
   if (needsQa && !qaOk) throw fail(`${ticket}'s qa proof can't be minted: ${qaWhy}`, 'no-qa', EXIT.BLOCKED, `QA checks the reviewed code first: mirai run ${ticket}`);
 
-  // 4. The merge-base's baseline (decision 3).
+  // 4. The merge-base's baseline (decision 3). Unit 53 (53-12, found in rehearsal R2a): on an epic
+  // branch the ticket's base is its parent (an epic tip, which has no baseline of its own); the
+  // baseline stays the integration commit under it.
+  const bBase = baselineBase({ root: store.checkout, env: store.gitEnv, start, integration: trust.baseSha });
   try {
-    checkJudgeable({ store, config, keys, base, branch: store.branch, integration: trust.baseSha });
+    checkJudgeable({ store, config, keys, base: bBase, branch: store.branch, integration: trust.baseSha });
   } catch (err) {
     throw fail(err.message, 'no-baseline', EXIT.BLOCKED, err.hint);
   }
-  const baseline = readBaseline(store, base, { keys });
-  const baselineDigest = contentHash(readPrivateFile(baselinePath(store, base), { maxBytes: 64 * 1024 * 1024 }));
+  const baseline = readBaseline(store, bBase, { keys });
+  const baselineDigest = contentHash(readPrivateFile(baselinePath(store, bBase), { maxBytes: 64 * 1024 * 1024 }));
 
   // 5. Every check and level, now, signed (decision 5).
   const results = new Map();
@@ -235,7 +238,7 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
     results.set(o.name, r);
     return r;
   };
-  const tests = await testsAfter({ cwd, env, store, trust, config, keys, base, run: signedRun, signal, onCheck });
+  const tests = await testsAfter({ cwd, env, store, trust, config, keys, base: bBase, run: signedRun, signal, onCheck });
   if (treeState(store) !== before || commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail('the work tree changed while the gate ran', 'dirty', EXIT.BLOCKED, 'look for a process still working in the project, then run it again');
   if (tests.verdict === 'fail') return { ticket, outcome: 'gate-failed', why: tests.runs.filter((x) => x.verdict === 'fail').map((x) => `${x.name}: ${x.why}${x.fresh?.length ? ` (${x.fresh.slice(0, 5).join(', ')})` : ''}`).join('; '), tests, hash: code.hash };
   // Unit 52 (52-8): can't tell only because a test run hit an environment fault: said, so the run
@@ -293,7 +296,7 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
       };
     }),
     baseline: {
-      sha: base,
+      sha: bBase,
       digest: baselineDigest,
       known_failures: Object.fromEntries(tests.runs.map((x) => [x.name, (knownFailures(baseline, x.name) ?? []).map(({ id, scope, kind }) => ({ id: id ?? null, scope, kind: kind ?? null }))])),
     },
@@ -391,4 +394,12 @@ function writeProofFile(checkout, { path, text }) {
   const abs = join(checkout, path);
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, text, { flag: 'wx', mode: 0o644 });
+}
+
+// Unit 53 (53-12): the commit whose baseline judges a ticket: its base when it starts from the
+// integration branch; for a ticket started on an epic tip (its record names a parent), the newest
+// integration commit under that parent (main as the epic last synced it).
+export function baselineBase({ root, env, start, integration }) {
+  if (!start?.parent) return start.base;
+  return mergeBase(root, integration, start.base, env) ?? start.base;
 }

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { prepareBranch } from '../../src/agent/branch.js';
 import { commitStep } from '../../src/agent/commit.js';
 import { codeHash } from '../../src/proofs/hash.js';
+import { baselineBase } from '../../src/proofs/record.js';
 import { loadRecordSigner } from '../../src/sign/signer.js';
 import { ticketStart } from '../../src/store/branch-record.js';
 import { mergeBase } from '../../src/store/git.js';
@@ -43,4 +44,9 @@ test('53-12: two tickets on one epic branch: the second\'s hash covers its own d
   assert.equal(codeHash({ root: f.root, env: f.store.gitEnv, base: again.base, head: one.head, codePaths: ['**'] }).hash, hashOne.hash);
   // The baseline: the integration branch's merge-base, not the parent.
   assert.equal(mergeBase(f.root, two.head, trust.baseSha, f.store.gitEnv), trust.baseSha);
+  // The gate's baseline (rehearsal R2a: the epic tip has none): the integration commit, not the parent.
+  assert.equal(baselineBase({ root: f.root, env: f.store.gitEnv, start: startTwo, integration: trust.baseSha }), trust.baseSha);
+  assert.notEqual(startTwo.base, trust.baseSha);
+  // A ticket from the integration branch itself: its own base.
+  assert.equal(baselineBase({ root: f.root, env: f.store.gitEnv, start: { base: trust.baseSha, parent: null }, integration: trust.baseSha }), trust.baseSha);
 });
