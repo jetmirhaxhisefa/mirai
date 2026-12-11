@@ -56,14 +56,15 @@ export function ownFilesIn(names, rules) {
 }
 
 // The conditions at H. Returns { ok, failed: { condition, why } | null, ... } and never writes.
-export function landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine }) {
+// `check` and `start`: checkProofs and ticketStart (stand-ins in the condition tests).
+export function landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine, check = checkProofs, start: startOf = ticketStart }) {
   const root = store.checkout;
   const env = store.gitEnv;
   const no = (condition, why) => ({ ok: false, failed: { condition, why } });
-  const start = ticketStart({ root, env, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha });
+  const start = startOf({ root, env, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha });
   if (start.base !== epicTip) return { ...no('base-moved', `${ticket} starts at ${String(start.base).slice(0, 7)}, and the host's epic tip is ${epicTip.slice(0, 7)}`), moved: true, parent: start.base };
   const rules = protectionRules(trustedRegistry(trust), config);
-  const proofs = checkProofs({ root, env, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: rules.rules, docsRoot: config.docs?.root });
+  const proofs = check({ root, env, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: rules.rules, docsRoot: config.docs?.root });
   if (proofs.outcome !== 'pass') return no('proofs', `the gate check at ${head.slice(0, 7)} is ${proofs.outcome}${proofs.missing?.length ? ` (missing: ${proofs.missing.join(', ')})` : ''}`);
   if (proofs.base !== epicTip) return no('proofs', 'the proofs were checked against another base');
   const gate = proofs.matched.gate;
@@ -85,7 +86,8 @@ export function landConditions({ store, trust, config, keys, ticket, head, epicT
 // The land step. `hostOf`: the host (stand-ins in tests); `sleep`/`now`: the CI wait's pace only.
 // Returns { ticket, outcome: 'landed' | 'refused' | 'moved' | 'needs-you', condition?, why?,
 // mergeSha?, epic }.
-export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => new Date(), onWait = () => {} }) {
+// `flowOf`, `conditions`, `chainOf`: the flow, the conditions and the chain (stand-ins in tests).
+export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => new Date(), onWait = () => {}, flowOf = ticketFlow, conditions = landConditions, chainOf = epicChain }) {
   const store = openStore({ cwd, env });
   const root = store.checkout;
   const genv = store.gitEnv;
@@ -94,7 +96,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const keys = branchKeys(root, store.branch, genv);
-  const flow = ticketFlow({ store, trust, config, ticket });
+  const flow = flowOf({ store, trust, config, ticket });
   if (flow.flow !== 'epic') throw refuse(`${ticket} isn't in an epic-flow epic: its MR is yours to merge`, 'not-epic', `mirai review-mr ${ticket}`);
   let last = null;
   try {
@@ -115,7 +117,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   const epicTip = commitOf(root, `refs/remotes/origin/${flow.branch}`, genv);
   if (!epicTip) return { ticket, outcome: 'refused', condition: 'epic-branch', why: `the host has no ${flow.branch}`, epic: flow.branch };
   // The epic chain first: a commit nobody accounts for stops every land (53-25).
-  const chain = epicChain({ store, epic: flow.epic, branch: flow.branch, keys, ref: epicTip, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
+  const chain = chainOf({ store, epic: flow.epic, branch: flow.branch, keys, ref: epicTip, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
   if (!chain.ok) return { ticket, outcome: 'refused', condition: 'epic-chain', why: `${flow.branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, epic: flow.branch };
   const machine = machineReady(env, store);
   const waitMs = Math.max(0, Number(config.land?.ci_wait_minutes ?? CI_WAIT_DEFAULT)) * 60_000;
@@ -123,7 +125,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   let c;
   for (;;) {
     const mrState = host.mrState(facts.number);
-    c = landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine });
+    c = conditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine });
     if (c.ok || c.failed.condition !== 'ci-pending') break;
     if (now().getTime() - started >= waitMs) break;
     onWait({ ticket, why: c.failed.why });

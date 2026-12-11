@@ -48,7 +48,7 @@ import { prepareCheckout } from './checkout.js';
 import { epicFetch, ticketFlow } from '../epic/flow.js';
 import { ticketStart } from '../store/branch-record.js';
 import { landTicket } from './land.js';
-import { attemptFailed, attemptStep, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
+import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
 const shellQuote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
@@ -596,6 +596,18 @@ async function afterSleep(fx, { ticket, step, sleptMs }) {
 // The steps of one ticket, under a run that has started (driveTicket, driveQueue). Returns
 // { stopped, endState, mr, branch, merged }.
 export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say, now, sleep, configOverride, done, notes, fx }) {
+  // Unit 53 (53-22, F79): a ticket picked up again on a base that moved is rebased onto the latest
+  // one before its next step, so commits made meanwhile (test data, other tickets) reach it.
+  if (baseMoved({ cwd, env, store, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) {
+    say({ type: 'step', step: 'rebase', ticket });
+    try {
+      const rb = await runStep('rebase', { cwd, env, ticket, run: { store, runId }, launchOptions, steps });
+      done.push({ step: 'rebase', outcome: rb.outcome, why: rb.why ?? null });
+      notes.push(rb.outcome === 'rebased' ? `${ticket} was on an old base: rebased onto ${String(rb.onto).slice(0, 7)}${rb.patchSame ? ' (the same change: the review stands; QA and the checks run again)' : ''}` : rb.outcome === 'attempted' ? `${ticket} doesn't apply cleanly on the latest base: one attempt to resolve it (${(rb.files ?? []).slice(0, 5).join(', ')})` : `${ticket}'s base: ${rb.outcome}`);
+    } catch (err) {
+      return { stopped: { kind: 'refused', why: `rebase of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null }, endState: 'stopped', mr: null, branch: null, merged: null };
+    }
+  }
   let stopped = null;
   let endState = 'stopped';
   let mr = null;

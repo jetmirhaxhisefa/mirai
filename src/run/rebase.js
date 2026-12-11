@@ -73,8 +73,8 @@ function preRebaseCount(store, ticket) {
 }
 
 // The latest base a ticket should sit on: the host's epic tip, or the integration commit.
-export function latestBase({ store, env, trust, config, ticket, hostOf = hostFor }) {
-  const flow = ticketFlow({ store, trust, config, ticket });
+export function latestBase({ store, env, trust, config, ticket, hostOf = hostFor, flowOf = ticketFlow }) {
+  const flow = flowOf({ store, trust, config, ticket });
   if (flow.flow !== 'epic') return { flow, onto: trust.baseSha };
   const host = epicHost({ store, env, config, hostOf });
   if (host) {
@@ -88,7 +88,7 @@ export function latestBase({ store, env, trust, config, ticket, hostOf = hostFor
 }
 
 // Returns { ticket, outcome: 'unchanged' | 'rebased' | 'attempted', patchSame?, files?, head }.
-export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = () => new Date() }) {
+export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = () => new Date(), flowOf = ticketFlow }) {
   const store = openStore({ cwd, env });
   const root = store.checkout;
   const genv = store.gitEnv;
@@ -105,7 +105,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   if (typeof branch !== 'string') throw refuse(`${ticket} has no branch MIRAI built`, 'no-branch');
   const head = commitOf(root, `refs/heads/${branch}`, genv);
   if (!head) throw refuse(`${branch} isn't here`, 'no-branch');
-  const { flow, onto } = latestBase({ store, env, trust, config, ticket, hostOf });
+  const { flow, onto } = latestBase({ store, env, trust, config, ticket, hostOf, flowOf });
   if (!onto) throw refuse(`${ticket}'s base can't be found`, 'no-base');
   const start = ticketStart({ root, env: genv, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha });
   const oldParent = start.base;
@@ -222,4 +222,25 @@ export function attemptStep(step, r) {
 export function markKai(store, ticket) {
   const a = readAttempt(store, ticket);
   if (a) atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ...a, kai: true }, null, 2)}\n`);
+}
+
+// 53-22 (F79): whether a ticket picked up again (a resume, a new run, an unpark) sits on an old
+// base: it has a branch MIRAI built, it isn't merged, and the latest base isn't in its history.
+export function baseMoved({ cwd, env, store, ticket, hostOf = hostFor, flowOf = ticketFlow }) {
+  try {
+    const state = readTicketStatus(store, ticket)?.status?.state ?? null;
+    if (!['in-progress', 'in-review'].includes(state)) return false;
+    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    const head = typeof last?.branch === 'string' ? commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) : null;
+    if (!head) return false;
+    const trust = snapshot({ cwd, env });
+    const config = trustedConfig(trust);
+    const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+    const { onto } = latestBase({ store, env, trust, config, ticket, hostOf, flowOf });
+    if (!onto) return false;
+    const parent = ticketStart({ root: store.checkout, env: store.gitEnv, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha }).base;
+    return parent !== onto && !isAncestor(store.checkout, onto, parent, store.gitEnv);
+  } catch {
+    return false;
+  }
 }
