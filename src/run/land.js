@@ -1,3 +1,4 @@
+import { localVerify } from '../ci/gate.js';
 import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
@@ -60,7 +61,9 @@ export function ownFilesIn(names, rules) {
 
 // The conditions at H. Returns { ok, failed: { condition, why } | null, ... } and never writes.
 // `check` and `start`: checkProofs and ticketStart (stand-ins in the condition tests).
-export function landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine, check = checkProofs, start: startOf = ticketStart }) {
+// Unit 54 (54-28, C9): `branch` and `epicBranch`: the ticket's branch and the epic branch, for the
+// local mirai-verify (the epic branch as target); `verify`: localVerify (a stand-in in tests).
+export function landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine, check = checkProofs, start: startOf = ticketStart, branch = null, epicBranch = null, verify = localVerify }) {
   const root = store.checkout;
   const env = store.gitEnv;
   const no = (condition, why) => ({ ok: false, failed: { condition, why } });
@@ -81,6 +84,14 @@ export function landConditions({ store, trust, config, keys, ticket, head, epicT
   if (mrState.head !== head) return no('mr-head', `its head on the host is ${String(mrState.head).slice(0, 7)}, not MIRAI's last push ${head.slice(0, 7)}`);
   if (mrState.mergeable === false) return { ...no('mergeable', `the host can't merge it${mrState.why ? `: ${mrState.why}` : ''}`), moved: /conflict|behind/.test(mrState.why ?? '') };
   if (mrState.mergeable !== true) return no('mergeable', 'the host hasn\'t worked out whether it can merge it');
+  // Unit 54 (54-28): the host's mirai-verify (its own red; a host error is decided locally), then the
+  // same check here, with the epic branch as target.
+  if (mrState.verify?.state === 'red') return no('mirai-verify', `mirai-verify is red on ${head.slice(0, 7)}: ${mrState.verify.rule ?? 'a finding'}${mrState.verify.reason ? `: ${mrState.verify.reason}` : ''}`);
+  if (mrState.verify?.state === 'pending') return no('ci-pending', `mirai-verify is still running on ${head.slice(0, 7)}`);
+  if (epicBranch) {
+    const local = verify({ root, env, repoId: store.repoId, base: trust.baseSha, target: { branch: epicBranch, sha: epicTip }, head, headBranch: branch });
+    if (!local.ok) return no('mirai-verify', `mirai-verify is red here on ${head.slice(0, 7)}: ${local.findings[0].rule}: ${local.findings[0].why}`);
+  }
   if (mrState.ci?.state === 'failed') return no('ci-failed', `CI failed on ${head.slice(0, 7)}: ${mrState.ci.checks.filter((c) => c.state === 'failed').map((c) => c.name).slice(0, 5).join(', ')}`);
   if (mrState.ci?.state === 'pending') return no('ci-pending', `CI is still running on ${head.slice(0, 7)}: ${mrState.ci.checks.filter((c) => c.state === 'pending').map((c) => c.name).slice(0, 5).join(', ')}`);
   return { ok: true, failed: null, proofs, code, ci: mrState.ci?.state ?? 'none' };
@@ -129,7 +140,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   let c;
   for (;;) {
     const mrState = host.mrState(facts.number);
-    c = conditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine });
+    c = conditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine, branch, epicBranch: flow.branch });
     if (c.ok || c.failed.condition !== 'ci-pending') break;
     if (now().getTime() - started >= waitMs) break;
     onWait({ ticket, why: c.failed.why });
@@ -138,7 +149,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   const waited = Math.round((now().getTime() - started) / 1000);
   if (!c.ok) {
     if (c.moved) return { ticket, outcome: 'moved', condition: c.failed.condition, why: c.failed.why, epic: flow.branch, epicTip, parent: c.parent ?? null, waited };
-    const yours = ['ci-failed', 'ci-pending'].includes(c.failed.condition);
+    const yours = ['ci-failed', 'ci-pending', 'mirai-verify'].includes(c.failed.condition);
     return { ticket, outcome: yours ? 'needs-you' : 'refused', condition: c.failed.condition, why: c.failed.why, epic: flow.branch, waited };
   }
   const signer = loadRecordSigner(env, store);

@@ -14,6 +14,8 @@ import { registeredEpics } from './flow.js';
 import { epicMrFacts, epicRows } from './mr.js';
 import { syncEpic } from './sync.js';
 import { tipChecked } from './tipcheck.js';
+import { ciGate } from '../ci/gate.js';
+import { mergeSettingsProblem } from '../review/merge.js';
 
 // Unit 53 (53-30; Jet's decision 2, Q-1 A, Q-2 A): `mirai review-mr <EPIC>` and `mirai merge <EPIC>`.
 // Only you merge an epic: the merge below is called from your typed decision only (a guard test
@@ -27,7 +29,8 @@ const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT
 export const isEpicKey = (store, key) => registeredEpics(store).get(key)?.flow === 'epic';
 
 // The packet's facts and the refusals. `sync`: make a pending sync first (review-mr does).
-export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false }) {
+// `gate`: unit 54's mirai-verify gate (a stand-in in tests whose epic fixtures carry no proofs).
+export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false, gate = ciGate }) {
   const store = openStore({ cwd, env });
   const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
   const reg = registeredEpics(store).get(epic);
@@ -48,6 +51,7 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
   const chain = epicChain({ store, epic, branch, keys, ref: tip, integration: trust.baseSha, events, proven: provenWith({ store, trust, config, keys }) });
   const mr = epicMrFacts(events, epic);
   const live = mr?.number ? host.mrState(mr.number) : null;
+  const ciNotes = [];
   const problems = [];
   if (!chain.ok) problems.push({ code: 'epic-chain', why: `${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})` });
   const open = rows.filter((r) => !['integrated', 'done', 'dropped'].includes(r.state));
@@ -59,6 +63,14 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
     if (live.state !== 'open') problems.push({ code: 'mr-closed', why: `the epic ${w.long} is ${live.state}` });
     if (live.head !== tip) problems.push({ code: 'mr-head-moved', why: `the epic ${w.long}'s head ${String(live.head).slice(0, 7)} isn't ${branch}'s tip ${String(tip).slice(0, 7)}` });
     if (live.mergeable !== true) problems.push({ code: 'mr-not-mergeable', why: `the host can't merge it${live.why ? `: ${live.why}` : ''}` });
+    // Unit 54 (54-3, 54-27, 54-53): merge commits only; mirai-verify here and on the host.
+    const mm = mergeSettingsProblem(host);
+    if (mm) problems.push({ code: 'merge-method', why: mm.why });
+    if (live.state === 'open' && live.head === tip) {
+      const g = gate({ store, host, integration: trust.branch, live, item: epic, mr: mr.number, head: tip, headBranch: branch, fallbackBase: trust.baseSha });
+      if (!g.decision.ok) problems.push({ code: g.decision.problem.code, why: g.decision.problem.why });
+      ciNotes.push(...g.decision.notes);
+    }
     if (live.ci?.state === 'failed' || live.ci?.state === 'pending') problems.push({ code: `ci-${live.ci.state}`, why: `CI is ${live.ci.state} on ${String(tip).slice(0, 7)}` });
     // A tip no ticket's checks ran on (a sync after the last land): CI's pass, or MIRAI's checks on
     // that tip (53-23: review-mr runs them once, src/epic/tipcheck.js).
@@ -66,7 +78,7 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
     if (lastLand && lastLand.merge_sha !== tip && !testsPassedOnHost(live.ci) && !tipChecked(events, epic, tip)) problems.push({ code: 'tip-unchecked', why: `${branch}'s tip is a sync no ticket's checks ran on: the checks run on it first (review-mr does it)` });
   }
   const unreviewed = rows.filter((r) => (r.state === 'integrated' || r.state === 'done') && !r.reviewed).map((r) => r.key);
-  return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events };
+  return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events, ciNotes };
 }
 
 // Unit 54 (54-63): whether the host's checks on the tip count as the tip's checks. `mirai-verify`
@@ -90,6 +102,8 @@ export function epicPacketText(c) {
   for (const r of c.rows) lines.push(`  ${r.key}  ${r.state}${r.head ? `  landed ${r.head.slice(0, 7)} by MIRAI${r.keyId ? ` (machine key ${r.keyId})` : ''}` : ''}  proofs: ${r.proofs ?? '-'}  ${r.reviewed ? 'reviewed by you' : 'not reviewed by you'}${r.fixRounds ? `  fix rounds: ${r.fixRounds}` : ''}`);
   lines.push('', c.unreviewed.length ? `not reviewed by you: ${c.unreviewed.join(', ')}` : 'you reviewed every landed ticket');
   if (c.live) lines.push(`host: ${c.live.state}, ${c.live.mergeable === true ? 'mergeable' : `not mergeable${c.live.why ? ` (${c.live.why})` : ''}`}, CI ${c.live.ci?.state ?? 'none'}`);
+  if (c.live) lines.push(`mirai-verify on the host: ${c.live.verify?.state === 'none' || !c.live.verify ? 'not set up (your local result decides)' : c.live.verify.state}`);
+  for (const n of c.ciNotes ?? []) lines.push(`note: ${n}`);
   for (const p of c.problems) lines.push(`refused: ${p.why}`);
   return `${lines.join('\n')}\n`;
 }

@@ -81,7 +81,7 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
   const mm = mergeSettingsProblem(host);
   if (mm) throw fail(mm.why, 'merge-method', mm.setting);
   // Unit 54 (54-3, 54-27): mirai-verify, here and on the host, before any merge.
-  const g = ciGate({ store, host, integration, live, item: ticket, mr: facts.number, head, headBranch: branch, ticket });
+  const g = ciGate({ store, host, integration, live, item: ticket, mr: facts.number, head, headBranch: branch, ticket, fallbackBase: trust.baseSha });
   if (!g.decision.ok) throw fail(g.decision.problem.why, g.decision.problem.code, g.decision.problem.hint ?? undefined);
   if (live.ci.state === 'failed') throw fail(`CI failed on ${head.slice(0, 7)} (${live.ci.checks.filter((c) => c.state === 'failed').map((c) => c.name).join(', ')})`, 'ci-failed', 'see the checks on the host');
   if (live.ci.state === 'pending') throw fail(`CI is still running on ${head.slice(0, 7)}`, 'ci-pending', 'run it again when it\'s done');

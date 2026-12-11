@@ -831,6 +831,9 @@ export const EVENT_TYPES = Object.freeze({
       local: { type: 'enum', values: ['green', 'red'] },
       rule: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'a mirai-verify rule' },
       reason: { type: 'string', pattern: /^[^\n\r]{1,200}$/, patternHint: 'one line' },
+      // The run log's `verify` line, here (What's logged): the MR's kind and how long the local check took.
+      kind: { type: 'enum', values: ['human', 'ticket', 'handed-over', 'epic', 'update', 'ci', 'key', 'docs'] },
+      ms: { type: 'integer', min: 0 },
     },
     required: ['item', 'head', 'host', 'local'],
   },

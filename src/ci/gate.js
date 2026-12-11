@@ -61,23 +61,24 @@ export function ciDecision({ local, hostVerify, head }) {
 }
 
 // The journal lines (What's logged): ci_checked always; ci_bypass for a red on a MIRAI-scoped MR (M9).
-export function logCi(store, { item, mr = null, head, decision, ticket = null }) {
-  appendEvent(store, { type: 'ci_checked', by: 'script', item, ...(mr ? { mr } : {}), head, host: decision.hostState, local: decision.localState, ...(decision.rule ? { rule: decision.rule } : {}), ...(decision.reason ? { reason: String(decision.reason).replace(/[\r\n]+/g, ' ').slice(0, 200) } : {}) });
+export function logCi(store, { item, mr = null, head, decision, ticket = null, local = null }) {
+  appendEvent(store, { type: 'ci_checked', by: 'script', item, ...(mr ? { mr } : {}), head, ...(local?.kind ? { kind: local.kind } : {}), ...(Number.isInteger(local?.ms) ? { ms: local.ms } : {}), host: decision.hostState, local: decision.localState, ...(decision.rule ? { rule: decision.rule } : {}), ...(decision.reason ? { reason: String(decision.reason).replace(/[\r\n]+/g, ' ').slice(0, 200) } : {}) });
   if (ticket && (decision.hostState === 'red' || decision.localState === 'red') && decision.rule) appendEvent(store, { type: 'ci_bypass', by: 'script', ticket, head, rule: decision.rule, ...(mr ? { mr } : {}) });
 }
 
 // The whole gate for one MR: the integration commit as the host has it, the local result, the
 // decision, the log lines. Throws nothing itself; returns { decision, local, base }.
-export function ciGate({ store, host, integration, live, item, mr, head, headBranch = null, target, ticket = null }) {
+export function ciGate({ store, host, integration, live, item, mr, head, headBranch = null, target, ticket = null, fallbackBase = null }) {
   const root = store.checkout;
   const env = store.gitEnv;
-  const tip = host.branchTip(integration);
+  // The host's integration tip; a host stand-in without branchTip: the trusted base.
+  const tip = typeof host.branchTip === 'function' ? host.branchTip(integration) : fallbackBase;
   if (!tip || !commitOf(root, tip, env)) return { decision: { ok: false, problem: { code: 'fetch-first', why: `the host's ${integration} has commits this clone doesn't`, hint: `git fetch origin ${integration}, then run it again` }, notes: [], line: '' }, local: null, base: tip };
   const tgt = target ?? { branch: integration, sha: tip };
   const local = localVerify({ root, env, repoId: store.repoId, base: tip, target: tgt, head, headBranch });
   const decision = ciDecision({ local, hostVerify: live?.verify, head });
   try {
-    logCi(store, { item, mr, head, decision, ticket });
+    logCi(store, { item, mr, head, decision, ticket, local });
   } catch {
     // the log is evidence, never the gate
   }

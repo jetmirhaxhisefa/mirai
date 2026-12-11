@@ -44,7 +44,10 @@ function epicDone({ land = ['BKT-51', 'BKT-52', 'BKT-53'] } = {}) {
     },
     deleteBranch: (b) => calls.deleted.push(b),
   };
-  const checks = (o = {}) => epicMergeChecks({ cwd: f.root, env: f.env, epic: 'BKT-50', hostOf: () => host, ...o });
+  // Unit 54: the fixture's lands carry no proofs, so its mirai-verify gate is a green stand-in here
+  // (test/ci/epic.test.js checks epic MRs with real proofs).
+  const gate = () => ({ decision: { ok: true, notes: [] } });
+  const checks = (o = {}) => epicMergeChecks({ cwd: f.root, env: f.env, epic: 'BKT-50', hostOf: () => host, gate, ...o });
   return { ...f, host, calls, checks, tip, signer: () => loadSigner(f.env, f.store) };
 }
 
