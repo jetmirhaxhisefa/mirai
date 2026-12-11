@@ -383,6 +383,7 @@ Interview: ~85%. Pick: ~70 (product).
 - (B) **52–55 first, 56 after**: Thudos resumes sooner, but its first unattended runs end with
   55's end words only, and 56 then needs a second update and a second full red team.
 
+**Answered by Jet 2026-12-12: A.**
 **Recommended: A.** Jet's rule is fewer releases and fewer red teams (2026-12-10). And the first
 unattended BKT-50 run is exactly where the end-of-run report and the M1/M6 numbers start to
 matter for the B checkpoint and 57's calibration.
