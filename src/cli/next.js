@@ -16,7 +16,7 @@ import { readTicketStatus } from '../store/tickets.js';
 import { readJournal } from '../store/journal.js';
 import { loneLanding } from '../store/connectors/lone.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
-import { nextStep, openStoppedRun } from '../run/drive.js';
+import { nextStep, stoppedRunView } from '../run/drive.js';
 import { docsRootOf, nextTicket, ticketFiles, ticketStates } from '../tickets/overview.js';
 
 // Unit 51f (pilot findings F57, F58, F59): every command and refusal that stops ends with one
@@ -146,7 +146,7 @@ export function projectNext({ store, cwd, env, skip = null }) {
   try {
     const states = ticketStates(store);
     if (skip) states.set(skip, 'done');
-    return nextTicket({ files: ticketFiles(store.checkout, docsRootOf(store.checkout)), states, stopped: openStoppedRun(store), nextFor: (k) => (k === skip ? null : ticketNext({ cwd, env, ticket: k })?.command ?? null) });
+    return nextTicket({ files: ticketFiles(store.checkout, docsRootOf(store.checkout)), states, stopped: stoppedRunView(store, { cwd, env }), nextFor: (k) => (k === skip ? null : ticketNext({ cwd, env, ticket: k })?.command ?? null) });
   } catch {
     return null;
   }

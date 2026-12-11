@@ -69,7 +69,16 @@ export function groupTickets(keys, files, states) {
 // `after` tickets are done (it needs its own approval first, F94).
 // `stopped`: the open stopped run's { ticket } or null. `nextFor(key)`: that ticket's own next
 // command (from its state), or null.
+// Unit 53 (F133): `stopped` may be `stoppedRunView`'s ({ ticket, view: 'blocks' | 'gives-up' |
+// 'gate', gate }), the run's own rule: a run of a ticket with no status is given up by the next run
+// (said in `note`, and the pick goes on); a run waiting at a gate blocks nothing.
 export function nextTicket({ files, states, stopped = null, nextFor = () => null }) {
+  if (stopped?.ticket && stopped.view === 'gives-up') {
+    const rest = nextTicket({ files, states, nextFor });
+    const note = `a stopped run of ${stopped.ticket} (no such ticket): the next mirai run gives it up`;
+    return rest ? { ...rest, note } : null;
+  }
+  if (stopped?.ticket && stopped.view === 'gate') return { ticket: stopped.ticket, why: `${stopped.ticket} waits for your ${stopped.gate === 'gate-qa' ? 'QA approval' : 'plan approval'}; it blocks nothing`, command: nextFor(stopped.ticket) ?? `mirai show ${stopped.ticket}` };
   if (stopped?.ticket) return { ticket: stopped.ticket, why: 'its run is stopped, and blocks every other run', command: 'mirai resume (or give it up: mirai resume --abandon)' };
   const known = [...states.keys()].sort(byKey);
   const flying = known.find((k) => IN_FLIGHT.has(states.get(k)));
@@ -84,7 +93,8 @@ export function nextTicket({ files, states, stopped = null, nextFor = () => null
     // merge request first; a run before that only refuses.
     const own = nextFor(t.value.id);
     const command = typeof own === 'string' && own.startsWith('mirai docs ') ? own : `mirai run ${t.value.id}`;
-    return { ticket: t.value.id, why: `ready${t.blocks ? `, blocks ${t.blocks}` : ''}${command === own ? ', its file isn\'t on the integration branch yet' : ''}`, command };
+    // Unit 53 (F132): the words only for a docs step (a ready ticket's own next command is its run).
+    return { ticket: t.value.id, why: `ready${t.blocks ? `, blocks ${t.blocks}` : ''}${typeof own === 'string' && own.startsWith('mirai docs ') ? ', its file isn\'t on the integration branch yet' : ''}`, command };
   }
   const doneIds = new Set(tickets.filter((t) => FINISHED.has(t.state)).map((t) => String(t.value.id).toLowerCase()));
   const draft = runPick(tickets.map((t) => ({ ...t, state: t.state === 'draft' ? 'ready-for-dev' : t.state === 'ready-for-dev' ? 'other' : t.state })))

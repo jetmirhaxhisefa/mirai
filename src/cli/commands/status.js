@@ -21,7 +21,7 @@ import { waitingInvestigations } from '../../investigate/summary.js';
 import { planApproval, readPlan } from '../../agent/plan.js';
 import { branchKeys } from '../../sign/keys.js';
 import { docsRootOf, groupTickets, NO_INITIATIVE, nextTicket, ticketFiles } from '../../tickets/overview.js';
-import { openStoppedRun } from '../../run/drive.js';
+import { stoppedRunView } from '../../run/drive.js';
 import { ticketNext } from '../next.js';
 
 // mirai status [<ticket>] [--json] (unit 05a, moved from unit 04). Reads the ticket status
@@ -141,6 +141,7 @@ export default {
       const need = rows.filter((r) => r.state === 'blocked' || r.state === 'built').length + plans + waiting.length;
       if (need) io.stdout.write(`\ninbox: ${need} ticket${need === 1 ? '' : 's'} need${need === 1 ? 's' : ''} you (mirai inbox goes through them)\n`);
     }
+    if (overview?.stoppedNote) io.stdout.write(`\n${plain(overview.stoppedNote)}\n`);
     if (overview) io.stdout.write(overview.next ? `\nNext ticket: ${shown(overview.next.ticket)} (${plain(overview.next.why)}): ${plain(overview.next.command)}\n` : '\nNext ticket: none (every known ticket is done, dropped or waiting)\n');
     if (only !== undefined) {
       const mine = events.filter((e) => e.ticket === only);
@@ -157,8 +158,9 @@ function overviewOf({ store, io, rows }) {
     const files = ticketFiles(store.checkout, docsRootOf(store.checkout));
     const states = new Map(rows.filter((r) => r.state).map((r) => [r.ticket, r.state]));
     const groups = groupTickets(rows.map((r) => r.ticket), files, states);
-    const next = nextTicket({ files, states, stopped: openStoppedRun(store), nextFor: (k) => ticketNext({ cwd: io.cwd, env: io.env, ticket: k })?.command ?? null });
-    return { groups, next };
+    const stopped = stoppedRunView(store, { cwd: io.cwd, env: io.env });
+    const next = nextTicket({ files, states, stopped, nextFor: (k) => ticketNext({ cwd: io.cwd, env: io.env, ticket: k })?.command ?? null });
+    return { groups, next, stoppedNote: stopped?.view === 'gives-up' ? `a stopped run of ${stopped.ticket} (no such ticket): the next mirai run gives it up` : null };
   } catch {
     return null;
   }

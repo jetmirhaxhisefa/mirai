@@ -269,6 +269,18 @@ export function blockingStoppedRun(store, { cwd, env, notes = null }) {
   return !waitsAtGate(store, open.ticket, { cwd, env }) ? open : null;
 }
 
+// Unit 53 (F133): the open stopped run as `mirai run` would treat it, read only (nothing is given up
+// or written): { ...run, view: 'gives-up' } for a ticket with no status (the next run gives it up),
+// { view: 'gate', gate } for a run waiting at your approval (it blocks nothing), else { view:
+// 'blocks' }; null when no stopped run is open.
+export function stoppedRunView(store, { cwd, env }) {
+  const open = openStoppedRun(store);
+  if (!open) return null;
+  if (!knownTicket(store, open.ticket)) return { ...open, view: 'gives-up' };
+  const gate = waitsAtGate(store, open.ticket, { cwd, env });
+  return gate ? { ...open, view: 'gate', gate } : { ...open, view: 'blocks' };
+}
+
 // Whether MIRAI has a status for `ticket` (a read error counts as known: it's a store problem, said
 // where it's read, never a reason to give a run up).
 export function knownTicket(store, ticket) {
