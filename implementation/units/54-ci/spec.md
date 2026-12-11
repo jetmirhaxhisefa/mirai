@@ -369,6 +369,13 @@ Interview: ~85%. Pick: ~70 (product).
 - (B) No: until `mirai/pilot` merges into `main` (Jet, 2026-12-07), Thudos's gate is `review-mr`'s
   local `mirai-verify` (54-3, 54-27), the same function; `mirai ci setup` runs right after that
   merge, when Thudos becomes multi-developer.
+**Answered by Jet 2026-12-11: B**, with this path to `main` (mine): at the 55 update Jet runs
+`mirai ci setup` on `mirai/pilot` and commits the workflow there. GitHub reads
+`pull_request_target` workflows only from the default branch, so on `mirai/pilot` the file does
+nothing; it reaches `main` with the MVP merge and starts checking MRs from then on, with no extra
+step. `doctor` says "CI check: waiting for the default branch (main)" until then. Tested in R1:
+the workflow committed on a non-default branch runs nothing; after the merge to the default
+branch it runs on the next PR.
 **Recommended: B.** While Jet is the only developer, a host check adds nothing his `review-mr`
 doesn't already run, and on GitHub Free it can't block anyway. (B) keeps `main` untouched until
 the MVP is done, as decided. The CI path is proven on the sample app (R1–R5).
