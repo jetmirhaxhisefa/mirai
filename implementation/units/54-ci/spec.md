@@ -356,6 +356,7 @@ Interview: ~85%. Pick: ~65 (product).
   GitLab Free**. One more project, and the project's own pipeline jobs must move into it or be
   included from the repo.
 - (C) (A) by default; `doctor` names (B) as the one setting for an enforced gate.
+**Answered by Jet 2026-12-11: C.** Same trust level as Q-1 (B): write access is the trust.
 **Recommended: C.** Most teams already have a `.gitlab-ci.yml`, and moving it is a real change;
 (A) works on day one. Teams that want a real gate on Free get the exact steps. The rehearsal
 covers both (R5).
