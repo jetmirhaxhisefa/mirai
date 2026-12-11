@@ -69,3 +69,8 @@ for (const kind of ['github', 'gitlab']) {
     assert.equal(epicMrFacts(readJournal(f.store).events, 'BKT-50').number, 40);
   });
 }
+
+test('53-13: an epic ticket\'s MR body says MIRAI lands it in the epic branch and the epic\'s MR is yours', async () => {
+  const { epicMrNote } = await import('../../src/ship/ship.js');
+  assert.equal(epicMrNote('epic/BKT-50', 'mirai/pilot'), 'MIRAI lands it in epic/BKT-50 once its checks, review and QA pass at its head; the epic\'s MR to mirai/pilot is yours.');
+});
