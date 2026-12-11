@@ -18,6 +18,9 @@ gets its own branch; its tickets run one after another, each from the latest epi
 merges a ticket into the epic branch itself once the checks, Rex and Ivy pass; Jet's gate moves to
 one MR per epic, from the epic branch to the integration branch, which only he merges.
 
+> **Any time, not only at night** (Jet, 2026-12-11). "Night" and "morning" in this spec are examples. An unattended run can finish an epic during the day too. Nothing in 53 depends on the clock: landing, the one conflict attempt, the epic sync and the epic MR work the same in any run, at any hour, and no setting limits them to a time window. Requirement 53-40 checks this.
+
+
 Row 53's stacking (a ticket on another ticket's open branch) stays, scoped to tickets outside an
 epic. The pilot added:
 
@@ -198,6 +201,7 @@ a lone or direct-flow ticket with an open MR.
 | # | Requirement | Done when |
 |---|---|---|
 | 53-39 | GitHub and GitLab adapters gain: `openMr({ base, head, title, body, draft })`, `setDraft(number, on)`, `retarget(number, base)` (reads the current base first; no call when equal), `mrState` returns `base`, `mergeMr(number, { head, base })` (53-38), `comment(number, body)`. The stand-in hosts gain the same, a squash merge, and GitHub's retarget of a child PR when its base branch is deleted after a merge. GitLab work, tests and probes use only `GLAB_CONFIG_DIR=~/.config/glab-personal` | `test/ship/host.test.js`, `test/ship/gitlab.test.js`: each verb's CLI call and parsing; the stand-ins' tests |
+| 53-40 | **No time-of-day rule** (Jet): landing, the conflict attempt, the epic sync and the epic MR never read the clock or a night window; `[run]` night settings (unit 55) only limit usage, never whether an epic can finish | A test runs the 3-ticket landing with the clock set to 14:00 and to 03:00: the same events, the same result; a grep test finds no hour check in 53's modules |
 
 ### Moved out and not done
 
@@ -392,6 +396,7 @@ a hard rule would turn a 3-ticket epic into four gates. Typing the count makes s
 choice, not an accident, and 56 can measure how often you do.
 
 **Q-3 (53, stacking) — build lone-ticket stacking (§11) now, or move it post-MVP?**
+**Decided: B, post-MVP** (Jet, 2026-12-11): recorded as P48 in `design/09-post-mvp-plan.md`. Watched on the next Thudos tickets (unit 55): if lone tickets waiting on an open parent become a real blocker or slow the work a lot, Jet brings it back into the MVP. §11 stays here, ready.
 Interview: ~95%. Pick: ~65 (product).
 - (A) Build it in 53, as specced (53-34..53-38, R6, R9's stacked PR).
 - (B) Move §11 to a post-MVP unit; until then a lone ticket whose `after` ticket is open waits
