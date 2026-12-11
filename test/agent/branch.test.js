@@ -97,3 +97,36 @@ test('53-11: a ticket on the epic: its branch starts at the epic tip; its record
   assert.equal(again.created, false);
   assert.equal(again.codeBase, l.merge);
 });
+
+test('53-41 (2): a sibling\'s branch on the host, not landed → epic-busy with the words; given up here (dropped) → it holds nothing', async () => {
+  const { busyElsewhere, epicFor } = await import('../../src/epic/branch.js');
+  const { epicDocs } = await import('../helpers/epic.js');
+  const { createKeyPair, writePublicKeyFile } = await import('../../src/sign/keys.js');
+  const { loadSigner } = await import('../../src/sign/signer.js');
+  const { signHumanMove, readTicketStatus } = await import('../../src/store/tickets.js');
+  const f = epicRepo({ docs: epicDocs({ after: {} }) });
+  const key = createKeyPair(f.env);
+  writePublicKeyFile(f.root, key.keyId, key.publicPem);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'your key');
+  f.git('push', '-q', f.bare, 'main');
+  f.make();
+  // Another machine started BKT-51: its branch is on the host, not in the epic branch.
+  f.git('checkout', '-qb', 'feature/BKT-51-x', 'epic/BKT-50');
+  writeFileSync(join(f.root, 'b.txt'), 'other machine\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'BKT-51: started elsewhere');
+  f.git('push', '-q', f.bare, 'feature/BKT-51-x');
+  f.git('checkout', '-q', 'main');
+  f.git('branch', '-D', 'feature/BKT-51-x');
+  const trust = snapshot(f.io);
+  const config = trustedConfig(trust);
+  const args = { store: f.store, trust, config, ticket: 'BKT-52', epic: 'BKT-50', epicBranch: 'epic/BKT-50', host: f.host };
+  assert.deepEqual(busyElsewhere(args), { ticket: 'BKT-51', branch: 'feature/BKT-51-x' });
+  assert.throws(() => epicFor({ store: f.store, env: f.env, trust, config, keys: f.keys(), signer: () => loadRecordSigner(f.env, f.store), ticket: 'BKT-52', unattended: true, hostOf: () => f.host }), (e) => e.code === 'epic-busy' && e.message === 'BKT-51 is in progress on another machine (feature/BKT-51-x is on the host, not landed in epic/BKT-50): BKT-52 waits' && /git push origin --delete feature\/BKT-51-x/.test(e.hint));
+  // Dropped here: its branch left on the host holds nothing.
+  const signer = loadSigner(f.env, f.store);
+  const cur = readTicketStatus(f.store, 'BKT-51')?.status ?? null;
+  signHumanMove(f.store, signer, { ticket: 'BKT-51', state: 'dropped' }, { expectSeq: cur?.seq ?? null });
+  assert.equal(busyElsewhere(args), null);
+});

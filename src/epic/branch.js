@@ -101,7 +101,7 @@ export function epicFor({ store, env, trust, config, keys, signer, ticket, unatt
   // 53-41: a ticket about to start waits while a sibling is in flight on another machine.
   if (host && !ticketBranches(store, ticket).length) {
     const busy = busyElsewhere({ store, trust, config, ticket, epic: f.epic, epicBranch: f.branch, host });
-    if (busy) throw refuse(`${busy.ticket} is in progress on another machine (${busy.branch} is on the host, not landed in ${f.branch}): ${ticket} waits`, 'epic-busy', `${ticket} starts once ${busy.ticket} lands; run it again then`);
+    if (busy) throw refuse(`${busy.ticket} is in progress on another machine (${busy.branch} is on the host, not landed in ${f.branch}): ${ticket} waits`, 'epic-busy', `${ticket} starts once ${busy.ticket} lands; run it again then (if ${busy.ticket} was given up, delete its branch on the host: git push origin --delete ${busy.branch})`);
   }
   const e = ensureEpicBranch({ store, env, trust, config, keys, signer, epic: f.epic, branch: f.branch, flow: 'epic', host, unattended, now, proven });
   let tip = e.tip;
@@ -143,7 +143,10 @@ export function busyElsewhere({ store, trust, config, ticket, epic, epicBranch, 
   const pattern = config.git?.branch_pattern ?? 'feature/{ticket}-{slug}';
   const events = readJournal(store).events;
   for (const s of epicTickets({ store, trust, config, epic }).map((t) => t.key).filter((k) => k !== ticket)) {
-    if (IN_FLIGHT.has(readTicketStatus(store, s)?.status?.state ?? '')) continue;
+    const local = readTicketStatus(store, s)?.status?.state ?? '';
+    // In flight here (not another machine's), or given up or finished here: its branch left on the
+    // host holds nothing (rehearsal: a dropped sibling's branch held the epic).
+    if (IN_FLIGHT.has(local) || local === 'dropped' || local === 'done') continue;
     const facts = ticketFacts(events, s);
     if (facts.mr === 'merged') continue;
     for (const [name, sha] of heads) {

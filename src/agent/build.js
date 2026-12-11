@@ -539,7 +539,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
     // The ticket's branch (unit 22): made with its signed record and registered, or an existing
     // MIRAI branch as it is. Its base is the integration commit until stacking (D2) gives a parent.
     // Unit 53 (53-6, 53-11): an epic-flow ticket starts from its epic branch's latest tip.
-    const epic = epicFor({ store, env, trust, config, keys, signer: () => loadRecordSigner(env, store), ticket, unattended, ...(watch.hostOf ? { hostOf: watch.hostOf } : {}), now });
+    const epic = epicFor({ store, env, trust, config, keys, signer: () => loadRecordSigner(env, store), ticket, unattended, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}), now });
     const prep = prepareBranch({ store, env, trust, config, keys, signer: () => loadRecordSigner(env, store), unattended, ticket, ticketText: given.ticket.text, epic, now });
     const { branch } = prep;
     const branchBase = prep.base;
