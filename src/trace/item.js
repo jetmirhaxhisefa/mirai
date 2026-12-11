@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { planInputs } from '../agent/inputs.js';
 import { readTicketFolder } from '../lint/lint.js';
 import { branchKeys } from '../sign/keys.js';
-import { blobAt, commitOf } from '../store/git.js';
+import { blobAt, changedNames, commitOf } from '../store/git.js';
 import { trustedConfig } from '../trust/snapshot.js';
 import { traceDocuments } from './documents.js';
 import { gateCases, keptGateResults, traceTicket } from './ticket.js';
@@ -86,12 +86,34 @@ export function traceTicketIn({ store, trust, ticket }) {
     last = null;
   }
   const branch = typeof last?.branch === 'string' ? last.branch : null;
-  const head = branch ? commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv) : null;
-  const results = branch && head ? keptGateResults(store, { branch, head, keys }) : [];
+  const tip = branch ? commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv) : null;
+  let head = tip;
+  let results = branch && head ? keptGateResults(store, { branch, head, keys }) : [];
+  // Unit 54 (54-40, F125): since 53 a ticket's head is the commit that adds its proofs (records
+  // only); the gate ran on the code commit under it (the gate proof's head_sha). With no gate run
+  // at the tip, that commit's gate run is the one read, and the trace says so.
+  let fromCode = null;
+  if (!results.length && tip) {
+    const code = recordsOnlyParent(store, tip);
+    const there = code ? keptGateResults(store, { branch, head: code, keys }) : [];
+    if (there.length) {
+      head = code;
+      results = there;
+      fromCode = code;
+    }
+  }
   const { cases, problems } = gateCases(results);
   const journeys = blobAt(store.checkout, trust.baseSha, JOURNEYS, store.gitEnv);
   const t = traceTicket({ ticket: given.ticket, plan, cases, problems, journeys: journeys ? journeys.toString('utf8') : null, config, ranGate: results.length > 0, qa: head ? qaPassOf(store, ticket, head) : null, e2e: head ? e2eWrittenAt(store, ticket, head) : null });
-  return { ...t, branch, head, gate_run: results.length > 0, ...(results.length ? {} : { note: branch ? `no gate run of ${branch} at its head yet: the links show what the gate's run must hold (mirai gate record ${ticket})` : `${ticket} has no branch MIRAI built yet: the links show what its tests must be named` }) };
+  return { ...t, branch, head: tip, ...(fromCode ? { gate_head: fromCode, notes: [...(t.notes ?? []), `trace: from the gate run at ${fromCode.slice(0, 12)} (the proofs commit adds records only)`] } : {}), gate_run: results.length > 0, ...(results.length ? {} : { note: branch ? `no gate run of ${branch} at its head yet: the links show what the gate's run must hold (mirai gate record ${ticket})` : `${ticket} has no branch MIRAI built yet: the links show what its tests must be named` }) };
+}
+
+// The parent of `head` when `head` only adds MIRAI's records (the proofs commit), else null.
+function recordsOnlyParent(store, head) {
+  const parent = commitOf(store.checkout, `${head}^1`, store.gitEnv);
+  if (!parent) return null;
+  const names = changedNames(store.checkout, parent, head, store.gitEnv) ?? [];
+  return names.length && names.every((n) => n.startsWith('.mirai/records/')) ? parent : null;
 }
 
 // Either scope, by the item's name: an initiative folder first, else a ticket.
