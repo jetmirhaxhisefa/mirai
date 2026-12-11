@@ -69,5 +69,6 @@ export function ciRepo() {
     return head;
   };
   const verify = ({ head, target = 'main', targetSha = null, headBranch = null, trusted = null, launcherAt = null } = {}) => verifyMr({ root: f.store.checkout, env: f.store.gitEnv, repoId: f.store.repoId, base: sha('main'), target: { branch: target, sha: targetSha ?? sha(target) }, head: { sha: head, branch: headBranch }, trusted, launcherAt });
-  return { ...f, human, you, machine, sha, write, commit, prove, ticket, plain, verify };
+  const trustedKeys = () => trustedAt({ root: f.store.checkout, env: f.store.gitEnv, base: sha('main') }).keys;
+  return { ...f, human, you, machine, sha, write, commit, prove, ticket, plain, verify, trustedKeys };
 }
