@@ -32,9 +32,10 @@ export function runPick(tickets, { flowOf = null } = {}) {
   const isDone = (t) => t.state === 'done' || t.state === 'dropped';
   const done = new Set(tickets.filter(isDone).map((t) => String(t.value.id).toLowerCase()));
   const blocks = blocksCount(tickets, { done });
-  const epicOf = (t) => (typeof t.value.epic === 'string' && flowOf?.(t.value.epic) === 'epic' ? t.value.epic.toLowerCase() : null);
+  const epicOf = (t) => (typeof t.value.epic === 'string' && ['epic', 'blocked'].includes(flowOf?.(t.value.epic)) ? t.value.epic.toLowerCase() : null);
   const byId = new Map(tickets.map((t) => [String(t.value.id).toLowerCase(), t]));
-  const busy = new Set(tickets.filter((t) => epicOf(t) && IN_FLIGHT.includes(t.state)).map(epicOf));
+  // A blocked epic (a sync conflict, 53-24) holds all of its tickets.
+  const busy = new Set(tickets.filter((t) => epicOf(t) && (IN_FLIGHT.includes(t.state) || flowOf(t.value.epic) === 'blocked')).map(epicOf));
   const met = (t, a) => {
     if (typeof a !== 'string') return false;
     if (done.has(a.toLowerCase())) return true;

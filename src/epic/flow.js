@@ -4,6 +4,8 @@ import { documentsAt } from '../agent/inputs.js';
 import { BRANCH_NAME } from '../store/git.js';
 import { readRegistry } from '../store/branches.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
+import { readJournal } from '../store/journal.js';
+import { epicBlocked } from './sync.js';
 
 // Unit 53 (Jet's decision 2, 2026-12-11): which flow a ticket takes.
 // - `epic` (the default for a ticket of an epic): the epic gets its own branch; its tickets run one
@@ -152,8 +154,16 @@ export function epicFlowFn({ store, cwd, env }) {
     docs = [];
   }
   const files = new Map(docs.filter((d) => d.fm?.type === 'epic' && typeof d.fm.id === 'string').map((d) => [d.fm.id.toLowerCase(), d.fm]));
+  let events = [];
+  try {
+    events = readJournal(store).events;
+  } catch {
+    events = [];
+  }
   return (epic) => {
     const f = fixed.get(epic);
+    // 53-24: a blocked epic's tickets wait.
+    if (f?.flow === 'epic' && epicBlocked(events, epic)) return 'blocked';
     if (f) return f.flow;
     const fm = files.get(String(epic).toLowerCase());
     return FLOWS.includes(fm?.branches) ? fm.branches : 'epic';

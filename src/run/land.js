@@ -6,6 +6,7 @@ import { buildRecordPath } from '../agent/build.js';
 import { epicHost } from '../epic/branch.js';
 import { epicChain, provenWith } from '../epic/chain.js';
 import { ticketFlow } from '../epic/flow.js';
+import { ensureEpicMr } from '../epic/mr.js';
 import { checkProofs } from '../proofs/check.js';
 import { hostFor } from '../ship/host.js';
 import { loadRecordSigner, machineReady } from '../sign/signer.js';
@@ -165,7 +166,14 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   } catch {
     // brought up to date at the next ticket's start (53-1)
   }
-  return { ticket, outcome: 'landed', mergeSha, epic: flow.branch, ci: c.ci, waited };
+  // 53-18: the epic MR opened or updated after each land (a host hiccup here never undoes the land).
+  let epicMr = null;
+  try {
+    epicMr = ensureEpicMr({ store, trust, config, keys, epic: flow.epic, branch: flow.branch, host, events: readJournal(store, { keys }).events });
+  } catch (err) {
+    epicMr = { outcome: 'failed', why: String(err.message ?? err).slice(0, 200) };
+  }
+  return { ticket, outcome: 'landed', mergeSha, epic: flow.branch, ci: c.ci, waited, epicMr };
 }
 
 // The git blob id of a proof file at `head` (the landed line names the three proofs by it).

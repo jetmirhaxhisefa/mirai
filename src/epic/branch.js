@@ -8,6 +8,7 @@ import { readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { hostFor } from '../ship/host.js';
 import { epicTickets, ticketFlow } from './flow.js';
+import { syncEpic } from './sync.js';
 import { appendEvent } from '../store/journal.js';
 import { epicChain, provenWith } from './chain.js';
 
@@ -101,7 +102,17 @@ export function epicFor({ store, env, trust, config, keys, signer, ticket, unatt
     if (busy) throw refuse(`${busy.ticket} is in progress on another machine (${busy.branch} is on the host, not landed in ${f.branch}): ${ticket} waits`, 'epic-busy', `${ticket} starts once ${busy.ticket} lands; run it again then`);
   }
   const e = ensureEpicBranch({ store, env, trust, config, keys, signer, epic: f.epic, branch: f.branch, flow: 'epic', host, unattended, now });
-  return { ...f, tip: e.tip, notes: e.notes, host };
+  let tip = e.tip;
+  // 53-23: a ticket starts from an epic branch that holds the integration branch's latest commits.
+  if (host && !ticketBranches(store, ticket).length) {
+    const sync = syncEpic({ store, env, trust, config, epic: f.epic, branch: f.branch, host });
+    if (sync.outcome === 'blocked') throw refuse(`${f.epic} is blocked: ${trust.branch}'s new commits don't merge cleanly into ${f.branch}${sync.files?.length ? ` (${sync.files.slice(0, 5).join(', ')})` : ''}: ${ticket} waits`, 'epic-blocked', `merge ${trust.branch} into ${f.branch} yourself, resolve, push, then: mirai epic sync ${f.epic} --accept`);
+    if (sync.outcome === 'synced') {
+      tip = sync.mergeSha;
+      e.notes.push(`merged ${trust.branch}'s new commits into ${f.branch} (${sync.mergeSha.slice(0, 7)})`);
+    }
+  }
+  return { ...f, tip, notes: e.notes, host };
 }
 
 const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'waiting', 'taken-over']);

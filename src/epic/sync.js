@@ -1,0 +1,81 @@
+import { MiraiError } from '../cli/errors.js';
+import { EXIT } from '../cli/exit-codes.js';
+import { identity } from '../agent/commit.js';
+import { loadRecordSigner } from '../sign/signer.js';
+import { commitOf, commitTreeOf, fetchBranch, isAncestor, mergeTreeOf, moveBranchRef, pushBranch, symbolicBranch, resetTo } from '../store/git.js';
+import { appendEvent, readJournal } from '../store/journal.js';
+
+// Unit 53 (53-23, 53-24; Jet asked me to decide): the integration branch moved, so the epic branch
+// takes its new commits: MIRAI merges them in before each ticket of the epic starts, and when
+// `review-mr <EPIC>` opens. A clean merge needs no agent: a merge commit by MIRAI's committer with
+// the trailers `Mirai-Epic: <EPIC>` and `Mirai-Sync: <integration sha>`, a machine-signed
+// `epic_synced` line, and a push with the lease set to the epic tip MIRAI read (a fast-forward:
+// never forced, 53-41). The next ticket's checks run on the synced tree.
+// A conflict blocks the epic (`sync-conflict`): its next tickets wait, other epics go on. Your way
+// out: resolve it on the epic branch yourself, push, then `mirai epic sync <EPIC> --accept`
+// (your typed key: your signed approval of that merge commit). No clock or night window is read.
+
+const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, ...(hint ? { hint } : {}) });
+
+// Whether the epic is blocked: its last `epic_blocked` line has no later `epic_unblocked`.
+export function epicBlocked(events, epic) {
+  let blocked = null;
+  for (const e of events) {
+    if (e.type === 'epic_blocked' && e.epic === epic) blocked = e;
+    if (e.type === 'epic_unblocked' && e.epic === epic) blocked = null;
+  }
+  return blocked;
+}
+
+// Returns { outcome: 'current' | 'synced' | 'blocked', mergeSha?, files? }.
+export function syncEpic({ store, env, trust, config, epic, branch, host }) {
+  const root = store.checkout;
+  const genv = store.gitEnv;
+  const integration = trust.branch;
+  for (const b of [integration, branch]) fetchBranch(root, host.pushUrl, b, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
+  const intTip = commitOf(root, `refs/remotes/origin/${integration}`, genv);
+  const tip = commitOf(root, `refs/remotes/origin/${branch}`, genv);
+  if (!intTip || !tip) throw refuse(`the host has no ${!intTip ? integration : branch}`, 'epic-branch');
+  if (epicBlocked(readJournal(store).events, epic)) return { outcome: 'blocked', already: true };
+  if (isAncestor(root, intTip, tip, genv)) return { outcome: 'current' };
+  const merged = mergeTreeOf(root, tip, intTip, genv);
+  if (!merged) throw refuse(`git can't merge ${integration} into ${branch} here (git 2.38 or later is needed)`, 'git-old', 'mirai doctor');
+  if (!merged.clean) {
+    appendEvent(store, { type: 'epic_blocked', by: 'script', epic, reason: 'sync-conflict' });
+    return { outcome: 'blocked', files: merged.files };
+  }
+  const who = identity(env, config);
+  const message = `Merge ${integration} into ${branch}\n\nMirai-Epic: ${epic}\nMirai-Sync: ${intTip}\n`;
+  const mergeSha = commitTreeOf(root, genv, { tree: merged.tree, parents: [tip, intTip], message, author: who.committer, committer: who.committer });
+  const signer = loadRecordSigner(env, store);
+  if (signer.kind !== 'machine') throw refuse(`syncing ${branch} needs the machine key`, 'needs-machine-key', 'mirai key new --machine; then commit the .machine.pub file by itself and push it');
+  appendEvent(store, { type: 'epic_synced', by: 'machine', epic, from: tip, integration_sha: intTip, merge_sha: mergeSha, clean: true }, { signer });
+  const p = pushBranch(root, host.pushUrl, branch, mergeSha, genv, { helper: host.helper ?? null, ca: host.ca ?? null, lease: tip });
+  if (!p.ok) throw refuse(`the push of the synced ${branch} was refused: ${p.why}`, 'epic-not-pushed', 'another machine may have moved it: run it again');
+  const local = commitOf(root, `refs/heads/${branch}`, genv);
+  if (symbolicBranch(root, 'HEAD', genv) === branch) resetTo(root, mergeSha, genv);
+  else if (!local || isAncestor(root, local, mergeSha, genv)) moveBranchRef(root, branch, mergeSha, local, genv);
+  return { outcome: 'synced', mergeSha, from: tip, integration: intTip };
+}
+
+// 53-24, your way out: `mirai epic sync <EPIC> --accept`. The host's epic tip must be a merge whose
+// first parent is the tip before the conflict and whose second is an integration commit. Your
+// signed line (signer: your key, typed) names it. Returns { mergeSha }.
+export function acceptSync({ store, trust, epic, branch, host, signer }) {
+  const root = store.checkout;
+  const genv = store.gitEnv;
+  const events = readJournal(store).events;
+  const blocked = epicBlocked(events, epic);
+  if (!blocked) throw refuse(`${epic} isn't blocked by a sync`, 'not-blocked');
+  for (const b of [trust.branch, branch]) fetchBranch(root, host.pushUrl, b, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
+  const tip = commitOf(root, `refs/remotes/origin/${branch}`, genv);
+  const intTip = commitOf(root, `refs/remotes/origin/${trust.branch}`, genv);
+  const parents = [commitOf(root, `${tip}^1`, genv), commitOf(root, `${tip}^2`, genv)];
+  const before = [...events].reverse().find((e) => (e.type === 'landed' || e.type === 'epic_synced') && e.epic === epic);
+  const oldTip = before ? (before.type === 'landed' ? null : before.merge_sha) : null;
+  const fromIntegration = parents[1] && intTip && isAncestor(root, parents[1], intTip, genv);
+  const fromEpic = parents[0] && (!oldTip || parents[0] === oldTip || isAncestor(root, oldTip, parents[0], genv)) && !isAncestor(root, parents[0], intTip, genv);
+  if (!parents[0] || !parents[1] || commitOf(root, `${tip}^3`, genv) || !fromIntegration || !fromEpic) throw refuse(`${branch}'s tip ${String(tip).slice(0, 7)} isn't a merge of the epic's tip and an integration commit`, 'not-a-sync', `merge ${trust.branch} into ${branch} yourself (git merge), resolve, push, then run it again`);
+  appendEvent(store, { type: 'epic_unblocked', by: 'human', epic, merge_sha: tip }, { signer });
+  return { mergeSha: tip };
+}

@@ -722,6 +722,15 @@ export function patchIdOf(root, from, to, env) {
   return r.ok ? (r.out.split(' ')[0] || null) : null;
 }
 
+// Unit 53 (53-23): a commit of `tree` with these parents, made without touching any ref, index or
+// work tree (commit-tree). Returns its id.
+export function commitTreeOf(root, env, { tree, parents, message, author, committer }) {
+  const ident = { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
+  const r = git(root, ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-F', '-'], env, { input: message, identity: ident });
+  if (!r.ok || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(r.out)) throw new StoreError('git couldn\'t make the merge commit', { code: 'git-failed' });
+  return r.out;
+}
+
 // Whether commit `a` is an ancestor of (or equal to) commit `b`.
 export function isAncestor(root, a, b, env) {
   return git(root, ['merge-base', '--is-ancestor', a, b], env).ok;
