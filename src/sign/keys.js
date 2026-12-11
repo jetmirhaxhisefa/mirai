@@ -208,11 +208,16 @@ export function writePublicKeyFile(checkout, keyId, publicPem, { machine = false
   return `${KEYS_DIR}/${name}`;
 }
 
-// Writes a revocation for a key id, for you to commit.
-export function writeRevocation(checkout, keyId, { reason, now = () => new Date() } = {}) {
+// Unit 54 (54-31, Q-4 C): why a key is revoked; required.
+export const REVOKE_REASONS = Object.freeze(['retired', 'lost']);
+
+// Writes a revocation for a key id, for you to commit (a key MR: mirai key revoke).
+// `reason`: 'retired' or 'lost' (54-31); `note`: one line of your own words, optional.
+export function writeRevocation(checkout, keyId, { reason, note = null, now = () => new Date() } = {}) {
   if (!KEY_ID.test(keyId)) throw new TypeError('not a key id');
+  if (!REVOKE_REASONS.includes(reason)) throw new StoreError('a revocation needs its reason: retired (a laptop replaced) or lost (it may be in someone else\'s hands)', { code: 'revoke-reason' });
   const file = join(keysDirIn(checkout), `${keyId}.revoked`);
-  const body = { revoked_at: now().toISOString(), ...(reason ? { reason: String(reason).slice(0, 200) } : {}) };
+  const body = { revoked_at: now().toISOString(), reason, ...(note ? { note: String(note).slice(0, 200) } : {}) };
   try {
     writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: 0o644 });
   } catch (err) {
@@ -251,6 +256,9 @@ export function readCommittedKeys(checkout, ref, env) {
   const revoked = new Map();
   const problems = [];
   for (const e of entries) {
+    // Unit 54 (54-29): a key's self-signed claim (`<id>.claim.json`, its label) sits beside it;
+    // it names, it doesn't verify anything here (CI checks it in the key MR).
+    if (/^\.mirai\/keys\/k-[0-9a-f]{16}\.claim\.json$/.test(e.path)) continue;
     const m = /^\.mirai\/keys\/(k-[0-9a-f]{16})(?:(\.machine)\.pub|\.(pub|revoked))$/.exec(e.path);
     if (!m) {
       problems.push({ path: e.path, reason: 'not a key or revocation file' });
@@ -261,7 +269,7 @@ export function readCommittedKeys(checkout, ref, env) {
     const bytes = blobs.get(e.sha);
     if (!bytes) {
       problems.push({ path: e.path, reason: 'too large or unreadable' });
-      if (ext === 'revoked') revoked.set(m[1], 0);
+      if (ext === 'revoked') revoked.set(m[1], { at: 0, reason: 'lost' });
       continue;
     }
     const text = bytes.toString('utf8');
@@ -279,25 +287,39 @@ export function readCommittedKeys(checkout, ref, env) {
       } else problems.push({ path: e.path, reason: 'not an Ed25519 key with this id' });
     } else {
       let at = 0;
+      // Unit 54 (54-31, Q-4 C): why it was revoked. `lost`: every signature by it in an unmerged MR
+      // fails, whatever its ts; `retired` (and a revocation from before 54, which had no such word):
+      // a signature counts when its ts is before the revocation. Unreadable: lost, from the start.
+      let reason = 'lost';
       try {
         const r = JSON.parse(text);
+        reason = r.reason === 'lost' ? 'lost' : 'retired';
         if (validTime(r.revoked_at)) at = Date.parse(r.revoked_at);
         else problems.push({ path: e.path, reason: 'no real revoked_at date: revoked from the start' });
       } catch {
         problems.push({ path: e.path, reason: 'unreadable: revoked from the start' });
       }
-      revoked.set(m[1], at);
+      revoked.set(m[1], { at, reason });
     }
   }
   const result = Object.freeze({
-    keys: new Map([...keys].map(([id, k]) => [id, Object.freeze({ publicKey: k.publicKey, kind: k.kind, revokedAt: revoked.has(id) ? revoked.get(id) : null })])),
+    keys: new Map([...keys].map(([id, k]) => [id, Object.freeze({ publicKey: k.publicKey, kind: k.kind, revokedAt: revoked.has(id) ? revoked.get(id).at : null, revokedReason: revoked.has(id) ? revoked.get(id).reason : null })])),
     problems: Object.freeze(problems),
   });
   cache.set(`${checkout}\0${tree}`, result);
   return result;
 }
 
-// The keys committed at a ref: key id → { publicKey, kind: 'human' | 'machine', revokedAt }.
+// Unit 54 (54-31, Q-4 C): the keys as an unmerged MR is judged: a key revoked as `lost` counts as
+// revoked from the start (its signer could write any ts); `retired` keeps its date. Merged work is
+// never judged with these (callers use them only for what isn't reachable from the base).
+export function strictKeys(keys) {
+  const out = new Map();
+  for (const [id, k] of keys) out.set(id, k.revokedReason === 'lost' ? Object.freeze({ ...k, revokedAt: 0 }) : k);
+  return out;
+}
+
+// The keys committed at a ref: key id → { publicKey, kind: 'human' | 'machine', revokedAt, revokedReason }.
 export function committedKeys(checkout, ref, env) {
   return readCommittedKeys(checkout, ref, env).keys;
 }

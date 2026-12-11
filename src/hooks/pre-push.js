@@ -1,11 +1,10 @@
 import { COMMITTER_EMAIL } from '../agent/commit.js';
-import { checkProofs, proofNames, proofsMessage } from '../proofs/check.js';
+import { coveragePercent, handOf, judgeMiraiRange, rangeSigns, trailerValues } from '../ci/scope.js';
 import { committedKeys } from '../sign/keys.js';
 import { readToken } from '../sign/token.js';
 import { TICKET_ID } from '../status/ticket-file.js';
 import { pushScope } from '../store/branches.js';
-import { handoverState } from '../store/handover-record.js';
-import { blobAt, changedNames, commitOf, hasTrackingRefs, isAncestor, mergeBase, rangeCommits } from '../store/git.js';
+import { blobAt, commitOf, hasTrackingRefs, isAncestor, mergeBase, rangeCommits } from '../store/git.js';
 import { recordPath, ticketStart } from '../store/branch-record.js';
 import { openStore } from '../store/home.js';
 import { protectionRules } from '../trust/protected.js';
@@ -40,7 +39,6 @@ import { scanPush } from './secrets.js';
 const ZERO = /^0+$/;
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const REMOTE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/;
-const MAX_COMMITS = 10_000;
 
 // git's lines on the hook's stdin: [{ localRef, localSha, remoteRef, remoteSha }].
 export function parseUpdates(text) {
@@ -54,12 +52,7 @@ export function parseUpdates(text) {
   return out;
 }
 
-// The trailer lines of a message: its last paragraph's `<trailer>: <value>` values.
-export function trailerValues(message, trailer) {
-  const last = String(message).trim().split(/\n[ \t]*\n/).at(-1) ?? '';
-  const prefix = `${trailer}: `;
-  return last.split('\n').filter((l) => l.startsWith(prefix)).map((l) => l.slice(prefix.length).trim());
-}
+export { trailerValues };
 
 // Unit 38: the push check's secret scan for a docs branch (`mirai docs publish`): the same
 // patterns from the integration branch, your token, and the same "what the remote already has",
@@ -85,6 +78,8 @@ export function docsPushScan({ cwd, env, remote = 'origin', head, remoteSha = nu
   const where = f.file === null ? `the message of ${f.commit.slice(0, 12)}` : `${f.file} in ${f.commit.slice(0, 12)}`;
   return { outcome: 'secret', findings: scan.findings.map((x) => ({ pattern: x.pattern, file: x.file, commit: x.commit })), why: `a secret (${f.pattern}) in ${where}${scan.findings.length > 1 ? `, and ${scan.findings.length - 1} more` : ''}` };
 }
+
+export { epicParentOf };
 
 export function prePushCheck({ cwd, env, remote, updates, checkHooks = true }) {
   const store = openStore({ cwd, env });
@@ -144,21 +139,14 @@ export function prePushCheck({ cwd, env, remote, updates, checkHooks = true }) {
     // Unit 53 (53-12, found in rehearsal R2a): a ticket on an epic branch starts at its parent (an
     // epic tip, with the epic's own merges under it): its commits are the ones after that parent.
     const base = epicParentOf({ root, genv, branch, head: u.localSha, keys, repoId: store.repoId, integration: trust.baseSha, trailer }) ?? mergeBase(root, trust.baseSha, u.localSha, genv);
-    const commits = rangeCommits(root, base ? `${base}..${u.localSha}` : u.localSha, genv, { max: MAX_COMMITS + 1 });
-    if (commits === null || commits.length > MAX_COMMITS) {
+    const signs = rangeSigns({ root, env: genv, base, head: u.localSha, trailer, committerEmail });
+    if (signs.commits === null) {
       done('too-many-commits', 'the branch\'s commits can\'t all be read', 'push from a branch closer to the integration branch');
       continue;
     }
-    const hasTrailer = commits.some((c) => trailerValues(c.message, trailer).length > 0);
-    const miraiCommitter = commits.some((c) => c.committerEmail === committerEmail);
-    const touched = base ? (changedNames(root, base, u.localSha, genv) ?? []) : [];
-    const hasBranchRecord = touched.some((p) => p.startsWith('.mirai/records/'));
-    // Unit 46: the handover records of the one ticket the trailers name, checked where they sit.
-    const named = new Set(commits.flatMap((c) => trailerValues(c.message, trailer)));
-    const only = named.size === 1 ? [...named][0] : null;
-    const hand = only && TICKET_ID.test(only) ? handoverState({ root, env: genv, ticket: only, head: u.localSha, keys, repoId: store.repoId, branch }) : { handover: null, owner: null };
+    const hand = handOf({ root, env: genv, only: signs.only, head: u.localSha, keys, repoId: store.repoId, branch });
     const handedOver = hand.handover?.ok && hand.owner === null ? hand.handover.record.at_sha : null;
-    const scope = pushScope(store, { branch, hasTrailer, hasBranchRecord, miraiCommitter, handedOver, isAncestor: (sha) => isAncestor(root, sha, u.localSha, genv) });
+    const scope = pushScope(store, { branch, hasTrailer: signs.hasTrailer, hasBranchRecord: signs.hasBranchRecord, miraiCommitter: signs.miraiCommitter, handedOver, isAncestor: (sha) => isAncestor(root, sha, u.localSha, genv) });
     r.scope = scope.scope;
     if (scope.scope === 'untouched') {
       done('pass', 'a human branch: only the secret scan applies');
@@ -168,54 +156,17 @@ export function prePushCheck({ cwd, env, remote, updates, checkHooks = true }) {
       done('registry', scope.error.message, scope.error.hint);
       continue;
     }
-    const badHand = [hand.handover, hand.owner].find((x) => x && !x.ok);
-    if (badHand) {
-      done('bad-record', `${only}: a handover record that isn't valid (${badHand.reason})`, `look at .mirai/records/${only}/: only MIRAI's signed records belong there, on the commit MIRAI made them`, { ticket: only });
+    // Unit 54 (54-1): the ticket rules are CI's too (src/ci/scope.js).
+    const j = judgeMiraiRange({ root, env: genv, base, head: u.localSha, signs, scope, hand, trailer, keys, repoId: store.repoId, integration: trust.baseSha, config, rules });
+    const { outcome, why, hint, proofs: _p, mergeSha: _m, ...extra } = j;
+    // Unit 54 (54-45): diff coverage blocks only where the project sets [gate] diff_coverage_min.
+    const min = config.gate?.diff_coverage_min;
+    const pct = outcome === 'pass' && Number.isFinite(min) && Object.hasOwn(extra, 'diffCoverage') ? coveragePercent(extra.diffCoverage) : null;
+    if (pct !== null && pct < min) {
+      done('coverage', `${extra.ticket}: the gate proof's diff coverage is ${pct}%, under the project's minimum of ${min}%`, `test the changed lines, then mint the proofs again: mirai run ${extra.ticket}`, { ticket: extra.ticket });
       continue;
     }
-    if (scope.scope === 'handed-over') {
-      // MIRAI's part, up to the handover commit, is checked as any MIRAI branch's; yours after it isn't.
-      const ours = rangeCommits(root, base ? `${base}..${hand.handover.sha}` : hand.handover.sha, genv, { max: MAX_COMMITS + 1 }) ?? [];
-      const mixed = ours.find((c) => c.parents.length > 1 || trailerValues(c.message, trailer).join() !== only);
-      const record = base ? (changedNames(root, base, hand.handover.sha, genv) ?? []) : [];
-      if (mixed || !record.includes(`.mirai/records/${only}/branch.json`)) {
-        done('trailer-mix', `${only}: the commits up to the handover (${hand.handover.sha.slice(0, 12)}) aren't all MIRAI's${mixed ? ` (such as ${mixed.sha.slice(0, 12)})` : ', or its branch record is missing'}`, 'a handover covers what MIRAI committed before it; push the branch as mirai handover left it, with your commits on top');
-        continue;
-      }
-      done('pass', `${only}: handed over to you at ${hand.handover.record.at_sha.slice(0, 12)}: beyond it only the secret scan applies`, undefined, { ticket: only, handedOver: hand.handover.record.at_sha });
-      continue;
-    }
-    const why = scope.reasons.join('; ');
-    const merge = commits.find((c) => c.parents.length > 1);
-    if (merge) {
-      done('merge-commit', `a MIRAI branch (${why}) with a merge commit (${merge.sha.slice(0, 12)})`, 'MIRAI branches take no merge commits: rebase onto the integration branch instead');
-      continue;
-    }
-    // Taken back (unit 46): your signed range carries no trailer; every other commit does.
-    const yours = hand.owner?.ok ? hand.owner.commits : new Set();
-    const tickets = new Set(commits.filter((c) => !yours.has(c.sha)).flatMap((c) => trailerValues(c.message, trailer)));
-    const without = commits.filter((c) => !yours.has(c.sha) && trailerValues(c.message, trailer).length === 0);
-    if (tickets.size !== 1 || without.length) {
-      done('trailer-mix', `a MIRAI branch (${why}) where ${without.length ? `${without.length} commit(s) lack the ${trailer} trailer (such as ${without[0].sha.slice(0, 12)})` : `the commits name ${tickets.size} tickets`}`,
-        `a MIRAI branch takes MIRAI's commits only; to finish it by hand, have it handed to you first: mirai handover ${only && TICKET_ID.test(only) ? only : '<ticket>'}`);
-      continue;
-    }
-    const ticket = [...tickets][0];
-    if (!TICKET_ID.test(ticket) || !touched.includes(`.mirai/records/${ticket}/branch.json`)) {
-      done('no-branch-record', `a MIRAI branch for ${ticket.slice(0, 40)} without its branch record`, 'a MIRAI branch starts with its signed record: start it with mirai build');
-      continue;
-    }
-    const p = checkProofs({ root, env: genv, ticket, commit: u.localSha, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules, docsRoot: config.docs?.root });
-    if (p.outcome === 'pass' || p.outcome === 'nothing-to-prove') {
-      // Unit 26b: the gate proof's diff coverage, a warning only (Milestone A).
-      done('pass', p.outcome === 'pass' ? `${ticket}: the ${proofNames(p)} proofs match code ${p.hash.slice(7, 19)}` : `${ticket}: no code changed`, undefined, { ticket, ...(p.outcome === 'pass' ? { diffCoverage: p.matched.gate.diffCoverage ?? null } : {}) });
-      continue;
-    }
-    // Unit 51: one message for every caller; a missing qa proof names QA's command.
-    const m = proofsMessage(p, ticket);
-    const hint = p.outcome === 'bad-record' || p.missing?.includes('qa') ? m.hint : `mint them after the review: mirai gate record ${ticket}`;
-    const detail = p.outcome === 'no-trace' ? `no ${p.missing.join(' or ')} proof for code ${p.hash.slice(7, 19)}` : m.detail;
-    done(p.outcome, `${ticket}: ${detail}`, hint, { ticket, ...(p.missing?.includes('qa') ? { missing: p.missing } : {}) });
+    done(outcome, why, hint, extra);
   }
   return { ok: refs.every((x) => x.outcome === 'pass'), base: trust.baseSha, refs };
 }
