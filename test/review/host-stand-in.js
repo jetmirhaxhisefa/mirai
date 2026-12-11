@@ -71,8 +71,11 @@ if (a[0] === 'api') {
     const head = tip(pr.headRefName) ?? pr.headRefOid;
     out({ state: pr.state === 'OPEN' ? 'open' : 'closed', merged: pr.state === 'MERGED', head: { sha: pr.state === 'MERGED' ? pr.headRefOid : head }, mergeable: s.mergeable, mergeable_state: s.mergeable ? 'clean' : 'dirty' });
   }
+  // Unit 54: a check run's annotations (s.annotations[id]) and the repo's merge settings.
+  if ((m = /check-runs\\/(\\d+)\\/annotations/.exec(p))) out((s.annotations ?? {})[m[1]] ?? []);
   if (/check-runs/.test(p)) out({ check_runs: s.ci });
   if (/\\/status$/.test(p)) out({ statuses: [] });
+  if (/^repos\\/[^/]+\\/[^/]+$/.test(p)) out({ default_branch: 'main', allow_merge_commit: s.allowMergeCommit !== false });
 }
 save(); process.stderr.write('unknown call ' + a.join(' ') + '\\n'); process.exit(2);
 `, { mode: 0o755 });

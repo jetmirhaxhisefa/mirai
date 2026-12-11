@@ -151,3 +151,37 @@ test('51n G2: review-mr and the MR description list "Not proved by a test"; abse
   assert.match(body, /Not proved by a test \(the plan's no-test rows[^\n]*\n\n- AC-S-1\.3: diff fact; only backend\/tests\/Feature\/TaskApiTest\.php changes/);
   assert.doesNotMatch(renderMrDescription(data), /Not proved by a test/);
 });
+
+// Unit 54 (54-3, 54-27, 54-44, 54-51, 54-53, 54-57): mirai-verify, on the host and here, before the merge.
+launchTest('54-27, 54-51, 54-44, 54-53: a red host check refuses (ci_checked + ci_bypass logged); a host error with a green local result merges with the note; a check on another head refuses; squash-only refuses before the key, no merge call; the packet line', async () => {
+  const f = await shipped();
+  const run = (conclusion, status = 'completed') => ({ id: 77, name: 'mirai-verify', status, conclusion, started_at: '2026-12-11T10:00:00Z' });
+  const result = (head) => ({ title: 'mirai-verify result', message: JSON.stringify({ base: 'a'.repeat(40), head, verifier: '0.0.0 x' }) });
+  const head = f.gh.read().prs[0].headRefOid ?? f.bareGit('rev-parse', `refs/heads/${f.gh.read().prs[0].headRefName}`);
+  // Red on the host (the job's own marker).
+  f.gh.write((s) => { s.ci = [run('failure')]; s.annotations = { 77: [{ title: 'mirai-verify red', message: 'secret a token in config.js' }, result(head)] }; });
+  assert.throws(() => mergeChecks({ cwd: f.root, env: f.env, ticket: 'PMT-31', hostOf: f.hostOf }), (e) => e.code === 'mirai-verify' && /red on the host: secret/.test(e.message));
+  let events = readJournal(f.store).events;
+  assert.deepEqual(events.filter((e) => e.type === 'ci_checked').map((e) => [e.item, e.host, e.local, e.rule]), [['PMT-31', 'red', 'green', 'secret']]);
+  assert.deepEqual(events.filter((e) => e.type === 'ci_bypass').map((e) => [e.ticket, e.rule]), [['PMT-31', 'secret']]);
+  // A host error (cancelled): the local result decides, with the note.
+  f.gh.write((s) => { s.ci = [run('cancelled')]; s.annotations = {}; });
+  const c = mergeChecks({ cwd: f.root, env: f.env, ticket: 'PMT-31', hostOf: f.hostOf });
+  assert.match(c.ci.notes.join('\n'), /mirai-verify couldn't run on the host \(.+\): your local result decides/);
+  events = readJournal(f.store).events;
+  assert.equal(events.filter((e) => e.type === 'ci_checked').at(-1).host, 'host-error');
+  // Green, but on another head.
+  f.gh.write((s) => { s.ci = [run('success')]; s.annotations = { 77: [result('b'.repeat(40))] }; });
+  assert.throws(() => mergeChecks({ cwd: f.root, env: f.env, ticket: 'PMT-31', hostOf: f.hostOf }), (e) => e.code === 'mirai-verify' && /ran on bbbbbbbbbbbb, not on the head/.test(e.message));
+  // Green on the head: through; the packet line.
+  f.gh.write((s) => { s.annotations = { 77: [result(head)] }; });
+  assert.equal(mergeChecks({ cwd: f.root, env: f.env, ticket: 'PMT-31', hostOf: f.hostOf }).ci.ok, true);
+  assert.match(packetText(packetData({ cwd: f.root, env: f.env, ticket: 'PMT-31', hostOf: f.hostOf })), /^ {2}mirai-verify: green · here: green$/m);
+  // Squash-only: refused before your key, no merge call.
+  f.gh.write((s) => { s.allowMergeCommit = false; s.calls = []; });
+  const r = await term(mergeCmd, f, ['PMT-31'], ['PMT-31']);
+  assert.notEqual(r.code, EXIT.OK);
+  assert.match(r.err.message, /MIRAI merges with merge commits: Settings → General → Pull Requests/);
+  assert.ok(!f.gh.read().calls.some((x) => x.some((y) => /\/merge$/.test(y))), 'no merge call');
+  assert.ok(!/passphrase|type PMT-31/.test(r.out), 'refused before the key');
+});

@@ -14,6 +14,7 @@ import { claudeLine, claudeOf, tddEvidence } from '../proofs/record.js';
 import { notTestedOf } from '../ship/describe.js';
 import { declaredChanges } from '../agent/plan.js';
 import { checkProofs } from '../proofs/check.js';
+import { localVerify } from '../ci/gate.js';
 import { hostFor } from '../ship/host.js';
 import { hostWords, wordsFor, wordsOfHost } from '../ship/words.js';
 import { fullName } from '../agent/names.js';
@@ -140,6 +141,17 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   const head = live?.head ?? out.pushed;
   out.head = head;
   out.head_is_mirais = Boolean(head && out.pushed && head === out.pushed);
+  // Unit 54 (54-27): mirai-verify on the host and here, on the head, from the integration commit.
+  out.verify = null;
+  if (live && head && commitOf(store.checkout, head, store.gitEnv)) {
+    try {
+      const integration = config.git?.integration_branch ?? store.branch;
+      const l = localVerify({ root: store.checkout, env: store.gitEnv, repoId: store.repoId, base: trust.baseSha, target: { branch: integration, sha: trust.baseSha }, head, headBranch: branch });
+      out.verify = { host: live.verify?.state ?? 'none', host_rule: live.verify?.rule ?? null, local: l.ok ? 'green' : 'red', finding: l.findings[0] ? `${l.findings[0].rule}: ${l.findings[0].why}` : null };
+    } catch (err) {
+      out.verify = { host: live.verify?.state ?? 'none', host_rule: live.verify?.rule ?? null, local: 'error', finding: String(err.message ?? err).slice(0, 200) };
+    }
+  }
 
   // The files against the Code map, and the diff's size.
   out.files = [];
@@ -251,6 +263,10 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
   const ci = d.host ? `CI: ${d.host.ci.state === 'none' ? 'none (local-only)' : d.host.ci.state}${d.host.ci.checks?.length && d.host.ci.state !== 'passed' ? ` (${d.host.ci.checks.filter((c) => c.state !== 'passed').map((c) => plain(c.name)).join(', ')})` : ''}` : `CI: unknown${d.host_error ? ` (${plain(d.host_error)})` : ''}`;
   out.push(`${d.ticket} · ${mr} · ${proofs} · ${ci}`);
   if (d.mr?.url) out.push(`  ${plain(d.mr.url)}`);
+  if (d.verify) {
+    const h = d.verify.host === 'none' ? 'not set up (your local result decides)' : d.verify.host === 'red' ? `red: ${plain(d.verify.host_rule ?? 'a finding')}` : d.verify.host === 'host-error' ? 'couldn\'t run on the host (your local result decides)' : d.verify.host;
+    out.push(`  mirai-verify: ${h} · here: ${d.verify.local}${d.verify.finding ? `: ${plain(d.verify.finding)}` : ''}`);
+  }
   if (d.host && !d.head_is_mirais) out.push(`  the ${words.long}'s head ${d.head?.slice(0, 7)} isn't what MIRAI pushed (${d.pushed?.slice(0, 7) ?? 'nothing'}): someone pushed after MIRAI`);
   const row = (k, v) => out.push(`${k.padEnd(11)}${v}`);
   const flagged = d.files.filter((f) => f.flag);

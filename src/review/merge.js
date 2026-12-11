@@ -12,6 +12,8 @@ import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { protectionRules } from '../trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { readFileSync } from 'node:fs';
+import { ciGate } from '../ci/gate.js';
+import { mergeMethodProblem } from '../ship/verify-check.js';
 
 // `mirai merge <ticket>` (unit 29d, Jet's decisions 2 and 3; D-34: your merge is the gate). In a
 // real terminal only, with the ticket key typed (the command checks both before calling this).
@@ -26,6 +28,16 @@ import { readFileSync } from 'node:fs';
 // with a clean work tree; else said). Returns { ticket, mr, head, mergeSha, notes }.
 
 const fail = (message, code, hint, exitCode = EXIT.BLOCKED) => Object.assign(new MiraiError(message, exitCode), { code, ...(hint ? { hint } : {}) });
+
+// 54-53: null, or { why, setting }; a host that can't be read here says nothing (doctor says it).
+export function mergeSettingsProblem(host) {
+  if (typeof host.mergeSettings !== 'function') return null;
+  try {
+    return mergeMethodProblem(host);
+  } catch {
+    return null;
+  }
+}
 
 // The checks only, for the decision's prompt: { store, host, facts, live, head, branch, codeHash }.
 export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
@@ -58,17 +70,24 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
   if (proofs.outcome !== 'pass') throw fail(`${ticket}: the proofs are ${proofs.outcome} at ${head.slice(0, 7)}${proofs.missing?.includes('qa') ? `: ${proofsMessage(proofs, ticket).detail}` : ''}`, 'proofs', proofs.missing?.includes('qa') ? proofsMessage(proofs, ticket).hint : `mirai gate record ${ticket}, after the review`);
   if (live.mergeable === null) throw fail(`the host is still working out whether it can merge ${ticket}'s ${w.long}`, 'mr-checking', 'run it again in a minute');
   if (live.mergeable !== true) throw fail(`the host can't merge ${ticket}'s ${w.long}${live.why ? `: ${live.why}` : ''}`, 'mr-not-mergeable', `see the ${w.long} on the host`);
-  if (live.ci.state === 'failed') throw fail(`CI failed on ${head.slice(0, 7)} (${live.ci.checks.filter((c) => c.state === 'failed').map((c) => c.name).join(', ')})`, 'ci-failed', 'see the checks on the host');
-  if (live.ci.state === 'pending') throw fail(`CI is still running on ${head.slice(0, 7)}`, 'ci-pending', 'run it again when it\'s done');
-  const base = mergeBase(store.checkout, head, trust.baseSha, store.gitEnv);
-  const hash = base ? codeHash({ root: store.checkout, env: store.gitEnv, base, head, codePaths }).hash : null;
   let branch = null;
   try {
     branch = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8')).branch ?? null;
   } catch {
     branch = null;
   }
-  return { store, host, words: w, facts, live, head, branch, codeHash: hash, integration: config.git?.integration_branch ?? store.branch };
+  const integration = config.git?.integration_branch ?? store.branch;
+  // Unit 54 (54-53): merge commits only, read before your key is asked.
+  const mm = mergeSettingsProblem(host);
+  if (mm) throw fail(mm.why, 'merge-method', mm.setting);
+  // Unit 54 (54-3, 54-27): mirai-verify, here and on the host, before any merge.
+  const g = ciGate({ store, host, integration, live, item: ticket, mr: facts.number, head, headBranch: branch, ticket });
+  if (!g.decision.ok) throw fail(g.decision.problem.why, g.decision.problem.code, g.decision.problem.hint ?? undefined);
+  if (live.ci.state === 'failed') throw fail(`CI failed on ${head.slice(0, 7)} (${live.ci.checks.filter((c) => c.state === 'failed').map((c) => c.name).join(', ')})`, 'ci-failed', 'see the checks on the host');
+  if (live.ci.state === 'pending') throw fail(`CI is still running on ${head.slice(0, 7)}`, 'ci-pending', 'run it again when it\'s done');
+  const base = mergeBase(store.checkout, head, trust.baseSha, store.gitEnv);
+  const hash = base ? codeHash({ root: store.checkout, env: store.gitEnv, base, head, codePaths }).hash : null;
+  return { store, host, words: w, facts, live, head, branch, codeHash: hash, integration, ci: g.decision };
 }
 
 // The merge, after the checks and your typed key. `signer`: your key; `answeredAfterS`: how long
