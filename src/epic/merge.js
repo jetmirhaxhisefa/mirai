@@ -63,10 +63,23 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
     // A tip no ticket's checks ran on (a sync after the last land): CI's pass, or MIRAI's checks on
     // that tip (53-23: review-mr runs them once, src/epic/tipcheck.js).
     const lastLand = [...events].reverse().find((e) => e.type === 'mr_merged' && e.target === 'epic' && e.epic === epic);
-    if (lastLand && lastLand.merge_sha !== tip && live.ci?.state !== 'passed' && !tipChecked(events, epic, tip)) problems.push({ code: 'tip-unchecked', why: `${branch}'s tip is a sync no ticket's checks ran on: the checks run on it first (review-mr does it)` });
+    if (lastLand && lastLand.merge_sha !== tip && !testsPassedOnHost(live.ci) && !tipChecked(events, epic, tip)) problems.push({ code: 'tip-unchecked', why: `${branch}'s tip is a sync no ticket's checks ran on: the checks run on it first (review-mr does it)` });
   }
   const unreviewed = rows.filter((r) => (r.state === 'integrated' || r.state === 'done') && !r.reviewed).map((r) => r.key);
   return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events };
+}
+
+// Unit 54 (54-63): whether the host's checks on the tip count as the tip's checks. `mirai-verify`
+// runs no tests, so it never counts (once it is an epic MR's only check, a green host would
+// otherwise skip the tip's tests for good); the other checks (the test job of 54-35, the project's
+// own CI) count when every one of them passed. A host error (54-51) is not a pass.
+export const VERIFY_CHECK = 'mirai-verify';
+export function testsPassedOnHost(ci) {
+  const others = (ci?.checks ?? []).filter((c) => c.name !== VERIFY_CHECK);
+  if (others.length) return others.every((c) => c.state === 'passed');
+  // A host that gives a state without its checks (older stand-ins): only a pass with no
+  // mirai-verify named in it.
+  return ci?.state === 'passed' && !(ci?.checks ?? []).length;
 }
 
 // The packet, as text.

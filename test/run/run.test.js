@@ -636,6 +636,26 @@ test('52-6: a fault once, then the step passes: one 60 s wait, the recheck, the 
   assert.deepEqual(log.filter((l) => l.event === 'env_fault').map((l) => [l.code, l.count, l.where, l.step]), [['docker-down', 1, 'step', 'plan']]);
 });
 
+test('54-66 (F140): Ctrl-C during a step stops git\'s child: the run says you stopped it, not "git took longer than 10 s"', async () => {
+  const { StoreError } = await import('../../src/cli/errors.js');
+  const f = await approvedTicket();
+  const e = env52();
+  // The step's own git call ended by the SIGINT Ctrl-C sends to the whole group (git.js's words).
+  const interrupted = () => { throw new StoreError('git was stopped (SIGINT)', { code: 'git-interrupted', hint: 'continue: mirai resume' }); };
+  const r = await run52(f, planSeq([interrupted]), e);
+  assert.equal(r.stop.kind, 'interrupted');
+  assert.equal(r.stop.next, 'continue: mirai resume');
+  assert.doesNotMatch(r.stop.why, /longer than/);
+  const { runStateWords } = await import('../../src/run/end-report.js');
+  assert.equal(runStateWords(r, 'PMT-31').state, 'stopped: you stopped it');
+  // The timeout itself stays a refusal with its own words.
+  const g = await approvedTicket();
+  const timeout = () => { throw new StoreError('git took longer than 10 s', { code: 'git-timeout' }); };
+  const r2 = await run52(g, planSeq([timeout]), env52());
+  assert.equal(r2.stop.kind, 'refused');
+  assert.match(r2.stop.why, /longer than 10 s/);
+});
+
 test('52-5, 52-9: two faults in a row stop the run (breaker), a passing recheck between them doesn\'t reset it; the words, the fix, mirai resume', async () => {
   const f = await approvedTicket();
   const e = env52();

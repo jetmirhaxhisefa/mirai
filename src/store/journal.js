@@ -997,13 +997,13 @@ function appendRaw(p, seq, event, signer, context) {
     if (!signer) throw new TypeError(`journal event ${event.type}: a human line needs your signing key`);
     line = signObject(line, signer, { context });
     const v = verifySigned(line, signer.keys, { context, decision: true });
-    if (!v.ok) throw new StoreError(`your signature can't be verified: ${v.reason}`, { code: 'unverifiable', hint: 'commit and push your public key (.mirai/keys/<id>.pub) to the integration branch, or pull it' });
+    if (!v.ok) throw new StoreError(`your signature can't be verified: ${v.reason}`, { code: 'unverifiable', hint: 'publish your key: mirai key publish (a key MR into the integration branch), or pull it' });
   }
   if (line.by === 'machine') {
     if (!signer || signer.kind !== 'machine') throw new TypeError(`journal event ${event.type}: a machine line is signed with the machine key only`);
     line = signObject(line, signer, { context });
     const v = verifyMachine(line, signer.keys, context);
-    if (!v.ok) throw new StoreError(`the machine key's signature can't be verified: ${v.reason}`, { code: 'unverifiable', hint: 'commit and push the machine key\'s .machine.pub to the integration branch' });
+    if (!v.ok) throw new StoreError(`the machine key's signature can't be verified: ${v.reason}`, { code: 'unverifiable', hint: 'publish the machine key: mirai key publish (a key MR into the integration branch)' });
   }
   const problems = eventProblems(line);
   if (problems.length > 0) throw new TypeError(`journal event ${event.type}: ${problems.join('; ')}`);
