@@ -119,3 +119,43 @@ export function epicFetch({ store, cwd, env, ticket }) {
     return [];
   }
 }
+
+// 53-16: an epic-flow ticket needs the machine key before anything starts (MIRAI's land is signed
+// with it, never with yours). Returns the refusal's words, or null.
+export function machineKeyMissing({ store, cwd, env, ticket, ready }) {
+  try {
+    const trust = snapshot({ cwd, env });
+    const f = ticketFlow({ store, trust, config: trustedConfig(trust), ticket });
+    if (f.flow !== 'epic' || ready(env, store)) return null;
+    return { why: `landing into ${f.branch} needs the machine key: mirai key new --machine, then commit its .machine.pub on ${trust.branch} and push it`, branch: f.branch };
+  } catch {
+    return null;
+  }
+}
+
+// 53-10: the flow of each epic, for the pick (`runPick`'s flowOf): the registered record's, else
+// the epic file's `branches` at the trust root (epic by default). Null when there's no trust root.
+export function epicFlowFn({ store, cwd, env }) {
+  let trust;
+  let config;
+  try {
+    trust = snapshot({ cwd, env });
+    config = trustedConfig(trust);
+  } catch {
+    return null;
+  }
+  const fixed = registeredEpics(store);
+  let docs = [];
+  try {
+    docs = documentsAt(store.checkout, trust.baseSha, config.docs?.root ?? 'docs/mirai', store.gitEnv);
+  } catch {
+    docs = [];
+  }
+  const files = new Map(docs.filter((d) => d.fm?.type === 'epic' && typeof d.fm.id === 'string').map((d) => [d.fm.id.toLowerCase(), d.fm]));
+  return (epic) => {
+    const f = fixed.get(epic);
+    if (f) return f.flow;
+    const fm = files.get(String(epic).toLowerCase());
+    return FLOWS.includes(fm?.branches) ? fm.branches : 'epic';
+  };
+}

@@ -1,3 +1,4 @@
+import { epicFlowFn } from '../../epic/flow.js';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXIT } from '../exit-codes.js';
@@ -159,7 +160,7 @@ function overviewOf({ store, io, rows }) {
     const states = new Map(rows.filter((r) => r.state).map((r) => [r.ticket, r.state]));
     const groups = groupTickets(rows.map((r) => r.ticket), files, states);
     const stopped = stoppedRunView(store, { cwd: io.cwd, env: io.env });
-    const next = nextTicket({ files, states, stopped, nextFor: (k) => ticketNext({ cwd: io.cwd, env: io.env, ticket: k })?.command ?? null });
+    const next = nextTicket({ files, states, stopped, nextFor: (k) => ticketNext({ cwd: io.cwd, env: io.env, ticket: k })?.command ?? null, flowOf: epicFlowFn({ store, cwd: io.cwd, env: io.env }) });
     return { groups, next, stoppedNote: stopped?.view === 'gives-up' ? `a stopped run of ${stopped.ticket} (no such ticket): the next mirai run gives it up` : null };
   } catch {
     return null;

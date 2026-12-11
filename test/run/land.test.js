@@ -224,3 +224,17 @@ test('53-40: no time-of-day rule: the land at 14:00 and at 03:00 gives the same 
     assert.doesNotMatch(text, /getHours|getUTCHours|stop_by|night_window|isNight|\bnight\b\s*[=:(]/, `${file} reads no hour or night window`);
   }
 });
+
+test('53-16: an epic-flow ticket without the machine key is refused before the run lock, with the way out; never your key instead', async () => {
+  const { epicDocs } = await import('../helpers/epic.js');
+  const { driveTicket } = await import('../../src/run/drive.js');
+  const { runLockHolder } = await import('../../src/store/global.js');
+  const f = epicRepo({ machine: false, docs: epicDocs() });
+  writeTicketStatus(f.store, { ticket: 'BKT-51', state: 'in-progress' });
+  await assert.rejects(() => driveTicket({ cwd: f.root, env: f.env, ticket: 'BKT-51', preflight: null }), (err) => err.code === 'needs-machine-key' && err.message === 'landing into epic/BKT-50 needs the machine key: mirai key new --machine, then commit its .machine.pub on main and push it');
+  assert.equal(runLockHolder(f.env), null, 'no run lock taken');
+  // A direct epic needs no machine key.
+  const g = epicRepo({ machine: false, docs: epicDocs({ branches: 'direct' }) });
+  const { machineKeyMissing } = await import('../../src/epic/flow.js');
+  assert.equal(machineKeyMissing({ store: g.store, cwd: g.root, env: g.env, ticket: 'BKT-51', ready: () => false }), null);
+});

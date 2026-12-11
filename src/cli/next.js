@@ -1,3 +1,4 @@
+import { epicFlowFn } from '../epic/flow.js';
 import { readFileSync } from 'node:fs';
 
 import { buildRecordPath } from '../agent/build.js';
@@ -146,7 +147,7 @@ export function projectNext({ store, cwd, env, skip = null }) {
   try {
     const states = ticketStates(store);
     if (skip) states.set(skip, 'done');
-    return nextTicket({ files: ticketFiles(store.checkout, docsRootOf(store.checkout)), states, stopped: stoppedRunView(store, { cwd, env }), nextFor: (k) => (k === skip ? null : ticketNext({ cwd, env, ticket: k })?.command ?? null) });
+    return nextTicket({ files: ticketFiles(store.checkout, docsRootOf(store.checkout)), states, stopped: stoppedRunView(store, { cwd, env }), nextFor: (k) => (k === skip ? null : ticketNext({ cwd, env, ticket: k })?.command ?? null), flowOf: epicFlowFn({ store, cwd, env }) });
   } catch {
     return null;
   }

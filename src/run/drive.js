@@ -45,7 +45,7 @@ import { defaultSleep, nextClock, waitForReset } from './pause.js';
 import { fullName } from '../agent/names.js';
 import { preflight as doctorPreflight } from '../doctor/preflight.js';
 import { prepareCheckout } from './checkout.js';
-import { epicFetch, ticketFlow } from '../epic/flow.js';
+import { epicFetch, machineKeyMissing, ticketFlow } from '../epic/flow.js';
 import { ticketStart } from '../store/branch-record.js';
 import { landTicket } from './land.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
@@ -355,6 +355,9 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   // Unit 52 (F131): a key MIRAI has no status for is refused first, before any lock or run state,
   // so a mistyped key leaves nothing behind.
   if (!knownTicket(store, ticket)) throw unknownTicketError(store, ticket);
+  // Unit 53 (53-16): no machine key, no land: said before anything starts; never your key instead.
+  const noMachine = machineKeyMissing({ store, cwd, env, ticket, ready: machineReady });
+  if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine; then commit the .machine.pub file by itself and push it');
   // Another ticket's stopped run is resumed or given up first.
   const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env, notes });
   if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);

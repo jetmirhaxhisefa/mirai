@@ -12,8 +12,14 @@ import { installed, tempDir } from '../tests/run-fixture.js';
 
 // Unit 53: a repo with MIRAI installed, the machine key committed on main, your identity, and a
 // bare repo as the host (its path is the push URL, as HOST_URL allows in tests).
-export function epicRepo({ machine = true } = {}) {
-  const f = installed();
+// `docs`: the epic BKT-50 (`branches` as given) and its tickets BKT-51..53 on main (BKT-52 after
+// BKT-51), as ticketFlow and the pick read them.
+export const epicDocs = ({ branches = 'epic', after = { 'BKT-52': ['BKT-51'] } } = {}) => ({
+  'docs/mirai/holidays/epic-holidays.md': `---\nid: BKT-50\ntype: epic\nbranches: ${branches}\nrelease: per-ticket\n---\n# German public holidays\n`,
+  ...Object.fromEntries(['BKT-51', 'BKT-52', 'BKT-53'].map((k, i) => [`docs/mirai/holidays/tickets/${k}.md`, `---\nid: ${k}\ntype: story\nepic: BKT-50\n${after[k] ? `after: [${after[k].join(', ')}]\n` : ''}---\n# Holiday ticket ${i + 1}\n`])),
+});
+export function epicRepo({ machine = true, docs = null } = {}) {
+  const f = installed(docs ? { files: docs } : {});
   mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true, mode: 0o700 });
   chmodSync(join(f.home, '.config', 'mirai'), 0o700);
   chmodSync(join(f.home, '.config'), 0o700);

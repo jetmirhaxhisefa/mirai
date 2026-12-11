@@ -72,9 +72,9 @@ export function groupTickets(keys, files, states) {
 // Unit 53 (F133): `stopped` may be `stoppedRunView`'s ({ ticket, view: 'blocks' | 'gives-up' |
 // 'gate', gate }), the run's own rule: a run of a ticket with no status is given up by the next run
 // (said in `note`, and the pick goes on); a run waiting at a gate blocks nothing.
-export function nextTicket({ files, states, stopped = null, nextFor = () => null }) {
+export function nextTicket({ files, states, stopped = null, nextFor = () => null, flowOf = null }) {
   if (stopped?.ticket && stopped.view === 'gives-up') {
-    const rest = nextTicket({ files, states, nextFor });
+    const rest = nextTicket({ files, states, nextFor, flowOf });
     const note = `a stopped run of ${stopped.ticket} (no such ticket): the next mirai run gives it up`;
     return rest ? { ...rest, note } : null;
   }
@@ -86,7 +86,7 @@ export function nextTicket({ files, states, stopped = null, nextFor = () => null
   const tickets = [...files.entries()].map(([key, f]) => ({ value: f.value, state: states.get(key) ?? 'draft' }));
   // A ready ticket MIRAI knows whose file isn't in this checkout's docs root still counts.
   for (const [key, state] of states) if (!files.has(key) && state === 'ready-for-dev') tickets.push({ value: { id: key }, state });
-  const picked = runPick(tickets);
+  const picked = runPick(tickets, { flowOf });
   if (picked.length) {
     const t = picked[0];
     // Unit 51j (F98, F113): a lone ticket not on the integration branch yet goes through its docs
