@@ -1,4 +1,4 @@
-// standin.mjs <work> <ticket> <file> <line text> [--home b] [--no-land] [--start-only] [--land-only] [--commit]
+// standin.mjs <work> <ticket> <file> <line text> [--home b] [--no-land] [--start-only] [--land-only] [--commit] [--replace 'old=>new']
 // (--commit: a stand-in fix round on the branch MIRAI already made, e.g. after a send-back)
 // A stand-in ticket of the epic, with MIRAI's real start (epicFor: the epic branch, the other-machine
 // check, the sync, the early push), its real branch and record (prepareBranch), a scripted change
@@ -71,7 +71,13 @@ if (!flag('--land-only') || last.outcome === 'started' || flag('--commit')) {
   const { symbolicBranch, switchBranch } = await import(`${WT}/src/store/git.js`);
   if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== branch) switchBranch(store.checkout, branch, null, store.gitEnv);
   const path = join(cwd, file);
-  if (existsSync(path)) {
+  // --replace 'old=>new' (R8): an edit in place instead of the appended line (a TOML file).
+  const rep = rest.includes('--replace') ? rest[rest.indexOf('--replace') + 1].split('=>') : null;
+  if (rep) {
+    const before = readFileSync(path, 'utf8');
+    if (!before.includes(rep[0])) throw new Error(`${file} has no ${rep[0]}`);
+    writeFileSync(path, before.replace(rep[0], rep[1]));
+  } else if (existsSync(path)) {
     const before = readFileSync(path, 'utf8');
     writeFileSync(path, before.includes('// rehearsal 53:') ? before.replace(/\/\/ rehearsal 53:.*\n/, `// rehearsal 53: ${text}\n`) : `${before}// rehearsal 53: ${text}\n`);
   } else {

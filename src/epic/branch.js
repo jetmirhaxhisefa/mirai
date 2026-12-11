@@ -107,7 +107,7 @@ export function epicFor({ store, env, trust, config, keys, signer, ticket, unatt
   let tip = e.tip;
   // 53-23: a ticket starts from an epic branch that holds the integration branch's latest commits.
   if (host && !ticketBranches(store, ticket).length) {
-    const sync = syncEpic({ store, env, trust, config, epic: f.epic, branch: f.branch, host });
+    const sync = syncEpic({ store, env, trust, config, epic: f.epic, branch: f.branch, host, proven });
     if (sync.outcome === 'foreign') throw refuse(`${f.branch} has a commit MIRAI can't account for (${sync.foreign[0].sha.slice(0, 12)}: ${sync.foreign[0].why})`, 'epic-branch-not-mirai', `look at it on the host; take it out (revert it) on ${f.branch}`);
     if (sync.outcome === 'blocked') throw refuse(`${f.epic} is blocked: ${trust.branch}'s new commits don't merge cleanly into ${f.branch}${sync.files?.length ? ` (${sync.files.slice(0, 5).join(', ')})` : ''}: ${ticket} waits`, 'epic-blocked', `merge ${trust.branch} into ${f.branch} yourself, resolve, push, then: mirai epic sync ${f.epic} --accept`);
     if (sync.outcome === 'synced') {

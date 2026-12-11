@@ -46,7 +46,7 @@ export function followIntegration(root, integration, genv) {
 }
 
 // Returns { outcome: 'current' | 'synced' | 'blocked' | 'foreign', mergeSha?, files?, foreign? }.
-export function syncEpic({ store, env, trust, config, epic, branch, host }) {
+export function syncEpic({ store, env, trust, config, epic, branch, host, proven = null }) {
   const root = store.checkout;
   const genv = store.gitEnv;
   const integration = trust.branch;
@@ -60,7 +60,7 @@ export function syncEpic({ store, env, trust, config, epic, branch, host }) {
   // Never a merge on top of a commit MIRAI can't account for (the chain's refusal stands first).
   const keys = branchKeys(root, store.branch, genv);
   fetchHostIntegration(root, host, integration, genv);
-  const chain = epicChain({ store, epic, branch, keys, ref: tip, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
+  const chain = epicChain({ store, epic, branch, keys, ref: tip, integration: trust.baseSha, proven: proven ?? provenWith({ store, trust, config, keys }) });
   if (!chain.ok) return { outcome: 'foreign', foreign: chain.foreign };
   const merged = mergeTreeOf(root, tip, intTip, genv);
   if (!merged) throw refuse(`git can't merge ${integration} into ${branch} here (git 2.38 or later is needed)`, 'git-old', 'mirai doctor');
