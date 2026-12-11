@@ -42,6 +42,7 @@ export function setGitBinaryForTests(path) {
 const checked = new Map();
 
 function exec(cwd, args, env, { timeout = TIMEOUT_MS, raw = false, input, maxBuffer = MAX_OUTPUT } = {}) {
+  const started = Date.now();
   try {
     const out = execFileSync(gitBinary, args, {
       cwd,
@@ -59,7 +60,13 @@ function exec(cwd, args, env, { timeout = TIMEOUT_MS, raw = false, input, maxBuf
       throw new StoreError(`${cwd} doesn't exist`, { path: cwd, code: 'no-folder' });
     }
     if (err.code === 'ENOBUFS') throw new StoreError(`git ${args.find((a) => !a.startsWith('-') && !a.includes('=')) ?? ''} wrote more than MIRAI reads at once`, { code: 'git-output-too-large' });
-    if (err.signal) throw new StoreError(`git took longer than ${timeout / 1000} s`, { code: 'git-timeout' });
+    // Unit 54 (54-66, F140): a child ended by a signal is a timeout only when the limit ran out (the
+    // timeout's own SIGTERM). Ctrl-C (SIGINT reaches git too) or a SIGTERM before the limit is you
+    // stopping it: `git-interrupted`, which the run treats as the interrupt it is.
+    if (err.signal) {
+      if (err.signal !== 'SIGINT' && Date.now() - started >= timeout) throw new StoreError(`git took longer than ${timeout / 1000} s`, { code: 'git-timeout' });
+      throw new StoreError(`git was stopped (${err.signal})`, { code: 'git-interrupted', hint: 'continue: mirai resume' });
+    }
     return { ok: false, status: err.status, out: String(err.stdout ?? '').trim() };
   }
 }

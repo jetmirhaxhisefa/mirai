@@ -697,7 +697,12 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       // Unit 52: a store write that hit a full disk is an environment fault, not a refusal.
       const full = envFault(err);
       if (full) r = { outcome: 'env-fault', why: err.message, fault: full };
-      else {
+      // Unit 54 (54-66, F140): Ctrl-C during a step stops git's child too; that is your stop, not a
+      // fault or a refusal (the words of 'killed' in afterStep).
+      else if (err?.code === 'git-interrupted' || launchOptions.signal?.aborted) {
+        stopped = { kind: 'interrupted', why: `${n.step} of ${ticket}: stopped by you`, next: 'continue: mirai resume' };
+        break;
+      } else {
         stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}) };
         break;
       }
