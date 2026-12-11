@@ -157,11 +157,11 @@ push check's scope rules (fail closed, D-15), then applies that kind's rules. Th
 
 | # | Requirement | Done when |
 |---|---|---|
-| 54-29 | **A key MR** (Jet): a colleague runs `mirai key new` on their laptop, then `mirai key publish`, which makes a branch from the integration branch with **one commit by them** adding `.mirai/keys/<id>.pub` and a self-signed `.mirai/keys/<id>.claim.json` (`key_id`, `label`, `repo_id`, `created_at`, signed by the new key itself: they hold it), pushes it and opens the MR. `verifyMr` on a key MR: `checkKeyChange` passes for every commit (finally called, `key-rule.js`); the claim verifies with the key it names; nothing outside `.mirai/keys/`; plus Q-1's co-sign rule. A revocation MR (`mirai key revoke`) is the same with a `.revoked` file | `test/ci/verify.test.js`: a key MR → green `key`; a key MR that also changes `app.js` → red; a `.pub` edited → red; a revocation deleted → red; a key added in a ticket MR → red (the trailer rule) |
-| 54-30 | **Any listed, non-revoked key counts** (Jet), locally and in CI: every human-signed record and journal line verifies against all human keys on the integration branch, never "the key of this Mac". A test proves it for each human decision MIRAI verifies (plan approval, approvals, unpark, grants, handover, owner-commits, accept, update, co-sign) | `test/sign/team.test.js`: two human keys A and B listed: a decision signed by A passes, by B passes; by C (unlisted) → "not on the integration branch"; by B after B's revocation → refused; the same five cases through `verifyMr` on committed records |
+| 54-29 | **A key MR** (Jet): a colleague runs `mirai key new` on their laptop, then `mirai key publish`, which makes a branch from the integration branch with **one commit by them** adding `.mirai/keys/<id>.pub` and a self-signed `.mirai/keys/<id>.claim.json` (`key_id`, `label`, `repo_id`, `created_at`, signed by the new key itself: they hold it), pushes it and opens the MR. `verifyMr` on a key MR: `checkKeyChange` passes for every commit (finally called, `key-rule.js`); the claim verifies with the key it names; nothing outside `.mirai/keys/`; no co-sign (Q-1 B). Every `verifyMr` result names each key added or revoked ("adds key anna"). A revocation MR (`mirai key revoke`) is the same with a `.revoked` file | `test/ci/verify.test.js`: a key MR → green `key`; a key MR that also changes `app.js` → red; a `.pub` edited → red; a revocation deleted → red; a key added in a ticket MR → red (the trailer rule) |
+| 54-30 | **Any listed, non-revoked key counts** (Jet), locally and in CI: every human-signed record and journal line verifies against all human keys on the integration branch, never "the key of this Mac". A test proves it for each human decision MIRAI verifies (plan approval, approvals, unpark, grants, handover, owner-commits, accept, update) | `test/sign/team.test.js`: two human keys A and B listed: a decision signed by A passes, by B passes; by C (unlisted) → "not on the integration branch"; by B after B's revocation → refused; the same five cases through `verifyMr` on committed records |
 | 54-31 | **Revoked keys in an MR** — Q-4. Today: a signature counts when its `ts` is before the revocation date (`sign.js:67`) | per Q-4 |
-| 54-32 | **Machine keys per laptop** (53-41): each laptop's `.machine.pub` arrives by the same key MR (its owner's commit, `--machine`), and its co-sign is its owner's human key | Same files: a machine key MR co-signed by its owner → green; a machine key co-signing another key → refused (a decision) |
-| 54-33 | **`doctor` lists keys** by owner label: human and machine, active and revoked, with fingerprints, and flags a listed key with no claim or co-sign (from before 54) as "listed before 54: run mirai key confirm <id>" (Q-1) | `test/doctor/checks.test.js` |
+| 54-32 | **Machine keys per laptop** (53-41): each laptop's `.machine.pub` arrives by the same key MR (its owner's commit, `--machine`); a machine key never signs a decision | Same files: a machine key MR → green; a decision signed by a machine key → refused |
+| 54-33 | **`doctor` lists keys** by owner label: human and machine, active and revoked, with fingerprints, and names the commit and author that added each key (Q-1 B: no co-sign) | `test/doctor/checks.test.js` |
 | 54-34 | **Roles are not in 54** (Jet): any listed key may approve anything; who may approve whose plan is checked in 56–58's "Two developers" sections, then P09 | — |
 
 ### 7. The test job: optional, off by default (Jet)
@@ -203,7 +203,7 @@ What a second developer on one project gets from 54, and what still waits:
 
 | | In 54 | Later |
 |---|---|---|
-| Adding a colleague | `mirai key new` + `mirai key publish` on their laptop: a key MR checked by CI; co-signed per Q-1 | — |
+| Adding a colleague | `mirai key new` + `mirai key publish` on their laptop: a key MR checked by CI; merged by Jet (Q-1 B) | — |
 | Their approvals | Count wherever a person's signature counts, locally and in CI (54-30) | Roles: 56–58, P09 |
 | Their plain PRs | Green when only app code changes and no secret is found (54-7) | — |
 | Their machine key | Its own key MR; their lands verify on every laptop and in CI (54-32, 53-41) | — |
@@ -223,9 +223,8 @@ removed. Row 10 (team keys) is 54's and adds no logging field.
   - `ci_checked` (script): `item` (ticket or epic), `mr`, `head`, `host` (`green`, `red`,
     `pending`, `none`), `local` (`green` or `red`), `rule` (the first red rule).
   - `ci_bypass` (script): `ticket`, `head`, `rule` (54-44; M9 for 56).
-  - `key_published` (script): `key_id`, `kind`, `mr`; `key_cosigned` (human, signed): `key_id`,
-    `by` (Q-1).
-- **Records committed:** `.mirai/keys/<id>.claim.json`, the co-sign (Q-1),
+  - `key_published` (script): `key_id`, `kind`, `mr`.
+- **Records committed:** `.mirai/keys/<id>.claim.json`,
   `.mirai/records/_mirai/update-<version>.json` (54-13), `.mirai/records/<EPIC>/accept-<n>.json`
   (C4, 54-11).
 - **Run log:** `verify` lines from `review-mr`, `merge` and the land (`item`, `kind`, `outcome`,
@@ -276,7 +275,7 @@ Node, so all of `test/ci/` does.
    - **R2, `review-mr` refuses red.** On R1's (b) PR: `mirai review-mr` in the pty shows
      "mirai-verify: red" and offers no merge; `mirai merge` refused. On (a): merged as today.
    - **R3, two developers.** Probe home B holds key B. B runs `mirai key new`, `mirai key
-     publish` → key MR green; co-signed per Q-1; merged by Jet's probe key. Then: a handover
+     publish` → key MR green, naming "adds key B"; merged by Jet's probe key. Then: a handover
      record signed by B → passes locally and in CI; one by an unlisted key C → red; B revoked
      (a key MR) → a handover B signs afterwards → red. Two machine keys (A's and B's laptops) land
      one ticket each in one epic → the epic PR green.
@@ -316,8 +315,7 @@ has no `.github/` folder.
   `main` until `mirai/pilot` merges into it at the end of the MVP (Jet, 2026-12-07); then `mirai
   ci setup` adds the launcher, which runs `mirai/pilot`'s (by then `main`'s) framework. With (A),
   Jet merges one launcher-only PR into `main` at 55.
-- **Keys:** Jet's existing keys are listed before 54. Per Q-1 (A), the 55 update steps include
-  `mirai key confirm` for each (one typed key, once); nothing else.
+- **Keys:** Jet's existing keys are listed before 54. Per Q-1 (B), nothing to do for them.
 - **GitHub Actions minutes:** the org's Free minutes for private repos are shared; `mirai-verify`
   costs about 1 minute per push to an MR. The test job stays off.
 
@@ -341,18 +339,12 @@ file copy.
 Every mechanical choice above is made and marked "mine". Four product questions:
 
 **Q-1 (54, team keys) — does a new key need a co-sign by a key already listed?**
-Interview: ~90%. Pick: ~70 (design).
-- (A) Yes. A key counts only once a listed, non-revoked **human** key signed its addition
-  (`mirai key cosign <id>`, committed as `.mirai/keys/<id>.cosign.json` in the key MR). Keys
-  read from the integration branch are counted along that chain from the project's first key
-  (the one in `mirai init`'s commit). Keys listed before 54 are confirmed once by their owner
-  (`mirai key confirm`). Holds on a free plan too: a key pushed straight to the integration
-  branch, past every check, still doesn't count.
-- (B) No. Any `.pub` on the integration branch counts (today's rule); the person merging the key
-  MR is the gate.
-**Recommended: A.** On a free plan anyone with write access can push to the integration branch,
-so under (B) a pushed key file is enough to sign approvals that count. (A) makes "listed" mean
-"vouched for by someone already trusted", locally and in CI, for one extra command per colleague.
+**Answered by Jet 2026-12-11: B.** Any `.pub` on the integration branch counts (today's rule).
+Write access is the trust: whoever Jet gives write access is trusted to add keys; the person
+merging a key MR is the gate. No co-sign, no root chain, no `mirai key reroot`; a lost key is
+replaced by adding a new one and revoking the old. Consequence, stated in `docs/`: on a free plan
+a key pushed straight to the integration branch counts. `mirai-verify` and `review-mr` still name
+every key added or revoked in an MR ("adds key anna"), so a key in a big MR is never silent.
 
 **Q-2 (54, GitLab) — where does the GitLab pipeline definition live?**
 Interview: ~85%. Pick: ~65 (product).
