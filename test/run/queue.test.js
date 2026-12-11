@@ -110,3 +110,11 @@ test('52-10: an unknown key in the list refuses the whole run before anything st
   await assert.rejects(driveQueue({ cwd: f.root, env: f.env, tickets: ['PMT-31', 'PMT-99'], steps, preflight: null, ...MACHINE }), (e) => e.code === 'unknown-ticket');
   assert.equal(readRunState(openStore(f.io)), null);
 });
+
+test('52-17 (found in R2): with Docker down, a red team stale only on docker and host_controls is the same fault', () => {
+  const docker = { id: 'docker-running', state: 'red', detail: 'Docker doesn\'t answer' };
+  const rt = (changed) => ({ id: 'redteam', state: 'red', detail: `the red team is stale (… changed: ${changed}))` });
+  assert.equal(preflightFault({ items: [rt('docker, host_controls'), docker] })?.code, 'docker-down');
+  assert.equal(preflightFault({ items: [rt('docker, framework'), docker] }), null, 'another part changed: a refusal');
+  assert.equal(preflightFault({ items: [rt('docker')] }), null, 'Docker answering: a refusal');
+});

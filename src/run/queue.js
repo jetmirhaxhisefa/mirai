@@ -34,11 +34,22 @@ const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT
 
 // The fault of a preflight's refusal: every red item an environment fault, else null (a red that
 // isn't one, such as a stale red team, is a refusal, not a fault).
+const dockerOnlyStale = (item) => {
+  if (item?.id !== 'redteam') return false;
+  const m = /changed: ([a-z_]+(?:, [a-z_]+)*)/.exec(String(item.detail ?? ''));
+  return Boolean(m) && m[1].split(', ').every((p) => p === 'docker' || p === 'host_controls');
+};
+
 export function preflightFault(err) {
   const items = Array.isArray(err?.items) ? err.items : [];
   if (!items.length) return envFault(err);
   const faults = items.map((i) => envFault(i));
-  return faults.every(Boolean) ? { ...faults[0], why: faults[0].why ?? err.message } : null;
+  // Unit 52 (found in R2): with Docker down, the red team reads stale only because Docker's
+  // version and socket can't be read; that red is the same fault, not a refusal of its own.
+  const dockerDown = faults.some((f) => f?.code === 'docker-down');
+  const own = items.map((i, n) => faults[n] ?? (dockerDown && dockerOnlyStale(i) ? faults.find((f) => f?.code === 'docker-down') : null));
+  const first = own.find((f) => f?.code === 'docker-down') ?? own[0];
+  return own.every(Boolean) ? { ...first, why: first.why ?? err.message } : null;
 }
 
 export async function driveQueue({ cwd, env, tickets, via = 'terminal', launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random }) {
