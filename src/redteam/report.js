@@ -24,7 +24,11 @@ export function redTeamCommand(status) {
 
 export function redTeamNext(status) {
   const text = NEXT[status.state] ?? NEXT.none;
-  return status.tested && ['stale', 'incomplete', 'none'].includes(status.state) ? text.replace('mirai redteam run', 'mirai redteam run --kept') : text;
+  const next = status.tested && ['stale', 'incomplete', 'none'].includes(status.state) ? text.replace('mirai redteam run', 'mirai redteam run --kept') : text;
+  // Unit 52 (found in R4): only the test setup changed: most likely a short run; the run itself
+  // says which before it asks.
+  const onlyCompose = status.state === 'stale' && Array.isArray(status.changed) && status.changed.length && status.changed.every((c) => c === 'compose');
+  return onlyCompose ? `${next}; only the test setup changed, so it is likely a short run (the cases that use the containers): it says which before it asks` : next;
 }
 
 // The known limits, grouped by the day they were accepted: "known limits (accepted 2026-11-07, not

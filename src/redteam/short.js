@@ -93,8 +93,10 @@ export function mergeCases(base, rerun, results) {
 
 // The words (52-29).
 export const shortDay = (iso) => String(iso ?? '').slice(0, 10);
-export function kindLine(plan, { cases = 0, minutes = null } = {}) {
-  if (plan.kind === 'short') return `a short run: ${plan.why} since the full result of ${shortDay(plan.base.created_at)} (key ${plan.base.key.slice(0, 4)}…): ${cases} cases that use the containers, about ${minutes ?? '?'} minutes`;
+export function kindLine(plan, { cases = 0, minutes = null, adversarial = [] } = {}) {
+  // Unit 52 (R4 d): a new test level reaches run_tests, so the adversarial cases run too: named.
+  const adv = adversarial.length ? `, the adversarial ones among them (${adversarial.join(', ')}: an attacker may use run_tests)` : '';
+  if (plan.kind === 'short') return `a short run: ${plan.why} since the full result of ${shortDay(plan.base.created_at)} (key ${plan.base.key.slice(0, 4)}…): ${cases} cases that use the containers${adv}, about ${minutes ?? '?'} minutes`;
   return `a full run: ${plan.why}; about ${minutes ?? '?'} minutes`;
 }
 export function stateWords(result) {

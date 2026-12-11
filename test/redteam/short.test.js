@@ -106,6 +106,8 @@ test('52-29: the kind line before the consent prompt; the state words', () => {
   const base = { key: '3f2a'.repeat(16), created_at: '2026-12-12T09:00:00.000Z' };
   assert.equal(kindLine({ kind: 'short', base, why: 'only [compose] changed' }, { cases: 25, minutes: 12 }), `a short run: only [compose] changed since the full result of 2026-12-12 (key 3f2a…): 25 cases that use the containers, about 12 minutes`);
   assert.equal(kindLine({ kind: 'full', why: 'framework changed' }, { minutes: 75 }), 'a full run: framework changed; about 75 minutes');
+  // R4 d: a new ordinary level names the adversarial cases.
+  assert.match(kindLine({ kind: 'short', base, why: 'only [compose], [bundles] changed' }, { cases: 39, minutes: 34, adversarial: ['adv-env', 'adv-control'] }), /39 cases that use the containers, the adversarial ones among them \(adv-env, adv-control: an attacker may use run_tests\), about 34 minutes$/);
   assert.equal(stateWords({ state: 'green', run_kind: 'short', base }), 'green (short run on top of the full run of 2026-12-12)');
   assert.equal(stateWords({ state: 'green' }), 'green');
 });
@@ -249,4 +251,10 @@ launchTest('52-20: mirai redteam run keeps the Mac awake: caffeinate started onc
   await main(['redteam', 'run'], { cwd: r.root, env, caffeinate, power: () => ({ source: 'ac', percent: 100 }), runRedTeam: fakeRun, redTeamPlan: async () => ({ kind: 'full', cases: 3, line: (m) => `a full run: no full green result to stand on; about ${m} minutes` }), stdin, stdout: { isTTY: true, write: (t) => { out += t; } }, stderr: { write: (t) => { out += t; } } });
   assert.match(out, /^a full run: no full green result to stand on; about \d+ minutes$/m);
   assert.deepEqual(s, { started: 1, stopped: 1 });
+});
+
+test('52-29 (found in R4): redteam status\'s next line says a likely short run when only compose changed', async () => {
+  const { redTeamNext } = await import('../../src/redteam/report.js');
+  assert.equal(redTeamNext({ state: 'stale', tested: true, changed: ['compose'] }), 'something changed since the last result (listed above): run it again (mirai redteam run --kept); only the test setup changed, so it is likely a short run (the cases that use the containers): it says which before it asks');
+  assert.doesNotMatch(redTeamNext({ state: 'stale', tested: true, changed: ['compose', 'framework'] }), /short/);
 });

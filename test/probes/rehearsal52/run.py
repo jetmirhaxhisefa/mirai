@@ -14,7 +14,10 @@ start = time.time()
 pid, fd = pty.fork()
 if pid == 0:
     os.chdir(os.path.join(work, 'repo'))
-    os.execve(os.path.join(work, 'bin', 'node'), ['node', os.path.join(S, 'mi.mjs')] + args, env)
+    # LAUNCHER=1: through bin/launch.js, so the project's sealed copy runs (the red team's command
+    # refuses a copy that isn't the trust root's).
+    entry = os.path.join(S, '..', '..', '..', 'bin', 'launch.js') if os.environ.get('LAUNCHER') == '1' else os.path.join(S, 'mi.mjs')
+    os.execve(os.path.join(work, 'bin', 'node'), ['node', entry] + args, env)
 out = b''; pos = 0; used = 0; last = time.time()
 while True:
     r, _, _ = select.select([fd], [], [], 1)
