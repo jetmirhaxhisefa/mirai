@@ -110,3 +110,11 @@ export function ensureEpicMr({ store, trust, config, keys, epic, branch, host, e
   if (edited || mr.head !== tip) appendEvent(store, { type: 'mr_opened', by: 'script', item: epic, head: tip, target: trust.branch, number: mr.number, url: mr.url, draft: text.draft });
   return { outcome: edited ? 'updated' : 'unchanged', number: mr.number, url: mr.url, draft: text.draft };
 }
+
+// 53-26: the ticket's latest land, as review-mr shows it: { epic, branch, head, keyId, ts, mergeSha }.
+export function landedInfo(events, ticket) {
+  const l = [...events].reverse().find((e) => e.type === 'landed' && e.ticket === ticket);
+  if (!l) return null;
+  const m = [...events].reverse().find((e) => e.type === 'mr_merged' && e.ticket === ticket && e.target === 'epic' && e.head === l.head);
+  return { epic: l.epic, head: l.head, keyId: l.signature?.key_id ?? null, ts: l.ts, mergeSha: m?.merge_sha ?? null, mr: l.mr };
+}

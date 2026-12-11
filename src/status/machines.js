@@ -75,6 +75,8 @@ export const TICKET = machine('ticket', {
     { from: 'in-progress', to: 'in-review', by: script, why: 'handover, checks green' },
     { from: 'in-review', to: 'in-progress', by: script, why: 'blocking finding or QA fail (uses a round)' },
     { from: 'built', to: 'in-progress', by: human, needs: ['note'], why: 'comments on the host or red CI: you grant a new budget' },
+    // Unit 53 (53-27): your send-back of a ticket MIRAI landed in its epic branch: a fix round on top.
+    { from: 'integrated', to: 'in-progress', by: human, needs: ['note'], why: 'you send a landed ticket back: a fix round on the latest epic tip' },
     { from: 'built', to: 'waiting', by: script, why: 'a stacked parent got change requests' },
     { from: 'built', to: 'ready-for-dev', by: human, needs: ['note'], why: 'closed on the host, you send it back' },
     { from: 'built', to: 'dropped', by: human, why: 'closed on the host, you drop it' },

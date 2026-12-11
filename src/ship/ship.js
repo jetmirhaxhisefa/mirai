@@ -157,12 +157,21 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   }
   if (pushed || facts.head !== head) appendEvent(store, { type: 'pushed', by: 'script', ticket, branch, sha: head, proofs: 'pass' });
   const { data, title: rawTitle } = describeTicket({ store, ticket, head, ticketPath: ticketFileOf(events, ticket, config.docs?.root ?? 'docs/mirai') });
-  const title = cleanTitle(rawTitle);
+  // Unit 53 (53-27): a landed ticket's fix round: "BKT-52 fix 1: <your note>".
+  const title = cleanTitle(last?.fix_round ? `${ticket} fix ${last.fix_round.n}: ${last.fix_round.note}` : rawTitle);
   const rendered = renderMrDescription(data, { host: host.renderAs, root: store.checkout, home: env.HOME });
   const body = flow.flow === 'epic' ? `${rendered.trimEnd()}\n\n${epicMrNote(flow.branch, config.git.integration_branch)}\n` : rendered;
   if (!mr) {
     const made = host.openMr({ base: integration, head: branch, title, body });
     appendEvent(store, { type: 'mr_opened', by: 'script', ticket, head, target: integration, number: made.number, url: made.url });
+    // 53-27: the original MR stays merged, with a comment linking the fix round's MR.
+    if (last?.fix_round?.mr && host.comment) {
+      try {
+        host.comment(last.fix_round.mr, `${ticket} was sent back after its land: fix round ${last.fix_round.n} is ${made.url}`);
+      } catch {
+        // a note only
+      }
+    }
     return { ticket, outcome: 'opened', mr: made, head, pushed, branch, words: w, ...(flow.flow === 'epic' ? { epic: flow.branch } : {}) };
   }
   const same = (a, b) => String(a ?? '').replace(/\r\n/g, '\n').trim() === String(b ?? '').replace(/\r\n/g, '\n').trim();

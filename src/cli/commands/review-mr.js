@@ -7,6 +7,9 @@ import { packetData, packetText, scopedLine } from '../../review/packet.js';
 import { IDLE_MINUTES, logMarks, logReviewTime, reviewClock } from '../../review/review-time.js';
 import { mergeDecided, mergeEpicDecided } from './merge.js';
 import { epicMergeChecks, epicPacketText, isEpicKey } from '../../epic/merge.js';
+import { landedInfo } from '../../epic/mr.js';
+import { registeredEpics } from '../../epic/flow.js';
+import { appendEvent, readJournal, ticketFacts } from '../../store/journal.js';
 import { sendBackDecided } from './send-back.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { hostWords, projectWords } from '../../ship/words.js';
@@ -68,6 +71,33 @@ export default {
       return EXIT.OK;
     }
     io.stdout.write(packetText(d, { diff: Boolean(args.values.diff), words }));
+    // Unit 53 (53-26): a ticket MIRAI landed in its epic branch: the land, then ok / send back / later.
+    const store0 = openStore({ cwd: io.cwd, env: io.env });
+    const landed = landedInfo(readJournal(store0).events, ticket);
+    if (landed && ticketFacts(readJournal(store0).events, ticket).mergedInto === 'epic') {
+      const at = new Date(landed.ts);
+      const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+      const branch = registeredEpics(store0).get(landed.epic)?.branch ?? landed.epic;
+      io.stdout.write(`\nlanded in ${branch} by MIRAI at ${hhmm} (machine key ${landed.keyId ?? '?'})${landed.mergeSha ? `, merge ${landed.mergeSha.slice(0, 7)}` : ''}\n`);
+      if (io.stdin?.isTTY !== true || io.stdout?.isTTY !== true) {
+        io.stdout.write(`\nin your terminal: mirai review-mr ${ticket}, then o (ok) or s (send back as a fix round)\n`);
+        return EXIT.OK;
+      }
+      const prompter = createPrompter(io);
+      try {
+        const key = (await prompter.ask('[o]k  [s]end back  [l]ater: ')).trim().toLowerCase();
+        if (key === 'o') {
+          const signer = await decisionSigner(io, store0, { prompter, ticket, confirm: confirmByTyping });
+          appendEvent(store0, { type: 'ticket_reviewed', by: 'human', ticket, head: landed.head, ...(landed.mr ? { mr: landed.mr } : {}), answered_after_s: Math.max(0, Math.round((now().getTime() - opened.getTime()) / 100) / 10) }, { signer });
+          io.stdout.write(`${ticket}: reviewed (your signed ok)\n`);
+          return EXIT.OK;
+        }
+        if (key === 's') return await sendBackDecided(ticket, io, { prompter });
+        return EXIT.OK;
+      } finally {
+        prompter.close();
+      }
+    }
     const open = (d.host?.state ?? d.mr.state) === 'open';
     const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
     if (!open) return EXIT.OK;
