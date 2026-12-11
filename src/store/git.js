@@ -333,6 +333,17 @@ export function changedNames(root, from, to, env) {
 
 const nulList = (bytes) => bytes.toString('utf8').split('\0').filter(Boolean);
 
+// Unit 54 (54-29, the key-change rule in CI): each path two commits differ in, with git's letter
+// (A added, M modified, D deleted, T type changed): [{ path, status }], sorted by path.
+export function changedStatus(root, from, to, env) {
+  const r = git(root, ['diff', '--name-status', '-z', '--no-renames', ...DIFF_FLAGS, '--ignore-submodules=none', from, to, '--'], env, { raw: true, maxBuffer: 16 * MAX_OUTPUT });
+  if (!r.ok) throw new StoreError(`git diff ${from}..${to} failed`, { code: 'git-failed' });
+  const parts = nulList(r.out);
+  const out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) out.push({ status: parts[i][0], path: parts[i + 1] });
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
 // The lines a change touched (unit 16b), for diff coverage: `git diff -U0` from a commit to a
 // commit or to the work tree, with DIFF_ARGS' pins, the default prefixes and a fixed algorithm
 // whatever the repo's config says, read by src/tests/diff.js. With the work tree, an untracked
@@ -608,11 +619,12 @@ export function commitsSince(root, from, to, env, { max = 500 } = {}) {
 // The commits of `range` (such as "base..sha") for the push check (unit 26a): [{ sha, parents,
 // committerEmail, message }], newest first, at most `max`; null when git can't list them.
 export function rangeCommits(root, range, env, { max = 10_000 } = {}) {
-  const r = git(root, ['log', `--max-count=${max}`, '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--encoding=UTF-8', '--format=%H%x00%P%x00%ce%x00%B%x01', range, '--'], env, { maxBuffer: 64 * MAX_OUTPUT, timeout: 60_000 });
+  // Unit 54 (54-56): the author's name and email too (a dependency bot's PR is named, never trusted).
+  const r = git(root, ['log', `--max-count=${max}`, '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--encoding=UTF-8', '--format=%H%x00%P%x00%ce%x00%an%x00%ae%x00%B%x01', range, '--'], env, { maxBuffer: 64 * MAX_OUTPUT, timeout: 60_000 });
   if (!r.ok) return null;
   return r.out.split('\x01').map((x) => x.replace(/^\n/, '')).filter(Boolean).map((x) => {
-    const [sha, parents, committerEmail, message] = x.split('\0');
-    return { sha, parents: (parents ?? '').split(' ').filter(Boolean), committerEmail, message: message ?? '' };
+    const [sha, parents, committerEmail, authorName, authorEmail, message] = x.split('\0');
+    return { sha, parents: (parents ?? '').split(' ').filter(Boolean), committerEmail, authorName: authorName ?? '', authorEmail: authorEmail ?? '', message: message ?? '' };
   });
 }
 

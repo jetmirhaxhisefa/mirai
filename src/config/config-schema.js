@@ -10,7 +10,7 @@ import { checkTicketTypes } from '../tickets/types.js';
 // (D-57); personal files can't change team policy. `*` allows every key below a table.
 export const LAYER_KEYS = Object.freeze({
   project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.epic_branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
-    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*'],
+    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*', 'ci.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
   'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*'],
@@ -297,6 +297,18 @@ export const CONFIG_SCHEMA = {
         // The ecosystem packs of protected paths this project uses (unit 12), such as
         // ["php", "node"]; the core is always on.
         packs: { type: 'array', items: { type: 'string', pattern: NAME, patternHint: 'a pack name such as "node"' } },
+        // Unit 54 (54-45): the gate proof's diff coverage blocks below this percentage (unset: a warning).
+        diff_coverage_min: { type: 'integer', min: 0, max: 100 },
+      },
+    },
+    // Unit 54: CI. `host_checks` (54-19): `mirai ci setup` ran and the host runs mirai-verify;
+    // `tests` (54-35): the optional test job (off by default); `timeout_minutes` (54-47): the job's limit.
+    ci: {
+      type: 'table',
+      fields: {
+        host_checks: { type: 'boolean' },
+        tests: { type: 'boolean' },
+        timeout_minutes: { type: 'integer', min: 1, max: 30 },
       },
     },
     gates: {

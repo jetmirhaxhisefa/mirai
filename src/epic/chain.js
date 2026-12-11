@@ -24,9 +24,13 @@ import { readJournal } from '../store/journal.js';
 // another machine's land verifies here, and CI can run the same): its second parent's signed proofs
 // pass, and they start exactly at its first parent (a merge onto another tip than the proven one
 // is foreign). The ticket is named by the record its first commit adds.
-export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branch}`, integration, events = null, proven = null }) {
-  const root = store.checkout;
-  const env = store.gitEnv;
+// Unit 54 (54-11; C4): callable without a store, as CI has none: `{ root, env, repoId, events: [] }`
+// (no journal; the host's integration ref is `integration` itself). With `store`, as before.
+export function epicChain({ store = null, root: rootIn, env: envIn, repoId: repoIdIn, integrationBranch = store?.branch ?? null, epic, branch, keys, ref = `refs/heads/${branch}`, integration, events = null, proven = null }) {
+  const root = store ? store.checkout : rootIn;
+  const env = store ? store.gitEnv : envIn;
+  const repoId = store ? store.repoId : repoIdIn;
+  if (!store && events === null) throw new TypeError('epicChain without a store needs its events (CI: [])');
   const tip = commitOf(root, ref, env);
   if (!tip) return { ok: false, foreign: [{ sha: '0'.repeat(40), why: `${branch} isn't here` }], checked: 0 };
   const commits = rangeCommits(root, `${integration}..${tip}`, env);
@@ -37,7 +41,7 @@ export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branc
   const add = (shas, why) => {
     for (const s of shas ?? []) if (!okay.has(s)) okay.set(s, why);
   };
-  const rec = verifyEpicAt({ root, env, branch, epic, keys, repoId: store.repoId, ref: tip });
+  const rec = verifyEpicAt({ root, env, branch, epic, keys, repoId, ref: tip });
   if (rec.ok) okay.set(rec.creationSha, 'the epic branch record');
   const landedHeads = new Set();
   for (const e of mine.filter((x) => x.type === 'landed' && x.by === 'machine')) {
@@ -47,7 +51,7 @@ export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branc
   }
   // 53-41: the host's integration tip too (fetched by the caller into a private ref): another
   // machine's sync may bring in integration commits this machine's trust root doesn't have yet.
-  const hostIntegration = commitOf(root, HOST_INTEGRATION_REF(store.branch), env);
+  const hostIntegration = integrationBranch && store ? commitOf(root, HOST_INTEGRATION_REF(integrationBranch), env) : null;
   const integrationTips = [integration, ...(hostIntegration ? [hostIntegration] : [])];
   for (const e of mine.filter((x) => x.type === 'epic_synced' && x.by === 'machine')) {
     if (!commitOf(root, e.merge_sha, env)) continue;
@@ -61,7 +65,7 @@ export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branc
   // Unit 54's C4: an accept record on the branch (signed with your key) accounts for itself and
   // the merge it names, whichever machine accepted it.
   for (const c of commits) {
-    const a = acceptCommit({ root, env, c, epic, keys, repoId: store.repoId });
+    const a = acceptCommit({ root, env, c, epic, keys, repoId });
     if (a) {
       okay.set(c.sha, `your accept record ${a.path}`);
       if (!okay.has(a.record.merge_sha)) okay.set(a.record.merge_sha, `a sync merge you accepted (${a.path})`);
@@ -114,11 +118,12 @@ function ticketOf(root, from, head, env) {
 }
 
 // The proof check epicChain takes, from the integration branch's config and keys.
-export function provenWith({ store, trust, config, keys }) {
-  const rules = protectionRules(trustedRegistry(trust), config).rules;
+// Unit 54 (54-11): storeless too: `{ root, env, repoId, base, rules }` (CI's trusted base).
+export function provenWith({ store = null, trust = null, config, keys, root = store?.checkout, env = store?.gitEnv, repoId = store?.repoId, base = trust?.baseSha, rules: rulesIn = null }) {
+  const rules = rulesIn ?? protectionRules(trustedRegistry(trust), config).rules;
   return (ticket, head) => {
     try {
-      const p = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules, docsRoot: config.docs?.root });
+      const p = checkProofs({ root, env, ticket, commit: head, integration: base, codePaths: config.gate?.code_paths, keys, repoId, rules, docsRoot: config.docs?.root });
       return p.outcome === 'pass' ? p.base : null;
     } catch {
       return null;
