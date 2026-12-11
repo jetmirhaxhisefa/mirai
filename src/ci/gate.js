@@ -20,9 +20,9 @@ const verifierText = (v) => (typeof v === 'string' ? v : v ? `${v.version} ${v.l
 // The local result: verifyMr from the integration commit `base`, with everything trusted from it.
 export function localVerify({ root, env, repoId, base, target, head, headBranch = null }) {
   const trusted = trustedAt({ root, env, base });
-  const started = Date.now();
+  const started = process.hrtime.bigint();
   const r = verifyMr({ root, env, repoId, base, target, head: { sha: head, branch: headBranch }, trusted });
-  return { ...r, ms: Date.now() - started };
+  return { ...r, ms: Number((process.hrtime.bigint() - started) / 1_000_000n) };
 }
 
 // 54-57: why the host and you differ, in lines.

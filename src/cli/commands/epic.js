@@ -30,6 +30,7 @@ import { baseForArg, docsStoreFor } from '../../store/connectors/index.js';
 import { registeredEpics } from '../../epic/flow.js';
 import { epicHost } from '../../epic/branch.js';
 import { acceptSync, syncEpic } from '../../epic/sync.js';
+import { reattestEpic } from '../../epic/reattest.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { confirmByTyping } from '../human-move.js';
 import { createPrompter, requireTty } from '../tty.js';
@@ -46,13 +47,15 @@ export function createEpicCommand({ registryDir = REGISTRY_DIR } = {}) {
   return {
     name: 'epic',
     summary: 'Write an epic\'s generated sections (tickets, dependencies, coverage, design decisions) from its ticket files',
-    usage: 'mirai epic render <epic file> | mirai epic sync <EPIC> [--accept]',
+    usage: 'mirai epic render <epic file> | mirai epic sync <EPIC> [--accept] | mirai epic reattest <EPIC>',
     positionals: { min: 2, max: 2 },
     options: { accept: { type: 'boolean' } },
     run(args, io) {
       const [action, file] = args.positionals;
       // Unit 53 (53-23, 53-24): the epic branch takes the integration branch's new commits.
       if (action === 'sync') return epicSyncCommand(file, args, io);
+      // Unit 54 (54-50; Q-5 A): an open epic's lands signed by a key revoked as lost, re-attested.
+      if (action === 'reattest') return epicReattestCommand(file, io);
       if (args.values.accept) throw new UsageError('--accept is for mirai epic sync', 'run: mirai epic sync <EPIC> --accept');
       if (action !== 'render') throw new UsageError(`unknown action ${shown(action)}`, 'run: mirai epic render <epic file>, or mirai epic sync <EPIC>');
       const root = topLevel(io.cwd);
@@ -162,6 +165,20 @@ function writeKeepingMode(abs, text) {
 // mirai epic sync <EPIC> [--accept] (unit 53): without --accept, MIRAI merges the integration
 // branch's new commits into the epic branch (a clean merge only; a conflict blocks the epic). With
 // --accept, in your terminal, your typed key approves the merge you made and pushed yourself.
+async function epicReattestCommand(epic, io) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(String(epic ?? ''))) throw new UsageError(`${shown(String(epic))} isn't an epic key`, 'run: mirai epic reattest <EPIC>');
+  requireTty(io, 'mirai epic reattest');
+  const store = openStore({ cwd: io.cwd, env: io.env });
+  const prompter = createPrompter(io);
+  try {
+    const r = await reattestEpic({ cwd: io.cwd, env: io.env, epic, ...(io.hostOf ? { hostOf: io.hostOf } : {}), ...(io.runTest ? { run: io.runTest } : {}), signer: () => decisionSigner(io, store, { prompter, ticket: epic, confirm: confirmByTyping }), onCheck: (line) => io.stdout.write(`${plain(String(line))}\n`) });
+    io.stdout.write(`${r.lines.map((l) => plain(l)).join('\n')}\n`);
+    return EXIT.OK;
+  } finally {
+    prompter.close();
+  }
+}
+
 async function epicSyncCommand(epic, args, io) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(String(epic ?? ''))) throw new UsageError(`${shown(String(epic))} isn't an epic key`, 'run: mirai epic sync <EPIC>');
   const store = openStore({ cwd: io.cwd, env: io.env });

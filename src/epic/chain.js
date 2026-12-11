@@ -4,6 +4,7 @@ import { protectionRules } from '../trust/protected.js';
 import { trustedRegistry } from '../trust/snapshot.js';
 import { verifyEpicAt } from '../store/branch-record.js';
 import { acceptCommit } from './accept.js';
+import { reattestsAt } from './reattest-records.js';
 import { readJournal } from '../store/journal.js';
 
 // Unit 53 (53-25): the epic chain. Every commit on the epic branch that the integration branch
@@ -71,6 +72,9 @@ export function epicChain({ store = null, root: rootIn, env: envIn, repoId: repo
       if (!okay.has(a.record.merge_sha)) okay.set(a.record.merge_sha, `a sync merge you accepted (${a.path})`);
     }
   }
+  // Unit 54 (54-50, Q-5 A): the commits that add a re-attest (your signed record and the fresh gate
+  // proofs it names) account for themselves; what they re-attest is judged by verifyMr.
+  for (const sha of reattestsAt({ root, env, repoId, epic, head: tip, keys }).commits) if (!okay.has(sha)) okay.set(sha, 'a re-attest of the epic\'s lands');
   const fromIntegration = (sha) => integrationTips.some((t) => commitOf(root, t, env) && isAncestor(root, sha, t, env));
   // Another machine's lands first (53-41): their merges come after their commits in the walk, so
   // they are accounted for before any commit is judged.

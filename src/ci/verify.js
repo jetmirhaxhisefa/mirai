@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { checkProofs } from '../proofs/check.js';
 import { readProof, traceAccepted } from '../proofs/records.js';
 import { parseToml } from '../config/toml.js';
+import { reattestsAt } from '../epic/reattest-records.js';
 import { RUNNING_VERSION, parseLock, renderedHash, sha256 } from '../install/lock.js';
 import { checkKeyChange } from '../sign/key-rule.js';
 import { strictKeys } from '../sign/keys.js';
@@ -480,27 +481,7 @@ function ticketOfLand(root, from, head, env) {
 }
 
 // The re-attest records on the epic branch at `head`: { lands: Map(merge sha → land entry + record path), commits: Set }.
-export function reattestsAt({ root, env, repoId, epic, head, keys }) {
-  const lands = new Map();
-  const commits = new Set();
-  const re = REATTEST_FILE(epic);
-  for (const e of lsTree(root, head, `.mirai/records/${epic}/`, env) ?? []) {
-    const m = re.exec(e.path);
-    if (!m) continue;
-    const v = verifyReattestRecord(blobAt(root, head, e.path, env, { maxBytes: 256 * 1024 }) ?? Buffer.alloc(0), { epic, keys, repoId });
-    if (!v.ok) continue;
-    for (const l of v.record.lands) lands.set(l.merge_sha, { ...l, n: Number(m[1]), recordPath: e.path });
-  }
-  // The commits that added re-attest files only (on top of the epic), accounted for by a record that verifies.
-  if (lands.size) {
-    for (const c of rangeCommits(root, head, env, { max: 2000 }) ?? []) {
-      if (c.parents.length !== 1) continue;
-      const names = changedNames(root, c.parents[0], c.sha, env) ?? [];
-      if (names.length && names.every((n) => n.startsWith(`.mirai/records/${epic}/reattest-`))) commits.add(c.sha);
-    }
-  }
-  return { lands, commits };
-}
+export { reattestsAt };
 
 // A land re-attested (Q-5 A): the fresh gate proof at the epic head verifies with a key that isn't
 // lost, is a gate pass for the land's code, and its trace is accepted; the record (your decision)
