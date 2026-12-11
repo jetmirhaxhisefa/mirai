@@ -22,7 +22,7 @@ import { writeTicketStatus } from '../../src/store/tickets.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { approvedTicket, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, qaPass, qaStep, tty, watch } from '../proofs/fixture.js';
-import { buildRecordPath } from '../../src/agent/build.js';
+import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -170,6 +170,14 @@ launchTest('28: the next step is read from the ticket: review, proofs, ship; ref
     return { store, ticket: 'PMT-31', trust, config: trustedConfig(trust), keys: branchKeys(store.checkout, store.branch, store.gitEnv) };
   };
   assert.equal(nextStep(ctx()).step, 'review');
+  // Unit 53 (53-33, rehearsal fix): after mirai restart (in-progress, a clean branch), the build.
+  {
+    const last = JSON.parse(readFileSync(buildRecordPath(store, 'PMT-31'), 'utf8'));
+    const cur = readTicketStatus(store, 'PMT-31').status;
+    writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: cur.seq });
+    keepBuild(store, 'PMT-31', { ...last, outcome: 'restarted', restarted_from: 'old-branch' });
+    assert.equal(nextStep(ctx()).step, 'build');
+  }
   const g = await passedQa();
   const gs = openStore(g.io);
   const gctx = () => {

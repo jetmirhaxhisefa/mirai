@@ -113,7 +113,8 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // Unit 52 (52-8): checks cut by an environment fault are run again on the same tree, not the agent.
     if (recheckable(last)) return { step: 'recheck' };
     if (fixFrom(store, ticket, last)) return { step: 'fix' };
-    if (CARRIED.includes(last.outcome)) return { step: 'build' };
+    // Unit 53 (53-33): a restart's clean branch is built next (the plan as approved).
+    if (CARRIED.includes(last.outcome) || last.outcome === 'restarted') return { step: 'build' };
     return { stop: { kind: 'needs-you', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}` } };
   }
   if (status.state === 'in-review') {
