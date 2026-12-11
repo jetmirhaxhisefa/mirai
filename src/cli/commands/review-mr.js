@@ -5,7 +5,8 @@ import { UsageError } from '../errors.js';
 import { isNeverBlocking } from '../../findings/findings.js';
 import { packetData, packetText, scopedLine } from '../../review/packet.js';
 import { IDLE_MINUTES, logMarks, logReviewTime, reviewClock } from '../../review/review-time.js';
-import { mergeDecided } from './merge.js';
+import { mergeDecided, mergeEpicDecided } from './merge.js';
+import { epicMergeChecks, epicPacketText, isEpicKey } from '../../epic/merge.js';
 import { sendBackDecided } from './send-back.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { hostWords, projectWords } from '../../ship/words.js';
@@ -39,6 +40,25 @@ export default {
     const opened = now();
     const [ticket] = args.positionals;
     checkTicketArg(ticket);
+    // Unit 53 (53-30): an epic's packet: a sync first when the integration branch moved, the chain,
+    // each ticket, the ones you haven't reviewed; [m]erge in your terminal.
+    if (isEpicKey(openStore({ cwd: io.cwd, env: io.env }), ticket)) {
+      const c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, sync: true, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+      io.stdout.write(epicPacketText(c));
+      const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
+      if (!terminal || c.problems.length) {
+        if (!c.problems.length) io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}\n`);
+        return c.problems.length ? EXIT.BLOCKED : EXIT.OK;
+      }
+      const prompter = createPrompter(io);
+      try {
+        const key = (await prompter.ask('[m]erge  [l]ater: ')).trim().toLowerCase();
+        if (key !== 'm') return EXIT.OK;
+        return await mergeEpicDecided(ticket, io, { checks: c, prompter, now });
+      } finally {
+        prompter.close();
+      }
+    }
     const d = packetData({ cwd: io.cwd, env: io.env, ticket, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
     const words = d.words ?? projectWords({ cwd: io.cwd, env: io.env, store: openStore({ cwd: io.cwd, env: io.env }) });
     if (!d.mr) throw Object.assign(new UsageError(`${ticket} has no ${words.long} yet`, `mirai run ${ticket}`), { code: 'no-mr' });
