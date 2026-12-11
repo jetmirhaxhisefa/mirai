@@ -415,7 +415,7 @@ test('T12: no key, or a key not committed yet: approve says what to do; key show
   const kf = ticketFile(k.repo);
   r = await run(['approve', 'T-12', '--file', kf], { cwd: k.repo, env: k.env }, { answers: ['a', 'T-12'] });
   assert.equal(r.code, EXIT.CONFIG);
-  assert.match(r.err, new RegExp(`commit and push .mirai/keys/${k.keyId}.pub to main yourself`));
+  assert.match(r.err, /publish it: mirai key publish \(a key MR into main; or pull/);
   r = await run(['key', 'show'], { cwd: k.repo, env: k.env });
   assert.match(r.out, /not committed yet/);
   // A file outside the repo, or a link, is refused.
