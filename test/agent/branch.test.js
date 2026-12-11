@@ -1,0 +1,99 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { prepareBranch } from '../../src/agent/branch.js';
+import { epicBranchName } from '../../src/epic/flow.js';
+import { loadRecordSigner } from '../../src/sign/signer.js';
+import { epicRecordPath, startOf, verifyBranchAt, verifyEpicAt } from '../../src/store/branch-record.js';
+import { readRegistry, ticketBranches } from '../../src/store/branches.js';
+import { readJournal } from '../../src/store/journal.js';
+import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
+import { epicRepo } from '../helpers/epic.js';
+
+// Unit 53: the epic branch (53-6, 53-7) and a ticket branch on it (53-11).
+
+test('53-6: the epic branch: its name, its signed record as first commit, registered as kind epic, pushed', () => {
+  const f = epicRepo();
+  const base = f.git('rev-parse', 'main');
+  const e = f.make();
+  assert.equal(e.created, true);
+  assert.deepEqual(e.notes, [`made epic/BKT-50 from main (${base.slice(0, 7)}) and pushed it`]);
+  const v = verifyEpicAt({ root: f.store.checkout, env: f.store.gitEnv, branch: 'epic/BKT-50', epic: 'BKT-50', keys: f.keys(), repoId: f.store.repoId });
+  assert.equal(v.ok, true, v.reason);
+  assert.equal(v.record.base_sha, base);
+  assert.equal(v.record.flow, 'epic');
+  assert.equal(v.creationSha, e.tip);
+  assert.equal(f.git('show', '--format=', '--name-only', e.tip), epicRecordPath('BKT-50'));
+  assert.equal(f.git('rev-parse', 'HEAD'), base, 'your checkout and branch are untouched');
+  assert.equal(f.git('status', '--porcelain'), '');
+  const entry = readRegistry(f.store).find((x) => x.branch === 'epic/BKT-50');
+  assert.equal(entry.kind, 'epic');
+  assert.equal(entry.flow, 'epic');
+  assert.equal(entry.ticket, 'BKT-50');
+  assert.deepEqual(ticketBranches(f.store, 'BKT-50'), [], 'an epic branch is never a ticket\'s');
+  assert.equal(f.hostTip('epic/BKT-50'), e.tip, 'pushed');
+  assert.ok(readJournal(f.store).events.some((x) => x.type === 'epic_branch_made' && x.epic === 'BKT-50' && x.flow === 'epic'));
+  // Again: the same branch, nothing new.
+  const again = f.make();
+  assert.equal(again.created, false);
+  assert.equal(again.tip, e.tip);
+});
+
+test('53-6: a pattern without {epic} is refused; a foreign commit on the epic branch → epic-branch-not-mirai', () => {
+  assert.throws(() => epicBranchName({ git: { integration_branch: 'main', epic_branch_pattern: 'epics/all' } }, 'BKT-50'), (err) => err.code === 'bad-branch');
+  const f = epicRepo();
+  f.make();
+  f.git('checkout', '-q', 'epic/BKT-50');
+  writeFileSync(join(f.root, 'by-hand.txt'), 'x\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'by hand');
+  f.git('checkout', '-q', 'main');
+  assert.throws(() => f.make(), (err) => err.code === 'epic-branch-not-mirai' && /can't account for/.test(err.message));
+  // A branch of that name with no record at all.
+  const g = epicRepo();
+  g.git('branch', 'epic/BKT-50');
+  assert.throws(() => g.make(), (err) => err.code === 'epic-branch-not-mirai' && /no epic record/.test(err.message));
+});
+
+test('53-6: unattended, making the epic branch needs the machine key', () => {
+  const f = epicRepo({ machine: false });
+  assert.throws(() => f.make(), (err) => ['needs-terminal', 'no-machine-key', 'no-key'].includes(err.code));
+  assert.equal(f.hostTip('epic/BKT-50'), null, 'nothing pushed');
+});
+
+test('53-7: an epic whose first ticket was merged before 53 gets its branch from the integration commit that holds it', () => {
+  const f = epicRepo();
+  writeFileSync(join(f.root, 'bkt-49.txt'), 'merged before 53\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'BKT-49: merged into main before 53');
+  f.git('push', '-q', f.bare, 'main');
+  const e = f.make();
+  const v = verifyEpicAt({ root: f.store.checkout, env: f.store.gitEnv, branch: 'epic/BKT-50', epic: 'BKT-50', keys: f.keys(), repoId: f.store.repoId });
+  assert.equal(v.record.base_sha, f.git('rev-parse', 'main'));
+  assert.equal(f.git('show', `${e.tip}:bkt-49.txt`), 'merged before 53');
+});
+
+test('53-11: a ticket on the epic: its branch starts at the epic tip; its record names the parent, base_sha the integration commit', () => {
+  const f = epicRepo();
+  f.make();
+  const l = f.land('BKT-51', 'a.txt');
+  const trust = snapshot(f.io);
+  const config = trustedConfig(trust);
+  const p = prepareBranch({ store: f.store, env: f.env, trust, config, keys: f.keys(), signer: () => loadRecordSigner(f.env, f.store), ticket: 'BKT-52', ticketText: '# Second ticket\n', unattended: true, epic: { branch: 'epic/BKT-50', tip: l.merge } });
+  assert.equal(p.created, true);
+  assert.equal(p.base, trust.baseSha);
+  assert.equal(p.codeBase, l.merge);
+  assert.equal(f.git('rev-parse', `${p.creationSha}^`), l.merge);
+  const v = verifyBranchAt({ root: f.store.checkout, env: f.store.gitEnv, branch: p.branch, keys: f.keys(), repoId: f.store.repoId });
+  assert.equal(v.ok, true, v.reason);
+  assert.equal(v.record.schema, 'mirai-branch-record/2');
+  assert.deepEqual(v.record.parent, { kind: 'epic', branch: 'epic/BKT-50', sha: l.merge });
+  assert.equal(v.record.base_sha, trust.baseSha);
+  assert.equal(startOf(v.record), l.merge);
+  // Used again as it is.
+  const again = prepareBranch({ store: f.store, env: f.env, trust, config, keys: f.keys(), signer: () => loadRecordSigner(f.env, f.store), ticket: 'BKT-52', ticketText: '# Second ticket\n', unattended: true, epic: { branch: 'epic/BKT-50', tip: l.merge } });
+  assert.equal(again.created, false);
+  assert.equal(again.codeBase, l.merge);
+});

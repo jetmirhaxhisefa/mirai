@@ -15,7 +15,8 @@ import { newRunId, readRunState, recordProgress, startRun, writeRunState } from 
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { envFault } from './faults.js';
 import { prepareCheckout } from './checkout.js';
-import { checkStart, epicFetch, faultContext, knownTicket, logLine, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError } from './drive.js';
+import { epicFetch } from '../epic/flow.js';
+import { checkStart, faultContext, knownTicket, logLine, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError } from './drive.js';
 import { envRecheck } from './recheck.js';
 
 // Unit 52 (52-10, 52-11, 52-17): a run of several tickets, in order, under one run id and one
@@ -115,7 +116,7 @@ export async function driveQueue({ cwd, env, tickets, via = 'terminal', launchOp
       }
       try {
         // Unit 53 (F82): MIRAI switches and fast-forwards itself.
-        notes.push(...prepareCheckout({ store, cwd, env, ticket, ownRun: runId, extra: epicFetch(store, ticket), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes);
+        notes.push(...prepareCheckout({ store, cwd, env, ticket, ownRun: runId, extra: epicFetch({ store, cwd, env, ticket }), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes);
         checkStart(store, ticket, snapshot({ cwd, env }));
       } catch (err) {
         stop = { kind: 'refused', why: err.message, next: err.hint ?? null, code: err.code, ticket };

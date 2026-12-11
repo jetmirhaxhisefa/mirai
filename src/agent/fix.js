@@ -155,6 +155,18 @@ export function fixSentBackPrompt({ ticket, round, unlocked = [] }) {
   ].join('\n');
 }
 
+// Unit 53 (53-21): the one conflict attempt after a moved base. MIRAI applied the ticket's change on
+// the latest base with a three-way merge and committed it with its conflict markers.
+export function fixConflictPrompt({ ticket, round, onto }) {
+  return [
+    `Your step: fix, round ${round}, for ticket ${ticket}. Your change doesn't apply cleanly on the latest ${onto ?? 'base'}: resolve these files so the plan's intent holds; the other side's change is in the tip.`,
+    'findings.json in the input folder names each file with conflict markers (<<<<<<<, =======, >>>>>>>). In each, keep the other side\'s change (it is already merged and proven) and make your ticket\'s change work with it, as plan.md says. Remove every marker.',
+    'plan.md is still your only source of truth: change nothing it doesn\'t name, add no dependency it doesn\'t declare, and never commit. This is the one attempt: if the conflict can\'t be resolved inside the plan, stop: status blocked, with why.',
+    'In your handover, reply to each finding by its id with outcome fixed.',
+    'Run the tests with mcp__mirai__run_tests, then the whole levels, then hand over with your structured output.',
+  ].join('\n');
+}
+
 // Unit 50 (Decision 3): a round from a QA FAIL. Ivy checked the ticket on the running app; each finding
 // is a failed criterion or a serious issue (source "qa"), with its repro steps and evidence. Kai can
 // dispute one as he can a review finding.
@@ -304,7 +316,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         try {
           r = await launch({
             ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: nextToken(), agent: AGENT, progressLabel: who(AGENT), role: BUILD_ROLE, step: 'build', risk, size, expectBase: trust.baseSha,
-            prompt: fromReview ? (from.sent_back ? fixSentBackPrompt({ ticket, round, unlocked }) : from.e2e && !from.upheld ? fixE2ePrompt({ ticket, round }) : from.qa && !from.upheld ? fixQaPrompt({ ticket, round, unlocked }) : fixFindingsPrompt({ ticket, round, upheld: Boolean(from.upheld), unlocked })) : fromTrace ? fixTracePrompt({ ticket, round }) : fixPrompt({ ticket, round, unlocked }), item: ticket, round, maxTurns: BUILD_MAX_TURNS, timeoutMs: watch.timeoutMs ?? BUILD_TIMEOUT_MS, inputs, jsonSchema: fromReview ? FIX_REVIEW_SCHEMA : HANDOVER_SCHEMA, now,
+            prompt: fromReview ? (from.conflict ? fixConflictPrompt({ ticket, round, onto: from.onto }) : from.sent_back ? fixSentBackPrompt({ ticket, round, unlocked }) : from.e2e && !from.upheld ? fixE2ePrompt({ ticket, round }) : from.qa && !from.upheld ? fixQaPrompt({ ticket, round, unlocked }) : fixFindingsPrompt({ ticket, round, upheld: Boolean(from.upheld), unlocked })) : fromTrace ? fixTracePrompt({ ticket, round }) : fixPrompt({ ticket, round, unlocked }), item: ticket, round, maxTurns: BUILD_MAX_TURNS, timeoutMs: watch.timeoutMs ?? BUILD_TIMEOUT_MS, inputs, jsonSchema: fromReview ? FIX_REVIEW_SCHEMA : HANDOVER_SCHEMA, now,
             session: { keep: true, resumeFrom },
           });
         } catch (err) {
@@ -339,7 +351,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         let after;
         try {
-          after = await afterLaunch({ r: launched, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase: last.base, stepBase, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what: `fix round ${round}`, red: last.red ?? null, ticketE2e: given.ticket.fm?.e2e === true, unlock, round, now });
+          after = await afterLaunch({ r: launched, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase: last.base, codeBase: last.code_base ?? null, stepBase, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what: `fix round ${round}`, red: last.red ?? null, ticketE2e: given.ticket.fm?.e2e === true, unlock, round, now });
         } finally {
           checking.stop();
         }

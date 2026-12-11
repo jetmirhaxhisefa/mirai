@@ -1,5 +1,5 @@
 import { signObject, verifySigned } from '../sign/sign.js';
-import { blobAt, changedNames, commitOf, isAncestor, lsTree, revList } from './git.js';
+import { blobAt, changedNames, commitOf, isAncestor, lsTree, mergeBase, revList } from './git.js';
 
 // A ticket branch's record (unit 22; D-15, design/01 §11, R3-M10, AR3-4):
 // `.mirai/records/<ticket>/branch.json`, the branch's first commit, signed with your key, so CI and
@@ -131,4 +131,31 @@ export function verifyEpicAt({ root, env, branch, epic, keys, repoId, ref = `ref
   const blob = (rev) => (lsTree(root, rev, path, env) ?? []).find((e) => e.path === path)?.sha ?? null;
   if (blob(first) === null || blob(first) !== blob(ref)) return { ok: false, reason: 'the record at the tip isn\'t the one the branch started with' };
   return { ...v, path, creationSha: first };
+}
+
+// Unit 53 (53-12): where a ticket's own changes start at commit `head`: its verified record's
+// parent (the epic tip it was made from, or rebased onto), else the merge-base with the integration
+// branch, as before 53. A fix round's record (`fix-<n>/branch.json`, the highest one) wins over
+// the first, and its round names the proofs' folder. { base, round, parent }.
+export function ticketStart({ root, env, ticket, head, keys, repoId, integration }) {
+  const entries = (lsTree(root, head, `.mirai/records/${ticket}`, env, { recursive: true }) ?? [])
+    .filter((e) => e.type === 'blob' && e.mode !== '120000' && /^\.mirai\/records\/[^/]+\/(fix-[1-9][0-9]{0,3}\/)?branch\.json$/.test(e.path))
+    .map((e) => ({ ...e, n: Number(/fix-([0-9]+)\//.exec(e.path)?.[1] ?? 0) }))
+    .sort((a, b) => b.n - a.n);
+  for (const e of entries) {
+    const bytes = blobAt(root, head, e.path, env, { maxBytes: 64 * 1024 });
+    let named = null;
+    try {
+      named = JSON.parse(bytes.toString('utf8'))?.branch;
+    } catch {
+      named = null;
+    }
+    if (typeof named !== 'string') continue;
+    const v = verifyBranchRecord(bytes, { branch: named, keys, repoId });
+    if (!v.ok || v.record.ticket !== ticket || e.path !== recordPath(ticket, v.record.round ?? null)) continue;
+    const p = v.record.parent ?? null;
+    if (p && commitOf(root, p.sha, env) && isAncestor(root, p.sha, head, env)) return { base: p.sha, round: v.record.round ?? null, parent: p };
+    break;
+  }
+  return { base: mergeBase(root, integration, head, env), round: null, parent: null };
 }

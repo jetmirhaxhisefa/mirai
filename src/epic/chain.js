@@ -1,4 +1,7 @@
-import { commitOf, isAncestor, mergeTreeOf, rangeCommits, revList, treeOf } from '../store/git.js';
+import { changedNames, commitOf, isAncestor, mergeTreeOf, rangeCommits, revList, treeOf } from '../store/git.js';
+import { checkProofs } from '../proofs/check.js';
+import { protectionRules } from '../trust/protected.js';
+import { trustedRegistry } from '../trust/snapshot.js';
 import { verifyEpicAt } from '../store/branch-record.js';
 import { readJournal } from '../store/journal.js';
 
@@ -14,7 +17,12 @@ import { readJournal } from '../store/journal.js';
 //   - a merge Jet accepted with `mirai epic sync <EPIC> --accept` (his signed line names it).
 // Anything else is foreign: the next land refuses, and `review-mr <EPIC>` can't merge. CI (unit 54)
 // runs this same function. It reads, never writes. { ok, foreign: [{ sha, why }], checked }.
-export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branch}`, integration, events = null }) {
+// 53-41 (two laptops): `proven(ticket, head)` → the commit the ticket's proofs at `head` start from,
+// or null. With it, a land merge is accounted for from the repo alone (no journal line needed, so
+// another machine's land verifies here, and CI can run the same): its second parent's signed proofs
+// pass, and they start exactly at its first parent (a merge onto another tip than the proven one
+// is foreign). The ticket is named by the record its first commit adds.
+export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branch}`, integration, events = null, proven = null }) {
   const root = store.checkout;
   const env = store.gitEnv;
   const tip = commitOf(root, ref, env);
@@ -51,6 +59,13 @@ export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branc
     if (accepted.has(c.sha)) continue;
     if (c.parents.length === 2) {
       const [a, b] = c.parents;
+      if (!landedHeads.has(b) && proven) {
+        const t = ticketOf(root, a, b, env);
+        if (t && proven(t, b) === a) {
+          landedHeads.add(b);
+          for (const x of revList(root, `${a}..${b}`, env) ?? []) if (!okay.has(x)) okay.set(x, `${t}'s proven commits`);
+        }
+      }
       const isLand = landedHeads.has(b);
       const isSync = !isLand && fromIntegration(b);
       if (isLand || isSync) {
@@ -65,4 +80,26 @@ export function epicChain({ store, epic, branch, keys, ref = `refs/heads/${branc
     foreign.push({ sha: c.sha, why: c.sha === tip && !rec.ok ? `no epic record (${rec.reason})` : 'a commit no land, sync or record of the epic accounts for' });
   }
   return { ok: foreign.length === 0, foreign, checked: commits.length };
+}
+
+// The ticket whose branch record is the first commit after `from` on the way to `head`.
+function ticketOf(root, from, head, env) {
+  const first = (revList(root, `${from}..${head}`, env, { reverse: true, firstParent: true }) ?? [])[0];
+  if (!first) return null;
+  const names = changedNames(root, from, first, env) ?? [];
+  const m = names.length === 1 ? /^\.mirai\/records\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/(?:fix-[1-9][0-9]{0,3}\/)?branch\.json$/.exec(names[0]) : null;
+  return m ? m[1] : null;
+}
+
+// The proof check epicChain takes, from the integration branch's config and keys.
+export function provenWith({ store, trust, config, keys }) {
+  const rules = protectionRules(trustedRegistry(trust), config).rules;
+  return (ticket, head) => {
+    try {
+      const p = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules, docsRoot: config.docs?.root });
+      return p.outcome === 'pass' ? p.base : null;
+    } catch {
+      return null;
+    }
+  };
 }

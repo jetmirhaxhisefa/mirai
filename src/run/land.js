@@ -1,0 +1,170 @@
+import { readFileSync } from 'node:fs';
+
+import { MiraiError } from '../cli/errors.js';
+import { EXIT } from '../cli/exit-codes.js';
+import { buildRecordPath } from '../agent/build.js';
+import { epicHost } from '../epic/branch.js';
+import { epicChain, provenWith } from '../epic/chain.js';
+import { ticketFlow } from '../epic/flow.js';
+import { checkProofs } from '../proofs/check.js';
+import { hostFor } from '../ship/host.js';
+import { loadRecordSigner, machineReady } from '../sign/signer.js';
+import { branchKeys } from '../sign/keys.js';
+import { ticketStart } from '../store/branch-record.js';
+import { changedNames, commitOf, fetchBranch, isAncestor, moveBranchRef, resetTo, symbolicBranch, treeId } from '../store/git.js';
+import { openStore } from '../store/home.js';
+import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
+import { readTicketStatus } from '../store/tickets.js';
+import { protectionRules } from '../trust/protected.js';
+import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
+import { matches } from '../util/glob.js';
+
+// Unit 53 (53-14 to 53-19; Jet's decision 2, the safety rule): MIRAI lands a proven ticket into
+// its epic branch. It merges only when every condition holds at one head H, MIRAI's last push,
+// which is also the MR's head on the host and the local branch's head:
+//   1. checkProofs passes at H, with the parent equal to the host's epic tip;
+//   2. the gate proof's head is H's code commit and its base the parent (the checks ran on that
+//      exact code and base);
+//   3. the review and QA proofs pass, bound to the same code hash;
+//   4. the host says the MR is open and mergeable, and CI on H isn't failed or pending;
+//   5. the ticket's diff from its parent leaves MIRAI's own files alone (53-9);
+//   6. the machine key is on this Mac, committed on the integration branch and not revoked.
+// Then a `landed` line signed with the machine key (MIRAI's act, never yours), the host's merge
+// pinned to H with a merge commit (never squash), `mr_merged` into the epic, the ticket's branch
+// deleted on the host, and the local epic branch fast-forwarded. No clock or night window is read
+// to decide anything (53-40): `now` and `sleep` only pace the CI wait.
+
+export const OWN_FILES = Object.freeze(['.mirai/keys/**', '.mirai/framework/**', '.mirai/mirai.lock']);
+export const CI_POLL_MS = 60_000;
+export const CI_WAIT_DEFAULT = 20;
+
+const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, ...(hint ? { hint } : {}) });
+
+// The commit holding H's code: H itself, or its parent when H only adds MIRAI's records (the
+// proofs' commit).
+export function codeCommitOf(root, head, env) {
+  const parent = commitOf(root, `${head}^1`, env);
+  if (!parent) return head;
+  const names = changedNames(root, parent, head, env) ?? [];
+  return names.length && names.every((n) => n.startsWith('.mirai/records/')) ? parent : head;
+}
+
+// 53-9: the paths in the ticket's diff from its parent that MIRAI never lands.
+export function ownFilesIn(names, rules) {
+  const autoRun = rules.rules.filter((r) => r.class === 'auto-run').flatMap((r) => r.paths);
+  return names.filter((n) => OWN_FILES.some((p) => matches(p, n)) || autoRun.some((p) => matches(p, n)));
+}
+
+// The conditions at H. Returns { ok, failed: { condition, why } | null, ... } and never writes.
+export function landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine }) {
+  const root = store.checkout;
+  const env = store.gitEnv;
+  const no = (condition, why) => ({ ok: false, failed: { condition, why } });
+  const start = ticketStart({ root, env, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha });
+  if (start.base !== epicTip) return { ...no('base-moved', `${ticket} starts at ${String(start.base).slice(0, 7)}, and the host's epic tip is ${epicTip.slice(0, 7)}`), moved: true, parent: start.base };
+  const rules = protectionRules(trustedRegistry(trust), config);
+  const proofs = checkProofs({ root, env, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: rules.rules, docsRoot: config.docs?.root });
+  if (proofs.outcome !== 'pass') return no('proofs', `the gate check at ${head.slice(0, 7)} is ${proofs.outcome}${proofs.missing?.length ? ` (missing: ${proofs.missing.join(', ')})` : ''}`);
+  if (proofs.base !== epicTip) return no('proofs', 'the proofs were checked against another base');
+  const gate = proofs.matched.gate;
+  const code = codeCommitOf(root, head, env);
+  if (gate.headSha !== code || gate.baseSha !== epicTip) return no('gate-head', `the gate proof ran on ${String(gate.headSha).slice(0, 7)} from ${String(gate.baseSha).slice(0, 7)}, not on ${code.slice(0, 7)} from ${epicTip.slice(0, 7)}`);
+  for (const kind of ['review', 'qa']) if (!proofs.matched[kind] || proofs.matched[kind].codeHash !== gate.codeHash) return no(kind, `the ${kind} proof isn't a pass of this code`);
+  const own = ownFilesIn(changedNames(root, epicTip, head, env) ?? [], rules);
+  if (own.length) return no('own-files', `${ticket} changes MIRAI's own files (${own.slice(0, 5).join(', ')}): MIRAI never lands them`);
+  if (!machine) return no('machine-key', 'the machine key isn\'t set up on this Mac and on the integration branch');
+  if (!mrState || mrState.state !== 'open') return no('mr-open', `the MR is ${mrState?.state ?? 'not found'}`);
+  if (mrState.head !== head) return no('mr-head', `the MR's head on the host is ${String(mrState.head).slice(0, 7)}, not MIRAI's last push ${head.slice(0, 7)}`);
+  if (mrState.mergeable === false) return { ...no('mergeable', `the host can't merge it${mrState.why ? `: ${mrState.why}` : ''}`), moved: /conflict|behind/.test(mrState.why ?? '') };
+  if (mrState.mergeable !== true) return no('mergeable', 'the host hasn\'t worked out whether it can merge it');
+  if (mrState.ci?.state === 'failed') return no('ci-failed', `CI failed on ${head.slice(0, 7)}: ${mrState.ci.checks.filter((c) => c.state === 'failed').map((c) => c.name).slice(0, 5).join(', ')}`);
+  if (mrState.ci?.state === 'pending') return no('ci-pending', `CI is still running on ${head.slice(0, 7)}: ${mrState.ci.checks.filter((c) => c.state === 'pending').map((c) => c.name).slice(0, 5).join(', ')}`);
+  return { ok: true, failed: null, proofs, code, ci: mrState.ci?.state ?? 'none' };
+}
+
+// The land step. `hostOf`: the host (stand-ins in tests); `sleep`/`now`: the CI wait's pace only.
+// Returns { ticket, outcome: 'landed' | 'refused' | 'moved' | 'needs-you', condition?, why?,
+// mergeSha?, epic }.
+export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => new Date(), onWait = () => {} }) {
+  const store = openStore({ cwd, env });
+  const root = store.checkout;
+  const genv = store.gitEnv;
+  const status = readTicketStatus(store, ticket)?.status ?? null;
+  if (status?.state !== 'in-review') throw refuse(`${ticket} is ${status?.state ?? 'unknown'}: MIRAI lands a ticket after its MR is open with valid proofs`, 'not-reviewed');
+  const trust = snapshot({ cwd, env });
+  const config = trustedConfig(trust);
+  const keys = branchKeys(root, store.branch, genv);
+  const flow = ticketFlow({ store, trust, config, ticket });
+  if (flow.flow !== 'epic') throw refuse(`${ticket} isn't in an epic-flow epic: its MR is yours to merge`, 'not-epic', `mirai review-mr ${ticket}`);
+  let last = null;
+  try {
+    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+  } catch {
+    last = null;
+  }
+  const branch = last?.branch;
+  if (typeof branch !== 'string') throw refuse(`${ticket} has no branch MIRAI built`, 'no-branch');
+  const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
+  if (facts.mr === 'merged' && facts.mergedInto === 'epic') return { ticket, outcome: 'landed', mergeSha: facts.mergeSha ?? null, epic: flow.branch, already: true };
+  if (facts.mr !== 'open' || !facts.number) throw refuse(`${ticket} has no open MR MIRAI opened`, 'no-mr', `mirai ship ${ticket}`);
+  const head = commitOf(root, `refs/heads/${branch}`, genv);
+  if (!head || head !== facts.head || facts.proofsValidAtHead !== true) return { ticket, outcome: 'refused', condition: 'last-push', why: `${branch}'s head isn't MIRAI's last push with valid proofs`, epic: flow.branch };
+  const host = epicHost({ store, env, config, hostOf });
+  if (!host) return { ticket, outcome: 'refused', condition: 'host', why: 'the host can\'t be reached from here', epic: flow.branch };
+  fetchBranch(root, host.pushUrl, flow.branch, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
+  const epicTip = commitOf(root, `refs/remotes/origin/${flow.branch}`, genv);
+  if (!epicTip) return { ticket, outcome: 'refused', condition: 'epic-branch', why: `the host has no ${flow.branch}`, epic: flow.branch };
+  // The epic chain first: a commit nobody accounts for stops every land (53-25).
+  const chain = epicChain({ store, epic: flow.epic, branch: flow.branch, keys, ref: epicTip, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
+  if (!chain.ok) return { ticket, outcome: 'refused', condition: 'epic-chain', why: `${flow.branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, epic: flow.branch };
+  const machine = machineReady(env, store);
+  const waitMs = Math.max(0, Number(config.land?.ci_wait_minutes ?? CI_WAIT_DEFAULT)) * 60_000;
+  const started = now().getTime();
+  let c;
+  for (;;) {
+    const mrState = host.mrState(facts.number);
+    c = landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine });
+    if (c.ok || c.failed.condition !== 'ci-pending') break;
+    if (now().getTime() - started >= waitMs) break;
+    onWait({ ticket, why: c.failed.why });
+    await sleep(CI_POLL_MS);
+  }
+  const waited = Math.round((now().getTime() - started) / 1000);
+  if (!c.ok) {
+    if (c.moved) return { ticket, outcome: 'moved', condition: c.failed.condition, why: c.failed.why, epic: flow.branch, epicTip, parent: c.parent ?? null, waited };
+    const yours = ['ci-failed', 'ci-pending'].includes(c.failed.condition);
+    return { ticket, outcome: yours ? 'needs-you' : 'refused', condition: c.failed.condition, why: c.failed.why, epic: flow.branch, waited };
+  }
+  const signer = loadRecordSigner(env, store);
+  if (signer.kind !== 'machine') return { ticket, outcome: 'refused', condition: 'machine-key', why: 'the machine key isn\'t set up', epic: flow.branch };
+  // 53-41: another machine may have landed since: the host's epic tip read again, last thing before
+  // the merge; moved, it is 53-19's moved base (a rebase), never a merge onto an unproven tip.
+  const nowTip = host.branchTip ? host.branchTip(flow.branch) : epicTip;
+  if (nowTip && nowTip !== epicTip) return { ticket, outcome: 'moved', condition: 'base-moved', why: `${flow.branch} moved on the host (to ${nowTip.slice(0, 7)}) while ${ticket} was checked`, epic: flow.branch, epicTip: nowTip, waited };
+  // The signed line first: what MIRAI decided, before the host is asked.
+  const proofs = c.proofs.matched;
+  appendEvent(store, { type: 'landed', by: 'machine', ticket, epic: flow.epic, mr: facts.number, head, parent: epicTip, code_hash: proofs.gate.codeHash, proofs: { review: blobOf(root, head, proofs.review.path, genv), gate: blobOf(root, head, proofs.gate.path, genv), qa: blobOf(root, head, proofs.qa.path, genv) } }, { signer });
+  const { mergeSha } = host.mergeMr(facts.number, { head, base: flow.branch });
+  appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'epic', epic: flow.epic, head, merge_sha: mergeSha });
+  try {
+    host.deleteBranch(branch);
+  } catch {
+    // the branch on the host is left; the land stands
+  }
+  // The local epic branch follows the host's.
+  try {
+    fetchBranch(root, host.pushUrl, flow.branch, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
+    const tip = commitOf(root, `refs/remotes/origin/${flow.branch}`, genv);
+    const local = commitOf(root, `refs/heads/${flow.branch}`, genv);
+    if (tip && (!local || isAncestor(root, local, tip, genv))) {
+      if (symbolicBranch(root, 'HEAD', genv) === flow.branch) resetTo(root, tip, genv);
+      else if (local !== tip) moveBranchRef(root, flow.branch, tip, local, genv);
+    }
+  } catch {
+    // brought up to date at the next ticket's start (53-1)
+  }
+  return { ticket, outcome: 'landed', mergeSha, epic: flow.branch, ci: c.ci, waited };
+}
+
+// The git blob id of a proof file at `head` (the landed line names the three proofs by it).
+const blobOf = (root, head, path, env) => treeId(root, head, path, env) ?? head;

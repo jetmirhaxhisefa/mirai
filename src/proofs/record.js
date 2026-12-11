@@ -14,7 +14,7 @@ import { frameworkHash } from '../redteam/key.js';
 import { RUNNING_VERSION } from '../install/lock.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { contentHash } from '../sign/sign.js';
-import { verifyBranchAt } from '../store/branch-record.js';
+import { ticketStart, verifyBranchAt } from '../store/branch-record.js';
 import { readPrivateFile } from '../store/files.js';
 import { isBinary } from '../review/diff.js';
 import { blobAt, changedLines, commitOf, ignoredNames, lsTree, mergeBase, workTreeChanges } from '../store/git.js';
@@ -84,8 +84,8 @@ function launchFacts(store, ids) {
 }
 
 // The rounds already used for `kind` in the ticket's folder at HEAD (any hash).
-function usedRounds(store, ticket, kind) {
-  const entries = lsTree(store.checkout, 'HEAD', `${RECORDS_DIR}/${ticket}/`, store.gitEnv) ?? [];
+function usedRounds(store, ticket, kind, fixRound = null) {
+  const entries = lsTree(store.checkout, 'HEAD', `${RECORDS_DIR}/${ticket}/${fixRound ? `${fixRound}/` : ''}`, store.gitEnv) ?? [];
   return entries.map((e) => PROOF_NAME.exec(e.path.split('/').pop())).filter((m) => m && m[1] === kind).map((m) => Number(m[2]));
 }
 
@@ -176,7 +176,9 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
   const codePaths = config.gate?.code_paths;
   const hidden = codePathsHide(codePaths, protectionRules(trustedRegistry(trust), config).rules, config.docs?.root);
   if (hidden.length) throw fail(`gate.code_paths leaves protected paths out of the proof hash (${hidden.slice(0, 3).map((h) => h.path).join(', ')})`, 'code-paths-hide', EXIT.CONFIG, 'only .mirai/** and the docs root may be excluded: fix [gate] code_paths on the integration branch');
-  const base = mergeBase(store.checkout, trust.baseSha, head, store.gitEnv);
+  // Unit 53 (53-12): the ticket's own changes start at its record's parent (the epic tip).
+  const start = ticketStart({ root: store.checkout, env: store.gitEnv, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha });
+  const base = start.base;
   if (!base) throw fail(`${branch} shares no history with ${store.branch}`, 'no-base');
   const code = codeHash({ root: store.checkout, env: store.gitEnv, base, head, codePaths });
   if (!code.files.length) throw fail(`${branch} changes nothing in the code paths since ${store.branch}`, 'nothing-to-prove');
@@ -188,7 +190,7 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
     throw fail(`${ticket}'s latest review ${review ? `(${review.n}) is ${review.record.incomplete ? 'incomplete' : review.record.outcome}` : 'is missing'}: a proof needs ${fullName('mirai-reviewer')}'s pass`, 'no-review', EXIT.BLOCKED, `mirai review ${ticket}`);
   }
   const reviewed = commitOf(store.checkout, review.record.commit, store.gitEnv);
-  const reviewBase = reviewed ? mergeBase(store.checkout, trust.baseSha, reviewed, store.gitEnv) : null;
+  const reviewBase = reviewed ? ticketStart({ root: store.checkout, env: store.gitEnv, ticket, head: reviewed, keys, repoId: store.repoId, integration: trust.baseSha }).base : null;
   const reviewedHash = reviewBase ? codeHash({ root: store.checkout, env: store.gitEnv, base: reviewBase, head: reviewed, codePaths }).hash : null;
   if (reviewedHash !== code.hash) throw fail(`the code changed since ${fullName('mirai-reviewer')} reviewed it (review ${review.n} at ${String(review.record.commit).slice(0, 12)})`, 'review-stale', EXIT.BLOCKED, `mirai review ${ticket}`);
 
@@ -276,7 +278,7 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
   const gateProof = {
     ...common,
     kind: 'gate',
-    round: Math.max(0, ...usedRounds(store, ticket, 'gate')) + 1,
+    round: Math.max(0, ...usedRounds(store, ticket, 'gate', start.round)) + 1,
     levels: tests.runs.map((x) => {
       const r = results.get(x.name);
       const { dir: _dir, ...stored } = r ?? {};
@@ -324,7 +326,7 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
   const written = [];
   const files = [];
   for (const proof of [reviewProof, gateProof, ...(qaProof ? [qaProof] : [])]) {
-    const path = proofPath(ticket, { kind: proof.kind, round: proof.round, codeHash: proof.code_hash });
+    const path = proofPath(ticket, { kind: proof.kind, round: proof.round, codeHash: proof.code_hash }, start.round);
     // Immutable: a review proof for this round and hash already there is kept as it is.
     if ((lsTree(store.checkout, 'HEAD', path, store.gitEnv) ?? []).some((e) => e.path === path)) continue;
     const signed = signProof(proof, signer, { repoId: store.repoId, now });

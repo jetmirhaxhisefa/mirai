@@ -685,6 +685,43 @@ export function mergeTreeOf(root, a, b, env) {
   return { tree, clean: r.ok, files: r.ok ? [] : lines.slice(1) };
 }
 
+// Unit 53 (53-20): one commit replayed on the checked-out branch, its author and message kept,
+// MIRAI as committer (`committer`: { name, email }). A conflict aborts it: { ok: false }.
+export function cherryPick(root, sha, env, { committer }) {
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  const identity = { GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
+  const r = git(root, ['cherry-pick', '--allow-empty', '--keep-redundant-commits', sha], env, { identity, timeout: 120_000 });
+  if (r.ok) return { ok: true };
+  git(root, ['cherry-pick', '--abort'], env);
+  return { ok: false };
+}
+
+// Unit 53 (53-21): the code change from `from` to `to` as a binary patch (MIRAI's records left out).
+export function codePatch(root, from, to, env) {
+  const r = git(root, ['diff', '--binary', '--no-color', '--no-ext-diff', '--no-renames', from, to, '--', '.', ':(exclude).mirai/records'], env, { raw: true, maxBuffer: 64 * MAX_OUTPUT });
+  return r.ok ? r.out : null;
+}
+
+// Unit 53 (53-21): `patch` applied to the work tree with a three-way merge. The files git couldn't
+// merge keep conflict markers. { ok, conflicted: [paths] }.
+export function applyThreeWay(root, patch, env) {
+  if (!patch || !patch.length) return { ok: true, conflicted: [] };
+  const r = git(root, ['apply', '--3way', '--whitespace=nowarn', '-'], env, { input: patch, timeout: 120_000 });
+  const u = git(root, ['diff', '--name-only', '--diff-filter=U', '-z'], env);
+  const conflicted = String(u.out ?? '').split('\0').filter(Boolean);
+  return { ok: r.ok && conflicted.length === 0, conflicted, failed: !r.ok && conflicted.length === 0 };
+}
+
+// Unit 53 (53-20): git's stable patch id of the code change from `from` to `to` (the patch-id
+// rule: equal ids mean the same change, wherever it sits), or null.
+export function patchIdOf(root, from, to, env) {
+  const patch = git(root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', from, to, '--', '.', ':(exclude).mirai/records'], env, { maxBuffer: 64 * MAX_OUTPUT });
+  if (!patch.ok) return null;
+  if (!patch.out) return 'empty';
+  const r = git(root, ['patch-id', '--stable'], env, { input: `${patch.out}\n` });
+  return r.ok ? (r.out.split(' ')[0] || null) : null;
+}
+
 // Whether commit `a` is an ancestor of (or equal to) commit `b`.
 export function isAncestor(root, a, b, env) {
   return git(root, ['merge-base', '--is-ancestor', a, b], env).ok;
@@ -800,6 +837,23 @@ export function remoteRef(root, url, ref, env, { helper = null, ca = null, timeo
   if (!r.ok) throw new StoreError(`git couldn't read ${ref} from the host`, { code: 'remote-failed' });
   const m = /^([0-9a-f]{40}([0-9a-f]{24})?)\t/.exec(String(r.out));
   return m ? m[1] : null;
+}
+
+// Unit 53 (53-41): the host's branches and their tips, in one read (ls-remote --heads): a Map from
+// branch name to sha. Two laptops see each other's work only on the host.
+export function remoteHeads(root, url, env, { helper = null, ca = null, timeout = 60_000 } = {}) {
+  checkGuards(root);
+  checkRepo(root, env);
+  if (!HOST_URL(url)) throw new StoreError('MIRAI reads from an https URL', { code: 'bad-url' });
+  const { path: excludesFile } = excludesFor(env, root, gitBinary);
+  const r = exec(root, ['--no-replace-objects', ...pinArgs({ excludesFile }), ...hostArgs(helper, ca), 'ls-remote', '--heads', '--', url], pinEnv({ top: root }), { timeout, maxBuffer: 16 * MAX_OUTPUT });
+  if (!r.ok) throw new StoreError('git couldn\'t read the host\'s branches', { code: 'remote-failed' });
+  const out = new Map();
+  for (const line of String(r.out).split('\n')) {
+    const m = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\trefs\/heads\/(.+)$/.exec(line);
+    if (m && BRANCH_NAME.test(m[2])) out.set(m[2], m[1]);
+  }
+  return out;
 }
 
 // Fetches an MR head ref's commits into the object store only: no ref, no FETCH_HEAD, no tags

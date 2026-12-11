@@ -1,3 +1,5 @@
+import { ticketFlow } from '../epic/flow.js';
+import { ticketStart } from '../store/branch-record.js';
 import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
@@ -99,7 +101,11 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   // root is outside gate.code_paths, so the proof above holds either way.
   const docsRoot = config.docs?.root ?? 'docs/mirai';
   const ownFile = loneTicketFile(readJournal(store, { keys }).events, ticket, docsRoot);
-  const from = mergeBase(store.checkout, trust.baseSha, head, store.gitEnv);
+  // Unit 53 (53-12, 53-13): an epic-flow ticket's changes start at its parent, the epic tip, and
+  // its MR targets the epic branch.
+  const flow = ticketFlow({ store, trust, config, ticket });
+  const start = ticketStart({ root: store.checkout, env: store.gitEnv, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha });
+  const from = start.base;
   const docs = from ? changedNames(store.checkout, from, head, store.gitEnv).filter((n) => n === docsRoot || n.startsWith(`${docsRoot}/`)) : [];
   const carried = docs.filter((n) => n !== ownFile);
   const remoteUrl = remotes(store.checkout, store.gitEnv).get('origin') ?? null;
@@ -119,8 +125,8 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   if (!check.ok) throw fail(`the push check refused ${branch}: ${ref?.outcome} (${ref?.why ?? ''})`, ref?.outcome ?? 'push-check', ref?.hint);
 
   // 5. The base on the host.
-  const integration = config.git.integration_branch;
-  const base = mergeBase(store.checkout, trust.baseSha, head, store.gitEnv);
+  const integration = flow.flow === 'epic' ? flow.branch : config.git.integration_branch;
+  const base = start.base;
   const tip = host.branchTip(integration);
   if (!tip) throw fail(`the host has no ${integration} branch`, 'base-not-pushed', `push ${integration} first`);
   if (!commitOf(store.checkout, tip, store.gitEnv)) throw fail(`the host's ${integration} has commits this clone doesn't`, 'fetch-first', `git fetch origin ${integration}, then run it again`);
@@ -152,21 +158,25 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   if (pushed || facts.head !== head) appendEvent(store, { type: 'pushed', by: 'script', ticket, branch, sha: head, proofs: 'pass' });
   const { data, title: rawTitle } = describeTicket({ store, ticket, head, ticketPath: ticketFileOf(events, ticket, config.docs?.root ?? 'docs/mirai') });
   const title = cleanTitle(rawTitle);
-  const body = renderMrDescription(data, { host: host.renderAs, root: store.checkout, home: env.HOME });
+  const rendered = renderMrDescription(data, { host: host.renderAs, root: store.checkout, home: env.HOME });
+  const body = flow.flow === 'epic' ? `${rendered.trimEnd()}\n\n${epicMrNote(flow.branch, config.git.integration_branch)}\n` : rendered;
   if (!mr) {
     const made = host.openMr({ base: integration, head: branch, title, body });
     appendEvent(store, { type: 'mr_opened', by: 'script', ticket, head, target: integration, number: made.number, url: made.url });
-    return { ticket, outcome: 'opened', mr: made, head, pushed, branch, words: w };
+    return { ticket, outcome: 'opened', mr: made, head, pushed, branch, words: w, ...(flow.flow === 'epic' ? { epic: flow.branch } : {}) };
   }
   const same = (a, b) => String(a ?? '').replace(/\r\n/g, '\n').trim() === String(b ?? '').replace(/\r\n/g, '\n').trim();
   const edited = !same(mr.body, body) || !same(mr.title, title);
   if (edited) host.updateMr(mr.number, { title, body });
   if (facts.mr !== 'open' || facts.url !== mr.url) appendEvent(store, { type: 'mr_opened', by: 'script', ticket, head, target: integration, number: mr.number, url: mr.url });
-  return { ticket, outcome: pushed || edited ? 'updated' : 'unchanged', mr: { number: mr.number, url: mr.url }, head, pushed, branch, words: w };
+  return { ticket, outcome: pushed || edited ? 'updated' : 'unchanged', mr: { number: mr.number, url: mr.url }, head, pushed, branch, words: w, ...(flow.flow === 'epic' ? { epic: flow.branch } : {}) };
 }
 
 // Where the ticket's file is (unit 51f, rehearsal): the path you approved it at, so a ticket of an
 // initiative is read from <docs root>/<initiative>/tickets/; <docs root>/tickets/<KEY>.md otherwise.
+// Unit 53 (53-13): what an epic ticket's MR says about who merges it.
+export const epicMrNote = (epicBranch, integration) => `MIRAI lands it in ${epicBranch} once its checks, review and QA pass at its head; the epic's MR to ${integration} is yours.`;
+
 export function ticketFileOf(events, ticket, docsRoot) {
   const path = events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'ticket' && e.item === ticket && e.decision !== 'rejected').at(-1)?.path;
   return typeof path === 'string' && path.startsWith(`${docsRoot}/`) && path.endsWith('.md') && !path.split('/').includes('..') ? path : `${docsRoot}/tickets/${ticket}.md`;

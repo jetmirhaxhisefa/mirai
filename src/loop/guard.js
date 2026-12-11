@@ -206,6 +206,18 @@ export function grantRounds(store, ticket, { rounds, note, proof, now = () => ne
   });
 }
 
+// Unit 53 (53-21, Jet): the one conflict attempt after a moved base gets its own round, once per
+// moved base, so a ticket at its round cap still gets it. The proof is MIRAI's `rebase_grant`
+// journal line (never a decision of yours: it gives one round, for that attempt only).
+export function grantRebaseRound(store, ticket, { seq, now = () => new Date() }) {
+  const line = readJournal(store).events.find((e) => e.seq === seq);
+  if (!line || line.type !== 'rebase_grant' || line.ticket !== ticket) throw Object.assign(new MiraiError(`no rebase grant for ${ticket} at seq ${seq}`, EXIT.BLOCKED), { code: 'no-grant-proof' });
+  return change(store, ticket, (state) => {
+    if (state.grants.some((g) => g.proof === seq)) throw Object.assign(new MiraiError('that grant already gave its round', EXIT.BLOCKED), { code: 'grant-used' });
+    return { next: { ...state, granted: state.granted + 1, parked: null, grants: [...state.grants, { at: now().toISOString(), rounds: 1, proof: seq, note: 'the conflict attempt after a moved base', was: state.parked }] }, result: { granted: state.granted + 1 } };
+  });
+}
+
 // The circuit breaker (D-18; unit 52, Jet's decision 2): environment faults in a row, per run and
 // across every ticket of the run: a step's, a test run's inside a step, a preflight's, a recheck's.
 // Only a step that ends without a fault resets it (`fault: false`); a passing preflight or recheck

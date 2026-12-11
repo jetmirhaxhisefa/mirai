@@ -45,6 +45,10 @@ import { defaultSleep, nextClock, waitForReset } from './pause.js';
 import { fullName } from '../agent/names.js';
 import { preflight as doctorPreflight } from '../doctor/preflight.js';
 import { prepareCheckout } from './checkout.js';
+import { epicFetch, ticketFlow } from '../epic/flow.js';
+import { ticketStart } from '../store/branch-record.js';
+import { landTicket } from './land.js';
+import { attemptFailed, attemptStep, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
 const shellQuote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
@@ -117,7 +121,16 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     if (typeof branch !== 'string') return { stop: { kind: 'needs-you', why: `${ticket} is in-review with no branch MIRAI built`, next: `mirai show ${ticket}` } };
     const head = commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv);
     const facts = ticketFacts(readJournal(store).events, ticket);
-    if (facts.mr === 'open' && facts.proofsValidAtHead === true && facts.head === head) return { done: { mr: facts.url ?? null, branch } };
+    // Unit 53 (53-14, 53-20): an epic-flow ticket's MR goes on to MIRAI's land (or, when the epic
+    // tip moved past its parent, to a rebase first); landed, it is integrated.
+    const flow = ticketFlow({ store, trust, config, ticket });
+    if (flow.flow === 'epic' && facts.mr === 'merged' && facts.mergedInto === 'epic') return { done: { mr: facts.url ?? null, branch, landed: true } };
+    if (facts.mr === 'open' && facts.proofsValidAtHead === true && facts.head === head) {
+      if (flow.flow !== 'epic') return { done: { mr: facts.url ?? null, branch } };
+      const tip = commitOf(store.checkout, `refs/remotes/origin/${flow.branch}`, store.gitEnv);
+      const parent = ticketStart({ root: store.checkout, env: store.gitEnv, ticket, head, keys, repoId: store.repoId, integration: trust.baseSha }).base;
+      return tip && parent !== tip && !isAncestor(store.checkout, tip, parent, store.gitEnv) ? { step: 'rebase', branch, onto: tip } : { step: 'land', branch };
+    }
     // Proofs valid at the head: ship. (Minting them adds a records-only commit, so the review's
     // own commit is behind the head from then on.)
     const proofs = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });
@@ -164,7 +177,7 @@ export async function probeUsage({ cwd, env, store, runId, launchOptions = {} })
 }
 
 // The step functions, replaceable in tests.
-export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, runE2e, runQa, recordProofs, shipTicket, recordBaseline, probeUsage, writeRunReport });
+export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, runE2e, runQa, recordProofs, shipTicket, landTicket, rebaseTicket, recordBaseline, probeUsage, writeRunReport });
 
 // One step, under the run. Returns its result with `outcome` (and `launch`/`launches` as the step
 // gives them). A thrown refusal is left to the caller.
@@ -181,6 +194,9 @@ async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
     case 'e2e': return await steps.runE2e({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     case 'proofs': return await steps.recordProofs({ cwd, env, ticket, signal: launchOptions.signal ?? null, onCheck: launchOptions.onCheck ?? null });
     case 'ship': return await steps.shipTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
+    // Unit 53: MIRAI's own land and rebase (no agent; the rebase's one conflict attempt launches Kai).
+    case 'land': return await steps.landTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}), ...(launchOptions.sleep ? { sleep: launchOptions.sleep } : {}), ...(launchOptions.now ? { now: launchOptions.now } : {}) });
+    case 'rebase': return await steps.rebaseTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
     default: throw new TypeError(`no step ${step}`);
   }
 }
@@ -213,7 +229,10 @@ export function afterStep(step, r, ticket) {
     case 'e2e': return ['written', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 43: a failing trace sent the ticket back to the fix loop (or to its re-plan): go on.
     case 'proofs': return o === 'recorded' || o === 'trace-failed' ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
-    case 'ship': return ['opened', 'updated', 'unchanged'].includes(o) ? { shipped: true } : stop('needs-you', `mirai show ${ticket}`);
+    // Unit 53: an epic ticket's MR goes on to the land; landed, the ticket is done for this run (53-18).
+    case 'ship': return ['opened', 'updated', 'unchanged'].includes(o) ? (r.epic ? { go: true } : { shipped: true }) : stop('needs-you', `mirai show ${ticket}`);
+    case 'land': return o === 'landed' ? { shipped: true } : o === 'moved' ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`, `${r.condition ? `${r.condition}: ` : ''}${why ?? ''}`);
+    case 'rebase': return ['rebased', 'attempted'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     default: return stop('needs-you', `mirai show ${ticket}`);
   }
 }
@@ -240,12 +259,6 @@ export function checkStart(store, ticket, trust) {
   throw fail(`the checkout is on ${here ?? 'no branch'}; a run starts on ${trust.branch} or on ${ticket}'s own branch`, 'wrong-branch', `run it again: mirai run ${ticket} switches there itself when the work tree is clean`);
 }
 
-// Unit 53: the epic branch a ticket's start fetches beside the integration branch (none for a
-// direct ticket). Replaced once the epic flow is known (src/epic/flow.js).
-export let epicFetch = () => [];
-export const setEpicFetch = (fn) => {
-  epicFetch = fn;
-};
 
 // A stopped run of another ticket is open until it's resumed or given up (decision 6).
 export function openStoppedRun(store) {
@@ -346,7 +359,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env, notes });
   if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);
   // Unit 53 (F82): the checkout where the ticket starts, fetched and fast-forwarded by MIRAI.
-  for (const n of prepareCheckout({ store, cwd, env, ticket, extra: epicFetch(store, ticket), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes) {
+  for (const n of prepareCheckout({ store, cwd, env, ticket, extra: epicFetch({ store, cwd, env, ticket }), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes) {
     notes.push(n);
     say({ type: 'paused', line: `note: ${n}` });
   }
@@ -647,6 +660,13 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         break;
       }
     }
+    // Unit 53 (53-21): inside the conflict attempt Kai gets one launch, never a second.
+    const attempt = readAttempt(store, ticket);
+    if (attempt && n.step === 'fix' && attempt.kai) {
+      const note = attemptFailed(store, ticket, 'kai', 'a second fix round: the attempt gives Kai one launch');
+      stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
+      break;
+    }
     say({ type: 'step', step: n.step, ticket });
     recordProgress(store, { ticket, step: n.step });
     writeHeartbeat(store, { runId, ticket, step: n.step });
@@ -715,6 +735,17 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     if (!['usage-limit', 'killed'].includes(r.outcome)) {
       recordFault(store, runId, { fault: false, limit: fx.limit });
       api = { key: null, tries: 0 };
+    }
+    // Unit 53 (53-21): a failed step of the conflict attempt parks the ticket, naming the step.
+    if (attempt && !['usage-limit', 'killed', 'env-fault'].includes(r.outcome)) {
+      if (n.step === 'fix') markKai(store, ticket);
+      const failedAt = attemptStep(n.step, r);
+      if (failedAt) {
+        const note = attemptFailed(store, ticket, failedAt, r.why ?? r.outcome);
+        stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
+        break;
+      }
+      if (n.step === 'land' && r.outcome === 'landed') clearAttempt(store, ticket);
     }
     const config1 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
     const a = afterStep(n.step, r, ticket);

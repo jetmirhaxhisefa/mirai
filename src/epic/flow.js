@@ -3,6 +3,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { documentsAt } from '../agent/inputs.js';
 import { BRANCH_NAME } from '../store/git.js';
 import { readRegistry } from '../store/branches.js';
+import { snapshot, trustedConfig } from '../trust/snapshot.js';
 
 // Unit 53 (Jet's decision 2, 2026-12-11): which flow a ticket takes.
 // - `epic` (the default for a ticket of an epic): the epic gets its own branch; its tickets run one
@@ -105,4 +106,16 @@ export function epicTitle({ store, trust, config, epic }) {
   }
   const e = docs.find((d) => d.fm && d.fm.type === 'epic' && String(d.fm.id).toLowerCase() === String(epic).toLowerCase());
   return e ? (/^#[ \t]+(.+)$/m.exec(e.text.replace(/^---\n[^]*?\n---\n/, ''))?.[1] ?? '').trim() || null : null;
+}
+
+// The refs a run fetches besides the integration branch (53-1): an epic-flow ticket's epic branch.
+// Never throws: a flow it can't read fetches nothing more, and the step's own checks say why.
+export function epicFetch({ store, cwd, env, ticket }) {
+  try {
+    const trust = snapshot({ cwd, env, forPush: true });
+    const f = ticketFlow({ store, trust, config: trustedConfig(trust), ticket });
+    return f.flow === 'epic' ? [f.branch] : [];
+  } catch {
+    return [];
+  }
 }
