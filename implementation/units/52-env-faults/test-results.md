@@ -37,8 +37,15 @@ also 52's and fixed:
   changes.
 - `62b T1`: the plan's `template_version` is 3.
 
-The full suite runs again after these fixes and the rehearsal; its result is added here before
-the PR leaves draft.
+Second pass, after the rehearsal's fixes (2026-12-11, 78 min): 1344 of 1347; `47 T1`/`47 T2`
+failed on 52's own R2 fix (the queue's preflight took a run lock held by its own pid as its own,
+and those tests hold a lock with the test's pid): fixed by passing the run's id (`ownRun`), not
+the pid; `17b T6` hit its 180 s timeout under load (43 s alone). `14c T8` passed.
+
+**Final pass** with every fix (2026-12-11, `caffeinate -i npm test`, nothing stopped, 79 min):
+**1346 of 1347 pass.** The one failure is `14c T8`'s 8 s bound (11.9 s under the full suite's
+load); alone it passes 3 of 3 (about 6 s). 52 doesn't touch its path (the timeout and cleanup in
+`src/tests/run.js`); it is the load-timing failure 18c and 36 recorded. Proposed as F135.
 
 ## Decisions made while building
 
@@ -115,3 +122,14 @@ result (`green.mjs`) until the full run (Done when 2). Tickets SAMPLE-90..94 see
 | R7 F90 | on SAMPLE-95's branch: a modified, a renamed and an untracked file → `changeWords` on the probe's real porcelain v2: "modified: …HolidayController.php", "renamed: …HolidayAuthTest.php → …HolidayAuthRenamedTest.php", "untracked: untracked-u52.txt"; reverted. `mirai discard` itself refused (SAMPLE-95 is in-review, not in-progress); the discard prompt's use is in `cli.test.js` 52-39. **Pass** |
 | R7 F93 | the probe's copy and the worktree's launcher are the same version; the both-versions case is covered by `launch.test.js` 52-40 |
 | Token | deleted with `untoken.mjs` after the rehearsal (path checked inside the probe home) |
+
+## Proposed findings (outside 52, not fixed)
+
+- **F132:** `mirai status` says "its file isn't on the integration branch yet" for a ticket whose
+  file was pushed.
+- **F133:** `mirai status` says a stopped run of an unknown ticket "blocks every other run", while
+  `mirai run` gives it up with a note (R1).
+- **F134:** in a short red-team run, the prompt's second line still gives the full run's estimate
+  ("about 444 runs …, roughly 15 minutes") under the short-run line's "about 31 minutes"; R4 a
+  took 33 min 45 s.
+- **F135:** `14c T8`'s 8 s bound fails under the full suite's load on this Mac (passes alone).
