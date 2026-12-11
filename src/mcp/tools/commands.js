@@ -209,6 +209,9 @@ export const GATES = Object.freeze({
   // Unit 46 (Scope 9): giving a branch to you and taking it back are signed, the ticket key typed.
   handover: (a) => `mirai handover ${a.ticket ?? '<ticket>'}`,
   handback: (a) => `mirai handback ${a.ticket ?? '<ticket>'} --kai   (or --rex-only, when you did all of it)`,
+  // Unit 53 (53-33, 53-24): a restart and an accepted epic sync are signed, your key typed.
+  restart: (a) => `mirai restart ${a.ticket ?? '<ticket>'}   (or --replan)`,
+  'epic sync --accept': (a) => `mirai epic sync ${a.ticket ?? '<EPIC>'} --accept`,
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });

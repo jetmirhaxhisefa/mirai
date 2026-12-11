@@ -47,7 +47,8 @@ export function branchName(pattern, ticket, slug) {
 // Unit 53 (53-11, 53-12): `epic` ({ branch, tip } from epicFor): the branch starts at the epic tip,
 // its record (schema 2) names that parent; `codeBase` is where the ticket's own changes start (the
 // parent), `base` stays the integration commit (the baseline's and the trust root's).
-export function prepareBranch({ store, env, trust, config, keys, signer, ticket, ticketText, unattended = false, epic = null, now = () => new Date() }) {
+// `branchOverride` (53-33, mirai restart): the name the restarted branch keeps.
+export function prepareBranch({ store, env, trust, config, keys, signer, ticket, ticketText, unattended = false, epic = null, now = () => new Date(), branchOverride = null }) {
   const root = store.checkout;
   const genv = store.gitEnv;
   // The ticket's key names refs and a records folder: git's ref rules apply (unit 22 review).
@@ -55,7 +56,7 @@ export function prepareBranch({ store, env, trust, config, keys, signer, ticket,
   // What a commit needs, before anything is switched or written: a refusal here leaves nothing behind.
   identity(env, config);
   commitFormat({ config, store });
-  const branch = branchName(config.git?.branch_pattern ?? 'feature/{ticket}-{slug}', ticket, ticketSlug(ticketText));
+  const branch = branchOverride ?? branchName(config.git?.branch_pattern ?? 'feature/{ticket}-{slug}', ticket, ticketSlug(ticketText));
   if (branch === trust.branch) throw refuse(`the branch pattern names the integration branch (${branch})`, 'bad-branch', 'fix [git] branch_pattern in .mirai/config.toml');
   const head = commitOf(root, `refs/heads/${branch}`, genv);
   const trailer = config.git?.trailer ?? 'Mirai-Ticket';

@@ -240,6 +240,10 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
     comment(number, body) {
       api('POST', `${project}/merge_requests/${Number(number)}/notes`, { body: { body } });
     },
+    // Unit 53 (53-33): the MR closed (mirai restart), unmerged.
+    closeMr(number) {
+      api('PUT', `${project}/merge_requests/${Number(number)}`, { body: { state_event: 'close' } });
+    },
     // Unit 29d: the MR for the review and the merge (as the GitHub host's): its state, head,
     // whether it can be merged, and the head pipeline as CI. Unit 53: its `base` (the target
     // branch) and whether it's a `draft`.

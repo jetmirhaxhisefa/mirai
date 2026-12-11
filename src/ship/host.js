@@ -17,7 +17,7 @@ import { hostWords, longRef } from './words.js';
 // A host: { name, hostUrl, repo, pushUrl, helper, renderAs, checkAuth(), branchTip(branch),
 // findMr(branch) (with `mergeSha`, the commit a merged MR became: unit 29a), openMr({ base, head, title, body, draft }), updateMr(number, { title, body }),
 // listComments(number) (unit 46: the MR's open comments), and for unit 53's epics and stacks:
-// setDraft(number, on), retarget(number, base), comment(number, body), mergeMr(number, { head, base }) }.
+// setDraft(number, on), retarget(number, base), comment(number, body), closeMr(number), mergeMr(number, { head, base }) }.
 
 export const CLOUD = Object.freeze({ github: 'https://github.com', gitlab: 'https://gitlab.com' });
 const CLI = Object.freeze({ github: 'gh', gitlab: 'glab' });
@@ -241,6 +241,11 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
     comment(number, body) {
       const r = withBodyFile(body, (file) => gh(['pr', 'comment', String(Number(number)), '--repo', repo, '--body-file', file]));
       if (!r.ok) throw failed('gh pr comment', r);
+    },
+    // Unit 53 (53-33): the MR closed (mirai restart), unmerged; its branch kept.
+    closeMr(number) {
+      const r = gh(['pr', 'close', String(Number(number)), '--repo', repo]);
+      if (!r.ok) throw failed('gh pr close', r);
     },
     // Unit 29d: the MR as the review and the merge need it: { state, head, base, draft, mergeable:
     // true | false | null (still being worked out), why, ci: { state: 'none' | 'pending' | 'passed' |
