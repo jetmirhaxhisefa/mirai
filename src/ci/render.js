@@ -173,7 +173,7 @@ export function withGitlabInclude(existing) {
   const text = String(existing);
   if (/^mirai-verify\s*:/m.test(text)) return { stop: 'it already has a job named mirai-verify', line };
   if (text.split('\n').some((l) => l.trim() === line || l.trim() === `local: ${GITLAB_JOB_FILE}`)) return { text };
-  if (/[&*]\w/.test(text.split('\n').filter((l) => /^include\s*:/.test(l)).join('\n')) || /^include\s*:\s*[^\s#[]/m.test(text) || /^include\s*:\s*\[/m.test(text)) return { stop: 'its include: is a string or a flow list, which MIRAI doesn\'t edit', line };
+  if (/[&*]\w/.test(text.split('\n').filter((l) => /^include[ \t]*:/.test(l)).join('\n')) || /^include[ \t]*:[ \t]*[^\s#[]/m.test(text) || /^include[ \t]*:[ \t]*\[/m.test(text)) return { stop: 'its include: is a string or a flow list, which MIRAI doesn\'t edit', line };
   const lines = text.split('\n');
   const at = lines.findIndex((l) => /^include\s*:\s*(#.*)?$/.test(l));
   if (at === -1) return { text: `include:\n  ${line}\n\n${text}` };
