@@ -604,6 +604,21 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
   - **Its trust:** the local integration branch, else its remote-tracking branch (`pushBase`), not the run's "both agree": pushing an integration branch that's ahead is when they differ.
   - **Scope** counts only the branch's own commits since its merge-base (the update above). The integration branch and tags get only the secret scan: your merge is the gate. In scope: no merge commit, every commit carries the same ticket's trailer, the ticket's `branch.json` is among the files the branch adds, and 25a's `gate check` passes for the pushed commit. The branch record's position (verifyBranchAt) isn't required: a rebase onto a moved main moves it, and the proofs survive a clean rebase.
   - **The secret scan** reads each new commit's message and the lines its diff adds (`--text`, so binary files too), on every branch: the fixed-prefix shapes of `registry/secrets` and the login token's exact value in every form. **No entropy rule** (Jet, 2026-11-09): it moves to unit 54. A push it can't check is refused: `git push --no-verify` is the human's way past, as before.
+- **Unit 54 (built, 2026-12-11):**
+  - **The launcher, not the integration branch's workflow (C1).** GitHub reads a
+    `pull_request_target` workflow from the **default branch** whatever the PR's base, so the
+    workflow there is a fixed launcher with no MIRAI logic: it checks out the integration branch it
+    names and runs that branch's framework copy (`mirai ci verify`). On GitLab the job sits in the
+    repo (`.mirai/ci/gitlab-verify.yml`, Q-2 C: advisory) or in a second project named in the
+    CI/CD configuration file setting (enforced on GitLab Free).
+  - **An update MR is found by its signed record, not a label (C11):** `mirai init --refresh`
+    writes `.mirai/records/_mirai/update-<version>-<digest>.json`, signed by your key, naming the
+    new lock's digest; CI checks the signature, the digest and the framework against it.
+  - **No required check by name (C13, P1):** a same-repo PR's own workflow can post a same-named
+    `mirai-verify` check, so a host-required check can't tell them apart. The gate is the same check
+    run locally before every merge and land (`review-mr`, `merge`, the epic merge, 53's land); the
+    host's result is read beside it. `doctor` names the merge gate's state (`enforced`, `advisory`,
+    `waiting for the default branch`, `not set up`, `unknown`).
 
 ### D-16 · Review and QA proofs are bound to the code change
 
@@ -750,6 +765,14 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
     friction.
 
 - **Update (unit 29b, Jet's decisions, 2026-11-15):** your key is encrypted with a passphrase, asked for each decision in place of the typed ticket key, so a session that reads the file, or drives a terminal, can't sign as you while it's locked. A separate machine key signs MIRAI's records (baseline, red team, branch records, proofs), never a decision: the journal, plan approvals and accepted blockers refuse its signature. `[signing] unlock` (your global config) may keep your key unlocked up to 30 days; while it is, a session can sign as you again. Touch ID is later work (an Apple-signed helper). The token stays a plain file, behind user-level deny rules.
+- **Unit 54 (built): keys arrive and leave by key MRs.** `mirai key publish` puts your key, its
+  signed claim (your label) and this laptop's machine key in one commit and one MR into the
+  integration branch; `mirai key revoke <id> --reason retired|lost` opens its own MR. A colleague with
+  a listed key merges either with `mirai review-mr --key <n>` after comparing each fingerprint with
+  its owner by another channel. Any listed, non-revoked key counts for any decision (roles later,
+  `12` P09); `lost` fails every signature by that key in an unmerged MR, `retired` only later ones;
+  an open epic's lands signed by a lost machine key are re-checked with `mirai epic reattest`.
+
 ### D-18 · The orchestrator is a plain state machine with loop rules, caps and budgets
 
 - **Context:** your main worry is endless agent back-and-forth that burns money (Q5).
@@ -2069,6 +2092,9 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
   - **Code is never merged by MIRAI** (D-22).
 - **Consequences:** one action less per feature, and approved documents are on the integration
   branch before the night starts.
+- **Unit 54 correction (C12):** document approvals stay in the journal (unit 38), so CI can't see
+  them. `mirai-verify` checks a docs MR's **shape** only: the initiative's documents and nothing
+  else (no key, no code path, no MIRAI file). The approvals remain `mirai docs merge`'s gate.
 
 ### D-57 · One usage budget across all projects
 
