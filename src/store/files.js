@@ -328,7 +328,11 @@ export function processInfo(pid) {
 // A MIRAI command line ("node …/bin/launch.js redteam run", "…/bin/mirai redteam run") in words
 // ("mirai redteam run"), or null when it isn't one.
 export function miraiCommand(command) {
-  const m = /^(?:\S*\/)?(?:node|nodejs)?\s*(?:\S*\/)?(?:mirai|bin\/launch\.js|bin\/mirai\.js|bin\/agent-worker\.js|bin\/mcp\.js|bin\/hook\.js)(?:\s+(.*))?$/.exec(String(command ?? '').trim());
+  // A path may hold spaces ("Application Support", where the project's sealed copy lives: found in R7).
+  const c = String(command ?? '').trim();
+  const m = /^(?:\S*\/)?(?:node|nodejs)\s+.*?\/bin\/(?:launch|mirai|agent-worker|mcp|hook)\.js(?=\s|$)(?:\s+(.*))?$/.exec(c)
+    ?? /^(?:\S*\/)?(?:node|nodejs)\s+(?:\S*\/)?mirai(?=\s|$)(?:\s+(.*))?$/.exec(c)
+    ?? /^(?:\S*\/)?mirai(?=\s|$)(?:\s+(.*))?$/.exec(c);
   if (!m) return null;
   return `mirai${m[1] ? ` ${m[1].split(/\s+/).slice(0, 4).join(' ')}` : ''}`;
 }

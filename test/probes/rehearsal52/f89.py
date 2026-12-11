@@ -9,32 +9,34 @@ env = json.load(open(os.path.join(work, 'env.json'))); env['TERM'] = 'dumb'
 pid, fd = pty.fork()
 if pid == 0:
     os.chdir(os.path.join(work, 'repo'))
-    os.execve(os.path.join(work, 'bin', 'node'), ['node', os.path.join(S, 'mi.mjs'), 'baseline'], env)
+    # Through the real launcher, as `mirai` on your PATH runs it: the lock's holder is the
+    # project's sealed copy (…/bin/mirai.js baseline), a MIRAI command line.
+    os.execve(os.path.join(work, 'bin', 'node'), ['node', os.path.join(S, '..', '..', '..', 'bin', 'launch.js'), 'baseline', '--force'], env)
 out = b''
 deadline = time.time() + 120
 lock = None
+holder = None
 while time.time() < deadline and lock is None:
     try:
         import select
         r, _, _ = select.select([fd], [], [], 0.5)
         if r: out += os.read(fd, 65536)
     except OSError: break
-    for p in glob.glob(os.path.join(work, 'home', '**', '*.lock'), recursive=True):
+    # Only a lock this baseline holds (its pid in the record), the baseline's own first.
+    for p in sorted(glob.glob(os.path.join(work, 'home', '**', '*.lock'), recursive=True), key=lambda x: 'record.lock' not in x):
         try:
-            if json.load(open(p)).get('pid') == pid or 'baseline' in open(p).read(): lock = p
+            h = json.load(open(p)).get('pid')
+            if h and 'baseline' in subprocess.run(['ps', '-o', 'command=', '-p', str(h)], capture_output=True, text=True).stdout: lock = p; holder = h; break
         except Exception: pass
-time.sleep(1)
-os.kill(pid, signal.SIGSTOP)
-st = subprocess.run(['ps', '-o', 'stat=,command=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
-print(f'first baseline pid {pid} stopped: {st}\nits lock: {lock}')
+os.kill(holder, signal.SIGSTOP)
+st = subprocess.run(['ps', '-o', 'stat=,command=', '-p', str(holder)], capture_output=True, text=True).stdout.strip()
+print(f'first baseline (launcher pid {pid}, copy pid {holder}) stopped: {st}\nits lock: {lock}')
+pid = holder
 os.makedirs(os.path.join(work, 'log'), exist_ok=True)
-second = subprocess.run([sys.executable, os.path.join(S, 'run.py'), work, 'f89-second', '--', 'baseline'], capture_output=True, text=True, env={**os.environ, 'TAILN': '6'})
+second = subprocess.run([sys.executable, os.path.join(S, 'run.py'), work, 'f89-second', '--', 'baseline', '--force'], capture_output=True, text=True, env={**os.environ, 'TAILN': '6'})
 print('--- second mirai baseline:\n' + second.stdout)
 fix = subprocess.run([sys.executable, os.path.join(S, 'run.py'), work, 'f89-fix', '--answer', f'Type its pid to end it.*: =>{pid}', '--', 'doctor', '--fix'], capture_output=True, text=True, env={**os.environ, 'TAILN': '60'})
 print('--- mirai doctor --fix:\n' + '\n'.join(l for l in fix.stdout.split('\n') if 'stopped' in l or 'pid' in l or l.startswith('[exit')))
-try:
-    w = os.waitpid(pid, os.WNOHANG)
-    print(f'first baseline after --fix: {w}')
-except ChildProcessError:
-    print('first baseline after --fix: gone')
+time.sleep(2)
+print('first baseline after --fix: ' + (subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip() or 'gone'))
 print(f'lock still there: {os.path.exists(lock) if lock else None}')

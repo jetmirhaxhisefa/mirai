@@ -36,6 +36,10 @@ test('52-38 (F89): a stand-in ps saying T: the refusal and lockHolder say the ho
 test('52-38: a MIRAI command line in words; other programs are not MIRAI', () => {
   assert.equal(miraiCommand('/opt/homebrew/bin/node /Users/x/.npm/bin/mirai redteam run --kept'), 'mirai redteam run --kept');
   assert.equal(miraiCommand('node /p/node_modules/mirai/bin/launch.js run BKT-1'), 'mirai run BKT-1');
+  // Found in R7: the project's sealed copy lives under "Application Support".
+  assert.equal(miraiCommand('/Users/x/.nvm/versions/node/v26.13.0/bin/node /Users/x/Library/Application Support/mirai/app-1/store/runtime/49c2/bin/mirai.js baseline --force'), 'mirai baseline --force');
+  assert.equal(miraiCommand('/usr/local/bin/mirai run BKT-1'), 'mirai run BKT-1');
+  assert.equal(miraiCommand('node /x/bin/server.js'), null);
   assert.equal(miraiCommand('vim notes.txt'), null);
   assert.equal(miraiCommand('node server.js'), null);
 });
