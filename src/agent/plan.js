@@ -150,7 +150,7 @@ export function declaredChanges(text) {
 // the ticket is, or when the plan declares a new dependency (design/01 §6).
 // Unit 51: `e2e: true` on an e2e ticket's plan, so its lint asks for the journey's Kind e2e row.
 export function planFrontmatter({ ticket, acs, risk, tdd, tests, round, ticketType = null, e2e = false }) {
-  return ['---', `id: ${ticket}-plan`, 'type: plan', 'template: plan@v2', `ticket: ${ticket}`, `acs: [${acs.join(', ')}]`, `risk: ${risk}`, `tdd: ${tdd}`, `tests: ${tests}`, `round: ${round}`, ...(ticketType ? [`ticket_type: ${ticketType}`] : []), ...(e2e === true ? ['e2e: true'] : []), '---', ''].join('\n');
+  return ['---', `id: ${ticket}-plan`, 'type: plan', 'template: plan@v3', `ticket: ${ticket}`, `acs: [${acs.join(', ')}]`, `risk: ${risk}`, `tdd: ${tdd}`, `tests: ${tests}`, `round: ${round}`, ...(ticketType ? [`ticket_type: ${ticketType}`] : []), ...(e2e === true ? ['e2e: true'] : []), '---', ''].join('\n');
 }
 
 // The plan with MIRAI's frontmatter in place of whatever the agent wrote there: the approved
@@ -386,7 +386,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         }
         started = true;
         settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
-        result.launches.push({ id: r.launchId, outcome: r.outcome, why: r.why, line: r.line });
+        result.launches.push({ id: r.launchId, outcome: r.outcome, why: r.why, line: r.line, ...(r.fault_code ? { fault_code: r.fault_code } : {}), ...(r.api_status ? { api_status: r.api_status } : {}) });
         if (r.outcome !== 'ok') {
           result.outcome = r.outcome;
           result.why = r.why;

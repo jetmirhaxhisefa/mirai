@@ -1,7 +1,7 @@
 ---
 id: PMT-1-plan
 type: plan
-template: plan@v2
+template: plan@v3
 ticket: PMT-1
 acs: [AC-PMT-1.1]
 risk: normal
@@ -67,6 +67,13 @@ it in the store. mirai lint flags any line left word for word from this template
 | Test | Test ID | Symbol | AC | Level | Kind |
 |---|---|---|---|---|---|
 | exampleFunction keeps today's results | `tests/example.test.js` | `exampleFunction` | AC-PMT-1.1 | unit | characterization |
+
+## QA needs
+
+<!-- done when: one row per AC that QA can't check with the app's screens, the test levels and the existing QA commands (a date or time other than today, a scheduled job, an import, a state only a command makes): its AC, what state it needs, and a command like it, named, written to work on a copy outside the repo (copy what it changes to $(mktemp -d), run it there); or one row "none" -->
+| AC | Needs | A command like |
+|---|---|---|
+| none | | |
 
 ## Declared changes
 

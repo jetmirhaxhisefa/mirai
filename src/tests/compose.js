@@ -98,7 +98,9 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // Refuses the first thing the allowlist doesn't name. `copy` and `out`: real paths a bind may
 // come from; `imageOk(ref)`: whether the image is local; `allow`: the [compose] allow keys.
 // `isolated`: folders MIRAI made for binds that needed their own copy (isolateNestedBinds).
-export function checkAllowlist(c, { project, copy, out, imageOk, allow = [], isolated = [] }) {
+// `starts` (unit 52, F38): the services the run starts (startedServices); only their images must be
+// on this Mac. Left out, every service's image is checked.
+export function checkAllowlist(c, { project, copy, out, imageOk, allow = [], isolated = [], starts = null }) {
   const refuse = (where, what) => {
     throw new TestRunError(`${where}: ${what}, which test runs don't allow`, { code: 'compose-refused', hint: 'see docs/agent-safety.md, "Tests run in containers"' });
   };
@@ -123,8 +125,8 @@ export function checkAllowlist(c, { project, copy, out, imageOk, allow = [], iso
     const where = `service ${name}`;
     for (const key of Object.keys(s)) if (!allowed.has(key)) refuse(where, key);
     if (typeof s.image !== 'string' || !s.image) refuse(where, 'no image');
-    if (!imageOk(s.image)) {
-      throw new TestRunError(`${where}: the image ${s.image} isn't on this machine`, { code: 'no-image', hint: `build or pull it yourself first (docker compose build ${name}); test runs never build or pull` });
+    if ((!starts || starts.has(name)) && !imageOk(s.image)) {
+      throw Object.assign(new TestRunError(`${where}: the image ${s.image} isn't on this machine`, { code: 'no-image', hint: `docker compose build ${name} (test runs never build or pull)` }), { service: name, image: s.image });
     }
     if (s.working_dir != null && !POSIX_TARGET.test(s.working_dir)) refuse(where, `working_dir ${s.working_dir}`);
     for (const [net, opts] of Object.entries(s.networks ?? {})) {
@@ -168,4 +170,18 @@ export function nestedBinds(c) {
     });
   }
   return binds.filter((b) => binds.some((o) => o.service !== b.service && o.writable && o.source !== b.source && inside(b.source, o.source)));
+}
+
+// Unit 52 (F38): the services a run of `service` starts: it and what it depends on, all the way
+// down (`depends_on` as a list or as Compose's resolved map).
+export function startedServices(c, service) {
+  const seen = new Set();
+  const visit = (name) => {
+    if (seen.has(name) || !c.services?.[name]) return;
+    seen.add(name);
+    const d = c.services[name].depends_on;
+    for (const dep of Array.isArray(d) ? d : Object.keys(d ?? {})) visit(dep);
+  };
+  visit(service);
+  return seen;
 }

@@ -267,7 +267,9 @@ launchTest('T5: MIRAI\'s own test run decides: green moves to in-review, a new f
   assert.match(kept.commit, /^[0-9a-f]{40}$/);
   const g = await ready();
   const down = await build(g, claudeWith([done], ['echo "// x" >> app/Team.php']), { testRun: async () => { throw Object.assign(new Error('Docker isn\'t running'), { code: 'no-docker' }); } });
-  assert.equal(down.outcome, 'needs-you');
+  // Unit 52 (52-4): Docker down is an environment fault with its code, never "needs you".
+  assert.equal(down.outcome, 'env-fault');
+  assert.equal(down.fault?.code, 'docker-down');
 });
 
 launchTest('T6 + T7: the usage check and the loop guard first; a build session isn\'t a round; the run log has both lines', async () => {
@@ -385,10 +387,11 @@ launchTest('review: a deleted file the code map doesn\'t remove stops; --recheck
   assert.equal(del.outcome, 'needs-you');
   assert.match(del.why, /deleted files the plan's code map doesn't remove: app\/Team\.php/);
 
-  // Docker down: needs you; once it's back, --recheck runs MIRAI's checks again, no agent.
+  // Docker down: an environment fault (unit 52; was needs-you); once it's back, --recheck runs
+  // MIRAI's checks again, no agent.
   const g = await ready();
   const down = await build(g, claudeWith([done], ['echo "// x" >> app/Team.php']), { testRun: async () => { throw Object.assign(new Error('Docker isn\'t running'), { code: 'no-docker' }); } });
-  assert.equal(down.outcome, 'needs-you');
+  assert.equal(down.outcome, 'env-fault');
   const kept = JSON.parse(readFileSync(join(g.store.dir, 'tickets', 'PMT-31', 'build.json'), 'utf8'));
   assert.match(kept.fingerprint, /^[0-9a-f]{64}$/);
   const again = await runBuild({ cwd: g.root, env: g.env, ticket: 'PMT-31', recheck: true, testRun: passing });
@@ -533,7 +536,7 @@ launchTest('22 T6: G8: conventional subjects where set; a committed rule MIRAI c
 launchTest('22 T7: --recheck on a committed step: a clean tree at the step\'s commit, anything else refused', async () => {
   const f = await ready();
   const down = await build(f, claudeWith([done], ['echo "// x" >> app/Team.php']), { testRun: docker });
-  assert.equal(down.outcome, 'needs-you');
+  assert.equal(down.outcome, 'env-fault', 'unit 52: Docker down is an environment fault');
   assert.match(down.commit, /^[0-9a-f]{40}$/, 'past the safety checks: committed');
   const again = await runBuild({ cwd: f.root, env: f.env, ticket: 'PMT-31', recheck: true, testRun: passing });
   assert.equal(again.outcome, 'handed-over');
@@ -1025,4 +1028,46 @@ launchTest('30c T7: a CRLF file the agent wrote back as LF is committed with its
   assert.equal(git('show', 'HEAD:app/Team.php'), '<?php\r\n// one\r\n// two\r\n');
   assert.match(git('log', '-1', '--format=%B'), /MIRAI kept the CRLF line endings of: app\/Team\.php/);
   assert.equal(git('diff', '--numstat', 'HEAD~1', 'HEAD', '--', 'app/Team.php').trim(), '1\t0\tapp/Team.php');
+});
+
+// ---- Unit 52-14: a launch cut short by Claude's API leaves a clean tree, its edits kept as a patch ----
+
+// A stand-in claude whose launch runs `before` (shell, in the project), then ends with Claude Code's
+// own API error result.
+function apiFailing(before) {
+  const dir = realpathSync(tempDir('claude'));
+  const path = join(dir, 'claude');
+  const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: true, num_turns: 3, result: 'API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment.' });
+  writeFileSync(path, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.316 (Claude Code)"; exit 0; fi\n${before}\necho '${INIT}'; echo '${result}'\n`, { mode: 0o755 });
+  return { path };
+}
+
+launchTest('52-14: a fix round that edits then ends api: the patch holds the edit, the tree is clean, the round kept; an empty patch gives the round back; the next try starts from the checkpoint', async () => {
+  const c = claudeSessions([done], ['echo "// x" >> app/Team.php']);
+  const f = await failedBuild(c);
+  const head = f.git('rev-parse', 'HEAD').trim();
+  const cut = await fixIt(f, apiFailing('echo "// half done" >> app/Team.php; echo new > app/New.php'));
+  assert.equal(cut.outcome, 'env-fault', JSON.stringify(cut));
+  assert.equal(f.git('status', '--porcelain').trim(), '', `a clean tree ${JSON.stringify(cut)}`);
+  assert.equal(f.git('rev-parse', 'HEAD').trim(), head, 'never a commit');
+  const { cutShortPatches } = await import('../../src/agent/cut-short.js');
+  const patches = cutShortPatches(f.store, 'PMT-31');
+  assert.equal(patches.length, 1);
+  const patch = readFileSync(join(f.store.dir, patches[0]), 'utf8');
+  assert.match(patch, /\+\/\/ half done/);
+  assert.match(patch, /app\/New\.php/);
+  assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 1, 'it changed something: the round is kept');
+  // mirai show names it.
+  const { showData, showText } = await import('../../src/run/show.js');
+  assert.match(showText(showData({ cwd: f.root, env: f.env, ticket: 'PMT-31' })), new RegExp(`^  cut short: ${patches[0].replace(/[.]/g, '\\.')} \\(the work a launch cut short`, 'm'));
+  // The next try starts from the checkpoint: no dirty-tree refusal.
+  const again = await fixIt(f, claudeSessions([fixed], ['echo "// a" >> app/Team.php']));
+  assert.notEqual(again.outcome, 'env-fault');
+  // An api end that changed nothing: no patch, the round given back.
+  const c2 = claudeSessions([done], ['echo "// x" >> app/Team.php']);
+  const g = await failedBuild(c2);
+  const clean = await fixIt(g, apiFailing(':'));
+  assert.equal(clean.outcome, 'env-fault');
+  assert.deepEqual(cutShortPatches(g.store, 'PMT-31'), []);
+  assert.equal(readLoop(g.store, 'PMT-31').rounds_used, 0);
 });

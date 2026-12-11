@@ -150,6 +150,20 @@ export function resumeRun(store, { runId, via, request = null, signer = null, ab
   });
 }
 
+// Unit 52 (F131): a stopped run whose ticket has no status in MIRAI (a mistyped key, or a run an
+// older MIRAI left) is given up by MIRAI itself, as `resume --abandon` would: `abandoned: true`.
+// Nothing else moves (no signed event: there is no decision of yours to record). Returns the new
+// state, or null when the current run isn't that stopped run.
+export function giveUpRun(store, runId) {
+  return withSeq(store, () => {
+    const current = readRunState(store);
+    if (current === null || current.run_id !== runId || current.state !== 'stopped' || current.abandoned === true) return null;
+    const next = { ...current, abandoned: true };
+    writeState(store, next);
+    return Object.freeze(next);
+  });
+}
+
 // Records where the running run is (its ticket and step) without a state move: the run machine
 // has no running → running move, and resume (unit 28) reads the position from state.json.
 export function recordProgress(store, { ticket, step }) {

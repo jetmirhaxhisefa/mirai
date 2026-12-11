@@ -44,6 +44,8 @@ export function runStateWords(r, ticket) {
     case 'parked': return { outcome: 'stopped', state: `stopped: ${ticket} parked (${why.replace(new RegExp(`^${ticket} is parked \\(`), '').replace(/\).*$/, '')})` };
     case 'breaker':
     case 'fault': return { outcome: 'stopped', state: `stopped: ${why.replace(/ \(the last:.*$/, '')}` };
+    // Unit 52 (52-22): the battery stop says where and the fix.
+    case 'power': return { outcome: 'stopped', state: `${why}. ${plain(stop.next ?? 'Plug in, then mirai resume')}` };
     case 'interrupted': return { outcome: 'stopped', state: 'stopped: you stopped it' };
     default:
       if (String(stop.code ?? '').startsWith('redteam-')) return { outcome: 'waiting', state: 'waiting for you: a red-team run' };
@@ -53,14 +55,15 @@ export function runStateWords(r, ticket) {
 
 // A run's end report (mirai run, mirai resume). `next`: the Next line MIRAI printed. `planText`: the
 // plan at a plan gate (its check lines); `redTeamMinutes`: your last full red-team run's minutes.
-export function runEndReport(r, ticket, { store = null, planText = null, next = '', redTeamMinutes = null } = {}) {
+export function runEndReport(r, ticket, { store = null, planText = null, next = '', redTeamMinutes = null, qaCommands = null } = {}) {
   const { outcome, state } = runStateWords(r, ticket);
-  const happened = (r.steps ?? []).map((s) => `${s.step}: ${s.outcome}`).join('; ') || (r.stop?.why ? plain(r.stop.why) : 'no step ran');
-  const report = { outcome, state, happened: plain(happened).slice(0, 400), running: 'nothing', you: youFromNext(next), next: String(next).trim() };
+  // Unit 52 (52-34, F130): a QA park says every inconclusive criterion, so its why is kept.
+  const happened = (r.steps ?? []).map((s) => `${s.step}: ${s.outcome}${s.outcome === 'parked' && s.step === 'qa' && s.why ? ` (${s.why})` : ''}`).join('; ') || (r.stop?.why ? plain(r.stop.why) : 'no step ran');
+  const report = { outcome, state, happened: plain(happened).slice(0, 1500), running: 'nothing', you: youFromNext(next), next: String(next).trim() };
   const stop = r.stop ?? {};
   if (stop.kind === 'gate-plan') {
     if (store) report.read = link(`${store.dir}/tickets/${ticket}/plan.md`);
-    report.check = planChecks(planText ?? '').map((l) => plain(l.replace(/^- /, '')));
+    report.check = planChecks(planText ?? '', { qaCommands }).map((l) => plain(l.replace(/^- /, '')));
     report.you = [
       { say: 'in your terminal (it needs your key): answer a to approve, or r to reject and give your line', command: `mirai approve ${ticket} --plan`, expect: `approved: ${ticket}'s plan (signed …)   or   recorded: ${ticket}'s plan rejected …` },
       { say: 'then, in your session', command: `/mirai run ${ticket}` },
@@ -77,6 +80,10 @@ export function runEndReport(r, ticket, { store = null, planText = null, next = 
     report.stop_code = 'usage-reserve';
     report.ticket = ticket;
     report.usage = { left: Number.isFinite(u.used) ? 100 - u.used : null, reserve: u.reserve ?? null, next: u.next ?? null };
+  } else if (['breaker', 'fault', 'power'].includes(stop.kind)) {
+    // Unit 52 (52-9): the fault's fix, then mirai resume (the same step, the count at 0).
+    if (stop.fix ?? stop.next) report.fix = plain(stop.fix ?? stop.next);
+    if (Array.isArray(r.untouched) && r.untouched.length) report.untouched = `not started, as they were: ${r.untouched.map(plain).join(', ')}`;
   } else if (String(stop.code ?? '').startsWith('redteam-')) {
     // Unit 51o (F87, the part about stops): the red-team run is yours, in the Terminal app.
     const command = stop.command ?? 'mirai redteam run';

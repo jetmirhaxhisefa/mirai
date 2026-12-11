@@ -123,6 +123,26 @@ export function readResult(store, key, { keys = null, kind = HEADLESS } = {}) {
 // newest result when none was green). `blocker_seen`: the newest `blocker` result for the same
 // Claude Code binary and macOS build, if any: a later green doesn't make that finding go away, so
 // it's shown (V1 is your decision, unit 19).
+// Unit 52 (52-28): a result file's hash, which a short result records for its base.
+export function resultFileHash(store, key) {
+  const text = readPrivateFile(resultPath(store, key), { optional: true, maxBytes: RESULT_MAX_BYTES });
+  return text === null ? null : createHash('sha256').update(Buffer.from(String(text))).digest('hex');
+}
+
+// A short result stands only while its base is there, verifies and is the file it recorded.
+export function baseHolds(store, result, { keys = null } = {}) {
+  if (result?.run_kind !== 'short') return true;
+  const b = result.base;
+  if (!b || typeof b.key !== 'string' || typeof b.result_sha256 !== 'string' || b.key === result.key) return false;
+  try {
+    const base = readResult(store, b.key, { keys });
+    if (!base || base.state !== 'green' || base.run_kind === 'short') return false;
+  } catch {
+    return false;
+  }
+  return resultFileHash(store, b.key) === b.result_sha256;
+}
+
 export function statusFor(store, parts, { keys = null } = {}) {
   const key = keyOf(parts);
   const others = [];
@@ -152,6 +172,8 @@ export function statusFor(store, parts, { keys = null } = {}) {
   const blocker = blockers.find((b) => !readDecision(store, b.id, { keys })) ?? blockers[0] ?? null;
   const blocker_seen = blocker ? { id: blocker.id, key: blocker.key, created_at: blocker.created_at } : null;
   const result = readResult(store, key, { keys });
+  // Unit 52 (52-28): a short result whose base is gone or changed stands for nothing.
+  if (result && !baseHolds(store, result, { keys })) return { state: 'none', key, parts, result: null, changed: ['the short result\'s base full result is gone or changed: a full run records a new one'], blocker_seen };
   if (result) return { state: result.state, key, parts, result, changed: [], blocker_seen };
   if (others.length) {
     const ref = others.find((r) => r.state === 'green') ?? others[0];

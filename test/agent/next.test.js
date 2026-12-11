@@ -83,3 +83,10 @@ test('51n F117: nextLine prints how after the command; a refusal with next and n
   await main(['boom'], { stdout: { write: () => {} }, stderr: { write: (s) => (out += s) }, env: {}, cwd: '/' }, [{ name: 'boom', summary: 'x', usage: 'mirai boom', options: {}, run: async () => { throw Object.assign(new MiraiError('a is refused', EXIT.BLOCKED), { next: 'mirai approve BKT-59 --plan', nextHow: REJECT_ONLY_HOW }); } }]);
   assert.match(out, /Next: in your terminal: mirai approve BKT-59 --plan \(it needs your key, so never from the session\); answer r: the plan fails the lint/);
 });
+
+test('52-9: after a breaker, a fault, a battery or a sleep stop, Next is mirai resume', async () => {
+  const { runNext } = await import('../../src/cli/next.js');
+  for (const kind of ['breaker', 'fault', 'power']) {
+    assert.match(runNext({ cwd: '/nonexistent', env: {}, ticket: 'SAMPLE-91', result: { outcome: 'stopped', stop: { kind, why: 'x' } } }), /^Next: .*mirai resume/, kind);
+  }
+});

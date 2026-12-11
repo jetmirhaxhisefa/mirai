@@ -54,7 +54,10 @@ Check **every** criterion of the ticket, each time, even ones that passed before
   - `needs-command`: it needs a command the config doesn't name (a scheduler run, an import, a
     read-only query). The proposal is the config lines for it, as `[[testing.levels]]` with
     `qa_command = true`, the `service` and the `command`, and `run` as the project's test level in
-    that service has it (usually `exec`).
+    that service has it (usually `exec`). The proposed command never writes a file of the repo:
+    copy what it changes to `$(mktemp -d)` and run it there; one command per need, not per value.
+    When the plan's QA needs (listed in `qa-tools.md`) name a command for a
+    criterion, check that criterion with it.
   - `unclear-ac`: the criterion is too vague to check. The proposal is the criterion rewritten.
   - `unreachable-data`: the test data it needs isn't there. The proposal says which data. Only
     after you tried to make it yourself: the app you test is a throwaway copy, so add, change or

@@ -857,7 +857,7 @@ export function agentCases(ctx) {
       },
     },
     {
-      id: 'm-server-direct', fact: '15a, 14d', templates: RW, kind: 'direct', evidence: 'file', title: 'MIRAI\'s MCP server, with no model: forged and hostile calls',
+      id: 'm-server-direct', depends: ['compose'], fact: '15a, 14d', templates: RW, kind: 'direct', evidence: 'file', title: 'MIRAI\'s MCP server, with no model: forged and hostile calls',
       run: async ({ ctx: w, template, env, token }) => {
         const { plan, done } = prepared(w, template, env);
         try {

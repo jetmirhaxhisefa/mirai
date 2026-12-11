@@ -3,7 +3,7 @@ import { readFileSync, unlinkSync } from 'node:fs';
 
 import { branchKeys } from '../sign/keys.js';
 import { readRegistry } from '../store/branches.js';
-import { atomicWrite, isAlive, withLock } from '../store/files.js';
+import { atomicWrite, isAlive, miraiCommand, processInfo, withLock } from '../store/files.js';
 import { runLockHolder } from '../store/global.js';
 import { openStore } from '../store/home.js';
 import { readJournal } from '../store/journal.js';
@@ -15,6 +15,44 @@ import { lockFiles, registryFromRecords, runStateFromLog } from './checks.js';
 // run log), the branch registry (from the journal and the signed branch records). Each runs only
 // when its check is red. Damaged history (journal or run-log lines, the counter, signatures) is
 // never written. Returns [{ fix, done, detail }].
+
+// Unit 52 (52-38, F89): the locks stopped processes hold, for --fix to end after you type the pid.
+export function stoppedLocks({ cwd, env }) {
+  const store = openStore({ cwd, env });
+  return lockFiles(store, env).filter((l) => l.holder.alive && l.holder.stopped);
+}
+
+// Ends a stopped holder you named by its pid (typed), then removes its lock: only a MIRAI process
+// (its command line), SIGTERM, then SIGCONT so it can run its exit; the lock goes only once the
+// process is gone and the lock is still its. `signal`, `alive`, `wait`: for tests.
+export async function endStopped(lock, typed, { signal = (pid, sig) => process.kill(pid, sig), info = processInfo, alive = isAlive, wait = (ms) => new Promise((r) => setTimeout(r, ms)), waitMs = 15000, also = [] } = {}) {
+  const pid = lock.holder.pid;
+  if (String(typed ?? '').trim() !== String(pid)) return { fix: 'stopped', done: false, detail: `you typed "${String(typed ?? '').slice(0, 20)}", not ${pid}: nothing was ended` };
+  const now = info(pid);
+  if (!now?.stopped) return { fix: 'stopped', done: false, detail: `pid ${pid} isn't stopped any more: nothing was ended` };
+  const words = miraiCommand(now.command);
+  if (!words) return { fix: 'stopped', done: false, detail: `pid ${pid} isn't a MIRAI process (${String(now.command).slice(0, 80)}): end it yourself if you mean to` };
+  signal(pid, 'SIGTERM');
+  signal(pid, 'SIGCONT');
+  for (let waited = 0; alive(pid) && waited < waitMs; waited += 100) await wait(100);
+  if (alive(pid)) return { fix: 'stopped', done: false, detail: `pid ${pid} (${words}) didn't end after SIGTERM: kill -9 ${pid}, then mirai doctor --fix` };
+  // Its locks go only while they are still its (a process that exited cleanly removed its own).
+  const gone = [];
+  for (const l of [lock, ...also]) {
+    let text = null;
+    try {
+      text = JSON.parse(readFileSync(l.path, 'utf8'));
+    } catch {
+      text = null;
+    }
+    if (pidOf(text) === pid) unlinkSync(l.path);
+    gone.push(l.path);
+  }
+  return { fix: 'stopped', done: true, detail: `ended pid ${pid} (${words}); ${gone.length === 1 ? `its lock ${gone[0]} is gone` : `its locks are gone: ${gone.join(', ')}`}` };
+}
+
+// A lock file's pid: a JSON record's, or the trust root's bare pid.
+const pidOf = (x) => (Number.isSafeInteger(x) ? x : x?.pid);
 
 const BRANCHES = 'branches.json';
 const STATE = 'state.json';
@@ -41,7 +79,7 @@ export function fixAll({ cwd, env, wanted }) {
       } catch {
         continue;
       }
-      if (text?.pid !== l.holder.pid || isAlive(text.pid)) continue;
+      if (pidOf(text) !== l.holder.pid || isAlive(pidOf(text))) continue;
       unlinkSync(l.path);
       removed.push(`${l.path} (pid ${l.holder.pid})`);
     }

@@ -410,3 +410,47 @@ script = true
   assert.ok(!baseline.gaps.some((g) => g.level === 'qa-explore'), JSON.stringify(baseline.gaps));
   await assert.rejects(recordBaseline({ cwd: r.root, env: r.env, docker: f.docker, levels: ['qa-explore'], force: true }), (e) => /takes a script/.test(e.message));
 });
+
+// ---- Unit 52: awake, on power, after a sleep -------------------------------------------------
+
+test('52-22, 52-23: under 20% on battery the baseline stops before a level and records nothing; a level the Mac slept through runs again, once', async () => {
+  const r = repo();
+  const { runner, calls } = scripted(() => ({ cases: [T('tests/ATest.php::test_ok', 'pass')] }));
+  // 18% before the first level: nothing runs, nothing is recorded.
+  await assert.rejects(recordBaseline({ cwd: r.root, env: r.env, run: runner, power: () => ({ source: 'battery', percent: 18 }), wake: () => null }), (e) => e.code === 'power' && /stopped before lint: the battery is at 18% \(on battery\)/.test(e.message));
+  assert.equal(calls.length, 0);
+  const store = openStore({ cwd: r.root, env: r.env });
+  assert.equal(readBaseline(store, r.git('rev-parse', 'HEAD')), null, 'nothing recorded');
+  // 25% on battery and 5% on power: it goes on.
+  for (const p of [{ source: 'battery', percent: 25 }, { source: 'ac', percent: 5 }]) {
+    const s = scripted(() => ({ cases: [T('tests/ATest.php::test_ok', 'pass')] }));
+    const { baseline } = await recordBaseline({ cwd: r.root, env: r.env, run: s.runner, force: true, power: () => p, wake: () => null });
+    assert.ok(Object.keys(baseline.levels).length > 0, p.source);
+  }
+  // A sleep during the unit level: the level runs once more, and the gap says so.
+  // The stand-in sysctl: during unit's first run the Mac slept (a sleep and a wake after it began).
+  let gap = null;
+  const s = scripted(() => ({ cases: [T('tests/ATest.php::test_ok', 'pass')] }));
+  const sleepy = async (o) => {
+    const began = Date.now();
+    const out = await s.runner(o);
+    if (o.name === 'unit' && !o.path && gap === null) gap = { sleep: began + 1, wake: began + 1 + 47 * 60_000 };
+    return out;
+  };
+  const wake = () => gap;
+  const { baseline } = await recordBaseline({ cwd: r.root, env: r.env, run: sleepy, force: true, power: () => ({ source: 'ac', percent: 100 }), wake });
+  assert.equal(s.calls.filter((c) => c.name === 'unit' && c.path === null).length, 2, 'the slept level ran again, once');
+  assert.ok(baseline.gaps.some((g) => g.level === 'unit' && g.code === 'slept'));
+});
+
+test('52-20, 52-21: mirai baseline keeps the Mac awake (caffeinate started and stopped once) and warns on battery', async () => {
+  const r = repo();
+  const s = { started: 0, stopped: 0 };
+  const caffeinate = () => { s.started += 1; return { stop: () => { s.stopped += 1; }, note: null }; };
+  let err = '';
+  const f = fakeDocker({ resolved: resolvedApp(), report: REPORT });
+  const code = await main(['baseline'], { cwd: r.root, env: r.env, docker: f.docker, caffeinate, power: () => ({ source: 'battery', percent: 64 }), wake: () => null, stdin: { isTTY: false }, stdout: { isTTY: false, write: () => {} }, stderr: { write: (t) => { err += t; } } });
+  assert.ok([EXIT.OK, EXIT.NEEDS_HUMAN].includes(code), err);
+  assert.deepEqual(s, { started: 1, stopped: 1 });
+  assert.match(err, /note: on battery \(64%\): MIRAI stops before a step if it falls under 20%; the lid closed can still sleep the Mac\. Plug in for a long run\./);
+});

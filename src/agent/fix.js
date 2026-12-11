@@ -343,7 +343,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         } finally {
           checking.stop();
         }
-        const entry = { round, launch: r.launchId, outcome: after.outcome, why: after.why ?? null, resumed: Boolean(r.resumed), line: r.line, tests: after.tests ?? null, ...(fromReview ? { from_review: from.review, replies, replies_problem: repliesProblem } : {}) };
+        const entry = { round, launch: r.launchId, outcome: after.outcome, why: after.why ?? null, resumed: Boolean(r.resumed), line: r.line, tests: after.tests ?? null, ...(after.cut_short ? { cut_short: after.cut_short } : {}), ...(fromReview ? { from_review: from.review, replies, replies_problem: repliesProblem } : {}) };
         if (replies.length) withSeq(store, ({ take, runLine }) => {
           for (const x of replies) runLine(runId, take(), { item: ticket, event: 'finding_outcome', id: x.id, outcome: x.outcome });
         });

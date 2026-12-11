@@ -1,8 +1,11 @@
+import { batteryStop, readPower } from '../platform/power.js';
+import { readWake, sleptSince, sleptWords, wakeMark } from '../platform/wake.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { StoreError, UsageError } from '../cli/errors.js';
+import { MiraiError, StoreError, UsageError } from '../cli/errors.js';
+import { EXIT } from '../cli/exit-codes.js';
 import { RUNNING_VERSION } from '../install/lock.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { acquireLock, ensurePrivateDir } from '../store/files.js';
@@ -112,7 +115,15 @@ const keyOf = (name, k) => `${name}\0${k.scope}\0${k.scope === 'test' ? k.id : k
 // with `baseline-grew` when a known failure was added since the previous baseline: for an
 // automatic refresh), `limits`, `onEvent(text)`, and for tests `docker`, `run` (runTest's
 // stand-in), `now`. Returns { baseline, reused }.
-export async function recordBaseline({ cwd, env, levels: only = null, force = false, refuseGrowth = false, limits = RERUN_LIMITS, docker = {}, run = runTest, now = () => new Date(), onEvent = () => {} }) {
+const readSafe = (read) => {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+};
+
+export async function recordBaseline({ cwd, env, levels: only = null, force = false, refuseGrowth = false, limits = RERUN_LIMITS, docker = {}, run = runTest, now = () => new Date(), onEvent = () => {}, power = readPower, wake = readWake }) {
   const store = openStore({ cwd, env });
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
@@ -137,6 +148,8 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
   try {
     lock = acquireLock(join(store.dir, BASELINE_FOLDER, 'record.lock'), 'recording the test baseline', { waitMs: 0 });
   } catch (err) {
+    // Unit 52 (F89, found in R7): a recording stopped with Ctrl-Z never finishes: say so.
+    if (err.stopped) throw new StoreError(`another test baseline is ${err.stopped}`, { code: 'baseline-busy', cause: err });
     throw new StoreError('another test baseline is being recorded for this repo', { code: 'baseline-busy', hint: 'wait for it to finish', cause: err });
   }
   try {
@@ -157,12 +170,25 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
       const target = findTarget(config, name);
       const adapter = target.adapter ? findAdapter(adapters, target.adapter) : null;
       const coverage = Boolean(adapter?.coverage);
+      // Unit 52 (52-22): under 20% on battery, a clean stop before the level: nothing is recorded.
+      const low = batteryStop(readSafe(power), { before: name });
+      if (low) throw Object.assign(new MiraiError(`the baseline ${low.why}`, EXIT.NEEDS_HUMAN), { code: 'power', hint: 'plug in, then mirai baseline' });
       onEvent(`${name}: running${coverage ? ' with coverage' : ''}…`);
-      const first = await oneRun(runner, { name, coverage });
+      const mark = wakeMark();
+      let first = await oneRun(runner, { name, coverage });
+      // Unit 52 (52-23): a level the Mac slept through runs again, once.
+      const slept = sleptSince(mark, wakeMark(), readSafe(wake));
+      if (slept.slept) {
+        onEvent(`${name}: the Mac slept ${sleptWords(slept.ms)} during it (lid closed?): running it again`);
+        first = await oneRun(runner, { name, coverage });
+        gap(name, 'slept', `the Mac slept ${sleptWords(slept.ms)} during the level's first run; this is its second`);
+      }
       if (!first.result?.dir || first.error) {
         const refused = first.result?.outcome === 'refused';
         entries[name] = {
           kind: target.kind, state: refused ? 'refused' : 'env-fault', code: first.error?.code ?? 'error', message: String(first.error?.message ?? '').slice(0, 300),
+          // Unit 52 (F38): the refusal's or fault's fix, printed beside the level.
+          ...(first.error?.hint ? { hint: String(first.error.hint).slice(0, 300) } : {}),
           recorded_at: now().toISOString(), mirai_version: RUNNING_VERSION, ...(first.result?.id ? { run: { id: first.result.id } } : {}), known_failures: [],
         };
         continue;
@@ -228,7 +254,8 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
       if (!target.adapter) gap(name, 'no-adapter', 'no test adapter: no counts, no test IDs, no known failures by test');
       else if (!findAdapter(adapters, target.adapter).coverage) gap(name, 'no-coverage', `the ${target.adapter} adapter has no coverage`);
       if (e.tests?.skipped) gap(name, 'skipped', `${e.tests.skipped} tests skipped`);
-      if (e.coverage && e.coverage.state !== 'ok') gap(name, 'coverage-missing', `no coverage from this run (${e.coverage.state})`);
+      if (e.coverage?.state === 'missing-package') gap(name, 'coverage-missing', e.coverage.note ?? `ran without coverage: ${e.coverage.package} isn't installed (add it to the image to measure coverage)`);
+      else if (e.coverage && e.coverage.state !== 'ok') gap(name, 'coverage-missing', `no coverage from this run (${e.coverage.state})`);
     }
     const levels = config.testing?.levels ?? [];
     // A name or a requirement, not a stack: the end-to-end level is whichever you called that.

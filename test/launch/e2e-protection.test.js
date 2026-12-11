@@ -177,7 +177,7 @@ test('51 T4: the plan lint: a Code map row or declared protected path under e2e_
   assert.deepEqual(lintPlan(withFm(withRow(BASE_PLAN, E2E_ROW), 'e2e: true')), []);
   const has = (list, re) => assert.ok(list.some((p) => re.test(p)), `${re.source}\n${list.join('\n')}`);
   has(lintPlan(BASE_PLAN.replace('| `routes/web.php` | `teams.show` | read |', '| `routes/web.php` | `teams.show` | read |\n| `e2e/tests/teams.spec.ts` | `teams` | add |')), /^plan-e2e: the Code map names e2e\/tests\/teams\.spec\.ts, under the project's E2E paths/);
-  has(lintPlan(BASE_PLAN.replace(/\| none \|[^\n]*\|\n/, '| protected-path | e2e/tests/teams.spec.ts | the journey changed |\n')), /^plan-e2e: e2e\/tests\/teams\.spec\.ts is under the project's E2E paths: a plan can't declare it/);
+  has(lintPlan(BASE_PLAN.replace(/(## Declared changes[^]*?)\| none \|[^\n]*\|\n/, '$1| protected-path | e2e/tests/teams.spec.ts | the journey changed |\n')), /^plan-e2e: e2e\/tests\/teams\.spec\.ts is under the project's E2E paths: a plan can't declare it/);
   has(lintPlan(withRow(BASE_PLAN, '| the journey | `tests/Feature/TeamRenameTest.php` | J-1 | AC-PMT-31.1 | e2e | e2e |')), /^plan-e2e: a Kind e2e row's Test ID is a file under the E2E paths/);
   has(lintPlan(withRow(BASE_PLAN, '| the journey | `e2e/tests/teams.spec.ts` | J-1 | AC-PMT-31.1 | feature | e2e |')), /^plan-e2e: a Kind e2e row's level is the E2E level, e2e/);
   has(lintPlan(withRow(BASE_PLAN, '| the journey | `e2e/tests/teams.spec.ts` | `TeamMembers::forTeam` | AC-PMT-31.1 | e2e | e2e |')), /^plan-e2e: a Kind e2e row's Symbol is the journey/);

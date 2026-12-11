@@ -561,6 +561,24 @@ export function resetTo(root, sha, env) {
   if (!clean.ok) throw new StoreError('git couldn\'t remove the new files', { code: 'git-failed' });
 }
 
+// Unit 52 (52-14): the uncommitted changes of the checkout as one binary patch against HEAD, new
+// files git sees included (never ignored ones), read through a throw-away index so the real one is
+// untouched; and the list of the new files. Returns { patch: Buffer, untracked: [paths] }.
+export function uncommittedPatch(root, env, { maxBytes = 64 * 1024 * 1024 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-cut-'));
+  const index = { GIT_INDEX_FILE: join(dir, 'index') };
+  try {
+    if (!git(root, ['read-tree', 'HEAD'], env, { identity: index }).ok) throw new StoreError('git couldn\'t read HEAD', { code: 'git-failed' });
+    if (!git(root, ['add', '--all', '--', '.'], env, { identity: index, timeout: 120_000 }).ok) throw new StoreError('git couldn\'t list the changes', { code: 'git-failed' });
+    const d = git(root, ['diff', '--cached', '--binary', ...DIFF_FLAGS, '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', 'HEAD'], env, { identity: index, raw: true, maxBuffer: maxBytes, timeout: 120_000 });
+    if (!d.ok) throw new StoreError('git couldn\'t write the patch', { code: 'git-failed' });
+    const u = git(root, ['ls-files', '-z', '--others', '--exclude-standard'], env, { raw: true });
+    return { patch: d.out, untracked: u.ok ? nulList(u.out) : [] };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // The commits on `to` and not on `from`: [{ sha, committerEmail, message }], newest first, at most `max`.
 export function commitsSince(root, from, to, env, { max = 500 } = {}) {
   const r = git(root, ['log', `--max-count=${max}`, '--no-show-signature', '--format=%H%x00%ce%x00%B%x01', `${from}..${to}`], env, { maxBuffer: 16 * MAX_OUTPUT });

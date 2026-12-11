@@ -8,7 +8,7 @@ import { loadRegistry } from '../config/registry.js';
 import { catBlobs, commitOf, isAncestor, lsTree, remotes } from '../store/git.js';
 import { matches } from '../util/glob.js';
 import { openStore } from '../store/home.js';
-import { atomicWrite, ensurePrivateDir, readPrivateFile } from '../store/files.js';
+import { atomicWrite, ensurePrivateDir, processInfo, readPrivateFile, stoppedWords } from '../store/files.js';
 import { parseJsonStrict } from '../findings/schema.js';
 import { buildBundle } from '../adapters/bundle.js';
 import { ADAPTER, renderAgent, writePluginDir } from '../adapters/claude-code.js';
@@ -215,6 +215,9 @@ function withLock(path, fn) {
         }
       }
       if (!alive) { rmSync(path, { force: true }); continue; }
+      // Unit 52 (F89, found in R7): a holder stopped with Ctrl-Z never finishes: say so at once.
+      const info = processInfo(pid);
+      if (info?.stopped) throw new TrustError(`the trust root is ${stoppedWords({ pid, purpose: 'building the trust root' }, info)}`, { code: 'trust-busy' });
       if (Date.now() > deadline) throw new TrustError('another MIRAI is building the trust root', { code: 'trust-busy', hint: 'try again when it\'s done' });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }

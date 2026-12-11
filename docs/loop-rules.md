@@ -55,7 +55,7 @@ The reading is undocumented, so a Claude Code update could change it. `mirai age
 
 ## Parking
 
-A parked ticket goes to `blocked` with its reason (`cap`, `repeat`, `no-progress`, `budget`, `environment`, `scope`, …) and a short note naming the evidence. **Three environment faults in a row** will stop the night with one message instead of parking every ticket (`[loop] breaker`). `mirai run` counts them across its launches (unit 28): a single fault runs the step again, a good launch resets the count.
+A parked ticket goes to `blocked` with its reason (`cap`, `repeat`, `no-progress`, `budget`, `environment`, `scope`, …) and a short note naming the evidence. **Two environment faults in a row** (unit 52; was three) stop the run with one message instead of parking every ticket (`[loop] breaker`). `mirai run` counts them across its launches (unit 28): a single fault waits 60 seconds, checks again and runs the step again; a good step resets the count. An environment fault never parks a ticket and never uses a round (see [run.md](run.md), "Environment faults").
 
 **`qa-blocked`** (unit 50): QA couldn't check a criterion: a named QA command is missing, the criterion is too vague, or the test data can't be reached. No round is used. `mirai inbox` shows each criterion's cause and Ivy's proposal; once you've acted on it, `mirai unpark <ticket> --retry` sends the ticket back to `in-review`, where QA runs again ([qa.md](qa.md)).
 

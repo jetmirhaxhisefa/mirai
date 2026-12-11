@@ -7,6 +7,7 @@ import { PRESETS, STEPS } from '../config/defaults.js';
 import { validate } from '../config/schema.js';
 import { NEVER_BLOCKING } from '../findings/findings.js';
 import { RUN } from '../status/machines.js';
+import { FAULT_CODES } from '../run/faults.js';
 import { appendLine, checkPrivateDir, ensurePrivateDir, jsonLine, lastJsonLine, readJsonLines, readPrivateFile } from './files.js';
 
 // The run log (unit 05b; 03 "Run log"): one file per run, `store/runs/<run-id>.jsonl`, written
@@ -35,6 +36,9 @@ const storeRef = {
   pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]{1,256}$/,
   patternHint: 'a path inside the store, such as "tickets/T-12/review-r1.md"',
 };
+
+const TICKET_KEY = { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a ticket key' };
+const LAUNCH_ID = { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a launch id' };
 
 // The run-log event types, fixed in code (a test pins the list).
 export const RUN_EVENTS = Object.freeze({
@@ -158,6 +162,9 @@ export const RUN_EVENTS = Object.freeze({
     // later resume knows the run stopped on the reserve.
     stop_code: { type: 'string', pattern: /^[a-z][a-z0-9_-]{0,63}$/, patternHint: 'a stop code' },
     usage: USAGE_NUMBERS,
+    // Unit 52: the fault a breaker or fault stop named, and a multi-ticket run's untouched tickets.
+    fault_code: { type: 'enum', values: FAULT_CODES },
+    untouched: { type: 'array', items: TICKET_KEY },
   },
   // Unit 51o (F127): your yes in your session to go past the usage reserve for one ticket.
   over_reserve: {
@@ -165,13 +172,42 @@ export const RUN_EVENTS = Object.freeze({
     used: pct, left: pct, reserve: pct, next: pct, night: pct, week: pct, night_max: pct, week_max: pct,
     request: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/, patternHint: 'a session request id' },
   },
+  // Unit 52: an environment fault (src/run/faults.js), counted by the breaker: where it was seen and
+  // how many in a row.
+  env_fault: {
+    ticket: TICKET_KEY,
+    step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' },
+    code: { type: 'enum', values: FAULT_CODES },
+    count: { type: 'integer', min: 1 },
+    why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,300}$/, patternHint: 'one line' },
+    where: { type: 'enum', values: ['preflight', 'recheck', 'step', 'test-run', 'wake'] },
+    launch_id: LAUNCH_ID,
+  },
+  // Unit 52: a launch that ended on Claude's API, tried again after a wait.
+  api_retry: {
+    ticket: TICKET_KEY,
+    step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' },
+    attempt: { type: 'integer', min: 1, max: 3 },
+    wait_s: { type: 'integer', min: 0 },
+    status: { type: 'integer', min: 100, max: 599 },
+    launch_id: LAUNCH_ID,
+  },
+  // Unit 52: a launch cut short by a fault after the agent worked: its changes saved as a patch.
+  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' } },
+  // Unit 52: the Mac slept during a step.
+  wake_gap: { step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' }, slept_s: count, recheck: { type: 'enum', values: ['ok', 'failed'] } },
+  // Unit 52: the power source at the start, and again on a battery stop.
+  power: { source: { type: 'enum', values: ['ac', 'battery', 'unknown'] }, percent: { type: 'integer', min: 0, max: 100 } },
 });
 const OPTIONAL = {
   finding: ['symbol', 'line', 'basis_ref', 'downgraded', 'kind'],
   session_ended: ['note'],
   // What tdd resolved to (unit 23): first when a red check confirmed the plan's red rows.
   checks: ['tdd_applied'],
-  run_finished: ['stop_code', 'usage'],
+  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched'],
+  env_fault: ['ticket', 'step', 'launch_id'],
+  api_retry: ['launch_id', 'status'],
+  power: ['percent'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],
   agent_run: ['over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
 };

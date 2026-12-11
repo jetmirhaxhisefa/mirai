@@ -13,6 +13,8 @@ import { scanMarkdown } from '../lint/markdown.js';
 import { parkTicket } from '../loop/park.js';
 import { isWriteStaging } from './staging.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
+import { checksFault, envFault } from '../run/faults.js';
+import { saveCutShort } from './cut-short.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
@@ -170,7 +172,10 @@ export async function testsAfter({ cwd, env, store, trust, config, keys, base, r
     const isNew = new Set(judged.fresh ?? []);
     const failing = Array.isArray(result.failing) ? [...result.failing].sort((a, b) => Number(isNew.has(b.id ?? b.name)) - Number(isNew.has(a.id ?? a.name))).slice(0, 50).map((f) => ({ id: f.id ?? null, ...(f.name ? { name: f.name } : {}), kind: f.kind ?? null, message: typeof f.message === 'string' ? f.message.slice(0, 500) : null })) : [];
     const tail = typeof result.output?.tail === 'string' ? result.output.tail.slice(-4000) : null;
-    runs.push({ name, outcome: result.outcome, id: result.id ?? null, tests: now ?? null, case_files: Array.isArray(result.case_files) ? result.case_files : [], ...judged, ...(judged.verdict === 'fail' ? { failing, output_tail: tail } : {}) });
+    // Unit 52 (52-8): a run cut by an environment fault (Docker, the stack, an image, the disk) says
+    // which, so the step's checks are run again instead of the agent, or the step stopping.
+    const fault = judged.verdict === 'unknown' ? envFault({ ...result, name }) : null;
+    runs.push({ name, outcome: result.outcome, id: result.id ?? null, tests: now ?? null, case_files: Array.isArray(result.case_files) ? result.case_files : [], ...judged, ...(judged.verdict === 'fail' ? { failing, output_tail: tail } : {}), ...(fault ? { fault: { code: fault.code, why: fault.why, level: name, ...(fault.service ? { service: fault.service } : {}) } } : {}) });
     told({ kind: 'check', name, state: judged.verdict === 'fail' ? `fail (${(judged.fresh ?? []).length} new)` : judged.verdict === 'pass' && result.outcome === 'fail' ? 'pass, only known failures' : judged.verdict === 'unknown' ? `unknown${judged.why ? `: ${String(judged.why).slice(0, 80)}` : ''}` : judged.verdict, seconds: (Date.now() - startedAt) / 1000 });
   }
   const incomplete = baseline && baseline.complete === false;
@@ -355,6 +360,10 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
   const e2eRed = ticketE2e ? e2eOnlyRed(t, e2eLevelOf(config)?.name ?? null) : null;
   if (e2eRed) return { ...base, tests: t, outcome: 'handed-over', e2e_red: e2eRed };
   if (t.verdict === 'fail') return { ...base, tests: t, outcome: 'checks-failed', why: t.runs.filter((x) => x.verdict === 'fail').map((x) => `${x.name}: ${x.why}`).join('; ') };
+  // Unit 52 (52-8): unknown only because a test run ended with an environment fault: the step's
+  // checks are run again on this same tree (a recheck, no launch, no round), never the agent.
+  const cut = checksFault(t);
+  if (cut) return { ...base, tests: t, outcome: 'env-fault', fault: cut, why: `${cut.level}: ${cut.why}` };
   if (t.verdict === 'unknown') return { ...base, tests: t, outcome: 'needs-you', why: [t.why, ...t.runs.filter((x) => x.verdict === 'unknown').map((x) => `${x.name}: ${x.why}`)].filter(Boolean).join('; ') };
   return { ...base, tests: t, outcome: 'handed-over' };
 }
@@ -589,7 +598,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         }
         settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
         addCheckpoint(store, ticket, { step, sha: base, creationSha: prep.creationSha, now });
-        result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line };
+        result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line, ...(r.fault_code ? { fault_code: r.fault_code } : {}), ...(r.api_status ? { api_status: r.api_status } : {}) };
         const record = (extra) => keepBuild(store, ticket, { branch, head: commitOf(store.checkout, 'HEAD', store.gitEnv), base: branchBase, step_base: base, creation_sha: prep.creationSha, launch: r.launchId, plan_sha256: planHash, at: now().toISOString(), ignored_before: ignoredBefore, tdd: { rows: rowCounts(testRows(plan)), red }, red, ...extra });
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         try {
@@ -654,8 +663,18 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
 // Returns the result's fields: { outcome, why, handover, commit, protectedPaths, dependencies, tests }.
 export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, round = null, now = () => new Date() }) {
   if (r.outcome !== 'ok') {
-    record({ outcome: r.outcome, why: r.why });
-    return { outcome: r.outcome, why: r.why };
+    // Unit 52 (52-14): a launch cut short by an environment fault leaves a clean tree: its edits are
+    // kept as a patch in the store, so the step's retry starts from its checkpoint.
+    let cut = null;
+    if (r.outcome === 'env-fault') {
+      try {
+        cut = saveCutShort({ store, ticket, launchId: r.launchId, runId });
+      } catch (err) {
+        cut = { error: String(err.message).slice(0, 200) };
+      }
+    }
+    record({ outcome: r.outcome, why: r.why, ...(cut?.patch ? { cut_short: cut.patch } : {}) });
+    return { outcome: r.outcome, why: r.why, ...(r.fault_code ? { fault_code: r.fault_code } : {}), ...(cut ? { cut_short: cut } : {}) };
   }
   const handover = handoverFrom(r.structured, { statuses: stage === 'red' ? ['red', 'blocked'] : ['done', 'blocked'] });
   if (handover.problem) {
@@ -711,7 +730,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       relock = { red: { ...red, relocked } };
     }
   }
-  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, handover, commit: checked.commit ?? null, checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
+  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
   return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined };
 }
@@ -759,9 +778,9 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticket, keys, pla
   // The recheck's own results in the run log (unit 21e, from 21d's checkpoint: a report showed the
   // first run's).
   if (checked.tests && runId) writeChecks(store, runId, ticket, { fm, t: checked.tests });
-  keepBuild(store, ticket, { ...last, rechecked_at: now().toISOString(), outcome: checked.outcome, why: checked.why ?? null, commit, fingerprint, head: commitOf(store.checkout, 'HEAD', store.gitEnv), protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, e2e_red: checked.e2e_red ?? null });
+  keepBuild(store, ticket, { ...last, rechecked_at: now().toISOString(), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, commit, fingerprint, head: commitOf(store.checkout, 'HEAD', store.gitEnv), protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
-  return { ticket, branch, outcome: checked.outcome, why: checked.why ?? null, handover: last.handover ?? null, commit, launch: null, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, warn: null, tookOver, rechecked: true };
+  return { ticket, branch, outcome: checked.outcome, why: checked.why ?? null, ...(checked.fault ? { fault: checked.fault } : {}), handover: last.handover ?? null, commit, launch: null, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, warn: null, tookOver, rechecked: true };
 }
 
 // The run log's checks line (05b): MIRAI's own run, one result per level and check.

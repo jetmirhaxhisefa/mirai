@@ -1,4 +1,5 @@
 import { ticketFileOf } from '../ship/ship.js';
+import { cutShortPatches } from '../agent/cut-short.js';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { buildRecordPath } from '../agent/build.js';
@@ -133,6 +134,8 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
     ticket, title, state: effective ?? status?.state ?? null, by_hand: derived?.byHand === true, host_note: seen.notes[0]?.text ?? null, park_reason: status?.park_reason ?? null, note: status?.note ?? null, risk,
     plan_lint: effective === 'blocked' && status?.park_reason === 'bad-plan' ? readPlanLint(store, ticket, planText) : null,
     branch: build?.branch ?? null, head,
+    // Unit 52 (52-14): the patches a launch cut short by an environment fault left in the store.
+    cut_short: cutShortPatches(store, ticket),
     plan: planText === null ? null : { round: planFm?.round ?? 1, approved: planApproval(store, ticket, keys).ok, decision: lastApproval?.decision ?? null, at: lastApproval?.ts ?? null, key_id: lastApproval?.signature?.key_id ?? null, text: planText },
     build: build ? { outcome: build.outcome ?? null, why: build.why ?? null, at: build.at ?? null, launch: build.launch ?? null, tests: (build.tests?.runs ?? []).map((t) => ({ name: t.name, verdict: t.verdict })) } : null,
     e2e,
@@ -163,6 +166,9 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
   if (d.host_note) out.push(`  note: ${plain(d.host_note)}`);
   out.push('');
   const row = (k, v) => out.push(`${k.padEnd(11)}${v}`);
+  // Unit 52 (52-14): saved, never applied: `git apply` puts it back.
+  for (const p of (d.cut_short ?? []).slice(-3)) out.push(`  cut short: ${plain(p)} (the work a launch cut short by an environment fault left; git apply puts it back)`);
+  if ((d.cut_short ?? []).length) out.push('');
   row('Plan', d.plan ? `round ${d.plan.round}, ${d.plan.approved ? `approved by you ${ago(d.plan.at)}${d.plan.key_id ? ` (${d.plan.key_id.slice(0, 6)}…)` : ''}` : d.plan.decision === 'rejected' ? 'rejected by you' : 'waits for your approval'}` : 'not yet');
   row('Build', d.build ? `${d.build.outcome}${d.build.at ? ` ${ago(d.build.at)}` : ''}${d.build.tests.length ? ` · tests: ${d.build.tests.map((t) => `${plain(t.name)} ${t.verdict}`).join(', ')}` : ''}${d.build.why ? ` · ${plain(d.build.why).slice(0, 200)}` : ''}` : 'not yet');
   for (const x of d.e2e ?? []) {

@@ -5,15 +5,16 @@ kind = "document-type"
 schema_version = 1
 name = "plan"
 template = "templates/plan.md"
-template_version = 2
+template_version = 3
 checklist = "templates/plan-checklist.md"
 status = "forbidden"
 id_pattern = "[A-Za-z0-9][A-Za-z0-9._-]{0,58}-plan"
 required_sections = ["Intent", "Boundaries", "Edge cases", "Code map", "Tasks", "Test list", "Declared changes", "Verification", "Implementation log", "Change log", "Review triage log"]
-optional_sections = ["Design notes", "Technical note"]
+optional_sections = ["QA needs", "Design notes", "Technical note"]
 # Unit 62b: a plan of a ticket with no technical note leaves the section out.
-may_be_absent = ["Technical note"]
-section_order = ["Intent", "Boundaries", "Edge cases", "Code map", "Tasks", "Test list", "Declared changes", "Verification", "Design notes", "Technical note", "Implementation log", "Change log", "Review triage log"]
+# Unit 52 (52-30): a plan@v2 plan has no "QA needs"; the plan lint asks for it from v3 on.
+may_be_absent = ["Technical note", "QA needs"]
+section_order = ["Intent", "Boundaries", "Edge cases", "Code map", "Tasks", "Test list", "QA needs", "Declared changes", "Verification", "Design notes", "Technical note", "Implementation log", "Change log", "Review triage log"]
 frozen_sections = ["Intent", "Boundaries", "Edge cases"]
 may_be_empty = ["Implementation log", "Change log", "Review triage log"]
 lint_checks = ["plan"]

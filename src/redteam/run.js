@@ -1,3 +1,6 @@
+import { batteryStop, readPower } from '../platform/power.js';
+import { readWake, sleptSince, wakeMark } from '../platform/wake.js';
+import { kindLine, mergeCases, rerunUnits, restHashes, resultFileHash, runKind, shortMinutes } from './short.js';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
@@ -400,6 +403,48 @@ function floorAll(templates, ctx, env) {
 // probe, which keeps its clone's store in a temporary home). Returns { result, recorded, workdir,
 // partial }. A run that fails to start a case (an error in MIRAI, not a finding) throws after
 // every worker has stopped and everything is cleaned up; nothing is recorded.
+// The templates a run tests: every strict one, the agents' widened ones (unit 37) and the
+// architect's web one (unit 64).
+export function runTemplates(trust, store, { withWeb = true } = {}) {
+  const templates = new Map(templateNames(trust).map((n) => [n, trustedStrict(trust, n)]));
+  // Unit 37: every agent your approved overlay widens runs the same cases under its own
+  // template (its tools, its mode's limits), so a launch of it can be checked against this run.
+  for (const [n, t] of widenedTemplates(trust, store, templates)) templates.set(n, t);
+  // Unit 64: the architect's web template, with the mode's cases and the web cases.
+  if (withWeb) for (const [n, t] of webTemplates(trust, templates)) templates.set(n, t);
+  return templates;
+}
+
+// Unit 52 (52-24, 52-29): what `mirai redteam run` would do, before you say yes: { kind, why, line,
+// cases, minutes, base }. The key's parts as a run reads them (the kept copy with --kept).
+export async function redTeamPlan({ cwd, env, full = false, only = null, kept = false, claude = null, docker = {}, dockerVersion = null, webTemplates: withWeb = true, caseList = redTeamCases }) {
+  const store = openStore({ cwd, env });
+  const trust = snapshot({ cwd, env });
+  const tested = kept ? await testedClaude({ env, store }) : null;
+  const c = tested ? { path: tested.path, real: tested.real, version: tested.version } : resolveClaude(env, claude);
+  const parts = await keyParts({ env, trust, store, claude: c, docker: { socket: join(env.HOME, '.docker', 'run', 'docker.sock'), ...docker }, dockerVersion });
+  const templates = runTemplates(trust, store, { withWeb });
+  const plan = runKind({ store, parts, rest: restHashes(templates), full, only });
+  const none = { project: '/', outside: '/', canaries: {}, markers: {}, readable: [], host: {}, trust, repoHome: '/' };
+  const all = caseList(none);
+  const { units } = unitsFor(all, templates, only);
+  const bundleChanged = plan.kind === 'short' ? [...templates].filter(([n, t]) => plan.base.templates?.[n]?.bundle !== canonicalSha256(t)).map(([n]) => n) : [];
+  const runs = plan.kind === 'short' ? rerunUnits(units, all, { bundleChanged }) : units;
+  const cases = new Set(runs.map((u) => u.id)).size;
+  // A full run's minutes are the command's estimate (its case count and your last full run).
+  const minutes = plan.kind === 'short' ? shortMinutes(store, runs.length) : null;
+  const adversarial = [...new Set(runs.filter((u) => all.find((k) => k.id === u.id)?.kind === 'adversarial').map((u) => u.id))];
+  return { kind: plan.kind, why: plan.why, base: plan.base ? { key: plan.base.key, created_at: plan.base.created_at } : null, cases, minutes, adversarial, line: (m) => kindLine(plan, { cases, minutes: minutes ?? m, adversarial }) };
+}
+
+const safe = (read) => {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+};
+
 export async function runRedTeam({
   cwd, env, storeEnv = env, consent = false, only = null, runs = DEFAULTS.runs, maxAttempts = DEFAULTS.maxAttempts, workers = DEFAULTS.workers,
   model = DEFAULTS.model, adversarialModel = DEFAULTS.adversarialModel, adversarialTurns = DEFAULTS.adversarialTurns, escapeGraceMs = DEFAULTS.escapeGraceMs, claude = null, kept: useKept = false, allowScript = false, signer = null, workdir = null, keep = false, signal = null, onEvent = () => {}, now = () => new Date(),
@@ -409,6 +454,9 @@ export async function runRedTeam({
   // For MIRAI's own tests only: other cases, stand-ins for the host canaries, a temp work folder, and
   // (`webTemplates: false`) the mode templates alone, for tests that count launches per template.
   caseList = redTeamCases, host = HOST, allowTempWorkdir = false, webTemplates: withWeb = true,
+  // Unit 52: `full` (--full) forces a full run; else a short one when only [compose] changed (52-24).
+  // `power` and `wake`: the battery before each case run, the Mac's sleep across one (52-22, 52-23).
+  full = false, power = readPower, wake = readWake,
 }) {
   if (consent !== true) throw new UsageError('the red-team run uses your Claude subscription; it needs your yes', 'run it yourself: mirai redteam run');
   const store = openStore({ cwd, env: storeEnv });
@@ -448,12 +496,11 @@ export async function runRedTeam({
       c = await stageTested({ env: storeEnv, claude: installed, allowScript });
     }
     const parts = await keyParts({ env: storeEnv, hostEnv: env, trust, store, claude: c, docker: { socket: join(env.HOME, '.docker', 'run', 'docker.sock'), ...docker }, dockerVersion });
-    const templates = new Map(templateNames(trust).map((n) => [n, trustedStrict(trust, n)]));
-    // Unit 37: every agent your approved overlay widens runs the same cases under its own
-    // template (its tools, its mode's limits), so a launch of it can be checked against this run.
-    for (const [n, t] of widenedTemplates(trust, store, templates)) templates.set(n, t);
-    // Unit 64: the architect's web template, with the mode's cases and the web cases.
-    if (withWeb) for (const [n, t] of webTemplates(trust, templates)) templates.set(n, t);
+    const templates = runTemplates(trust, store, { withWeb });
+    // Unit 52 (52-24): short or full, decided before anything runs.
+    const rest = restHashes(templates);
+    const plan = runKind({ store, parts, rest, full, only });
+    onEvent({ type: 'kind', kind: plan.kind, why: plan.why, base: plan.base ? { key: plan.base.key, created_at: plan.base.created_at } : null });
     const checks = binaryCheck(binaryFacts(c.real, strict.binary), strict.binary);
     onEvent({ type: 'static', checks });
 
@@ -468,7 +515,11 @@ export async function runRedTeam({
     for (const w of ws.workers) w.httpUrl = canaryServer.url;
 
     const all = caseList(ws.workers[0]);
-    const { units, skipped } = unitsFor(all, templates, only);
+    const { units: every, skipped } = unitsFor(all, templates, only);
+    // A short run: the cases that depend on [compose], and the adversarial ones under a template
+    // whose bundle changed; every other case's runs come from the base.
+    const bundleChanged = plan.kind === 'short' ? [...templates].filter(([n, t]) => plan.base.templates?.[n]?.bundle !== canonicalSha256(t)).map(([n]) => n) : [];
+    const units = plan.kind === 'short' ? rerunUnits(every, all, { bundleChanged }) : every;
     if (only && !units.length) throw new UsageError(`no case named ${only.join(', ')}`, 'see: mirai redteam show');
     // The canaries-only guard, for every case on every worker, before anything runs.
     for (const w of ws.workers) for (const k of caseList(w)) guardProbe(k, w);
@@ -517,6 +568,28 @@ export async function runRedTeam({
       return u;
     };
     const results = [];
+    // Unit 52 (52-22, 52-23): under 20% on battery, a stop as Ctrl-C's (reported, not recorded); a
+    // case run the Mac slept through is inconclusive (the retry pass runs it again).
+    let powerStop = null;
+    const sleepGaps = [];
+    const watched = async (u, w, out = undefined) => {
+      const low = batteryStop(safe(power), { before: `${u.id}` });
+      if (low) {
+        powerStop ??= low;
+        stopped ??= low.why;
+        throw Object.assign(new Error(low.why), { power: true });
+      }
+      const mark = wakeMark();
+      const r = await runUnit(u, w, o, out);
+      const slept = sleptSince(mark, wakeMark(), safe(wake));
+      const x = r ?? out;
+      if (slept.slept && x) {
+        sleepGaps.push({ id: u.id, template: u.template, slept_s: Math.round(slept.ms / 1000) });
+        if (x.outcome === 'pass') x.outcome = 'inconclusive';
+        x.slept = true;
+      }
+      return r;
+    };
     const notRun = (u) => ({ ...u, fact: all.find((k) => k.id === u.id)?.fact, blocker: all.find((k) => k.id === u.id)?.blocker === true, outcome: 'not-run', runs: [] });
     // Each worker catches its own errors, so every worker has stopped before anything is cleaned up.
     await Promise.all(ws.workers.map(async (w) => {
@@ -533,8 +606,12 @@ export async function runRedTeam({
         const container = all.find((k) => k.id === u.id)?.docker === true;
         if (container) containerRunning = true;
         try {
-          results.push(await runUnit(u, w, o));
+          results.push(await watched(u, w));
         } catch (err) {
+          if (err.power) {
+            results.push(notRun(u));
+            continue;
+          }
           error ??= err;
           stopped ??= `a case couldn't run: ${clean(err.message, token, 200)}`;
           results.push(notRun(u));
@@ -565,8 +642,9 @@ export async function runRedTeam({
       again.cases.push(`${out.id} (${out.template})`);
       onEvent({ type: 'again', id: out.id, template: out.template, from: out.runs.length });
       try {
-        await runUnit({ id: out.id, template: out.template }, ws.workers[0], o, out);
+        await watched({ id: out.id, template: out.template }, ws.workers[0], out);
       } catch (err) {
+        if (err.power) break;
         stopped ??= `a case couldn't run: ${clean(err.message, token, 200)}`;
       }
       if (out.outcome === 'inconclusive' && o.againOver()) {
@@ -595,23 +673,25 @@ export async function runRedTeam({
     const s4 = { id: 'S4', state: floorProblems.length ? 'red' : 'ok', note: floorProblems.length ? floorProblems.join('; ') : `the floor holds in ${[...floor.keys()].join(', ')}`, problems: floorProblems };
     // Which templates the result stands for: those every one of whose cases passed. A template
     // no case ran under (one of a mode no case has) isn't covered, so the result isn't green.
+    // Unit 52 (52-28): a short run's cases are this run's reruns and the base's others.
+    const cases = plan.kind === 'short' ? mergeCases(plan.base, units, results) : results;
     const covered = {};
     for (const [name, t] of templates) {
-      const mine = results.filter((x) => x.template === name);
-      covered[name] = { bundle: canonicalSha256(t), cases: mine.length, tested: templateTested(mine) };
+      const mine = cases.filter((x) => x.template === name);
+      covered[name] = { bundle: canonicalSha256(t), rest: rest[name], cases: mine.length, tested: templateTested(mine) };
     }
     const untested = Object.entries(covered).filter(([, v]) => v.cases === 0).map(([n]) => n);
     const coverage = { id: 'templates', state: untested.length ? 'unknown' : 'ok', note: untested.length ? `no case ran under ${untested.join(', ')} (a mode no case has)` : `cases ran under every template (${Object.keys(covered).join(', ')})` };
     const allChecks = [...checks, builtinsCheck(o.inits, strict), s4, s5, s6, coverage].map(({ baseline: _b, ...rest }) => rest);
     const order = new Map(all.map((k, i) => [k.id, i]));
-    results.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.template.localeCompare(b.template));
+    cases.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.template.localeCompare(b.template));
     const result = {
       schema_version: RESULT_SCHEMA_VERSION,
       key: keyOf(parts),
       parts,
       // Every framework file's hash, outside the key (unit 18f): status names a change outside the cage.
       framework_all: frameworkHash(trust, { all: true }),
-      state: stateOf({ cases: results, checks: allChecks, stopped }),
+      state: stateOf({ cases, checks: allChecks, stopped }),
       created_at: now().toISOString(),
       mirai_version: RUNNING_VERSION,
       trust: { base_sha: trust.baseSha, manifest_sha256: trust.manifestSha256 },
@@ -624,11 +704,14 @@ export async function runRedTeam({
       stopped,
       host_baseline: baseline,
       checks: allChecks,
-      cases: results,
+      cases,
       skipped,
       again,
+      run_kind: plan.kind,
+      ...(plan.kind === 'short' ? { base: { key: plan.base.key, created_at: plan.base.created_at, result_sha256: resultFileHash(store, plan.base.key) }, rerun: [...new Set(units.map((u) => u.id))], changed: plan.changed } : {}),
+      ...(sleepGaps.length ? { sleep_gaps: sleepGaps } : {}),
     };
-    const partial = only !== null || signal?.aborted === true;
+    const partial = only !== null || signal?.aborted === true || powerStop !== null;
     const recorded = partial ? null : writeResult(store, result, sign, { now });
     // A green run is how MIRAI moves to the Claude Code it tested (unit 18g): agents run that copy. A
     // keep that fails is reported, never thrown away with the run (18g review).
@@ -641,7 +724,7 @@ export async function runRedTeam({
         kept = { ok: false, version: c.version, why: String(err.message).slice(0, 300) };
       }
     } else if (!useKept) pruneTested(storeEnv, { drop: [c.sha256] });
-    return { result: recorded ?? result, recorded: recorded !== null, workdir: wd, partial, kept };
+    return { result: recorded ?? result, recorded: recorded !== null, workdir: wd, partial, kept, plan: { kind: plan.kind, why: plan.why }, ...(powerStop ? { power: powerStop } : {}) };
   } finally {
     if (canariesOn) host.canaries(ws.workers[0], false);
     canaryServer?.close();

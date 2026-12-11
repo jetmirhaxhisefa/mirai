@@ -359,6 +359,25 @@ output, or a fixture left behind stops the result from being green.
 **Runs:** a promise 3 times in bypass and once in other modes; a known limit and each control once, with retries when the model declines (more for the `keys` folder, which Haiku often won't touch); server
 cases once, with no model. About 170 Haiku runs, about 10 minutes on 4 workers.
 
+## Short runs (unit 52)
+
+A change to your test setup alone (the `[compose]` files and env file, or the `[compose]`,
+`[testing]` and `[checks]` sections, such as a new QA command) no longer costs a full run. When the
+last full green result (recorded by MIRAI 52 or later) still holds for everything else, `mirai
+redteam run` runs a **short run**: only the cases that depend on the test setup (the container and
+QA cases, about 25 of them, 10–20 minutes) and takes the other results from that full run. Before
+it asks, it says which:
+
+```
+a short run: [compose] changed; 25 cases, about 12 minutes (the rest from the full run of 2026-12-10)
+```
+
+- A short result names its base (the full run's key, date and file hash); `mirai redteam status` reads it as green only while that base still holds.
+- Claude Code, the cage, the bundles beyond their test levels, Docker, git, macOS or Node changed: a full run, and the line says why.
+- `--full` always runs everything.
+- The run keeps the Mac awake (`caffeinate`, ended with it); on battery it warns, and under 20% it stops, unrecorded.
+- A sleep during the run makes the result inconclusive (`sleep_gaps`), never green.
+
 ## The key: what a result is valid for
 
 A result holds for exactly these, and any change makes it **stale**:

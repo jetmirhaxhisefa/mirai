@@ -9,11 +9,11 @@ import { decisionSigner } from '../../sign/signer.js';
 import { createPrompter } from '../tty.js';
 import { runLockHolder } from '../../store/global.js';
 import { openStore } from '../../store/home.js';
-import { readHeartbeat, readRunState, resumeRun, writeRunState } from '../../store/run.js';
+import { giveUpRun, readHeartbeat, readRunState, resumeRun, writeRunState } from '../../store/run.js';
 import { readTicketStatus } from '../../store/tickets.js';
 import { eventPrinter, finishRun, withSignals } from './run.js';
 import { agentNamer } from '../../agent/names.js';
-import { lastRunEnd } from '../../run/drive.js';
+import { lastRunEnd, unknownTicketError } from '../../run/drive.js';
 import { latestWeekly } from '../../loop/ledger.js';
 import { writeGrant } from '../../loop/over-reserve.js';
 import { withSeq } from '../../store/journal.js';
@@ -72,6 +72,13 @@ export default {
     if (!ticket) throw Object.assign(new MiraiError(`run ${s.run_id} has no ticket on record`, EXIT.BLOCKED), { code: 'no-ticket', hint: 'start one: mirai run <ticket>' });
     // What's where, before anything moves.
     const t = readTicketStatus(store, ticket)?.status ?? null;
+    // Unit 52 (F131): a run whose ticket MIRAI has no status for is never resumed: it's given up
+    // (nothing else moves) and the key is refused, before any lock or signature.
+    if (!t && !args.values.abandon) {
+      if (s.state === 'stopped') giveUpRun(store, s.run_id);
+      const e = unknownTicketError(store, ticket);
+      throw Object.assign(e, { hint: `${e.hint}; run ${s.run_id} was given up: start one with mirai run <ticket>` });
+    }
     const beat = readHeartbeat(store);
     io.stdout.write(`last run: ${s.run_id}, ${s.state}${s.state === 'running' ? ' (its process is gone: it crashed)' : ''}\n`);
     io.stdout.write(`  in progress: ${ticket}${s.step ? `, ${s.step}` : ''}${beat?.progress ? ` (last: ${plain(beat.progress)})` : ''}\n`);
@@ -109,7 +116,7 @@ export default {
       try {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
         const move = (st) => resumeRun(st, { runId: s.run_id, via, request, signer });
-        const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, resume: { runId: s.run_id, move }, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}) });
+        const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, resume: { runId: s.run_id, move }, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}) });
         return finishRun(io, r, ticket, { store, via });
       } finally {
         progress.stop();

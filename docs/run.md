@@ -61,7 +61,9 @@ from the ticket's state, and so does a refusal that names a command. The stops:
 - **A park** (the loop guard, a bad plan): the reason, then `mirai unpark <ticket> --retry` (a disputed finding: `--accept <finding-id>`).
 - **Needs you:** a protected path, a step MIRAI couldn't judge, a failing gate.
 - **The baseline:** a new known failure on the integration branch (`baseline-grew`) or an incomplete baseline. A test that was flaky before and passed first time is carried over, not new.
-- **The breaker:** `loop.breaker` environment faults in a row (3 by default). A single fault runs the step again.
+- **The breaker:** `loop.breaker` environment faults in a row (2 by default, unit 52). A single fault waits 60 seconds, checks again (Docker, the login, the disk) and runs the step again; the stop names the fault's code and its fix in one line, and `mirai resume` goes on. See "Environment faults" below.
+- **A mistyped ticket key** (unit 52, F131): a key MIRAI has no status for is refused before anything starts ("BKT-95 isn't a ticket MIRAI knows"), with the keys it does know; no run is started, so none is left stopped.
+- **The battery** (unit 52): under 20% on battery, the run stops before the next step (`power`); plug in, then `mirai resume`.
 - **A usage limit** it can't wait out (below), or Ctrl-C.
 - **A Claude Code move that waited too long** (unit 18h): a new ticket (no agent launch yet) doesn't start once a newer one has waited more than 7 days, while a ticket in flight goes on (unit 51n: no per-ticket pin); the line names what to read or run (see [red-team.md](red-team.md)). Before that, a ticket's start may run the red team on the newer one first, with your consent (`[claude_code] move = "auto"`), and the run's last lines say what's waiting.
 
@@ -87,9 +89,32 @@ The cut launch doesn't use up a round. A **weekly limit** stops the run. Your se
 | `usage.stale_hours` | your global file | how old a usage reading may be | 12 |
 | `usage.night_max`, `week_max`, `reserve` | your global file | how much MIRAI may use, and leaves for you | 15 / 60 / 40 |
 | `loop.rounds`, `rounds_high_risk` | project | fix rounds per ticket | 2 / 3 |
-| `loop.breaker` | project | environment faults in a row before the run stops | 3 |
+| `loop.breaker` | project | environment faults in a row before the run stops | 2 |
 
-Your Mac doesn't sleep during a run: MIRAI runs `caffeinate`, which ends with the run.
+Your Mac doesn't sleep during a run: MIRAI runs `caffeinate -i -w <its pid>`, which ends with the run. You never type `caffeinate` yourself (unit 52): `mirai run`, `mirai resume`, `mirai redteam run` and `mirai baseline` all keep the Mac awake.
+
+## Environment faults (unit 52)
+
+A fault of the machine, not of the code: it never parks a ticket and never uses a round. Each has a
+code, and its fix is one line:
+
+| Code | What | Fix |
+|---|---|---|
+| `docker-down` | Docker doesn't answer | start Docker Desktop; then `mirai resume` |
+| `stack-down` | the app's containers won't start | the service and its last log lines, then `docker compose logs <service>`; fix it, commit, `mirai resume` |
+| `no-image` | a test image isn't built | `docker compose build <service>`; then `mirai resume` |
+| `disk-full` | Docker's disk or yours is full | `docker system prune` (the space it frees is named); then `mirai resume` |
+| `api` | Claude's API failed (429, 5xx, overloaded, a connection lost mid-reply) | wait; `mirai resume` |
+| `login` | the login token was refused | `mirai login`; then `mirai resume` |
+| `launch`, `machine` | a launch or a machine check failed | the error's own line; then `mirai resume` |
+| `sleep` | the Mac slept and Docker didn't come back | start Docker Desktop; then `mirai resume` |
+
+- **One fault:** the run waits 60 seconds (in 30-second steps, so Ctrl-C works), checks again and runs the step again. A good step resets the count; `loop.breaker` faults in a row (2) stop the run.
+- **Claude's API:** it waits longer, 1, 4 and then 15 minutes (±20%), never past `run.stop_by`. A launch the API cut short after the agent worked keeps its round, and its edits are saved as a patch in the store (`tickets/<T>/cut-short/<launch>.patch`, named by `mirai show`), so the tree is clean for the next try; a launch that changed nothing gives its round back.
+- **Several tickets** (`mirai run A B C`): a fault in one ticket's preflight counts toward the breaker and the run goes on to the next; the stop lists the tickets not started, as they were.
+- **Sleep:** after the Mac wakes, the run waits up to 3 minutes for Docker, notes the gap in the run log (`wake_gap`) and goes on; if Docker doesn't come back, it stops with `sleep`.
+- **On battery:** the run starts with a note ("on battery (64%): …"); under 20% it doesn't start, or stops before the next step.
+- **A newer or older copy:** when the `mirai` on your PATH and the project's copy differ, the run prints one note saying which to update (`mirai --version` shows both).
 
 ## From your session
 

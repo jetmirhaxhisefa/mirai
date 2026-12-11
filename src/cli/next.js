@@ -168,7 +168,7 @@ export function runNext({ cwd, env, ticket, result }) {
   const stop = result.stop ?? {};
   // Unit 51o (F127): a reserve stop never says a bare mirai resume, which only stops again.
   if (stop.kind === 'limit' && stop.code === 'usage-reserve') return reserveNextLine(ticket);
-  if (['limit', 'interrupted', 'breaker'].includes(stop.kind)) return nextLine('mirai resume');
+  if (['limit', 'interrupted', 'breaker', 'fault', 'power'].includes(stop.kind)) return nextLine('mirai resume');
   if (stop.kind === 'gate-proofs') return nextLine(`mirai gate record ${ticket}`, `mirai run ${ticket}`);
   if (['refused', 'baseline'].includes(stop.kind)) {
     const c = commandIn(stop.next);

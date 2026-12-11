@@ -1,6 +1,7 @@
 import { UsageError } from '../errors.js';
 import { EXIT } from '../exit-codes.js';
-import { fixAll } from '../../doctor/fix.js';
+import { endStopped, fixAll, stoppedLocks } from '../../doctor/fix.js';
+import { createPrompter } from '../tty.js';
 import { runChecks, summary } from '../../doctor/checks.js';
 import { doctorNight } from '../../doctor/night.js';
 import { runSmoke } from '../../doctor/smoke.js';
@@ -38,7 +39,26 @@ export default {
     if (args.values.fix) {
       // One item can hide the next (the Store item shows its first problem), so it checks again
       // after each round and repairs what's newly red, each kind of repair at most once.
-      const tried = new Set();
+      const tried = new Set(['stopped']);
+      // Unit 52 (52-38, F89): a stopped process's lock: ended only after you type its pid.
+      if (items.some((i) => i.state === 'red' && i.fix === 'stopped')) {
+        const locks = stoppedLocks({ cwd: io.cwd, env: io.env });
+        if (locks.length) {
+          const prompter = createPrompter(io);
+          try {
+            // One question per process, however many locks it holds (found in R7: a baseline holds two).
+            const byPid = new Map();
+            for (const l of locks) byPid.set(l.holder.pid, [...(byPid.get(l.holder.pid) ?? []), l]);
+            for (const [pid, held] of byPid) {
+              const typed = await prompter.ask(`pid ${pid} is stopped and holds ${held.map((l) => l.path).join(', ')}. Type its pid to end it (SIGTERM), or Enter to leave it: `);
+              fixed.push(typed ? await endStopped(held[0], typed, { ...(io.endStopped ?? {}), also: held.slice(1) }) : { fix: 'stopped', done: false, detail: `left pid ${pid} as it is` });
+            }
+          } finally {
+            prompter.close();
+          }
+          items = await runChecks({ cwd: io.cwd, env: io.env, ...(io.doctor ?? {}) });
+        }
+      }
       for (;;) {
         const wanted = new Set(items.filter((i) => i.state === 'red' && i.fix && !tried.has(i.fix)).map((i) => i.fix));
         if (!wanted.size) break;

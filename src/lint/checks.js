@@ -448,6 +448,29 @@ export const CHECKS = Object.freeze({
       add({ severity: 'warning', code: 'plan-no-test', line: h?.line ?? 1, column: 1, reason: 'no AC has a test: check that none is behaviour' });
     }
 
+    // Unit 52 (52-30, F64): QA needs, from plan@v3 on: one row per AC QA can't check with what
+    // exists, with what it needs and a command like it, or one row "none". A command not yet a QA
+    // command is a note here; the plan gate says the same (52-31).
+    const version = Number(/^plan@v(\d+)$/.exec(String(value.template ?? ''))?.[1] ?? 0);
+    const qaHeading = doc.scan.headings.find((h) => h.level === 2 && h.text === 'QA needs');
+    if (version >= 3 && !qaHeading) add({ code: 'plan-qa-needs', line: 1, column: 1, reason: 'a plan@v3 plan has a "QA needs" section: one row per AC QA can\'t check with what exists, or one row "none"', hint: 'add ## QA needs after ## Test list, with the columns AC, Needs, A command like' });
+    if (qaHeading) {
+      const qa = need('QA needs', ['ac', 'needs', 'a command like']);
+      const rows = qa?.rows ?? [];
+      if (qa && !rows.length) add({ code: 'plan-qa-needs', line: qa.line, column: 1, reason: '"QA needs" needs a row, or one row "none"' });
+      for (const r of rows) {
+        const ac = r.cells.ac.replace(/`/g, '').trim();
+        if (ac.toLowerCase() === 'none') {
+          if (rows.length > 1) add({ code: 'plan-qa-needs', ...row(r), reason: '"none" must be the only row' });
+          continue;
+        }
+        if (!acs.includes(ac)) add({ code: 'plan-qa-needs', ...row(r), reason: `${clip(ac)} isn't one of the plan's acs`, hint: `one of: ${acs.join(', ') || 'none listed'}` });
+        if (!r.cells.needs || !r.cells['a command like']) add({ code: 'plan-qa-needs', ...row(r), reason: 'a QA needs row names what state it needs and a command like it' });
+        const name = qaCommandName(r.cells['a command like']);
+        if (name && !(ctx.project?.qaCommands ?? []).includes(name)) add({ severity: 'warning', code: 'plan-qa-command', ...row(r), reason: `${ac} needs a QA command like \`${name}\`, which doesn't exist yet: add it before the build, or QA parks it after the build` });
+      }
+    }
+
     // Declared changes: a fixed format; a new dependency makes the ticket high risk.
     const declared = need('Declared changes', ['kind', 'item', 'why']);
     let dependency = false;
@@ -479,6 +502,15 @@ export const CHECKS = Object.freeze({
     if (dependency && value.risk !== 'high') add({ code: 'plan-risk', ...at('risk'), reason: 'a new dependency makes the ticket high risk', hint: 'set risk: high; the plan then always goes to you (R3-C2)' });
   },
 });
+
+// The command's name in a QA needs row's "A command like" cell: its first code span's first word,
+// or its first word ("`qa-holiday-dates`: copy …" → qa-holiday-dates).
+export function qaCommandName(cell) {
+  const text = String(cell ?? '').trim();
+  const span = /`([^`]+)`/.exec(text)?.[1] ?? text;
+  const m = /^([A-Za-z0-9][A-Za-z0-9._-]{0,63})\b/.exec(span.trim());
+  return m ? m[1] : null;
+}
 
 function posOf(positions, key) {
   const p = positions.get(key);

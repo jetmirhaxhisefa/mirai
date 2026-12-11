@@ -395,7 +395,9 @@ export const EVENT_TYPES = Object.freeze({
     },
     required: ['ticket', 'round', 'rerun', 'verdict', 'criteria', 'issues', 'launches'],
     check(e, report) {
-      if (['inconclusive', 'blocked', 'app-down', 'bad-verdict'].includes(e.verdict) && e.reason === undefined) report('reason', 'a QA run that parked names its park reason');
+      // Unit 52 (52-7): blocked and app-down are environment faults, no longer parks; older lines keep
+      // their reason `environment`.
+      if (['inconclusive', 'bad-verdict'].includes(e.verdict) && e.reason === undefined) report('reason', 'a QA run that parked names its park reason');
       if (['pass', 'fail'].includes(e.verdict) && e.reason !== undefined) report('reason', 'a QA pass or fail doesn\'t park');
       if (e.launches > 0 && e.launch === undefined) report('launch', 'a QA run with a launch names it');
     },
@@ -430,7 +432,7 @@ export const EVENT_TYPES = Object.freeze({
     },
     required: ['ticket', 'round', 'rerun', 'result', 'why', 'launches'],
     check(e, report) {
-      if (['blocked', 'no-e2e-level', 'app-down', 'bad-result', 'scope'].includes(e.result) && e.reason === undefined) report('reason', 'an E2E run that parked names its park reason');
+      if (['no-e2e-level', 'bad-result', 'scope'].includes(e.result) && e.reason === undefined) report('reason', 'an E2E run that parked names its park reason');
       if (['written', 'app-fail', 'missing-selector'].includes(e.result) && e.reason !== undefined && e.reason !== 'disputed') report('reason', 'an E2E run that wrote its test, or sent a finding back, parks only on a dispute');
       if (e.launches > 0 && e.launch === undefined) report('launch', 'an E2E run with a launch names it');
     },

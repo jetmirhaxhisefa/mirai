@@ -236,6 +236,10 @@ launchTest('47 T1: every check on a store: the new ones green, the night marks, 
     const r = item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'preflight' }), 'run-lock');
     assert.equal(r.state, 'red');
     assert.match(r.detail, /run r-20261129-000000-abcd holds it in this repo/);
+    // Unit 52 (found in R2): a queue's own preflight, inside that run: its own lock is fine.
+    const own = item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'preflight', ownRun: 'r-20261129-000000-abcd' }), 'run-lock');
+    assert.equal(own.state, 'ok');
+    assert.match(own.detail, /this run holds it/);
   } finally {
     held.release();
   }
@@ -429,4 +433,36 @@ launchTest('51o F127 (rehearsal R2): before a run, a reserve-only stop is left t
   assert.match(pre.hint, /usage\.reserve.*the session asks you/);
   for (const mode of ['full', 'night']) assert.equal(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode }), 'usage').state, 'red', mode);
   assert.match(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'night' }), 'usage').hint, /a night never goes past the reserve/);
+});
+
+launchTest('52-16: Docker not answering is red before a run (preflight), code docker-down; yellow in mirai doctor', async () => {
+  const f = await ready();
+  const down = stubs({ dockerDisk: async () => ({ error: 'Docker didn\'t answer' }), levelImagesOf: async () => ({ missing: [] }) });
+  const pre = await runChecks({ cwd: f.root, env: f.env, ...down, mode: 'preflight' });
+  const d = pre.find((i) => i.id === 'docker-disk');
+  assert.deepEqual([d.state, d.code], ['red', 'docker-down']);
+  const full = await runChecks({ cwd: f.root, env: f.env, ...down, mode: 'full' });
+  assert.equal(full.find((i) => i.id === 'docker-disk').state, 'yellow');
+  await assert.rejects(preflight({ cwd: f.root, env: f.env, checks: down }), (e) => e.code === 'preflight' && e.items.some((i) => i.code === 'docker-down'));
+});
+
+launchTest('52-18, 52-36: Test config names a missing image, its levels and the build command (yellow); a MySQL socket ping is flagged', async () => {
+  const f = await ready();
+  const missing = async () => ({ missing: [{ service: 'playwright', image: 'sample-playwright:latest', levels: ['e2e'] }] });
+  const t = item(await runChecks({ cwd: f.root, env: f.env, ...stubs({ levelImagesOf: missing }) }), 'run-tests-config');
+  assert.equal(t.state, 'yellow');
+  assert.match(t.detail, /playwright's image sample-playwright:latest isn't on this Mac \(it stops e2e\)/);
+  assert.match(t.hint, /docker compose build playwright/);
+  const fine = item(await runChecks({ cwd: f.root, env: f.env, ...stubs({ levelImagesOf: async () => ({ missing: [] }) }) }), 'run-tests-config');
+  assert.equal(fine.state, 'ok');
+});
+
+test('52-40 (F93): the run\'s version note: the copy newer, the launcher newer, none when equal or unknown; never a stop', async () => {
+  const { versionNote } = await import('../../src/doctor/preflight.js');
+  const env = { MIRAI_LAUNCHER_VERSION: '0.4.6', MIRAI_LAUNCHER_PATH: '/usr/local/lib/node_modules/mirai/bin/launch.js' };
+  assert.equal(versionNote(env, '0.4.7'), 'this terminal runs launcher 0.4.6 (/usr/local/lib/node_modules/mirai/bin/launch.js); an update needs a new terminal: close this one, open a new one, then mirai --version');
+  assert.equal(versionNote({ ...env, MIRAI_LAUNCHER_VERSION: '0.4.8' }, '0.4.7'), 'this project\'s copy is 0.4.7: refresh it (mirai init --refresh) as the update steps say');
+  assert.equal(versionNote({ ...env, MIRAI_LAUNCHER_VERSION: '0.4.7' }, '0.4.7'), null);
+  assert.equal(versionNote({}, '0.4.7'), null);
+  assert.equal(versionNote({ MIRAI_LAUNCHER_VERSION: '0.10.0' }, '0.9.9').startsWith('this project\'s copy is 0.9.9'), true, 'compared as numbers');
 });

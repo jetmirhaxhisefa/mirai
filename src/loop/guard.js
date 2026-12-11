@@ -206,22 +206,31 @@ export function grantRounds(store, ticket, { rounds, note, proof, now = () => ne
   });
 }
 
-// The circuit breaker (D-18): environment faults in a row, per run. Returns { trip, count }. A file
-// it can't read trips it: never a fresh count by guessing.
-export const BREAKER_DEFAULT = 3;
-export function recordFault(store, runId, { fault, limit = BREAKER_DEFAULT }) {
+// The circuit breaker (D-18; unit 52, Jet's decision 2): environment faults in a row, per run and
+// across every ticket of the run: a step's, a test run's inside a step, a preflight's, a recheck's.
+// Only a step that ends without a fault resets it (`fault: false`); a passing preflight or recheck
+// doesn't call it, so a flapping Docker still trips it. Two in a row stop the run. Returns
+// { trip, count, faults } with the faults in a row as `{ code, where, ticket, step }`. A file it
+// can't read trips it: never a fresh count by guessing. `reset: true` starts again at 0 (mirai resume).
+export const BREAKER_DEFAULT = 2;
+export function recordFault(store, runId, { fault, limit = BREAKER_DEFAULT, detail = null, reset = false }) {
   if (!RUN_ID.test(runId ?? '')) throw new TypeError('not a run id');
   ensurePrivateDir(join(store.dir, 'loop'));
   ensurePrivateDir(join(store.dir, 'loop', 'breakers'));
   const file = join(store.dir, 'loop', 'breakers', `${runId}.json`);
   let n = 0;
+  let faults = [];
   try {
-    n = JSON.parse(readFileSync(file, 'utf8')).count;
+    const was = JSON.parse(readFileSync(file, 'utf8'));
+    n = was.count;
+    faults = Array.isArray(was.faults) ? was.faults : [];
     if (!count(n)) n = limit;
   } catch (err) {
     n = err.code === 'ENOENT' ? 0 : limit;
   }
-  n = fault ? n + 1 : 0;
-  atomicWrite(file, `${JSON.stringify({ count: n })}\n`);
-  return { trip: n >= limit, count: n };
+  if (reset) [n, faults] = [0, []];
+  else if (fault) [n, faults] = [n + 1, [...faults, ...(detail ? [detail] : [])].slice(-10)];
+  else [n, faults] = [0, []];
+  atomicWrite(file, `${JSON.stringify({ count: n, faults })}\n`);
+  return { trip: n >= limit, count: n, faults };
 }

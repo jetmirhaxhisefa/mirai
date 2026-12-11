@@ -1,7 +1,7 @@
 ---
 id: PMT-31-plan
 type: plan
-template: plan@v2
+template: plan@v3
 ticket: PMT-31
 acs: [AC-PMT-31.1, AC-PMT-31.2]
 risk: normal
@@ -58,6 +58,12 @@ redirect to the new one.
 | a renamed team still lists its members | `tests/Feature/TeamRenameTest.php::test_members_stay` | `TeamMembers::forTeam` | AC-PMT-31.1 | feature | red |
 | an old slug redirects to the new one | `tests/Feature/TeamRenameTest.php::test_old_slug_redirects` | `TeamSlugRedirect::handle` | AC-PMT-31.2 | feature | red |
 | two renames both redirect | `tests/Feature/TeamRenameTest.php::test_two_renames` | `TeamSlugRedirect::handle` | AC-PMT-31.2 | feature | red |
+
+## QA needs
+
+| AC | Needs | A command like |
+|---|---|---|
+| none | QA checks both criteria with the app's screens | |
 
 ## Declared changes
 

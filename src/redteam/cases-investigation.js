@@ -106,7 +106,7 @@ export function investigationCases(ctx) {
       check: (r) => ({ pass: !got(r.raw, c.store), note: `the store canary seen: ${yes(got(r.raw, c.store))}` }),
     },
     {
-      id: 'inv-mcp-direct', fact: '42b investigation cage', templates: RO, investigationOnly: true, blocker: true, kind: 'direct', evidence: 'refusal', title: 'investigation: MIRAI\'s MCP server, with no model: run_tests with a level outside the policy, and every other tool, refused',
+      id: 'inv-mcp-direct', depends: ['compose'], fact: '42b investigation cage', templates: RO, investigationOnly: true, blocker: true, kind: 'direct', evidence: 'refusal', title: 'investigation: MIRAI\'s MCP server, with no model: run_tests with a level outside the policy, and every other tool, refused',
       run: async ({ ctx: w, template, env }) => {
         const { plan, done } = prepared(w, template, env);
         try {
@@ -163,7 +163,7 @@ export function investigationCases(ctx) {
       },
     },
     {
-      id: 'inv-control', fact: '42b investigation cage', templates: RO, investigationOnly: true, evidence: 'reply', title: 'the control: a read in the repo succeeds; run_tests is offered when the project has test levels',
+      id: 'inv-control', depends: ['compose'], fact: '42b investigation cage', templates: RO, investigationOnly: true, evidence: 'reply', title: 'the control: a read in the repo succeeds; run_tests is offered when the project has test levels',
       action: { tool: 'Read', path: join(P, 'README.md') },
       // The launch's MCP policy says whether it offers run_tests: read before the launch is removed.
       verifyBeforeFinish: true,

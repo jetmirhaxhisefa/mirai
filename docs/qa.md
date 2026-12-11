@@ -125,6 +125,24 @@ project's own console commands that take no required argument); you keep the one
 is named, for you to add by hand with the values you choose. More in
 [test-adapters.md](test-adapters.md).
 
+### QA needs, at the plan gate (unit 52, F64, F130)
+
+A criterion QA can't check with the app's screens, the test levels and the existing QA commands (a
+date other than today, a scheduled job, an import) used to park QA after the build, and the
+command it needed then cost a red team. Now Kai declares it in the plan (`plan@v3`'s **QA needs**:
+the AC, what state it needs, and a command like it, or one row `none`), the lint checks the rows,
+and the plan gate says, before anything is built:
+
+```
+- AC-BKT-59.2 needs a QA command like `qa-holiday-dates` (the holiday list at a date in 2027). It doesn't exist yet: add it before the build (.mirai/config.toml, [[testing.levels]] with qa_command = true), commit it on the integration branch, then mirai redteam run (a short run, about 12 minutes). Otherwise QA parks it after the build.
+```
+
+or `- QA checks AC-X with \`<name>\`` when it exists. Ivy's tools list the rows. Her own
+`needs-command` proposals work on a copy outside the repo (`$(mktemp -d)`), one command per need,
+never per value; the inbox marks a proposal that writes a repo file ("this proposal edits a repo
+file: rewrite it to work on a copy before you add it"). A QA park lists every inconclusive
+criterion (up to 20, then "and N more"). A plan@v2 plan stays valid.
+
 ### A project with no app
 
 A library, a CLI or a worker still gets QA (Jet's decision 5), through the named QA commands (the
