@@ -20,13 +20,18 @@ export const BRANCH_RECORD_SCHEMA_2 = 'mirai-branch-record/2';
 export const branchRecordContext = (repoId, schema = BRANCH_RECORD_SCHEMA) => `mirai/branch-record/${schema === BRANCH_RECORD_SCHEMA_2 ? 2 : 1}:${repoId}`;
 const ROUND = /^fix-[1-9][0-9]{0,3}$/;
 
-export function signBranchRecord({ ticket, branch, baseSha, signer, repoId, parent = null, round = null, now = () => new Date() }) {
+// Unit 54 (54-62): `createdAt` (an ISO time) is the record's own `created_at`, kept from the
+// ticket's first record when the rebase signs it again (QA_CUTOFF reads it); the signature's `ts`
+// is always `now`, the real time of signing, so a key retired before the rebase can't pass with
+// the ticket's first date.
+export function signBranchRecord({ ticket, branch, baseSha, signer, repoId, parent = null, round = null, now = () => new Date(), createdAt = null }) {
+  const created = createdAt ?? now().toISOString();
   if (!parent && !round) {
-    const record = { schema: BRANCH_RECORD_SCHEMA, ticket, branch, base_sha: baseSha, created_at: now().toISOString() };
+    const record = { schema: BRANCH_RECORD_SCHEMA, ticket, branch, base_sha: baseSha, created_at: created };
     return signObject(record, signer, { context: branchRecordContext(repoId), now });
   }
   if (round !== null && !ROUND.test(round)) throw new TypeError('a round is fix-<n>');
-  const record = { schema: BRANCH_RECORD_SCHEMA_2, ticket, branch, base_sha: baseSha, ...(parent ? { parent: { kind: parent.kind, branch: parent.branch, sha: parent.sha } } : {}), ...(round ? { round } : {}), created_at: now().toISOString() };
+  const record = { schema: BRANCH_RECORD_SCHEMA_2, ticket, branch, base_sha: baseSha, ...(parent ? { parent: { kind: parent.kind, branch: parent.branch, sha: parent.sha } } : {}), ...(round ? { round } : {}), created_at: created };
   return signObject(record, signer, { context: branchRecordContext(repoId, BRANCH_RECORD_SCHEMA_2), now });
 }
 
