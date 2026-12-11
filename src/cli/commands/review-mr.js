@@ -5,7 +5,12 @@ import { UsageError } from '../errors.js';
 import { isNeverBlocking } from '../../findings/findings.js';
 import { packetData, packetText, scopedLine } from '../../review/packet.js';
 import { IDLE_MINUTES, logMarks, logReviewTime, reviewClock } from '../../review/review-time.js';
-import { mergeDecided } from './merge.js';
+import { mergeDecided, mergeEpicDecided } from './merge.js';
+import { epicMergeChecks, epicPacketText, isEpicKey } from '../../epic/merge.js';
+import { landedInfo } from '../../epic/mr.js';
+import { checkEpicTip } from '../../epic/tipcheck.js';
+import { registeredEpics } from '../../epic/flow.js';
+import { appendEvent, readJournal, ticketFacts } from '../../store/journal.js';
 import { sendBackDecided } from './send-back.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { hostWords, projectWords } from '../../ship/words.js';
@@ -39,6 +44,32 @@ export default {
     const opened = now();
     const [ticket] = args.positionals;
     checkTicketArg(ticket);
+    // Unit 53 (53-30): an epic's packet: a sync first when the integration branch moved, the chain,
+    // each ticket, the ones you haven't reviewed; [m]erge in your terminal.
+    if (isEpicKey(openStore({ cwd: io.cwd, env: io.env }), ticket)) {
+      let c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, sync: true, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+      // 53-23: a tip no ticket's checks ran on (a sync after the last land): the checks, once, now.
+      if (c.problems.some((p) => p.code === 'tip-unchecked') && !args.values.json) {
+        io.stdout.write(`${c.branch}'s tip ${c.tip.slice(0, 7)} is a sync no ticket's checks ran on: running the checks on it once\n`);
+        const t = await checkEpicTip({ cwd: io.cwd, env: io.env, epic: ticket, branch: c.branch, tip: c.tip, ...(io.runTest ? { run: io.runTest } : {}) });
+        io.stdout.write(`the checks on ${c.tip.slice(0, 7)}: ${t.verdict}${t.why ? ` (${plain(String(t.why)).slice(0, 300)})` : ''}\n\n`);
+        c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+      }
+      io.stdout.write(epicPacketText(c));
+      const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
+      if (!terminal || c.problems.length) {
+        if (!c.problems.length) io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}\n`);
+        return c.problems.length ? EXIT.BLOCKED : EXIT.OK;
+      }
+      const prompter = createPrompter(io);
+      try {
+        const key = (await prompter.ask('[m]erge  [l]ater: ')).trim().toLowerCase();
+        if (key !== 'm') return EXIT.OK;
+        return await mergeEpicDecided(ticket, io, { checks: c, prompter, now });
+      } finally {
+        prompter.close();
+      }
+    }
     const d = packetData({ cwd: io.cwd, env: io.env, ticket, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
     const words = d.words ?? projectWords({ cwd: io.cwd, env: io.env, store: openStore({ cwd: io.cwd, env: io.env }) });
     if (!d.mr) throw Object.assign(new UsageError(`${ticket} has no ${words.long} yet`, `mirai run ${ticket}`), { code: 'no-mr' });
@@ -48,6 +79,33 @@ export default {
       return EXIT.OK;
     }
     io.stdout.write(packetText(d, { diff: Boolean(args.values.diff), words }));
+    // Unit 53 (53-26): a ticket MIRAI landed in its epic branch: the land, then ok / send back / later.
+    const store0 = openStore({ cwd: io.cwd, env: io.env });
+    const landed = landedInfo(readJournal(store0).events, ticket);
+    if (landed && ticketFacts(readJournal(store0).events, ticket).mergedInto === 'epic') {
+      const at = new Date(landed.ts);
+      const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+      const branch = registeredEpics(store0).get(landed.epic)?.branch ?? landed.epic;
+      io.stdout.write(`\nlanded in ${branch} by MIRAI at ${hhmm} (machine key ${landed.keyId ?? '?'})${landed.mergeSha ? `, merge ${landed.mergeSha.slice(0, 7)}` : ''}\n`);
+      if (io.stdin?.isTTY !== true || io.stdout?.isTTY !== true) {
+        io.stdout.write(`\nin your terminal: mirai review-mr ${ticket}, then o (ok) or s (send back as a fix round)\n`);
+        return EXIT.OK;
+      }
+      const prompter = createPrompter(io);
+      try {
+        const key = (await prompter.ask('[o]k  [s]end back  [l]ater: ')).trim().toLowerCase();
+        if (key === 'o') {
+          const signer = await decisionSigner(io, store0, { prompter, ticket, confirm: confirmByTyping });
+          appendEvent(store0, { type: 'ticket_reviewed', by: 'human', ticket, head: landed.head, ...(landed.mr ? { mr: landed.mr } : {}), answered_after_s: Math.max(0, Math.round((now().getTime() - opened.getTime()) / 100) / 10) }, { signer });
+          io.stdout.write(`${ticket}: reviewed (your signed ok)\n`);
+          return EXIT.OK;
+        }
+        if (key === 's') return await sendBackDecided(ticket, io, { prompter });
+        return EXIT.OK;
+      } finally {
+        prompter.close();
+      }
+    }
     const open = (d.host?.state ?? d.mr.state) === 'open';
     const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
     if (!open) return EXIT.OK;

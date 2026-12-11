@@ -39,9 +39,9 @@ export class LintPathError extends Error {}
 // never "skip the check".
 // `repo`: where a document's cited code paths are checked (unit 64's P-flow fix: the docs merge lints
 // a copy of the docs alone, so the code is read from your checkout); `root` when not given.
-export function lintPaths({ root, paths = [], files = null, registry, docsRoot, project = projectDefaults(), repo = null }) {
+export function lintPaths({ root, paths = [], files = null, registry, docsRoot, project = projectDefaults(), repo = null, epicFlow = null }) {
   const realRoot = realpathSync.native(root);
-  const ctx = { root: realRoot, registry, docsRoot: docsRoot.toLowerCase(), project, headings: new Map(), templates: new Map(), ...(repo ? { repo: repoReader(repo) } : {}) };
+  const ctx = { root: realRoot, registry, docsRoot: docsRoot.toLowerCase(), project, headings: new Map(), templates: new Map(), ...(repo ? { repo: repoReader(repo) } : {}), ...(epicFlow ? { epicFlow } : {}) };
   const result = { files: 0, skipped: 0, problems: [] };
   const seen = new Set();
   const visit = (rel, kind) => {
@@ -262,7 +262,7 @@ export function lintFile(file, ctx) {
   const adr = type === 'adr' ? adrContext(ctx.project, dirname(file).split(sep).join('/'), workTreeReader(ctx.root)) : {};
   // Unit 63 (P2): an epic's Design decisions link each ADR at its file in the ADR folder.
   const adrPath = type === 'epic' ? adrPathFor({ repo: ctx.root, fromDir: dirname(abs), config: { adr: ctx.project?.adr } }) : null;
-  for (const p of checkDocument(doc, own, { linkTarget, readDocument, readTickets, file, project: ctx.project, template, registry: ctx.registry, repo, adrPath, ...adr })) problems.push({ file, ...p });
+  for (const p of checkDocument(doc, own, { linkTarget, readDocument, readTickets, file, project: ctx.project, template, registry: ctx.registry, repo, adrPath, ...adr, ...(ctx.epicFlow ? { epicFlow: ctx.epicFlow } : {}) })) problems.push({ file, ...p });
   return { linted: true, problems };
 }
 
@@ -432,7 +432,7 @@ function bodyOf(text) {
 // approval); without it they're skipped. `previous` (unit 43): the text of the document's last
 // approved version, for the ID-stability lint; without it, that lint is skipped.
 // Unit 65b: `research`, the research run's record ({ listed, evidence }), for research.md's own check.
-export function lintText(text, { source = '<text>', registry, project = projectDefaults(), files = null, approving = false, linked = {}, tickets = null, repo = null, previous = null, adrRoot = null, adrPath = null, research = null }) {
+export function lintText(text, { source = '<text>', registry, project = projectDefaults(), files = null, approving = false, linked = {}, tickets = null, repo = null, previous = null, adrRoot = null, adrPath = null, research = null, epicFlow = null }) {
   const problems = [];
   const problem = (p) => problems.push({ severity: 'error', file: source, line: 1, column: 1, ...p });
   if (Buffer.byteLength(text, 'utf8') > LIMITS.fileBytes) {
@@ -495,7 +495,7 @@ export function lintText(text, { source = '<text>', registry, project = projectD
   const code = repo ? repoReader(repo) : null;
   // Unit 61: an ADR, with the other ADRs of its folder when `adrRoot` (the repo) is given.
   const adr = type === 'adr' && adrRoot ? adrContext(project, dirname(source), workTreeReader(adrRoot)) : {};
-  for (const p of checkDocument(doc, own, { linkTarget, readDocument, readTickets, file: source, project, template, registry, files, approving, repo: code, previous, adrPath, ...adr, ...(research ? { research } : {}) })) problems.push({ file: source, ...p });
+  for (const p of checkDocument(doc, own, { linkTarget, readDocument, readTickets, file: source, project, template, registry, files, approving, repo: code, previous, adrPath, ...adr, ...(research ? { research } : {}), ...(epicFlow ? { epicFlow } : {}) })) problems.push({ file: source, ...p });
   return problems.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 

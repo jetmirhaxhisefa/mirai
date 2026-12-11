@@ -40,6 +40,12 @@ import { blobAt, remotes } from '../store/git.js';
 const FYI_MAX = 20;
 const TICKET_DOC_TYPES = new Set(['story', 'bug', 'task', 'investigation', 'spike', 'technical']);
 
+// Unit 53 (53-26): whether you reviewed the ticket's latest land (a signed ticket_reviewed at its head).
+export function landedReviewed(events, ticket) {
+  const last = [...events].reverse().find((e) => e.type === 'landed' && e.ticket === ticket);
+  return Boolean(last && events.some((e) => e.type === 'ticket_reviewed' && e.ticket === ticket && e.head === last.head));
+}
+
 export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf = null }) {
   const store = openStore({ cwd, env });
   const seen = seeHandMerges({ cwd, env, store, hostOf });
@@ -65,6 +71,8 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
   for (const r of rows) {
     if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket], ...(r.park_reason === 'qa-blocked' ? { details: qaDetails(store, r.ticket) } : {}) });
     else if (r.state === 'built') needs.push({ kind: 'mr', item: r.ticket, text: `its ${words.short} is built and waits for your review`, argv: ['review-mr', r.ticket] });
+    // Unit 53 (53-26): a ticket MIRAI landed in its epic branch that you haven't reviewed yet.
+    else if (r.state === 'integrated' && !landedReviewed(events, r.ticket)) needs.push({ kind: 'landed', item: r.ticket, text: `MIRAI landed it in its epic branch; you haven't reviewed it yet`, argv: ['review-mr', r.ticket] });
     else if (r.state === 'in-progress' && readPlan(store, r.ticket) !== null && !planApproval(store, r.ticket, keys).ok) needs.push({ kind: 'plan', item: r.ticket, text: `its plan waits for your approval; read it first: ${planPath(store, r.ticket)}`, argv: ['approve', r.ticket, '--plan'] });
     else if (r.state === 'unreadable') needs.push({ kind: 'broken', item: r.ticket, text: `its status can't be read: ${r.error}`, argv: ['doctor'] });
   }

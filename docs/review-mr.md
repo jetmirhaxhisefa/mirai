@@ -1,4 +1,4 @@
-# Reviewing, merging and sending back from MIRAI (units 29d, 46, 48)
+# Reviewing, merging and sending back from MIRAI (units 29d, 46, 48, 53)
 
 ```
 mirai review-mr SAMPLE-4          # the MR on one screen; in a terminal, your marks, then: [m]erge [s]end back [l]ater [q]uit
@@ -100,3 +100,43 @@ type SAMPLE-4 to confirm: SAMPLE-4
 - **Then, at once** (as `mirai run`): Kai's fix round gets the findings as `findings.json`, in the format of a review's findings with each one's `source` (and `author`); he fixes each and can't dispute them (you decided). Then Rex reviews again, MIRAI records the proofs, pushes, and updates the MR; the ticket is built again. A stop on the way (a usage limit, a park) is the run's stop: `mirai run SAMPLE-4` goes on from there.
 
 The findings are kept in the store as `tickets/<KEY>/sent-back-<n>.json`. The reviewer's findings you agreed with (unit 48, above) go back the same way, each keeping Rex's id and kind (`source: reviewer`); `ticket_sent_back` lists them in `reviewer`.
+
+## A ticket MIRAI landed in its epic branch (unit 53)
+
+In an epic with `branches: epic`, MIRAI merges each proven ticket into the epic branch itself ([run.md](run.md), "The land"). Your review of each one comes after, and the inbox lists every landed ticket you haven't reviewed yet. `mirai review-mr <ticket>` shows the packet as above, plus one line:
+
+```
+landed in epic/BKT-50 by MIRAI at 03:12 (machine key k-…), merge 4f1a2c9
+```
+
+In your terminal the decision is `[o]k  [s]end back  [l]ater`:
+
+- **`o`**: your typed key, then a signed `ticket_reviewed` journal line with the landed head and your review time.
+- **`s`**: a send-back, as above, but as a **fix round on top**. The landed MR stays merged. MIRAI makes a new branch `<ticket branch>-fix-<n>` from the **latest** epic tip, with its own signed record and its records in `.mirai/records/<ticket>/fix-<n>/`. One fix round is granted with your findings; then the checks, Rex, Ivy on the ticket's ACs; an MR titled "BKT-52 fix 1: <your note>" to the epic branch; and the land. The original MR gets a comment linking the fix MR. The epic branch's history is only added to, never rewritten. The ticket keeps its ACs, plan, rounds and history; no new ticket or approval is needed.
+- **`l`**: nothing changes.
+
+Send back is refused once the epic is merged: "BKT-52 is done (epic/BKT-50 is merged into mirai/pilot): a change now is a new ticket". A landed ticket isn't merged on its own: the epic merges as one (below).
+
+## An epic: one MR, yours (unit 53)
+
+MIRAI opens the epic's MR (the epic branch into the integration branch) after the first land, and updates it after each land, sync and fix. Its title counts the landed tickets ("BKT-50: German public holidays (3 of 5 tickets)"). Its body has one row per landed ticket (its MR, the landed head, the three proofs verified at that head, QA's criteria counts, whether you reviewed it, its fix rounds), then "Protected paths changed", the sync merges, and the tickets not landed yet with their state. It's a draft on the host (a GitHub draft PR, GitLab's `Draft:`) until every ticket is landed or dropped, then ready.
+
+```
+mirai review-mr BKT-50     # the epic's packet; in a terminal: [m]erge  [l]ater
+mirai merge BKT-50         # the decision without the packet
+```
+
+**The packet:** a sync first, if the integration branch moved ([run.md](run.md), "The epic sync"); the epic chain (every commit accounted for, or the foreign ones); each ticket's row (its state, the landed head and machine key, its proofs, whether you reviewed it, its fix rounds); the tickets you haven't reviewed; the host's state, mergeable or not, and CI.
+
+**Refused**, before your key is asked, naming why:
+
+- the epic chain has a foreign commit (a commit pushed by hand, say);
+- a ticket is neither landed nor dropped: an epic merges only once every ticket is in. To ship part of an epic, drop or move the rest;
+- the integration branch has commits the epic branch doesn't (a sync pending), or they don't merge cleanly;
+- the epic MR isn't open, its head isn't the epic tip, or the host can't merge it;
+- CI failed or is still running;
+- the epic tip is a sync no ticket's checks ran on, and neither CI nor MIRAI's checks passed on it. `mirai review-mr <EPIC>` runs the checks on that tip once (every test level, judged against the integration branch's baseline, as a gate is), with a machine-signed `epic_checked` line; it needs a clean work tree.
+
+**Tickets you haven't reviewed** don't block the merge. The packet lists them, and the merge asks you to type their count ("2 ticket(s) you haven't reviewed (BKT-52, BKT-53): type their number to merge them anyway"). Skipping a review is then a choice, not an accident.
+
+**The merge**, after your typed key: your signed `approval` of kind `epic-merge` (over the epic tip and every landed ticket's head); the host merge pinned to the epic tip, with a merge commit; one `mr_merged` line per landed ticket with `target: 'integration'`, so each is `done`; the epic `done`; the epic branch deleted on the host; your checkout on the integration branch, fast-forwarded (as `mirai merge` does). **Only you merge an epic**: no code path merges one without your typed key.

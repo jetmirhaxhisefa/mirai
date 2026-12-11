@@ -29,7 +29,7 @@ import { checkCounter, readJournal } from '../store/journal.js';
 import { miraiHome } from '../store/mirai-home.js';
 import { readRunLog, runIds } from '../store/run-log.js';
 import { readRunState, runStateMatchesLog } from '../store/run.js';
-import { verifyBranchRecord } from '../store/branch-record.js';
+import { verifyBranchRecord, epicRecordPath, verifyEpicRecord } from '../store/branch-record.js';
 import { openTrustRoot, trustedConfig, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
 import { agentModes, trustedOverlays } from '../trust/overlays.js';
 import { hasOverlayFiles, STATE_TEXT } from '../config/overlays.js';
@@ -160,6 +160,14 @@ export function registryFromRecords(store, { events, keys, current = null }) {
         entries.push({ ...kept });
         unchecked.push({ branch: e.branch, why: 'its record\'s commit isn\'t in this clone' });
       } else skipped.push({ branch: e.branch, why: 'its record\'s commit isn\'t in this clone, and the registry has no entry to keep' });
+      continue;
+    }
+    // Unit 53: an epic's branch, from its epic record.
+    if (e.kind === 'epic') {
+      const eb = blobAt(store.checkout, e.creation_sha, epicRecordPath(e.ticket), store.gitEnv, { maxBytes: 64 * 1024 });
+      const ev = eb ? verifyEpicRecord(eb, { branch: e.branch, keys, repoId: store.repoId }) : { ok: false, reason: 'its commit has no epic record' };
+      if (!ev.ok || ev.record.epic !== e.ticket) skipped.push({ branch: e.branch, why: ev.ok ? 'its record is for another epic' : ev.reason });
+      else entries.push({ branch: e.branch, creation_sha: e.creation_sha, ticket: e.ticket, base_sha: ev.record.base_sha, seq: e.seq, kind: 'epic', flow: ev.record.flow });
       continue;
     }
     const bytes = blobAt(store.checkout, e.creation_sha, `.mirai/records/${e.ticket}/branch.json`, store.gitEnv, { maxBytes: 64 * 1024 });

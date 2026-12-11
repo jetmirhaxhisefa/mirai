@@ -44,6 +44,7 @@ A whole list (an array) is replaced, never merged.
 | `git.host` | project | none | `"github"` or `"gitlab"`, where `mirai ship` opens MRs; unset, MIRAI tells it from a github.com or gitlab.com remote. |
 | `git.host_url` | project | `"https://github.com"` or `"https://gitlab.com"`, by `git.host` | A self-hosted server's https address, such as `"https://gitlab.example.com"`; the remote must be on that host. |
 | `git.branch_pattern` | project | `"feature/{ticket}-{slug}"` | How MIRAI names a ticket's branch: `{ticket}` is the ticket key, `{slug}` comes from its title; it must contain `{ticket}`. |
+| `git.epic_branch_pattern` | project | `"epic/{epic}"` | How MIRAI names an epic's branch, where it lands the epic's proven tickets (unit 53, [run.md](run.md)): `{epic}` is the epic key; it must contain `{epic}` and not `{ticket}`, must not name the integration branch, and must not match `git.branch_pattern` for any ticket. |
 | `git.trailer` | project | `"Mirai-Ticket"` | The trailer that names the ticket in every MIRAI commit, such as `Mirai-Ticket: PMT-31`; the pre-push hook checks it. |
 | `git.commit_format` | project | none | Commit subjects as `"plain"` (`PMT-31: …`) or `"conventional"` (`feat(PMT-31): …`); unset, MIRAI follows the history `mirai detect` saw. |
 | `git.author_name` | personal global | none | Your name, credited as the author of MIRAI's commits; a commit is refused while it is unset. |
@@ -300,6 +301,14 @@ drafts both from an ADR folder the project already has.
 | `run.stop_by` | project, personal repo | none | A local clock time, such as `"06:30"`; a usage-limit wait that would end after it stops the run instead. |
 | `run.on_limit` | project, personal repo | `"wait"` | At the 5-hour usage limit, `"wait"` pauses the run until the reset and `"stop"` stops it. |
 | `run.max_wait_minutes` | project, personal repo | `300` | The longest a run waits for a 5-hour limit to reset; a longer wait stops the run. |
+
+## [land]
+
+Unit 53 ([run.md](run.md), "The land"). Team policy: the project file only.
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `land.ci_wait_minutes` | project | `20` | How long MIRAI waits (0–240 minutes, checking every 60 seconds) for CI still running on a ticket's head before it lands it in the epic branch; past it, the run stops for you with the pending checks. |
 
 ## [tests]
 

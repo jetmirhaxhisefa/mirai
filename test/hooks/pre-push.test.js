@@ -304,3 +304,24 @@ launchTest('26b: the push warns from the gate proof\'s diff coverage, and still 
   assert.match(r.err, /: pass: PMT-31: the review, gate and qa proofs match/);
   assert.match(r.err, /\n {2}warning: diff coverage 0 of 1 changed lines ran \(0%\); no test ran these lines:\n {4}app\/Team\.php 4\n/);
 });
+
+test('53-12 (rehearsal R2a fix): a ticket branch on an epic tip (the epic\'s land and sync merges under it) is checked from its parent: no merge-commit, no trailer-mix', async () => {
+  const { epicRepo } = await import('../helpers/epic.js');
+  const { prepareBranch } = await import('../../src/agent/branch.js');
+  const { commitStep } = await import('../../src/agent/commit.js');
+  const { loadRecordSigner } = await import('../../src/sign/signer.js');
+  const { snapshot, trustedConfig } = await import('../../src/trust/snapshot.js');
+  const f = epicRepo();
+  f.make();
+  f.land('BKT-51', 'one.txt'); // a merge commit on the epic branch, with BKT-51's trailer-less commits
+  const tip = f.git('rev-parse', 'epic/BKT-50').trim();
+  const trust = snapshot(f.io);
+  const config = trustedConfig(trust);
+  const p = prepareBranch({ store: f.store, env: f.env, trust, config, keys: f.keys(), signer: () => loadRecordSigner(f.env, f.store), ticket: 'BKT-52', ticketText: '# BKT-52\n', unattended: true, epic: { branch: 'epic/BKT-50', tip } });
+  writeFileSync(join(f.root, 'two.txt'), 'BKT-52\n');
+  const head = commitStep({ store: f.store, env: f.env, config, ticket: 'BKT-52', what: 'change' });
+  const updates = [{ localRef: `refs/heads/${p.branch}`, localSha: head, remoteRef: `refs/heads/${p.branch}`, remoteSha: '0'.repeat(40) }];
+  const r = prePushCheck({ cwd: f.root, env: f.env, remote: 'origin', updates, checkHooks: false }).refs[0];
+  assert.ok(!['merge-commit', 'trailer-mix'].includes(r.outcome), JSON.stringify(r));
+  assert.equal(r.scope !== 'untouched', true, 'still checked as a MIRAI branch');
+});

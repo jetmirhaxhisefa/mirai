@@ -43,7 +43,10 @@ export function deriveTicketState(status, facts = {}, words = hostWords(null)) {
       if (written === 'taken-over') return { state: 'done', source: 'derived', why: `merged: ${BY_HAND}`, byHand: true };
       return { state: 'done', source: 'derived', why: f.mergedInto === 'integration' ? 'merged into the integration branch' : 'its epic branch is merged' };
     }
-    return { state: 'integrated', source: 'derived', why: 'merged into feature/<epic>' };
+    // Unit 53 (53-27): your send-back after the land (a signed move later than the merge) takes over:
+    // the fix round runs on top of the epic branch.
+    if (Number.isSafeInteger(f.mergeSeq) && writtenSeq > f.mergeSeq && TAKES_OVER_OPEN_MR.has(written)) return { state: written, source: 'written', why: 'sent back after its land' };
+    return { state: 'integrated', source: 'derived', why: 'landed in its epic branch' };
   }
   if (f.mr === 'open') {
     if (writtenSeq > f.pushSeq) {
@@ -75,12 +78,14 @@ function checkFacts(facts, ticket) {
   if (mr === 'merged' && !['integration', 'epic'].includes(f.mergedInto)) throw bad(ticket, 'facts.mr merged needs facts.mergedInto: integration or epic');
   if (mr === 'open' && !Number.isSafeInteger(f.pushSeq)) throw bad(ticket, 'facts.mr open needs facts.pushSeq (the journal seq of the latest push)');
   if (mr === 'closed' && !Number.isSafeInteger(f.closeSeq)) throw bad(ticket, 'facts.mr closed needs facts.closeSeq (the journal seq of the close)');
-  return { mr, mergedInto: f.mergedInto, epicMerged: f.epicMerged === true, proofsValidAtHead: f.proofsValidAtHead === true, investigationDone: f.investigationDone === true, pushSeq: f.pushSeq, closeSeq: f.closeSeq };
+  return { mr, mergedInto: f.mergedInto, epicMerged: f.epicMerged === true, proofsValidAtHead: f.proofsValidAtHead === true, investigationDone: f.investigationDone === true, pushSeq: f.pushSeq, closeSeq: f.closeSeq, mergeSeq: f.mergeSeq };
 }
 
 // Whether a ticket's `after` dependency lets it start: `done` always; `integrated` only inside
 // the same `release: together` epic, so that epic can't deadlock (D-07, R2-M5).
-export function isDependencySatisfied(dependencyState, { sameTogetherEpic = false } = {}) {
+// Unit 53 (53-10): `integrated` counts inside the same epic branch (`sameEpicBranch`); unit 38's
+// `sameTogetherEpic` is kept as its old name.
+export function isDependencySatisfied(dependencyState, { sameEpicBranch = false, sameTogetherEpic = false } = {}) {
   if (dependencyState === 'done') return true;
-  return dependencyState === 'integrated' && sameTogetherEpic === true;
+  return dependencyState === 'integrated' && (sameEpicBranch === true || sameTogetherEpic === true);
 }

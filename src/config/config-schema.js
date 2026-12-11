@@ -9,8 +9,8 @@ import { checkTicketTypes } from '../tickets/types.js';
 // What each layer may set, as key paths. Personal settings never live in a shared repo
 // (D-57); personal files can't change team policy. `*` allows every key below a table.
 export const LAYER_KEYS = Object.freeze({
-  project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
-    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*'],
+  project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.epic_branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
+    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
   'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*'],
@@ -168,6 +168,14 @@ export const CONFIG_SCHEMA = {
           type: 'string',
           check(value, path, report) {
             if (!value.includes('{ticket}')) report(path, `${path} must contain {ticket}`, 'for example "feature/{ticket}-{slug}"', 'pattern');
+          },
+        },
+        // Unit 53: an epic's branch, where MIRAI lands its proven tickets (default "epic/{epic}").
+        epic_branch_pattern: {
+          type: 'string',
+          check(value, path, report) {
+            if (!value.includes('{epic}')) report(path, `${path} must contain {epic}`, 'for example "epic/{epic}"', 'pattern');
+            if (value.includes('{ticket}')) report(path, `${path} names an epic, never a ticket ({ticket})`, 'for example "epic/{epic}"', 'pattern');
           },
         },
         trailer: { type: 'string', pattern: /^[A-Za-z][A-Za-z0-9-]*$/, patternHint: 'a single word such as "Mirai-Ticket"' },
@@ -446,6 +454,8 @@ export const CONFIG_SCHEMA = {
         },
       },
     },
+    // Unit 53 (53-17): how long a land waits for CI that is still running on the ticket's head.
+    land: { type: 'table', fields: { ci_wait_minutes: { type: 'integer', min: 0, max: 240 } } },
     run: {
       type: 'table',
       fields: {

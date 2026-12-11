@@ -95,6 +95,8 @@ export const COMMANDS = Object.freeze({
   'trust check': { quick: true, argv: () => ['trust', 'check'] },
   // Unit 33: an epic's generated sections, from its ticket files; it writes the repo's docs only.
   'epic render': { quick: true, needs: ['file'], argv: (a) => ['epic', 'render', a.file] },
+  // Unit 53 (53-23): the epic branch takes the integration branch's new commits (a clean merge only).
+  'epic sync': { needs: ['ticket'], argv: (a) => ['epic', 'sync', a.ticket] },
   // Unit 34: the reader test of a document's summary; one short model run, recorded in the store.
   'reader-test': { needs: ['file'], argv: (a) => ['reader-test', a.file] },
   // Unit 40: the verifier's check of one document, an agent launch like review (21f's rule: what
@@ -209,6 +211,9 @@ export const GATES = Object.freeze({
   // Unit 46 (Scope 9): giving a branch to you and taking it back are signed, the ticket key typed.
   handover: (a) => `mirai handover ${a.ticket ?? '<ticket>'}`,
   handback: (a) => `mirai handback ${a.ticket ?? '<ticket>'} --kai   (or --rex-only, when you did all of it)`,
+  // Unit 53 (53-33, 53-24): a restart and an accepted epic sync are signed, your key typed.
+  restart: (a) => `mirai restart ${a.ticket ?? '<ticket>'}   (or --replan)`,
+  'epic sync --accept': (a) => `mirai epic sync ${a.ticket ?? '<EPIC>'} --accept`,
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });

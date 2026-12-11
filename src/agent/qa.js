@@ -463,7 +463,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       const skill = tools.app ? headlessVerifySkill({ trust, store }) : null;
       let touched = [];
       try {
-        touched = changedNames(store.checkout, last.base ?? trust.baseSha, head, store.gitEnv) ?? [];
+        touched = changedNames(store.checkout, last.code_base ?? last.base ?? trust.baseSha, head, store.gitEnv) ?? [];
       } catch {
         touched = [];
       }

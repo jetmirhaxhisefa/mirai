@@ -2,14 +2,22 @@ import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath } from '../agent/build.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildRecordPath, keepBuild } from '../agent/build.js';
+import { commitStep } from '../agent/commit.js';
+import { epicHost } from '../epic/branch.js';
+import { registeredEpics } from '../epic/flow.js';
+import { loadRecordSigner } from '../sign/signer.js';
+import { branchRecordText, recordPath, signBranchRecord } from '../store/branch-record.js';
+import { registerBranch } from '../store/branches.js';
 import { grantRounds } from '../loop/guard.js';
 import { driveTicket } from '../run/drive.js';
 import { hostFor } from '../ship/host.js';
 import { projectWords, wordsOfHost } from '../ship/words.js';
 import { branchKeys } from '../sign/keys.js';
 import { deriveTicketState } from '../status/derive.js';
-import { commitOf, remotes, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, fetchBranch, remotes, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus, signHumanMove } from '../store/tickets.js';
@@ -45,6 +53,18 @@ export function sendBackCheck({ cwd, env, ticket }) {
   const facts = ticketFacts(events, ticket);
   const { state } = deriveTicketState(status, facts);
   const words = projectWords({ cwd, env, store });
+  // Unit 53 (53-27, 53-28): a ticket MIRAI landed goes back as a fix round on top of the epic
+  // branch; once its epic is merged, it is done: a change is a new ticket.
+  if (facts.mr === 'merged' && facts.epic) {
+    const reg = registeredEpics(store).get(facts.epic);
+    if (state === 'done') throw fail(`${ticket} is done (${reg?.branch ?? facts.epic} is merged into ${store.branch}): a change now is a new ticket`, 'epic-merged', 'write a new ticket for the change');
+    if (state === 'integrated') {
+      const last = readBuild(store, ticket);
+      if (typeof last?.branch !== 'string' || !reg) throw fail(`${ticket} has no branch MIRAI built`, 'no-branch', `mirai show ${ticket}`);
+      if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', 'commit or stash them first');
+      return { store, status, facts, branch: last.branch, head: facts.finalHead ?? null, last, landed: { epic: facts.epic, epicBranch: reg.branch, mr: facts.number ?? null } };
+    }
+  }
   if (state !== 'built') throw fail(`${ticket} is ${state}, not built: only a built ticket's ${words.long} is sent back`, 'not-built', `mirai show ${ticket}`);
   if (facts.mr !== 'open') throw fail(`${ticket}'s ${words.long} is ${facts.mr}, not open: a send-back updates an open one`, 'mr-not-open', `reopen it on the host first, or drop the ticket: mirai drop ${ticket}`);
   const last = readBuild(store, ticket);
@@ -61,17 +81,27 @@ export function sendBackCheck({ cwd, env, ticket }) {
 // `findings`: [{ source: 'owner', claim, file?, line? } | { source: 'host', comment, author, claim,
 // file?, line? } | the reviewer's], as given; `note`: your one line; `signer`: your key (mirai's
 // decisionSigner). Returns { ticket, round, seq, branch, head, findings } (the findings with ids).
-export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = () => new Date() }) {
+export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = () => new Date(), hostOf = undefined }) {
   if (!signer) throw new TypeError('a send-back is signed with your key');
   if (typeof note !== 'string' || !NOTE.test(note) || !/\S/.test(note)) throw fail('the note is one line of 1 to 500 characters: why it goes back; nothing was written', 'bad-note');
   const sent = normalizeFindings(findings);
-  const { store, status, facts, branch, head, last } = sendBackCheck({ cwd, env, ticket });
+  const checked = sendBackCheck({ cwd, env, ticket });
+  const { store, status, facts, last } = checked;
+  let { branch, head } = checked;
+  // Unit 53 (53-27): a landed ticket's fix round: a new branch from the latest epic tip, its record
+  // in .mirai/records/<ticket>/fix-<n>/; the epic branch's history is only added to.
+  let fix = null;
+  if (checked.landed) {
+    fix = fixRoundBranch({ cwd, env, store, ticket, last, landed: checked.landed, note, now, hostOf });
+    branch = fix.branch;
+    head = fix.head;
+  }
   // The fix round runs on the ticket's branch.
   if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== branch) switchBranch(store.checkout, branch, null, store.gitEnv);
   const seq = signHumanMove(store, signer, { ticket, state: 'in-progress', note, ...(status?.replans !== undefined ? { replans: status.replans } : {}) }, { expectSeq: status?.seq ?? null, move: { note } });
   grantRounds(store, ticket, { rounds: 1, note, proof: seq, now });
   const round = (sentBacksOf(store, ticket).at(-1)?.n ?? 0) + 1;
-  writeSentBack(store, ticket, round, { ticket, round, at: now().toISOString(), status_seq: seq, key_id: signer.keyId, branch, commit: head, launch: last.launch ?? null, mr: facts.number ?? null, note, findings: sent });
+  writeSentBack(store, ticket, round, { ticket, round, at: now().toISOString(), status_seq: seq, key_id: signer.keyId, branch, commit: head, launch: last.launch ?? null, mr: facts.number ?? null, note, findings: sent, ...(fix ? { fix_round: fix.n } : {}) });
   const host = sent.filter((x) => x.source === 'host');
   const reviewer = sent.filter((x) => x.source === 'reviewer');
   appendEvent(store, {
@@ -84,7 +114,7 @@ export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = (
     ...(host.length ? { host_comments: host.map((x) => ({ id: x.comment, author: x.author, finding: x.id })) } : {}),
     ...(reviewer.length ? { reviewer: reviewer.map((x) => x.id) } : {}),
   }, { signer });
-  return { ticket, round, seq, branch, head, findings: sent };
+  return { ticket, round, seq, branch, head, findings: sent, ...(fix ? { fix } : {}) };
 }
 
 // The whole send-back: the signed move, then the drive (fix, review, proofs, push, MR updated).
@@ -95,7 +125,7 @@ export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = (
 // review screen signs your marks there); what it throws is returned as `afterMoveError`, never the
 // send-back's.
 export async function sendBack({ cwd, env, ticket, findings, note, signer, now = () => new Date(), drive = driveTicket, launchOptions = {}, steps, onEvent, caffeinate, sleep, preflight, afterMove = null }) {
-  const moved = sendBackMove({ cwd, env, ticket, findings, note, signer, now });
+  const moved = sendBackMove({ cwd, env, ticket, findings, note, signer, now, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
   let afterMoveError = null;
   if (afterMove) {
     try {
@@ -123,4 +153,34 @@ export function openComments({ cwd, env, ticket, hostOf = hostFor }) {
   const h = hostOf({ config, remoteUrl: remotes(store.checkout, store.gitEnv).get('origin') ?? null, store, env, root: store.checkout });
   h.checkAuth();
   return { comments: h.listComments(facts.number), words: wordsOfHost(h) };
+}
+
+// 53-27: the fix round's branch: `<ticket branch>-fix-<n>` from the host's latest epic tip, made by
+// MIRAI with its signed record (round fix-<n>, parent the tip), registered, and the build record
+// pointing at it (the same launch, so the fix round starts from your send-back).
+function fixRoundBranch({ cwd, env, store, ticket, last, landed, note, now, hostOf }) {
+  const trust = snapshot({ cwd, env });
+  const config = trustedConfig(trust);
+  const host = epicHost({ store, env, config, ...(hostOf ? { hostOf } : {}) });
+  if (host) {
+    try {
+      fetchBranch(store.checkout, host.pushUrl, landed.epicBranch, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null });
+    } catch {
+      // the local copy below
+    }
+  }
+  const tip = commitOf(store.checkout, `refs/remotes/origin/${landed.epicBranch}`, store.gitEnv) ?? commitOf(store.checkout, `refs/heads/${landed.epicBranch}`, store.gitEnv);
+  if (!tip) throw fail(`${landed.epicBranch} isn't here`, 'no-epic-branch', `git fetch origin ${landed.epicBranch}`);
+  const base = String(last.branch).replace(/-fix-[0-9]+$/, '');
+  const n = Number(/-fix-([0-9]+)$/.exec(last.branch)?.[1] ?? 0) + 1;
+  const branch = `${base}-fix-${n}`;
+  const round = `fix-${n}`;
+  switchBranch(store.checkout, branch, tip, store.gitEnv);
+  const record = signBranchRecord({ ticket, branch, baseSha: trust.baseSha, parent: { kind: 'epic', branch: landed.epicBranch, sha: tip }, round, signer: loadRecordSigner(env, store), repoId: store.repoId, now });
+  mkdirSync(join(store.checkout, '.mirai', 'records', ticket, round), { recursive: true });
+  writeFileSync(join(store.checkout, recordPath(ticket, round)), branchRecordText(record));
+  const head = commitStep({ store, env, config, ticket, what: `fix ${n}: branch record` });
+  registerBranch(store, { branch, creation_sha: head, ticket, base_sha: trust.baseSha });
+  keepBuild(store, ticket, { ...last, branch, head, commit: head, step_base: head, base: trust.baseSha, code_base: tip, creation_sha: head, outcome: 'handed-over', why: null, fix_round: { n, note, mr: landed.mr }, at: now().toISOString() });
+  return { branch, head, n, tip };
 }

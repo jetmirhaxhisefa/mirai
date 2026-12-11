@@ -1,9 +1,10 @@
 ---
 id: SAMPLE-50
 type: epic
-template: epic@v3
+template: epic@v4
 track: standard
 release: per-ticket
+branches: epic
 owner: mirai-ticket-planner
 created: "2026-11-20"
 upstream: [due-dates-prd]

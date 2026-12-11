@@ -111,5 +111,5 @@ export function sentBackStart(store, ticket, last) {
   if (!head) return null;
   const s = sentBacksOf(store, ticket).at(-1);
   if (!s || s.record.commit !== head || s.record.branch !== last.branch || (s.record.launch ?? null) !== (last.launch ?? null) || !Array.isArray(s.record.findings) || !s.record.findings.length) return null;
-  return { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: `sent-back-${s.n}`, findings: s.record.findings, upheld: true, sent_back: s.n };
+  return { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: `sent-back-${s.n}`, findings: s.record.findings, upheld: true, sent_back: s.n, ...(s.record.conflict === true ? { conflict: true, onto: s.record.onto ?? null } : {}) };
 }

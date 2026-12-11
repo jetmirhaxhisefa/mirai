@@ -76,6 +76,12 @@ Each one carries its **cause** and Ivy's **proposal**:
 Then `mirai unpark <ticket> --retry`: the ticket goes back to `in-review`, and the next
 `mirai run` runs QA again. The same holds for a QA `environment` or `bad-verdict` park.
 
+**Add test data and QA commands on the integration branch**, never on the ticket's branch. Since
+unit 53 (F79) they reach the ticket: a resumed or unparked ticket whose base moved is rebased
+onto the latest base before its next step ([run.md](run.md), "`mirai resume`"). For an epic
+ticket, its base is the epic branch, and the epic sync merges the integration branch's new
+commits into it first ([run.md](run.md), "The epic sync"). A rebase always runs QA again.
+
 ### The app won't start
 
 Before Ivy is launched, MIRAI starts the app the way her runs will: the `qa-explore` level's

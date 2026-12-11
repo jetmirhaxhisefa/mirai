@@ -333,7 +333,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     const round = prior ? (prior.record.round ?? prior.n) + 1 : 1;
     // The diff since the branch started (baseline_revision: its record's commit), with the plan
     // inputs' room taken first.
-    const from = baselineRevision(store, ticket, last.creation_sha ?? null) ?? last.base;
+    // Unit 53 (53-12): on an epic branch, the ticket's own diff starts at its parent.
+    const from = baselineRevision(store, ticket, last.creation_sha ?? null) ?? last.code_base ?? last.base;
     const used = Object.values(given.inputs).reduce((s, t) => s + Buffer.byteLength(t), 0);
     const room = INPUT_LIMITS.bytes - used - MARGIN_BYTES;
     let diff;

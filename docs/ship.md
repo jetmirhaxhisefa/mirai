@@ -8,7 +8,25 @@ mirai ship SAMPLE-1
 ```
 
 It signs nothing, so it runs from your terminal or unattended (unit 28's `mirai run` calls the
-same thing). There is no approval step here: **your merge is the gate.** MIRAI never merges.
+same thing). There is no approval step here: **your merge is the gate.** MIRAI never merges into
+the integration branch.
+
+## Where the MR goes (unit 53)
+
+| The ticket | Its MR targets | Who merges it |
+| --- | --- | --- |
+| a ticket of an epic with `branches: epic` (the default) | the epic branch (`epic/BKT-50`) | MIRAI lands it once its checks, review and QA pass at its head ([run.md](run.md), "The land") |
+| the epic itself | the integration branch, from the epic branch: MIRAI opens it after the first land | **you**, with `mirai merge <EPIC>` or `mirai review-mr <EPIC>` ([review-mr.md](review-mr.md)) |
+| a ticket of an epic with `branches: direct`, or a lone ticket (a bug) | the integration branch | **you**, with `mirai merge <ticket>`, as below |
+
+So unit 38's rule "a person merges every MR" now reads: **a person merges every epic into the
+integration branch**, and every direct or lone ticket's MR. Landing into an epic branch is
+MIRAI's own step, by script and signed with the machine key; no agent merges anything. Unit 38's
+personal auto-merge opt-in isn't built (post-MVP, P47): nothing reaches the integration branch
+without your typed key.
+
+An epic ticket's MR description ends with one line: "MIRAI lands it in epic/BKT-50 once its
+checks, review and QA pass at its head; the epic's MR to mirai/pilot is yours."
 
 ## What it does, in order
 
@@ -19,8 +37,9 @@ Every refusal comes before anything leaves your machine.
 3. The host: which one (below), its CLI, and that you're logged in.
 4. The push check, the same one MIRAI's pre-push hook runs (`docs/pre-push.md`): the secret scan,
    the trailers, the proofs.
-5. The branch's starting point is on the host's integration branch. Otherwise the MR would carry
-   commits from your local main that you haven't pushed: push main first.
+5. The branch's starting point is on the host's integration branch (for an epic ticket, on the
+   host's epic branch). Otherwise the MR would carry commits from your local main that you
+   haven't pushed: push main first.
 6. The MR, if one exists for the branch (below).
 7. The push (only when the host's branch isn't at HEAD), then the MR opened or its description
    updated. The journal records both; `mirai status` then shows the ticket `built`, with the MR's
@@ -92,7 +111,9 @@ with certificate checks off: `skip_tls_verify` in glab's config is refused (`tls
 
 ## The MR
 
-A normal, ready MR (not a draft) against the integration branch, titled `<ticket>: <title>`, from
+A ticket's MR is a normal, ready MR (not a draft) against its target (above). An epic's MR is a
+draft until every ticket is landed or dropped, then ready ([review-mr.md](review-mr.md), "An
+epic"). A ticket's MR is titled `<ticket>: <title>`, from
 the fixed template: Why (the ticket), What changed (the plan's tasks), `Review: PASS after N rounds
 (MIRAI)` with Rex's non-blocking notes as one-line follow-ups, QA ("hasn't run" until unit 51),
 Risk and the ticket's path. **No review findings**: a note that names a file or a line stays local
@@ -132,4 +153,4 @@ so the MR is never a draft.
 
 ## Merging from MIRAI (unit 29d)
 
-Your merge is the gate. You can make it on the host, or from MIRAI: `mirai review-mr <ticket>` shows the MR on one screen and, in your terminal, ends with the decision; `mirai merge <ticket>` merges with a merge commit pinned to the head you reviewed. See `docs/review-mr.md`.
+Your merge is the gate. You can make it on the host, or from MIRAI: `mirai review-mr <ticket>` shows the MR on one screen and, in your terminal, ends with the decision; `mirai merge <ticket>` merges with a merge commit pinned to the head you reviewed. For an epic, the same two commands take the epic's key (`mirai merge BKT-50`). See `docs/review-mr.md`.
