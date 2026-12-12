@@ -1,3 +1,4 @@
+import { autoApprovalOf } from '../run/autonomy.js';
 import { hostWords, wordsOfHost } from '../ship/words.js';
 import { checkProofs } from '../proofs/check.js';
 import { deriveTicketState } from '../status/derive.js';
@@ -40,7 +41,7 @@ export function epicRows({ store, trust, config, keys, epic, events }) {
     }
     const lands = events.filter((e) => e.type === 'landed' && e.ticket === t.key && e.epic === epic);
     const last = lands.at(-1) ?? null;
-    const row = { key: t.key, title: t.title, state, url: facts.url ?? null, head: last?.head ?? null, parent: last?.parent ?? null, fixRounds: Math.max(0, lands.length - 1), reviewed: events.some((e) => e.type === 'ticket_reviewed' && e.ticket === t.key && (!last || e.head === last.head)), landedAt: last?.ts ?? null, keyId: last?.signature?.key_id ?? null, mergeSha: facts.mergeSha ?? null, proofs: null, qa: null, protectedPaths: [] };
+    const row = { key: t.key, title: t.title, state, url: facts.url ?? null, head: last?.head ?? null, parent: last?.parent ?? null, fixRounds: Math.max(0, lands.length - 1), reviewed: events.some((e) => e.type === 'ticket_reviewed' && e.ticket === t.key && (!last || e.head === last.head)), landedAt: last?.ts ?? null, planAuto: Boolean(autoApprovalOf(events, t.key)), keyId: last?.signature?.key_id ?? null, mergeSha: facts.mergeSha ?? null, proofs: null, qa: null, protectedPaths: [] };
     if (last && commitOf(store.checkout, last.head, store.gitEnv)) {
       try {
         const p = checkProofs({ root: store.checkout, env: store.gitEnv, ticket: t.key, commit: last.head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: rules.rules, docsRoot: config.docs?.root });
@@ -75,7 +76,10 @@ export function epicMrText({ store, trust, config, keys, epic, events, words = h
     '',
     `| Ticket | Title | ${words.short} | Landed head | Proofs at that head | QA criteria | You reviewed it | Fix rounds |`,
     '|---|---|---|---|---|---|---|---|',
-    ...landed.map((r) => `| ${r.key} | ${plain(r.title)} | ${r.url ? `[${words.short}](${r.url})` : '-'} | \`${String(r.head).slice(0, 7)}\` | ${r.proofs === 'pass' ? 'review, gate, QA: verified' : plain(r.proofs ?? '-')} | ${qa(r.qa)} | ${r.reviewed ? 'yes' : 'not yet'} | ${r.fixRounds} |`),
+    ...landed.map((r) => `| ${r.key}${r.planAuto ? ' (plan: auto)' : ''} | ${plain(r.title)} | ${r.url ? `[${words.short}](${r.url})` : '-'} | \`${String(r.head).slice(0, 7)}\` | ${r.proofs === 'pass' ? 'review, gate, QA: verified' : plain(r.proofs ?? '-')} | ${qa(r.qa)} | ${r.reviewed ? 'yes' : 'not yet'} | ${r.fixRounds} |`),
+    '',
+    // Unit 55 (55-21): a plan MIRAI approved under its developer's standing opt-in: no one read it.
+    ...(landed.some((r) => r.planAuto) ? ['', `Plans marked auto were approved automatically under their developer's standing opt-in (mirai autonomous): no one read them before the build. \`mirai review-mr <ticket>\` names whose.`] : []),
     '',
     '### Protected paths changed',
     '',

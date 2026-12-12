@@ -189,6 +189,8 @@ const MR_INPUT = compileSchema(obj({
   locked_tests_changed: arr(repoPath, 20),
   // Unit 51n (G2): each AC the approved plan leaves without a test, with its reason.
   not_tested: arr(obj({ ac: AC, reason: text(300) }), 50),
+  // Unit 55 (55-21): the plan was approved automatically under its developer's standing opt-in.
+  plan_auto: text(300),
 }, ['ticket', 'why', 'what_changed', 'review', 'followups', 'risk', 'links']));
 
 const RUN_INPUT = compileSchema(obj({
@@ -287,6 +289,8 @@ export function renderMrDescription(data, { host = 'github', root, home } = {}) 
 function mrBody(data, h, keep, where) {
   const t = (x) => inline(x, { start: false });
   const review = [`Review: PASS after ${plural(data.review.rounds, 'round')} (MIRAI)`];
+  // Unit 55 (55-21): a person reviewing the MR sees that no one read the plan.
+  if (data.plan_auto) review.push('', `Plan: ${t(data.plan_auto)}.`);
   // Unit 51f: said first, so it's never missed.
   if (data.locked_tests_changed?.length) review.push('', 'Check these: a fix round changed tests that were locked after they failed first (to answer a finding; the reviewer passed the result):', '', list(data.locked_tests_changed.map((p) => codeSpan(p))));
   // Unit 51n (G2): what the plan gate showed, at the merge too.
