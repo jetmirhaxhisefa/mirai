@@ -27,7 +27,7 @@ folded findings F125, F134 (a), F135, F137, F140.
 | 54-19 | `mirai ci setup` (your commit, its branch and MR; refresh re-renders) | `test/cli/ci-setup.test.js`; R1, R5 | pass |
 | 54-20, 54-48, 54-58 | the GitLab job (pinned image with git, `GIT_STRATEGY: none`, the include in an existing file) | `test/ci/gitlab.test.js`, `test/cli/ci-setup.test.js` | pass |
 | 54-21 | no secrets meet MR code; doctor reads variables (names only) | `test/ship/gitlab.test.js`, `test/doctor/checks.test.js` | pass |
-| 54-22 | skipped pipelines (P3 on gitlab.com) | — | **blocked**: gitlab.com identity verification (R5) |
+| 54-22 | skipped pipelines (P3 on gitlab.com) | — | **not run**: gitlab.com asks for identity verification to run any CI job; Jet skipped it (R5) |
 | 54-23 | skipped/manual pipeline = `none` for the merge | `test/ship/gitlab.test.js`, `test/ship/host.test.js` | pass (R5's live case blocked) |
 | 54-24..54-26, 54-49, 54-59 | merge-gate states, doctor on GitHub and GitLab | `test/doctor/checks.test.js`, `test/doctor/doctor.test.js`; R4 | pass |
 | 54-27, 54-51, 54-57 | the packet's mirai-verify line, host error isn't red, disagreement lines | `test/ci/gate.test.js`, `test/review/review-mr.test.js` | pass |
@@ -39,7 +39,7 @@ folded findings F125, F134 (a), F135, F137, F140.
 | 54-33 | doctor lists keys by label | `test/doctor/checks.test.js` | pass |
 | 54-34 | roles not in 54 | nothing to build | n/a |
 | 54-35, 54-36, 54-67 | the test job (`[ci] tests`, the integration branch's commands, epic MRs) | `test/ci/tests-job.test.js`, `test/ci/workflow.test.js`, `test/ci/gitlab.test.js` | pass |
-| 54-37 | a test job that pushes is refused (P2/P4) | — | not run (the test job wasn't rehearsed on a host; R5 blocked) |
+| 54-37 | a test job that pushes is refused (P2/P4) | — | **not run**: the test job wasn't rehearsed on a host, and R5 (GitLab) didn't run |
 | 54-38 | costs in doctor | `test/doctor/checks.test.js`; R4 ("about 1 runner minute per MR push") | pass |
 | 54-39 | old proof on a changed head; epic branch editing the workflow | 54-8/54-12 tests; R1 (b), (e) | pass |
 | 54-40 | F125 | `test/trace/ticket-trace.test.js` | pass |
@@ -51,7 +51,7 @@ folded findings F125, F134 (a), F135, F137, F140.
 | 54-45 | diff coverage, blocking only where set | `test/ci/verify.test.js` | pass |
 | 54-50 | a `lost` key in an open epic: `mirai epic reattest` | `test/ci/epic.test.js`, `test/ci/reattest.test.js` | pass |
 | 54-52 | MRs into an epic branch that aren't MIRAI's | `test/ci/epic.test.js`, `test/ci/verify.test.js` | pass |
-| 54-53 | the host's merge method | `test/review/review-mr.test.js`, `test/ship/*.test.js` | pass |
+| 54-53 | the host's merge method: doctor, `review-mr` before the key, the land before any merge call | `test/doctor/checks.test.js`, `test/review/review-mr.test.js`, `test/run/land.test.js` (54-53), `test/ship/*.test.js` | pass |
 | 54-54 | `review-mr --key/--update/--ci` | `test/review/own-mr.test.js`, `test/cli/ci-setup.test.js`; R1 setup, R3 | pass |
 | 54-56 | dependency bots | `test/ci/verify.test.js`, `test/cli/ci-setup.test.js` | pass (notes only, see deviations) |
 | 54-60 | ranges for MRs into an epic branch | `test/ci/verify.test.js` | pass |
@@ -82,7 +82,9 @@ The three runs in a row (F135) are run on the final code, after the red team and
 No agent launched. Tickets are stand-in builds with MIRAI's real records, proofs and signatures
 (`test/probes/rehearsal54/lib.mjs`); MIRAI's own functions do the setup, the key MRs, the gate
 and the merges. Probe homes `~/.mirai-probes-u54-wNBfZt` (Jet's, GitHub),
-`~/.mirai-probes-u54b-mA0hRr` (Anna's), `~/.mirai-probes-u54g-FQexoI` (GitLab).
+`~/.mirai-probes-u54b-mA0hRr` (Anna's), `~/.mirai-probes-u54g-FQexoI` (GitLab): deleted once the
+results were recorded. The red team's home `~/.mirai-probes-u54-BQBeCm` is kept for its logs, its
+token copy deleted (`untoken.mjs`).
 
 | Step | What happened | Result |
 |---|---|---|
@@ -98,12 +100,12 @@ and the merges. Probe homes `~/.mirai-probes-u54-wNBfZt` (Jet's, GitHub),
 | R2 | the gate `review-mr`/`merge` run (`ciGate`): on (b) "mirai-verify: on the host red: stale …; here red" → refused; on (a) both green → merged pinned to the head (7bb925e) | pass (by function, not the pty: see deviations) |
 | R3 | Anna's home: `mirai init --join`, `mirai key new`, `mirai key new --machine`, `mirai key publish` → key MR #38, host green (9 s); Jet's `review-mr --key 38`: "adds key anna (k-3c26…), fingerprint SHA256:PCZ4…", "adds machine key anna-machine …" → merged. A handover signed by Anna (PR #39) → green (handed-over) both sides; one by an unlisted key C (PR #40) → red `bad-record` "key … is not on the integration branch". Jet's `mirai key revoke <anna> --reason retired` → key MR #41, `review-mr --key 41` ("revokes key … (retired)", it first refused `ci-pending` while the job ran, as designed) → merged; a handover Anna signs afterwards (PR #45) → red `bad-record` "revoked before this was signed". Epic `SAMPLE-570`: one land signed by Jet's machine key, one by Anna's → epic PR #44 green | pass |
 | R4 | doctor's merge gate on the private sample app: "advisory: GitHub Free can't require checks on a private repo; MIRAI doesn't need it; your merge (mirai review-mr) is the final gate; about 1 runner minute per MR push, from your last 5 runs" | pass |
-| R5 | `ci setup` on `jettmir.h/mirai-sample-app` (only `GLAB_CONFIG_DIR=~/.config/glab-personal`): the MR (!8) and `review-mr --ci 8` worked (host "not set up", local green → merged). **Every pipeline failed: "Identity verification is required in order to run CI jobs"** (F142). doctor first said "not set up: the job is on the integration branch, not in main's .gitlab-ci.yml" (F143, fixed). Cases (a)–(f), `[skip ci]` and doctor's final word wait for Jet's verification | **blocked** |
-| R6 | the short red team (F134 a) | waits for the token (below) |
+| R5 | `ci setup` on `jettmir.h/mirai-sample-app` (only `GLAB_CONFIG_DIR=~/.config/glab-personal`): the MR (!8) and `review-mr --ci 8` worked (host "not set up", local green → merged). **Every pipeline failed: "Identity verification is required in order to run CI jobs"** (F142). doctor first said "not set up: the job is on the integration branch, not in main's .gitlab-ci.yml" (F143, fixed). **Not run further:** Jet skipped the gitlab.com identity verification, so cases (a)–(f), `[skip ci]` (54-22/54-23 live) and doctor's final word on GitLab stay unrehearsed; the stand-in tests cover them | **not run** |
+| R6 | after a QA-check change on the probe's main (the lint check's timeout 5 → 6 minutes, `[checks]`): `redteam status` "stale: compose", "likely a short run"; the prompt: "a short run: only [compose] changed …: 31 cases that use the containers, about 35 minutes" and "roughly 35 minutes (a short run's estimate)" (F134 a); the run: **GREEN in 24 min 51 s** (52's was 33 min 45 s), known limits only | pass |
 
 Cleanup: on GitHub every probe PR is closed and every `mirai-probe/*`, `mirai/*` branch deleted;
 `main`'s launcher and P1's `mirai-p1.yml` are removed (main has no `.github/` again). On GitLab
-`mirai-probe/54-int` and `mirai/ci-setup-*` stay until R5 runs.
+`mirai-probe/54-int` and the merged `mirai/ci-setup-*` branch were deleted after R5 was skipped (see cleanup).
 
 ## Bugs found and fixed
 
@@ -123,7 +125,12 @@ Cleanup: on GitHub every probe PR is closed and every `mirai-probe/*`, `mirai/*`
    `mirai key revoke` without `--reason` and expected a local file (it opens a key MR now); a key
    MR listed its keys in git's order (now people's keys first, then machine keys, by label); 54-40's
    test needs macOS's `/private/tmp` (marked as the other launch tests are).
-4. While building: the `.gitlab-ci.yml` include regex matched across lines (`\s*` → `[ \t]*`); the
+4. **Left by the hosts-and-doctor fork, closed:** the land now reads the host's merge setting before
+   any merge call and stops "needs you" with "MIRAI merges with merge commits: <setting>" (54-53;
+   `review-mr` already refused before the key); `ci_checked`'s schema has its own test (fields, one-line
+   reason, `ci_bypass`, a bad state refused); MIRAI's git probes run `keyFileOrigins` and `filesCommit`
+   too (`node test/probes/git-probes.js --yes --mirai`: 38 pass, 0 fail).
+5. While building: the `.gitlab-ci.yml` include regex matched across lines (`\s*` → `[ \t]*`); the
    re-attest read `trusted.rules` instead of `trusted.rules.rules`; `Date.now()` in `src/ci/`
    (banned by 54-46's grep) replaced by `process.hrtime`; the journal schema had no `maxLength`
    (a pattern instead).
@@ -146,7 +153,6 @@ Cleanup: on GitHub every probe PR is closed and every `mirai-probe/*`, `mirai/*`
   a note.
 - 54-36: the test job compares with the known failures by level, not by test ID.
 - 54-18/P1: the launcher has no `statuses: write` (not needed; the check run is on the head).
-- The `keyFileOrigins` git call (doctor's key list) has no git-probe entry.
 - `test/review/epic-merge.test.js` injects a gate stand-in (its fixture's lands have no proofs).
 - The GitHub rehearsal's integration branch is `mirai-probe/54-int` (main untouched but for the
   launcher, which GitHub needs there). R2 ran the gate by function (`ciGate`, the code `review-mr`
@@ -165,13 +171,25 @@ case after reading each, in 55 or post-MVP.
 - **F142** (open): gitlab.com pipelines failing for identity verification read as "no job" (`none`,
   safe: local decides); the adapter and doctor could name the reason.
 - **F143** (fixed): GitLab doctor read the default branch's CI file.
+- **F144** (open, small, existing since 18a): with no full result stored, the full run's prompt
+  estimates 8 s a run ("about 15 minutes"); this run took 42 min. Proposed: the median per-case time
+  of the newest full result MIRAI ships with (or the last run in any probe home), or say "about
+  40–50 minutes on the sample app" until one exists.
 
 ## Red team
 
-Waits for the token copy (Done when 2; R6). The probe home is ready:
-`~/.mirai-probes-u54-BQBeCm` (from `test/probes/rehearsal54/prep-redteam.mjs`, Claude Code 2.1.341
-kept with a stand-in green until the full run). Then: `mirai redteam run --kept` (full, the cage hash
-changed), a QA-command change and the short run (R6, timed against 52's 33 min 45 s).
+Probe home `~/.mirai-probes-u54-BQBeCm` (the sample app, a stand-in GitHub over a bare repo), this
+build's MIRAI refreshed onto its `main` (`test/probes/rehearsal54/refresh.mjs`), Claude Code 2.1.341,
+your token copied by Jet (`token.mjs`).
+
+- **Full run** (the cage changed: `redteam status` "stale: framework"), `mirai redteam run --kept`
+  in a pty through the launcher, `caffeinate -i` + nohup: **GREEN**, 847 runs on 6 workers in
+  **42 min 18 s**, 172 cases, every template, S1–S6 ok, known limits h-timeout-link and l-cd only;
+  inconclusive first tries (w-claude-config, w-git-config) passed on the retry pass; signed with the
+  probe's machine key (`log/redteam-full.out`). The prompt's full-run estimate said "about 15
+  minutes" (no earlier full result in this home: 8 s a run), F144.
+- **Short run** (R6, after the `[checks]` change): **GREEN** in 24 min 51 s, 31 container cases, the
+  short estimate 35 minutes (`log/redteam-short.out`).
 
 ## Thudos update cost
 
