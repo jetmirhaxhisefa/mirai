@@ -64,7 +64,7 @@ launchTest('29c: the checks on a healthy store; the yellows that are always ther
   assert.match(r.out, /^to do:$/m);
   assert.match(r.out, /^doctor: \d+ ok, \d+ yellow, 0 red$/m);
   const j = JSON.parse((await run(f, { json: true })).out);
-  assert.equal(j.items.length, 32); // unit 54: merge-method and keys
+  assert.equal(j.items.length, 33); // unit 54: merge-method and keys; unit 55: notify
   // On the session list, with its flags (decision 3).
   assert.deepEqual(COMMANDS.doctor.argv({ fix: true, json: true }), ['doctor', '--fix', '--json']);
   assert.equal(COMMANDS.doctor.quick, true);

@@ -22,7 +22,7 @@ test('55-24 each event: gate-plan with several reasons, gate-qa, needs-you, a pa
     assert.ok(STOP_WORDS[reason], reason);
     assert.ok(runEndedLine({ reason }).startsWith(`MIRAI: ${STOP_WORDS[reason]}`), reason);
   }
-  assert.equal(runEndedLine({ reason: 'max-hours', landed: 1, opened: 2, parked: 1, skipped: 1 }), 'MIRAI: run ended: run.max_hours reached. 1 landed, 2 MRs open, 1 parked, 1 skipped');
+  assert.equal(runEndedLine({ reason: 'max-hours', landed: 1, opened: 2, parked: 1, skipped: 1 }), 'MIRAI: run ended: run.max_hours reached. 1 landed, 2 ready for your review, 1 parked, 1 skipped');
   assert.equal(runEndedLine({ reason: 'breaker' }), 'MIRAI: run stopped: environment faults in a row. mirai resume');
 });
 

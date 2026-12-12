@@ -82,7 +82,7 @@ export function runEndedLine({ reason, landed = 0, opened = 0, parked = 0, skipp
   const head = STOP_WORDS[reason] ?? 'run ended';
   const parts = [];
   if (count(landed)) parts.push(`${count(landed)} landed`);
-  if (count(opened)) parts.push(`${count(opened)} ${count(opened) === 1 ? 'MR' : 'MRs'} open`);
+  if (count(opened)) parts.push(`${count(opened)} ready for your review`);
   if (count(parked)) parts.push(`${count(parked)} parked`);
   if (count(skipped)) parts.push(`${count(skipped)} skipped`);
   const list = Array.isArray(waits) ? waits.filter((w) => w && w.kind !== 'parked') : [];
