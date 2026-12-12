@@ -358,7 +358,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   if (!knownTicket(store, ticket)) throw unknownTicketError(store, ticket);
   // Unit 53 (53-16): no machine key, no land: said before anything starts; never your key instead.
   const noMachine = machineKeyMissing({ store, cwd, env, ticket, ready: machineReady });
-  if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine; then commit the .machine.pub file by itself and push it');
+  if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   // Another ticket's stopped run is resumed or given up first.
   const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env, notes });
   if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);
@@ -697,7 +697,12 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       // Unit 52: a store write that hit a full disk is an environment fault, not a refusal.
       const full = envFault(err);
       if (full) r = { outcome: 'env-fault', why: err.message, fault: full };
-      else {
+      // Unit 54 (54-66, F140): Ctrl-C during a step stops git's child too; that is your stop, not a
+      // fault or a refusal (the words of 'killed' in afterStep).
+      else if (err?.code === 'git-interrupted' || launchOptions.signal?.aborted) {
+        stopped = { kind: 'interrupted', why: `${n.step} of ${ticket}: stopped by you`, next: 'continue: mirai resume' };
+        break;
+      } else {
         stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}) };
         break;
       }

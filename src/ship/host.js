@@ -8,6 +8,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { atomicWrite } from '../store/files.js';
 import { gitlabHost } from './gitlab.js';
 import { hostWords, longRef } from './words.js';
+import { checkStateOf, githubVerify, hostCiState, newestVerifyRun, VERIFY_CHECK } from './verify-check.js';
 
 // The git host behind `mirai ship` (unit 27a; Jet's decision 5): one interface, so ship never
 // calls a host's CLI itself. The project's config says which host it is (`[git] host`, and
@@ -264,11 +265,63 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
       const why = { dirty: 'it has conflicts with its base', blocked: 'a branch rule blocks it (a review or a check it requires)', behind: 'its branch is behind its base and the repo requires it up to date', draft: 'it\'s a draft', unknown: 'GitHub hasn\'t worked it out yet' }[pr.mergeable_state] ?? null;
       const runs = api(`repos/${repo}/commits/${head}/check-runs?per_page=100`)?.check_runs ?? [];
       const statuses = api(`repos/${repo}/commits/${head}/status`)?.statuses ?? [];
+      // Unit 54 (54-18, 54-51): the check run named mirai-verify (P1: a pull_request_target run's
+      // check shows on the PR's head), read with its annotations: its own red mark and result.
+      const run = newestVerifyRun(runs);
+      const verify = githubVerify(run, run && run.status === 'completed' && Number.isSafeInteger(run.id) ? (api(`repos/${repo}/check-runs/${run.id}/annotations?per_page=50`) ?? []) : []);
       const checks = [
-        ...runs.map((c) => ({ name: String(c.name ?? 'check').slice(0, 80), state: c.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(c.conclusion) ? 'passed' : 'failed' })),
+        ...runs.filter((c) => c.name !== VERIFY_CHECK || c === run).map((c) => ({ name: String(c.name ?? 'check').slice(0, 80), state: c === run ? (checkStateOf(verify) ?? 'passed') : c.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(c.conclusion) ? 'passed' : 'failed' })),
         ...statuses.map((c) => ({ name: String(c.context ?? 'status').slice(0, 80), state: c.state === 'success' ? 'passed' : c.state === 'pending' ? 'pending' : 'failed' })),
       ];
-      return { state, head, base: pr.base?.ref ?? null, draft: pr.draft === true, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks } };
+      return { state, head, base: pr.base?.ref ?? null, draft: pr.draft === true, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks }, verify };
+    },
+    // Unit 54 (54-19): the repo's default branch, or null.
+    defaultBranch() {
+      return api(`repos/${repo}`)?.default_branch ?? null;
+    },
+    // Unit 54 (54-53): merge commits allowed? { ok, why, setting }.
+    mergeSettings() {
+      const r = api(`repos/${repo}`);
+      if (!r) throw hostError(`${repo} can't be read on GitHub`, 'host-failed');
+      if (r.allow_merge_commit === false) return { ok: false, why: 'merge commits are turned off for this repo', setting: 'Settings → General → Pull Requests: turn on "Allow merge commits"' };
+      return { ok: true, why: null, setting: null };
+    },
+    // Unit 54 (54-25, 54-38, 54-49, 54-59): read-only facts for doctor's merge gate.
+    // { host, visibility, defaultBranch, launcher: text | null, rules: { status, body, text },
+    //   protection: { status, body, text }, mergeQueue, runMinutes: [n] }.
+    gateFacts({ integration }) {
+      const raw = (path) => {
+        const r = gh(['api', '--method', 'GET', path]);
+        if (r.ok) {
+          try {
+            return { status: 200, body: JSON.parse(r.out || 'null'), text: '' };
+          } catch {
+            return { status: 200, body: null, text: '' };
+          }
+        }
+        const code = Number(/HTTP (\d{3})/.exec(r.err ?? '')?.[1] ?? 0);
+        if (!code) throw failed(`gh api ${path}`, r);
+        let body = null;
+        try {
+          body = JSON.parse(r.out || 'null');
+        } catch {
+          body = null;
+        }
+        return { status: code, body, text: `${body?.message ?? ''} ${r.err ?? ''}`.trim().slice(0, 400) };
+      };
+      const repoInfo = api(`repos/${repo}`);
+      if (!repoInfo) throw hostError(`${repo} can't be read on GitHub`, 'host-failed');
+      const defaultBranch = repoInfo.default_branch ?? null;
+      const enc = (b) => b.split('/').map(encodeURIComponent).join('/');
+      const file = defaultBranch ? api(`repos/${repo}/contents/.github/workflows/mirai-verify.yml?ref=${encodeURIComponent(defaultBranch)}`) : null;
+      const launcher = file?.content ? Buffer.from(String(file.content), 'base64').toString('utf8') : null;
+      const rules = raw(`repos/${repo}/rules/branches/${enc(integration)}`);
+      const protection = raw(`repos/${repo}/branches/${enc(integration)}/protection`);
+      const mergeQueue = Array.isArray(rules.body) && rules.body.some((x) => x?.type === 'merge_queue');
+      const runs = api(`repos/${repo}/actions/workflows/mirai-verify.yml/runs?per_page=5&status=completed`)?.workflow_runs ?? [];
+      const runMinutes = runs.map((x) => (Date.parse(x.updated_at ?? '') - Date.parse(x.run_started_at ?? x.created_at ?? '')) / 60_000).filter((n) => Number.isFinite(n) && n >= 0);
+      const visibility = repoInfo.visibility ?? (repoInfo.private === true ? 'private' : 'public');
+      return { host: 'github', visibility, defaultBranch, launcher, rules, protection, mergeQueue, runMinutes };
     },
     // Merges with a merge commit, only if the head is still `head` (GitHub's own sha check).
     // Returns { mergeSha }. A head that moved is `mr-head-moved`; one GitHub can't merge, `mr-not-mergeable`.
@@ -337,12 +390,12 @@ export function baseCheck(words, number, actual, expected) {
 }
 
 // The CI state of a head from its checks (unit 29d).
+// Unit 54 (54-51): a mirai-verify check that couldn't run on the host ('host-error') is neither
+// failed nor pending: the local result decides.
 export function ciState(checks) {
-  if (!checks.length) return 'none';
-  if (checks.some((c) => c.state === 'failed')) return 'failed';
-  if (checks.some((c) => c.state === 'pending')) return 'pending';
-  return 'passed';
+  return hostCiState(checks);
 }
+export { hostCiState };
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // The host for a project: { name, hostUrl, repo } from hostConfig, its CLI from the store.

@@ -1,6 +1,6 @@
 import { after } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -109,7 +109,7 @@ case " $* " in
   *" version "*) echo 29.6.2 ;;
   *" config --format json "*) /usr/bin/sed -e "s|@PROJECT@|$p|g" -e "s|@COPY@|$c|g" "$d/resolved.json" ;;
   *" image inspect "*) case " $* " in *" ${missingImage ?? '@none@'} "*) exit 1 ;; *) echo sha256:0123 ;; esac ;;
-  *" exec "*) printf '%s' '${execPs}' > "$d/ps.out"; ${leave}; ${leaveCoverage}; ${leaveFiles}; /bin/cat "$d/exec.out"; echo "to-stderr" >&2; /bin/sleep ${execSleep}; exit ${execCode} ;;
+  *" exec "*) printf '%s' '${execPs}' > "$d/ps.out"; ${leave}; ${leaveCoverage}; ${leaveFiles}; /bin/cat "$d/exec.out"; echo "to-stderr" >&2; /bin/sleep ${execSleep}; : > "$d/exec.done"; exit ${execCode} ;;
   *" run -d "*) ${leave}; ${leaveCoverage}; ${leaveFiles}; echo oneoff1 ;;
   " wait "*) /bin/sleep ${execSleep}; echo ${execCode} ;;
   " logs oneoff1 ") /bin/cat "$d/exec.out"; echo "to-stderr" >&2 ;;
@@ -127,7 +127,9 @@ exit 0
     args: readFileSync(join(d, n), 'utf8').split('\n').slice(0, -1),
     env: Object.fromEntries(readFileSync(join(d, `${n}.env`), 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])),
   }));
-  return { docker: { client, plugins: '/nonexistent/plugins', socket }, calls };
+  // Unit 54 (54-42, F135): whether a test command's exec ran to its end (it wasn't killed first).
+  const execDone = () => existsSync(join(d, 'exec.done'));
+  return { docker: { client, plugins: '/nonexistent/plugins', socket }, calls, execDone };
 }
 
 // What `compose config --format json` gives for COMPOSE (shape as Compose 5.3.1 prints it).

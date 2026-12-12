@@ -1,3 +1,4 @@
+import { scopeOf } from '../ci/scope.js';
 import { join } from 'node:path';
 
 import { StoreError } from '../cli/errors.js';
@@ -124,13 +125,11 @@ export function pushScope(store, { branch, hasTrailer = false, hasBranchRecord =
     if (!(err instanceof StoreError) || !['registry', 'missing', 'unreadable', 'encoding', 'too-large', 'symlink', 'mode', 'owner', 'not-file'].includes(err.code)) throw err;
     indexError = err;
   }
-  const reasons = [
-    ...(hasTrailer ? ['a commit has the Mirai-Ticket trailer'] : []),
-    ...(hasBranchRecord ? ['a branch.json record exists'] : []),
-    ...(miraiCommitter ? ["the committer is MIRAI's git identity"] : []),
-    ...(entries.length > 0 ? ['the branch is in the registry'] : []),
-  ];
+  // Unit 54 (54-1): the reasons are CI's too (src/ci/scope.js); the registry and its fail-closed
+  // block are this machine's only.
   const registered = entries.length > 0;
+  const sc = scopeOf({ hasTrailer, hasBranchRecord, miraiCommitter, registered, handedOver: null });
+  const reasons = sc.scope === 'untouched' ? [] : sc.reasons;
   if (indexError && reasons.length > 0) {
     const error = new StoreError('the MIRAI branch registry is missing or corrupt, so this MIRAI branch can\'t be pushed', {
       path: indexError.path,
@@ -140,7 +139,8 @@ export function pushScope(store, { branch, hasTrailer = false, hasBranchRecord =
     });
     return { scope: 'blocked', reasons: ['the registry is missing or corrupt', ...reasons], registered: false, entries: [], error };
   }
-  if (reasons.length > 0 && typeof handedOver === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(handedOver)) return { scope: 'handed-over', reasons: [...reasons, `handed over at ${handedOver.slice(0, 12)}`], registered, entries, at: handedOver };
+  const withHand = scopeOf({ hasTrailer, hasBranchRecord, miraiCommitter, registered, handedOver });
+  if (withHand.scope === 'handed-over') return { scope: 'handed-over', reasons: withHand.reasons, registered, entries, at: handedOver };
   if (reasons.length > 0) return { scope: 'in-scope', reasons, registered, entries };
   return { scope: 'untouched', reasons: ['a human branch'], registered: false, entries: [] };
 }

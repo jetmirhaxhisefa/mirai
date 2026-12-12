@@ -13,10 +13,11 @@ import { registeredEpics } from '../../epic/flow.js';
 import { appendEvent, readJournal, ticketFacts } from '../../store/journal.js';
 import { sendBackDecided } from './send-back.js';
 import { decisionSigner } from '../../sign/signer.js';
-import { hostWords, projectWords } from '../../ship/words.js';
+import { hostWords, projectWords, shortRef, wordsOfHost } from '../../ship/words.js';
 import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
+import { mergeOwnMr, ownMrChecks } from '../../review/own-mr.js';
 
 // mirai review-mr <ticket> [--diff] [--json] (unit 29d; D-34's update): the ticket's MR on one
 // screen (files against the plan's Code map, tests against the baseline, Rex's review and its depth,
@@ -33,16 +34,22 @@ import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 export default {
   name: 'review-mr',
   summary: `Review a ticket's ${hostWords(null).long} here, then merge it, send it back or leave it (in your terminal)`,
-  usage: 'mirai review-mr <ticket> [--diff] [--json]',
+  usage: 'mirai review-mr <ticket> [--diff] [--json] | mirai review-mr --key|--update|--ci <mr>',
   positionals: { min: 1, max: 1 },
   options: {
     diff: { type: 'boolean', description: 'the whole diff of the code, after the packet' },
     json: { type: 'boolean', description: 'the packet as JSON, for scripts (no decision)' },
+    key: { type: 'boolean', description: 'unit 54: a key change (mirai key publish or revoke), by its number' },
+    update: { type: 'boolean', description: 'unit 54: a MIRAI update (mirai init --refresh), by its number' },
+    ci: { type: 'boolean', description: 'unit 54: the CI setup (mirai ci setup), by its number' },
   },
   async run(args, io) {
     const now = io.now ?? (() => new Date());
     const opened = now();
     const [ticket] = args.positionals;
+    const own = ['key', 'update', 'ci'].filter((k) => args.values[k]);
+    if (own.length > 1) throw new UsageError('give one of --key, --update, --ci', 'see: mirai review-mr --help');
+    if (own.length) return ownMr(own[0], ticket, io);
     checkTicketArg(ticket);
     // Unit 53 (53-30): an epic's packet: a sync first when the integration branch moved, the chain,
     // each ticket, the ones you haven't reviewed; [m]erge in your terminal.
@@ -116,6 +123,37 @@ export default {
     return await decide(ticket, d, io, { now, opened });
   },
 };
+
+// Unit 54 (54-54 (1)): MIRAI's own MRs. The packet anywhere; the merge in your terminal: each added
+// key's fingerprint compared (y/n), then the MR number typed.
+async function ownMr(kind, arg, io) {
+  if (!/^[1-9][0-9]{0,8}$/.test(String(arg))) throw new UsageError(`--${kind} takes a number`, `mirai review-mr --${kind} <number>`);
+  const number = Number(arg);
+  const c = ownMrChecks({ cwd: io.cwd, env: io.env, number, kind, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+  io.stdout.write(`${kind} ${shortRef(wordsOfHost(c.host), number)} at ${c.head.slice(0, 7)} into ${c.integration}\n${c.lines.map((l) => `  ${plain(l)}`).join('\n')}\n`);
+  const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
+  if (!terminal) {
+    io.stdout.write(`\nto merge it, in your terminal: mirai review-mr --${kind} ${number}\n`);
+    return EXIT.OK;
+  }
+  const prompter = createPrompter(io);
+  try {
+    for (const k of c.keys) {
+      io.stdout.write(`compare this with ${plain(k.label)} by another channel (they run mirai key show): ${k.fingerprint}\n`);
+      const yes = (await prompter.ask(`does ${plain(k.label)}'s fingerprint match? [y/n]: `)).trim().toLowerCase();
+      if (yes !== 'y') {
+        io.stdout.write('not merged: a fingerprint didn\'t match (or wasn\'t compared)\n');
+        return EXIT.FAILURE;
+      }
+    }
+    await confirmByTyping(prompter, String(number));
+  } finally {
+    prompter.close();
+  }
+  const r = mergeOwnMr(c);
+  io.stdout.write(`merged: ${kind} ${shortRef(wordsOfHost(c.host), number)} as ${r.mergeSha.slice(0, 7)}; pull ${c.integration}\n`);
+  return EXIT.OK;
+}
 
 function idleMinutesOf(io) {
   try {

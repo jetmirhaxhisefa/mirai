@@ -182,6 +182,7 @@ A whole list (an array) is replaced, never merged.
 | `gate.risk.high` | project | `[]` | File patterns that make a ticket's review high risk when its change touches one, read from the integration branch. |
 | `gate.protected` | project | `[]` | More protected paths for this project, added to the built-in ones; a plan that changes one always waits for you. |
 | `gate.packs` | project | `[]` | Ecosystem packs of protected paths to switch on, such as `"node"` or `"php"`; the core pack is always on. |
+| `gate.diff_coverage_min` | project | unset | Unit 54: the least share (0–100) of a ticket's changed code lines its tests must cover; below it, its MR is red (`coverage`) in the pre-push check and `mirai-verify`. Unset, coverage is only shown. |
 
 ## [gates]
 
@@ -309,6 +310,16 @@ Unit 53 ([run.md](run.md), "The land"). Team policy: the project file only.
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
 | `land.ci_wait_minutes` | project | `20` | How long MIRAI waits (0–240 minutes, checking every 60 seconds) for CI still running on a ticket's head before it lands it in the epic branch; past it, the run stops for you with the pending checks. |
+
+## [ci]
+
+Unit 54 ([ci.md](ci.md), "The CI check in your project"). Team policy: the project file only.
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `ci.host_checks` | project | `false` | That the CI check (`mirai-verify`) is set up on the host; `mirai ci setup` sets it. `mirai doctor` reads the host's merge gate only when it's on (or a CI file is there). |
+| `ci.tests` | project | `false` | The optional test job (`mirai-tests`); `mirai ci setup --tests` sets it. |
+| `ci.timeout_minutes` | project | `5` | The CI check's time limit on the host (1–30 minutes). |
 
 ## [tests]
 

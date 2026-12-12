@@ -67,6 +67,18 @@ function landable({ file = 'a.txt', ci = 'passed' } = {}) {
   return { ...f, tip, head, branch, host, calls, land, ok };
 }
 
+test('54-53: a host that won\'t make merge commits → the land stops before any merge call, yours, naming the setting', async () => {
+  const f = landable();
+  f.host.mergeSettings = () => ({ ok: false, setting: 'Settings → General → Pull Requests: "Allow merge commits"' });
+  const r = await f.land();
+  assert.equal(r.outcome, 'needs-you');
+  assert.equal(r.condition, 'merge-method');
+  assert.match(r.why, /^MIRAI merges with merge commits: .*Allow merge commits/);
+  assert.deepEqual(f.calls.merge, []);
+  f.host.mergeSettings = () => ({ ok: true });
+  assert.equal((await f.land()).outcome, 'landed');
+});
+
 test('53-14, 53-15: all conditions hold → the signed line, then one merge pinned to H into the epic branch, then mr_merged; the merge commit\'s parents are the epic tip and H', async () => {
   const f = landable();
   const r = await f.land();
@@ -231,10 +243,31 @@ test('53-16: an epic-flow ticket without the machine key is refused before the r
   const { runLockHolder } = await import('../../src/store/global.js');
   const f = epicRepo({ machine: false, docs: epicDocs() });
   writeTicketStatus(f.store, { ticket: 'BKT-51', state: 'in-progress' });
-  await assert.rejects(() => driveTicket({ cwd: f.root, env: f.env, ticket: 'BKT-51', preflight: null }), (err) => err.code === 'needs-machine-key' && err.message === 'landing into epic/BKT-50 needs the machine key: mirai key new --machine, then commit its .machine.pub on main and push it');
+  await assert.rejects(() => driveTicket({ cwd: f.root, env: f.env, ticket: 'BKT-51', preflight: null }), (err) => err.code === 'needs-machine-key' && err.message === 'landing into epic/BKT-50 needs the machine key: mirai key new --machine, then publish it: mirai key publish (it proposes the key to main for review)');
   assert.equal(runLockHolder(f.env), null, 'no run lock taken');
   // A direct epic needs no machine key.
   const g = epicRepo({ machine: false, docs: epicDocs({ branches: 'direct' }) });
   const { machineKeyMissing } = await import('../../src/epic/flow.js');
   assert.equal(machineKeyMissing({ store: g.store, cwd: g.root, env: g.env, ticket: 'BKT-51', ready: () => false }), null);
+});
+
+test('54-28 (C9): the land reads mirai-verify: red on the host → mirai-verify (needs-you), its finding named; a host error is decided locally; the local check runs with the epic branch as target and its red stops the land', async () => {
+  const g = landable();
+  const seen = [];
+  const at = (mr = {}, verify = () => ({ ok: true, findings: [] })) => landConditions({ store: g.store, trust: snapshot(g.io), config: trustedConfig(snapshot(g.io)), keys: g.keys(), ticket: 'BKT-51', head: g.head, epicTip: g.tip, mrState: { state: 'open', head: g.head, mergeable: true, why: null, ci: { state: 'passed', checks: [] }, ...mr }, machine: true, check: () => ({ outcome: 'pass', base: g.tip, matched: { review: { codeHash: HASH }, gate: { codeHash: HASH, headSha: g.head, baseSha: g.tip }, qa: { codeHash: HASH } } }), start: () => ({ base: g.tip }), branch: 'feature/BKT-51-x', epicBranch: 'epic/BKT-50', verify: (o) => { seen.push(o); return verify(o); } });
+  const red = at({ verify: { state: 'red', rule: 'no-proof', reason: 'BKT-51 has no gate proof', result: null } });
+  assert.equal(red.failed.condition, 'mirai-verify');
+  assert.match(red.failed.why, /mirai-verify is red on [0-9a-f]{7}: no-proof: BKT-51 has no gate proof/);
+  assert.equal(at({ verify: { state: 'pending' } }).failed.condition, 'ci-pending');
+  seen.length = 0;
+  assert.equal(at({ verify: { state: 'host-error', reason: 'cancelled' } }).ok, true, 'a host error: the local result decides');
+  assert.deepEqual([seen[0].target, seen[0].head, seen[0].headBranch], [{ branch: 'epic/BKT-50', sha: g.tip }, g.head, 'feature/BKT-51-x']);
+  const localRed = at({}, () => ({ ok: false, findings: [{ rule: 'parent-off-target', why: 'aimed at main' }] }));
+  assert.equal(localRed.failed.condition, 'mirai-verify');
+  assert.match(localRed.failed.why, /red here .*parent-off-target/);
+  // Through the land: a red mirai-verify is yours (needs-you), no merge call.
+  const f = landable();
+  const r = await f.land({ conditions: () => ({ ok: false, failed: { condition: 'mirai-verify', why: 'mirai-verify is red: secret' } }) });
+  assert.equal(r.outcome, 'needs-you');
+  assert.equal(r.condition, 'mirai-verify');
 });

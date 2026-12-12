@@ -175,6 +175,9 @@ export const NOT_FROM_SESSION = Object.freeze({
   init: 'a session\'s copy of MIRAI can\'t bring a newer one, and it rewrites files in your work tree (21f)',
   render: 'it rewrites files in your work tree (21f)',
   'trust snapshot': 'MIRAI builds the trust root itself before every step',
+  // Unit 54: the CI job runs it on the host; review-mr and merge run the same check here.
+  'ci verify': 'the CI job runs it (mirai-verify) with the commits the host gives it; review-mr and merge run the same check before every merge',
+  'ci tests': 'the optional test job runs it on the host',
 });
 
 // Unit 39 (P1's F7): a terminal step from a session registered in another Claude Code config
@@ -214,6 +217,12 @@ export const GATES = Object.freeze({
   // Unit 53 (53-33, 53-24): a restart and an accepted epic sync are signed, your key typed.
   restart: (a) => `mirai restart ${a.ticket ?? '<ticket>'}   (or --replan)`,
   'epic sync --accept': (a) => `mirai epic sync ${a.ticket ?? '<EPIC>'} --accept`,
+  // Unit 54: what signs a decision with your key or merges MIRAI's own MRs, in your terminal.
+  'ci setup': () => 'mirai ci setup   (or --tests: the optional test job too)',
+  'key publish': () => 'mirai key publish',
+  'key revoke': () => 'mirai key revoke <key-id> --reason retired|lost',
+  'epic reattest': (a) => `mirai epic reattest ${a.ticket ?? '<EPIC>'}`,
+  'review-mr --key': () => 'mirai review-mr --key <number>   (or --update, --ci for MIRAI\'s other own changes)',
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });

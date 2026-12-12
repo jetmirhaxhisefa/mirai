@@ -139,3 +139,102 @@ test('53-33: closeMr closes the MR on GitHub (gh pr close), unmerged', () => {
   assert.deepEqual(f.calls().at(-1), ['pr', 'close', '1', '--repo', 'acme/app']);
   assert.equal(f.host.mrState(1).state, 'closed');
 });
+
+// Unit 54 (54-18, 54-51, 54-53, 54-57): the mirai-verify check run on the head, its own red mark
+// and result annotations; host errors; the merge setting; doctor's facts.
+import { githubVerify, gitlabVerify, hostCiState, mergeMethodProblem, mrPipelineFor, parseTraceLines } from '../../src/ship/verify-check.js';
+import { ciState } from '../../src/ship/host.js';
+
+const RESULT = (head) => ({ title: 'mirai-verify result', message: JSON.stringify({ base: 'a'.repeat(40), head, verifier: { version: '0.4.9', lock: 'b'.repeat(12) } }) });
+
+test('54-18/54-51: each mirai-verify conclusion → green, red (with its mark), host-error or pending', () => {
+  const run = (status, conclusion) => ({ id: 5, name: 'mirai-verify', status, conclusion });
+  assert.equal(githubVerify(run('completed', 'success')).state, 'green');
+  assert.deepEqual(githubVerify(run('completed', 'failure'), [{ title: 'mirai-verify red', message: 'stale SAMPLE-1: a commit after the proofs (abc1234)' }]), { state: 'red', rule: 'stale', reason: 'SAMPLE-1: a commit after the proofs (abc1234)', result: null });
+  assert.deepEqual(githubVerify(run('completed', 'failure'), []), { state: 'host-error', rule: null, reason: 'the job failed without mirai-verify\'s red mark', result: null });
+  for (const c of ['cancelled', 'timed_out', 'startup_failure', 'stale', 'action_required']) assert.deepEqual([c, githubVerify(run('completed', c)).state, githubVerify(run('completed', c)).reason], [c, 'host-error', c]);
+  assert.equal(githubVerify(run('in_progress', null)).state, 'pending');
+  assert.equal(githubVerify(run('queued', null)).state, 'pending');
+  assert.equal(githubVerify(null).state, 'none');
+  const r = githubVerify(run('completed', 'success'), [RESULT('c'.repeat(40))]);
+  assert.deepEqual(r.result, { base: 'a'.repeat(40), head: 'c'.repeat(40), verifier: { version: '0.4.9', lock: 'b'.repeat(12) } });
+  assert.equal(githubVerify(run('completed', 'success'), [{ title: 'mirai-verify result', message: '{"base":"x"}' }]).result, null, 'a result of the wrong shape is ignored');
+});
+
+test('54-51: a host error is neither failed nor pending; 54-63 can leave mirai-verify out', () => {
+  assert.equal(ciState([{ name: 'mirai-verify', state: 'host-error' }]), 'none');
+  assert.equal(ciState([{ name: 'mirai-verify', state: 'host-error' }, { name: 'tests', state: 'passed' }]), 'passed');
+  assert.equal(ciState([{ name: 'mirai-verify', state: 'failed' }]), 'failed');
+  assert.equal(hostCiState([{ name: 'mirai-verify', state: 'passed' }], { except: ['mirai-verify'] }), 'none');
+  assert.equal(hostCiState([{ name: 'mirai-verify', state: 'passed' }, { name: 'tests', state: 'pending' }], { except: ['mirai-verify'] }), 'pending');
+});
+
+test('54-18: mrState reads the newest mirai-verify run on the head and its annotations; an older same-named run is dropped', () => {
+  const f = github();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'b' });
+  f.gh.write((s) => {
+    s.ci = [
+      { id: 3, name: 'mirai-verify', status: 'completed', conclusion: 'success', started_at: '2026-12-01T10:00:00Z' },
+      { id: 4, name: 'mirai-verify', status: 'completed', conclusion: 'failure', started_at: '2026-12-01T11:00:00Z' },
+      { id: 9, name: 'tests', status: 'completed', conclusion: 'success' },
+    ];
+    s.annotations = { 4: [{ title: 'mirai-verify red', message: 'bad-record SAMPLE-1: a proof that doesn\'t verify' }, RESULT(f.sha['feature/A'])] };
+  });
+  const st = f.host.mrState(1);
+  assert.equal(st.verify.state, 'red');
+  assert.equal(st.verify.rule, 'bad-record');
+  assert.equal(st.verify.result.head, f.sha['feature/A']);
+  assert.deepEqual(st.ci.checks, [{ name: 'mirai-verify', state: 'failed' }, { name: 'tests', state: 'passed' }]);
+  assert.equal(st.ci.state, 'failed');
+  f.gh.write((s) => { s.ci[1].conclusion = 'cancelled'; s.annotations = {}; });
+  const h = f.host.mrState(1);
+  assert.deepEqual([h.verify.state, h.verify.reason, h.ci.state], ['host-error', 'cancelled', 'passed']);
+  f.gh.write((s) => { s.ci = []; });
+  const n = f.host.mrState(1);
+  assert.deepEqual([n.verify.state, n.ci.state], ['none', 'none']);
+});
+
+test('54-53: mergeSettings: merge commits off → the one setting; on → fine', () => {
+  const f = github();
+  f.gh.write((s) => { s.api = { 'repos/acme/app': { allow_merge_commit: false, default_branch: 'main' } }; });
+  assert.equal(mergeMethodProblem(f.host).why, 'MIRAI merges with merge commits: Settings → General → Pull Requests: turn on "Allow merge commits"');
+  f.gh.write((s) => { s.api['repos/acme/app'].allow_merge_commit = true; });
+  assert.equal(mergeMethodProblem(f.host), null);
+});
+
+test('54-25: gateFacts reads the repo, the launcher on the default branch, rules, the classic protection (its 403 text kept), a merge queue, run minutes; read-only', () => {
+  const f = github();
+  const launcher = 'name: mirai-verify\n';
+  f.gh.write((s) => {
+    s.api = {
+      'repos/acme/app': { visibility: 'private', default_branch: 'main', allow_merge_commit: true },
+      'repos/acme/app/contents/.github/workflows/mirai-verify.yml?ref=main': { content: Buffer.from(launcher).toString('base64') },
+      'repos/acme/app/rules/branches/mirai/pilot': [{ type: 'merge_queue' }],
+      'repos/acme/app/branches/mirai/pilot/protection': { __status: 403, message: 'Upgrade to GitHub Pro or make this repository public to enable this feature.' },
+      'repos/acme/app/actions/workflows/mirai-verify.yml/runs?per_page=5&status=completed': { workflow_runs: [{ run_started_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:01:30Z' }] },
+    };
+  });
+  const g = f.host.gateFacts({ integration: 'mirai/pilot' });
+  assert.deepEqual([g.visibility, g.defaultBranch, g.launcher, g.protection.status, g.mergeQueue, g.runMinutes], ['private', 'main', launcher, 403, true, [1.5]]);
+  assert.match(g.protection.text, /Upgrade to GitHub Pro/);
+  assert.deepEqual(f.calls().filter((a) => a[0] === 'api' && a[a.indexOf('--method') + 1] !== 'GET'), [], 'read-only calls only');
+});
+
+test('54-23/54-58: GitLab job and trace → green, red (marked), host-error, pending, none; the MR pipeline, not the branch one', () => {
+  const j = (status, failure_reason) => ({ id: 1, name: 'mirai-verify', status, failure_reason });
+  assert.equal(gitlabVerify(j('success')).state, 'green');
+  assert.deepEqual(gitlabVerify(j('failed', 'script_failure'), '2026-12-01T10:00:00.1Z 00O mirai-verify: red foreign 6b5f29f: a commit no land accounts for\n'), { state: 'red', rule: 'foreign', reason: '6b5f29f: a commit no land accounts for', result: null });
+  assert.equal(gitlabVerify(j('failed', 'script_failure'), '$ echo "mirai-verify: red stale x"\n').state, 'host-error', 'the shell\'s echo of a command is not the mark');
+  for (const fr of ['runner_system_failure', 'stuck_or_timeout_failure']) assert.deepEqual([gitlabVerify(j('failed', fr)).state, gitlabVerify(j('failed', fr)).reason], ['host-error', fr]);
+  assert.equal(gitlabVerify(j('canceled')).state, 'host-error');
+  for (const s of ['created', 'pending', 'running']) assert.equal(gitlabVerify(j(s)).state, 'pending');
+  for (const s of ['skipped', 'manual']) assert.equal(gitlabVerify(j(s)).state, 'none');
+  assert.equal(gitlabVerify(null).state, 'none');
+  const t = parseTraceLines(`mirai-verify result: ${JSON.stringify({ base: 'a'.repeat(40), head: 'c'.repeat(40), verifier: '0.4.9 lock bbbbbbbbbbbb' })}`);
+  assert.equal(t.result.verifier, '0.4.9 lock bbbbbbbbbbbb');
+  const head = 'c'.repeat(40);
+  const pipes = [{ id: 10, sha: head, source: 'push', status: 'success' }, { id: 11, sha: head, source: 'merge_request_event', status: 'failed' }, { id: 12, sha: 'd'.repeat(40), source: 'merge_request_event' }];
+  assert.equal(mrPipelineFor(pipes, head).id, 11);
+  assert.equal(mrPipelineFor([], head, { id: 7, sha: head }).id, 7);
+  assert.equal(mrPipelineFor([], head, { id: 7, sha: 'e'.repeat(40) }), null);
+});

@@ -1,3 +1,4 @@
+import { localVerify } from '../ci/gate.js';
 import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
@@ -8,6 +9,7 @@ import { epicChain, provenWith } from '../epic/chain.js';
 import { ticketFlow } from '../epic/flow.js';
 import { ensureEpicMr } from '../epic/mr.js';
 import { checkProofs } from '../proofs/check.js';
+import { mergeSettingsProblem } from '../review/merge.js';
 import { hostFor } from '../ship/host.js';
 import { loadRecordSigner, machineReady } from '../sign/signer.js';
 import { branchKeys } from '../sign/keys.js';
@@ -35,7 +37,8 @@ import { matches } from '../util/glob.js';
 // deleted on the host, and the local epic branch fast-forwarded. No clock or night window is read
 // to decide anything (53-40): `now` and `sleep` only pace the CI wait.
 
-export const OWN_FILES = Object.freeze(['.mirai/keys/**', '.mirai/framework/**', '.mirai/mirai.lock']);
+// Unit 54 (C10, 54-12): MIRAI's CI files too (the launcher, the test workflow, .mirai/ci/**).
+export const OWN_FILES = Object.freeze(['.mirai/keys/**', '.mirai/framework/**', '.mirai/mirai.lock', '.mirai/ci/**', '.github/workflows/mirai-verify.yml', '.github/workflows/mirai-tests.yml']);
 export const CI_POLL_MS = 60_000;
 export const CI_WAIT_DEFAULT = 20;
 
@@ -53,12 +56,15 @@ export function codeCommitOf(root, head, env) {
 // 53-9: the paths in the ticket's diff from its parent that MIRAI never lands.
 export function ownFilesIn(names, rules) {
   const autoRun = rules.rules.filter((r) => r.class === 'auto-run').flatMap((r) => r.paths);
-  return names.filter((n) => OWN_FILES.some((p) => matches(p, n)) || autoRun.some((p) => matches(p, n)));
+  // 54-12, 54-59 (d): any workflow file too: never part of a MIRAI ticket.
+  return names.filter((n) => OWN_FILES.some((p) => matches(p, n)) || n.startsWith('.github/workflows/') || autoRun.some((p) => matches(p, n)));
 }
 
 // The conditions at H. Returns { ok, failed: { condition, why } | null, ... } and never writes.
 // `check` and `start`: checkProofs and ticketStart (stand-ins in the condition tests).
-export function landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine, check = checkProofs, start: startOf = ticketStart }) {
+// Unit 54 (54-28, C9): `branch` and `epicBranch`: the ticket's branch and the epic branch, for the
+// local mirai-verify (the epic branch as target); `verify`: localVerify (a stand-in in tests).
+export function landConditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine, check = checkProofs, start: startOf = ticketStart, branch = null, epicBranch = null, verify = localVerify }) {
   const root = store.checkout;
   const env = store.gitEnv;
   const no = (condition, why) => ({ ok: false, failed: { condition, why } });
@@ -73,12 +79,20 @@ export function landConditions({ store, trust, config, keys, ticket, head, epicT
   if (gate.headSha !== code || gate.baseSha !== epicTip) return no('gate-head', `the gate proof ran on ${String(gate.headSha).slice(0, 7)} from ${String(gate.baseSha).slice(0, 7)}, not on ${code.slice(0, 7)} from ${epicTip.slice(0, 7)}`);
   for (const kind of ['review', 'qa']) if (!proofs.matched[kind] || proofs.matched[kind].codeHash !== gate.codeHash) return no(kind, `the ${kind} proof isn't a pass of this code`);
   const own = ownFilesIn(changedNames(root, epicTip, head, env) ?? [], rules);
-  if (own.length) return no('own-files', `${ticket} changes MIRAI's own files (${own.slice(0, 5).join(', ')}): MIRAI never lands them`);
+  if (own.length) return no('own-files', `${ticket} changes MIRAI's own files (${own.slice(0, 5).join(', ')}): MIRAI never lands them${own.some((n) => n.startsWith('.github/workflows/') && n !== '.github/workflows/mirai-verify.yml') ? '; do this as a plain PR' : ''}`);
   if (!machine) return no('machine-key', 'the machine key isn\'t set up on this Mac and on the integration branch');
   if (!mrState || mrState.state !== 'open') return no('mr-open', `it is ${mrState?.state ?? 'not found'} on the host`);
   if (mrState.head !== head) return no('mr-head', `its head on the host is ${String(mrState.head).slice(0, 7)}, not MIRAI's last push ${head.slice(0, 7)}`);
   if (mrState.mergeable === false) return { ...no('mergeable', `the host can't merge it${mrState.why ? `: ${mrState.why}` : ''}`), moved: /conflict|behind/.test(mrState.why ?? '') };
   if (mrState.mergeable !== true) return no('mergeable', 'the host hasn\'t worked out whether it can merge it');
+  // Unit 54 (54-28): the host's mirai-verify (its own red; a host error is decided locally), then the
+  // same check here, with the epic branch as target.
+  if (mrState.verify?.state === 'red') return no('mirai-verify', `mirai-verify is red on ${head.slice(0, 7)}: ${mrState.verify.rule ?? 'a finding'}${mrState.verify.reason ? `: ${mrState.verify.reason}` : ''}`);
+  if (mrState.verify?.state === 'pending') return no('ci-pending', `mirai-verify is still running on ${head.slice(0, 7)}`);
+  if (epicBranch) {
+    const local = verify({ root, env, repoId: store.repoId, base: trust.baseSha, target: { branch: epicBranch, sha: epicTip }, head, headBranch: branch });
+    if (!local.ok) return no('mirai-verify', `mirai-verify is red here on ${head.slice(0, 7)}: ${local.findings[0].rule}: ${local.findings[0].why}`);
+  }
   if (mrState.ci?.state === 'failed') return no('ci-failed', `CI failed on ${head.slice(0, 7)}: ${mrState.ci.checks.filter((c) => c.state === 'failed').map((c) => c.name).slice(0, 5).join(', ')}`);
   if (mrState.ci?.state === 'pending') return no('ci-pending', `CI is still running on ${head.slice(0, 7)}: ${mrState.ci.checks.filter((c) => c.state === 'pending').map((c) => c.name).slice(0, 5).join(', ')}`);
   return { ok: true, failed: null, proofs, code, ci: mrState.ci?.state ?? 'none' };
@@ -121,13 +135,16 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   fetchHostIntegration(root, host, trust.branch, genv);
   const chain = chainOf({ store, epic: flow.epic, branch: flow.branch, keys, ref: epicTip, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
   if (!chain.ok) return { ticket, outcome: 'refused', condition: 'epic-chain', why: `${flow.branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, epic: flow.branch };
+  // Unit 54 (54-53): merge commits only, read before any merge call; a person changes the setting.
+  const mm = mergeSettingsProblem(host);
+  if (mm) return { ticket, outcome: 'needs-you', condition: 'merge-method', why: mm.why, epic: flow.branch };
   const machine = machineReady(env, store);
   const waitMs = Math.max(0, Number(config.land?.ci_wait_minutes ?? CI_WAIT_DEFAULT)) * 60_000;
   const started = now().getTime();
   let c;
   for (;;) {
     const mrState = host.mrState(facts.number);
-    c = conditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine });
+    c = conditions({ store, trust, config, keys, ticket, head, epicTip, mrState, machine, branch, epicBranch: flow.branch });
     if (c.ok || c.failed.condition !== 'ci-pending') break;
     if (now().getTime() - started >= waitMs) break;
     onWait({ ticket, why: c.failed.why });
@@ -136,7 +153,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   const waited = Math.round((now().getTime() - started) / 1000);
   if (!c.ok) {
     if (c.moved) return { ticket, outcome: 'moved', condition: c.failed.condition, why: c.failed.why, epic: flow.branch, epicTip, parent: c.parent ?? null, waited };
-    const yours = ['ci-failed', 'ci-pending'].includes(c.failed.condition);
+    const yours = ['ci-failed', 'ci-pending', 'mirai-verify'].includes(c.failed.condition);
     return { ticket, outcome: yours ? 'needs-you' : 'refused', condition: c.failed.condition, why: c.failed.why, epic: flow.branch, waited };
   }
   const signer = loadRecordSigner(env, store);

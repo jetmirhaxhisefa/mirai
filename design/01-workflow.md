@@ -368,6 +368,8 @@ which documents are required.
 
 ---
 
+> **Unit 54 (C12):** on a docs MR, CI checks the shape only (the initiative's documents and nothing else); the approvals stay in the journal and are `mirai docs merge`'s gate, not CI's.
+
 ## 3. PRD (requirements)
 
 | | |
@@ -1351,6 +1353,8 @@ starts.
 - pstack `playbooks/shipping.md`: the `git patch-id` idea (replaced by our own code hash, §9).
 
 ---
+
+> **Unit 54:** every MR into the integration branch or an epic branch is checked by `mirai-verify` (`mirai ci verify`): on GitHub by the launcher on the default branch (`pull_request_target`), on GitLab by the job MIRAI owns. The same check runs locally before every merge and land; a red on either side refuses, a host error leaves the decision to the local result (docs/ci.md).
 
 ## 12. Merge and done
 

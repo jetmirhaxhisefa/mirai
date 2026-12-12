@@ -140,3 +140,22 @@ mirai merge BKT-50         # the decision without the packet
 **Tickets you haven't reviewed** don't block the merge. The packet lists them, and the merge asks you to type their count ("2 ticket(s) you haven't reviewed (BKT-52, BKT-53): type their number to merge them anyway"). Skipping a review is then a choice, not an accident.
 
 **The merge**, after your typed key: your signed `approval` of kind `epic-merge` (over the epic tip and every landed ticket's head); the host merge pinned to the epic tip, with a merge commit; one `mr_merged` line per landed ticket with `target: 'integration'`, so each is `done`; the epic `done`; the epic branch deleted on the host; your checkout on the integration branch, fast-forwarded (as `mirai merge` does). **Only you merge an epic**: no code path merges one without your typed key.
+
+## mirai-verify before the merge (unit 54)
+
+The packet has one more line: `mirai-verify: <the host's state> · here: <your local result>`.
+Before the merge, `review-mr` and `merge` run the CI check on the MR's head here and read the host's
+result; a red on either side refuses the merge, a host error leaves the decision to your local
+result (docs/ci.md, "Before every merge"). A host that merges without merge commits (GitHub's
+"Allow merge commits" off, GitLab's fast-forward or rebase merge method, or squash forced) is refused
+before your key is asked: "MIRAI merges with merge commits: <the setting>".
+
+## MIRAI's own MRs: `--key`, `--update`, `--ci` (unit 54)
+
+`mirai review-mr --key <number>` (or `--update`, `--ci`) reviews an MR MIRAI opened for itself: a
+key MR (`mirai key publish` or `revoke`), an update MR (`mirai init --refresh`) or a CI MR
+(`mirai ci setup`). It runs the same check, refuses an MR of another kind, and lists what changes.
+For a key MR it shows each new key's label and fingerprint and asks, for each, whether it matches
+what its owner reads you from `mirai key show` by another channel; an "n" merges nothing. Then you
+type the MR's number, and MIRAI merges it with a merge commit pinned to the head it checked. From
+your session it only shows, and names the terminal command.

@@ -61,10 +61,131 @@ other system it says "not supported yet", and never guesses.
 `/Users/`. The checks from before 30a are listed there with their count. P01 empties the list, and
 the list only shrinks.
 
-## The rule CI must apply to a handed-over branch (unit 54, not built)
+## The CI check in your project: `mirai-verify` (unit 54)
 
-Unit 46 (D-50) gives a ticket's branch to you with `mirai handover`. The `mirai-verify` check that
-unit 54 adds must judge it exactly as the pre-push hook does (`src/hooks/pre-push.js`,
+The sections above are about MIRAI's own repo. This one is about **your project's** CI: one check,
+`mirai-verify`, that runs on every pull request (GitHub) or merge request (GitLab) into the
+integration branch or an epic branch, and says whether MIRAI's rules hold for it.
+
+### What it checks
+
+`mirai ci verify` judges the MR from git objects only, with everything it trusts read from the
+integration branch's commit: the config, the protected paths, the secret patterns, the lock and the
+keys. Nothing from the MR is run. The MR gets one kind, and its rules:
+
+| Kind | What it is | Green when |
+|---|---|---|
+| `human` | a person's PR, no MIRAI trailer | no secret, no MIRAI file (`.mirai/framework/**`, the lock, `.mirai/ci/**`, the launcher, any workflow file MIRAI owns), nothing too large |
+| `ticket` | a ticket MIRAI built | the branch record, the review, gate and QA proofs match the code, signed with listed keys; records only after the gate |
+| `handed-over` | a branch given to you (`mirai handover`) | MIRAI's commits up to the handover, yours after it get the secret scan (docs/pre-push.md) |
+| `epic` | an epic branch into the integration branch | every commit is accounted for (the record, each land and its proofs, syncs, your accepts and re-attests) |
+| `key` | a key MR (`mirai key publish`, `mirai key revoke`) | only `.mirai/keys/` changes; each new key has its claim, signed by that key; each revocation names `retired` or `lost` |
+| `update` | an update MR (`mirai init --refresh`) | your signed update record names the new lock, the framework matches it, the version doesn't go back |
+| `ci` | a CI MR (`mirai ci setup`) | your signed CI record names the lock and the CI files; only CI files, the lock, `[ci]` and a Renovate config change |
+| `docs` | a docs MR (`docs/<initiative>`) | only the initiative's folder under the docs root (and its ADRs); "documents only; your approvals are checked by mirai docs merge" |
+
+Each red finding names its rule (`secret`, `mirai-files`, `no-proof`, `stale`, `foreign`,
+`lost-key`, `launcher`, …), the commit or file and what to do. Exit 0 is green, 1 red, 2 a setup or
+usage error (the host shows it as a host error, never as red).
+
+Every result carries `base`, `head` and `verifier` (MIRAI's version and lock digest), so a
+difference between the host and your laptop is explained (below).
+
+### Setting it up: `mirai ci setup`
+
+In your terminal, on an up-to-date integration branch:
+
+```bash
+mirai ci setup
+```
+
+It renders the CI files for your host, adds them to the lock, sets `[ci] host_checks = true`, adds
+MIRAI's CI files to an existing Renovate config's `ignorePaths` (it never creates one), signs a CI
+record with your key, commits all of it as your commit on `mirai/ci-setup-<digest>`, pushes that
+branch and opens an MR into the integration branch. **It never pushes to the integration branch
+itself.** Merge the MR with `mirai review-mr --ci <number>`.
+
+- **GitHub:** `.github/workflows/mirai-verify.yml`, the launcher. GitHub runs a
+  `pull_request_target` workflow from the **default branch**, so when your default branch isn't the
+  integration branch, put the same file there after the merge; `mirai ci setup` prints the exact
+  commands, and `mirai doctor` shows "waiting for the default branch" until it's there.
+- **GitLab:** `.mirai/ci/gitlab-verify.yml`, and one line in `.gitlab-ci.yml`'s `include:` (no
+  other line changes). An `include:` MIRAI can't edit safely (a string, a flow list) stops setup
+  with the exact line to add yourself.
+- `mirai ci setup --tests` adds the optional test job (below).
+- `mirai init --refresh` renders the CI files again when MIRAI's template changes; the change rides
+  in the refresh's update MR.
+
+The launcher is MIRAI's own file, pinned: actions by full commit SHA, the GitLab image by digest,
+`permissions: contents: read`, no secret, no cache, every event field through `env:`, quoted. The
+PR's code is fetched as data and never checked out or run; the check runs the integration branch's
+own framework copy. A launcher that differs from the lock makes the check red (`launcher`).
+
+### Where it runs, and what it doesn't cost
+
+- **GitHub:** a `pull_request_target` job of about 30 seconds, 5 minutes at most
+  (`[ci] timeout_minutes`). The check run is named `mirai-verify`.
+- **GitLab:** a merge-request pipeline job, `GIT_STRATEGY: none`, on `node:22-bookworm` pinned by
+  digest.
+- No CI at all (a free plan): `review-mr` and `merge` run the same check on your laptop before
+  every merge, so the gate holds anyway. `mirai doctor` shows the merge gate as `not set up`,
+  `waiting for the default branch`, `advisory` (the check runs but the branch doesn't require it),
+  `enforced` or `unknown`.
+
+### Before every merge: the check here and on the host
+
+`mirai review-mr`, `mirai merge` and MIRAI's land run `mirai-verify` locally on the MR's head from
+the host's integration tip, and read the host's own result:
+
+| On the host | Here | What happens |
+|---|---|---|
+| green | green | the merge goes on |
+| red (the job's own marker) | any | refused: "mirai-verify is red on the host: <rule>" |
+| any | red | refused: "mirai-verify is red here (too): <rule>: <why>" |
+| pending | green | wait (refused for now) |
+| green on another head | green | refused: the check ran on another head |
+| host error (cancelled, timed out, never started, exit 2) | green | goes on, with "mirai-verify couldn't run on the host (<reason>): your local result decides" |
+| not set up | green | goes on, with the note |
+
+When the host is green and your laptop red, the packet says what differs: "CI checked base abc, you
+checked def: re-run the job", "a key was revoked since", "CI ran MIRAI 0.4.0, you run 0.4.1". Only
+when base, head and verifier are all the same does it say "the host's check may be faked".
+
+Each check is logged in the journal (`ci_checked`: the host's state, yours, the first red rule, the
+kind and how long it took); a red on a MIRAI ticket's MR also logs `ci_bypass`.
+
+### The optional test job
+
+Off by default (`[ci] tests = false`). `mirai ci setup --tests` renders `mirai-tests` (GitHub: its
+own `pull_request` workflow, read-only, the PR head; GitLab: a second job), which runs `mirai ci tests`. The commands come from
+the integration branch's config, never the PR's. A MIRAI ticket's MR is compared with the known
+failures signed in its gate proof; a person's PR or an epic MR runs the merge-base first, then the
+head, and only a new failure is red. Levels the runner can't run (a compose service without Docker,
+QA commands, script levels) are listed as left out. It compares by level, not by test ID.
+
+### Keys
+
+Any listed, non-revoked person's key counts for a decision, locally and in CI, never "the key of
+this Mac" (docs/signing.md). A machine key signs MIRAI's records, never a decision.
+
+### A key revoked as lost, in an open epic
+
+A land whose proofs a `lost` key signed can't be re-proven without rewriting the epic branch, so
+the epic MR is red with `lost-key`, naming each land. In your terminal:
+
+```bash
+mirai epic reattest <EPIC>
+```
+
+For each such land it runs the project's checks once at the land's head; a pass mints a fresh gate
+proof with this laptop's machine key; your signed re-attest record names each land. Both are
+committed on the epic tip and pushed. A failing check commits nothing.
+
+## The rule CI applies to a handed-over branch (unit 54)
+
+
+Unit 46 (D-50) gives a ticket's branch to you with `mirai handover`. The `mirai-verify` check
+judges it exactly as the pre-push hook does (`src/hooks/pre-push.js`,
 docs/pre-push.md), from the integration branch's keys only:
 
 - a branch whose `.mirai/records/<ticket>/handover.json` verifies where it sits (signed by a

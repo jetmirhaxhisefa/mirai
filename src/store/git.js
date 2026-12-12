@@ -42,6 +42,7 @@ export function setGitBinaryForTests(path) {
 const checked = new Map();
 
 function exec(cwd, args, env, { timeout = TIMEOUT_MS, raw = false, input, maxBuffer = MAX_OUTPUT } = {}) {
+  const started = Date.now();
   try {
     const out = execFileSync(gitBinary, args, {
       cwd,
@@ -59,7 +60,13 @@ function exec(cwd, args, env, { timeout = TIMEOUT_MS, raw = false, input, maxBuf
       throw new StoreError(`${cwd} doesn't exist`, { path: cwd, code: 'no-folder' });
     }
     if (err.code === 'ENOBUFS') throw new StoreError(`git ${args.find((a) => !a.startsWith('-') && !a.includes('=')) ?? ''} wrote more than MIRAI reads at once`, { code: 'git-output-too-large' });
-    if (err.signal) throw new StoreError(`git took longer than ${timeout / 1000} s`, { code: 'git-timeout' });
+    // Unit 54 (54-66, F140): a child ended by a signal is a timeout only when the limit ran out (the
+    // timeout's own SIGTERM). Ctrl-C (SIGINT reaches git too) or a SIGTERM before the limit is you
+    // stopping it: `git-interrupted`, which the run treats as the interrupt it is.
+    if (err.signal) {
+      if (err.signal !== 'SIGINT' && Date.now() - started >= timeout) throw new StoreError(`git took longer than ${timeout / 1000} s`, { code: 'git-timeout' });
+      throw new StoreError(`git was stopped (${err.signal})`, { code: 'git-interrupted', hint: 'continue: mirai resume' });
+    }
     return { ok: false, status: err.status, out: String(err.stdout ?? '').trim() };
   }
 }
@@ -332,6 +339,17 @@ export function changedNames(root, from, to, env) {
 }
 
 const nulList = (bytes) => bytes.toString('utf8').split('\0').filter(Boolean);
+
+// Unit 54 (54-29, the key-change rule in CI): each path two commits differ in, with git's letter
+// (A added, M modified, D deleted, T type changed): [{ path, status }], sorted by path.
+export function changedStatus(root, from, to, env) {
+  const r = git(root, ['diff', '--name-status', '-z', '--no-renames', ...DIFF_FLAGS, '--ignore-submodules=none', from, to, '--'], env, { raw: true, maxBuffer: 16 * MAX_OUTPUT });
+  if (!r.ok) throw new StoreError(`git diff ${from}..${to} failed`, { code: 'git-failed' });
+  const parts = nulList(r.out);
+  const out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) out.push({ status: parts[i][0], path: parts[i + 1] });
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
 
 // The lines a change touched (unit 16b), for diff coverage: `git diff -U0` from a commit to a
 // commit or to the work tree, with DIFF_ARGS' pins, the default prefixes and a fixed algorithm
@@ -608,11 +626,12 @@ export function commitsSince(root, from, to, env, { max = 500 } = {}) {
 // The commits of `range` (such as "base..sha") for the push check (unit 26a): [{ sha, parents,
 // committerEmail, message }], newest first, at most `max`; null when git can't list them.
 export function rangeCommits(root, range, env, { max = 10_000 } = {}) {
-  const r = git(root, ['log', `--max-count=${max}`, '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--encoding=UTF-8', '--format=%H%x00%P%x00%ce%x00%B%x01', range, '--'], env, { maxBuffer: 64 * MAX_OUTPUT, timeout: 60_000 });
+  // Unit 54 (54-56): the author's name and email too (a dependency bot's PR is named, never trusted).
+  const r = git(root, ['log', `--max-count=${max}`, '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--encoding=UTF-8', '--format=%H%x00%P%x00%ce%x00%an%x00%ae%x00%B%x01', range, '--'], env, { maxBuffer: 64 * MAX_OUTPUT, timeout: 60_000 });
   if (!r.ok) return null;
   return r.out.split('\x01').map((x) => x.replace(/^\n/, '')).filter(Boolean).map((x) => {
-    const [sha, parents, committerEmail, message] = x.split('\0');
-    return { sha, parents: (parents ?? '').split(' ').filter(Boolean), committerEmail, message: message ?? '' };
+    const [sha, parents, committerEmail, authorName, authorEmail, message] = x.split('\0');
+    return { sha, parents: (parents ?? '').split(' ').filter(Boolean), committerEmail, authorName: authorName ?? '', authorEmail: authorEmail ?? '', message: message ?? '' };
   });
 }
 
@@ -741,6 +760,23 @@ export function commitTreeOf(root, env, { tree, parents, message, author, commit
   const r = git(root, ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-F', '-'], env, { input: message, identity: ident });
   if (!r.ok || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(r.out)) throw new StoreError('git couldn\'t make the merge commit', { code: 'git-failed' });
   return r.out;
+}
+
+// Unit 54 (54-33): the commit that added each file under `.mirai/keys/` on `ref`, and its author:
+// Map path → { sha, author, email } (the oldest adding commit wins). One `git log --diff-filter=A
+// --name-only` limited to that folder; no signature check, no mailmap. null when git can't list it.
+export function keyFileOrigins(root, ref, env, { max = 2000 } = {}) {
+  const r = git(root, ['log', `--max-count=${max}`, '--diff-filter=A', '--no-renames', '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--no-mailmap', '--encoding=UTF-8', '--format=%x01%H%x00%an%x00%ae', '--name-only', `${ref}^{commit}`, '--', '.mirai/keys/'], env, { maxBuffer: 16 * MAX_OUTPUT });
+  if (!r.ok) return null;
+  const out = new Map();
+  for (const block of r.out.split('\x01').filter(Boolean)) {
+    const [head, ...files] = block.split('\n');
+    const [sha, author, email] = head.split('\0');
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha ?? '')) continue;
+    // Newest first: an older adding commit (a file deleted and added again) overwrites.
+    for (const f of files.map((x) => x.trim()).filter(Boolean)) out.set(f, { sha, author: author ?? '', email: email ?? '' });
+  }
+  return out;
 }
 
 // Whether commit `a` is an ancestor of (or equal to) commit `b`.
@@ -941,6 +977,38 @@ export function docsCommit(root, env, { parent, folder, files, message, author, 
     const ident = { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
     const sha = run(['commit-tree', tree, '-p', parent, '-F', '-'], { input: message, identity: ident });
     if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('the docs commit has no id', { code: 'git-failed' });
+    return { sha, same: false };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// Unit 54 (54-19, 54-54): a commit of whole files on top of `parent`, made on a private index
+// (the work tree is never read or written): `mirai ci setup`'s commit on its own branch. Each file
+// is added or replaced (mode 100644); nothing else changes. The same calls as docsCommit's.
+// Returns { sha, same }.
+export function filesCommit(root, env, { parent, files, message, author, committer }) {
+  checkGuards(root);
+  checkRepo(root, env);
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(parent)) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  const safe = (p) => typeof p === 'string' && /^[A-Za-z0-9._/@+-]{1,400}$/.test(p) && !p.split('/').some((x) => x === '' || x === '.' || x === '..' || x === '.git');
+  if (!files.length || files.some((f) => !safe(f.path))) throw new StoreError('a files commit names repo paths only', { code: 'bad-path' });
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'mirai-files-index-')));
+  const index = { GIT_INDEX_FILE: join(tmp, 'index') };
+  const run = (args, opts = {}) => {
+    const r = pinned(root, args, env, { ...opts, identity: { ...index, ...(opts.identity ?? {}) } });
+    if (!r.ok) throw new StoreError(`git ${args[0]} failed while making the commit`, { code: 'git-failed' });
+    return r.out;
+  };
+  try {
+    run(['read-tree', parent]);
+    const lines = files.map((f) => `100644 ${run(['hash-object', '-w', '--stdin'], { input: f.bytes })}\t${f.path}\n`).join('');
+    run(['update-index', '--index-info'], { input: lines });
+    const tree = run(['write-tree']);
+    if (tree === run(['rev-parse', `${parent}^{tree}`])) return { sha: parent, same: true };
+    const ident = { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
+    const sha = run(['commit-tree', tree, '-p', parent, '-F', '-'], { input: message, identity: ident });
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('the commit has no id', { code: 'git-failed' });
     return { sha, same: false };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
