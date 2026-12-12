@@ -88,7 +88,7 @@ export function checkConfig(layers) {
     for (const path of findTokenShapes(file.value)) {
       problems.push(problemAt(file, path, 'credential', `${safePath(path)} looks like it contains a credential`, 'keep links and names only; log in through the tool itself'));
     }
-    const allowed = filterLayer(kind, file, problems);
+    const allowed = filterLayer(kind, retired(kind, file, problems), problems);
     merge(config, allowed, '', file, meta);
   }
 
@@ -165,6 +165,31 @@ function problemAt(file, path, code, reason, hint) {
   return { code, source: file.source, line: at.line, column: at.column, path: safePath(path), reason, hint };
 }
 
+// Unit 55 (55-13, 55-37): settings that are gone or moved, each refused with its one fix; the rest
+// of the file is checked as usual. Returns the file without them (so they aren't reported twice).
+export const AUTONOMY_PERSONAL = 'autonomy is personal: set autonomous_allowed = true in .mirai/config.toml; each developer runs mirai autonomous on';
+export const STOP_BY_GONE = "run.stop_by (a time of day) is gone: use run.max_hours (hours from the run's start)";
+function retired(kind, file, problems) {
+  const v = file.value;
+  if (!isTable(v)) return file;
+  const out = { ...v };
+  if (isTable(v.run) && Object.hasOwn(v.run, 'stop_by')) {
+    problems.push(problemAt(file, 'run.stop_by', 'removed', STOP_BY_GONE, 'for example [run] max_hours = 8'));
+    const { stop_by: _gone, ...run } = v.run;
+    out.run = run;
+  }
+  if (kind === 'project' && v.preset === 'autonomous') {
+    problems.push(problemAt(file, 'preset', 'autonomy-personal', 'preset = "autonomous" is no longer a project setting', AUTONOMY_PERSONAL));
+    delete out.preset;
+  }
+  if (isTable(v.gates) && v.gates.plan === 'auto') {
+    problems.push(problemAt(file, 'gates.plan', 'autonomy-personal', 'gates.plan = "auto" is no longer a setting', AUTONOMY_PERSONAL));
+    const { plan: _auto, ...gates } = v.gates;
+    out.gates = gates;
+  }
+  return { ...file, value: out };
+}
+
 // Keeps only what this layer may set (LAYER_KEYS), reporting the rest.
 function filterLayer(kind, file, problems) {
   const rules = LAYER_KEYS[kind];
@@ -189,7 +214,7 @@ function layerMessage(kind, path) {
   if (kind === 'project') return [`${shown} is a personal setting`, shown.startsWith('git.') ? `move ${shown} to [git] in ~/.config/mirai/config.toml` : `move [${shown.split('.')[0]}] to ~/.config/mirai/config.toml`];
   return [
     `${shown} can't be set in a personal file`,
-    kind === 'personal-global' ? 'this file holds only [subscription], [usage], [signing], [claude_code], git.allow_repo_config, git.author_name, git.author_email and tests.max_parallel' : 'this file holds only models.light, models.standard, models.deep, models.steps, run.stop_by, run.on_limit and run.max_wait_minutes',
+    kind === 'personal-global' ? 'this file holds only [subscription], [usage], [signing], [claude_code], git.allow_repo_config, git.author_name, git.author_email, tests.max_parallel and autonomy.on' : 'this file holds only models.light, models.standard, models.deep, models.steps, run.max_hours, run.on_limit and run.max_wait_minutes',
   ];
 }
 
