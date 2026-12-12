@@ -57,13 +57,29 @@ export const STATES = Object.freeze(['ok', 'yellow', 'red']);
 // Unit 47c: the one note about unit 47's machine results under MIRAI's home.
 export const OLD_MACHINE_NOTE = 'an old machine result from unit 47 is no longer used (MIRAI leaves it in its home, redteam/machine/; you may delete it)';
 
+// Unit 55 (55-9): the MCP servers your own Claude Code config names (~/.claude.json and
+// ~/.claude/settings.json, user scope), by name only; never read for a launch.
+export function userMcpServers(env) {
+  const names = new Set();
+  for (const f of ['.claude.json', '.claude/settings.json']) {
+    try {
+      const v = JSON.parse(readFileSync(join(env.HOME, f), 'utf8'));
+      for (const n of Object.keys(v?.mcpServers ?? {})) if (/^[A-Za-z0-9._-]{1,64}$/.test(n)) names.add(n);
+    } catch {
+      // not there, or not readable: nothing named
+    }
+  }
+  return [...names].sort();
+}
+
 // Unit 47 (Jet's decisions 1 and 2): one set of checks, two uses. Each check is marked "blocks a
 // night" (`night: true`) or a note. The night checks are the safety ones (the strict bundle, the red
 // team, the trust root, the hooks, your key and the machine key, the merge gate) and "will the
 // night survive" (the login token and `claude auth status`, the week's usage, Docker's free disk,
 // the baseline, the test config, no run holding the run lock). `mirai doctor --night` runs only
 // these, and so does the 2-second check before a run (preflight.js). Everything else is a note.
-export const NIGHT_CHECKS = Object.freeze(['login', 'claude-auth', 'strict', 'redteam', 'trust', 'merge-gate', 'usage', 'run-lock', 'hook', 'key', 'key-rest', 'baseline', 'run-tests-config', 'docker-disk']);
+// Unit 55 (55-46): `merge-method` too (night and full mode; never preflight, which reads no host).
+export const NIGHT_CHECKS = Object.freeze(['login', 'claude-auth', 'strict', 'redteam', 'trust', 'merge-gate', 'merge-method', 'usage', 'run-lock', 'hook', 'key', 'key-rest', 'baseline', 'run-tests-config', 'docker-disk']);
 // The modes: `full` (every check, as doctor reports them), `preflight` (the night checks only, as
 // doctor reports them: a red stops a daytime run), `night` (the night checks only, held to what an
 // unattended night needs: a token due within the night, no machine key, no baseline, Docker not
@@ -221,11 +237,13 @@ export const historyHint = (err) => (HISTORY.has(err?.code)
 // `mode` (unit 47): 'full', 'preflight' or 'night' (CHECK_MODES). The machine's own answers are
 // passed in, so tests stand them in: `claudeAuth` (claude auth status), `dockerDisk`, `health` (a
 // repo's health command), `hostOf` (the host, for the public-repo note), `settings` ([doctor]).
-export async function runChecks({ cwd, env, now = () => new Date(), levelImagesOf = levelImages, redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null, ownRun = null }) {
+export async function runChecks({ cwd, env, now = () => new Date(), levelImagesOf = levelImages, redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null, ownRun = null, horizonHours = null }) {
   if (!CHECK_MODES.includes(mode)) throw new TypeError(`no doctor mode ${mode}`);
   const nightOnly = mode !== 'full';
   const night = mode === 'night';
-  const doctorConf = settings ?? doctorSettings(env);
+  // Unit 55 (55-49): a queue run's horizon (run.max_hours) in place of doctor.night_hours: a duration.
+  const doctorConf0 = settings ?? doctorSettings(env);
+  const doctorConf = Number.isFinite(horizonHours) && horizonHours > 0 ? { ...doctorConf0, night_hours: horizonHours } : doctorConf0;
   let store;
   try {
     store = openStore({ cwd, env });
@@ -285,8 +303,20 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
   await check('strict', 'Strict bundle', () => {
     if (trustError) throw trustError;
     if (!trust) return yellow('no trust root for the integration branch\'s commit yet, so the strict templates aren\'t checked', 'the next MIRAI step builds it (or: mirai trust snapshot)');
-    for (const m of MODES) trustedStrict(trust, m);
-    return ok(`the strict templates for ${MODES.join(' and ')} match their hashes`);
+    // Unit 55 (55-9 (1)): the resolved launch bundle too: no web or browser tool, no MCP server but
+    // MIRAI's. A browser MCP server in your own Claude Code config is named: it is never passed to a
+    // launch (--strict-mcp-config), so it is a note, not a red.
+    const impure = [];
+    for (const m of MODES) {
+      const t = trustedStrict(trust, m);
+      const web = (t.tools ?? []).filter((x) => /^(WebFetch|WebSearch)$|browser|^mcp__(?!mirai__)/i.test(x));
+      if (web.length) impure.push(`${m}: ${web.join(', ')}`);
+    }
+    if (impure.length) return red(`the strict launch bundle has a web, browser or foreign MCP tool (${impure.join('; ').slice(0, 200)})`, 'mirai init --refresh, then commit it');
+    const own = userMcpServers(env);
+    const browser = own.filter((n) => /browser|playwright|puppeteer|chrome|selenium/i.test(n));
+    const tail = own.length ? `; your Claude Code config has MCP server${own.length === 1 ? '' : 's'} ${own.slice(0, 5).join(', ')}${browser.length ? ` (a browser: ${browser.slice(0, 3).join(', ')})` : ''}, never passed to a launch (MIRAI's launches take only the mirai server)` : '';
+    return ok(`the strict templates for ${MODES.join(' and ')} match their hashes; the launch bundle has no MCP server but mirai and no web tool${tail}`);
   });
   let redTeamNow = null;
   const redTeamItem = async () => {
@@ -365,7 +395,7 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     return { ...r, gate: g.gate };
   });
   // Unit 54 (54-53): MIRAI's lands and merges need merge commits; the host's setting, read-only.
-  if (mode === 'full') {
+  if (mode === 'full' || mode === 'night') {
     await check('merge-method', 'Merge method', () => {
       let host;
       try {

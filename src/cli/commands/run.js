@@ -17,6 +17,24 @@ import { writeEnd } from '../../agent/requests.js';
 import { listResults, readResult } from '../../redteam/store.js';
 import { isInvestigationKey, runInvestigation } from '../../investigate/run.js';
 import { mintLaunchToken } from '../../agent/requests.js';
+import { MiraiError } from '../errors.js';
+import { driveQueue } from '../../run/queue.js';
+import { planQueue, queueStartCheck, sourceOf } from '../../run/unattended.js';
+import { readQueueWorld, resolveNames, UNAPPROVED_WORDS } from '../../run/queue-pick.js';
+import { queueEndWords } from '../../run/queue-words.js';
+import { runPlanText } from '../../run/run-plan.js';
+import { queueNotifier } from '../../run/queue-notify.js';
+import { epicHost } from '../../epic/branch.js';
+import { mergeMethodProblem } from '../../ship/verify-check.js';
+
+// Whether a name is an epic (not a ticket MIRAI knows).
+function isEpicName({ store, cwd, env, name }) {
+  try {
+    return resolveNames({ store, names: [name], world: readQueueWorld({ store, cwd, env }) })[0].kind === 'epic';
+  } catch {
+    return false;
+  }
+}
 
 // mirai run <ticket> (unit 28; design/01 §14). One ticket from wherever it is to its merge request,
 // stopping only where you're needed: the plan gate, a park, a step that needs you, a usage limit it
@@ -24,7 +42,7 @@ import { mintLaunchToken } from '../../agent/requests.js';
 // it stops before the proofs, which your key signs in your terminal only (decision 2).
 
 // What a stop's kind means as an exit code: finished 0; a gate or a stop for you 5; a park 4.
-export const STOP_EXIT = Object.freeze({ 'gate-plan': EXIT.NEEDS_HUMAN, 'gate-proofs': EXIT.NEEDS_HUMAN, 'needs-you': EXIT.NEEDS_HUMAN, limit: EXIT.NEEDS_HUMAN, baseline: EXIT.NEEDS_HUMAN, breaker: EXIT.NEEDS_HUMAN, fault: EXIT.NEEDS_HUMAN, power: EXIT.NEEDS_HUMAN, parked: EXIT.BLOCKED, refused: EXIT.BLOCKED, interrupted: EXIT.INTERRUPTED });
+export const STOP_EXIT = Object.freeze({ 'gate-plan': EXIT.NEEDS_HUMAN, 'gate-proofs': EXIT.NEEDS_HUMAN, 'needs-you': EXIT.NEEDS_HUMAN, limit: EXIT.NEEDS_HUMAN, baseline: EXIT.NEEDS_HUMAN, breaker: EXIT.NEEDS_HUMAN, fault: EXIT.NEEDS_HUMAN, 'max-hours': EXIT.NEEDS_HUMAN, 'redteam-stale': EXIT.NEEDS_HUMAN, power: EXIT.NEEDS_HUMAN, parked: EXIT.BLOCKED, refused: EXIT.BLOCKED, interrupted: EXIT.INTERRUPTED });
 
 // The run's text, shared with `mirai resume`.
 // Unit 51o (F128): a stop says its state once, in words; `quiet`: its "what to do" is said by the
@@ -133,19 +151,77 @@ export function withSignals(fn) {
   });
 }
 
+// Unit 55 (55-1, 55-2, 55-41): a queue run of the named items or of every ready ticket, unattended.
+export async function runQueueCommand(io, { names, all, via, store, resume = null, queue = null }) {
+  const plan = planQueue({ store, cwd: io.cwd, env: io.env, names: queue?.names ?? names, all: queue?.all ?? all });
+  for (const n of [...(plan.unapproved.length ? [UNAPPROVED_WORDS(plan.unapproved)] : [])]) io.stdout.write(`note: ${n}\n`);
+  return await withSignals(async (abort, hard) => {
+    const progress = progressPrinter(io, io.progressTiming ?? {});
+    try {
+      const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
+      const notify = io.notify ?? queueNotifier({ store, env: io.env });
+      const r = await driveQueue({
+        cwd: io.cwd, env: io.env, next: sourceOf({ store, cwd: io.cwd, env: io.env, plan }).next, queue: queue ?? (all ? { all: true } : { names }), via, launchOptions, onEvent: eventPrinter(io), notify, resume,
+        check: resume ? null : queueStartCheck({ plan, ...(io.doctorNight ? { night: io.doctorNight } : {}) }),
+        ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}), ...(io.usage !== undefined ? { usage: io.usage } : {}),
+      });
+      progress.stop();
+      io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null }));
+      if (via === 'session' && io.env?.MIRAI_SESSION_REQUEST) {
+        try {
+          writeEnd(store, io.env.MIRAI_SESSION_REQUEST, { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you: r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` })), next: '' });
+        } catch {
+          // the worker makes a minimal report from the output
+        }
+      }
+      if (r.outcome === 'finished') return r.waits.length ? EXIT.NEEDS_HUMAN : EXIT.OK;
+      return STOP_EXIT[r.stop?.kind] ?? EXIT.FAILURE;
+    } finally {
+      progress.stop();
+    }
+  });
+}
+
+// 55-47: the host's merge setting in MIRAI's words, or null.
+function mergeSettingWords(io, store) {
+  try {
+    const trust = snapshot({ cwd: io.cwd, env: io.env });
+    const h = epicHost({ store, env: io.env, config: trustedConfig(trust), ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+    return h ? mergeMethodProblem(h)?.setting ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
 export default {
   name: 'run',
-  summary: `Take one ticket to its ${hostWords(null).long}, stopping only where you're needed`,
-  usage: 'mirai run <ticket>',
-  positionals: { min: 1, max: 1 },
-  options: {},
+  summary: `Take one ticket to its ${hostWords(null).long}, or a queue of epics and tickets unattended, stopping only where you're needed`,
+  usage: 'mirai run <ticket> | mirai run <epic|ticket> [<epic|ticket> …] | mirai run --all | mirai run --plan [<name> …] [--all]',
+  positionals: { min: 0, max: 50 },
+  options: {
+    all: { type: 'boolean', description: 'every ready ticket of the project (epics and lone tickets), by the run\'s pick order' },
+    plan: { type: 'boolean', description: 'show what the run would do (the tickets, their order and plan gates, the start\'s checks, the stop rules); start nothing' },
+  },
   async run(args, io) {
-    const [ticket] = args.positionals;
-    checkTicketArg(ticket);
+    const names = args.positionals;
+    const all = args.values.all === true;
+    if (!all && !names.length) throw Object.assign(new MiraiError('name a ticket or an epic, or --all', EXIT.USAGE), { code: 'usage', hint: 'mirai run <ticket>, mirai run <epic>, mirai run --all; mirai run --plan … shows a run first' });
+    if (all && names.length) throw Object.assign(new MiraiError('--all runs every ready ticket: name none with it', EXIT.USAGE), { code: 'usage' });
+    for (const n of names) checkTicketArg(n);
+    const store = openStore({ cwd: io.cwd, env: io.env });
+    // 55-7: read-only, from the terminal or the session alike.
+    if (args.values.plan === true) {
+      const p = await runPlanText({ store, cwd: io.cwd, env: io.env, names, all, ...(io.runChecks ? { checks: io.runChecks } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}), ...(io.usage ? { usage: io.usage } : {}) });
+      io.stdout.write(p.text);
+      return EXIT.OK;
+    }
     const via = viaOf(io, 'mirai run', 'run');
     // MIRAI's pre-push hook must be on before agents start (unit 26a).
-    const store = openStore({ cwd: io.cwd, env: io.env });
     requireHooks({ store, env: io.env });
+    // 55-1: one ticket alone runs as today; an epic, two or more names, or --all is a queue run.
+    const single = !all && names.length === 1 && !isEpicName({ store, cwd: io.cwd, env: io.env, name: names[0] });
+    if (!single) return await runQueueCommand(io, { names, all, via, store });
+    const [ticket] = names;
     // Unit 42b: an investigation runs as mirai investigate (its finding, no plan, build or MR).
     if (isInvestigationKey({ store, cwd: io.cwd, env: io.env, key: ticket })) {
       return await withSignals(async (abort, hard) => {
