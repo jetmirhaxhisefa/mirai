@@ -1,7 +1,7 @@
 ---
 id: PMT-1-plan
 type: plan
-template: plan@v3
+template: plan@v4
 ticket: PMT-1
 acs: [AC-PMT-1.1]
 risk: normal

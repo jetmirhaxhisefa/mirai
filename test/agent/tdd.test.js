@@ -420,7 +420,7 @@ launchTest('51f F63: when the unlocked round ends with failing checks, the next 
   assert.equal(readUnlocks(f.store, 'PMT-31').length, 2);
 });
 
-launchTest('51f F62: a re-plan on a branch with a build counts the branch\'s files in the lint and tells the developer which they are', async () => {
+launchTest('51f F62, 55-53: a re-plan after your rejection keeps the rejected branch aside and starts clean (no branch files given)', async () => {
   const f = await ready();
   const failing = async (o) => (o.path || o.test ? runner()(o) : { ...(await runner()(o)), outcome: 'fail', failing: [{ id: 'tests/X::y', kind: 'assertion', message: 'no' }] });
   await build(f, claudeSessions([RED, DONE], [writeRedTests, writeCode]), failing);
@@ -430,8 +430,12 @@ launchTest('51f F62: a re-plan on a branch with a build counts the branch\'s fil
   const claude = claudeSessions([{ plan: PLAN }]);
   const r = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claude) });
   assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
-  assert.match(claude.args(0).join('\n'), /branch-files\.json names the files/);
   assert.ok(branch.startsWith('feature/PMT-31'), branch);
+  // Unit 55 (55-53, F139): a re-plan after your rejection starts clean: the rejected round's branch
+  // is kept aside as <branch>-replan-1, so nothing of it counts as "already on the branch".
+  assert.equal(r.replanFrom, `${branch}-replan-1`);
+  assert.ok(f.git('rev-parse', '--verify', '-q', `refs/heads/${branch}-replan-1`).toString().trim());
+  assert.doesNotMatch(claude.args(0).join('\n'), /branch-files\.json names the files/);
 });
 
 test('51g F86: a check names a file whole or from its workdir, never by the file name alone', () => {

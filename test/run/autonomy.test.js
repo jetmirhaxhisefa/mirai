@@ -4,7 +4,9 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 
 import { EXIT } from '../../src/cli/exit-codes.js';
-import { approvalPath, autoApprovePlan, planApproval, planPath } from '../../src/agent/plan.js';
+import { approvalPath, autoApprovePlan, planApproval, planContext, planPath } from '../../src/agent/plan.js';
+import { signObject } from '../../src/sign/sign.js';
+import { loadSigner } from '../../src/sign/signer.js';
 import { autonomyOf, effectivePresetOf } from '../../src/run/autonomy.js';
 import { createMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
 import { openStore } from '../../src/store/home.js';
@@ -145,7 +147,8 @@ test('55-44: a person-signed file saying by: auto is refused; a machine-signed f
   writeFileSync(approvalPath(store, 'PMT-31'), JSON.stringify(noBy));
   assert.equal(planApproval(store, 'PMT-31').ok, false);
   // Your own approval file (signed with your key) with `by: 'auto'` added: refused, not read as yours.
-  assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['a', 'PMT-31'])).code, EXIT.OK);
+  // (Signed as `mirai approve --plan` signs it: your key, the plan's hash, the plan context.)
+  writeFileSync(approvalPath(store, 'PMT-31'), JSON.stringify(signObject({ kind: 'plan', ticket: 'PMT-31', approval_hash: good.approval_hash }, loadSigner(f.env, store), { context: planContext(store) })));
   const mine = JSON.parse(readFileSync(approvalPath(store, 'PMT-31'), 'utf8'));
   assert.equal(planApproval(store, 'PMT-31').ok, true);
   writeFileSync(approvalPath(store, 'PMT-31'), JSON.stringify({ ...mine, by: 'auto' }));

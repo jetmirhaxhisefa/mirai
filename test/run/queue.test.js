@@ -163,7 +163,7 @@ test('55-4, 55-33: a start refused ticket-busy is skipped, the next runs, and on
   assert.deepEqual(planned, ['PMT-32', 'PMT-31'], 'skipped, the other ran, then retaken');
   const lines = readRunLog(openStore(f.io), r.runId).lines;
   assert.deepEqual(lines.filter((l) => l.event === 'queue_skip').map((l) => [l.ticket, l.code]), [['PMT-31', 'ticket-busy']]);
-  assert.deepEqual(finishedLine(f, r.runId).skipped.length, 1);
+  assert.equal(finishedLine(f, r.runId).skipped, 1);
 });
 
 test('55-4: any other refusal still ends the run (52)', async () => {
