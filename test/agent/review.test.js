@@ -97,9 +97,13 @@ async function tty(argv, { cwd, env }, answers) {
 
 // A stand-in claude answering each launch with the next of `results`, after `before[n]` (shell) in the
 // project; it keeps each launch's arguments and the review's input files it was given.
-function claudeWith(results, before = []) {
+// Unit 55 (55-31): each launch's stream says it read every input file (Read tool calls), so the
+// review's what-wasn't-read check finds nothing; `reads[n]` (input names, or repo paths starting
+// with "repo:") replaces that for launch n.
+function claudeWith(results, before = [], reads = []) {
   const dir = realpathSync(tempDir('claude'));
   results.forEach((r, i) => {
+    writeFileSync(join(dir, `reads${i}`), Array.isArray(reads[i]) ? `${reads[i].join('\n')}\n` : '*\n');
     writeFileSync(join(dir, `r${i}.json`), `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, num_turns: 3, usage: { input_tokens: 5, output_tokens: 6 }, result: 'done', structured_output: r })}\n`);
     writeFileSync(join(dir, `b${i}.sh`), `${before[i] ?? ':'}\n`);
   });
@@ -111,8 +115,17 @@ n=$(cat ${dir}/n); echo $((n+1)) > ${dir}/n
 for a in "$@"; do printf '%s\\n' "$a"; done > ${dir}/args$n
 inputs=$(sed -n '/^--add-dir$/{n;p;}' ${dir}/args$n)
 for f in index.json review.diff delta.diff prior-findings.json review-files.json findings.json failures.json plan.md ticket.md intent.md findings-to-check.json; do [ -f "$inputs/$f" ] && cp "$inputs/$f" ${dir}/$n-$f; done
+for f in "$inputs"/changed-*.txt "$inputs"/related-*.txt "$inputs"/related-tests.json "$inputs"/followup.diff; do [ -f "$f" ] && cp "$f" ${dir}/$n-$(basename "$f"); done
 . ${dir}/b$n.sh
-echo '${INIT}'; cat ${dir}/r$n.json
+echo '${INIT}'
+while IFS= read -r want; do
+  case "$want" in
+    '*') for f in "$inputs"/*; do [ -f "$f" ] && printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\n' "$f"; done ;;
+    repo:*) printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s/%s"}}]}}\n' "$PWD" "\${want#repo:}" ;;
+    ?*) printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s/%s"}}]}}\n' "$inputs" "$want" ;;
+  esac
+done < ${dir}/reads$n 2>/dev/null
+cat ${dir}/r$n.json
 `, { mode: 0o755 });
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null);
   return { path, args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), input: (n, name) => read(`${n}-${name}`), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
@@ -121,7 +134,7 @@ const watch = (claude) => ({ claude: claude.path, status: green, check: () => []
 const done = { status: 'done', summary: 'Changed app/Team.php.', tests_run: ['unit: pass'], checks_run: [] };
 
 // A ticket built green by Kai (in-review, MIRAI's commit): the change is one line in app/Team.php.
-async function built({ risk = 'normal', results = [], before = [], buildTests = passing, expect = 'handed-over', config = CONFIG } = {}) {
+async function built({ risk = 'normal', results = [], before = [], reads = [], buildTests = passing, expect = 'handed-over', config = CONFIG } = {}) {
   const f = installed({ config, files: files(risk) });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
@@ -138,7 +151,7 @@ async function built({ risk = 'normal', results = [], before = [], buildTests = 
   const store = openStore(io);
   writeBaseline(store, { schema_version: 1, sha: snapshot(io).baseSha, levels: { unit: PASSED, feature: PASSED } }, loadSigner(f.env, store));
   // Kai's build (launch 0), then whatever the test gives Rex.
-  const claude = claudeWith([done, ...results], ['printf "// renamed\\n" >> app/Team.php', ...before]);
+  const claude = claudeWith([done, ...results], ['printf "// renamed\\n" >> app/Team.php', ...before], [undefined, ...reads]);
   const b = await runBuild({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), launchOptions: watch(claude), testRun: buildTests });
   assert.equal(b.outcome, expect, b.why);
   return { ...f, store, claude };
@@ -521,4 +534,54 @@ launchTest('48 K-6: Rex files a test twice (test-scope and unnecessary): the unn
   assert.deepEqual(rec.scope_dropped, [{ id: 'U1', file: 'app/Team.php', kind: 'outside-plan', by: 'T1' }]);
   assert.deepEqual(rec.passes.combined.verdict.findings.map((x) => x.id), ['T1', 'U1'], 'Rex\'s own verdict, as it came');
   assert.deepEqual(runLines(f).filter((l) => l.event === 'finding').map((l) => l.id), ['T1']);
+});
+
+// ---- Unit 55 (55-29, 55-31; F102): the changed files whole, and what Rex didn't read ----
+
+launchTest('55-29/55-31: Rex gets the changed file whole; it read it: no follow-up, unread []', async () => {
+  const f = await built({ results: [{ verdict: 'pass', findings: [] }] });
+  const r = await review(f, { nextToken: mintLaunchToken });
+  assert.equal(r.outcome, 'pass', r.why);
+  assert.equal(f.claude.launches(), 2, 'Kai, then Rex: no follow-up');
+  const index = JSON.parse(f.claude.input(1, 'index.json'));
+  const entry = index.files.find((x) => x.path === 'app/Team.php');
+  assert.equal(entry.why, 'a file this change touches: read it whole');
+  assert.match(f.claude.input(1, entry.name), /\/\/ renamed/);
+  const rec = JSON.parse(readFileSync(reviewPath(f.store, 'PMT-31', 1), 'utf8'));
+  assert.deepEqual(rec.changed_given, ['app/Team.php']);
+  assert.deepEqual(rec.not_given, []);
+  assert.deepEqual(rec.unread, []);
+  assert.equal(rec.followup, undefined);
+});
+
+launchTest('55-31: Rex didn\'t read a changed file: one follow-up with that file; it reads it → unread []', async () => {
+  const f = await built({ results: [{ verdict: 'pass', findings: [] }, { verdict: 'pass', findings: [] }], reads: [['review.diff', 'plan.md'], ['*']] });
+  const r = await review(f, { nextToken: mintLaunchToken });
+  assert.equal(r.outcome, 'pass', r.why);
+  assert.equal(f.claude.launches(), 3, 'Kai, Rex, the follow-up');
+  assert.match(f.claude.args(2).join('\n'), /didn't read these changed files whole: app\/Team\.php/);
+  assert.match(f.claude.input(2, 'followup.diff'), /app\/Team\.php/);
+  const rec = JSON.parse(readFileSync(reviewPath(f.store, 'PMT-31', 1), 'utf8'));
+  assert.deepEqual(rec.unread, []);
+  assert.equal(rec.followup.state, 'returned');
+  assert.deepEqual(rec.followup.files, ['app/Team.php']);
+  // The record's launch is Rex's review, not the follow-up.
+  assert.equal(rec.launch, r.launches[0].id);
+});
+
+launchTest('55-31: the follow-up doesn\'t read it either → unread names it; the review still passes (never a stop by itself)', async () => {
+  const f = await built({ results: [{ verdict: 'pass', findings: [] }, { verdict: 'pass', findings: [] }], reads: [[], []] });
+  const r = await review(f, { nextToken: mintLaunchToken });
+  assert.equal(r.outcome, 'pass', r.why);
+  assert.equal(f.claude.launches(), 3, 'one follow-up, never a second');
+  const rec = JSON.parse(readFileSync(reviewPath(f.store, 'PMT-31', 1), 'utf8'));
+  assert.deepEqual(rec.unread, ['app/Team.php']);
+  assert.equal(state(f), 'in-review');
+});
+
+launchTest('55-31: a blocking finding from the follow-up counts', async () => {
+  const f = await built({ results: [{ verdict: 'pass', findings: [] }, { verdict: 'changes', findings: [finding({ id: 'X1' })] }], reads: [[], ['*']] });
+  const r = await review(f, { nextToken: mintLaunchToken });
+  assert.equal(r.outcome, 'changes', r.why);
+  assert.deepEqual(r.blocking, ['U1']);
 });

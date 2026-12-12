@@ -85,7 +85,9 @@ inputs=$(sed -n '/^--add-dir$/{n;p;}' ${dir}/args$n)
 [ -f "$inputs/red.json" ] && cp "$inputs/red.json" ${dir}/red$n.json
 [ -f "$inputs/test-unlocks.json" ] && cp "$inputs/test-unlocks.json" ${dir}/unlocks$n.json
 . ${dir}/b$n.sh
-echo '{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"'$sid'"}'; cat ${dir}/r$n.json
+echo '{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"'$sid'"}'
+prev=; for a in "$@"; do if [ "$prev" = "--add-dir" ]; then for f in "$a"/*; do [ -f "$f" ] && printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\\n' "$f"; done; fi; prev=$a; done
+cat ${dir}/r$n.json
 `, { mode: 0o755 });
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null);
   return { path, unlocks: (n) => JSON.parse(read(`unlocks${n}.json`) ?? 'null'), args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), red: (n) => JSON.parse(read(`red${n}.json`) ?? 'null'), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
