@@ -118,11 +118,16 @@ export function planGateBlock({ ticket, planPath, planText, checkout = null, not
 }
 
 // The block for a QA pass waiting at its gate (gates.qa = "human").
+// Unit 55 (55-25): with the shared parts (what to check, what happens next).
 export function qaGateBlock({ ticket, checkout = null }) {
   return [
     `What this is: ${ticket}'s QA passed; you asked to approve QA passes yourself (gates.qa = "human").`,
     '',
     `Read: mirai show ${ticket} --full   (each criterion with its evidence and screenshots)`,
+    '',
+    'Check:',
+    '- Each acceptance criterion has a QA verdict with evidence from the running app (a screenshot, a response), not only the tests.',
+    '- Nothing in the evidence shows an error page, a missing element or data from another case.',
     '',
     'Approve if every criterion was checked in the running app and the evidence shows it. Otherwise reject: the run stops there, and you send it back or drop it.',
     '',
@@ -130,6 +135,119 @@ export function qaGateBlock({ ticket, checkout = null }) {
     `  1.  cd ${checkout ?? '<this project>'}`,
     `  2.  mirai approve ${ticket} --qa`,
     '      answer a or r',
+    `      you should see: approved: ${ticket}'s QA (signed …)   or   recorded: ${ticket}'s QA rejected …`,
+    '',
+    `After your approval, the run records the proofs and opens the MR (or lands an epic ticket), and stops again only if it needs you.`,
+  ];
+}
+
+// Unit 55 (55-25, F95's rest): the parts every gate block has, in this order. Each is found by the
+// line that starts it.
+export const BLOCK_PARTS = Object.freeze([
+  { part: 'what this is', starts: (l) => l.startsWith('What this is:') },
+  { part: 'what to read', starts: (l) => l.startsWith('Read:') },
+  { part: 'what to check', starts: (l) => l === 'Check:' },
+  { part: 'the rule', starts: (l) => /^(Approve|Merge) if /.test(l) },
+  { part: 'the commands', starts: (l) => l.startsWith('In your terminal') },
+  { part: 'what happens next', starts: (l) => l.startsWith('After ') },
+]);
+
+// Where each part starts in a block (an index per part, -1 when missing).
+export const blockPartIndexes = (lines) => BLOCK_PARTS.map((p) => lines.findIndex(p.starts));
+
+// Unit 55 (55-27): the ticket-approval block, at `mirai tickets <initiative>`'s end once the set is
+// ready. `epics`: [{ key, path, branches }] ('epic' | 'direct'); `tickets`: [{ key, epic, after }];
+// `folder`: the tickets folder's absolute path; `approve`: the approval command as MIRAI names it.
+export function ticketApprovalBlock({ initiative, tickets = [], epics = [], folder = null, checkout = null, approve = null }) {
+  const n = tickets.length;
+  const m = epics.length;
+  const first = epics[0]?.key ?? '<EPIC>';
+  const cmd = approve ?? `mirai approve ${first} --file <the epic's file>`;
+  const ordered = tickets.filter((t) => Array.isArray(t.after) && t.after.length);
+  return [
+    `What this is: the ticket planner's tickets for ${plain(initiative)}: ${n} ticket${n === 1 ? '' : 's'} in ${m} epic${m === 1 ? '' : 's'}. Nothing is planned or built until you approve them.`,
+    '',
+    `Read: ${folder ? link(folder) : 'the tickets folder'}   (the tickets)`,
+    ...epics.map((e) => `      ${e.path ? link(e.path) : plain(e.key)}   (the epic ${plain(e.key)}: its summary is the page you approve from)`),
+    '',
+    'Check:',
+    '- Each acceptance criterion is testable: a person or a test can say yes or no to it, with the values named.',
+    `- The order: ${ordered.length ? ordered.map((t) => `${plain(t.key)} after ${t.after.map((a) => plain(a)).join(', ')}`).join('; ') : 'no ticket names an `after`; they can run in any order'}. A ticket that needs another's code must name it in \`after\`.`,
+    ...epics.map((e) => `- ${plain(e.key)}'s branches: ${e.branches === 'direct' ? 'direct: each ticket gets its own MR into the integration branch, merged by you one by one' : "epic: MIRAI lands each proven ticket in the epic branch, and you merge the epic's one MR"}.`),
+    '- A ticket that looks already built (the behaviour exists in the app today): its plan would only add tests that lock in what is there (pilot F104). Drop it, or say what changes.',
+    '',
+    'Approve if every criterion is testable, the order is right and no ticket is already built. Otherwise go through the tickets (t): drop, merge or split one, with the reason it asks; or reject with a note for the planner.',
+    '',
+    'In your terminal (it needs your key):',
+    `  1.  cd ${checkout ?? '<this project>'}`,
+    `  2.  ${cmd}`,
+    '      answer a to approve as is, e edited, r to reject, or t to go through the tickets (each drop, merge or split asks its reason)',
+    `      you should see: approved: the epic ${plain(first)} and its ${n} tickets …`,
+    '',
+    `After your approval, the tickets are ready to run. Then: mirai run --plan ${plain(first)} to see the run (the order, each plan's gate, what it waits on).`,
+  ];
+}
+
+// Unit 55 (55-28): the merge block (`review-mr`, `merge`): a ticket's MR (into the integration
+// branch: `direct`), or an epic's (`epic`). Optional inputs, each rendered when given:
+// `unread`: files Rex didn't read (55-31); `autoApprovals`: [{ ticket, label }] plans approved
+// automatically (55-21); `unreviewed`: landed tickets you haven't reviewed (53 Q-2);
+// `protectedPaths`: protected paths the change touches (null: not known).
+export function mergeGateBlock({ kind = 'direct', short = 'MR', key, mr = null, integration = 'the integration branch', checkout = null, proofs = null, verify = null, unread = [], autoApprovals = [], unreviewed = [], protectedPaths = null }) {
+  const epic = kind === 'epic';
+  const what = epic ? `${key}'s epic ${short}` : `${key}'s ${short}`;
+  const checks = [
+    `- The proofs at the head: ${proofs ? plain(proofs) : 'as the packet above says'}.${epic ? ' Each landed ticket\'s proofs, as the chain lists them.' : ''}`,
+    `- mirai-verify: ${verify ? plain(verify) : 'as the packet above says'}; red here or on the host refuses the merge.`,
+    ...(unread?.length ? [`- Rex didn't read: ${unread.map((p) => plain(p)).join(', ')}. Read those files yourself before you merge.`] : []),
+    ...(autoApprovals?.length ? autoApprovals.map((a) => `- ${plain(a.ticket)}'s plan was approved automatically${a.label ? ` for ${plain(a.label)}` : ''}: no person read that plan. Read it (mirai show ${plain(a.ticket)}) if the change surprises you.`) : []),
+    ...(epic ? [unreviewed?.length ? `- Tickets you haven't reviewed: ${unreviewed.map((t) => plain(t)).join(', ')} (the merge asks you to type their number).` : '- You reviewed every landed ticket.'] : []),
+    ...(Array.isArray(protectedPaths) ? [protectedPaths.length ? `- Protected paths changed: ${protectedPaths.map((p) => plain(p)).join(', ')}. Read each change line by line.` : '- No protected path changed.'] : ['- Any protected path in the files (.mirai/, CI files, install scripts): read each change line by line.']),
+  ];
+  return [
+    `What this is: ${what}${mr?.ref ? ` (${plain(mr.ref)})` : ''} waits for your merge into ${plain(integration)}. Your merge is the gate: nothing reaches ${plain(integration)} without it.`,
+    '',
+    `Read: ${mr?.url ? plain(mr.url) : `the ${epic ? 'epic ' : ''}${short} on the host`}   and the whole diff: mirai review-mr ${key} --diff`,
+    '',
+    'Check:',
+    ...checks,
+    '',
+    `Merge if the proofs are valid at the head, mirai-verify is green and the change is what ${epic ? 'the epic' : 'the ticket'} asked for. Otherwise ${epic ? 'send the ticket back that needs it (mirai review-mr <ticket>, then s), or leave it' : `send it back (mirai send-back ${key}), or leave it`}.`,
+    '',
+    'In your terminal (it needs your key):',
+    `  1.  cd ${checkout ?? '<this project>'}`,
+    `  2.  mirai merge ${key}`,
+    `      type ${key} (or your passphrase) when asked${epic ? '; and the number of tickets you haven\'t reviewed, if it asks' : ''}`,
+    `      you should see: merged: ${key}${epic ? '' : `'s ${short}`} … (your merge, signed)`,
+    '',
+    `After the merge, MIRAI's checkout goes back to ${plain(integration)}; ${epic ? `the epic's tickets are done and its branch is deleted on the host` : `${key} is done`}.`,
+  ];
+}
+
+// Unit 55 (55-28): the block for MIRAI's own MRs (`review-mr --key|--update|--ci <n>`, 54-54).
+// `keys`: [{ label, keyId, kind, fingerprint }] the MR adds; `verify`: mirai-verify's line.
+export function ownMrGateBlock({ kind, short = 'MR', number, ref = null, integration = 'the integration branch', checkout = null, keys = [], verify = null }) {
+  const what = { key: 'a key change (mirai key publish or revoke)', update: 'a MIRAI update (mirai init --refresh)', ci: 'the CI setup (mirai ci setup)' }[kind] ?? `MIRAI's own ${kind} change`;
+  return [
+    `What this is: ${what}, ${ref ? plain(ref) : `${short} ${number}`}, waits for your merge into ${plain(integration)}.`,
+    '',
+    `Read: the ${short} on the host, and the lines above (what it changes)`,
+    '',
+    'Check:',
+    `- mirai-verify: ${verify ? plain(String(verify).replace(/^mirai-verify:\s*/, '')) : 'as the lines above say'}; it must say this is a ${kind} ${short}.`,
+    ...(kind === 'key' ? (keys.length ? keys.map((k) => `- ${plain(k.label)}'s ${k.kind === 'machine' ? 'machine key' : 'key'} ${plain(k.keyId)}: fingerprint ${plain(k.fingerprint)}. Compare it with ${plain(k.label)} by another channel (a call, a chat you trust; they run mirai key show), never only from the ${short}.`) : ['- It adds no key: check the revocations above are the ones you meant.']) : []),
+    ...(kind === 'update' ? ['- The version is the one you installed (mirai --version), and the update record is yours.'] : []),
+    ...(kind === 'ci' ? ['- Only MIRAI\'s CI files, their lock entries and your CI record change.'] : []),
+    '',
+    `Approve if ${kind === 'key' ? 'every fingerprint matches what its owner reads to you' : 'mirai-verify is green and the change is the one you made'}. Otherwise leave it, and close it on the host.`,
+    '',
+    'In your terminal (it needs your key):',
+    `  1.  cd ${checkout ?? '<this project>'}`,
+    `  2.  mirai review-mr --${kind} ${number}`,
+    `      ${kind === 'key' && keys.length ? 'answer y for each fingerprint that matches, then ' : ''}type the ${short} number ${number}`,
+    `      you should see: merged: ${kind} ${ref ? plain(ref) : number} as …`,
+    '',
+    `After the merge, pull ${plain(integration)}${kind === 'key' ? '; the key counts for signatures from then on' : kind === 'update' ? '; the red team runs again before the next ticket starts' : '; doctor shows the merge gate'}.`,
   ];
 }
 
