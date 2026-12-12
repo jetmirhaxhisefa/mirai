@@ -75,7 +75,7 @@ and `test/store/git.test.js`, `test/store/home.test.js`, `test/trace/ticket-trac
 `caffeinate -i npm test` on macOS (arm64), nothing stopped:
 - run 1 at ff6ed5c: 1518 tests, 1509 pass, 9 fail (all fixed, see bugs 3);
 - run 2 at 9fd2a3a: **1520 tests, 1520 pass** (55 min); PR CI green (ubuntu node 22 and 24).
-The three runs in a row (F135), on the final code (5162dbf; only docs changed after), one after
+The three runs in a row (F135), on the final code (4598fcc; only docs changed after), one after
 another under `caffeinate -i npm test`, after the red team: **1522/1522, 1522/1522, 1522/1522**, no
 failure and no retry (55 min 53 s, 53 min 19 s, 52 min 34 s). PR CI green on ubuntu Node 22 and 24.
 
