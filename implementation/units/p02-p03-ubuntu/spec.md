@@ -555,6 +555,8 @@ numbers. Asked now so you can say in advance.
 - **B. Probe it here as a third setup.**
 - **Recommendation: A.** It can be added if a teammate needs it.
 - **Pick 70%.**
+- **Answer (Jet, 2026-12-12): A.** Untested; `doctor` names it "not tested yet"; first proven on a
+  machine that has it (a teammate's, or Windows P04–P06).
 
 ## 11. Build order
 
