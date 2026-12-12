@@ -186,3 +186,11 @@ export function withGitlabInclude(existing) {
 }
 
 export const CI_PATHS = Object.freeze({ launcher: LAUNCHER, tests: TESTS_WORKFLOW, gitlab: GITLAB_JOB_FILE });
+
+// The CI files MIRAI owns for a host, rendered: [{ path, bytes }] (`mirai ci setup` and init's refresh).
+export function ciFilesFor({ host, integration, epicPattern, timeoutMinutes, tests }) {
+  if (host === 'gitlab') return [{ path: GITLAB_JOB_FILE, bytes: Buffer.from(renderGitlabJob({ integration, epicPattern, timeoutMinutes, tests })) }];
+  const files = [{ path: LAUNCHER, bytes: Buffer.from(renderLauncher({ integration, epicPattern, timeoutMinutes })) }];
+  if (tests) files.push({ path: TESTS_WORKFLOW, bytes: Buffer.from(renderTestsWorkflow({ integration, epicPattern })) });
+  return files;
+}

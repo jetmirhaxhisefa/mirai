@@ -10,6 +10,10 @@ import { resultContext } from '../../src/tests/run.js';
 import { traceLines, traceTicketIn } from '../../src/trace/item.js';
 import { snapshot } from '../../src/trust/snapshot.js';
 import { CASES, passed } from '../proofs/fixture.js';
+import { needsTest } from '../helpers/needs.js';
+
+// passed() runs MIRAI's gate in an agent launch: its scratch folder is macOS's /private/tmp.
+const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
 
 // Unit 54 (54-40, F125): since 53 a ticket's head is the commit that adds its proofs (records
 // only); the gate ran on the code commit below it. `mirai trace` at such a head read "no gate run".
@@ -25,7 +29,7 @@ function keepGateResult(f, { name, cases, id, head, branch }) {
   writeFileSync(join(f.store.dir, 'tests', 'gate', `${id}.json`), `${JSON.stringify(signObject(result, loadSigner(f.env, f.store), { context: resultContext(f.store.repoId) }), null, 2)}\n`);
 }
 
-test('54-40 (F125): a proofs commit as head → the trace of its code commit\'s gate run, said so; a code commit on top → no gate run', async () => {
+launchTest('54-40 (F125): a proofs commit as head → the trace of its code commit\'s gate run, said so; a code commit on top → no gate run', async () => {
   const f = await passed();
   const branch = f.git('rev-parse', '--abbrev-ref', 'HEAD');
   const code = f.git('rev-parse', 'HEAD');

@@ -349,6 +349,8 @@ function keyMr({ M, root, env, repoId, from, head, touched, keyPaths, keys, sign
       findings.push(red('key', `${s.path} is ${s.status === 'D' ? 'deleted' : 'changed'}: keys and revocations are only ever added`, 'revoke it (mirai key revoke) and add a new one'));
     }
   }
+  // One order whatever git lists: people's keys first, then machine keys, each by label.
+  out.keys.added.sort((a, b) => (a.kind === b.kind ? String(a.label).localeCompare(String(b.label)) : a.kind === 'machine' ? 1 : -1));
 }
 
 // 54-13: a MIRAI update MR.

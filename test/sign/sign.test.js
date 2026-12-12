@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { main } from '../../src/cli/main.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { canonical } from '../../src/sign/canonical.js';
-import { branchKeys, committedKeys, createKeyPair, keyPaths, loadSigningKey, readCommittedKeys, writePublicKeyFile } from '../../src/sign/keys.js';
+import { branchKeys, committedKeys, createKeyPair, keyPaths, loadSigningKey, readCommittedKeys, writePublicKeyFile, writeRevocation } from '../../src/sign/keys.js';
 import { contentHash, signObject, validTime, verifyApproval, verifySigned } from '../../src/sign/sign.js';
 import { checkKeyChange } from '../../src/sign/key-rule.js';
 import { loadSigner } from '../../src/sign/signer.js';
@@ -96,7 +96,7 @@ test('T1: keys: a private key 0600 in a 0700 folder, the public key in .mirai/ke
   refused(() => loadSigningKey(env), 'symlink');
 
   // key new and revoke need a terminal too.
-  assert.equal((await run(['key', 'revoke', keyId], { cwd: repo, env }, { tty: false })).code, EXIT.NEEDS_HUMAN);
+  assert.equal((await run(['key', 'revoke', keyId, '--reason', 'retired'], { cwd: repo, env }, { tty: false })).code, EXIT.NEEDS_HUMAN);
 });
 
 test('T2: canonical JSON: key order never changes the bytes; non-JSON values are refused', () => {
@@ -145,8 +145,9 @@ test('T3 + T5: verification needs only the public key; revoked keys and renamed 
 
   // Revoked: a signature dated after revoked_at fails; one dated before still passes.
   const before = signObject({ n: 1 }, me, { context: CTX, now: () => new Date('2026-10-01T00:00:00Z') });
-  const r = await run(['key', 'revoke', keyId, '--reason', 'laptop stolen'], { cwd: repo, env });
-  assert.equal(r.code, EXIT.OK, r.err);
+  // Unit 54: `mirai key revoke` opens a key MR (test/sign/publish.test.js); here the revocation
+  // file it commits, written directly.
+  writeRevocation(repo, keyId, { reason: 'retired', note: 'laptop replaced' });
   commitKeys(repo, home, 'revoke my key');
   const keys = branchKeys(repo, 'main', env);
   const after = signObject({ n: 2 }, me, { context: CTX });
@@ -366,7 +367,7 @@ test('T10: the store: unsigned, tampered, moved and revoked human lines fail clo
   writeFileSync(t12, dropped);
 
   // After revoking the key, lines it signed before the revocation still verify.
-  assert.equal((await run(['key', 'revoke', keyId], { cwd: repo, env })).code, EXIT.OK);
+  writeRevocation(repo, keyId, { reason: 'retired' });
   commitKeys(repo, home, 'revoke');
   // Lines it signed before the revocation still read; a line signed after it doesn't.
   assert.ok(readJournal(store).events.length >= 3);

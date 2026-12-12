@@ -93,7 +93,9 @@ launchTest('51 T7: with the qa gate human, a QA pass mints a qa proof only after
 });
 
 test('51 T7: every caller uses the same message: pre-push, ship, merge, the packet, gate check, run', () => {
-  for (const src of ['hooks/pre-push.js', 'ship/ship.js', 'review/merge.js', 'cli/commands/gate.js']) {
+  // Unit 54: the push check's ticket rules moved to src/ci/scope.js (judgeMiraiRange), shared with CI.
+  assert.match(readFileSync(new URL('../../src/hooks/pre-push.js', import.meta.url), 'utf8'), /judgeMiraiRange/);
+  for (const src of ['ci/scope.js', 'ship/ship.js', 'review/merge.js', 'cli/commands/gate.js']) {
     assert.match(readFileSync(new URL(`../../src/${src}`, import.meta.url), 'utf8'), /proofsMessage/, src);
   }
   assert.match(readFileSync(new URL('../../src/review/packet.js', import.meta.url), 'utf8'), /missing\?\.includes\('qa'\)/);

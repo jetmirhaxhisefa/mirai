@@ -20,7 +20,7 @@ import { LOCAL_FILE, applyPlan, contextApprovals, overlayKeys, renderPlan, undoA
 
 import { PACKAGE_ROOT, FRAMEWORK_PARTS } from './parts.js';
 import { CLOUD, remoteHost } from '../ship/host.js';
-import { ciFilesFor } from '../ci/setup.js';
+import { ciFilesFor } from '../ci/render.js';
 import { renderedHash } from './lock.js';
 import { GITLAB_JOB_FILE, LAUNCHER, TESTS_WORKFLOW } from '../ci/verify.js';
 
