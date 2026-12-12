@@ -1,3 +1,4 @@
+import { hostWords } from '../../ship/words.js';
 import { EXIT } from '../exit-codes.js';
 import { releaseInstalls } from '../../agent/install.js';
 import { UsageError } from '../errors.js';
@@ -90,7 +91,7 @@ export default {
     requireTty(io, 'mirai drop');
     const store = openStore({ cwd: io.cwd, env: io.env });
     const hc = hostClose({ store, env: io.env, ticket, hostOf: io.hostOf ?? null });
-    if (hc.read === 'closed') io.stdout.write(`its MR was closed on the host: noted\n`);
+    if (hc.read === 'closed') io.stdout.write(`its ${hostWords(null).short} was closed on the host: noted\n`);
     const current = ticketNow(store, ticket, branchKeys(store.checkout, store.branch, store.gitEnv));
     move(TICKET, current.state, 'dropped', { by: 'human', item: ticket, note }); // exit 4 when not allowed
 

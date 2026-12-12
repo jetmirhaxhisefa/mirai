@@ -1,5 +1,7 @@
 import { posix } from 'node:path';
 
+import { REVIEW_AGENT } from '../agent/run.js';
+import { fullName } from '../agent/names.js';
 import { isTestPath } from '../lint/checks.js';
 import { catBlobs, lsTree } from '../store/git.js';
 import { plain } from '../status/text.js';
@@ -207,8 +209,10 @@ export function followupPrompt({ ticket, files }) {
 }
 
 // The line every place that shows a review uses (review-mr, the merge block, the epic MR's row):
-// "Rex didn't read: a.php, b.php", or null when it read them all or nobody can tell.
-export function unreadLine(record, { who = 'Rex' } = {}) {
+// "<reviewer> didn't read: a.php, b.php", or null when it read them all or nobody can tell. The
+// reviewer's name comes from the registry (38b), "Rex" from "Rex (mirai-reviewer)".
+export const reviewerName = () => fullName(REVIEW_AGENT).replace(/ \(.*\)$/, '');
+export function unreadLine(record, { who = reviewerName() } = {}) {
   const u = Array.isArray(record?.unread) ? record.unread.filter((x) => typeof x === 'string') : [];
   if (!u.length) return null;
   return `${who} didn't read: ${u.slice(0, 8).map((p) => plain(p)).join(', ')}${u.length > 8 ? `, and ${u.length - 8} more` : ''}`;

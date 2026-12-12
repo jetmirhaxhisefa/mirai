@@ -10,6 +10,7 @@ import { trustedRegistry } from '../trust/snapshot.js';
 import { matches } from '../util/glob.js';
 import { epicTickets, epicTitle } from './flow.js';
 import { reviewsOf } from '../agent/review.js';
+import { reviewerName } from '../review/whole-change.js';
 
 // Unit 53 (53-29; Jet's decision 2): your gate is one MR per epic, from the epic branch to the
 // integration branch. MIRAI opens it after the first land and updates it after each land, sync and
@@ -93,7 +94,7 @@ export function epicMrText({ store, trust, config, keys, epic, events, words = h
     '',
     ...(landed.some((r) => r.protectedPaths.length) ? landed.filter((r) => r.protectedPaths.length).map((r) => `- ${r.key}: ${r.protectedPaths.map((p) => `\`${plain(p)}\``).join(', ')} (declared in its approved plan)`) : ['None.']),
     // Unit 55 (55-31, F102): changed files the review didn't read whole.
-    ...(landed.some((r) => r.unread?.length) ? ['', '### Rex didn\'t read', '', ...landed.filter((r) => r.unread?.length).map((r) => `- ${r.key}: Rex didn't read: ${r.unread.slice(0, 8).map((p) => `\`${plain(p)}\``).join(', ')}${r.unread.length > 8 ? ', …' : ''}`)] : []),
+    ...(landed.some((r) => r.unread?.length) ? ['', `### ${reviewerName()} didn't read`, '', ...landed.filter((r) => r.unread?.length).map((r) => `- ${r.key}: ${reviewerName()} didn't read: ${r.unread.slice(0, 8).map((p) => `\`${plain(p)}\``).join(', ')}${r.unread.length > 8 ? ', …' : ''}`)] : []),
     '',
     '### Sync merges',
     '',

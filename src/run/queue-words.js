@@ -1,3 +1,4 @@
+import { hostWords } from '../ship/words.js';
 import { plain } from '../status/text.js';
 
 // Unit 55 (55-42): the end words of a queue run, carrying this run's facts in the shape 56's text
@@ -46,8 +47,8 @@ export function queueEndWords(r, { setting = null } = {}) {
   if (setting) out.push(`  the host's setting: ${plain(setting)}`);
   if (landed.length || mrs.length) {
     out.push('', 'ready:');
-    if (landed.length) out.push(`  landed in their epic branch: ${landed.join(', ')} (the epic's merge request is yours: mirai review-mr <epic>)`);
-    if (mrs.length) out.push(`  merge request open: ${mrs.join(', ')} (yours to merge: mirai review-mr <ticket>)`);
+    if (landed.length) out.push(`  landed in their epic branch: ${landed.join(', ')} (the epic's ${hostWords(null).long} is yours: mirai review-mr <epic>)`);
+    if (mrs.length) out.push(`  ${hostWords(null).long} open: ${mrs.join(', ')} (yours to merge: mirai review-mr <ticket>)`);
   }
   const skipped = r.skipped ?? [];
   if (skipped.length) {
