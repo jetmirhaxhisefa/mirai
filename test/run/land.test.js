@@ -67,6 +67,18 @@ function landable({ file = 'a.txt', ci = 'passed' } = {}) {
   return { ...f, tip, head, branch, host, calls, land, ok };
 }
 
+test('54-53: a host that won\'t make merge commits → the land stops before any merge call, yours, naming the setting', async () => {
+  const f = landable();
+  f.host.mergeSettings = () => ({ ok: false, setting: 'Settings → General → Pull Requests: "Allow merge commits"' });
+  const r = await f.land();
+  assert.equal(r.outcome, 'needs-you');
+  assert.equal(r.condition, 'merge-method');
+  assert.match(r.why, /^MIRAI merges with merge commits: .*Allow merge commits/);
+  assert.deepEqual(f.calls.merge, []);
+  f.host.mergeSettings = () => ({ ok: true });
+  assert.equal((await f.land()).outcome, 'landed');
+});
+
 test('53-14, 53-15: all conditions hold → the signed line, then one merge pinned to H into the epic branch, then mr_merged; the merge commit\'s parents are the epic tip and H', async () => {
   const f = landable();
   const r = await f.land();

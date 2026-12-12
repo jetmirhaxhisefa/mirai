@@ -40,3 +40,20 @@ test('54-57: host green, local red: what differs is named; "may be faked" only w
   assert.match(disagreement({ local: red('lost-key', 'signed by a lost key'), hostResult: { base: B, head: H, verifier: '0.4.8 dddddddddddd' } })[0], /a key was revoked since/);
   for (const d of [disagreement({ local: red(), hostResult: { base: 'c'.repeat(40), head: H, verifier: '0.4.8 dddddddddddd' } }), disagreement({ local: red('lost-key', 'x'), hostResult: host('green').result })]) assert.ok(!d.some((l) => /faked/.test(l)));
 });
+
+test('What\'s logged (54-27, 54-44): ci_checked\'s schema: item, mr, head, host, local, rule, one-line reason, kind, ms; ci_bypass for a red on a ticket; a bad state or a two-line reason refused', async () => {
+  const { ciRepo } = await import('../helpers/ci.js');
+  const { appendEvent, readJournal } = await import('../../src/store/journal.js');
+  const { logCi } = await import('../../src/ci/gate.js');
+  const f = ciRepo();
+  const decision = ciDecision({ local: red('secret', 'a token in a.js'), hostVerify: host('red', { rule: 'secret', reason: 'a token in a.js\nsecond line' }), head: H });
+  logCi(f.store, { item: 'BKT-1', mr: 7, head: H, decision, ticket: 'BKT-1', local: { kind: 'ticket', ms: 412 } });
+  const ev = readJournal(f.store).events;
+  const c = ev.find((e) => e.type === 'ci_checked');
+  assert.deepEqual([c.item, c.mr, c.head, c.host, c.local, c.rule, c.kind, c.ms], ['BKT-1', 7, H, 'red', 'red', 'secret', 'ticket', 412]);
+  assert.ok(!/\n/.test(c.reason ?? ''), 'one line');
+  const b = ev.find((e) => e.type === 'ci_bypass');
+  assert.deepEqual([b.ticket, b.head, b.rule, b.mr], ['BKT-1', H, 'secret', 7]);
+  assert.throws(() => appendEvent(f.store, { type: 'ci_checked', by: 'script', item: 'BKT-1', head: H, host: 'passed', local: 'green' }));
+  assert.throws(() => appendEvent(f.store, { type: 'ci_checked', by: 'script', item: 'BKT-1', head: H, host: 'red', local: 'green', reason: 'a\nb' }));
+});

@@ -9,6 +9,7 @@ import { epicChain, provenWith } from '../epic/chain.js';
 import { ticketFlow } from '../epic/flow.js';
 import { ensureEpicMr } from '../epic/mr.js';
 import { checkProofs } from '../proofs/check.js';
+import { mergeSettingsProblem } from '../review/merge.js';
 import { hostFor } from '../ship/host.js';
 import { loadRecordSigner, machineReady } from '../sign/signer.js';
 import { branchKeys } from '../sign/keys.js';
@@ -134,6 +135,9 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   fetchHostIntegration(root, host, trust.branch, genv);
   const chain = chainOf({ store, epic: flow.epic, branch: flow.branch, keys, ref: epicTip, integration: trust.baseSha, proven: provenWith({ store, trust, config, keys }) });
   if (!chain.ok) return { ticket, outcome: 'refused', condition: 'epic-chain', why: `${flow.branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, epic: flow.branch };
+  // Unit 54 (54-53): merge commits only, read before any merge call; a person changes the setting.
+  const mm = mergeSettingsProblem(host);
+  if (mm) return { ticket, outcome: 'needs-you', condition: 'merge-method', why: mm.why, epic: flow.branch };
   const machine = machineReady(env, store);
   const waitMs = Math.max(0, Number(config.land?.ci_wait_minutes ?? CI_WAIT_DEFAULT)) * 60_000;
   const started = now().getTime();
