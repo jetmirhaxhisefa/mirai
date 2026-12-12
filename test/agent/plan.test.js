@@ -163,9 +163,9 @@ launchTest('T5: mirai plan moves the ticket, stores and lints the plan, and stop
   const claude = claudeAnswering([{ plan: PLAN }]);
   const r = await plan(f, claude);
   assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
-  // Unit 45 (U4, Jet's "A"): PMT-31 is a lone ticket (docs/mirai/tickets/), the quick track, so its
-  // normal-risk plan's gate is auto; it still waits for you until unit 55 can sign it.
-  assert.deepEqual(r.gate, { gate: 'auto', required: false, why: [] });
+  // Unit 45 (U4, Jet's "A"): PMT-31 is a lone ticket (docs/mirai/tickets/), the quick track. Unit 55
+  // (C7): the quick track's automatic gate also needs your autonomy on; it is off here, so it waits.
+  assert.deepEqual({ gate: r.gate.gate, required: r.gate.required, why: r.gate.why }, { gate: 'human', required: false, why: ['the supervised preset'] });
   assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'in-progress');
   assert.equal(readPlan(f.store, 'PMT-31').split('\n---\n')[1], PLAN.split('\n---\n')[1]);
   assert.equal(readLoop(f.store, 'PMT-31').launches, 1);
@@ -243,7 +243,7 @@ launchTest('T5c: the usage check and the loop guard come first', async () => {
 
 launchTest('T6: the gate: who approves, your signed approval, an edit caught, a rejection counted', async () => {
   // Whatever the preset: high risk, protected paths, new dependencies.
-  assert.deepEqual(gateFor({ preset: 'autonomous', text: PLAN }), { gate: 'auto', required: false, why: [] });
+  assert.deepEqual(gateFor({ preset: 'autonomous', text: PLAN }), { gate: 'auto', required: false, why: [], waits: [], autonomous: true });
   assert.equal(gateFor({ preset: 'autonomous', text: PLAN.replace('risk: normal', 'risk: high') }).gate, 'human');
   assert.equal(gateFor({ preset: 'autonomous', text: PLAN.replace('| none | | |', '| protected-path | .github/workflows/ci.yml | runs the new test |') }).required, true);
   assert.deepEqual(gateFor({ preset: 'autonomous', text: PLAN.replace('| none | | |', '| dependency | npm:left-pad@1.3.0 | padding |') }).why, ['it declares new dependencies (npm:left-pad@1.3.0), which MIRAI installs once you approve']);

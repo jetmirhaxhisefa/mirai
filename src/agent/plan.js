@@ -19,13 +19,21 @@ import { ADR_RULES } from '../adr/context.js';
 import { techNoteFlags } from './tech-note.js';
 import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
-import { verifyPlanApproval } from '../lint/frozen.js';
+import { approvalHash, verifyPlanApproval } from '../lint/frozen.js';
+import { ALWAYS_WAIT_RULES, alwaysWait } from './always-wait.js';
+import { autonomyOf, latestOptIn, optInHash, optInOk, projectAutonomy } from '../run/autonomy.js';
+import { loadMachineKey } from '../sign/keys.js';
+import { machineReady } from '../sign/signer.js';
+import { signObject, verifySigned } from '../sign/sign.js';
+import { loadRegistry } from '../config/registry.js';
+import { protectionRules } from '../trust/protected.js';
+import { fileURLToPath } from 'node:url';
 import { branchKeys } from '../sign/keys.js';
 import { branchName, ticketSlug } from './branch.js';
 import { readConfirmedRed } from './unlock.js';
 import { noTestRows, testRows } from './tdd.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
-import { readJournal } from '../store/journal.js';
+import { appendEvent, readJournal } from '../store/journal.js';
 import { isQuickTicket } from '../tickets/quick.js';
 import { contentHash } from '../sign/sign.js';
 import { sameKey, tableIn } from '../lint/checks.js';
@@ -89,7 +97,12 @@ export function readPlan(store, ticket) {
 // Whether the ticket's plan, as it is now, carries your approval (08b's verifyPlanApproval, with
 // the keys on the integration branch): { ok, reason }. An edit to the frozen block, the declared
 // changes or the approved fields after you approved it fails here; 21b's build refuses then.
-export function planApproval(store, ticket, keys = branchKeys(store.checkout, store.branch, store.gitEnv)) {
+// Unit 55 (55-44): the one door. A file with `by: 'auto'` goes only to autoApprovalOk (MIRAI's
+// machine-signed record of your standing opt-in), never to verifyPlanApproval, which keeps
+// `decision: true` for yours: a machine-signed file without `by` fails there, and a file signed by a
+// person's key that says `by: 'auto'` is refused, not read as theirs. `opts.trust`: the trust root,
+// when the caller has one (the install-script rules are read from it).
+export function planApproval(store, ticket, keys = branchKeys(store.checkout, store.branch, store.gitEnv), opts = {}) {
   const text = readPlan(store, ticket);
   if (text === null) return { ok: false, reason: 'there is no plan' };
   let approval;
@@ -98,10 +111,119 @@ export function planApproval(store, ticket, keys = branchKeys(store.checkout, st
   } catch (err) {
     return { ok: false, reason: err.code === 'ENOENT' ? 'the plan isn\'t approved' : 'the approval can\'t be read' };
   }
+  if (approval?.by === 'auto') {
+    const a = autoApprovalOk({ store, keys, text, approval, ticket, trust: opts.trust ?? null });
+    return a.ok ? { ...a, text, auto: true } : a;
+  }
   // The text that was verified, so a build uses exactly what passed.
   const v = verifyPlanApproval(approval, text, keys, { context: planContext(store) });
   return v.ok ? { ...v, text } : v;
 }
+
+// The install-script rules for the always-wait list: the trust root's, else every pack MIRAI ships
+// (stricter, never looser: a verifier without the trust root waits on more, not less).
+const SHIPPED_REGISTRY = fileURLToPath(new URL('../../registry', import.meta.url));
+export function scriptRules(trust) {
+  try {
+    if (trust) return protectionRules(trustedRegistry(trust), trustedConfig(trust)).scripts;
+  } catch {
+    // falls through to the shipped rules
+  }
+  try {
+    return Object.values(loadRegistry(SHIPPED_REGISTRY).protectedPaths).flatMap((d) => (d.scripts ?? []).map((c) => ({ name: `${d.name}-install-scripts`, file: c.file, field: c.field, keys: [...c.keys] })));
+  } catch {
+    return [{ name: 'node-install-scripts', file: 'package.json', field: 'scripts', keys: ['preinstall', 'install', 'postinstall', 'prepare'] }];
+  }
+}
+
+// The always-wait context for a ticket's plan: the install-script rules, your rejections of it.
+export function alwaysWaitContext({ store, ticket, keys, trust = null, flags = undefined, events = null }) {
+  let rejected = false;
+  try {
+    const evs = events ?? readJournal(store, { keys }).events;
+    rejected = evs.some((e) => e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected' && sameKey(e.item, ticket));
+  } catch {
+    rejected = false;
+  }
+  return { scripts: scriptRules(trust), rejected, integration: store.branch, ...(flags !== undefined ? { flags } : {}) };
+}
+
+// Unit 55 (55-16, 55-44): whether an automatic plan approval holds. Accepted only when: the record
+// verifies as a record (decision: false) in the plan context, signed by a key listed as a machine
+// key and not revoked (`revokedAt === null`); the opt-in line it names (by seq) exists, has the same
+// SHA-256, verifies as a decision with a listed human key that isn't revoked either, is still the
+// latest `autonomy_set` and `on`, and is the key `on_behalf_of` names; the project still allows
+// autonomy; the always-wait rules, re-run on the plan's text, find nothing; and the approval hash is
+// the plan's. So `mirai autonomous off`, a revoked key or `autonomous_allowed = false` turns every
+// not-yet-built automatic approval back into a wait.
+export function autoApprovalOk({ store, keys, text, approval, ticket = null, trust = null, events = null }) {
+  const no = (reason) => ({ ok: false, reason, auto: true });
+  if (approval?.by !== 'auto') return no('not an automatic approval');
+  if (approval.kind !== 'plan') return no('not a plan approval');
+  const v = verifySigned(approval, keys, { context: planContext(store), decision: false });
+  if (!v.ok) return no(v.reason);
+  const key = keys.get(approval.signature.key_id);
+  if (!key || key.kind !== 'machine') return no(`key ${approval.signature.key_id} isn't MIRAI's machine key: an automatic approval is signed by the machine key only`);
+  if (key.revokedAt !== null) return no(`the machine key ${approval.signature.key_id} is revoked`);
+  let fmTicket = null;
+  try {
+    fmTicket = readFrontmatter(text)?.value.ticket ?? null;
+  } catch {
+    fmTicket = null;
+  }
+  if (!sameKey(approval.ticket, fmTicket) || (ticket && !sameKey(approval.ticket, ticket))) return no('the approval is for another ticket\'s plan');
+  const hash = approvalHash(text);
+  if (hash === null) return no('the plan has no readable frozen block');
+  if (approval.approval_hash !== hash) return no('the plan changed after it was approved');
+  if (!approval.opt_in || !Number.isSafeInteger(approval.opt_in.seq) || typeof approval.opt_in.sha256 !== 'string') return no('the approval names no opt-in');
+  let evs = events;
+  try {
+    evs ??= readJournal(store, { keys }).events;
+  } catch (err) {
+    return no(`the journal can't be read (${err.message})`);
+  }
+  const line = evs.find((e) => e.type === 'autonomy_set' && e.seq === approval.opt_in.seq) ?? null;
+  if (!line) return no('the opt-in it names isn\'t in this journal');
+  if (optInHash(line) !== approval.opt_in.sha256) return no('the opt-in it names changed');
+  const o = optInOk(line, { keys, store });
+  if (!o.ok) return no(o.why);
+  if (approval.on_behalf_of !== line.signature.key_id) return no('the approval names another key than the opt-in\'s');
+  if (latestOptIn(evs)?.seq !== line.seq) return no('you changed your choice since (mirai autonomous): this plan waits for you');
+  const p = projectAutonomy(store);
+  if (!p.allowed) return no('the project no longer allows autonomy (autonomous_allowed)');
+  if (p.gatesHuman) return no('the project sets gates.plan = "human"');
+  const waits = alwaysWait(text, alwaysWaitContext({ store, ticket: approval.ticket, keys, trust, events: evs }));
+  if (waits.length) return no(`the always-wait list holds it: ${waits.map((w) => w.why).join('; ').slice(0, 400)}`);
+  return { ok: true, keyId: approval.signature.key_id, onBehalfOf: approval.on_behalf_of, auto: true };
+}
+
+// Unit 55 (55-15, 55-16, 55-45): MIRAI approves a plan for you under your standing opt-in. The only
+// writer of `by: 'auto'`. Signed with this laptop's machine key only (never loadRecordSigner, which
+// falls back to your key); refused when autonomy is off, the machine key isn't ready, or the
+// always-wait list holds the plan. Returns { ok: true, approval } or { ok: false, why, code }.
+export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.checkout, store.branch, store.gitEnv), trust = null, flags = undefined, now = () => new Date(), ready = machineReady }) {
+  const text = readPlan(store, ticket);
+  if (text === null) return { ok: false, code: 'no-plan', why: 'there is no plan' };
+  const events = readJournal(store, { keys }).events;
+  const a = autonomyOf({ store, env, keys, events });
+  if (!a.on || !a.optIn) return { ok: false, code: 'autonomy-off', why: a.why };
+  const waits = alwaysWait(text, alwaysWaitContext({ store, ticket, keys, trust, flags, events }));
+  if (waits.length) return { ok: false, code: 'always-wait', why: waits.map((w) => w.why).join('; '), waits };
+  if (!ready(env, store)) return { ok: false, code: 'no-machine-key', why: NO_MACHINE_KEY_WORDS };
+  const machine = loadMachineKey(env);
+  const hash = approvalHash(text);
+  if (!machine || hash === null) return { ok: false, code: 'no-machine-key', why: NO_MACHINE_KEY_WORDS };
+  const fields = { kind: 'plan', ticket, approval_hash: hash, by: 'auto', on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES };
+  const approval = signObject(fields, { privateKey: machine.privateKey, keyId: machine.keyId }, { context: planContext(store), now });
+  const signer = { privateKey: machine.privateKey, keyId: machine.keyId, keys };
+  ensurePrivateDir(join(store.dir, 'tickets'));
+  ensurePrivateDir(join(store.dir, 'tickets', ticket));
+  atomicWrite(approvalPath(store, ticket), `${JSON.stringify(approval, null, 2)}\n`);
+  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES }, { signer });
+  return { ok: true, approval, optIn: a.optIn };
+}
+
+export const NO_MACHINE_KEY_WORDS = 'no machine key here: mirai key new --machine, then mirai key publish (it proposes the key for review)';
 
 function storePlan(store, ticket, text) {
   ensurePrivateDir(join(store.dir, 'tickets'));
@@ -168,33 +290,19 @@ export function withFrontmatter(text, fields) {
 }
 
 // Who approves the plan (design/01 §6): the preset's plan gate (PRESETS), and you whatever the
-// preset for a high-risk ticket or a plan that declares protected paths or new dependencies.
-// { gate: 'human' | 'auto', required, why }. Nothing approves automatically before unit 28: an
-// `auto` gate still waits for you meanwhile.
-// Unit 45 (Scope 6; U4): `quick`, a lone ticket on the quick track: the preset's gate is `auto`.
-export function gateFor({ preset, text, quick = false, flags = [] }) {
-  const required = [];
-  let risk = null;
-  try {
-    risk = readFrontmatter(text)?.value.risk ?? null;
-  } catch {
-    risk = null;
-  }
-  if (risk === 'high') required.push('a high-risk ticket');
-  const rows = declaredChanges(text);
-  if (rows.some((r) => r.kind === 'protected-path')) required.push('it declares protected paths');
-  if (rows.some((r) => DEPENDENCY_KINDS.includes(r.kind))) required.push(`it declares new dependencies (${rows.filter((r) => DEPENDENCY_KINDS.includes(r.kind)).map((r) => r.item).join(', ').slice(0, 300)}), which MIRAI installs once you approve`);
-  // Unit 23 (decision 2): changing an existing test is always yours to see.
-  if (rows.some((r) => r.kind === 'test-change')) required.push('it changes existing tests');
-  // Unit 62b (Scope 6): a departure from the approved technical note is yours to accept or send back.
-  if (flags.length) required.push(`it departs from the technical note (${flags.map((f) => f.d ?? 'no D-n cited').join(', ')})`);
-  // Unit 51n (G1): a no-test row's reason is a claim only a human accepts: such a plan is always yours,
-  // under every preset, the quick track and any automatic plan approval included.
-  const noTest = noTestRows(testRows(text));
-  if (noTest.length) required.push(`it leaves ${noTest.map((n) => n.acs.join(', ') || 'an unnamed AC').join(', ')} without a test (${noTest.map((n) => n.reason || 'no reason given').join('; ').slice(0, 300)})`);
-  const byPreset = quick ? 'auto' : PRESETS[preset]?.plan ?? 'human';
+// preset when the always-wait list (unit 55, 55-17: high risk, protected paths, new dependencies,
+// changed tests, a tech-note departure, a no-test row, install scripts (F14), no red row (F104), a
+// re-plan after your rejection) finds something. { gate: 'human' | 'auto', required, why, waits }.
+// Unit 55 (C7, 55-15): `preset` is the developer's effective preset (autonomous only when their
+// autonomy is on); the quick track (unit 45) no longer makes a plan automatic by itself: its `auto`
+// also needs autonomy on. `ctx`: alwaysWait's context (the install-script rules, your rejections).
+export function gateFor({ preset, text, quick = false, flags = [], ctx = {} }) {
+  void quick;
+  const waits = alwaysWait(text, { ...ctx, flags });
+  const required = waits.map((w) => w.why);
+  const byPreset = PRESETS[preset]?.plan ?? 'human';
   const why = [...(byPreset === 'human' ? [`the ${preset} preset`] : []), ...required];
-  return { gate: why.length ? 'human' : 'auto', required: required.length > 0, why };
+  return { gate: why.length ? 'human' : 'auto', required: required.length > 0, why, waits, autonomous: preset === 'autonomous' };
 }
 
 // Kai's answer instead of a plan when the ticket can't be planned without going against an
@@ -428,7 +536,20 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         if (!problems) {
           toInProgress();
           result.outcome = 'waiting';
-          result.gate = gateFor({ preset: config.preset, text, quick: isQuickTicket(readJournal(store).events, ticket, config.docs?.root ?? 'docs/mirai'), flags: techNoteFlags(text, given.inputs['tech-note.md'] ?? given.inputs['hld.md'] ?? null) });
+          // Unit 55 (55-15): the developer's effective preset; a plan the always-wait list doesn't
+          // hold is approved at once under their standing opt-in, by the machine key (55-16, 55-45).
+          const events = readJournal(store, { keys }).events;
+          const autonomy = autonomyOf({ store, env, keys, events });
+          const flags = techNoteFlags(text, given.inputs['tech-note.md'] ?? given.inputs['hld.md'] ?? null);
+          const ctx = alwaysWaitContext({ store, ticket, keys, trust, flags, events });
+          result.gate = gateFor({ preset: autonomy.on ? 'autonomous' : 'supervised', text, quick: isQuickTicket(events, ticket, config.docs?.root ?? 'docs/mirai'), flags, ctx });
+          if (result.gate.gate === 'auto') {
+            const a = autoApprovePlan({ store, env, ticket, keys, trust, flags, now });
+            if (a.ok) {
+              result.outcome = 'auto-approved';
+              result.autoApproved = { onBehalfOf: a.optIn.keyId, optIn: a.optIn.seq };
+            } else result.gate = { ...result.gate, gate: 'human', why: [a.why], waits: [{ code: a.code, why: a.why }] };
+          }
           endState = 'finished';
           return result;
         }

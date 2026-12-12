@@ -17,7 +17,8 @@ import { openStore } from '../../store/home.js';
 import { checkEvent, readJournal, withSeq } from '../../store/journal.js';
 import { checkTicketStatusWrite, writeTicketStatusIn } from '../../store/tickets.js';
 import { contentHash, signObject } from '../../sign/sign.js';
-import { approvalPath, declaredChanges, gateFor, lintPlan, planApproval, planContext, planPath, readPlan, ticketRecord } from '../../agent/plan.js';
+import { effectivePresetOf } from '../../run/autonomy.js';
+import { alwaysWaitContext, approvalPath, declaredChanges, gateFor, lintPlan, planApproval, planContext, planPath, readPlan, ticketRecord } from '../../agent/plan.js';
 import { approvalHash } from '../../lint/frozen.js';
 import { REJECT_ONLY_HOW, suggestedPlanNote } from '../../run/gate-block.js';
 import { plain } from '../../status/text.js';
@@ -226,7 +227,8 @@ export function planForApproval(store, ticket, io, { quiet = false } = {}) {
   // Unit 62: on full, the approved HLD's Decisions, as the note's on standard.
   const note = ticketPath ? approvedTechNote(noteArgs) ?? approvedHld(noteArgs) : null;
   const flags = techNoteFlags(text, note?.text ?? null);
-  const gate = gateFor({ preset: config.preset, text, quick: isQuickTicket(readJournal(store).events, ticket, config.docs?.root ?? 'docs/mirai'), flags });
+  // Unit 55 (55-14, 55-17): your effective preset and the always-wait list's reasons.
+  const gate = gateFor({ preset: effectivePresetOf({ store, env: io.env, keys }), text, quick: isQuickTicket(readJournal(store).events, ticket, config.docs?.root ?? 'docs/mirai'), flags, ctx: alwaysWaitContext({ store, ticket, keys, trust, flags }) });
   const declared = declaredChanges(text).filter((r) => r.kind !== 'none');
   return { keys, current, text, already, problems, hash, unapprovable, note, flags, gate, declared };
 }
