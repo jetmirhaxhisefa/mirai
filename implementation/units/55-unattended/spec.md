@@ -250,7 +250,7 @@ F134, F138, F139, F141–F144. 54's spec edits for 55 (C1, C5) are in. Choices a
 | 55-53 | **F139, a re-plan starts clean** (mine, Pick ~75): a re-plan after your rejection starts from a clean branch at the ticket's parent, as `mirai restart --replan` does (53-33), so the rejected round's committed red tests aren't read as "already on the branch, unchanged"; the rejected plan stays in the store. (The finding's other option, naming earlier rounds' tests to Kai, keeps a flawed test alive more easily.) | `test/agent/plan.test.js`: reject a plan whose round committed a red test → the re-plan's branch has no such commit and its inputs don't list it |
 | 55-54 | **Who allowed autonomy** (K12): `mirai autonomous` and `--plan` name the commit and author that set `autonomous_allowed = true` on the integration branch (as 54-33's key list names who added a key, read-only). No signature is added: a project setting is the host merge's to gate, as 54-7 says | `test/cli/autonomous.test.js`: the line names the commit and author |
 | 55-55 | **References re-read on e2da725** (K13): corrected in place: C3, C6, C11, the built-already table (54's rows added), the test paths of 55-1, 55-13, 55-16, 55-20, 55-21, 55-28, 55-31, 55-37 and the Tests section. 54's other deviations need nothing in 55: run-log `verify` lines are journal `ci_checked` lines (55 reads none); own-MR merges leave no signed line; `init --refresh` writes the update record but doesn't open the MR (Thudos step 2 says so); F142 (GitLab identity verification read as `none`, safe) goes post-MVP: Thudos is on GitHub and `none` already lets the local result decide | — |
-| 55-56 | **Q-2's row** (F134 (b), 54-41 (b)): built in 55 only if Jet picks Q-2 (A); otherwise nothing here | per Q-2 |
+| 55-56 | **Q-2's row** (F134 (b), 54-41 (b)): **Jet picked B (2026-12-12): nothing built in 55**; moved to post-MVP P49 with its own security review | none |
 
 ### Moved out and not done
 
@@ -485,3 +485,6 @@ before; Thudos's full run is about 75–80 minutes.
 **Recommended: B.** The time it saves is minutes per short run, a handful of times before the MVP
 ends, while a wrong mark weakens a safety check; it deserves its own review, not a row in 55. 55 is
 not blocked either way.
+
+
+**Answer (Jet, 2026-12-12): B.** Post-MVP as P49, its own small unit with its own security review (a false green in the red team costs more than the minutes saved).
