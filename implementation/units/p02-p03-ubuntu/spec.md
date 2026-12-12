@@ -127,7 +127,13 @@ units 54–58 nothing: the work happens on another machine and in new files.
 
 ## 4. Setup checklist for Jet
 
-**Ask Jet these first.** Each answer fills a placeholder below.
+**Jet's way (2026-12-12): one Claude Code prompt on the server does these steps**,
+[`server-setup-prompt.md`](server-setup-prompt.md). It runs one read-only check first instead of
+the four questions below, skips what is already in place, and installs a pre-push guard so
+only `unit/p02-p03-results` can be pushed from the server. Known so far: Ubuntu 24.04 (noble),
+kernel 6.8.0-1555-generic.
+
+**The facts the first check collects** (formerly asked of Jet):
 
 1. **Which Ubuntu and kernel?** `<UBUNTU_VERSION>` (24.04 expected) and `<KERNEL>`. This decides
    whether the AppArmor restriction on user namespaces applies.
