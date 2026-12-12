@@ -48,6 +48,7 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Overlays | no | the overlays can't be read | an agent's overlay isn't approved, or widens it with no red-team run covering it; an overlay or a project's own item isn't approved as it is now; MIRAI's template has a newer version, or other text, than a replacement template you approved ([overlays.md](overlays.md)) |
 | Not rendered by MIRAI | no | — | a file committed under `.claude/`, `.cursor/` or `.codex/` that the lock doesn't mark rendered: an item added by hand, or one setup hasn't moved yet; the fix is `mirai custom add <path>` ([setup.md](setup.md)) |
 | One machine | no | — | the journal has lines signed with a key that isn't this machine's and isn't revoked: MIRAI runs on one machine (D-52) |
+| Notifications | no | — | never red: which channels are on (desktop, phone push); yellow when `[notify]` in your global file has a problem; says when the optional `terminal-notifier` isn't installed (with it, a click on a notification opens the run's report). See [notify.md](notify.md) |
 
 When a check fails on several problems at once (the registry's, for example), its line names up to five of them, each with its file, line and reason, then how many more; when they are in MIRAI's own files (`.mirai/framework`), the fix is `mirai init --refresh`, then `mirai doctor` again. Ticket images says whether Docker was too slow to answer (60 s, for example while a red-team run's containers keep it busy) or failed, and why.
 

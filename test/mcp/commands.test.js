@@ -386,3 +386,9 @@ test('51o F128 (rehearsal R2): a refusal\'s report: the why is what happened; a 
   // No refusal line: the last line, as before.
   assert.equal(reportFromOutput({ code: 0, output: 'all good\nNext: in your terminal: mirai status\n' }).happened, 'all good');
 });
+
+test('55-41 /mirai notify test: quick, the argv, signs nothing', () => {
+  assert.equal(COMMANDS['notify test'].quick, true);
+  assert.deepEqual(COMMANDS['notify test'].argv({}), ['notify', 'test']);
+  assert.deepEqual(checkCommand({ command: 'notify test' }), { args: { command: 'notify test' } });
+});

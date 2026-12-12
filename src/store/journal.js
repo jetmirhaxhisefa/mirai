@@ -900,6 +900,20 @@ export const EVENT_TYPES = Object.freeze({
     },
     required: ['ticket', 'approval_hash', 'on_behalf_of', 'opt_in', 'rules'],
   },
+  // Unit 55 (55-22..55-24): a notification MIRAI sent (or tried to) when a run ended or a ticket
+  // waits for you: the event, the channel, whether it went out. The text itself isn't kept (it is
+  // built from keys, counts and fixed words only). A failure's reason is one line with no URL (the
+  // phone channel's URL holds your topic).
+  notified: {
+    privileged: true,
+    fields: { event: { type: 'enum', values: ['run-ended', 'waits', 'test'] }, channel: { type: 'enum', values: ['desktop', 'phone'] }, ok: { type: 'boolean' }, ticket: f.ticket },
+    required: ['event', 'channel', 'ok'],
+  },
+  notify_failed: {
+    privileged: true,
+    fields: { channel: { type: 'enum', values: ['desktop', 'phone'] }, why: { type: 'string', pattern: /^(?!.*:\/\/)[^\n\r]{1,200}$/, patternHint: 'one line, no URL' } },
+    required: ['channel', 'why'],
+  },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });

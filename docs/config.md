@@ -352,6 +352,15 @@ Unit 54 ([ci.md](ci.md), "The CI check in your project"). Team policy: the proje
 | `doctor.night_hours` | personal global | `10` | How long a night runs, in hours: `mirai doctor --night` says no-go when your login token's renewal is due before it ends. |
 | `doctor.docker_min_free_gb` | personal global | `10` | Docker's free disk, in GB, under which `mirai doctor` warns; under half of it, the item is red and blocks a night. |
 
+## [notify]
+
+How a run tells you it ended or that a ticket waits for you (unit 55). Your global file only: a project file with `[notify]` is a config error, because the phone link's topic name is its password. See [notify.md](notify.md).
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `notify.desktop` | personal global | `true` | A desktop notification when a run ends and when a ticket waits for you; `false` turns it off. |
+| `notify.phone` | personal global | none | An `https://` link that takes a plain-text POST, such as `"https://ntfy.sh/<topic>"`: the same one line goes to your phone. Unset, nothing is pushed; an `http://` link is refused. |
+
 ## [usage]
 
 | Key | Who may set it | Default | What it does |

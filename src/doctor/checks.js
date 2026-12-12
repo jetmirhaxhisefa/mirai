@@ -1,4 +1,6 @@
 import { levelImages, missingImagesLine } from './images.js';
+import { personalNotify } from '../config/load.js';
+import { clickOpensNothing } from '../os/notify.js';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { loginSetup, missingVariable } from '../setup/login-proof.js';
 import { fileURLToPath } from 'node:url';
@@ -671,6 +673,22 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     if (journalError) throw journalError;
     return oneMachineCheck({ events, keys, env });
   });
+  // Unit 55 (55-22, 55-23): how a run tells you it ended or a ticket waits. terminal-notifier is
+  // optional (a click then opens the run's report); MIRAI never installs it. Never red: a
+  // notification that can't be sent never stops a run.
+  if (mode === 'full') {
+    await check('notify', 'Notifications', () => {
+      let s;
+      try {
+        s = personalNotify(env?.HOME);
+      } catch (err) {
+        return yellow(`[notify] in your global config: ${err.reason ?? err.message}`, 'fix it in ~/.config/mirai/config.toml; then mirai notify test');
+      }
+      const parts = [s.desktop ? 'desktop on' : 'desktop off', s.phone ? 'phone push on' : 'no phone push'];
+      const click = s.desktop && clickOpensNothing(env ?? {}) ? '; terminal-notifier isn\'t installed (optional: with it, a click opens the run\'s report; brew install terminal-notifier)' : '';
+      return ok(`${parts.join(', ')}${click}; try them: mirai notify test`);
+    });
+  }
   return items;
 }
 

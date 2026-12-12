@@ -50,7 +50,7 @@ launchTest('29c: the checks on a healthy store; the yellows that are always ther
   const store = openStore(f.io);
   installHooks({ store, env: f.env, node: process.execPath, launcher: LAUNCHER });
   const items = await runChecks({ cwd: f.root, env: f.env, ...stubs });
-  assert.deepEqual(items.map((i) => i.id), ['login', 'claude-auth', 'strict', 'redteam', 'trust', 'registry', 'merge-gate', 'merge-method', 'usage', 'store', 'run-lock', 'hook', 'host-cli', 'cpu', 'claude-move', 'key', 'keys', 'key-rest', 'session', 'baseline', 'qa-login', 'run-tests-config', 'stack', 'ticket-images', 'docker-disk', 'word-list', 'context', 'docs-store', 'public-repo', 'overlays', 'custom', 'one-machine']);
+  assert.deepEqual(items.map((i) => i.id), ['login', 'claude-auth', 'strict', 'redteam', 'trust', 'registry', 'merge-gate', 'merge-method', 'usage', 'store', 'run-lock', 'hook', 'host-cli', 'cpu', 'claude-move', 'key', 'keys', 'key-rest', 'session', 'baseline', 'qa-login', 'run-tests-config', 'stack', 'ticket-images', 'docker-disk', 'word-list', 'context', 'docs-store', 'public-repo', 'overlays', 'custom', 'one-machine', 'notify']);
   for (const id of ['login', 'redteam', 'registry', 'store', 'hook', 'key', 'session']) assert.equal(item(items, id).state, 'ok', `${id}: ${item(items, id).detail}`);
   assert.equal(item(items, 'merge-gate').state, 'yellow');
   // Unit 54 (54-24): no CI on the integration branch: `not set up`, advisory, no host call.

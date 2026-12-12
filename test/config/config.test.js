@@ -479,3 +479,14 @@ test('47c T2: [redteam] machine_slice is refused like any unknown table', () => 
   // In your global file, it's an unknown key.
   assert.match(reasons(problems({ global: 'schema_version = 1\n[redteam]\nmachine_slice = 10\n' })).join('\n'), /redteam/);
 });
+
+test('55-22/55-23 [notify]: your global file only; desktop a boolean; phone an https link (http:// refused); a project file with [notify] → error', () => {
+  const { config } = loadConfig(repo({ global: 'schema_version = 1\n[notify]\ndesktop = false\nphone = "https://ntfy.sh/my-topic"\n' }).files);
+  assert.equal(config.notify.desktop, false);
+  assert.equal(config.notify.phone, 'https://ntfy.sh/my-topic');
+  assert.ok(reasons(problems({ global: 'schema_version = 1\n[notify]\nphone = "http://ntfy.sh/my-topic"\n' })).some((r) => /must be an https link/.test(r)));
+  assert.ok(reasons(problems({ global: 'schema_version = 1\n[notify]\ndesktop = "yes"\n' })).some((r) => /notify.desktop must be true or false/.test(r)));
+  assert.ok(reasons(problems({ project: `${MINIMAL}[notify]\nphone = "https://ntfy.sh/t"\n` })).some((r) => /notify.* is a personal setting/.test(r)));
+  assert.ok(reasons(problems({ project: `${MINIMAL}[notify]\ndesktop = true\n` })).some((r) => /personal setting/.test(r)));
+  assert.ok(reasons(problems({ personal: 'schema_version = 1\n[notify]\ndesktop = true\n' })).some((r) => /can't be set in a personal file/.test(r)));
+});

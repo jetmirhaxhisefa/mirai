@@ -98,6 +98,8 @@ export const COMMANDS = Object.freeze({
   'adr index': { quick: true, argv: () => ['adr', 'index'] },
   'adr new': { quick: true, takes: ['initiative'], opts: ['slug', 'supersedes'], argv: (a) => ['adr', 'new', a.slug, ...(a.initiative ? ['--initiative', a.initiative] : []), ...(a.supersedes ? ['--supersedes', a.supersedes] : [])] },
   'adr review': { quick: true, opts: ['adr'], argv: (a) => ['adr', 'review', ...(a.adr ? [a.adr] : []), '--list'] },
+  // Unit 55 (55-23, 55-41): one "MIRAI: test" to each notification channel you set; it signs nothing.
+  'notify test': { quick: true, argv: () => ['notify', 'test'] },
   'config check': { quick: true, argv: () => ['config', 'check'] },
   'config show': { quick: true, argv: () => ['config', 'show'] },
   protected: { quick: true, argv: () => ['protected'] },
