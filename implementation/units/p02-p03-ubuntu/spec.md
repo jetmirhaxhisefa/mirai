@@ -523,6 +523,9 @@ numbers. Asked now so you can say in advance.
 - **Recommendation: A.** On macOS Docker Desktop's VM shields the host; rootless is the closest
   Linux equivalent, and design/11 §2 already leans that way.
 - **Pick 75%.**
+- **Answer (Jet, 2026-12-12): A.** Rootless required; `doctor` refuses unattended runs on rootful
+  Docker and names the one setup command. Fall back to B only if L13–L16 show the sample app
+  can't run rootless (then ask Jet again).
 
 **Q-2. If G20's glob `denyRead` (`**/.env*`) is skipped on Linux (L3), what replaces it?**
 
