@@ -131,6 +131,13 @@ function ghEnv(env, hostUrl, home = env.HOME) {
   return { PATH: '/usr/bin:/bin', HOME: home, GH_CONFIG_DIR: env.GH_CONFIG_DIR ?? join(home, '.config', 'gh'), GH_HOST: new URL(hostUrl).host, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_SPINNER_DISABLED: '1', NO_COLOR: '1', LANG: 'C' };
 }
 
+// Unit 55 (55-51): the scopes in `gh auth status`'s "Token scopes: 'repo', 'workflow'" line, or null.
+export function tokenScopesOf(text) {
+  const m = /Token scopes:\s*(.*)/.exec(String(text ?? ''));
+  if (!m) return null;
+  return [...m[1].matchAll(/'([^']+)'|"([^"]+)"|([A-Za-z0-9:_-]+)/g)].map((x) => x[1] ?? x[2] ?? x[3]).filter((x) => x && x !== 'none');
+}
+
 export function runCli(path, args, cenv, { input, timeout = 60_000 } = {}) {
   try {
     const out = execFileSync(path, args, { cwd: '/', env: cenv, encoding: 'utf8', timeout, maxBuffer: 16 * 1024 * 1024, ...(input !== undefined ? { input } : {}), stdio: [input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
@@ -186,6 +193,12 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
     checkAuth() {
       const r = gh(['auth', 'status', '--hostname', new URL(hostUrl).host]);
       if (!r.ok) throw hostError(`gh isn't logged in to ${new URL(hostUrl).host}`, 'gh-auth', `run: gh auth login --hostname ${new URL(hostUrl).host}`);
+    },
+    // Unit 55 (55-51, F141): the token's scopes as `gh auth status` lists them (read-only), or null
+    // when it lists none (a fine-grained token) or can't be read.
+    tokenScopes() {
+      const r = gh(['auth', 'status', '--hostname', new URL(hostUrl).host]);
+      return r.ok ? tokenScopesOf(`${r.out}\n${r.err ?? ''}`) : null;
     },
     // Unit 47 (Scope 1, the public-repo note): 'public', 'internal' or 'private', as the host says.
     visibility() {
