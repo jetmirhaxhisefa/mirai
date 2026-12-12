@@ -12,6 +12,7 @@ import { PROOF_NAME, RECORDS_DIR, readProof } from '../proofs/records.js';
 import { nextDraftName } from '../status/documents.js';
 import { versionOf } from '../loop/docs.js';
 import { signedHashes, typoFixOnly } from '../adr/adr.js';
+import { CI_FILE, UPDATE_FILE, verifyCiRecord, verifyUpdateRecord } from '../ci/records.js';
 
 // The documents' part of MIRAI's pre-commit (unit 44, decision 9): a document's state comes from
 // your signed lines in the journal, never from its frontmatter, and a change to the signed records
@@ -176,6 +177,14 @@ function recordProblem({ root, env, path, store, keys }) {
   const bytes = blobAt(root, '', path, env, { maxBytes: 256 * 1024 });
   if (!bytes) return 'it is too large, or can\'t be read';
   const [, ticket, name] = m;
+  // Unit 55 (F145): the update record `mirai init --refresh` writes for you to commit (54-13), and the
+  // CI-config record `mirai ci setup` writes (54-54): your key, a decision.
+  if (ticket === '_mirai') {
+    const verify = UPDATE_FILE.test(path) ? verifyUpdateRecord : CI_FILE.test(path) ? verifyCiRecord : null;
+    if (!verify) return 'it isn\'t a record MIRAI writes (MIRAI\'s own folder holds the update and CI-config records)';
+    const v = verify(bytes, { keys, repoId: store.repoId });
+    return v.ok ? null : `its signature doesn't verify against the committed keys: ${v.reason}`;
+  }
   if (name === 'branch.json') {
     let named = null;
     try {
