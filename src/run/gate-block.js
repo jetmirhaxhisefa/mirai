@@ -1,3 +1,4 @@
+import { countWords, F104_WORDS, noRedRow } from '../agent/always-wait.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -67,7 +68,9 @@ export function planChecks(planText, { qaCommands = null } = {}) {
   for (const n of none) out.push(`- No test for ${n.acs.join(', ') || 'an unnamed AC'}: ${n.reason || 'no reason given'}. Approve only if it is a fact the review or the build checks (the diff, a search), not behaviour.`);
   if (rows.length && none.length === rows.length && testsRequired(planText)) out.push('- Watch: no AC has a test: check that none is behaviour.');
   const testOnly = rows.length > 0 && map.filter((m) => m.change !== 'read').every((m) => isTestPath(m.path));
-  if (rows.length > none.length && !testOnly && c.red === 0 && c.characterization === 0) out.push('- No red test: nothing will be seen failing before the code. If the behaviour already exists, the ticket only adds tests that lock it in (pilot F104); say so, or ask for a red test.');
+  // Unit 55 (55-20): F104's words, the rows counted; such a plan waits under every preset.
+  const f104 = noRedRow(planText ?? '');
+  if (f104 && !testOnly) out.push(`- ${F104_WORDS} (${countWords(f104.counts)}). It waits for you under every preset.`);
   const files = map.filter((m) => m.change !== 'read');
   // Unit 51k (pilot F110): a plan that changes no production code.
   if (testOnly) out.push('- Test-only: it changes no production code, so nothing can be red; the proof is the tests passing, the ticket\'s verify and the review. Check that each changed older test still tests what it did.');
@@ -92,8 +95,10 @@ export function planChecks(planText, { qaCommands = null } = {}) {
 // `note`: your last note on this ticket's plans (a rejection's or an unpark's reason), or null.
 // Unit 51n (pilot F117): `lintProblems`, how many lint problems the plan has (0: none): such a plan
 // can only be rejected, so step 2 says so.
-export function planGateBlock({ ticket, planPath, planText, checkout = null, note = null, lintProblems = 0, qaCommands = null }) {
+export function planGateBlock({ ticket, planPath, planText, checkout = null, note = null, lintProblems = 0, qaCommands = null, autonomousWhy = null }) {
   return [
+    // Unit 55 (55-18): under your autonomous preset, why this plan still waits for you.
+    ...(autonomousWhy?.length ? [`Under your autonomous preset this plan still waits for you because: ${autonomousWhy.map((w) => plain(w)).join('; ')}.`, ''] : []),
     `What this is: ${ticket}'s plan, written by the developer agent, waits for your approval. Nothing is built until you approve it.`,
     '',
     `Read: ${planPath ? link(planPath) : `mirai show ${ticket} --full`}`,
@@ -265,7 +270,7 @@ export function lastPlanNote(store, ticket) {
 export function gateBlockFor(stop, ticket, { store, readText, note = undefined, lintProblems = () => 0, qaCommands = null }) {
   if (stop?.kind === 'gate-plan') {
     const path = `${store.dir}/tickets/${ticket}/plan.md`;
-    return `\n${planGateBlock({ ticket, planPath: path, planText: readText(path), checkout: store.checkout, note: note === undefined ? lastPlanNote(store, ticket) : note, lintProblems: lintProblems(), qaCommands }).join('\n')}\n`;
+    return `\n${planGateBlock({ ticket, planPath: path, planText: readText(path), checkout: store.checkout, note: note === undefined ? lastPlanNote(store, ticket) : note, lintProblems: lintProblems(), qaCommands, autonomousWhy: stop.autonomousWhy ?? null }).join('\n')}\n`;
   }
   if (stop?.kind === 'gate-qa') return `\n${qaGateBlock({ ticket, checkout: store.checkout }).join('\n')}\n`;
   return '';

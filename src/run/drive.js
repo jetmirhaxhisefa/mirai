@@ -227,6 +227,8 @@ export function afterStep(step, r, ticket) {
       const s = stop('gate-plan', `read the plan${r.path ? ` (less ${shellQuote(r.path)})` : ''}, then: mirai approve ${ticket} --plan; then mirai run ${ticket}`, r.gate?.why?.join('; ') ?? null);
       // Unit 55 (55-24): the always-wait codes, for the notification's fixed words.
       s.stop.reasons = (r.gate?.waits ?? []).map((w) => w.code);
+      // 55-18: the gate block's first line under your autonomous preset.
+      if (r.gate?.autonomous && (r.gate?.why ?? []).length) s.stop.autonomousWhy = r.gate.why;
       return s;
     }
     case 'build':

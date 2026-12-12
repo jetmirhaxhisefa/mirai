@@ -18,6 +18,9 @@ const treeHash = (dir) => {
     if (!existsSync(d)) return;
     for (const n of readdirSync(d).sort()) {
       const p = join(d, n);
+      // The trust root's record (trust.json) is refreshed by every MIRAI command when the integration
+      // branch moved, status and show included: not a run's write. Its lock file is empty.
+      if (n === 'trust.json' || n === 'trust.lock') continue;
       if (statSync(p).isDirectory()) walk(p);
       else h.update(`${p}\0`).update(readFileSync(p));
     }

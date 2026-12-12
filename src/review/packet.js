@@ -1,3 +1,5 @@
+import { autoApprovalOf, autoApprovalWords } from '../run/autonomy.js';
+import { countWords, F104_WORDS, noRedRow } from '../agent/always-wait.js';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
@@ -249,6 +251,11 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   if (out.review?.commit && head && out.review.commit !== head && commitOf(store.checkout, out.review.commit, store.gitEnv) && commitOf(store.checkout, head, store.gitEnv)) {
     out.review.code_after = isAncestor(store.checkout, out.review.commit, head, store.gitEnv) ? codeFiles(store.checkout, out.review.commit, head, codePaths, store.gitEnv) : null;
   }
+  // Unit 55 (55-21): an automatic plan approval; (55-20, F104) a plan with no red row.
+  const auto = autoApprovalOf(events, ticket);
+  out.auto_approvals = auto ? [{ ticket, words: autoApprovalWords(auto) }] : [];
+  const f104 = planText ? noRedRow(planText) : null;
+  out.no_red = f104 ? { words: F104_WORDS, counts: countWords(f104.counts) } : null;
   // Not part of the JSON: the text's words.
   Object.defineProperty(out, 'words', { value: words, enumerable: false });
   return out;
@@ -291,6 +298,9 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
   }
   if (d.claude_code) out.push(`Claude Code: ${plain(claudeLine(d.claude_code))}`);
   for (const t of d.test_changes ?? []) out.push(`  changes an existing test (declared): ${plain(t.path)}: ${plain(t.why)} (mirai review-mr ${d.ticket} --diff shows it)`);
+  // Unit 55 (55-20, 55-21): said near the tests, so a person merging sees them.
+  for (const a of d.auto_approvals ?? []) out.push(`Plan: ${plain(a.words)}`);
+  if (d.no_red) out.push(`Test-first: ${plain(d.no_red.words)} (${plain(d.no_red.counts)})`);
   if (d.not_tested?.length) {
     out.push('Not proved by a test (the plan\'s no-test rows, approved at the plan gate; the review checked each reason against the diff):');
     for (const n of d.not_tested) out.push(`  ${plain(n.ac)}: ${plain(n.reason)}`);

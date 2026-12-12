@@ -151,7 +151,7 @@ export default {
     const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
     if (!open) return EXIT.OK;
     // Unit 55 (55-28): the merge block (the facts from the packet above).
-    io.stdout.write(`\n${mergeGateBlock({ kind: 'direct', short: words.short, key: ticket, mr: { ref: d.mr.number ? words.ref(d.mr.number) : null, url: d.mr.url ?? null }, integration: integrationOf(io, store0.branch), checkout: store0.checkout, proofs: proofsWords(d), verify: verifyWords(d.verify), unread: d.review?.unread ?? [], autoApprovals: d.auto_approvals ?? [], protectedPaths: protectedAmong(io, (d.files ?? []).map((f) => f.path)) }).map((l) => plain(l)).join('\n')}\n`);
+    io.stdout.write(`\n${mergeGateBlock({ kind: 'direct', short: words.short, key: ticket, mr: { ref: d.mr.number ? words.ref(d.mr.number) : null, url: d.mr.url ?? null }, integration: integrationOf(io, store0.branch), checkout: store0.checkout, proofs: proofsWords(d), verify: verifyWords(d.verify), unread: d.review?.unread ?? [], autoApprovals: (d.auto_approvals ?? []).map((a) => ({ ticket: a.ticket })), protectedPaths: protectedAmong(io, (d.files ?? []).map((f) => f.path)) }).map((l) => plain(l)).join('\n')}\n`);
     if (!terminal) {
       io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}   (or mirai review-mr ${ticket} there, and answer m; to send it back: mirai send-back ${ticket})\n`);
       return EXIT.OK;

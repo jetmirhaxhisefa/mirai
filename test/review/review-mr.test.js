@@ -200,3 +200,11 @@ test('55-31: review-mr names the changed files Rex didn\'t read', () => {
   assert.doesNotMatch(packetText({ ...d, review: { ...review, unread: [] } }), /didn't read/);
   assert.doesNotMatch(packetText({ ...d, review: { ...review, unread: null } }), /didn't read/);
 });
+
+test('55-20, 55-21: the packet says a plan was approved automatically, and that nothing was seen failing first', async () => {
+  const { packetText: text } = await import('../../src/review/packet.js');
+  const d = { ticket: 'SAMPLE-94', mr: { state: 'open', number: 9, url: null }, proofs: { outcome: 'pass' }, head: 'a'.repeat(40), files: [], known_failures: [], tests: [], review: null, auto_approvals: [{ ticket: 'SAMPLE-94', words: 'plan approved automatically for its developer (standing opt-in of 2026-12-11, key k-0123456789abcdef) at 2026-12-12 03:14 UTC: no one read this plan' }], no_red: { words: 'nothing in this plan is seen failing first: its tests lock in behaviour that may already exist (F104); check that the ticket isn\'t already built', counts: '3 after' } };
+  const t = text(d);
+  assert.match(t, /Plan: plan approved automatically for its developer \(standing opt-in of 2026-12-11, key k-0123456789abcdef\) at 2026-12-12 03:14 UTC: no one read this plan/);
+  assert.match(t, /Test-first: nothing in this plan is seen failing first: .*\(F104\); check that the ticket isn't already built \(3 after\)/);
+});

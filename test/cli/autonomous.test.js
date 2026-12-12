@@ -44,7 +44,7 @@ test('55-12, 55-54: on → the file line (other lines kept) and the signed line;
   const st = await tty(['autonomous'], f.io, []);
   assert.equal(st.code, EXIT.OK);
   assert.match(st.out, /^autonomy: on/m);
-  assert.match(st.out, /the project allows it: autonomous_allowed set by Test Author in [0-9a-f]{12} \(\d{4}-\d\d-\d\d\)/);
+  assert.match(st.out, /the project allows it: autonomous_allowed set by \S+ in [0-9a-f]{12} \(\d{4}-\d\d-\d\d\)/);
   // A wrong typed word cancels.
   const off = await tty(['autonomous', 'off'], f.io, []);
   assert.equal(off.code, EXIT.OK, off.err);

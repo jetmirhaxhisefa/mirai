@@ -22,16 +22,16 @@ test('51i: a red test in a file the code step also changes is called out (F99)',
   assert.ok(planChecks(text).some((l) => l.startsWith('- Watch: red tests go into backend/tests/HolidayIndexTest.php')));
 });
 
-test('51i: a plan with no red test says nothing will be seen failing (F104)', () => {
+test('51i, 55-20: a plan with no red test says nothing will be seen failing (F104), the rows counted', () => {
   const text = plan(['| window | `frontend/src/test/window.test.tsx` | AC-BKT-56.1 | frontend-unit | after |'], ['| frontend/src/test/window.test.tsx | add | tests |', '| frontend/src/window.ts | change | the window |']);
-  assert.ok(planChecks(text).some((l) => l.startsWith('- No red test')));
+  assert.ok(planChecks(text).some((l) => l.startsWith('- nothing in this plan is seen failing first')));
 });
 
 test('51k: a test-only plan says so (F110), not "no red test"; the block shows your last note (F111)', () => {
   const text = plan(['| older tests | `backend/tests/Feature/HolidayIndexTest.php::test_a` | AC-BKT-59.1 | unit | after: test-only |'], ['| backend/tests/Feature/HolidayIndexTest.php | change | years |', '| backend/tests/Support/CurrentYear.php | add | helper |', '| backend/app/Http/HolidayController.php | read | the rule |']);
   const checks = planChecks(text);
   assert.ok(checks.some((l) => l.startsWith('- Test-only: it changes no production code')), checks.join('\n'));
-  assert.ok(!checks.some((l) => l.startsWith('- No red test')));
+  assert.ok(!checks.some((l) => l.startsWith('- nothing in this plan is seen failing first')));
   const block = planGateBlock({ ticket: 'BKT-59', planPath: '/p/plan.md', planText: text, note: 'NO red rows: all after' });
   const at = (s) => block.findIndex((l) => l.startsWith(s));
   assert.ok(at('Your note for this plan: "NO red rows: all after"') > at('Read:') && at('Your note for this plan') < at('Check:'));
@@ -68,7 +68,7 @@ test('51n F119: the Tests line counts no-test rows; one line per row; all no-tes
   const all = plan(['| only one file | | AC-BKT-59.6 | no-test: diff fact | |'], ['| docs/x.md | change | words |']);
   const allChecks = planChecks(all);
   assert.ok(allChecks.includes('- Watch: no AC has a test: check that none is behaviour.'), allChecks.join('\n'));
-  assert.ok(!allChecks.some((l) => l.startsWith('- No red test')), 'no "no red test" when no row is a test');
+  assert.ok(!allChecks.some((l) => l.startsWith('- nothing in this plan is seen failing first')), 'no "no red test" when no row is a test');
   assert.ok(!planChecks(all.replace('ticket: BKT-59', 'ticket: BKT-59\ntests: optional')).some((l) => l.startsWith('- Watch: no AC')));
   const none = plan(['| year | `backend/tests/HolidayIndexTest.php::test_year` | AC-BKT-59.1 | unit | red |'], ['| backend/app/Year.php | add | helper |']);
   assert.ok(!planChecks(none).some((l) => l.includes('no-test') || l.startsWith('- No test for')));
@@ -137,4 +137,14 @@ test('55-28: the merge block names files Rex didn\'t read, automatic plan approv
   assert.ok(e.includes('- Tickets you haven\'t reviewed: SAMPLE-92, SAMPLE-93 (the merge asks you to type their number).'));
   assert.ok(e.at(-1).includes('the epic\'s tickets are done'));
   assert.ok(mergeGateBlock({ kind: 'epic', key: 'SAMPLE-E1', unreviewed: [] }).includes('- You reviewed every landed ticket.'));
+});
+
+test('55-18: under your autonomous preset, the plan block starts with why it still waits', async () => {
+  const { planGateBlock: block, gateBlockFor } = await import('../../src/run/gate-block.js');
+  const b = block({ ticket: 'SAMPLE-94', planPath: '/p/plan.md', planText: '', autonomousWhy: ['a high-risk ticket', 'it declares protected paths'] });
+  assert.equal(b[0], 'Under your autonomous preset this plan still waits for you because: a high-risk ticket; it declares protected paths.');
+  assert.ok(block({ ticket: 'SAMPLE-94', planPath: '/p/plan.md', planText: '' })[0].startsWith('What this is:'), 'supervised: no such line');
+  const store = { dir: '/s', checkout: '/c', branch: 'main', gitEnv: {} };
+  const viaStop = gateBlockFor({ kind: 'gate-plan', autonomousWhy: ['no machine key here: mirai key new --machine, then mirai key publish (it proposes the key for review)'] }, 'SAMPLE-94', { store, readText: () => '', note: null });
+  assert.match(viaStop, /^\nUnder your autonomous preset this plan still waits for you because: no machine key here: mirai key new --machine/);
 });
