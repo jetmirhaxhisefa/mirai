@@ -185,3 +185,13 @@ launchTest('54-27, 54-51, 54-44, 54-53: a red host check refuses (ci_checked + c
   assert.ok(!f.gh.read().calls.some((x) => x.some((y) => /\/merge$/.test(y))), 'no merge call');
   assert.ok(!/passphrase|type PMT-31/.test(r.out), 'refused before the key');
 });
+
+// Unit 55 (55-31, F102): review-mr says which changed files Rex didn't read; nothing when it read
+// them all, or when nobody can tell.
+test('55-31: review-mr names the changed files Rex didn\'t read', () => {
+  const review = { n: 1, round: 1, outcome: 'pass', commit: 'a'.repeat(40), blocking: 0, followups: [], depth: null, not_given: [], related_tests: 0 };
+  const d = { ticket: 'S-1', mr: null, proofs: { outcome: 'no-head' }, host: null, files: [], tests: [], known_failures: [], not_tested: [], review: { ...review, unread: ['app/Big.php', 'app/Other.php'] } };
+  assert.match(packetText(d), /^ {2}Rex didn't read: app\/Big\.php, app\/Other\.php \(a follow-up asked once; read them before you merge\)$/m);
+  assert.doesNotMatch(packetText({ ...d, review: { ...review, unread: [] } }), /didn't read/);
+  assert.doesNotMatch(packetText({ ...d, review: { ...review, unread: null } }), /didn't read/);
+});

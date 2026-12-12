@@ -8,6 +8,7 @@ import { protectionRules } from '../trust/protected.js';
 import { trustedRegistry } from '../trust/snapshot.js';
 import { matches } from '../util/glob.js';
 import { epicTickets, epicTitle } from './flow.js';
+import { reviewsOf } from '../agent/review.js';
 
 // Unit 53 (53-29; Jet's decision 2): your gate is one MR per epic, from the epic branch to the
 // integration branch. MIRAI opens it after the first land and updates it after each land, sync and
@@ -55,6 +56,13 @@ export function epicRows({ store, trust, config, keys, epic, events }) {
       }
       row.protectedPaths = (changedNames(store.checkout, last.parent, last.head, store.gitEnv) ?? []).filter((n) => guarded.some((r) => r.paths.some((g) => matches(g, n))));
     }
+    // Unit 55 (55-31): the changed files Rex didn't read in the ticket's last review.
+    try {
+      const rec = reviewsOf(store, t.key).at(-1)?.record ?? null;
+      row.unread = Array.isArray(rec?.unread) ? rec.unread.filter((x) => typeof x === 'string') : [];
+    } catch {
+      row.unread = [];
+    }
     rows.push(row);
   }
   return rows;
@@ -80,6 +88,8 @@ export function epicMrText({ store, trust, config, keys, epic, events, words = h
     '### Protected paths changed',
     '',
     ...(landed.some((r) => r.protectedPaths.length) ? landed.filter((r) => r.protectedPaths.length).map((r) => `- ${r.key}: ${r.protectedPaths.map((p) => `\`${plain(p)}\``).join(', ')} (declared in its approved plan)`) : ['None.']),
+    // Unit 55 (55-31, F102): changed files the review didn't read whole.
+    ...(landed.some((r) => r.unread?.length) ? ['', '### Rex didn\'t read', '', ...landed.filter((r) => r.unread?.length).map((r) => `- ${r.key}: Rex didn't read: ${r.unread.slice(0, 8).map((p) => `\`${plain(p)}\``).join(', ')}${r.unread.length > 8 ? ', …' : ''}`)] : []),
     '',
     '### Sync merges',
     '',
