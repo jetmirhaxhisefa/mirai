@@ -536,6 +536,8 @@ numbers. Asked now so you can say in advance.
 - **B. Refuse Linux** until Claude Code supports globs there.
 - **Recommendation: A.** It closes the same paths, with code MIRAI already has.
 - **Pick 80%.**
+- **Answer (Jet, 2026-12-12): A.** Exact paths per launch from the 13c walk; hook and
+  `credentials.files` stay as layers.
 
 **Q-3. The AppArmor fix: per program, or global?**
 
