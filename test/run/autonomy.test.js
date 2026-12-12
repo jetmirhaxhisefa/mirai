@@ -1,0 +1,175 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { EXIT } from '../../src/cli/exit-codes.js';
+import { approvalPath, autoApprovePlan, planApproval, planPath } from '../../src/agent/plan.js';
+import { autonomyOf, effectivePresetOf } from '../../src/run/autonomy.js';
+import { createMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
+import { openStore } from '../../src/store/home.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
+import { approvedTicket, PLAN_TEXT as FIXTURE_PLAN, tty } from '../proofs/fixture.js';
+
+// The fixture's plan with one red row (a plan with none always waits, F104).
+const PLAN_TEXT = FIXTURE_PLAN.replace('| feature | after: not what this test is about |\n| an old slug', '| feature | red |\n| an old slug');
+
+// Unit 55 (55-11, 55-16, 55-32, 55-44, 55-45): autonomy is on only when the project allows it, your
+// personal switch is on and your signed opt-in is the latest; an automatic approval is
+// machine-signed and verified on its own path.
+
+const GLOBAL = 'schema_version = 1\n[git]\nauthor_name = "Test Author"\nauthor_email = "author@example.com"\n';
+
+function allow(f, on = true) {
+  const p = join(f.root, '.mirai', 'config.toml');
+  const text = readFileSync(p, 'utf8').replace(/^autonomous_allowed = (true|false)\n/m, '');
+  writeFileSync(p, on === null ? text : `autonomous_allowed = ${on}\n${text}`);
+  f.git('add', '-A');
+  f.git('commit', '-qm', `autonomous_allowed = ${on}`, '--allow-empty');
+}
+const personal = (f, on) => writeFileSync(join(f.home, '.config', 'mirai', 'config.toml'), `${GLOBAL}${on ? '[autonomy]\non = true\n' : ''}`, { mode: 0o600 });
+const optIn = async (f) => tty(['autonomous', 'on'], f.io, ['autonomous']);
+function machine(f) {
+  const m = createMachineKey(f.env);
+  writePublicKeyFile(f.root, m.keyId, m.publicPem, { machine: true });
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'the machine key');
+  return m;
+}
+const writePlan = (store, ticket = 'PMT-31', text = PLAN_TEXT) => {
+  mkdirSync(join(store.dir, 'tickets', ticket), { recursive: true });
+  writeFileSync(planPath(store, ticket), text);
+};
+
+test('55-11: on only when all three hold (8 combinations), each off says which is missing', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  const seen = [];
+  for (const project of [false, true]) {
+    for (const mine of [false, true]) {
+      for (const signed of [false, true]) {
+        allow(f, project);
+        personal(f, mine);
+        if (signed) {
+          if (project) assert.equal((await optIn(f)).code, EXIT.OK);
+          else appendEvent(store, { type: 'autonomy_set', by: 'script', on: false, repo_id: store.repoId }); // can't opt in where not allowed
+          personal(f, mine);
+        } else appendEvent(store, { type: 'autonomy_set', by: 'script', on: false, repo_id: store.repoId });
+        const a = autonomyOf({ store, env: f.env });
+        seen.push([project, mine, signed, a.on, a.missing ?? null]);
+      }
+    }
+  }
+  for (const [project, mine, signed, on, missing] of seen) {
+    const all = project && mine && signed;
+    assert.equal(on, all, JSON.stringify({ project, mine, signed }));
+    if (!project) assert.equal(missing, 'project');
+    else if (!mine) assert.equal(missing, 'personal');
+    else if (!signed) assert.equal(missing, 'opt-in');
+  }
+  assert.equal(effectivePresetOf({ store, env: f.env }), 'autonomous');
+});
+
+test('55-11, 55-44: an opt-in signed by a key later revoked (retired or lost) is off, with the words', async () => {
+  for (const reason of ['retired', 'lost']) {
+    const f = await approvedTicket();
+    const store = openStore(f.io);
+    allow(f);
+    assert.equal((await optIn(f)).code, EXIT.OK);
+    assert.equal(autonomyOf({ store, env: f.env }).on, true);
+    // The revocation lands on the integration branch after the opt-in line (dated after it).
+    const id = f.git('ls-files', '.mirai/keys').split('\n').map((p) => /(k-[0-9a-f]{16})\.pub$/.exec(p)?.[1]).find(Boolean);
+    writeFileSync(join(f.root, '.mirai', 'keys', `${id}.revoked`), `${JSON.stringify({ revoked_at: new Date(Date.now() + 60_000).toISOString(), reason })}\n`);
+    f.git('add', '-A');
+    f.git('commit', '-qm', `revoke ${id}`);
+    const a = autonomyOf({ store, env: f.env });
+    assert.equal(a.on, false, reason);
+    assert.match(a.why, /your opt-in was signed by a revoked key: mirai autonomous on again/, reason);
+  }
+});
+
+test('55-15, 55-16, 55-44, 55-45: a clean plan is approved by the machine key under your opt-in and verifies only on its own path', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  allow(f);
+  assert.equal((await optIn(f)).code, EXIT.OK);
+  writePlan(store);
+  // No machine key here: it waits, nothing signed (55-45).
+  const none = autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' });
+  assert.deepEqual([none.ok, none.code], [false, 'no-machine-key']);
+  assert.match(none.why, /no machine key here: mirai key new --machine, then mirai key publish/);
+  machine(f);
+  const a = autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' });
+  assert.equal(a.ok, true, a.why);
+  const file = JSON.parse(readFileSync(approvalPath(store, 'PMT-31'), 'utf8'));
+  assert.equal(file.by, 'auto');
+  assert.match(file.on_behalf_of, /^k-[0-9a-f]{16}$/);
+  assert.ok(Number.isInteger(file.opt_in.seq) && /^sha256:/.test(file.opt_in.sha256));
+  assert.equal(planApproval(store, 'PMT-31').ok, true);
+  const line = readJournal(store).events.filter((e) => e.type === 'plan_auto_approved').at(-1);
+  assert.deepEqual([line.by, line.ticket, line.on_behalf_of], ['machine', 'PMT-31', file.on_behalf_of]);
+
+  // Opt out: the approval not yet built turns back into a wait.
+  assert.equal((await tty(['autonomous', 'off'], f.io, [])).code, EXIT.OK);
+  const off = planApproval(store, 'PMT-31');
+  assert.equal(off.ok, false);
+  // On again: a new opt-in line, so the old approval's opt-in isn't the latest any more.
+  personal(f, true);
+  assert.equal((await optIn(f)).code, EXIT.OK);
+  assert.equal(planApproval(store, 'PMT-31').ok, false, 'the approval names an opt-in that is no longer the latest');
+  // The project takes it away.
+  assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).ok, true);
+  assert.equal(planApproval(store, 'PMT-31').ok, true);
+  allow(f, false);
+  assert.equal(planApproval(store, 'PMT-31').ok, false, 'autonomous_allowed = false');
+  allow(f, true);
+  // A high-risk plan carrying an automatic approval is refused (the always-wait list re-run).
+  writePlan(store, 'PMT-31', PLAN_TEXT.replace('risk: normal', 'risk: high'));
+  const hr = JSON.parse(readFileSync(approvalPath(store, 'PMT-31'), 'utf8'));
+  writeFileSync(approvalPath(store, 'PMT-31'), JSON.stringify(hr));
+  assert.equal(planApproval(store, 'PMT-31').ok, false);
+  assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).code, 'always-wait');
+});
+
+test('55-44: a person-signed file saying by: auto is refused; a machine-signed file without by goes the decision path and fails', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  allow(f);
+  assert.equal((await optIn(f)).code, EXIT.OK);
+  machine(f);
+  writePlan(store);
+  assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).ok, true);
+  const good = JSON.parse(readFileSync(approvalPath(store, 'PMT-31'), 'utf8'));
+  // Without `by`, the machine signature is read as a decision: refused (a machine key never decides).
+  const { by: _by, ...noBy } = good;
+  writeFileSync(approvalPath(store, 'PMT-31'), JSON.stringify(noBy));
+  assert.equal(planApproval(store, 'PMT-31').ok, false);
+  // Your own approval file (signed with your key) with `by: 'auto'` added: refused, not read as yours.
+  assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['a', 'PMT-31'])).code, EXIT.OK);
+  const mine = JSON.parse(readFileSync(approvalPath(store, 'PMT-31'), 'utf8'));
+  assert.equal(planApproval(store, 'PMT-31').ok, true);
+  writeFileSync(approvalPath(store, 'PMT-31'), JSON.stringify({ ...mine, by: 'auto' }));
+  assert.equal(planApproval(store, 'PMT-31').ok, false);
+});
+
+test('55-32: autonomy is per developer: A on, B off; A\'s opt-in line copied into B\'s journal doesn\'t make B\'s autonomy', async () => {
+  const a = await approvedTicket();
+  const b = await approvedTicket();
+  const sa = openStore(a.io);
+  const sb = openStore(b.io);
+  allow(a);
+  allow(b);
+  assert.equal((await optIn(a)).code, EXIT.OK);
+  machine(a);
+  machine(b);
+  writePlan(sa);
+  writePlan(sb);
+  assert.equal(autoApprovePlan({ store: sa, env: a.env, ticket: 'PMT-31' }).ok, true);
+  assert.equal(autoApprovePlan({ store: sb, env: b.env, ticket: 'PMT-31' }).code, 'autonomy-off');
+  // Copy A's signed opt-in line into B's journal, as written.
+  personal(b, true);
+  const line = readFileSync(join(sa.dir, 'journal.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.type === 'autonomy_set').at(-1);
+  const bLines = readFileSync(join(sb.dir, 'journal.jsonl'), 'utf8').trim().split('\n');
+  appendFileSync(join(sb.dir, 'journal.jsonl'), `${JSON.stringify({ ...line, seq: JSON.parse(bLines.at(-1)).seq + 1 })}\n`);
+  assert.equal(autonomyOf({ store: sb, env: b.env }).on, false, 'another key\'s line, or a line that doesn\'t verify here');
+});

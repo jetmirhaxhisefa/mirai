@@ -67,7 +67,7 @@ test('T11: run log: a line with tier, model and limit_share validates; bad lines
   // A finding keeps bulky text out of the line, by reference.
   buildRunLine(run.run_id, 9, { item: 'T-1', event: 'finding', id: 'F-1', round: 2, severity: 'should-fix', category: 'security', downgraded: true, file: 'src/a.js', line: 42, symbol: 'save', basis_ref: 'AC-12.3', fingerprint: 'a'.repeat(64), text_ref: { ref: 'tickets/T-1/review-r1.md', sha256: 'b'.repeat(64) } });
 
-  assert.deepEqual(Object.keys(RUN_EVENTS), ['run_started', 'run_state', 'agent_run', 'checks', 'finding', 'finding_outcome', 'template_gap', 'red_check', 'test_unlock', 'session_started', 'session_ended', 'run_finished', 'over_reserve', 'env_fault', 'api_retry', 'cut_short', 'wake_gap', 'power', 'land', 'ci_wait']);
+  assert.deepEqual(Object.keys(RUN_EVENTS), ['run_started', 'run_state', 'agent_run', 'checks', 'finding', 'finding_outcome', 'template_gap', 'red_check', 'test_unlock', 'session_started', 'session_ended', 'run_finished', 'queue_started', 'queue_pick', 'queue_skip', 'over_reserve', 'env_fault', 'api_retry', 'cut_short', 'wake_gap', 'power', 'land', 'ci_wait']);
   // Unit 52: the fault lines, as the spec's "What's logged" lists them.
   buildRunLine(run.run_id, 9, { item: 'T-1', event: 'env_fault', ticket: 'T-1', step: 'build', code: 'docker-down', count: 1, why: 'Docker Desktop isn\'t running', where: 'preflight' });
   assert.throws(() => buildRunLine(run.run_id, 9, { item: 'T-1', event: 'env_fault', code: 'flaky', count: 1, why: 'x', where: 'step' }), /code/);
@@ -139,9 +139,9 @@ test('T12: run state: legal moves are saved with a run_state line of the same se
   assert.match(r.out, /heartbeat unreadable \(run: mirai doctor\)/);
   assert.throws(() => writeHeartbeat(store, { runId: second.run_id, ticket: '../x' }), /not a ticket key/);
 
-  // The config's "07:00" is not a stop time; it's refused before anything is written.
+  // Unit 55 (55-5): a deadline is an ISO time; anything else is refused before anything is written.
   writeRunState(store, 'finished');
-  assert.throws(() => startRun(store, { preset: 'supervised', stopBy: '07:00' }), /stopBy is a UTC time/);
+  assert.throws(() => startRun(store, { preset: 'supervised', deadline: '07:00' }));
   assert.equal(readRunState(store).state, 'finished', 'state.json is still readable');
 
   // A crash between the run-log line and state.json is detected.

@@ -50,7 +50,7 @@ const reasons = (err) => (err.errors ?? [{ reason: err.reason }]).map((e) => e.r
 test('T1: layers merge in order, tables per key, arrays replaced, sources recorded', () => {
   const { files } = repo({
     project: `${MINIMAL}[models]\nlight = "project-light"\n[testing]\ntdd = "first"\n[[testing.levels]]\nname = "unit"\ncommand = ["npm", "test"]\n[[repos]]\nname = "api"\npath = "api"\n`,
-    personal: 'schema_version = 1\n[models]\nlight = "my-light"\n[run]\nstop_by = "06:30"\n',
+    personal: 'schema_version = 1\n[models]\nlight = "my-light"\n[run]\nmax_hours = 8\n',
     global: 'schema_version = 1\n[subscription]\nplan = "max-20x"\n[usage]\nnight_max = 10\n',
   });
   const { config, sources } = loadConfig(files);
@@ -62,7 +62,7 @@ test('T1: layers merge in order, tables per key, arrays replaced, sources record
   assert.equal(config.usage.night_max, 10);
   assert.equal(config.usage.week_max, 60);
   assert.equal(config.subscription.plan, 'max-20x');
-  assert.equal(config.run.stop_by, '06:30');
+  assert.equal(config.run.max_hours, 8);
   assert.deepEqual(sources['models.light'], { source: files.personalRepoFile, line: 3, column: 1, type: 'string' });
   assert.equal(sources['git.integration_branch'].source, '.mirai/config.toml');
   assert.equal(sources['usage.week_max'].source, 'default');
@@ -176,30 +176,31 @@ test('T7: never-auto gates refuse "auto"; presets fill every stage', () => {
   for (const stage of NEVER_AUTO_STAGES) {
     assert.deepEqual(reasons(problems({ project: `${MINIMAL}[gates]\n${stage} = "auto"\n` })), [`gates.${stage} can never be automatic`], stage);
   }
-  for (const preset of Object.keys(PRESETS)) {
+  // Unit 55 (55-11): "autonomous" is no longer a project's preset (your own opt-in turns it on).
+  for (const preset of Object.keys(PRESETS).filter((p) => p !== 'autonomous')) {
     const { config } = loadConfig(repo({ project: `preset = "${preset}"\n${MINIMAL}` }).files);
     assert.deepEqual(Object.keys(config.gates).sort(), [...GATE_STAGES].sort(), preset);
     for (const stage of NEVER_AUTO_STAGES) assert.equal(config.gates[stage], 'human', `${preset}.${stage}`);
   }
   assert.deepEqual(reasons(problems({ project: `gates = { merge = "auto" }\n${MINIMAL}` })), ['gates.merge can never be automatic']);
-  const { config } = loadConfig(repo({ project: `preset = "autonomous"\n${MINIMAL}[gates]\nplan = "human"\n` }).files);
-  assert.equal(config.gates.plan, 'human', 'a project can make an auto stage human');
+  for (const stage of NEVER_AUTO_STAGES) assert.equal(PRESETS.autonomous[stage] ?? 'human', 'human', `autonomous.${stage}`);
+  const { config } = loadConfig(repo({ project: `${MINIMAL}[gates]\nplan = "human"\n` }).files);
+  assert.equal(config.gates.plan, 'human', 'gates.plan = "human" turns automatic approval off (55-11)');
   assert.equal(config.gates.build, 'auto');
-  assert.equal(loadConfig(repo({ project: `preset = "autonomous"\n${MINIMAL}` }).files).config.gates.plan, 'auto');
 });
 
 test('T8: exact types, enums, times and unknown keys', () => {
   const err = problems({
-    project: `${MINIMAL}[retention]\ndays = 90.0\n[testing]\ne2e_budget_minutes = "15"\ntdd = "sometimes"\n[run]\nstop_by = "25:00"\n[gate]\ncode_pathz = ["**"]\n`,
+    project: `${MINIMAL}[retention]\ndays = 90.0\n[testing]\ne2e_budget_minutes = "15"\ntdd = "sometimes"\n[run]\nmax_hours = 0\n[gate]\ncode_pathz = ["**"]\n`,
   });
   assert.deepEqual(err.errors.map((e) => [e.path, e.reason, e.hint]), [
     ['retention.days', 'retention.days must be a whole number', 'write it without a decimal point'],
     ['testing.e2e_budget_minutes', 'testing.e2e_budget_minutes must be a whole number', undefined],
     ['testing.tdd', 'testing.tdd must be one of: auto, first, after', undefined],
-    ['run.stop_by', 'run.stop_by is not valid', 'a 24-hour time as a string, for example "06:30"'],
+    ['run.max_hours', 'run.max_hours must be between 1 and 72', undefined],
     ['gate.code_pathz', 'unknown key gate.code_pathz', 'did you mean "code_paths"?'],
   ]);
-  assert.deepEqual(err.errors.map((e) => e.code), ['type', 'type', 'enum', 'pattern', 'unknown-key']);
+  assert.deepEqual(err.errors.map((e) => e.code), ['type', 'type', 'enum', 'range', 'unknown-key']);
   assert.match(reasons(problems({ project: 'schema_version = 2\n[git]\nintegration_branch = "main"\n' }))[0], /schema_version must be 1/);
   assert.match(reasons(problems({ project: `${MINIMAL}[models.steps]\nplna = "light"\n` }))[0], /unknown key models\.steps\.plna/);
   for (const branch of ['bad branch', '/main', 'feature/.hidden', '@', 'a..b', 'x.lock', '-x']) {
@@ -489,4 +490,20 @@ test('55-22/55-23 [notify]: your global file only; desktop a boolean; phone an h
   assert.ok(reasons(problems({ project: `${MINIMAL}[notify]\nphone = "https://ntfy.sh/t"\n` })).some((r) => /notify.* is a personal setting/.test(r)));
   assert.ok(reasons(problems({ project: `${MINIMAL}[notify]\ndesktop = true\n` })).some((r) => /personal setting/.test(r)));
   assert.ok(reasons(problems({ personal: 'schema_version = 1\n[notify]\ndesktop = true\n' })).some((r) => /can't be set in a personal file/.test(r)));
+});
+
+test('55-5, 55-11: run.stop_by is refused with the replacement; a project preset "autonomous" and gates.plan "auto" are refused with the personal step', async () => {
+  const { STOP_BY_GONE, AUTONOMY_PERSONAL } = await import('../../src/config/load.js');
+  const gone = problems({ project: MINIMAL, personal: 'schema_version = 1\n[run]\nstop_by = "06:30"\n' });
+  assert.deepEqual(gone.errors.map((e) => [e.path, e.code, e.reason]), [['run.stop_by', 'removed', STOP_BY_GONE]]);
+  assert.match(gone.errors[0].hint, /max_hours = 8/);
+  for (const project of [`preset = "autonomous"\n${MINIMAL}`, `${MINIMAL}[gates]\nplan = "auto"\n`]) {
+    const e = problems({ project });
+    assert.deepEqual(e.errors.map((x) => [x.code, x.hint]), [['autonomy-personal', AUTONOMY_PERSONAL]], project);
+  }
+  // Allowed: the project's switch, and your own opt-in in your global file.
+  const ok = loadConfig(repo({ project: `autonomous_allowed = true\n${MINIMAL}`, global: 'schema_version = 1\n[autonomy]\non = true\n' }).files).config;
+  assert.equal(ok.autonomous_allowed, true);
+  assert.equal(ok.autonomy.on, true);
+  assert.equal(loadConfig(repo({ project: MINIMAL, personal: 'schema_version = 1\n[run]\nmax_hours = 12\n' }).files).config.run.max_hours, 12);
 });

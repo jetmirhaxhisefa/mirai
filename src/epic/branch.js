@@ -158,6 +158,24 @@ export function busyElsewhere({ store, trust, config, ticket, epic, epicBranch, 
   return null;
 }
 
+// Unit 55 (55-35, C12): a lone or direct ticket is claimed on the host too. Before its branch is
+// made here, a branch of that ticket on the host that this laptop didn't push (no branch of it in
+// this store's registry) is another machine's: { ticket, branch } or null. One `ls-remote --heads`.
+export function ticketBusyElsewhere({ store, config, ticket, host }) {
+  if (!host || ticketBranches(store, ticket).length) return null;
+  let heads;
+  try {
+    heads = remoteHeads(store.checkout, host.pushUrl, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null });
+  } catch {
+    return null;
+  }
+  const pattern = config.git?.branch_pattern ?? 'feature/{ticket}-{slug}';
+  for (const name of heads.keys()) if (ticketBranchOf(pattern, ticket, name)) return { ticket, branch: name };
+  return null;
+}
+
+export const ticketBusyRefusal = (busy) => refuse(`${busy.ticket} is in progress on another machine (${busy.branch}): skipped`, 'ticket-busy', `if it was given up there, delete its branch on the host: git push origin --delete ${busy.branch}; then mirai run ${busy.ticket}`);
+
 // 53-41: an epic ticket's branch is on the host from its start (its record commit), so other
 // machines see it in flight. A plain push: never forced.
 export function pushStart({ store, host, branch, sha }) {

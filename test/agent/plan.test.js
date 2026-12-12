@@ -614,7 +614,7 @@ test('51n G1: gateFor on a plan with a no-test row is human and required under a
   assert.equal(g.gate, 'human');
   assert.equal(g.required, true);
   assert.deepEqual(g.why, ['it leaves AC-PMT-31.2 without a test (diff fact; the review checks the diff)']);
-  assert.deepEqual(gateFor({ preset: 'autonomous', quick: true, text: PLAN }), { gate: 'auto', required: false, why: [] });
+  assert.deepEqual(gateFor({ preset: 'autonomous', quick: true, text: PLAN }), { gate: 'auto', required: false, why: [], waits: [], autonomous: true });
   assert.equal(gateFor({ preset: 'autonomous', text: withRow }).gate, 'human');
 });
 

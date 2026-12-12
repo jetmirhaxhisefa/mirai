@@ -182,7 +182,7 @@ function retired(kind, file, problems) {
     problems.push(problemAt(file, 'preset', 'autonomy-personal', 'preset = "autonomous" is no longer a project setting', AUTONOMY_PERSONAL));
     delete out.preset;
   }
-  if (isTable(v.gates) && v.gates.plan === 'auto') {
+  if (kind === 'project' && isTable(v.gates) && v.gates.plan === 'auto') {
     problems.push(problemAt(file, 'gates.plan', 'autonomy-personal', 'gates.plan = "auto" is no longer a setting', AUTONOMY_PERSONAL));
     const { plan: _auto, ...gates } = v.gates;
     out.gates = gates;
