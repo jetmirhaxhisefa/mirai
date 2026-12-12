@@ -72,7 +72,10 @@ New test files: `test/sign/team.test.js` (8), `test/cli/ci-verify.test.js` (4),
 `test/review/own-mr.test.js` (2), `test/ci/reattest.test.js` (2), plus the hosts and doctor files
 and `test/store/git.test.js`, `test/store/home.test.js`, `test/trace/ticket-trace.test.js`.
 
-SUITE_PLACEHOLDER
+`caffeinate -i npm test` on macOS (arm64), nothing stopped:
+- run 1 at ff6ed5c: 1518 tests, 1509 pass, 9 fail (all fixed, see bugs 3);
+- run 2 at 9fd2a3a: **1520 tests, 1520 pass** (55 min); PR CI green (ubuntu node 22 and 24).
+The three runs in a row (F135) are run on the final code, after the red team and R5.
 
 ## Rehearsal on the sample app
 
@@ -110,7 +113,17 @@ Cleanup: on GitHub every probe PR is closed and every `mirai-probe/*`, `mirai/*`
 2. **F143**: GitLab `gateFacts` read `.gitlab-ci.yml` on the default branch; an MR pipeline runs its
    source branch's config, so it now reads the integration branch (`src/ship/gitlab.js`; test in
    `test/ship/gitlab.test.js`).
-3. While building: the `.gitlab-ci.yml` include regex matched across lines (`\s*` → `[ \t]*`); the
+3. **The full suite (run 1, 1518 tests, 9 failed), all fixed:** `init --refresh` imported
+   `src/ci/setup.js`, which pulled `src/agent/commit.js` into the red team's cage (18f T1):
+   `ciFilesFor` moved to `src/ci/render.js`; 38b's word rule: every new CI, key and doctor text
+   now takes the host's word (`verifyMr` takes `words`; `mirai ci verify` gets it from
+   `--annotate` or the remote), key hints say "it proposes the key to <branch> for review"; the
+   pinned command list (`ci`) and journal events (`ci_checked`, `ci_bypass`, `key_published`);
+   51 T7 reads the push check's message from `src/ci/scope.js`; 26/06's sign tests used
+   `mirai key revoke` without `--reason` and expected a local file (it opens a key MR now); a key
+   MR listed its keys in git's order (now people's keys first, then machine keys, by label); 54-40's
+   test needs macOS's `/private/tmp` (marked as the other launch tests are).
+4. While building: the `.gitlab-ci.yml` include regex matched across lines (`\s*` → `[ \t]*`); the
    re-attest read `trusted.rules` instead of `trusted.rules.rules`; `Date.now()` in `src/ci/`
    (banned by 54-46's grep) replaced by `process.hrtime`; the journal schema had no `maxLength`
    (a pattern instead).
@@ -155,7 +168,10 @@ case after reading each, in 55 or post-MVP.
 
 ## Red team
 
-FULL_RT_PLACEHOLDER
+Waits for the token copy (Done when 2; R6). The probe home is ready:
+`~/.mirai-probes-u54-BQBeCm` (from `test/probes/rehearsal54/prep-redteam.mjs`, Claude Code 2.1.341
+kept with a stand-in green until the full run). Then: `mirai redteam run --kept` (full, the cage hash
+changed), a QA-command change and the short run (R6, timed against 52's 33 min 45 s).
 
 ## Thudos update cost
 
