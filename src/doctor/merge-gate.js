@@ -9,6 +9,8 @@
 // launcher is on the integration branch, not on the default branch yet), `unknown` (the host can't
 // be read). Every state ends with FINAL. MIRAI never needs a paid plan.
 
+import { hostWords } from '../ship/words.js';
+
 export const FINAL = 'your merge (mirai review-mr) is the final gate';
 export const GATE_STATES = Object.freeze(['enforced', 'advisory', 'not set up', 'waiting for the default branch', 'unknown']);
 export const LAUNCHER = '.github/workflows/mirai-verify.yml';
@@ -71,6 +73,7 @@ export function mergeGate({ mode = 'full', hostName, integration, config = {}, f
   const notes = [];
   const errors = hostErrors(events, now);
   if (errors.count >= 3) notes.push(`mirai-verify couldn't run on the host ${errors.count} times in 7 days${errors.reason ? ` (last: ${errors.reason})` : ''}: each time your local check decided${/minute/i.test(errors.reason ?? '') ? '' : '; on a free plan, look at the Actions minutes'}`);
+  const W = hostWords(hostName);
   const setUpHere = config.ci?.host_checks === true || Boolean(hostName === 'gitlab' ? local.gitlabJob : local.launcher);
   const finish = (r) => {
     const n = [...notes, ...(r.notes ?? [])];
@@ -78,10 +81,10 @@ export function mergeGate({ mode = 'full', hostName, integration, config = {}, f
     const all = [...n, ...(r.info ?? [])];
     return { ...r, color, notes: n, detail: all.length ? `${r.detail}; ${all.join('; ')}` : r.detail };
   };
-  if (!setUpHere && (facts === null || mode === 'preflight')) return finish(item('not set up', 'yellow', 'no mirai-verify job on the integration branch', 'mirai ci setup, in your terminal: it opens a merge request with the job', { advisory: true }));
+  if (!setUpHere && (facts === null || mode === 'preflight')) return finish(item('not set up', 'yellow', 'no mirai-verify job on the integration branch', `mirai ci setup, in your terminal: it opens a ${W.long} with the job`, { advisory: true }));
   if (mode === 'preflight') {
     // No host call before a run (the 2-second check): local facts only, never red.
-    if (!setUpHere) return finish(item('not set up', 'yellow', 'no mirai-verify job on the integration branch', 'mirai ci setup, in your terminal: it opens a merge request with the job', { advisory: true }));
+    if (!setUpHere) return finish(item('not set up', 'yellow', 'no mirai-verify job on the integration branch', `mirai ci setup, in your terminal: it opens a ${W.long} with the job`, { advisory: true }));
     return finish(item('unknown', 'yellow', 'set up on the integration branch; the host isn\'t read before a run', 'mirai doctor reads the host', { advisory: true }));
   }
   if (facts === null || facts instanceof Error) {
@@ -92,6 +95,7 @@ export function mergeGate({ mode = 'full', hostName, integration, config = {}, f
 }
 
 function githubGate({ integration, facts, local, setUpHere }) {
+  const W = hostWords('github');
   const notes = [];
   const info = [];
   const def = facts.defaultBranch;
@@ -99,11 +103,11 @@ function githubGate({ integration, facts, local, setUpHere }) {
   if (facts.mergeQueue) notes.push('mirai-verify doesn\'t run for merge_group (pull_request_target has no such event): don\'t make it required in the queue');
   if (facts.runMinutes?.length) {
     const avg = facts.runMinutes.reduce((a, b) => a + b, 0) / facts.runMinutes.length;
-    info.push(`about ${Math.max(1, Math.round(avg))} runner minute${Math.round(avg) > 1 ? 's' : ''} per MR push, from your last ${facts.runMinutes.length} runs${facts.visibility === 'public' ? '' : ' (private repos on free plans have a monthly minutes limit)'}`);
+    info.push(`about ${Math.max(1, Math.round(avg))} runner minute${Math.round(avg) > 1 ? 's' : ''} per ${W.short} push, from your last ${facts.runMinutes.length} runs${facts.visibility === 'public' ? '' : ' (private repos on free plans have a monthly minutes limit)'}`);
   }
   if (!facts.launcher) {
     if (local.launcher && def && def !== integration) return { ...item('waiting for the default branch', 'yellow', `the launcher is on ${integration}, not on ${def} yet (GitHub runs pull_request_target only from the default branch)`, `it reaches ${def} with the merge into it; then set [git] integration_branch = "${def}" and run mirai ci setup again`, { advisory: true }), notes, info };
-    return { ...item('not set up', 'yellow', `no ${LAUNCHER} on ${def ?? 'the default branch'}`, setUpHere ? `merge mirai ci setup's merge request, and put the launcher on ${def ?? 'the default branch'}` : 'mirai ci setup, in your terminal', { advisory: true }), notes, info };
+    return { ...item('not set up', 'yellow', `no ${LAUNCHER} on ${def ?? 'the default branch'}`, setUpHere ? `merge mirai ci setup's ${W.long}, and put the launcher on ${def ?? 'the default branch'}` : 'mirai ci setup, in your terminal', { advisory: true }), notes, info };
   }
   const ref = launcherRef(facts.launcher);
   let refProblem = null;
@@ -117,8 +121,9 @@ function githubGate({ integration, facts, local, setUpHere }) {
 }
 
 function gitlabGate({ integration, facts, local, setUpHere }) {
+  const W = hostWords('gitlab');
   const notes = [];
-  for (const v of facts.variables ?? []) if (!v.protected) notes.push(`an MR pipeline can read ${v.key}: mark it protected`);
+  for (const v of facts.variables ?? []) if (!v.protected) notes.push(`an ${W.short} pipeline can read ${v.key}: mark it protected`);
   if (facts.variables === null) notes.push('the CI/CD variables weren\'t read (it needs a maintainer): check that each is protected');
   if (facts.jobTokenPush === true) notes.push('CI_JOB_TOKEN may push to the repository: turn off Settings → CI/CD → Job token permissions → "Allow Git push requests to the repository"');
   const s = facts.settings ?? {};
@@ -127,14 +132,14 @@ function gitlabGate({ integration, facts, local, setUpHere }) {
   if (facts.ciFile) {
     const w = workflowRulesProblem(facts.ciFile);
     if (w.never) notes.push('the workflow: rules in .gitlab-ci.yml don\'t allow merge_request_event: the job never runs');
-    else if (w.duplicates && inRepo) notes.push('branch and merge request pipelines both run for a push to an MR branch (workflow: rules would keep one)');
+    else if (w.duplicates && inRepo) notes.push(`branch and ${W.long} pipelines both run for a push to an ${W.short} branch (workflow: rules would keep one)`);
   }
   if (!external && !inRepo && !local.gitlabJob && !setUpHere) return { ...item('not set up', 'yellow', 'no mirai-verify job in the project\'s pipeline', 'mirai ci setup, in your terminal', { advisory: true }), notes };
-  if (!external && !inRepo) return { ...item('not set up', 'yellow', `the job isn't in the host's ${integration} .gitlab-ci.yml yet`, 'merge mirai ci setup\'s merge request', { advisory: true }), notes };
+  if (!external && !inRepo) return { ...item('not set up', 'yellow', `the job isn't in the host's ${integration} .gitlab-ci.yml yet`, `merge mirai ci setup's ${W.long}`, { advisory: true }), notes };
   if (external) {
     if (!s.only_allow_merge_if_pipeline_succeeds) return { ...item('advisory', 'ok', 'the pipeline lives in another project, but a failed pipeline doesn\'t block the merge', 'Settings → Merge requests → "Pipelines must succeed": on'), notes };
     if (s.allow_merge_on_skipped_pipeline) return { ...item('advisory', 'ok', 'a skipped pipeline counts as passed', 'Settings → Merge requests → "Skipped pipelines are considered successful": off'), notes };
-    return { ...item('enforced', 'ok', `the pipeline is ${s.ci_config_path} (an MR can't change it) and must succeed`), notes };
+    return { ...item('enforced', 'ok', `the pipeline is ${s.ci_config_path} (an ${W.short} can't change it) and must succeed`), notes };
   }
-  return { ...item('advisory', 'ok', 'the job is in the repo, so an MR can edit its own pipeline; for a real gate on GitLab Free, keep it in a second project', 'Settings → CI/CD → General pipelines → CI/CD configuration file: gitlab-verify.yml@<group>/mirai-ci, and "Pipelines must succeed" on (docs/ci.md)'), notes };
+  return { ...item('advisory', 'ok', `the job is in the repo, so an ${W.short} can edit its own pipeline; for a real gate on GitLab Free, keep it in a second project`, 'Settings → CI/CD → General pipelines → CI/CD configuration file: gitlab-verify.yml@<group>/mirai-ci, and "Pipelines must succeed" on (docs/ci.md)'), notes };
 }

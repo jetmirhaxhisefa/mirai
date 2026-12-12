@@ -12,7 +12,7 @@ export function loadSigner(env, store, { passphrase } = {}) {
   if (!committed) {
     throw new StoreError(`your key ${key.keyId} is not on the integration branch (${store.branch}) yet`, {
       code: 'key-not-committed',
-      hint: `publish it: mirai key publish (a key MR into ${store.branch}; or pull, if it's merged already), then try again`,
+      hint: `publish it: mirai key publish (it proposes the key to ${store.branch} for review; or pull, if it's merged already), then try again`,
     });
   }
   if (committed.kind === 'machine') throw new StoreError(`${key.keyId} is committed as a machine key, not yours`, { code: 'key-kind', hint: `publish this key as yours: mirai key publish` });
@@ -39,7 +39,7 @@ export function loadRecordSigner(env, store) {
     if (err.code !== 'key-locked') throw err;
     throw new StoreError('your key is protected, and MIRAI\'s records are signed with the machine key, which isn\'t set up here', {
       code: 'no-machine-key',
-      hint: machine ? `publish it: mirai key publish (a key MR into ${store.branch}), then try again` : 'make it: mirai key new --machine, then publish it: mirai key publish (a key MR into the integration branch)',
+      hint: machine ? `publish it: mirai key publish (it proposes the key to ${store.branch} for review), then try again` : 'make it: mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)',
     });
   }
 }

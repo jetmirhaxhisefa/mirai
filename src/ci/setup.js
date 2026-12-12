@@ -2,12 +2,13 @@ import { parseToml } from '../config/toml.js';
 import { identity } from '../agent/commit.js';
 import { lockText, renderedHash, sha256 } from '../install/lock.js';
 import { hostFor, hostError } from '../ship/host.js';
+import { wordsOfHost } from '../ship/words.js';
 import { openStore } from '../store/home.js';
 import { blobAt, commitOf, filesCommit, isAncestor, pushBranch, remotes } from '../store/git.js';
 import { snapshot } from '../trust/snapshot.js';
 import { trustedAt } from './base.js';
 import { ciRecordPath, makeCiRecord, recordText } from './records.js';
-import { renderGitlabJob, renderLauncher, renderTestsWorkflow, withGitlabInclude } from './render.js';
+import { ciFilesFor, renderGitlabJob, renderLauncher, renderTestsWorkflow, withGitlabInclude } from './render.js';
 import { GITLAB_JOB_FILE, GITLAB_ROOT, LAUNCHER, TESTS_WORKFLOW } from './verify.js';
 
 // Unit 54 (54-19, 54-35, 54-54, 54-56, 54-58): `mirai ci setup [--tests]`. From the integration
@@ -70,12 +71,8 @@ export function withRenovateIgnore(text, paths) {
 }
 
 // The CI files for a host, rendered: [{ path, bytes }] of the files MIRAI owns.
-export function ciFilesFor({ host, integration, epicPattern, timeoutMinutes, tests }) {
-  if (host === 'gitlab') return [{ path: GITLAB_JOB_FILE, bytes: Buffer.from(renderGitlabJob({ integration, epicPattern, timeoutMinutes, tests })) }];
-  const files = [{ path: LAUNCHER, bytes: Buffer.from(renderLauncher({ integration, epicPattern, timeoutMinutes })) }];
-  if (tests) files.push({ path: TESTS_WORKFLOW, bytes: Buffer.from(renderTestsWorkflow({ integration, epicPattern })) });
-  return files;
-}
+// ciFilesFor lives in render.js (init's refresh imports it there: setup.js is outside the cage).
+export { ciFilesFor };
 
 // Everything setup commits, from the integration commit `base` (pure apart from git reads).
 // { files: [{ path, bytes }], owned, lockTextNew, digest, notes, removed }.
@@ -142,12 +139,13 @@ export async function ciSetup({ cwd, env, tests = false, signer, say = () => {},
   const remoteUrl = remotes(root, genv).get('origin') ?? null;
   const host = hostOf({ config, remoteUrl, store, env, root });
   host.checkAuth();
+  const W = wordsOfHost(host).short;
   const tip = host.branchTip(integration);
   if (!tip) throw fail(`the host has no ${integration} branch`, 'base-not-pushed', `push ${integration} first`);
   if (tip !== base) {
     if (!commitOf(root, tip, genv)) throw fail(`the host's ${integration} has commits this clone doesn't`, 'fetch-first', `git pull on ${integration}, then run it again`);
     if (isAncestor(root, base, tip, genv)) throw fail(`your ${integration} is behind the host's`, 'fetch-first', `git pull on ${integration}, then run it again`);
-    throw fail(`your ${integration} has commits the host doesn't`, 'base-not-pushed', `push ${integration} first (or open its MR), then run it again`);
+    throw fail(`your ${integration} has commits the host doesn't`, 'base-not-pushed', `push ${integration} first (or open its ${W}), then run it again`);
   }
   const plan = setupPlan({ root, env: genv, base, trusted, host: host.name, tests: tests ? true : null });
   const s = await signer();
@@ -181,7 +179,7 @@ export async function ciSetup({ cwd, env, tests = false, signer, say = () => {},
       def = null;
     }
     if (def && def !== integration) {
-      lines.push(`GitHub runs the launcher from the default branch (${def}), not ${integration}: after the MR is merged, put the same file there:`);
+      lines.push(`GitHub runs the launcher from the default branch (${def}), not ${integration}: after the ${W} is merged, put the same file there:`);
       lines.push(`  git fetch origin ${integration} && git checkout ${def} && git checkout origin/${integration} -- ${LAUNCHER} && git commit -m "MIRAI launcher" -- ${LAUNCHER} && git push origin ${def}`);
       lines.push(`  (until then the check doesn't run: doctor shows "waiting for the default branch")`);
     } else if (!def) lines.push(`GitHub runs the launcher from the default branch: if that isn't ${integration}, put ${LAUNCHER} there too after the merge`);

@@ -95,7 +95,7 @@ export default {
 // `update`). In a terminal only; without one (or without your key) it says how. Returns what it wrote.
 async function updateRecord(io, r) {
   if (io.stdin?.isTTY !== true || io.stdout?.isTTY !== true) {
-    io.stderr.write('note: the refresh\'s MR needs your signed update record: run mirai init --refresh in your terminal\n');
+    io.stderr.write('note: merging the refresh needs your signed update record: run mirai init --refresh in your terminal\n');
     return [];
   }
   const lockBytes = readFileSync(joinPath(r.root, '.mirai', 'mirai.lock'));
@@ -111,7 +111,7 @@ async function updateRecord(io, r) {
     writeFileSync(joinPath(r.root, rel), recordText(rec));
     return [rel];
   } catch (err) {
-    io.stderr.write(`note: no update record was written (${String(err.message ?? err).slice(0, 200)}): the refresh's MR is red until it has one; run mirai init --refresh again in your terminal\n`);
+    io.stderr.write(`note: no update record was written (${String(err.message ?? err).slice(0, 200)}): CI checks the refresh red until it has one; run mirai init --refresh again in your terminal\n`);
     return [];
   } finally {
     prompter.close();

@@ -2,6 +2,7 @@ import { appendEvent } from '../store/journal.js';
 import { commitOf } from '../store/git.js';
 import { trustedAt } from './base.js';
 import { verifyMr } from './verify.js';
+import { wordsOfHost } from '../ship/words.js';
 
 // Unit 54 (54-3, 54-27, 54-44, 54-51, 54-57): the same check `mirai-verify` runs, run locally before
 // every merge MIRAI makes or you make through it (review-mr, merge, the land), on the host's head and
@@ -18,10 +19,10 @@ import { verifyMr } from './verify.js';
 const verifierText = (v) => (typeof v === 'string' ? v : v ? `${v.version} ${v.lock}` : null);
 
 // The local result: verifyMr from the integration commit `base`, with everything trusted from it.
-export function localVerify({ root, env, repoId, base, target, head, headBranch = null }) {
+export function localVerify({ root, env, repoId, base, target, head, headBranch = null, words = undefined }) {
   const trusted = trustedAt({ root, env, base });
   const started = process.hrtime.bigint();
-  const r = verifyMr({ root, env, repoId, base, target, head: { sha: head, branch: headBranch }, trusted });
+  const r = verifyMr({ root, env, repoId, base, target, head: { sha: head, branch: headBranch }, trusted, ...(words ? { words } : {}) });
   return { ...r, ms: Number((process.hrtime.bigint() - started) / 1_000_000n) };
 }
 
@@ -30,7 +31,7 @@ export function disagreement({ local, hostResult }) {
   if (!hostResult) return ['the host\'s check gave no account of what it checked (no result line): re-run the job'];
   const lines = [];
   if (hostResult.base !== local.base) lines.push(`CI checked base ${hostResult.base.slice(0, 12)}, you checked ${local.base.slice(0, 12)}: re-run the job`);
-  if (hostResult.head !== local.head) lines.push(`CI checked head ${hostResult.head.slice(0, 12)}, the MR's head is ${local.head.slice(0, 12)}: re-run the job`);
+  if (hostResult.head !== local.head) lines.push(`CI checked head ${hostResult.head.slice(0, 12)}, the head here is ${local.head.slice(0, 12)}: re-run the job`);
   const hv = verifierText(hostResult.verifier);
   const lv = verifierText(local.verifier);
   if (hv && hv !== lv) lines.push(`CI ran MIRAI ${hv}, you run ${lv}`);
@@ -75,7 +76,7 @@ export function ciGate({ store, host, integration, live, item, mr, head, headBra
   const tip = typeof host.branchTip === 'function' ? host.branchTip(integration) : fallbackBase;
   if (!tip || !commitOf(root, tip, env)) return { decision: { ok: false, problem: { code: 'fetch-first', why: `the host's ${integration} has commits this clone doesn't`, hint: `git fetch origin ${integration}, then run it again` }, notes: [], line: '' }, local: null, base: tip };
   const tgt = target ?? { branch: integration, sha: tip };
-  const local = localVerify({ root, env, repoId: store.repoId, base: tip, target: tgt, head, headBranch });
+  const local = localVerify({ root, env, repoId: store.repoId, base: tip, target: tgt, head, headBranch, words: wordsOfHost(host) });
   const decision = ciDecision({ local, hostVerify: live?.verify, head });
   try {
     logCi(store, { item, mr, head, decision, ticket, local });

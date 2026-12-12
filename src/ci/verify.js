@@ -14,6 +14,7 @@ import { blobAt, changedNames, changedStatus, commitOf, isAncestor, lsTree, merg
 import { parseLog, scanPush } from '../hooks/secrets.js';
 import { matches } from '../util/glob.js';
 import { epicChain, provenWith } from '../epic/chain.js';
+import { hostWords } from '../ship/words.js';
 import { trustedAt } from './base.js';
 import { CI_FILE, CLAIM_FILE, REATTEST_FILE, UPDATE_FILE, verifyCiRecord, verifyClaim, verifyReattestRecord, verifyUpdateRecord } from './records.js';
 import { coveragePercent, handOf, judgeMiraiRange, MAX_COMMITS, rangeSigns, scopeOf, trailerValues } from './scope.js';
@@ -74,7 +75,9 @@ export function entropyHits(text) {
 
 const red = (rule, why, hint, extra = {}) => ({ rule, why, ...(hint ? { hint } : {}), ...extra });
 
-export function verifyMr({ root, env, repoId, base, target, head: headIn, trusted = null, launcherAt = null }) {
+export function verifyMr({ root, env, repoId, base, target, head: headIn, trusted = null, launcherAt = null, words = hostWords(null) }) {
+  // The host's word for the thing checked (unit 38b): "PR" on GitHub, "MR" on GitLab or unknown.
+  const M = words.short;
   const head = typeof headIn === 'string' ? { sha: headIn, branch: null } : { sha: headIn?.sha, branch: headIn?.branch ?? null };
   const findings = [];
   const warnings = [];
@@ -122,13 +125,13 @@ export function verifyMr({ root, env, repoId, base, target, head: headIn, truste
   // 54-5: the limits, as the hook's.
   const signs = rangeSigns({ root, env, base: from, head: head.sha, trailer: T.trailer, committerEmail });
   if (signs.commits === null) {
-    findings.push(red('too-large', `more than ${MAX_COMMITS} commits`, 'split the MR'));
+    findings.push(red('too-large', `more than ${MAX_COMMITS} commits`, `split the ${M}`));
     return finish();
   }
   // 54-4: the secret scan for every MR, with the integration branch's patterns (no login token in CI).
   const scan = scanPush({ root, env, head: head.sha, exclude: [from], patterns: T.patterns, token: null });
   if (scan.tooLarge) {
-    findings.push(red('too-large', 'what this MR adds is more than the secret scan reads (64 MB)', 'split the MR'));
+    findings.push(red('too-large', `what this ${M} adds is more than the secret scan reads (64 MB)`, `split the ${M}`));
     return finish();
   }
   for (const f of scan.findings) findings.push(red('secret', `a secret (${f.pattern}) in ${f.file === null ? `the message of ${f.commit.slice(0, 12)}` : `${f.file} in ${f.commit.slice(0, 12)}`}`, 'take it out of every commit (it stays in the history otherwise), and replace it if it was real', { commit: f.commit, file: f.file }));
@@ -165,7 +168,7 @@ export function verifyMr({ root, env, repoId, base, target, head: headIn, truste
     const all = [...paths, ...workflows];
     const hint = isBot ? 'a bot changed MIRAI\'s CI file: close this PR; MIRAI\'s pins move with mirai init --refresh'
       : workflows.length && !paths.length ? 'do this as a plain PR (a workflow is never part of a MIRAI ticket or epic)'
-        : 'MIRAI\'s own files change only through mirai init --refresh, mirai ci setup or a key MR';
+        : `MIRAI's own files change only through mirai init --refresh, mirai ci setup or a key ${M}`;
     findings.push(red('mirai-files', `it changes MIRAI's own files (${all.slice(0, 4).join(', ')}${all.length > 4 ? `, ${all.length - 4} more` : ''})`, hint, { files: all }));
   };
 
@@ -179,17 +182,17 @@ export function verifyMr({ root, env, repoId, base, target, head: headIn, truste
 
   if (keyPaths.length) {
     out.kind = 'key';
-    keyMr({ root, env, repoId, from, head: head.sha, touched, keyPaths, keys, signs, T, findings, out, committerEmail });
+    keyMr({ M, root, env, repoId, from, head: head.sha, touched, keyPaths, keys, signs, T, findings, out, committerEmail });
     return finish();
   }
   if (updateRec.length) {
     out.kind = 'update';
-    updateMr({ root, env, repoId, from, base, head: head.sha, touched, files: updateRec, T, strict, findings, intoIntegration, target });
+    updateMr({ M, root, env, repoId, from, base, head: head.sha, touched, files: updateRec, T, strict, findings, intoIntegration, target });
     return finish();
   }
   if (ciRec.length) {
     out.kind = 'ci';
-    ciMr({ root, env, repoId, base, head: head.sha, touched, files: ciRec, T, strict, findings, intoIntegration, target });
+    ciMr({ M, root, env, repoId, base, head: head.sha, touched, files: ciRec, T, strict, findings, intoIntegration, target });
     return finish();
   }
   if (docsMatch && intoIntegration && !signs.hasTrailer && !signs.miraiCommitter) {
@@ -197,7 +200,7 @@ export function verifyMr({ root, env, repoId, base, target, head: headIn, truste
     const docsRoot = config.docs?.root ?? 'docs/mirai';
     const adr = String(config.adr?.folder ?? 'docs/decisions').replace(/\/+$/, '');
     const outside = touched.filter((p) => !p.startsWith(`${docsRoot}/${docsMatch[1]}/`) && !p.startsWith(`${adr}/`));
-    if (outside.length) findings.push(red('docs-scope', `a docs MR that changes more than ${docsRoot}/${docsMatch[1]}/ (${outside.slice(0, 3).join(', ')})`, 'a docs MR holds the initiative\'s documents only'));
+    if (outside.length) findings.push(red('docs-scope', `a docs ${M} that changes more than ${docsRoot}/${docsMatch[1]}/ (${outside.slice(0, 3).join(', ')})`, `a docs ${M} holds the initiative's documents only`));
     miraiFiles({ scoped: true });
     if (!findings.length) out.notes = ['documents only; your approvals are checked by mirai docs merge'];
     return finish();
@@ -220,7 +223,7 @@ export function verifyMr({ root, env, repoId, base, target, head: headIn, truste
     return finish();
   }
   out.kind = scope.scope === 'handed-over' ? 'handed-over' : 'ticket';
-  if (!intoEpic && !intoIntegration) findings.push(red('wrong-target', `a MIRAI ticket MR into ${String(target.branch).slice(0, 80)}, which is neither ${integration} nor an epic branch`, `retarget it to ${integration} or its epic branch`));
+  if (!intoEpic && !intoIntegration) findings.push(red('wrong-target', `a MIRAI ticket ${M} into ${String(target.branch).slice(0, 80)}, which is neither ${integration} nor an epic branch`, `retarget it to ${integration} or its epic branch`));
   miraiFiles({ scoped: true });
   // 54-8: an epic ticket (its record names an epic tip) aimed at the integration branch.
   if (intoIntegration && signs.only) {
@@ -234,7 +237,7 @@ export function verifyMr({ root, env, repoId, base, target, head: headIn, truste
   // 54-31: a `lost` key's signature fails in an unmerged MR whatever its ts; say so by name.
   if (j.outcome !== 'pass') {
     const loose = judgeMiraiRange({ root, env, base: from, head: head.sha, signs, scope, hand: handOf({ root, env, only: signs.only, head: head.sha, keys, repoId, branch: head.branch }), trailer: T.trailer, keys, repoId, integration: base, config, rules });
-    if (loose.outcome === 'pass') j = { ...loose, outcome: 'lost-key', why: `${loose.ticket ?? signs.only}: a record is signed by a key revoked as lost, so it doesn't count in an open MR`, hint: `prove it again: mirai run ${loose.ticket ?? signs.only}` };
+    if (loose.outcome === 'pass') j = { ...loose, outcome: 'lost-key', why: `${loose.ticket ?? signs.only}: a record is signed by a key revoked as lost, so it doesn't count in an open ${M}`, hint: `prove it again: mirai run ${loose.ticket ?? signs.only}` };
   }
   if (j.ticket) out.tickets.push({ ticket: j.ticket, outcome: j.outcome });
   if (j.outcome === 'pass' && out.kind === 'handed-over') {
@@ -256,7 +259,7 @@ export function verifyMr({ root, env, repoId, base, target, head: headIn, truste
     const gate = p.matched.gate;
     // C6: the gate ran on code below the head; every commit after it adds the ticket's records only.
     if (!gate.headSha || !commitOf(root, gate.headSha, env) || !isAncestor(root, gate.headSha, head.sha, env)) {
-      findings.push(red('stale', `${j.ticket}: the gate proof names a head (${String(gate.headSha).slice(0, 12)}) that isn't under this MR's head`, `review and record them again: mirai run ${j.ticket}`));
+      findings.push(red('stale', `${j.ticket}: the gate proof names a head (${String(gate.headSha).slice(0, 12)}) that isn't under this ${M}'s head`, `review and record them again: mirai run ${j.ticket}`));
     } else {
       for (const c of rangeCommits(root, `${gate.headSha}..${head.sha}`, env, { max: 200 }) ?? []) {
         const names = changedNames(root, c.parents[0], c.sha, env) ?? [];
@@ -293,14 +296,14 @@ function commitsAfterProofs({ root, env, proofs, head, ticket }) {
 }
 
 // 54-29, 54-32, 54-55: a key MR.
-function keyMr({ root, env, repoId, from, head, touched, keyPaths, keys, signs, T, findings, out, committerEmail }) {
+function keyMr({ M, root, env, repoId, from, head, touched, keyPaths, keys, signs, T, findings, out, committerEmail }) {
   const outside = touched.filter((p) => !keyPaths.includes(p));
-  if (outside.length) findings.push(red('key', `a key MR that also changes ${outside.slice(0, 3).join(', ')}`, 'a key change is its own MR, changing nothing outside .mirai/keys/'));
+  if (outside.length) findings.push(red('key', `a key ${M} that also changes ${outside.slice(0, 3).join(', ')}`, `a key change is its own ${M}, changing nothing outside .mirai/keys/`));
   for (const c of signs.commits) {
     const changes = c.parents.length === 1 ? changedStatus(root, c.parents[0], c.sha, env) : [{ path: '(a merge commit)', status: 'M' }];
     const r = checkKeyChange({ changes, hasTrailer: trailerValues(c.message, T.trailer).length > 0, miraiCommitter: c.committerEmail === committerEmail });
     if (!r.ok) {
-      findings.push(red('key', `${c.sha.slice(0, 12)}: ${r.reason}`, 'make the key MR with mirai key publish (or mirai key revoke)', { commit: c.sha }));
+      findings.push(red('key', `${c.sha.slice(0, 12)}: ${r.reason}`, `make the key ${M} with mirai key publish (or mirai key revoke)`, { commit: c.sha }));
       return;
     }
   }
@@ -349,11 +352,11 @@ function keyMr({ root, env, repoId, from, head, touched, keyPaths, keys, signs, 
 }
 
 // 54-13: a MIRAI update MR.
-function updateMr({ root, env, repoId, from, base, head, touched, files, T, strict, findings, intoIntegration, target }) {
-  if (!intoIntegration) findings.push(red('update', `a MIRAI update MR into ${target.branch}, not ${T.integration}`, `target ${T.integration}`));
-  if (files.length !== 1) return void findings.push(red('update', `${files.length} update records in one MR`, 'one refresh, one record'));
+function updateMr({ M, root, env, repoId, from, base, head, touched, files, T, strict, findings, intoIntegration, target }) {
+  if (!intoIntegration) findings.push(red('update', `a MIRAI update ${M} into ${target.branch}, not ${T.integration}`, `target ${T.integration}`));
+  if (files.length !== 1) return void findings.push(red('update', `${files.length} update records in one ${M}`, 'one refresh, one record'));
   const lockBytes = blobAt(root, head, '.mirai/mirai.lock', env, { maxBytes: 8 * 1024 * 1024 });
-  if (!lockBytes) return void findings.push(red('lock', 'the update MR has no .mirai/mirai.lock', 'run mirai init --refresh again'));
+  if (!lockBytes) return void findings.push(red('lock', `the update ${M} has no .mirai/mirai.lock`, 'run mirai init --refresh again'));
   let lock;
   try {
     lock = parseLock(lockBytes.toString('utf8'));
@@ -364,20 +367,20 @@ function updateMr({ root, env, repoId, from, base, head, touched, files, T, stri
   const v = verifyUpdateRecord(blobAt(root, head, files[0], env, { maxBytes: 64 * 1024 }) ?? Buffer.alloc(0), { keys: strict, repoId });
   if (!v.ok) return void findings.push(red('update', `the update record doesn't verify (${v.reason})`, 'run mirai init --refresh in your terminal: it signs the record with your key'));
   const m = UPDATE_FILE.exec(files[0]);
-  if (v.record.lock_sha256 !== digest || m[2] !== digest.slice(0, 12) || v.record.version !== lock.miraiVersion || m[1] !== lock.miraiVersion) findings.push(red('lock', 'the update record names another lock or version than the MR has', 'run mirai init --refresh again'));
+  if (v.record.lock_sha256 !== digest || m[2] !== digest.slice(0, 12) || v.record.version !== lock.miraiVersion || m[1] !== lock.miraiVersion) findings.push(red('lock', `the update record names another lock or version than the ${M} has`, 'run mirai init --refresh again'));
   if (newerThan(T.lock.miraiVersion, lock.miraiVersion)) findings.push(red('update', `the update goes back from MIRAI ${T.lock.miraiVersion} to ${lock.miraiVersion}`, 'a refresh never goes to an older MIRAI'));
   // Every framework file at the head matches the head's lock, and nothing else is there.
   frameworkMatches({ root, env, rev: head, lock, findings });
   const allowed = (p) => p === '.mirai/mirai.lock' || p === files[0] || p.startsWith('.mirai/framework/') || p === '.mirai/.gitignore' || p === '.mirai/.gitattributes' || (lock.files.has(p) && lock.files.get(p).mark === 'rendered');
   const other = touched.filter((p) => !allowed(p));
-  if (other.length) findings.push(red('update', `the update MR also changes ${other.slice(0, 3).join(', ')}`, 'an update MR holds what mirai init --refresh wrote, nothing else'));
+  if (other.length) findings.push(red('update', `the update ${M} also changes ${other.slice(0, 3).join(', ')}`, `an update ${M} holds what mirai init --refresh wrote, nothing else`));
   void from; void base;
 }
 
 // 54-54: a CI-config MR.
-function ciMr({ root, env, repoId, base, head, touched, files, T, strict, findings, intoIntegration, target }) {
-  if (!intoIntegration) findings.push(red('ci', `a CI MR into ${target.branch}, not ${T.integration}`, `target ${T.integration}`));
-  if (files.length !== 1) return void findings.push(red('ci', `${files.length} CI records in one MR`, 'one setup, one record'));
+function ciMr({ M, root, env, repoId, base, head, touched, files, T, strict, findings, intoIntegration, target }) {
+  if (!intoIntegration) findings.push(red('ci', `a CI ${M} into ${target.branch}, not ${T.integration}`, `target ${T.integration}`));
+  if (files.length !== 1) return void findings.push(red('ci', `${files.length} CI records in one ${M}`, 'one setup, one record'));
   const lockBytes = blobAt(root, head, '.mirai/mirai.lock', env, { maxBytes: 8 * 1024 * 1024 });
   let lock = null;
   try {
@@ -385,19 +388,19 @@ function ciMr({ root, env, repoId, base, head, touched, files, T, strict, findin
   } catch {
     lock = null;
   }
-  if (!lock) return void findings.push(red('lock', 'the CI MR\'s lock is missing or invalid', 'run mirai ci setup again'));
+  if (!lock) return void findings.push(red('lock', `the CI ${M}'s lock is missing or invalid`, 'run mirai ci setup again'));
   const v = verifyCiRecord(blobAt(root, head, files[0], env, { maxBytes: 64 * 1024 }) ?? Buffer.alloc(0), { keys: strict, repoId });
   if (!v.ok) return void findings.push(red('ci', `the CI record doesn't verify (${v.reason})`, 'run mirai ci setup in your terminal: it signs the record with your key'));
   const digest = sha256(lockBytes);
-  if (v.record.lock_sha256 !== digest || CI_FILE.exec(files[0])[1] !== digest.slice(0, 12)) findings.push(red('lock', 'the CI record names another lock than the MR has', 'run mirai ci setup again'));
+  if (v.record.lock_sha256 !== digest || CI_FILE.exec(files[0])[1] !== digest.slice(0, 12)) findings.push(red('lock', `the CI record names another lock than the ${M} has`, 'run mirai ci setup again'));
   for (const [path, hash] of Object.entries(v.record.files)) {
     const b = blobAt(root, head, path, env, { maxBytes: 1024 * 1024 });
     if (!b || sha256(b) !== hash) findings.push(red('ci', `${path} isn't the file the CI record names`, 'run mirai ci setup again'));
   }
   // The lock changes only in the CI files' entries.
   const ciPath = (p) => CI_FILES.some((g) => matches(g, p));
-  for (const [p, e] of lock.files) if (!ciPath(p) && JSON.stringify(T.lock.files.get(p) ?? null) !== JSON.stringify(e)) findings.push(red('lock', `the CI MR changes the lock's entry for ${p}`, 'run mirai ci setup again'));
-  for (const p of T.lock.files.keys()) if (!ciPath(p) && !lock.files.has(p)) findings.push(red('lock', `the CI MR drops ${p} from the lock`, 'run mirai ci setup again'));
+  for (const [p, e] of lock.files) if (!ciPath(p) && JSON.stringify(T.lock.files.get(p) ?? null) !== JSON.stringify(e)) findings.push(red('lock', `the CI ${M} changes the lock's entry for ${p}`, 'run mirai ci setup again'));
+  for (const p of T.lock.files.keys()) if (!ciPath(p) && !lock.files.has(p)) findings.push(red('lock', `the CI ${M} drops ${p} from the lock`, 'run mirai ci setup again'));
   // `[ci]` in the project config (54-19): only that table may change.
   const onlyCi = () => {
     try {
@@ -413,7 +416,7 @@ function ciMr({ root, env, repoId, base, head, touched, files, T, strict, findin
   };
   const allowed = (p) => p === '.mirai/mirai.lock' || p === files[0] || ciPath(p) || p === GITLAB_ROOT || (p === '.mirai/config.toml' && onlyCi()) || /^(renovate\.json5?|\.github\/renovate\.json5?|\.renovaterc(\.json)?|\.github\/dependabot\.ya?ml)$/.test(p);
   const other = touched.filter((p) => !allowed(p));
-  if (other.length) findings.push(red('ci', `the CI MR also changes ${other.slice(0, 3).join(', ')}`, 'a CI MR holds what mirai ci setup wrote, nothing else'));
+  if (other.length) findings.push(red('ci', `the CI ${M} also changes ${other.slice(0, 3).join(', ')}`, `a CI ${M} holds what mirai ci setup wrote, nothing else`));
 }
 
 function frameworkMatches({ root, env, rev, lock, findings }) {

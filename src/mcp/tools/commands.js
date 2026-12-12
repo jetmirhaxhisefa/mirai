@@ -222,7 +222,7 @@ export const GATES = Object.freeze({
   'key publish': () => 'mirai key publish',
   'key revoke': () => 'mirai key revoke <key-id> --reason retired|lost',
   'epic reattest': (a) => `mirai epic reattest ${a.ticket ?? '<EPIC>'}`,
-  'review-mr --key': () => 'mirai review-mr --key <MR number>   (or --update, --ci for MIRAI\'s other own MRs)',
+  'review-mr --key': () => 'mirai review-mr --key <number>   (or --update, --ci for MIRAI\'s other own changes)',
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });

@@ -85,7 +85,7 @@ test('54-59 (c), 54-38: a merge queue → the merge_group line; the last runs\' 
   assert.match(gate({ facts: gh({ mergeQueue: true }) }).detail, /mirai-verify doesn't run for merge_group \(pull_request_target has no such event\): don't make it required in the queue/);
   const cost = gate({ facts: gh({ runMinutes: [1, 1.4, 0.8] }) });
   assert.equal(cost.color, 'ok', 'the cost is information, not a fault');
-  assert.match(cost.detail, /about 1 runner minute per MR push, from your last 3 runs \(private repos on free plans have a monthly minutes limit\)/);
+  assert.match(cost.detail, /about 1 runner minute per PR push, from your last 3 runs \(private repos on free plans have a monthly minutes limit\)/);
 });
 
 test('54-51: three host errors in seven days → yellow naming the reason; older ones don\'t count', () => {

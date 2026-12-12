@@ -65,7 +65,7 @@ export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic
   }
   if (!host) throw refuse(`${epic}'s epic branch ${branch} is made and pushed at its first ticket's start, and the host isn't set up here`, 'epic-not-pushed', 'check the remote and the host login (mirai doctor), then run it again');
   const key = signer();
-  if (unattended && key.kind !== 'machine') throw refuse(`making ${branch} needs a key MIRAI may sign with unattended: the machine key isn't set up`, 'needs-terminal', 'mirai key new --machine, then publish it: mirai key publish (a key MR into the integration branch)');
+  if (unattended && key.kind !== 'machine') throw refuse(`making ${branch} needs a key MIRAI may sign with unattended: the machine key isn't set up`, 'needs-terminal', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   const who = identity(env, config);
   const record = signEpicRecord({ epic, branch, baseSha: trust.baseSha, flow, signer: key, repoId: store.repoId, now });
   const path = epicRecordPath(epic);

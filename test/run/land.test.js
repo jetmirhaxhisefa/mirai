@@ -231,7 +231,7 @@ test('53-16: an epic-flow ticket without the machine key is refused before the r
   const { runLockHolder } = await import('../../src/store/global.js');
   const f = epicRepo({ machine: false, docs: epicDocs() });
   writeTicketStatus(f.store, { ticket: 'BKT-51', state: 'in-progress' });
-  await assert.rejects(() => driveTicket({ cwd: f.root, env: f.env, ticket: 'BKT-51', preflight: null }), (err) => err.code === 'needs-machine-key' && err.message === 'landing into epic/BKT-50 needs the machine key: mirai key new --machine, then publish it: mirai key publish (a key MR into main)');
+  await assert.rejects(() => driveTicket({ cwd: f.root, env: f.env, ticket: 'BKT-51', preflight: null }), (err) => err.code === 'needs-machine-key' && err.message === 'landing into epic/BKT-50 needs the machine key: mirai key new --machine, then publish it: mirai key publish (it proposes the key to main for review)');
   assert.equal(runLockHolder(f.env), null, 'no run lock taken');
   // A direct epic needs no machine key.
   const g = epicRepo({ machine: false, docs: epicDocs({ branches: 'direct' }) });

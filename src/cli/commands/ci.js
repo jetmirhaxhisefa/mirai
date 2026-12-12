@@ -13,8 +13,9 @@ import { PACKAGE_ROOT } from '../../install/parts.js';
 import { sha256 } from '../../install/lock.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { openStore } from '../../store/home.js';
-import { topLevel } from '../../store/git.js';
+import { remotes, topLevel } from '../../store/git.js';
 import { plain } from '../../status/text.js';
+import { hostWords, wordsFor } from '../../ship/words.js';
 
 // mirai ci verify | setup | tests (unit 54; docs/ci.md).
 // - `verify` (54-2): the CI check, run by the launcher (GitHub) or the job (GitLab) from the
@@ -78,8 +79,8 @@ export default {
   positionals: { min: 1, max: 1 },
   options: {
     base: { type: 'string', description: 'verify, tests: the integration branch\'s commit (everything trusted comes from it)' },
-    target: { type: 'string', description: 'verify: the MR\'s target branch and its commit, <branch>:<sha>' },
-    head: { type: 'string', description: 'verify, tests: the MR\'s head commit, [<branch>:]<sha>' },
+    target: { type: 'string', description: 'verify: the target branch and its commit, <branch>:<sha>' },
+    head: { type: 'string', description: 'verify, tests: the head commit, [<branch>:]<sha>' },
     json: { type: 'boolean', description: 'verify: the result as JSON' },
     'launcher-at': { type: 'string', description: 'verify: the default branch\'s ref, to check the launcher there (GitHub)' },
     annotate: { type: 'string', description: 'verify: github or gitlab: the lines the host\'s reader takes' },
@@ -115,7 +116,9 @@ export default {
       const started = process.hrtime.bigint();
       let r;
       try {
-        r = verifyMr({ root, env, repoId, base, target, head, trusted, launcherAt: v['launcher-at'] ?? null });
+        // The host's word in the findings (unit 38b): --annotate names the host, else the remote.
+        const words = v.annotate ? hostWords(v.annotate) : wordsFor({ config: trusted.config, remoteUrl: v['remote-url'] ?? remotes(root, env).get('origin') ?? null });
+        r = verifyMr({ root, env, repoId, base, target, head, trusted, launcherAt: v['launcher-at'] ?? null, words });
       } catch (err) {
         io.stderr.write(`mirai-verify can't run: ${oneLine(err.message)}\n`);
         return 2;

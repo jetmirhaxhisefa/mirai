@@ -13,7 +13,7 @@ import { registeredEpics } from '../../epic/flow.js';
 import { appendEvent, readJournal, ticketFacts } from '../../store/journal.js';
 import { sendBackDecided } from './send-back.js';
 import { decisionSigner } from '../../sign/signer.js';
-import { hostWords, projectWords } from '../../ship/words.js';
+import { hostWords, projectWords, shortRef, wordsOfHost } from '../../ship/words.js';
 import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
@@ -39,9 +39,9 @@ export default {
   options: {
     diff: { type: 'boolean', description: 'the whole diff of the code, after the packet' },
     json: { type: 'boolean', description: 'the packet as JSON, for scripts (no decision)' },
-    key: { type: 'boolean', description: 'unit 54: a key MR (mirai key publish or revoke), by its number' },
-    update: { type: 'boolean', description: 'unit 54: an update MR (mirai init --refresh), by its number' },
-    ci: { type: 'boolean', description: 'unit 54: a CI MR (mirai ci setup), by its number' },
+    key: { type: 'boolean', description: 'unit 54: a key change (mirai key publish or revoke), by its number' },
+    update: { type: 'boolean', description: 'unit 54: a MIRAI update (mirai init --refresh), by its number' },
+    ci: { type: 'boolean', description: 'unit 54: the CI setup (mirai ci setup), by its number' },
   },
   async run(args, io) {
     const now = io.now ?? (() => new Date());
@@ -127,10 +127,10 @@ export default {
 // Unit 54 (54-54 (1)): MIRAI's own MRs. The packet anywhere; the merge in your terminal: each added
 // key's fingerprint compared (y/n), then the MR number typed.
 async function ownMr(kind, arg, io) {
-  if (!/^[1-9][0-9]{0,8}$/.test(String(arg))) throw new UsageError(`--${kind} takes the MR's number`, `mirai review-mr --${kind} <number>`);
+  if (!/^[1-9][0-9]{0,8}$/.test(String(arg))) throw new UsageError(`--${kind} takes a number`, `mirai review-mr --${kind} <number>`);
   const number = Number(arg);
   const c = ownMrChecks({ cwd: io.cwd, env: io.env, number, kind, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
-  io.stdout.write(`${kind} MR ${number} at ${c.head.slice(0, 7)} into ${c.integration}\n${c.lines.map((l) => `  ${plain(l)}`).join('\n')}\n`);
+  io.stdout.write(`${kind} ${shortRef(wordsOfHost(c.host), number)} at ${c.head.slice(0, 7)} into ${c.integration}\n${c.lines.map((l) => `  ${plain(l)}`).join('\n')}\n`);
   const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
   if (!terminal) {
     io.stdout.write(`\nto merge it, in your terminal: mirai review-mr --${kind} ${number}\n`);
@@ -151,7 +151,7 @@ async function ownMr(kind, arg, io) {
     prompter.close();
   }
   const r = mergeOwnMr(c);
-  io.stdout.write(`merged: ${kind} MR ${number} as ${r.mergeSha.slice(0, 7)}; pull ${c.integration}\n`);
+  io.stdout.write(`merged: ${kind} ${shortRef(wordsOfHost(c.host), number)} as ${r.mergeSha.slice(0, 7)}; pull ${c.integration}\n`);
   return EXIT.OK;
 }
 

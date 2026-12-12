@@ -76,7 +76,7 @@ export async function ciTests({ root, env, base, head, run = null, docker = null
   const proof = gateKnown({ root, env, from, head, keys: trusted.keys, repoId });
   let ok = true;
   if (proof) {
-    lines.push(`mirai-tests: ${proof.ticket}'s MR: each level at the head, against the known failures in its gate proof`);
+    lines.push(`mirai-tests: ${proof.ticket}: each level at the head, against the known failures in its gate proof`);
     for (const l of levels) {
       say(`running ${l.name} at the head`);
       const r = await runner({ level: l, rev: head });

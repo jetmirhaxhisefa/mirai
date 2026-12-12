@@ -102,7 +102,7 @@ export function prepareBranch({ store, env, trust, config, keys, signer, ticket,
   // A new branch is signed with your key: from your terminal only.
   // Unit 29b: a branch record is MIRAI's record: unattended, only the machine key signs it.
   const key = signer();
-  if (unattended && key.kind !== 'machine') throw refuse(`making ${branch} needs a key MIRAI may sign with unattended: the machine key isn't set up`, 'needs-terminal', 'mirai key new --machine, then publish it: mirai key publish (a key MR into the integration branch)');
+  if (unattended && key.kind !== 'machine') throw refuse(`making ${branch} needs a key MIRAI may sign with unattended: the machine key isn't set up`, 'needs-terminal', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   const changes = workTreeChanges(root, genv);
   if (changes.length) throw refuse(`the work tree has ${changes.length} uncommitted change(s), which switching to ${branch} would carry over`, 'dirty-tree', 'commit or stash them first');
   const parent = epic ? { kind: 'epic', branch: epic.branch, sha: epic.tip } : null;

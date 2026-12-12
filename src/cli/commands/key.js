@@ -61,7 +61,7 @@ export default {
       const mine = publicPemOf(io.env);
       const committed = keys().get(mine.keyId);
       io.stdout.write(`key: ${mine.keyId}${mine.label ? `  (${shown(mine.label)})` : ''}, ${keyIsProtected(io.env) ? 'protected with your passphrase' : 'not protected: mirai key protect'}\nfingerprint: ${fingerprintOf(mine.publicKey)}\n`);
-      if (!committed) io.stdout.write(`not on ${id.branch} yet: mirai key publish (it opens the key MR; pull once it's merged)\n`);
+      if (!committed) io.stdout.write(`not committed yet on ${id.branch}: mirai key publish (it proposes the key for review; pull once it's merged)\n`);
       else if (committed.revokedAt !== null) io.stdout.write(`revoked${committed.revokedAt > 0 ? ` on ${new Date(committed.revokedAt).toISOString()}` : ' (from the start: its revocation has no readable date)'}\n`);
       else io.stdout.write(`on ${id.branch}: signatures with this key verify\n`);
       const m = loadMachineKey(io.env);
@@ -81,7 +81,7 @@ export default {
       if (action === 'new' && machine) {
         const made = createMachineKey(io.env, { replace });
         const file = writePublicKeyFile(id.checkout, made.keyId, made.publicPem, { machine: true });
-        io.stdout.write(`made the machine key ${made.keyId}: it signs MIRAI's records (the baseline, red-team results, branch records, proofs), never your decisions\npublic key: ${file}\nnext: mirai key publish (one key MR into ${id.branch})\n`);
+        io.stdout.write(`made the machine key ${made.keyId}: it signs MIRAI's records (the baseline, red-team results, branch records, proofs), never your decisions\npublic key: ${file}\nnext: mirai key publish (it proposes the key to ${id.branch} for review)\n`);
         deniesLine(io);
         return EXIT.OK;
       }
@@ -90,7 +90,7 @@ export default {
         if (!replace && checkPrivateFile(keyPaths(io.env).privateKey)) {
           const mine = publicPemOf(io.env);
           const file = writePublicKeyFile(id.checkout, mine.keyId, mine.publicPem);
-          io.stdout.write(`this machine's key is ${mine.keyId}; its public key is in ${file}\nnext: mirai key publish (one key MR into ${id.branch})\nto make a new key instead: mirai key new --replace (then revoke the old one)\n`);
+          io.stdout.write(`this machine's key is ${mine.keyId}; its public key is in ${file}\nnext: mirai key publish (it proposes the key to ${id.branch} for review)\nto make a new key instead: mirai key new --replace (then revoke the old one)\n`);
           return EXIT.OK;
         }
         let old = null;
@@ -104,7 +104,7 @@ export default {
         const passphrase = await newPassphrase(prompter);
         const made = createKeyPair(io.env, { label, replace, passphrase });
         const file = writePublicKeyFile(id.checkout, made.keyId, made.publicPem);
-        io.stdout.write(`made key ${made.keyId}, protected with your passphrase\npublic key: ${file}\nnext: mirai key publish (one key MR into ${id.branch})\n`);
+        io.stdout.write(`made key ${made.keyId}, protected with your passphrase\npublic key: ${file}\nnext: mirai key publish (it proposes the key to ${id.branch} for review)\n`);
         if (old) io.stdout.write(`then revoke the old key: mirai key revoke ${old} --reason retired\n`);
         deniesLine(io);
         return EXIT.OK;

@@ -476,10 +476,10 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     try {
       key = publicPemOf(env);
     } catch (err) {
-      return red(`no signing key on this machine (${String(err.message).slice(0, 120)})`, 'mirai key new, in your terminal; then mirai key publish (it opens the key merge request)');
+      return red(`no signing key on this machine (${String(err.message).slice(0, 120)})`, 'mirai key new, in your terminal; then mirai key publish (it proposes the key for review)');
     }
     const committed = keys.get(key.keyId);
-    if (!committed) return red(`${key.keyId} isn't on ${store.branch}: your approvals and proofs won't verify`, `mirai key publish (it opens a key merge request into ${store.branch}); once it's merged, signatures verify`);
+    if (!committed) return red(`${key.keyId} isn't on ${store.branch}: your approvals and proofs won't verify`, `mirai key publish (it proposes the key to ${store.branch} for review); once it's merged, signatures verify`);
     if (committed.revokedAt !== null) return red(`${key.keyId} is revoked`, 'mirai key new --replace, in your terminal');
     const ref = integrationRef(store.checkout, store.branch, store.gitEnv);
     const problems = readCommittedKeys(store.checkout, ref, store.gitEnv).problems ?? [];
@@ -512,12 +512,12 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     // Unit 47: a night signs MIRAI's records with nobody to type your passphrase: the machine key,
     // or your key unlocked until past the night's end.
     const nightEnd = now().getTime() + doctorConf.night_hours * 3_600_000;
-    if (night && (!m || !machineOk) && !(held && new Date(held.until).getTime() >= nightEnd)) return red(`protected, and ${!m ? 'no machine key' : `the machine key ${m.keyId} isn't on ${store.branch}`}: a night's records can't be signed without you`, !m ? 'mirai key new --machine, then mirai key publish' : 'mirai key publish (it opens the key merge request with the machine key)');
+    if (night && (!m || !machineOk) && !(held && new Date(held.until).getTime() >= nightEnd)) return red(`protected, and ${!m ? 'no machine key' : `the machine key ${m.keyId} isn't on ${store.branch}`}: a night's records can't be signed without you`, !m ? 'mirai key new --machine, then mirai key publish' : 'mirai key publish (it proposes the machine key for review)');
     if (!m) notes.push('no machine key: MIRAI\'s records need your passphrase, and a session run stops before the proofs');
     else if (!machineOk) notes.push(`the machine key ${m.keyId} isn't on ${store.branch} yet`);
     if (deniesMissing.length) notes.push(`MIRAI's deny rules are missing in ${deniesMissing.map((u) => u.file).join(', ')}`);
     if (held) return yellow(`protected, but unlocked until ${new Date(held.until).toLocaleString()}: any program running as you can sign with it meanwhile${notes.length ? `; ${notes.join('; ')}` : ''}`, 'mirai key lock, when you\'re done');
-    if (notes.length) return yellow(`protected; ${notes.join('; ')}`, !m ? 'mirai key new --machine, then mirai key publish' : !machineOk ? 'mirai key publish (it opens the key merge request with the machine key)' : 'mirai key status (mirai key protect or token set writes them)');
+    if (notes.length) return yellow(`protected; ${notes.join('; ')}`, !m ? 'mirai key new --machine, then mirai key publish' : !machineOk ? 'mirai key publish (it proposes the machine key for review)' : 'mirai key status (mirai key protect or token set writes them)');
     return ok(`protected with your passphrase; the machine key ${m.keyId} signs MIRAI's records; MIRAI's deny rules are in your Claude settings`);
   });
   await check('session', 'Session server', () => {

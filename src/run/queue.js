@@ -119,7 +119,7 @@ export async function driveQueue({ cwd, env, tickets, via = 'terminal', launchOp
         // Unit 53 (F82): MIRAI switches and fast-forwards itself.
         // Unit 53 (53-16): an epic ticket without the machine key is refused before its steps.
         const noMachine = machineKeyMissing({ store, cwd, env, ticket, ready: machineReady });
-        if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (a key MR into the integration branch)');
+        if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
         notes.push(...prepareCheckout({ store, cwd, env, ticket, ownRun: runId, extra: epicFetch({ store, cwd, env, ticket }), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes);
         checkStart(store, ticket, snapshot({ cwd, env }));
       } catch (err) {

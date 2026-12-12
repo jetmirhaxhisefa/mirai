@@ -4,6 +4,7 @@ import { identity } from '../agent/commit.js';
 import { claimPath, makeClaim, recordText } from '../ci/records.js';
 import { trustedAt } from '../ci/base.js';
 import { hostFor, hostError } from '../ship/host.js';
+import { wordsOfHost } from '../ship/words.js';
 import { appendEvent } from '../store/journal.js';
 import { openStore } from '../store/home.js';
 import { commitOf, filesCommit, isAncestor, pushBranch, remotes } from '../store/git.js';
@@ -95,6 +96,6 @@ export function revokeByMr({ cwd, env, keyId, reason, note = null, hostOf = host
   if (k.revokedAt !== null) throw fail(`${keyId} is revoked already`, 'revoked');
   const path = `.mirai/keys/${keyId}.revoked`;
   const branch = `mirai/revoke-${keyId}`;
-  const r = commitAndOpen({ ...ctx, env, files: [{ path, bytes: Buffer.from(revocationText({ reason, note, now })) }], branch, title: `MIRAI keys: revoke ${keyId} (${reason})`, body: `Revokes ${keyId} (${reason}).${reason === 'lost' ? ' Every signature by it in an unmerged MR fails; that work is re-proven.' : ' Its signatures from before now still count.'}\n`, message: `MIRAI keys: revoke ${keyId} (${reason})\n` });
+  const r = commitAndOpen({ ...ctx, env, files: [{ path, bytes: Buffer.from(revocationText({ reason, note, now })) }], branch, title: `MIRAI keys: revoke ${keyId} (${reason})`, body: `Revokes ${keyId} (${reason}).${reason === 'lost' ? ` Every signature by it in an unmerged ${wordsOfHost(ctx.host).long} fails; that work is re-proven.` : ' Its signatures from before now still count.'}\n`, message: `MIRAI keys: revoke ${keyId} (${reason})\n` });
   return { outcome: 'opened', branch, mr: r.mr, lines: [`pushed ${branch} and opened ${r.mr.url ?? `MR ${r.mr.number}`} into ${ctx.integration}`, `merge it with: mirai review-mr --key ${r.mr.number}`] };
 }

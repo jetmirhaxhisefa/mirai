@@ -25,7 +25,7 @@ export const CHECKLIST = Object.freeze([
   },
   {
     n: 3, title: 'Your signing key, protected, and its backup',
-    command: 'mirai key new, then mirai key protect; publish it with mirai key publish (a key MR) and merge it. Then keep a copy of the private key file (mirai key status shows where it is) in your password manager',
+    command: 'mirai key new, then mirai key protect; publish it with mirai key publish (it proposes the key for review) and merge it. Then keep a copy of the private key file (mirai key status shows where it is) in your password manager',
     see: 'doctor\'s Your key and Key at rest items are ok; the backup is yours to mark: mirai setup checklist --done 3',
     default: 'a passphrase-protected key and a machine key (mirai key new --machine); the backup isn\'t optional',
     doctor: ['key', 'key-rest'], mark: true,

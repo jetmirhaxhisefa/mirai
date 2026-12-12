@@ -358,7 +358,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   if (!knownTicket(store, ticket)) throw unknownTicketError(store, ticket);
   // Unit 53 (53-16): no machine key, no land: said before anything starts; never your key instead.
   const noMachine = machineKeyMissing({ store, cwd, env, ticket, ready: machineReady });
-  if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (a key MR into the integration branch)');
+  if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   // Another ticket's stopped run is resumed or given up first.
   const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env, notes });
   if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);
