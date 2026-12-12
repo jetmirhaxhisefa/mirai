@@ -546,6 +546,8 @@ numbers. Asked now so you can say in advance.
 - **B. Accept either.**
 - **Recommendation: A.**
 - **Pick 90%.**
+- **Answer (Jet, 2026-12-12): A.** Only the bwrap AppArmor profile; `doctor` refuses the global
+  switch and shows the profile.
 
 **Q-4. Docker Desktop for Linux:** prove it in P03, or leave it unproven?
 
