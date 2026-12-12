@@ -678,3 +678,36 @@ test('55-17, 55-19, 55-20: each always-wait item makes the plan wait under auton
   // The quick track's auto needs autonomy too (C7): supervised + quick waits.
   assert.equal(gateFor({ preset: 'supervised', quick: true, text: PLAN }).gate, 'human');
 });
+
+// Unit 55 (55-53, F139): a re-plan after your rejection starts from a clean branch at the ticket's
+// parent (as `mirai restart --replan`); the rejected round's branch is kept aside, its red tests
+// neither on the new branch nor in the plan's inputs.
+launchTest('55-53: reject a plan whose round committed a red test → the re-plan\'s branch has no such commit and its inputs don\'t list it', async () => {
+  const { branchName, ticketSlug } = await import('../../src/agent/branch.js');
+  const g = await repo();
+  const io = { cwd: g.root, env: g.env };
+  assert.equal((await plan(g, claudeAnswering([{ plan: PLAN }]))).outcome, 'waiting');
+  const trust = snapshot(io);
+  const branch = branchName(trustedConfig(trust).git?.branch_pattern ?? 'feature/{ticket}-{slug}', 'PMT-31', ticketSlug(TICKET));
+  // The round's red step: a committed red test on the ticket's branch, confirmed red, in the build record.
+  g.git('checkout', '-qb', branch);
+  writeFileSync(join(g.root, 'tests/Unit/RenameTest.php'), '<?php // a flawed red test\n');
+  g.git('add', '-A');
+  g.git('commit', '-qm', 'red: PMT-31');
+  const red = g.git('rev-parse', 'HEAD').trim();
+  g.git('checkout', '-q', 'main');
+  writeFileSync(join(g.store.dir, 'tickets', 'PMT-31', 'build.json'), `${JSON.stringify({ branch, head: red, commit: red, outcome: 'needs-you' })}\n`);
+  writeFileSync(join(g.store.dir, 'tickets', 'PMT-31', 'red-confirmed.json'), `${JSON.stringify({ schema: 1, rows: [{ id: 'tests/Unit/RenameTest.php::test_x', kind: 'red', level: 'unit', commit: red }] })}\n`);
+  const rej = await tty(['approve', 'PMT-31', '--plan'], io, ['r', 'the red test is wrong: test the slug, not the name', 'PMT-31']);
+  assert.equal(rej.code, EXIT.OK, rej.err);
+  const again = claudeAnswering([{ plan: PLAN }]);
+  const r = await plan(g, again);
+  assert.equal(r.outcome, 'waiting', r.why);
+  assert.equal(r.replanFrom, `${branch}-replan-1`);
+  assert.equal(g.git('rev-parse', `refs/heads/${branch}-replan-1`).trim(), red, 'the rejected round kept aside');
+  assert.throws(() => g.git('rev-parse', '--verify', '-q', `refs/heads/${branch}`), 'no branch with the rejected round\'s commit');
+  assert.ok(!again.args(0).some((a) => /branch-files\.json/.test(a)), 'the inputs don\'t list the earlier branch\'s files');
+  assert.ok(!existsSync(join(g.store.dir, 'tickets', 'PMT-31', 'red-confirmed.json')));
+  // The rejected plan stays in the store (the journal's rejection and its note).
+  assert.ok(readJournal(g.store).events.some((e) => e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected'));
+});

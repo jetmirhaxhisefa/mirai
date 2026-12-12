@@ -154,3 +154,19 @@ test('54-63: a synced tip with only a green mirai-verify → tip-unchecked (the 
   f.host.mrState = ci([{ name: 'mirai-verify', state: 'passed' }, { name: 'mirai-tests', state: 'host-error' }]);
   assert.ok(f.checks().problems.some((p) => p.code === 'tip-unchecked'), 'a host error is not a pass');
 });
+
+// Unit 55 (55-28): review-mr <EPIC> ends with the merge block when nothing refuses the merge.
+test('55-28: review-mr on an epic prints the merge block: the epic MR, the tickets you haven\'t reviewed, mirai merge <EPIC>', async () => {
+  const { default: reviewMrCmd } = await import('../../src/cli/commands/review-mr.js');
+  const { blockPartIndexes } = await import('../../src/run/gate-block.js');
+  const f = epicDone();
+  let out = '';
+  const code = await reviewMrCmd.run({ positionals: ['BKT-50'], values: {} }, { cwd: f.root, env: f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (x) => (out += x) }, hostOf: () => f.host, ciGate: () => ({ decision: { ok: true, notes: [] } }) });
+  assert.equal(code, 0, out);
+  assert.match(out, /^What this is: BKT-50's epic MR \(|^What this is: BKT-50's epic (MR|PR) waits for your merge into main\./m);
+  assert.match(out, /^- Tickets you haven't reviewed: BKT-51, BKT-52, BKT-53 \(the merge asks you to type their number\)\.$/m);
+  assert.match(out, /^ {2}2\. {2}mirai merge BKT-50$/m);
+  const lines = out.split('\n');
+  const at = blockPartIndexes(lines.slice(lines.findIndex((l) => l.startsWith('What this is:'))));
+  assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), JSON.stringify(at));
+});

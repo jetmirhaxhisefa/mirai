@@ -15,6 +15,7 @@ import { readDoc, runTess, TESS_AGENT } from '../../tess/run.js';
 import { tessStateLines } from '../../tess/state.js';
 import { readTicketFolder } from '../../lint/lint.js';
 import { readApprovedFile } from '../human-move.js';
+import { ticketApprovalBlock } from '../../run/gate-block.js';
 
 // mirai tickets <initiative> [--one] (unit 42; Jet's decisions 1–3 and his re-check answers Q1–Q3
 // "A", 2026-11-24): the ticket planner cuts the initiative's approved PRD into an epic and its
@@ -120,6 +121,25 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
           }
         }
         if (r.state === 'done') out.push(`next: read ${one ? 'it' : 'the epic (its summary is the page you approve from)'}, then approve${one ? ' it on its own' : ' the set'}: ${approve ?? 'mirai approve <id> --file <path>'}`);
+        // Unit 55 (55-27, F95): the set's approval gets the same block as every gate.
+        if (r.state === 'done' && !one) {
+          try {
+            let all = [];
+            try {
+              all = readTicketFolder(s.dir, { root: s.conn.base }).all;
+            } catch {
+              all = [];
+            }
+            const epic = readDoc(s, 'epic');
+            const keys = new Set(all.map((t) => t.value?.epic).filter((k) => typeof k === 'string'));
+            if (epic?.value?.id) keys.add(String(epic.value.id));
+            const epics = [...keys].map((k) => ({ key: k, path: epic && String(epic.value?.id) === k ? epic.abs : null, branches: epic && String(epic.value?.id) === k && epic.value?.branches === 'direct' ? 'direct' : 'epic' }));
+            const tickets = all.filter((t) => typeof t.value?.id === 'string').map((t) => ({ key: t.value.id, epic: t.value.epic ?? null, after: Array.isArray(t.value.after) ? t.value.after : [] }));
+            out.push('', ...ticketApprovalBlock({ initiative, tickets, epics, folder: s.dir, checkout: s.store.checkout, approve }).map((l) => plain(l)));
+          } catch {
+            // the next line above says what to do
+          }
+        }
         else if (r.state === 'paused') out.push(`next: answer the question in your session (it resumes the interview); your answer changes the PRD, so /mirai write ${plain(initiative)} brings it in line and you approve the PRD again; then start her again: /mirai tickets ${plain(initiative)}`);
         else out.push(`next: look at why, then start her again: mirai tickets ${plain(initiative)}${one ? ' --one' : ''}`);
         io.stdout.write(`${out.join('\n')}\n`);

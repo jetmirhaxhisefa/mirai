@@ -10,12 +10,12 @@ import { registeredEpics, ticketFlow } from '../epic/flow.js';
 import { grantRounds, ROUND_DEFAULTS } from '../loop/guard.js';
 import { branchKeys } from '../sign/keys.js';
 import { deriveTicketState } from '../status/derive.js';
-import { clearBranch, lookupBranch } from '../store/branches.js';
-import { commitOf, deleteBranchRef, fetchBranch, moveBranchRef, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, fetchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus, signHumanMove } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
+import { setAsideBranch } from './set-aside.js';
 
 // Unit 53 (53-33): `mirai restart <T> [--replan]`, yours (a real terminal, your typed key). For a
 // ticket in-progress, blocked, or built with its MR open (not landed): the old branch renamed
@@ -60,14 +60,7 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
   const config = trustedConfig(trust);
   const text = note ?? `restarted from a clean branch${replan ? ', with a new plan' : ''}`;
   // The old branch, renamed locally and kept.
-  let n = 1;
-  while (commitOf(root, `refs/heads/${branch}-restart-${n}`, genv)) n++;
-  const kept = `${branch}-restart-${n}`;
-  const oldHead = commitOf(root, `refs/heads/${branch}`, genv);
-  moveBranchRef(root, kept, oldHead, null, genv);
-  if (symbolicBranch(root, 'HEAD', genv) === branch) switchBranch(root, kept, null, genv);
-  deleteBranchRef(root, branch, oldHead, genv);
-  for (const e of lookupBranch(store, branch).filter((x) => x.ticket === ticket)) clearBranch(store, { branch, creation_sha: e.creation_sha });
+  const kept = setAsideBranch({ store, ticket, branch, word: 'restart' });
   // The open MR, closed with a comment.
   const notes = [];
   const host = epicHost({ store, env, config, ...(hostOf ? { hostOf } : {}) });

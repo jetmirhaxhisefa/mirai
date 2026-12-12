@@ -50,6 +50,11 @@ launchTest('29d: the packet: files against the Code map, tests, the review\'s de
   let out = '';
   assert.equal(await reviewMrCmd.run({ positionals: ['PMT-31'], values: {} }, { cwd: f.root, env: f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (s) => (out += s) }, hostOf: f.hostOf }), EXIT.OK);
   assert.match(out, /to merge it, in your terminal: mirai merge PMT-31/);
+  // Unit 55 (55-28): the merge block, before the terminal command.
+  assert.match(out, /^What this is: PMT-31's PR \(#1\) waits for your merge into main\. Your merge is the gate/m);
+  assert.match(out, /^- The proofs at the head: valid at its head [0-9a-f]{7}\.$/m);
+  assert.match(out, /^ {2}2\. {2}mirai merge PMT-31$/m);
+  assert.ok(out.indexOf('What this is:') < out.indexOf('to merge it, in your terminal'));
   // On the session list: review-mr read-only; merge a gate.
   assert.deepEqual(COMMANDS['review-mr'].argv({ ticket: 'PMT-31', diff: true }), ['review-mr', 'PMT-31', '--diff']);
   assert.match(GATES.merge({ ticket: 'PMT-31' }), /^mirai merge PMT-31/);

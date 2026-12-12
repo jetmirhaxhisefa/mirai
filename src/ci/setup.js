@@ -127,7 +127,17 @@ export function pushRefusedHint(hostName, why) {
   return 'look at the branch on the host, then run it again';
 }
 
-export async function ciSetup({ cwd, env, tests = false, signer, say = () => {}, hostOf = hostFor, now = () => new Date() }) {
+// Unit 55 (55-51): the refusal when `origin` is an https://github.com/ URL and gh's token lacks the
+// `workflow` scope, or null (an SSH remote, GitLab, scopes that can't be read: no stop here).
+export function workflowScopeProblem(host, remoteUrl) {
+  if (host?.name === 'gitlab' || !/^https:\/\/github\.com\//i.test(String(remoteUrl ?? ''))) return null;
+  if (typeof host.tokenScopes !== 'function') return null;
+  const scopes = host.tokenScopes();
+  if (!Array.isArray(scopes) || scopes.includes('workflow')) return null;
+  return `your gh login has no \`workflow\` scope (it has: ${scopes.join(', ') || 'none'}), so GitHub would refuse the push of the launcher; nothing was committed or pushed`;
+}
+
+export async function ciSetup({ cwd, env, tests = false, signer, say = () => {}, hostOf = hostFor, now = () => new Date(), originOf = (root, genv) => remotes(root, genv).get('origin') ?? null }) {
   const store = openStore({ cwd, env });
   const root = store.checkout;
   const genv = store.gitEnv;
@@ -136,9 +146,13 @@ export async function ciSetup({ cwd, env, tests = false, signer, say = () => {},
   const trusted = trustedAt({ root, env: genv, base });
   const config = trusted.config;
   const integration = config.git.integration_branch;
-  const remoteUrl = remotes(root, genv).get('origin') ?? null;
+  const remoteUrl = originOf(root, genv);
   const host = hostOf({ config, remoteUrl, store, env, root });
   host.checkAuth();
+  // Unit 55 (55-51, F141): over an HTTPS GitHub remote the push of the launcher needs gh's `workflow`
+  // scope; said before anything is signed, committed or pushed (an SSH remote doesn't need it).
+  const scope = workflowScopeProblem(host, remoteUrl);
+  if (scope) throw fail(scope, 'gh-workflow-scope', pushRefusedHint('github', 'workflow scope'));
   const W = wordsOfHost(host).short;
   const tip = host.branchTip(integration);
   if (!tip) throw fail(`the host has no ${integration} branch`, 'base-not-pushed', `push ${integration} first`);

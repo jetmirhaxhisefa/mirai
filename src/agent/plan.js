@@ -49,6 +49,7 @@ import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun } from './run.js';
 import { agentNamer } from './names.js';
 import { investigationRefusal } from '../tickets/types.js';
+import { setAsideBranch, setAsideConfirmedRed } from '../run/set-aside.js';
 
 // The plan step (unit 21a; design/01 §6, D-15, R2-C1, R2-M11). Kai, on the planner role (it may
 // change nothing), reads the ticket's inputs and returns the plan as its run's structured output;
@@ -382,7 +383,19 @@ export function ticketRecord(store, ticket, keys) {
   const { events } = readJournal(store, { keys });
   const mine = events.filter((e) => e.type === 'approval' && sameKey(e.item, ticket));
   const approved = mine.filter((e) => e.kind === 'ticket' && e.decision !== 'rejected').at(-1) ?? null;
-  return { approved, rejections: mine.filter((e) => e.kind === 'plan' && e.decision === 'rejected').length, notes: reviewNotes(events, ticket) };
+  // Unit 55 (55-53): the plan's last decision of yours was a rejection (a re-plan you asked for).
+  const lastPlan = mine.filter((e) => e.kind === 'plan').at(-1) ?? null;
+  return { approved, rejectedLast: lastPlan?.decision === 'rejected', rejections: mine.filter((e) => e.kind === 'plan' && e.decision === 'rejected').length, notes: reviewNotes(events, ticket) };
+}
+
+// The branch the ticket's last build record names, or null.
+function buildBranchOf(store, ticket) {
+  try {
+    const b = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8')).branch;
+    return typeof b === 'string' ? b : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', unattended = false, launchOptions = {}, launch = launchInRun, run: outerRun = null, now = () => new Date() }) {
@@ -449,6 +462,17 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     // Unit 51f (F62, F63): a re-plan on a branch that already has a build. The files it holds count
     // for the lint, and the developer is told which they are and which tests were confirmed red.
     const branch = branchName(config.git?.branch_pattern ?? 'feature/{ticket}-{slug}', ticket, ticketSlug(given.ticket.text));
+    // Unit 55 (55-53, F139): a re-plan after your rejection starts from a clean branch at the
+    // ticket's parent, as `mirai restart --replan` does: the rejected round's branch (its committed
+    // red tests among them) is kept aside as <branch>-replan-<n>, so no test of it is read as
+    // "already on the branch, unchanged". The rejected plan stays in the store.
+    if (record.rejectedLast) {
+      const kept = setAsideBranch({ store, ticket, branch: buildBranchOf(store, ticket) ?? branch, word: 'replan' });
+      if (kept) {
+        setAsideConfirmedRed(store, ticket, kept);
+        result.replanFrom = kept;
+      }
+    }
     const onBranch = filesAt(store, `refs/heads/${branch}`);
     const atBase = filesAt(store, trust.baseSha);
     const newFiles = onBranch && atBase ? [...onBranch].filter((f) => !atBase.has(f) && !f.startsWith('.mirai/')) : [];
