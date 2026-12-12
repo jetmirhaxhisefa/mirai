@@ -13,7 +13,7 @@ export const LAYER_KEYS = Object.freeze({
     'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*', 'ci.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
-  'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*'],
+  'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*', 'notify.*'],
 });
 
 const NAME = /^[a-z][a-z0-9-]*$/;
@@ -504,6 +504,24 @@ export const CONFIG_SCHEMA = {
       fields: {
         night_hours: { type: 'integer', min: 1, max: 24 },
         docker_min_free_gb: { type: 'integer', min: 1, max: 1000 },
+      },
+    },
+    // Unit 55 (55-22, 55-23): how MIRAI tells you a run ended or a ticket waits for you. `desktop`
+    // (default true): a desktop notification; `phone`: an https URL that takes a plain-text POST
+    // (ntfy's form, "https://ntfy.sh/<topic>"), off when unset. Your global file only: the topic
+    // name is its password, so a project file never holds it.
+    notify: {
+      type: 'table',
+      fields: {
+        desktop: { type: 'boolean' },
+        phone: {
+          type: 'string',
+          check(value, path, report) {
+            if (linkHasCredential(value)) return report(path, `${path} looks like it contains a credential`, NO_CREDENTIAL_HINT, 'credential');
+            if (!/^https:\/\/[^\s/"'<>\\]+(\/[^\s"'<>\\]*)?$/.test(value) || value.length > 500) report(path, `${path} must be an https link (such as "https://ntfy.sh/<topic>")`, 'http:// sends your topic in the clear: use https://', 'pattern');
+            return undefined;
+          },
+        },
       },
     },
     usage: {
