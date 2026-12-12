@@ -31,6 +31,9 @@ Diff       +41 −0 in 1 file (mirai review-mr SAMPLE-4 --diff for all of it)
 - **CI:** the host's checks on the head (GitHub's check runs and statuses, GitLab's pipeline): none, pending, passed or failed.
 - **Unnecessary code** and **Test scope** (unit 48): Rex's findings on code with no reason to be there and on tests at the wrong scope, each its own block, one finding per line with its kind, file and line (`no file` when Rex named none), and your mark once you've made it. They're never blocking ([agents.md](agents.md), "Rex: unnecessary code and test scope"). `--json` gives every follow-up as a finding: `id`, `fingerprint`, `category`, `kind` (for these two), `file`, `line`, `claim`, and your `mark` once there is one.
 
+- **An automatic plan approval** (unit 55): when MIRAI approved the plan under its developer's standing opt-in, the packet, the merge block and the ticket's MR say "plan approved automatically for its developer (standing opt-in of <date>, key k-…) at <time>: no one read this plan"; the epic MR marks the row `(plan: auto)`. See [autonomous.md](autonomous.md).
+- **Nothing seen failing first** (unit 55, F104): a built ticket whose plan had no `red` row says "nothing in this plan is seen failing first: its tests lock in behaviour that may already exist (F104); check that the ticket isn't already built", with the rows counted.
+
 ## Your marks on unnecessary code and test scope (unit 48)
 
 In your terminal, before the decision, MIRAI asks you to mark each of those findings you haven't marked yet, with one key and no Enter:

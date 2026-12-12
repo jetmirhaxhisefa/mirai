@@ -51,7 +51,7 @@ it in the store. mirai lint flags any line left word for word from this template
 
 ## Code map
 
-<!-- done when: every file the work touches or reads, with the functions or methods involved and how each changes: add, change, remove or read -->
+<!-- done when: every file the work touches or reads, with the functions or methods involved and how each changes: add, change, remove or read. A row that changes a manifest's install scripts (package.json scripts such as postinstall, or another always-stop key) makes the plan wait for the person whatever the preset, and the build stops at it: name the key in Symbols -->
 | Path | Symbols | Change |
 |---|---|---|
 | `src/example.js` | `exampleFunction` | change |

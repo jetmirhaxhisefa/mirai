@@ -647,3 +647,34 @@ test('51n: the normalizer empties a no-test reason copied into Test ID or Kind; 
   assert.equal(normalizePlan(plan('`t.php::test_a`', 'after')).changes.length, 0, 'a real Test ID stays: the lint refuses it');
   assert.match(readFileSync(new URL('../../src/lint/checks.js', import.meta.url), 'utf8'), /a no-test row leaves Test ID and Kind empty: its reason goes in Level only/);
 });
+
+// Unit 55 (55-15, 55-17, 55-19, 55-20): the always-wait list, one plan per item; a plan hitting none is auto.
+test('55-17, 55-19, 55-20: each always-wait item makes the plan wait under autonomy, with its reason; none → auto', async () => {
+  const { alwaysWait } = await import('../../src/agent/always-wait.js');
+  const auto = (text, ctx = {}) => gateFor({ preset: 'autonomous', text, ctx });
+  assert.equal(auto(PLAN).gate, 'auto');
+  const cases = {
+    'high-risk': [PLAN.replace('risk: normal', 'risk: high')],
+    'protected-path': [PLAN.replace('| none | | |', '| protected-path | .github/workflows/ci.yml | runs the new test |')],
+    dependency: [PLAN.replace('| none | | |', '| dependency | npm:left-pad@1.3.0 | padding |')],
+    'test-change': [PLAN.replace('| none | | |', '| test-change | tests/Unit/RenameTeamTest.php | the rule moved |')],
+    'no-test': [PLAN.replace('| two renames both redirect |', '| only one file | | | AC-PMT-31.2 | no-test: diff fact; the review checks the diff | |\n| two renames both redirect |')],
+    'install-scripts': [PLAN.replace('| `routes/web.php` | `teams.show` | read |', '| `routes/web.php` | `teams.show` | read |\n| `frontend/package.json` | `scripts` | change |'), { scripts: [{ file: 'package.json', field: 'scripts', keys: ['postinstall'] }], integration: 'main' }],
+    'no-red': [PLAN.replaceAll('| feature | red |', '| feature | after: not what this test is about |')],
+    replan: [PLAN, { rejected: true }],
+  };
+  for (const [code, [text, ctx]] of Object.entries(cases)) {
+    const waits = alwaysWait(text, ctx ?? {});
+    assert.ok(waits.some((w) => w.code === code), `${code}: ${JSON.stringify(waits)}`);
+    const g = auto(text, ctx ?? {});
+    assert.equal(g.gate, 'human', code);
+    assert.ok(g.why.length > 0, code);
+  }
+  assert.match(alwaysWait(cases['install-scripts'][0], cases['install-scripts'][1]).find((w) => w.code === 'install-scripts').why, /the build stops for you at this change \(21b\)\. Add the scripts yourself on main first, then reject for a re-plan/);
+  assert.match(alwaysWait(cases['no-red'][0]).find((w) => w.code === 'no-red').why, /nothing in this plan is seen failing first: its tests lock in behaviour that may already exist \(F104\); check that the ticket isn't already built \(.*3 after/);
+  // A dependencies-only manifest row is the dependency rule's, not the install scripts'.
+  const depOnly = PLAN.replace('| `routes/web.php` | `teams.show` | read |', '| `routes/web.php` | `teams.show` | read |\n| `frontend/package.json` | `dependencies` | change |');
+  assert.equal(alwaysWait(depOnly, cases['install-scripts'][1]).some((w) => w.code === 'install-scripts'), false);
+  // The quick track's auto needs autonomy too (C7): supervised + quick waits.
+  assert.equal(gateFor({ preset: 'supervised', quick: true, text: PLAN }).gate, 'human');
+});

@@ -46,7 +46,7 @@ export function whoAllowed(store) {
   const ref = integrationRef(store.checkout, store.branch, store.gitEnv);
   if (!ref) return null;
   try {
-    const out = execFileSync('git', ['log', '-1', '-G', '^\\s*autonomous_allowed\\s*=', '--format=%H%x00%an%x00%aI', ref, '--', PROJECT_CONFIG_PATH], { cwd: store.checkout, env: store.gitEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 }).trim();
+    const out = execFileSync('/usr/bin/git', ['log', '-1', '-G', '^[[:space:]]*autonomous_allowed[[:space:]]*=', '--format=%H%x00%an%x00%aI', ref, '--', PROJECT_CONFIG_PATH], { cwd: store.checkout, env: store.gitEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024 }).trim();
     if (!out) return null;
     const [commit, author, date] = out.split('\0');
     return { commit, author: String(author).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 100), date: String(date).slice(0, 10) };
@@ -151,6 +151,6 @@ export function autoApprovalOf(events, ticket) {
 // "plan approved automatically for <label> (standing opt-in of <date>, key k-…) at <time>".
 export function autoApprovalWords(a, { label = null } = {}) {
   if (!a) return null;
-  const who = label ? `${label} (key ${a.onBehalfOf})` : `key ${a.onBehalfOf}`;
+  const who = label ?? 'its developer';
   return `plan approved automatically for ${who} (standing opt-in of ${String(a.optIn.ts ?? '?').slice(0, 10)}, key ${a.onBehalfOf}) at ${String(a.at).replace('T', ' ').slice(0, 16)} UTC: no one read this plan`;
 }

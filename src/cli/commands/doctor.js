@@ -21,15 +21,18 @@ const smokeLine = (s) => (s.pass ? `smoke launch ${s.launchId ?? s.launch_id}: p
 export default {
   name: 'doctor',
   summary: 'Check MIRAI\'s setup here, with a fix for each problem (--fix repairs the safe ones)',
-  usage: 'mirai doctor [--fix | --night | --smoke] [--json]',
+  usage: 'mirai doctor [--fix | --unattended | --smoke] [--json]',
   positionals: { min: 0, max: 0 },
   options: {
     fix: { type: 'boolean', description: 'repair what\'s safe: a dead process\'s locks, the run state, the branch registry' },
-    night: { type: 'boolean', description: 'may a night start? the night checks, then one smoke launch: go or no-go, with the reasons' },
+    // Unit 55 (55-43): an unattended run may start any time; --unattended is the name, --night stays.
+    unattended: { type: 'boolean', description: 'may an unattended run start? the start\'s checks, then one smoke launch: go or no-go, with the reasons' },
+    night: { type: 'boolean', description: 'the same as --unattended (its first name)' },
     smoke: { type: 'boolean', description: 'one tiny real launch (Haiku, about 30 s): the init check, one MCP call, one file read' },
     json: { type: 'boolean', description: 'the items as JSON, for scripts' },
   },
   async run(args, io) {
+    if (args.values.unattended) args.values.night = true;
     const modes = ['fix', 'night', 'smoke'].filter((m) => args.values[m]);
     if (modes.length > 1) throw new UsageError(`--${modes.join(' and --')} don't go together`, 'run them one at a time');
     if (args.values.night) return await night(args, io);
@@ -102,7 +105,7 @@ async function night(args, io) {
   if (r.smoke) lines.push('', smokeLine(r.smoke));
   else lines.push('', 'smoke launch: not run (a night check is already red)');
   if (r.note) lines.push(`note: ${plain(r.note)}`);
-  lines.push('', r.outcome === 'go' ? 'go: a night may start' : `no-go: ${r.blocking.length} reason${r.blocking.length === 1 ? '' : 's'}`);
+  lines.push('', r.outcome === 'go' ? 'go: an unattended run may start' : `no-go: ${r.blocking.length} reason${r.blocking.length === 1 ? '' : 's'}`);
   for (const b of r.blocking) lines.push(`  ${b.title}: ${plain(b.detail)}`, `    fix: ${plain(b.hint ?? 'see mirai doctor')}`);
   io.stdout.write(`${lines.join('\n')}\n`);
   return code;

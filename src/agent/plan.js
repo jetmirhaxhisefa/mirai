@@ -215,7 +215,7 @@ export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.ch
   if (!machine || hash === null) return { ok: false, code: 'no-machine-key', why: NO_MACHINE_KEY_WORDS };
   const fields = { kind: 'plan', ticket, approval_hash: hash, by: 'auto', on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES };
   const approval = signObject(fields, { privateKey: machine.privateKey, keyId: machine.keyId }, { context: planContext(store), now });
-  const signer = { privateKey: machine.privateKey, keyId: machine.keyId, keys };
+  const signer = { privateKey: machine.privateKey, keyId: machine.keyId, keys, kind: 'machine' };
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(approvalPath(store, ticket), `${JSON.stringify(approval, null, 2)}\n`);

@@ -193,6 +193,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     skipped.push({ ticket, code, why });
     results[ticket] = { state: 'skipped', code, why };
     skipHold.add(ticket);
+    // 55-33: a skip isn't a run: once another ticket ends, it is asked again.
+    ran.delete(ticket);
     logLine(store, runId, { item: ticket, event: 'queue_skip', ticket, code });
     say({ type: 'paused', line: `${ticket} skipped: ${why}` });
   };

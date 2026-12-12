@@ -425,7 +425,7 @@ async function probe47p2() {
     const n2 = await doctor(['--night'], io);
     const ms2 = Date.now() - t1;
     console.log(n2.out);
-    check('P2: go once fixed, exit 0', n2.code === 0 && /^go: a night may start$/m.test(n2.out), n2.out.slice(-1500));
+    check('P2: go once fixed, exit 0', n2.code === 0 && /^go: an unattended run may start$/m.test(n2.out), n2.out.slice(-1500));
     check('P2: the smoke launch ran and passed', /^smoke launch \S+: pass/m.test(n2.out), n2.out);
     const j2 = readJournal(h.store).events.filter((e) => e.type === 'doctor_night').at(-1);
     check('P2: doctor_night logged go, smoke pass, with its launch id', j2?.outcome === 'go' && j2.smoke === 'pass' && typeof j2.smoke_launch === 'string', JSON.stringify(j2));

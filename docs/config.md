@@ -12,8 +12,8 @@ A whole list (an array) is replaced, never merged.
 | File | Where | Shared? | What it may set |
 |---|---|---|---|
 | **Project** | `.mirai/config.toml` in the repo | yes, committed | team policy: every table except your personal ones below |
-| **Personal repo** | `config.user.toml` in this repo's store (`~/Library/Application Support/mirai/<repo-id>/store/`) | no, yours | `models.light`, `models.standard`, `models.deep`, `models.steps.*` (your own launches; see [model-tiers.md](model-tiers.md)), `run.stop_by`, `run.on_limit`, `run.max_wait_minutes` |
-| **Personal global** | `~/.config/mirai/config.toml` | no, yours, all your projects | `[subscription]`, `[usage]`, `[signing]`, `[claude_code]`, `git.allow_repo_config`, `git.author_name`, `git.author_email`, `tests.max_parallel` |
+| **Personal repo** | `config.user.toml` in this repo's store (`~/Library/Application Support/mirai/<repo-id>/store/`) | no, yours | `models.light`, `models.standard`, `models.deep`, `models.steps.*` (your own launches; see [model-tiers.md](model-tiers.md)), `run.max_hours`, `run.on_limit`, `run.max_wait_minutes` |
+| **Personal global** | `~/.config/mirai/config.toml` | no, yours, all your projects | `[subscription]`, `[usage]`, `[signing]`, `[claude_code]`, `[doctor]`, `[notify]`, `[autonomy] on`, `git.allow_repo_config`, `git.author_name`, `git.author_email`, `tests.max_parallel` |
 
 - **Order:** MIRAI's defaults, then the project file, then the personal repo file, then the personal global file.
 - **A key in the wrong file is an error,** not ignored. `mirai config check` names the file, the line and where the key belongs.
@@ -23,7 +23,7 @@ A whole list (an array) is replaced, never merged.
 
 ## How to read the tables
 
-- **Key:** the path in TOML. `[run] stop_by = "06:30"` is `run.stop_by`.
+- **Key:** the path in TOML. `[run] max_hours = 8` is `run.max_hours`.
 - **`<name>`:** a name you choose, such as `[checks.lint]` or `[resources.jira]`.
 - **`[]`:** a list of tables, such as `[[testing.levels]]`; each entry has these keys.
 - **Who may set it:** the files from the table above. "none" means no file may set it yet.
@@ -33,7 +33,9 @@ A whole list (an array) is replaced, never merged.
 
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
-| `preset` | project | `"supervised"` | `"supervised"` or `"autonomous"`: sets each gate's default; under `"autonomous"` a plan with nothing risky is approved without you. |
+| `preset` | project | `"supervised"` | `"supervised"`. Since unit 55 `"autonomous"` is no longer a project's setting (a config error): autonomy is personal, see `autonomous_allowed` and [autonomous.md](autonomous.md). |
+| `autonomous_allowed` | project | `false` | `true` lets each developer turn on automatic plan approval for themselves (`mirai autonomous on`); read from the integration branch. See [autonomous.md](autonomous.md). |
+| `autonomy.on` | personal global | `false` | Your switch: `mirai autonomous on` writes it with your signed opt-in; `mirai autonomous off` removes it. On only when the project allows it too. |
 | `schema_version` | project, personal repo, personal global | none (required in the project file) | The config file format's version; it must be `1`, and the project file must set it. |
 
 ## [git]
@@ -200,7 +202,7 @@ A whole list (an array) is replaced, never merged.
 | `gates.context` | project | `"human"` | Changing business context, the critical-journeys list or a template; always `"human"`: `"auto"` is refused. |
 | `gates.clean` | project | `"human"` | Deleting old files with `mirai clean`; always `"human"`: `"auto"` is refused. |
 | `gates.production` | project | `"human"` | Deploying to production; always `"human"`: `"auto"` is refused. |
-| `gates.plan` | project | `"human" (supervised), "auto" (autonomous)` | Approving a ticket's plan; today MIRAI decides it from `preset`, not this key, and a risky plan always waits for you. |
+| `gates.plan` | project | `"human"` | `"human"` turns automatic plan approval off for the project, as `autonomous_allowed = false` does. `"auto"` is a config error since unit 55 (autonomy is personal). |
 | `gates.build` | project | `"auto"` | Whether the build of an approved plan waits for you; nothing reads this key yet. |
 | `gates.review` | project | `"auto"` | Whether the review of a ticket's change waits for you; nothing reads this key yet. |
 | `gates.qa` | project | `"auto"` | Whether a QA pass waits for you (unit 50, [qa.md](qa.md)): `"human"` stops the run after Ivy's pass until you approve it with `mirai approve <ticket> --qa`. |
@@ -299,7 +301,7 @@ drafts both from an ADR folder the project already has.
 
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
-| `run.stop_by` | project, personal repo | none | A local clock time, such as `"06:30"`; a usage-limit wait that would end after it stops the run instead. |
+| `run.max_hours` | project, personal repo | none | Hours from the run's start (1 to 72). The run ends between steps once it passes; a wait that would end after it stops the run instead. Replaces `run.stop_by` (a time of day), which is now a config error naming it. |
 | `run.on_limit` | project, personal repo | `"wait"` | At the 5-hour usage limit, `"wait"` pauses the run until the reset and `"stop"` stops it. |
 | `run.max_wait_minutes` | project, personal repo | `300` | The longest a run waits for a 5-hour limit to reset; a longer wait stops the run. |
 

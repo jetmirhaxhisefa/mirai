@@ -196,7 +196,7 @@ function mergeSettingWords(io, store) {
 export default {
   name: 'run',
   summary: `Take one ticket to its ${hostWords(null).long}, or a queue of epics and tickets unattended, stopping only where you're needed`,
-  usage: 'mirai run <ticket> | mirai run <epic|ticket> [<epic|ticket> …] | mirai run --all | mirai run --plan [<name> …] [--all]',
+  usage: 'mirai run <ticket> [<ticket> …] [--all] [--plan] (a ticket, an epic, several, or every ready one)',
   positionals: { min: 0, max: 50 },
   options: {
     all: { type: 'boolean', description: 'every ready ticket of the project (epics and lone tickets), by the run\'s pick order' },
@@ -215,6 +215,8 @@ export default {
       io.stdout.write(p.text);
       return EXIT.OK;
     }
+    // 55-1 (F131): a name that is neither a ticket nor an epic refuses the run before anything else.
+    if (names.length > 1) resolveNames({ store, names, world: readQueueWorld({ store, cwd: io.cwd, env: io.env }) });
     const via = viaOf(io, 'mirai run', 'run');
     // MIRAI's pre-push hook must be on before agents start (unit 26a).
     requireHooks({ store, env: io.env });
