@@ -166,7 +166,7 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
         ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}), ...(io.usage !== undefined ? { usage: io.usage } : {}),
       });
       progress.stop();
-      io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null }));
+      io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null, words: projectWords({ cwd: io.cwd, env: io.env, store }), epicOf: Object.fromEntries(plan.scope.map((t) => [t.ticket, t.epic])) }));
       if (via === 'session' && io.env?.MIRAI_SESSION_REQUEST) {
         try {
           writeEnd(store, io.env.MIRAI_SESSION_REQUEST, { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you: r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` })), next: '' });

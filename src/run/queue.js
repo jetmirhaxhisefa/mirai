@@ -154,7 +154,15 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   const done = [];
   const waits = [];
   const skipped = [];
+  // A resumed queue counts the whole run's automatic approvals: those before its last stop too.
   let autoApproved = 0;
+  if (resume) {
+    try {
+      autoApproved = readRunLog(store, runId).lines.filter((l) => l.event === 'run_finished' && Number.isSafeInteger(l.auto_approved)).at(-1)?.auto_approved ?? 0;
+    } catch {
+      autoApproved = 0;
+    }
+  }
   let stop = null;
   let finished = 0;
   let parked = 0;

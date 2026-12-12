@@ -40,3 +40,13 @@ test('55-42: a stop (red team stale) says why and its command; a supervised run 
   assert.match(t, /stopped: the red team is stale \(changed: claude_code\)\n  mirai redteam run --kept in your terminal, then mirai resume/);
   assert.match(t, /Next: mirai redteam run --kept in your terminal/);
 });
+
+test('55-42: landed tickets name their epic\'s review-mr command, in the host\'s words, and Next names it', async () => {
+  const { queueEndWords: words } = await import('../../src/run/queue-words.js');
+  const { hostWords } = await import('../../src/ship/words.js');
+  const r = { runId: 'r-1', outcome: 'finished', stopReason: 'nothing-ready', preset: 'autonomous', autoApproved: 3, tickets: { 'SAMPLE-91': { state: 'finished', landed: true }, 'SAMPLE-92': { state: 'finished', landed: true } }, waits: [], skipped: [] };
+  const t = words(r, { words: hostWords('github'), epicOf: { 'SAMPLE-91': 'SAMPLE-E1', 'SAMPLE-92': 'SAMPLE-E1' } });
+  assert.match(t, /landed in their epic branch: SAMPLE-91, SAMPLE-92 \(the epic's pull request is yours: mirai review-mr SAMPLE-E1\)/);
+  assert.match(t, /3 plans approved automatically/);
+  assert.match(t, /Next: mirai review-mr SAMPLE-E1\n$/);
+});

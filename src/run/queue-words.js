@@ -30,8 +30,9 @@ export function waitLine(w) {
   return { line: `${t} waits for you${w.why ? `: ${plain(w.why).slice(0, 200)}` : ''}`, command: `mirai show ${t}` };
 }
 
-// The end words. `r`: driveQueue's result; `setting`: 55-47's merge setting words, when known.
-export function queueEndWords(r, { setting = null } = {}) {
+// The end words. `r`: driveQueue's result; `setting`: 55-47's merge setting words, when known;
+// `words`: the host's words (src/ship/words.js); `epicOf`: { ticket: epic } for the queue's scope.
+export function queueEndWords(r, { setting = null, words = hostWords(null), epicOf = {} } = {}) {
   const out = [''];
   for (const n of r.notes ?? []) out.push(`note: ${plain(n)}`);
   const results = Object.entries(r.tickets ?? {});
@@ -45,17 +46,20 @@ export function queueEndWords(r, { setting = null } = {}) {
   }
   if (r.stop && !['gate-plan', 'gate-qa', 'parked', 'needs-you'].includes(r.stop.kind)) out.push('', `stopped: ${plain(r.stop.why ?? '').slice(0, 300)}`, `  ${plain(r.stop.next ?? 'mirai resume')}`);
   if (setting) out.push(`  the host's setting: ${plain(setting)}`);
+  // The epics the landed tickets are in, each with its command (one epic: named in Next too).
+  const epics = [...new Set(landed.map((t) => epicOf[t]).filter((e) => typeof e === 'string'))];
+  const reviewEpics = epics.length ? `${epics.map((e) => `mirai review-mr ${plain(e)}`).join(', ')})` : 'mirai review-mr <epic>)';
   if (landed.length || mrs.length) {
     out.push('', 'ready:');
-    if (landed.length) out.push(`  landed in their epic branch: ${landed.join(', ')} (the epic's ${hostWords(null).long} is yours: mirai review-mr <epic>)`);
-    if (mrs.length) out.push(`  ${hostWords(null).long} open: ${mrs.join(', ')} (yours to merge: mirai review-mr <ticket>)`);
+    if (landed.length) out.push(`  landed in their epic branch: ${landed.join(', ')} (the epic's ${words.long} is yours: ${reviewEpics}`);
+    if (mrs.length) out.push(`  ${words.long} open: ${mrs.join(', ')} (yours to merge: mirai review-mr <ticket>)`);
   }
   const skipped = r.skipped ?? [];
   if (skipped.length) {
     out.push('', 'the rest:');
     for (const s of skipped) out.push(`  ${plain(s.ticket)} skipped: ${plain(s.why ?? s.code).slice(0, 200)}`);
   }
-  const next = waits[0]?.command ?? (r.stop?.next && /mirai /.test(r.stop.next) ? /mirai [^;,()]+/.exec(r.stop.next)[0].trim() : null) ?? (landed.length ? 'mirai review-mr <epic>' : 'mirai status');
+  const next = waits[0]?.command ?? (r.stop?.next && /mirai /.test(r.stop.next) ? /mirai [^;,()]+/.exec(r.stop.next)[0].trim() : null) ?? (landed.length ? `mirai review-mr ${epics.length === 1 ? plain(epics[0]) : '<epic>'}` : 'mirai status');
   out.push('', `Next: ${next}`);
   return `${out.join('\n')}\n`;
 }
