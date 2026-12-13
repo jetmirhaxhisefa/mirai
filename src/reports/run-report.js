@@ -50,7 +50,8 @@ function launchText(l) {
 }
 
 // The report's data for `runId` (the newest run when null).
-export async function runReportData({ cwd, env, runId = null, host = null, redTeam = redTeamStatus }) {
+// Unit 56 (C3): `partial` builds a running run's report (state `running`) instead of refusing it.
+export async function runReportData({ cwd, env, runId = null, host = null, redTeam = redTeamStatus, partial = false }) {
   const store = openStore({ cwd, env });
   const ids = runIds(store);
   if (ids.length === 0) throw Object.assign(new MiraiError('no run here yet', EXIT.FAILURE), { code: 'no-run', hint: 'mirai run <ticket>' });
@@ -61,8 +62,9 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
   const states = lines.filter((l) => l.event === 'run_state').map((l) => l.to);
   const ended = lines.some((l) => l.event === 'run_finished');
   const last = states.at(-1);
-  if (!ended && (last === 'running' || last === undefined)) throw Object.assign(new MiraiError(`run ${id} is still going`, EXIT.BLOCKED), { code: 'run-going', hint: 'mirai status' });
-  const state = ['finished', 'stopped', 'paused'].includes(last) ? last : 'stopped';
+  const going = !ended && (last === 'running' || last === undefined);
+  if (going && !partial) throw Object.assign(new MiraiError(`run ${id} is still going`, EXIT.BLOCKED), { code: 'run-going', hint: 'mirai status' });
+  const state = going ? 'running' : ['finished', 'stopped', 'paused'].includes(last) ? last : 'stopped';
   const startSeq = started?.seq ?? lines[0]?.seq ?? 0;
   const endSeq = lines.at(-1)?.seq ?? startSeq;
   const endTs = lines.at(-1)?.ts ?? null;
@@ -135,7 +137,7 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     const f = facts.get(ticket) ?? { mr: 'none' };
     let mr;
     if (f.mr !== 'none') {
-      const cls = config.gate?.code_paths && config.git?.integration_branch ? classifyTicket({ root: store.checkout, env: store.gitEnv, ticket, facts: f, codePaths: config.gate.code_paths, integration: config.git.integration_branch, host, words }) : null;
+      const cls = config.gate?.code_paths && config.git?.integration_branch ? classifyTicket({ root: store.checkout, env: store.gitEnv, ticket, facts: f, codePaths: config.gate.code_paths, integration: config.git.integration_branch, host, words, events }) : null;
       mr = { state: f.mr, ...(f.url ? { url: f.url } : {}), ...(cls ? { m1: cls.class, ...(cls.why ? { m1_why: cls.why.slice(0, 300) } : {}) } : {}) };
     }
     const feedback = events.filter((e) => e.type === 'feedback' && e.ticket === ticket).map((e) => ({ by: e.by === 'human' ? 'you' : e.by === 'script' ? 'your terminal' : 'your session', ...(iso(e.ts) ? { at: e.ts } : {}), text: e.text }));
