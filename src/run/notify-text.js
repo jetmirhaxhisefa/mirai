@@ -38,22 +38,37 @@ export const LAND_OTHER = 'the land was refused';
 const STEPS = new Set(['plan', 'build', 'recheck', 'fix', 'review', 'qa', 'e2e', 'proofs', 'ship', 'land', 'rebase']);
 const PARK = /^[a-z][a-z-]{0,30}$/;
 
-// The stop reasons of a queue run (run_finished.stop_reason) in words.
+// The stop reasons of a run (run_finished.stop_reason) in words. Unit 56 (56-47, K10): the one
+// table the notification, the text view and the page use; every value of `stop_reason`, and
+// `fault` with `fault_code: docker-down` is "Docker is down" (stopWords).
 export const STOP_WORDS = Object.freeze({
   'nothing-ready': 'run ended: nothing ready',
   'usage-reserve': 'run stopped: the usage reserve is reached',
   'usage-week-max': 'run stopped: the weekly usage cap is reached',
   'usage-night-max': 'run stopped: the 12-hour usage cap is reached',
+  'usage-unknown': 'run stopped: the usage can\'t be read',
+  'usage-stale': 'run stopped: the usage reading is out of date',
   breaker: 'run stopped: environment faults in a row',
   'max-hours': 'run ended: run.max_hours reached',
   'redteam-stale': 'run stopped: red team stale',
   'docker-down': 'run stopped: Docker is down',
+  fault: 'run stopped: an environment fault',
+  power: 'run stopped: the battery is low',
   interrupted: 'run stopped by you',
   limit: 'run stopped: a usage limit',
   refused: 'run stopped: a step was refused',
 });
 // The one command a stop needs, said last.
-const STOP_NEXT = Object.freeze({ 'redteam-stale': 'mirai redteam run --kept, then mirai resume', breaker: 'mirai resume', 'docker-down': 'start Docker, then mirai resume' });
+export const STOP_NEXT = Object.freeze({ 'redteam-stale': 'mirai redteam run --kept, then mirai resume', breaker: 'mirai resume', 'docker-down': 'start Docker, then mirai resume' });
+
+// A stop reason (and a fault's code) → its key in STOP_WORDS: `fault` with `docker-down` is
+// Docker's; an unknown reason is null.
+export function stopKey(reason, faultCode = null) {
+  if (reason === 'fault' && faultCode === 'docker-down') return 'docker-down';
+  if (typeof reason === 'string' && Object.hasOwn(STOP_WORDS, reason)) return reason;
+  return null;
+}
+export const stopWords = (reason, faultCode = null) => STOP_WORDS[stopKey(reason, faultCode)] ?? 'run ended';
 
 const MAX = 300;
 const cap = (s) => (s.length > MAX ? `${s.slice(0, MAX - 1)}…` : s);
@@ -77,18 +92,22 @@ export function waitLine(w = {}) {
   return cap(`MIRAI: ${keyWords(w.ticket)} ${waitWords(w)}`);
 }
 
-// The run ended (any reason). `{ reason, landed, opened, parked, skipped, waits: [{ ticket, kind, … }] }`.
-export function runEndedLine({ reason, landed = 0, opened = 0, parked = 0, skipped = 0, waits = [] } = {}) {
-  const head = STOP_WORDS[reason] ?? 'run ended';
+// The run ended (any reason). Unit 56 (56-47, K6): the counts are the report's (landed into an
+// epic, MRs open, parked, skipped) and a land that stopped is a wait, never "ready for your
+// review". `{ reason, faultCode, landed, mrs, parked, skipped, waits: [{ ticket, kind, … }], short }`
+// (`short`: the host's word, MR or PR).
+export function runEndedLine({ reason, faultCode = null, landed = 0, mrs = 0, parked = 0, skipped = 0, waits = [], short = 'MR' } = {}) {
+  const head = stopWords(reason, faultCode);
+  const word = short === 'PR' ? 'PR' : 'MR';
   const parts = [];
   if (count(landed)) parts.push(`${count(landed)} landed`);
-  if (count(opened)) parts.push(`${count(opened)} ready for your review`);
+  if (count(mrs)) parts.push(`${count(mrs)} ${word}${count(mrs) === 1 ? '' : 's'} open`);
   if (count(parked)) parts.push(`${count(parked)} parked`);
   if (count(skipped)) parts.push(`${count(skipped)} skipped`);
   const list = Array.isArray(waits) ? waits.filter((w) => w && w.kind !== 'parked') : [];
   for (const w of list.slice(0, 3)) parts.push(`${keyWords(w.ticket)} ${waitWords(w)}`);
   if (list.length > 3) parts.push(`${list.length - 3} more wait for you`);
-  const next = STOP_NEXT[reason];
+  const next = STOP_NEXT[stopKey(reason, faultCode)];
   return cap(`MIRAI: ${head}.${parts.length ? ` ${parts.join(', ')}.` : ''}${next ? ` ${next}` : ''}`.replace(/\.$/, ''));
 }
 

@@ -8,12 +8,13 @@ export function queueNotifier({ store, env, send = sendNotification }) {
   return (e) => {
     let line;
     if (e.event === 'waits') line = waitLine(e);
-    else if (e.event === 'run-ended') {
-      const opened = (e.waits ?? []).filter((w) => w.kind === 'needs-you' && w.condition).length;
-      line = runEndedLine({ reason: e.reason, landed: e.landed, opened, parked: (e.waits ?? []).filter((w) => w.kind === 'parked').length, skipped: Array.isArray(e.skipped) ? e.skipped.length : e.skipped, waits: e.waits });
-    } else return null;
+    // Unit 56 (56-47, K6): the counts as the report has them (landed, MRs open, parked, skipped).
+    else if (e.event === 'run-ended') line = runEndedLine({ reason: e.reason, faultCode: e.faultCode ?? null, landed: e.landed, mrs: e.mrs, parked: e.parked, skipped: Array.isArray(e.skipped) ? e.skipped.length : e.skipped, waits: e.waits, short: e.short });
+    else return null;
+    // Unit 56 (56-46, K2): the report page's file:// link, never part of the shown text.
+    const open = typeof e.open === 'string' && e.open.startsWith('file:///') ? e.open : null;
     return Promise.resolve()
-      .then(() => send({ store, env, event: e.event, ticket: e.ticket ?? null, line }))
+      .then(() => send({ store, env, event: e.event, ticket: e.ticket ?? null, line, ...(open ? { open } : {}) }))
       .catch(() => null);
   };
 }

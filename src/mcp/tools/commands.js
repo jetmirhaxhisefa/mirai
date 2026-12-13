@@ -35,7 +35,7 @@ const STAGE = /^(scan|migrate|context|connect|verify-app|finish)$/;
 // Unit 55: a queue's names, epics and tickets, space-separated (up to 20).
 const NAMES = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?: [A-Za-z0-9][A-Za-z0-9._-]{0,63}){0,19}$/;
 // The arguments a command may take besides those it needs (unit 39's optional ones).
-const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths']);
+const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths', 'by', 'doc', 'since', 'tools']);
 // Each command: the arguments it takes, and its argv for `mirai`. `quick`: answered at once (the
 // tool waits for its worker, a few seconds); else it runs on and `mirai_status` follows it.
 export const COMMANDS = Object.freeze({
@@ -87,6 +87,11 @@ export const COMMANDS = Object.freeze({
   // Unit 29a: the last run's report, or the M1 rate (read-only; it saves a report not saved yet).
   // Unit 50: --qa, every QA run per ticket type (read-only).
   report: { quick: true, flags: ['json', 'm1', 'qa'], argv: (a) => ['report', ...(a.json ? ['--json'] : []), ...(a.m1 ? ['--m1'] : []), ...(a.qa ? ['--qa'] : [])] },
+  // Unit 56 (56-9): the metrics (read-only), and an escape: a bug found after a ticket passed (not a
+  // gate: it records what you found, D-34). The page's link comes with /mirai report; no browser is
+  // opened from the session.
+  metrics: { quick: true, flags: ['json', 'm1', 'qa', 'week', 'all'], opts: ['since', 'tools'], argv: (a) => ['metrics', ...(a.week ? ['--week'] : []), ...(a.all ? ['--all'] : []), ...(a.since ? ['--since', a.since] : []), ...(a.json ? ['--json'] : []), ...(a.m1 ? ['--m1'] : []), ...(a.qa ? ['--qa'] : []), ...(a.tools ? ['--tools', a.tools] : [])] },
+  escape: { quick: true, takes: ['ticket'], flags: ['list'], opts: ['by', 'doc', 'note'], argv: (a) => ['escape', ...(a.ticket ? [a.ticket] : []), ...(a.list ? ['--list'] : []), ...(a.by ? ['--by', a.by] : []), ...(a.doc ? ['--doc', a.doc] : []), ...(a.note ? ['--note', a.note] : [])] },
   // Unit 45b: which model runs each step, and a change of one (it writes the project config or your
   // personal file and renders; it never commits). Not a gate: the change is a normal committed one.
   models: { quick: true, flags: ['json'], argv: (a) => ['models', ...(a.json ? ['--json'] : [])] },
@@ -249,7 +254,7 @@ export function checkCommand(args) {
   const out = { command };
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -288,6 +293,13 @@ export function checkCommand(args) {
       // Unit 50: the proposed QA commands you keep, by name (comma-separated), or none.
       if (typeof args.qa_commands !== 'string' || !/^(?:none|[a-z][a-z0-9-]{0,63}(?:,[a-z][a-z0-9-]{0,63}){0,19})$/.test(args.qa_commands)) return { refused: 'qa_commands is the proposed commands\' names, comma-separated, or none' };
       out.qa_commands = args.qa_commands;
+    } else if (k === 'by') {
+      // Unit 56 (56-21): who found the escape.
+      if (!['qa', 'you', 'production'].includes(args.by)) return { refused: 'by is qa, you or production' };
+      out.by = args.by;
+    } else if (k === 'since') {
+      if (typeof args.since !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(args.since)) return { refused: 'since is a date, YYYY-MM-DD' };
+      out.since = args.since;
     } else if (k === 'n') {
       if (!Number.isInteger(args.n) || args.n < 1 || args.n > 50) return { refused: 'n is a checklist line\'s number' };
       out.n = args.n;
@@ -319,7 +331,7 @@ export function checkCommand(args) {
     if (typeof args.initiative !== 'string' || !INITIATIVE.test(args.initiative) || args.initiative === 'tickets') return { refused: 'initiative must be an initiative\'s folder name under the docs root, such as due-dates' };
     out.initiative = args.initiative;
   }
-  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all']) {
+  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all', 'week', 'list']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
     if (!(spec.flags ?? []).includes(flag)) return { refused: `${command} doesn't take ${flag}` };
@@ -367,6 +379,12 @@ export const miraiCommand = Object.freeze({
       m1: { type: 'boolean', description: 'with report: the M1 acceptance rate over every ticket merged or closed on the host' },
       qa: { type: 'boolean', description: 'with report: every QA run so far, per ticket type (unit 50)' },
       diff: { type: 'boolean', description: 'with review-mr: the whole diff of the code' },
+      week: { type: 'boolean', description: 'with metrics: this week only (the usage window, else the last 168 hours) (unit 56)' },
+      list: { type: 'boolean', description: 'with escape: every escape recorded (unit 56)' },
+      since: { type: 'string', pattern: '^\\d{4}-\\d\\d-\\d\\d$', description: 'with metrics: from this date (YYYY-MM-DD) (unit 56)' },
+      tools: { type: 'string', pattern: WORD.source, description: 'with metrics: a launch id or a ticket key: its agent tool calls in order (unit 56)' },
+      by: { type: 'string', enum: ['qa', 'you', 'production'], description: 'with escape: who found the bug after the ticket passed (unit 56)' },
+      doc: { type: 'string', pattern: NAME.source, description: 'with escape: the document type at fault, such as prd (unit 56)' },
       one: { type: 'boolean', description: 'with tickets: the one lone ticket the folder\'s short interview asks for (unit 42)' },
       target: { type: 'string', pattern: MODEL_WORD.source, description: 'with models set: a step (verify) or a tier (standard) (unit 45b)' },
       value: { type: 'string', pattern: MODEL_WORD.source, description: 'with models set: the step\'s tier (deep) or the tier\'s model (claude-sonnet-5-5)' },
@@ -388,7 +406,7 @@ export const miraiCommand = Object.freeze({
       server: { type: 'string', pattern: WORD.source, description: 'with custom add of .mcp.json: the server' },
       service: { type: 'string', pattern: WORD.source, description: 'with custom add of a hook kept as a check: its compose service' },
       place: { type: 'string', description: 'with setup decide: the repo path a kept item is at now (the path custom add printed, or the item\'s own path where it may stay)' },
-      note: { type: 'string', description: 'with setup decide: one line on what became of it, such as "used as a source for conventions-app.md" with drop; with setup verify-app --login stub: how a test logs in through the stub' },
+      note: { type: 'string', description: 'with escape: one plain line, kept in the journal only (unit 56); with setup decide: one line on what became of it, such as "used as a source for conventions-app.md" with drop; with setup verify-app --login stub: how a test logs in through the stub' },
       drop: { type: 'boolean', description: 'with setup decide: the item is dropped' },
       summary: { type: 'string', description: 'with setup decide: what the item does, from the research (one line)' },
       slug: { type: 'string', pattern: WORD.source, description: 'with adr new: the new ADR\'s file name after its number, such as reminder-queue (unit 61)' },
