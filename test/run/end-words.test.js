@@ -50,3 +50,13 @@ test('55-42: landed tickets name their epic\'s review-mr command, in the host\'s
   assert.match(t, /3 plans approved automatically/);
   assert.match(t, /Next: mirai review-mr SAMPLE-E1\n$/);
 });
+
+test('55-42 (R1/R2): tickets that waited before this run are named under needs you, and Next names the first', () => {
+  const r = { runId: 'r-2', outcome: 'finished', stopReason: 'nothing-ready', preset: 'autonomous', tickets: {}, waits: [], skipped: [] };
+  const t = queueEndWords(r, { earlier: [{ ticket: 'SAMPLE-94', kind: 'gate-plan', why: null }, { ticket: 'SAMPLE-91', kind: 'needs-you', why: 'build of SAMPLE-91: needs-you: unit: fewer tests ran' }] });
+  assert.match(t, /needs you:\n  SAMPLE-94 waits for your plan approval \(from before this run\)\n    mirai approve SAMPLE-94 --plan\n  SAMPLE-91 waits for you: build of SAMPLE-91: needs-you: unit: fewer tests ran \(from before this run\)\n    mirai show SAMPLE-91/);
+  assert.match(t, /\nNext: mirai approve SAMPLE-94 --plan\n$/);
+  // A ticket this run stopped at is named once, with this run's words.
+  const once = queueEndWords({ ...r, waits: [{ ticket: 'SAMPLE-94', kind: 'gate-plan', why: 'plan of SAMPLE-94: waiting: a high-risk ticket' }] }, { earlier: [{ ticket: 'SAMPLE-94', kind: 'gate-plan' }] });
+  assert.equal((once.match(/SAMPLE-94 waits/g) ?? []).length, 1);
+});

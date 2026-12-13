@@ -32,14 +32,18 @@ export function waitLine(w) {
 
 // The end words. `r`: driveQueue's result; `setting`: 55-47's merge setting words, when known;
 // `words`: the host's words (src/ship/words.js); `epicOf`: { ticket: epic } for the queue's scope.
-export function queueEndWords(r, { setting = null, words = hostWords(null), epicOf = {} } = {}) {
+// `earlier`: tickets in the queue's scope that waited for you before this run and still do
+// ([{ ticket, kind, why?, condition? }], 55-42; R2/R1 2026-12-13): named under "needs you" too, so a
+// run that found nothing to do never ends without saying what waits.
+export function queueEndWords(r, { setting = null, words = hostWords(null), epicOf = {}, earlier = [] } = {}) {
   const out = [''];
   for (const n of r.notes ?? []) out.push(`note: ${plain(n)}`);
   const results = Object.entries(r.tickets ?? {});
   const landed = results.filter(([, x]) => x.state === 'finished' && x.landed).map(([k]) => k);
   const mrs = results.filter(([, x]) => x.state === 'finished' && !x.landed).map(([k, x]) => `${k}${x.mr ? ` (${plain(x.mr)})` : ''}`);
   out.push('', `run ${r.runId}: ${r.outcome === 'finished' ? 'ended' : 'stopped'}: ${reasonWords(r.stopReason)}; preset ${r.preset === 'autonomous' ? 'autonomous (yours; the project allows it)' : 'supervised'}${r.autoApproved ? `; ${r.autoApproved} plan${r.autoApproved === 1 ? '' : 's'} approved automatically` : ''}`);
-  const waits = (r.waits ?? []).map(waitLine);
+  const here = new Set((r.waits ?? []).map((w) => w.ticket));
+  const waits = [...(r.waits ?? []).map(waitLine), ...earlier.filter((w) => !here.has(w.ticket)).map((w) => { const l = waitLine(w); return { ...l, line: `${l.line} (from before this run)` }; })];
   if (waits.length) {
     out.push('', 'needs you:');
     for (const w of waits) out.push(`  ${w.line}`, `    ${w.command}`);

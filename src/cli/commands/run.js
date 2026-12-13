@@ -86,6 +86,26 @@ function qaCommandsOf(io) {
   }
 }
 
+// 55-42 (R1/R2, 2026-12-13): the scope's tickets that still wait for you and that this run didn't
+// stop at (they waited before it started): each with the stop the next run would meet.
+const WAITING = new Set(['gate-plan', 'gate-qa', 'needs-you', 'parked']);
+function waitingBefore({ store, io, plan, r }) {
+  try {
+    const touched = new Set([...(r.waits ?? []).map((w) => w.ticket), ...Object.keys(r.tickets ?? {})]);
+    const world = readQueueWorld({ store, cwd: io.cwd, env: io.env });
+    const out = [];
+    for (const t of plan.scope) {
+      if (touched.has(t.ticket) || ['draft', 'done', 'dropped'].includes(t.state)) continue;
+      const stop = world.stepOf(t.ticket)?.stop;
+      if (!stop || !WAITING.has(stop.kind)) continue;
+      out.push({ ticket: t.ticket, kind: stop.kind, why: stop.kind === 'gate-plan' ? null : stop.why ?? null });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export function finishRun(io, r, ticket, { store, via }) {
   const words = projectWords({ cwd: io.cwd, env: io.env, store });
   // Unit 52 (52-31): the plan's QA needs against the integration branch's QA commands.
@@ -177,7 +197,7 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
         ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}), ...(io.usage !== undefined ? { usage: io.usage } : {}),
       });
       progress.stop();
-      io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null, words: projectWords({ cwd: io.cwd, env: io.env, store }), epicOf: Object.fromEntries(plan.scope.map((t) => [t.ticket, t.epic])) }));
+      io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null, words: projectWords({ cwd: io.cwd, env: io.env, store }), epicOf: Object.fromEntries(plan.scope.map((t) => [t.ticket, t.epic])), earlier: waitingBefore({ store, io, plan, r }) }));
       if (via === 'session' && io.env?.MIRAI_SESSION_REQUEST) {
         try {
           writeEnd(store, io.env.MIRAI_SESSION_REQUEST, { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you: r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` })), next: '' });
