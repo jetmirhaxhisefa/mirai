@@ -18,13 +18,23 @@ const files = (dir) => (existsSync(dir) ? readdirSync(dir).flatMap((n) => (SKIP.
 const snap = () => {
   const h = createHash('sha256');
   const list = files(store.dir).sort();
-  for (const f of list) h.update(f).update(readFileSync(f));
-  return { hash: h.digest('hex'), n: list.length, launches: existsSync(join(dirname(store.dir), 'launches')) ? readdirSync(join(dirname(store.dir), 'launches')).length : 0 };
+  const each = new Map();
+  for (const f of list) {
+    const b = readFileSync(f);
+    h.update(f).update(b);
+    each.set(f, createHash('sha256').update(b).digest('hex'));
+  }
+  return { hash: h.digest('hex'), n: list.length, each, launches: existsSync(join(dirname(store.dir), 'launches')) ? readdirSync(join(dirname(store.dir), 'launches')).length : 0 };
 };
+const journal = () => (existsSync(join(store.dir, 'journal.jsonl')) ? readFileSync(join(store.dir, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean) : []);
+const j0 = journal().length;
 const before = snap();
 const r = spawnSync('python3', [join(new URL('.', import.meta.url).pathname, 'run.py'), work, label, '--', ...args], { encoding: 'utf8', env: { ...process.env, TAILN: '25' } });
 const after = snap();
+const added = journal().slice(j0).map((l) => JSON.parse(l).type);
 const same = before.hash === after.hash;
-const out = `${r.stdout}\n[R3 ${item}] store ${same ? 'unchanged' : `CHANGED (${before.n} → ${after.n} files)`}; launches ${before.launches} → ${after.launches}\n`;
+const diff = [...new Set([...before.each.keys(), ...after.each.keys()])].filter((f) => before.each.get(f) !== after.each.get(f)).map((f) => f.slice(store.dir.length + 1));
+const onlyNight = !same && diff.every((f) => f === 'journal.jsonl' || f === 'seq') && added.length > 0 && added.every((t) => t === 'doctor_night');
+const out = `${r.stdout}\n[R3 ${item}] store ${same ? 'unchanged' : onlyNight ? `unchanged but for doctorNight's own no-go line (${added.length} doctor_night, 47's record of the start)` : `CHANGED (${before.n} → ${after.n} files: ${diff.join(', ')})`}; launches ${before.launches} → ${after.launches}\n`;
 appendFileSync(join(work, 'log', 'r3.txt'), `\n===== ${item} (${label}): mirai ${args.join(' ')}\n${out}`);
 console.log(out);

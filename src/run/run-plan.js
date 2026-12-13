@@ -8,7 +8,8 @@ import { planApproval, readPlan, alwaysWaitContext } from '../agent/plan.js';
 import { alwaysWait } from '../agent/always-wait.js';
 import { whoAllowed } from './autonomy.js';
 import { readyOrder } from './queue-pick.js';
-import { planQueue } from './unattended.js';
+import { machineKeyProblem, planQueue } from './unattended.js';
+import { machineReady } from '../sign/signer.js';
 import { reasonWords } from './queue-words.js';
 
 // Unit 55 (55-7): `mirai run --plan [<NAME> …] [--all]`: what a run with the same names would do, and
@@ -77,6 +78,9 @@ export async function runPlanText({ store, cwd, env, names = [], all = false, ch
   } catch (err) {
     items = [{ id: 'doctor', title: 'Doctor', night: true, state: 'red', detail: String(err.message).slice(0, 200) }];
   }
+  // 55-6, 55-45: the machine key, checked by the start before doctor --night.
+  const mk = machineKeyProblem({ plan, machine: machineReady(env, store) });
+  if (mk) items = [{ id: 'machine-key', title: 'Machine key', night: true, state: 'red', detail: mk.why, hint: mk.hint }, ...items];
   out.push('', 'the start\'s checks (doctor --night, without the smoke launch):');
   for (const i of items.filter((x) => x.night)) {
     const note = i.id === 'merge-method' && !plan.epic && i.state === 'red' ? ' (a note here: this queue has no epic ticket)' : '';

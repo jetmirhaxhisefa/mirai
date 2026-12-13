@@ -69,3 +69,20 @@ test('55-1: a mistyped name refuses the run before anything starts', async () =>
   const { readRunState } = await import('../../src/store/run.js');
   assert.equal(readRunState(openStore(f.io)), null);
 });
+
+test('55-6, 55-45 (R3): --plan shows the machine key the start would refuse on, without refusing', async () => {
+  const f = await approvedTicket();
+  const p = join(f.root, '.mirai', 'config.toml');
+  writeFileSync(p, `autonomous_allowed = true\n${readFileSync(p, 'utf8')}`);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'autonomous_allowed = true');
+  writeFileSync(join(f.home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "Test Author"\nauthor_email = "author@example.com"\n[autonomy]\non = true\n', { mode: 0o600 });
+  assert.equal((await tty(['autonomous', 'on'], f.io, ['autonomous'])).code, EXIT.OK);
+  const store = openStore(f.io);
+  const before = treeHash(store.dir);
+  const r = await runPlanText({ store, cwd: f.root, env: f.env, names: ['PMT-31'], checks: async () => [], usage: () => ({ go: true, numbers: {} }) });
+  assert.match(r.text, /autonomy: on/);
+  assert.match(r.text, /RED: Machine key: autonomy is on, and an automatic plan approval is signed with the machine key only, which isn't ready here \(fix: mirai key new --machine/);
+  assert.match(r.text, /→ mirai run would refuse to start: Machine key/);
+  assert.equal(treeHash(store.dir), before);
+});

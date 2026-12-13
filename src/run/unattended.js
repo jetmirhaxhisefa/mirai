@@ -30,6 +30,16 @@ export function planQueue({ store, cwd, env, names = [], all = false, world = nu
   return { world: w, items, scope, unapproved: unapprovedOf(scope), autonomy, epic: mayTakeEpic(scope) };
 }
 
+// 55-6, 55-45: what the machine key must do for this queue and can't (no key here, or not on the
+// integration branch): { why, hint } or null. The start refuses on it; `mirai run --plan` shows it.
+export function machineKeyProblem({ plan, machine }) {
+  if (machine) return null;
+  if (plan.epic) return { why: 'the queue may take epic tickets, and landing them needs the machine key, which isn\'t ready here', hint: 'mirai key new --machine, then mirai key publish (it proposes the key to the integration branch for review)' };
+  // 55-45: with autonomy on, only the machine key signs an automatic approval.
+  if (plan.autonomy.on) return { why: 'autonomy is on, and an automatic plan approval is signed with the machine key only, which isn\'t ready here', hint: 'mirai key new --machine, then mirai key publish (it proposes the key for review)' };
+  return null;
+}
+
 // The start's checks for `driveQueue({ check })`. `night`: doctorNight (tests give a stand-in);
 // returns the notes the run prints first.
 export function queueStartCheck({ plan, night = doctorNight, nightOptions = {}, ready = machineReady }) {
@@ -38,10 +48,8 @@ export function queueStartCheck({ plan, night = doctorNight, nightOptions = {}, 
     if (plan.unapproved.length) notes.push(UNAPPROVED_WORDS(plan.unapproved));
     notes.push(plan.autonomy.on ? 'autonomy: on: plans the always-wait list doesn\'t hold are approved automatically, recorded under your key' : `autonomy: off (${plan.autonomy.why}): every plan waits for you`);
     // 55-6, 53-16: every epic ticket the queue may take lands, signed with the machine key only.
-    const machine = ready(env, store);
-    if (plan.epic && !machine) throw fail('the queue may take epic tickets, and landing them needs the machine key, which isn\'t ready here', 'needs-machine-key', 'mirai key new --machine, then mirai key publish (it proposes the key to the integration branch for review)');
-    // 55-45: with autonomy on, only the machine key signs an automatic approval.
-    if (plan.autonomy.on && !machine) throw fail('autonomy is on, and an automatic plan approval is signed with the machine key only, which isn\'t ready here', 'needs-machine-key', 'mirai key new --machine, then mirai key publish (it proposes the key for review)');
+    const m = machineKeyProblem({ plan, machine: ready(env, store) });
+    if (m) throw fail(m.why, 'needs-machine-key', m.hint);
     // 55-9, 55-46, 55-49: doctor --night once, with the run's horizon; the merge method blocks only
     // a queue that may take an epic ticket.
     let maxHours = null;
