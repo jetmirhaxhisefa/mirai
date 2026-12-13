@@ -2144,7 +2144,7 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
     always prints the model of each tier and where it was set, and the warning names what runs
     on that tier.
   - **Every run shows the model actually used for judgement steps:** the launcher logs it
-    (unit 19), and the run report and morning report show it per PRD, design and high-risk
+    (unit 19), and the run report and end-of-run report show it per PRD, design and high-risk
     review (units 29 and 56).
 - **Consequences:** D-14's rule still holds at the tier level (judgement steps always use
   `deep`); what `deep` means is your choice, made visible.
