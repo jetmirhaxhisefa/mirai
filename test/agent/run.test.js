@@ -450,6 +450,76 @@ launchTest('21e review: malformed events never throw; made-up tools, padded and 
   assert.match(beat.progress, /handed over/);
 });
 
+// ---- Unit 56 (56-25, 56-27): each tool call, in order, as the run log's agent_tools line ----
+
+const PATTERN = 'PLANTEDpatternXYZ';
+const COMMAND = 'curl https://example.invalid/PLANTEDcommand';
+const EDIT_TEXT = 'PLANTEDeditTEXT';
+const callEvents = (root) => [
+  { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'a', name: 'Read', input: { file_path: `${root}/src/a.js` } }] } },
+  { type: 'assistant', message: { id: 'm2', content: [{ type: 'tool_use', id: 'b', name: 'Grep', input: { pattern: PATTERN, path: `${root}/src` } }] } },
+  { type: 'assistant', message: { id: 'm3', content: [{ type: 'tool_use', id: 'c', name: 'Bash', input: { command: COMMAND } }] } },
+  { type: 'assistant', message: { id: 'm4', content: [{ type: 'tool_use', id: 'd', name: 'Edit', input: { file_path: `${root}/src/b.js`, old_string: EDIT_TEXT, new_string: EDIT_TEXT } }] } },
+  { type: 'assistant', message: { id: 'm5', content: [{ type: 'tool_use', id: 'e', name: 'mcp__mirai__run_tests', input: { level: 'unit' } }] } },
+];
+const FIVE = [
+  { i: 1, tool: 'Read', target: 'src/a.js' },
+  { i: 2, tool: 'Grep', target: 'src' },
+  { i: 3, tool: 'Bash', target: null },
+  { i: 4, tool: 'Edit', target: 'src/b.js' },
+  { i: 5, tool: 'run_tests', target: 'unit' },
+];
+
+test('56-25: the per-call list: five calls in order, a path outside the project is null, a subagent\'s call is sub, nothing the agent wrote', async () => {
+  const { agentToolsLine, MAX_CALLS, progressTracker } = await import('../../src/agent/progress.js');
+  const { buildRunLine } = await import('../../src/store/run-log.js');
+  const root = '/p';
+  const t = progressTracker({ root, tools: ['Read', 'Grep', 'Bash', 'Edit', 'mcp__mirai__run_tests'], levels: ['unit'] });
+  for (const ev of callEvents(root)) t.seen(ev);
+  assert.deepEqual(t.callList(), { calls: FIVE, truncated: false });
+  t.seen({ type: 'assistant', message: { id: 'm6', content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/etc/hosts' } }] } });
+  t.seen({ type: 'assistant', parent_tool_use_id: 'e', message: { id: 'm7', content: [{ type: 'tool_use', name: 'Read', input: { file_path: `${root}/src/c.js` } }] } });
+  const { calls } = t.callList();
+  assert.deepEqual(calls.slice(5), [{ i: 6, tool: 'Read', target: null }, { i: 7, tool: 'Read', target: 'src/c.js', sub: true }]);
+  // The count summary is unchanged (unit 28): the launch's own calls, not the subagent's.
+  assert.deepEqual(t.toolCalls(), [{ tool: 'Bash', n: 1 }, { tool: 'Edit', n: 1 }, { tool: 'Grep', n: 1 }, { tool: 'Read', n: 2 }, { tool: 'run_tests', n: 1 }]);
+  const line = buildRunLine('r-20261213-101010-abcd', 1, agentToolsLine({ item: 'T-1', launchId: 'L-1', ...t.callList() }));
+  for (const planted of [PATTERN, COMMAND, EDIT_TEXT, 'example.invalid', '/etc/hosts']) assert.equal(line.includes(planted), false, planted);
+  // Past the cap: marked truncated; a list too long for one line is cut to fit it, and marked.
+  const many = progressTracker({ root, tools: ['Read'] });
+  for (let n = 0; n < MAX_CALLS + 5; n += 1) many.seen({ type: 'assistant', message: { id: `m${n}`, content: [{ type: 'tool_use', name: 'Read', input: { file_path: `${root}/a.js` } }] } });
+  assert.equal(many.callList().calls.length, MAX_CALLS);
+  assert.equal(many.callList().truncated, true);
+  const cut = agentToolsLine({ launchId: 'L-2', ...many.callList() });
+  assert.equal(cut.truncated, true);
+  assert.ok(buildRunLine('r-20261213-101010-abcd', 2, cut).length <= 16 * 1024);
+  assert.deepEqual(cut.calls.map((c) => c.i), cut.calls.map((_, n) => n + 1), 'cut from the end, in order');
+  // A target that isn't describeTool's (a sentence, a URL) is refused by the schema.
+  assert.throws(() => buildRunLine('r-20261213-101010-abcd', 3, { item: 'run', event: 'agent_tools', launch_id: 'L-3', calls: [{ i: 1, tool: 'Bash', target: 'curl https://x' }] }), /target/);
+});
+
+launchTest('56-25: a launch writes agent_tools next to agent_run; the Grep pattern, the Bash command and the Edit text appear nowhere in the run log', async () => {
+  const f = repo();
+  const root = realpathSync(f.root);
+  const ev = (o) => `echo '${JSON.stringify(o).replaceAll("'", "'\\''")}'`;
+  const sub = { type: 'assistant', parent_tool_use_id: 'e', message: { id: 'm9', content: [{ type: 'tool_use', id: 'f', name: 'Read', input: { file_path: `${root}/src/c.js` } }] } };
+  const outside = { type: 'assistant', message: { id: 'm8', content: [{ type: 'tool_use', id: 'g', name: 'Read', input: { file_path: '/etc/hosts' } }] } };
+  const body = [`echo '${INIT}'`, ...[...callEvents(root), outside, sub].map(ev), `echo '${RESULT}'`].join('\n');
+  const r = await run(f, { claude: claudeWith(body), item: 'T-1' });
+  assert.equal(r.outcome, 'ok', r.why);
+  const store = openStore({ cwd: f.root, env: f.env });
+  const runsDir = join(store.dir, 'runs');
+  const all = readdirSync(runsDir).map((n) => readFileSync(join(runsDir, n), 'utf8')).join('');
+  for (const planted of [PATTERN, COMMAND, EDIT_TEXT, 'example.invalid', '/etc/hosts']) assert.equal(all.includes(planted), false, planted);
+  const lines = all.trim().split('\n').map((l) => JSON.parse(l));
+  const at = lines.findIndex((l) => l.event === 'agent_run' && l.launch_id === r.launchId);
+  const tools = lines.find((l) => l.event === 'agent_tools' && l.launch_id === r.launchId);
+  assert.ok(at >= 0 && tools, 'both lines');
+  assert.ok(tools.seq > lines[at].seq, 'right after agent_run');
+  assert.deepEqual(tools.calls.slice(0, 5).map(({ tool, target }) => [tool, target]), FIVE.map(({ tool, target }) => [tool, target]));
+  assert.deepEqual(tools.calls.slice(5), [{ i: 6, tool: 'Read', target: null }, { i: 7, tool: 'Read', target: 'src/c.js', sub: true }]);
+});
+
 // ---- Unit 52-12: Claude's API failing is an environment fault, read from Claude Code's own result ----
 
 const apiResult = (text, isError = true) => JSON.stringify({ type: 'result', subtype: 'success', is_error: isError, result: text, num_turns: 1 });
