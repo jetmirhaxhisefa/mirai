@@ -179,15 +179,15 @@ test('55-32: autonomy is per developer: A on, B off; A\'s opt-in line copied int
 
 test('55-18: a plan that already waited before this run opens its block with the always-wait reasons', async () => {
   const { finishRun } = await import('../../src/cli/commands/run.js');
-  const { runPlan } = await import('../../src/agent/plan.js');
-  const { mintLaunchToken } = await import('../../src/agent/requests.js');
-  const { claudeWith, watch } = await import('../proofs/fixture.js');
+  const { readTicketStatus, writeTicketStatus } = await import('../../src/store/tickets.js');
   const f = await approvedTicket();
   allow(f);
   assert.equal((await optIn(f)).code, EXIT.OK);
-  // The fixture's plan has no red row: the always-wait list holds it (F104).
-  const p = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claudeWith([{ plan: FIXTURE_PLAN }])) });
-  assert.equal(p.outcome, 'waiting', JSON.stringify(p.problems));
+  // The fixture's plan (no red row: the always-wait list holds it, F104), as the plan step leaves
+  // it: stored, the ticket in-progress. No launch, so it runs on any OS.
+  const store0 = openStore(f.io);
+  writePlan(store0, 'PMT-31', FIXTURE_PLAN);
+  writeTicketStatus(store0, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: readTicketStatus(store0, 'PMT-31').seq });
   // The next `mirai run PMT-31` stops at the gate before any step (drive's own stop, no reasons).
   let out = '';
   const io = { ...f.io, stdout: { write: (s) => { out += s; } } };
