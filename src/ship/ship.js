@@ -156,7 +156,7 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
     pushed = true;
   }
   if (pushed || facts.head !== head) appendEvent(store, { type: 'pushed', by: 'script', ticket, branch, sha: head, proofs: 'pass' });
-  const { data, title: rawTitle } = describeTicket({ store, ticket, head, ticketPath: ticketFileOf(events, ticket, config.docs?.root ?? 'docs/mirai') });
+  const { data, title: rawTitle } = describeTicket({ store, ticket, head, ticketPath: ticketFileOf(events, ticket, config.docs?.root ?? 'docs/mirai'), base, config });
   // Unit 53 (53-27): a landed ticket's fix round: "BKT-52 fix 1: <your note>".
   const title = cleanTitle(last?.fix_round ? `${ticket} fix ${last.fix_round.n}: ${last.fix_round.note}` : rawTitle);
   const rendered = renderMrDescription(data, { host: host.renderAs, root: store.checkout, home: env.HOME });

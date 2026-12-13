@@ -221,3 +221,17 @@ test('T7: from review: ACs under another id or outside their section, leftover t
   assert.deepEqual(codes(STORY, 'epics/login/PMT-99.md'), []);
 });
 
+
+// Unit 56 (56-39, F55): when a feature replaces mocked data, the PRD, the technical note and the
+// tickets say what mock data stays and who removes it; each checklist holds it as a Vera line.
+// Only checklists changed: no template_version moves (test/lint/template-versions.json).
+test('56-39: the mock-data line is a [vera] line in the PRD, technical note, epic and story checklists', () => {
+  const registry = loadRegistry(REGISTRY_DIR);
+  for (const type of ['prd', 'tech-note', 'epic', 'story']) {
+    const text = read(registry.documentTypes[type].checklist).replace(/\s+/g, ' ');
+    assert.match(text, /- \[vera\] When (the feature|it) replaces mocked or invented data/, type);
+    assert.match(text, /must-fix \(unit 56, F55\)/, type);
+  }
+  for (const type of ['epic', 'story']) assert.match(read(registry.documentTypes[type].checklist).replace(/\s+/g, ' '), /each mock this feature replaces answered: removed by which ticket, or kept and why\?/, type);
+  assert.match(read('templates/prd-checklist.md').replace(/\s+/g, ' '), /what mock data stays and who removes it/);
+});

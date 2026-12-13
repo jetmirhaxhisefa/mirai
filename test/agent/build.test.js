@@ -150,7 +150,8 @@ launchTest('T2: the branch: made from the integration commit with its record, th
 launchTest('T3: the handover is the structured output only; blocked stays in-progress with its reason; a handover file is ignored', async () => {
   assert.deepEqual(handoverFrom({ status: 'done', summary: 's' }), { status: 'done', summary: 's', tests_run: [], checks_run: [], blocked_reason: null });
   for (const s of [null, [], {}, { status: 'finished', summary: 's' }, { status: 'done' }, { status: 'done', summary: 's', verdict: 'pass' }]) assert.ok(handoverFrom(s).problem, JSON.stringify(s));
-  assert.deepEqual(Object.keys(HANDOVER_SCHEMA.properties), ['status', 'summary', 'tests_run', 'checks_run', 'blocked_reason']);
+  // Unit 56 (56-36): beyond_plan, optional.
+  assert.deepEqual(Object.keys(HANDOVER_SCHEMA.properties), ['status', 'summary', 'tests_run', 'checks_run', 'blocked_reason', 'beyond_plan']);
   const f = await ready();
   const r = await build(f, claudeWith([{ status: 'blocked', summary: 'stopped', blocked_reason: 'npm:left-pad is declared but not installed' }], ['echo \'{"status":"done"}\' > handover.json']));
   assert.equal(r.outcome, 'blocked');
@@ -1070,4 +1071,18 @@ launchTest('52-14: a fix round that edits then ends api: the patch holds the edi
   assert.equal(clean.outcome, 'env-fault');
   assert.deepEqual(cutShortPatches(g.store, 'PMT-31'), []);
   assert.equal(readLoop(g.store, 'PMT-31').rounds_used, 0);
+});
+
+// Unit 56 (56-36, F26): the build handover's optional `beyond_plan`: changes Kai made that the plan
+// didn't list, one plain line each, at most 10 of 200 characters; the MR lists them.
+test('56-36: the handover schema takes beyond_plan: optional, plain lines, capped', () => {
+  const p = HANDOVER_SCHEMA.properties.beyond_plan;
+  assert.deepEqual([p.type, p.maxItems, p.items.type, p.items.maxLength], ['array', 10, 'string', 200]);
+  assert.ok(!HANDOVER_SCHEMA.required.includes('beyond_plan'));
+  assert.equal(Object.hasOwn(handoverFrom({ status: 'done', summary: 's' }), 'beyond_plan'), false);
+  const h = handoverFrom({ status: 'done', summary: 's', beyond_plan: ['Added viteFinal in .storybook/main.ts:\nthe aliases need it.', '', 7, 'x'.repeat(300), ...Array(12).fill('more')] });
+  assert.equal(h.problem, undefined);
+  assert.equal(h.beyond_plan[0], 'Added viteFinal in .storybook/main.ts: the aliases need it.');
+  assert.equal(h.beyond_plan[1].length, 200);
+  assert.equal(h.beyond_plan.length, 10);
 });

@@ -208,3 +208,60 @@ test('55-20, 55-21: the packet says a plan was approved automatically, and that 
   assert.match(t, /Plan: plan approved automatically for its developer \(standing opt-in of 2026-12-11, key k-0123456789abcdef\) at 2026-12-12 03:14 UTC: no one read this plan/);
   assert.match(t, /Test-first: nothing in this plan is seen failing first: .*\(F104\); check that the ticket isn't already built \(3 after\)/);
 });
+
+// Unit 56 (56-37, F107): BKT-57's review-mr flagged Ivy's e2e file as "not in the plan's Code map",
+// though the plan's e2e row gives frontend/e2e/ to her step. A file under [testing] e2e_paths on a
+// ticket with an e2e row, committed by the e2e step (its record names it), is "Ivy's e2e test";
+// with no record naming a commit, any file under e2e_paths counts. No e2e row: still flagged.
+test('56-37: Ivy\'s e2e file is "Ivy\'s e2e test", not outside the plan; on a ticket with no e2e row it is still flagged', async () => {
+  const { filesAgainstPlan } = await import('../../src/review/code-map.js');
+  const plan = (rows) => `# p\n\n## Code map\n\n| Path | Symbols | Change |\n|---|---|---|\n| \`frontend/src/HolidayWidget.tsx\` | HolidayWidget | change |\n\n## Test list\n\n| Test | Test ID | Symbol | AC | Level | Kind |\n|---|---|---|---|---|---|\n| widget shows holidays | \`frontend/src/HolidayWidget.test.tsx::shows\` | \`HolidayWidget\` | AC-BKT-57.1 | unit | red |\n${rows}`;
+  const e2eRow = '| the holiday journey | `frontend/e2e/holidays.spec.ts` | | AC-BKT-57.2 | e2e | e2e |\n';
+  const files = ['frontend/src/HolidayWidget.tsx', 'frontend/e2e/holidays.spec.ts'];
+  const e2ePaths = ['frontend/e2e/**'];
+  const hers = filesAgainstPlan({ files, planText: plan(e2eRow), e2ePaths, e2eFiles: new Set(['frontend/e2e/holidays.spec.ts']) });
+  assert.deepEqual(hers[1], { path: 'frontend/e2e/holidays.spec.ts', change: null, flag: null, by: 'e2e' });
+  assert.equal(hers[0].flag, null);
+  // No record names a commit: any file under e2e_paths on the e2e ticket.
+  assert.equal(filesAgainstPlan({ files, planText: plan(e2eRow), e2ePaths }).at(1).by, 'e2e');
+  // The record names other files: this one wasn't hers.
+  assert.equal(filesAgainstPlan({ files, planText: plan(e2eRow), e2ePaths, e2eFiles: new Set(['frontend/e2e/other.spec.ts']) }).at(1).flag, 'not in the plan\'s Code map');
+  // No e2e row: still flagged.
+  const none = filesAgainstPlan({ files, planText: plan(''), e2ePaths });
+  assert.equal(none[1].flag, 'not in the plan\'s Code map');
+  // The packet's text: listed as hers, not counted outside the plan.
+  const d = { ticket: 'BKT-57', mr: null, proofs: { outcome: 'no-head' }, host: null, files: hers, tests: [], known_failures: [], review: null, not_tested: [] };
+  const text = packetText(d);
+  assert.match(text, /^ {2}frontend\/e2e\/holidays\.spec\.ts: Ivy's e2e test$/m);
+  assert.match(text, /2 code files changed, all in the plan's Code map/);
+  assert.match(packetText({ ...d, files: none }), /frontend\/e2e\/holidays\.spec\.ts {2}← not in the plan's Code map/);
+});
+
+// Unit 56 (56-12, C5): 53's two review paths run unit 48's clock: an epic packet and a landed
+// ticket's ok each end with one review_time line (the epic's key, the ticket's), from a fake clock.
+test('56-12: an epic packet answered l after 90 s → one review_time line for the epic; a landed ticket\'s ok → one for the ticket', async () => {
+  const { epicDone } = await import('../helpers/epic.js');
+  const { checkEvent } = await import('../../src/store/journal.js');
+  // An epic key such as SAMPLE-E1 passes the line's ticket pattern (the schema is unchanged).
+  assert.doesNotThrow(() => checkEvent({ type: 'review_time', by: 'script', ticket: 'SAMPLE-E1', head: 'a'.repeat(40), active_seconds: 1, idle_seconds: 0, keys: 1, idle_minutes: 5, ended: 'later' }));
+  const f = epicDone();
+  let t = Date.parse('2026-12-13T09:00:00Z');
+  const now = () => new Date(t);
+  const answers = (list) => ({ ask: async () => { t += 90_000; return list.shift(); }, askHidden: async () => '', close() {} });
+  const tty = (prompter) => {
+    let out = '';
+    return { io: { cwd: f.root, env: f.env, now, prompter, stdin: { isTTY: true }, stdout: { isTTY: true, write: (x) => (out += x) }, hostOf: () => f.host, ciGate: () => ({ decision: { ok: true, notes: [] } }) }, out: () => out };
+  };
+  const times = () => readJournal(f.store, { keys: f.keys() }).events.filter((e) => e.type === 'review_time');
+  const epic = tty(answers(['l']));
+  assert.equal(await reviewMrCmd.run({ positionals: ['BKT-50'], values: {} }, epic.io), EXIT.OK, epic.out());
+  assert.deepEqual(times().map((e) => [e.ticket, e.mr, e.head, e.active_seconds, e.idle_seconds, e.keys, e.ended]), [['BKT-50', 40, f.tip, 90, 0, 1, 'later']]);
+  // BKT-51, landed by MIRAI: your signed ok (the key typed to confirm); answered_after_s stays.
+  const landed = tty(answers(['o', 'BKT-51']));
+  assert.equal(await reviewMrCmd.run({ positionals: ['BKT-51'], values: {} }, landed.io), EXIT.OK, landed.out());
+  const lines = times();
+  assert.equal(lines.length, 2);
+  assert.deepEqual([lines[1].ticket, lines[1].active_seconds, lines[1].keys, lines[1].ended], ['BKT-51', 90, 1, 'merge']);
+  const ok = readJournal(f.store, { keys: f.keys() }).events.find((e) => e.type === 'ticket_reviewed' && e.ticket === 'BKT-51');
+  assert.ok(ok && ok.answered_after_s >= 90, 'answered_after_s kept');
+});

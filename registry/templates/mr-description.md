@@ -12,11 +12,11 @@ and MIRAI writes its own body rather than a project's pull-request template.
 
 ## Why
 
-<!-- The ticket's reason, in a sentence or two. -->
+<!-- The ticket's reason, in a sentence or two, labelled "From the ticket as approved on <date>" (unit 56). -->
 
 ## What changed
 
-<!-- One line per change, from the plan's tasks. -->
+<!-- One line per change, from the plan's tasks; then "Beyond the plan": the changed files outside the plan's Code map and the developer's beyond_plan lines (unit 56). -->
 
 ## Review
 

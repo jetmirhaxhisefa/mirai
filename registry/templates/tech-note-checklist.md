@@ -22,6 +22,9 @@ note reaches you (unit 40).
   Name the gap.
 - [vera] Does each data change say honestly whether it can be undone, and is the reason true?
 - [vera] Does "Risks and rollout" say what breaks if only half ships, in the order the work goes?
+- [vera] When the feature replaces mocked or invented data, does the note say where each mock lives
+  (the UI, a dev mock, a seed) and whether it's removed or kept, as the PRD says? A mock it
+  replaces with no answer is a must-fix (unit 56, F55).
 
 ## Decisions
 

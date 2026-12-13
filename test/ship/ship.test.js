@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { MR_MARKER } from '../../src/reports/render.js';
+import { MR_MARKER, renderMrDescription } from '../../src/reports/render.js';
 import { hostConfig, hostFor, remoteHost, repoPath, TOOLS_FILE } from '../../src/ship/host.js';
-import { describeTicket, section } from '../../src/ship/describe.js';
+import { beyondPlanOf, cutLine, describeTicket, section, ticketApprovedOn } from '../../src/ship/describe.js';
 import { shipTicket, ticketFileOf } from '../../src/ship/ship.js';
 import { pushBranch } from '../../src/store/git.js';
 import { readJournal, ticketFacts } from '../../src/store/journal.js';
@@ -116,8 +116,9 @@ launchTest('27a: the description: the review line, short follow-ups, nothing cit
   assert.ok(data.what_changed.length > 0);
   assert.deepEqual(data.files, [{ label: 'Ticket', path: 'docs/mirai/tickets/PMT-31.md' }]);
   assert.equal(Object.hasOwn(data, 'findings'), false);
-  // The plan's code spans arrive as plain text (27a's P1: passed through, they rendered garbled).
-  assert.ok(data.what_changed.every((l) => !l.includes('`')), JSON.stringify(data.what_changed));
+  // Unit 56 (56-36, F26): the plan's code spans arrive whole (the renderer shows each as a code
+  // span); 27a stripped them, and the renderer then cut spans at punctuation.
+  assert.ok(data.what_changed.every((l) => ((l.match(/`/g) ?? []).length % 2) === 0), JSON.stringify(data.what_changed));
 });
 
 launchTest('27a: ship opens one MR, a second run changes nothing, an edited description is put back', async () => {
@@ -255,4 +256,51 @@ test('51f: ship reads the ticket where you approved it, an initiative\'s folder 
   assert.equal(ticketFileOf([at(nested)], 'PMT-31', 'docs/mirai'), nested);
   assert.equal(ticketFileOf([], 'PMT-31', 'docs/mirai'), 'docs/mirai/tickets/PMT-31.md');
   assert.equal(ticketFileOf([at('docs/mirai/../x.md')], 'PMT-31', 'docs/mirai'), 'docs/mirai/tickets/PMT-31.md');
+});
+
+// Unit 56 (56-36, F26): MR 3's description on the pilot: code spans split at punctuation
+// ("`(@storybook/addon-docs,`"), lines cut mid-word ("MemoryRouter, Toolt"), a stale "Why", and
+// nothing on the change beyond the plan that Kai's handover named.
+test('56-36: the MR keeps code spans whole, cuts at a word with a pointer, labels Why, and lists what went beyond the plan', () => {
+  const pointer = 'the plan, `mirai show BKT-12`';
+  const task = 'Register the docs and themes addons (`@storybook/addon-docs`, `@storybook/addon-themes`) in `.storybook/main.ts`, and wrap every story in the providers the app needs (MemoryRouter, Tooltip provider, the theme) so the stories render as the pages do.';
+  const cut = cutLine(task, 160, pointer);
+  assert.ok(cut.length <= 160, cut);
+  assert.ok(cut.endsWith(`… (full text: ${pointer})`), cut);
+  assert.equal((cut.match(/`/g) ?? []).length % 2, 0, `spans whole: ${cut}`);
+  assert.doesNotMatch(cut, /Toolt(?!ip)/);
+  assert.match(cut, /`@storybook\/addon-docs`, `@storybook\/addon-themes`/);
+  // F26's own cut: at 80, "MemoryRouter, Toolt" can't happen; the cut falls between words.
+  const short = cutLine('Wrap the stories in MemoryRouter, Tooltip provider and the theme', 50, pointer);
+  assert.doesNotMatch(short, /Toolt(?!ip)|MemoryRo(?!uter)/, short);
+  assert.equal(cutLine('short line', 300, pointer), 'short line');
+  // A code span with a space in it is never split by the cut.
+  assert.equal((cutLine('Run `npm run build-storybook --quiet` then `npm test` and more words here to cut', 60, 'the plan').match(/`/g) ?? []).length % 2, 0);
+
+  // Rendered: each span whole, the comma outside it; the F26 shape never appears.
+  const data = { ticket: { id: 'BKT-12', title: 'Storybook' }, why: 'There is no storybook script yet.', what_changed: [cut, 'Pin (@storybook/addon-docs, @storybook/addon-themes; both 8.x)'], review: { rounds: 1 }, followups: [], risk: { level: 'normal' }, links: [] };
+  const body = renderMrDescription({ ...data, why_approved: '2026-11-17' });
+  assert.match(body, /\(`@storybook\/addon-docs`, `@storybook\/addon-themes`\)/);
+  assert.match(body, /Pin \(`@storybook\/addon-docs`, `@storybook\/addon-themes`;/);
+  assert.ok(!body.includes('`(@storybook/addon-docs,`'), body);
+  assert.match(body, /## Why\n\nFrom the ticket as approved on 2026-11-17:\n\nThere is no storybook script yet\./);
+  assert.match(renderMrDescription(data), /## Why\n\nFrom the ticket:\n\n/);
+
+  // Beyond the plan: a file outside the Code map (review-mr's flag), a file the plan only reads,
+  // and the handover's beyond_plan lines.
+  const plan = '# p\n\n## Code map\n\n| Path | Symbols | Change |\n|---|---|---|\n| `frontend/package.json` | scripts | change |\n| `frontend/src/App.tsx` | App | read |\n';
+  const beyond = beyondPlanOf({ files: ['frontend/package.json', 'frontend/.storybook/main.ts', 'frontend/src/App.tsx'], planText: plan, notes: ['Added viteFinal in .storybook/main.ts: the app\'s path aliases need it.'] });
+  assert.deepEqual(beyond, { files: [{ path: 'frontend/.storybook/main.ts', flag: 'not in the plan\'s Code map' }, { path: 'frontend/src/App.tsx', flag: 'the plan only reads it' }], notes: ['Added viteFinal in .storybook/main.ts: the app\'s path aliases need it.'] });
+  assert.equal(beyondPlanOf({ files: ['frontend/package.json'], planText: plan, notes: [] }), null);
+  const withBeyond = renderMrDescription({ ...data, beyond_plan: beyond });
+  assert.match(withBeyond, /Beyond the plan \(changes the approved plan didn't list\):\n\n- `frontend\/\.storybook\/main\.ts`: not in the plan's Code map\n- `frontend\/src\/App\.tsx`: the plan only reads it\n- From the developer's handover: Added viteFinal/);
+  assert.doesNotMatch(body, /Beyond the plan/);
+  // The day the ticket was approved: its own approval, or its epic's that lists its file.
+  const events = [
+    { type: 'approval', by: 'human', kind: 'epic', decision: 'accepted', ts: '2026-11-10T09:00:00.000Z', files: [{ path: 'docs/mirai/sb/tickets/BKT-12.md' }] },
+    { type: 'approval', by: 'human', kind: 'ticket', item: 'BKT-13', decision: 'accepted', ts: '2026-11-12T09:00:00.000Z' },
+  ];
+  assert.equal(ticketApprovedOn(events, 'BKT-12', 'docs/mirai/sb/tickets/BKT-12.md'), '2026-11-10');
+  assert.equal(ticketApprovedOn(events, 'BKT-13', 'docs/mirai/tickets/BKT-13.md'), '2026-11-12');
+  assert.equal(ticketApprovedOn(events, 'BKT-14', 'docs/mirai/tickets/BKT-14.md'), null);
 });

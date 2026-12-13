@@ -69,6 +69,8 @@ const handoverSchema = (statuses) => Object.freeze({
     tests_run: { type: 'array', items: { type: 'string' }, description: 'the test levels or files you ran, with their results' },
     checks_run: { type: 'array', items: { type: 'string' }, description: 'the named checks you ran, with their results' },
     blocked_reason: { type: 'string', description: 'with status blocked: why you stopped' },
+    // Unit 56 (56-36, F26): said in the MR under "Beyond the plan".
+    beyond_plan: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 200 }, description: 'changes you made that the plan didn\'t list, one line each, plain text (at most 10 lines of 200 characters)' },
   },
   required: ['status', 'summary'],
   additionalProperties: false,
@@ -87,7 +89,9 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   if (Object.keys(s).some((k) => !Object.hasOwn(HANDOVER_SCHEMA.properties, k))) return { problem: 'the handover has fields MIRAI doesn\'t take' };
   if (!statuses.includes(s.status) || typeof s.summary !== 'string') return { problem: `the handover needs a status (${statuses.join(' or ')}) and a summary` };
   const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 50).map((x) => text(x, 300)) : []);
-  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000) };
+  // Unit 56 (56-36): optional; one line each (a line break becomes a space), kept only when given.
+  const beyond = Array.isArray(s.beyond_plan) ? s.beyond_plan.filter((x) => typeof x === 'string').map((x) => text(x.replace(/[\r\n\t]+/g, ' '), 200).trim()).filter(Boolean).slice(0, 10) : [];
+  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}) };
 }
 
 export function buildPrompt({ ticket, branch, ownerWork = false }) {
