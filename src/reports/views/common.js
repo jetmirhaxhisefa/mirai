@@ -14,7 +14,7 @@ export function itemLine(item) {
   if (item.title) parts.push(clean(item.title));
   if (item.verify !== undefined) parts.push(VERIFY[item.verify] ?? 'mirai-verify not checked');
   if (item.plan_auto?.length) parts.push(`plan approved automatically: ${item.plan_auto.map(clean).join(', ')}`);
-  if (item.unread?.count) parts.push(`${item.unread.count} changed file${item.unread.count === 1 ? '' : 's'} Rex didn't read: ${item.unread.files.map(clean).join(', ')}${item.unread.count > item.unread.files.length ? ', …' : ''}`);
+  if (item.unread?.count) parts.push(`${item.unread.count} changed file${item.unread.count === 1 ? '' : 's'} ${clean(item.unread.by ?? 'the reviewer')} didn't read: ${item.unread.files.map(clean).join(', ')}${item.unread.count > item.unread.files.length ? ', …' : ''}`);
   return `${parts.join(' · ')}${item.earlier ? ' (from before this run)' : ''}`;
 }
 

@@ -40,7 +40,7 @@ test('56-2: a plan before a land before a park; an earlier wait marked; Ready ca
   assert.equal(e.words, 'SAMPLE-E1: 3 of 3 landed · 2 not reviewed by you');
   assert.equal(e.verify, 'green');
   assert.deepEqual(e.plan_auto, ['SAMPLE-92']);
-  assert.deepEqual(e.unread, { count: 2, files: ['src/a.ts', 'src/b.ts'] });
+  assert.deepEqual(e.unread, { count: 2, files: ['src/a.ts', 'src/b.ts'], by: 'the reviewer' });
   assert.equal(e.command, 'mirai review-mr SAMPLE-E1');
 });
 

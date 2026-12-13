@@ -6,6 +6,7 @@ import { openStore } from '../store/home.js';
 import { branchKeys, integrationRef, loadMachineKey, publicPemOf } from '../sign/keys.js';
 import { hostFor } from '../ship/host.js';
 import { EPIC_PATTERN } from '../epic/flow.js';
+import { hostWords } from '../ship/words.js';
 
 // Unit 56 (56-31..56-34): the report's team section. Everything else in the report is this
 // laptop's store (your runs, Jet's Q-4 C); this section adds, from the host and the records
@@ -138,7 +139,8 @@ function ticketsIn(commits, trailer) {
 // `window`: { from, to } (Dates or ISO times); the week up to now when not given (mine).
 // `hostOf`: the host builder (hostFor by default; a stand-in in tests). `config`: the trusted config.
 export async function teamSection({ store = null, cwd = null, env = process.env, config = {}, hostOf = null, timeoutMs = 10_000, window = null, now = () => new Date() } = {}) {
-  const st = store ?? openStore({ cwd, env });
+  store ??= openStore({ cwd, env });
+  const st = store;
   const root = st.checkout;
   const genv = st.gitEnv;
   const integBranch = st.branch ?? config?.git?.integration_branch ?? 'main';
@@ -183,7 +185,8 @@ export async function teamSection({ store = null, cwd = null, env = process.env,
   const gitOpts = { helper: host.helper ?? null, ca: safe(() => host.ca ?? null, null), timeout: timeoutMs };
 
   const iref = safe(() => integrationRef(root, integBranch, genv), null);
-  const keys = safe(() => branchKeys(root, integBranch, genv), new Map());
+  // The keys committed on the integration branch (the store's branch: 53-8's guard).
+  const keys = safe(() => branchKeys(root, store.branch, genv), new Map());
   const labelOf = labeller(root, iref, genv);
   const mine = myKeyIds(env);
 
@@ -225,7 +228,7 @@ export async function teamSection({ store = null, cwd = null, env = process.env,
 
     // (3) Team totals for the week (56-31): merged MRs from the host, what each holds from the
     // records committed with it (its trailers, its signed epic or branch record).
-    const merged = await read('the merged MRs', () => need(host, 'mergedMrs', 'merged MRs')({ since: from.toISOString(), timeout: timeoutMs }));
+    const merged = await read(`the merged ${hostWords(null).short}s`, () => need(host, 'mergedMrs', `merged ${hostWords(null).short}s`)({ since: from.toISOString(), timeout: timeoutMs }));
     let integFetched = false;
     const totals = { mrs_merged: 0, tickets_landed: 0, tickets_merged: 0, epics_merged: 0 };
     const landed = new Set();

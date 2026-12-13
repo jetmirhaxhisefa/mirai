@@ -23,6 +23,7 @@ import { machineReady } from '../sign/signer.js';
 import { checkStart, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
 import { envRecheck } from './recheck.js';
 import { logReportFailed } from '../reports/save.js';
+import { hostWords } from '../ship/words.js';
 
 // Unit 52 (52-10, 52-11, 52-17): a run of several tickets, in order, under one run id and one
 // breaker. Row 55 puts a command on it (`mirai run` of a queue); 52 builds the part that decides.
@@ -398,7 +399,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     const c = report?.model?.counts ?? null;
     const landed = Object.values(results).filter((r) => r.state === 'finished' && r.landed).length;
     const mrs = Object.values(results).filter((r) => r.state === 'finished' && !r.landed && r.mr).length;
-    sendNotify({ event: 'run-ended', reason, faultCode: stop?.fault_code ?? null, landed: c ? c.landed : landed, mrs: c ? c.mrs : mrs, parked: c ? c.parked : waits.filter((w) => w.kind === 'parked').length, skipped: c ? c.skipped : skipped.length, waits, stop, short: report?.model?.words?.short ?? 'MR', ...(report?.link ? { open: report.link } : {}) });
+    sendNotify({ event: 'run-ended', reason, faultCode: stop?.fault_code ?? null, landed: c ? c.landed : landed, mrs: c ? c.mrs : mrs, parked: c ? c.parked : waits.filter((w) => w.kind === 'parked').length, skipped: c ? c.skipped : skipped.length, waits, stop, short: report?.model?.words?.short ?? hostWords(null).short, ...(report?.link ? { open: report.link } : {}) });
   }
   await Promise.allSettled(pending);
   return { runId, outcome: stop ? 'stopped' : 'finished', stop, stopReason: reason, preset: effective, tickets: results, order, untouched, steps: done, notes, waits, skipped, autoApproved, ...(report ? { report } : {}) };

@@ -15,6 +15,10 @@ import { codeMap } from '../review/packet.js';
 import { autoApprovalOf } from '../run/autonomy.js';
 import { ticketFileOf } from '../ship/ship.js';
 import { hostWords } from '../ship/words.js';
+import { personaOf } from '../agent/names.js';
+
+// The verifier's name, from MIRAI's registry (unit 38b: no agent name in src).
+const VERIFIER = personaOf('mirai-verifier') ?? 'mirai-verifier';
 import { allTicketFacts, ticketsInJournal } from '../store/journal.js';
 import { blobAt, commitOf, mergeBase } from '../store/git.js';
 import { readRunLines } from './runs.js';
@@ -37,10 +41,10 @@ export const DEFINITIONS = Object.freeze({
   M3: 'Loop rate: average rounds and share of tickets parked',
   M4: 'Cost per finished ticket: spend per ticket, by size and risk',
   M5: 'Reviewer precision: share of blocking findings that were real (not false, not disputed-and-upheld)',
-  M6: 'Human review time: minutes you spend per merged MR (approvals in seconds are rubber stamps, not trust)',
-  M7: 'Verifier recall: documents Vera passed, and how many had a problem caught after her pass',
+  M6: `Human review time: minutes you spend per merged ${hostWords(null).short} (approvals in seconds are rubber stamps, not trust)`,
+  M7: `Verifier recall: documents ${VERIFIER} passed, and how many had a problem caught after the pass`,
   M8: 'Acceptance-criteria evidence coverage: the raw part is mirai metrics --qa',
-  M9: 'Gate bypasses: red mirai-verify on a MIRAI-scoped MR\'s head',
+  M9: `Gate bypasses: red mirai-verify on a MIRAI-scoped ${hostWords(null).short}'s head`,
 });
 
 // Unit 56 (56-20): design/13 §2's table, row by row, and the `tickets[]` field(s) that carry each
@@ -50,7 +54,7 @@ export const RAW_FIELDS = Object.freeze({
   'Unnecessary code': ['unnecessary'],
   'Ticket decisions': ['ticket_decisions'],
   'Park cause': ['parks', 'dispute_causes', 'rulings', 'park_findings'],
-  "Vera's misses": ['escapes'],
+  [`${VERIFIER}'s misses`]: ['escapes'],
   'Agent tool calls': ['tool_calls'],
   'Decision questions': ['decision_questions'],
   'Store kind': ['store_kind'],
@@ -448,7 +452,7 @@ export function metricsText(model, words = hostWords(null)) {
   block('M4', m.m4.tickets ? [`${m.m4.measured} of ${m.m4.tickets} ticket${m.m4.tickets === 1 ? '' : 's'} measured · ${m.m4.avg_limit_share === null ? 'n/a' : `${m.m4.avg_limit_share}%`} of the weekly limit per ticket`, ...m.m4.by_risk.map((r) => `risk ${r.risk}: ${r.tickets} ticket${r.tickets === 1 ? '' : 's'}, ${r.avg_limit_share === null ? 'n/a' : `${r.avg_limit_share}%`} each`), ...(m.m4.incomplete.length ? [`incomplete (a launch unmeasured): ${m.m4.incomplete.join(', ')}`] : [])] : ['no ticket with launches in this window']);
   block('M5', [`${m.m5.real} of ${m.m5.marked} judged blocking findings were real (${pct(m.m5.precision)}) · ${m.m5.marked} of ${m.m5.blocking} marked, ${m.m5.unmarked} unmarked`]);
   block('M6', m.m6.mrs ? [`${mins(m.m6.avg_seconds)} per ${words.short} (${m.m6.timed} of ${m.m6.mrs} timed, ${m.m6.untimed} not timed)`, `upper bound (the ${words.short}'s timeline): ${mins(m.m6.upper_bound_avg_seconds)} per ${words.short}`] : [`no ${words.short} merged in this window`]);
-  block('M7', m.m7.length ? m.m7.map((r) => `${r.type}: ${r.missed} of ${r.passed} passed had a problem later (rejection ${r.sources.verifier_miss}, template gap ${r.sources.template_gap}, park ruling ${r.sources.park_ruling}, escape ${r.sources.escape})`) : ['no document Vera passed in this window']);
+  block('M7', m.m7.length ? m.m7.map((r) => `${r.type}: ${r.missed} of ${r.passed} passed had a problem later (rejection ${r.sources.verifier_miss}, template gap ${r.sources.template_gap}, park ruling ${r.sources.park_ruling}, escape ${r.sources.escape})`) : [`no document ${VERIFIER} passed in this window`]);
   block('M8', ['the raw part: mirai metrics --qa (the computed share waits for the review data pack)']);
   block('M9', [`${m.m9.bypasses} red mirai-verify on a MIRAI-scoped head${m.m9.by_rule.length ? ` (${m.m9.by_rule.map((r) => `${r.rule} ${r.count}`).join(', ')})` : ''}`]);
   if (model.template_gaps.length) {
@@ -457,7 +461,7 @@ export function metricsText(model, words = hostWords(null)) {
     out.push('');
   }
   if (model.documents.length) {
-    out.push('Documents (your time from Vera\'s pass to your approval, an upper bound)');
+    out.push(`Documents (your time from ${VERIFIER}'s pass to your approval, an upper bound)`);
     for (const d of model.documents) out.push(`  ${d.document} ${d.item}: ${mins(d.upper_bound_seconds)} · ${d.rounds} round${d.rounds === 1 ? '' : 's'} · ${d.decision_questions} decision question${d.decision_questions === 1 ? '' : 's'}`);
     out.push('');
   }

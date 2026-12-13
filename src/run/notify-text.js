@@ -1,4 +1,5 @@
 import { TICKET_ID } from '../status/ticket-file.js';
+import { hostWords } from '../ship/words.js';
 
 // Unit 55 (55-24): the one line a notification carries, built from a fixed template with ticket
 // and epic keys (checked against the key pattern), counts and stop-reason words only. Nothing here
@@ -96,9 +97,9 @@ export function waitLine(w = {}) {
 // epic, MRs open, parked, skipped) and a land that stopped is a wait, never "ready for your
 // review". `{ reason, faultCode, landed, mrs, parked, skipped, waits: [{ ticket, kind, … }], short }`
 // (`short`: the host's word, MR or PR).
-export function runEndedLine({ reason, faultCode = null, landed = 0, mrs = 0, parked = 0, skipped = 0, waits = [], short = 'MR' } = {}) {
+export function runEndedLine({ reason, faultCode = null, landed = 0, mrs = 0, parked = 0, skipped = 0, waits = [], short = hostWords(null).short } = {}) {
   const head = stopWords(reason, faultCode);
-  const word = short === 'PR' ? 'PR' : 'MR';
+  const word = short === hostWords('github').short ? short : hostWords(null).short;
   const parts = [];
   if (count(landed)) parts.push(`${count(landed)} landed`);
   if (count(mrs)) parts.push(`${count(mrs)} ${word}${count(mrs) === 1 ? '' : 's'} open`);

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
+import { personaOf } from '../agent/names.js';
 import { planPath } from '../agent/plan.js';
 import { reviewsOf } from '../agent/review.js';
 import { familyNote } from '../agent/tiers.js';
@@ -316,7 +317,7 @@ export async function gatherFacts({ cwd, env, runId = null, hostOf = null, now =
       id, state: data.run.state, partial: going, preset: qs?.preset ?? data.run.preset ?? 'supervised', queue: Boolean(qs), reason: going ? null : reasonOfFinished(fin), fault_code: fin?.fault_code ?? null,
       auto_approved: count(fin?.auto_approved), limit_share: typeof fin?.limit_share === 'number' ? fin.limit_share : null, ended_at: lines.at(-1)?.ts ?? null,
     },
-    host: words.host ?? null, short: words.short, long: words.long, originHost,
+    host: words.host ?? null, short: words.short, long: words.long, originHost, reviewer: personaOf('mirai-reviewer') ?? 'mirai-reviewer',
     waits: [...waits.values()], inbox: inbox.needs.filter((n) => !['mr', 'plan', 'park'].includes(n.kind)).map((n) => ({ kind: n.kind, item: n.item, argv: n.argv, state: n.kind === 'redteam' ? /^[a-z-]+/.exec(String(n.text))?.[0] ?? 'unknown' : null })),
     epics, mrs, tickets, usage: data.usage, judgement, gaps: [...gaps].map(([k, n]) => ({ template: k.split('\u0000')[0], section: k.split('\u0000')[1], count: n })),
     red_team: { state: data.red_team?.state ?? 'unknown', ...(data.red_team?.claude_code ? { claude_code: data.red_team.claude_code } : {}) },
@@ -341,7 +342,8 @@ export function timeWords(iso) {
 export function buildModel(f, { now = new Date() } = {}) {
   const where = { root: f.root, home: f.home };
   const linkOf = (url) => mrLinks(url, { originHost: f.originHost, host: f.host });
-  const short = f.short ?? 'MR';
+  const short = f.short ?? hostWords(null).short;
+  const reviewer = typeof f.reviewer === 'string' && /^[A-Za-z][A-Za-z -]{0,40}$/.test(f.reviewer) ? f.reviewer : 'the reviewer';
 
   // Needs you (56-2).
   const needs = [];
@@ -389,7 +391,7 @@ export function buildModel(f, { now = new Date() } = {}) {
     const unreadFiles = e.unread.flatMap((u) => u.files).map(relPath).filter(Boolean);
     ready.push({
       id: `ready:epic:${e.epic}`, kind: 'epic', key: e.epic, ...(e.title ? { title: titleOf(e.title) } : {}), words: `${e.epic}: ${e.landed} of ${e.total} landed${e.notReviewed.length ? ` · ${e.notReviewed.length} not reviewed by you` : ''}`,
-      verify: e.verify ?? null, plan_auto: e.planAuto.filter(KEY), unread: { count: unreadFiles.length, files: unreadFiles.slice(0, 5) }, mr_shown: l.shown, links: l.links, command: `mirai review-mr ${e.epic}`,
+      verify: e.verify ?? null, plan_auto: e.planAuto.filter(KEY), unread: { count: unreadFiles.length, files: unreadFiles.slice(0, 5), by: reviewer }, mr_shown: l.shown, links: l.links, command: `mirai review-mr ${e.epic}`,
     });
   }
   for (const m of f.mrs) {
@@ -397,7 +399,7 @@ export function buildModel(f, { now = new Date() } = {}) {
     if (!key) continue;
     const l = linkOf(m.mr);
     const unreadFiles = (m.unread ?? []).map(relPath).filter(Boolean);
-    ready.push({ id: `ready:mr:${key}`, kind: 'mr', key, ...(m.title ? { title: titleOf(m.title) } : {}), words: `${key}: its ${short} is built`, verify: m.verify ?? null, plan_auto: m.planAuto ? [key] : [], unread: { count: unreadFiles.length, files: unreadFiles.slice(0, 5) }, mr_shown: l.shown, links: l.links, command: `mirai review-mr ${key}` });
+    ready.push({ id: `ready:mr:${key}`, kind: 'mr', key, ...(m.title ? { title: titleOf(m.title) } : {}), words: `${key}: its ${short} is built`, verify: m.verify ?? null, plan_auto: m.planAuto ? [key] : [], unread: { count: unreadFiles.length, files: unreadFiles.slice(0, 5), by: reviewer }, mr_shown: l.shown, links: l.links, command: `mirai review-mr ${key}` });
   }
 
   // The rest (56-2, 56-22, 56-24).
@@ -461,7 +463,7 @@ export function buildModel(f, { now = new Date() } = {}) {
     partial: Boolean(f.run.partial),
     run: { id: f.run.id, queue: Boolean(f.run.queue), preset: f.run.preset === 'autonomous' ? 'autonomous' : 'supervised', auto_approved: int(f.run.auto_approved), ended_at: f.run.ended_at ?? null, limit_share: f.run.limit_share },
     host: f.host === 'github' || f.host === 'gitlab' ? f.host : null,
-    words: { short, long: f.long ?? 'merge request' },
+    words: { short, long: f.long ?? hostWords(null).long },
     header: { lines: header, week: f.week ?? null },
     counts,
     needs_you: needs,
