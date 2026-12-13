@@ -12,7 +12,7 @@ import { findingFingerprint } from '../../src/findings/findings.js';
 import { installHooks } from '../../src/hooks/install.js';
 import { COMMANDS } from '../../src/mcp/tools/commands.js';
 import { packetData, packetText } from '../../src/review/packet.js';
-import { IDLE_MINUTES, reviewClock, reviewTimeOf, reviewTimeText, sessionTime } from '../../src/review/review-time.js';
+import { IDLE_MINUTES, mrReviewTime, mrTimeline, reviewClock, reviewTimeOf, reviewTimeText, sessionTime } from '../../src/review/review-time.js';
 import { sentBacksOf } from '../../src/sendback/record.js';
 import { branchKeys } from '../../src/sign/keys.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
@@ -291,4 +291,42 @@ launchTest('48 K-3: in a real terminal the decision is one key, without Enter; a
   assert.deepEqual(modes, [true, false]);
   const t = journal(f).find((e) => e.type === 'review_time');
   assert.deepEqual([t.keys, t.ended], [2, 'later']);
+});
+
+// Unit 56 (56-11, C5): an epic MR's review time is its own sessions plus its tickets', until the
+// epic merged; an MR with no timed session is incomplete (null), never 0; the timeline is an upper
+// bound, labelled so.
+test('56-11: an epic MR with 2 epic sessions and 3 ticket sessions → their sum; untimed → null; the upper bound from the timeline', () => {
+  let seq = 0;
+  const at = (min) => new Date(Date.parse('2026-12-13T09:00:00Z') + min * 60_000).toISOString();
+  const ev = (min, e) => ({ seq: ++seq, ts: at(min), ...e });
+  const rt = (min, ticket, active) => ev(min, { type: 'review_time', by: 'script', ticket, head: 'a'.repeat(40), active_seconds: active, idle_seconds: 5, keys: 3, idle_minutes: 5, ended: 'later' });
+  const events = [
+    ev(0, { type: 'mr_opened', by: 'script', item: 'SAMPLE-E1', head: 'b'.repeat(40), target: 'main', number: 40 }),
+    ev(1, { type: 'landed', by: 'machine', ticket: 'SAMPLE-91', epic: 'SAMPLE-E1', head: 'c'.repeat(40) }),
+    ev(1, { type: 'mr_merged', by: 'script', ticket: 'SAMPLE-91', target: 'epic', epic: 'SAMPLE-E1' }),
+    ev(2, { type: 'mr_merged', by: 'script', ticket: 'SAMPLE-92', target: 'epic', epic: 'SAMPLE-E1' }),
+    rt(3, 'SAMPLE-91', 60), rt(4, 'SAMPLE-91', 30), rt(5, 'SAMPLE-92', 45),
+    ev(6, { type: 'ticket_reviewed', by: 'human', ticket: 'SAMPLE-91', head: 'c'.repeat(40), answered_after_s: 400 }),
+    ev(7, { type: 'ticket_reviewed', by: 'human', ticket: 'SAMPLE-92', head: 'd'.repeat(40), answered_after_s: 120 }),
+    rt(8, 'SAMPLE-E1', 90), rt(9, 'SAMPLE-E1', 15),
+    rt(9, 'OTHER-1', 999),
+    ev(60, { type: 'mr_merged', by: 'script', ticket: 'SAMPLE-91', target: 'integration', epic: 'SAMPLE-E1' }),
+    ev(60, { type: 'mr_merged', by: 'script', ticket: 'SAMPLE-92', target: 'integration', epic: 'SAMPLE-E1' }),
+    ev(60, { type: 'epic_merged', by: 'script', epic: 'SAMPLE-E1' }),
+    rt(61, 'SAMPLE-E1', 500),
+  ];
+  const sum = 60 + 30 + 45 + 90 + 15;
+  assert.deepEqual(mrReviewTime(events, { epic: 'SAMPLE-E1' }), { seconds: sum, idle_seconds: 25, sessions: 5, merged: true });
+  assert.deepEqual(mrReviewTime(events, { epic: 'SAMPLE-E1', tickets: ['SAMPLE-91', 'SAMPLE-92'] }), { seconds: sum, idle_seconds: 25, sessions: 5, merged: true });
+  // Before the epic merged: the time so far.
+  assert.deepEqual(mrReviewTime(events.slice(0, 11), { epic: 'SAMPLE-E1' }).merged, false);
+  // Untimed: incomplete, never 0.
+  assert.equal(mrReviewTime(events.filter((e) => e.type !== 'review_time'), { epic: 'SAMPLE-E1' }), null);
+  assert.equal(mrReviewTime(events, { ticket: 'SAMPLE-93' }), null);
+  // A ticket MR is reviewTimeOf.
+  assert.deepEqual(mrReviewTime(events, { ticket: 'OTHER-1' }), reviewTimeOf(events, 'OTHER-1'));
+  // The timeline: opened → merged (60 min) and the longest answered_after_s of its tickets.
+  assert.deepEqual(mrTimeline(events, 'SAMPLE-E1'), { label: 'upper bound', key: 'SAMPLE-E1', epic: true, opened_to_merged_s: 3600, answered_after_s: 400, merged: true });
+  assert.equal(mrTimeline(events.slice(0, 11), 'SAMPLE-E1').opened_to_merged_s, null, 'not merged yet');
 });
