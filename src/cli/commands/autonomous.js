@@ -35,7 +35,9 @@ export function writePersonalAutonomy(env, value) {
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
-  const { text: next, changed } = setKey(text, { table: 'autonomy', key: 'on', value, source: '~/.config/mirai/config.toml' });
+  let { text: next, changed } = setKey(text, { table: 'autonomy', key: 'on', value, source: '~/.config/mirai/config.toml' });
+  // Off: a table left with nothing in it goes too (the file reads as before `on`).
+  if (value === null) next = next.replace(/\n*^\[autonomy\][ \t]*\n(?:[ \t]*\n)*(?=\[|$(?![\s\S]))/m, '\n');
   if (!changed && value === null) return false;
   mkdirSync(join(env.HOME, '.config', 'mirai'), { recursive: true, mode: 0o700 });
   writeFileSync(file, next, { mode: 0o600 });
