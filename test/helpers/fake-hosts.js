@@ -142,6 +142,8 @@ if (a[0] === 'auth') { save(); process.exit(s.loggedIn ? 0 : 1); }
 if (a[0] === 'api') {
   const method = opt('--method');
   const p = a.at(-1);
+  // Unit 56 (56-31): the login (\`glab api user\`): s.user, or a fixed stand-in.
+  if (p === 'user') out(s.user ?? { username: 'tester' });
   const m = /^projects\\/([^/]+)(?:\\/(.*))?$/.exec(p);
   if (!m || m[1] !== ${JSON.stringify(project)}) notFound('Project');
   const rest = m[2] ?? '';

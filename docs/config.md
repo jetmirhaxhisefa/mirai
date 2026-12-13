@@ -253,6 +253,16 @@ Unit 48 ([review-mr.md](review-mr.md), "Your review time"). Team policy: the pro
 |---|---|---|---|
 | `review.idle_minutes` | project | `5` | In `mirai review-mr`, a gap longer than this many minutes (1–60) between two of your keys is idle and isn't counted in your review time. |
 
+## [report]
+
+Unit 56 ([report.md](report.md), "The team section"). Team policy: the project file only. Set in a
+personal file, it is a config error that names it "a project setting": whether colleagues see
+each other's totals is the team's decision, committed and reviewed, never one laptop's.
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `report.team_per_person` | project | `false` | `true` adds one row per developer to the report's team section: MRs merged via MIRAI and tickets landed this week, by owner label (the label in each key's claim, `mirai key publish`), read from the host and the records committed on the integration branch. Totals only, as the section's own: never review time, usage or any other personal number (those stay in each laptop's store). `false`: the team totals only. |
+
 ## [qa]
 
 Unit 50 ([qa.md](qa.md)). Team policy: the project file only.

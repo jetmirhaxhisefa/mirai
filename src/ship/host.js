@@ -169,8 +169,9 @@ export const failed = (what, r) => hostError(`${what} failed: ${String(r.err || 
 export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
   const cenv = ghEnv(env, hostUrl, cliHome);
   const gh = (args, o) => runCli(cli, args, cenv, o);
-  const api = (path) => {
-    const r = gh(['api', '--method', 'GET', path]);
+  // Unit 56 (56-33): `o.timeout` for the report's reads (10 s each); every other caller as before.
+  const api = (path, o) => {
+    const r = gh(['api', '--method', 'GET', path], o);
     if (r.ok) return JSON.parse(r.out);
     if (/HTTP 404/.test(r.err ?? '')) return null;
     throw failed(`gh api ${path}`, r);
@@ -359,6 +360,29 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
     deleteBranch(branch) {
       const r = gh(['api', '--method', 'DELETE', `repos/${repo}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`]);
       if (!r.ok && !/HTTP 404|HTTP 422/.test(r.err ?? '')) throw failed('gh api delete branch', r);
+    },
+    // Unit 56 (56-31): who this login is on the host (`gh api user`), read-only: the login, or null.
+    currentUser({ timeout } = {}) {
+      const u = api('user', { timeout });
+      return typeof u?.login === 'string' && AUTHOR.test(u.login) ? u.login : null;
+    },
+    // Unit 56 (56-31): the open MRs in which the host asks `user` for a review (their
+    // requested_reviewers name the login), read-only, one page of 100: [{ number, url, title }].
+    // A review asked of a team isn't listed (the host names the team, not you).
+    reviewRequests({ user, timeout } = {}) {
+      if (typeof user !== 'string' || !user) return [];
+      const list = api(`repos/${repo}/pulls?state=open&per_page=100`, { timeout }) ?? [];
+      if (!Array.isArray(list)) throw hostError(`the host's ${hostWords('github').long} list isn't a list`, 'host-failed');
+      return list.filter((p) => Number.isSafeInteger(p?.number) && (p.requested_reviewers ?? []).some((r) => r?.login === user)).map((p) => ({ number: p.number, url: p.html_url ?? null, title: String(p.title ?? '') }));
+    },
+    // Unit 56 (56-31): the MRs merged since `since` (an ISO time), into any base, read-only: the
+    // newest-updated 100 closed ones, those with a merge time. [{ number, url, title, base, head,
+    // mergeSha, mergedAt }].
+    mergedMrs({ since = null, timeout } = {}) {
+      const list = api(`repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100`, { timeout }) ?? [];
+      if (!Array.isArray(list)) throw hostError(`the host's ${hostWords('github').long} list isn't a list`, 'host-failed');
+      const from = since ? Date.parse(since) : -Infinity;
+      return list.filter((p) => Number.isSafeInteger(p?.number) && p.merged_at && Date.parse(p.merged_at) >= from).map((p) => ({ number: p.number, url: p.html_url ?? null, title: String(p.title ?? ''), base: p.base?.ref ?? null, head: p.head?.ref ?? null, mergeSha: SHA.test(p.merge_commit_sha ?? '') ? p.merge_commit_sha : null, mergedAt: p.merged_at }));
     },
     // Unit 46 (send back): the MR's open comments, for you to tick: the first comment of each
     // unresolved review thread, and the conversation's comments not hidden. One GraphQL call (REST

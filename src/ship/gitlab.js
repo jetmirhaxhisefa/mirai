@@ -101,6 +101,9 @@ export function olderThan(a, b) {
   return false;
 }
 
+// Unit 56 (56-31): a GitLab username as the report compares it.
+const USERNAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
+
 const STATES = Object.freeze({ opened: 'open', closed: 'closed', merged: 'merged', locked: 'locked' });
 
 // GitLab learns of a pushed branch in a background job: on a busy server, an MR opened seconds
@@ -130,8 +133,9 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
   const glab = (args, o) => runCli(cli, args, cenv, o);
   const project = `projects/${projectPath(repo)}`;
   // One API call: JSON back, or null for a 404 that `missing` accepts.
-  const api = (method, path, { body, missing = null, retry = null } = {}) => {
-    const call = (file) => glab(['api', '--hostname', host, '--method', method, ...(file ? ['--header', 'Content-Type: application/json', '--input', file] : []), path]);
+  // Unit 56 (56-33): `timeout` for the report's reads (10 s each); every other caller as before.
+  const api = (method, path, { body, missing = null, retry = null, timeout } = {}) => {
+    const call = (file) => glab(['api', '--hostname', host, '--method', method, ...(file ? ['--header', 'Content-Type: application/json', '--input', file] : []), path], timeout ? { timeout } : undefined);
     const once = () => (body === undefined ? call(null) : withJsonFile(body, call));
     let r = once();
     for (const ms of retry ? openRetry.delaysMs : []) {
@@ -355,6 +359,28 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
     // Unit 46 (send back): the MR's open comments, as the GitHub host's: the first note of each
     // discussion that isn't resolved, never a system note (a push, a label). Through `glab api`,
     // with glab's own config folder as above (GLAB_CONFIG_DIR).
+    // Unit 56 (56-31): who this login is on the host (`glab api user`), read-only: the username, or null.
+    currentUser({ timeout } = {}) {
+      const u = api('GET', 'user', { timeout });
+      return typeof u?.username === 'string' && USERNAME.test(u.username) ? u.username : null;
+    },
+    // Unit 56 (56-31): the open MRs in which the host asks `user` for a review (its reviewers name
+    // the username), read-only, one page of 100: [{ number, url, title }].
+    reviewRequests({ user, timeout } = {}) {
+      if (typeof user !== 'string' || !user) return [];
+      const list = api('GET', `${project}/merge_requests?state=opened&reviewer_username=${encodeURIComponent(user)}&per_page=100`, { timeout });
+      if (!Array.isArray(list)) throw hostError('the host\'s merge request list isn\'t a list', 'host-failed');
+      return list.filter((m) => Number.isSafeInteger(m?.iid) && (m.reviewers ?? []).some((r) => r?.username === user)).map((m) => ({ number: m.iid, url: m.web_url ?? null, title: String(m.title ?? '') }));
+    },
+    // Unit 56 (56-31): the MRs merged since `since` (an ISO time), into any target, read-only: the
+    // newest-updated 100. [{ number, url, title, base, head, mergeSha, mergedAt }].
+    mergedMrs({ since = null, timeout } = {}) {
+      const list = api('GET', `${project}/merge_requests?state=merged&order_by=updated_at&sort=desc&per_page=100${since ? `&updated_after=${encodeURIComponent(since)}` : ''}`, { timeout });
+      if (!Array.isArray(list)) throw hostError('the host\'s merge request list isn\'t a list', 'host-failed');
+      const from = since ? Date.parse(since) : -Infinity;
+      const sha = (x) => (/^[0-9a-f]{40}$/.test(x ?? '') ? x : null);
+      return list.filter((m) => Number.isSafeInteger(m?.iid) && m.merged_at && Date.parse(m.merged_at) >= from).map((m) => ({ number: m.iid, url: m.web_url ?? null, title: String(m.title ?? ''), base: m.target_branch ?? null, head: m.source_branch ?? null, mergeSha: sha(m.merge_commit_sha) ?? sha(m.squash_commit_sha), mergedAt: m.merged_at }));
+    },
     listComments(number) {
       const list = api('GET', `${project}/merge_requests/${Number(number)}/discussions?per_page=100`, { missing: /Not Found/i });
       if (list === null) throw hostError(`${repo} has no merge request !${number}`, 'no-mr');
