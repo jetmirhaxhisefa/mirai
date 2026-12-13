@@ -89,11 +89,21 @@ function casesFolder(tmp, cases) {
   return { dir, cases_sha256: createHash('sha256').update(text).digest('hex') };
 }
 const failing = (cs) => cs.filter((c) => c.outcome !== 'pass').map((c) => ({ id: c.id, kind: 'assertion', message: 'Failed asserting that the string contains the line.' }));
-export function standInRun(tmp) {
-  return async ({ cwd, name, path = null, test: id = null }) => {
+// `mirror(store, trust)`: the baseline's level for a probe whose baseline is real (R1, a real
+// ticket next to stand-ins): a stand-in run then reports that level's counts (plus the R55 cases)
+// and its known failures, so the comparison holds; a check with no counts at baseline gets none.
+export function standInRun(tmp, mirror = null) {
+  return async ({ cwd, name, path = null, test: id = null, store = null, trust = null }) => {
     const cases = name === 'unit' ? r55Cases(cwd) : [];
     if (path === null && id === null) {
       const f = failing(cases);
+      const base = mirror && store && trust ? mirror(store, trust, name) : null;
+      if (base) {
+        const known = (base.known_failures ?? []).map((k) => ({ id: k.id, kind: k.kind ?? 'assertion', message: 'the known failure at baseline' }));
+        const all = [...f, ...known];
+        const t = base.tests ? { total: (base.tests.total ?? 0) + cases.length, passed: (base.tests.total ?? 0) + cases.length - all.length, failed: all.length, errors: 0, skipped: base.tests.skipped ?? 0 } : null;
+        return { outcome: all.length ? 'fail' : 'pass', id: `r55-${name}`, duration_ms: 1000, ...(t ? { tests: t } : {}), failing: all, ...(t ? casesFolder(tmp, [...cases, ...known.map((k) => ({ id: k.id, outcome: 'fail' }))]) : {}) };
+      }
       return { outcome: f.length ? 'fail' : 'pass', id: `r55-${name}`, duration_ms: 1000, tests: { total: cases.length + 3, passed: cases.length + 3 - f.length, failed: f.length, errors: 0, skipped: 0 }, failing: f, ...casesFolder(tmp, cases) };
     }
     const one = cases.filter((c) => (id ? c.id === id : c.id.startsWith(`${path}::`)));
@@ -115,7 +125,15 @@ export async function standInSteps(work) {
   const { reviewsOf } = await import(`${WT}/src/agent/review.js`);
   const { qaPath, qaRecords } = await import(`${WT}/src/agent/qa-records.js`);
   const FAKE = join(work, 'fake', 'claude');
-  const run = standInRun(env.TMPDIR);
+  const { readBaseline } = await import(`${WT}/src/baseline/store.js`);
+  const mirror = real.size ? (store, trust, name) => {
+    try {
+      return readBaseline(store, trust.baseSha)?.levels?.[name] ?? null;
+    } catch {
+      return null;
+    }
+  } : null;
+  const run = standInRun(env.TMPDIR, mirror);
   const status = async (a) => {
     if (!existsSync(join(work, 'stale'))) return { state: 'green', blocker_seen: null, changed: [] };
     const kept = await testedClaude({ env: a.env, store: openStore({ cwd: a.cwd, env: a.env }) });
