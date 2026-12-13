@@ -23,7 +23,7 @@ One ticket alone runs as above. Anything else is a **queue run**: exactly the na
 
 - **It re-picks.** After each ticket ends, the run asks for the next ready one. An epic's next ticket becomes ready when the one before it lands, in the same run. A ticket runs at most once per run unless it moved on and is ready again.
 - **A ticket that needs you waits; the run moves on.** A plan waiting for your approval, a QA gate, a park or a land that needs you stops that ticket, and the next one runs. A waiting plan doesn't hold its epic: its siblings that don't come `after` it still run.
-- **Skips.** A ticket another laptop has in flight (`epic-busy`, `ticket-busy`), an epic blocked by a sync conflict (`epic-blocked`), or, after the host refused merge commits once, another epic's ticket (`merge-method`), is skipped with the words, and asked again after each ticket that ends.
+- **Skips.** A ticket another laptop has in flight (`epic-busy`, `ticket-busy`), an epic blocked by a sync conflict (`epic-blocked`), or, after the host refused merge commits once, another epic's ticket (`merge-method`), is skipped with the words, and asked again after each ticket that ends. A ticket another laptop already built and landed (its MIRAI commits are on the epic branch or the integration branch, and this laptop has no branch of it) is skipped once, `landed-elsewhere`, and not asked again: `mirai drop <ticket>` takes it off this laptop.
 - **Tickets you haven't approved yet** are named before the first launch: "approve them now or the run skips them".
 
 ### When a queue stops
@@ -37,7 +37,7 @@ One ticket alone runs as above. Anything else is a **queue run**: exactly the na
 | `redteam-stale` | a launch was refused: the red team is stale for the current versions. `mirai redteam run --kept` in your terminal, then `mirai resume` |
 | `interrupted`, `limit`, `refused`, `fault`, `power` | Ctrl-C, a weekly limit, a refusal, a fault the breaker stopped on, battery |
 
-Each ends with the run's words: what needs you (one line and its command each), what's ready to merge, the rest, and one `Next:` line. The run log's `run_finished` line has `stop_reason`.
+Each ends with the run's words: what needs you (one line and its command each; tickets in the run's names that already waited before it started are listed too, marked "from before this run"), what's ready to merge, the rest, and one `Next:` line. The run log's `run_finished` line has `stop_reason`.
 
 ### Before a queue starts
 

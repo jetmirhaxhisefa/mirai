@@ -678,13 +678,13 @@ BR-n  →  FR-n / NFR-n  →  AC-FR-n.m / AC-NFR-n.m  →  ticket covers_ac  →
 
 | | |
 |---|---|
-| **Trigger** | the orchestrator or you pick the next `ready-for-dev` ticket whose `after` tickets are `done`, or `integrated` into the same epic branch; in an epic with `branches: epic`, only while no other ticket of that epic is in flight (see "Branches" below, R2-M5, unit 53). `mirai run --plan` previews what tonight can do. |
+| **Trigger** | the orchestrator or you pick the next `ready-for-dev` ticket whose `after` tickets are `done`, or `integrated` into the same epic branch; in an epic with `branches: epic`, only while no other ticket of that epic is in flight (see "Branches" below, R2-M5, unit 53). `mirai run --plan` previews what a run would do, at any hour (unit 55: no time-of-day rule). |
 | **Author** | `mirai-developer` (persona proposed: **Kai**) |
 | **Checker** | script lint always; `mirai-verifier` only on high-risk tickets |
 | **Inputs** | the ticket, its epic, the docs it cites (`covers`, `governed_by`), conventions, sibling plans, copied by the orchestrator into a **per-launch read-only input folder** (R3-C3) |
 | **Output** | the plan, from the plan template, returned as Kai's **structured output**; the orchestrator stores it as `<ticket>-plan.md` in the store (agents can't write the store) |
 | **Statuses** | ticket `ready-for-dev → in-progress` (plan written) |
-| **Human checkpoint** | `plan` gate (`human` in `supervised`, `auto` in `autonomous`; **`auto` on the `quick` track**; **always `human` for high-risk tickets** and for plans that declare protected paths or new dependencies) |
+| **Human checkpoint** | `plan` gate: `human`, unless **your** autonomy is on (unit 55: the project sets `autonomous_allowed = true`, your personal `[autonomy] on`, and your signed `mirai autonomous on` is the latest); then `auto`, signed by the machine key on your behalf (the approval carries your opt-in's hash and verifies on its own path). The quick track is `auto` only then (C7). **The always-wait list** keeps a plan with you in every case: high risk, protected paths, new dependencies, changed tests, a technical-note departure, a no-test row, install scripts (F14), no red row (F104), a re-plan after your rejection. A waiting plan stops only its ticket; the queue goes on |
 
 **The plan template contains:**
 - a **frozen block**, owned by the human after approval: Intent (problem and approach), Boundaries
@@ -1025,6 +1025,11 @@ is reachable from an agent and **can't be closed by configuration**, headless ru
 
 No LLM reviewer runs until checks are green (L6). Reviewers are told not to comment on what these
 checks cover.
+
+**Unit 55:** the review that follows gets every changed file and the tests of the changed code
+(F96, F102); a changed file the reviewer didn't read gets one follow-up launch and, still unread,
+is named in `review-mr` and the epic MR. In an unattended run, a red team that goes stale between
+steps stops the ticket at the step boundary (resumable, `redteam-stale`), never a park.
 
 **"Nothing new broke", not "everything is green" (`08` Q8):**
 - **Known failures** from the test baseline (§1 step 3b) are listed in the report but don't
