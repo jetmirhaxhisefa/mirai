@@ -4,7 +4,7 @@ Branch `unit/55-build`, draft PR https://github.com/jetmirhaxhisefa/mirai/pull/2
 
 ## Unit tests
 
-Run alone, each touched file passes (full-suite runs: below, once the three in a row are done).
+Run alone, each touched file passes. Full suite: below.
 
 | Test | What it shows | Result |
 |---|---|---|
@@ -39,6 +39,20 @@ per run end. It found three MIRAI problems, fixed:
 - the end words said "merge request" on GitHub and `mirai review-mr <epic>`, not the epic's name;
 - F145 (below).
 
+
+
+## Full suite (macOS, `caffeinate -i`, nothing else running)
+
+- Three in a row on 7172f0a: 1613 pass, 2 fail each time (`55-12, 55-54` `autonomous off` left an
+  empty `[autonomy]` table; `62b T1` still read plan@v3). Both fixed in 0fa61bc.
+- **Three in a row on 0fa61bc: 1615 pass, 0 fail, each (56, 57, 56 min).**
+- Then a6c5cb4 (test only): 55-18's test writes the waiting plan itself instead of a launch, so it
+  runs on Ubuntu (CI failed it there); `test/run/autonomy.test.js` passes alone on macOS, and it
+  fails with the fix taken out.
+- `test/run/run.test.js` alone: 27 pass in 12 min 31 s; on main (c96036e) alone 12 min 42 s. Its
+  44.5 min before was load (several suites at once), not a hang or a 55 slowdown.
+- The red team result still holds on the final code: `mirai redteam status` after a refresh to
+  0fa61bc: "green … MIRAI changed since this result, but not the cage".
 
 ## Rehearsals R1–R6 (2026-12-13, sample app, probe homes `~/.mirai-probes-u55-*`)
 
