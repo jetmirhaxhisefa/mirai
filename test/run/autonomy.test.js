@@ -176,3 +176,21 @@ test('55-32: autonomy is per developer: A on, B off; A\'s opt-in line copied int
   appendFileSync(join(sb.dir, 'journal.jsonl'), `${JSON.stringify({ ...line, seq: JSON.parse(bLines.at(-1)).seq + 1 })}\n`);
   assert.equal(autonomyOf({ store: sb, env: b.env }).on, false, 'another key\'s line, or a line that doesn\'t verify here');
 });
+
+test('55-18: a plan that already waited before this run opens its block with the always-wait reasons', async () => {
+  const { finishRun } = await import('../../src/cli/commands/run.js');
+  const { runPlan } = await import('../../src/agent/plan.js');
+  const { mintLaunchToken } = await import('../../src/agent/requests.js');
+  const { claudeWith, watch } = await import('../proofs/fixture.js');
+  const f = await approvedTicket();
+  allow(f);
+  assert.equal((await optIn(f)).code, EXIT.OK);
+  // The fixture's plan has no red row: the always-wait list holds it (F104).
+  const p = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claudeWith([{ plan: FIXTURE_PLAN }])) });
+  assert.equal(p.outcome, 'waiting', JSON.stringify(p.problems));
+  // The next `mirai run PMT-31` stops at the gate before any step (drive's own stop, no reasons).
+  let out = '';
+  const io = { ...f.io, stdout: { write: (s) => { out += s; } } };
+  finishRun(io, { steps: [], stop: { kind: 'gate-plan', why: 'PMT-31\'s plan waits for your approval', next: 'mirai approve PMT-31 --plan' } }, 'PMT-31', { store: openStore(f.io), via: 'terminal' });
+  assert.match(out, /\nUnder your autonomous preset this plan still waits for you because: nothing in this plan is seen failing first/);
+});

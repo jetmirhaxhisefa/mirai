@@ -26,6 +26,7 @@ import { runPlanText } from '../../run/run-plan.js';
 import { queueNotifier } from '../../run/queue-notify.js';
 import { epicHost } from '../../epic/branch.js';
 import { mergeMethodProblem } from '../../ship/verify-check.js';
+import { planForApproval } from './approve.js';
 
 // Whether a name is an epic (not a ticket MIRAI knows).
 function isEpicName({ store, cwd, env, name }) {
@@ -89,6 +90,16 @@ export function finishRun(io, r, ticket, { store, via }) {
   const words = projectWords({ cwd: io.cwd, env: io.env, store });
   // Unit 52 (52-31): the plan's QA needs against the integration branch's QA commands.
   const qaCommands = r.stop?.kind === 'gate-plan' ? qaCommandsOf(io) : null;
+  // 55-18: a plan that already waited before this run (no plan step ran) still opens its block with
+  // the always-wait reasons under your autonomous preset, as the plan step's stop does.
+  if (r.stop?.kind === 'gate-plan' && !r.stop.autonomousWhy) {
+    try {
+      const { gate } = planForApproval(store, ticket, io, { quiet: true });
+      if (gate.autonomous && gate.why.length) r.stop.autonomousWhy = gate.why;
+    } catch {
+      // no plan to read: the block goes without the line
+    }
+  }
   const block = gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }), qaCommands });
   const next = runNext({ cwd: io.cwd, env: io.env, ticket, result: r });
   const named = commandIn(r.stop?.next);
