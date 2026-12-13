@@ -22,16 +22,16 @@ test('51i: a red test in a file the code step also changes is called out (F99)',
   assert.ok(planChecks(text).some((l) => l.startsWith('- Watch: red tests go into backend/tests/HolidayIndexTest.php')));
 });
 
-test('51i: a plan with no red test says nothing will be seen failing (F104)', () => {
+test('51i, 55-20: a plan with no red test says nothing will be seen failing (F104), the rows counted', () => {
   const text = plan(['| window | `frontend/src/test/window.test.tsx` | AC-BKT-56.1 | frontend-unit | after |'], ['| frontend/src/test/window.test.tsx | add | tests |', '| frontend/src/window.ts | change | the window |']);
-  assert.ok(planChecks(text).some((l) => l.startsWith('- No red test')));
+  assert.ok(planChecks(text).some((l) => l.startsWith('- nothing in this plan is seen failing first')));
 });
 
 test('51k: a test-only plan says so (F110), not "no red test"; the block shows your last note (F111)', () => {
   const text = plan(['| older tests | `backend/tests/Feature/HolidayIndexTest.php::test_a` | AC-BKT-59.1 | unit | after: test-only |'], ['| backend/tests/Feature/HolidayIndexTest.php | change | years |', '| backend/tests/Support/CurrentYear.php | add | helper |', '| backend/app/Http/HolidayController.php | read | the rule |']);
   const checks = planChecks(text);
   assert.ok(checks.some((l) => l.startsWith('- Test-only: it changes no production code')), checks.join('\n'));
-  assert.ok(!checks.some((l) => l.startsWith('- No red test')));
+  assert.ok(!checks.some((l) => l.startsWith('- nothing in this plan is seen failing first')));
   const block = planGateBlock({ ticket: 'BKT-59', planPath: '/p/plan.md', planText: text, note: 'NO red rows: all after' });
   const at = (s) => block.findIndex((l) => l.startsWith(s));
   assert.ok(at('Your note for this plan: "NO red rows: all after"') > at('Read:') && at('Your note for this plan') < at('Check:'));
@@ -68,8 +68,83 @@ test('51n F119: the Tests line counts no-test rows; one line per row; all no-tes
   const all = plan(['| only one file | | AC-BKT-59.6 | no-test: diff fact | |'], ['| docs/x.md | change | words |']);
   const allChecks = planChecks(all);
   assert.ok(allChecks.includes('- Watch: no AC has a test: check that none is behaviour.'), allChecks.join('\n'));
-  assert.ok(!allChecks.some((l) => l.startsWith('- No red test')), 'no "no red test" when no row is a test');
+  assert.ok(!allChecks.some((l) => l.startsWith('- nothing in this plan is seen failing first')), 'no "no red test" when no row is a test');
   assert.ok(!planChecks(all.replace('ticket: BKT-59', 'ticket: BKT-59\ntests: optional')).some((l) => l.startsWith('- Watch: no AC')));
   const none = plan(['| year | `backend/tests/HolidayIndexTest.php::test_year` | AC-BKT-59.1 | unit | red |'], ['| backend/app/Year.php | add | helper |']);
   assert.ok(!planChecks(none).some((l) => l.includes('no-test') || l.startsWith('- No test for')));
+});
+
+// Unit 55 (55-25, F95's rest): every gate's block has 51i's parts, in order.
+test('55-25: the plan, QA, ticket-approval, merge and own-MR blocks share the parts, in order', async () => {
+  const { blockPartIndexes, BLOCK_PARTS, mergeGateBlock, ownMrGateBlock, qaGateBlock, ticketApprovalBlock } = await import('../../src/run/gate-block.js');
+  const text = plan(['| year | `backend/tests/HolidayIndexTest.php::test_year` | AC-BKT-59.1 | unit | red |'], ['| backend/app/Year.php | add | helper |']);
+  const blocks = {
+    plan: planGateBlock({ ticket: 'BKT-59', planPath: '/p/plan.md', planText: text, checkout: '/c' }),
+    qa: qaGateBlock({ ticket: 'BKT-59', checkout: '/c' }),
+    tickets: ticketApprovalBlock({ initiative: 'notes', tickets: [{ key: 'SAMPLE-91' }, { key: 'SAMPLE-92', after: ['SAMPLE-91'] }], epics: [{ key: 'SAMPLE-E1', path: '/c/docs/epic.md', branches: 'epic' }], folder: '/c/docs/tickets', checkout: '/c', approve: 'mirai approve SAMPLE-E1 --file docs/epic.md' }),
+    ticketMerge: mergeGateBlock({ kind: 'direct', key: 'SAMPLE-97', mr: { ref: '#4', url: 'https://github.com/o/r/pull/4' }, integration: 'main', checkout: '/c', proofs: 'valid at its head abc1234', verify: 'on the host green, here green', protectedPaths: [] }),
+    epicMerge: mergeGateBlock({ kind: 'epic', key: 'SAMPLE-E1', integration: 'main', checkout: '/c', unreviewed: ['SAMPLE-92'] }),
+    ownMr: ownMrGateBlock({ kind: 'key', number: 5, ref: '#5', integration: 'main', checkout: '/c', keys: [{ label: 'ann', keyId: 'k-1', kind: 'human', fingerprint: 'SHA256:abc' }] }),
+  };
+  assert.equal(BLOCK_PARTS.length, 6);
+  for (const [name, lines] of Object.entries(blocks)) {
+    const at = blockPartIndexes(lines);
+    assert.ok(at.every((i) => i >= 0), `${name}: every part (${JSON.stringify(at)})\n${lines.join('\n')}`);
+    assert.ok(at.every((i, n) => n === 0 || i > at[n - 1]), `${name}: in order (${JSON.stringify(at)})`);
+    // Each terminal command on its own line, numbered, after "In your terminal".
+    assert.ok(lines.slice(at[4]).some((l) => /^ {2}2\. {2}mirai /.test(l)), `${name}: the command line`);
+    assert.ok(lines.some((l) => l.includes('you should see:')), `${name}: the line you should see`);
+  }
+});
+
+// Unit 55 (55-27): the ticket-approval block for a seeded initiative.
+test('55-27: the ticket-approval block: n tickets in m epics, the folder and epic links, the checks, the approve command, then mirai run --plan', async () => {
+  const { ticketApprovalBlock } = await import('../../src/run/gate-block.js');
+  const b = ticketApprovalBlock({ initiative: 'holidays', tickets: [{ key: 'SAMPLE-91' }, { key: 'SAMPLE-92', after: ['SAMPLE-91'] }, { key: 'SAMPLE-93', after: ['SAMPLE-92'] }], epics: [{ key: 'SAMPLE-E1', path: '/Users/x/app/docs/mirai/epic.md', branches: 'epic' }], folder: '/Users/x/app/docs/mirai/tickets', checkout: '/Users/x/app', approve: 'mirai approve SAMPLE-E1 --file docs/mirai/epic.md' });
+  assert.equal(b[0], 'What this is: the ticket planner\'s tickets for holidays: 3 tickets in 1 epic. Nothing is planned or built until you approve them.');
+  assert.ok(b.includes('Read: file:///Users/x/app/docs/mirai/tickets   (the tickets)'));
+  assert.ok(b.some((l) => l.includes('file:///Users/x/app/docs/mirai/epic.md') && l.includes('the epic SAMPLE-E1')));
+  assert.ok(b.includes('- The order: SAMPLE-92 after SAMPLE-91; SAMPLE-93 after SAMPLE-92. A ticket that needs another\'s code must name it in `after`.'), b.join('\n'));
+  assert.ok(b.some((l) => l.startsWith('- SAMPLE-E1\'s branches: epic: MIRAI lands each proven ticket')));
+  assert.ok(b.some((l) => l.startsWith('- Each acceptance criterion is testable')));
+  assert.ok(b.some((l) => l.includes('looks already built') && l.includes('F104')));
+  assert.ok(b.includes('  1.  cd /Users/x/app'));
+  assert.ok(b.includes('  2.  mirai approve SAMPLE-E1 --file docs/mirai/epic.md'));
+  assert.ok(b.some((l) => /each drop, merge or split asks its reason/.test(l)));
+  assert.equal(b.at(-1), 'After your approval, the tickets are ready to run. Then: mirai run --plan SAMPLE-E1 to see the run (the order, each plan\'s gate, what it waits on).');
+  const direct = ticketApprovalBlock({ initiative: 'x', tickets: [{ key: 'A-1' }], epics: [{ key: 'A-E', branches: 'direct' }] });
+  assert.ok(direct.some((l) => l.startsWith('- A-E\'s branches: direct: each ticket gets its own MR')));
+  assert.ok(direct.some((l) => l.includes('no ticket names an `after`')));
+});
+
+// Unit 55 (55-28): the merge block's optional parts, rendered when given.
+test('55-28: the merge block names files Rex didn\'t read, automatic plan approvals, unreviewed tickets and protected paths when given', async () => {
+  const { mergeGateBlock } = await import('../../src/run/gate-block.js');
+  const t = mergeGateBlock({ kind: 'direct', key: 'SAMPLE-97', mr: { ref: '#4', url: 'https://github.com/o/r/pull/4' }, integration: 'main', checkout: '/c', proofs: 'valid at its head abc1234', verify: 'on the host green, here green', unread: ['app/b.js'], autoApprovals: [{ ticket: 'SAMPLE-97', label: 'jet' }], protectedPaths: ['.github/workflows/ci.yml'] });
+  assert.equal(t[0], 'What this is: SAMPLE-97\'s MR (#4) waits for your merge into main. Your merge is the gate: nothing reaches main without it.');
+  assert.ok(t.includes('Read: https://github.com/o/r/pull/4   and the whole diff: mirai review-mr SAMPLE-97 --diff'));
+  assert.ok(t.includes('- The proofs at the head: valid at its head abc1234.'));
+  assert.ok(t.includes('- mirai-verify: on the host green, here green; red here or on the host refuses the merge.'));
+  assert.ok(t.includes('- Rex didn\'t read: app/b.js. Read those files yourself before you merge.'));
+  assert.ok(t.some((l) => l.startsWith('- SAMPLE-97\'s plan was approved automatically for jet: no person read that plan.')));
+  assert.ok(t.includes('- Protected paths changed: .github/workflows/ci.yml. Read each change line by line.'));
+  assert.ok(t.includes('  2.  mirai merge SAMPLE-97'));
+  assert.ok(t.some((l) => /send it back \(mirai send-back SAMPLE-97\)/.test(l)));
+  const plainOne = mergeGateBlock({ kind: 'direct', key: 'SAMPLE-97' });
+  assert.ok(!plainOne.some((l) => /Rex didn't read|approved automatically/.test(l)));
+  const e = mergeGateBlock({ kind: 'epic', key: 'SAMPLE-E1', integration: 'main', unreviewed: ['SAMPLE-92', 'SAMPLE-93'] });
+  assert.ok(e[0].startsWith('What this is: SAMPLE-E1\'s epic MR waits for your merge into main.'));
+  assert.ok(e.includes('- Tickets you haven\'t reviewed: SAMPLE-92, SAMPLE-93 (the merge asks you to type their number).'));
+  assert.ok(e.at(-1).includes('the epic\'s tickets are done'));
+  assert.ok(mergeGateBlock({ kind: 'epic', key: 'SAMPLE-E1', unreviewed: [] }).includes('- You reviewed every landed ticket.'));
+});
+
+test('55-18: under your autonomous preset, the plan block starts with why it still waits', async () => {
+  const { planGateBlock: block, gateBlockFor } = await import('../../src/run/gate-block.js');
+  const b = block({ ticket: 'SAMPLE-94', planPath: '/p/plan.md', planText: '', autonomousWhy: ['a high-risk ticket', 'it declares protected paths'] });
+  assert.equal(b[0], 'Under your autonomous preset this plan still waits for you because: a high-risk ticket; it declares protected paths.');
+  assert.ok(block({ ticket: 'SAMPLE-94', planPath: '/p/plan.md', planText: '' })[0].startsWith('What this is:'), 'supervised: no such line');
+  const store = { dir: '/s', checkout: '/c', branch: 'main', gitEnv: {} };
+  const viaStop = gateBlockFor({ kind: 'gate-plan', autonomousWhy: ['no machine key here: mirai key new --machine, then mirai key publish (it proposes the key for review)'] }, 'SAMPLE-94', { store, readText: () => '', note: null });
+  assert.match(viaStop, /^\nUnder your autonomous preset this plan still waits for you because: no machine key here: mirai key new --machine/);
 });

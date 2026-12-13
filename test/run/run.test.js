@@ -8,7 +8,7 @@ import { writeBaseline } from '../../src/baseline/store.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { recordProofs } from '../../src/proofs/record.js';
 import { afterStep, blockingStoppedRun, driveTicket, nextStep, STEPS, stayAwake } from '../../src/run/drive.js';
-import { nextClock, waitForReset } from '../../src/run/pause.js';
+import { waitForReset } from '../../src/run/pause.js';
 import { showData, showText } from '../../src/run/show.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { branchKeys } from '../../src/sign/keys.js';
@@ -229,7 +229,7 @@ launchTest('28, 52-5: the breaker stops the run after loop.breaker environment f
   assert.equal(readRunState(openStore(f.io)).state, 'stopped');
 });
 
-launchTest('28: a 5-hour usage limit pauses and the same step runs again after the reset, no round used; on_limit "stop", max_wait_minutes, stop_by and a weekly limit stop', async () => {
+launchTest('28: a 5-hour usage limit pauses and the same step runs again after the reset, no round used; on_limit "stop", max_wait_minutes, run.max_hours and a weekly limit stop', async () => {
   const f = await passedQa({ reviewed: false });
   const store = openStore(f.io);
   const reset = new Date('2026-11-12T12:00:00Z');
@@ -259,8 +259,10 @@ launchTest('28: a 5-hour usage limit pauses and the same step runs again after t
   const base = { store, runId: readRunState(store).run_id, ticket: 'PMT-31', step: 'review', line, now: at, sleep: async () => {} };
   assert.match((await waitForReset({ ...base, config: { run: { on_limit: 'stop' } } })).stop.why, /run.on_limit is "stop"/);
   assert.match((await waitForReset({ ...base, config: { run: { max_wait_minutes: 60 } } })).stop.why, /longer than run.max_wait_minutes \(60\)/);
-  const stopBy = `${String(new Date('2026-11-12T11:00:00Z').getHours()).padStart(2, '0')}:00`;
-  assert.match((await waitForReset({ ...base, config: { run: { stop_by: stopBy } } })).stop.why, /after run.stop_by/);
+  // Unit 55 (55-5): a reset after the run's deadline (run.max_hours from its start) stops the run.
+  const late = await waitForReset({ ...base, config: { run: { max_hours: 1 } }, deadline: new Date('2026-11-12T11:00:00Z').getTime() });
+  assert.equal(late.stop.code, 'max-hours');
+  assert.match(late.stop.why, /after the run's run\.max_hours \(1 h\)/);
   assert.match((await waitForReset({ ...base, line: { limit_window: 'seven_day', resets_at: reset.toISOString() }, config: {} })).stop.why, /weekly limit/);
   // Ctrl-C while paused: stopped, resumable.
   const ac = new AbortController();
@@ -268,7 +270,6 @@ launchTest('28: a 5-hour usage limit pauses and the same step runs again after t
   const stopped = await waitForReset({ ...base, config: {}, signal: ac.signal });
   assert.equal(stopped.stop.kind, 'interrupted');
   assert.equal(readRunState(store).state, 'stopped');
-  assert.equal(nextClock('06:30', new Date(2026, 10, 12, 7, 0)).getDate(), 13, 'the next 06:30 after 07:00 is tomorrow');
 });
 
 launchTest('28: resume after a crash: the dead run is taken over, your signed move continues the same ticket, rounds unchanged; --abandon; another ticket waits while a run is open', async () => {
@@ -681,7 +682,7 @@ test('52-5, 52-9: two faults in a row stop the run (breaker), a passing recheck 
   assert.equal(r3.stop.kind, 'gate-plan', 'two faults under a breaker of 3 go on');
 });
 
-test('52-13: Claude\'s API: 529, 529, ok waits about 1 and 4 min with its lines and goes on, the breaker untouched; four 529s are one fault; eight stop the run; stop_by; Ctrl-C', async () => {
+test('52-13: Claude\'s API: 529, 529, ok waits about 1 and 4 min with its lines and goes on, the breaker untouched; four 529s are one fault; eight stop the run; run.max_hours; Ctrl-C', async () => {
   const f = await approvedTicket();
   const e = env52();
   const lines = [];
@@ -712,15 +713,17 @@ test('52-13: Claude\'s API: 529, 529, ok waits about 1 and 4 min with its lines 
   assert.equal(r8.stop.kind, 'breaker');
   assert.equal(r8.stop.fault_code, 'api');
   assert.match(r8.stop.why, /^2 environment faults in a row: Claude's API kept failing/);
-  // A wait that would end after run.stop_by stops at once, saying so.
+  // Unit 55 (55-5): a wait that would end after the run's deadline (run.max_hours from its start)
+  // stops at once, saying so. The run starts at 10:00 with max_hours 1; its first launch is at 10:59.
   const k = await approvedTicket();
-  const stopBy = new Date(new Date('2026-12-10T10:00:00Z').getTime() + 60_000);
-  const hhmm = `${String(stopBy.getHours()).padStart(2, '0')}:${String(stopBy.getMinutes()).padStart(2, '0')}`;
   const ek = env52();
-  ek.extra.random = () => 1; // a 72 s wait, past the minute
-  const rk = await run52(k, planSeq([api529, waiting]), ek, { configOverride: { ...trustedConfig(snapshot(k.io)), run: { stop_by: hhmm } } });
+  ek.extra.random = () => 1; // a 72 s wait, past the deadline
+  const at = ek.extra.now;
+  ek.extra.now = () => (readRunState(openStore(k.io))?.deadline ? new Date(at().getTime() + 59 * 60_000) : at());
+  const rk = await run52(k, planSeq([api529, waiting]), ek, { configOverride: { ...trustedConfig(snapshot(k.io)), run: { max_hours: 1 } } });
   assert.equal(rk.stop.kind, 'fault');
-  assert.match(rk.stop.why, /would be after run\.stop_by/);
+  assert.equal(rk.stop.code, 'max-hours');
+  assert.match(rk.stop.why, /would be after the run's run\.max_hours \(1 h\)/);
   assert.equal(ek.waits.length, 0);
   // Ctrl-C during a wait: interrupted.
   const m = await approvedTicket();

@@ -55,7 +55,9 @@ for a in "$@"; do printf '%s\\n' "$a"; done > ${dir}/args$n
 inputs=$(sed -n '/^--add-dir$/{n;p;}' ${dir}/args$n | head -1)
 for f in findings.json qa.json index.json; do [ -f "$inputs/$f" ] && cp "$inputs/$f" ${dir}/$n-$f; done
 . ${dir}/b$n.sh
-echo '${INIT}'; cat ${dir}/r$n.json
+echo '${INIT}'
+prev=; for a in "$@"; do if [ "$prev" = "--add-dir" ]; then for f in "$a"/*; do [ -f "$f" ] && printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\\n' "$f"; done; fi; prev=$a; done
+cat ${dir}/r$n.json
 `, { mode: 0o755 });
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null);
   return { path, args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), input: (n, name) => read(`${n}-${name}`), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };

@@ -873,6 +873,47 @@ export const EVENT_TYPES = Object.freeze({
   epic_blocked: { privileged: true, fields: { epic: f.ticket, reason: { type: 'enum', values: ['sync-conflict'] }, sync_branch: f.branch }, required: ['epic', 'reason'] },
   // Unit 53 (54's C4): the accept record committed on the epic branch (record_sha) and its path.
   epic_unblocked: { privileged: true, human: true, fields: { epic: f.ticket, merge_sha: f.sha, record_sha: f.sha, record_path: { type: 'string', pattern: /^\.mirai\/records\/[A-Za-z0-9._-]{1,80}\/accept-[1-9][0-9]{0,5}\.json$/, patternHint: 'an accept record path' } }, required: ['epic', 'merge_sha'] },
+  // Unit 55 (55-12): your standing opt-in to automatic plan approval in this project (a decision,
+  // signed with your key) or your opt-out (`on: false`; no key needed, so your session may write it).
+  autonomy_set: {
+    privileged: true,
+    human: true,
+    session: true,
+    fields: { on: { type: 'boolean' }, repo_id: { type: 'string', pattern: /^[A-Za-z0-9._-]{1,128}$/, patternHint: 'a repo id' }, key_id: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' } },
+    required: ['on', 'repo_id'],
+    check(e, report) {
+      if (e.on === true && e.by !== 'human') report('on', 'an opt-in is your decision, signed with your key (by human)');
+      if (e.on === true && e.key_id === undefined) report('key_id', 'an opt-in names the key that signed it');
+    },
+  },
+  // Unit 55 (55-16): MIRAI applied your opt-in to one plan: a record, signed with the machine key,
+  // carrying the opt-in line's seq and hash and the human key it acts for. Never a decision.
+  plan_auto_approved: {
+    privileged: true,
+    machine: true,
+    fields: {
+      ticket: f.ticket,
+      approval_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
+      on_behalf_of: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' },
+      opt_in: { type: 'table', fields: { seq: { type: 'integer', min: 1 }, sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['seq', 'sha256'] },
+      rules: { type: 'integer', min: 1 },
+    },
+    required: ['ticket', 'approval_hash', 'on_behalf_of', 'opt_in', 'rules'],
+  },
+  // Unit 55 (55-22..55-24): a notification MIRAI sent (or tried to) when a run ended or a ticket
+  // waits for you: the event, the channel, whether it went out. The text itself isn't kept (it is
+  // built from keys, counts and fixed words only). A failure's reason is one line with no URL (the
+  // phone channel's URL holds your topic).
+  notified: {
+    privileged: true,
+    fields: { event: { type: 'enum', values: ['run-ended', 'waits', 'test'] }, channel: { type: 'enum', values: ['desktop', 'phone'] }, ok: { type: 'boolean' }, ticket: f.ticket },
+    required: ['event', 'channel', 'ok'],
+  },
+  notify_failed: {
+    privileged: true,
+    fields: { channel: { type: 'enum', values: ['desktop', 'phone'] }, why: { type: 'string', pattern: /^(?!.*:\/\/)[^\n\r]{1,200}$/, patternHint: 'one line, no URL' } },
+    required: ['channel', 'why'],
+  },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });

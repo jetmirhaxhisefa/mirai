@@ -84,6 +84,14 @@ keys. Nothing from the MR is run. The MR gets one kind, and its rules:
 | `ci` | a CI MR (`mirai ci setup`) | your signed CI record names the lock and the CI files; only CI files, the lock, `[ci]` and a Renovate config change |
 | `docs` | a docs MR (`docs/<initiative>`) | only the initiative's folder under the docs root (and its ADRs); "documents only; your approvals are checked by mirai docs merge" |
 
+**Committing an update (unit 55, F145):** MIRAI's pre-commit hook verifies the update record
+`mirai init --refresh` wrote (`.mirai/records/_mirai/update-<version>-<digest>.json`) and the CI
+record `mirai ci setup` writes, against the committed keys. A copy from before unit 55 refused the
+update record as "not a record MIRAI writes", and the hook that runs is the committed copy's, so
+the first update from such a copy takes two commits: the framework and the lock first
+(`git restore --staged .mirai/records/_mirai`, then commit), then the record (`git add
+.mirai/records/_mirai`, then commit). Both ride in the one update MR.
+
 Each red finding names its rule (`secret`, `mirai-files`, `no-proof`, `stale`, `foreign`,
 `lost-key`, `launcher`, …), the commit or file and what to do. Exit 0 is green, 1 red, 2 a setup or
 usage error (the host shows it as a host error, never as red).

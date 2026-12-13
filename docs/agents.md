@@ -206,6 +206,8 @@ Every MIRAI command that isn't a gate runs from your own Claude Code session as 
 ```
 # A ticket
 /mirai run SAMPLE-2
+/mirai run plan                # unit 55: names "SAMPLE-E1 SAMPLE-95" or all; what a run would do (read-only)
+/mirai autonomous             # unit 55: your autonomy's state; /mirai autonomous off turns it off
 /mirai resume                 # or: /mirai resume --abandon
 /mirai show SAMPLE-2          # --full, --json; --docs for an initiative's documents
 /mirai plan SAMPLE-2
@@ -300,10 +302,10 @@ From a session, `protected`, `sandbox show`, `config show` and `redteam show` ta
 - **Not from a session:** `init` and `render`. `ci verify` and `ci tests` neither: the CI job runs them on the host, and `review-mr` and `merge` run the same check before every merge. Run them in your terminal: a session's copy of MIRAI is the trust root's, so it couldn't bring in a newer MIRAI anyway. `trust snapshot` neither: MIRAI builds the trust root itself before every step.
 - **A session form of their own instead:** `agent` is `start_agent`, `log` is `log_event`, `feedback` is `log_event`'s feedback type, `session` is `session_start` and `session_end`. Git runs `hook`.
 - **Every new command follows this rule** (your standing rule, 2026-11-12): it runs from your session, or it's a gate, or it's named as not from a session with the reason. A test holds the whole command list to it.
-- **`/mirai run`** signs the proofs with the machine key when it's set up (unit 29b). Without it, the run stops before the proofs: it shows `mirai gate record <ticket>` to type in your terminal, then `/mirai run <ticket>` again opens the MR (docs/run.md).
+- **`/mirai run`** signs the proofs with the machine key when it's set up (unit 29b), and a queue run (`names` or `all`, unit 55) signs MIRAI's records and lands epic tickets with it, as in your terminal. Without it, the run stops before the proofs: it shows `mirai gate record <ticket>` to type in your terminal, then `/mirai run <ticket>` again opens the MR (docs/run.md).
 - **If `/mirai` doesn't look like MIRAI's** (a branch changed `.claude/commands/mirai.md`), `mirai status` says so.
 - **A command runs in the background,** as `mirai <command>` from MIRAI's own copy, and your session follows it with `mirai_status`, calling it again after each answer (the call waits up to 45 seconds for something new, so the session never asks you whether to keep checking), showing 21e's filtered progress lines. Quick commands, such as `status`, `lint`, `show`, `baseline show` and `redteam status`, answer at once.
-- **The gates stay in your terminal:** `approve`, `approve --plan`, `drop`, `discard`, `unpark`, `gate record`, `merge`, `send-back`, `handover`, `handback`, `restart`, `epic sync --accept`, `epic reattest`, `ci setup`, `key publish`, `key revoke`, `review-mr --key` (and `--update`, `--ci`), `redteam accept-blocker`, `key`, `token` and `session-server`. `/mirai approve SAMPLE-2 --plan` answers with the exact terminal command to type, and runs nothing. They need your signing key and your typed confirmation, which the model in your session can't give.
+- **The gates stay in your terminal:** `approve`, `approve --plan`, `drop`, `discard`, `unpark`, `gate record`, `merge`, `send-back`, `handover`, `handback`, `restart`, `epic sync --accept`, `epic reattest`, `ci setup`, `key publish`, `key revoke`, `review-mr --key` (and `--update`, `--ci`), `redteam accept-blocker`, `autonomous on` (unit 55: your standing opt-in; `/mirai autonomous` and `/mirai autonomous off` run from the session), `key`, `token` and `session-server`. `/mirai approve SAMPLE-2 --plan` answers with the exact terminal command to type, and runs nothing. They need your signing key and your typed confirmation, which the model in your session can't give.
 - **Codex and Cursor** get their own `/mirai` file, calling the same tool, when their adapters come.
 
 ## What you see while a step runs (unit 21e)

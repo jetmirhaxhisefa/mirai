@@ -50,6 +50,11 @@ launchTest('29d: the packet: files against the Code map, tests, the review\'s de
   let out = '';
   assert.equal(await reviewMrCmd.run({ positionals: ['PMT-31'], values: {} }, { cwd: f.root, env: f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (s) => (out += s) }, hostOf: f.hostOf }), EXIT.OK);
   assert.match(out, /to merge it, in your terminal: mirai merge PMT-31/);
+  // Unit 55 (55-28): the merge block, before the terminal command.
+  assert.match(out, /^What this is: PMT-31's PR \(#1\) waits for your merge into main\. Your merge is the gate/m);
+  assert.match(out, /^- The proofs at the head: valid at its head [0-9a-f]{7}\.$/m);
+  assert.match(out, /^ {2}2\. {2}mirai merge PMT-31$/m);
+  assert.ok(out.indexOf('What this is:') < out.indexOf('to merge it, in your terminal'));
   // On the session list: review-mr read-only; merge a gate.
   assert.deepEqual(COMMANDS['review-mr'].argv({ ticket: 'PMT-31', diff: true }), ['review-mr', 'PMT-31', '--diff']);
   assert.match(GATES.merge({ ticket: 'PMT-31' }), /^mirai merge PMT-31/);
@@ -184,4 +189,22 @@ launchTest('54-27, 54-51, 54-44, 54-53: a red host check refuses (ci_checked + c
   assert.match(r.err.message, /MIRAI merges with merge commits: Settings → General → Pull Requests/);
   assert.ok(!f.gh.read().calls.some((x) => x.some((y) => /\/merge$/.test(y))), 'no merge call');
   assert.ok(!/passphrase|type PMT-31/.test(r.out), 'refused before the key');
+});
+
+// Unit 55 (55-31, F102): review-mr says which changed files Rex didn't read; nothing when it read
+// them all, or when nobody can tell.
+test('55-31: review-mr names the changed files Rex didn\'t read', () => {
+  const review = { n: 1, round: 1, outcome: 'pass', commit: 'a'.repeat(40), blocking: 0, followups: [], depth: null, not_given: [], related_tests: 0 };
+  const d = { ticket: 'S-1', mr: null, proofs: { outcome: 'no-head' }, host: null, files: [], tests: [], known_failures: [], not_tested: [], review: { ...review, unread: ['app/Big.php', 'app/Other.php'] } };
+  assert.match(packetText(d), /^ {2}Rex didn't read: app\/Big\.php, app\/Other\.php \(a follow-up asked once; read them before you merge\)$/m);
+  assert.doesNotMatch(packetText({ ...d, review: { ...review, unread: [] } }), /didn't read/);
+  assert.doesNotMatch(packetText({ ...d, review: { ...review, unread: null } }), /didn't read/);
+});
+
+test('55-20, 55-21: the packet says a plan was approved automatically, and that nothing was seen failing first', async () => {
+  const { packetText: text } = await import('../../src/review/packet.js');
+  const d = { ticket: 'SAMPLE-94', mr: { state: 'open', number: 9, url: null }, proofs: { outcome: 'pass' }, head: 'a'.repeat(40), files: [], known_failures: [], tests: [], review: null, auto_approvals: [{ ticket: 'SAMPLE-94', words: 'plan approved automatically for its developer (standing opt-in of 2026-12-11, key k-0123456789abcdef) at 2026-12-12 03:14 UTC: no one read this plan' }], no_red: { words: 'nothing in this plan is seen failing first: its tests lock in behaviour that may already exist (F104); check that the ticket isn\'t already built', counts: '3 after' } };
+  const t = text(d);
+  assert.match(t, /Plan: plan approved automatically for its developer \(standing opt-in of 2026-12-11, key k-0123456789abcdef\) at 2026-12-12 03:14 UTC: no one read this plan/);
+  assert.match(t, /Test-first: nothing in this plan is seen failing first: .*\(F104\); check that the ticket isn't already built \(3 after\)/);
 });

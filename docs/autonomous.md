@@ -1,0 +1,85 @@
+# Autonomy: automatic plan approval (`mirai autonomous`)
+
+Under the supervised preset every plan waits for you. With autonomy on, MIRAI approves a plan
+itself when nothing on the always-wait list holds it, and the ticket goes on to its build in the
+same run. Everything after the plan is unchanged: the build, the checks, Rex's review, QA, the
+proofs, and your merge.
+
+```
+mirai autonomous         # on or off, and why; who allowed it in this project
+mirai autonomous on      # your terminal: your standing opt-in, signed with your key
+mirai autonomous off     # every plan waits for you again (your session too)
+```
+
+Also `/mirai autonomous` and `/mirai autonomous off` in your session. `/mirai autonomous on` answers
+with the terminal command: turning it on is your decision, signed with your key, typed.
+
+## Three conditions, all of them
+
+Autonomy is on for **you, in one project**, only when:
+
+1. **The project allows it:** `autonomous_allowed = true` in `.mirai/config.toml`, read from the
+   integration branch (a protected path; the default is false). `gates.plan = "human"` there turns it
+   off for everyone, as `autonomous_allowed = false` does. `mirai autonomous` names the commit and the
+   author that set it.
+2. **Your personal setting:** `[autonomy] on = true` in `~/.config/mirai/config.toml` (`mirai
+   autonomous on` writes it, keeping the file's other lines).
+3. **Your signed opt-in:** the latest `autonomy_set` line in this project's journal is `on` and
+   verifies as your decision, with your key listed on the integration branch and not revoked. A key
+   revoked later, as `retired` or `lost`, turns it off: "your opt-in was signed by a revoked key:
+   mirai autonomous on again".
+
+Otherwise it is off, and `mirai autonomous`, `mirai status` and `mirai run --plan` say which one is
+missing. `preset = "autonomous"` in a project file and `gates.plan = "auto"` anywhere are config
+errors now: autonomy is personal.
+
+Each developer opts in for themselves. Your opt-in never approves a colleague's plans: plans live
+in each laptop's store, and a line copied from your journal into theirs doesn't verify as theirs.
+
+## The always-wait list
+
+Whatever the preset, a plan waits for you when:
+
+| Reason | Why |
+|---|---|
+| high risk | the ticket or its plan says `risk: high` |
+| protected paths | it declares changes to protected paths |
+| new dependencies | MIRAI installs them once you approve |
+| changes existing tests | a test you rely on changes |
+| departs from the technical note | it flags a departure from a D-n decision |
+| a no-test row | an AC left without a test, with its reason |
+| install scripts | it changes a manifest's `scripts` (or another always-stop key): the build stops for you at that change (21b). Add the scripts yourself on the integration branch first, then reject for a re-plan; or approve, and answer the build's stop (F14) |
+| nothing seen failing first | no `red` row: its tests lock in behaviour that may already exist (F104); check that the ticket isn't already built. A project with `testing.tdd = "after"` therefore gets no automatic approvals |
+| a re-plan after your rejection | you already asked to see this ticket's plan |
+
+The list is one function, versioned (`rules` in each automatic approval). The plan gate's block
+starts with "Under your autonomous preset this plan still waits for you because: …".
+
+Without a machine key on this laptop (and on the integration branch), nothing is approved
+automatically: the plan waits, with "no machine key here: mirai key new --machine, then mirai key
+publish". A queue run with autonomy on is refused at its start for the same.
+
+## How to read an automatic approval
+
+The approval is signed by **this laptop's machine key**, never by yours, and names your opt-in:
+`on_behalf_of` (your key id), `opt_in` (the opt-in line's number and SHA-256) and `rules`. The
+journal has a machine-signed `plan_auto_approved` line with the same fields. `mirai show <T>`,
+`mirai review-mr <T>` and the ticket's MR say:
+
+```
+plan approved automatically for its developer (standing opt-in of 2026-12-11, key k-…) at 2026-12-12 03:14 UTC: no one read this plan
+```
+
+and the epic MR marks the ticket's row `(plan: auto)`. A person reviewing the MR sees that no one
+read the plan before the build.
+
+An automatic approval is checked again every time it is used (the build's start, the run's gate,
+`status`, `show`): the machine key listed and not revoked; your opt-in line still the latest and
+`on`, its key not revoked; the project still allowing it; the always-wait list re-run on the plan.
+
+## Turning it off
+
+`mirai autonomous off` clears your setting and writes an `autonomy_set` line with `on: false`. It
+needs no key (it only takes autonomy away). From then on every plan waits for you, including those
+MIRAI approved and hasn't built yet. So does `autonomous_allowed = false` on the integration branch,
+or a revoked key.

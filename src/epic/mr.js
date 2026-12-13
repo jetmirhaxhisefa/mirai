@@ -1,3 +1,4 @@
+import { autoApprovalOf } from '../run/autonomy.js';
 import { hostWords, wordsOfHost } from '../ship/words.js';
 import { checkProofs } from '../proofs/check.js';
 import { deriveTicketState } from '../status/derive.js';
@@ -8,6 +9,8 @@ import { protectionRules } from '../trust/protected.js';
 import { trustedRegistry } from '../trust/snapshot.js';
 import { matches } from '../util/glob.js';
 import { epicTickets, epicTitle } from './flow.js';
+import { reviewsOf } from '../agent/review.js';
+import { reviewerName } from '../review/whole-change.js';
 
 // Unit 53 (53-29; Jet's decision 2): your gate is one MR per epic, from the epic branch to the
 // integration branch. MIRAI opens it after the first land and updates it after each land, sync and
@@ -40,7 +43,7 @@ export function epicRows({ store, trust, config, keys, epic, events }) {
     }
     const lands = events.filter((e) => e.type === 'landed' && e.ticket === t.key && e.epic === epic);
     const last = lands.at(-1) ?? null;
-    const row = { key: t.key, title: t.title, state, url: facts.url ?? null, head: last?.head ?? null, parent: last?.parent ?? null, fixRounds: Math.max(0, lands.length - 1), reviewed: events.some((e) => e.type === 'ticket_reviewed' && e.ticket === t.key && (!last || e.head === last.head)), landedAt: last?.ts ?? null, keyId: last?.signature?.key_id ?? null, mergeSha: facts.mergeSha ?? null, proofs: null, qa: null, protectedPaths: [] };
+    const row = { key: t.key, title: t.title, state, url: facts.url ?? null, head: last?.head ?? null, parent: last?.parent ?? null, fixRounds: Math.max(0, lands.length - 1), reviewed: events.some((e) => e.type === 'ticket_reviewed' && e.ticket === t.key && (!last || e.head === last.head)), landedAt: last?.ts ?? null, planAuto: Boolean(autoApprovalOf(events, t.key)), keyId: last?.signature?.key_id ?? null, mergeSha: facts.mergeSha ?? null, proofs: null, qa: null, protectedPaths: [] };
     if (last && commitOf(store.checkout, last.head, store.gitEnv)) {
       try {
         const p = checkProofs({ root: store.checkout, env: store.gitEnv, ticket: t.key, commit: last.head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: rules.rules, docsRoot: config.docs?.root });
@@ -54,6 +57,13 @@ export function epicRows({ store, trust, config, keys, epic, events }) {
         row.proofs = row.proofs ?? 'unreadable';
       }
       row.protectedPaths = (changedNames(store.checkout, last.parent, last.head, store.gitEnv) ?? []).filter((n) => guarded.some((r) => r.paths.some((g) => matches(g, n))));
+    }
+    // Unit 55 (55-31): the changed files Rex didn't read in the ticket's last review.
+    try {
+      const rec = reviewsOf(store, t.key).at(-1)?.record ?? null;
+      row.unread = Array.isArray(rec?.unread) ? rec.unread.filter((x) => typeof x === 'string') : [];
+    } catch {
+      row.unread = [];
     }
     rows.push(row);
   }
@@ -75,11 +85,16 @@ export function epicMrText({ store, trust, config, keys, epic, events, words = h
     '',
     `| Ticket | Title | ${words.short} | Landed head | Proofs at that head | QA criteria | You reviewed it | Fix rounds |`,
     '|---|---|---|---|---|---|---|---|',
-    ...landed.map((r) => `| ${r.key} | ${plain(r.title)} | ${r.url ? `[${words.short}](${r.url})` : '-'} | \`${String(r.head).slice(0, 7)}\` | ${r.proofs === 'pass' ? 'review, gate, QA: verified' : plain(r.proofs ?? '-')} | ${qa(r.qa)} | ${r.reviewed ? 'yes' : 'not yet'} | ${r.fixRounds} |`),
+    ...landed.map((r) => `| ${r.key}${r.planAuto ? ' (plan: auto)' : ''} | ${plain(r.title)} | ${r.url ? `[${words.short}](${r.url})` : '-'} | \`${String(r.head).slice(0, 7)}\` | ${r.proofs === 'pass' ? 'review, gate, QA: verified' : plain(r.proofs ?? '-')} | ${qa(r.qa)} | ${r.reviewed ? 'yes' : 'not yet'} | ${r.fixRounds} |`),
+    '',
+    // Unit 55 (55-21): a plan MIRAI approved under its developer's standing opt-in: no one read it.
+    ...(landed.some((r) => r.planAuto) ? ['', `Plans marked auto were approved automatically under their developer's standing opt-in (mirai autonomous): no one read them before the build. \`mirai review-mr <ticket>\` names whose.`] : []),
     '',
     '### Protected paths changed',
     '',
     ...(landed.some((r) => r.protectedPaths.length) ? landed.filter((r) => r.protectedPaths.length).map((r) => `- ${r.key}: ${r.protectedPaths.map((p) => `\`${plain(p)}\``).join(', ')} (declared in its approved plan)`) : ['None.']),
+    // Unit 55 (55-31, F102): changed files the review didn't read whole.
+    ...(landed.some((r) => r.unread?.length) ? ['', `### ${reviewerName()} didn't read`, '', ...landed.filter((r) => r.unread?.length).map((r) => `- ${r.key}: ${reviewerName()} didn't read: ${r.unread.slice(0, 8).map((p) => `\`${plain(p)}\``).join(', ')}${r.unread.length > 8 ? ', …' : ''}`)] : []),
     '',
     '### Sync merges',
     '',

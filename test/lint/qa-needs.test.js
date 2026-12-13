@@ -24,12 +24,12 @@ const HOLIDAY = '| AC-PMT-31.2 | the holiday list at a date in 2027 | `qa-holida
 const rows = (...r) => `| AC | Needs | A command like |\n|---|---|---|\n${r.join('\n')}`;
 
 test('52-30: a v3 plan without QA needs is refused; "none" passes; a row naming an AC not in acs is refused; a v2 plan passes', () => {
-  assert.deepEqual(errors(PLAN), [], 'the example plan (v3, "none") passes');
+  assert.deepEqual(errors(PLAN), [], 'the example plan (v4, "none") passes');
   const without = PLAN.replace(/## QA needs\n[^]*?(?=\n## Declared changes)/, '');
   assert.ok(errors(without).some((p) => p.code === 'plan-qa-needs'), 'v3 without the section');
   assert.ok(errors(section(PLAN, rows('| AC-PMT-99.1 | a state | `qa-x` |'))).some((p) => p.code === 'plan-qa-needs' && /isn't one of the plan's acs/.test(p.reason)));
   assert.ok(errors(section(PLAN, rows('| none | | |', HOLIDAY))).some((p) => /"none" must be the only row/.test(p.reason)));
-  const v2 = without.replace('template: plan@v3', 'template: plan@v2');
+  const v2 = without.replace('template: plan@v4', 'template: plan@v2');
   assert.deepEqual(errors(v2), [], 'a plan@v2 plan stays valid without it');
   // A command that doesn't exist yet is a note (a warning), never an error.
   const missing = lint(section(PLAN, rows(HOLIDAY)));

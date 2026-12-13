@@ -18,6 +18,38 @@ import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { mergeOwnMr, ownMrChecks } from '../../review/own-mr.js';
+import { mergeGateBlock, ownMrGateBlock } from '../../run/gate-block.js';
+import { protectionRules } from '../../trust/protected.js';
+import { trustedRegistry } from '../../trust/snapshot.js';
+import { matches } from '../../util/glob.js';
+
+// Unit 55 (55-28): the merge block's facts from the packet, in words.
+export function proofsWords(d) {
+  if (!d?.proofs) return null;
+  if (d.proofs.outcome === 'pass') return `valid at its head ${String(d.head ?? '').slice(0, 7)}`;
+  return `${d.proofs.outcome}${d.proofs.why ? ` (${d.proofs.why})` : ''}`;
+}
+export function verifyWords(v) {
+  if (!v) return null;
+  return `on the host ${v.host}${v.host_rule ? ` (${v.host_rule})` : ''}, here ${v.local}${v.finding ? ` (${v.finding})` : ''}`;
+}
+// The protected paths among `paths` (the trust root's rules), or null when they can't be read.
+export function protectedAmong(io, paths) {
+  try {
+    const trust = snapshot({ cwd: io.cwd, env: io.env });
+    const { rules } = protectionRules(trustedRegistry(trust), trustedConfig(trust));
+    return paths.filter((p) => rules.some((r) => r.paths.some((g) => matches(g, p))));
+  } catch {
+    return null;
+  }
+}
+const integrationOf = (io, fallback) => {
+  try {
+    return trustedConfig(snapshot({ cwd: io.cwd, env: io.env })).git?.integration_branch ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
 
 // mirai review-mr <ticket> [--diff] [--json] (unit 29d; D-34's update): the ticket's MR on one
 // screen (files against the plan's Code map, tests against the baseline, Rex's review and its depth,
@@ -54,7 +86,7 @@ export default {
     // Unit 53 (53-30): an epic's packet: a sync first when the integration branch moved, the chain,
     // each ticket, the ones you haven't reviewed; [m]erge in your terminal.
     if (isEpicKey(openStore({ cwd: io.cwd, env: io.env }), ticket)) {
-      let c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, sync: true, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+      let c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, sync: true, ...(io.hostOf ? { hostOf: io.hostOf } : {}), ...(io.ciGate ? { gate: io.ciGate } : {}) });
       // 53-23: a tip no ticket's checks ran on (a sync after the last land): the checks, once, now.
       if (c.problems.some((p) => p.code === 'tip-unchecked') && !args.values.json) {
         io.stdout.write(`${c.branch}'s tip ${c.tip.slice(0, 7)} is a sync no ticket's checks ran on: running the checks on it once\n`);
@@ -63,6 +95,8 @@ export default {
         c = epicMergeChecks({ cwd: io.cwd, env: io.env, epic: ticket, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
       }
       io.stdout.write(epicPacketText(c));
+      // Unit 55 (55-28): the merge block, when nothing refuses the merge.
+      if (!c.problems.length) io.stdout.write(`\n${mergeGateBlock({ kind: 'epic', short: wordsOfHost(c.host).short, key: ticket, mr: c.mr?.url ? { url: c.mr.url } : null, integration: c.trust.branch, checkout: c.store.checkout, unreviewed: c.unreviewed, unread: c.unread ?? [], autoApprovals: c.autoApprovals ?? [] }).map((l) => plain(l)).join('\n')}\n`);
       const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
       if (!terminal || c.problems.length) {
         if (!c.problems.length) io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}\n`);
@@ -116,6 +150,8 @@ export default {
     const open = (d.host?.state ?? d.mr.state) === 'open';
     const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
     if (!open) return EXIT.OK;
+    // Unit 55 (55-28): the merge block (the facts from the packet above).
+    io.stdout.write(`\n${mergeGateBlock({ kind: 'direct', short: words.short, key: ticket, mr: { ref: d.mr.number ? words.ref(d.mr.number) : null, url: d.mr.url ?? null }, integration: integrationOf(io, store0.branch), checkout: store0.checkout, proofs: proofsWords(d), verify: verifyWords(d.verify), unread: d.review?.unread ?? [], autoApprovals: (d.auto_approvals ?? []).map((a) => ({ ticket: a.ticket })), protectedPaths: protectedAmong(io, (d.files ?? []).map((f) => f.path)) }).map((l) => plain(l)).join('\n')}\n`);
     if (!terminal) {
       io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}   (or mirai review-mr ${ticket} there, and answer m; to send it back: mirai send-back ${ticket})\n`);
       return EXIT.OK;
@@ -131,6 +167,8 @@ async function ownMr(kind, arg, io) {
   const number = Number(arg);
   const c = ownMrChecks({ cwd: io.cwd, env: io.env, number, kind, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
   io.stdout.write(`${kind} ${shortRef(wordsOfHost(c.host), number)} at ${c.head.slice(0, 7)} into ${c.integration}\n${c.lines.map((l) => `  ${plain(l)}`).join('\n')}\n`);
+  // Unit 55 (55-28): the own-MR block.
+  io.stdout.write(`\n${ownMrGateBlock({ kind, short: wordsOfHost(c.host).short, number, ref: shortRef(wordsOfHost(c.host), number), integration: c.integration, checkout: c.store.checkout, keys: c.keys, verify: c.decision?.line ?? null }).map((l) => plain(l)).join('\n')}\n`);
   const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
   if (!terminal) {
     io.stdout.write(`\nto merge it, in your terminal: mirai review-mr --${kind} ${number}\n`);

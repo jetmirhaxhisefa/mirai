@@ -74,3 +74,23 @@ test('53-13: an epic ticket\'s MR body says MIRAI lands it in the epic branch an
   const { epicMrNote } = await import('../../src/ship/ship.js');
   assert.equal(epicMrNote('epic/BKT-50', 'mirai/pilot'), 'MIRAI lands it in epic/BKT-50 once its checks, review and QA pass at its head; the epic\'s MR to mirai/pilot is yours.');
 });
+
+// Unit 55 (55-31, F102): a landed ticket whose last review didn't read a changed file is named.
+test('55-31: the epic MR names the changed files Rex didn\'t read, per landed ticket', async () => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { epicMrText } = await import('../../src/epic/mr.js');
+  const f = epicRepo({ docs: epicDocs({ after: {} }) });
+  f.make();
+  const l = f.land('BKT-51', 'a.txt');
+  appendEvent(f.store, { type: 'mr_opened', by: 'script', ticket: 'BKT-51', head: l.head, target: 'epic/BKT-50', number: 7, url: 'https://example.com/BKT-51' });
+  appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket: 'BKT-51', target: 'epic', epic: 'BKT-50', head: l.head, merge_sha: l.merge });
+  const dir = join(f.store.dir, 'tickets', 'BKT-51');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, 'review-r1.json'), `${JSON.stringify({ schema: 1, ticket: 'BKT-51', review: 1, unread: ['app/Big.php'] })}\n`, { mode: 0o600 });
+  const trust = snapshot(f.io);
+  const text = () => epicMrText({ store: f.store, trust, config: trustedConfig(trust), keys: f.keys(), epic: 'BKT-50', events: readJournal(f.store, { keys: f.keys() }).events }).body;
+  assert.match(text(), /### Rex didn't read\n\n- BKT-51: Rex didn't read: `app\/Big\.php`/);
+  writeFileSync(join(dir, 'review-r1.json'), `${JSON.stringify({ schema: 1, ticket: 'BKT-51', review: 1, unread: [] })}\n`, { mode: 0o600 });
+  assert.doesNotMatch(text(), /didn't read/);
+});

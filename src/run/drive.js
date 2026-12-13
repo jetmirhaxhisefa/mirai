@@ -37,17 +37,18 @@ import { acquireRunLock } from '../store/global.js';
 import { commitOf, isAncestor, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
-import { giveUpRun, newRunId, readRunState, recordProgress, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
+import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setRunDeadline, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
 import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
-import { defaultSleep, nextClock, waitForReset } from './pause.js';
+import { defaultSleep, DEADLINE_WORDS, waitForReset } from './pause.js';
 import { fullName } from '../agent/names.js';
 import { preflight as doctorPreflight } from '../doctor/preflight.js';
 import { prepareCheckout } from './checkout.js';
 import { epicFetch, machineKeyMissing, ticketFlow } from '../epic/flow.js';
 import { ticketStart } from '../store/branch-record.js';
 import { landTicket } from './land.js';
+import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
@@ -196,7 +197,7 @@ async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
     case 'proofs': return await steps.recordProofs({ cwd, env, ticket, signal: launchOptions.signal ?? null, onCheck: launchOptions.onCheck ?? null });
     case 'ship': return await steps.shipTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
     // Unit 53: MIRAI's own land and rebase (no agent; the rebase's one conflict attempt launches Kai).
-    case 'land': return await steps.landTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}), ...(launchOptions.sleep ? { sleep: launchOptions.sleep } : {}), ...(launchOptions.now ? { now: launchOptions.now } : {}) });
+    case 'land': return await steps.landTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}), ...(launchOptions.sleep ? { sleep: launchOptions.sleep } : {}), ...(launchOptions.now ? { now: launchOptions.now } : {}), ...(Number.isFinite(run.deadline) ? { deadline: run.deadline } : {}) });
     case 'rebase': return await steps.rebaseTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
     default: throw new TypeError(`no step ${step}`);
   }
@@ -219,7 +220,17 @@ export function afterStep(step, r, ticket) {
   if (o === 'killed') return stop('interrupted', `continue: mirai resume (or mirai run ${ticket})`);
   if (o === 'parked' || o === 'bad-plan') return stop('parked', `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, o === 'bad-plan' ? 'bad-plan' : r.park_reason ?? null)}`);
   switch (step) {
-    case 'plan': return o === 'waiting' ? stop('gate-plan', `read the plan${r.path ? ` (less ${shellQuote(r.path)})` : ''}, then: mirai approve ${ticket} --plan; then mirai run ${ticket}`, r.gate?.why?.join('; ') ?? null) : stop('needs-you', `mirai show ${ticket}`);
+    // Unit 55 (55-15): a plan approved automatically under your opt-in goes on to its build.
+    case 'plan': {
+      if (o === 'auto-approved') return { go: true };
+      if (o !== 'waiting') return stop('needs-you', `mirai show ${ticket}`);
+      const s = stop('gate-plan', `read the plan${r.path ? ` (less ${shellQuote(r.path)})` : ''}, then: mirai approve ${ticket} --plan; then mirai run ${ticket}`, r.gate?.why?.join('; ') ?? null);
+      // Unit 55 (55-24): the always-wait codes, for the notification's fixed words.
+      s.stop.reasons = (r.gate?.waits ?? []).map((w) => w.code);
+      // 55-18: the gate block's first line under your autonomous preset.
+      if (r.gate?.autonomous && (r.gate?.why ?? []).length) s.stop.autonomousWhy = r.gate.why;
+      return s;
+    }
     case 'build':
     case 'recheck': return ['handed-over', 'checks-failed'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'fix': return ['handed-over', 'checks-failed', 'replan'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
@@ -232,7 +243,13 @@ export function afterStep(step, r, ticket) {
     case 'proofs': return o === 'recorded' || o === 'trace-failed' ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}); the failing tests are above`);
     // Unit 53: an epic ticket's MR goes on to the land; landed, the ticket is done for this run (53-18).
     case 'ship': return ['opened', 'updated', 'unchanged'].includes(o) ? (r.epic ? { go: true } : { shipped: true }) : stop('needs-you', `mirai show ${ticket}`);
-    case 'land': return o === 'landed' ? { shipped: true } : o === 'moved' ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`, `${r.condition ? `${r.condition}: ` : ''}${why ?? ''}`);
+    case 'land': {
+      if (o === 'landed') return { shipped: true };
+      if (o === 'moved') return { go: true };
+      // Unit 55 (55-24): the land's condition, so a notification takes its fixed words, never the why.
+      const s = stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`, `${r.condition ? `${r.condition}: ` : ''}${why ?? ''}`);
+      return { stop: { ...s.stop, land: { condition: r.condition ?? (o === 'refused' ? 'refused' : null), outcome: o } } };
+    }
     case 'rebase': return ['rebased', 'attempted'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     default: return stop('needs-you', `mirai show ${ticket}`);
   }
@@ -415,9 +432,11 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       const s = readRunState(store);
       if (s?.state !== 'stopped' || s.run_id !== runId) throw fail(`run ${runId} isn't stopped (it's ${s?.run_id === runId ? s.state : 'not the last run'})`, 'not-resumable');
       resume.move(store);
+      // Unit 55 (55-37): run.max_hours counts again from the resume.
+      setRunDeadline(store, deadlineFrom(now(), config0.run?.max_hours) ?? null);
     } else {
       // A new run, over a stopped one of this same ticket, which it carries on (decision 1).
-      startRun(store, { runId, preset: config0.preset ?? 'supervised', now });
+      startRun(store, { runId, preset: effectivePresetOf({ store, env }), deadline: deadlineFrom(now(), config0.run?.max_hours), now });
     }
     recordProgress(store, { ticket });
     awake = caffeinate();
@@ -444,7 +463,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       try {
         const p = await steps.probeUsage({ cwd, env, store, runId, launchOptions });
         if (p.outcome === 'usage-limit') {
-          const w = await waitForReset({ store, runId, ticket, step: 'usage-check', line: p.line, config: configOverride ?? trustedConfig(snapshot({ cwd, env })), signal: launchOptions.signal ?? null, now, sleep, say, env });
+          const w = await waitForReset({ store, runId, ticket, step: 'usage-check', line: p.line, config: configOverride ?? trustedConfig(snapshot({ cwd, env })), signal: launchOptions.signal ?? null, now, sleep, say, env, deadline: runDeadline(store) });
           if (w.stop) stopped = w.stop;
         } else if (p.outcome !== 'ok') notes.push(`the usage check launch ended ${p.outcome}${p.why ? `: ${p.why}` : ''}`);
       } catch (err) {
@@ -511,7 +530,8 @@ export const API_BACKOFF_S = Object.freeze([60, 240, 900]);
 const BEAT_MS = 30_000;
 
 export function faultContext({ store, runId, config, say, now, sleep = defaultSleep, signal = null, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random, cwd, env }) {
-  return { store, runId, limit: config?.loop?.breaker ?? BREAKER_DEFAULT, stopBy: config?.run?.stop_by ?? null, say, now, sleep, signal, recheck: () => recheck({ cwd, env, store }), power, wake, random };
+  // Unit 55 (55-37): the run's deadline (run.max_hours from its start), read from the run state.
+  return { store, runId, limit: config?.loop?.breaker ?? BREAKER_DEFAULT, deadline: runDeadline(store), maxHours: config?.run?.max_hours ?? null, say, now, sleep, signal, recheck: () => recheck({ cwd, env, store }), power, wake, random };
 }
 
 // A wait in short sleeps with the heartbeat fresh. Returns 'done', 'interrupted' or 'stop-by'.
@@ -647,6 +667,12 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       stopped = n.stop;
       break;
     }
+    // Unit 55 (55-5, 55-37): past the run's deadline (run.max_hours), the run ends at this step
+    // boundary, never inside a launch; the ticket keeps its state and resumes from here.
+    if (Number.isFinite(fx.deadline) && fx.now().getTime() >= fx.deadline) {
+      stopped = maxHoursStop(fx, ticket);
+      break;
+    }
     // The session stops before your key signs (decision 2).
     // Unit 29b: unless the machine key signs MIRAI's records here.
     if (n.step === 'proofs' && via === 'session' && !machineReady(env, store)) {
@@ -692,7 +718,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     const mark = wakeMark({ now: () => fx.now().getTime() });
     let r;
     try {
-      r = await runStep(n.step, { cwd, env, ticket, run: { store, runId }, launchOptions, steps });
+      r = await runStep(n.step, { cwd, env, ticket, run: { store, runId, deadline: fx.deadline }, launchOptions, steps });
     } catch (err) {
       // Unit 52: a store write that hit a full disk is an environment fault, not a refusal.
       const full = envFault(err);
@@ -730,12 +756,9 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         if (api.tries <= API_BACKOFF_S.length) {
           const waitS = Math.round(API_BACKOFF_S[api.tries - 1] * (0.8 + 0.4 * fx.random()));
           const status = statusOf(r, fault);
-          if (fx.stopBy) {
-            const by = nextClock(fx.stopBy, fx.now());
-            if (fx.now().getTime() + waitS * 1000 > by.getTime()) {
-              stopped = { kind: 'fault', fault_code: 'api', why: `Claude's API is ${apiWords(status)}; the next try (in ${Math.max(1, Math.round(waitS / 60))} min) would be after run.stop_by (${fx.stopBy})`, next: faultFix('api'), fix: faultFix('api') };
-              break;
-            }
+          if (Number.isFinite(fx.deadline) && fx.now().getTime() + waitS * 1000 > fx.deadline) {
+            stopped = { kind: 'fault', fault_code: 'api', code: 'max-hours', why: `Claude's API is ${apiWords(status)}; the next try (in ${Math.max(1, Math.round(waitS / 60))} min) would be after ${DEADLINE_WORDS} (${fx.maxHours ?? '?'} h)`, next: faultFix('api'), fix: faultFix('api') };
+            break;
           }
           logLine(store, runId, { item: ticket, event: 'api_retry', ticket, step: n.step, attempt: api.tries, wait_s: waitS, ...(status ? { status } : {}), ...(launch?.id ? { launch_id: launch.id } : {}) });
           const line = `waiting ${Math.max(1, Math.round(waitS / 60))} min: Claude's API is ${apiWords(status)}; retry ${api.tries} of ${API_BACKOFF_S.length}. Ctrl-C stops; mirai resume continues later`;
@@ -775,7 +798,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     const a = afterStep(n.step, r, ticket);
     if (a.limit) {
       const line = lastLaunch(r)?.line ?? null;
-      const w = await waitForReset({ store, runId, ticket, step: n.step, line, config: config1, signal: launchOptions.signal ?? null, now, sleep, say, env, probe: steps.probeUsage ? () => steps.probeUsage({ cwd, env, store, runId, launchOptions }) : null });
+      const w = await waitForReset({ store, runId, ticket, step: n.step, line, config: config1, signal: launchOptions.signal ?? null, now, sleep, say, env, probe: steps.probeUsage ? () => steps.probeUsage({ cwd, env, store, runId, launchOptions }) : null, deadline: fx.deadline });
       if (w.stop) {
         stopped = w.stop;
         break;
@@ -797,6 +820,9 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   if (!stopped && endState !== 'finished') stopped = { kind: 'needs-you', why: `${MAX_STEPS} steps in one run`, next: `mirai show ${ticket}` };
   return { stopped, endState, mr, branch, merged, landed };
 }
+
+// Unit 55 (55-37): the stop at the run's deadline.
+export const maxHoursStop = (fx, ticket) => ({ kind: 'max-hours', code: 'max-hours', why: `the run reached run.max_hours (${fx.maxHours ?? '?'} h from its start)${ticket ? ` before ${ticket}'s next step` : ''}`, next: 'continue: mirai resume' });
 
 // Unit 51o (F127): a usage stop's numbers as the run log keeps them (numbers only).
 const USAGE_KEYS = ['used', 'night', 'week', 'next', 'night_max', 'week_max', 'reserve'];

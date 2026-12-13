@@ -10,10 +10,10 @@ import { checkTicketTypes } from '../tickets/types.js';
 // (D-57); personal files can't change team policy. `*` allows every key below a table.
 export const LAYER_KEYS = Object.freeze({
   project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.epic_branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
-    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*', 'ci.*'],
+    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*', 'ci.*', 'autonomous_allowed'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
-  'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.stop_by', 'run.on_limit', 'run.max_wait_minutes'],
-  'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*'],
+  'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.max_hours', 'run.on_limit', 'run.max_wait_minutes'],
+  'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*', 'autonomy.on', 'notify.*'],
 });
 
 const NAME = /^[a-z][a-z0-9-]*$/;
@@ -155,6 +155,11 @@ export const CONFIG_SCHEMA = {
   type: 'table',
   fields: {
     preset: { type: 'enum', values: ['supervised', 'autonomous'] },
+    // Unit 55 (55-11, 55-13; Jet, Q-4 B): autonomy is personal; the project only allows it. Read from
+    // the integration branch's commit (the trust root), a protected path. Default false.
+    autonomous_allowed: { type: 'boolean' },
+    // Unit 55 (55-11, 55-12): your own switch (`mirai autonomous on|off`), in your global file only.
+    autonomy: { type: 'table', fields: { on: { type: 'boolean' } } },
     git: {
       type: 'table',
       fields: {
@@ -471,7 +476,9 @@ export const CONFIG_SCHEMA = {
     run: {
       type: 'table',
       fields: {
-        stop_by: { type: 'string', pattern: /^([01][0-9]|2[0-3]):[0-5][0-9]$/, patternHint: 'a 24-hour time as a string, for example "06:30"' },
+        // Unit 55 (55-37, C6): hours from the run's start, after which it ends between steps (no
+        // time-of-day rule: run.stop_by is gone, refused with the replacement's name).
+        max_hours: { type: 'number', min: 1, max: 72 },
         // Unit 28: at a 5-hour usage limit, wait for the reset or stop; and the longest wait.
         on_limit: { type: 'enum', values: ['wait', 'stop'] },
         max_wait_minutes: { type: 'integer', min: 1, max: 600 },
@@ -504,6 +511,24 @@ export const CONFIG_SCHEMA = {
       fields: {
         night_hours: { type: 'integer', min: 1, max: 24 },
         docker_min_free_gb: { type: 'integer', min: 1, max: 1000 },
+      },
+    },
+    // Unit 55 (55-22, 55-23): how MIRAI tells you a run ended or a ticket waits for you. `desktop`
+    // (default true): a desktop notification; `phone`: an https URL that takes a plain-text POST
+    // (ntfy's form, "https://ntfy.sh/<topic>"), off when unset. Your global file only: the topic
+    // name is its password, so a project file never holds it.
+    notify: {
+      type: 'table',
+      fields: {
+        desktop: { type: 'boolean' },
+        phone: {
+          type: 'string',
+          check(value, path, report) {
+            if (linkHasCredential(value)) return report(path, `${path} looks like it contains a credential`, NO_CREDENTIAL_HINT, 'credential');
+            if (!/^https:\/\/[^\s/"'<>\\]+(\/[^\s"'<>\\]*)?$/.test(value) || value.length > 500) report(path, `${path} must be an https link (such as "https://ntfy.sh/<topic>")`, 'http:// sends your topic in the clear: use https://', 'pattern');
+            return undefined;
+          },
+        },
       },
     },
     usage: {

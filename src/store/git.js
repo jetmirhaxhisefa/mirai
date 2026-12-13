@@ -503,6 +503,16 @@ export function commitMessages(root, ref, env, { max = 200 } = {}) {
   return r.out.toString('utf8').split('\0').filter((m) => m.trim() !== '');
 }
 
+// Unit 55 (R4): the newest commit on `ref` whose message has the trailer line `Mirai-Ticket:
+// <ticket>` (every commit MIRAI makes on a ticket's branch carries it), or null.
+export function ticketCommitOn(root, ref, ticket, env) {
+  const esc = String(ticket).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const r = git(root, ['log', '-E', `--grep=^Mirai-Ticket: ${esc}$`, '--max-count=1', '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--format=%H', `${ref}^{commit}`, '--'], env);
+  if (!r.ok) return null;
+  const sha = String(r.out).trim();
+  return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
+}
+
 // The commit a ref points at, or null.
 export function commitOf(root, ref, env) {
   const r = git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env);

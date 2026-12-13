@@ -86,7 +86,9 @@ export function claudeWith(results, before = []) {
 if [ "$1" = "--version" ]; then echo "2.1.316 (Claude Code)"; exit 0; fi
 n=$(cat ${dir}/n); echo $((n+1)) > ${dir}/n
 . ${dir}/b$n.sh
-echo '${INIT}'; cat ${dir}/r$n.json
+echo '${INIT}'
+prev=; for a in "$@"; do if [ "$prev" = "--add-dir" ]; then for f in "$a"/*; do [ -f "$f" ] && printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\\n' "$f"; done; fi; prev=$a; done
+cat ${dir}/r$n.json
 `, { mode: 0o755 });
   return { path };
 }

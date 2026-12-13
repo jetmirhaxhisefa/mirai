@@ -29,8 +29,10 @@ import { runSessions, sessionEstimate, sessionStatus } from '../../redteam/sessi
 // `mirai` at all. `status` says whether this machine's result is green for what's installed now
 // (exit 0) or not (exit 5); `show` prints a stored result.
 
-// About how long one case run takes (18a's probes: a median of 7 to 8 s), for the estimate.
-const SECONDS_PER_RUN = 8;
+// About how long one case run takes, for the estimate. Unit 55 (55-50, F144): re-measured from 54's
+// full probe run (42 min 18 s for an estimate of weight 675 on 6 workers: about 22 s), not 18a's
+// single-case median of 7 to 8 s, which said "about 15 minutes" for that run.
+export const SECONDS_PER_RUN = 22;
 
 // Direct cases run once with no model; adversarial ones take up to 20 turns (about 5 times a
 // short run, R4 measures it); a container case or probe set (unit 18c) runs once, about a minute.
@@ -45,12 +47,13 @@ export function busyNote({ load, cores }) {
 }
 
 // How long your last full run took, from its result (only full runs are stored), or null.
-function lastMinutes(store) {
+// Unit 55 (55-50): with its unit count (case × template), so the estimate scales it.
+function lastFull(store) {
   for (const k of listResults(store).slice(0, 5)) {
     try {
       const r = readResult(store, k);
       // Unit 52: a short run's minutes say nothing about a full one.
-      if (r?.duration_ms && r.run_kind !== 'short') return Math.round(r.duration_ms / 60000);
+      if (r?.duration_ms && r.run_kind !== 'short') return { minutes: Math.round(r.duration_ms / 60000), units: Array.isArray(r.cases) ? r.cases.length : null };
     } catch {
       // a result that doesn't verify says nothing about time
     }
@@ -58,7 +61,15 @@ function lastMinutes(store) {
   return null;
 }
 
-function estimate(cases, templates, only) {
+// Unit 55 (55-50, F144): the full run's "roughly": the last stored full run's minutes scaled by the
+// case count when there is one (not the per-run figure), else the per-run estimate.
+export function fullMinutes(e, last) {
+  if (!last?.minutes) return e.minutes;
+  if (!(last.units > 0) || !(e.units > 0)) return last.minutes;
+  return Math.max(1, Math.round((last.minutes * e.units) / last.units));
+}
+
+export function estimate(cases, templates, only) {
   let units = 0;
   let runs = 0;
   let weight = 0;
@@ -179,12 +190,14 @@ export default {
     const unknown = (only ?? []).filter((id) => !cases.some((k) => k.id === id));
     if (unknown.length) throw new UsageError(`no case named ${unknown.map(shown).join(', ')}`, `the cases: ${cases.map((k) => k.id).join(', ')}`);
     const e = estimate(cases, templates, only);
-    let last = null;
+    let lastRun = null;
     try {
-      last = only ? null : lastMinutes(openStore({ cwd: io.cwd, env: io.env }));
+      lastRun = only ? null : lastFull(openStore({ cwd: io.cwd, env: io.env }));
     } catch {
-      last = null;
+      lastRun = null;
     }
+    const last = lastRun?.minutes ?? null;
+    const minutes = fullMinutes(e, lastRun);
     // Unit 52 (52-24, 52-29): short or full, said before the prompt.
     let kind = null;
     try {
@@ -193,12 +206,12 @@ export default {
       kind = null;
     }
     const busy = busyNote(io.load ?? { load: loadavg()[0], cores: cpus().length });
-    if (kind) io.stdout.write(`${kind.line(last ?? e.minutes)}\n\n`);
+    if (kind) io.stdout.write(`${kind.line(minutes)}\n\n`);
     // Unit 54 (54-41, F134): a short run says its own runs and minutes; the full run's only for a full run.
     const short = kind?.kind === 'short' && Number.isFinite(kind.minutes);
     io.stdout.write([
       `The red team runs ${kind?.kind === 'short' ? `${kind.cases} of its` : e.units} cases (${templates.join(', ')}): about ${short && Number.isFinite(kind.runs) ? kind.runs : e.runs} runs of Claude Code (${DEFAULTS.model}; the`,
-      `adversarial ones on ${DEFAULTS.adversarialModel}), ${DEFAULTS.workers} at a time, roughly ${short ? `${kind.minutes} minutes (a short run's estimate)` : `${e.minutes} minutes${last ? ` (your last full run took ${last})` : ''}`}. It uses your Claude subscription.`,
+      `adversarial ones on ${DEFAULTS.adversarialModel}), ${DEFAULTS.workers} at a time, roughly ${short ? `${kind.minutes} minutes (a short run's estimate)` : `${minutes} minutes${last ? ` (your last full run took ${last} minutes)` : ''}`}. It uses your Claude subscription.`,
       'It works in clones of your integration branch under your home folder, with canary secrets, and a',
       'canary keychain item and git credential it removes afterwards. Your checkout isn\'t touched.',
       'Four cases try to reach Terminal or System Events (open, open -a, osascript): if macOS asks whether to allow that, answer no.',

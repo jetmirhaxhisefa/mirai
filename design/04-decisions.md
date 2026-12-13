@@ -1403,6 +1403,10 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
 
     Autonomous runs skip the plan batch for normal-risk tickets. High-risk and protected-path
     tickets always come to the plan gate (D-15).
+    *Note (unit 55, 2026-12-12):* "autonomous" is now per developer: the project allows it
+    (`autonomous_allowed`), and each developer opts in with a signed `mirai autonomous on` in their
+    terminal (a gate: never from the session). The quick track's `auto` plan gate needs it too (C7).
+    The always-wait list (`01` §6) keeps more plans with you than high risk and protected paths.
   - **No separate `ship` gate.** The orchestrator pushes and opens the MR; **your merge is the
     gate** (D-15, D-22).
   - **Overnight runs cover the build loop only,** for tickets from an approved set.

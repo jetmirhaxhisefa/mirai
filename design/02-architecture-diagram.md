@@ -86,7 +86,7 @@ flowchart TD
 - **Documents:** every document goes author → cheap script check → separate verifier → **you**. A
   document only feeds the next stage after you approve it. No document gate can be `auto` (D6).
 - **Gates by track (U4, R3-M4):** `quick` = approve the ticket, then merge (2 actions; 3 once
-  the release stage adds your go/no-go). The quick plan gate is `auto`. `standard` = the brief is
+  the release stage adds your go/no-go). The quick plan gate is `auto` only when your autonomy is on (unit 55, C7); otherwise it waits for you. `standard` = the brief is
   approved together with the PRD. `full` keeps its own brief gate. Approved documents reach the
   integration branch through one docs MR, which **the orchestrator merges after your signed
   ticket-set approval** (V3); it carries documents only. `01` §16 is the one gates table.

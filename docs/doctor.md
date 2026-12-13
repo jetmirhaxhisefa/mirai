@@ -3,12 +3,13 @@
 ```
 mirai doctor          # check everything; changes nothing
 mirai doctor --fix    # repair what's safe, then check again
-mirai doctor --night  # may a night start? the night checks, then one smoke launch: go or no-go
+mirai doctor --unattended  # may an unattended run start? the start's checks, then one smoke launch: go or no-go
+mirai doctor --night       # the same (its first name)
 mirai doctor --smoke  # one tiny real launch (Haiku, about 30 s)
 mirai doctor --json   # the items, for scripts (also with --night and --smoke)
 ```
 
-Also `/mirai doctor`, `/mirai doctor --fix`, `/mirai doctor --night` and `/mirai doctor --smoke` in your session (Claude Code asks you each time).
+Also `/mirai doctor`, `/mirai doctor --fix`, `/mirai doctor --night` (the same as `--unattended`) and `/mirai doctor --smoke` in your session (Claude Code asks you each time).
 
 Each item is **ok**, **yellow** (works, but worth knowing) or **red** (something will fail). Every yellow and red item has a fix under `to do`; a red item that would stop a night says `(blocks a night)` there. The exit code is 0 when nothing is red, 5 when something is.
 
@@ -48,14 +49,15 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Overlays | no | the overlays can't be read | an agent's overlay isn't approved, or widens it with no red-team run covering it; an overlay or a project's own item isn't approved as it is now; MIRAI's template has a newer version, or other text, than a replacement template you approved ([overlays.md](overlays.md)) |
 | Not rendered by MIRAI | no | — | a file committed under `.claude/`, `.cursor/` or `.codex/` that the lock doesn't mark rendered: an item added by hand, or one setup hasn't moved yet; the fix is `mirai custom add <path>` ([setup.md](setup.md)) |
 | One machine | no | — | the journal has lines signed with a key that isn't this machine's and isn't revoked: MIRAI runs on one machine (D-52) |
+| Notifications | no | — | never red: which channels are on (desktop, phone push); yellow when `[notify]` in your global file has a problem; says when the optional `terminal-notifier` isn't installed (with it, a click on a notification opens the run's report). See [notify.md](notify.md) |
 
 When a check fails on several problems at once (the registry's, for example), its line names up to five of them, each with its file, line and reason, then how many more; when they are in MIRAI's own files (`.mirai/framework`), the fix is `mirai init --refresh`, then `mirai doctor` again. Ticket images says whether Docker was too slow to answer (60 s, for example while a red-team run's containers keep it busy) or failed, and why.
 
 The verifier rungs (is Codex or Cursor installed and logged in) come with units 71 and 73, when MIRAI uses those tools.
 
-## `--night`: may a night start?
+## `--unattended` (`--night`): may an unattended run start?
 
-Unit 55's night runner calls `mirai doctor --night` and refuses to start unless it says **go**. You can run it yourself before you leave the Mac:
+A queue run (`mirai run <epic>`, several names, or `--all`; unit 55) calls it before its run lock and refuses to start unless it says **go**. "Night" is only its first name: an unattended run may start at any hour, and nothing here reads the clock. With `run.max_hours` set, the login and key horizon is `run.max_hours`, else `doctor.night_hours`. Since unit 55 it also checks the host's **merge method** (red when the host forbids merge commits or forces a squash, yellow when it can't be read; a queue of lone tickets only shows it as a note), and the strict bundle names any MCP server in your own Claude Code config (such as a browser one): MIRAI never passes it to a launch. You can run it yourself before you leave the Mac:
 
 1. The night checks only, held to what a night with nobody at the keyboard needs: a token due for renewal before the night ends, no machine key, no baseline, Docker not answering and a run holding the lock are all red here.
 2. Then one smoke launch (below), unless a night check is already red: a launch then would be refused, or unsafe, so it isn't spent.

@@ -1,3 +1,4 @@
+import { autonomyOf, presetWords } from '../../run/autonomy.js';
 import { epicFlowFn } from '../../epic/flow.js';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -113,6 +114,12 @@ export default {
     io.stdout.write(`hook: ${hook.state}${hook.state === 'ok' ? '' : ` (${plain(hook.why).slice(0, 200)}; run: mirai init --refresh)`}\n`);
     io.stdout.write(`${runLine(run)}\n`);
     io.stdout.write(`global lock: ${lockLine(lock)}\n`);
+    // Unit 55 (55-14): your effective preset (autonomy is personal; the project allows it).
+    try {
+      io.stdout.write(`preset: ${presetWords(autonomyOf({ store, env: io.env }))}\n`);
+    } catch {
+      // a status detail
+    }
     for (const w of sessionSettingsWarnings(store)) io.stdout.write(`warning: ${plain(w)}\n`);
     // Unit 18h: a newer Claude Code agents haven't moved to.
     const gap = gapNote(store);

@@ -77,3 +77,26 @@ test('54-54: --ci: a CI MR from mirai ci setup is green kind ci and merges after
   assert.equal(t.code, EXIT.OK, t.out + (t.err?.message ?? ''));
   assert.equal(s.merged.length, 1);
 });
+
+// Unit 55 (55-28): the own-MR block (F95's rest): what it is, the fingerprint to compare by
+// another channel, the mirai-verify kind, the typed MR number.
+test('55-28: --key shows the block: each added key\'s label and fingerprint, compared by another channel; the command with the typed number', async () => {
+  const { blockPartIndexes } = await import('../../src/run/gate-block.js');
+  const s = repo();
+  createKeyPair(s.f.env, { label: 'anna', replace: true });
+  createMachineKey(s.f.env, { replace: true });
+  const p = await publishKeys({ cwd: s.f.root, env: s.f.env, label: 'anna', hostOf: s.hostOf, loadHuman: async () => loadSigningKey(s.f.env) });
+  s.fetch(p.branch);
+  const fp = fingerprintOf(publicPemOf(s.f.env).publicKey);
+  let out = '';
+  assert.equal(await reviewMrCmd.run({ positionals: [String(p.mr.number)], values: { key: true } }, { cwd: s.f.root, env: s.f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (x) => (out += x) }, hostOf: s.hostOf }), EXIT.OK);
+  assert.match(out, /^What this is: a key change \(mirai key publish or revoke\), PR #\d+, waits for your merge into main\.$/m);
+  assert.ok(out.includes(`- anna's key k-`) && out.includes(`fingerprint ${fp}. Compare it with anna by another channel`), out);
+  assert.match(out, /^- mirai-verify: on the host not set up; here green; it must say this is a key PR\.$/m);
+  assert.match(out, new RegExp(`^  2\\.  mirai review-mr --key ${p.mr.number}$`, 'm'));
+  assert.match(out, new RegExp(`answer y for each fingerprint that matches, then type the PR number ${p.mr.number}`));
+  const lines = out.split('\n');
+  const at = blockPartIndexes(lines.slice(lines.findIndex((l) => l.startsWith('What this is:'))));
+  assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), JSON.stringify(at));
+  assert.deepEqual(s.merged, []);
+});

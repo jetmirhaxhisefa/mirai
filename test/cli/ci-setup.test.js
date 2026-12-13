@@ -131,3 +131,26 @@ test('F141 (rehearsal R1): a push GitHub refuses for gh\'s missing `workflow` sc
   assert.equal(pushRefusedHint('github', '[rejected] (fetch first)'), 'look at the branch on the host, then run it again');
   assert.equal(pushRefusedHint('gitlab', 'without workflow scope'), 'look at the branch on the host, then run it again');
 });
+
+// Unit 55 (55-51, F141): gh's `workflow` scope is read before anything is committed, over HTTPS only.
+test('55-51: an https GitHub remote without gh\'s workflow scope stops before any commit or push; with it, as today; an SSH remote makes no gh call', async () => {
+  const { tokenScopesOf } = await import('../../src/ship/host.js');
+  assert.deepEqual(tokenScopesOf("github.com\n  ✓ Logged in to github.com account x (keyring)\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n"), ['gist', 'read:org', 'repo', 'workflow']);
+  assert.equal(tokenScopesOf('no such line'), null);
+  for (const [remote, scopes, expect] of [['https://github.com/x/app.git', ['repo'], 'stopped'], ['https://github.com/x/app.git', ['repo', 'workflow'], 'opened'], ['git@github.com:x/app.git', ['repo'], 'opened']]) {
+    const s = setup('github');
+    let calls = 0;
+    const host = { name: 'github', pushUrl: s.bare, helper: null, ca: null, checkAuth() {}, branchTip: s.tip, findMr: () => null, openMr: () => ({ number: 12, url: 'https://host/mr/12', state: 'open' }), defaultBranch: () => 'main', tokenScopes: () => { calls += 1; return scopes; } };
+    const head0 = s.f.git('rev-parse', 'HEAD').trim();
+    if (expect === 'stopped') {
+      await assert.rejects(ciSetup({ cwd: s.f.root, env: s.f.env, signer: async () => { throw new Error('signed'); }, hostOf: () => host, originOf: () => remote }), (err) => err.code === 'gh-workflow-scope' && /gh auth refresh -h github\.com -s workflow/.test(err.hint) && /nothing was committed or pushed/.test(err.message));
+      assert.equal(s.f.git('for-each-ref', '--format=%(refname)', 'refs/heads/mirai').trim(), '');
+      assert.equal(execFileSync('/usr/bin/git', ['--git-dir', s.bare, 'for-each-ref', '--format=%(refname)']).toString().trim(), 'refs/heads/main');
+      assert.equal(s.f.git('rev-parse', 'HEAD').trim(), head0);
+    } else {
+      const r = await ciSetup({ cwd: s.f.root, env: s.f.env, signer: async () => s.f.you(), hostOf: () => host, originOf: () => remote });
+      assert.equal(r.outcome, 'opened');
+    }
+    assert.equal(calls, remote.startsWith('git@') ? 0 : 1);
+  }
+});

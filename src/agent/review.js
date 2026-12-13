@@ -33,6 +33,9 @@ import { inRun, launchInRun, REVIEW_AGENT } from './run.js';
 import { agentSessionDir, forgetSession } from './session.js';
 import { fullName } from './names.js';
 import { e2ePathsOf, isE2ePath } from '../config/e2e.js';
+import { launchDepth } from '../review/packet.js';
+import { fileAt } from '../store/git.js';
+import { CHANGED_WHY, followupPrompt, hunksFor, RELATED_PROMPT, shouldRead, unreadFiles, wholeChangeInputs } from '../review/whole-change.js';
 
 // The review step (unit 24a; design/01 §9, R-M7, R2-C1, TL2-23, TL3-12). After a green build or
 // fix round, Rex (mirai-reviewer, read-only, a fresh context every time; only Rex reviews) reads
@@ -234,11 +237,16 @@ function givenAdrIds(inputs) {
   return out;
 }
 
-export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks = false, ownerWork = false, e2ePaths = [] }) {
+export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks = false, ownerWork = false, e2ePaths = [], changed = false, related = false, notGiven = false }) {
   const lines = [
     `Your step: review, round ${round}, for ticket ${ticket}. MIRAI's checks are green; the change is committed.`,
     'The input folder holds review.diff (the whole change since the branch started), plan.md, ticket.md and index.json; read index.json first.',
   ];
+  // Unit 55 (55-29, F102): every changed file whole, not only its hunks.
+  if (changed) lines.push(`The changed-NN.txt files are the changed files whole, at the reviewed commit; index.json names each one's path ("${CHANGED_WHY}"). Read every one of them whole, not only their hunks in review.diff.`);
+  if (notGiven) lines.push('index.json\'s not_given names changed files that didn\'t fit: read each of them whole in the project\'s checkout, which is at the reviewed commit.');
+  // Unit 55 (55-30, F96): the old tests of the changed code.
+  if (related) lines.push(`${RELATED_PROMPT}. related-tests.json names each one, why it was picked, and its related-NN.txt file (or null: read it in the checkout).`);
   // Unit 46 (Decision 7): the owner finished some ACs by hand; their commits are in review.diff too.
   if (ownerWork) lines.push('owner-work.md names the human owner\'s commits and the acceptance criteria they marked done: review those commits as any other code, and raise a blocking finding (basis: that AC) for each AC marked done that the owner\'s commits don\'t cover.');
   // Unit 23: an existing test the plan declares it changes is where a weakened test would hide.
@@ -383,8 +391,14 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // one that listed only plan.md and ticket.md led it to review the checkout instead of the diff
     // (unit 27b's P2, 2026-11-11).
     const ADDED_WHY = { 'review.diff': 'the whole change since the branch started', 'review-files.json': 'the changed files, with the base and head commits', 'delta.diff': 'the change since the last review', 'prior-findings.json': 'the last review\'s blocking findings', 'test-changes.json': 'existing tests the plan declares it changes (unit 23)', 'test-unlocks.json': 'locked tests a fix round changed, with the findings that named them' };
-    const index = { ...given.index, files: [...(given.index?.files ?? []), ...Object.entries(added).map(([name, text]) => ({ name, from: 'MIRAI', why: ADDED_WHY[name], bytes: Buffer.byteLength(text) }))] };
-    const inputs = { ...given.inputs, ...added, 'index.json': `${JSON.stringify(index, null, 2)}\n` };
+    // Unit 55 (55-29, 55-30): the changed files whole and the old tests of the changed code, after
+    // the diff, in the room and the input files left.
+    const addedBytes = Object.values(added).reduce((s, t) => s + Buffer.byteLength(t), 0);
+    const slots = INPUT_LIMITS.files - Object.keys({ ...given.inputs, ...added, 'index.json': '' }).length;
+    const whole = wholeChangeInputs({ root: store.checkout, env: store.gitEnv, head, files: diff.files, patch: diff.patch, bytes: room - addedBytes, slots, budgetBytes: INPUT_LIMITS.bytes });
+    const index = { ...given.index, files: [...(given.index?.files ?? []), ...Object.entries(added).map(([name, text]) => ({ name, from: 'MIRAI', why: ADDED_WHY[name], bytes: Buffer.byteLength(text) })), ...whole.entries], ...(whole.not_given.length ? { not_given: whole.not_given } : {}), ...(whole.deleted.length ? { deleted: whole.deleted } : {}) };
+    const inputs = { ...given.inputs, ...added, ...whole.inputs, 'index.json': `${JSON.stringify(index, null, 2)}\n` };
+    const wholeFields = { changed_given: whole.changed_given, not_given: whole.not_given, related_tests: whole.related_tests };
     const depth = risk === 'high' ? 'high' : 'normal';
     const result = { ticket, outcome: null, why: null, review: n, round, risk, depth, blocking: [], followups: [], path: reviewPath(store, ticket, n), launch: null, launches: [], warn: usage.warn ?? null, tookOver };
     let endState = 'stopped';
@@ -393,7 +407,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     const keep = (extra) => {
       ensurePrivateDir(join(store.dir, 'tickets'));
       ensurePrivateDir(join(store.dir, 'tickets', ticket));
-      const record = { schema: 1, ticket, review: n, round, at: now().toISOString(), commit: head, base: from, branch: last.branch, author_launch: last.launch ?? null, plan_sha256: planHash, risk, depth, ...(riskPaths.length ? { risk_paths: riskPaths } : {}), files: diff.files, passes: state.passes, ...(state.check ? { check: state.check } : {}), ...(resume ? { resumes: before.review } : {}), ...extra };
+      const record = { schema: 1, ticket, review: n, round, at: now().toISOString(), commit: head, base: from, branch: last.branch, author_launch: last.launch ?? null, plan_sha256: planHash, risk, depth, ...(riskPaths.length ? { risk_paths: riskPaths } : {}), files: diff.files, passes: state.passes, ...(state.check ? { check: state.check } : {}), ...(resume ? { resumes: before.review } : {}), ...wholeFields, ...extra };
       const text = `${JSON.stringify(record, null, 2)}\n`;
       atomicWrite(reviewPath(store, ticket, n), text);
       return { record, sha256: createHash('sha256').update(text).digest('hex') };
@@ -442,6 +456,52 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       }
       return { ...result, outcome: x.outcome, why: x.why };
     };
+    // Unit 55 (55-31): after the passes, the changed files compared with what Rex read; the unread
+    // ones get one follow-up launch (the same model: the same role, step and risk), at most once per
+    // review. Still unread: `unread` in the record. Never a reason to stop by itself: a follow-up
+    // that fails or that the usage caps don't allow leaves the files named, and the review goes on.
+    const followUp = async () => {
+      const depthOf = (id) => {
+        try {
+          return id ? launchDepth(store, id) : null;
+        } catch {
+          return null;
+        }
+      };
+      const mustRead = shouldRead(diff.files);
+      let unread = unreadFiles(mustRead, passes.map((p) => depthOf(state.passes[p]?.launch)), whole.entries);
+      if (!unread?.length) return { unread: unread ?? null, findings: [], record: null };
+      // Only a caller that can mint another token (mirai review, mirai run) gets the follow-up.
+      if (typeof nextToken !== 'function' && firstToken === null) return { unread, findings: [], record: { state: 'skipped', why: 'one launch token', files: unread } };
+      const u = usageCheck({ env, unattended, store, ticket });
+      if (!u.go) return { unread, findings: [], record: { state: 'skipped', why: 'the usage caps', files: unread } };
+      const files = {};
+      const entries = [];
+      let left = INPUT_LIMITS.bytes - MARGIN_BYTES - Buffer.byteLength(inputs['plan.md'] ?? '') - Buffer.byteLength(inputs['ticket.md'] ?? '');
+      const hunks = hunksFor(diff.patch, unread);
+      left -= Buffer.byteLength(hunks);
+      unread.forEach((path) => {
+        const known = whole.entries.find((e) => e.path === path);
+        const text = known ? inputs[known.name] : fileAt(store.checkout, head, path, store.gitEnv, { maxBytes: Math.max(1, left) });
+        if (typeof text !== 'string' || Buffer.byteLength(text) > left || entries.length >= INPUT_LIMITS.files - 5) return;
+        const name = `changed-${String(entries.length + 1).padStart(2, '0')}.txt`;
+        files[name] = text;
+        entries.push({ name, from: 'MIRAI', path, why: CHANGED_WHY, bytes: Buffer.byteLength(text) });
+        left -= Buffer.byteLength(text);
+      });
+      Object.assign(files, pick(inputs, ['plan.md', 'ticket.md']), { 'followup.diff': hunks });
+      files['index.json'] = `${JSON.stringify({ schema: 'mirai-inputs/1', followup: true, files: [...entries, { name: 'followup.diff', from: 'MIRAI', why: 'the change in these files' }, { name: 'plan.md' }, { name: 'ticket.md' }], ...(entries.length < unread.length ? { not_given: unread.filter((p) => !entries.some((e) => e.path === p)) } : {}) }, null, 2)}\n`;
+      const main = result.launch;
+      const got = await once({ label: `${who(REVIEW_AGENT)} (follow-up)`, prompt: followupPrompt({ ticket, files: unread }), files, schema: REVIEW_SCHEMA, read: verdictFrom });
+      const launchLine = result.launch;
+      result.launch = main;
+      if (got.parked) return { parked: got.parked };
+      if (!got.ok) return { unread, findings: [], record: { state: 'failed', launch: got.launchId ?? null, why: got.why ?? null, files: unread } };
+      const asked = unread;
+      const still = unreadFiles(asked, [depthOf(got.launchId)], entries);
+      unread = still ?? asked;
+      return { unread, findings: got.value.findings ?? [], record: { state: 'returned', launch: launchLine?.id ?? got.launchId, files: asked } };
+    };
     try {
       // The passes, one after another; a pass that fails stops the rest (they'd hit the same
       // limit, or the night has other tickets), and nothing is decided.
@@ -450,7 +510,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         const lens = name !== COMBINED;
         const got = await once({
           label: lens ? `${who(REVIEW_AGENT)} (${name})` : who(REVIEW_AGENT),
-          prompt: lens ? lensPrompt(name, { ticket }) : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [] }),
+          prompt: lens ? lensPrompt(name, { ticket }) : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [], changed: whole.changed_given.length > 0, related: whole.related_tests.length > 0, notGiven: whole.not_given.length > 0 }),
           files: lens ? lensInputs(name, inputs, { plan }) : inputs,
           schema: REVIEW_SCHEMA,
           read: verdictFrom,
@@ -462,9 +522,12 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         }
         state.passes[name] = { state: 'returned', launch: got.launchId, verdict: got.value };
       }
+      // Unit 55 (55-31, F102): the changed files Rex didn't read get one short follow-up launch.
+      const fu = await followUp();
+      if (fu.parked) return { ...result, outcome: 'parked', why: fu.parked.why ?? fu.parked.reason };
       // One verdict for triage: the combined pass's as it is (its `prior` links stand), or the
-      // lenses' merged (new ids, every lens named).
-      const raw = passes.length === 1 && passes[0] === COMBINED ? state.passes[COMBINED].verdict : mergeLenses(passes.map((name) => ({ lens: name, verdict: state.passes[name].verdict })));
+      // lenses' merged (new ids, every lens named); the follow-up's findings added (new ids).
+      const raw = withFollowup(passes.length === 1 && passes[0] === COMBINED ? state.passes[COMBINED].verdict : mergeLenses(passes.map((name) => ({ lens: name, verdict: state.passes[name].verdict }))), fu.findings);
       // Unit 48 (K-6): an `unnecessary` finding on a file with a `test-scope` finding is dropped,
       // and named in the record (`scope_dropped`); each pass's own verdict stays as it came.
       const { verdict, dropped: scopeDropped } = dropUnnecessaryBesideTestScope(raw);
@@ -518,7 +581,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       } else if (decision.next === 'fix') outcome = 'changes';
       else if (decision.next === 'replan') outcome = 'replan';
       else outcome = 'parked';
-      const record = keep({ launch: result.launch?.id ?? null, outcome, why, verdict: verdict.verdict, decision: decision.next, loop_round: decision.round, open, findings: live, followups: triaged.followups, duplicates: triaged.duplicates, ...(scopeDropped.length ? { scope_dropped: scopeDropped } : {}), complete: outcome === 'pass' });
+      const record = keep({ launch: result.launch?.id ?? null, outcome, why, unread: fu.unread, ...(fu.record ? { followup: fu.record } : {}), verdict: verdict.verdict, decision: decision.next, loop_round: decision.round, open, findings: live, followups: triaged.followups, duplicates: triaged.duplicates, ...(scopeDropped.length ? { scope_dropped: scopeDropped } : {}), complete: outcome === 'pass' });
       logFindings({ store, runId, ticket, round, findings: live, ref: reviewRef(ticket, n), sha256: record.sha256 });
       // The check's `false` and `maybe-false`: the reviewer's false positives (M5).
       const falses = (state.check?.checks ?? []).filter((c) => c.verdict === 'false' || c.verdict === 'maybe-false');
@@ -536,6 +599,21 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       if (!outer && run?.state === 'running' && run.run_id === runId) writeRunState(store, endState, { clear: true });
     }
   });
+}
+
+// The follow-up's findings added to the verdict (55-31): new ids, no `prior` link; a blocking one
+// makes the verdict `changes`.
+function withFollowup(verdict, findings) {
+  if (!findings?.length) return verdict;
+  const ids = new Set((verdict.findings ?? []).map((f) => f.id));
+  const extra = findings.map(({ prior: _prior, ...f }, i) => {
+    let id = `U${i + 1}`;
+    while (ids.has(id)) id = `${id}x`;
+    ids.add(id);
+    return { ...f, id, followup: true };
+  });
+  const blocking = extra.some((f) => f.severity === 'blocking' && !isNeverBlocking(f.category));
+  return { ...verdict, verdict: blocking ? 'changes' : verdict.verdict, findings: [...(verdict.findings ?? []), ...extra] };
 }
 
 const pick = (all, names) => Object.fromEntries(names.filter((x) => Object.hasOwn(all, x)).map((x) => [x, all[x]]));
