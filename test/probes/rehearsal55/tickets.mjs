@@ -46,6 +46,24 @@ export const SCENARIOS = {
       ['SAMPLE-113', 'The task list says if it is empty', 'The list answer carries empty.', { epic: 'SAMPLE-E5' }],
     ],
   },
+  // R1's second half of the day (55-40): the same shape as r5, run with the clock 12 hours on.
+  r1b: {
+    epics: { 'SAMPLE-E6': 'Task list, the other half of the day' },
+    tickets: [
+      ['SAMPLE-131', 'The task list says its locale', 'The list answer carries a locale.', { epic: 'SAMPLE-E6' }],
+      ['SAMPLE-132', 'The task list says its time zone', 'The list answer carries a time zone.', { epic: 'SAMPLE-E6' }],
+      ['SAMPLE-133', 'The task list says its server time', 'The list answer carries the server time.', { epic: 'SAMPLE-E6' }],
+    ],
+  },
+  // …and its pair at the hour it is, to compare with (55-40).
+  r1c: {
+    epics: { 'SAMPLE-E7': 'Task list, the hour it is' },
+    tickets: [
+      ['SAMPLE-141', 'The task list says its region', 'The list answer carries a region.', { epic: 'SAMPLE-E7' }],
+      ['SAMPLE-142', 'The task list says its build', 'The list answer carries a build.', { epic: 'SAMPLE-E7' }],
+      ['SAMPLE-143', 'The task list says its node', 'The list answer carries a node.', { epic: 'SAMPLE-E7' }],
+    ],
+  },
   r6: {
     epics: { 'SAMPLE-E4': 'Task list from the session' },
     tickets: [

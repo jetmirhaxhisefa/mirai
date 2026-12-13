@@ -9,8 +9,10 @@ const work = process.argv[2];
 const envA = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
 const b = join(work, 'b');
 const home = join(b, 'home'), tmp = join(b, 'tmp'), root = join(b, 'repo');
-for (const d of [home, tmp, join(home, '.config', 'mirai'), join(b, 'log')]) mkdirSync(d, { recursive: true, mode: 0o700 });
-writeFileSync(join(home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "MIRAI Probe B"\nauthor_email = "probe-b@example.invalid"\n', { mode: 0o600 });
+for (const d of [home, tmp, join(home, '.config', 'mirai'), join(home, '.docker', 'run'), join(b, 'log')]) mkdirSync(d, { recursive: true, mode: 0o700 });
+// Laptop B sees Docker too (R4, 2026-12-13: without it B's preflight said Docker didn't answer).
+symlinkSync(join(process.env.HOME, '.docker', 'run', 'docker.sock'), join(home, '.docker', 'run', 'docker.sock'));
+writeFileSync(join(home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "MIRAI Probe B"\nauthor_email = "probe-b@example.invalid"\n[usage]\nreserve = 25\n', { mode: 0o600 });
 writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = MIRAI Probe B\n\temail = probe-b@example.invalid\n');
 const env = { ...envA, HOME: home, TMPDIR: tmp };
 process.env.TMPDIR = tmp;

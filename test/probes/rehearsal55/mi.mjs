@@ -17,5 +17,8 @@ const { standInSteps } = await import(new URL('./steps.mjs', import.meta.url).hr
 const runSteps = await standInSteps(work);
 const io = { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr, env, cwd: process.cwd(), hostOf, ...(runSteps ? { runSteps } : {}), ...(process.env.R55_DRY === '1' ? { preflight: null, doctorNight: async () => ({ outcome: 'go', notes: [] }), usage: () => ({ go: true, numbers: {} }) } : {}) };
 // R55_DRY=1: the harness's own dry run (a dummy token, no start checks), never a rehearsal step.
+// R55_SHIFT_HOURS=<h>: the run's clock moved by h hours (R1's other half of the day, 55-40).
+const shift = Number(process.env.R55_SHIFT_HOURS ?? 0);
+if (shift) io.now = () => new Date(Date.now() + shift * 3600_000);
 process.exitCode = await main(process.argv.slice(2), io);
 process.stdin.pause();
