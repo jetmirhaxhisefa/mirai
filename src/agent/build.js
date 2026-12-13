@@ -33,7 +33,7 @@ import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { branchName, prepareBranch, ticketSlug } from './branch.js';
 import { checkLine } from './progress.js';
 import { verifyBranchAt } from '../store/branch-record.js';
-import { epicFor, epicHost, pushStart, ticketBusyElsewhere, ticketBusyRefusal } from '../epic/branch.js';
+import { epicFor, epicHost, pushStart, ticketBusyElsewhere, ticketBusyRefusal, landedElsewhere, landedElsewhereRefusal } from '../epic/branch.js';
 import { writeHeartbeat } from '../store/run.js';
 import { addCheckpoint } from './checkpoints.js';
 import { commitStep } from './commit.js';
@@ -544,6 +544,9 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
     const loneHost = epic ? null : epicHost({ store, env, config, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
     const busy = loneHost ? ticketBusyElsewhere({ store, config, ticket, host: loneHost }) : null;
     if (busy) throw ticketBusyRefusal(busy);
+    // R4 (2026-12-13): a ticket another machine already built and landed isn't built again.
+    const landed = landedElsewhere({ store, ticket, refs: [...(epic?.tip ? [{ ref: epic.tip, name: epic.branch }] : []), { ref: trust.baseSha, name: trust.branch }] });
+    if (landed) throw landedElsewhereRefusal(landed);
     const prep = prepareBranch({ store, env, trust, config, keys, signer: () => loadRecordSigner(env, store), unattended, ticket, ticketText: given.ticket.text, epic, now });
     const { branch } = prep;
     const branchBase = prep.base;

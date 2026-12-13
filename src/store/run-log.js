@@ -172,7 +172,7 @@ export const RUN_EVENTS = Object.freeze({
   // Unit 55: a queue run's start (its names or --all, the effective preset), each pick and each skip.
   queue_started: { names: { type: 'array', items: TICKET_KEY }, all: { type: 'boolean' }, preset: { type: 'enum', values: Object.keys(PRESETS) }, autonomy: { type: 'string', pattern: /^(on|off: [a-z-]{1,20})$/, patternHint: 'on, or off: <the missing condition>' } },
   queue_pick: { ticket: TICKET_KEY, why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line' } },
-  queue_skip: { ticket: TICKET_KEY, code: { type: 'enum', values: ['epic-busy', 'epic-blocked', 'ticket-busy', 'merge-method'] } },
+  queue_skip: { ticket: TICKET_KEY, code: { type: 'enum', values: ['epic-busy', 'epic-blocked', 'ticket-busy', 'landed-elsewhere', 'merge-method'] } },
   // Unit 51o (F127): your yes in your session to go past the usage reserve for one ticket.
   over_reserve: {
     ticket: { type: 'string', pattern: /^[A-Z][A-Z0-9]{0,9}-\d+$/, patternHint: 'a ticket key' },

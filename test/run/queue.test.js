@@ -166,6 +166,58 @@ test('55-4, 55-33: a start refused ticket-busy is skipped, the next runs, and on
   assert.equal(finishedLine(f, r.runId).skipped, 1);
 });
 
+test('55-33 (R4): two tickets busy on another machine don\'t ask each other again forever', async () => {
+  const f = await threeTickets();
+  planned.length = 0;
+  const asked = { 'PMT-31': 0, 'PMT-32': 0 };
+  const { MiraiError } = await import('../../src/cli/errors.js');
+  const s = { ...steps, runPlan: async ({ ticket }) => {
+    if (ticket in asked) {
+      asked[ticket] += 1;
+      if (asked[ticket] > 20) throw new Error('asked again forever');
+      throw Object.assign(new MiraiError(`${ticket} is in progress on another machine (feature/${ticket}-x): skipped`, 4), { code: 'ticket-busy' });
+    }
+    planned.push(ticket);
+    return { outcome: 'waiting', path: null };
+  } };
+  const r = await queueRun(f, { steps: s });
+  assert.equal(r.stopReason, 'nothing-ready');
+  assert.deepEqual(planned, ['PMT-33']);
+  assert.ok(asked['PMT-31'] <= 2 && asked['PMT-32'] <= 2, JSON.stringify(asked));
+  assert.deepEqual(r.skipped.map((x) => x.ticket).sort(), ['PMT-31', 'PMT-32'], 'one line each');
+});
+
+test('55-4 (R4): a ticket built on another machine is skipped once, with one line, and not asked again', async () => {
+  const f = await threeTickets();
+  planned.length = 0;
+  let asked = 0;
+  const { MiraiError } = await import('../../src/cli/errors.js');
+  const s = { ...steps, runPlan: async ({ ticket }) => {
+    if (ticket === 'PMT-31') {
+      asked += 1;
+      throw Object.assign(new MiraiError('PMT-31 was already built on another machine (its commit abc1234 is on epic/E1): skipped', 4), { code: 'landed-elsewhere' });
+    }
+    planned.push(ticket);
+    return { outcome: 'waiting', path: null };
+  } };
+  const r = await queueRun(f, { steps: s, next: listSource(['PMT-31', 'PMT-32', 'PMT-33']).next });
+  assert.equal(asked, 1, 'not asked again after the others ended');
+  assert.deepEqual(r.skipped.map((x) => [x.ticket, x.code]), [['PMT-31', 'landed-elsewhere']]);
+  assert.deepEqual(planned, ['PMT-32', 'PMT-33']);
+});
+
+test('R4: landedElsewhere finds a MIRAI commit of the ticket on a ref (its exact trailer), not a ticket with this one\'s name as a prefix', async () => {
+  const f = await approvedTicket();
+  const { landedElsewhere } = await import('../../src/epic/branch.js');
+  f.git('commit', '-q', '--allow-empty', '-m', 'PMT-31: green: the code\n\nMirai-Ticket: PMT-31');
+  const store = openStore(f.io);
+  const l = landedElsewhere({ store, ticket: 'PMT-31', refs: [{ ref: 'HEAD', name: 'main' }] });
+  assert.equal(l?.ref, 'main');
+  assert.match(l.sha, /^[0-9a-f]{40}$/);
+  assert.equal(landedElsewhere({ store, ticket: 'PMT-3', refs: [{ ref: 'HEAD', name: 'main' }] }), null);
+  assert.equal(landedElsewhere({ store, ticket: 'PMT-32', refs: [{ ref: 'HEAD', name: 'main' }, { ref: null, name: 'none' }] }), null);
+});
+
 test('55-4: any other refusal still ends the run (52)', async () => {
   const f = await threeTickets();
   const { MiraiError } = await import('../../src/cli/errors.js');

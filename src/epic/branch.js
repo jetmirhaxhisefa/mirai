@@ -3,7 +3,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { commitFormat, identity, subjectFor } from '../agent/commit.js';
 import { epicRecordPath, signEpicRecord, verifyEpicAt } from '../store/branch-record.js';
 import { lookupBranch, registerBranch, ticketBranches } from '../store/branches.js';
-import { commitOf, docsCommit, fetchBranch, fetchHostIntegration, isAncestor, moveBranchRef, pushBranch, remoteHeads, remotes, symbolicBranch } from '../store/git.js';
+import { commitOf, docsCommit, fetchBranch, ticketCommitOn, fetchHostIntegration, isAncestor, moveBranchRef, pushBranch, remoteHeads, remotes, symbolicBranch } from '../store/git.js';
 import { readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { hostFor } from '../ship/host.js';
@@ -173,6 +173,22 @@ export function ticketBusyElsewhere({ store, config, ticket, host }) {
   for (const name of heads.keys()) if (ticketBranchOf(pattern, ticket, name)) return { ticket, branch: name };
   return null;
 }
+
+// Unit 55 (R4, 2026-12-13): a ticket another machine already built and landed. Before its branch is
+// made here (no branch of it in this store), a MIRAI commit of that ticket (its `Mirai-Ticket:`
+// trailer) on the epic branch's tip or on the integration branch means it was built elsewhere:
+// { ticket, ref, sha } or null. Building it again would only repeat the work (its red tests now pass).
+export function landedElsewhere({ store, ticket, refs }) {
+  if (ticketBranches(store, ticket).length) return null;
+  for (const { ref, name } of refs) {
+    if (!ref) continue;
+    const sha = ticketCommitOn(store.checkout, ref, ticket, store.gitEnv);
+    if (sha) return { ticket, ref: name, sha };
+  }
+  return null;
+}
+
+export const landedElsewhereRefusal = (l) => refuse(`${l.ticket} was already built on another machine (its commit ${l.sha.slice(0, 7)} is on ${l.ref}): skipped`, 'landed-elsewhere', `on this laptop it isn't needed any more: mirai drop ${l.ticket}`);
 
 export const ticketBusyRefusal = (busy) => refuse(`${busy.ticket} is in progress on another machine (${busy.branch}): skipped`, 'ticket-busy', `if it was given up there, delete its branch on the host: git push origin --delete ${busy.branch}; then mirai run ${busy.ticket}`);
 

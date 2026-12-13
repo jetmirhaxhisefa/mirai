@@ -60,7 +60,7 @@ export function preflightFault(err) {
 
 // Unit 55 (55-4, 55-47): a start refused with one of these codes skips that ticket and the queue goes
 // on; every other refusal still ends the run (52).
-export const SKIP_CODES = Object.freeze(['epic-busy', 'epic-blocked', 'ticket-busy', 'merge-method']);
+export const SKIP_CODES = Object.freeze(['epic-busy', 'epic-blocked', 'ticket-busy', 'landed-elsewhere', 'merge-method']);
 // Unit 55 (55-24): the stops that wait for a person, each one notification.
 export const WAITS = Object.freeze(['gate-plan', 'gate-qa', 'needs-you', 'parked']);
 
@@ -198,11 +198,16 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     return null;
   };
   const skip = (ticket, code, why) => {
+    // One line per ticket in the end words: a retried skip replaces its earlier one (R4).
+    const at = skipped.findIndex((x) => x.ticket === ticket);
+    if (at >= 0) skipped.splice(at, 1);
     skipped.push({ ticket, code, why });
     results[ticket] = { state: 'skipped', code, why };
     skipHold.add(ticket);
-    // 55-33: a skip isn't a run: once another ticket ends, it is asked again.
-    ran.delete(ticket);
+    // 55-33: a skip isn't a run: once another ticket ends, it is asked again. A ticket built on
+    // another machine (R4) won't change by waiting: not asked again in this run.
+    if (code === 'landed-elsewhere') ran.set(ticket, statusSeq(store, ticket));
+    else ran.delete(ticket);
     logLine(store, runId, { item: ticket, event: 'queue_skip', ticket, code });
     say({ type: 'paused', line: `${ticket} skipped: ${why}` });
   };
@@ -304,8 +309,11 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       }
       ran.set(ticket, statusSeq(store, ticket));
       lastEpic = pick.epic ?? lastEpic;
-      // 55-33: a ticket that ended lets the skipped ones be asked again.
-      skipHold.clear();
+      const st0 = t.endState === 'finished' ? null : t.stopped ?? {};
+      // 55-33: a ticket that ended lets the skipped ones be asked again. A build start refused on
+      // the host is a skip, not an end: clearing the hold then made two busy tickets ask each other
+      // again forever (R4, 2026-12-13).
+      if (!(queued && st0?.kind === 'refused' && SKIP_CODES.includes(st0.code))) skipHold.clear();
       if (t.endState === 'finished') {
         finished += 1;
         results[ticket] = { state: 'finished', ...(t.mr ? { mr: t.mr } : {}), ...(t.landed ? { landed: true } : {}) };
