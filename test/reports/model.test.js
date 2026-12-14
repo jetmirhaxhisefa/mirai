@@ -136,3 +136,10 @@ test('56-1 (R1): the judgement model is one line per step, ticket, model and tie
   assert.deepEqual(m.rest.judgement.map((x) => x.ticket), ['SAMPLE-93', 'SAMPLE-94']);
   assert.equal((renderText(m).match(/judgement model: review-high-risk \(SAMPLE-93\)/g) ?? []).length, 1);
 });
+
+test('56-31 (R2): the team lines count in words: 1 PR, 2 tickets, 1 epic', () => {
+  const team = { state: 'ok', epics_touching: [], reviews: [], totals: { mrs_merged: 1, tickets_landed: 2, tickets_merged: 3, epics_merged: 1 }, per_person: [{ owner: 'anna', mrs_merged: 1, tickets_landed: 1 }] };
+  const t = renderText(buildModel(facts({ team }), { now: new Date('2026-12-14T10:00:00Z') }));
+  assert.match(t, /team this week: 1 PR merged via MIRAI, 2 tickets landed, 3 merged, 1 epic merged/);
+  assert.match(t, /anna: 1 PR merged, 1 ticket landed/);
+});

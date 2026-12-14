@@ -54,7 +54,9 @@ export function teamLines(model) {
   if (t.state === 'unreadable') out.push(`team: the host can't be read (${clean(t.why ?? 'unknown')})`);
   for (const e of t.epics_touching ?? []) out.push(`${clean(e.epic)} (${clean(e.owner ?? 'another developer')}) touches ${e.files_count} of your files: ${(e.files ?? []).map(clean).join(', ')}${e.files_count > (e.files ?? []).length ? ', …' : ''}`);
   for (const r of t.reviews ?? []) out.push(`${model.words.short} ${Number.isInteger(r.number) ? r.number : ''} waits for your review: ${clean(r.title ?? '')}`.replace(/\s+:/, ':'));
-  if (t.totals) out.push(`team this week: ${t.totals.mrs_merged ?? 0} ${model.words.short}s merged via MIRAI, ${t.totals.tickets_landed ?? 0} tickets landed, ${t.totals.tickets_merged ?? 0} merged, ${t.totals.epics_merged ?? 0} epics merged`);
-  for (const p of t.per_person ?? []) out.push(`  ${clean(p.owner)}: ${p.mrs_merged ?? 0} ${model.words.short}s merged, ${p.tickets_landed ?? 0} tickets landed`);
+  const n = (k, one, many = `${one}s`) => `${k ?? 0} ${(k ?? 0) === 1 ? one : many}`;
+  const mr = model.words.short;
+  if (t.totals) out.push(`team this week: ${n(t.totals.mrs_merged, mr)} merged via MIRAI, ${n(t.totals.tickets_landed, 'ticket')} landed, ${t.totals.tickets_merged ?? 0} merged, ${n(t.totals.epics_merged, 'epic')} merged`);
+  for (const p of t.per_person ?? []) out.push(`  ${clean(p.owner)}: ${n(p.mrs_merged, mr)} merged, ${n(p.tickets_landed, 'ticket')} landed`);
   return out;
 }
