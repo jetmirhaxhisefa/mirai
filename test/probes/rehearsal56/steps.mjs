@@ -14,7 +14,8 @@
 //   - Ivy's QA: a passing QA record of the reviewed commit (the session-queue test's stand-in).
 //   - The red-team status for the stand-in claude: green, unless <work>/stale exists; then the real
 //     status of the probe's newest kept Claude Code, which R5 makes stale.
-// A ticket in <work>/standin.json's "real" list gets MIRAI's real steps, real claude, real tests.
+// A ticket in <work>/standin.json's "real" list gets MIRAI's real steps, real claude, real tests
+// (only the steps in "realSteps", when given).
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -153,7 +154,10 @@ export async function standInSteps(work) {
     writeFileSync(qaPath(store, ticket, k), `${JSON.stringify({ schema: 1, ticket, qa: k, rerun: 0, commit: review.record.commit, outcome: 'pass', verdict, findings: [], launches: 1 }, null, 2)}\n`);
     return { ticket, outcome: 'pass' };
   };
-  const pick = (name, standIn) => (o) => (real.has(o.ticket) ? STEPS[name](o) : standIn(o));
+  // Unit 56 R6: `realSteps` (e.g. ["runBuild", "recordProofs"]) makes only those steps of a real
+  // ticket real, so the rehearsal spends one launch (the build), as the spec says; absent, all are.
+  const realSteps = Array.isArray(conf.realSteps) ? new Set(conf.realSteps) : null;
+  const pick = (name, standIn) => (o) => (real.has(o.ticket) && (!realSteps || realSteps.has(name)) ? STEPS[name](o) : standIn(o));
   return {
     ...STEPS,
     runPlan: pick('runPlan', (o) => STEPS.runPlan(fake(o))),
