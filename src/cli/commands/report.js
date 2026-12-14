@@ -13,6 +13,14 @@ import { atomicWrite, ensurePrivateDir } from '../../store/files.js';
 import { openStore } from '../../store/home.js';
 import { runIds } from '../../store/run-log.js';
 import { plain } from '../../status/text.js';
+import { writeEnd } from '../../agent/requests.js';
+
+// The session's end record of `mirai report` (R8): what the report says, in words.
+export function sessionReportEnd(model, link) {
+  const you = model.needs_you.filter((n) => n.command).slice(0, 5).map((n) => ({ say: 'in your terminal', command: n.command }));
+  const ready = model.ready.length;
+  return { outcome: 'done', state: `done: ${model.header.lines.at(-1) ?? `run ${model.run.id}`}`.slice(0, 300), happened: `${model.needs_you.length} need${model.needs_you.length === 1 ? 's' : ''} you, ${ready} ready to merge`, running: 'nothing', you, next: `Next: ${model.next.line}`, ...(link ? { read: link } : {}) };
+}
 
 // mirai report [<run-id>] [--json] [--open] (unit 29a; unit 56, 56-7): the end-of-run report of the
 // last run (or the named one), rebuilt now (C12): what needs you, what is ready to merge, the rest,
@@ -81,6 +89,15 @@ export default {
       io.stdout.write(renderText(model));
       // 56-9 (F84): the page's link, one click from the terminal and the session.
       if (link) io.stdout.write(`the page: ${link}\n`);
+    }
+    // R8 (56-9): from your session, the end record carries the report's own words, its commands, its
+    // Next and the page's whole link (the worker's minimal report cut the link at 160 characters).
+    if (io.env?.MIRAI_SESSION_REQUEST) {
+      try {
+        writeEnd(store, io.env.MIRAI_SESSION_REQUEST, sessionReportEnd(model, link));
+      } catch {
+        // the worker makes a minimal report from the output
+      }
     }
     if (args.values.open && link) {
       const r = (io.openFile ?? openFile)(p.html, { env: io.env });

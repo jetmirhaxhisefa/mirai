@@ -90,6 +90,25 @@ export const SCENARIOS = {
       ['SAMPLE-107', 'The task list says how many are shared', 'The list answer carries the shared count.', {}],
     ],
   },
+  // Unit 56 R7, as run: the same plan, on a ticket without `e2e: true`, so no e2e step launches
+  // (it would be a real launch: Ivy has no stand-in); the spec under e2e_paths comes with the code,
+  // and review-mr takes it by 56-37's fallback (no E2E record names a commit: any file under
+  // e2e_paths on a plan with an e2e row).
+  r56r7b: {
+    epics: {},
+    tickets: [
+      ['SAMPLE-162', 'The task list says how many are starred', 'The list answer carries the starred count.', { variant: 'f26', noE2e: true }],
+    ],
+  },
+  // Unit 56 R7, F26 alone (162 showed Kai may not write under e2e_paths, a protected path: only
+  // Ivy's step does, and Ivy has no stand-in): the plan's F26 strings, a file outside its Code map
+  // and a beyond_plan line; no e2e row.
+  r56r7c: {
+    epics: {},
+    tickets: [
+      ['SAMPLE-163', 'The task list says how many are muted', 'The list answer carries the muted count.', { variant: 'f26', noE2e: true, noE2eRow: true }],
+    ],
+  },
   // Unit 56 R6: one lone ticket, its build launch real (Sonnet).
   r56r6: {
     epics: {},
@@ -117,15 +136,15 @@ export const SCENARIOS = {
 // Unit 56 R7 (F26): a task line with code spans next to punctuation, longer than the MR's line.
 export const F26_TASK = 'The storybook packages (`@storybook/addon-docs`, `@storybook/addon-themes`; both pinned) stay as they are, and the list view keeps `MemoryRouter`, `Tooltip` and the counts that would fail without the line in `TaskController::index`, which the feature test pins, as the ticket says in its description and acceptance criteria, word for word, so nothing in the MR is cut in the middle of a word.';
 export const F26_BEYOND = 'Renamed the `pinnedCount` helper (`app/Support/Counts.php`) to match the list, which the plan did not list.';
-export const e2ePath = (id) => `frontend/e2e/r56-${n(id)}.spec.ts`;
+export const e2ePath = (id) => `e2e/tests/r56-${n(id)}.spec.ts`;
 export const n = (id) => id.replace(/^SAMPLE-/, '');
 const slug = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
 export const testPath = (id) => `backend/tests/Feature/R55Sample${n(id)}Test.php`;
 export const testName = (id, title) => `test_ac_sample_${n(id)}_1_${slug(title)}`;
 export const marker = (id) => `// r55: ${id}`;
 
-export function storyDoc(id, title, what, { epic = null, risk = 'normal', variant = 'red' } = {}) {
-  return fm({ id, ...BASE, ...(variant === 'f26' ? { e2e: 'true' } : {}), risk, after: '[]', ...(epic ? { epic } : {}), verify: `"GET /api/tasks shows it: ${title.toLowerCase()}."`, files_likely: `[${C}]` }) + `# ${title}
+export function storyDoc(id, title, what, { epic = null, risk = 'normal', variant = 'red', noE2e = false } = {}) {
+  return fm({ id, ...BASE, ...(variant === 'f26' && !noE2e ? { e2e: 'true' } : {}), risk, after: '[]', ...(epic ? { epic } : {}), verify: `"GET /api/tasks shows it: ${title.toLowerCase()}."`, files_likely: `[${C}]` }) + `# ${title}
 
 ## Description
 
@@ -157,7 +176,7 @@ export function epicDoc(id, title) {
 }
 
 // The stand-in plan (Kai's plan step): the body; MIRAI adds the front matter.
-export function planBody(id, title, { variant = 'red' } = {}) {
+export function planBody(id, title, { variant = 'red', noE2eRow = false } = {}) {
   const kind = variant === 'after' ? 'after: the count is glue over the existing query' : 'red';
   const scripts = variant === 'scripts';
   const f26 = variant === 'f26';
@@ -199,7 +218,7 @@ export function planBody(id, title, { variant = 'red' } = {}) {
 
 | Test | Test ID | Symbol | AC | Level | Kind |
 |---|---|---|---|---|---|
-| ${title} | \`${testPath(id)}::${testName(id, title)}\` | \`index\` | AC-${id}.1 | unit | ${kind} |${f26 ? `\n| The list shows the pinned count | \`${e2ePath(id)}\` | none | AC-${id}.1 | e2e | e2e |` : ''}
+| ${title} | \`${testPath(id)}::${testName(id, title)}\` | \`index\` | AC-${id}.1 | unit | ${kind} |${f26 && !noE2eRow ? `\n| The list shows the pinned count | \`${e2ePath(id)}\` | J-1 | AC-${id}.1 | e2e | e2e |` : ''}
 
 ## QA needs
 

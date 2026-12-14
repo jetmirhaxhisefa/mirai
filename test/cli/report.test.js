@@ -40,3 +40,16 @@ test('56-7: each form: the text view rebuilt now, --json the model, --open opens
   }
   assert.equal((await tty(['report', 'nope'], f.io, [], extra)).code, EXIT.USAGE);
 });
+
+test('56-9 (R8): from your session, mirai report\'s end record has its words, commands, Next and the whole page link', async () => {
+  const { buildModel } = await import('../../src/reports/model.js');
+  const { facts } = await import('../helpers/report-facts.js');
+  const { sessionReportEnd } = await import('../../src/cli/commands/report.js');
+  const m = buildModel(facts(), { now: new Date('2026-12-14T10:00:00Z') });
+  const link = `file:///Users/x/Library/Application%20Support/mirai/app-1/store/reports/${'r'.repeat(150)}.html`;
+  const end = sessionReportEnd(m, link);
+  assert.equal(end.read, link);
+  assert.equal(end.next, `Next: ${m.next.line}`);
+  assert.deepEqual(end.you.map((y) => y.command), m.needs_you.map((n) => n.command).filter(Boolean).slice(0, 5));
+  assert.match(end.state, /^done: run /);
+});

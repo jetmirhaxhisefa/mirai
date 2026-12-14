@@ -31,7 +31,7 @@ export function writeFake(work) {
   mkdirSync(dir, { recursive: true });
   for (const [id, title, , o] of allTickets()) {
     const variant = o.variant ?? 'red';
-    writeFileSync(join(dir, `${id}.plan.json`), result({ plan: planBody(id, title, { variant }) }));
+    writeFileSync(join(dir, `${id}.plan.json`), result({ plan: planBody(id, title, { variant, noE2eRow: Boolean(o.noE2eRow) }) }));
     const test = `mkdir -p backend/tests/Feature && cat > ${testPath(id)} <<'R55EOF'\n${redTest(id, title)}R55EOF\n`;
     const code = `printf '%s\\n' '${marker(id)}' >> ${C}\n`;
     const scripts = variant === 'scripts' ? `/usr/bin/sed -i '' 's/"scripts": {/"scripts": { "typecheck": "tsc --noEmit",/' frontend/package.json\n` : '';
@@ -39,7 +39,7 @@ export function writeFake(work) {
     writeFileSync(join(dir, `${id}.red.json`), result(RED));
     // Without a red half (an after row) the test comes with the code.
     // Unit 56 R7: a Playwright spec under e2e_paths, and a change beyond the plan in the handover.
-    const e2e = variant === 'f26' ? `mkdir -p frontend/e2e && printf '%s\\n' "import { test } from '@playwright/test';" "test('${id} pinned count', async () => {});" > ${e2ePath(id)}\n` : '';
+    const e2e = variant === 'f26' && o.noE2eRow ? `mkdir -p backend/app/Support && printf '%s\\n' '<?php' '// R7: a helper the plan did not list' > backend/app/Support/Counts.php\n` : variant === 'f26' ? `mkdir -p e2e/tests && printf '%s\\n' "import { test } from '@playwright/test';" "test('${id} pinned count', async () => {});" > ${e2ePath(id)}\n` : '';
     writeFileSync(join(dir, `${id}.green.sh`), `${variant === 'red' || variant === 'f26' ? '' : test}${code}${scripts}${e2e}`);
     writeFileSync(join(dir, `${id}.green.json`), result(variant === 'f26' ? { ...DONE, beyond_plan: [F26_BEYOND] } : DONE));
   }
