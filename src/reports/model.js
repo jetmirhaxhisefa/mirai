@@ -464,7 +464,8 @@ export function buildModel(f, { now = new Date() } = {}) {
     run: { id: f.run.id, queue: Boolean(f.run.queue), preset: f.run.preset === 'autonomous' ? 'autonomous' : 'supervised', auto_approved: int(f.run.auto_approved), ended_at: f.run.ended_at ?? null, limit_share: f.run.limit_share },
     host: f.host === 'github' || f.host === 'gitlab' ? f.host : null,
     words: { short, long: f.long ?? hostWords(null).long },
-    header: { lines: header, week: f.week ?? null },
+    // The week's window ends at as_of (56-44: the model differs by as_of only, at any hour).
+    header: { lines: header, week: f.week ? { ...f.week, window: f.week.window ? { ...f.week.window, to: undefined } : f.week.window } : null },
     counts,
     needs_you: needs,
     ready,

@@ -122,3 +122,10 @@ test('C10: an escalated launch is shown as escalated, not as a family warning', 
   assert.match(renderText(m), /escalated from standard/);
   assert.doesNotMatch(renderText(m), /outside the tier/);
 });
+
+test('56-44 (R3): the week\'s window ends at as_of: a model built 12 hours on differs by as_of only', () => {
+  const at = (iso, to) => JSON.stringify({ ...buildModel(facts({ week: { ...WEEK, window: { ...WEEK.window, to } } }), { now: new Date(iso) }), as_of: null });
+  const strip = (s) => s.replace(/\(as of [^)]+\)/g, '');
+  assert.equal(strip(at('2026-12-14T10:00:00Z', '2026-12-14T10:00:00.000Z')), strip(at('2026-12-14T22:00:00Z', '2026-12-14T22:00:00.000Z')));
+  assert.equal(JSON.parse(at('2026-12-14T10:00:00Z', '2026-12-14T10:00:00.000Z')).header.week.window.to, undefined);
+});

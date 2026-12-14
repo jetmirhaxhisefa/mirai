@@ -128,13 +128,15 @@ export async function standInSteps(work) {
   const { qaPath, qaRecords } = await import(`${WT}/src/agent/qa-records.js`);
   const FAKE = join(work, 'fake', 'claude');
   const { readBaseline } = await import(`${WT}/src/baseline/store.js`);
-  const mirror = real.size ? (store, trust, name) => {
+  // Unit 56: a stand-in level always mirrors the recorded baseline's counts (55 did so only with a
+  // real ticket in the home; a home of stand-ins only had its build judged 'fewer tests ran').
+  const mirror = (store, trust, name) => {
     try {
       return readBaseline(store, trust.baseSha)?.levels?.[name] ?? null;
     } catch {
       return null;
     }
-  } : null;
+  };
   const run = standInRun(env.TMPDIR, mirror);
   const status = async (a) => {
     if (!existsSync(join(work, 'stale'))) return { state: 'green', blocker_seen: null, changed: [] };
