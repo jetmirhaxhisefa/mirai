@@ -470,7 +470,7 @@ export function buildModel(f, { now = new Date() } = {}) {
     needs_you: needs,
     ready,
     rest: {
-      tickets: rest, stop, costliest, usage, judgement: f.judgement.filter((j) => j.ticket || j.ticket === null), template_gaps: f.gaps.map((g) => ({ template: ctl(g.template).slice(0, 80), section: ctl(g.section).slice(0, 120), count: g.count })),
+      tickets: rest, stop, costliest, usage, judgement: [...new Map(f.judgement.filter((j) => j.ticket || j.ticket === null).map((j) => [JSON.stringify(j), j])).values()], template_gaps: f.gaps.map((g) => ({ template: ctl(g.template).slice(0, 80), section: ctl(g.section).slice(0, 120), count: g.count })),
       red_team: f.red_team, merge_gate: typeof f.merge_gate === 'string' && /^[a-z-]{1,30}$/.test(f.merge_gate) ? f.merge_gate : null, notes: [...new Set(f.notes.map((n) => safeLine(n, where)).filter(Boolean))],
       setting: f.setting ? safeLine(f.setting, where) : null,
     },

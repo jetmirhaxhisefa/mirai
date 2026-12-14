@@ -129,3 +129,10 @@ test('56-44 (R3): the week\'s window ends at as_of: a model built 12 hours on di
   assert.equal(strip(at('2026-12-14T10:00:00Z', '2026-12-14T10:00:00.000Z')), strip(at('2026-12-14T22:00:00Z', '2026-12-14T22:00:00.000Z')));
   assert.equal(JSON.parse(at('2026-12-14T10:00:00Z', '2026-12-14T10:00:00.000Z')).header.week.window.to, undefined);
 });
+
+test('56-1 (R1): the judgement model is one line per step, ticket, model and tier (a high-risk review\'s five lenses are five launches)', () => {
+  const j = { ticket: 'SAMPLE-93', step: 'review-high-risk', tier: 'deep', model: 'claude-opus-5-5', flag: null };
+  const m = buildModel(facts({ judgement: [j, j, j, j, j, { ...j, ticket: 'SAMPLE-94' }] }), { now: new Date('2026-12-14T10:00:00Z') });
+  assert.deepEqual(m.rest.judgement.map((x) => x.ticket), ['SAMPLE-93', 'SAMPLE-94']);
+  assert.equal((renderText(m).match(/judgement model: review-high-risk \(SAMPLE-93\)/g) ?? []).length, 1);
+});
