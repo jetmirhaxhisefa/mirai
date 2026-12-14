@@ -445,7 +445,9 @@ export function metricsText(model, words = hostWords(null)) {
   const mins = (s) => (s === null ? 'n/a' : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`);
   const w = model.window;
   const out = [`MIRAI metrics (${METRICS_SCHEMA}) · ${w.source === 'all' ? 'all time' : `${w.from.slice(0, 10)} to ${w.to.slice(0, 10)}${w.source === 'ledger' ? ' (the subscription week)' : w.source === '168h' ? ' (the last 168 hours)' : ''}`} · ${model.tickets.length} ticket${model.tickets.length === 1 ? '' : 's'}`, ''];
-  const block = (id, lines) => out.push(`${id} ${DEFINITIONS[id]}`, ...lines.map((l) => `  ${l}`), '');
+  // The definitions in the project's host word (a PR on GitHub).
+  const def = (id) => DEFINITIONS[id].replace(new RegExp(`\\b${hostWords(null).short}\\b`, 'g'), words.short);
+  const block = (id, lines) => out.push(`${id} ${def(id)}`, ...lines.map((l) => `  ${l}`), '');
   block('M1', m.m1.merged || m.m1.closed ? [`${m.m1.as_is} of ${m.m1.merged} merged as is (${pct(m.m1.rate)}) · ${m.m1.edited} edited · ${m.m1.handed_back} handed back · ${m.m1.closed} closed · ${m.m1.unknown} unknown`, `${m.m1.mrs} ${words.short}${m.m1.mrs === 1 ? '' : 's'} merged (an epic counts once)`] : [`no ${words.short} merged or closed in this window`]);
   block('M2', [`${m.m2.escapes} escape${m.m2.escapes === 1 ? '' : 's'} over ${m.m2.merged_tickets} merged ticket${m.m2.merged_tickets === 1 ? '' : 's'}${m.m2.per_merged_ticket === null ? '' : ` (${m.m2.per_merged_ticket} per merged ticket)`} · found by QA ${m.m2.by_found_by.qa}, you ${m.m2.by_found_by.you}, production ${m.m2.by_found_by.production}`]);
   block('M3', m.m3.tickets ? [`${m.m3.tickets} ticket${m.m3.tickets === 1 ? '' : 's'} with launches · ${m.m3.avg_rounds} rounds on average (cap ${m.m3.rounds_cap}) · ${m.m3.replans} re-plan${m.m3.replans === 1 ? '' : 's'} · ${m.m3.parked} parked at least once (${pct(m.m3.parked_share)})`, ...(m.m3.parks_by_reason.length ? [`parks: ${m.m3.parks_by_reason.map((p) => `${p.reason} ${p.count}`).join(', ')}`] : [])] : ['no ticket with launches in this window']);

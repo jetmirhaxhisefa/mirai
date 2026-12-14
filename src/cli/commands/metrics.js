@@ -10,6 +10,17 @@ import { remotes } from '../../store/git.js';
 import { openStore } from '../../store/home.js';
 import { readJournal } from '../../store/journal.js';
 import { plain } from '../../status/text.js';
+import { writeEnd } from '../../agent/requests.js';
+
+// The session's end record of `mirai metrics` (R8): the window line, and M1's and M6's first lines.
+export function sessionMetricsEnd(text) {
+  const lines = String(text).split('\n');
+  const first = (id) => {
+    const at = lines.findIndex((l) => l.startsWith(`${id} `));
+    return at >= 0 && lines[at + 1]?.startsWith('  ') ? `${id}: ${lines[at + 1].trim()}` : null;
+  };
+  return { outcome: 'done', state: `done: ${(lines[0] ?? '').slice(0, 280)}`, happened: [first('M1'), first('M6')].filter(Boolean).join('; ').slice(0, 600) || 'no numbers in this window', running: 'nothing', you: [], next: '' };
+}
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { collectMetrics, metricsText, toolsText } from '../../metrics/metrics.js';
 import { readRunLines } from '../../metrics/runs.js';
@@ -72,7 +83,16 @@ export default {
     const words = wordsFor({ config, remoteUrl });
     const events = readJournal(store, { keys: branchKeys(store.checkout, store.branch, store.gitEnv) }).events;
     const model = collectMetrics({ store, events, config, words, window, trustBase });
-    io.stdout.write(v.json ? `${JSON.stringify(model, null, 2)}\n` : metricsText(model, words));
+    const text = metricsText(model, words);
+    io.stdout.write(v.json ? `${JSON.stringify(model, null, 2)}\n` : text);
+    // R8: from your session, the end record carries the numbers' first lines (M1, M6) and the window.
+    if (io.env?.MIRAI_SESSION_REQUEST && !v.json) {
+      try {
+        writeEnd(store, io.env.MIRAI_SESSION_REQUEST, sessionMetricsEnd(text));
+      } catch {
+        // the worker makes a minimal report from the output
+      }
+    }
     return EXIT.OK;
   },
 };

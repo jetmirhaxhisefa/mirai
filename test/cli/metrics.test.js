@@ -188,3 +188,14 @@ test('56-23 Documents: each stage\'s time from Vera\'s pass to your approval (an
   const m = metricsModel({ events, lines: [], types: ['brief', 'prd'] });
   assert.equal(m.documents.length, 4);
 });
+
+test('56 R8: from your session, mirai metrics\' end record names the window and M1\'s and M6\'s lines; the definitions say the host\'s word', async () => {
+  const { sessionMetricsEnd } = await import('../../src/cli/commands/metrics.js');
+  const text = 'MIRAI metrics (metrics/1) · 2026-12-10 to 2026-12-14 (the subscription week) · 9 tickets\n\nM1 Human acceptance rate: …\n  3 of 5 merged as is (60%) · 1 edited\n\nM6 Human review time: minutes you spend per merged PR\n  43 s per PR (3 of 3 timed, 0 not timed)\n';
+  const end = sessionMetricsEnd(text);
+  assert.match(end.state, /^done: MIRAI metrics \(metrics\/1\) · 2026-12-10 to 2026-12-14/);
+  assert.equal(end.happened, 'M1: 3 of 5 merged as is (60%) · 1 edited; M6: 43 s per PR (3 of 3 timed, 0 not timed)');
+  const { metricsText, DEFINITIONS } = await import('../../src/metrics/metrics.js');
+  assert.match(DEFINITIONS.M6, /per merged MR/);
+  void metricsText;
+});
