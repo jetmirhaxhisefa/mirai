@@ -1,4 +1,5 @@
 import { blobAt, changedNames, commitOf, fetchBranch, HOST_INTEGRATION_REF, isAncestor, mergeBase, rangeCommits, remoteHeads, remotes } from '../store/git.js';
+import { personLabel } from '../ci/records.js';
 import { epicRecordPath, recordPath, verifyBranchRecord, verifyEpicAt, verifyEpicRecord } from '../store/branch-record.js';
 import { readRegistry } from '../store/branches.js';
 import { readTicketStatus } from '../store/tickets.js';
@@ -96,7 +97,7 @@ function labeller(root, ref, env) {
     const claim = ref && /^k-[0-9a-f]{16}$/.test(keyId) ? safe(() => blobAt(root, ref, `.mirai/keys/${keyId}.claim.json`, env, { maxBytes: 16 * 1024 }), null) : null;
     if (claim) {
       const c = safe(() => JSON.parse(claim.toString('utf8')), null);
-      if (c?.key_id === keyId && typeof c.label === 'string' && /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/.test(c.label)) label = c.label;
+      if (c?.key_id === keyId && typeof c.label === 'string' && /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/.test(c.label)) label = personLabel(c);
     }
     cache.set(keyId, label);
     return label;

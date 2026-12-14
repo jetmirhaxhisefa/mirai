@@ -17,7 +17,7 @@ import { gitlabHost } from '../../src/ship/gitlab.js';
 
 // Unit 56 (56-31..56-34): the team section, with a stand-in host and a two-laptop fixture repo:
 // laptop A (this store, machine key "anna-mbp") and laptop B (its own home and machine key
-// "bob-mbp", a clone of the same host). Both keys and their claims are on main.
+// "bob-machine", the default publish label, shown "bob" (F163), a clone of the same host). Both keys and their claims are on main.
 
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
 const NOW = Date.now();
@@ -74,7 +74,7 @@ function twoLaptops() {
   writePublicKeyFile(a.root, mb.keyId, mb.publicPem, { machine: true });
   put(a.root, {
     [claimPath(ka.keyId)]: json(makeClaim({ keyId: ka.keyId, label: 'anna-mbp', kind: 'machine', repoId, signer: signA })),
-    [claimPath(kb.keyId)]: json(makeClaim({ keyId: kb.keyId, label: 'bob-mbp', kind: 'machine', repoId, signer: signB })),
+    [claimPath(kb.keyId)]: json(makeClaim({ keyId: kb.keyId, label: 'bob-machine', kind: 'machine', repoId, signer: signB })),
   });
   a.git('add', '-A');
   a.git('commit', '-qm', 'two machine keys and their claims');
@@ -143,7 +143,7 @@ test('56-31: B\'s epic touching A\'s file is in A\'s section with B\'s label; a 
   const { a, hostAs, config } = twoLaptops();
   const mine = await teamSection({ store: a.store, env: a.env, config: config(), hostOf: () => hostAs('anna'), window: WINDOW });
   assert.equal(mine.state, 'ok', mine.why);
-  assert.deepEqual(mine.epics_touching, [{ epic: 'BKT-60', owner: 'bob-mbp', files_count: 1, files: ['app.js'] }]);
+  assert.deepEqual(mine.epics_touching, [{ epic: 'BKT-60', owner: 'bob', files_count: 1, files: ['app.js'] }]);
   // B's epic wasn't here: it was fetched into a private ref, never a branch of yours.
   assert.match(a.git('rev-parse', '--verify', 'refs/mirai/team/epic/BKT-60'), /^[0-9a-f]{40}$/);
   assert.throws(() => a.git('rev-parse', '--verify', '-q', 'refs/heads/epic/BKT-60'));
@@ -166,7 +166,7 @@ test('56-32: with [report] team_per_person = true, rows by owner label (MRs merg
   assert.equal(s.state, 'ok', s.why);
   assert.deepEqual(s.per_person, [
     { owner: 'anna-mbp', mrs_merged: 0, tickets_landed: 1 },
-    { owner: 'bob-mbp', mrs_merged: 2, tickets_landed: 2 },
+    { owner: 'bob', mrs_merged: 2, tickets_landed: 2 },
   ]);
   for (const row of s.per_person) assert.deepEqual(Object.keys(row).sort(), ['mrs_merged', 'owner', 'tickets_landed']);
 });
@@ -249,4 +249,13 @@ test('56-31: GitHub and GitLab read the login, the review requests and the merge
   assert.deepEqual(l.reviewRequests({ user: 'anna', timeout: 10_000 }), [{ number: 7, url: 'https://gitlab.com/acme/app/-/merge_requests/7', title: 'for anna' }]);
   assert.deepEqual(l.mergedMrs({ since, timeout: 10_000 }), [{ number: 5, url: 'https://gitlab.com/acme/app/-/merge_requests/5', title: 'BKT-80', base: 'main', head: 'epic/BKT-80', mergeSha: 'c'.repeat(40), mergedAt: ago(1) }]);
   assert.ok(gl.read().calls.every((c) => c.args[0] === 'api' && c.args.includes('GET')), 'GET reads only');
+});
+
+test('F163 (Jet 2026-12-14, A): a machine key shown as a person drops only the default "-machine" suffix', async () => {
+  const { personLabel } = await import('../../src/ci/records.js');
+  assert.equal(personLabel({ kind: 'machine', label: 'ben-machine' }), 'ben');
+  assert.equal(personLabel({ kind: 'machine', label: 'anna-mbp' }), 'anna-mbp');
+  assert.equal(personLabel({ kind: 'machine', label: 'machine' }), 'machine');
+  assert.equal(personLabel({ kind: 'machine', label: '-machine' }), '-machine');
+  assert.equal(personLabel({ kind: 'human', label: 'ben-machine' }), 'ben-machine');
 });

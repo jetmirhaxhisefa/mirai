@@ -1,4 +1,5 @@
 import { wordsOfHost } from '../ship/words.js';
+import { personLabel } from '../ci/records.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { hostFor } from '../ship/host.js';
@@ -110,7 +111,7 @@ function claimLabeller(store) {
     if (!ref || !/^k-[0-9a-f]{16}$/.test(String(keyId))) return null;
     try {
       const c = JSON.parse(blobAt(store.checkout, ref, `.mirai/keys/${keyId}.claim.json`, store.gitEnv, { maxBytes: 16 * 1024 }).toString('utf8'));
-      return c?.key_id === keyId && typeof c.label === 'string' && /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/.test(c.label) ? c.label : null;
+      return c?.key_id === keyId && typeof c.label === 'string' && /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/.test(c.label) ? personLabel(c) : null;
     } catch {
       return null;
     }
