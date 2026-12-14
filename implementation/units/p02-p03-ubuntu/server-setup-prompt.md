@@ -69,7 +69,10 @@ prompt and the spec differ, this prompt wins.
   - https://github.com/jetmirhaxhisefa/mirai/settings/keys with **Allow write access** ticked;
   - https://github.com/jetmirhaxhisefa/mirai-sample-app/settings/keys with it **not** ticked.
 
-  Wait for Jet's "added" before cloning.
+  Wait for Jet's "added" before cloning. A new user has no `~/.ssh/known_hosts`, so first add
+  GitHub's host key: `ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts`, then check that
+  `ssh-keygen -lf ~/.ssh/known_hosts` shows `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`
+  (GitHub's published ed25519 fingerprint). Stop if it differs.
 - **The pre-push guard (step 15),** right after cloning `mirai`, as `miraiprobe`:
 
   ```bash
@@ -82,8 +85,9 @@ prompt and the spec differ, this prompt wins.
   chmod +x ~/src/mirai/.git/hooks/pre-push
   ```
 
-  Test it with `git push --dry-run gh-mirai:jetmirhaxhisefa/mirai.git HEAD:refs/heads/main` and
-  show the refusal. Note that MIRAI's own `mirai init` is never run in this clone, so nothing
+  Test it with `git push --dry-run gh-mirai:jetmirhaxhisefa/mirai.git HEAD:refs/heads/guard-test`
+  and show the refusal. Use a branch name that doesn't exist on GitHub: a push to `main` while
+  local `main` matches GitHub has nothing to send, so git never runs the guard and proves nothing. Note that MIRAI's own `mirai init` is never run in this clone, so nothing
   replaces `core.hooksPath`.
 - **Skip step 18** (`doctor --platform`): it exists only after the build on the Mac.
 
