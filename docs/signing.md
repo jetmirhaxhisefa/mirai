@@ -80,18 +80,19 @@ landed ticket) is satisfied by a machine line. Your decisions on an epic stay `b
 `approval` of kind `epic-merge` when you merge the epic.
 
 **No machine key, no land.** An epic ticket is refused before its run starts until the machine
-key is set up: `mirai key new --machine`, then commit its `.machine.pub` on the integration branch
-by itself and push it. MIRAI never lands with your key instead.
+key is set up: `mirai key new --machine`, then `mirai key publish` (one key MR into the integration
+branch). MIRAI never lands with your key instead.
 
 **Several laptops:** each one has its own machine key (`mirai key new --machine` on each), and
-each `.machine.pub` is committed on the integration branch. Every committed machine key verifies,
+each `.machine.pub` reaches the integration branch by its own key MR (`mirai key publish`). Every committed machine key verifies,
 so a land made on one laptop checks on the other, and in CI.
 
 Setting it up, in your terminal:
 
 ```
 mirai key protect          # your existing key, encrypted; same id, so its signatures still verify
-mirai key new --machine    # the machine key; commit .mirai/keys/<id>.machine.pub by itself, push it
+mirai key new --machine    # the machine key
+mirai key publish          # your key and the machine key, with their claims, in one key MR
 mirai key status           # both keys, and whether yours is unlocked
 ```
 
@@ -109,10 +110,23 @@ The Claude login token stays a plain file (only you can read it): a session alre
 
 ## When a key changes
 
-- **Rotate:** `mirai key new --replace`, then `mirai key revoke <old id>`. Commit both files by
-  themselves.
-- **A lost or stolen laptop:** from another machine, `mirai key revoke <its id>` and commit it.
-  Signatures made with that key after the revocation time fail. Those made before still verify.
+- **Publish (unit 54):** `mirai key publish` puts your key, its claim (your label, signed by the key
+  itself) and, when this laptop has one, the machine key and its claim in **one commit** on
+  `mirai/keys-<id>`, pushes it and opens one key MR into the integration branch. A colleague with a
+  listed key merges it with `mirai review-mr --key <number>`: it shows each new key's label and
+  fingerprint, and asks whether it matches what you read them (`mirai key show`) by another channel.
+- **Rotate:** `mirai key new --replace`, `mirai key publish`, then
+  `mirai key revoke <old id> --reason retired`.
+- **A lost or stolen laptop:** from another machine, `mirai key revoke <its id> --reason lost`.
+  Each revocation goes by its own key MR and names its reason:
+  - `retired`: signatures made before the revocation still verify, later ones fail;
+  - `lost`: every signature by that key in an **unmerged** MR fails, whatever its time, and that work
+    is proven again. Merged work is never judged again. In an open epic, `mirai epic reattest <EPIC>`
+    re-checks the lands it signed (docs/ci.md).
+- **Any listed key counts (unit 54):** every person's key on the integration branch, not revoked,
+  can sign any decision, locally and in CI; who may approve whose plan is later work. `mirai doctor`
+  lists every key by its label (a key from before unit 54, without a claim, shows "no label"), its
+  kind, whether it's revoked, its fingerprint and the commit and author that added it.
 - **Never delete or edit a `.pub`:** every line it signed would stop verifying. Revoke it
   instead. The key-change rule refuses deleting or editing one.
 

@@ -10,6 +10,49 @@ mirai run SAMPLE-1             # build → tests → fix rounds → review → Q
 
 The next step is read from the ticket every time, never remembered. So running `mirai run SAMPLE-1` again after any stop, or a crash, is the same command.
 
+## A queue: epics, several tickets, or `--all` (unit 55)
+
+```
+mirai run --plan SAMPLE-E1      # what a run would do; starts nothing, writes nothing
+mirai run SAMPLE-E1             # the epic's tickets, in the pick order
+mirai run SAMPLE-E1 SAMPLE-95   # E1's tickets, then SAMPLE-95
+mirai run --all                 # every ready ticket of the project
+```
+
+One ticket alone runs as above. Anything else is a **queue run**: exactly the named items, in the order named (an epic's tickets in its pick order: `after`, priority, `order`, approval date). `--all` takes every ready ticket, epics and lone tickets; a tie goes to the epic of the ticket that ended last, so an epic reaches its MR sooner. A name that is neither a ticket nor an epic refuses the run before anything starts.
+
+- **It re-picks.** After each ticket ends, the run asks for the next ready one. An epic's next ticket becomes ready when the one before it lands, in the same run. A ticket runs at most once per run unless it moved on and is ready again.
+- **A ticket that needs you waits; the run moves on.** A plan waiting for your approval, a QA gate, a park or a land that needs you stops that ticket, and the next one runs. A waiting plan doesn't hold its epic: its siblings that don't come `after` it still run.
+- **Skips.** A ticket another laptop has in flight (`epic-busy`, `ticket-busy`), an epic blocked by a sync conflict (`epic-blocked`), or, after the host refused merge commits once, another epic's ticket (`merge-method`), is skipped with the words, and asked again after each ticket that ends. A ticket another laptop already built and landed (its MIRAI commits are on the epic branch or the integration branch, and this laptop has no branch of it) is skipped once, `landed-elsewhere`, and not asked again: `mirai drop <ticket>` takes it off this laptop.
+- **Tickets you haven't approved yet** are named before the first launch: "approve them now or the run skips them".
+
+### When a queue stops
+
+| Reason | What |
+|---|---|
+| `nothing-ready` | nothing left to take (the normal end) |
+| `usage-reserve`, `usage-week-max`, `usage-night-max` | the next ticket would pass your usage caps (checked before each ticket) |
+| `breaker` | `loop.breaker` environment faults in a row |
+| `max-hours` | `run.max_hours` hours since the run started (checked between steps, never inside a launch) |
+| `redteam-stale` | a launch was refused: the red team is stale for the current versions. `mirai redteam run --kept` in your terminal, then `mirai resume` |
+| `interrupted`, `limit`, `refused`, `fault`, `power` | Ctrl-C, a weekly limit, a refusal, a fault the breaker stopped on, battery |
+
+Each ends with the run's words: what needs you (one line and its command each; tickets in the run's names that already waited before it started are listed too, marked "from before this run"), what's ready to merge, the rest, and one `Next:` line. The run log's `run_finished` line has `stop_reason`.
+
+### Before a queue starts
+
+`mirai run` of a queue checks the whole queue first, before the run lock: every name exists; with autonomy on, or an epic in the queue, the machine key is on this laptop and on the integration branch; then `mirai doctor --unattended` (the strict bundle, the red team, the merge gate, Docker, the other night checks, the host's merge method when the queue may take an epic ticket, then one smoke launch). A red item refuses the start with its fix. 52's per-ticket preflight still runs before each ticket.
+
+### Any time
+
+Nothing decides by the time of day: a run at 14:00 and one at 03:00 do the same. `run.max_hours` (1 to 72, a duration from the run's start) is the only time limit; `run.stop_by` is gone (a config error that names `run.max_hours`).
+
+### Who answers a wait
+
+A plan waiting on your laptop is approved on your laptop: plans and approvals live in each laptop's store. `mirai status` on a colleague's laptop says nothing of your waits. Who may approve whose plan is not in the MVP (P09).
+
+Automatic plan approval: [autonomous.md](autonomous.md). Notifications when a run ends or a ticket waits: [notify.md](notify.md).
+
 ## The order
 
 | The ticket | What the run does |
@@ -144,7 +187,7 @@ Every commit on the epic branch that the integration branch doesn't have must be
 Several people may run MIRAI on one project, each on their own laptop, against one host:
 
 - **Nothing MIRAI pushes to the epic branch is forced.** A land is the host's merge pinned to the proven head, and MIRAI reads the host's epic tip again right before it. A tip another laptop moved is a moved base (a rebase, above), never an overwrite. A sync is a fast-forward push with a lease.
-- **An epic ticket's branch is pushed right after its record commit,** so its start is on the host. Before a ticket of an epic starts, MIRAI reads the host's branches (one `git ls-remote --heads`). A sibling's ticket branch there that isn't landed in the epic branch, and that this laptop doesn't have in flight itself, holds the start: `BKT-51 is in progress on another machine (feature/BKT-51-… is on the host, not landed in epic/BKT-50): BKT-52 waits` (`epic-busy`). A sibling parked on the other laptop looks the same from here, so it holds the start too.
+- **A ticket's branch is pushed right after its record commit,** so its start is on the host (since unit 55, a lone or direct ticket's too: another laptop that finds that branch on the host skips the ticket as `ticket-busy`). Before a ticket of an epic starts, MIRAI reads the host's branches (one `git ls-remote --heads`). A sibling's ticket branch there that isn't landed in the epic branch, and that this laptop doesn't have in flight itself, holds the start: `BKT-51 is in progress on another machine (feature/BKT-51-… is on the host, not landed in epic/BKT-50): BKT-52 waits` (`epic-busy`). A sibling parked on the other laptop looks the same from here, so it holds the start too.
 - **Each laptop has its own machine key.** Commit each one's `.machine.pub` on the integration branch; every committed machine key verifies.
 
 ### Any time, not only at night
@@ -167,7 +210,7 @@ The cut launch doesn't use up a round. A **weekly limit** stops the run. Your se
 |---|---|---|---|
 | `run.on_limit` | project or personal | `"wait"` or `"stop"` at the 5-hour limit | `"wait"` |
 | `run.max_wait_minutes` | project or personal | the longest wait; past it, the run stops | 300 |
-| `run.stop_by` | project or personal | a clock time ("06:30") after which a wait stops instead | none |
+| `run.max_hours` | project or personal | hours from the run's start (1 to 72); a wait that would end after it stops the run instead, and the run ends between steps once it passes | none |
 | `usage.stale_hours` | your global file | how old a usage reading may be | 12 |
 | `usage.night_max`, `week_max`, `reserve` | your global file | how much MIRAI may use, and leaves for you | 15 / 60 / 40 |
 | `loop.rounds`, `rounds_high_risk` | project | fix rounds per ticket | 2 / 3 |
@@ -192,7 +235,7 @@ code, and its fix is one line:
 | `sleep` | the Mac slept and Docker didn't come back | start Docker Desktop; then `mirai resume` |
 
 - **One fault:** the run waits 60 seconds (in 30-second steps, so Ctrl-C works), checks again and runs the step again. A good step resets the count; `loop.breaker` faults in a row (2) stop the run.
-- **Claude's API:** it waits longer, 1, 4 and then 15 minutes (±20%), never past `run.stop_by`. A launch the API cut short after the agent worked keeps its round, and its edits are saved as a patch in the store (`tickets/<T>/cut-short/<launch>.patch`, named by `mirai show`), so the tree is clean for the next try; a launch that changed nothing gives its round back.
+- **Claude's API:** it waits longer, 1, 4 and then 15 minutes (±20%), never past `run.max_hours`. A launch the API cut short after the agent worked keeps its round, and its edits are saved as a patch in the store (`tickets/<T>/cut-short/<launch>.patch`, named by `mirai show`), so the tree is clean for the next try; a launch that changed nothing gives its round back.
 - **Several tickets** (`mirai run A B C`): a fault in one ticket's preflight counts toward the breaker and the run goes on to the next; the stop lists the tickets not started, as they were.
 - **Sleep:** after the Mac wakes, the run waits up to 3 minutes for Docker, notes the gap in the run log (`wake_gap`) and goes on; if Docker doesn't come back, it stops with `sleep`.
 - **On battery:** the run starts with a note ("on battery (64%): …"); under 20% it doesn't start, or stops before the next step.
@@ -200,7 +243,7 @@ code, and its fix is one line:
 
 ## From your session
 
-`/mirai run SAMPLE-1`, `/mirai resume` and `/mirai show SAMPLE-1` work in your Claude Code session too. From the session, the run stops before the proofs, unless the machine key is set up (`mirai key new --machine`, unit 29b). Without it, your key signs them in your terminal only. The stop says:
+`/mirai run SAMPLE-1`, `/mirai resume` and `/mirai show SAMPLE-1` work in your Claude Code session too, and so do the queue forms (`/mirai run` with `names` or `all`) and `/mirai run plan` (quick, read-only). From the session, the run stops before the proofs, unless the machine key is set up (`mirai key new --machine`, unit 29b). Without it, your key signs them in your terminal only. The stop says:
 
 ```
 in your terminal: mirai gate record SAMPLE-1; then /mirai run SAMPLE-1
@@ -214,6 +257,7 @@ Continues your last run. It first says what was in progress, what's parked and w
 
 - After a crash with uncommitted changes in the tree, the run stops and names `mirai discard <ticket>` (your typed confirmation): the half-finished step goes back to its checkpoint, then `mirai resume`.
 - Moving the run from stopped to running is yours: signed from your terminal, or, from your session, confirmed by the request the store holds. The journal's `run_resumed` line says which.
+- **A stopped queue** (unit 55) continues the same queue (its names, or `--all`), re-picking from the start of the list, with the breaker at 0 and `run.max_hours` counted again from the resume.
 - `mirai resume --abandon` gives the run up. While a stopped run is open, `mirai run` of another ticket says to resume it or give it up.
 - **A run stopped only at an approval doesn't block** (unit 51k, pilot F112): when its ticket waits at the plan gate or the QA gate, `mirai run <another ticket>` goes ahead. The waiting ticket keeps its state; after your approval, `mirai run <it>` continues it.
 - **A base that moved meanwhile** (unit 53, F79): a ticket picked up again (`mirai resume`, a new `mirai run`, or after `mirai unpark <ticket> --retry`) whose base moved is rebased onto the latest one before its next step, as in "A moved base" above. Its base is the epic tip for an epic ticket, or the integration branch for a direct one. So commits made meanwhile, such as test data you added, reach the ticket.

@@ -201,12 +201,13 @@ launchTest('47 T1: every check on a store: the new ones green, the night marks, 
   const items = await runChecks({ cwd: f.root, env: f.env, ...stubs() });
   for (const id of ['claude-auth', 'run-lock', 'run-tests-config', 'stack', 'docker-disk', 'public-repo', 'one-machine']) assert.equal(item(items, id)?.state, 'ok', `${id}: ${item(items, id)?.detail}`);
   for (const i of items) assert.equal(i.night, NIGHT_CHECKS.includes(i.id), `${i.id}'s night mark`);
-  assert.deepEqual([...NIGHT_CHECKS].sort(), ['baseline', 'claude-auth', 'docker-disk', 'hook', 'key', 'key-rest', 'login', 'merge-gate', 'redteam', 'run-lock', 'run-tests-config', 'strict', 'trust', 'usage'].sort());
+  assert.deepEqual([...NIGHT_CHECKS].sort(), ['baseline', 'claude-auth', 'docker-disk', 'hook', 'key', 'key-rest', 'login', 'merge-gate', 'merge-method', 'redteam', 'run-lock', 'run-tests-config', 'strict', 'trust', 'usage'].sort());
   for (const id of ['stack', 'public-repo', 'one-machine', 'context', 'docs-store', 'host-cli', 'overlays', 'custom', 'word-list', 'ticket-images', 'session']) assert.equal(item(items, id).night, false, `${id} is a note`);
   // The night and preflight modes run the night checks only.
+  // Unit 55 (55-46): merge-method asks the host, so the per-ticket preflight leaves it out.
   for (const mode of ['night', 'preflight']) {
     const n = await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode });
-    assert.deepEqual(n.map((i) => i.id).sort(), [...NIGHT_CHECKS].sort(), mode);
+    assert.deepEqual(n.map((i) => i.id).sort(), [...NIGHT_CHECKS].filter((id) => mode === 'night' || id !== 'merge-method').sort(), mode);
   }
   assert.deepEqual(CHECK_MODES, ['full', 'preflight', 'night']);
   // The public-repo note: only with links in [resources], from the host's answer.
@@ -256,6 +257,8 @@ launchTest('47 T2: --night: go; no-go on each night check, one at a time then se
   assert.equal(s.calls.length, 1);
   assert.deepEqual(go.items.map((i) => i.id).sort(), [...NIGHT_CHECKS].sort(), 'only the night checks');
   assert.deepEqual([lastNight(f).outcome, lastNight(f).blocking, lastNight(f).smoke, lastNight(f).smoke_launch, lastNight(f).by], ['go', [], 'pass', '20261129010203-0123abcd', 'script']);
+  // Unit 54 (56 clash C8): the merge gate's state as of this run's check, on the same line.
+  assert.equal(lastNight(f).merge_gate, 'not set up');
 
   // No-go, one at a time: each names the check and its fix.
   const one = async (o, id, fix) => {
@@ -411,7 +414,7 @@ launchTest('47 T4: mirai run, plan and build stop on a red before the run lock, 
   await assert.rejects(preflight({ cwd: f.root, env: f.env, checks: stubs({ redTeam: staleTeam, dockerDisk: async () => ({ free: 1e9, used: 1e9, limit: 2e9 }) }) }), (e) => /2 red items/.test(e.message) && /; then Docker disk: free some/.test(e.hint));
   // Green: the night checks as doctor reports them (an old usage reading is no stop by day), no launch.
   const items = await preflight({ cwd: f.root, env: f.env, checks, launchOptions: { claude: claude.path, status: greenTeam } });
-  assert.deepEqual(items.map((i) => i.id).sort(), [...NIGHT_CHECKS].sort());
+  assert.deepEqual(items.map((i) => i.id).sort(), [...NIGHT_CHECKS].filter((id) => id !== 'merge-method').sort(), 'the preflight reads no host (55-46)');
   assert.equal(claude.launches(), 0, 'a green costs no launch');
 });
 

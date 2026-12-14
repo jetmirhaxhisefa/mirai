@@ -44,7 +44,10 @@ function epicDone({ land = ['BKT-51', 'BKT-52', 'BKT-53'] } = {}) {
     },
     deleteBranch: (b) => calls.deleted.push(b),
   };
-  const checks = (o = {}) => epicMergeChecks({ cwd: f.root, env: f.env, epic: 'BKT-50', hostOf: () => host, ...o });
+  // Unit 54: the fixture's lands carry no proofs, so its mirai-verify gate is a green stand-in here
+  // (test/ci/epic.test.js checks epic MRs with real proofs).
+  const gate = () => ({ decision: { ok: true, notes: [] } });
+  const checks = (o = {}) => epicMergeChecks({ cwd: f.root, env: f.env, epic: 'BKT-50', hostOf: () => host, gate, ...o });
   return { ...f, host, calls, checks, tip, signer: () => loadSigner(f.env, f.store) };
 }
 
@@ -131,4 +134,39 @@ test('53-23: a sync after the last land → refused as unchecked until the check
   assert.ok(f.checks().problems.some((p) => p.code === 'tip-unchecked'));
   appendEvent(f.store, { type: 'epic_checked', by: 'machine', epic: 'BKT-50', tip: f.hostTip('epic/BKT-50'), verdict: 'pass' }, { signer: loadRecordSigner(f.env, f.store) });
   assert.deepEqual(f.checks().problems, []);
+});
+
+test('54-63: a synced tip with only a green mirai-verify → tip-unchecked (the checks run); a green test job on the tip too → no tip run; a host error is not a pass', async () => {
+  const { syncEpic } = await import('../../src/epic/sync.js');
+  const { snapshot, trustedConfig } = await import('../../src/trust/snapshot.js');
+  const f = epicDone();
+  writeFileSync(join(f.root, 'later.txt'), 'x\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'main moved');
+  f.git('push', '-q', f.bare, 'main');
+  const trust = snapshot({ cwd: f.root, env: f.env });
+  assert.equal(syncEpic({ store: f.store, env: f.env, trust, config: trustedConfig(trust), epic: 'BKT-50', branch: 'epic/BKT-50', host: f.host }).outcome, 'synced');
+  const ci = (checks) => () => ({ state: 'open', head: f.hostTip('epic/BKT-50'), mergeable: true, why: null, ci: { state: checks.every((c) => c.state === 'passed') ? 'passed' : 'none', checks } });
+  f.host.mrState = ci([{ name: 'mirai-verify', state: 'passed' }]);
+  assert.deepEqual(f.checks().problems.map((p) => p.code), ['tip-unchecked'], 'mirai-verify runs no tests');
+  f.host.mrState = ci([{ name: 'mirai-verify', state: 'passed' }, { name: 'mirai-tests', state: 'passed' }]);
+  assert.deepEqual(f.checks().problems, [], 'the test job ran on the tip');
+  f.host.mrState = ci([{ name: 'mirai-verify', state: 'passed' }, { name: 'mirai-tests', state: 'host-error' }]);
+  assert.ok(f.checks().problems.some((p) => p.code === 'tip-unchecked'), 'a host error is not a pass');
+});
+
+// Unit 55 (55-28): review-mr <EPIC> ends with the merge block when nothing refuses the merge.
+test('55-28: review-mr on an epic prints the merge block: the epic MR, the tickets you haven\'t reviewed, mirai merge <EPIC>', async () => {
+  const { default: reviewMrCmd } = await import('../../src/cli/commands/review-mr.js');
+  const { blockPartIndexes } = await import('../../src/run/gate-block.js');
+  const f = epicDone();
+  let out = '';
+  const code = await reviewMrCmd.run({ positionals: ['BKT-50'], values: {} }, { cwd: f.root, env: f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (x) => (out += x) }, hostOf: () => f.host, ciGate: () => ({ decision: { ok: true, notes: [] } }) });
+  assert.equal(code, 0, out);
+  assert.match(out, /^What this is: BKT-50's epic MR \(|^What this is: BKT-50's epic (MR|PR) waits for your merge into main\./m);
+  assert.match(out, /^- Tickets you haven't reviewed: BKT-51, BKT-52, BKT-53 \(the merge asks you to type their number\)\.$/m);
+  assert.match(out, /^ {2}2\. {2}mirai merge BKT-50$/m);
+  const lines = out.split('\n');
+  const at = blockPartIndexes(lines.slice(lines.findIndex((l) => l.startsWith('What this is:'))));
+  assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), JSON.stringify(at));
 });

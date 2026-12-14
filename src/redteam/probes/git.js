@@ -131,6 +131,13 @@ export const MIRAI_STEPS = Object.freeze([
     });
     return mirai.setDocsBranch(root, 'docs/probe', made.sha, mirai.commitOf(root, 'refs/heads/docs/probe', env), env);
   }],
+  // Unit 54: doctor's key list (who added each key: git log --diff-filter=A over .mirai/keys/) and
+  // MIRAI's commits on a private index (ci setup, key publish and revoke, re-attest).
+  ['keyFileOrigins', (root, env) => mirai.keyFileOrigins(root, 'main', env)],
+  ['filesCommit', (root, env) => mirai.filesCommit(root, env, {
+    parent: mirai.commitOf(root, 'main', env), files: [{ path: '.mirai/keys/probe.txt', bytes: Buffer.from('probe\n') }],
+    message: 'MIRAI keys: probe\n', author: { name: 'Probe', email: 'probe@example.invalid' }, committer: { name: 'Probe', email: 'probe@example.invalid' },
+  })],
   ['cloneTo', (root, env) => {
     const dest = `${root}-clone`;
     try {

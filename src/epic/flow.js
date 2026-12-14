@@ -129,7 +129,7 @@ export function machineKeyMissing({ store, cwd, env, ticket, ready }) {
     const trust = snapshot({ cwd, env });
     const f = ticketFlow({ store, trust, config: trustedConfig(trust), ticket });
     if (f.flow !== 'epic' || ready(env, store)) return null;
-    return { why: `landing into ${f.branch} needs the machine key: mirai key new --machine, then commit its .machine.pub on ${trust.branch} and push it`, branch: f.branch };
+    return { why: `landing into ${f.branch} needs the machine key: mirai key new --machine, then publish it: mirai key publish (it proposes the key to ${trust.branch} for review)`, branch: f.branch };
   } catch {
     return null;
   }

@@ -1,4 +1,4 @@
-# Reviewing, merging and sending back from MIRAI (units 29d, 46, 48, 53)
+# Reviewing, merging and sending back from MIRAI (units 29d, 46, 48, 53, 55)
 
 ```
 mirai review-mr SAMPLE-4          # the MR on one screen; in a terminal, your marks, then: [m]erge [s]end back [l]ater [q]uit
@@ -26,9 +26,13 @@ Diff       +41 −0 in 1 file (mirai review-mr SAMPLE-4 --diff for all of it)
 - **Tests:** the build's levels and checks, and the baseline's known failures.
 - **Test-first** (unit 23, [tdd.md](tdd.md)): the plan's rows by kind (red, characterization, after), the red commit MIRAI confirmed, and each red row's assertion message from its red check; and each existing test the plan declares it changes (`test-change`), whose diff `--diff` shows.
 - **Review:** Rex's last review, its model and minutes, and the files it read (while its launch is among the last 50 MIRAI keeps); a review that read only its input says so. Code changed after the review is named.
+- **What Rex didn't read** (unit 55): every review gets each changed text file whole (not only its hunks) and the existing tests of the changed code (tests in the diff, tests named for a changed file such as `FooTest.php` or `foo.test.ts`, tests that mention a changed file's name or route: at most 20). After the review MIRAI compares the changed files with what Rex read; an unread one gets one short follow-up launch ("read these; any blocking finding?"). A file still unread is shown as `Rex didn't read: <files>`, here, in the merge block and in the epic MR. It never blocks a merge or a land by itself: read those files yourself before you merge. A changed file too large for the review's input is named in the review record (`not_given`) and Rex reads it in the checkout.
 - **The head:** the MR's head on the host. When it isn't what MIRAI pushed, someone pushed after MIRAI, and the packet says so.
 - **CI:** the host's checks on the head (GitHub's check runs and statuses, GitLab's pipeline): none, pending, passed or failed.
 - **Unnecessary code** and **Test scope** (unit 48): Rex's findings on code with no reason to be there and on tests at the wrong scope, each its own block, one finding per line with its kind, file and line (`no file` when Rex named none), and your mark once you've made it. They're never blocking ([agents.md](agents.md), "Rex: unnecessary code and test scope"). `--json` gives every follow-up as a finding: `id`, `fingerprint`, `category`, `kind` (for these two), `file`, `line`, `claim`, and your `mark` once there is one.
+
+- **An automatic plan approval** (unit 55): when MIRAI approved the plan under its developer's standing opt-in, the packet, the merge block and the ticket's MR say "plan approved automatically for its developer (standing opt-in of <date>, key k-…) at <time>: no one read this plan"; the epic MR marks the row `(plan: auto)`. See [autonomous.md](autonomous.md).
+- **Nothing seen failing first** (unit 55, F104): a built ticket whose plan had no `red` row says "nothing in this plan is seen failing first: its tests lock in behaviour that may already exist (F104); check that the ticket isn't already built", with the rows counted.
 
 ## Your marks on unnecessary code and test scope (unit 48)
 
@@ -140,3 +144,22 @@ mirai merge BKT-50         # the decision without the packet
 **Tickets you haven't reviewed** don't block the merge. The packet lists them, and the merge asks you to type their count ("2 ticket(s) you haven't reviewed (BKT-52, BKT-53): type their number to merge them anyway"). Skipping a review is then a choice, not an accident.
 
 **The merge**, after your typed key: your signed `approval` of kind `epic-merge` (over the epic tip and every landed ticket's head); the host merge pinned to the epic tip, with a merge commit; one `mr_merged` line per landed ticket with `target: 'integration'`, so each is `done`; the epic `done`; the epic branch deleted on the host; your checkout on the integration branch, fast-forwarded (as `mirai merge` does). **Only you merge an epic**: no code path merges one without your typed key.
+
+## mirai-verify before the merge (unit 54)
+
+The packet has one more line: `mirai-verify: <the host's state> · here: <your local result>`.
+Before the merge, `review-mr` and `merge` run the CI check on the MR's head here and read the host's
+result; a red on either side refuses the merge, a host error leaves the decision to your local
+result (docs/ci.md, "Before every merge"). A host that merges without merge commits (GitHub's
+"Allow merge commits" off, GitLab's fast-forward or rebase merge method, or squash forced) is refused
+before your key is asked: "MIRAI merges with merge commits: <the setting>".
+
+## MIRAI's own MRs: `--key`, `--update`, `--ci` (unit 54)
+
+`mirai review-mr --key <number>` (or `--update`, `--ci`) reviews an MR MIRAI opened for itself: a
+key MR (`mirai key publish` or `revoke`), an update MR (`mirai init --refresh`) or a CI MR
+(`mirai ci setup`). It runs the same check, refuses an MR of another kind, and lists what changes.
+For a key MR it shows each new key's label and fingerprint and asks, for each, whether it matches
+what its owner reads you from `mirai key show` by another channel; an "n" merges nothing. Then you
+type the MR's number, and MIRAI merges it with a merge commit pinned to the head it checked. From
+your session it only shows, and names the terminal command.

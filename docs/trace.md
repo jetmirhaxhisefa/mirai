@@ -48,6 +48,11 @@ doesn't apply: trace says so and points at `mirai trace <KEY>`.
 
 ### The code: `mirai trace <ticket>`
 
+The gate's run read is the newest one of the ticket's branch at its head. When the head is the
+commit that only adds the ticket's proofs (records under `.mirai/records/`, as every ticket since
+unit 53 ends), the gate ran on the code commit under it: that run is read, and the trace says
+`note: trace: from the gate run at <sha> (the proofs commit adds records only)` (unit 54, F125).
+
 - **Each AC of the ticket** (`AC-<ticket>.n`) has a test that **ran and passed in the gate's own
   run**, whose name **starts with the AC's ID and a colon**:
 

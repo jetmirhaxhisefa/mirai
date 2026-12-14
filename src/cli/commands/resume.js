@@ -11,7 +11,7 @@ import { runLockHolder } from '../../store/global.js';
 import { openStore } from '../../store/home.js';
 import { giveUpRun, readHeartbeat, readRunState, resumeRun, writeRunState } from '../../store/run.js';
 import { readTicketStatus } from '../../store/tickets.js';
-import { eventPrinter, finishRun, withSignals } from './run.js';
+import { eventPrinter, finishRun, runQueueCommand, withSignals } from './run.js';
 import { agentNamer } from '../../agent/names.js';
 import { lastRunEnd, unknownTicketError } from '../../run/drive.js';
 import { latestWeekly } from '../../loop/ledger.js';
@@ -68,6 +68,25 @@ export default {
     if (holder && holder.run_id === s.run_id && alive(holder.pid) && holder.pid !== process.pid) throw Object.assign(new MiraiError(`run ${s.run_id} is still going (pid ${holder.pid})`, EXIT.BLOCKED), { code: 'run-active', hint: 'mirai status shows it; Ctrl-C in its terminal stops it' });
     // A paused run whose process is gone (a restart while it waited) is stopped first.
     if (s.state === 'paused') s = writeRunState(store, 'stopped', { ticket: s.ticket });
+    // Unit 55 (55-8): a stopped queue run continues the same queue (its names or --all), re-picking
+    // from the start of the list, with the breaker at 0.
+    if (s.queue && !overReserve && !args.values.abandon) {
+      if (s.state === 'running') s = writeRunState(store, 'stopped', s.ticket ? { ticket: s.ticket } : {});
+      io.stdout.write(`last run: ${s.run_id}, ${s.state} (a queue: mirai run ${s.queue.all ? '--all' : s.queue.names.join(' ')})\n`);
+      let qsigner = null;
+      if (via === 'terminal') {
+        const p = createPrompter(io);
+        try {
+          qsigner = await decisionSigner(io, store, { prompter: p, ticket: s.ticket ?? 'the queue', confirm: async () => {} });
+        } finally {
+          p.close();
+        }
+      }
+      const qrequest = via === 'session' ? io.env.MIRAI_SESSION_REQUEST : null;
+      requireHooks({ store, env: io.env });
+      const move = (st) => resumeRun(st, { runId: s.run_id, via, request: qrequest, signer: qsigner });
+      return await runQueueCommand(io, { names: s.queue.names ?? [], all: s.queue.all === true, via, store, resume: { runId: s.run_id, move }, queue: s.queue });
+    }
     const ticket = s.ticket;
     if (!ticket) throw Object.assign(new MiraiError(`run ${s.run_id} has no ticket on record`, EXIT.BLOCKED), { code: 'no-ticket', hint: 'start one: mirai run <ticket>' });
     // What's where, before anything moves.

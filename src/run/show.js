@@ -1,3 +1,4 @@
+import { autoApprovalOf, autoApprovalWords } from './autonomy.js';
 import { ticketFileOf } from '../ship/ship.js';
 import { cutShortPatches } from '../agent/cut-short.js';
 import { existsSync, readFileSync } from 'node:fs';
@@ -136,7 +137,7 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
     branch: build?.branch ?? null, head,
     // Unit 52 (52-14): the patches a launch cut short by an environment fault left in the store.
     cut_short: cutShortPatches(store, ticket),
-    plan: planText === null ? null : { round: planFm?.round ?? 1, approved: planApproval(store, ticket, keys).ok, decision: lastApproval?.decision ?? null, at: lastApproval?.ts ?? null, key_id: lastApproval?.signature?.key_id ?? null, text: planText },
+    plan: planText === null ? null : { round: planFm?.round ?? 1, approved: planApproval(store, ticket, keys).ok, auto: autoApprovalWords(autoApprovalOf(readJournal(store).events, ticket)), decision: lastApproval?.decision ?? null, at: lastApproval?.ts ?? null, key_id: lastApproval?.signature?.key_id ?? null, text: planText },
     build: build ? { outcome: build.outcome ?? null, why: build.why ?? null, at: build.at ?? null, launch: build.launch ?? null, tests: (build.tests?.runs ?? []).map((t) => ({ name: t.name, verdict: t.verdict })) } : null,
     e2e,
     reviews,
@@ -169,7 +170,7 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
   // Unit 52 (52-14): saved, never applied: `git apply` puts it back.
   for (const p of (d.cut_short ?? []).slice(-3)) out.push(`  cut short: ${plain(p)} (the work a launch cut short by an environment fault left; git apply puts it back)`);
   if ((d.cut_short ?? []).length) out.push('');
-  row('Plan', d.plan ? `round ${d.plan.round}, ${d.plan.approved ? `approved by you ${ago(d.plan.at)}${d.plan.key_id ? ` (${d.plan.key_id.slice(0, 6)}…)` : ''}` : d.plan.decision === 'rejected' ? 'rejected by you' : 'waits for your approval'}` : 'not yet');
+  row('Plan', d.plan ? `round ${d.plan.round}, ${d.plan.approved && d.plan.auto ? plain(d.plan.auto) : d.plan.approved ? `approved by you ${ago(d.plan.at)}${d.plan.key_id ? ` (${d.plan.key_id.slice(0, 6)}…)` : ''}` : d.plan.decision === 'rejected' ? 'rejected by you' : 'waits for your approval'}` : 'not yet');
   row('Build', d.build ? `${d.build.outcome}${d.build.at ? ` ${ago(d.build.at)}` : ''}${d.build.tests.length ? ` · tests: ${d.build.tests.map((t) => `${plain(t.name)} ${t.verdict}`).join(', ')}` : ''}${d.build.why ? ` · ${plain(d.build.why).slice(0, 200)}` : ''}` : 'not yet');
   for (const x of d.e2e ?? []) {
     if (x.unreadable) {

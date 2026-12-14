@@ -1,4 +1,6 @@
 import { levelImages, missingImagesLine } from './images.js';
+import { personalNotify } from '../config/load.js';
+import { clickOpensNothing } from '../os/notify.js';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { loginSetup, missingVariable } from '../setup/login-proof.js';
 import { fileURLToPath } from 'node:url';
@@ -16,12 +18,14 @@ import { oldMachineResults } from '../redteam/store.js';
 import { readTested } from '../redteam/tested.js';
 import { gapNote } from '../redteam/move.js';
 import { hostFor, TOOLS_FILE } from '../ship/host.js';
-import { branchKeys, keyIsProtected, loadMachineKey, publicPemOf, readCommittedKeys, integrationRef } from '../sign/keys.js';
+import { branchKeys, fingerprintOf, keyIsProtected, loadMachineKey, publicPemOf, readCommittedKeys, integrationRef } from '../sign/keys.js';
 import { userSettings } from '../sign/denies.js';
 import { holderStatus } from '../sign/unlock.js';
 import { RENEW_AFTER_DAYS, readToken, tokenSetAt } from '../sign/token.js';
 import { readRegistry } from '../store/branches.js';
-import { blobAt, commitOf, isAncestor, remotes } from '../store/git.js';
+import { blobAt, commitOf, isAncestor, keyFileOrigins, remotes } from '../store/git.js';
+import { GITLAB_JOB, LAUNCHER, mergeGate } from './merge-gate.js';
+import { mergeMethodProblem } from '../ship/verify-check.js';
 import { runLockHolder, globalPaths } from '../store/global.js';
 import { checkPrivateDir, lockHolder, stoppedWords } from '../store/files.js';
 import { openStore } from '../store/home.js';
@@ -55,13 +59,29 @@ export const STATES = Object.freeze(['ok', 'yellow', 'red']);
 // Unit 47c: the one note about unit 47's machine results under MIRAI's home.
 export const OLD_MACHINE_NOTE = 'an old machine result from unit 47 is no longer used (MIRAI leaves it in its home, redteam/machine/; you may delete it)';
 
+// Unit 55 (55-9): the MCP servers your own Claude Code config names (~/.claude.json and
+// ~/.claude/settings.json, user scope), by name only; never read for a launch.
+export function userMcpServers(env) {
+  const names = new Set();
+  for (const f of ['.claude.json', '.claude/settings.json']) {
+    try {
+      const v = JSON.parse(readFileSync(join(env.HOME, f), 'utf8'));
+      for (const n of Object.keys(v?.mcpServers ?? {})) if (/^[A-Za-z0-9._-]{1,64}$/.test(n)) names.add(n);
+    } catch {
+      // not there, or not readable: nothing named
+    }
+  }
+  return [...names].sort();
+}
+
 // Unit 47 (Jet's decisions 1 and 2): one set of checks, two uses. Each check is marked "blocks a
 // night" (`night: true`) or a note. The night checks are the safety ones (the strict bundle, the red
 // team, the trust root, the hooks, your key and the machine key, the merge gate) and "will the
 // night survive" (the login token and `claude auth status`, the week's usage, Docker's free disk,
 // the baseline, the test config, no run holding the run lock). `mirai doctor --night` runs only
 // these, and so does the 2-second check before a run (preflight.js). Everything else is a note.
-export const NIGHT_CHECKS = Object.freeze(['login', 'claude-auth', 'strict', 'redteam', 'trust', 'merge-gate', 'usage', 'run-lock', 'hook', 'key', 'key-rest', 'baseline', 'run-tests-config', 'docker-disk']);
+// Unit 55 (55-46): `merge-method` too (night and full mode; never preflight, which reads no host).
+export const NIGHT_CHECKS = Object.freeze(['login', 'claude-auth', 'strict', 'redteam', 'trust', 'merge-gate', 'merge-method', 'usage', 'run-lock', 'hook', 'key', 'key-rest', 'baseline', 'run-tests-config', 'docker-disk']);
 // The modes: `full` (every check, as doctor reports them), `preflight` (the night checks only, as
 // doctor reports them: a red stops a daytime run), `night` (the night checks only, held to what an
 // unattended night needs: a token due within the night, no machine key, no baseline, Docker not
@@ -219,11 +239,13 @@ export const historyHint = (err) => (HISTORY.has(err?.code)
 // `mode` (unit 47): 'full', 'preflight' or 'night' (CHECK_MODES). The machine's own answers are
 // passed in, so tests stand them in: `claudeAuth` (claude auth status), `dockerDisk`, `health` (a
 // repo's health command), `hostOf` (the host, for the public-repo note), `settings` ([doctor]).
-export async function runChecks({ cwd, env, now = () => new Date(), levelImagesOf = levelImages, redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null, ownRun = null }) {
+export async function runChecks({ cwd, env, now = () => new Date(), levelImagesOf = levelImages, redTeam = redTeamStatus, session = sessionStatus, images = ticketImages, mode = 'full', claudeAuth = claudeAuthStatus, dockerDisk = dockerDiskInfo, health = runHealth, hostOf = hostFor, settings = null, ownRun = null, horizonHours = null }) {
   if (!CHECK_MODES.includes(mode)) throw new TypeError(`no doctor mode ${mode}`);
   const nightOnly = mode !== 'full';
   const night = mode === 'night';
-  const doctorConf = settings ?? doctorSettings(env);
+  // Unit 55 (55-49): a queue run's horizon (run.max_hours) in place of doctor.night_hours: a duration.
+  const doctorConf0 = settings ?? doctorSettings(env);
+  const doctorConf = Number.isFinite(horizonHours) && horizonHours > 0 ? { ...doctorConf0, night_hours: horizonHours } : doctorConf0;
   let store;
   try {
     store = openStore({ cwd, env });
@@ -283,8 +305,20 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
   await check('strict', 'Strict bundle', () => {
     if (trustError) throw trustError;
     if (!trust) return yellow('no trust root for the integration branch\'s commit yet, so the strict templates aren\'t checked', 'the next MIRAI step builds it (or: mirai trust snapshot)');
-    for (const m of MODES) trustedStrict(trust, m);
-    return ok(`the strict templates for ${MODES.join(' and ')} match their hashes`);
+    // Unit 55 (55-9 (1)): the resolved launch bundle too: no web or browser tool, no MCP server but
+    // MIRAI's. A browser MCP server in your own Claude Code config is named: it is never passed to a
+    // launch (--strict-mcp-config), so it is a note, not a red.
+    const impure = [];
+    for (const m of MODES) {
+      const t = trustedStrict(trust, m);
+      const web = (t.tools ?? []).filter((x) => /^(WebFetch|WebSearch)$|browser|^mcp__(?!mirai__)/i.test(x));
+      if (web.length) impure.push(`${m}: ${web.join(', ')}`);
+    }
+    if (impure.length) return red(`the strict launch bundle has a web, browser or foreign MCP tool (${impure.join('; ').slice(0, 200)})`, 'mirai init --refresh, then commit it');
+    const own = userMcpServers(env);
+    const browser = own.filter((n) => /browser|playwright|puppeteer|chrome|selenium/i.test(n));
+    const tail = own.length ? `; your Claude Code config has MCP server${own.length === 1 ? '' : 's'} ${own.slice(0, 5).join(', ')}${browser.length ? ` (a browser: ${browser.slice(0, 3).join(', ')})` : ''}, never passed to a launch (MIRAI's launches take only the mirai server)` : '';
+    return ok(`the strict templates for ${MODES.join(' and ')} match their hashes; the launch bundle has no MCP server but mirai and no web tool${tail}`);
   });
   let redTeamNow = null;
   const redTeamItem = async () => {
@@ -328,7 +362,54 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     if (!same) return red(`the registry lists ${have.length} branch entr${have.length === 1 ? 'y' : 'ies'}, the journal and the signed records ${r.entries.length}${r.skipped.length ? ` (${r.skipped.length} that don't verify: ${r.skipped[0].why})` : ''}`, 'mirai doctor --fix rebuilds it from the branch records', 'registry');
     return ok(`${have.length} MIRAI branch entr${have.length === 1 ? 'y' : 'ies'}, as the journal and the signed records say${r.unchecked.length ? ` (${r.unchecked.length} can't be checked here: its commit isn't in this clone)` : ''}`);
   });
-  await check('merge-gate', 'Merge gate', () => expectedYellow('local-only: no CI checks MIRAI\'s proofs yet, so your merge is the gate', 'CI comes with unit 54; until then merge only what mirai review-mr (29d) or the host shows you', '54'));
+  // Unit 54 (54-24 to 54-26, 54-49, 54-51, 54-58, 54-59): the merge gate per host. The host is read
+  // in the full report and the night check; before a run (preflight) only local facts (no network
+  // in the 2-second check). Only `unknown` is red, and only for an unattended start.
+  let gateHost = null;
+  const hostOnce = () => {
+    if (gateHost) return gateHost;
+    const cfg = config();
+    if (!cfg) throw Object.assign(new Error('no trust root yet'), { code: 'no-trust' });
+    gateHost = hostOf({ config: cfg, remoteUrl: remotes(store.checkout, store.gitEnv).get('origin') ?? null, store, env, root: store.checkout });
+    return gateHost;
+  };
+  await check('merge-gate', 'Merge gate', () => {
+    const cfg = config() ?? {};
+    const integration = cfg.git?.integration_branch ?? store.branch;
+    const ref = integrationRef(store.checkout, store.branch, store.gitEnv);
+    const text = (path) => (ref ? blobAt(store.checkout, ref, path, store.gitEnv, { maxBytes: 256 * 1024 })?.toString('utf8') ?? null : null);
+    const local = { launcher: text(LAUNCHER), gitlabJob: text(GITLAB_JOB) };
+    let host = null;
+    let facts = null;
+    // Nothing of MIRAI's CI on the integration branch: `not set up`, with no host call.
+    const setUp = cfg.ci?.host_checks === true || Boolean(local.launcher || local.gitlabJob);
+    if (mode !== 'preflight' && setUp) {
+      try {
+        host = hostOnce();
+        facts = host.gateFacts({ integration });
+      } catch (err) {
+        facts = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+    const hostName = host?.name ?? (cfg.git?.host === 'gitlab' ? 'gitlab' : 'github');
+    const g = mergeGate({ mode, hostName, integration, config: cfg, facts, local, events: events ?? [], now: now().getTime() });
+    const r = g.color === 'ok' ? ok(g.detail) : g.color === 'red' ? red(g.detail, g.hint) : g.advisory ? advisoryYellow(g.detail, g.hint ?? 'mirai ci setup') : yellow(g.detail, g.hint ?? 'see docs/ci.md');
+    return { ...r, gate: g.gate };
+  });
+  // Unit 54 (54-53): MIRAI's lands and merges need merge commits; the host's setting, read-only.
+  if (mode === 'full' || mode === 'night') {
+    await check('merge-method', 'Merge method', () => {
+      let host;
+      try {
+        host = hostOnce();
+        if (typeof host.mergeSettings !== 'function') throw new Error('this host can\'t say');
+        const p = mergeMethodProblem(host);
+        return p ? red(p.why, `change it on the host: ${p.setting}`) : ok('the host allows merge commits, and doesn\'t force a squash');
+      } catch (err) {
+        return advisoryYellow(`the host's merge setting couldn't be read (${String(err.message).slice(0, 160)})`, 'mirai review-mr and the land read it again before every merge');
+      }
+    });
+  }
   await check('usage', 'Plan and week', () => {
     const caps = usageCaps(env);
     if (caps.error) return red(`your usage caps can't be read (${caps.error})`, 'fix ~/.config/mirai/config.toml');
@@ -427,16 +508,29 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     try {
       key = publicPemOf(env);
     } catch (err) {
-      return red(`no signing key on this machine (${String(err.message).slice(0, 120)})`, 'mirai key new, in your terminal; then commit its .pub by itself');
+      return red(`no signing key on this machine (${String(err.message).slice(0, 120)})`, 'mirai key new, in your terminal; then mirai key publish (it proposes the key for review)');
     }
     const committed = keys.get(key.keyId);
-    if (!committed) return red(`${key.keyId} isn't on ${store.branch}: your approvals and proofs won't verify`, `commit and push .mirai/keys/${key.keyId}.pub to ${store.branch} (mirai key new writes it)`);
+    if (!committed) return red(`${key.keyId} isn't on ${store.branch}: your approvals and proofs won't verify`, `mirai key publish (it proposes the key to ${store.branch} for review); once it's merged, signatures verify`);
     if (committed.revokedAt !== null) return red(`${key.keyId} is revoked`, 'mirai key new --replace, in your terminal');
     const ref = integrationRef(store.checkout, store.branch, store.gitEnv);
     const problems = readCommittedKeys(store.checkout, ref, store.gitEnv).problems ?? [];
     if (problems.length) return yellow(`${key.keyId} verifies; .mirai/keys has ${problems.length} file${problems.length === 1 ? '' : 's'} that aren't keys: ${problems[0].path} (${problems[0].reason})`, 'remove them from .mirai/keys on the integration branch');
     return ok(`${key.keyId} is on ${store.branch}; signatures verify`);
   });
+  // Unit 54 (54-33; Q-1 B): every key on the integration branch, by owner label: human and machine,
+  // active and revoked, with its fingerprint and the commit and author that added it (no co-sign:
+  // the person who merged the key MR is the gate). A key from before 54 has no claim: "no label".
+  if (mode === 'full') {
+    await check('keys', 'Team keys', () => {
+      const ref = integrationRef(store.checkout, store.branch, store.gitEnv);
+      const list = keyList({ root: store.checkout, env: store.gitEnv, ref });
+      if (!list.length) return yellow(`no keys on ${store.branch}`, 'mirai key new, then mirai key publish');
+      const active = list.filter((k) => !k.revoked);
+      const lines = list.map((k) => `${k.label} (${k.kind}${k.revoked ? ', revoked' : ''}) ${k.id} ${k.fingerprint}${k.added ? `, added in ${k.added.sha.slice(0, 12)} by ${k.added.author}` : ''}`);
+      return ok(`${active.length} active of ${list.length}: ${lines.join('; ')}`);
+    });
+  }
   // Unit 29b: your key at rest: protected, unlocked (until when), the machine key, the denies.
   await check('key-rest', 'Key at rest', () => {
     const notes = [];
@@ -450,12 +544,12 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     // Unit 47: a night signs MIRAI's records with nobody to type your passphrase: the machine key,
     // or your key unlocked until past the night's end.
     const nightEnd = now().getTime() + doctorConf.night_hours * 3_600_000;
-    if (night && (!m || !machineOk) && !(held && new Date(held.until).getTime() >= nightEnd)) return red(`protected, and ${!m ? 'no machine key' : `the machine key ${m.keyId} isn't on ${store.branch}`}: a night's records can't be signed without you`, !m ? 'mirai key new --machine, then commit its .machine.pub by itself' : `commit and push .mirai/keys/${m.keyId}.machine.pub`);
+    if (night && (!m || !machineOk) && !(held && new Date(held.until).getTime() >= nightEnd)) return red(`protected, and ${!m ? 'no machine key' : `the machine key ${m.keyId} isn't on ${store.branch}`}: a night's records can't be signed without you`, !m ? 'mirai key new --machine, then mirai key publish' : 'mirai key publish (it proposes the machine key for review)');
     if (!m) notes.push('no machine key: MIRAI\'s records need your passphrase, and a session run stops before the proofs');
     else if (!machineOk) notes.push(`the machine key ${m.keyId} isn't on ${store.branch} yet`);
     if (deniesMissing.length) notes.push(`MIRAI's deny rules are missing in ${deniesMissing.map((u) => u.file).join(', ')}`);
     if (held) return yellow(`protected, but unlocked until ${new Date(held.until).toLocaleString()}: any program running as you can sign with it meanwhile${notes.length ? `; ${notes.join('; ')}` : ''}`, 'mirai key lock, when you\'re done');
-    if (notes.length) return yellow(`protected; ${notes.join('; ')}`, !m ? 'mirai key new --machine, then commit its .machine.pub by itself' : !machineOk ? `commit and push .mirai/keys/${m.keyId}.machine.pub` : 'mirai key status (mirai key protect or token set writes them)');
+    if (notes.length) return yellow(`protected; ${notes.join('; ')}`, !m ? 'mirai key new --machine, then mirai key publish' : !machineOk ? 'mirai key publish (it proposes the machine key for review)' : 'mirai key status (mirai key protect or token set writes them)');
     return ok(`protected with your passphrase; the machine key ${m.keyId} signs MIRAI's records; MIRAI's deny rules are in your Claude settings`);
   });
   await check('session', 'Session server', () => {
@@ -579,6 +673,22 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     if (journalError) throw journalError;
     return oneMachineCheck({ events, keys, env });
   });
+  // Unit 55 (55-22, 55-23): how a run tells you it ended or a ticket waits. terminal-notifier is
+  // optional (a click then opens the run's report); MIRAI never installs it. Never red: a
+  // notification that can't be sent never stops a run.
+  if (mode === 'full') {
+    await check('notify', 'Notifications', () => {
+      let s;
+      try {
+        s = personalNotify(env?.HOME);
+      } catch (err) {
+        return yellow(`[notify] in your global config: ${err.reason ?? err.message}`, 'fix it in ~/.config/mirai/config.toml; then mirai notify test');
+      }
+      const parts = [s.desktop ? 'desktop on' : 'desktop off', s.phone ? 'phone push on' : 'no phone push'];
+      const click = s.desktop && clickOpensNothing(env ?? {}) ? '; terminal-notifier isn\'t installed (optional: with it, a click opens the run\'s report; brew install terminal-notifier)' : '';
+      return ok(`${parts.join(', ')}${click}; try them: mirai notify test`);
+    });
+  }
   return items;
 }
 
@@ -694,6 +804,36 @@ export function publicRepoCheck({ store, env, config, hostOf = hostFor }) {
   }
   if (v === 'public') return yellow(`the host says the repo is public, and it has ${n}: anyone can read them`, 'move them to your personal config (~/.config/mirai/config.toml), then remove them from .mirai/config.toml');
   return ok(`the repo is ${v ?? 'not public, as far as the host says'}; ${n}`);
+}
+
+// Unit 54 (54-33): the keys at `ref`, each with its label (its claim's, else "no label"), kind,
+// revoked or not, fingerprint and the commit that added its .pub: [{ id, label, kind, revoked,
+// fingerprint, added: { sha, author, email } | null }].
+export function keyList({ root, env, ref }) {
+  if (!ref) return [];
+  const { keys } = readCommittedKeys(root, ref, env);
+  let origins = null;
+  try {
+    origins = keyFileOrigins(root, ref, env);
+  } catch {
+    origins = null;
+  }
+  const out = [];
+  for (const [id, k] of keys) {
+    let label = 'no label';
+    const claim = blobAt(root, ref, `.mirai/keys/${id}.claim.json`, env, { maxBytes: 16 * 1024 });
+    if (claim) {
+      try {
+        const c = JSON.parse(claim.toString('utf8'));
+        if (c?.key_id === id && typeof c.label === 'string' && /^[^\u0000-\u001f\u007f]{1,64}$/.test(c.label)) label = plain(c.label);
+      } catch {
+        label = 'no label';
+      }
+    }
+    const pub = `.mirai/keys/${id}${k.kind === 'machine' ? '.machine' : ''}.pub`;
+    out.push({ id, label, kind: k.kind, revoked: k.revokedAt !== null, fingerprint: fingerprintOf(k.publicKey), added: origins?.get(pub) ?? null });
+  }
+  return out.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
 }
 
 // Unit 47 (Scope 1; D-52): the journal holds lines signed with a key that isn't this machine's (a

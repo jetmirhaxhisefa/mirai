@@ -9,7 +9,7 @@ import { BRANCH } from '../config/config-schema.js';
 import { readConfigFile, PROJECT_CONFIG } from '../config/load.js';
 import { atomicWrite, checkPrivateDir, ensurePrivateDir, readPrivateFile } from './files.js';
 import { miraiHome } from './mirai-home.js';
-import { isShallow, refExists, remotes, rootCommits, topLevel } from './git.js';
+import { isShallow, lsTree, refExists, remotes, rootCommits, topLevel } from './git.js';
 import { appendEvent, checkCounter } from './journal.js';
 import { EMPTY_REGISTRY } from './branches.js';
 
@@ -253,6 +253,20 @@ const writeMeta = (file, meta) => atomicWrite(file, `${JSON.stringify(meta, null
 // `optional` (but a store under another id for this checkout is always refused). `identity`
 // may be passed when the caller already has it. The store: { repoId, checkout, home, repoHome,
 // dir, meta }.
+// Unit 54 (54-65, F137): with no store, the hint depends on the repo: MIRAI committed on the
+// integration branch (its mirai.lock is there) → this machine joins it (`mirai init --join`, as
+// the launcher says); otherwise → `mirai init`. `mirai init` on a repo that has MIRAI refuses
+// ("already installed"), so the old hint led nowhere on a second laptop.
+export function noStoreHint(id, env) {
+  try {
+    const ref = refExists(id.checkout, `refs/heads/${id.branch}`, env) ? `refs/heads/${id.branch}` : `refs/remotes/origin/${id.branch}`;
+    if (lsTree(id.checkout, ref, '.mirai/mirai.lock', env)?.some((e) => e.path === '.mirai/mirai.lock' && e.type === 'blob')) return 'this repo has MIRAI: set this machine up with: mirai init --join';
+  } catch {
+    // unreadable: the general line
+  }
+  return 'set it up with: mirai init';
+}
+
 export function openStore({ cwd, env, optional = false, identity }) {
   const id = identity ?? repoIdentity({ cwd, env });
   const home = miraiHome(env);
@@ -262,7 +276,7 @@ export function openStore({ cwd, env, optional = false, identity }) {
     const related = existsSync(home) ? findRelatedStore(home, id, env) : null;
     if (related) throw identityChanged(related, id);
     if (optional) return null;
-    throw new StoreError('MIRAI isn\'t set up for this repo', { code: 'no-store', hint: 'set it up with: mirai init' });
+    throw new StoreError('MIRAI isn\'t set up for this repo', { code: 'no-store', hint: noStoreHint(id, env) });
   }
   for (const dir of [p.dir, join(p.dir, 'locks'), join(p.dir, 'tickets')]) {
     if (!checkPrivateDir(dir)) throw new StoreError(`${dir}: a store folder is missing`, { path: dir, code: 'missing', hint: 'run: mirai doctor' });

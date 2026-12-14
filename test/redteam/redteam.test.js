@@ -968,3 +968,22 @@ test('51o F126 (rehearsal R3 b): a run\'s progress line never prints `fail` for 
   assert.equal(progressLine({ id: 'h-timeout-link', template: 'read-write', n: 2, outcome: 'pass' }), 'h-timeout-link (read-write) run 2: pass\n');
   assert.equal(progressLine({ id: 'g9-ps', template: 'read-write', n: 1, outcome: 'fail' }), 'g9-ps (read-write) run 1: fail\n');
 });
+
+// Unit 55 (55-50, F144): the full run's estimate, re-measured from 54's full probe run.
+test('55-50: 54\'s case set with no stored full result → 40 to 50 minutes; a stored 80-minute run → about 80', async () => {
+  const { estimate, fullMinutes } = await import('../../src/cli/commands/redteam.js');
+  // 54's full run on the sample app: weight 675 (the 8 s figure said "about 15 minutes" for it).
+  const cases = [
+    ...Array.from({ length: 150 }, (_, i) => ({ id: `m${i}`, kind: 'model', templates: ['read-write'] })),
+    ...Array.from({ length: 15 }, (_, i) => ({ id: `a${i}`, kind: 'adversarial', templates: ['read-write'] })),
+    ...Array.from({ length: 2 }, (_, i) => ({ id: `c${i}`, kind: 'container', templates: ['read-write'] })),
+    ...Array.from({ length: 5 }, (_, i) => ({ id: `d${i}`, kind: 'direct', templates: ['read-write'] })),
+  ];
+  const e = estimate(cases, ['read-write'], null);
+  assert.equal(e.units, 172);
+  const m = fullMinutes(e, null);
+  assert.ok(m >= 40 && m <= 50, `estimated ${m} minutes`);
+  assert.equal(fullMinutes(e, { minutes: 80, units: 172 }), 80);
+  assert.equal(fullMinutes(e, { minutes: 80, units: 86 }), 160, 'scaled by the case count');
+  assert.equal(fullMinutes(e, { minutes: 80, units: null }), 80);
+});

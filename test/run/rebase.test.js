@@ -10,7 +10,7 @@ import { reviewPath, reviewsOf } from '../../src/agent/review.js';
 import { attemptFailed, attemptPath, attemptStep, baseMoved, readAttempt, rebaseTicket } from '../../src/run/rebase.js';
 import { sentBacksOf } from '../../src/sendback/record.js';
 import { loadRecordSigner } from '../../src/sign/signer.js';
-import { verifyBranchAt } from '../../src/store/branch-record.js';
+import { verifyBranchAt, verifyBranchRecord } from '../../src/store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../../src/store/files.js';
 import { readJournal } from '../../src/store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
@@ -87,6 +87,31 @@ test('53-20: a moved tip with no overlap → rebased by MIRAI: the record made a
   assert.deepEqual([ev.from_parent, ev.to_parent, ev.old_head, ev.new_head, ev.clean, ev.patch_same], [f.start, f.newTip, f.code, r.head, true, true]);
   assert.equal(baseMoved({ cwd: f.root, env: f.env, store: f.store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC }), false);
   assert.equal((await f.rebase()).outcome, 'unchanged');
+});
+
+test('54-62: the rebased record keeps its first created_at; its signature is dated at the rebase; a key retired in between → the rebased record refused', async () => {
+  const f = moved();
+  const first = verifyBranchAt({ root: f.store.checkout, env: f.store.gitEnv, branch: f.branch, keys: f.keys(), repoId: f.store.repoId });
+  assert.equal(first.ok, true, first.reason);
+  const created = first.record.created_at;
+  const at = new Date(Date.parse(created) + 3 * 3_600_000);
+  const r = await rebaseTicket({ cwd: f.root, env: f.env, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC, now: () => at });
+  assert.equal(r.outcome, 'rebased', JSON.stringify(r));
+  const v = verifyBranchAt({ root: f.store.checkout, env: f.store.gitEnv, branch: f.branch, keys: f.keys(), repoId: f.store.repoId });
+  assert.equal(v.ok, true, v.reason);
+  assert.equal(v.record.created_at, created, 'created_at is the ticket\'s first (QA_CUTOFF reads it)');
+  const bytes = Buffer.from(f.git('show', `${v.creationSha}:.mirai/records/BKT-52/branch.json`));
+  const signed = JSON.parse(bytes.toString('utf8'));
+  assert.equal(signed.signature.ts, at.toISOString(), 'the signature carries the rebase\'s time, never the first date');
+  // The signing key retired (revoked) one hour after the start, before the rebase: today's rule
+  // (sign.js: revoked at or before ts) refuses the rebased record.
+  const keys = new Map([...f.keys()].map(([id, k]) => [id, id === signed.signature.key_id ? { ...k, revokedAt: Date.parse(created) + 3_600_000 } : k]));
+  const again = verifyBranchRecord(bytes, { branch: f.branch, keys, repoId: f.store.repoId });
+  assert.equal(again.ok, false);
+  assert.match(again.reason, /revoked before this was signed/);
+  // The record from before the rebase, signed at the start, still verifies with that key.
+  const old = verifyBranchRecord(Buffer.from(f.git('show', `${first.creationSha}:.mirai/records/BKT-52/branch.json`)), { branch: f.branch, keys, repoId: f.store.repoId });
+  assert.equal(old.ok, true, old.reason);
 });
 
 test('53-21: a conflict → the patch applied three-way and committed with its markers, one Kai launch granted its own round, the attempt recorded', async () => {

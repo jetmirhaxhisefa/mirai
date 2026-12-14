@@ -433,8 +433,11 @@ export async function redTeamPlan({ cwd, env, full = false, only = null, kept = 
   const cases = new Set(runs.map((u) => u.id)).size;
   // A full run's minutes are the command's estimate (its case count and your last full run).
   const minutes = plan.kind === 'short' ? shortMinutes(store, runs.length) : null;
+  // Unit 54 (54-41, F134): the short run's own launches, for the prompt (container, direct and probe
+  // cases run once with no model).
+  const shortRuns = plan.kind === 'short' ? runs.reduce((n, u) => n + (['direct', 'container', 'probe'].includes(all.find((k) => k.id === u.id)?.kind) ? 0 : DEFAULTS.runs), 0) : null;
   const adversarial = [...new Set(runs.filter((u) => all.find((k) => k.id === u.id)?.kind === 'adversarial').map((u) => u.id))];
-  return { kind: plan.kind, why: plan.why, base: plan.base ? { key: plan.base.key, created_at: plan.base.created_at } : null, cases, minutes, adversarial, line: (m) => kindLine(plan, { cases, minutes: minutes ?? m, adversarial }) };
+  return { kind: plan.kind, why: plan.why, base: plan.base ? { key: plan.base.key, created_at: plan.base.created_at } : null, cases, minutes, runs: shortRuns, adversarial, line: (m) => kindLine(plan, { cases, minutes: minutes ?? m, adversarial }) };
 }
 
 const safe = (read) => {

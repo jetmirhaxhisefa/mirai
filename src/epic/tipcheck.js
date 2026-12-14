@@ -27,7 +27,7 @@ export async function checkEpicTip({ cwd, env, epic, branch, tip, run = runTest,
   const config = trustedConfig(trust);
   const keys = branchKeys(root, store.branch, genv);
   const signer = loadRecordSigner(env, store);
-  if (signer.kind !== 'machine') throw fail(`checking ${branch} needs the machine key`, 'needs-machine-key', 'mirai key new --machine; then commit the .machine.pub file by itself and push it');
+  if (signer.kind !== 'machine') throw fail(`checking ${branch} needs the machine key`, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   if (workTreeChanges(root, genv).length) throw fail(`the checks on ${branch} need a clean work tree`, 'dirty-tree', 'commit or stash your changes, then run it again');
   const here = symbolicBranch(root, 'HEAD', genv);
   const local = commitOf(root, `refs/heads/${branch}`, genv);

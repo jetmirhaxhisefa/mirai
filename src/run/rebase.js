@@ -121,10 +121,11 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   setRef(root, `refs/mirai/pre-rebase/${ticket}/${n}`, head, genv, { create: true });
   if (symbolicBranch(root, 'HEAD', genv) !== branch) switchBranch(root, branch, null, genv);
   resetTo(root, onto, genv);
-  // The record again, at the new tip, with the new parent; its first time kept.
+  // The record again, at the new tip, with the new parent; its first time kept as `created_at`,
+  // the signature dated now (54-62).
   const parent = flow.flow === 'epic' ? { kind: 'epic', branch: flow.branch, sha: onto } : null;
   const round = v.record.round ?? null;
-  const record = signBranchRecord({ ticket, branch, baseSha: flow.flow === 'epic' ? trust.baseSha : onto, parent, round, signer, repoId: store.repoId, now: () => new Date(v.record.created_at) });
+  const record = signBranchRecord({ ticket, branch, baseSha: flow.flow === 'epic' ? trust.baseSha : onto, parent, round, signer, repoId: store.repoId, now, createdAt: v.record.created_at });
   mkdirSync(join(root, '.mirai', 'records', ticket, ...(round ? [round] : [])), { recursive: true });
   writeFileSync(join(root, recordPath(ticket, round)), branchRecordText(record));
   const creation = commitStep({ store, env, config, ticket, what: 'branch record' });

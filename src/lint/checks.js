@@ -1,3 +1,4 @@
+import { installScriptRows, installScriptStep } from '../agent/always-wait.js';
 import { checkSummary } from './summary.js';
 import { checkWriting } from './writing.js';
 import { checkBrief } from './brief.js';
@@ -469,6 +470,14 @@ export const CHECKS = Object.freeze({
         const name = qaCommandName(r.cells['a command like']);
         if (name && !(ctx.project?.qaCommands ?? []).includes(name)) add({ severity: 'warning', code: 'plan-qa-command', ...row(r), reason: `${ac} needs a QA command like \`${name}\`, which doesn't exist yet: add it before the build, or QA parks it after the build` });
       }
+    }
+
+    // Unit 55 (55-19, F14): a Code map row that changes a manifest's install scripts (or another
+    // always-stop key) is a warning under any preset: the build would stop for the person at it.
+    const scriptDefs = Object.values(ctx.registry?.protectedPaths ?? {}).flatMap((d) => (d.scripts ?? []).map((c) => ({ file: c.file, field: c.field, keys: [...c.keys] })));
+    for (const hit of installScriptRows(doc.text ?? '', scriptDefs.length ? scriptDefs : [{ file: 'package.json', field: 'scripts', keys: ['preinstall', 'install', 'postinstall', 'prepare'] }])) {
+      const h = doc.scan.headings.find((x) => x.level === 2 && x.text === 'Code map');
+      add({ severity: 'warning', code: 'plan-install-scripts', line: h?.line ?? 1, column: 1, reason: `${clip(hit.path)} changes install scripts: ${installScriptStep()}` });
     }
 
     // Declared changes: a fixed format; a new dependency makes the ticket high risk.

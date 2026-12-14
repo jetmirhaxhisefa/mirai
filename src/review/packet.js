@@ -1,3 +1,5 @@
+import { autoApprovalOf, autoApprovalWords } from '../run/autonomy.js';
+import { countWords, F104_WORDS, noRedRow } from '../agent/always-wait.js';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
@@ -14,6 +16,7 @@ import { claudeLine, claudeOf, tddEvidence } from '../proofs/record.js';
 import { notTestedOf } from '../ship/describe.js';
 import { declaredChanges } from '../agent/plan.js';
 import { checkProofs } from '../proofs/check.js';
+import { localVerify } from '../ci/gate.js';
 import { hostFor } from '../ship/host.js';
 import { hostWords, wordsFor, wordsOfHost } from '../ship/words.js';
 import { fullName } from '../agent/names.js';
@@ -26,6 +29,7 @@ import { readJournal, ticketFacts } from '../store/journal.js';
 import { findingFingerprint, isNeverBlocking } from '../findings/findings.js';
 import { readRunLog, runIds } from '../store/run-log.js';
 import { plain } from '../status/text.js';
+import { unreadLine } from './whole-change.js';
 import { protectionRules } from '../trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 
@@ -140,6 +144,17 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   const head = live?.head ?? out.pushed;
   out.head = head;
   out.head_is_mirais = Boolean(head && out.pushed && head === out.pushed);
+  // Unit 54 (54-27): mirai-verify on the host and here, on the head, from the integration commit.
+  out.verify = null;
+  if (live && head && commitOf(store.checkout, head, store.gitEnv)) {
+    try {
+      const integration = config.git?.integration_branch ?? store.branch;
+      const l = localVerify({ root: store.checkout, env: store.gitEnv, repoId: store.repoId, base: trust.baseSha, target: { branch: integration, sha: trust.baseSha }, head, headBranch: branch });
+      out.verify = { host: live.verify?.state ?? 'none', host_rule: live.verify?.rule ?? null, local: l.ok ? 'green' : 'red', finding: l.findings[0] ? `${l.findings[0].rule}: ${l.findings[0].why}` : null };
+    } catch (err) {
+      out.verify = { host: live.verify?.state ?? 'none', host_rule: live.verify?.rule ?? null, local: 'error', finding: String(err.message ?? err).slice(0, 200) };
+    }
+  }
 
   // The files against the Code map, and the diff's size.
   out.files = [];
@@ -227,11 +242,20 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
       };
     }).filter(Boolean),
     depth: last.launch ? launchDepth(store, last.launch) : null,
+    // Unit 55 (55-29, 55-31): the changed files not given whole, and the ones Rex didn't read.
+    unread: Array.isArray(last.unread) ? last.unread : null,
+    not_given: Array.isArray(last.not_given) ? last.not_given.map((x) => x?.path).filter((x) => typeof x === 'string') : [],
+    related_tests: Array.isArray(last.related_tests) ? last.related_tests.length : 0,
   } : null;
   // Code changed after the review? The proofs commit after it changes no code.
   if (out.review?.commit && head && out.review.commit !== head && commitOf(store.checkout, out.review.commit, store.gitEnv) && commitOf(store.checkout, head, store.gitEnv)) {
     out.review.code_after = isAncestor(store.checkout, out.review.commit, head, store.gitEnv) ? codeFiles(store.checkout, out.review.commit, head, codePaths, store.gitEnv) : null;
   }
+  // Unit 55 (55-21): an automatic plan approval; (55-20, F104) a plan with no red row.
+  const auto = autoApprovalOf(events, ticket);
+  out.auto_approvals = auto ? [{ ticket, words: autoApprovalWords(auto) }] : [];
+  const f104 = planText ? noRedRow(planText) : null;
+  out.no_red = f104 ? { words: F104_WORDS, counts: countWords(f104.counts) } : null;
   // Not part of the JSON: the text's words.
   Object.defineProperty(out, 'words', { value: words, enumerable: false });
   return out;
@@ -251,6 +275,10 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
   const ci = d.host ? `CI: ${d.host.ci.state === 'none' ? 'none (local-only)' : d.host.ci.state}${d.host.ci.checks?.length && d.host.ci.state !== 'passed' ? ` (${d.host.ci.checks.filter((c) => c.state !== 'passed').map((c) => plain(c.name)).join(', ')})` : ''}` : `CI: unknown${d.host_error ? ` (${plain(d.host_error)})` : ''}`;
   out.push(`${d.ticket} · ${mr} · ${proofs} · ${ci}`);
   if (d.mr?.url) out.push(`  ${plain(d.mr.url)}`);
+  if (d.verify) {
+    const h = d.verify.host === 'none' ? 'not set up (your local result decides)' : d.verify.host === 'red' ? `red: ${plain(d.verify.host_rule ?? 'a finding')}` : d.verify.host === 'host-error' ? 'couldn\'t run on the host (your local result decides)' : d.verify.host;
+    out.push(`  mirai-verify: ${h} · here: ${d.verify.local}${d.verify.finding ? `: ${plain(d.verify.finding)}` : ''}`);
+  }
   if (d.host && !d.head_is_mirais) out.push(`  the ${words.long}'s head ${d.head?.slice(0, 7)} isn't what MIRAI pushed (${d.pushed?.slice(0, 7) ?? 'nothing'}): someone pushed after MIRAI`);
   const row = (k, v) => out.push(`${k.padEnd(11)}${v}`);
   const flagged = d.files.filter((f) => f.flag);
@@ -270,6 +298,9 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
   }
   if (d.claude_code) out.push(`Claude Code: ${plain(claudeLine(d.claude_code))}`);
   for (const t of d.test_changes ?? []) out.push(`  changes an existing test (declared): ${plain(t.path)}: ${plain(t.why)} (mirai review-mr ${d.ticket} --diff shows it)`);
+  // Unit 55 (55-20, 55-21): said near the tests, so a person merging sees them.
+  for (const a of d.auto_approvals ?? []) out.push(`Plan: ${plain(a.words)}`);
+  if (d.no_red) out.push(`Test-first: ${plain(d.no_red.words)} (${plain(d.no_red.counts)})`);
   if (d.not_tested?.length) {
     out.push('Not proved by a test (the plan\'s no-test rows, approved at the plan gate; the review checked each reason against the diff):');
     for (const n of d.not_tested) out.push(`  ${plain(n.ac)}: ${plain(n.reason)}`);
@@ -282,6 +313,9 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
     const others = d.review.followups.filter((f) => !isNeverBlocking(f.category));
     row(`Review ${d.review.n}`, `${String(d.review.outcome ?? 'incomplete').toUpperCase()}${depth ? `, ${depth}` : ''} · ${word(d.review.blocking, 'blocking finding')}, ${word(others.length, 'follow-up')}${scoped.length ? `, ${scoped.length} on unnecessary code or test scope` : ''}${d.review.code_after === null ? ` · reviewed ${d.review.commit.slice(0, 7)}, which isn't in the head's history` : d.review.code_after?.length ? ` · code changed after the review (${d.review.code_after.slice(0, 3).map(plain).join(', ')})` : ''}`);
     if (onlyInputs) out.push(`  ${fullName(REVIEW_AGENT)} read only its input (the diff and the plan), no file of the project`);
+    // Unit 55 (55-31, F102): never a stop by itself; said so the merge is yours with it in view.
+    const unread = unreadLine(d.review);
+    if (unread) out.push(`  ${unread} (a follow-up asked once; read them before you merge)`);
     for (const f of others) out.push(`  follow-up: ${plain(f.claim)}`);
     // Unit 48: Rex's unnecessary code and test scope, each its own block: never blocking, yours to judge.
     for (const [category, title] of [['unnecessary', 'Unnecessary code'], ['test-scope', 'Test scope']]) {

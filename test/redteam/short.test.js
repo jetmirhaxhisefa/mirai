@@ -258,3 +258,43 @@ test('52-29 (found in R4): redteam status\'s next line says a likely short run w
   assert.equal(redTeamNext({ state: 'stale', tested: true, changed: ['compose'] }), 'something changed since the last result (listed above): run it again (mirai redteam run --kept); only the test setup changed, so it is likely a short run (the cases that use the containers): it says which before it asks');
   assert.doesNotMatch(redTeamNext({ state: 'stale', tested: true, changed: ['compose', 'framework'] }), /short/);
 });
+
+test('54-41 (F134 a): a short run\'s minutes are its case count × the last short run\'s per-case time, else the full run\'s median case time, else half a minute a case', async () => {
+  const { perCaseMs, shortMinutes } = await import('../../src/redteam/short.js');
+  const r = repo();
+  const caseOf = (id, ms, extra = {}) => ({ id, template: 'read-write', outcome: 'pass', runs: [{ outcome: 'pass', duration_ms: ms }], ...extra });
+  assert.equal(perCaseMs(r.store), null);
+  assert.equal(shortMinutes(r.store, 10), 5, 'nothing measured yet: half a minute a case');
+  // A full run (48 min, as 52's R4): the median of its cases' own times, 40 s here.
+  write(r, result(PARTS, { run_kind: 'full', duration_ms: 48 * 60_000, cases: [caseOf('a', 20_000), caseOf('b', 40_000), caseOf('c', 90_000)] }));
+  assert.deepEqual(perCaseMs(r.store), { ms: 40_000, from: 'full' });
+  assert.equal(shortMinutes(r.store, 6), 4, '6 × 40 s');
+  // A short run of 30 min that ran 30 cases itself (and took 2 from its base): one minute a case,
+  // whatever the full run took.
+  const ran = Array.from({ length: 30 }, (_, i) => caseOf(`s${i}`, 1000));
+  write(r, result({ ...PARTS, compose: H('8') }, { run_kind: 'short', duration_ms: 30 * 60_000, base: { key: keyOf(PARTS), created_at: '2026-12-12T09:00:00.000Z' }, cases: [...ran, caseOf('k1', 1, { from: keyOf(PARTS) }), caseOf('k2', 1, { from: keyOf(PARTS) })] }));
+  assert.deepEqual(perCaseMs(r.store), { ms: 60_000, from: 'short' });
+  assert.equal(shortMinutes(r.store, 7), 7);
+});
+
+launchTest('54-41 (F134 a): the prompt of a short run shows the short run\'s runs and minutes, never the full run\'s', async () => {
+  const r = repo();
+  const { Readable } = await import('node:stream');
+  const prompt = async (plan) => {
+    const stdin = Readable.from(['n\n']);
+    stdin.isTTY = true;
+    let out = '';
+    const env = { ...r.env };
+    delete env.CLAUDECODE;
+    await main(['redteam', 'run'], { cwd: r.root, env, caffeinate: () => ({ stop: () => {}, note: null }), power: () => ({ source: 'ac', percent: 100 }), load: { load: 0, cores: 8 }, runRedTeam: async () => { throw new Error('not run'); }, redTeamPlan: async () => plan, stdin, stdout: { isTTY: true, write: (t) => { out += t; } }, stderr: { write: (t) => { out += t; } } });
+    return out;
+  };
+  const short = await prompt({ kind: 'short', cases: 7, minutes: 9, runs: 0, line: (m) => `a short run: only [compose] changed …: 7 cases that use the containers, about ${m} minutes` });
+  assert.match(short, /7 of its cases/);
+  assert.match(short, /about 0 runs of Claude Code/);
+  assert.match(short, /roughly 9 minutes \(a short run's estimate\)/);
+  assert.doesNotMatch(short, /your last full run took/);
+  const full = await prompt({ kind: 'full', cases: 3, minutes: null, line: (m) => `a full run: framework changed; about ${m} minutes` });
+  assert.doesNotMatch(full, /a short run's estimate/);
+  assert.match(full, /roughly \d+ minutes/);
+});

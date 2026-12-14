@@ -238,7 +238,7 @@ test('T13: the test script runs only MIRAI tests under test/', () => {
 });
 
 test('T14: the real command list is pinned, so every new command is a reviewed test change', () => {
-  assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'baseline', 'branch', 'build', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'key', 'lint', 'log', 'merge', 'models', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'restart', 'resume', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
+  assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'autonomous', 'baseline', 'branch', 'build', 'ci', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'key', 'lint', 'log', 'merge', 'models', 'notify', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'restart', 'resume', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
 });
 
 test('52-39 (F90): discard\'s "goes away" line: each porcelain v2 record kind in words', async () => {
@@ -252,4 +252,47 @@ test('52-39 (F90): discard\'s "goes away" line: each porcelain v2 record kind in
     '? u.txt',
   ];
   assert.deepEqual(changeWords(records), ['modified: backend/app/Http/Requests/HolidayIndexRequest.php', 'deleted: b.txt', 'added: a file with spaces.txt', 'renamed: old.txt → new.txt', 'untracked: u.txt']);
+});
+
+// Unit 55 (55-52, F138): mirai drop reads the host's MR state first, and offers to delete the
+// ticket's branch on the host when this store pushed it (never another machine's).
+test('55-52: a closed MR on the host → dropped; this store\'s branch deleted on yes, kept on no; another store\'s branch not offered', async () => {
+  const { approvedTicket, tty } = await import('../proofs/fixture.js');
+  const { openStore } = await import('../../src/store/home.js');
+  const { appendEvent } = await import('../../src/store/journal.js');
+  const { writeTicketStatus } = await import('../../src/store/tickets.js');
+  const { registerBranch } = await import('../../src/store/branches.js');
+  const { ticketNow } = await import('../../src/cli/human-move.js');
+  const { branchKeys } = await import('../../src/sign/keys.js');
+  for (const [answer, other] of [['y', false], ['n', false], [null, true]]) {
+    const f = await approvedTicket();
+    const store = openStore(f.io);
+    const base = f.git('rev-parse', 'HEAD').trim();
+    const branch = 'mirai/PMT-31-team';
+    const mine = f.git('commit-tree', '-p', base, '-m', 'record', `${base}^{tree}`).trim();
+    const theirs = f.git('commit-tree', '-p', base, '-m', 'their record', `${base}^{tree}`).trim();
+    writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' });
+    writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-review' });
+    registerBranch(store, { branch, creation_sha: mine, ticket: 'PMT-31', base_sha: base });
+    appendEvent(store, { type: 'pushed', by: 'script', ticket: 'PMT-31', branch, sha: mine });
+    appendEvent(store, { type: 'mr_opened', by: 'script', ticket: 'PMT-31', head: mine, target: 'main', number: 4, url: 'https://host/pr/4' });
+    const deleted = [];
+    const host = { name: 'github', checkAuth() {}, mrState: () => ({ state: 'closed' }), branchTip: (b) => (b === branch ? (other ? theirs : mine) : null), deleteBranch: (b) => deleted.push(b) };
+    // Before the drop, the journal says open: the move would be refused (F138).
+    assert.equal(ticketNow(store, 'PMT-31', branchKeys(store.checkout, store.branch, store.gitEnv)).state, 'in-review');
+    const r = await tty(['drop', 'PMT-31'], f.io, answer ? ['PMT-31', answer] : ['PMT-31'], { hostOf: () => host });
+    assert.equal(r.code, EXIT.OK, r.err + r.out);
+    assert.match(r.out, /its MR was closed on the host: noted/);
+    assert.match(r.out, /dropped: PMT-31/);
+    if (other) {
+      assert.doesNotMatch(r.out, /\[y\/N\]/);
+      assert.deepEqual(deleted, []);
+    } else if (answer === 'y') {
+      assert.deepEqual(deleted, [branch]);
+      assert.match(r.out, /deleted mirai\/PMT-31-team on the host/);
+    } else {
+      assert.deepEqual(deleted, []);
+      assert.match(r.out, /kept mirai\/PMT-31-team on the host/);
+    }
+  }
 });

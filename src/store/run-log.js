@@ -165,7 +165,14 @@ export const RUN_EVENTS = Object.freeze({
     // Unit 52: the fault a breaker or fault stop named, and a multi-ticket run's untouched tickets.
     fault_code: { type: 'enum', values: FAULT_CODES },
     untouched: { type: 'array', items: TICKET_KEY },
+    // Unit 55 (55-5): why a queue run ended, and its counts.
+    stop_reason: { type: 'string', pattern: /^(nothing-ready|usage-[a-z-]{1,20}|breaker|max-hours|redteam-stale|interrupted|limit|refused|fault|power)$/, patternHint: 'a stop reason' },
+    auto_approved: count, waits: count, skipped: count,
   },
+  // Unit 55: a queue run's start (its names or --all, the effective preset), each pick and each skip.
+  queue_started: { names: { type: 'array', items: TICKET_KEY }, all: { type: 'boolean' }, preset: { type: 'enum', values: Object.keys(PRESETS) }, autonomy: { type: 'string', pattern: /^(on|off: [a-z-]{1,20})$/, patternHint: 'on, or off: <the missing condition>' } },
+  queue_pick: { ticket: TICKET_KEY, why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line' } },
+  queue_skip: { ticket: TICKET_KEY, code: { type: 'enum', values: ['epic-busy', 'epic-blocked', 'ticket-busy', 'landed-elsewhere', 'merge-method'] } },
   // Unit 51o (F127): your yes in your session to go past the usage reserve for one ticket.
   over_reserve: {
     ticket: { type: 'string', pattern: /^[A-Z][A-Z0-9]{0,9}-\d+$/, patternHint: 'a ticket key' },
@@ -207,7 +214,8 @@ const OPTIONAL = {
   session_ended: ['note'],
   // What tdd resolved to (unit 23): first when a red check confirmed the plan's red rows.
   checks: ['tdd_applied'],
-  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched'],
+  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched', 'stop_reason', 'auto_approved', 'waits', 'skipped'],
+  queue_started: ['names', 'all', 'autonomy'],
   env_fault: ['ticket', 'step', 'launch_id'],
   api_retry: ['launch_id', 'status'],
   power: ['percent'],

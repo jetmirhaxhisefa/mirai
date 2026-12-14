@@ -3,12 +3,13 @@
 ```
 mirai doctor          # check everything; changes nothing
 mirai doctor --fix    # repair what's safe, then check again
-mirai doctor --night  # may a night start? the night checks, then one smoke launch: go or no-go
+mirai doctor --unattended  # may an unattended run start? the start's checks, then one smoke launch: go or no-go
+mirai doctor --night       # the same (its first name)
 mirai doctor --smoke  # one tiny real launch (Haiku, about 30 s)
 mirai doctor --json   # the items, for scripts (also with --night and --smoke)
 ```
 
-Also `/mirai doctor`, `/mirai doctor --fix`, `/mirai doctor --night` and `/mirai doctor --smoke` in your session (Claude Code asks you each time).
+Also `/mirai doctor`, `/mirai doctor --fix`, `/mirai doctor --night` (the same as `--unattended`) and `/mirai doctor --smoke` in your session (Claude Code asks you each time).
 
 Each item is **ok**, **yellow** (works, but worth knowing) or **red** (something will fail). Every yellow and red item has a fix under `to do`; a red item that would stop a night says `(blocks a night)` there. The exit code is 0 when nothing is red, 5 when something is.
 
@@ -22,7 +23,8 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Red team | yes | none, stale or red for the Claude Code agents run (a stale one names what changed; a result from unit 47's split is stale until a full run, [red-team.md](red-team.md)) | a newer Claude Code is installed, not tested yet. Its one note, never a reason: an old machine result from unit 47 is left in MIRAI's home, no longer used (unit 47c) |
 | Trust root | yes | MIRAI's files here don't match `mirai.lock`, or the trust root changed | no trust root for the integration branch's commit yet |
 | Branch registry | no | it can't be read, or disagrees with the journal and the signed branch records | — |
-| Merge gate | yes | — | always, until CI (unit 54): "local-only", your merge is the gate |
+| Merge gate | yes | with `--night`: the host can't be read while CI is set up (`unknown`) | `not set up`, `waiting for the default branch`, `unknown`; a warning below. `enforced` and `advisory` are ok. Every state ends with "your merge (mirai review-mr) is the final gate" ([below](#the-merge-gate-unit-54)) |
+| Merge method | no | the host allows no merge commits (GitHub "Allow merge commits" off), or GitLab's merge method isn't "Merge commit", or it forces a squash: MIRAI merges with merge commits; the line names the one setting | the host's setting couldn't be read |
 | Plan and week | yes | the next ticket would pass `usage.night_max`, `usage.week_max` or `usage.reserve`; your caps can't be read | no fresh usage reading (with `--night`, the smoke launch reads it, and the caps are checked again after it) |
 | Store | no (yes when the store can't be opened at all) | a store file can't be read; a lock left by a process that's gone; the run state missing or off its log | — |
 | Run lock | yes | before a run or a night: a run holds it (one run at a time across your projects) | a run holds it now; the next one waits |
@@ -31,6 +33,7 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Agents' binary | no | the kept Claude Code is gone, or is for another CPU and can't run here | none kept yet; it's an Intel binary on Apple Silicon (runs through Rosetta) |
 | Claude Code moves | no | agents haven't moved to a newer Claude Code for 7 days: new tickets don't start | a newer Claude Code is installed; agents still run the tested one |
 | Your key | yes | no key, or it isn't on the integration branch, or it's revoked | `.mirai/keys` holds files that aren't keys |
+| Team keys | no | — | no keys on the integration branch. The line lists every key by its owner's label (from its `.claim.json`; a key from before unit 54 has none: "no label"), human or machine, active or revoked, its fingerprint, and the commit and author that added it |
 | Key at rest | yes | with `--night`: your key is protected and no machine key is on the integration branch (nobody types the passphrase at night), unless your key stays unlocked past the night's end | your key is a plain file; it's unlocked; no machine key, or it isn't committed; MIRAI's deny rules are missing |
 | Session server | no | Claude Code has a `mirai` server MIRAI didn't register | not registered, or behind |
 | Baseline | yes | with `--night`: none for the integration branch's commit, or an incomplete one | none for the integration branch's commit (the next run records it); an incomplete one |
@@ -46,14 +49,15 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Overlays | no | the overlays can't be read | an agent's overlay isn't approved, or widens it with no red-team run covering it; an overlay or a project's own item isn't approved as it is now; MIRAI's template has a newer version, or other text, than a replacement template you approved ([overlays.md](overlays.md)) |
 | Not rendered by MIRAI | no | — | a file committed under `.claude/`, `.cursor/` or `.codex/` that the lock doesn't mark rendered: an item added by hand, or one setup hasn't moved yet; the fix is `mirai custom add <path>` ([setup.md](setup.md)) |
 | One machine | no | — | the journal has lines signed with a key that isn't this machine's and isn't revoked: MIRAI runs on one machine (D-52) |
+| Notifications | no | — | never red: which channels are on (desktop, phone push); yellow when `[notify]` in your global file has a problem; says when the optional `terminal-notifier` isn't installed (with it, a click on a notification opens the run's report). See [notify.md](notify.md) |
 
 When a check fails on several problems at once (the registry's, for example), its line names up to five of them, each with its file, line and reason, then how many more; when they are in MIRAI's own files (`.mirai/framework`), the fix is `mirai init --refresh`, then `mirai doctor` again. Ticket images says whether Docker was too slow to answer (60 s, for example while a red-team run's containers keep it busy) or failed, and why.
 
 The verifier rungs (is Codex or Cursor installed and logged in) come with units 71 and 73, when MIRAI uses those tools.
 
-## `--night`: may a night start?
+## `--unattended` (`--night`): may an unattended run start?
 
-Unit 55's night runner calls `mirai doctor --night` and refuses to start unless it says **go**. You can run it yourself before you leave the Mac:
+A queue run (`mirai run <epic>`, several names, or `--all`; unit 55) calls it before its run lock and refuses to start unless it says **go**. "Night" is only its first name: an unattended run may start at any hour, and nothing here reads the clock. With `run.max_hours` set, the login and key horizon is `run.max_hours`, else `doctor.night_hours`. Since unit 55 it also checks the host's **merge method** (red when the host forbids merge commits or forces a squash, yellow when it can't be read; a queue of lone tickets only shows it as a note), and the strict bundle names any MCP server in your own Claude Code config (such as a browser one): MIRAI never passes it to a launch. You can run it yourself before you leave the Mac:
 
 1. The night checks only, held to what a night with nobody at the keyboard needs: a token due for renewal before the night ends, no machine key, no baseline, Docker not answering and a run holding the lock are all red here.
 2. Then one smoke launch (below), unless a night check is already red: a launch then would be refused, or unsafe, so it isn't spent.
@@ -67,7 +71,21 @@ no-go: 2 reasons
     fix: mirai redteam run --kept, in your terminal
 ```
 
-It only refuses. It never starts a red-team run (only your `[y/N]` does; see [red-team.md](red-team.md)), and repairs nothing. `--json` gives `outcome`, `blocking` (each check's id, what's wrong and its fix), the items and the smoke launch, for scripts. Each answer is a `doctor_night` line in the journal: go or no-go, the blocking checks' ids, the smoke launch's id.
+It only refuses. It never starts a red-team run (only your `[y/N]` does; see [red-team.md](red-team.md)), and repairs nothing. `--json` gives `outcome`, `blocking` (each check's id, what's wrong and its fix), the items and the smoke launch, for scripts. Each answer is a `doctor_night` line in the journal: go or no-go, the blocking checks' ids, the smoke launch's id, and (unit 54) the merge gate's state as of this run's check (`merge_gate`): a per-run value, never a per-day one.
+
+## The merge gate (unit 54)
+
+`mirai-verify` (the CI check, [ci.md](ci.md)) runs on the host; `mirai review-mr` and `mirai merge` run the same check on your Mac before every merge, so **MIRAI never needs a paid plan**. Doctor says how far the host goes, for the integration branch:
+
+| State | When |
+|---|---|
+| `enforced` | the host requires `mirai-verify` before a merge. GitHub adds: a same-repo PR could still fake a check by adding a workflow; `mirai review-mr` re-checks before it merges |
+| `advisory` | CI runs, but the plan can't require it ("GitHub Free can't require checks on a private repo; MIRAI doesn't need it"), or it isn't required: the line names the one setting (a branch ruleset on the integration branch with the required status check `mirai-verify`; on GitLab, the pipeline in a second project, "Pipelines must succeed" on, "Skipped pipelines are considered successful" off) |
+| `not set up` | no `mirai-verify` job on the integration branch (`mirai ci setup` opens a merge request with it). Read with no host call |
+| `waiting for the default branch` | GitHub: the launcher is on the integration branch, not on the default branch yet (GitHub runs `pull_request_target` only from there). Thudos until the MVP merge |
+| `unknown` | the host can't be read. Red for a night only |
+
+Before a run (the 2-second check) the host isn't read: local facts only, never red. Warnings on the same line (yellow): the launcher on the default branch checks out another branch than the integration branch ("run mirai ci setup"); a public GitHub repo (the Actions event policy blocks `pull_request_target` by default); a merge queue (`mirai-verify` doesn't run for `merge_group`); a GitLab CI/CD variable that isn't protected (named, never its value), `CI_JOB_TOKEN` allowed to push, `workflow: rules` that never allow `merge_request_event` (the job never runs), branch and MR pipelines both running; `mirai-verify` couldn't run on the host 3 times in 7 days (the last reason, such as the minutes limit). On GitHub it also says what the job costs from your last 5 runs, and that private repos on free plans have a monthly minutes limit. Every call is a read.
 
 ## `--smoke`: one tiny real launch
 

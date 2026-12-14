@@ -248,7 +248,10 @@ test('14c T7: the run: frozen file, down before and after, exec vs oneoff, --pat
 
 test('14c T8: a timeout is an environment fault: the client killed, containers force-removed, down -v', async () => {
   const r = installed();
-  const f = fakeDocker({ resolved: resolvedApp(), execSleep: 8, execPs: 'c9' });
+  // Unit 54 (54-42, F135): the command would sleep 30 s; the 3-second timeout kills it first. The
+  // test checks the order of events (killed before the command's end, then rm -f, then down -v),
+  // not the seconds, so a loaded machine can't fail it.
+  const f = fakeDocker({ resolved: resolvedApp(), execSleep: 30, execPs: 'c9' });
   const res = await runTest({ cwd: r.root, env: r.env, name: 'unit', docker: f.docker, minuteMs: 200 }); // 15 "minutes" = 3 s
   assert.equal(res.outcome, 'timeout');
   assert.equal(res.timed_out, true);
@@ -256,7 +259,7 @@ test('14c T8: a timeout is an environment fault: the client killed, containers f
   const calls8 = f.calls().map((c) => c.args.join(' '));
   const at = calls8.lastIndexOf(calls8.find((c) => c.startsWith('rm -f -v c9')));
   assert.ok(at > calls8.findIndex((c) => c.includes(' exec ')) && calls8[at + 1].includes(' down -v --remove-orphans'), calls8.slice(-8).join(' / '));
-  assert.ok(res.duration_ms < 8_000, `${res.duration_ms} ms`);
+  assert.equal(f.execDone(), false, 'the test command ran to its end: the timeout never killed it');
 });
 
 test('14c T9: the result: output tail capped and redacted, the output folder listed without following links, stored', async () => {

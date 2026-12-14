@@ -105,6 +105,8 @@ Each of these waits in your inbox. Tickets that don't depend on it continue.
   from the real change, not from the plan.
 - **First use on a small epic** (three to five tickets) before a large one.
 
+> **Unit 54 (C19):** answered by C5 and 54-10. CI accepts the machine key for records (branch and epic records, proofs, sync records), never for a decision; a land is a host merge commit plus machine-signed proofs, which the epic MR's check reads from the branch alone (`epicChain` with no store).
+
 ## 4. Two features at once
 
 Decision PM-12. The goal is that a running ticket doesn't block you. Two at once adds no volume, because the subscription is shared.

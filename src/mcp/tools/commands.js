@@ -32,6 +32,8 @@ const WORD = /^[A-Za-z0-9][A-Za-z0-9._|*()-]{0,99}$/;
 // Unit 45b: a step, a tier or a model id, as a launch takes one (src/agent/run.js).
 const MODEL_WORD = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 const STAGE = /^(scan|migrate|context|connect|verify-app|finish)$/;
+// Unit 55: a queue's names, epics and tickets, space-separated (up to 20).
+const NAMES = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?: [A-Za-z0-9][A-Za-z0-9._-]{0,63}){0,19}$/;
 // The arguments a command may take besides those it needs (unit 39's optional ones).
 const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths']);
 // Each command: the arguments it takes, and its argv for `mirai`. `quick`: answered at once (the
@@ -55,10 +57,17 @@ export const COMMANDS = Object.freeze({
   fix: { needs: ['ticket'], tty: true, argv: (a) => ['fix', a.ticket] },
   // Unit 24a: Rex's review, a step like fix (21f's rule: what isn't a gate runs from your session).
   review: { needs: ['ticket'], tty: true, argv: (a) => ['review', a.ticket] },
-  // Unit 28 (Jet's standing rule: every command runs from the session unless it's a gate): the run,
-  // which stops before the proofs from here (they're signed with your key, in your terminal); its
-  // resume; a ticket's page; and ship, which signs nothing.
-  run: { needs: ['ticket'], tty: true, run: true, argv: (a) => ['run', a.ticket] },
+  // Unit 28 (Jet's standing rule: every command runs from the session unless it's a gate): the run;
+  // its resume; a ticket's page; and ship, which signs nothing. Unit 29b/53 (C11, 55-41): with the
+  // machine key here, the run signs MIRAI's records with it, as in your terminal, and reaches the
+  // land; without it, it stops before the proofs (your key signs those, in your terminal).
+  // Unit 55 (55-41): one ticket, or a queue: `names` (epics and tickets, space-separated) or `all`.
+  run: { takes: ['ticket', 'names'], flags: ['all'], tty: true, run: true, argv: (a) => ['run', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
+  // Unit 55 (55-7): what a run would do, read-only.
+  'run plan': { quick: true, takes: ['ticket', 'names'], flags: ['all'], argv: (a) => ['run', '--plan', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
+  // Unit 55 (55-12): your autonomy's state, and turning it off (no key: it only takes autonomy away).
+  autonomous: { quick: true, argv: () => ['autonomous'] },
+  'autonomous off': { quick: true, argv: () => ['autonomous', 'off'] },
   // Unit 51o (F127): `over_reserve`, only after a reserve stop and the person's yes in this session
   // (the /mirai command file asks); the CLI refuses it from anywhere else.
   resume: { flags: ['abandon', 'over_reserve'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : []), ...(a.over_reserve ? ['--over-reserve'] : [])] },
@@ -89,6 +98,8 @@ export const COMMANDS = Object.freeze({
   'adr index': { quick: true, argv: () => ['adr', 'index'] },
   'adr new': { quick: true, takes: ['initiative'], opts: ['slug', 'supersedes'], argv: (a) => ['adr', 'new', a.slug, ...(a.initiative ? ['--initiative', a.initiative] : []), ...(a.supersedes ? ['--supersedes', a.supersedes] : [])] },
   'adr review': { quick: true, opts: ['adr'], argv: (a) => ['adr', 'review', ...(a.adr ? [a.adr] : []), '--list'] },
+  // Unit 55 (55-23, 55-41): one "MIRAI: test" to each notification channel you set; it signs nothing.
+  'notify test': { quick: true, argv: () => ['notify', 'test'] },
   'config check': { quick: true, argv: () => ['config', 'check'] },
   'config show': { quick: true, argv: () => ['config', 'show'] },
   protected: { quick: true, argv: () => ['protected'] },
@@ -175,6 +186,9 @@ export const NOT_FROM_SESSION = Object.freeze({
   init: 'a session\'s copy of MIRAI can\'t bring a newer one, and it rewrites files in your work tree (21f)',
   render: 'it rewrites files in your work tree (21f)',
   'trust snapshot': 'MIRAI builds the trust root itself before every step',
+  // Unit 54: the CI job runs it on the host; review-mr and merge run the same check here.
+  'ci verify': 'the CI job runs it (mirai-verify) with the commits the host gives it; review-mr and merge run the same check before every merge',
+  'ci tests': 'the optional test job runs it on the host',
 });
 
 // Unit 39 (P1's F7): a terminal step from a session registered in another Claude Code config
@@ -214,6 +228,14 @@ export const GATES = Object.freeze({
   // Unit 53 (53-33, 53-24): a restart and an accepted epic sync are signed, your key typed.
   restart: (a) => `mirai restart ${a.ticket ?? '<ticket>'}   (or --replan)`,
   'epic sync --accept': (a) => `mirai epic sync ${a.ticket ?? '<EPIC>'} --accept`,
+  // Unit 54: what signs a decision with your key or merges MIRAI's own MRs, in your terminal.
+  'ci setup': () => 'mirai ci setup   (or --tests: the optional test job too)',
+  'key publish': () => 'mirai key publish',
+  'key revoke': () => 'mirai key revoke <key-id> --reason retired|lost',
+  'epic reattest': (a) => `mirai epic reattest ${a.ticket ?? '<EPIC>'}`,
+  'review-mr --key': () => 'mirai review-mr --key <number>   (or --update, --ci for MIRAI\'s other own changes)',
+  // Unit 55 (55-12): your standing opt-in is a decision, signed with your key, typed.
+  'autonomous on': () => 'mirai autonomous on',
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });
@@ -227,7 +249,7 @@ export function checkCommand(args) {
   const out = { command };
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -281,6 +303,10 @@ export function checkCommand(args) {
     if (typeof args.ticket !== 'string' || !TICKET.test(args.ticket)) return { refused: 'ticket must be a ticket key' };
     out.ticket = args.ticket;
   }
+  if (args.names !== undefined) {
+    if (typeof args.names !== 'string' || !NAMES.test(args.names)) return { refused: 'names must be epic and ticket keys, space-separated, such as "SAMPLE-E1 SAMPLE-95"' };
+    out.names = args.names;
+  }
   if (args.level !== undefined) {
     if (typeof args.level !== 'string' || !NAME.test(args.level)) return { refused: 'level must be a test level or check name' };
     out.level = args.level;
@@ -293,7 +319,7 @@ export function checkCommand(args) {
     if (typeof args.initiative !== 'string' || !INITIATIVE.test(args.initiative) || args.initiative === 'tickets') return { refused: 'initiative must be an initiative\'s folder name under the docs root, such as due-dates' };
     out.initiative = args.initiative;
   }
-  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check']) {
+  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
     if (!(spec.flags ?? []).includes(flag)) return { refused: `${command} doesn't take ${flag}` };
@@ -301,7 +327,10 @@ export function checkCommand(args) {
   }
   if (!Object.hasOwn(GATES, command)) {
     for (const need of spec.needs ?? []) if (out[need] === undefined) return { refused: `${command} needs ${need}` };
-    for (const k of ['ticket', 'level', 'file', 'type', 'initiative', 'path', 'stage', 'target', 'value']) if (out[k] !== undefined && ![...(spec.needs ?? []), ...(spec.takes ?? [])].includes(k)) return { refused: `${command} doesn't take ${k}` };
+    // Unit 55: run names one ticket, a queue (names) or all, exactly one of them.
+    if (command === 'run' && [out.ticket, out.names, out.all].filter((x) => x !== undefined).length !== 1) return { refused: 'run needs ticket (one ticket), names (epics and tickets, space-separated) or all, one of them' };
+    if (command === 'run plan' && out.all && (out.ticket || out.names)) return { refused: 'run plan takes names or all, not both' };
+    for (const k of ['ticket', 'level', 'file', 'type', 'initiative', 'path', 'stage', 'target', 'value', 'names']) if (out[k] !== undefined && ![...(spec.needs ?? []), ...(spec.takes ?? [])].includes(k)) return { refused: `${command} doesn't take ${k}` };
     // Unit 51j: docs publish and docs merge name an initiative or a lone ticket, one of them.
     if ((command === 'docs publish' || command === 'docs merge') && (out.initiative === undefined) === (out.ticket === undefined)) return { refused: `${command} needs initiative (an initiative's folder) or ticket (a lone ticket's key), one of them` };
     // Unit 61: adr new needs its slug.
@@ -323,6 +352,8 @@ export const miraiCommand = Object.freeze({
       command: { type: 'string', enum: [...Object.keys(COMMANDS), ...Object.keys(GATES)] },
       ticket: { type: 'string', pattern: TICKET.source, description: 'the ticket key, for plan, build, fix, review, run, show, ship, branch verify and the gates' },
       level: { type: 'string', pattern: NAME.source, description: 'the test level or check, for test' },
+      names: { type: 'string', pattern: NAMES.source, description: 'with run or run plan: a queue of epics and tickets, space-separated, run in that order (unit 55)' },
+      all: { type: 'boolean', description: 'with run or run plan: every ready ticket of the project (unit 55)' },
       type: { type: 'string', pattern: NAME.source, description: 'a document type, for show template and show checklist (unit 37)' },
       initiative: { type: 'string', pattern: INITIATIVE.source, description: 'an initiative (its folder under the docs root), for docs publish and docs merge (unit 38), write and requirements (unit 41), tickets (unit 42), design (unit 64)' },
       file: { type: 'string', pattern: FILE.source, description: 'a document\'s path in the repo: the epic file for epic render (unit 33), the document for reader-test (unit 34) and verify (unit 40)' },

@@ -33,7 +33,7 @@ import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { branchName, prepareBranch, ticketSlug } from './branch.js';
 import { checkLine } from './progress.js';
 import { verifyBranchAt } from '../store/branch-record.js';
-import { epicFor, pushStart } from '../epic/branch.js';
+import { epicFor, epicHost, pushStart, ticketBusyElsewhere, ticketBusyRefusal, landedElsewhere, landedElsewhereRefusal } from '../epic/branch.js';
 import { writeHeartbeat } from '../store/run.js';
 import { addCheckpoint } from './checkpoints.js';
 import { commitStep } from './commit.js';
@@ -540,13 +540,21 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
     // MIRAI branch as it is. Its base is the integration commit until stacking (D2) gives a parent.
     // Unit 53 (53-6, 53-11): an epic-flow ticket starts from its epic branch's latest tip.
     const epic = epicFor({ store, env, trust, config, keys, signer: () => loadRecordSigner(env, store), ticket, unattended, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}), now });
+    // Unit 55 (55-35, C12): a lone or direct ticket another machine started is skipped, not taken.
+    const loneHost = epic ? null : epicHost({ store, env, config, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
+    const busy = loneHost ? ticketBusyElsewhere({ store, config, ticket, host: loneHost }) : null;
+    if (busy) throw ticketBusyRefusal(busy);
+    // R4 (2026-12-13): a ticket another machine already built and landed isn't built again.
+    const landed = landedElsewhere({ store, ticket, refs: [...(epic?.tip ? [{ ref: epic.tip, name: epic.branch }] : []), { ref: trust.baseSha, name: trust.branch }] });
+    if (landed) throw landedElsewhereRefusal(landed);
     const prep = prepareBranch({ store, env, trust, config, keys, signer: () => loadRecordSigner(env, store), unattended, ticket, ticketText: given.ticket.text, epic, now });
     const { branch } = prep;
     const branchBase = prep.base;
     // 53-12: the ticket's own changes start at its parent (the epic tip); the baseline stays the base.
     const codeBase = prep.codeBase ?? prep.base;
     // 53-41: the start is on the host at once, so another machine sees the ticket in flight.
-    if (epic && prep.created) pushStart({ store, host: epic.host, branch, sha: prep.head });
+    // Unit 55 (55-35): a lone or direct ticket's too (a plain push, never forced).
+    if (prep.created) pushStart({ store, host: epic ? epic.host : loneHost, branch, sha: prep.head });
     // Unit 30b: the plan's approved packages, installed and committed by MIRAI before Kai starts,
     // with the ticket's own image for its test runs. A big or odd install parks for you.
     if (install === installDependencies) await releaseInstalls({ store, env, readKeys: () => keys }).catch(() => []);

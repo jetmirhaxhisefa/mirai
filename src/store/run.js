@@ -63,10 +63,45 @@ export function readRunState(store) {
   const ok = s !== null && typeof s === 'object' && s.schema_version === RUN_STATE_SCHEMA_VERSION
     && RUN_ID.test(s.run_id) && RUN.states.includes(s.state) && ISO.test(s.started_at) && Number.isSafeInteger(s.seq)
     && (s.ticket === undefined || TICKET.test(s.ticket)) && (s.step === undefined || STEP.test(s.step))
-    && (s.stop_by === undefined || ISO.test(s.stop_by));
+    // Unit 55 (55-37): `deadline` (started_at + run.max_hours, ISO). A state written before 55 may
+    // still carry `stop_by`: read, and treated as no deadline.
+    && (s.stop_by === undefined || ISO.test(s.stop_by))
+    && (s.deadline === undefined || ISO.test(s.deadline))
+    && (s.queue === undefined || queueOk(s.queue));
   if (!ok) throw bad(file, 'is not a valid run state');
   return Object.freeze(s);
 }
+
+// Unit 55 (55-8): a queue run's names (or `--all`), so `mirai resume` continues the same queue.
+function queueOk(q) {
+  return q !== null && typeof q === 'object' && !Array.isArray(q) && (q.all === true || (Array.isArray(q.names) && q.names.length > 0 && q.names.length <= 100 && q.names.every((n) => typeof n === 'string' && TICKET.test(n))));
+}
+
+// The run's deadline in ms, or null (unit 55, 55-37: run.max_hours from the run's start).
+export function runDeadline(store) {
+  try {
+    const s = readRunState(store);
+    return s?.deadline ? Date.parse(s.deadline) : null;
+  } catch {
+    return null;
+  }
+}
+
+// A new deadline for the current run (mirai resume: run.max_hours counted again from the resume).
+export function setRunDeadline(store, deadline) {
+  if (deadline !== null && !ISO.test(deadline)) throw new TypeError('deadline is a UTC time');
+  return withSeq(store, () => {
+    const current = readRunState(store);
+    if (current === null) return null;
+    const { deadline: _d, ...rest } = current;
+    const next = { ...rest, ...(deadline ? { deadline } : {}) };
+    writeState(store, next);
+    return Object.freeze(next);
+  });
+}
+
+// started_at + max_hours as an ISO time, or undefined without max_hours.
+export const deadlineFrom = (start, maxHours) => (Number.isFinite(maxHours) && maxHours > 0 ? new Date(start.getTime() + maxHours * 3_600_000).toISOString() : undefined);
 
 function writeState(store, state) {
   atomicWrite(statePath(store), `${JSON.stringify(state, null, 2)}\n`);
@@ -75,8 +110,9 @@ function writeState(store, state) {
 // Starts a run: `running`, with a `run_started` line. `plan` comes from your global config
 // (D-57), `unknown` when it isn't set. Refused while the last run isn't finished or stopped.
 // Starting over a `stopped` run gives that run up: it can no longer be resumed.
-export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', stopBy, now = () => new Date() }) {
-  if (stopBy !== undefined && !ISO.test(stopBy)) throw new TypeError('stopBy is a UTC time');
+export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', deadline, queue, now = () => new Date() }) {
+  if (deadline !== undefined && !ISO.test(deadline)) throw new TypeError('deadline is a UTC time');
+  if (queue !== undefined && !queueOk(queue)) throw new TypeError('not a queue');
   const line = { item: 'run', event: 'run_started', preset, plan };
   buildRunLine(runId, 1, line); // checked before a number is taken
   return withSeq(store, ({ take, runLine }) => {
@@ -90,7 +126,7 @@ export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', 
     }
     const seq = take();
     runLine(runId, seq, line);
-    const state = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, state: RUN.initial, started_at: iso(now()), seq, ...(stopBy ? { stop_by: stopBy } : {}) };
+    const state = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, state: RUN.initial, started_at: iso(now()), seq, ...(deadline ? { deadline } : {}), ...(queue ? { queue } : {}) };
     writeState(store, state);
     return Object.freeze(state);
   });

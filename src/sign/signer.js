@@ -12,10 +12,10 @@ export function loadSigner(env, store, { passphrase } = {}) {
   if (!committed) {
     throw new StoreError(`your key ${key.keyId} is not on the integration branch (${store.branch}) yet`, {
       code: 'key-not-committed',
-      hint: `commit and push .mirai/keys/${key.keyId}.pub to ${store.branch} yourself (or pull, if it's merged already), then try again`,
+      hint: `publish it: mirai key publish (it proposes the key to ${store.branch} for review; or pull, if it's merged already), then try again`,
     });
   }
-  if (committed.kind === 'machine') throw new StoreError(`${key.keyId} is committed as a machine key, not yours`, { code: 'key-kind', hint: `commit it as .mirai/keys/${key.keyId}.pub` });
+  if (committed.kind === 'machine') throw new StoreError(`${key.keyId} is committed as a machine key, not yours`, { code: 'key-kind', hint: `publish this key as yours: mirai key publish` });
   if (committed.revokedAt !== null) {
     throw new StoreError(`your key ${key.keyId} is revoked`, { code: 'key-revoked', hint: 'make a new one: mirai key new --replace, and commit its .pub' });
   }
@@ -39,7 +39,7 @@ export function loadRecordSigner(env, store) {
     if (err.code !== 'key-locked') throw err;
     throw new StoreError('your key is protected, and MIRAI\'s records are signed with the machine key, which isn\'t set up here', {
       code: 'no-machine-key',
-      hint: machine ? `commit and push .mirai/keys/${machine.keyId}.machine.pub to ${store.branch} yourself, then try again` : 'make it: mirai key new --machine, then commit its .machine.pub by itself and push it',
+      hint: machine ? `publish it: mirai key publish (it proposes the key to ${store.branch} for review), then try again` : 'make it: mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)',
     });
   }
 }

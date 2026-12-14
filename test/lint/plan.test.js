@@ -230,3 +230,14 @@ test('T7b: the symbols in a cell: comma-separated, each its first code span or i
   assert.deepEqual(symbolsIn(''), []);
   assert.deepEqual(symbolsIn(' , '), []);
 });
+
+test('55-19 (F14): a Code map row changing a manifest\'s install scripts is a warning under any preset, with the hand step; a dependency-only row is not', async () => {
+  const { PLAN_TEXT } = await import('../proofs/fixture.js');
+  const reg = loadRegistry(REGISTRY_DIR);
+  const row = (symbols) => PLAN_TEXT.replace('| `routes/web.php` | `teams.show` | read |', `| \`routes/web.php\` | \`teams.show\` | read |\n| \`frontend/package.json\` | ${symbols} | change |`);
+  const hit = lintText(row('`scripts`'), { source: 'plan.md', registry: reg }).filter((p) => p.code === 'plan-install-scripts');
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0].severity, 'warning');
+  assert.match(hit[0].reason, /frontend\/package\.json changes install scripts: the build stops for you at this change \(21b\)\. Add the scripts yourself on the integration branch first, then reject for a re-plan; or approve, and answer the build's stop/);
+  assert.equal(lintText(row('`dependencies`'), { source: 'plan.md', registry: reg }).filter((p) => p.code === 'plan-install-scripts').length, 0);
+});

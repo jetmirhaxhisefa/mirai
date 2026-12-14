@@ -72,7 +72,7 @@ export function syncEpic({ store, env, trust, config, epic, branch, host, proven
   const message = `Merge ${integration} into ${branch}\n\nMirai-Epic: ${epic}\nMirai-Sync: ${intTip}\n`;
   const mergeSha = commitTreeOf(root, genv, { tree: merged.tree, parents: [tip, intTip], message, author: who.committer, committer: who.committer });
   const signer = loadRecordSigner(env, store);
-  if (signer.kind !== 'machine') throw refuse(`syncing ${branch} needs the machine key`, 'needs-machine-key', 'mirai key new --machine; then commit the .machine.pub file by itself and push it');
+  if (signer.kind !== 'machine') throw refuse(`syncing ${branch} needs the machine key`, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   appendEvent(store, { type: 'epic_synced', by: 'machine', epic, from: tip, integration_sha: intTip, merge_sha: mergeSha, clean: true }, { signer });
   const p = pushBranch(root, host.pushUrl, branch, mergeSha, genv, { helper: host.helper ?? null, ca: host.ca ?? null, lease: tip });
   if (!p.ok) throw refuse(`the push of the synced ${branch} was refused: ${p.why}`, 'epic-not-pushed', 'another machine may have moved it: run it again');

@@ -163,9 +163,9 @@ launchTest('T5: mirai plan moves the ticket, stores and lints the plan, and stop
   const claude = claudeAnswering([{ plan: PLAN }]);
   const r = await plan(f, claude);
   assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
-  // Unit 45 (U4, Jet's "A"): PMT-31 is a lone ticket (docs/mirai/tickets/), the quick track, so its
-  // normal-risk plan's gate is auto; it still waits for you until unit 55 can sign it.
-  assert.deepEqual(r.gate, { gate: 'auto', required: false, why: [] });
+  // Unit 45 (U4, Jet's "A"): PMT-31 is a lone ticket (docs/mirai/tickets/), the quick track. Unit 55
+  // (C7): the quick track's automatic gate also needs your autonomy on; it is off here, so it waits.
+  assert.deepEqual({ gate: r.gate.gate, required: r.gate.required, why: r.gate.why }, { gate: 'human', required: false, why: ['the supervised preset'] });
   assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'in-progress');
   assert.equal(readPlan(f.store, 'PMT-31').split('\n---\n')[1], PLAN.split('\n---\n')[1]);
   assert.equal(readLoop(f.store, 'PMT-31').launches, 1);
@@ -243,7 +243,7 @@ launchTest('T5c: the usage check and the loop guard come first', async () => {
 
 launchTest('T6: the gate: who approves, your signed approval, an edit caught, a rejection counted', async () => {
   // Whatever the preset: high risk, protected paths, new dependencies.
-  assert.deepEqual(gateFor({ preset: 'autonomous', text: PLAN }), { gate: 'auto', required: false, why: [] });
+  assert.deepEqual(gateFor({ preset: 'autonomous', text: PLAN }), { gate: 'auto', required: false, why: [], waits: [], autonomous: true });
   assert.equal(gateFor({ preset: 'autonomous', text: PLAN.replace('risk: normal', 'risk: high') }).gate, 'human');
   assert.equal(gateFor({ preset: 'autonomous', text: PLAN.replace('| none | | |', '| protected-path | .github/workflows/ci.yml | runs the new test |') }).required, true);
   assert.deepEqual(gateFor({ preset: 'autonomous', text: PLAN.replace('| none | | |', '| dependency | npm:left-pad@1.3.0 | padding |') }).why, ['it declares new dependencies (npm:left-pad@1.3.0), which MIRAI installs once you approve']);
@@ -614,7 +614,7 @@ test('51n G1: gateFor on a plan with a no-test row is human and required under a
   assert.equal(g.gate, 'human');
   assert.equal(g.required, true);
   assert.deepEqual(g.why, ['it leaves AC-PMT-31.2 without a test (diff fact; the review checks the diff)']);
-  assert.deepEqual(gateFor({ preset: 'autonomous', quick: true, text: PLAN }), { gate: 'auto', required: false, why: [] });
+  assert.deepEqual(gateFor({ preset: 'autonomous', quick: true, text: PLAN }), { gate: 'auto', required: false, why: [], waits: [], autonomous: true });
   assert.equal(gateFor({ preset: 'autonomous', text: withRow }).gate, 'human');
 });
 
@@ -646,4 +646,68 @@ test('51n: the normalizer empties a no-test reason copied into Test ID or Kind; 
   assert.match(r.text, /\| Only t changes \| {2}\| {2}\| AC-1 \| no-test: diff fact; the review checks the diff \| {2}\|/);
   assert.equal(normalizePlan(plan('`t.php::test_a`', 'after')).changes.length, 0, 'a real Test ID stays: the lint refuses it');
   assert.match(readFileSync(new URL('../../src/lint/checks.js', import.meta.url), 'utf8'), /a no-test row leaves Test ID and Kind empty: its reason goes in Level only/);
+});
+
+// Unit 55 (55-15, 55-17, 55-19, 55-20): the always-wait list, one plan per item; a plan hitting none is auto.
+test('55-17, 55-19, 55-20: each always-wait item makes the plan wait under autonomy, with its reason; none → auto', async () => {
+  const { alwaysWait } = await import('../../src/agent/always-wait.js');
+  const auto = (text, ctx = {}) => gateFor({ preset: 'autonomous', text, ctx });
+  assert.equal(auto(PLAN).gate, 'auto');
+  const cases = {
+    'high-risk': [PLAN.replace('risk: normal', 'risk: high')],
+    'protected-path': [PLAN.replace('| none | | |', '| protected-path | .github/workflows/ci.yml | runs the new test |')],
+    dependency: [PLAN.replace('| none | | |', '| dependency | npm:left-pad@1.3.0 | padding |')],
+    'test-change': [PLAN.replace('| none | | |', '| test-change | tests/Unit/RenameTeamTest.php | the rule moved |')],
+    'no-test': [PLAN.replace('| two renames both redirect |', '| only one file | | | AC-PMT-31.2 | no-test: diff fact; the review checks the diff | |\n| two renames both redirect |')],
+    'install-scripts': [PLAN.replace('| `routes/web.php` | `teams.show` | read |', '| `routes/web.php` | `teams.show` | read |\n| `frontend/package.json` | `scripts` | change |'), { scripts: [{ file: 'package.json', field: 'scripts', keys: ['postinstall'] }], integration: 'main' }],
+    'no-red': [PLAN.replaceAll('| feature | red |', '| feature | after: not what this test is about |')],
+    replan: [PLAN, { rejected: true }],
+  };
+  for (const [code, [text, ctx]] of Object.entries(cases)) {
+    const waits = alwaysWait(text, ctx ?? {});
+    assert.ok(waits.some((w) => w.code === code), `${code}: ${JSON.stringify(waits)}`);
+    const g = auto(text, ctx ?? {});
+    assert.equal(g.gate, 'human', code);
+    assert.ok(g.why.length > 0, code);
+  }
+  assert.match(alwaysWait(cases['install-scripts'][0], cases['install-scripts'][1]).find((w) => w.code === 'install-scripts').why, /the build stops for you at this change \(21b\)\. Add the scripts yourself on main first, then reject for a re-plan/);
+  assert.match(alwaysWait(cases['no-red'][0]).find((w) => w.code === 'no-red').why, /nothing in this plan is seen failing first: its tests lock in behaviour that may already exist \(F104\); check that the ticket isn't already built \(.*3 after/);
+  // A dependencies-only manifest row is the dependency rule's, not the install scripts'.
+  const depOnly = PLAN.replace('| `routes/web.php` | `teams.show` | read |', '| `routes/web.php` | `teams.show` | read |\n| `frontend/package.json` | `dependencies` | change |');
+  assert.equal(alwaysWait(depOnly, cases['install-scripts'][1]).some((w) => w.code === 'install-scripts'), false);
+  // The quick track's auto needs autonomy too (C7): supervised + quick waits.
+  assert.equal(gateFor({ preset: 'supervised', quick: true, text: PLAN }).gate, 'human');
+});
+
+// Unit 55 (55-53, F139): a re-plan after your rejection starts from a clean branch at the ticket's
+// parent (as `mirai restart --replan`); the rejected round's branch is kept aside, its red tests
+// neither on the new branch nor in the plan's inputs.
+launchTest('55-53: reject a plan whose round committed a red test → the re-plan\'s branch has no such commit and its inputs don\'t list it', async () => {
+  const { branchName, ticketSlug } = await import('../../src/agent/branch.js');
+  const g = await repo();
+  const io = { cwd: g.root, env: g.env };
+  assert.equal((await plan(g, claudeAnswering([{ plan: PLAN }]))).outcome, 'waiting');
+  const trust = snapshot(io);
+  const branch = branchName(trustedConfig(trust).git?.branch_pattern ?? 'feature/{ticket}-{slug}', 'PMT-31', ticketSlug(TICKET));
+  // The round's red step: a committed red test on the ticket's branch, confirmed red, in the build record.
+  g.git('checkout', '-qb', branch);
+  writeFileSync(join(g.root, 'tests/Unit/RenameTest.php'), '<?php // a flawed red test\n');
+  g.git('add', '-A');
+  g.git('commit', '-qm', 'red: PMT-31');
+  const red = g.git('rev-parse', 'HEAD').trim();
+  g.git('checkout', '-q', 'main');
+  writeFileSync(join(g.store.dir, 'tickets', 'PMT-31', 'build.json'), `${JSON.stringify({ branch, head: red, commit: red, outcome: 'needs-you' })}\n`);
+  writeFileSync(join(g.store.dir, 'tickets', 'PMT-31', 'red-confirmed.json'), `${JSON.stringify({ schema: 1, rows: [{ id: 'tests/Unit/RenameTest.php::test_x', kind: 'red', level: 'unit', commit: red }] })}\n`);
+  const rej = await tty(['approve', 'PMT-31', '--plan'], io, ['r', 'the red test is wrong: test the slug, not the name', 'PMT-31']);
+  assert.equal(rej.code, EXIT.OK, rej.err);
+  const again = claudeAnswering([{ plan: PLAN }]);
+  const r = await plan(g, again);
+  assert.equal(r.outcome, 'waiting', r.why);
+  assert.equal(r.replanFrom, `${branch}-replan-1`);
+  assert.equal(g.git('rev-parse', `refs/heads/${branch}-replan-1`).trim(), red, 'the rejected round kept aside');
+  assert.throws(() => g.git('rev-parse', '--verify', '-q', `refs/heads/${branch}`), 'no branch with the rejected round\'s commit');
+  assert.ok(!again.args(0).some((a) => /branch-files\.json/.test(a)), 'the inputs don\'t list the earlier branch\'s files');
+  assert.ok(!existsSync(join(g.store.dir, 'tickets', 'PMT-31', 'red-confirmed.json')));
+  // The rejected plan stays in the store (the journal's rejection and its note).
+  assert.ok(readJournal(g.store).events.some((e) => e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected'));
 });

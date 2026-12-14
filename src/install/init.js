@@ -20,6 +20,9 @@ import { LOCAL_FILE, applyPlan, contextApprovals, overlayKeys, renderPlan, undoA
 
 import { PACKAGE_ROOT, FRAMEWORK_PARTS } from './parts.js';
 import { CLOUD, remoteHost } from '../ship/host.js';
+import { ciFilesFor } from '../ci/render.js';
+import { renderedHash } from './lock.js';
+import { GITLAB_JOB_FILE, LAUNCHER, TESTS_WORKFLOW } from '../ci/verify.js';
 
 const cloudHostOf = (url) => Object.keys(CLOUD).find((k) => new URL(CLOUD[k]).host === remoteHost(url ?? '')) ?? null;
 
@@ -122,6 +125,16 @@ export function init({ cwd, env, branch: wanted, refresh = false, now = () => ne
     const plan = renderPlan({ root, registryDir: join(stage, 'framework', 'registry'), config, configBytes, local, lock: oldLock, overlays: refresh ? overlayKeys(root, env) : null, approvals: refresh ? contextApprovals(root, env) : null });
     files.push(...plan.entries);
 
+    // 4b. Unit 54 (54-19): MIRAI's CI files, rendered again on a refresh when CI is set up ([ci]
+    // host_checks, or the old lock lists them), so the lock keeps listing them with the template's
+    // bytes; a new pin or image digest arrives in the refresh's update MR.
+    const ci = refresh ? ciRefresh({ root, env, config, oldLock }) : [];
+    for (const f of ci) {
+      mkdirSync(join(stage, 'ci'), { recursive: true });
+      writeNew(join(stage, 'ci', f.path.replaceAll('/', '__')), f.bytes);
+      files.push({ path: f.path, mark: 'rendered', sha256: renderedHash(f.bytes) });
+    }
+
     // 5. The lock, staged last.
     writeNew(join(stage, 'mirai.lock'), lockText({ miraiVersion: pkg.version, source, bundles: plan.bundles, files }));
 
@@ -149,6 +162,16 @@ export function init({ cwd, env, branch: wanted, refresh = false, now = () => ne
       move(join(stage, 'agents-local.md'), localPath, undo);
     }
     applyPlan(root, plan, undo);
+    for (const f of ci) {
+      const to = join(root, f.path);
+      if (existsSync(to) && readFileSync(to).equals(f.bytes)) continue;
+      if (existsSync(to)) swapAside(to, join(stage, `old-ci-${f.path.replaceAll('/', '__')}`), undo);
+      else if (!existsSync(dirname(to))) {
+        mkdirSync(dirname(to), { recursive: true });
+      }
+      move(join(stage, 'ci', f.path.replaceAll('/', '__')), to, undo);
+      wrote.push(f.path);
+    }
     wrote.push(...plan.files.filter((f) => f.changed).map((f) => f.path), ...plan.removes.map((r) => `${r.path} (removed)`), LOCK_FILE);
 
     const ignored = ignoredPaths(root, [...files.map((f) => f.path), LOCK_FILE], env);
@@ -185,6 +208,16 @@ export function init({ cwd, env, branch: wanted, refresh = false, now = () => ne
     undoAll(undo, err);
     throw err;
   }
+}
+
+// Unit 54: the CI files to render again on a refresh: none when CI isn't set up.
+function ciRefresh({ root, env, config, oldLock }) {
+  const listed = (p) => Boolean(oldLock?.files?.has(p));
+  if (config.ci?.host_checks !== true && !listed(LAUNCHER) && !listed(GITLAB_JOB_FILE)) return [];
+  let host = listed(GITLAB_JOB_FILE) ? 'gitlab' : listed(LAUNCHER) ? 'github' : null;
+  if (!host) host = config.git?.host ?? cloudHostOf(remotes(root, env).get('origin')) ?? null;
+  if (!host) return [];
+  return ciFilesFor({ host, integration: config.git.integration_branch, epicPattern: config.git?.epic_branch_pattern ?? 'epic/{epic}', timeoutMinutes: config.ci?.timeout_minutes ?? 5, tests: config.ci?.tests === true || listed(TESTS_WORKFLOW) });
 }
 
 // Moves an existing file or folder out of the way (into the stage), so a failure can put it

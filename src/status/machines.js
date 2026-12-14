@@ -111,7 +111,7 @@ export const RUN = machine('run', {
   moves: [
     { from: 'running', to: 'paused', by: script, why: 'usage limit hit' },
     { from: 'paused', to: 'running', by: script, why: 'limit reset, resume from checkpoint' },
-    { from: 'paused', to: 'stopped', by: script, why: 'reset after run.stop_by, or the weekly limit' },
+    { from: 'paused', to: 'stopped', by: script, why: 'a wait past run.max_hours, or the weekly limit' },
     { from: 'running', to: 'stopped', by: either, why: 'circuit breaker, cut-off, or you' },
     { from: 'stopped', to: 'running', by: human, why: 'mirai resume' },
     { from: 'running', to: 'finished', by: script, why: 'queue empty' },

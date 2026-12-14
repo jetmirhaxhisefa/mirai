@@ -1,3 +1,5 @@
+import { readJournal } from '../store/journal.js';
+import { autoApprovalOf, autoApprovalWords } from '../run/autonomy.js';
 import { reviewsOf } from '../agent/review.js';
 import { readPlan } from '../agent/plan.js';
 import { noTestRows, testRows } from '../agent/tdd.js';
@@ -141,5 +143,12 @@ export function describeTicket({ store, ticket, head, ticketPath }) {
   // Unit 51n (G2): the ACs the plan leaves without a test, each with its reason, under "Not proved by a test".
   const notTested = notTestedOf(plan);
   if (notTested.length) data.not_tested = notTested;
+  // Unit 55 (55-21): an automatic plan approval, said in the MR.
+  try {
+    const words = autoApprovalWords(autoApprovalOf(readJournal(store).events, ticket));
+    if (words) data.plan_auto = words.slice(0, 300);
+  } catch {
+    // the journal's own reader says what's wrong
+  }
   return { data, title: `${ticket}: ${titleText}`.slice(0, 256), leftOut };
 }

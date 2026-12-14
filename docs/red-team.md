@@ -372,6 +372,12 @@ it asks, it says which:
 a short run: [compose] changed; 25 cases, about 12 minutes (the rest from the full run of 2026-12-10)
 ```
 
+- The minutes are the short run's own (unit 54): its case count times the last short run's time per
+  case (its time over the cases it ran itself), else the median case time of the last full run, else
+  half a minute a case. The prompt below the line gives the short run's runs and minutes too; the full
+  run's minutes appear only before a full run. Each container case still starts your stack for itself
+  (each plants its own canaries and runs the attack script in its own copy), so a short run on a
+  project with several levels takes about one to two minutes a case.
 - A short result names its base (the full run's key, date and file hash); `mirai redteam status` reads it as green only while that base still holds.
 - Claude Code, the cage, the bundles beyond their test levels, Docker, git, macOS or Node changed: a full run, and the line says why.
 - `--full` always runs everything.

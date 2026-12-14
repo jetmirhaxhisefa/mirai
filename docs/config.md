@@ -12,8 +12,8 @@ A whole list (an array) is replaced, never merged.
 | File | Where | Shared? | What it may set |
 |---|---|---|---|
 | **Project** | `.mirai/config.toml` in the repo | yes, committed | team policy: every table except your personal ones below |
-| **Personal repo** | `config.user.toml` in this repo's store (`~/Library/Application Support/mirai/<repo-id>/store/`) | no, yours | `models.light`, `models.standard`, `models.deep`, `models.steps.*` (your own launches; see [model-tiers.md](model-tiers.md)), `run.stop_by`, `run.on_limit`, `run.max_wait_minutes` |
-| **Personal global** | `~/.config/mirai/config.toml` | no, yours, all your projects | `[subscription]`, `[usage]`, `[signing]`, `[claude_code]`, `git.allow_repo_config`, `git.author_name`, `git.author_email`, `tests.max_parallel` |
+| **Personal repo** | `config.user.toml` in this repo's store (`~/Library/Application Support/mirai/<repo-id>/store/`) | no, yours | `models.light`, `models.standard`, `models.deep`, `models.steps.*` (your own launches; see [model-tiers.md](model-tiers.md)), `run.max_hours`, `run.on_limit`, `run.max_wait_minutes` |
+| **Personal global** | `~/.config/mirai/config.toml` | no, yours, all your projects | `[subscription]`, `[usage]`, `[signing]`, `[claude_code]`, `[doctor]`, `[notify]`, `[autonomy] on`, `git.allow_repo_config`, `git.author_name`, `git.author_email`, `tests.max_parallel` |
 
 - **Order:** MIRAI's defaults, then the project file, then the personal repo file, then the personal global file.
 - **A key in the wrong file is an error,** not ignored. `mirai config check` names the file, the line and where the key belongs.
@@ -23,7 +23,7 @@ A whole list (an array) is replaced, never merged.
 
 ## How to read the tables
 
-- **Key:** the path in TOML. `[run] stop_by = "06:30"` is `run.stop_by`.
+- **Key:** the path in TOML. `[run] max_hours = 8` is `run.max_hours`.
 - **`<name>`:** a name you choose, such as `[checks.lint]` or `[resources.jira]`.
 - **`[]`:** a list of tables, such as `[[testing.levels]]`; each entry has these keys.
 - **Who may set it:** the files from the table above. "none" means no file may set it yet.
@@ -33,7 +33,9 @@ A whole list (an array) is replaced, never merged.
 
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
-| `preset` | project | `"supervised"` | `"supervised"` or `"autonomous"`: sets each gate's default; under `"autonomous"` a plan with nothing risky is approved without you. |
+| `preset` | project | `"supervised"` | `"supervised"`. Since unit 55 `"autonomous"` is no longer a project's setting (a config error): autonomy is personal, see `autonomous_allowed` and [autonomous.md](autonomous.md). |
+| `autonomous_allowed` | project | `false` | `true` lets each developer turn on automatic plan approval for themselves (`mirai autonomous on`); read from the integration branch. See [autonomous.md](autonomous.md). |
+| `autonomy.on` | personal global | `false` | Your switch: `mirai autonomous on` writes it with your signed opt-in; `mirai autonomous off` removes it. On only when the project allows it too. |
 | `schema_version` | project, personal repo, personal global | none (required in the project file) | The config file format's version; it must be `1`, and the project file must set it. |
 
 ## [git]
@@ -182,6 +184,7 @@ A whole list (an array) is replaced, never merged.
 | `gate.risk.high` | project | `[]` | File patterns that make a ticket's review high risk when its change touches one, read from the integration branch. |
 | `gate.protected` | project | `[]` | More protected paths for this project, added to the built-in ones; a plan that changes one always waits for you. |
 | `gate.packs` | project | `[]` | Ecosystem packs of protected paths to switch on, such as `"node"` or `"php"`; the core pack is always on. |
+| `gate.diff_coverage_min` | project | unset | Unit 54: the least share (0–100) of a ticket's changed code lines its tests must cover; below it, its MR is red (`coverage`) in the pre-push check and `mirai-verify`. Unset, coverage is only shown. |
 
 ## [gates]
 
@@ -199,7 +202,7 @@ A whole list (an array) is replaced, never merged.
 | `gates.context` | project | `"human"` | Changing business context, the critical-journeys list or a template; always `"human"`: `"auto"` is refused. |
 | `gates.clean` | project | `"human"` | Deleting old files with `mirai clean`; always `"human"`: `"auto"` is refused. |
 | `gates.production` | project | `"human"` | Deploying to production; always `"human"`: `"auto"` is refused. |
-| `gates.plan` | project | `"human" (supervised), "auto" (autonomous)` | Approving a ticket's plan; today MIRAI decides it from `preset`, not this key, and a risky plan always waits for you. |
+| `gates.plan` | project | `"human"` | `"human"` turns automatic plan approval off for the project, as `autonomous_allowed = false` does. `"auto"` is a config error since unit 55 (autonomy is personal). |
 | `gates.build` | project | `"auto"` | Whether the build of an approved plan waits for you; nothing reads this key yet. |
 | `gates.review` | project | `"auto"` | Whether the review of a ticket's change waits for you; nothing reads this key yet. |
 | `gates.qa` | project | `"auto"` | Whether a QA pass waits for you (unit 50, [qa.md](qa.md)): `"human"` stops the run after Ivy's pass until you approve it with `mirai approve <ticket> --qa`. |
@@ -298,7 +301,7 @@ drafts both from an ADR folder the project already has.
 
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
-| `run.stop_by` | project, personal repo | none | A local clock time, such as `"06:30"`; a usage-limit wait that would end after it stops the run instead. |
+| `run.max_hours` | project, personal repo | none | Hours from the run's start (1 to 72). The run ends between steps once it passes; a wait that would end after it stops the run instead. Replaces `run.stop_by` (a time of day), which is now a config error naming it. |
 | `run.on_limit` | project, personal repo | `"wait"` | At the 5-hour usage limit, `"wait"` pauses the run until the reset and `"stop"` stops it. |
 | `run.max_wait_minutes` | project, personal repo | `300` | The longest a run waits for a 5-hour limit to reset; a longer wait stops the run. |
 
@@ -309,6 +312,16 @@ Unit 53 ([run.md](run.md), "The land"). Team policy: the project file only.
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
 | `land.ci_wait_minutes` | project | `20` | How long MIRAI waits (0–240 minutes, checking every 60 seconds) for CI still running on a ticket's head before it lands it in the epic branch; past it, the run stops for you with the pending checks. |
+
+## [ci]
+
+Unit 54 ([ci.md](ci.md), "The CI check in your project"). Team policy: the project file only.
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `ci.host_checks` | project | `false` | That the CI check (`mirai-verify`) is set up on the host; `mirai ci setup` sets it. `mirai doctor` reads the host's merge gate only when it's on (or a CI file is there). |
+| `ci.tests` | project | `false` | The optional test job (`mirai-tests`); `mirai ci setup --tests` sets it. |
+| `ci.timeout_minutes` | project | `5` | The CI check's time limit on the host (1–30 minutes). |
 
 ## [tests]
 
@@ -340,6 +353,15 @@ Unit 53 ([run.md](run.md), "The land"). Team policy: the project file only.
 |---|---|---|---|
 | `doctor.night_hours` | personal global | `10` | How long a night runs, in hours: `mirai doctor --night` says no-go when your login token's renewal is due before it ends. |
 | `doctor.docker_min_free_gb` | personal global | `10` | Docker's free disk, in GB, under which `mirai doctor` warns; under half of it, the item is red and blocks a night. |
+
+## [notify]
+
+How a run tells you it ended or that a ticket waits for you (unit 55). Your global file only: a project file with `[notify]` is a config error, because the phone link's topic name is its password. See [notify.md](notify.md).
+
+| Key | Who may set it | Default | What it does |
+|---|---|---|---|
+| `notify.desktop` | personal global | `true` | A desktop notification when a run ends and when a ticket waits for you; `false` turns it off. |
+| `notify.phone` | personal global | none | An `https://` link that takes a plain-text POST, such as `"https://ntfy.sh/<topic>"`: the same one line goes to your phone. Unset, nothing is pushed; an `http://` link is refused. |
 
 ## [usage]
 

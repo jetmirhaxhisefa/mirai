@@ -560,7 +560,7 @@ test('39 F8 + F10 (P1): a session server behind that still starts, and a missing
   const items = ok(behind).map((i) => (i.id === 'baseline' ? base : i));
   const line8 = checklistState(items, marks)[7];
   assert.equal(line8.state, 'done', line8.why);
-  assert.match(line8.why, /expected until a later unit: Merge gate \(unit 54\); advisory: Session server \(/);
+  assert.match(line8.why, /advisory: Merge gate \(mirai ci setup[^)]*\), Session server \(/);
   assert.match(line8.why, /Baseline \(to record it now: mirai baseline\)/);
   assert.deepEqual(toFix(items), []);
   // No baseline at all (no earlier one): still to fix.
@@ -579,7 +579,8 @@ test('39 F12 (P3 day): an old or missing usage reading is advisory: the next run
   const only = items.map((i) => (['merge-gate', 'usage'].includes(i.id) ? i : { id: i.id, title: i.title, state: 'ok', detail: 'ok' }));
   const line8 = checklistState(only, marks)[7];
   assert.equal(line8.state, 'done', line8.why);
-  assert.match(line8.why, /advisory: Plan and week \(/);
+  // Unit 54: the merge gate with no CI is advisory too, listed before it.
+  assert.match(line8.why, /advisory: (?:Merge gate \(mirai ci setup[^)]*\), )?Plan and week \(/);
   assert.deepEqual(toFix(only), []);
 });
 
@@ -671,21 +672,24 @@ test('39 F4 (P1): line 8 is done with no red and only yellows doctor expects unt
   // Doctor's real items on the fixture, then each made ok but the Merge gate, as on Thudos after P1.
   const real = await runChecks({ cwd: f.root, env: f.env, ...stubs });
   const gate = real.find((i) => i.id === 'merge-gate');
+  // Unit 54: the merge gate is built; with no CI it is `not set up`, an advisory yellow (review-mr is
+  // the gate), not a yellow expected until a later unit.
   assert.equal(gate.state, 'yellow');
-  assert.match(gate.detail, /local-only/);
-  assert.equal(gate.expected_until, '54');
+  assert.match(gate.detail, /^not set up/);
+  assert.equal(gate.expected_until, undefined);
+  assert.equal(gate.advisory, true);
   const thudos = real.map((i) => (i.id === 'merge-gate' ? i : { id: i.id, title: i.title, state: 'ok', detail: 'ok' }));
   const marks = { 2: 'done', 3: 'done', 4: 'done', 5: 'done', 6: 'done', 7: 'done' };
   let line8 = checklistState(thudos, marks)[7];
   assert.equal(line8.state, 'done', line8.why);
-  assert.match(line8.why, /expected until a later unit: Merge gate \(unit 54\)/);
+  assert.match(line8.why, /advisory: Merge gate \(/);
   assert.ok(checklistState(thudos, marks).every((l) => l.state === 'done'));
   assert.deepEqual(toFix(thudos), []);
   // Any other yellow still needs fixing, and any red; a yellow with no unit named isn't expected.
   line8 = checklistState(thudos.map((i) => (i.id === 'session' ? { ...i, state: 'yellow', detail: 'not registered' } : i)), marks)[7];
   assert.equal(line8.state, 'check');
   assert.match(line8.why, /not registered/);
-  line8 = checklistState(thudos.map((i) => (i.id === 'merge-gate' ? { ...i, expected_until: undefined } : i)), marks)[7];
+  line8 = checklistState(thudos.map((i) => (i.id === 'merge-gate' ? { ...i, advisory: undefined } : i)), marks)[7];
   assert.equal(line8.state, 'check');
   assert.equal(checklistState(thudos.map((i) => (i.id === 'login' ? { ...i, state: 'red', detail: 'no token' } : i)), marks)[7].state, 'open');
   // Finish reads doctor when it's asked, not the last stored states: on the fixture (reds) it's

@@ -310,14 +310,17 @@ test('45 T5: Tess\'s release mode is shown with her reason; switching it asks a 
 
 // ---- T7 Quick track ------------------------------------------------------------------------------
 
-test('45 T7: the quick track: a lone ticket\'s plan gate is auto for normal risk and yours for high risk; an epic\'s ticket keeps the preset\'s gate', () => {
+test('45 T7, 55 C7: the quick track: a lone ticket is quick, an epic\'s isn\'t; its plan is automatic only under the autonomous preset, never for high risk', () => {
   const plan = (risk) => `---\nid: PMT-31-plan\ntype: plan\nrisk: ${risk}\n---\n# Plan\n`;
   const lone = [{ type: 'approval', by: 'human', kind: 'ticket', item: 'PMT-31', decision: 'accepted', path: 'docs/mirai/tickets/PMT-31.md' }];
   const ofSet = [{ type: 'approval', by: 'human', kind: 'ticket', item: 'SAMPLE-51', decision: 'accepted', path: 'docs/mirai/due-dates/tickets/SAMPLE-51.md' }];
   assert.equal(isQuickTicket(lone, 'PMT-31', 'docs/mirai'), true);
   assert.equal(isQuickTicket(ofSet, 'SAMPLE-51', 'docs/mirai'), false);
-  assert.deepEqual(gateFor({ preset: 'supervised', text: plan('normal'), quick: true }), { gate: 'auto', required: false, why: [] });
-  assert.equal(gateFor({ preset: 'supervised', text: plan('high'), quick: true }).gate, 'human');
+  // Unit 55 (C7, Q-1 C): an automatic plan approval only under the autonomous preset; the quick
+  // track alone no longer makes a plan automatic (nothing signed an `auto` approval before 55).
+  assert.equal(gateFor({ preset: 'supervised', text: plan('normal'), quick: true }).gate, 'human');
+  assert.equal(gateFor({ preset: 'autonomous', text: plan('normal'), quick: true }).gate, 'auto');
+  assert.equal(gateFor({ preset: 'autonomous', text: plan('high'), quick: true }).gate, 'human');
   assert.equal(gateFor({ preset: 'supervised', text: plan('normal') }).gate, 'human');
 });
 

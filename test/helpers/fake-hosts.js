@@ -114,6 +114,10 @@ if (a[0] === 'api') {
     const head = pr.state === 'MERGED' ? pr.headRefOid : tip(pr.headRefName);
     out({ number: pr.number, state: pr.state === 'OPEN' ? 'open' : 'closed', merged: pr.state === 'MERGED', draft: pr.isDraft === true, base: { ref: pr.baseRefName }, head: { sha: head }, mergeable: s.mergeable, mergeable_state: pr.isDraft === true ? 'draft' : s.mergeableState });
   }
+  // Unit 54: canned answers by path (s.api[path]: a value, or { __status, message } for an HTTP
+  // error), and a check run's annotations (s.annotations[id]).
+  if (s.api && Object.prototype.hasOwnProperty.call(s.api, p)) { const v = s.api[p]; if (v && v.__status) err(v.__status, v.message); out(v); }
+  if ((m = /check-runs\\/(\\d+)\\/annotations/.exec(p))) out((s.annotations ?? {})[m[1]] ?? []);
   if (/check-runs/.test(p)) out({ check_runs: s.ci });
   if (/\\/status$/.test(p)) out({ statuses: [] });
 }
@@ -138,15 +142,18 @@ if (a[0] === 'auth') { save(); process.exit(s.loggedIn ? 0 : 1); }
 if (a[0] === 'api') {
   const method = opt('--method');
   const p = a.at(-1);
-  const m = /^projects\\/([^/]+)\\/(.*)$/.exec(p);
+  const m = /^projects\\/([^/]+)(?:\\/(.*))?$/.exec(p);
   if (!m || m[1] !== ${JSON.stringify(project)}) notFound('Project');
-  const rest = m[2];
+  const rest = m[2] ?? '';
+  // Unit 54: canned answers by path after the project (s.api[rest]: a value, text for a raw file,
+  // or { __status, message } for an HTTP error).
+  if (s.api && Object.prototype.hasOwnProperty.call(s.api, rest)) { const v = s.api[rest]; if (v && v.__status) fail(v.__status, v.message); if (typeof v === 'string') { save(); process.stdout.write(v); process.exit(0); } out(v); }
   const body = opt('--input') ? JSON.parse(fs.readFileSync(opt('--input'), 'utf8')) : null;
   const b = /^repository\\/branches\\/([^?]+)$/.exec(rest);
   if (b && method === 'GET') { const sha = tip(decodeURIComponent(b[1])); if (!sha) notFound('Branch'); out({ name: decodeURIComponent(b[1]), commit: { id: sha } }); }
   if (b && method === 'DELETE') { if (!tip(decodeURIComponent(b[1]))) notFound('Branch'); dropBranch(decodeURIComponent(b[1])); save(); process.exit(0); }
   const drafted = (x) => /^\\s*(?:\\[\\s*(?:draft|wip)\\s*\\]|\\(\\s*(?:draft|wip)\\s*\\)|(?:draft|wip)\\s*:|draft\\s+-)/i.test(x.title ?? '');
-  const view = (x) => ({ ...x, draft: drafted(x), sha: x.state === 'merged' ? x.sha : tip(x.source_branch), detailed_merge_status: x.state !== 'opened' ? 'not_open' : drafted(x) ? 'draft_status' : s.dms, head_pipeline: s.pipeline ? { id: 7, status: s.pipeline } : null });
+  const view = (x) => ({ ...x, draft: drafted(x), sha: x.state === 'merged' ? x.sha : tip(x.source_branch), detailed_merge_status: x.state !== 'opened' ? 'not_open' : drafted(x) ? 'draft_status' : s.dms, head_pipeline: s.pipeline ? { id: 7, status: s.pipeline, sha: x.state === 'merged' ? x.sha : tip(x.source_branch) } : null });
   if (rest.startsWith('merge_requests?') && method === 'GET') { const q = new URLSearchParams(rest.split('?')[1]); out(s.mrs.filter((x) => x.source_branch === q.get('source_branch')).map(view)); }
   if (rest === 'merge_requests' && method === 'POST') {
     const iid = s.mrs.length + 1;
@@ -158,6 +165,14 @@ if (a[0] === 'api') {
   const n = /^merge_requests\\/(\\d+)\\/notes$/.exec(rest);
   if (n && method === 'POST') { const mr = s.mrs.find((x) => x.iid === Number(n[1])); if (!mr) notFound('Not'); mr.notes = (mr.notes ?? []).concat(body.body); out({ id: mr.notes.length, body: body.body, system: false }); }
   if (u && method === 'GET') { const mr = s.mrs.find((x) => x.iid === Number(u[1])); if (!mr) notFound('Not'); out(view(mr)); }
+  // Unit 54: the MR's pipelines (s.pipelines, [{ id, sha, status, source }]), a pipeline's jobs
+  // (s.jobs[id], [{ id, name, status, failure_reason }]) and a job's log (s.traces[id], text).
+  const pl = /^merge_requests\\/(\\d+)\\/pipelines/.exec(rest);
+  if (pl && method === 'GET') out(s.pipelines ?? []);
+  const jb = /^pipelines\\/(\\d+)\\/jobs/.exec(rest);
+  if (jb && method === 'GET') out((s.jobs ?? {})[jb[1]] ?? []);
+  const tr = /^jobs\\/(\\d+)\\/trace$/.exec(rest);
+  if (tr && method === 'GET') { save(); process.stdout.write(String((s.traces ?? {})[tr[1]] ?? '')); process.exit(0); }
   const g = /^merge_requests\\/(\\d+)\\/merge$/.exec(rest);
   if (g && method === 'PUT') {
     const mr = s.mrs.find((x) => x.iid === Number(g[1]));

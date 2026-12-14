@@ -282,7 +282,7 @@ removed. Row 10 (team keys) is 54's and adds no logging field.
   `ms`).
 - **On the host:** the job summary (the result's lines). Nothing MIRAI writes on the host holds a
   secret, a path outside the repo or a key's private part.
-- **For 56:** bypasses (M9) from `ci_bypass`; the merge-gate state per day from `doctor`'s line.
+- **For 56:** bypasses (M9) from `ci_bypass`; the merge-gate state as of each run's preflight (`doctor_night`): a per-run value, never a per-day one (56 clash C8).
 
 ## Tests
 
