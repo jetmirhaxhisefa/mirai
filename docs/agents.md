@@ -172,7 +172,7 @@ The ticket must be `in-progress`, with a plan whose approval verifies as it is n
    - It gets at most 150 turns and 60 minutes.
    - Its inputs are `plan.md`, the ticket, the project's conventions and `index.json`. The plan is its only source of truth.
 4. **Kai's own gate.** Kai runs the tests and checks through MIRAI's server before it hands over, and fixes what fails. That costs no round.
-5. **The handover** comes from the run's structured output only: `done` with a summary, or `blocked` with the reason. A file Kai writes is never it.
+5. **The handover** comes from the run's structured output only: `done` with a summary, or `blocked` with the reason. A file Kai writes is never it. Since unit 56 it may also carry `beyond_plan`: up to 10 plain lines, one per change the plan didn't list, shown in the MR under "Beyond the plan".
 6. **MIRAI's checks, in order.** Each stops the ticket with the reason and leaves the files as they are:
    1. **The launch's own checks:** `.git`, processes, the token, and the `developer` role's scope.
    2. **A path that runs by itself** (hooks, MIRAI's own files) **parks the ticket** (`scope`), declared or not (D-15).

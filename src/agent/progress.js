@@ -45,6 +45,30 @@ export function describeTool(block, root, { tools = null, levels = null } = {}) 
   return { tool: LEVEL_TOOLS.has(tool) ? tool.replace('mcp__mirai__', '') : tool, target };
 }
 
+// Unit 56 (56-25): the per-call list's cap (a launch past it is marked `truncated`).
+export const MAX_CALLS = 2000;
+// One entry of the per-call list: "a tool" is "other" (as in the count summary), and a path outside
+// the project is null, so the line says only where in the project the agent worked.
+const callEntry = (i, { tool, target }, sub) => ({
+  i, tool: tool === 'a tool' ? 'other' : tool, target: target === 'outside the project' ? null : target, ...(sub ? { sub: true } : {}),
+});
+
+// Unit 56 (56-25): the run log's `agent_tools` line for one launch, made to fit one run-log line
+// (16 KB, files.js): calls past what fits are cut from the end and the line is marked truncated.
+// Never a command, a pattern, file content, a URL or the agent's text: describeTool's names only.
+const LINE_BUDGET = 15 * 1024;
+export function agentToolsLine({ item = null, launchId, calls, truncated = false }) {
+  let kept = calls;
+  let cut = truncated;
+  let size = Buffer.byteLength(JSON.stringify(kept), 'utf8');
+  while (size > LINE_BUDGET && kept.length) {
+    kept = kept.slice(0, Math.max(0, Math.min(kept.length - 1, Math.floor((kept.length * LINE_BUDGET) / size))));
+    cut = true;
+    size = Buffer.byteLength(JSON.stringify(kept), 'utf8');
+  }
+  return { item: item ?? 'run', event: 'agent_tools', launch_id: launchId, calls: kept, ...(cut ? { truncated: true } : {}) };
+}
+
 // A tracker for one launch: `seen(event)` returns a progress event, or null. Turns count the
 // agent's messages; minutes run from the start.
 export function progressTracker({ root, agent = null, model = null, tools = null, levels = null, now = () => Date.now() }) {
@@ -56,15 +80,35 @@ export function progressTracker({ root, agent = null, model = null, tools = null
   let modelUsed = model;
   // How often each tool was called (unit 28): the run log's per-launch summary, never each call.
   const calls = new Map();
+  // Unit 56 (56-25): each call too, in order, for the run log's `agent_tools` line: its tool and
+  // target only (describeTool's), a subagent's with `sub: true`; at most MAX_CALLS, then `truncated`.
+  const list = [];
+  let truncated = false;
+  const listed = (content, sub) => {
+    for (const b of content.filter((x) => x?.type === 'tool_use')) {
+      if (list.length >= MAX_CALLS) {
+        truncated = true;
+        return;
+      }
+      list.push(callEntry(list.length + 1, describeTool(b, root, { tools, levels }), sub));
+    }
+  };
   const base = () => ({ agent, model: modelUsed, turns, minutes: Math.round((now() - started) / 600) / 100 });
   return {
     toolCalls: () => [...calls].sort(([a], [b]) => a.localeCompare(b)).map(([tool, n]) => ({ tool, n })),
+    // Unit 56 (56-25): { calls: [{ i, tool, target, sub? }], truncated }.
+    callList: () => ({ calls: list.map((c) => ({ ...c })), truncated }),
     seen(ev) {
       if (ev?.type === 'system' && ev.subtype === 'init') {
         if (typeof ev.model === 'string' && NAME.test(ev.model)) modelUsed = ev.model;
         return { kind: 'started', ...base() };
       }
-      if (ev?.type !== 'assistant' || ev.parent_tool_use_id) return null;
+      if (ev?.type !== 'assistant') return null;
+      // A subagent's calls (parent_tool_use_id) go on the list only: no turn, no progress line.
+      if (ev.parent_tool_use_id) {
+        listed(Array.isArray(ev.message?.content) ? ev.message.content : [], true);
+        return null;
+      }
       const id = typeof ev.message?.id === 'string' ? ev.message.id : null;
       if (id === null || !messages.has(id)) {
         if (id !== null) messages.add(id);
@@ -72,6 +116,7 @@ export function progressTracker({ root, agent = null, model = null, tools = null
       }
       // A content that isn't a list (a string, a number) says nothing: never a throw (21e review).
       const content = Array.isArray(ev.message?.content) ? ev.message.content : [];
+      listed(content, false);
       for (const b of content.filter((x) => x?.type === 'tool_use')) {
         const { tool } = describeTool(b, root, { tools, levels });
         const name = tool === 'a tool' ? 'other' : tool;

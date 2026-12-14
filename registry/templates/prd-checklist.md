@@ -53,6 +53,9 @@ reaches you (unit 40).
 - [vera] Does it say where else the new data shows up in today's product (search, exports, notices), and
   who sees it there?
 - [vera] Does it say what happens to the new data when its author's account is removed or deactivated?
+- [vera] When the feature replaces mocked or invented data (sample entries, a dev mock, a hard-coded
+  list), does it say what mock data stays and who removes it: each mock removed by this feature,
+  by a later ticket, or kept and why? A missing answer is a must-fix (unit 56, F55).
 - [vera] Does it say how each success metric is measured, without adding a feature the brief doesn't ask
   for (a report, a log) just to measure it?
 - [vera] Does each measured NFR name its conditions: the data size, the load, where it's measured, and

@@ -18,11 +18,11 @@ test('55-24 each event: gate-plan with several reasons, gate-qa, needs-you, a pa
   assert.equal(waitLine({ ticket: 'BKT-50', kind: 'gate-qa' }), 'MIRAI: BKT-50 waits for your QA approval');
   assert.equal(waitLine({ ticket: 'BKT-50', kind: 'needs-you', step: 'review' }), 'MIRAI: BKT-50 waits for you (at review)');
   assert.equal(waitLine({ ticket: 'BKT-50', kind: 'parked', parkReason: 'no-progress' }), 'MIRAI: BKT-50 is parked (no-progress)');
-  for (const reason of ['nothing-ready', 'usage-reserve', 'usage-week-max', 'usage-night-max', 'breaker', 'max-hours', 'redteam-stale', 'interrupted', 'limit', 'refused']) {
+  for (const reason of ['nothing-ready', 'usage-reserve', 'usage-week-max', 'usage-night-max', 'breaker', 'max-hours', 'redteam-stale', 'interrupted', 'limit', 'refused', 'fault', 'power']) {
     assert.ok(STOP_WORDS[reason], reason);
     assert.ok(runEndedLine({ reason }).startsWith(`MIRAI: ${STOP_WORDS[reason]}`), reason);
   }
-  assert.equal(runEndedLine({ reason: 'max-hours', landed: 1, opened: 2, parked: 1, skipped: 1 }), 'MIRAI: run ended: run.max_hours reached. 1 landed, 2 ready for your review, 1 parked, 1 skipped');
+  assert.equal(runEndedLine({ reason: 'max-hours', landed: 1, mrs: 2, parked: 1, skipped: 1 }), 'MIRAI: run ended: run.max_hours reached. 1 landed, 2 MRs open, 1 parked, 1 skipped');
   assert.equal(runEndedLine({ reason: 'breaker' }), 'MIRAI: run stopped: environment faults in a row. mirai resume');
 });
 
@@ -71,4 +71,22 @@ test('55-24: every always-wait code has its fixed words', async () => {
   const codes = [...src.matchAll(/code: '([a-z-]+)'/g)].map((m) => m[1]);
   assert.ok(codes.length >= 9 && typeof alwaysWait === 'function');
   for (const c of new Set(codes)) assert.ok(WAIT_REASON_WORDS[c], `words for ${c}`);
+});
+
+// Unit 56 (56-47, K6, K10): the counts are the report's; a land that stopped is a wait.
+test('56-47: one lone MR and one land stopped ci-failed → "1 MR open", the CI wait named, no "ready for your review"', () => {
+  const l = runEndedLine({ reason: 'nothing-ready', landed: 0, mrs: 1, waits: [{ ticket: 'SAMPLE-91', kind: 'needs-you', step: 'land', condition: 'ci-failed' }] });
+  assert.equal(l, 'MIRAI: run ended: nothing ready. 1 MR open, SAMPLE-91 waits for you: CI failed');
+  assert.ok(!l.includes('ready for your review'));
+  assert.equal(runEndedLine({ reason: 'nothing-ready', mrs: 2, short: 'PR' }), 'MIRAI: run ended: nothing ready. 2 PRs open');
+});
+
+test('56-47 (K10): one stop-word table: every stop_reason value has words; fault with docker-down is Docker\'s', async () => {
+  const { STOP_WORDS, stopWords } = await import('../../src/run/notify-text.js');
+  const src = (await import('node:fs')).readFileSync(new URL('../../src/store/run-log.js', import.meta.url), 'utf8');
+  const pattern = /stop_reason: \{ type: 'string', pattern: \/\^\(([^)]+)\)\$/.exec(src)[1];
+  for (const r of pattern.split('|').filter((x) => !x.includes('['))) assert.ok(STOP_WORDS[r], r);
+  assert.equal(stopWords('fault', 'docker-down'), 'run stopped: Docker is down');
+  assert.equal(stopWords('fault', 'disk-full'), 'run stopped: an environment fault');
+  assert.equal(runEndedLine({ reason: 'fault', faultCode: 'docker-down' }), 'MIRAI: run stopped: Docker is down. start Docker, then mirai resume');
 });

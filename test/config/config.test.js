@@ -172,6 +172,17 @@ test('T6: personal keys are refused in the project file, project keys in persona
   assert.deepEqual(reasons(e), ['git.allow_repo_config[1]: filter.x.clean can never be allowed', 'git.allow_repo_config[2]: include.* can never be allowed', 'git.allow_repo_config[3]: core.* is too wide: name the exact keys']);
 });
 
+// Unit 56 (56-32): whether colleagues see each other's totals is the team's decision, committed.
+test('56-32: [report] team_per_person is a project setting; a personal file setting it is an error', () => {
+  assert.equal(loadConfig(repo({ project: `${MINIMAL}[report]\nteam_per_person = true\n` }).files).config.report.team_per_person, true);
+  for (const files of [{ global: 'schema_version = 1\n[report]\nteam_per_person = true\n' }, { personal: 'schema_version = 1\n[report]\nteam_per_person = true\n' }]) {
+    const err = problems(files);
+    assert.deepEqual(reasons(err), ['report.team_per_person is a project setting']);
+    assert.match(err.errors[0].hint, /\.mirai\/config\.toml/);
+  }
+  assert.match(reasons(problems({ project: `${MINIMAL}[report]\nteam_per_person = "yes"\n` })).join(), /team_per_person/);
+});
+
 test('T7: never-auto gates refuse "auto"; presets fill every stage', () => {
   for (const stage of NEVER_AUTO_STAGES) {
     assert.deepEqual(reasons(problems({ project: `${MINIMAL}[gates]\n${stage} = "auto"\n` })), [`gates.${stage} can never be automatic`], stage);

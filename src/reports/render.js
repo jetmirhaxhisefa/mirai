@@ -71,16 +71,55 @@ export function codeSpan(text, { cell = false } = {}) {
 
 // One line of untrusted text, inert inside a paragraph, a list item or a table cell. `start`
 // says whether it may begin a line; `cell` that it's in a table.
-export function inline(text, { start = true, cell = false } = {}) {
-  const words = clean(text).split(/(\s+)/);
-  const out = words.map((w, i) => {
-    if (i % 2 === 1 || w === '') return w;
-    if (REFERENCE.test(w)) return codeSpan(w, { cell });
-    let s = w.replace(INLINE, (c) => `\\${c}`);
-    if (start && i === 0) s = s.replace(/^([>+=/-])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2');
-    return s;
-  });
-  return out.join('');
+// Unit 56 (56-36, F26): `spans: true` (the MR description) keeps the text's own code spans whole,
+// each shown as a code span, and a reference word keeps its brackets and trailing punctuation
+// outside its span: "(@storybook/addon-docs," reads "(`@storybook/addon-docs`,", never one span
+// with the comma in it.
+export function inline(text, { start = true, cell = false, spans = false } = {}) {
+  const parts = spans ? spanParts(clean(text)) : [{ text: clean(text) }];
+  let first = true;
+  return parts.map((part) => {
+    if (part.span !== undefined) {
+      first = false;
+      return codeSpan(part.span, { cell });
+    }
+    const words = part.text.split(/(\s+)/);
+    const out = words.map((w, i) => {
+      if (i % 2 === 1 || w === '') return w;
+      const lead = first && i === 0;
+      if (REFERENCE.test(w)) return spans ? referenceWord(w, { cell }) : codeSpan(w, { cell });
+      let s = w.replace(INLINE, (c) => `\\${c}`);
+      if (start && lead) s = s.replace(/^([>+=/-])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2');
+      return s;
+    });
+    if (part.text !== '') first = false;
+    return out.join('');
+  }).join('');
+}
+
+// Unit 56 (56-36): the text split into its code spans (a run of backticks, closed by a run of the
+// same length) and the text between them. An unclosed backtick stays text, and is escaped.
+const SPAN = /(?<!`)(`+)(?!`)([^]*?[^`])\1(?!`)/g;
+function spanParts(text) {
+  const out = [];
+  let at = 0;
+  for (const m of text.matchAll(SPAN)) {
+    const inner = m[2].replace(/\s+/g, ' ').trim();
+    if (inner === '') continue;
+    out.push({ text: text.slice(at, m.index) }, { span: inner });
+    at = m.index + m[0].length;
+  }
+  out.push({ text: text.slice(at) });
+  return out;
+}
+
+// A reference word with an opening bracket before it or punctuation after it: those stay outside
+// the code span when what's left is still a reference; else the whole word is the span.
+function referenceWord(w, { cell }) {
+  const m = /^([([]*)(.*?)([)\],;.]*)$/.exec(w);
+  if (!m || (!m[1] && !m[3]) || !m[2] || !REFERENCE.test(m[2])) return codeSpan(w, { cell });
+  const before = m[1].replace(/\[/g, '\\[');
+  return `${before}${codeSpan(m[2], { cell })}${m[3].replace(/\]/g, '\\]')}`;
 }
 
 // Text for the terminal: no Markdown escaping, only control and invisible characters made
@@ -191,6 +230,14 @@ const MR_INPUT = compileSchema(obj({
   not_tested: arr(obj({ ac: AC, reason: text(300) }), 50),
   // Unit 55 (55-21): the plan was approved automatically under its developer's standing opt-in.
   plan_auto: text(300),
+  // Unit 56 (56-36, F26): the day the ticket was approved, for "Why"'s label; and "Beyond the
+  // plan": the changed files outside the Code map (`flag` as review-mr says it) and the
+  // developer's handover lines on changes the plan didn't list.
+  why_approved: { type: 'string', maxLength: 10, pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+  beyond_plan: obj({
+    files: arr(obj({ path: repoPath, flag: { enum: ['not in the plan\'s Code map', 'the plan only reads it'] } }), 50),
+    notes: arr(text(200), 10),
+  }, []),
 }, ['ticket', 'why', 'what_changed', 'review', 'followups', 'risk', 'links']));
 
 const RUN_INPUT = compileSchema(obj({
@@ -262,7 +309,8 @@ export const CITES_CODE = /\S+\.[A-Za-z0-9]{1,8}:\d+|[A-Za-z0-9_.-]+\/[A-Za-z0-9
 // `data`: { ticket: { id, title }, why, what_changed[], review: { rounds }, followups[],
 // qa?: { acs: [{ ac, result: "pass", tests[] }], commands: [{ command, output }] }, risk: {
 // level, reason? }, links: [{ label, url }], files?: [{ label, path }], stack?: { number },
-// locked_tests_changed?: [path], not_tested?: [{ ac, reason }] (unit 51n, G2) }.
+// locked_tests_changed?: [path], not_tested?: [{ ac, reason }] (unit 51n, G2), plan_auto? (55),
+// why_approved?: "YYYY-MM-DD", beyond_plan?: { files?: [{ path, flag }], notes?: [text] } (56-36) }.
 // `options`: { host: "github" | "gitlab", root, home } (root and home for redaction).
 // Unknown keys are refused, so a findings list can't be passed in.
 export function renderMrDescription(data, { host = 'github', root, home } = {}) {
@@ -287,7 +335,9 @@ export function renderMrDescription(data, { host = 'github', root, home } = {}) 
 }
 
 function mrBody(data, h, keep, where) {
-  const t = (x) => inline(x, { start: false });
+  // Unit 56 (56-36, F26): the plan's and the ticket's code spans stay whole.
+  const t = (x) => inline(x, { start: false, spans: true });
+  const item = (x) => inline(x, { spans: true });
   const review = [`Review: PASS after ${plural(data.review.rounds, 'round')} (MIRAI)`];
   // Unit 55 (55-21): a person reviewing the MR sees that no one read the plan.
   if (data.plan_auto) review.push('', `Plan: ${t(data.plan_auto)}.`);
@@ -305,13 +355,22 @@ function mrBody(data, h, keep, where) {
   for (const f of data.files ?? []) links.push(`${t(f.label)}: ${codeSpan(f.path)}`);
   if (data.stack) links.push(`Stacked on ${h.ref(data.stack.number)}: do not merge until it's retargeted.`);
   return fill('mr-description', `${t(data.ticket.id)}: ${t(data.ticket.title)}`, {
-    Why: inline(data.why),
-    'What changed': list(data.what_changed.map(item)),
+    // Unit 56 (56-36, F26): the ticket's words, said as the ticket's, so a line that went stale
+    // after its approval reads as what the ticket said then.
+    Why: `${data.why_approved ? `From the ticket as approved on ${data.why_approved}:` : 'From the ticket:'}\n\n${item(data.why)}`,
+    'What changed': [list(data.what_changed.map(item)), ...beyondPlan(data.beyond_plan, t)].join('\n'),
     Review: review.join('\n'),
     QA: qa,
     Risk: data.risk.level === 'high' ? `High: ${t(data.risk.reason)}` : 'Normal.',
     Links: links.length ? list(links) : 'None.',
   }, { head: [MR_MARKER] });
+}
+
+// Unit 56 (56-36, F26): "Beyond the plan", under What changed: each changed file outside the
+// plan's Code map, then each line of the developer's handover on a change the plan didn't list.
+function beyondPlan(b, t) {
+  const lines = [...(b?.files ?? []).map((f) => `${codeSpan(f.path)}: ${f.flag}`), ...(b?.notes ?? []).map((n) => `From the developer's handover: ${t(n)}`)];
+  return lines.length ? ['', 'Beyond the plan (changes the approved plan didn\'t list):', '', list(lines)] : [];
 }
 
 // ---- The QA report ------------------------------------------------------------------------

@@ -526,3 +526,29 @@ test('40 P3\'s run: a finding on the template\'s fixed text is dropped; a file t
   const again = await verifyCli(f, PRD, fakeVera({ findings: [] }));
   assert.match(again.out, /^round 2, after the last of 1 rounds, model /m);
 });
+
+// Unit 56 (56-39, F55): a PRD that replaces mocked data and doesn't say what mock data stays or
+// who removes it: Vera's checklist holds the line, and her finding on it is recorded as a must-fix.
+// The stand-in Vera answers from her inputs as the real one would: the checklist line, the PRD.
+test('56-39: a PRD replacing a mock with no answer on what stays and who removes it is Vera\'s finding', async () => {
+  const MOCK = '- FR-1: A task\'s team lead, or its creator while in the team, can set, change or remove its due date, replacing the mock due dates the task list shows today. (BR-1)';
+  const prd = PRD_READY.replace(/^- FR-1: .*$/m, MOCK);
+  assert.notEqual(prd, PRD_READY);
+  const f = fixture({ files: { [PRD]: prd } });
+  const vera = fakeVera((o) => {
+    const asks = /When the feature replaces mocked or invented data[^]*?what mock data stays and who removes it/.test(o.inputs['checklist.md']);
+    const doc = o.inputs['document.md'];
+    const answered = /mock[^\n]*(removed by|kept because)/i.test(doc);
+    return { findings: asks && /mock/i.test(doc) && !answered ? [finding({ id: 'V-1', where: { file: 'document.md', line: 1, quote: 'replacing the mock due dates the task list shows today' }, what: 'FR-1 replaces the mock due dates but doesn\'t say what mock data stays or who removes it.', fix: 'Say which mock data is removed, by which ticket, or kept and why.' })] : [] };
+  });
+  const r = await runVerify({ cwd: f.root, env: f.env, file: PRD, launchToken: mintLaunchToken(), launch: vera.launch });
+  assert.equal(r.outcome, 'checked', r.why);
+  const [e] = readVerifyResults(f.store, 'due-dates-prd');
+  assert.deepEqual(e.findings.map((x) => [x.id, x.grade, x.layer]), [['V-1', 'must-fix', 'checklist']]);
+  assert.match(e.findings[0].what, /doesn't say what mock data stays or who removes it/);
+  assert.equal(e.result, 'open');
+  // Answered (removed by a named ticket): no finding.
+  const g = fixture({ files: { [PRD]: PRD_READY.replace(/^- FR-1: .*$/m, `${MOCK.replace(' (BR-1)', '')}; the mock due dates are removed by the ticket that ships FR-1. (BR-1)`) } });
+  await runVerify({ cwd: g.root, env: g.env, file: PRD, launchToken: mintLaunchToken(), launch: vera.launch });
+  assert.deepEqual(readVerifyResults(g.store, 'due-dates-prd')[0].findings, []);
+});

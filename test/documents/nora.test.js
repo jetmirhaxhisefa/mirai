@@ -692,3 +692,14 @@ test('41 T9: Vera gets the list as her fourth input; a line lost or changed is a
   assert.deepEqual(got.findings.map((x) => [x.id, x.grade, x.layer, x.graded_by]), [['V-1', 'must-fix', 'checklist', 'a line of the owner\'s requirements list'], ['V-2', 'must-fix', 'checklist', 'a line of the owner\'s requirements list']]);
   assert.deepEqual(got.dropped.map((x) => [x.id, x.why]), [['V-3', 'REQ-2 is left out on purpose under "Not in this", with a reason']]);
 });
+
+// Unit 56 (56-39, F55): the interview asks, when the feature replaces mocked data, what mock data
+// stays and who removes it (the pilot's holiday tickets left the widget's other mock data).
+test('56-39: the interview skill asks "what mock data stays, and who removes it?"', () => {
+  const skill = read('skills/mirai-interview/SKILL.md').replace(/\s+/g, ' ');
+  assert.match(skill, /\*\*Mock data\*\* \(unit 56, F55\): when the feature replaces mocked or invented data/);
+  assert.match(skill, /ask: \*\*"what mock data stays, and who removes it\?"\*\*/);
+  assert.match(skill, /removed by this feature, removed by a later ticket \(which\), or kept, and why/);
+  // In the look-ahead's list too, so it is asked before the restatement.
+  assert.match(skill, /how a success metric is measured, what mock data stays …\)/);
+});

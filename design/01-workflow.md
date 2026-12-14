@@ -1071,7 +1071,7 @@ steps stops the ticket at the step boundary (resumable, `redteam-stale`), never 
   3. At reset it resumes from the checkpoint: the interrupted agent session is resumed, or the step
      is redone. Round counters and budgets carry on; the pause never grants new rounds.
   4. If the reset falls after `run.stop_by` (your morning cut-off, config), or it's a weekly limit,
-     the run stops instead and the morning report says when `mirai resume` can continue it.
+     the run stops instead and the end-of-run report says when `mirai resume` can continue it.
   - Daytime supervised runs pause the same way and tell you in the terminal.
   - Resuming after reset uses the new limit window, which you may want in the morning. That's why
     `run.stop_by` exists.
@@ -1467,7 +1467,7 @@ For an epic that should go live as one piece:
 
 ---
 
-## 13. Report (after every run, and the "morning report")
+## 13. Report (after every run: the end-of-run report)
 
 | | |
 |---|---|
@@ -1552,7 +1552,7 @@ update itself never edits a ticket").
   lint rule or a convention line instead.
 
 **Deletion is never silent:** `mirai clean` lists what will go and the space freed, then asks for
-your yes. The morning report notes when something is due. Automatic deletion is off by default.
+your yes. The end-of-run report notes when something is due. Automatic deletion is off by default.
 
 ---
 

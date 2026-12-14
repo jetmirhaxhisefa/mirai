@@ -37,7 +37,7 @@ One ticket alone runs as above. Anything else is a **queue run**: exactly the na
 | `redteam-stale` | a launch was refused: the red team is stale for the current versions. `mirai redteam run --kept` in your terminal, then `mirai resume` |
 | `interrupted`, `limit`, `refused`, `fault`, `power` | Ctrl-C, a weekly limit, a refusal, a fault the breaker stopped on, battery |
 
-Each ends with the run's words: what needs you (one line and its command each; tickets in the run's names that already waited before it started are listed too, marked "from before this run"), what's ready to merge, the rest, and one `Next:` line. The run log's `run_finished` line has `stop_reason`.
+Each queue run ends with its report's text view (unit 56, [report.md](report.md)): the header, what needs you (one line and its command each; tickets that already waited before the run started are listed too, marked "from before this run"), what's ready to merge, the rest, one `Next:` line and the page's link. The run log's `run_finished` line has `stop_reason`.
 
 ### Before a queue starts
 
@@ -358,9 +358,4 @@ The `Rounds` line counts parks by reason.
 
 ## The run's report
 
-When a run ends, MIRAI saves its report in the store (`reports/<run-id>.md` and `.json`): each ticket the run touched with its whole path so far, its usage and limit share, the MR and the red team's state. Each investigation the run ran, at night too, has a line under "Investigations": its key, the first sentence of its answer (or why it failed), and the command to choose what it leads to:
-
-```
-- PMT-14: The Starter plan sends up to 3,000 emails a day. Choose what it leads to: mirai investigate PMT-14 --decide
-```
- `mirai report` prints the last one; see `docs/report.md`.
+When a run ends, MIRAI saves its report in the store (unit 56): `reports/<run-id>.json` (the data, `report/2`), `.txt` (the text) and `.html` (a static page), and `reports/latest.html`. A queue run and its `mirai resume` print the text (Needs you, Ready to merge, the rest, one `Next:` line) and the page's link; a one-ticket run prints its step's block, then "the run's report: mirai report". During a queue run, each notification saves the report so far and links it. `mirai report` rebuilds it from the store now; `mirai report --open` opens the page. See [report.md](report.md).

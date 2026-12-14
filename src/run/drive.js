@@ -21,7 +21,7 @@ import { launchInRun, takeOver } from '../agent/run.js';
 import { checkProofs } from '../proofs/check.js';
 import { recordProofs } from '../proofs/record.js';
 import { machineReady } from '../sign/signer.js';
-import { writeRunReport } from '../reports/run-report.js';
+import { logReportFailed, writeEndReport as writeRunReport } from '../reports/save.js';
 import { protectionRules } from '../trust/protected.js';
 import { BREAKER_DEFAULT, recordFault } from '../loop/guard.js';
 import { envFault, FAULT_WHAT, faultFix } from './faults.js';
@@ -500,11 +500,13 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       awake.stop();
       release();
     }
-    // Unit 29a: the run's report, saved once it has ended (a failure is a note, never the run's).
+    // Unit 29a, 56 (56-5): the run's report, saved once it has ended (a failure is a note and a
+    // `report_failed` line, never the run's). A one-ticket run notifies nothing (K4).
     if (steps.writeRunReport) {
       try {
-        await steps.writeRunReport({ cwd, env, runId });
+        await steps.writeRunReport({ cwd, env, runId, extra: { notes: [...notes] }, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
       } catch (err) {
+        if (!err?.reportFailedLogged) logReportFailed(store, runId, err);
         notes.push(`the run's report wasn't saved: ${err.message}; mirai report ${runId} builds it`);
       }
     }

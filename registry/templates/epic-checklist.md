@@ -31,6 +31,9 @@ reaches you (unit 40).
 - [vera] Does each ticket deliver every AC it lists in `covers_ac` in full, with no "for now",
   "placeholder" or "wired later"? Those are a second ticket.
 - [vera] Are the failure paths their own ACs in the tickets, not folded into a happy path?
+- [vera] When the feature replaces mocked or invented data, is each mock this feature replaces
+  answered: removed by which ticket, or kept and why? A mock with no answer (a sample list, its
+  legend, a dev mock left beside the real data) is a must-fix (unit 56, F55).
 
 ## What the set must not add (P3, unit 32)
 

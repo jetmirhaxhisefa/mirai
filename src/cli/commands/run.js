@@ -22,6 +22,8 @@ import { driveQueue } from '../../run/queue.js';
 import { planQueue, queueStartCheck, sourceOf } from '../../run/unattended.js';
 import { readQueueWorld, resolveNames, UNAPPROVED_WORDS } from '../../run/queue-pick.js';
 import { queueEndWords } from '../../run/queue-words.js';
+import { reportModel } from '../../reports/model.js';
+import { renderText } from '../../reports/views/text.js';
 import { runPlanText } from '../../run/run-plan.js';
 import { queueNotifier } from '../../run/queue-notify.js';
 import { epicHost } from '../../epic/branch.js';
@@ -126,6 +128,8 @@ export function finishRun(io, r, ticket, { store, via }) {
   const quiet = Boolean(block) || (named !== null && next.includes(named)) || r.stop?.code === 'usage-reserve';
   io.stdout.write(runSummary(r, ticket, words, { quiet }));
   io.stdout.write(block);
+  // Unit 56 (56-8, Q-2 (check 2) A): a one-ticket run keeps its gate block, plus one line.
+  io.stdout.write('the run\'s report: mirai report\n');
   io.stdout.write(next);
   if (via === 'session' && io.env?.MIRAI_SESSION_REQUEST) {
     try {
@@ -197,10 +201,25 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
         ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}), ...(io.usage !== undefined ? { usage: io.usage } : {}),
       });
       progress.stop();
-      io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null, words: projectWords({ cwd: io.cwd, env: io.env, store }), epicOf: Object.fromEntries(plan.scope.map((t) => [t.ticket, t.epic])), earlier: waitingBefore({ store, io, plan, r }) }));
+      // Unit 56 (56-8, K7): a queue run ends with the report's text view (needs you, ready to merge,
+      // the rest, one Next line), from the model its end saved (or built now when that failed).
+      let model = r.report?.model ?? null;
+      let link = r.report?.link ?? null;
+      if (!model) {
+        try {
+          model = await reportModel({ cwd: io.cwd, env: io.env, runId: r.runId, extra: { notes: r.notes, waits: r.waits }, ...(io.hostOf ? { hostOf: io.hostOf } : {}), ...(io.redTeamStatus ? { redTeam: io.redTeamStatus } : {}), ...(io.reportTeam !== undefined ? { team: io.reportTeam } : {}) });
+          link = null;
+        } catch {
+          model = null;
+        }
+      }
+      if (model) io.stdout.write(`\n${renderText(model, { short: Boolean(io.stdout.isTTY) })}`);
+      // The report couldn't be built at all: 55's end words, so the run's facts are still said.
+      else io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null, words: projectWords({ cwd: io.cwd, env: io.env, store }), epicOf: Object.fromEntries(plan.scope.map((t) => [t.ticket, t.epic])), earlier: waitingBefore({ store, io, plan, r }) }));
+      if (link) io.stdout.write(`the page: ${link}\n`);
       if (via === 'session' && io.env?.MIRAI_SESSION_REQUEST) {
         try {
-          writeEnd(store, io.env.MIRAI_SESSION_REQUEST, { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you: r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` })), next: '' });
+          writeEnd(store, io.env.MIRAI_SESSION_REQUEST, sessionQueueEnd(r, model, link));
         } catch {
           // the worker makes a minimal report from the output
         }
@@ -222,6 +241,13 @@ function mergeSettingWords(io, store) {
   } catch {
     return null;
   }
+}
+
+// 56-9 (K14): a session-started queue's end report: its commands, its Next and the page's link
+// come from the report model (55's waits only when no model could be built).
+export function sessionQueueEnd(r, model, link) {
+  const you = model ? model.needs_you.filter((n) => n.command).slice(0, 5).map((n) => ({ say: 'in your terminal', command: n.command })) : r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` }));
+  return { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you, next: model ? `Next: ${model.next.line}` : '', ...(link ? { read: link } : {}) };
 }
 
 export default {

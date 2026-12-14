@@ -914,6 +914,21 @@ export const EVENT_TYPES = Object.freeze({
     fields: { channel: { type: 'enum', values: ['desktop', 'phone'] }, why: { type: 'string', pattern: /^(?!.*:\/\/)[^\n\r]{1,200}$/, patternHint: 'one line, no URL' } },
     required: ['channel', 'why'],
   },
+  // Unit 56 (56-21, R-M18; M2 and M7's third source): a bug found after the ticket passed review and
+  // QA, recorded with `mirai escape`: who found it (`found_by`), the document at fault when you name
+  // one (`doc`, a document type from the registry), your one-line `note` (plain, kept here only,
+  // never shown in a view) and where it was run from (`source`). MIRAI's line; not a gate (D-34).
+  escape: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket,
+      found_by: { type: 'enum', values: ['qa', 'you', 'production'] },
+      doc: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'a document type' },
+      note: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line, up to 200 characters' },
+      source: { type: 'enum', values: ['terminal', 'session'] },
+    },
+    required: ['ticket', 'found_by', 'source'],
+  },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });

@@ -18,6 +18,8 @@ and the context files before it reaches you; a story of an epic is checked with 
   is proved by an end-to-end test only through a critical journey; otherwise by a unit, an
   integration or a load test, named in `verify`.
 - [vera] Does it avoid "for now", "placeholder" and "wired later"? Those are a second story.
+- [vera] When it replaces mocked or invented data, is each mock this feature replaces answered:
+  removed by which ticket, or kept and why? A mock with no answer is a must-fix (unit 56, F55).
 - Are `after` entries real prerequisites only?
 - [vera] Does every statement in it agree with the interview it was written from and the context
   files (business.md, journeys.md, the conventions)?
