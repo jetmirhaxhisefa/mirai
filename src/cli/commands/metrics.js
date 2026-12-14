@@ -111,7 +111,7 @@ export async function metricsM1(args, io) {
   const text = { 'as-is': 'merged as is', edited: 'edited before the merge', 'handed-back': 'handed back to you', closed: 'closed without merge', unknown: 'unknown' };
   const lines = [m1Line(r.rate, words), ''];
   // Unit 48: each merged MR's review time (incomplete when none was timed in mirai review-mr).
-  const time = (row) => (row.review_time === undefined ? '' : row.review_time === null ? ' · review time incomplete' : ` · reviewed in ${reviewTimeText(row.review_time.seconds)} (${row.review_time.sessions} session${row.review_time.sessions === 1 ? '' : 's'})`);
+  const time = (row) => (row.review_time === undefined ? '' : row.review_time === null ? ' · review time incomplete' : ` · reviewed${row.review_time.with ? ` with ${row.review_time.with}` : ''} in ${reviewTimeText(row.review_time.seconds)} (${row.review_time.sessions} session${row.review_time.sessions === 1 ? '' : 's'})`);
   for (const row of r.rows) lines.push(`${row.ticket.padEnd(12)} ${text[row.class].padEnd(24)}${row.mr?.url ? ` ${plain(row.mr.url)}` : ''}${row.why ? `  (${plain(row.why)})` : ''}${time(row)}`);
   if (!r.rows.length) lines.push(`no ${words.long} MIRAI opened has been merged or closed yet`);
   io.stdout.write(`${lines.join('\n')}\n`);

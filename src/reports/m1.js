@@ -161,13 +161,20 @@ export function m1({ root, env, events, codePaths, integration, host = null, tic
     if (r) rows.push(r);
   }
   rows.sort((x, y) => (x.ticket < y.ticket ? -1 : x.ticket > y.ticket ? 1 : 0));
-  // Unit 48: each merged MR's review time in mirai review-mr (null: none timed, incomplete).
-  for (const row of rows) {
-    if (facts.get(row.ticket)?.mr !== 'merged') continue;
-    const rt = reviewTimeOf(events, row.ticket);
-    row.review_time = rt ? { seconds: rt.seconds, sessions: rt.sessions } : null;
-  }
+  attachReviewTimes(rows, events, (t) => facts.get(t)?.mr === 'merged');
   return { rows, rate: m1Rate(rows) };
+}
+
+// Unit 48: each merged MR's review time in mirai review-mr (null: none timed, incomplete). Unit 56
+// (C5, R2): an epic ticket with no review of its own was reviewed with its epic (`with`).
+export function attachReviewTimes(rows, events, merged) {
+  for (const row of rows) {
+    if (!merged(row.ticket)) continue;
+    const rt = reviewTimeOf(events, row.ticket);
+    const et = !rt && row.epic ? reviewTimeOf(events, row.epic) : null;
+    row.review_time = rt ? { seconds: rt.seconds, sessions: rt.sessions } : et ? { seconds: et.seconds, sessions: et.sessions, with: row.epic } : null;
+  }
+  return rows;
 }
 
 // { merged, asIs, edited, handedBack, closed, unknown, rate } — rate is as-is of merged (unknown left

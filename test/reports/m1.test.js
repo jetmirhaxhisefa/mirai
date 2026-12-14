@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { classifyTicket, m1, m1Line, m1Rate, mergedMrs } from '../../src/reports/m1.js';
+import { attachReviewTimes, classifyTicket, m1, m1Line, m1Rate, mergedMrs } from '../../src/reports/m1.js';
 import { tempDir } from '../tests/run-fixture.js';
 
 // Unit 29a, decision 2: M1 compares the code (the proofs' code hash), not the commits. A real git
@@ -251,4 +251,11 @@ test('56-10, C7: a handed-back ticket is handed-back, not in the as-is count', (
   assert.deepEqual(all.rows.map((x) => [x.ticket, x.class]), [['T-1', 'handed-back'], ['T-2', 'as-is']]);
   assert.deepEqual(m1Rate(all.rows), { merged: 2, asIs: 1, edited: 0, handedBack: 1, closed: 0, unknown: 0, rate: 0.5 });
   assert.equal(m1Line(all.rate), 'M1: 1 of 2 merged as is (50%) · 0 edited · 1 handed back · 0 closed');
+});
+
+test('56 C5 (R2): an epic ticket with no review of its own shows its epic\'s review time, marked; its own wins', () => {
+  const rt = (seq, ticket, seconds) => ({ seq, type: 'review_time', ticket, head: 'a'.repeat(40), active_seconds: seconds, idle_seconds: 0, keys: 1, idle_minutes: 5, ended: 'merge' });
+  const rows = [{ ticket: 'S-91', epic: 'S-E1' }, { ticket: 'S-92', epic: 'S-E1' }, { ticket: 'S-105' }];
+  attachReviewTimes(rows, [rt(1, 'S-E1', 61), rt(2, 'S-92', 30)], () => true);
+  assert.deepEqual(rows.map((r) => r.review_time), [{ seconds: 61, sessions: 1, with: 'S-E1' }, { seconds: 30, sessions: 1 }, null]);
 });

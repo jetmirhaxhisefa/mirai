@@ -83,6 +83,13 @@ export const SCENARIOS = {
       ['SAMPLE-174', 'The task list says its filter', 'The list answer carries the filter.', { epic: 'SAMPLE-E9' }],
     ],
   },
+  // Unit 56 R2, second try: a lone ticket handed over, finished by hand, handed back --rex-only.
+  r56r2b: {
+    epics: {},
+    tickets: [
+      ['SAMPLE-107', 'The task list says how many are shared', 'The list answer carries the shared count.', {}],
+    ],
+  },
   // Unit 56 R6: one lone ticket, its build launch real (Sonnet).
   r56r6: {
     epics: {},
