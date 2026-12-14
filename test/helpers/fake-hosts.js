@@ -83,7 +83,7 @@ if (a[0] === 'api') {
   let m;
   // Unit 56 (56-31): the login, and the pull lists the team section reads (open ones with the
   // reviewers asked, s.reviewers[number]; closed ones with their merge time), from s.prs.
-  if (p === 'user' && !(s.api && Object.prototype.hasOwnProperty.call(s.api, p))) out(s.user ?? { login: 'tester' });
+  if (p === 'user' && !(s.api && Object.prototype.hasOwnProperty.call(s.api, p))) out(s.users?.[process.env.HOME] ?? s.user ?? { login: 'tester' });
   if ((m = /^repos\\/acme\\/app\\/pulls\\?state=(open|closed)/.exec(p)) && !(s.api && Object.prototype.hasOwnProperty.call(s.api, p))) {
     const view = (x) => ({ number: x.number, html_url: x.url, title: x.title, base: { ref: x.baseRefName }, head: { ref: x.headRefName }, merge_commit_sha: x.mergeCommit?.oid ?? null, merged_at: x.state === 'MERGED' ? (x.mergedAt ?? null) : null, requested_reviewers: ((s.reviewers ?? {})[x.number] ?? []).map((login) => ({ login })) });
     out(s.prs.filter((x) => (m[1] === 'open' ? x.state === 'OPEN' : x.state !== 'OPEN')).map(view));
@@ -150,7 +150,7 @@ if (a[0] === 'api') {
   const method = opt('--method');
   const p = a.at(-1);
   // Unit 56 (56-31): the login (\`glab api user\`): s.user, or a fixed stand-in.
-  if (p === 'user') out(s.user ?? { username: 'tester' });
+  if (p === 'user') out(s.users?.[process.env.HOME] ?? s.user ?? { username: 'tester' });
   const m = /^projects\\/([^/]+)(?:\\/(.*))?$/.exec(p);
   if (!m || m[1] !== ${JSON.stringify(project)}) notFound('Project');
   const rest = m[2] ?? '';

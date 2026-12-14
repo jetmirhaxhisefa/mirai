@@ -143,3 +143,11 @@ test('56-31 (R2): the team lines count in words: 1 PR, 2 tickets, 1 epic', () =>
   assert.match(t, /team this week: 1 PR merged via MIRAI, 2 tickets landed, 3 merged, 1 epic merged/);
   assert.match(t, /anna: 1 PR merged, 1 ticket landed/);
 });
+
+test('56-31 (R4): a review request names the number as the host writes it: PR #4, MR !4', () => {
+  const team = { state: 'ok', epics_touching: [], reviews: [{ number: 4, title: 'SAMPLE-E9: Task list' }], totals: null, per_person: null };
+  const now = { now: new Date('2026-12-14T10:00:00Z') };
+  assert.match(renderText(buildModel(facts({ team, short: 'PR', long: 'pull request' }), now)), /PR #4 waits for your review: SAMPLE-E9: Task list/);
+  assert.match(renderText(buildModel(facts({ team, short: 'MR', long: 'merge request' }), now)), /MR !4 waits for your review/);
+  assert.match(renderHtml(buildModel(facts({ team, short: 'PR', long: 'pull request' }), now)), /PR #4 waits for your review/);
+});

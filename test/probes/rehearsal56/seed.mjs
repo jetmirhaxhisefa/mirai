@@ -21,6 +21,9 @@ for (const [id, title] of Object.entries(s.epics)) writeFileSync(join(dir, `epic
 for (const [id, title, what, o] of s.tickets) writeFileSync(join(dir, 'tickets', `${id}.md`), storyDoc(id, title, what, o));
 git('add', '-A');
 git('commit', '-qm', `rehearsal (55, ${scenario}): ${Object.keys(s.epics).join(', ')} and ${s.tickets.map((t) => t[0]).join(', ')}, written by hand`);
+// R4: the other laptop may have pushed since (its seed, its key claim): on top of the host's main.
+git('fetch', '-q', join(work, 'host.git'), 'main:refs/remotes/origin/main');
+git('rebase', '-q', 'refs/remotes/origin/main');
 git('push', '-q', join(work, 'host.git'), 'HEAD:main');
 git('update-ref', 'refs/remotes/origin/main', 'HEAD');
 // Vera's pass stands in (as unit 53's vera-ticket.mjs); the approval is the real command, in a pty.
