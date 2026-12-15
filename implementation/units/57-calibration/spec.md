@@ -462,6 +462,8 @@ enforcement, the size class, the rollback switch and the session entry) is insid
 - (C) **All of Phase 1 in the 52–56 release**: that release waits for 57's build, and Phase 2's
   values need a second full red team later. Cost: Thudos resumes later, and two red teams.
 
+**Jet picked B (2026-12-15).**
+
 **Recommended: B.** The cost review needs per-launch numbers from the real tickets, and F160 is
 a host-visible bug worth shipping early. It keeps one red team for 57 (Jet's fewer-red-teams
 rule).
