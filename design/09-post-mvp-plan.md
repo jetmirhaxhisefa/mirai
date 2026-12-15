@@ -366,6 +366,14 @@ Kept from version 1 and from `07`'s Later list, unchanged in meaning:
   you under the V1 condition, on Ubuntu too). A hardware key for signing.
 - A helper that moves a monorepo's documents into a new workspace repo. Per-tool plugins.
 - `mirai-test-plan`. Acceptance-test-first for every ticket.
+- **Other model providers: a brainstorm or investigation first** (Jet, 2026-12-15). For example
+  DeepSeek (much cheaper per token, can sit behind Claude Code) or self-hosted open-weight models.
+  Not a unit yet. Look at it only if unit 57's cost review shows the weekly limit is still the
+  bottleneck after its optimizations. Questions to answer: billing (per token, beside the Claude
+  subscription), where the code goes (GDPR, client rules; prefer self-hosted or EU-hosted), quality
+  on build, review and e2e (more rounds can cost more than they save), and safety (a different model
+  needs its own full red team). If it goes ahead: light steps first, with 57's before/after quality
+  test on seeded bugs.
 
 ## 8. The process per feature (lighter than the MVP)
 
