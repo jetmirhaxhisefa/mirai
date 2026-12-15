@@ -495,5 +495,7 @@ revisit the design before Milestone D", `design/07:442-443`) loses its data unde
 - (C) **Keep a stop before D** on the 5 tickets. Cost: 5 tickets are too few to judge, and it
   half-undoes Q-1 B.
 
+**Jet picked B (2026-12-15).**
+
 **Recommended: B.** It costs one table in a document that is already being written, it sets no
 mark, and it gives Jet an early signal without pretending 5 tickets are a judgement.
