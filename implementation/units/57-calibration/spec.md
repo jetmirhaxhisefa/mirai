@@ -413,6 +413,8 @@ Interview: ~85%. Pick: ~70 (design).
   is told to finish and hand over, then it is stopped after N turns. Cost: a rushed handover can
   lower quality, and the harness must cover it.
 
+**Jet picked A (2026-12-15).**
+
 **Recommended: A.** It never ships rushed work, so Jet's quality rule holds, and it never spends
 twice. A park with numbers is also the finding Q-1 B asks for ("a wrong budget becomes a
 finding").
