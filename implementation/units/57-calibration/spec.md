@@ -429,6 +429,8 @@ Interview: ~80%. Pick: ~65 (product).
 - (C) **Both**: `size: S` and a plan that confirms it. The plan step uses the ticket's size
   alone. Cost: fewer tickets qualify.
 
+**Jet picked C (2026-12-15).**
+
 **Recommended: C.** The cheaper path only when two independent signals agree; a wrongly small
 ticket is the main quality risk of Phase 2.
 
