@@ -397,6 +397,8 @@ Nothing in the store says "MIRAI's fault". BKT-59 parked `bad-plan` because of a
   which can hide waste.
 - (C) **Jet marks by hand**, with no proposal. Cost: easy to miss one.
 
+**Jet picked A (2026-12-15).**
+
 **Recommended: A.** It keeps Jet's judgement where the data can't decide, and the proposal makes
 sure nothing is missed.
 
