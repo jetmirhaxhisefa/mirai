@@ -477,6 +477,8 @@ week (Done when 3, R7).
   run as an unattended batch over a reset. Cost: it may take two weeks.
 - (C) **Two of each.** About 80–140% of a week. Cost: two weeks or more.
 
+**Jet picked B (2026-12-15).**
+
 **Recommended: B.** The risk is asymmetric: a false "no worse" ships lower quality, while a false
 "worse" only keeps today's cost. So the cheaper side carries the repeat.
 
