@@ -444,6 +444,8 @@ Interview: ~80%. Pick: ~70 (design).
 - (C) **Per developer**, in the personal file. Cost: one developer's rollback doesn't protect the
   team, and the project's numbers mix two setups.
 
+**Jet picked A (2026-12-15).**
+
 **Recommended: A.** It follows "pass marks are not set here", and the team runs one setup.
 
 **Q-9 (57, release): when does each part of Phase 1 ship?**
