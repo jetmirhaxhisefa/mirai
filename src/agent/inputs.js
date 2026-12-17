@@ -187,7 +187,7 @@ export function contextConventionsAt({ root, env, commit, config, registry, max 
       continue;
     }
     total += e.size;
-    given.push({ name: `context-${base}`, path: e.path, why: 'the project\'s rules, on the integration branch: follow them (Kai), check the change against them (Rex)', text });
+    given.push({ name: `context-${base}`, path: e.path, why: 'the project\'s rules, on the integration branch: the developer follows them, the reviewer checks the change against them', text });
   }
   return { given, leftOut };
 }
