@@ -1,7 +1,7 @@
 ---
 unit: "56b"
 name: fixes
-status: "Spec for review; not built, not merged. Scope is Jet's decision of 2026-12-17 (external review, item 1, option A): B1, B2 and F160 (moved from 57's 57-25), nothing more. Every other choice is mine and marked as such. Two questions are open (Q-1, Q-2)."
+status: "Spec for review; not built, not merged. Scope is Jet's decision of 2026-12-17 (external review, item 1, option A): B1, B2 and F160 (moved from 57's 57-25), nothing more. Every other choice is mine and marked as such. Q-1 = A and Q-2 = B (Jet, 2026-12-17); no question is open."
 roadmap: fix unit inside the 52–56 release, before the trimmed R7 (design/21-external-review.md B1, B2, B3; findings F160)
 depends_on: ["52", "53", "54", "55", "56"]
 ---
@@ -25,7 +25,7 @@ All three ship in the 52–56 release, which already needs one full red team.
 
 | # | What | Where |
 |---|---|---|
-| 56b-1 | **B1, read.** Plan, build, fix and review launches get every approved `conventions-<service>.md` from the integration branch's commit (the same commit as the other inputs), as `context-conventions-<service>.md`. Given only when this store's signed approval matches the bytes on that commit; otherwise left out and named in `index.json` with `mirai approve --file <path>`. All services, sorted, up to **128 KiB together** (Q-1); past it, left out whole and named. Placed before the root files, which stay as today | `src/agent/inputs.js` |
+| 56b-1 | **B1, read.** Plan, build, fix and review launches get every `conventions-<service>.md` on the integration branch's commit (the same commit as the other inputs), as `context-conventions-<service>.md`. Being on that commit is what counts: a human merged it there, and no signed approval in the local store is needed (Q-2 B). A file that fails the context lint is left out and named in `index.json` with its first error. All services, sorted, up to **128 KiB together** (Q-1); past it, left out whole and named. Placed before the root files, which stay as today | `src/agent/inputs.js` |
 | 56b-2 | **B1, prompts.** Kai's plan, build and fix prompts and Rex's prompt name the files. Kai follows them, and says in the handover which rule he couldn't follow and why. Rex checks the change against them. A broken rule is a `should-fix` finding, category `convention`, quoting the rule. It is never `blocking` (see "Not in 56b"). The blind hunter lens still gets only the diff | `registry/agents/mirai-developer.md`, `mirai-reviewer.md`; `planPrompt`, `buildPrompt`, `fixPrompt`, `reviewPrompt` |
 | 56b-3 | **B2, the net.** The queue's loop gets a `catch`. Any throw ends the run `stopped`, with stop reason `error` and stop code `unexpected-error`. The error's own code is kept when it is a plain word, plus where it happened. No message or stack goes into a log. The end-of-run report is saved and the run-ended notification is sent, as for any stop. The ticket keeps its state, and `mirai resume` continues it | `src/run/queue.js` |
 | 56b-4 | **B2, the named sites.** In `ticketSteps`, the trust snapshot, config, keys and next-step read and the branch switch are caught, and each becomes the same `error` stop with `where` set to `next-step` or `branch-switch`. So a one-ticket `mirai run` ends honestly too | `src/run/drive.js` |
@@ -46,11 +46,11 @@ engineering-quality unit. 56b-2's `should-fix` finding is only a line in the pro
    (copied from `rehearsal56/`: `prep.mjs`, `seed.mjs`, `run.py`, `steps.mjs`, `ghapi.mjs`). Probe
    homes are `~/.mirai-probes-r56b-*`; 56 used `-u56b-*` for its second developer. Delete them once
    the results are recorded.
-   - **R1, B1.** Setup writes `conventions-web.md` and Jet approves it in the pty. One ticket runs
-     plan, build, review and one fix round. Each stand-in copies the `index.json` it gets. Pass:
-     every one lists `context-conventions-web.md` from the integration commit. Then the file is
-     edited and merged without a new approval. Pass: the next launch's `left_out` names it, with
-     the approve command.
+   - **R1, B1.** `conventions-web.md` is merged into the integration branch, and
+     `conventions-api.md` is only on a feature branch that is checked out in the work tree. One
+     ticket runs plan, build, review and one fix round. Each stand-in copies the `index.json` it
+     gets. Pass: every one lists `context-conventions-web.md` from the integration commit, and
+     none has `conventions-api.md`. Once that branch merges, the next launch gets it too.
    - **R2, B2.** A two-ticket queue, unattended. Each of three injected faults stops the run in
      turn: a broken `.mirai/config.toml` committed to the integration branch between steps
      (drive.js:650-653); an untracked file in the way of the ticket branch (:693); a throw in the
@@ -64,7 +64,7 @@ engineering-quality unit. 56b-2's `should-fix` finding is only a line in the pro
      `rebase-conflict` and leaves the host unchanged.
    - If a step fails, MIRAI is fixed, not the test, and the step runs again. Results go in
      `implementation/units/56b-fixes/test-results.md`. Usage is near zero: no real launches.
-3. Findings: F160 → "fixed in 56b". B1 and B2 are logged as findings with target 56b and closed.
+3. Findings: F160 → "fixed in 56b". B1 and B2 are logged as findings with target 56b and closed. One new finding candidate is logged: should the technical note, HLD and LLD move to Q-2 B's rule?
 4. Then the trimmed R7, then the 52–56 release with its **one** full probe red team. 56b runs no
    red team of its own.
 
@@ -73,11 +73,9 @@ engineering-quality unit. 56b-2's `should-fix` finding is only a line in the pro
 - **No extra red team.** 56b changes cage files (`src/agent/inputs.js` and the prompts). It rides
   in the 52–56 release, whose Thudos update already runs one full red team (55's "Thudos impact"
   steps 1–8, which 56 extended). `src/run/rebase.js` is outside the cage.
-- **Before the first Thudos ticket after the update:** `mirai show context` must show every
-  `conventions-*.md` as approved as it is on `mirai/pilot`. A file that isn't gets
-  `mirai approve --file …` first. Otherwise Kai and Rex still don't get it, and `index.json` says
-  so.
-- **What changes for Jet:** Kai's plans and code follow Thudos's signed rules. Rex may raise more
+- **Before the first Thudos ticket after the update:** no step. Every `conventions-*.md` already
+  on `mirai/pilot` reaches Kai and Rex. No approve command is needed.
+- **What changes for Jet:** Kai's plans and code follow Thudos's merged rules. Rex may raise more
   `should-fix` findings (category `convention`), which go to the follow-up list and never block. An
   unattended run that hits an unexpected error says so, with the report. A conflict attempt on
   BKT-… never shows marker commits on GitHub.
@@ -93,7 +91,7 @@ engineering-quality unit. 56b-2's `should-fix` finding is only a line in the pro
 |---|---|
 | Root files only | `src/agent/inputs.js:34` (`CONVENTIONS`), read at `:194-201`. Used by plan (`src/agent/plan.js:439`), build and review (`src/agent/build.js:502`, `adrContext: state === 'in-review'`), fix (`src/agent/fix.js:304-307` builds on `given.inputs`) and trace (`src/trace/item.js:81`, `src/trace/gate.js:33`) |
 | Document agents do get them (work tree) | `src/nora/run.js:168-175`, `src/tess/run.js:425-432`, `src/design/run.js:199-206`, `src/verify/run.js:207` |
-| Approval | `contextApproval(store, path, bytes)`, `src/cli/commands/approve.js:1429` (this store's journal, signed line, content hash); kinds in `src/lint/context.js:30-36` |
+| Approval | `contextApproval(store, path, bytes)`, `src/cli/commands/approve.js:1429` (this store's journal); not used by 56b (Q-2 B). Kinds in `src/lint/context.js:30-36` |
 | Room | Review keeps plan inputs within 1 MiB and 27 files (`src/agent/review.js:59`); the launch cap is 32 files and 4 MiB (`src/launch/strict.js:63`) |
 | Prompts | Kai: `registry/agents/mirai-developer.md:9-13` ("the project's conventions"), with no file named. Rex: `mirai-reviewer.md:9-20`, and the bases in `src/agent/review.js:262-268`. The ticket planner (Tess) already names `context-*.md` (`mirai-ticket-planner.md:49-50`): no change |
 | The hint | `src/setup/custom-add.js:63`: "setup puts its rules in conventions-<service>.md". Safe after 56b-1 for the code launches. QA and e2e still don't get the conventions; they test behaviour, not code rules |
@@ -102,9 +100,14 @@ engineering-quality unit. 56b-2's `should-fix` finding is only a line in the pro
 
 ### A.2 Choices (mine)
 
-- **Approval rule (56b-1).** The same as the technical note, HLD and LLD today
-  (`approvedDesignDoc`, `inputs.js:105-120`): this store's signed approval of these exact bytes.
-  The bytes come from the integration commit, never the work tree.
+- **What counts (56b-1, Jet Q-2 B).** Presence on the integration commit; the human merge is the
+  gate. The bytes come from that commit, never the work tree. This **differs** from the technical
+  note, HLD and LLD, which need this store's signed approval (`approvedDesignDoc`,
+  `inputs.js:105-120`). 56b doesn't change them. **Finding candidate:** whether they should move to
+  the same rule later.
+- **Lint (mine).** The context lint applies cheaply: `lintText` (`src/lint/lint.js:435`) is a pure
+  text check, and its registry and config come from the same trust snapshot. It runs with
+  `approving: false`. Errors leave the file out; warnings (such as a missing example) don't.
 - **Order.** Context conventions come before the root `CONTRIBUTING.md`/`CONVENTIONS.md`, so at
   the cap the signed rules win.
 - **No secrets (56b-3).** `run_finished` gets `error_code` only when it matches
@@ -125,8 +128,9 @@ engineering-quality unit. 56b-2's `should-fix` finding is only a line in the pro
 
 ### A.4 Tests
 
-- `test/agent/inputs.test.js` (new): an approved file arrives; a stale one and an unapproved one
-  are left out and named; a file only in the work tree isn't given; at the 128 KiB cap the last
+- `test/agent/inputs.test.js` (new): a file on the integration commit arrives with no local
+  approval; a file only on a feature branch or only in the work tree isn't given; a file with a
+  lint error is left out and named; at the 128 KiB cap the last
   file is left out whole; a root `CONVENTIONS.md` is still given.
 - `test/agent/plan.test.js`, `build.test.js`, `review.test.js`, plus a fix-round case: the file is
   in each launch's inputs and named in each prompt. The blind hunter's inputs don't have it.
@@ -148,8 +152,8 @@ engineering-quality unit. 56b-2's `should-fix` finding is only a line in the pro
 
 ### Two developers
 
-The approval is per store, as for the technical note today. A second laptop's Kai doesn't get a
-conventions file until that developer approves it, and `index.json` names the command (Q-2). F160
+Both laptops' Kai and Rex get a conventions file as soon as it is merged into the integration
+branch, with no step on either laptop (Q-2 B). F160
 helps two laptops directly: the other laptop never fetches a marker commit, and 55's `ticket-busy`
 claim stays on the last good push.
 
@@ -169,7 +173,7 @@ Checked against design/13 §2 and design/09 §4. 56b owns no 13 §2 row and adds
 
 **Q-1 (56b-1): which `conventions-<service>.md` go to a ticket?**
 Interview: n/a (from the brief). Pick: ~75 (design).
-- (A) **All approved files, sorted, up to 128 KiB together;** past it, left out whole and named.
+- (A) **All files on the integration commit, sorted, up to 128 KiB together;** past it, left out whole and named.
   Simple, and right for one or two services (the sample app, Thudos).
 - (B) Only the services whose `project-<service>.md` `root` holds a file the plan declares. The
   plan step has no declared files yet, so it would get all of them, and build and review only
@@ -181,7 +185,10 @@ Interview: n/a (from the brief). Pick: ~75 (design).
 Interview: n/a. Pick: ~70 (product).
 - (A) **This store's signed approval,** as for the technical note, HLD and LLD. The second laptop
   approves once (`mirai approve --file …`).
-- (B) Any approval, or the file's presence on the integration branch, which a human merged. No
-  extra step for a colleague, but a rule merged without approval would steer Kai.
-- **Recommended: A** for 56b. It matches the existing design-doc rule. A shared team approval
-  belongs to the team work after the MVP; it is logged as a finding when 56b merges.
+- (B) The file's presence on the integration branch, which a human merged. No extra step for a
+  colleague, but a rule merged without approval would steer Kai.
+- Recommended was A.
+- **Jet picked B (2026-12-17).** The trade-off he accepted: a merged rule that nobody approved can
+  steer Kai and Rex, and the merge is the human gate. This differs from the technical note, HLD
+  and LLD rule, which stays as it is in 56b. Whether they move to the same rule is logged as a
+  finding candidate.
