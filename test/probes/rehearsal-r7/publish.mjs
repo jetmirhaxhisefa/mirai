@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { R7_BRANCH, SAMPLE_SSH } from './config.mjs';
+import { sshPush } from './lib.mjs';
 import { probeHomes } from './token.mjs';
 
 const [work] = probeHomes(process.argv.slice(2, 3));
@@ -15,7 +16,7 @@ const root = join(work, 'repo');
 const there = spawnSync('/usr/bin/git', ['ls-remote', '--heads', SAMPLE_SSH, R7_BRANCH], { encoding: 'utf8' });
 if (there.status !== 0) throw new Error(`git ls-remote failed: ${there.stderr}`);
 if (there.stdout.trim()) throw new Error(`${R7_BRANCH} is on GitHub already (${there.stdout.trim().slice(0, 12)}): nothing pushed; delete it on GitHub first, or ask Jet`);
-execFileSync('/usr/bin/git', ['-C', root, 'push', '-q', SAMPLE_SSH, `HEAD:refs/heads/${R7_BRANCH}`], { stdio: 'inherit' });
+sshPush(work, 'HEAD', { url: SAMPLE_SSH, branch: R7_BRANCH });
 const env = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
 const genv = { PATH: '/usr/bin:/bin', HOME: env.HOME, GIT_CONFIG_NOSYSTEM: '1' };
 execFileSync('/usr/bin/git', ['-C', root, 'update-ref', `refs/remotes/origin/${R7_BRANCH}`, 'HEAD'], { env: genv });

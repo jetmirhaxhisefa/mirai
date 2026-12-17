@@ -11,6 +11,19 @@ export const WT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '
 export const readEnv = (work) => JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
 export const gitEnvOf = (env) => ({ PATH: '/usr/bin:/bin', HOME: env.HOME, GIT_CONFIG_NOSYSTEM: '1' });
 
+// A push to the real sample app over SSH, as the probe's developer: the probe's env (its HOME, so
+// MIRAI's pre-push hook checks the probe's store, never Jet's: D-52 refused Jet's HOME on
+// 2026-12-17) with the caller's SSH agent for the key. Main is never pushed.
+export function sshPushEnv(env, outer = process.env) {
+  return { ...env, ...(outer.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: outer.SSH_AUTH_SOCK } : {}), GIT_CONFIG_NOSYSTEM: '1' };
+}
+export function sshPush(work, ref, { url, branch }) {
+  if (!branch || branch === 'main') throw new Error('never main');
+  const env = readEnv(work);
+  const r = realSpawnSync('/usr/bin/git', ['-C', join(work, 'repo'), 'push', '-q', url, `${ref}:refs/heads/${branch}`], { env: sshPushEnv(env), stdio: 'inherit' });
+  if (r.status !== 0) throw new Error(`git push to ${branch} failed (${r.status})`);
+}
+
 export function git(work, args, deps = {}) {
   const env = readEnv(work);
   const r = (deps.spawnSync ?? realSpawnSync)('/usr/bin/git', args, { cwd: join(work, 'repo'), env: gitEnvOf(env), encoding: 'utf8' });

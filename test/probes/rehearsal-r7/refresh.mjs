@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SAMPLE_SSH } from './config.mjs';
-import { pty } from './lib.mjs';
+import { pty, sshPush } from './lib.mjs';
 import { probeHomes } from './token.mjs';
 
 export function refreshHome(work) {
@@ -28,7 +28,7 @@ export function refreshHome(work) {
     if (git('diff', '--cached', '--name-only')) git('commit', '-qm', 'MIRAI refresh: the update record');
   }
   if (meta.host === 'standin') git('push', '-q', join(work, 'host.git'), `HEAD:${meta.branch}`);
-  else if (typeof meta.published === 'string') execFileSync('/usr/bin/git', ['-C', root, 'push', '-q', SAMPLE_SSH, `HEAD:refs/heads/${meta.branch}`], { stdio: 'inherit' });
+  else if (typeof meta.published === 'string') sshPush(work, 'HEAD', { url: SAMPLE_SSH, branch: meta.branch });
   if (meta.host === 'standin' || typeof meta.published === 'string') git('update-ref', `refs/remotes/origin/${meta.branch}`, 'HEAD');
   return git('log', '--oneline', '-3');
 }

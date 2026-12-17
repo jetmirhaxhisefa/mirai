@@ -68,6 +68,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const all = walk(app).map((p) => relative(app, p).split(sep).join('/')).sort();
   const { given, left } = pick(all, (f) => readFileSync(join(app, f), 'latin1'));
   for (const f of all) if (!given.includes(f)) rmSync(join(app, f));
+  // The folders left empty go too (.claude, .mirai, docs): none of them is the agent's to see.
+  const prune = (d) => {
+    for (const n of readdirSync(d)) if (statSync(join(d, n)).isDirectory()) prune(join(d, n));
+    if (d !== app && readdirSync(d).length === 0) rmSync(d, { recursive: true });
+  };
+  prune(app);
   for (let d = app; d !== dirname(d); d = dirname(d)) if (existsSync(join(d, 'CLAUDE.md')) || existsSync(join(d, '.claude'))) throw new Error(`${d} has Claude Code context: not a fresh folder`);
   const home = join(box, 'home');
   const config = join(box, 'claude-config');

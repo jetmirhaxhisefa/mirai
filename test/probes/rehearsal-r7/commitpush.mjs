@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SAMPLE_SSH } from './config.mjs';
+import { sshPush } from './lib.mjs';
 import { probeHomes } from './token.mjs';
 
 const [work] = probeHomes(process.argv.slice(2, 3));
@@ -20,7 +21,7 @@ git('add', '-A');
 git('commit', '-qm', message);
 if (meta.host === 'github') {
   if (!meta.published || meta.published === true) throw new Error('publish.mjs first');
-  execFileSync('/usr/bin/git', ['-C', root, 'push', '-q', SAMPLE_SSH, `HEAD:refs/heads/${meta.branch}`], { stdio: 'inherit' });
+  sshPush(work, 'HEAD', { url: SAMPLE_SSH, branch: meta.branch });
 } else git('push', '-q', join(work, 'host.git'), `HEAD:${meta.branch}`);
 git('update-ref', `refs/remotes/origin/${meta.branch}`, 'HEAD');
 console.log(`${meta.branch} ${git('rev-parse', '--short', 'HEAD')}: ${message}`);
