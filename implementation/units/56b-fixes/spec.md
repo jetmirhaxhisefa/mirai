@@ -175,6 +175,7 @@ Interview: n/a (from the brief). Pick: ~75 (design).
   plan step has no declared files yet, so it would get all of them, and build and review only
   some. Safer on room, but more code, and the plan and the build would see different rules.
 - **Recommended: A.** A per-service filter can follow when a project has many services.
+- **Jet picked A (2026-12-17).**
 
 **Q-2 (56b-1, two developers): whose approval counts?**
 Interview: n/a. Pick: ~70 (product).
