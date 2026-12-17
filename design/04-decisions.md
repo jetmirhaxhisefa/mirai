@@ -1528,7 +1528,10 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
 - **Decision:** the list below is the same as in `07` ("MVP success and kill criteria"); `07` is
   the copy you adjust at the pilot checkpoint. **The pass marks are fixed now, from your side.
   Calibration sets only the budgets, never the pass marks.**
-  - **Pass marks** (proposed values; judged on 15 pilot tickets after 5 calibration tickets):
+  - **Pass marks** (proposed values; ~~judged on 15 pilot tickets after 5 calibration tickets~~
+    **judged on 15 pilot tickets in total, the 5 calibration tickets of unit 57 counted among
+    them, at least 3 medium or large, 3 with UI and 3 bugs, at `07`'s C checkpoint before
+    Milestone D**; Jet, 2026-12-17, external review design/21):
     - **Value:** at least 60% of MIRAI MRs merged with no hand edits (derived from git, a tier-0
       script that already exists in the first milestone's minimal report). **"No hand edits"
       (unit 29a, Jet's decision 2, 2026-11-14):** the MR's final head has the same code hash as
@@ -1556,7 +1559,9 @@ now means **the integration branch**, `[git] integration_branch` (D-15).
       building C if fewer than 40% are merged without hand edits, or your time per ticket is over
       30 minutes (provisional numbers).
     - **Kill / rethink:** if the pass marks are missed on the 15 judged tickets, stop adding
-      units and revisit the design before Milestone D.
+      units and revisit the design before Milestone D. Until the 15 are judged, MIRAI builds
+      only fixes and the agreed small units; the rethink starts with `07`'s row 58a
+      (engineering quality) (Jet, 2026-12-17, external review design/21).
   - **Calibration and the success check run on pilot tickets,** never the sample app (D-28).
   - **Metrics:** report M1, M3, M4 and M6 first (R-M18). Log every raw field from day one.
     - Capture points: the `approve` label, `mirai escape <ticket>` for a bug found after PASS,
