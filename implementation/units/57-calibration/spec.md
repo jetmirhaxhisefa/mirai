@@ -2,7 +2,7 @@
 unit: "57"
 name: calibration
 status: "Spec for review; not built, not merged. Jet's intent (outcome, user, why now, Q-1 B, Q-2 A, Q-3 A, Q-4 A, the folded findings and the scope) was confirmed with an explicit yes on 2026-12-15 and is the source of truth. Every other choice is mine and marked as such. Seven product questions are open (Q-5..Q-11 below; numbered on from the intent's Q-1..Q-4)."
-roadmap: row 57 (design/07; R-M4, PM2-16, P10's cold starts; C17 from 55), with findings F106 (57's half) and F160 (triage of 2026-12-10, PR #221; F160 Jet "A" 2026-12-14)
+roadmap: row 57 (design/07; R-M4, PM2-16, P10's cold starts; C17 from 55), with finding F106 (57's half) (triage of 2026-12-10, PR #221). F160 moved to unit 56b (Jet, 2026-12-17, external review item 1 A)
 depends_on: ["20", "51", "52", "53", "54", "55", "56"]
 ---
 
@@ -33,7 +33,7 @@ Small tickets pay for the setup of large ones.
   - a cost-review generator that turns `metrics/1` into the document Jet approves;
   - a before/after quality harness on the sample app with seeded bugs;
   - a rollback switch per step;
-  - F106's measurement of the e2e step and F160's rebase fix.
+  - F106's measurement of the e2e step. (F160's rebase fix moved to 56b, Jet 2026-12-17.)
 - **Phase 2 (after Jet's 5 Thudos tickets and the approved cost review):** the measured budgets,
   step tiers and optimizations go into the framework defaults, the same for both presets. Each
   one ships only after the harness proves it is no worse.
@@ -89,7 +89,7 @@ The cage was computed on 52e60cc7 with `cageOf` (`src/redteam/cage.js`): **in th
 | C7 | **The tables are cage files.** `defaults.js`, `tiers.js`, `run.js`, `run-log.js` and `config-schema.js` are in the cage, so Phase 1's enforcement (57-1..57-6) changes the cage hash. So does Phase 2's values change, and so does every later budget fix from a finding (Q-1 B). | One full probe red team for the part of Phase 1 inside the cage (Phase 1b), and one full red team on Thudos per release that carries it. **When each part ships: open, Q-9.** Moving the values into a data file outside the cage, so that later tuning costs no red team, is a change to 18f's boundary. Not proposed: listed under "Moved out". | No |
 | C8 | **`metrics/1` has no per-launch rows and no declared size.** A ticket row has per-step totals and launch counts (`src/metrics/usage.js:30-38`). Its `size` is measured only (files, lines, ACs, Code map rows; `src/metrics/metrics.js:139, 339-404`). The ticket's own `size: S\|M\|L`, `ticket_type` and `e2e` flag are not in it. The cost review needs per-launch maxima (F106: one launch, 114 turns) and the declared size. | Additive fields in `metrics/1` (same schema name; 56's guard list extended): `launches[]` (launch id, step, round, tier, `model_used`, outcome, turns, tokens in, out and cached, weighted tokens, minutes, limit share, `run_tests` calls from `agent_tools`), `size_declared`, `ticket_type`, `e2e` (57-10). No pass marks: `marks: null` stays (56's C11). | **56's docs, text only**: `docs/metrics.md` "The raw fields" lists them |
 | C9 | **QA and the review can't be skipped.** Every branch needs the `review`, `gate` and `qa` proofs (`src/proofs/records.js:36`, `src/proofs/check.js:38, 92-93`), and 54's `mirai-verify` checks them. The e2e step already runs only on `e2e: true` tickets (`src/agent/e2e.js:343`). | A Phase 2 "skip a step" row may skip only a step that carries no proof: the e2e authoring step, the follow-up review launch (55-31), extra lens passes, or a light text step. For review and QA, Phase 2 may change only the tier and the budget. Skipping a proof step would need a new proof kind and a CI change, so it is not in 57. | No |
-| C10 | **F160: the conflict attempt pushes its markers.** The rebase's conflict path commits the three-way result with markers and pushes it to the host at once (`src/run/rebase.js:154, 169`, `pushRebased` `:198-210`). | 57-25: the conflict path no longer pushes. The resolved head goes to the host through the step that pushes after the attempt passes. Ship already accepts a host branch at MIRAI's own last push as the lease (`src/ship/ship.js:138-147`, `lastPushed`). A park leaves the host at the pre-rebase head. The clean rebase still pushes as today (`:147`). | **53's spec, text only**: 53-21's "pushed with a lease" for the conflict case → "pushed only after the attempt passes (57, F160)" |
+| C10 | **Moved to 56b (Jet, 2026-12-17): 56b-6 owns F160 and 53-21's sentence; kept here as history.** **F160: the conflict attempt pushes its markers.** The rebase's conflict path commits the three-way result with markers and pushes it to the host at once (`src/run/rebase.js:154, 169`, `pushRebased` `:198-210`). | 57-25: the conflict path no longer pushes. The resolved head goes to the host through the step that pushes after the attempt passes. Ship already accepts a host branch at MIRAI's own last push as the lease (`src/ship/ship.js:138-147`, `lastPushed`). A park leaves the host at the pre-rebase head. The clean rebase still pushes as today (`:147`). | **53's spec, text only**: 53-21's "pushed with a lease" for the conflict case → "pushed only after the attempt passes (57, F160)" |
 | C11 | **Unit 58 (queued)** escalates a light step that fails its check twice, once, one tier up, outside the review rounds (`design/07:360`). 57 may make more steps light on small tickets. Fix launches run as step `build` inside rounds (`fix.js:319`). An over-budget end must not be mistaken for a failed check, or the other way round. | Room for 58: (1) the tier is picked from the table first, then the rollback switch (57-21), then L/risk, then the judgement floor; 58 escalates from that result. (2) `agent_run` logs `tier_source` (`table`, `small`, `rollback`, `personal`, `project`) beside `tier_reason`, and 56's C10 field `escalated_from` stays 58's (already read by `metrics.js:166, 174-175`). (3) `over-budget` is its own outcome: 58 decides whether it counts as a failure, and 57 doesn't retry. | **58's spec, when written**: "a step's base tier is 57's table (size class, then rollback); escalation starts from it; `over-budget` is not a failed check unless 58 says so" |
 | C12 | **The judging moves.** Roadmap row 57's "the first 5 tickets set the budgets; the next 15 are judged" and done line "the presets carry measured defaults" (`design/07:359`). "Judged on the 15 pilot tickets after the 5 calibration tickets" and the kill rule "before Milestone D" (`:427-443`). 13 §1 says "The MVP judges D-38 on the 15 pilot tickets after the 5 calibration tickets, before Milestone D". Jet's Q-1 B moves the 15 to normal use after the MVP. | Text edits in the build PR: row 57 (the 5 tickets; the 15 move after the MVP through `mirai metrics`; "framework defaults" for "presets"), the success-criteria section, 13 §1 and D-38. **Q-11** asks the one thing Q-1 B doesn't settle: with the 15 after the MVP, there is no data-based stop before Milestone D. | **07, 13, 04 (D-38), text** |
 | C13 | **Milestone C's exit** asks for "a morning report inside the calibrated budgets" (`design/07:122`). Phase 2 lands only after the 5 Thudos tickets. | C's exit is checked after Phase 2 ships; "morning report" becomes "end-of-run report" (56's wording). | **07, text** |
@@ -99,7 +99,7 @@ The cage was computed on 52e60cc7 with `cageOf` (`src/redteam/cage.js`): **in th
 | C17 | **P02/P03 shares the subscription.** Its harnesses run about 70 Haiku launches on Jet's Linux server and stop above 0.80 utilization (P02 spec §2). A launch's limit share "still includes whatever else used your subscription at the same time" (`docs/loop-rules.md`, D-57). | No P02/P03 harness runs while a calibration ticket or a harness arm runs (a line in the measurement set, 57-11). The cost review ranks waste by weighted tokens, which are measured per stream and unaffected, and shows limit share beside them. | No (P02's runbook gets one line at its merge) |
 | C18 | **56's no-clock rule** (56-41) covers `src/metrics/`. | The cost review uses no clock to decide anything. Its window is the measurement set's tickets. | No |
 
-**Changes other specs must take:** 53, one sentence (C10). 56's docs, the new raw fields (C8).
+**Changes other specs must take:** 53's sentence (C10) is now 56b's, done in 56b's spec PR. 56's docs, the new raw fields (C8).
 58, three lines when written (C11). P02/P03, its cage test (C16). Design text: 07 (C12, C13),
 13 §1 and D-38 (C12).
 
@@ -116,7 +116,7 @@ The cage was computed on 52e60cc7 with `cageOf` (`src/redteam/cage.js`): **in th
 | `mirai models [set <step> <tier>] [--mine]`, one-line config edit | 45b | `src/cli/commands/models.js`, `src/config/edit.js` | **Extended**: budgets in the table; `rollback` (57-21) |
 | The usage check's next-ticket estimate | 20, 51o | `src/loop/ledger.js:19, 93-114` | **Phase 2** sets `ticket_estimate` per size (57-43) |
 | Park reasons incl. `budget`; the unpark interview | 46 | `src/status/machines.js:50`; `src/unpark/interview.js:33, 64` | **Used** (C3) |
-| The rebase's conflict attempt | 53 (53-21) | `src/run/rebase.js:150-170` | **Changed** (F160, 57-25) |
+| The rebase's conflict attempt | 53 (53-21) | `src/run/rebase.js:150-170` | **Changed in 56b** (F160, 56b-6; was 57-25) |
 | Rehearsal scripts with stand-in Kai and steps, pty approvals, probe homes | 55, 56 | `test/probes/rehearsal56/` (`steps.mjs`, `mi.mjs`, `run.py`, `seed.mjs`, `tickets.mjs`) | **Copied** into `test/probes/calibration57/` |
 | Claude Code flags | — | `claude --help` 2.1.341: `--max-turns` (used), `--max-budget-usd` (print mode, dollars), `--effort <level>` | `--max-turns` stays the turn cap; tokens are watched on the stream (57-2); `--effort` is a Phase 2 candidate lever, not a Phase 1 mechanism |
 
@@ -170,14 +170,14 @@ ships.
 | 57-17 | **Arms**: `node test/probes/calibration57/arm.mjs --arm before\|after --config <file>`. `before` = every step rolled back (57-21 `--all`), today's setup. `after` = a candidate config (a `[budgets]` / `[models.steps]` overlay in the probe home's project config). Fresh probe homes `~/.mirai-probes-u57-<arm>-*` on the sample app at one pinned commit, real launches, run under `caffeinate -i`, any hour, waiting out usage limits | A dry run with stand-in launches in both arms → two result files |
 | 57-18 | **The verdict**: `node test/probes/calibration57/compare.mjs <before> <after>` → `implementation/units/57-calibration/quality-<date>.md`. Per ticket: the same tests pass (the checks' pass list, by ID); QA passes; every seeded bug caught; no new blocking finding on the clean variant beyond `before`'s; rounds after ≤ rounds before. **"No worse" = all five, on every ticket.** Any miss → "worse: <what>", and that change doesn't ship. Usage and weighted tokens per arm beside the verdict. **How many runs per arm: Q-10** | `test/calibration/compare.test.js`: seeded result pairs → "no worse"; one missed seed → "worse: seeded bug in SAMPLE-x not caught"; one extra round → "worse" |
 
-#### 4. Rollback, F106, F160 (Phase 1b, except F160)
+#### 4. Rollback, F106 (Phase 1b)
 
 | # | Requirement | Done when |
 |---|---|---|
 | 57-21 | **The rollback switch per step** (Jet, Q-3 A; **who flips it and where: Q-8**): `PRE57` is a frozen copy of today's tiers and budgets in `defaults.js`. `[calibration] rollback = ["e2e", …]` (or `["all"]`) makes the listed steps launch with `PRE57`'s tier and budget, logged `tier_source: rollback`, `budget.source: rollback`. `mirai models rollback <step>\|--all [--undo]` edits the line as `models set` does (`src/config/edit.js`). `mirai models` shows "rolled back (57)" per step | `test/cli/models.test.js`: the edit; `test/agent/tiers.test.js`: a rolled-back step → `PRE57`'s tier, also for a small ticket; the harness's `before` arm uses `--all` |
 | 57-22 | **The rollback signal** (mine; marks are out of scope): `mirai metrics` shows, per step changed in Phase 2, M1 (edited share) and M2 (escapes) of the tickets that ran on the new setup beside those that ran on the old one, with counts. It judges nothing and colours nothing. Below 5 tickets on either side it says "too few to compare" | `test/cli/metrics.test.js`: seeded before/after tickets → the two columns; 3 tickets → "too few" |
 | 57-24 | **F106, why the e2e step iterates**: the cost review counts, per e2e launch, the cycles of `run_tests` → `Edit`/`Write` on one spec file → `run_tests` (from 56's `agent_tools`), and the turns each cycle took. The e2e step's measured turn budget is a Phase 2 row (57-41) | `test/calibration/cost-review.test.js`: a seeded e2e launch with 9 cycles → "9 run-edit cycles on frontend/e2e/x.spec.ts" (a relative path, from `describeTool`) |
-| 57-25 | **F160** (Jet "A" 2026-12-14; Phase 1a, `src/run/rebase.js` is outside the cage): the conflict attempt (`rebase.js:150-170`) commits locally and **doesn't push**. The host keeps MIRAI's pre-rebase push until the attempt passes its checks, review and QA, and the step that pushes next (ship for a lone ticket, land for an epic ticket) pushes the resolved head with the lease it already allows (`ship.js:138-147`). A failed attempt parks `rebase-conflict` as today, and the host branch shows no markers. The `rebased` journal line is unchanged; `lease` is `null` for an attempt | `test/run/rebase.test.js`: a conflict → the stand-in host's branch unchanged, no commit with `<<<<<<<` on it; a passed attempt → one push of the resolved head; a failed attempt → park, host unchanged; a clean rebase → pushed as before |
+| 57-25 | **Moved to unit 56b** (Jet, 2026-12-17, external review item 1 A): F160 is 56b-6, with its test and rehearsal (56b's R3) | — |
 
 #### 5. Docs (Phase 1)
 
@@ -222,7 +222,6 @@ both presets (C17).
 | A developer's own tiers | The personal file may still set a step's tier for their own launches; it wins over the table and the rollback, and is logged `tier_source: personal` (C14) | — |
 | Rollback | A project setting, per Q-8; under Q-8 A it changes by MR on the integration branch, so both laptops follow it after the merge | Roles (who may roll back): P09 |
 | An over-budget park | Waits on the laptop that ran the step; only that developer's terminal grants a new budget (like 55-36's plan approvals) | Shared approvals: P09 |
-| F160 | The other laptop never sees a conflict-marker commit on the host. The branch stays at the last good push until the attempt passes, so 55's `ticket-busy` claim still holds | — |
 | Measurement and cost review | Jet's laptop and Jet's set only. A second developer's numbers appear in their own `mirai metrics`, never in Jet's | Team pack: P10 |
 | The rollback signal | Each developer's own tickets (56's Q-4 C: personal numbers stay personal) | P10 |
 
@@ -293,10 +292,7 @@ a test that its files change no cage file (C16's first half).
    - **R4, the harness, dry.** Both arms with stand-in launches and the same config → "no worse".
      A stand-in Rex that misses ticket 2's seeded bug → "worse: seeded bug … not caught". One
      extra round → "worse".
-   - **R5, F160.** A stand-in host. SAMPLE-106's shape: a conflict attempt → the host branch is
-     unchanged, and no marker commit is on it. A stand-in Kai that resolves → checks, review and QA
-     pass → one push of the resolved head. A failing attempt → `rebase-conflict` park, host
-     unchanged.
+   - **R5, F160.** Moved to 56b (its R3).
    - **R6, two developers.** Two probe homes on one remote. B's launches use the committed budgets.
      B's over-budget park waits on B only. A's rollback merged → B's next launch follows it.
    - **R7, the harness, real (the baseline).** The `before` arm on the 3–4 tickets, real launches,
@@ -313,7 +309,7 @@ a test that its files change no cage file (C16's first half).
    copied to `implementation/units/57-calibration/cost-review.md` and approved by Jet.
 5. **Phase 2**: each approved row is built. The harness's `after` arm runs per Q-10 against R7's
    baseline. Only "no worse" rows ship. Each row is marked "Jet, <date>".
-6. Findings updated: F106 → "57's half fixed in 57" (with 57-41's number); F160 → "fixed in 57".
+6. Findings updated: F106 → "57's half fixed in 57" (with 57-41's number); F160 is 56b's.
    Every harness or rehearsal problem → `30-pilot/findings.md` with a status and a target unit.
 7. docs: 57-30. Jet reviews.
 
@@ -450,7 +446,7 @@ Interview: ~80%. Pick: ~70 (design).
 
 **Q-9 (57, release): when does each part of Phase 1 ship?**
 Interview: ~85%. Pick: ~70 (product).
-Phase 1a (`metrics/1` additions, the cost review, F160) is outside the cage. Phase 1b (the
+Phase 1a (`metrics/1` additions, the cost review; F160 was here until it moved to 56b on 2026-12-17) is outside the cage. Phase 1b (the
 enforcement, the size class, the rollback switch and the session entry) is inside it.
 - (A) **All of Phase 1 waits for Phase 2**, in one release. The cost review is generated by 57's
   dev build from a `mirai metrics --json` export of the 52–56 release (`--from`). One full red
