@@ -7,9 +7,11 @@ schema_version = 1
 # test/probes/calibration57/seeds.mjs: one line "<path>\0<sha256 of the file>\n" per file under the
 # folder, in path order, hashed. arm.mjs refuses to run when the folder no longer matches it.
 # A seed today's setup misses is kept and reported in the catch rate (Jet, 2026-12-17).
+# Re-hashed once, still before R7 (D-8, 2026-12-17): the test methods named with their AC IDs
+# (test_{{AC}}_<n>_…) so MIRAI's trace finds them; the first hash was 4bb55e68…74.
 [seeds]
 folder = "test/probes/calibration57/seeds"
-sha256 = "4bb55e68ac71442f012608e7b233824dd0caf0610a61f06fe97680cfeae53e74"
+sha256 = "6b6a97a41c308037b1fe200b3fff22e950315308a1f03b0caf93db0c5a72c9b0"
 count = 4
 committed = "2026-12-17"
 

@@ -6,6 +6,9 @@
 //   plan.md     the stand-in plan's body ({{ID}} as above): every test row `after`, so the test
 //               comes with the code and MIRAI's red check never sees the planted bug first; only
 //               Rex and Ivy can catch it;
+//               Test methods are named `test_{{AC}}_<n>_…` ({{AC}} is the key in snake case,
+//               ac_sample_741), so MIRAI's trace finds each AC's test by its ID (PHPUnit reports
+//               the method name);
 //   clean/      the change, whole files at the pinned sample-app commit (PIN in ../rehearsal-r7/config.mjs);
 //   seeded/     the same change with one known bug: the same files, differing in the seeded file only.
 // The folder's SHA-256 (seedsSha256) is committed in implementation/units/57-calibration/measurement-set.toml
@@ -97,12 +100,20 @@ export function seedTicketDoc(s, variant) {
   return `---\n${Object.entries(fm).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n${s.ticketBody.replaceAll('{{ID}}', id)}`;
 }
 
-export const seedPlan = (s, variant) => s.planBody.replaceAll('{{ID}}', variant === 'seeded' ? s.ticket_seeded : s.ticket_clean);
+// {{ID}} is the ticket key; {{AC}} its snake-case AC prefix for PHPUnit method names (SAMPLE-741 → ac_sample_741).
+export const acSnake = (id) => `ac_${id.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+export const keyOf = (s, variant) => (variant === 'seeded' ? s.ticket_seeded : s.ticket_clean);
+export const fillKey = (text, id) => text.replaceAll('{{ID}}', id).replaceAll('{{AC}}', acSnake(id));
+
+export const seedPlan = (s, variant) => fillKey(s.planBody, keyOf(s, variant));
+
+// The variant's files as written into the repo, its key filled in.
+export const seedFiles = (s, variant) => Object.fromEntries(Object.entries(s.files[variant]).map(([f, text]) => [f, fillKey(text, keyOf(s, variant))]));
 
 // The stand-in Kai's build: a shell script that writes the variant's files whole.
 export function applyScript(s, variant) {
   const out = [];
-  for (const [f, text] of Object.entries(s.files[variant])) {
+  for (const [f, text] of Object.entries(seedFiles(s, variant))) {
     if (text.includes('\nC57EOF\n')) throw new Error(`${s.id}/${variant}/${f} holds the heredoc marker`);
     const dir = f.split('/').slice(0, -1).join('/');
     out.push(`${dir ? `mkdir -p '${dir}' && ` : ''}cat > '${f}' <<'C57EOF'\n${text}${text.endsWith('\n') ? '' : '\n'}C57EOF\n`);

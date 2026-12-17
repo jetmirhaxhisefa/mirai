@@ -273,6 +273,19 @@ once the results are merged (Jet's OK for the branch).
 - In the arm only: Kai (the fixed change) and Vera's pass on the seed tickets. Rex, Ivy and MIRAI's
   checks are real.
 
+## Decisions taken for R7 (2026-12-17)
+
+| # | Decision | Status |
+|---|---|---|
+| D-1 | R7's host: the real GitHub sample app, on its own branch `r7/integration` (F152 needs a real host) | **open: Jet.** Nothing is pushed to the sample app until he says yes |
+| D-2 | The seeds are generic and fixed, hashed before R7 (not tailored to the no-context requests) | decided |
+| D-3 | 57-18's criterion with misses kept: no seed that `before` caught is missed by `after` (default; `--strict` makes every miss fail) | decided |
+| D-4 | The stand-in green red-team result during R7; the release's full red team after | decided |
+| D-5 | The developer loop answers only its allowlist; anything else waits for Jet | decided |
+| D-6 | A clean variant's blocking findings are reported as false alarms (`clean_blocking`) | decided |
+| D-7 | `mirai setup verify-app` (a real launch) stays in step 4 | decided |
+| D-8 | The seed test methods carry their AC IDs (`test_ac_sample_741_1_…`), so MIRAI's trace finds them; seeds re-hashed once before R7 | done |
+
 ## What needs 56b's code
 
 - B1's check calls `planInputs` (`src/agent/inputs.js`) and looks for

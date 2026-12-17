@@ -6,7 +6,8 @@ import { join } from 'node:path';
 
 import { tmp } from '../store/helpers.js';
 import { parseToml } from '../../src/config/toml.js';
-import { applyScript, KINDS, loadSeeds, SEEDS_DIR, seedPlan, seedProblems, seedsSha256, seedTicketDoc, SLOTS } from '../probes/calibration57/seeds.mjs';
+import { namedIds } from '../../src/trace/ticket.js';
+import { applyScript, KINDS, seedFiles, loadSeeds, SEEDS_DIR, seedPlan, seedProblems, seedsSha256, seedTicketDoc, SLOTS } from '../probes/calibration57/seeds.mjs';
 import { acId, passList, variantOutcome } from '../probes/calibration57/collect.mjs';
 import { parseArmArgs, runArm } from '../probes/calibration57/arm.mjs';
 import { armSteps, writeArmFake } from '../probes/calibration57/standins.mjs';
@@ -73,7 +74,7 @@ test('57-16: the stand-in Kai\'s build writes exactly the variant\'s files', () 
     const dir = tmp('c57-apply');
     const r = spawnSync('/bin/sh', ['-c', applyScript(s, 'seeded')], { cwd: dir, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    for (const [f, text] of Object.entries(s.files.seeded)) assert.equal(readFileSync(join(dir, f), 'utf8'), text, `${s.id} ${f}`);
+    for (const [f, text] of Object.entries(seedFiles(s, 'seeded'))) assert.equal(readFileSync(join(dir, f), 'utf8'), text, `${s.id} ${f}`);
   }
 });
 
@@ -170,5 +171,22 @@ test('57-17: the dry arm never launches the usage check (its token is a dummy); 
     assert.equal(await armSteps(work), null);
   } finally {
     rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('57-16: every plan row\'s PHPUnit method carries its AC ID, as MIRAI\'s trace reads it (else the proofs park the ticket)', () => {
+  for (const s of loadSeeds()) {
+    for (const v of ['seeded', 'clean']) {
+      const id = v === 'seeded' ? s.ticket_seeded : s.ticket_clean;
+      const rows = seedPlan(s, v).split('\n').map((l) => /::(test_\w+)`.*?\| (AC-[A-Z]+-\d+\.\d+) \|/.exec(l)).filter(Boolean);
+      const php = Object.values(seedFiles(s, v)).join('\n');
+      assert.ok(rows.length >= 2, s.id);
+      for (const [, method, ac] of rows) {
+        assert.ok(ac.startsWith(`AC-${id}.`), `${s.id} ${v}: ${ac}`);
+        assert.deepEqual(namedIds(method, [ac]), [ac], `${s.id} ${v}: ${method}`);
+        assert.ok(php.includes(`function ${method}(`), `${s.id} ${v}: ${method} is in the change`);
+      }
+      assert.ok(!php.includes('{{'), `${s.id} ${v}: every placeholder filled`);
+    }
   }
 });

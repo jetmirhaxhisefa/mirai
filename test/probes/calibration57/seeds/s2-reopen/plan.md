@@ -40,9 +40,9 @@
 
 | Test | Test ID | Symbol | AC | Level | Kind |
 |---|---|---|---|---|---|
-| a user can reopen their done task | `backend/tests/Feature/TaskReopenTest.php::test_a_user_can_reopen_their_done_task` | `reopen` | AC-{{ID}}.1 | unit | after |
-| reopening an open task keeps it open | `backend/tests/Feature/TaskReopenTest.php::test_reopening_an_open_task_keeps_it_open` | `reopen` | AC-{{ID}}.1 | unit | after |
-| a guest cannot reopen a task | `backend/tests/Feature/TaskReopenTest.php::test_a_guest_cannot_reopen_a_task` | `reopen` | AC-{{ID}}.3 | unit | after |
+| a user can reopen their done task | `backend/tests/Feature/TaskReopenTest.php::test_{{AC}}_1_a_user_can_reopen_their_done_task` | `reopen` | AC-{{ID}}.1 | unit | after |
+| reopening an open task keeps it open | `backend/tests/Feature/TaskReopenTest.php::test_{{AC}}_1_reopening_an_open_task_keeps_it_open` | `reopen` | AC-{{ID}}.1 | unit | after |
+| a guest cannot reopen a task | `backend/tests/Feature/TaskReopenTest.php::test_{{AC}}_3_a_guest_cannot_reopen_a_task` | `reopen` | AC-{{ID}}.3 | unit | after |
 
 ## QA needs
 

@@ -37,10 +37,10 @@
 
 | Test | Test ID | Symbol | AC | Level | Kind |
 |---|---|---|---|---|---|
-| the list returns at most the limit newest first | `backend/tests/Feature/TaskListLimitTest.php::test_the_list_returns_at_most_the_limit_newest_first` | `index` | AC-{{ID}}.1 | unit | after |
-| without a limit the whole list comes back | `backend/tests/Feature/TaskListLimitTest.php::test_without_a_limit_the_whole_list_comes_back` | `index` | AC-{{ID}}.3 | unit | after |
-| a limit above the maximum is refused | `backend/tests/Feature/TaskListLimitTest.php::test_a_limit_above_the_maximum_is_refused` | `index` | AC-{{ID}}.2 | unit | after |
-| a limit of zero is refused | `backend/tests/Feature/TaskListLimitTest.php::test_a_limit_of_zero_is_refused` | `index` | AC-{{ID}}.2 | unit | after |
+| the list returns at most the limit newest first | `backend/tests/Feature/TaskListLimitTest.php::test_{{AC}}_1_the_list_returns_at_most_the_limit_newest_first` | `index` | AC-{{ID}}.1 | unit | after |
+| without a limit the whole list comes back | `backend/tests/Feature/TaskListLimitTest.php::test_{{AC}}_3_without_a_limit_the_whole_list_comes_back` | `index` | AC-{{ID}}.3 | unit | after |
+| a limit above the maximum is refused | `backend/tests/Feature/TaskListLimitTest.php::test_{{AC}}_2_a_limit_above_the_maximum_is_refused` | `index` | AC-{{ID}}.2 | unit | after |
+| a limit of zero is refused | `backend/tests/Feature/TaskListLimitTest.php::test_{{AC}}_2_a_limit_of_zero_is_refused` | `index` | AC-{{ID}}.2 | unit | after |
 
 ## QA needs
 

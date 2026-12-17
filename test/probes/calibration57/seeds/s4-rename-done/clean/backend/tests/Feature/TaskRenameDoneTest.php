@@ -11,7 +11,7 @@ class TaskRenameDoneTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_a_done_task_cannot_be_renamed(): void
+    public function test_{{AC}}_1_a_done_task_cannot_be_renamed(): void
     {
         $user = User::factory()->create();
         $task = Task::factory()->for($user)->create(['title' => 'Old title', 'done' => true]);
@@ -23,7 +23,7 @@ class TaskRenameDoneTest extends TestCase
         $this->assertSame('Old title', $task->fresh()->title);
     }
 
-    public function test_an_open_task_can_still_be_renamed(): void
+    public function test_{{AC}}_2_an_open_task_can_still_be_renamed(): void
     {
         $user = User::factory()->create();
         $task = Task::factory()->for($user)->create(['title' => 'Old title']);

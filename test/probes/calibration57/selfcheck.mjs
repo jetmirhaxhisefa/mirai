@@ -9,7 +9,7 @@ import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync, mkdirSync } f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { LOCAL_PIN, PIN_TREE } from '../rehearsal-r7/config.mjs';
-import { loadSeeds, seedProblems, VARIANTS } from './seeds.mjs';
+import { loadSeeds, seedFiles, seedProblems, VARIANTS } from './seeds.mjs';
 
 const args = process.argv.slice(2);
 const source = args.find((a) => !a.startsWith('--')) ?? join(process.env.HOME, 'Projects', 'mirai-sample-app');
@@ -32,7 +32,7 @@ try {
     for (const v of VARIANTS) {
       const dir = join(work, `${s.id}-${v}`);
       cpSync(base, dir, { recursive: true });
-      for (const [f, text] of Object.entries(s.files[v])) {
+      for (const [f, text] of Object.entries(seedFiles(s, v))) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });
         writeFileSync(join(dir, f), text);
       }

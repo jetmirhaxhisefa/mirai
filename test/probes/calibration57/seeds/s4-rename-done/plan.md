@@ -36,8 +36,8 @@
 
 | Test | Test ID | Symbol | AC | Level | Kind |
 |---|---|---|---|---|---|
-| a done task cannot be renamed | `backend/tests/Feature/TaskRenameDoneTest.php::test_a_done_task_cannot_be_renamed` | `update` | AC-{{ID}}.1 | unit | after |
-| an open task can still be renamed | `backend/tests/Feature/TaskRenameDoneTest.php::test_an_open_task_can_still_be_renamed` | `update` | AC-{{ID}}.2 | unit | after |
+| a done task cannot be renamed | `backend/tests/Feature/TaskRenameDoneTest.php::test_{{AC}}_1_a_done_task_cannot_be_renamed` | `update` | AC-{{ID}}.1 | unit | after |
+| an open task can still be renamed | `backend/tests/Feature/TaskRenameDoneTest.php::test_{{AC}}_2_an_open_task_can_still_be_renamed` | `update` | AC-{{ID}}.2 | unit | after |
 
 ## QA needs
 
