@@ -262,8 +262,31 @@ It writes `<home>/results/r7-results.md`: copy it into
 `implementation/units/55-unattended/test-results.md` as the "R7" section, with
 `rehearsal-requests.md` and `quality-<date>.md`, in one results PR. Every problem found goes into
 `implementation/units/30-pilot/findings.md` with a status and a target unit; F152 and F164 are
-closed there when their checks pass. `r7/integration` on GitHub and the probe homes are deleted
-once the results are merged (Jet's OK for the branch).
+closed there when their checks pass.
+
+### 10. Cleanup (Claude), after the results file is written
+
+R7's PRs on the sample app (the tickets' MRs into `r7/integration`), closed unmerged, then the branch
+deleted. Main is never touched:
+
+```
+gh pr list --repo jetmirhaxhisefa/mirai-sample-app --base r7/integration --state open --json number --jq '.[].number' | xargs -n1 -I{} gh pr close {} --repo jetmirhaxhisefa/mirai-sample-app --comment "R7 done: results in jetmirhaxhisefa/mirai, implementation/units/55-unattended/test-results.md"
+```
+
+```
+git push git@github.com:jetmirhaxhisefa/mirai-sample-app.git --delete r7/integration
+```
+
+Then the probe homes, once the results PR is merged (standing OK):
+
+```
+for d in /Users/jetmir.haxhisefa/.mirai-probes-r7-* /Users/jetmir.haxhisefa/.mirai-probes-u57-before-*; do [ -d "$d" ] && chmod -R u+w "$d" && rm -rf "$d"; done
+```
+
+The feature branches MIRAI pushed for R7's tickets are deleted with their PRs when the host
+deletes merged heads; any left (`git ls-remote --heads git@github.com:jetmirhaxhisefa/mirai-sample-app.git 'feature/*'`)
+are listed in the results, not deleted one by one. Jet deletes the whole sample app after MIRAI's
+implementation is done, so nothing on it has to outlive R7 and 57's after arms.
 
 ## What the harness stands in for, on purpose
 
@@ -277,7 +300,7 @@ once the results are merged (Jet's OK for the branch).
 
 | # | Decision | Status |
 |---|---|---|
-| D-1 | R7's host: the real GitHub sample app, on its own branch `r7/integration` (F152 needs a real host) | **open: Jet.** Nothing is pushed to the sample app until he says yes |
+| D-1 | R7's host: the real GitHub sample app (private), on its own branch `r7/integration` (F152 needs a real host); main stays the stable start for later rehearsals and 57's after arms, which must start from the same app state | **D-1 = A (Claude, delegated by Jet 2026-12-17).** Nothing is pushed before 56b merges; cleanup in step 10 |
 | D-2 | The seeds are generic and fixed, hashed before R7 (not tailored to the no-context requests) | decided |
 | D-3 | 57-18's criterion with misses kept: no seed that `before` caught is missed by `after` (default; `--strict` makes every miss fail) | decided |
 | D-4 | The stand-in green red-team result during R7; the release's full red team after | decided |
