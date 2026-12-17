@@ -115,7 +115,7 @@ n=$(cat ${dir}/n); echo $((n+1)) > ${dir}/n
 for a in "$@"; do printf '%s\\n' "$a"; done > ${dir}/args$n
 inputs=$(sed -n '/^--add-dir$/{n;p;}' ${dir}/args$n)
 for f in index.json review.diff delta.diff prior-findings.json review-files.json findings.json failures.json plan.md ticket.md intent.md findings-to-check.json; do [ -f "$inputs/$f" ] && cp "$inputs/$f" ${dir}/$n-$f; done
-for f in "$inputs"/changed-*.txt "$inputs"/related-*.txt "$inputs"/related-tests.json "$inputs"/followup.diff; do [ -f "$f" ] && cp "$f" ${dir}/$n-$(basename "$f"); done
+for f in "$inputs"/changed-*.txt "$inputs"/related-*.txt "$inputs"/related-tests.json "$inputs"/followup.diff "$inputs"/context-*.md; do [ -f "$f" ] && cp "$f" ${dir}/$n-$(basename "$f"); done
 . ${dir}/b$n.sh
 echo '${INIT}'
 while IFS= read -r want; do
@@ -134,8 +134,8 @@ const watch = (claude) => ({ claude: claude.path, status: green, check: () => []
 const done = { status: 'done', summary: 'Changed app/Team.php.', tests_run: ['unit: pass'], checks_run: [] };
 
 // A ticket built green by Kai (in-review, MIRAI's commit): the change is one line in app/Team.php.
-async function built({ risk = 'normal', results = [], before = [], reads = [], buildTests = passing, expect = 'handed-over', config = CONFIG } = {}) {
-  const f = installed({ config, files: files(risk) });
+async function built({ risk = 'normal', results = [], before = [], reads = [], buildTests = passing, expect = 'handed-over', config = CONFIG, extra = {} } = {}) {
+  const f = installed({ config, files: { ...files(risk), ...extra } });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   writeToken(f.env, TOKEN);
@@ -145,7 +145,8 @@ async function built({ risk = 'normal', results = [], before = [], reads = [], b
   const io = { cwd: f.root, env: f.env };
   assert.equal((await tty(['approve', 'PMT-31', '--file', 'docs/mirai/tickets/PMT-31.md'], io, ['a', 'PMT-31'])).code, EXIT.OK);
   const plan = risk === 'high' ? PLAN.replace('risk: normal', 'risk: high') : PLAN;
-  const p = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(claudeWith([{ plan }])) });
+  const planClaude = claudeWith([{ plan }]);
+  const p = await runPlan({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions: watch(planClaude) });
   assert.equal(p.outcome, 'waiting', JSON.stringify(p.problems));
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], io, ['a', 'PMT-31'])).code, EXIT.OK);
   const store = openStore(io);
@@ -154,7 +155,7 @@ async function built({ risk = 'normal', results = [], before = [], reads = [], b
   const claude = claudeWith([done, ...results], ['printf "// renamed\\n" >> app/Team.php', ...before], [undefined, ...reads]);
   const b = await runBuild({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), launchOptions: watch(claude), testRun: buildTests });
   assert.equal(b.outcome, expect, b.why);
-  return { ...f, store, claude };
+  return { ...f, store, claude, planClaude };
 }
 const review = (f, o = {}) => runReview({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), launchOptions: watch(f.claude), ...o });
 const state = (f) => readTicketStatus(f.store, 'PMT-31').status.state;
@@ -584,4 +585,48 @@ launchTest('55-31: a blocking finding from the follow-up counts', async () => {
   const r = await review(f, { nextToken: mintLaunchToken });
   assert.equal(r.outcome, 'changes', r.why);
   assert.deepEqual(r.blocking, ['U1']);
+});
+
+// ---- Unit 56b (B1): the project's merged conventions reach Kai and Rex ----
+
+const CONVENTIONS_APP = readFileSync(join(REGISTRY_DIR, 'examples', 'context', 'conventions-backend.md'), 'utf8').replace('service: backend', 'service: app').replace('# Conventions: backend', '# Conventions: app');
+const withRules = { '.mirai/context/conventions-app.md': CONVENTIONS_APP };
+// The launch's prompt: its arguments less the agent definition and schema (one JSON line each).
+const prompt = (args) => args.filter((a) => !a.startsWith('{')).join('\n');
+
+launchTest('56b-1, 56b-2: plan, build, review and a fix round get context-conventions-app.md, and each prompt names it', async () => {
+  const f = await built({ extra: withRules, results: [blockingVerdict, handover([{ id: 'F1', outcome: 'fixed' }])], before: [':', 'printf "// fix\\n" >> app/Team.php'] });
+  const r = await review(f);
+  assert.equal(r.outcome, 'changes', r.why);
+  assert.equal((await fixRound(f)).outcome, 'handed-over');
+  // The plan (its own stand-in), Kai's build (0), Rex (1), Kai's fix round (2).
+  for (const [who, c, n, line] of [['plan', f.planClaude, 0, /Design notes/], ['build', f.claude, 0, /handover's summary/], ['review', f.claude, 1, /`should-fix` finding, category `convention`/]]) {
+    assert.equal(c.input(n, 'context-conventions-app.md'), CONVENTIONS_APP, `${who}'s inputs`);
+    assert.match(prompt(c.args(n)), /context-conventions-app\.md is the project's conventions/, `${who}'s prompt`);
+    assert.match(prompt(c.args(n)), line, `${who}'s prompt`);
+  }
+  // The plan's own input folder: its index names the file, from the integration commit.
+  assert.ok(JSON.parse(f.planClaude.input(0, 'index.json')).files.some((x) => x.name === 'context-conventions-app.md' && x.from === '.mirai/context/conventions-app.md'));
+  assert.match(prompt(f.claude.args(1)), /never `blocking`/);
+  assert.equal(f.claude.input(2, 'context-conventions-app.md'), CONVENTIONS_APP);
+  assert.match(prompt(f.claude.args(2)), /context-conventions-app\.md is the project's conventions.*handover's summary/s);
+});
+
+launchTest('56b-2: on a high-risk round 1 the blind hunter gets neither the file nor its line; the other lenses get both', async () => {
+  const f = await built({ risk: 'high', extra: withRules, results: LENS_ORDER.map(() => clean) });
+  const r = await highReview(f);
+  assert.equal(r.outcome, 'pass', r.why);
+  assert.equal(f.claude.input(1, 'context-conventions-app.md'), null, 'the blind hunter: the diff only');
+  assert.doesNotMatch(prompt(f.claude.args(1)), /context-conventions/);
+  for (let n = 2; n <= LENS_ORDER.length; n++) {
+    assert.equal(f.claude.input(n, 'context-conventions-app.md'), CONVENTIONS_APP, `lens ${LENS_ORDER[n - 1]}`);
+    assert.match(prompt(f.claude.args(n)), /`should-fix` finding, category `convention`/, `lens ${LENS_ORDER[n - 1]}`);
+  }
+});
+
+launchTest('56b-1: with no conventions file, no prompt mentions one', async () => {
+  const f = await built({ results: [clean] });
+  await review(f);
+  for (const n of [0, 1]) assert.doesNotMatch(prompt(f.claude.args(n)), /context-conventions/);
+  assert.doesNotMatch(prompt(f.planClaude.args(0)), /context-conventions/);
 });
