@@ -495,7 +495,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       } catch {
         share = 0;
       }
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: endState === 'finished' ? 1 : 0, tickets_parked: stopped?.kind === 'parked' ? 1 : 0, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stopped?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stopped.code) ? { stop_code: stopped.code } : {}), ...(stopped?.usage ? { usage: usageNumbers(stopped.usage) } : {}), ...(stopped?.fault_code ? { fault_code: stopped.fault_code } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: endState === 'finished' ? 1 : 0, tickets_parked: stopped?.kind === 'parked' ? 1 : 0, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stopped?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stopped.code) ? { stop_code: stopped.code } : {}), ...(stopped?.usage ? { usage: usageNumbers(stopped.usage) } : {}), ...(stopped?.fault_code ? { fault_code: stopped.fault_code } : {}), ...errorFields(stopped) }));
     } finally {
       awake.stop();
       release();
@@ -647,10 +647,20 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       stopped = { kind: 'interrupted', why: 'stopped by you', next: 'continue: mirai resume' };
       break;
     }
-    const trust = snapshot({ cwd, env });
-    const config = configOverride ?? trustedConfig(trust);
-    const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
-    const n = nextStep({ store, ticket, trust, config, keys });
+    // Unit 56b (56-4): the trust snapshot, the config, the keys and the next step's read: a throw
+    // here is the run's `error` stop, never a run left `finished` with no report.
+    let trust;
+    let config;
+    let n;
+    try {
+      trust = snapshot({ cwd, env });
+      config = configOverride ?? trustedConfig(trust);
+      const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+      n = nextStep({ store, ticket, trust, config, keys });
+    } catch (err) {
+      stopped = errorStop(err, 'next-step', ticket, say);
+      break;
+    }
     if (n.merged) {
       merged = n.merged;
       mr = n.merged.mr;
@@ -690,7 +700,13 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       break;
     }
     // The ticket's branch, for the steps that work on it.
-    if (n.branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== n.branch) switchBranch(store.checkout, n.branch, null, store.gitEnv);
+    // Unit 56b (56-4): a switch that fails (an untracked file in the way) is the `error` stop too.
+    try {
+      if (n.branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== n.branch) switchBranch(store.checkout, n.branch, null, store.gitEnv);
+    } catch (err) {
+      stopped = errorStop(err, 'branch-switch', ticket, say);
+      break;
+    }
     // The baseline before a build from the integration branch (decision 4a): reused when this
     // commit has one; never allowed to grow without you.
     if (n.step === 'build' && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch) {
@@ -796,7 +812,14 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       }
       if (n.step === 'land' && r.outcome === 'landed') clearAttempt(store, ticket);
     }
-    const config1 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
+    // Unit 56b (56-4): the config read after a step is the next step's read: a throw is the error stop.
+    let config1;
+    try {
+      config1 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
+    } catch (err) {
+      stopped = errorStop(err, 'next-step', ticket, say);
+      break;
+    }
     const a = afterStep(n.step, r, ticket);
     if (a.limit) {
       const line = lastLaunch(r)?.line ?? null;
@@ -822,6 +845,29 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   if (!stopped && endState !== 'finished') stopped = { kind: 'needs-you', why: `${MAX_STEPS} steps in one run`, next: `mirai show ${ticket}` };
   return { stopped, endState, mr, branch, merged, landed };
 }
+
+// Unit 56b (B2): an unexpected throw ends the run `stopped`, stop reason `error`, honestly: never
+// `finished`, and (in a queue run) with the report saved and the run-ended notification sent. Only
+// the error's code, when it is a plain word, and where it happened (a fixed list) go to the run log;
+// its message is said in the run's terminal only (`say`), never logged, reported or notified.
+export const ERROR_WHERE = Object.freeze(['next-step', 'branch-switch', 'queue']);
+export const ERROR_WORDS = 'run stopped: an unexpected error';
+const PLAIN_CODE = /^[a-z][a-z0-9_-]{0,63}$/;
+export function errorStop(err, where, ticket = null, say = null) {
+  const w = ERROR_WHERE.includes(where) ? where : 'queue';
+  const code = typeof err?.code === 'string' && PLAIN_CODE.test(err.code) ? err.code : null;
+  if (say) {
+    try {
+      const msg = String(err?.message ?? err).replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 300);
+      say({ type: 'paused', line: `an unexpected error (${w}${ticket ? `, ${ticket}` : ''}): ${msg}${err?.hint ? ` (${String(err.hint).replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 200)})` : ''}` });
+    } catch {
+      // a display only
+    }
+  }
+  return { kind: 'error', code: 'unexpected-error', why: ERROR_WORDS, next: ticket ? `mirai show ${ticket}, then mirai resume` : 'mirai resume', error_where: w, ...(code ? { error_code: code } : {}), ...(ticket ? { ticket } : {}) };
+}
+// The run_finished fields of an error stop: { error_code?, error_where }, or {}.
+export const errorFields = (stop) => (stop?.kind === 'error' ? { error_where: ERROR_WHERE.includes(stop.error_where) ? stop.error_where : 'queue', ...(typeof stop.error_code === 'string' && PLAIN_CODE.test(stop.error_code) ? { error_code: stop.error_code } : {}) } : {});
 
 // Unit 55 (55-37): the stop at the run's deadline.
 export const maxHoursStop = (fx, ticket) => ({ kind: 'max-hours', code: 'max-hours', why: `the run reached run.max_hours (${fx.maxHours ?? '?'} h from its start)${ticket ? ` before ${ticket}'s next step` : ''}`, next: 'continue: mirai resume' });

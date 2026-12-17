@@ -5,9 +5,15 @@ takes work from idea to deployment: brief → PRD → design → tickets → pla
 MR → release. Scripts decide and agents write. Every document and every merge needs your
 approval.
 
-**Status:** the design is approved (v5, 2026-10-23). Implementation runs one unit at a time from
-`design/07-implementation-roadmap.md`; most of Milestone A (one ticket to its MR) is built, and
-[`implementation/PROGRESS.md`](implementation/PROGRESS.md) records each unit and what's next.
+**Status (2026-12-17):** Milestones A and B are built, and MIRAI runs on a real pilot project.
+Milestone C (unattended runs) is built through unit 56 and merged, but not released yet (the
+latest release is v0.4.8). The roadmap was re-ordered after an external review
+([`design/21-external-review.md`](design/21-external-review.md), Jet's decisions of 2026-12-17):
+next come a fix unit (56b), a no-context rehearsal, the release of 52–56 with 56b, unit 57's
+measuring, and then 15 judged pilot tickets before Milestone D. The build order is in
+[`design/07-implementation-roadmap.md`](design/07-implementation-roadmap.md) ("Build order after
+the external review"), and [`implementation/PROGRESS.md`](implementation/PROGRESS.md) records
+each unit and its state.
 
 This page is a summary for reading. The real source is the `design/` folder. When they disagree,
 `design/` wins.

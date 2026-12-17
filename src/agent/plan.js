@@ -44,7 +44,7 @@ import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { templateTextOf } from '../config/overlays.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
-import { planInputs, ticketAcs } from './inputs.js';
+import { conventionLines, conventionNames, planInputs, ticketAcs } from './inputs.js';
 import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun } from './run.js';
 import { agentNamer } from './names.js';
@@ -310,7 +310,7 @@ export function gateFor({ preset, text, quick = false, flags = [], ctx = {} }) {
 // accepted ADR (unit 61): one line, the ADR's id and why.
 export const ADR_CONFLICT = /^ADR-CONFLICT:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]{0,63}):[ \t]*(\S[^\n]*)$/;
 
-export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false, onBranch = false }) {
+export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [] }) {
   const out = via === 'schema'
     ? 'Return the whole plan, frontmatter first, as your structured output\'s `plan`.'
     : 'Return the whole plan, frontmatter first, as the only fenced ```markdown block in your final reply.';
@@ -325,6 +325,8 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
     'Change nothing in the project.',
     '',
     ADR_RULES,
+    // Unit 56b (B1): the project's merged conventions.
+    ...conventionLines(conventions, 'plan'),
     // Unit 62b (decision 4): the approved technical note holds.
     // Unit 51f: a re-plan on a branch that already has a build.
     ...(onBranch ? ['branch-files.json names the files the ticket\'s branch already has from an earlier plan, and the tests MIRAI confirmed red then: plan changes to those files (Change: change), keep those Test IDs, and mark a new test of behaviour already built as characterization.'] : []),
@@ -436,7 +438,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     const record = ticketRecord(store, ticket, keys);
     const notesText = renderNotes(ticket, record.notes);
     const extra = notesText ? [{ name: 'review-notes.md', from: 'journal: your plan rejections and unpark notes', why: 'your notes on earlier plans of this ticket, oldest first', text: notesText }] : [];
-    const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, template, limits, approved: (id) => planApproval(store, id, keys).ok, extra });
+    const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, template, limits, approved: (id) => planApproval(store, id, keys).ok, extra, registry });
     // The ticket on the integration branch must be the one you approved (unit 06's content hash): a
     // ticket edited and merged after that would drive the plan's fields and its gate.
     if (!record.approved) throw fail(`${ticket} has no approval of yours in the journal`, 'no-ticket-approval', EXIT.BLOCKED, `approve it: mirai approve ${ticket} --file ${given.ticket.path}`);
@@ -508,7 +510,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         try {
           r = await launch({
             ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1], agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, expectBase: trust.baseSha,
-            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0 }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? { ...given.inputs, 'last-plan.md': problems.text } : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
+            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs) }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? { ...given.inputs, 'last-plan.md': problems.text } : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
           });
         } catch (err) {
           // A launch that threw: almost always refused before it started. Its numbers, if it ran,

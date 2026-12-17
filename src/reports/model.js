@@ -14,7 +14,7 @@ import { epicBlocked } from '../epic/sync.js';
 import { collectInbox } from '../inbox/collect.js';
 import { weekLines, weekNumbers } from '../metrics/week.js';
 import { autoApprovalOf } from '../run/autonomy.js';
-import { stopKey, stopWords, waitWords } from '../run/notify-text.js';
+import { stopKey, stopNext, stopWords, waitWords } from '../run/notify-text.js';
 import { queueScope, readQueueWorld } from '../run/queue-pick.js';
 import { remoteHost } from '../ship/host.js';
 import { mergeMethodProblem } from '../ship/verify-check.js';
@@ -129,6 +129,8 @@ export function reasonOfFinished(fin) {
   if (/^redteam-/.test(code)) return 'redteam-stale';
   if (code === 'max-hours') return 'max-hours';
   if (fin.fault_code) return 'fault';
+  // Unit 56b (B2): an unexpected throw.
+  if (code === 'unexpected-error') return 'error';
   if (!code) return 'nothing-ready';
   return null;
 }
@@ -315,6 +317,8 @@ export async function gatherFacts({ cwd, env, runId = null, hostOf = null, now =
   return {
     run: {
       id, state: data.run.state, partial: going, preset: qs?.preset ?? data.run.preset ?? 'supervised', queue: Boolean(qs), reason: going ? null : reasonOfFinished(fin), fault_code: fin?.fault_code ?? null,
+      // Unit 56b: the ticket the run stopped on (its last run_state line to stopped), for the error stop's command.
+      stop_ticket: KEY(lines.filter((l) => l.event === 'run_state' && l.to === 'stopped').at(-1)?.item) ?? null,
       auto_approved: count(fin?.auto_approved), limit_share: typeof fin?.limit_share === 'number' ? fin.limit_share : null, ended_at: lines.at(-1)?.ts ?? null,
     },
     host: words.host ?? null, short: words.short, long: words.long, originHost, reviewer: personaOf('mirai-reviewer') ?? 'mirai-reviewer',
@@ -422,7 +426,9 @@ export function buildModel(f, { now = new Date() } = {}) {
   const reason = f.run.reason;
   const sk = stopKey(reason, f.run.fault_code);
   const stopped = !f.run.partial && reason && reason !== 'nothing-ready';
-  const stop = { reason: reason ?? null, ...(f.run.fault_code ? { fault_code: f.run.fault_code } : {}), words: f.run.partial ? 'the run is still going' : stopWords(reason, f.run.fault_code), ...(stopped && (STOP_STEP[sk] ?? STOP_COMMAND[sk]) ? { step: STOP_STEP[sk] ?? STOP_COMMAND[sk] } : {}) };
+  // Unit 56b (B2): an unexpected error's step names the ticket it stopped on.
+  const errorStep = sk === 'error' ? stopNext('error', f.run.stop_ticket ?? null) : null;
+  const stop = { reason: reason ?? null, ...(f.run.fault_code ? { fault_code: f.run.fault_code } : {}), words: f.run.partial ? 'the run is still going' : stopWords(reason, f.run.fault_code), ...(stopped && (errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk]) ? { step: errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk] } : {}) };
   const usage = (f.usage ?? []).filter((u) => KEY(u.ticket)).map((u) => ({ key: u.ticket, turns: int(u.turns), tokens: int(u.tokens), minutes: u.minutes ?? 0, ...(typeof u.limit_share === 'number' ? { limit_share: u.limit_share } : { limit_share: null }) }));
 
   // Counts of this run (56-47: the notification's line takes these).
@@ -452,6 +458,7 @@ export function buildModel(f, { now = new Date() } = {}) {
   // plan of the ready tickets; else nothing waits.
   let next;
   if (needs.length) next = { command: needs[0].command, line: needs[0].command };
+  else if (stopped && errorStep) next = { command: f.run.stop_ticket ? `mirai show ${f.run.stop_ticket}` : 'mirai resume', line: errorStep };
   else if (stopped && STOP_COMMAND[sk]) next = { command: STOP_COMMAND[sk], line: STOP_COMMAND[sk] };
   else if (ready.length) next = { command: ready[0].command, line: ready[0].command };
   else if (f.ready_tickets > 0) next = { command: 'mirai run --plan --all', line: 'mirai run --plan --all' };

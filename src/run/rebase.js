@@ -33,7 +33,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 //   again (the app under the ticket changed); the checks run again with the proofs.
 // - Clean, another patch: Rex reviews again, then QA, then the proofs.
 // - A conflict: one attempt (Jet). The ticket's patch applied with a three-way merge on the new
-//   tip, committed with its conflict markers, and Kai gets ONE launch to resolve it, granted its
+//   tip, committed with its conflict markers (locally only, never pushed: 56b, F160), and Kai gets
+//   ONE launch to resolve it, granted its
 //   own round (`rebase_grant`). Then the checks, Rex's full review, Ivy's QA. Any failure on the way
 //   parks the ticket `rebase-conflict`, naming the step (attemptFailed, called by the run).
 // The head before is kept locally as refs/mirai/pre-rebase/<ticket>/<n>.
@@ -166,8 +167,11 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);
   appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: conflictHead, clean: false, patch_same: false });
-  const lease = pushRebased({ store, env, config, branch, oldHead: head, newHead: conflictHead, hostOf });
-  return { ticket, outcome: 'attempted', files, head: conflictHead, from: head, onto, lease };
+  // Unit 56b (F160): the attempt's commit, with its conflict markers, stays local: no push. The host
+  // keeps MIRAI's push from before the rebase; when the attempt passes, ship (or a handover) pushes
+  // the resolved head under the lease rule it already has (the host at MIRAI's last push). A failed
+  // attempt parks with the host unchanged.
+  return { ticket, outcome: 'attempted', files, head: conflictHead, from: head, onto, lease: null };
 }
 
 // A clean rebase of the same patch: Rex's last pass stands, copied to the new commit (no launch).

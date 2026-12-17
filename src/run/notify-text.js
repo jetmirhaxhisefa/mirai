@@ -58,9 +58,17 @@ export const STOP_WORDS = Object.freeze({
   interrupted: 'run stopped by you',
   limit: 'run stopped: a usage limit',
   refused: 'run stopped: a step was refused',
+  // Unit 56b (B2): an unexpected throw ended the run.
+  error: 'run stopped: an unexpected error',
 });
 // The one command a stop needs, said last.
-export const STOP_NEXT = Object.freeze({ 'redteam-stale': 'mirai redteam run --kept, then mirai resume', breaker: 'mirai resume', 'docker-down': 'start Docker, then mirai resume' });
+export const STOP_NEXT = Object.freeze({ 'redteam-stale': 'mirai redteam run --kept, then mirai resume', breaker: 'mirai resume', 'docker-down': 'start Docker, then mirai resume', error: 'mirai show <ticket>, then mirai resume' });
+// A stop's next command with its ticket: `<ticket>` filled in, or, with no ticket, the part after it.
+export function stopNext(key, ticket = null) {
+  const next = STOP_NEXT[key];
+  if (!next || !next.includes('<ticket>')) return next ?? null;
+  return typeof ticket === 'string' && NOTIFY_KEY.test(ticket) && TICKET_ID.test(ticket) ? next.replace('<ticket>', ticket) : next.replace(/^.*<ticket>[^,]*, then /, '');
+}
 
 // A stop reason (and a fault's code) → its key in STOP_WORDS: `fault` with `docker-down` is
 // Docker's; an unknown reason is null.
@@ -97,7 +105,7 @@ export function waitLine(w = {}) {
 // epic, MRs open, parked, skipped) and a land that stopped is a wait, never "ready for your
 // review". `{ reason, faultCode, landed, mrs, parked, skipped, waits: [{ ticket, kind, … }], short }`
 // (`short`: the host's word, MR or PR).
-export function runEndedLine({ reason, faultCode = null, landed = 0, mrs = 0, parked = 0, skipped = 0, waits = [], short = hostWords(null).short } = {}) {
+export function runEndedLine({ reason, faultCode = null, landed = 0, mrs = 0, parked = 0, skipped = 0, waits = [], short = hostWords(null).short, ticket = null } = {}) {
   const head = stopWords(reason, faultCode);
   const word = short === hostWords('github').short ? short : hostWords(null).short;
   const parts = [];
@@ -108,7 +116,7 @@ export function runEndedLine({ reason, faultCode = null, landed = 0, mrs = 0, pa
   const list = Array.isArray(waits) ? waits.filter((w) => w && w.kind !== 'parked') : [];
   for (const w of list.slice(0, 3)) parts.push(`${keyWords(w.ticket)} ${waitWords(w)}`);
   if (list.length > 3) parts.push(`${list.length - 3} more wait for you`);
-  const next = STOP_NEXT[stopKey(reason, faultCode)];
+  const next = stopNext(stopKey(reason, faultCode), ticket);
   return cap(`MIRAI: ${head}.${parts.length ? ` ${parts.join(', ')}.` : ''}${next ? ` ${next}` : ''}`.replace(/\.$/, ''));
 }
 

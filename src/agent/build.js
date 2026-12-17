@@ -41,7 +41,7 @@ import { loadRecordSigner } from '../sign/signer.js';
 import { installDependencies, releaseInstalls } from './install.js';
 import { keepLineEndings } from './line-endings.js';
 import { newDependencies } from './deps.js';
-import { planInputs } from './inputs.js';
+import { conventionLines, conventionNames, planInputs } from './inputs.js';
 import { AGENT, declaredChanges, LAUNCH_OPTIONS, namerOf, planApproval, ticketRecord } from './plan.js';
 import { fullName } from './names.js';
 import { checkLaunchToken } from './requests.js';
@@ -94,26 +94,29 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}) };
 }
 
-export function buildPrompt({ ticket, branch, ownerWork = false }) {
+export function buildPrompt({ ticket, branch, ownerWork = false, conventions = [] }) {
   return [
     `Your step: build. The ticket: ${ticket}. You're on its branch, ${branch}.`,
     'The input folder holds plan.md (the plan the human approved: your only source of truth), ticket.md and index.json.',
     // Unit 46 (Decision 7): the owner did part of it by hand.
     ...(ownerWork ? ['owner-work.md lists the acceptance criteria the human owner already finished by hand, with their commits: build only what the plan still needs, and leave the owner\'s work as it is.'] : []),
     'Follow the plan\'s tasks and test list. Write tests the way this project already does. Change nothing the plan doesn\'t name, add no dependency it doesn\'t declare, and never commit.',
+    // Unit 56b (B1): the project's merged conventions.
+    ...conventionLines(conventions, 'build'),
     'Before you hand over, run the tests with mcp__mirai__run_tests and the named checks with mcp__mirai__run_check, and fix what fails.',
     'Hand over with your structured output: status done, or blocked with the reason when you can\'t go on without guessing.',
   ].join('\n');
 }
 
 // Unit 23: the red handover, a red round's, and the green resume after it.
-export function redPrompt({ ticket, branch, earlier = [] }) {
+export function redPrompt({ ticket, branch, earlier = [], conventions = [] }) {
   return [
     `Your step: build, its red half. The ticket: ${ticket}. You're on its branch, ${branch}.`,
     'The input folder holds plan.md (the plan the human approved: your only source of truth), ticket.md and index.json.',
     'Write the tests the plan\'s test list names (its red and characterization rows; after rows come later), the way this project already writes tests. For each new symbol they call, add a stub that compiles and returns a wrong value, so each red test fails by its check, not by an error. Write no implementation yet.',
     'Run them with mcp__mirai__run_tests: red rows must fail by an assertion, characterization rows must pass. Change nothing else, add no dependency, and never commit.',
     'Run the named checks with mcp__mirai__run_check too: nothing they report may be in your test files, which are locked after this step.',
+    ...conventionLines(conventions, 'build'),
     ...(earlier.length ? [`This branch already has code from an earlier plan of this ticket. MIRAI confirmed these tests red then, so they may pass now; keep their test IDs and don't break the code to make them fail: ${earlier.join(', ')}. A new red row must still fail by an assertion.`] : []),
     'Hand over with your structured output: status red, or blocked with the reason. MIRAI then runs them itself and, when it confirms red, sends you on to green.',
   ].join('\n');
@@ -127,10 +130,11 @@ export function redRoundPrompt({ ticket, round }) {
     'Hand over again with status red, or blocked with the reason.',
   ].join('\n');
 }
-export function greenPrompt({ ticket }) {
+export function greenPrompt({ ticket, conventions = [] }) {
   return [
     `Your step: build, its green half. The ticket: ${ticket}. MIRAI confirmed red: each red test fails by its check.`,
     'Now write the implementation the plan\'s tasks name, and the after rows\' tests. The tests from your red handover are locked: don\'t change them (only a new plan unlocks them), and add no skip or focus marker anywhere.',
+    ...conventionLines(conventions, 'build'),
     'Before you hand over, run the tests with mcp__mirai__run_tests and the named checks with mcp__mirai__run_check, and fix what fails.',
     'Hand over with your structured output: status done, or blocked with the reason when you can\'t go on without guessing.',
   ].join('\n');
@@ -499,7 +503,7 @@ export function preflight({ cwd, env, store, ticket, unattended, state = 'in-pro
   // Unit 46 (Decision 7): after `mirai handback`, what you did by hand (the ACs you ticked, your
   // commits, your note) goes in as owner-work.md, for the developer and the reviewer.
   const owner = ownerWorkInputs(readJournal(store, { keys }).events, ticket);
-  const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, plan: approved.text, limits, adrContext: state === 'in-review', extra: owner });
+  const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, plan: approved.text, limits, adrContext: state === 'in-review', extra: owner, registry });
   const record = ticketRecord(store, ticket, keys);
   if (!record.approved || record.approved.content_hash !== contentHash(given.ticket.bytes)) throw fail(`${ticket} on the integration branch isn't the file you approved`, 'ticket-changed', EXIT.BLOCKED, `read it and approve it as merged: mirai approve ${ticket} --file ${given.ticket.path}`);
   let fm = {};
@@ -633,7 +637,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         for (let attempt = 0; attempt <= MAX_RED_ROUNDS && !red; attempt++) {
           const k = await kai({
             token: attempt === 0 ? launchToken : nextToken(),
-            prompt: attempt === 0 ? redPrompt({ ticket, branch, earlier: reds.map((r) => r.id).filter((id) => earlier.includes(id)) }) : redRoundPrompt({ ticket, round: attempt }),
+            prompt: attempt === 0 ? redPrompt({ ticket, branch, earlier: reds.map((r) => r.id).filter((id) => earlier.includes(id)), conventions: conventionNames(given.inputs) }) : redRoundPrompt({ ticket, round: attempt }),
             schema: RED_HANDOVER_SCHEMA,
             inputs: attempt === 0 ? given.inputs : { ...given.inputs, 'red.json': `${JSON.stringify({ round: attempt, rows: problems }, null, 2)}\n` },
             step: attempt === 0 ? 'build-red' : `build-red-${attempt}`, stage: 'red',
@@ -662,7 +666,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       }
       const k = await kai({
         token: red ? nextToken() : launchToken,
-        prompt: red ? greenPrompt({ ticket }) : buildPrompt({ ticket, branch, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md') }),
+        prompt: red ? greenPrompt({ ticket, conventions: conventionNames(given.inputs) }) : buildPrompt({ ticket, branch, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), conventions: conventionNames(given.inputs) }),
         schema: HANDOVER_SCHEMA, inputs: given.inputs, step: 'build', stage: null,
         what: red ? 'green: the code, from the approved plan' : 'build from the approved plan',
       });
