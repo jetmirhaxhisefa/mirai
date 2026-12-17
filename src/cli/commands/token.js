@@ -27,7 +27,8 @@ export default {
         return EXIT.OK;
       }
       const setAt = tokenSetAt(io.env);
-      const days = setAt ? Math.floor((Date.now() - setAt.getTime()) / 86_400_000) : null;
+      // Never negative: the file's time can be a few ms ahead of this clock (F170).
+      const days = setAt ? Math.max(0, Math.floor((Date.now() - setAt.getTime()) / 86_400_000)) : null;
       io.stdout.write(`token set: ${tokenPath(io.env)}\nfingerprint: ${tokenFingerprint(token)}\n`);
       if (setAt) io.stdout.write(`set on: ${setAt.toISOString().slice(0, 10)} (${days} days ago)\n`);
       if (days !== null && days >= RENEW_AFTER_DAYS) io.stdout.write('renew it soon (setup tokens last a year): claude setup-token, then mirai token set\n');

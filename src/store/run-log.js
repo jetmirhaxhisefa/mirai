@@ -169,8 +169,12 @@ export const RUN_EVENTS = Object.freeze({
     fault_code: { type: 'enum', values: FAULT_CODES },
     untouched: { type: 'array', items: TICKET_KEY },
     // Unit 55 (55-5): why a queue run ended, and its counts.
-    stop_reason: { type: 'string', pattern: /^(nothing-ready|usage-[a-z-]{1,20}|breaker|max-hours|redteam-stale|interrupted|limit|refused|fault|power)$/, patternHint: 'a stop reason' },
+    stop_reason: { type: 'string', pattern: /^(nothing-ready|usage-[a-z-]{1,20}|breaker|max-hours|redteam-stale|interrupted|limit|refused|fault|power|error)$/, patternHint: 'a stop reason' },
     auto_approved: count, waits: count, skipped: count,
+    // Unit 56b (B2): an unexpected throw's own code (a plain word only) and where it happened. Never
+    // its message, its stack or a path.
+    error_code: { type: 'string', pattern: /^[a-z][a-z0-9_-]{0,63}$/, patternHint: 'an error code' },
+    error_where: { type: 'enum', values: ['next-step', 'branch-switch', 'queue'] },
   },
   // Unit 55: a queue run's start (its names or --all, the effective preset), each pick and each skip.
   queue_started: { names: { type: 'array', items: TICKET_KEY }, all: { type: 'boolean' }, preset: { type: 'enum', values: Object.keys(PRESETS) }, autonomy: { type: 'string', pattern: /^(on|off: [a-z-]{1,20})$/, patternHint: 'on, or off: <the missing condition>' } },
@@ -246,7 +250,7 @@ const OPTIONAL = {
   session_ended: ['note'],
   // What tdd resolved to (unit 23): first when a red check confirmed the plan's red rows.
   checks: ['tdd_applied'],
-  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched', 'stop_reason', 'auto_approved', 'waits', 'skipped'],
+  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched', 'stop_reason', 'auto_approved', 'waits', 'skipped', 'error_code', 'error_where'],
   queue_started: ['names', 'all', 'autonomy'],
   env_fault: ['ticket', 'step', 'launch_id'],
   api_retry: ['launch_id', 'status'],

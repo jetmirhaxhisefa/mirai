@@ -223,7 +223,7 @@ export async function moveAtStart({ cwd, env, store, ticket, run, say = () => {}
     const g = gap('tried', `the red team on it wasn't green at ${state.tries[sha256]}; MIRAI tries again after a day (or run it yourself: ${cmd})`, cmd);
     return { moved: false, note: g.why };
   }
-  const name = `Claude Code ${installed.version}: the red team, before ${ticket} starts (about 15 minutes)`;
+  const name = `Claude Code ${installed.version}: the red team, before ${ticket} starts (about 42–80 minutes)`;
   tell(name, 'running');
   let r;
   try {

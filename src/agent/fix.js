@@ -15,6 +15,7 @@ import { changedNames, commitOf, lsTree, symbolicBranch, workTreeChanges } from 
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { ignoredFingerprint, protectionRules } from '../trust/protected.js';
+import { withConventions } from './inputs.js';
 import { afterLaunch, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, buildRecordPath, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter } from './build.js';
 import { e2eRef, e2eStart, splitFindings } from './e2e.js';
 import { e2eLevelOf, e2ePathsOf } from '../config/e2e.js';
@@ -316,7 +317,8 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         try {
           r = await launch({
             ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: nextToken(), agent: AGENT, progressLabel: who(AGENT), role: BUILD_ROLE, step: 'build', risk, size, expectBase: trust.baseSha,
-            prompt: fromReview ? (from.conflict ? fixConflictPrompt({ ticket, round, onto: from.onto }) : from.sent_back ? fixSentBackPrompt({ ticket, round, unlocked }) : from.e2e && !from.upheld ? fixE2ePrompt({ ticket, round }) : from.qa && !from.upheld ? fixQaPrompt({ ticket, round, unlocked }) : fixFindingsPrompt({ ticket, round, upheld: Boolean(from.upheld), unlocked })) : fromTrace ? fixTracePrompt({ ticket, round }) : fixPrompt({ ticket, round, unlocked }), item: ticket, round, maxTurns: BUILD_MAX_TURNS, timeoutMs: watch.timeoutMs ?? BUILD_TIMEOUT_MS, inputs, jsonSchema: fromReview ? FIX_REVIEW_SCHEMA : HANDOVER_SCHEMA, now,
+            // Unit 56b (B1): every fix round's prompt names the project's merged conventions.
+            prompt: withConventions(fromReview ? (from.conflict ? fixConflictPrompt({ ticket, round, onto: from.onto }) : from.sent_back ? fixSentBackPrompt({ ticket, round, unlocked }) : from.e2e && !from.upheld ? fixE2ePrompt({ ticket, round }) : from.qa && !from.upheld ? fixQaPrompt({ ticket, round, unlocked }) : fixFindingsPrompt({ ticket, round, upheld: Boolean(from.upheld), unlocked })) : fromTrace ? fixTracePrompt({ ticket, round }) : fixPrompt({ ticket, round, unlocked }), inputs, 'fix'), item: ticket, round, maxTurns: BUILD_MAX_TURNS, timeoutMs: watch.timeoutMs ?? BUILD_TIMEOUT_MS, inputs, jsonSchema: fromReview ? FIX_REVIEW_SCHEMA : HANDOVER_SCHEMA, now,
             session: { keep: true, resumeFrom },
           });
         } catch (err) {
