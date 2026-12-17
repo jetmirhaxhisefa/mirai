@@ -3,7 +3,7 @@
 // on the probe's integration branch, and approved in a pty as written, upstream first (Vera's pass
 // stood in, as 55's and 53's rehearsals do). No launch, no token. Run before publish.mjs.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { SAMPLE_SSH, SEEDS } from './config.mjs';
 import { probeHomes } from '../rehearsal-r7/token.mjs';
@@ -53,14 +53,28 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       writeFileSync(join(root, f), execFileSync('/usr/bin/git', ['-C', tmp, 'show', `FETCH_HEAD:${f}`]));
     }
     git('add', '--', ...files);
-    git('commit', '-qm', `rehearsal (56c ${scenario}): R7's documents from ${seed.ref} at ${seed.commit.slice(0, 7)}`);
+    if (git('diff', '--cached', '--name-only')) git('commit', '-qm', `rehearsal (56c ${scenario}): R7's documents from ${seed.ref} at ${seed.commit.slice(0, 7)}`);
     const docs = files.map((path) => {
       const text = readFileSync(join(root, path), 'utf8');
       return { path, id: frontField(text, 'id'), type: frontField(text, 'type') === 'story' && frontField(text, 'ticket_type') === 'Bug' ? 'bug' : frontField(text, 'type') };
     });
     const { passVera } = await import('../../helpers/vera.js');
+    const { passReader } = await import('../../helpers/reader.js');
+    const { tokenPath } = await import('../../../src/sign/token.js');
     for (const d of approvalOrder(docs)) {
-      // Vera's pass stands in for every document she checks (a ticket in an epic is left to approval).
+      // Vera's pass stands in for every document she checks (a ticket in an epic is left to approval);
+      // the reader test's too, for a summary (brief, PRD, tech note: a fake reader, no model). Its
+      // stand-in token is removed at once: the real copy is Jet's (token.mjs).
+      if (['brief', 'prd', 'tech-note', 'epic'].includes(d.type)) {
+        const had = existsSync(tokenPath(env));
+        try {
+          await passReader({ root, env }, d.path);
+        } catch (err) {
+          if (!/summary|reader/i.test(String(err.message))) console.log(`note: no reader test for ${d.path}: ${String(err.message).slice(0, 160)}`);
+        } finally {
+          if (!had && existsSync(tokenPath(env))) rmSync(tokenPath(env));
+        }
+      }
       try {
         passVera({ root, env }, d.path);
       } catch {

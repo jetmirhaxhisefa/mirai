@@ -800,7 +800,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
   }
   record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
-  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined, unchanged: undefined };
+  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined };
 }
 
 // The run log's line for a red check (unit 23).

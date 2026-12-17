@@ -595,7 +595,9 @@ launchTest('22 review: identity from the environment beats a repo\'s [committer]
   const h = await ready();
   const none = await build(h, claudeWith([done]));
   assert.equal(none.outcome, 'handed-over');
-  assert.equal(none.commit, null);
+  // 56c-8 (F174): nothing new is committed; the record names the checked head.
+  assert.equal(none.unchanged, true);
+  assert.equal(none.commit, git(h, 'rev-parse', 'HEAD'));
 });
 
 launchTest('22 review: a record counts only as the first commit after its base; a crash before registration is taken over; numbering survives a stale ref', async () => {
