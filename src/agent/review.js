@@ -23,7 +23,7 @@ import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { buildRecordPath, preflight } from './build.js';
 import { readUnlocks } from './unlock.js';
 import { baselineRevision } from './checkpoints.js';
-import { ticketAcs } from './inputs.js';
+import { conventionLines, conventionNames, ticketAcs, withConventions } from './inputs.js';
 import { ADR_RULES } from '../adr/context.js';
 import { noteDecisions } from './tech-note.js';
 import { lldItemIds } from '../lint/lld-items.js';
@@ -237,7 +237,7 @@ function givenAdrIds(inputs) {
   return out;
 }
 
-export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks = false, ownerWork = false, e2ePaths = [], changed = false, related = false, notGiven = false }) {
+export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks = false, ownerWork = false, e2ePaths = [], changed = false, related = false, notGiven = false, conventions = [] }) {
   const lines = [
     `Your step: review, round ${round}, for ticket ${ticket}. MIRAI's checks are green; the change is committed.`,
     'The input folder holds review.diff (the whole change since the branch started), plan.md, ticket.md and index.json; read index.json first.',
@@ -265,6 +265,8 @@ export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks =
     // Unit 63 (Scope 8): the LLD's items are rule bases.
     'When lld.md is in the input folder (the approved LLD): code that differs from a contract (C-n) or schema change (S-n) the ticket\'s `uses` names (a name, a type, a status or code, a missing failure, a migration without its rollback) is a finding with basis kind "rule" and ref that C-n or S-n, worded "differs from the LLD\'s C-n", graded as a broken convention.',
     `${ADR_RULES} For each ADR given in full, check the change against its "## Confirmation": a change that breaks an accepted decision is a blocking finding with that ADR as its basis.`,
+    // Unit 56b (B1): the project's merged conventions; a broken rule never blocks.
+    ...conventionLines(conventions, 'review'),
     'Return your verdict and findings as your structured output. Change nothing.',
   );
   return lines.join('\n');
@@ -510,7 +512,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         const lens = name !== COMBINED;
         const got = await once({
           label: lens ? `${who(REVIEW_AGENT)} (${name})` : who(REVIEW_AGENT),
-          prompt: lens ? lensPrompt(name, { ticket }) : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [], changed: whole.changed_given.length > 0, related: whole.related_tests.length > 0, notGiven: whole.not_given.length > 0 }),
+          prompt: lens ? withConventions(lensPrompt(name, { ticket }), lensInputs(name, inputs, { plan }), 'review') : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [], changed: whole.changed_given.length > 0, related: whole.related_tests.length > 0, notGiven: whole.not_given.length > 0, conventions: conventionNames(inputs) }),
           files: lens ? lensInputs(name, inputs, { plan }) : inputs,
           schema: REVIEW_SCHEMA,
           read: verdictFrom,

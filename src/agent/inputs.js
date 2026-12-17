@@ -13,12 +13,15 @@ import { adrSettings, listAdrs, treeReader } from '../adr/adr.js';
 import { adrInputs } from '../adr/context.js';
 import { readJournal } from '../store/journal.js';
 import { loneTicketPath } from '../store/connectors/lone.js';
+import { lintText, projectOf } from '../lint/lint.js';
+import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 
 // The input folder for a ticket's launch (unit 21a; R3-C3, 15a). Everything comes from one commit
 // of the integration branch, the trust root's own (D-54), never the work tree: a branch can't plant
 // an input, and an edit you haven't merged isn't one. What's given, in order, until the cap:
 // the ticket, the plan template, its epic, the ADRs it's governed by, the documents that define
-// what it covers (an FR or AC id in their text), the project's conventions, and the plans of its
+// what it covers (an FR or AC id in their text), the project's conventions (unit 56b: the context
+// conventions-<service>.md first, then a root CONTRIBUTING.md or CONVENTIONS.md), and the plans of its
 // epic's other tickets, from the store. `index.json` names every file, where it came from and what
 // was left out: past 15a's cap (32 files, 4 MiB) a file is left out whole and named, never cut.
 
@@ -32,6 +35,10 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ids = (v) => (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string');
 const TICKET_TYPES = ['story', 'bug'];
 const CONVENTIONS = ['CONTRIBUTING.md', 'CONVENTIONS.md'];
+// Unit 56b (B1, Q-1 A): every .mirai/context/conventions-<service>.md together takes at most this.
+export const CONTEXT_CONVENTIONS_MAX = 128 * 1024;
+// The name a context conventions file has in a launch's input folder.
+export const CONTEXT_CONVENTIONS_FILE = /^context-conventions-[a-z0-9][a-z0-9-]*\.md$/;
 
 const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, hint });
 
@@ -130,7 +137,80 @@ export function noTicketHint(store, ticketId, docsRoot) {
   return 'merge the approved ticket into the integration branch first (an initiative\'s tickets: mirai docs publish <initiative>, then mirai docs merge <initiative>)';
 }
 
-export function planInputs({ root, env, commit, ticketId, config, store, template = '', limits = INPUT_LIMITS, approved = () => false, plan = null, extra = [], adrContext = plan === null }) {
+// Unit 56b (B1; Q-1 A, Q-2 B): every .mirai/context/conventions-<service>.md on the integration
+// branch's commit, the same commit as the other inputs: { given: [{ name, path, why, text }],
+// leftOut: [{ path, why }] }. Being on that commit is what counts: a human merged it there, so no
+// approval in this store is asked for. The bytes come from the commit, never the work tree: a file
+// only on a feature branch, or only on disk, isn't one. Each one passes the context lint (a pure
+// text check, `approving: false`): a file with an error is left out and named with its first
+// error; a warning doesn't leave it out. Sorted by name, up to CONTEXT_CONVENTIONS_MAX together;
+// past it, a file is left out whole, and named.
+export function contextConventionsAt({ root, env, commit, config, registry, max = CONTEXT_CONVENTIONS_MAX }) {
+  const given = [];
+  const leftOut = [];
+  const entries = (lsTree(root, commit, `${CONTEXT_DIR}/`, env, { sizes: true }) ?? [])
+    .filter((e) => e.path.startsWith(`${CONTEXT_DIR}/`) && contextKindOf(e.path.slice(CONTEXT_DIR.length + 1))?.type === 'conventions')
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  let total = 0;
+  const project = projectOf(config);
+  for (const e of entries) {
+    const base = e.path.slice(CONTEXT_DIR.length + 1);
+    if (e.type !== 'blob' || e.mode === '120000') {
+      leftOut.push({ path: e.path, why: 'not a regular file' });
+      continue;
+    }
+    if (e.size === null || e.size > DOC_MAX) {
+      leftOut.push({ path: e.path, why: `larger than ${DOC_MAX / 1024 / 1024} MiB` });
+      continue;
+    }
+    if (total + e.size > max) {
+      leftOut.push({ path: e.path, why: `over the conventions cap (${max / 1024} KiB together)`, bytes: e.size });
+      continue;
+    }
+    const bytes = catBlobs(root, [e.sha], env, { maxBytes: DOC_MAX, maxTotal: DOC_MAX + 1024 }).get(e.sha);
+    if (!bytes) {
+      leftOut.push({ path: e.path, why: 'it can\'t be read' });
+      continue;
+    }
+    const text = bytes.toString('utf8');
+    let fm = null;
+    try {
+      fm = readFrontmatter(text)?.value ?? null;
+    } catch {
+      fm = null;
+    }
+    const errors = lintText(text, { source: e.path, registry, project, approving: false }).filter((p) => p.severity === 'error');
+    if (errors.length === 0 && fm?.type !== 'conventions') errors.push({ code: 'type', line: 1, reason: 'its type isn\'t conventions' });
+    if (errors.length) {
+      const p = errors[0];
+      leftOut.push({ path: e.path, why: `it fails the context lint: line ${p.line ?? 1}: ${p.code}: ${String(p.reason ?? '').slice(0, 160)}` });
+      continue;
+    }
+    total += e.size;
+    given.push({ name: `context-${base}`, path: e.path, why: 'the project\'s rules, on the integration branch: follow them (Kai), check the change against them (Rex)', text });
+  }
+  return { given, leftOut };
+}
+
+// Unit 56b (B1): the context conventions files a launch's input folder holds, sorted.
+export const conventionNames = (inputs) => Object.keys(inputs ?? {}).filter((n) => CONTEXT_CONVENTIONS_FILE.test(n)).sort();
+
+// Unit 56b (B1, 56b-2): the prompt's lines that name them, for the step: [] when there are none.
+// A broken rule is never a blocking finding: a convention bullet has no id MIRAI checks.
+// A prompt with them appended, from the launch's own input files (a fix round's many prompts, a
+// review lens's: the blind hunter's files have none, so its prompt doesn't change).
+export const withConventions = (prompt, inputs, step) => [prompt, ...conventionLines(conventionNames(inputs), step)].join('\n');
+
+export function conventionLines(names, step) {
+  if (!names.length) return [];
+  const list = names.join(', ');
+  const head = `${list} ${names.length === 1 ? 'is' : 'are'} the project's conventions, merged into the integration branch: its rules for code. A rule tagged (enforced by <check>) is that named check; a (judgment) rule is yours to keep, with its example.`;
+  if (step === 'plan') return [`${head} Plan code that follows every rule. A rule the ticket can't follow: name it in Design notes, with why.`];
+  if (step === 'review') return [`${head} Check the change against every rule. A change that breaks one is a \`should-fix\` finding, category \`convention\`, with file and line, its claim quoting the rule; never \`blocking\`, since a rule is no basis.`];
+  return [`${head} Follow every rule in the code you write. A rule you couldn't follow: say in your handover's summary which one, and why.`];
+}
+
+export function planInputs({ root, env, commit, ticketId, config, store, template = '', limits = INPUT_LIMITS, approved = () => false, plan = null, extra = [], adrContext = plan === null, registry = null }) {
   const docsRoot = config.docs?.root ?? 'docs/mirai';
   const docs = documentsAt(root, commit, docsRoot, env);
   const byId = (id) => docs.filter((d) => d.fm && sameKey(d.fm.id, id));
@@ -190,6 +270,14 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
     const d = (own.some((x) => x.fm?.type === 'prd') ? defining : docs).find((x) => x !== ticket && x.fm && !TICKET_TYPES.includes(x.fm.type) && x.fm.type !== 'plan' && word.test(x.text));
     if (d) want(fileName('doc', d.fm.id ?? d.path), d.path, `defines ${ref}`, d.text);
     else missing.push({ id: ref, why: 'no document on the integration branch defines it' });
+  }
+  // Unit 56b (B1): the signed rules setup wrote, .mirai/context/conventions-<service>.md, before the
+  // root files, so at the cap they win. Only with `registry` (plan, build, fix, review): the lint
+  // needs it.
+  if (registry) {
+    const c = contextConventionsAt({ root, env, commit, config, registry });
+    for (const x of c.given) want(x.name, x.path, x.why, x.text);
+    missing.push(...c.leftOut);
   }
   const conventions = lsTree(root, commit, '.', env, { sizes: true }) ?? [];
   for (const name of CONVENTIONS) {
