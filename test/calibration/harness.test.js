@@ -190,3 +190,14 @@ test('57-16: every plan row\'s PHPUnit method carries its AC ID, as MIRAI\'s tra
     }
   }
 });
+
+test('57-16: every AC of a seed ticket has a plan test row (MIRAI\'s plan lint parks a plan without one: s2, R7 2026-12-17)', () => {
+  for (const s of loadSeeds()) {
+    for (const v of ['seeded', 'clean']) {
+      const acs = [...seedTicketDoc(s, v).matchAll(/^- (AC-[A-Z]+-\d+\.\d+):/gm)].map((m) => m[1]);
+      const rows = new Set([...seedPlan(s, v).matchAll(/\| (AC-[A-Z]+-\d+\.\d+) \| unit \|/g)].map((m) => m[1]));
+      assert.ok(acs.length >= 2, s.id);
+      for (const ac of acs) assert.ok(rows.has(ac), `${s.id} ${v}: ${ac} has no test row`);
+    }
+  }
+});

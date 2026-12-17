@@ -77,7 +77,7 @@ export function renderBaseline(before, { date }) {
     const b = k[seed];
     lines.push(`| ${seed} | ${a?.kind ?? b?.kind} | ${a ? (a.complete ? (a.caught ? a.caught_by.join(', ') : '**missed**') : 'incomplete') : 'not run'} | ${a?.review_rounds ?? ''} | ${b?.clean_blocking ?? ''} | ${b?.qa ?? ''} | ${b?.review_rounds ?? ''} |`);
   }
-  lines.push('', `Usage: ${u.launches} launches, limit share ${Math.round(u.limit_share * 1000) / 10}%, weighted tokens ${Math.round(u.weighted)} (input + output + 0.1 × cached).`, '');
+  lines.push('', `Usage: ${u.launches} launches, limit share ${Math.round(u.limit_share * 10) / 10}% of a week (MIRAI's limit_share is in percent; 0 for a launch the probe couldn't measure), weighted tokens ${Math.round(u.weighted)} (input + output + 0.1 × cached).`, '');
   return lines.join('\n');
 }
 
@@ -88,7 +88,7 @@ export function renderVerdicts(before, afters, { date, strict = false }) {
     const v = verdict(before, after, { strict });
     all &&= v.noWorse;
     const c = catchRate(after);
-    out.push(`## After ${i + 1}: ${v.noWorse ? 'no worse' : 'worse'}`, '', `Caught ${c.caught} of ${c.total}. Usage: ${sumUsage(after).launches} launches, limit share ${Math.round(sumUsage(after).limit_share * 1000) / 10}%.`, '', ...(v.worse.length ? v.worse.map((w) => `- ${w}`) : ['- every seed: the five criteria hold']), '');
+    out.push(`## After ${i + 1}: ${v.noWorse ? 'no worse' : 'worse'}`, '', `Caught ${c.caught} of ${c.total}. Usage: ${sumUsage(after).launches} launches, limit share ${Math.round(sumUsage(after).limit_share * 10) / 10}% of a week.`, '', ...(v.worse.length ? v.worse.map((w) => `- ${w}`) : ['- every seed: the five criteria hold']), '');
   });
   if (afters.length) out.push(`**Verdict: ${all ? 'no worse' : 'worse'}** (${afters.length} after run${afters.length > 1 ? 's' : ''}${strict ? ', strict' : ''}).`, '');
   return { text: out.join('\n'), noWorse: all };

@@ -9,9 +9,12 @@ schema_version = 1
 # A seed today's setup misses is kept and reported in the catch rate (Jet, 2026-12-17).
 # Re-hashed once, still before R7 (D-8, 2026-12-17): the test methods named with their AC IDs
 # (test_{{AC}}_<n>_…) so MIRAI's trace finds them; the first hash was 4bb55e68…74.
+# Re-hashed again before any cheaper setup (Jet A, 2026-12-17): s2-reopen's plan had no test row
+# for its seeded AC .2, so MIRAI's plan lint parked both variants in the before arm; a row was
+# added whose test passes with the bug (reopening a missing task is 404). The hash before was 6b6a97a4…9b0.
 [seeds]
 folder = "test/probes/calibration57/seeds"
-sha256 = "6b6a97a41c308037b1fe200b3fff22e950315308a1f03b0caf93db0c5a72c9b0"
+sha256 = "5c5596e7c98cbdc2d7d51a4399d14296b81178ed8f93affe25e44b7185e9b533"
 count = 4
 committed = "2026-12-17"
 

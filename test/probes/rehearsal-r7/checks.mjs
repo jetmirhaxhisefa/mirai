@@ -48,7 +48,7 @@ export function f164(texts) {
 // ticket at the integration commit. 56b-1 names the file context-conventions-<service>.md.
 export async function b1({ wt, cwd, env, tickets }) {
   const { planInputs, CONTEXT_CONVENTIONS_FILE } = await import(`${wt}/src/agent/inputs.js`);
-  const { snapshot, trustedConfig } = await import(`${wt}/src/trust/snapshot.js`);
+  const { snapshot, trustedConfig, trustedRegistry } = await import(`${wt}/src/trust/snapshot.js`);
   const { openStore } = await import(`${wt}/src/store/home.js`);
   const store = openStore({ cwd, env });
   const trust = snapshot({ cwd, env });
@@ -63,17 +63,21 @@ export async function b1({ wt, cwd, env, tickets }) {
     for (const [step, p] of [['plan', null], ['build and review', plan]]) {
       if (step !== 'plan' && p === null) continue;
       try {
-        // As plan.js and build.js call it: the store's checkout and git env, the trusted base.
-        const r = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: id, config: trustedConfig(trust), store, plan: p });
+        // As build.js calls it: the store's checkout and git env, the trusted base, and the trusted
+        // registry (without it, 56b leaves the conventions out: R7's first check run, 2026-12-17).
+        const r = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: id, config: trustedConfig(trust), store, plan: p, registry: trustedRegistry(trust) });
         const names = Object.keys(r.inputs);
         const left = (r.index.left_out ?? []).filter((x) => /conventions/.test(x.path)).map((x) => `${x.path}: ${x.why}`);
         out.push({ ticket: id, step, given: names.includes(B1_FILE), files: names.filter((x) => CONTEXT_CONVENTIONS_FILE.test(x)), ...(left.length ? { left_out: left } : {}) });
       } catch (err) {
-        out.push({ ticket: id, step, given: false, error: String(err.message).slice(0, 200) });
+        // A ticket not on the integration branch (its docs never merged) has no launch inputs.
+        if (err.code === 'no-ticket') out.push({ ticket: id, step, given: null, skipped: 'not on the integration branch' });
+        else out.push({ ticket: id, step, given: false, error: String(err.message).slice(0, 200) });
       }
     }
   }
-  return { pass: out.length > 0 && out.every((x) => x.given), rows: out };
+  const counted = out.filter((x) => x.given !== null);
+  return { pass: counted.length > 0 && counted.every((x) => x.given), rows: out };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -91,12 +95,22 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const runs = runIds(store).map((id) => ({ id, lines: readRunLog(store, id).lines }));
   const res = (n) => (existsSync(join(work, 'results', `feature-${n}.json`)) ? JSON.parse(readFileSync(join(work, 'results', `feature-${n}.json`), 'utf8')) : null);
   const f1 = res(1);
-  const w = f1?.waited?.[0] ?? null;
-  let request = null;
-  if (w) {
+  // The session's first `run` request of feature 1 (its earlier requests are the documents').
+  const readReq = (id) => {
     for (const ext of ['claimed', 'json']) {
-      const p = join(store.dir, 'agent-requests', `${w.request}.${ext}`);
-      if (existsSync(p)) request = JSON.parse(readFileSync(p, 'utf8'));
+      const p = join(store.dir, 'agent-requests', `${id}.${ext}`);
+      if (existsSync(p)) return JSON.parse(readFileSync(p, 'utf8'));
+    }
+    return null;
+  };
+  let w = null;
+  let request = null;
+  for (const x of f1?.waited ?? []) {
+    const r = readReq(x.request);
+    if (r?.args?.command === 'run') {
+      w = x;
+      request = r;
+      break;
     }
   }
   const out = {};

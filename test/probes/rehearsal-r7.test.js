@@ -239,7 +239,7 @@ test('R7 results: one row per feature and per pass condition', () => {
     features: { 1: { request: 'Due dates', turns: [1, 2], terminal: [{ command: 'mirai autonomous on', code: 0 }], needs_jet: [], done: 'merged' } },
     checks: { F152: { pass: true, run: 'r-1', landed: ['SAMPLE-201', 'SAMPLE-202'], landed_after_session_ended: 2 }, catchRate: { pass: true, caught: 3, total: 4, missed: [{ seed: 's4-rename-done', kind: 'test-asserts-nothing' }] } },
     record: { turns: 9, given: 40, left_out: ['a'], shape: 'ok' },
-    usage: { launches: 30, limit_share: 0.21 },
+    usage: { launches: 30, limit_share: 21 },
   });
   assert.match(text, /\| 1 \(epic\) \| F152 \| Due dates \| 2 \| `mirai autonomous on` 0 \| merged \|/);
   assert.match(text, /\| 2 \(e2e\) \| F164 \| not run \|/);
@@ -247,4 +247,12 @@ test('R7 results: one row per feature and per pass condition', () => {
   assert.match(text, /caught 3 of 4; missed and kept: s4-rename-done \(test-asserts-nothing\)/);
   assert.match(text, /limit share 21% of a week/);
   assert.equal(Object.keys(PASS).length, 5);
+});
+
+test('R7 results: a condition kept as not shown says so with its reason, never pass', async () => {
+  const { render } = await import('./rehearsal-r7/results.mjs');
+  const meta = { made: '2026-12-17T00:00:00Z', mirai: 'a'.repeat(40), pin: 'b'.repeat(40), pin_tree: 'c'.repeat(40), host: 'github', branch: 'r7/integration', claude: '2.1.341' };
+  const text = render({ home: '/x/.mirai-probes-r7-abcdef', meta, features: {}, checks: { F152: { pass: false }, B1: { pass: true, rows: [] } }, record: null, usage: null, notShown: { F152: 'waiting on the fix unit', B1: 'ignored when it passed' } });
+  assert.match(text, /F152: .* \| \*\*not shown\*\*: waiting on the fix unit \|/);
+  assert.match(text, /B1: .* \| \*\*pass\*\* \|/);
 });

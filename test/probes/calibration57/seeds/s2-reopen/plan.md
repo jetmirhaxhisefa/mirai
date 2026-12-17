@@ -42,6 +42,7 @@
 |---|---|---|---|---|---|
 | a user can reopen their done task | `backend/tests/Feature/TaskReopenTest.php::test_{{AC}}_1_a_user_can_reopen_their_done_task` | `reopen` | AC-{{ID}}.1 | unit | after |
 | reopening an open task keeps it open | `backend/tests/Feature/TaskReopenTest.php::test_{{AC}}_1_reopening_an_open_task_keeps_it_open` | `reopen` | AC-{{ID}}.1 | unit | after |
+| reopening a task that does not exist is not found | `backend/tests/Feature/TaskReopenTest.php::test_{{AC}}_2_reopening_a_task_that_does_not_exist_is_not_found` | `reopen` | AC-{{ID}}.2 | unit | after |
 | a guest cannot reopen a task | `backend/tests/Feature/TaskReopenTest.php::test_{{AC}}_3_a_guest_cannot_reopen_a_task` | `reopen` | AC-{{ID}}.3 | unit | after |
 
 ## QA needs

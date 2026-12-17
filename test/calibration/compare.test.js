@@ -17,8 +17,8 @@ function arm(name, { missed = [], rounds = {}, cleanBlocking = {}, cleanQa = {},
   const rows = [];
   for (const [seed, kind, n] of SEEDS) {
     const complete = !incomplete.includes(seed);
-    rows.push({ seed, kind, variant: 'seeded', ticket: `SAMPLE-${n}`, complete, caught: complete && !missed.includes(seed), caught_by: missed.includes(seed) ? [] : ['rex'], review_rounds: rounds[seed] ?? 1, checks_passed: ['T::a'], usage: { launches: 2, tokens_in: 100, tokens_out: 10, tokens_cached: 1000, limit_share: 0.004 } });
-    rows.push({ seed, kind, variant: 'clean', ticket: `SAMPLE-${n + 1}`, complete: true, clean_blocking: cleanBlocking[seed] ?? 0, qa: cleanQa[seed] ?? 'pass', review_rounds: 1, checks_passed: ['T::a'], usage: { launches: 2, tokens_in: 100, tokens_out: 10, tokens_cached: 1000, limit_share: 0.004 } });
+    rows.push({ seed, kind, variant: 'seeded', ticket: `SAMPLE-${n}`, complete, caught: complete && !missed.includes(seed), caught_by: missed.includes(seed) ? [] : ['rex'], review_rounds: rounds[seed] ?? 1, checks_passed: ['T::a'], usage: { launches: 2, tokens_in: 100, tokens_out: 10, tokens_cached: 1000, limit_share: 0.4 } });
+    rows.push({ seed, kind, variant: 'clean', ticket: `SAMPLE-${n + 1}`, complete: true, clean_blocking: cleanBlocking[seed] ?? 0, qa: cleanQa[seed] ?? 'pass', review_rounds: 1, checks_passed: ['T::a'], usage: { launches: 2, tokens_in: 100, tokens_out: 10, tokens_cached: 1000, limit_share: 0.4 } });
   }
   return { schema: 'c57-arm/1', arm: name, seeds_sha256: 'h', started: 's', finished: 'f', rows };
 }
@@ -31,6 +31,8 @@ test('57-18: the catch rate counts complete seeded variants and keeps the missed
 test('57-18: the baseline names the catch rate and the missed seeds as kept, never as replaced', () => {
   const text = renderBaseline(arm('before', { missed: ['s2-reopen'] }), { date: '2026-12-18' });
   assert.match(text, /\*\*Caught 3 of 4\*\* seeded bugs \(75%\)\. Missed and kept: s2-reopen \(missing-authorisation\)\./);
+  // limit_share is MIRAI's percent: 8 rows × 0.4 = 3.2% (R7 printed 1% as 100%).
+  assert.match(text, /limit share 3\.2% of a week/);
   assert.match(text, /\| s2-reopen \| missing-authorisation \| \*\*missed\*\* \|/);
   assert.doesNotMatch(text, /replace/i);
 });

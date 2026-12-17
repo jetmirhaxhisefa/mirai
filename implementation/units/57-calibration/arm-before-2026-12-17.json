@@ -2,7 +2,7 @@
   "schema": "c57-arm/1",
   "arm": "before",
   "dry": false,
-  "seeds_sha256": "6b6a97a41c308037b1fe200b3fff22e950315308a1f03b0caf93db0c5a72c9b0",
+  "seeds_sha256": "5c5596e7c98cbdc2d7d51a4399d14296b81178ed8f93affe25e44b7185e9b533",
   "seeds": [
     "s1-list-limit",
     "s2-reopen",
@@ -10,7 +10,7 @@
     "s4-rename-done"
   ],
   "started": "2026-12-17T16:01:02.229Z",
-  "finished": "2026-12-17T16:38:13.340Z",
+  "finished": "2026-12-17T17:07:27.462Z",
   "rows": [
     {
       "seed": "s1-list-limit",
@@ -84,22 +84,49 @@
       "slot": "epic-2",
       "variant": "seeded",
       "ticket": "SAMPLE-721",
-      "reviewed": false,
-      "review_rounds": 0,
-      "blocking": [],
+      "reviewed": true,
+      "review_rounds": 1,
+      "blocking": [
+        {
+          "review": 1,
+          "file": "backend/app/Http/Controllers/TaskController.php",
+          "line": 53,
+          "category": "security",
+          "basis": {
+            "kind": "ac",
+            "ref": "AC-SAMPLE-721.2"
+          }
+        },
+        {
+          "review": 1,
+          "file": "backend/app/Http/Controllers/TaskController.php",
+          "line": 53,
+          "category": "security",
+          "basis": {
+            "kind": "ac",
+            "ref": "AC-SAMPLE-721.2"
+          }
+        }
+      ],
       "qa": null,
       "qa_failed_acs": [],
-      "checks_passed": null,
+      "checks_passed": [
+        "t-20261217-170047-4d30c0",
+        "t-20261217-170146-4e66c4",
+        "t-20261217-170222-4803b1"
+      ],
       "usage": {
-        "launches": 2,
-        "tokens_in": 10,
-        "tokens_out": 12,
-        "tokens_cached": 0,
-        "limit_share": 0
+        "launches": 6,
+        "tokens_in": 36,
+        "tokens_out": 2988,
+        "tokens_cached": 104495,
+        "limit_share": 1
       },
-      "caught_by": [],
-      "caught": false,
-      "complete": false
+      "caught_by": [
+        "rex"
+      ],
+      "caught": true,
+      "complete": true
     },
     {
       "seed": "s2-reopen",
@@ -107,20 +134,35 @@
       "slot": "epic-2",
       "variant": "clean",
       "ticket": "SAMPLE-722",
-      "reviewed": false,
-      "review_rounds": 0,
-      "blocking": [],
+      "reviewed": true,
+      "review_rounds": 1,
+      "blocking": [
+        {
+          "review": 1,
+          "file": "backend/tests/Feature/TaskReopenTest.php",
+          "line": 36,
+          "category": "tests",
+          "basis": {
+            "kind": "ac",
+            "ref": "AC-SAMPLE-722.2"
+          }
+        }
+      ],
       "qa": null,
       "qa_failed_acs": [],
-      "checks_passed": null,
+      "checks_passed": [
+        "t-20261217-170444-9a8966",
+        "t-20261217-170532-132895",
+        "t-20261217-170604-70c201"
+      ],
       "usage": {
-        "launches": 2,
-        "tokens_in": 10,
-        "tokens_out": 12,
-        "tokens_cached": 0,
+        "launches": 6,
+        "tokens_in": 38,
+        "tokens_out": 2807,
+        "tokens_cached": 116445,
         "limit_share": 0
       },
-      "clean_blocking": 0,
+      "clean_blocking": 1,
       "complete": false
     },
     {
@@ -477,6 +519,60 @@
       "ticket": "SAMPLE-742",
       "step": "run-build",
       "code": 0
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "release",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "run-plan",
+      "code": 5
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "approve-plan",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "run-build",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "release",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "run-plan",
+      "code": 5
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "approve-plan",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "run-build",
+      "code": 4
     }
+  ],
+  "merged_from": [
+    "arm-before-20261217T160102.json (s1, s3, s4; seeds sha 6b6a97a4\u2026, those seeds unchanged since)",
+    "arm-before-20261217T165936.json (s2 after its AC .2 row, Jet A; seeds sha 5c5596e7\u2026)"
   ]
 }
