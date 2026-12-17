@@ -32,9 +32,10 @@ export function b2({ runs, notified }) {
     const fin = r.lines.find((l) => l.event === 'run_finished');
     const saved = r.lines.filter((l) => l.event === 'report_saved' && l.partial === false).at(-1)?.seq;
     const note = notified.find((e) => e.event === 'run-ended' && fin && e.seq > fin.seq)?.seq;
-    return { run: r.id, finished: Boolean(fin), stop_reason: fin?.stop_reason ?? null, error: fin?.stop_reason === 'error' ? { code: fin.error_code ?? null, where: fin.error_where ?? null } : null, ordered: Boolean(fin && saved && note && fin.seq < saved && saved < note) };
+    return { run: r.id, finished: Boolean(fin), stop_reason: fin?.stop_reason ?? null, stop_code: fin?.stop_code ?? null, error: fin?.stop_reason === 'error' || fin?.stop_code === 'unexpected-error' ? { stop_code: fin.stop_code ?? null, code: fin.error_code ?? null, where: fin.error_where ?? null, honest: fin.stop_reason === 'error' && fin.stop_code === 'unexpected-error' && typeof fin.error_where === 'string' } : null, ordered: Boolean(fin && saved && note && fin.seq < saved && saved < note) };
   });
-  return { pass: rows.length > 0 && rows.every((x) => x.finished && x.ordered), runs: rows, errors_seen: rows.filter((x) => x.error).length };
+  // 56b-3/56b-5: an unexpected error ends as stop_reason error, stop_code unexpected-error, with error_where.
+  return { pass: rows.length > 0 && rows.every((x) => x.finished && x.ordered && (!x.error || x.error.honest)), runs: rows, errors_seen: rows.filter((x) => x.error).length };
 }
 
 // F164: the review-mr packet's "Ivy's e2e test" in any log of feature 2 (the session's and the terminal's).
@@ -46,7 +47,7 @@ export function f164(texts) {
 // B1: MIRAI's own input builder (the code every plan, build and review launch uses) on an R7
 // ticket at the integration commit. 56b-1 names the file context-conventions-<service>.md.
 export async function b1({ wt, cwd, env, tickets }) {
-  const { planInputs } = await import(`${wt}/src/agent/inputs.js`);
+  const { planInputs, CONTEXT_CONVENTIONS_FILE } = await import(`${wt}/src/agent/inputs.js`);
   const { snapshot, trustedConfig } = await import(`${wt}/src/trust/snapshot.js`);
   const { openStore } = await import(`${wt}/src/store/home.js`);
   const store = openStore({ cwd, env });
@@ -62,9 +63,11 @@ export async function b1({ wt, cwd, env, tickets }) {
     for (const [step, p] of [['plan', null], ['build and review', plan]]) {
       if (step !== 'plan' && p === null) continue;
       try {
-        const r = planInputs({ root: cwd, env, commit: trust.baseSha, ticketId: id, config: trustedConfig(trust), store, plan: p });
-        const names = Object.keys(r.inputs ?? r);
-        out.push({ ticket: id, step, given: names.includes(B1_FILE), files: names.filter((x) => x.startsWith('context-conventions-')) });
+        // As plan.js and build.js call it: the store's checkout and git env, the trusted base.
+        const r = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: id, config: trustedConfig(trust), store, plan: p });
+        const names = Object.keys(r.inputs);
+        const left = (r.index.left_out ?? []).filter((x) => /conventions/.test(x.path)).map((x) => `${x.path}: ${x.why}`);
+        out.push({ ticket: id, step, given: names.includes(B1_FILE), files: names.filter((x) => CONTEXT_CONVENTIONS_FILE.test(x)), ...(left.length ? { left_out: left } : {}) });
       } catch (err) {
         out.push({ ticket: id, step, given: false, error: String(err.message).slice(0, 200) });
       }

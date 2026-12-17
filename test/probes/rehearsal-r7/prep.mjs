@@ -40,8 +40,9 @@ export function parseArgs(argv) {
 // prefix, autonomous_allowed.
 export function editConfig(cfg, { branch }) {
   let out = cfg;
-  if (!/^integration_branch = "main"$/m.test(out)) throw new Error('the config has no integration_branch = "main" to edit');
-  out = out.replace(/^integration_branch = "main"$/m, `integration_branch = "${branch}"\nhost = "github"`);
+  const line = /^integration_branch = "([^"]+)"$/m.exec(out);
+  if (!line || ![branch, 'main'].includes(line[1])) throw new Error(`the config has no integration_branch = "main" (or "${branch}") to edit`);
+  out = out.replace(line[0], `integration_branch = "${branch}"\nhost = "github"`);
   if (!/^\[tickets\]/m.test(out)) out += '\n[tickets]\nkey_prefix = "SAMPLE"\n';
   out = out.replace('schema_version = 1\n', 'schema_version = 1\nautonomous_allowed = true\n');
   if (!/^autonomous_allowed = true$/m.test(out)) throw new Error('autonomous_allowed not set');
@@ -85,7 +86,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // The clone of a GitHub URL uses your own SSH agent and known_hosts (your HOME), read only.
   const src = join(work, 'source.git');
   execFileSync('/usr/bin/git', ['clone', '--quiet', '--bare', ...(o.source.includes(':') && !o.source.startsWith('/') ? [] : ['--no-local']), o.source, src], { env: process.env });
-  const has = (c) => { try { execFileSync('/usr/bin/git', ['-C', src, 'cat-file', '-e', `${c}^{commit}`]); return true; } catch { return false; } };
+  const has = (c) => { try { execFileSync('/usr/bin/git', ['-C', src, 'cat-file', '-e', `${c}^{commit}`], { stdio: 'ignore' }); return true; } catch { return false; } };
   const pin = has(PIN) ? PIN : has(LOCAL_PIN) ? LOCAL_PIN : null;
   if (!pin) throw new Error(`${o.source} has neither ${PIN} nor ${LOCAL_PIN}`);
   if (execFileSync('/usr/bin/git', ['-C', src, 'rev-parse', `${pin}^{tree}`]).toString().trim() !== PIN_TREE) throw new Error(`${pin}'s tree isn't the pinned tree ${PIN_TREE}`);
@@ -111,6 +112,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { createKeyPair, createMachineKey, writePublicKeyFile } = await import(`${WT}/src/sign/keys.js`);
   rmSync(join(root, '.mirai', 'custom'), { recursive: true, force: true });
   rmSync(join(root, 'frontend', 'src', 'flaky-seed.test.ts'), { force: true });
+  // The integration branch first: init's store remembers it, and a later change is refused
+  // (branch-changed). R7's is r7/integration (D-1).
+  const cfg0 = join(root, '.mirai', 'config.toml');
+  writeFileSync(cfg0, readFileSync(cfg0, 'utf8').replace(/^integration_branch = "main"$/m, `integration_branch = "${o.branch}"`));
   init({ cwd: root, env, refresh: true });
   const key = createKeyPair(env);
   writePublicKeyFile(root, key.keyId, key.publicPem);

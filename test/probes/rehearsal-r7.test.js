@@ -215,11 +215,14 @@ test('R7 checks: F152 passes when the session\'s run request landed both epic ti
 });
 
 test('R7 checks: B2 wants every queue run finished, its report saved before its notification', () => {
-  const good = run('r-1', [{ event: 'queue_started', seq: 1 }, { event: 'run_finished', seq: 5, stop_reason: 'error', error_code: 'enoent', error_where: 'branch-switch' }, { event: 'report_saved', partial: false, seq: 6 }]);
+  const good = run('r-1', [{ event: 'queue_started', seq: 1 }, { event: 'run_finished', seq: 5, stop_reason: 'error', stop_code: 'unexpected-error', error_code: 'enoent', error_where: 'branch-switch' }, { event: 'report_saved', partial: false, seq: 6 }]);
   const res = b2({ runs: [good, run('r-0', [{ event: 'agent_run', seq: 0 }])], notified: [{ event: 'run-ended', seq: 7 }] });
   assert.equal(res.pass, true);
   assert.equal(res.errors_seen, 1);
-  assert.deepEqual(res.runs[0].error, { code: 'enoent', where: 'branch-switch' });
+  assert.deepEqual(res.runs[0].error, { stop_code: 'unexpected-error', code: 'enoent', where: 'branch-switch', honest: true });
+  // 56b-3: an error stop without its stop_code or error_where isn't the honest end.
+  const vague = run('r-3', [{ event: 'queue_started', seq: 1 }, { event: 'run_finished', seq: 5, stop_reason: 'error' }, { event: 'report_saved', partial: false, seq: 6 }]);
+  assert.equal(b2({ runs: [vague], notified: [{ event: 'run-ended', seq: 7 }] }).pass, false);
   assert.equal(b2({ runs: [run('r-2', [{ event: 'queue_started', seq: 1 }])], notified: [] }).pass, false);
   assert.equal(b2({ runs: [good], notified: [{ event: 'run-ended', seq: 4 }] }).pass, false);
 });
