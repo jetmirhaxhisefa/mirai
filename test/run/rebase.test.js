@@ -12,7 +12,8 @@ import { sentBacksOf } from '../../src/sendback/record.js';
 import { loadRecordSigner } from '../../src/sign/signer.js';
 import { verifyBranchAt, verifyBranchRecord } from '../../src/store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../../src/store/files.js';
-import { readJournal } from '../../src/store/journal.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
+import { isAncestor, pushBranch } from '../../src/store/git.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { epicRepo } from '../helpers/epic.js';
@@ -148,5 +149,43 @@ test('53-22: a base that moved only in MIRAI\'s own files or the docs (a key, a 
   for (const file of ['.mirai/keys/k-other.machine.pub', 'docs/mirai/tickets/BKT-53.md']) {
     const f = moved({ file });
     assert.equal(baseMoved({ cwd: f.root, env: f.env, store: f.store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC }), false, file);
+  }
+});
+
+// Unit 56b (F160): the conflict attempt's commit, with its markers, is never pushed. The host keeps
+// MIRAI's push from before; the resolved head goes out once, under the lease rule handover and ship
+// already have (the host at MIRAI's last push); a failed attempt leaves the host as it was.
+test('56b-6 (F160): a conflict attempt leaves the host\'s branch unchanged, with no markers; the resolved head is pushed once under the lease; a failed attempt parks with the host unchanged', async () => {
+  for (const ending of ['resolved', 'failed']) {
+    const f = moved({ same: true });
+    // MIRAI's own push of the branch before the rebase, as ship records it.
+    appendEvent(f.store, { type: 'pushed', by: 'script', ticket: 'BKT-52', branch: f.branch, sha: f.code, proofs: 'pass' });
+    assert.equal(f.hostTip(f.branch), f.code);
+    const r = await f.rebase();
+    assert.equal(r.outcome, 'attempted', JSON.stringify(r));
+    assert.equal(r.lease, null, 'nothing pushed');
+    assert.equal(f.hostTip(f.branch), f.code, `${ending}: the host's branch is unchanged`);
+    assert.doesNotMatch(f.git('show', `${f.hostTip(f.branch)}:shared.txt`), /<<<<<<<|>>>>>>>/);
+    assert.match(f.git('show', `${r.head}:shared.txt`), /<<<<<<</, 'the markers stay local, for Kai');
+    if (ending === 'failed') {
+      attemptFailed(f.store, 'BKT-52', 'kai', 'the handover was blocked');
+      assert.equal(readTicketStatus(f.store, 'BKT-52').status.park_reason, 'rebase-conflict');
+      assert.equal(f.hostTip(f.branch), f.code, 'parked: the host still has no marker commit');
+      continue;
+    }
+    // Kai resolves it (a stand-in): the markers gone, committed by MIRAI on the branch.
+    writeFileSync(join(f.root, 'shared.txt'), 'one\nTWO by BKT-51 and BKT-52\nthree\n');
+    const resolved = commitStep({ store: f.store, env: f.env, config: trustedConfig(snapshot(f.io)), ticket: 'BKT-52', what: 'resolved' });
+    // Ship's and handover's rule (ship.js, handover.js): a host head that isn't behind ours but is
+    // MIRAI's last push is overwritten with --force-with-lease naming it. Here that is exactly so.
+    const events = readJournal(f.store).events;
+    const lastPushed = [...events].reverse().find((e) => e.type === 'pushed' && e.ticket === 'BKT-52' && e.branch === f.branch)?.sha;
+    const there = f.hostTip(f.branch);
+    assert.equal(there, lastPushed, 'the host is at MIRAI\'s last push');
+    assert.equal(isAncestor(f.root, there, resolved, f.store.gitEnv), false, 'not a fast-forward: ship takes the lease');
+    const p = pushBranch(f.root, f.bare, f.branch, resolved, f.store.gitEnv, { helper: null, ca: null, lease: there });
+    assert.equal(p.ok, true, p.why);
+    assert.equal(f.hostTip(f.branch), resolved, 'the resolved head, over MIRAI\'s last push');
+    assert.doesNotMatch(f.git('show', `${resolved}:shared.txt`), /<<<<<<</);
   }
 });

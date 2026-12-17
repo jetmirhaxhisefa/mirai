@@ -81,6 +81,26 @@ mirai approve --file .mirai/context/business.md
 - `feature-map.md` is approved like the others (unit 49). Approving it, or `journeys.md`, renders the
   `verify-<app>` skill again (docs/verify-app.md).
 
+## Who reads the conventions
+
+Unit 56b: every `conventions-<service>.md` on the integration branch reaches the developer's plan,
+build and fix launches and the reviewer's launch, as `context-conventions-<service>.md` in their
+input folder (the high-risk review's blind-hunter lens excepted: it gets the diff only). The
+prompts name the files: the developer follows them, and says which rule it couldn't follow and
+why; the reviewer raises a broken rule as a `should-fix` finding, category `convention`, never
+`blocking`.
+
+- **What counts is the merge.** The file is read from the integration branch's commit, never the
+  work tree; a file only on a feature branch isn't given. No approval in your local store is
+  needed: the merge into the integration branch is the human gate, so a second laptop needs no
+  step.
+- **The lint applies.** A file with a lint error is left out, and `index.json` names it with its
+  first error; a warning doesn't leave it out.
+- **The room.** All services, sorted by name, up to 128 KiB together; past that a file is left out
+  whole and named. They come before a root `CONTRIBUTING.md` or `CONVENTIONS.md`, which are still
+  given.
+- QA and the end-to-end step don't get them: they test behaviour, not code rules.
+
 `mirai show context` lists the five kinds with each file's state (approved, changed since
 approval, not approved, or "checked, not approved") and its full path. A kind with no file shows
 as missing.

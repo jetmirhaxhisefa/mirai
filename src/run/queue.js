@@ -20,7 +20,7 @@ import { envFault } from './faults.js';
 import { prepareCheckout } from './checkout.js';
 import { epicFetch, machineKeyMissing } from '../epic/flow.js';
 import { machineReady } from '../sign/signer.js';
-import { checkStart, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
+import { checkStart, errorFields, errorStop, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
 import { envRecheck } from './recheck.js';
 import { logReportFailed } from '../reports/save.js';
 import { hostWords } from '../ship/words.js';
@@ -84,6 +84,8 @@ export function stopReasonOf(stop) {
   if (stop.kind === 'interrupted') return 'interrupted';
   if (stop.kind === 'limit') return 'limit';
   if (stop.kind === 'fault' || stop.kind === 'power') return stop.kind;
+  // Unit 56b (B2): an unexpected throw.
+  if (stop.kind === 'error') return 'error';
   return 'refused';
 }
 
@@ -166,6 +168,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
   }
   let stop = null;
+  // The ticket the loop is on, for the net's stop (56b).
+  let current = null;
   let finished = 0;
   let parked = 0;
   const ran = new Map();
@@ -226,9 +230,11 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         stop = { kind: 'interrupted', why: 'stopped by you', next: 'continue: mirai resume' };
         break;
       }
+      current = null;
       const pick = pickNext();
       if (!pick) break;
       const { ticket } = pick;
+      current = ticket;
       if (!order.includes(ticket)) order.push(ticket);
       if (queued) logLine(store, runId, { item: ticket, event: 'queue_pick', ticket, why: String(pick.why ?? 'ready').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 200) || 'ready' });
       // 55-47: after a merge-setting stop, the other epics' tickets would only reach the same stop.
@@ -360,6 +366,12 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       stop = { ...st, ticket };
       break;
     }
+  } catch (err) {
+    // Unit 56b (56-3, B2): the net. Any throw in the loop (the pick, the progress write, a step that
+    // threw) ends the run `stopped` with stop reason `error`; the report and the notification below
+    // still run. The ticket keeps its state, and mirai resume continues it.
+    stop = errorStop(err, 'queue', current, say);
+    if (current) results[current] = { state: 'stopped', stop };
   } finally {
     try {
       const s = readRunState(store);
@@ -373,7 +385,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         share = 0;
       }
       const untouched0 = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length } : {}) }));
     } finally {
       awake.stop();
       release();
