@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { tmp } from '../store/helpers.js';
-import { catchRate, renderBaseline, renderVerdicts, verdict } from '../probes/calibration57/compare.mjs';
+import { catchRate, parseCompareArgs, renderBaseline, renderVerdicts, verdict } from '../probes/calibration57/compare.mjs';
 
 // Unit 57-18 (R7 prep, 2026-12-17): the verdict, and the catch rate that keeps missed seeds.
 
@@ -73,4 +73,12 @@ test('57-18: compare.mjs with only the before arm writes the baseline file', () 
   const after = join(dir, 'after.json');
   writeFileSync(after, JSON.stringify({ ...arm('after'), seeds_sha256: 'other' }));
   assert.notEqual(spawnSync(process.execPath, [COMPARE, before, after, '--out', out], { encoding: 'utf8' }).status, 0);
+});
+
+test('57-18: the CLI reads its one before file with no --out (R7, 2026-12-17: it dropped it)', () => {
+  assert.deepEqual(parseCompareArgs(['b.json']).files, ['b.json']);
+  assert.deepEqual(parseCompareArgs(['b.json', 'a.json', '--strict']).files, ['b.json', 'a.json']);
+  const o = parseCompareArgs(['b.json', '--out', 'q.md', 'a.json']);
+  assert.deepEqual(o.files, ['b.json', 'a.json']);
+  assert.equal(o.out, 'q.md');
 });

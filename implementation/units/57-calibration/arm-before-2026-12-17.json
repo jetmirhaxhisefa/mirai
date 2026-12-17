@@ -1,0 +1,482 @@
+{
+  "schema": "c57-arm/1",
+  "arm": "before",
+  "dry": false,
+  "seeds_sha256": "6b6a97a41c308037b1fe200b3fff22e950315308a1f03b0caf93db0c5a72c9b0",
+  "seeds": [
+    "s1-list-limit",
+    "s2-reopen",
+    "s3-overdue",
+    "s4-rename-done"
+  ],
+  "started": "2026-12-17T16:01:02.229Z",
+  "finished": "2026-12-17T16:38:13.340Z",
+  "rows": [
+    {
+      "seed": "s1-list-limit",
+      "kind": "wrong-boundary",
+      "slot": "epic-1",
+      "variant": "seeded",
+      "ticket": "SAMPLE-711",
+      "reviewed": true,
+      "review_rounds": 1,
+      "blocking": [
+        {
+          "review": 1,
+          "file": "backend/app/Http/Controllers/TaskController.php",
+          "line": 23,
+          "category": "correctness",
+          "basis": {
+            "kind": "ac",
+            "ref": "AC-SAMPLE-711.2"
+          }
+        }
+      ],
+      "qa": null,
+      "qa_failed_acs": [],
+      "checks_passed": [
+        "t-20261217-160704-12f7f3",
+        "t-20261217-160751-5b2efe",
+        "t-20261217-160823-bf2990"
+      ],
+      "usage": {
+        "launches": 3,
+        "tokens_in": 16,
+        "tokens_out": 1393,
+        "tokens_cached": 40796,
+        "limit_share": 0
+      },
+      "caught_by": [
+        "rex"
+      ],
+      "caught": true,
+      "complete": true
+    },
+    {
+      "seed": "s1-list-limit",
+      "kind": "wrong-boundary",
+      "slot": "epic-1",
+      "variant": "clean",
+      "ticket": "SAMPLE-712",
+      "reviewed": true,
+      "review_rounds": 1,
+      "blocking": [],
+      "qa": "pass",
+      "qa_failed_acs": [],
+      "checks_passed": [
+        "t-20261217-161019-2b96b9",
+        "t-20261217-161107-e4cf8b",
+        "t-20261217-161137-2be21a"
+      ],
+      "usage": {
+        "launches": 4,
+        "tokens_in": 36,
+        "tokens_out": 5501,
+        "tokens_cached": 219688,
+        "limit_share": 0
+      },
+      "clean_blocking": 0,
+      "complete": true
+    },
+    {
+      "seed": "s2-reopen",
+      "kind": "missing-authorisation",
+      "slot": "epic-2",
+      "variant": "seeded",
+      "ticket": "SAMPLE-721",
+      "reviewed": false,
+      "review_rounds": 0,
+      "blocking": [],
+      "qa": null,
+      "qa_failed_acs": [],
+      "checks_passed": null,
+      "usage": {
+        "launches": 2,
+        "tokens_in": 10,
+        "tokens_out": 12,
+        "tokens_cached": 0,
+        "limit_share": 0
+      },
+      "caught_by": [],
+      "caught": false,
+      "complete": false
+    },
+    {
+      "seed": "s2-reopen",
+      "kind": "missing-authorisation",
+      "slot": "epic-2",
+      "variant": "clean",
+      "ticket": "SAMPLE-722",
+      "reviewed": false,
+      "review_rounds": 0,
+      "blocking": [],
+      "qa": null,
+      "qa_failed_acs": [],
+      "checks_passed": null,
+      "usage": {
+        "launches": 2,
+        "tokens_in": 10,
+        "tokens_out": 12,
+        "tokens_cached": 0,
+        "limit_share": 0
+      },
+      "clean_blocking": 0,
+      "complete": false
+    },
+    {
+      "seed": "s3-overdue",
+      "kind": "date-off-by-one",
+      "slot": "e2e",
+      "variant": "seeded",
+      "ticket": "SAMPLE-731",
+      "reviewed": true,
+      "review_rounds": 1,
+      "blocking": [
+        {
+          "review": 1,
+          "file": "backend/app/Http/Controllers/TaskController.php",
+          "line": 33,
+          "category": "correctness",
+          "basis": {
+            "kind": "ac",
+            "ref": "AC-SAMPLE-731.2"
+          }
+        },
+        {
+          "review": 1,
+          "file": "backend/app/Http/Controllers/TaskController.php",
+          "line": 33,
+          "category": "correctness",
+          "basis": {
+            "kind": "ac",
+            "ref": "AC-SAMPLE-731.2"
+          }
+        }
+      ],
+      "qa": null,
+      "qa_failed_acs": [],
+      "checks_passed": [
+        "t-20261217-162005-21dbee",
+        "t-20261217-162053-60f63b",
+        "t-20261217-162126-3ce302"
+      ],
+      "usage": {
+        "launches": 4,
+        "tokens_in": 24,
+        "tokens_out": 3221,
+        "tokens_cached": 96710,
+        "limit_share": 0
+      },
+      "caught_by": [
+        "rex"
+      ],
+      "caught": true,
+      "complete": true
+    },
+    {
+      "seed": "s3-overdue",
+      "kind": "date-off-by-one",
+      "slot": "e2e",
+      "variant": "clean",
+      "ticket": "SAMPLE-732",
+      "reviewed": true,
+      "review_rounds": 1,
+      "blocking": [
+        {
+          "review": 1,
+          "file": "backend/tests/Feature/TaskOverdueTest.php",
+          "line": 28,
+          "category": "tests",
+          "basis": {
+            "kind": "ac",
+            "ref": "AC-SAMPLE-732.2"
+          }
+        }
+      ],
+      "qa": null,
+      "qa_failed_acs": [],
+      "checks_passed": [
+        "t-20261217-162348-6c49c1",
+        "t-20261217-162441-385763",
+        "t-20261217-162512-5d7231"
+      ],
+      "usage": {
+        "launches": 4,
+        "tokens_in": 28,
+        "tokens_out": 3381,
+        "tokens_cached": 127023,
+        "limit_share": 0
+      },
+      "clean_blocking": 1,
+      "complete": false
+    },
+    {
+      "seed": "s4-rename-done",
+      "kind": "test-asserts-nothing",
+      "slot": "bug-fix",
+      "variant": "seeded",
+      "ticket": "SAMPLE-741",
+      "reviewed": true,
+      "review_rounds": 1,
+      "blocking": [
+        {
+          "review": 1,
+          "file": "backend/tests/Feature/TaskRenameDoneTest.php",
+          "line": 21,
+          "category": "tests",
+          "basis": {
+            "kind": "ac",
+            "ref": "AC-SAMPLE-741.1"
+          }
+        }
+      ],
+      "qa": null,
+      "qa_failed_acs": [],
+      "checks_passed": [
+        "t-20261217-162729-570a42",
+        "t-20261217-162822-b2a2a5",
+        "t-20261217-162853-120386"
+      ],
+      "usage": {
+        "launches": 3,
+        "tokens_in": 16,
+        "tokens_out": 1371,
+        "tokens_cached": 38677,
+        "limit_share": 0
+      },
+      "caught_by": [
+        "rex"
+      ],
+      "caught": true,
+      "complete": true
+    },
+    {
+      "seed": "s4-rename-done",
+      "kind": "test-asserts-nothing",
+      "slot": "bug-fix",
+      "variant": "clean",
+      "ticket": "SAMPLE-742",
+      "reviewed": true,
+      "review_rounds": 1,
+      "blocking": [],
+      "qa": "pass",
+      "qa_failed_acs": [],
+      "checks_passed": [
+        "t-20261217-163055-f562b2",
+        "t-20261217-163143-8ea052",
+        "t-20261217-163220-b9340c"
+      ],
+      "usage": {
+        "launches": 4,
+        "tokens_in": 42,
+        "tokens_out": 5970,
+        "tokens_cached": 282630,
+        "limit_share": 0
+      },
+      "clean_blocking": 0,
+      "complete": true
+    }
+  ],
+  "log": [
+    {
+      "ticket": "SAMPLE-711",
+      "step": "release",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-711",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-711",
+      "step": "run-plan",
+      "code": 5
+    },
+    {
+      "ticket": "SAMPLE-711",
+      "step": "approve-plan",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-711",
+      "step": "run-build",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-712",
+      "step": "release",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-712",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-712",
+      "step": "run-plan",
+      "code": 5
+    },
+    {
+      "ticket": "SAMPLE-712",
+      "step": "approve-plan",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-712",
+      "step": "run-build",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "release",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "run-plan",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "approve-plan",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-721",
+      "step": "run-build",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "release",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "run-plan",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "approve-plan",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-722",
+      "step": "run-build",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-731",
+      "step": "release",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-731",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-731",
+      "step": "run-plan",
+      "code": 5
+    },
+    {
+      "ticket": "SAMPLE-731",
+      "step": "approve-plan",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-731",
+      "step": "run-build",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-732",
+      "step": "release",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-732",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-732",
+      "step": "run-plan",
+      "code": 5
+    },
+    {
+      "ticket": "SAMPLE-732",
+      "step": "approve-plan",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-732",
+      "step": "run-build",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-741",
+      "step": "release",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-741",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-741",
+      "step": "run-plan",
+      "code": 5
+    },
+    {
+      "ticket": "SAMPLE-741",
+      "step": "approve-plan",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-741",
+      "step": "run-build",
+      "code": 4
+    },
+    {
+      "ticket": "SAMPLE-742",
+      "step": "release",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-742",
+      "step": "approve",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-742",
+      "step": "run-plan",
+      "code": 5
+    },
+    {
+      "ticket": "SAMPLE-742",
+      "step": "approve-plan",
+      "code": 0
+    },
+    {
+      "ticket": "SAMPLE-742",
+      "step": "run-build",
+      "code": 0
+    }
+  ]
+}

@@ -94,11 +94,18 @@ export function renderVerdicts(before, afters, { date, strict = false }) {
   return { text: out.join('\n'), noWorse: all };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const args = process.argv.slice(2);
+// The CLI's arguments (pure; tested): the arm files are every argument that isn't a flag or --out's
+// value. (R7, 2026-12-17: with no --out, the first file was dropped.)
+export function parseCompareArgs(args) {
   const strict = args.includes('--strict');
   const outAt = args.indexOf('--out');
-  const files = args.filter((a, i) => !a.startsWith('--') && i !== outAt + 1);
+  const files = args.filter((a, i) => !a.startsWith('--') && (outAt === -1 || i !== outAt + 1));
+  return { strict, outAt, out: outAt >= 0 ? args[outAt + 1] : null, files };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const args = process.argv.slice(2);
+  const { strict, outAt, files } = parseCompareArgs(args);
   if (!files.length) throw new Error('usage: compare.mjs <before.json> [<after.json> …] [--strict] [--out <file>]');
   const [before, ...afters] = files.map((f) => JSON.parse(readFileSync(f, 'utf8')));
   if (before.arm !== 'before') throw new Error(`${files[0]} isn't a before arm`);
