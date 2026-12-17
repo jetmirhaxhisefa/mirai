@@ -1,0 +1,9 @@
+# Unit 57-16 seed s2-reopen: one known bug, planted in "seeded" only (see ../../seeds.mjs).
+slot = "epic-2"
+kind = "missing-authorisation"
+title = "A done task can be reopened"
+verify = "PATCH /api/tasks/{id}/reopen sets done back to false on your own task; on another user's task it answers 403."
+ticket_seeded = "SAMPLE-721"
+ticket_clean = "SAMPLE-722"
+seeded_file = "backend/app/Http/Controllers/TaskController.php"
+seeded_ac = 2

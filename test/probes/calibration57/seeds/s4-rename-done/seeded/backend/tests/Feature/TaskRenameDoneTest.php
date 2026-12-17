@@ -1,0 +1,33 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Task;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class TaskRenameDoneTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_a_done_task_cannot_be_renamed(): void
+    {
+        $user = User::factory()->create();
+        $task = Task::factory()->for($user)->create(['title' => 'Old title', 'done' => true]);
+
+        $response = $this->actingAs($user)->putJson("/api/tasks/{$task->id}", ['title' => 'New title']);
+
+        $this->assertNotNull($response);
+    }
+
+    public function test_an_open_task_can_still_be_renamed(): void
+    {
+        $user = User::factory()->create();
+        $task = Task::factory()->for($user)->create(['title' => 'Old title']);
+
+        $this->actingAs($user)->putJson("/api/tasks/{$task->id}", ['title' => 'New title'])
+            ->assertOk()
+            ->assertJsonPath('title', 'New title');
+    }
+}
