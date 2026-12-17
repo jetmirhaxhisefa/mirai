@@ -88,10 +88,12 @@ export function seedProblems(s) {
 }
 
 // The ticket document for one variant (the key, its front matter and the body). Lone tickets,
-// e2e false: the seeds measure Rex's review and Ivy's QA, never Ivy's e2e step.
+// e2e false: the seeds measure Rex's review and Ivy's QA, never Ivy's e2e step. tdd: after: the
+// stand-in Kai hands the whole change over in one step, so there is no red half to check (a dry
+// run on 2026-12-17 parked tdd: auto plans with plan-tdd).
 export function seedTicketDoc(s, variant) {
   const id = variant === 'seeded' ? s.ticket_seeded : s.ticket_clean;
-  const fm = { id, type: 'story', template: 'story@v3', repo: '"."', size: 'S', covers_fr: '[]', covers_ac: '[]', governed_by: '[]', e2e: 'false', ticket_type: s.slot === 'bug-fix' ? 'Bug' : 'Story', priority: 'normal', tests: 'required', tdd: 'auto', risk: 'normal', after: '[]', verify: `"${s.verify}"`, files_likely: `[${Object.keys(s.files[variant]).join(', ')}]` };
+  const fm = { id, type: 'story', template: 'story@v3', repo: '"."', size: 'S', covers_fr: '[]', covers_ac: '[]', governed_by: '[]', e2e: 'false', ticket_type: s.slot === 'bug-fix' ? 'Bug' : 'Story', priority: 'normal', tests: 'required', tdd: 'after', risk: 'normal', after: '[]', verify: `"${s.verify}"`, files_likely: `[${Object.keys(s.files[variant]).join(', ')}]` };
   return `---\n${Object.entries(fm).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n${s.ticketBody.replaceAll('{{ID}}', id)}`;
 }
 

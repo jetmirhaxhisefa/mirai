@@ -12,6 +12,7 @@
 //   and the integration branch is config.mjs R7_BRANCH. Nothing is pushed here: publish.mjs pushes
 //   the branch once Jet says so, and Jet logs gh in for the probe (ghlogin.mjs).
 // - Host "standin" (the before arm's default): a fake gh over a bare repo (<work>/host.git), main.
+// - At the end, refresh.mjs: `mirai init --refresh` in a pty (the hooks, the signed update record).
 // - No feature map: `mirai setup verify-app` writes and proves it (a real launch: runbook step).
 // - The probe's own ~/.config/mirai/config.toml with [usage] reserve = 25 (never Jet's config), its
 //   own keychain, its own Docker socket link to Jet's Docker, Claude Code <version> kept with a
@@ -153,5 +154,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const { writeArmFake } = await import(join(HERE, '..', 'calibration57', 'standins.mjs'));
     writeArmFake(work);
   }
+  // `mirai init --refresh` in the pty: the hooks, and the update record signed with the probe's key.
+  const { refreshHome } = await import(join(HERE, 'refresh.mjs'));
+  console.log(refreshHome(work));
   console.log(work);
 }

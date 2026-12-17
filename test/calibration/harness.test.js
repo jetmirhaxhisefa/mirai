@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -9,7 +9,7 @@ import { parseToml } from '../../src/config/toml.js';
 import { applyScript, KINDS, loadSeeds, SEEDS_DIR, seedPlan, seedProblems, seedsSha256, seedTicketDoc, SLOTS } from '../probes/calibration57/seeds.mjs';
 import { acId, passList, variantOutcome } from '../probes/calibration57/collect.mjs';
 import { parseArmArgs, runArm } from '../probes/calibration57/arm.mjs';
-import { writeArmFake } from '../probes/calibration57/standins.mjs';
+import { armSteps, writeArmFake } from '../probes/calibration57/standins.mjs';
 
 // Unit 57-16/57-17 (R7 prep, 2026-12-17): the seeds, the arm and the outcome of a variant, with
 // no launch and no Docker (the seeds' own PHPUnit check is calibration57/selfcheck.mjs, by hand).
@@ -58,6 +58,7 @@ test('57-16: the ticket and the plan of each variant carry its own key', () => {
       const doc = seedTicketDoc(s, v);
       assert.match(doc, new RegExp(`^---\\nid: ${id}\\n`));
       assert.match(doc, /^e2e: false$/m);
+      assert.match(doc, /^tdd: after$/m); // all-after rows pass plan-tdd only under tdd: after
       assert.ok(doc.includes(`${acId(id, s.seeded_ac)}:`), `${s.id} ${v}: the seeded AC`);
       assert.ok(!doc.includes('{{ID}}') && !seedPlan(s, v).includes('{{ID}}'));
       // Every test row is `after`: MIRAI's red check never sees the planted bug first.
@@ -106,6 +107,7 @@ test('57-17: the arm writes every ticket in one commit, then per variant: approv
   const ops = {
     stamp: () => `2026-12-18T00:00:0${t++}Z`,
     writeTickets: (ts) => { calls.push(['write', ts.length]); for (const x of ts) assert.ok(x.doc.includes(`id: ${x.id}`)); },
+    release: () => { calls.push(['release']); return { code: 1 }; },
     approveTicket: (id) => { calls.push(['approve', id]); return { code: 0 }; },
     run: (id, label) => { calls.push(['run', label]); return { code: 0 }; },
     approvePlan: (id) => { calls.push(['plan', id]); return { code: 0 }; },
@@ -114,7 +116,8 @@ test('57-17: the arm writes every ticket in one commit, then per variant: approv
   const r = await runArm({ arm: 'before', dry: true, seeds, ops, sha: 'abc' });
   assert.equal(r.rows.length, 8);
   assert.equal(r.seeds_sha256, 'abc');
-  assert.deepEqual(calls.slice(0, 6), [['write', 8], ['approve', 'SAMPLE-711'], ['run', 'SAMPLE-711-plan'], ['plan', 'SAMPLE-711'], ['run', 'SAMPLE-711-build'], ['approve', 'SAMPLE-712']]);
+  // A stopped ticket is given up before the next one (else its stopped run blocks every later run).
+  assert.deepEqual(calls.slice(0, 8), [['write', 8], ['release'], ['approve', 'SAMPLE-711'], ['run', 'SAMPLE-711-plan'], ['plan', 'SAMPLE-711'], ['run', 'SAMPLE-711-build'], ['release'], ['approve', 'SAMPLE-712']]);
   assert.deepEqual(r.rows.map((x) => x.ticket), ['SAMPLE-711', 'SAMPLE-712', 'SAMPLE-721', 'SAMPLE-722', 'SAMPLE-731', 'SAMPLE-732', 'SAMPLE-741', 'SAMPLE-742']);
   // A ticket that wasn't approved isn't run, and isn't complete.
   const r2 = await runArm({ arm: 'before', dry: true, seeds: seeds.slice(0, 1), ops: { ...ops, approveTicket: () => ({ code: 1 }) }, sha: 'abc' });
@@ -153,4 +156,19 @@ test('57-16: a clean variant counts its blocking findings; usage and the passing
   assert.deepEqual(c.checks_passed, ['T::a']);
   assert.deepEqual(passList(null), []);
   assert.ok(existsSync(SEEDS_DIR));
+});
+
+test('57-17: the dry arm never launches the usage check (its token is a dummy); the real arm keeps it', async () => {
+  const work = tmp();
+  try {
+    writeFileSync(join(work, 'env.json'), JSON.stringify({ HOME: work }));
+    writeFileSync(join(work, 'arm.json'), JSON.stringify({ arm: 'before', dry: true }));
+    assert.equal((await armSteps(work)).probeUsage, null);
+    writeFileSync(join(work, 'arm.json'), JSON.stringify({ arm: 'before', dry: false }));
+    assert.equal(typeof (await armSteps(work)).probeUsage, 'function');
+    rmSync(join(work, 'arm.json'));
+    assert.equal(await armSteps(work), null);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });

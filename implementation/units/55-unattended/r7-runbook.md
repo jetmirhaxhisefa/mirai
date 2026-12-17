@@ -82,7 +82,7 @@ for d in /Users/jetmir.haxhisefa/.mirai-probes-r7-* /Users/jetmir.haxhisefa/.mir
 gh api repos/jetmirhaxhisefa/mirai-sample-app --jq '{merge: .allow_merge_commit, squash: .allow_squash_merge}' && git ls-remote --heads git@github.com:jetmirhaxhisefa/mirai-sample-app.git r7/integration
 ```
 
-5. Make the homes fresh from main (MIRAI refreshed to main's code, B1's conventions merged, no launch):
+5. Make the homes fresh from main. Each prep copies main's MIRAI in, merges B1's conventions, then runs `mirai init --refresh` in a pty (`refresh.mjs`: the hooks, the update record signed with the probe's key, two commits). No launch:
 
 ```
 caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/prep.mjs --kind r7

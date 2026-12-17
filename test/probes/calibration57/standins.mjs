@@ -87,5 +87,7 @@ export async function armSteps(work) {
     },
     runReview: dry ? (o) => STEPS.runReview(fake(o)) : STEPS.runReview,
     runQa: dry ? standInQa : STEPS.runQa,
+    // The dry run's dummy token: no usage check launch (a dry run on 2026-12-17 tried one; refused).
+    probeUsage: dry ? null : STEPS.probeUsage,
   };
 }

@@ -43,6 +43,9 @@ export async function runArm({ arm, dry, seeds, ops, sha }) {
       log.push({ ticket: t.id, step: what, code: r?.code ?? 0 });
       return r;
     };
+    // A ticket the previous one left stopped (its fix round, a park) blocks every later `mirai run`
+    // until it's given up: its state and records stay (a dry run on 2026-12-17 found this).
+    if (ops.release) await step('release', () => ops.release());
     const ok = await step('approve', () => ops.approveTicket(t.id));
     if (ok?.code) {
       rows.push({ seed: t.seed.id, kind: t.seed.kind, slot: t.seed.slot, variant: t.variant, ticket: t.id, complete: false, why: 'the ticket wasn\'t approved' });
@@ -80,7 +83,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       mkdirSync(join(root, TICKET_DIR), { recursive: true });
       for (const t of tickets) writeFileSync(join(root, TICKET_DIR, `${t.id}.md`), t.doc);
       git(work, ['add', '-A']);
-      git(work, ['commit', '-qm', `57 arm: ${tickets.map((t) => t.id).join(', ')} (the seeds' variants), written by hand`]);
+      // A second arm run in the same home finds them committed already.
+      if (git(work, ['diff', '--cached', '--name-only'])) git(work, ['commit', '-qm', `57 arm: ${tickets.map((t) => t.id).join(', ')} (the seeds' variants), written by hand`]);
       git(work, ['push', '-q', join(work, 'host.git'), 'HEAD:main']);
       git(work, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
       return { code: 0 };
@@ -91,11 +95,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     },
     run: (id, label) => pty(work, label, ['run', id], { answers: 'confirm', entry }),
     approvePlan: (id) => pty(work, `approve-plan-${id}`, ['approve', id, '--plan'], { answers: 'approve', entry }),
+    release: () => pty(work, 'release', ['resume', '--abandon'], { answers: 'confirm', entry }),
     collect: (s, v, id) => readTicket({ wt: WT, cwd: root, env, seed: s, variant: v, ticket: id }),
   };
   const result = await runArm({ arm: o.arm, dry: o.dry, seeds, ops, sha });
   mkdirSync(join(work, 'results'), { recursive: true });
   const file = join(work, 'results', `arm-${o.arm}-${result.started.replace(/[-:.]/g, '').slice(0, 15)}.json`);
   writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
-  console.log(`${file}\n${result.rows.map((r) => `${r.ticket} ${r.seed} ${r.variant}: ${r.variant === 'seeded' ? (r.complete ? (r.caught ? `caught by ${r.caught_by.join(', ')}` : 'MISSED (kept)') : 'incomplete') : `clean, ${r.clean_blocking ?? '?'} blocking, QA ${r.qa ?? '-'}`}`).join('\n')}`);
+  console.log(`${file}\n${result.rows.map((r) => `${r.ticket} ${r.seed} ${r.variant}: ${!r.complete ? `incomplete${r.why ? ` (${r.why})` : ''}` : r.variant === 'seeded' ? (r.complete ? (r.caught ? `caught by ${r.caught_by.join(', ')}` : 'MISSED (kept)') : 'incomplete') : `clean, ${r.clean_blocking ?? '?'} blocking, QA ${r.qa ?? '-'}`}`).join('\n')}`);
 }
