@@ -26,7 +26,7 @@ p.git('commit', '-qm', 'conventions-api.md, on a feature branch only');
 
 // Rex's first review: one blocking finding on the ticket's line; Kai's fix round answers it.
 const C = 'backend/app/Http/Controllers/TaskController.php';
-const line = p.git('show', `main:${C}`).split('\n').length + 0;
+const line = p.git('show', `main:${C}`).split('\n').length + 1; // the ticket's appended line (git's output is trimmed)
 p.answer(`${T}.review1.json`, p.result({ verdict: 'changes', findings: [{ id: 'F1', severity: 'blocking', category: 'correctness', file: C, line, symbol: 'index', basis: { kind: 'ac', ref: `AC-${T}.1` }, claim: 'The count line has no comment saying what it counts.' }] }));
 p.answer(`${T}.fix.sh`, `printf '%s\\n' '// r56b: the starred count, as the ticket says' >> ${C}\n`);
 p.answer(`${T}.fix.json`, p.result({ status: 'done', summary: 'Said what the line counts.', tests_run: ['unit: pass'], checks_run: [], replies: [{ id: 'F1', outcome: 'fixed' }] }));

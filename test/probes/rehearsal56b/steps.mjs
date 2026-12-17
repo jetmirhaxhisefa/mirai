@@ -20,7 +20,8 @@
 // A ticket in <work>/standin.json's "real" list gets MIRAI's real steps, real claude, real tests
 // (only the steps in "realSteps", when given).
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { C, F26_BEYOND, allTickets, e2ePath, marker, planBody, redTest, testPath } from './tickets.mjs';
 
@@ -165,7 +166,35 @@ export async function standInSteps(work) {
   // Unit 56 R6: `realSteps` (e.g. ["runBuild", "recordProofs"]) makes only those steps of a real
   // ticket real, so the rehearsal spends one launch (the build), as the spec says; absent, all are.
   const realSteps = Array.isArray(conf.realSteps) ? new Set(conf.realSteps) : null;
-  const pick = (name, standIn) => (o) => (real.has(o.ticket) && (!realSteps || realSteps.has(name)) ? STEPS[name](o) : standIn(o));
+  const pick0 = (name, standIn) => (o) => (real.has(o.ticket) && (!realSteps || realSteps.has(name)) ? STEPS[name](o) : standIn(o));
+  // Unit 56b R2: one injected fault after a step, from <work>/inject.json ({ after, ticket, fault }),
+  // used once: `break-config` commits a config that doesn't parse to main (the trust root) without
+  // touching the work tree; `block-branch` leaves the checkout on main with an untracked file where
+  // the ticket's branch has its test (the next step's switch fails); `null-result` makes the step
+  // return nothing (a throw outside the named sites, which the queue's net catches).
+  const injectPath = join(work, 'inject.json');
+  const inject = async (name, o, r) => {
+    if (!existsSync(injectPath)) return r;
+    const j = JSON.parse(readFileSync(injectPath, 'utf8'));
+    if (j.after !== name || j.ticket !== o.ticket) return r;
+    rmSync(injectPath);
+    const gitEnv = { PATH: '/usr/bin:/bin', HOME: env.HOME, GIT_CONFIG_NOSYSTEM: '1' };
+    const g = (...a) => execFileSync('/usr/bin/git', a, { cwd: o.cwd, env: gitEnv }).toString().trim();
+    if (j.fault === 'break-config') {
+      const wt = join(env.TMPDIR, `r56b-wt-${Date.now()}`);
+      g('worktree', 'add', '-q', wt, 'main');
+      const cfg = join(wt, '.mirai', 'config.toml');
+      writeFileSync(cfg, `${readFileSync(cfg, 'utf8')}\n[[[ not toml\n`);
+      execFileSync('/usr/bin/git', ['commit', '-qam', 'R2: a broken .mirai/config.toml on main'], { cwd: wt, env: gitEnv });
+      g('worktree', 'remove', '--force', wt);
+    } else if (j.fault === 'block-branch') {
+      const test = `backend/tests/Feature/R55Sample${o.ticket.replace(/^SAMPLE-/, '')}Test.php`;
+      g('switch', '-q', 'main');
+      writeFileSync(join(o.cwd, test), '<?php // R2: an untracked file in the way of the ticket branch\n');
+    } else if (j.fault === 'null-result') return null;
+    return r;
+  };
+  const pick = (name, standIn) => async (o) => inject(name, o, await pick0(name, standIn)(o));
   return {
     ...STEPS,
     runPlan: pick('runPlan', (o) => STEPS.runPlan(fake(o))),
