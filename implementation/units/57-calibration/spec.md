@@ -1,12 +1,28 @@
 ---
 unit: "57"
 name: calibration
-status: "Spec for review; not built, not merged. Jet's intent (outcome, user, why now, Q-1 B, Q-2 A, Q-3 A, Q-4 A, the folded findings and the scope) was confirmed with an explicit yes on 2026-12-15 and is the source of truth. Every other choice is mine and marked as such. Seven product questions are open (Q-5..Q-11 below; numbered on from the intent's Q-1..Q-4)."
+status: "Spec for review; not built, not merged. Jet's intent (outcome, user, why now, Q-1 B, Q-2 A, Q-3 A, Q-4 A, the folded findings and the scope) was confirmed with an explicit yes on 2026-12-15 and is the source of truth. Every other choice is mine and marked as such. Seven product questions are open (Q-5..Q-11 below; numbered on from the intent's Q-1..Q-4). Changed 2026-12-17 (Jet, external review design/21, confirmed yes): 57 builds Phase 1a only; Phase 1b and Phase 2 moved to post-MVP P54; Q-1 B's move of the 15 judged tickets and Q-11 B are reversed (the 15 come back before Milestone D, the 5 calibration tickets among them); R7 keeps a seeded bug today's setup misses and reports the catch rate. See 'Decisions of 2026-12-17' below."
 roadmap: row 57 (design/07; R-M4, PM2-16, P10's cold starts; C17 from 55), with finding F106 (57's half) (triage of 2026-12-10, PR #221). F160 moved to unit 56b (Jet, 2026-12-17, external review item 1 A)
 depends_on: ["20", "51", "52", "53", "54", "55", "56"]
 ---
 
 # Unit 57: the calibration run
+
+## Decisions of 2026-12-17 (Jet, 2026-12-17, external review design/21)
+
+These override the rest of this spec where they differ. Jet confirmed them with an explicit
+"yes" on 2026-12-17 (`design/21-external-review.md`; roadmap `design/07` version 7).
+
+| What | Now | Was |
+|---|---|---|
+| **Scope** | **Phase 1a only:** the `metrics/1` additions and per-launch numbers (57-10), the measurement set (57-11), the cost review (57-12..57-14), the quality harness with its seeds (57-16..57-18), F106's e2e loop count (57-24), the docs for these (57-30, Phase 1a part) | Phase 1a, 1b and 2 |
+| **Phase 1b and Phase 2** | **Moved to post-MVP P54** (`design/09` §5): 57-1..57-8 (budgets, enforcement, the `budget` park, the size class, the cold-start allowance, `ticket_estimate` by size), 57-15 (the session entry; Phase 1a's `--cost-review` stays terminal-only), 57-21 and 57-22 (rollback and its signal), 57-40..57-46. Built only if the cost review of the 15 judged tickets shows real waste | Built in 57 |
+| **The 15 judged tickets** | **Back before Milestone D** (`design/07`'s C checkpoint): 15 in total, the 5 calibration tickets counted among them; at least 3 medium or large, 3 with UI, 3 bugs; the roadmap's pass marks apply; missed → stop adding units and rethink | After the MVP, through `mirai metrics` (Q-1 B) |
+| **Q-1 B** | **Reversed in part:** the 5 real Thudos tickets and the MIRAI-fault exclusion stay; the move of the 15 to after the MVP is undone | — |
+| **Q-11 B** | **Reversed:** a data-based stop stands before Milestone D (the C checkpoint) | An information line, no stop |
+| **R7** | 55's no-context rehearsal, trimmed to 3 features (an unattended epic of 2 started from the session, a lone ticket with e2e, a bug). Its real runs are the harness's `before` arm. **A planted bug today's setup misses is kept**, and the catch rate is reported; 58a must beat it | A missed seed was "a bad seed: replaced" |
+| **Unit 58** | Cut from the MVP: post-MVP P55. C11's notes for 58 hold for P55 | Queued after 57 |
+| **Order** | 56b → R7 → release 52–56 + 56b and the Thudos update → 57 Phase 1a → the 15 judged tickets | 57 Phase 1a before the 5 tickets, 1b + 2 after |
 
 ## Why
 
@@ -48,8 +64,9 @@ sample-app tickets:
 **Jet's intent (2026-12-15, confirmed "yes")**, in this spec's words:
 - **Q-1 B:**
   - 5 real Thudos tickets set the budgets; the sample-app tickets of 55's R7 are extra data.
-  - The roadmap's "next 15 judged" moves to normal use after the MVP, through `mirai metrics`.
-    A wrong budget becomes a finding.
+  - ~~The roadmap's "next 15 judged" moves to normal use after the MVP, through `mirai metrics`.
+    A wrong budget becomes a finding.~~ **Reversed (Jet, 2026-12-17, external review design/21):**
+    the 15 judged tickets come back before Milestone D, the 5 counted among them.
   - A ticket with a MIRAI-fault park never counts, so BKT-59 is out.
 - **Q-2 A:** measure, then a cost review document that Jet approves. It shows:
   - usage per step against ticket size;
@@ -138,7 +155,7 @@ ships.
 
 ### Phase 1. Built now
 
-#### 1. Budgets per step, enforced (Phase 1b; cage)
+#### 1. Budgets per step, enforced (Phase 1b; cage) — moved to post-MVP P54 (Jet, 2026-12-17, external review design/21)
 
 | # | Requirement | Done when |
 |---|---|---|
@@ -187,6 +204,10 @@ ships.
 
 ### Phase 2. After the 5 Thudos tickets and the approved cost review
 
+**Moved to post-MVP P54 (Jet, 2026-12-17, external review design/21):** built only if the cost
+review of the 15 judged tickets shows real waste. 57-46's done line no longer applies: the 15
+judged tickets stay before Milestone D.
+
 These rows are **placeholders**. Each one is filled in from the cost review, marked "Jet, <date>"
 when he approves it, and ships only with a harness verdict of "no worse" (57-18). Under Jet's Q-2
 A, an optimization the cost review doesn't support isn't added. The values are the same for
@@ -205,7 +226,9 @@ both presets (C17).
 ### Moved out and not done
 
 - **The 15-ticket judgement**, **pass marks** and **tier escalation (unit 58)** (Jet). 57 leaves
-  room for 58 (C11).
+  room for 58 (C11). **Since 2026-12-17** (Jet, external review design/21): the 15-ticket
+  judgement is `design/07`'s C checkpoint, right after 57 and before Milestone D; 58 is post-MVP
+  P55.
 - **New report or UI features** (Jet). The cost review is a generated document. The rollback
   signal (57-22) is two columns in `mirai metrics`, with no colour and no mark.
 - **Budget values in a data file outside the cage**, so that tuning costs no red team (C7).
@@ -295,10 +318,15 @@ a test that its files change no cage file (C16's first half).
    - **R5, F160.** Moved to 56b (its R3).
    - **R6, two developers.** Two probe homes on one remote. B's launches use the committed budgets.
      B's over-budget park waits on B only. A's rollback merged → B's next launch follows it.
-   - **R7, the harness, real (the baseline).** The `before` arm on the 3–4 tickets, real launches,
-     per Q-10. Pass: the verdict file exists, every seeded bug is caught by today's setup (a seed
-     today's setup misses is a bad seed: replaced, then R7 runs again), and the usage is recorded.
-     This is the baseline Phase 2 compares against.
+   - **R7, the harness, real (the baseline).** The `before` arm on ~~the 3–4 tickets~~ the 3
+     features of 55's trimmed no-context rehearsal (an unattended epic of 2 started from the
+     session, a lone ticket with e2e, a bug), real launches, per Q-10. Pass: the verdict file
+     exists, ~~every seeded bug is caught by today's setup (a seed today's setup misses is a bad
+     seed: replaced, then R7 runs again)~~ **a seeded bug today's setup misses is kept, not
+     replaced, and the catch rate (seeds caught of seeds planted, per agent: Rex, Ivy) is
+     reported** (Jet, 2026-12-17, external review design/21: a missed bug is the evidence
+     needed), and the usage is recorded. This is the baseline P54 and 58a compare against; 58a
+     must beat its catch rate.
    - If any step fails, MIRAI is fixed, not the test, and the step runs again. Results go in
      `implementation/units/57-calibration/test-results.md`. **Usage (rough):** R1(a) and R2 are a
      few small real launches (about 1–2% of a week). R7 is real: at 55's R7 rate of about 3–5% of a
@@ -307,7 +335,8 @@ a test that its files change no cage file (C16's first half).
 4. **The Thudos measurement** (after the 52–56 release, the Thudos update and Q-9's step): Jet's 5
    tickets run, and Claude checks them first (the 51j way). Then the cost review is generated,
    copied to `implementation/units/57-calibration/cost-review.md` and approved by Jet.
-5. **Phase 2**: each approved row is built. The harness's `after` arm runs per Q-10 against R7's
+5. **Phase 2** (moved to post-MVP P54, Jet 2026-12-17; item 2's Phase 1b red team, R1, R2
+   and R6 go with it): each approved row is built. The harness's `after` arm runs per Q-10 against R7's
    baseline. Only "no worse" rows ship. Each row is marked "Jet, <date>".
 6. Findings updated: F106 → "57's half fixed in 57" (with 57-41's number); F160 is 56b's.
    Every harness or rehearsal problem → `30-pilot/findings.md` with a status and a target unit.
@@ -340,7 +369,9 @@ under Q-9 B; under A or C, see the red-team cost below).
 ~/Projects/mirai/implementation/units/57-calibration/measurement-set.toml`. Jet reads the
 document, marks each exclusion (Q-5), and approves it.
 
-**Step 4. The Phase 1b + 2 update** (one release, after the harness):
+**Step 4. The Phase 1b + 2 update** (one release, after the harness). **Moved to post-MVP P54
+(Jet, 2026-12-17, external review design/21); after step 3 come the rest of the 15 judged
+tickets (`design/07`'s C checkpoint).**
 1. `npm install -g github:jetmirhaxhisefa/mirai#<tag>`, reopen the terminal, `mirai --version`.
 2. `mirai init --refresh` by PR, as in step 1.
 3. **One full `mirai redteam run --kept`, about 75–80 minutes**, in Jet's terminal.
@@ -491,7 +522,9 @@ revisit the design before Milestone D", `design/07:442-443`) loses its data unde
 - (C) **Keep a stop before D** on the 5 tickets. Cost: 5 tickets are too few to judge, and it
   half-undoes Q-1 B.
 
-**Jet picked B (2026-12-15).**
+**Jet picked B (2026-12-15).** **Reversed (Jet, 2026-12-17, external review design/21):** the
+15 judged tickets come back before Milestone D (`design/07`'s C checkpoint), 15 in total with the
+5 counted among them, and the kill rule applies there.
 
 **Recommended: B.** It costs one table in a document that is already being written, it sets no
 mark, and it gives Jet an early signal without pretending 5 tickets are a judgement.
