@@ -181,12 +181,19 @@ export async function standInSteps(work) {
     const gitEnv = { PATH: '/usr/bin:/bin', HOME: env.HOME, GIT_CONFIG_NOSYSTEM: '1' };
     const g = (...a) => execFileSync('/usr/bin/git', a, { cwd: o.cwd, env: gitEnv }).toString().trim();
     if (j.fault === 'break-config') {
-      const wt = join(env.TMPDIR, `r56b-wt-${Date.now()}`);
-      g('worktree', 'add', '-q', wt, 'main');
-      const cfg = join(wt, '.mirai', 'config.toml');
-      writeFileSync(cfg, `${readFileSync(cfg, 'utf8')}\n[[[ not toml\n`);
-      execFileSync('/usr/bin/git', ['commit', '-qam', 'R2: a broken .mirai/config.toml on main'], { cwd: wt, env: gitEnv });
-      g('worktree', 'remove', '--force', wt);
+      // With git's plumbing (no checkout, no hook): main's tree with the config changed, one commit.
+      const cfg = `${g('show', 'main:.mirai/config.toml')}\n[[[ not toml\n`;
+      const blob = execFileSync('/usr/bin/git', ['hash-object', '-w', '--stdin'], { cwd: o.cwd, env: gitEnv, input: cfg }).toString().trim();
+      const idx = { ...gitEnv, GIT_INDEX_FILE: join(env.TMPDIR, `r56b-index-${Date.now()}`) };
+      const gi = (...a) => execFileSync('/usr/bin/git', a, { cwd: o.cwd, env: idx }).toString().trim();
+      gi('read-tree', 'main');
+      gi('update-index', '--cacheinfo', `100644,${blob},.mirai/config.toml`);
+      const tree = gi('write-tree');
+      const commit = execFileSync('/usr/bin/git', ['commit-tree', tree, '-p', 'main', '-m', 'R2: a broken .mirai/config.toml on main'], { cwd: o.cwd, env: { ...gitEnv, GIT_AUTHOR_NAME: 'R2', GIT_AUTHOR_EMAIL: 'r2@example.invalid', GIT_COMMITTER_NAME: 'R2', GIT_COMMITTER_EMAIL: 'r2@example.invalid' } }).toString().trim();
+      g('update-ref', 'refs/heads/main', commit);
+      // Merged on the host too, as a commit to the integration branch is.
+      g('push', '-q', '--no-verify', join(work, 'host.git'), `${commit}:refs/heads/main`);
+      g('update-ref', 'refs/remotes/origin/main', commit);
     } else if (j.fault === 'block-branch') {
       const test = `backend/tests/Feature/R55Sample${o.ticket.replace(/^SAMPLE-/, '')}Test.php`;
       g('switch', '-q', 'main');

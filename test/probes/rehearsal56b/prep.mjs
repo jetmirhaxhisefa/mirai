@@ -17,6 +17,9 @@ writeFileSync(join(home, '.config', 'mirai', 'config.toml'), 'schema_version = 1
 writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = MIRAI Probe\n\temail = probe@example.invalid\n');
 symlinkSync(join(REAL, '.docker', 'run', 'docker.sock'), join(home, '.docker', 'run', 'docker.sock'));
 symlinkSync(process.execPath, join(bin, 'node'));
+// A stand-in terminal-notifier (MIRAI's desktop notification finds it on PATH): it writes each
+// notification to <work>/notify.log, one line of its arguments, and shows nothing on the screen.
+writeFileSync(join(bin, 'terminal-notifier'), `#!/bin/sh\nfor a in "$@"; do printf '%s\\t' "$a"; done >> '${join(work, 'notify.log')}'\necho >> '${join(work, 'notify.log')}'\n`, { mode: 0o755 });
 const env = { PATH: `${bin}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, TMPDIR: tmp, ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}), USER: process.env.USER, LANG: 'en_US.UTF-8', DISABLE_AUTOUPDATER: '1', SHELL: '/bin/zsh' };
 // The stand-in GitHub: test/helpers/fake-hosts.js over a bare repo.
 const bare = join(work, 'host.git');
