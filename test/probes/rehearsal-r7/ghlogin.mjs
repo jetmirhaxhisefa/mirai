@@ -11,5 +11,8 @@ const [work] = probeHomes(process.argv.slice(2, 3));
 const env = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
 const genv = { PATH: '/usr/bin:/bin', HOME: env.HOME, GH_CONFIG_DIR: join(env.HOME, '.config', 'gh'), GH_PROMPT_DISABLED: '', BROWSER: 'open' };
 const r = spawnSync('/opt/homebrew/bin/gh', ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web', '--scopes', 'repo'], { env: genv, stdio: 'inherit' });
+// git over HTTPS (the probe's origin) through gh's login, as a developer's machine has it: else a
+// `git pull` of the merged documents fails (R7 run 1, 2026-12-17). Config only; no token is read.
+if (r.status === 0) spawnSync('/opt/homebrew/bin/gh', ['auth', 'setup-git', '--hostname', 'github.com'], { env: genv, stdio: 'inherit' });
 spawnSync('/opt/homebrew/bin/gh', ['auth', 'status', '--hostname', 'github.com'], { env: genv, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;

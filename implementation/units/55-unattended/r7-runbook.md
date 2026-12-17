@@ -163,10 +163,6 @@ python3 /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/
 node /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/commitpush.mjs $(ls -d /Users/jetmir.haxhisefa/.mirai-probes-r7-*) "setup: the feature map, approved"
 ```
 
-```
-python3 /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/term.py $(ls -d /Users/jetmir.haxhisefa/.mirai-probes-r7-*) setup-done -- setup done verify-app
-```
-
 The R7 home only, MIRAI's server for the developer's session:
 
 ```
@@ -188,11 +184,7 @@ python3 /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/
 node /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/commitpush.mjs $(ls -d /Users/jetmir.haxhisefa/.mirai-probes-u57-before-*) "setup: the feature map, approved"
 ```
 
-```
-python3 /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/term.py $(ls -d /Users/jetmir.haxhisefa/.mirai-probes-u57-before-*) setup-done --entry /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/calibration57/mi.mjs -- setup done verify-app
-```
-
-`setup verify-app` is a real launch (the feature map). If it stops, its block names the next
+`setup verify-app` is a real launch (the feature map). `mirai setup done verify-app` isn't run: it needs setup's earlier stages (scan … connect) done first, and nothing outside `mirai setup` reads the stage record (R7 run, 2026-12-17). If it stops, its block names the next
 command; that is a finding, not a harness step.
 
 ### 5. The 3 features (Claude, unattended)

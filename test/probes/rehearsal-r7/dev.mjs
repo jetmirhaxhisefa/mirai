@@ -62,10 +62,12 @@ export async function waitRequests(storeDir, ids, { hours = 10, everyMs = 30_000
 }
 
 // One feature's loop, with its effects injected (the tests drive it with fakes).
-export async function runFeature({ n, request, maxTurns = 30, turn, terminal, wait }) {
+// `prior` and `message0`: a feature continued in its own session after a harness fix (dev.mjs
+// --continue "<message>"): its earlier turns and steps kept, its end found again.
+export async function runFeature({ n, request, maxTurns = 30, turn, terminal, wait, prior = null, message0 = null }) {
   const feature = FEATURES.find((f) => f.n === n);
-  const res = { feature: n, covers: feature.covers, request: request.title, turns: [], terminal: [], needs_jet: [], waited: [], done: null };
-  let message = firstMessage(feature, request);
+  const res = prior ? { ...prior, needs_jet: [], done: null, continued: [...(prior.continued ?? []), { at: new Date().toISOString(), message: message0, after_turn: prior.turns.length }] } : { feature: n, covers: feature.covers, request: request.title, turns: [], terminal: [], needs_jet: [], waited: [], done: null };
+  let message = message0 ?? firstMessage(feature, request);
   for (let t = 0; t < maxTurns; t += 1) {
     const r = await turn(message);
     res.turns.push({ seconds: r.seconds, ended_at: r.endedAt, code: r.code });
@@ -107,7 +109,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   const [work] = probeHomes(args.slice(0, 1));
   const n = Number(args[1]);
-  if (![1, 2, 3].includes(n)) throw new Error('usage: dev.mjs <work> <1|2|3> [--max-turns N] [--wait-hours H]');
+  if (![1, 2, 3].includes(n)) throw new Error('usage: dev.mjs <work> <1|2|3> [--max-turns N] [--wait-hours H] [--continue "<message>"]');
   const opt = (k, d) => (args.includes(k) ? Number(args[args.indexOf(k) + 1]) : d);
   const requests = parseRequests(readFileSync(join(work, 'requests', 'requests.md'), 'utf8'));
   const env = readEnv(work);
@@ -115,8 +117,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { openStore } = await import(`${WT}/src/store/home.js`);
   const storeDir = openStore({ cwd: join(work, 'repo'), env }).dir;
   const idFile = `session-f${n}`;
-  if (existsSync(join(work, idFile))) throw new Error(`${join(work, idFile)} exists: feature ${n} has a session already (delete the file to start over)`);
+  const cont = args.includes('--continue') ? args[args.indexOf('--continue') + 1] : null;
+  if (cont === null && existsSync(join(work, idFile))) throw new Error(`${join(work, idFile)} exists: feature ${n} has a session already (delete the file to start over, or --continue "<message>")`);
+  if (cont !== null && !existsSync(join(work, idFile))) throw new Error(`--continue: feature ${n} has no session yet`);
+  const prior = cont !== null ? JSON.parse(readFileSync(join(work, 'results', `feature-${n}.json`), 'utf8')) : null;
   const res = await runFeature({
+    prior,
+    message0: cont,
     n,
     request: requests[n - 1],
     maxTurns: opt('--max-turns', 30),
