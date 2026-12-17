@@ -1,7 +1,7 @@
 ---
 unit: "56c"
 name: dead-ends
-status: "Spec for review; not built, not merged. Scope is Jet's decision of 2026-12-17: F171–F176 from R7, nothing more. F171's automatic re-plan is Jet's Q-1 = A (2026-12-17). Every other choice is mine and marked as such. One question is open (Q-2, F176)."
+status: "Spec for review; not built, not merged. Scope is Jet's decision of 2026-12-17: F171–F176 from R7, nothing more. F171's automatic re-plan is Jet's Q-1 = A, F176's set-aside is Jet's Q-2 = A (2026-12-17). Every other choice is mine and marked as such. One question is open (Q-2, F176)."
 roadmap: fix unit inside the 52–56 release, after R7 and before the release (findings F171–F176; R7's two open pass conditions, F152 and F164)
 depends_on: ["52", "53", "55", "56", "56b"]
 ---
@@ -91,6 +91,8 @@ other open finding (F167–F169).
 run state, more words in status and the session, and two-laptop rules. **Recommended: A.** It is
 the smallest change that removes the dead end, and the ticket's state already decides its next
 step. Details in A.7.
+
+**Answer (Jet, 2026-12-17): A.** Set aside; B is out of scope.
 
 ---
 
