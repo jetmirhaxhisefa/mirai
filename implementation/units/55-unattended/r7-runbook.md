@@ -173,11 +173,8 @@ The R7 home only, MIRAI's server for the developer's session:
 python3 /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/term.py $(ls -d /Users/jetmir.haxhisefa/.mirai-probes-r7-*) session-server --env CLAUDE_CONFIG_DIR=$(ls -d /Users/jetmir.haxhisefa/.mirai-probes-r7-*)/claude-config -- session-server install
 ```
 
-The arm home (its own `mirai`, `calibration57/mi.mjs`, with the stand-in host):
-
-```
-caffeinate -i python3 /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/term.py $(ls -d /Users/jetmir.haxhisefa/.mirai-probes-u57-before-*) baseline --entry /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/calibration57/mi.mjs --rule 'type (\S+) to confirm: ?$=>\1' -- baseline
-```
+The arm home (its own `mirai`, `calibration57/mi.mjs`, with the stand-in host; its baseline is
+recorded by the arm's first run, after the arm commits its tickets):
 
 ```
 caffeinate -i python3 /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/rehearsal-r7/term.py $(ls -d /Users/jetmir.haxhisefa/.mirai-probes-u57-before-*) verify-app --entry /Users/jetmir.haxhisefa/Projects/mirai-r7-prep/test/probes/calibration57/mi.mjs -- setup verify-app

@@ -100,12 +100,12 @@ test('57-17: only the before arm runs now, in a named home', () => {
   assert.throws(() => parseArmArgs(['--arm', 'sideways', '--work', '/x']), /before or after/);
 });
 
-test('57-17: the arm runs each seed\'s seeded then clean variant: write, approve, plan, plan approval, build, collect', async () => {
+test('57-17: the arm writes every ticket in one commit, then per variant: approve, plan, plan approval, build, collect', async () => {
   const calls = [];
   let t = 0;
   const ops = {
     stamp: () => `2026-12-18T00:00:0${t++}Z`,
-    writeTicket: (s, v, id, doc) => { calls.push(['write', id]); assert.ok(doc.includes(`id: ${id}`)); },
+    writeTickets: (ts) => { calls.push(['write', ts.length]); for (const x of ts) assert.ok(x.doc.includes(`id: ${x.id}`)); },
     approveTicket: (id) => { calls.push(['approve', id]); return { code: 0 }; },
     run: (id, label) => { calls.push(['run', label]); return { code: 0 }; },
     approvePlan: (id) => { calls.push(['plan', id]); return { code: 0 }; },
@@ -114,7 +114,7 @@ test('57-17: the arm runs each seed\'s seeded then clean variant: write, approve
   const r = await runArm({ arm: 'before', dry: true, seeds, ops, sha: 'abc' });
   assert.equal(r.rows.length, 8);
   assert.equal(r.seeds_sha256, 'abc');
-  assert.deepEqual(calls.slice(0, 6), [['write', 'SAMPLE-711'], ['approve', 'SAMPLE-711'], ['run', 'SAMPLE-711-plan'], ['plan', 'SAMPLE-711'], ['run', 'SAMPLE-711-build'], ['write', 'SAMPLE-712']]);
+  assert.deepEqual(calls.slice(0, 6), [['write', 8], ['approve', 'SAMPLE-711'], ['run', 'SAMPLE-711-plan'], ['plan', 'SAMPLE-711'], ['run', 'SAMPLE-711-build'], ['approve', 'SAMPLE-712']]);
   assert.deepEqual(r.rows.map((x) => x.ticket), ['SAMPLE-711', 'SAMPLE-712', 'SAMPLE-721', 'SAMPLE-722', 'SAMPLE-731', 'SAMPLE-732', 'SAMPLE-741', 'SAMPLE-742']);
   // A ticket that wasn't approved isn't run, and isn't complete.
   const r2 = await runArm({ arm: 'before', dry: true, seeds: seeds.slice(0, 1), ops: { ...ops, approveTicket: () => ({ code: 1 }) }, sha: 'abc' });

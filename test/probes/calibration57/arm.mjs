@@ -5,8 +5,8 @@
 // `--config <file>` (a [budgets] / [models.steps] overlay) and comes with 57's Phase 2: refused here.
 //
 // Per seed, the seeded variant then the clean one, each a lone ticket in the arm home (made by
-// ../rehearsal-r7/prep.mjs --kind before): the ticket written and committed, Vera's pass stood in,
-// approved in the pty; `mirai run <id>` (the stand-in Kai's plan, which waits for you); the plan
+// ../rehearsal-r7/prep.mjs --kind before): all tickets written in one commit; each, Vera's pass
+// stood in, approved in the pty; `mirai run <id>` (the stand-in Kai's plan, which waits for you); the plan
 // approved in the pty; `mirai run <id>` again (the stand-in Kai writes the fixed change; MIRAI's
 // checks, Rex's review and Ivy's QA are real, or stood in with --dry); then the outcome read from
 // the store (collect.mjs). A blocking review stops the ticket at its fix round (standins.mjs).
@@ -28,31 +28,30 @@ export function parseArmArgs(argv) {
   return { arm, work, dry: argv.includes('--dry'), seeds: get('--seeds')?.split(',') ?? null };
 }
 
-// The arm, with its effects injected: ops = { writeTicket(seed, variant, id, doc), approveTicket(id),
-// run(id, label), approvePlan(id), collect(seed, variant, id), stamp() }.
+// The arm, with its effects injected: ops = { writeTickets([{ id, doc, seed, variant }]) (one commit,
+// so one baseline covers every ticket), approveTicket(id), run(id, label), approvePlan(id),
+// collect(seed, variant, id), stamp() }.
 export async function runArm({ arm, dry, seeds, ops, sha }) {
   const started = ops.stamp();
   const rows = [];
   const log = [];
-  for (const s of seeds) {
-    for (const v of VARIANTS) {
-      const id = v === 'seeded' ? s.ticket_seeded : s.ticket_clean;
-      const step = async (what, fn) => {
-        const r = await fn();
-        log.push({ ticket: id, step: what, code: r?.code ?? 0 });
-        return r;
-      };
-      await step('write', () => ops.writeTicket(s, v, id, seedTicketDoc(s, v)));
-      const ok = await step('approve', () => ops.approveTicket(id));
-      if (ok?.code) {
-        rows.push({ seed: s.id, kind: s.kind, slot: s.slot, variant: v, ticket: id, complete: false, why: 'the ticket wasn\'t approved' });
-        continue;
-      }
-      await step('run-plan', () => ops.run(id, `${id}-plan`));
-      await step('approve-plan', () => ops.approvePlan(id));
-      await step('run-build', () => ops.run(id, `${id}-build`));
-      rows.push(await ops.collect(s, v, id));
+  const tickets = seeds.flatMap((s) => VARIANTS.map((v) => ({ seed: s, variant: v, id: v === 'seeded' ? s.ticket_seeded : s.ticket_clean, doc: seedTicketDoc(s, v) })));
+  await ops.writeTickets(tickets);
+  for (const t of tickets) {
+    const step = async (what, fn) => {
+      const r = await fn();
+      log.push({ ticket: t.id, step: what, code: r?.code ?? 0 });
+      return r;
+    };
+    const ok = await step('approve', () => ops.approveTicket(t.id));
+    if (ok?.code) {
+      rows.push({ seed: t.seed.id, kind: t.seed.kind, slot: t.seed.slot, variant: t.variant, ticket: t.id, complete: false, why: 'the ticket wasn\'t approved' });
+      continue;
     }
+    await step('run-plan', () => ops.run(t.id, `${t.id}-plan`));
+    await step('approve-plan', () => ops.approvePlan(t.id));
+    await step('run-build', () => ops.run(t.id, `${t.id}-build`));
+    rows.push(await ops.collect(t.seed, t.variant, t.id));
   }
   return { schema: 'c57-arm/1', arm, dry, seeds_sha256: sha, seeds: seeds.map((s) => s.id), started, finished: ops.stamp(), rows, log };
 }
@@ -77,11 +76,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const root = join(work, 'repo');
   const ops = {
     stamp: () => new Date().toISOString(),
-    writeTicket: (s, v, id, doc) => {
+    writeTickets: (tickets) => {
       mkdirSync(join(root, TICKET_DIR), { recursive: true });
-      writeFileSync(join(root, TICKET_DIR, `${id}.md`), doc);
+      for (const t of tickets) writeFileSync(join(root, TICKET_DIR, `${t.id}.md`), t.doc);
       git(work, ['add', '-A']);
-      git(work, ['commit', '-qm', `57 arm: ${id} (${s.id}, ${v}), written by hand`]);
+      git(work, ['commit', '-qm', `57 arm: ${tickets.map((t) => t.id).join(', ')} (the seeds' variants), written by hand`]);
       git(work, ['push', '-q', join(work, 'host.git'), 'HEAD:main']);
       git(work, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
       return { code: 0 };
