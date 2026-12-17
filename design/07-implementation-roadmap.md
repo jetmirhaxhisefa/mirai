@@ -159,13 +159,14 @@ units**.
 | 8 | Unit A: setup proves the agents can work | 58c |
 | 9 | Second project, an existing app | 59 |
 | 10 | A real small-change path | 59b |
-| 11 | Release record | 60 |
-| 12 | Change handling | 66 |
-| 13 | ATDD for high-risk tickets | 68 |
-| 14 | Epic release, the final E2E only | 67 (small) |
-| 15 | A small updater | 70 (small) |
-| 16 | The guide's frame | 77 |
-| 17 | The tour | 78 |
+| 11 | Talk to an agent directly, Claude Code only (Jet, 2026-12-17: after 59b) | 45c |
+| 12 | Release record | 60 |
+| 13 | Change handling | 66 |
+| 14 | ATDD for high-risk tickets | 68 |
+| 15 | Epic release, the final E2E only | 67 (small) |
+| 16 | A small updater | 70 (small) |
+| 17 | The guide's frame | 77 |
+| 18 | The tour, on the sample app (an existing app; the new-app start is P56) | 78 |
 
 Rows 58, 69, 71, 72, 73, 74, 75 and 76 and 57's Phase 1b and 2 are post-MVP (`09` §5, P50–P55).
 45c is built for Claude Code only; its Cursor and Codex parts go with P51.
@@ -426,7 +427,7 @@ Phase 1a and before 58a:
 The order follows U5 and PM2-7: reuse first, then by how often you'll use each piece. The last two
 units are **"when needed"**: build them only when a real multi-repo project or real Cursor use
 exists. **Since 2026-12-17** (Jet, external review design/21) the order is the one in "Build order
-after the external review" above: 59, 59b, 60, 66, 68, 67 (small), 70 (small). Rows 69, 71, 72
+after the external review" above: 59, 59b, 45c, 60, 66, 68, 67 (small), 70 (small). Rows 69, 71, 72
 and 73 moved to post-MVP.
 
 | # | Unit | Depends on | Why here | Done when |
@@ -481,7 +482,7 @@ other MVP unit, so it describes MIRAI as it ships. Jet's choices (2026-11-15):
 | # | Unit | Depends on | Why here | Done when |
 |---|---|---|---|---|
 | 77 | **The guide's frame** (`docs/guide/`):<br>• **written for a person:** plain words, why before how, an example with real output for each step, what to do when it goes wrong;<br>• **chapters:** what MIRAI is and how it works (the agents, the store, your gates, your keys, the cage), then one per tour stage, then a **command reference**: every command, in the terminal and as `/mirai` in your session, with which ones are gates and why they need your terminal;<br>• **how MIRAI keeps agents honest** (Jet, 2026-12-01): for each safeguard, what it does, what it catches and what it doesn't, as tables with an example; the units' explanations written for Jet are its sources (first: `implementation/units/51-mirai-qa-skill/e2e-test-honesty.md`, Ivy's E2E tests; also `implementation/units/30-pilot/changing-your-mind.md`, where to change something and what it costs);<br>• **a test:** every command `mirai --help` lists, and every command on the session list, has its reference section; a new command without one fails the tests<br>• **Kept in full (Jet, 2026-12-17, external review design/21):** the guide and the tour are crucial to start work; 77 now depends on 70, not 76 (74–76 moved to post-MVP P53) | ~~76~~ 70 | The structure the tour fills in | The frame is merged; the reference test runs, and fails on a command left out |
-| 78 | **The tour** (one session per stage, each stage's chapter written in it):<br>1. a new small project: `init`, `detect`, the config, your key and the machine key, the red team, the baseline, `doctor`;<br>2. the topic as a PRD (with its brief), approved; then the design: ADR, HLD and LLD (the `full` track);<br>3. epics and tickets from it, approved from `mirai inbox`;<br>4. one ticket in the day, supervised: plan, your plan gate, build, review, proofs, `review-mr`, `merge`;<br>5. the same from your Claude Code session, through `/mirai`;<br>6. overnight: several tickets unattended, the morning report;<br>7. what goes wrong: a park, `unpark`, `discard`, send back, a usage limit, `resume`;<br>8. an epic released together, a release record, `mirai report`, `feedback`, `trace`;<br>9. upkeep: `update` ~~, `clean`, `archive`, `contribute`~~ (Jet, 2026-12-17, external review design/21: `clean` and `archive` moved with 69 to P50, `contribute` with 76 to P53; kept in full otherwise) | 77, and every MVP unit | You learn every feature by using it, and the guide is proven on a real topic | The topic is live in the tour project; every chapter is merged and was written from its stage; each command's section was used at least once on the tour, or says why not; whatever broke is fixed or listed as a follow-up |
+| 78 | **The tour** (one session per stage, each stage's chapter written in it):<br>1. the sample app, an existing small project (Jet, 2026-12-17: the new-app start is post-MVP P56): `init`, `detect`, the config, your key and the machine key, the red team, the baseline, `doctor`;<br>2. the topic as a PRD (with its brief), approved; then the design: ADR, HLD and LLD (the `full` track);<br>3. epics and tickets from it, approved from `mirai inbox`;<br>4. one ticket in the day, supervised: plan, your plan gate, build, review, proofs, `review-mr`, `merge`;<br>5. the same from your Claude Code session, through `/mirai`;<br>6. overnight: several tickets unattended, the morning report;<br>7. what goes wrong: a park, `unpark`, `discard`, send back, a usage limit, `resume`;<br>8. an epic released together, a release record, `mirai report`, `feedback`, `trace`;<br>9. upkeep: `update` ~~, `clean`, `archive`, `contribute`~~ (Jet, 2026-12-17, external review design/21: `clean` and `archive` moved with 69 to P50, `contribute` with 76 to P53; kept in full otherwise) | 77, and every MVP unit | You learn every feature by using it, and the guide is proven on a real topic | The topic is live in the tour project; every chapter is merged and was written from its stage; each command's section was used at least once on the tour, or says why not; whatever broke is fixed or listed as a follow-up |
 
 ---
 
