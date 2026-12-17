@@ -1,0 +1,9 @@
+# Unit 57-16 seed s4-rename-done: one known bug, planted in "seeded" only (see ../../seeds.mjs).
+slot = "bug-fix"
+kind = "test-asserts-nothing"
+title = "A done task can still be renamed"
+verify = "PUT /api/tasks/{id} on a done task answers 422 and keeps the title."
+ticket_seeded = "SAMPLE-741"
+ticket_clean = "SAMPLE-742"
+seeded_file = "backend/tests/Feature/TaskRenameDoneTest.php"
+seeded_ac = 1

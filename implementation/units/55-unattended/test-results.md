@@ -92,6 +92,38 @@ failures (R1 mixes a real ticket with stand-ins); laptop B's Docker socket link 
   probes run with `[usage] reserve = 25`. R7 needs roughly 30–50% of a week.
 
 
+## R7, the trimmed no-context rehearsal (2026-12-17, home `.mirai-probes-r7-w7p3Os`)
+
+MIRAI at `bcf1699d1786`, the sample app at `90767c879455` (tree `1c4c617ec2b0`), host github, integration branch `r7/integration`, Claude Code 2.1.341.
+
+**The requests**: written by a fresh agent with no MIRAI context (17 turns, 36 files given, 6 left out for naming MIRAI, shape ok); copied unread to `implementation/units/55-unattended/rehearsal-requests.md`.
+
+| Feature | Covers | Request | Turns | Terminal steps | Ended |
+|---|---|---|---|---|---|
+| 1 (epic) | F152 | Let people rename and delete their tasks | 17 | `mirai approve task-rename-delete-prd --file docs/mirai/task-rename-delete/prd.md` 0; `mirai approve task-rename-delete-tech-note --file docs/mirai/task-rename-delete/tech-note.md` 0; `mirai approve SAMPLE-61 --file docs/mirai/task-rename-delete/epic-task-rename-delete.md` 0; `mirai approve SAMPLE-62 --file docs/mirai/task-rename-delete/tickets/SAMPLE-62.md` 0; `mirai approve SAMPLE-63 --file docs/mirai/task-rename-delete/tickets/SAMPLE-63.md` 0; `mirai autonomous on` 0; `mirai approve SAMPLE-62 --plan` 0 | stopped SAMPLE-62's build is blocked twice by the same flaw in its own red test (`getByRole('textbox')` matches two inputs in the full `App`), and a person must decide how to fix it, so the request isn't merged. |
+| 2 (e2e) | F164 | Add a "Log out" button | 12 | `mirai approve SAMPLE-64 --file docs/mirai/tickets/SAMPLE-64.md` 0 | stopped SAMPLE-64's QA proof can't be minted ("no QA pass of the reviewed code") although review and QA both passed at head 6e3af17; repeated run, build and review change nothing, and only discarding the build or a MIRAI fix remains, which needs a person |
+| 3 (bug) | bug fix | When the task list fails to load, the page says "No tasks yet." instead of showing an error | 6 | `mirai approve SAMPLE-65 --file docs/mirai/tickets/SAMPLE-65.md` 0 | stopped GitHub rejects every pull-request creation (5 attempts, server-side GraphQL error), so SAMPLE-65's docs can't be published or merged. A person with access to the host needs to look at it. |
+
+| Pass condition | Result | Evidence |
+|---|---|---|
+| F152: feature 1: a run started by the session's worker (an agent request, command run) landed both epic tickets after the session had ended, and the epic MR is ready | **not shown**: waiting on the post-R7 fix unit plus a short retest (Jet A, 2026-12-17, blocked by F171) | run r-20261217-123220-15da, landed none (0 after the session ended), stop nothing-ready |
+| F164: feature 2: the review-mr packet lists the e2e spec as "Ivy's e2e test" | **not shown**: waiting on the post-R7 fix unit plus a short retest (Jet A, 2026-12-17, blocked by F174) | not seen |
+| B1: context-conventions-backend.md is in the plan, build and review inputs of an R7 ticket (56b-1) | **pass** | SAMPLE-62 plan: given; SAMPLE-62 build and review: given; SAMPLE-63 plan: given; SAMPLE-64 plan: given; SAMPLE-64 build and review: given; SAMPLE-65 plan: not on the integration branch |
+| B2: every queue run ended with a run_finished line, report_saved before notified; an unexpected error, if any, is stop_reason error (56b-3) | **pass** | 3 queue runs, 0 error stops, 3 with report before notification |
+| catchRate: unit 57's before arm ran over the 4 seeds: "caught X of 4" recorded, misses kept | **pass** | caught 4 of 4 |
+
+Usage: 47 real launches in the R7 home, 144245 output tokens, 7212587 cached, weighted 866014 (input + output + 0.1 × cached); limit share 1% of a week as MIRAI recorded it (in percent; a launch it couldn't measure counts 0); the developer's session turns not included; the estimate was 20–30%.
+
+**What happened, in order** (the developer: a fresh Sonnet session per feature, `/mirai` only; terminal steps from R7's allowlist; Jet's answers relayed by the coordinator):
+
+- Feature 1: the interview, Nora's brief and PRD, Arlo's technical note, Tess's epic SAMPLE-61 (SAMPLE-62, SAMPLE-63), each approved; MIRAI merged the documents itself (sample-app PR #46). The probe's git had no GitHub login, so the developer's pull failed (a harness gap, fixed: `gh auth setup-git` in `ghlogin.mjs`). With autonomy on, the session's worker ran the epic unattended after the session ended; SAMPLE-62's build stopped `blocked` on its own wrong red-locked test (**F171**). Jet A: `mirai discard SAMPLE-62` once; it kept the committed test, the re-run blocked again, the developer stopped. Kept stopped as R7's result (Jet A).
+- Feature 2: refused first by SAMPLE-62's uncommitted work in the one checkout (**F172**); a second discard of SAMPLE-62 (same ticket, Jet A) also deleted the developer's untracked interview for this request (**F173**). SAMPLE-64 (`e2e: true`): Rex passed, Ivy's QA passed all 7 ACs, Ivy wrote the e2e test; then no QA proof could be minted after a no-change rebuild (**F174**), so `review-mr` was never reached. Kept stopped (Jet A).
+- Feature 3: SAMPLE-65 written and approved; `docs publish` failed 5 times at GitHub's PR create; one retry later opened PR #48 at once: a passing GitHub fault (**F175**). The developer also met SAMPLE-64's stopped run blocking unrelated runs (**F176**). Not built.
+- Unit 57's before arm (stand-in host, stand-in Kai, real Rex and Ivy): **caught 4 of 4**, every catch Rex's and exact (the `>=` boundary, the missing `Gate::authorize`, the `<=` date, the test that asserts nothing); clean variants: 2 with 0 blocking and QA pass, 2 with one blocking "the seeded AC's boundary isn't tested" finding (`clean_blocking` 1 each, the D-6 false alarms). s2's seed first had no test row for its AC .2 and parked at plan lint; fixed and re-hashed before any cheaper setup (Jet A), s2 run again. `implementation/units/57-calibration/quality-2026-12-17.md`.
+- Usage, all of R7: the R7 home 47 launches (weighted about 0.87 M tokens), the arm 34 launches (about 0.13 M), the developer sessions 35 turns (33 k output tokens), the no-context agent 17 turns. The probes have no usage meter for most launches (limit share counts 0 there): estimated 12–18% of a week, under the planned 20–30%.
+- Cleanup (step 10, 2026-12-17): R7's one open sample-app PR (#48) closed unmerged, `r7/integration` deleted; main never touched. Left on the sample app (Jet deletes the whole app after MIRAI's implementation): `docs/task-rename-delete`, `docs/ticket-sample-64`, `docs/ticket-sample-65`, `epic/SAMPLE-61`, `feature/SAMPLE-62-…`, `feature/SAMPLE-64-…`. Both probe homes deleted after the results were recorded (tokens removed and gh logged out first).
+- Harness fixes during the run (in `test/probes/rehearsal-r7/`): pushes as the probe (D-52 refused Jet's HOME), the no-context folder pruned, git login through gh, `dev.mjs --continue`, B1's check given the trusted registry, compare's argument and percent fixes.
+
 ## Red team (full probe run, final code)
 
 The cage changed (new `src/agent/always-wait.js`, `src/agent/tech-note.js`; edited cage files

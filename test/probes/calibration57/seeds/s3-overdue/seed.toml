@@ -1,0 +1,9 @@
+# Unit 57-16 seed s3-overdue: one known bug, planted in "seeded" only (see ../../seeds.mjs).
+slot = "e2e"
+kind = "date-off-by-one"
+title = "Overdue tasks can be listed"
+verify = "GET /api/tasks/overdue lists open tasks due before today; a task due today is not listed."
+ticket_seeded = "SAMPLE-731"
+ticket_clean = "SAMPLE-732"
+seeded_file = "backend/app/Http/Controllers/TaskController.php"
+seeded_ac = 2
