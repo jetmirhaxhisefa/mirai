@@ -12,8 +12,8 @@ Decisions PM-01, PM-02, PM-04, PM-05, PM-06, PM-14, PM-16, PM-41 to PM-44.
 **This is the first post-MVP step that depends on data.** Nothing in stages 2–6 starts before
 it.
 
-**Two judgings, not one.** The MVP judges D-38 on the 15 pilot tickets after the 5 calibration
-tickets, before Milestone D (`07`, "MVP success and kill criteria"). The review here is a
+**Two judgings, not one.** The MVP judges D-38 on 15 pilot tickets, the 5 calibration tickets
+counted among them (Jet, 2026-12-17, external review design/21), before Milestone D (`07`, "MVP success and kill criteria"). The review here is a
 **second judging, on at least 20 new tickets built after the v1.0 tag**, against the same pass
 marks. Tickets count when they used the `repo` store. Tickets built through Jira are logged
 with their store kind and judged apart, so the connector doesn't blur the result.
