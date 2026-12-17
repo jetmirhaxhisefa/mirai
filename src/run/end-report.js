@@ -47,6 +47,8 @@ export function runStateWords(r, ticket) {
     // Unit 52 (52-22): the battery stop says where and the fix.
     case 'power': return { outcome: 'stopped', state: `${why}. ${plain(stop.next ?? 'Plug in, then mirai resume')}` };
     case 'interrupted': return { outcome: 'stopped', state: 'stopped: you stopped it' };
+    // Unit 56b (B2): an unexpected throw: stopped, never a wait (its message was said above).
+    case 'error': return { outcome: 'stopped', state: 'stopped: an unexpected error' };
     default:
       if (String(stop.code ?? '').startsWith('redteam-')) return { outcome: 'waiting', state: 'waiting for you: a red-team run' };
       return { outcome: stop.kind === 'refused' ? 'stopped' : 'waiting', state: `${stop.kind === 'refused' ? 'stopped' : 'waiting for you'}: ${why}` };

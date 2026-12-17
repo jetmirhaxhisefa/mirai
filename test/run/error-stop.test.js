@@ -166,6 +166,8 @@ test('56b-4: driveTicket: a broken config between steps ends the one-ticket run 
   assert.equal(r.stop.kind, 'error');
   assert.equal(r.stop.why, 'run stopped: an unexpected error');
   assert.equal(r.stop.next, 'mirai show PMT-31, then mirai resume');
+  const { runStateWords } = await import('../../src/run/end-report.js');
+  assert.deepEqual(runStateWords(r, 'PMT-31'), { outcome: 'stopped', state: 'stopped: an unexpected error' });
   assert.equal(saved, 1);
   const fin = readRunLog(store, r.runId).lines.find((l) => l.event === 'run_finished');
   assert.deepEqual([fin.stop_code, fin.error_where], ['unexpected-error', 'next-step']);
