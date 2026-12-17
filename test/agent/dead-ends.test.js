@@ -1,0 +1,292 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { HANDOVER_SCHEMA, handoverFrom, greenPrompt, wrongRedTests } from '../../src/agent/build.js';
+import { fixPrompt } from '../../src/agent/fix.js';
+import { checkE2eResult, plannedE2e } from '../../src/agent/e2e.js';
+import { handedCommit } from '../../src/agent/qa-records.js';
+import { reasonLine, replaceTestsInput, testReplacedWords, testsReplaced } from '../../src/agent/replace-tests.js';
+import { REPLACED_PROMPT, reviewPrompt } from '../../src/agent/review.js';
+import { discardList, planNamedPaths } from '../../src/cli/commands/discard.js';
+import { replaceTestsProblems } from '../../src/lint/checks.js';
+import { renderMrDescription } from '../../src/reports/render.js';
+import { githubHost, HOST_RETRY, retryOnce, transientOf } from '../../src/ship/host.js';
+import { REPLAN_REASONS } from '../../src/status/machines.js';
+import { checkEvent } from '../../src/store/journal.js';
+import { buildRunLine } from '../../src/store/run-log.js';
+import { readRunState, setAsideCommand, startRun, writeRunState } from '../../src/store/run.js';
+import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
+import { nextTicket } from '../../src/tickets/overview.js';
+import { stillWaitsLine } from '../../src/run/drive.js';
+import { tempDir } from '../tests/run-fixture.js';
+import { setup } from '../store/helpers.js';
+import { createStore } from '../../src/store/home.js';
+
+function storeOf() {
+  const s = setup();
+  return { ...s, store: createStore({ cwd: s.repo, env: s.env }) };
+}
+
+// Unit 56c: R7's dead ends (F171–F176), the parts that need no repo, no launch and no network.
+
+const PLAN = readFileSync(join(REGISTRY_DIR, 'examples', 'plan.md'), 'utf8');
+const FILE = 'tests/Feature/TeamRenameTest.php';
+const RED = { commit: 'a'.repeat(40), files: [FILE, 'tests/Unit/RenameTeamTest.php'] };
+
+test('56c-1: blocked_kind and wrong_tests are in the hand-over schema and kept only with status blocked', () => {
+  assert.deepEqual(HANDOVER_SCHEMA.properties.blocked_kind.enum, ['red-test-wrong', 'other']);
+  assert.equal(HANDOVER_SCHEMA.properties.wrong_tests.maxItems, 5);
+  const h = handoverFrom({ status: 'blocked', summary: 's', blocked_reason: 'the test is wrong', blocked_kind: 'red-test-wrong', wrong_tests: [{ file: `./${FILE}`, why: 'checks a slug\nthe criteria never name' }] }, { statuses: ['done', 'blocked'] });
+  assert.equal(h.blocked_kind, 'red-test-wrong');
+  assert.deepEqual(h.wrong_tests, [{ file: FILE, why: 'checks a slug the criteria never name' }]);
+  const done = handoverFrom({ status: 'done', summary: 's', blocked_kind: 'red-test-wrong', wrong_tests: [{ file: FILE, why: 'x' }] }, { statuses: ['done', 'blocked'] });
+  assert.equal(done.blocked_kind, undefined);
+  assert.equal(done.wrong_tests, undefined);
+});
+
+test('56c-1: the claim is taken only after a confirmed red and only for files under its lock', () => {
+  const h = { status: 'blocked', blocked_kind: 'red-test-wrong', wrong_tests: [{ file: FILE, why: 'x' }] };
+  assert.deepEqual(wrongRedTests(h, RED), [{ file: FILE, why: 'x' }]);
+  assert.equal(wrongRedTests(h, null), null, 'no confirmed red: a plain blocked');
+  assert.equal(wrongRedTests({ ...h, wrong_tests: [{ file: 'app/Team.php', why: 'x' }] }, RED), null, 'a file outside the lock');
+  assert.equal(wrongRedTests({ ...h, wrong_tests: [{ file: FILE, why: 'x' }, { file: 'tests/Other.php', why: 'y' }] }, RED), null, 'every file under the lock');
+  assert.equal(wrongRedTests({ ...h, blocked_kind: 'other' }, RED), null);
+});
+
+test('56c-1: the green prompt and a fix round under a red lock name the way out', () => {
+  assert.match(greenPrompt({ ticket: 'PMT-31' }), /blocked_kind red-test-wrong/);
+  assert.match(fixPrompt({ ticket: 'PMT-31', round: 1, redLocked: true }), /blocked_kind red-test-wrong/);
+  assert.doesNotMatch(fixPrompt({ ticket: 'PMT-31', round: 1 }), /red-test-wrong/);
+  assert.ok(REPLAN_REASONS.includes('red-test-wrong'));
+});
+
+// A plan whose red rows for FILE moved to a new file; everything else as approved.
+const replaced = PLAN.replace(/`tests\/Feature\/TeamRenameTest\.php::test_/g, '`tests/Feature/TeamRenameFixedTest.php::test_').replace('round: 1', 'round: 2');
+
+test('56c-3: the re-plan may change only the named files\' test rows', () => {
+  assert.deepEqual(replaceTestsProblems(PLAN, replaced, [FILE]), []);
+  assert.deepEqual(replaceTestsProblems(PLAN, PLAN, [FILE]), [], 'the same rows again is fine');
+  // A Code map row changed: refused.
+  const code = replaced.replace('| `routes/web.php` | `teams.show` | read |', '| `routes/web.php` | `teams.show` | change |');
+  assert.ok(replaceTestsProblems(PLAN, code, [FILE]).some((p) => p.code === 'replace-tests' && /Code map/.test(p.reason)));
+  // The frozen block changed: refused.
+  assert.ok(replaceTestsProblems(PLAN, replaced.replace('look members up by the team\'s id', 'look members up by name'), [FILE]).some((p) => /frozen/.test(p.reason)));
+  // Another file's row changed: refused.
+  assert.ok(replaceTestsProblems(PLAN, replaced.replace('`tests/Unit/RenameTeamTest.php`', '`tests/Unit/RenameTeamOtherTest.php`'), [FILE]).length);
+  // A replaced row that drops its AC or changes its kind: refused.
+  assert.ok(replaceTestsProblems(PLAN, replaced.replace('`TeamSlugRedirect::handle` | AC-PMT-31.2 | feature | red |\n| two', '`TeamSlugRedirect::handle` | AC-PMT-31.1 | feature | red |\n| two'), [FILE]).some((p) => /same kind and every one of its ACs/.test(p.reason)));
+  assert.ok(replaceTestsProblems(PLAN, replaced.replace(/\| feature \| red \|$/m, '| feature | after: x |'), [FILE]).length);
+  // An extra row for something else: refused.
+  const extra = replaced.replace('\n\n## QA needs', '\n| a new test | `tests/Feature/ExtraTest.php` | `RenameTeam::handle` | AC-PMT-31.1 | feature | red |\n\n## QA needs');
+  assert.ok(replaceTestsProblems(PLAN, extra, [FILE]).some((p) => /doesn't replace a row/.test(p.reason)));
+});
+
+test('56c-2: the plan launch\'s replace-tests.json carries the files, the reasons, the old tests and the approved plan', () => {
+  const j = JSON.parse(replaceTestsInput({ files: [{ file: FILE, why: 'wrong', text: '<?php old' }], approved_plan: PLAN }));
+  assert.deepEqual(j.files, [{ file: FILE, why: 'wrong', old_test: '<?php old' }]);
+  assert.equal(j.approved_plan, PLAN);
+});
+
+test('56c-4: the review gets replaced.json and a prompt line that a weaker new test blocks', () => {
+  assert.match(reviewPrompt({ ticket: 'PMT-31', round: 1, replaced: true }), /checks less than the old one did for the same AC .* is a blocking finding/);
+  assert.doesNotMatch(reviewPrompt({ ticket: 'PMT-31', round: 1 }), /replaced\.json/);
+  assert.match(REPLACED_PROMPT, /replaced-NN\.txt/);
+});
+
+test('56c-5: test_replaced is a journal line; its words are the same everywhere', () => {
+  assert.doesNotThrow(() => checkEvent({ type: 'test_replaced', by: 'script', item: 'SAMPLE-62', ticket: 'SAMPLE-62', files: [FILE], kept_as: 'feature/SAMPLE-62-replan-1', reason: 'checks a slug' }));
+  assert.throws(() => checkEvent({ type: 'test_replaced', by: 'script', item: 'SAMPLE-62', ticket: 'SAMPLE-62', files: [FILE], kept_as: 'feature/SAMPLE-62-replan-1', reason: 'see https://example.com' }));
+  assert.throws(() => checkEvent({ type: 'test_replaced', by: 'script', item: 'SAMPLE-62', ticket: 'SAMPLE-62', files: ['a', 'b', 'c', 'd', 'e', 'f'], kept_as: 'feature/SAMPLE-62-replan-1', reason: 'x' }));
+  assert.equal(reasonLine('see https://example.com/x for\nwhy'), 'see <link> for why');
+  assert.equal(reasonLine('x'.repeat(400)).length, 300);
+  assert.equal(testReplacedWords('SAMPLE-62', [FILE], 'checks a slug'), `test replaced on SAMPLE-62: \`${FILE}\`, reason: checks a slug`);
+  const events = [{ type: 'test_replaced', ticket: 'SAMPLE-62', files: [FILE], reason: 'r', kept_as: 'b', seq: 4 }, { type: 'note', ticket: 'SAMPLE-62' }];
+  assert.deepEqual(testsReplaced(events, 'SAMPLE-62'), [{ files: [FILE], reason: 'r', kept_as: 'b', seq: 4 }]);
+  // The MR body says it.
+  const body = renderMrDescription({
+    ticket: { id: 'SAMPLE-62', title: 'T' }, why: 'w', what_changed: ['x'], review: { rounds: 1 }, followups: [], risk: { level: 'normal' }, links: [],
+    tests_replaced: [{ files: [FILE], reason: 'checks a slug' }],
+  }, { host: 'github' });
+  assert.match(body, /test replaced on SAMPLE-62: `tests\/Feature\/TeamRenameTest\.php`, reason: checks a slug/);
+});
+
+test('56c-5, 56c-6, 56c-10, 56c-11: the run log takes cut_short.cause, host_retry and run_started.set_aside', () => {
+  assert.doesNotThrow(() => buildRunLine('r-20261218-120000-abcd', 1, { item: 'SAMPLE-62', event: 'cut_short', ticket: 'SAMPLE-62', launch_id: '20261218120000-abcdef12', patch: 'tickets/SAMPLE-62/cut-short/x.patch', files: 2, refunded: false, cause: 'blocked' }));
+  assert.throws(() => buildRunLine('r-20261218-120000-abcd', 1, { item: 'SAMPLE-62', event: 'cut_short', ticket: 'SAMPLE-62', launch_id: '20261218120000-abcdef12', patch: 'tickets/SAMPLE-62/cut-short/x.patch', files: 2, refunded: false, cause: 'other' }));
+  assert.doesNotThrow(() => buildRunLine('r-20261218-120000-abcd', 1, { item: 'SAMPLE-62', event: 'host_retry', what: 'mr-create', status: 'graphql', ok: true }));
+  assert.doesNotThrow(() => buildRunLine('r-20261218-120000-abcd', 1, { item: 'run', event: 'run_started', preset: 'supervised', plan: 'unknown', set_aside: 'r-20261217-110000-0f0f' }));
+});
+
+test('56c-8: handedCommit is the record\'s commit, else the head it checked; only a hand-over', () => {
+  assert.equal(handedCommit({ outcome: 'handed-over', commit: 'c', head: 'h' }), 'c');
+  assert.equal(handedCommit({ outcome: 'handed-over', commit: null, head: 'h' }), 'h');
+  assert.equal(handedCommit({ outcome: 'blocked', commit: 'c' }), null);
+  assert.equal(handedCommit(null), null);
+});
+
+test('56c-8: no reader of the handed commit outside handedCommit', () => {
+  const src = fileURLToPath(new URL('../../src', import.meta.url));
+  const files = execFileSync('git', ['ls-files', '*.js'], { cwd: src, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const offenders = files.filter((f) => f !== 'agent/qa-records.js' && /'handed-over' \? last\.commit/.test(readFileSync(join(src, f), 'utf8')));
+  assert.deepEqual(offenders, []);
+});
+
+test('56c-9: the plan\'s e2e rows reach Ivy; a wrong journey is a problem, a wrong file under the right one is kept and said', () => {
+  const plan = PLAN.replace('\n\n## QA needs', '\n| J-1: rename | `e2e/team.spec.ts` | J-1 | AC-PMT-31.1 | e2e | e2e |\n\n## QA needs');
+  assert.deepEqual(plannedE2e(plan), [{ file: 'e2e/team.spec.ts', journey: 'J-1', acs: ['AC-PMT-31.1'] }]);
+  const runs = [{ id: 'run-1', name: 'e2e', cases: [{ file: 'e2e/other.spec.ts', name: 'J-1, AC-PMT-31.1: members stay', outcome: 'pass' }, { file: 'e2e/team.spec.ts', name: 'J-2, AC-PMT-31.1: members stay', outcome: 'pass' }] }];
+  const ctx = { e2ePaths: ['e2e/**'], level: 'e2e', runs, acs: ['AC-PMT-31.1'], journeys: [], planned: plannedE2e(plan) };
+  const ok = checkE2eResult({ result: 'written', summary: 's', files: ['e2e/other.spec.ts'], tests: [{ file: 'e2e/other.spec.ts', name: 'J-1, AC-PMT-31.1: members stay', run: 'run-1' }] }, ctx);
+  assert.equal(ok.ok, true, JSON.stringify(ok.problems));
+  assert.deepEqual(ok.value.planned_file_differs, [{ journey: 'J-1', planned: 'e2e/team.spec.ts', written: ['e2e/other.spec.ts'] }]);
+  const wrong = checkE2eResult({ result: 'written', summary: 's', files: ['e2e/team.spec.ts'], tests: [{ file: 'e2e/team.spec.ts', name: 'J-2, AC-PMT-31.1: members stay', run: 'run-1' }] }, ctx);
+  assert.equal(wrong.ok, false);
+  assert.ok(wrong.problems.some((p) => p.code === 'journey'));
+});
+
+// A stand-in gh: `pr create` and `pr list` answer from a state file; the first `fails` calls of a
+// verb fail with `error`, after (`made`) or before making the PR.
+function flakyGh({ verb, fails, error, made = false }) {
+  const dir = tempDir('flaky-gh');
+  const state = join(dir, 'state.json');
+  writeFileSync(state, JSON.stringify({ prs: [], seen: {} }));
+  const path = join(dir, 'gh');
+  writeFileSync(path, `#!${process.execPath}
+const fs = require('fs');
+const a = process.argv.slice(2);
+const s = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, 'utf8'));
+const opt = (k) => a[a.indexOf(k) + 1];
+const verb = a[0] + ' ' + a[1];
+s.seen[verb] = (s.seen[verb] || 0) + 1;
+const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s));
+const create = () => { const n = s.prs.length + 1; const url = 'https://github.com/acme/app/pull/' + n; s.prs.push({ number: n, state: 'OPEN', url, title: opt('--title'), body: fs.readFileSync(opt('--body-file'), 'utf8'), baseRefName: opt('--base'), headRefName: opt('--head') }); return url; };
+if (verb === ${JSON.stringify(verb)} && s.seen[verb] <= ${fails}) {
+  if (${made} && verb === 'pr create') create();
+  save(); process.stderr.write(${JSON.stringify(error)} + '\\n'); process.exit(1);
+}
+if (verb === 'pr create') { const url = create(); save(); process.stdout.write(url + '\\n'); process.exit(0); }
+if (verb === 'pr list') { save(); process.stdout.write(JSON.stringify(s.prs.filter((p) => p.headRefName === opt('--head')))); process.exit(0); }
+if (verb === 'pr edit') { save(); process.exit(0); }
+save(); process.exit(0);
+`, { mode: 0o755 });
+  const read = () => JSON.parse(readFileSync(state, 'utf8'));
+  return { path, read };
+}
+const hostOver = (gh, extra = {}) => {
+  const retries = [];
+  const kept = tempDir('kept');
+  const host = githubHost({ hostUrl: 'https://github.com', repo: 'acme/app', cli: gh.path, env: { HOME: tempDir('home') }, onRetry: (x) => retries.push(x), keepBody: (body) => {
+    const f = join(kept, 'body.md');
+    writeFileSync(f, body);
+    return f;
+  }, wait: () => {}, ...extra });
+  return { host, retries, kept };
+};
+const MR = { base: 'main', head: 'feature/SAMPLE-64', title: 'SAMPLE-64: log out', body: 'the body' };
+
+test('56c-10: a passing host fault is told apart from any other', () => {
+  assert.equal(transientOf({ ok: false, err: 'GraphQL: Something went wrong while executing your query.' }), 'graphql');
+  assert.equal(transientOf({ ok: false, err: 'gh: Bad Gateway (HTTP 502)' }), '5xx');
+  assert.equal(transientOf({ ok: false, err: 'gh: Not Found (HTTP 404)' }), null);
+  assert.equal(transientOf({ ok: true }), null);
+  assert.equal(HOST_RETRY.waitMs, 15_000);
+  let calls = 0;
+  const waits = [];
+  const r = retryOnce('api-read', () => (++calls === 1 ? { ok: false, err: 'HTTP 503' } : { ok: true, out: '{}' }), { wait: (ms) => waits.push(ms) });
+  assert.deepEqual([r.ok, calls, waits], [true, 2, [15_000]]);
+  calls = 0;
+  assert.equal(retryOnce('api-read', () => (++calls, { ok: false, err: 'HTTP 401' }), { wait: () => {} }).ok, false);
+  assert.equal(calls, 1, 'no retry for a fault that isn\'t passing');
+});
+
+test('56c-10: one GraphQL error at pr create: the retry opens the PR, and a host_retry is heard', () => {
+  const gh = flakyGh({ verb: 'pr create', fails: 1, error: 'GraphQL: Something went wrong while executing your query.' });
+  const { host, retries } = hostOver(gh);
+  assert.deepEqual(host.openMr(MR), { number: 1, url: 'https://github.com/acme/app/pull/1' });
+  assert.deepEqual(retries, [{ what: 'mr-create', status: 'graphql', ok: true }]);
+  assert.equal(gh.read().prs.length, 1);
+});
+
+test('56c-10: a PR the failed try made is found first, never made twice', () => {
+  const gh = flakyGh({ verb: 'pr create', fails: 1, error: 'gh: Internal Server Error (HTTP 500)', made: true });
+  const { host, retries } = hostOver(gh);
+  assert.deepEqual(host.openMr(MR), { number: 1, url: 'https://github.com/acme/app/pull/1' });
+  assert.equal(gh.read().prs.length, 1);
+  assert.equal(gh.read().seen['pr create'], 1);
+  assert.deepEqual(retries, [{ what: 'mr-create', status: '5xx', ok: true }]);
+});
+
+test('56c-10: two failures name the branch and the exact gh command, its body kept in the store', () => {
+  const gh = flakyGh({ verb: 'pr create', fails: 2, error: 'GraphQL: Something went wrong' });
+  const { host, retries, kept } = hostOver(gh);
+  assert.throws(() => host.openMr(MR), (e) => e.code === 'host-transient' && /feature\/SAMPLE-64/.test(e.hint) && /gh pr create --repo acme\/app --base main --head feature\/SAMPLE-64 --title 'SAMPLE-64: log out' --body-file /.test(e.hint) && e.hint.includes(join(kept, 'body.md')));
+  assert.equal(readFileSync(join(kept, 'body.md'), 'utf8'), 'the body');
+  assert.deepEqual(retries, [{ what: 'mr-create', status: 'graphql', ok: false }]);
+});
+
+test('56c-10: an edit and a find are tried again once; a 404 read is not', () => {
+  const edit = flakyGh({ verb: 'pr edit', fails: 1, error: 'HTTP 502' });
+  const e = hostOver(edit);
+  e.host.updateMr(1, { title: 't', body: 'b' });
+  assert.deepEqual(e.retries, [{ what: 'mr-update', status: '5xx', ok: true }]);
+  const find = flakyGh({ verb: 'pr list', fails: 1, error: 'HTTP 503' });
+  const f = hostOver(find);
+  assert.equal(f.host.findMr('feature/x'), null);
+  assert.deepEqual(f.retries, [{ what: 'mr-find', status: '5xx', ok: true }]);
+});
+
+test('56c-11: a new run sets another ticket\'s stopped run aside; the words name mirai run', () => {
+  const { store } = storeOf();
+  const old = startRun(store, { preset: 'supervised' });
+  writeRunState(store, 'stopped', { ticket: 'SAMPLE-64' });
+  const next = startRun(store, { preset: 'supervised', setAside: old.run_id });
+  assert.deepEqual(readRunState(store).set_aside, { run_id: old.run_id, ticket: 'SAMPLE-64' });
+  assert.notEqual(next.run_id, old.run_id);
+  const lines = readFileSync(join(store.dir, 'runs', `${next.run_id}.jsonl`), 'utf8');
+  assert.match(lines, new RegExp(`"set_aside":"${old.run_id}"`));
+  assert.equal(stillWaitsLine({ ticket: 'SAMPLE-64' }), 'SAMPLE-64\'s run stopped for you and still waits: mirai run SAMPLE-64 continues it');
+  assert.equal(setAsideCommand({ ticket: 'A-1', names: ['A-1', 'A-2'] }), 'mirai run A-1 A-2');
+  const waits = nextTicket({ files: new Map(), states: new Map(), stopped: { ticket: 'SAMPLE-64', view: 'waits', command: 'mirai run SAMPLE-64' } });
+  assert.equal(waits.command, 'mirai run SAMPLE-64');
+});
+
+test('56c-7: discard lists every file; a new file the plan doesn\'t name is kept unless --also names it', () => {
+  const named = planNamedPaths(PLAN);
+  assert.ok(named.has('app/Actions/RenameTeam.php'));
+  assert.ok(named.has('tests/Feature/TeamRenameTest.php'));
+  assert.ok(!named.has('docs/mirai/other/interview.md'));
+  const l = discardList({ commitFiles: ['app/Actions/RenameTeam.php'], words: ['modified: app/Queries/TeamMembers.php', 'untracked: tests/Feature/TeamRenameTest.php', 'untracked: docs/mirai/other/interview.md', 'untracked: tmp/helper.php'], untracked: ['tests/Feature/TeamRenameTest.php', 'docs/mirai/other/interview.md', 'tmp/helper.php'], named, also: ['tmp/helper.php'] });
+  assert.deepEqual(l.removed, ['tests/Feature/TeamRenameTest.php', 'tmp/helper.php']);
+  assert.deepEqual(l.kept, ['docs/mirai/other/interview.md']);
+  assert.deepEqual(l.lines, [
+    '  in a commit that goes: app/Actions/RenameTeam.php',
+    '  uncommitted, goes back: modified: app/Queries/TeamMembers.php',
+    '  new file, removed: tests/Feature/TeamRenameTest.php',
+    '  new file, removed: tmp/helper.php (--also)',
+    '  kept: docs/mirai/other/interview.md (a new file the plan doesn\'t name; --also docs/mirai/other/interview.md removes it)',
+  ]);
+});
+
+test('56c-7: resetTo with a list cleans only those new files', async () => {
+  const { resetTo } = await import('../../src/store/git.js');
+  const root = tempDir('repo');
+  const g = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' });
+  g('init', '-q');
+  writeFileSync(join(root, 'a.txt'), 'a\n');
+  g('add', '-A');
+  g('-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qm', 'a');
+  const head = g('rev-parse', 'HEAD').trim();
+  writeFileSync(join(root, 'gone.txt'), 'x');
+  writeFileSync(join(root, 'kept.txt'), 'y');
+  writeFileSync(join(root, 'a.txt'), 'changed\n');
+  const env = { HOME: tempDir('home'), PATH: process.env.PATH };
+  resetTo(root, head, env, { clean: ['gone.txt'] });
+  assert.deepEqual(readdirSync(root).filter((x) => x !== '.git').sort(), ['a.txt', 'kept.txt']);
+  assert.equal(readFileSync(join(root, 'a.txt'), 'utf8'), 'a\n');
+  resetTo(root, head, env, { clean: [] });
+  assert.ok(existsSync(join(root, 'kept.txt')));
+});

@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { handedCommit } from '../../src/agent/qa-records.js';
 import { buildRecordPath, runBuild, handoverFrom, testsAfter, HANDOVER_SCHEMA } from '../../src/agent/build.js';
 import { runFix } from '../../src/agent/fix.js';
 import { launchInRun } from '../../src/agent/run.js';
@@ -151,16 +152,30 @@ launchTest('T3: the handover is the structured output only; blocked stays in-pro
   assert.deepEqual(handoverFrom({ status: 'done', summary: 's' }), { status: 'done', summary: 's', tests_run: [], checks_run: [], blocked_reason: null });
   for (const s of [null, [], {}, { status: 'finished', summary: 's' }, { status: 'done' }, { status: 'done', summary: 's', verdict: 'pass' }]) assert.ok(handoverFrom(s).problem, JSON.stringify(s));
   // Unit 56 (56-36): beyond_plan, optional.
-  assert.deepEqual(Object.keys(HANDOVER_SCHEMA.properties), ['status', 'summary', 'tests_run', 'checks_run', 'blocked_reason', 'beyond_plan']);
+  // Unit 56c (56c-1): blocked_kind and wrong_tests, optional.
+  assert.deepEqual(Object.keys(HANDOVER_SCHEMA.properties), ['status', 'summary', 'tests_run', 'checks_run', 'blocked_reason', 'beyond_plan', 'blocked_kind', 'wrong_tests']);
   const f = await ready();
   const r = await build(f, claudeWith([{ status: 'blocked', summary: 'stopped', blocked_reason: 'npm:left-pad is declared but not installed' }], ['echo \'{"status":"done"}\' > handover.json']));
   assert.equal(r.outcome, 'blocked');
   assert.match(r.why, /not installed/);
   assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'in-progress');
+  // Unit 56c (56c-6, F172): the blocked step's files are a patch in the store; the tree is clean.
+  assert.equal(f.git('status', '--porcelain').trim(), '');
+  assert.ok(r.cut_short?.patch);
   const g = await ready();
   const none = await build(g, { path: claudeWith([null]).path });
   assert.equal(none.outcome, 'agent-failed');
   assert.match(none.why, /no handover/);
+});
+
+launchTest('56c-8 (F174): a hand-over with nothing to commit records the head it checked as its commit', async () => {
+  const f = await ready();
+  const r = await build(f, claudeWith([done]));
+  assert.equal(r.outcome, 'handed-over', r.why);
+  const record = JSON.parse(readFileSync(buildRecordPath(f.store, 'PMT-31'), 'utf8'));
+  assert.equal(record.unchanged, true);
+  assert.equal(record.commit, f.git('rev-parse', 'HEAD').trim());
+  assert.equal(handedCommit(record), record.commit);
 });
 
 launchTest('T4: protected paths and new dependencies are checked against the plan', async () => {
@@ -502,18 +517,35 @@ launchTest('22 T5: discard needs a terminal and the typed key; resets to the las
   // With uncommitted changes, a discard takes those only; the committed step stays.
   const stepCommit = git(f, 'rev-parse', 'HEAD');
   writeFileSync(join(f.root, 'app/Stray.php'), 'stray\n');
-  const first = await tty(['discard', 'PMT-31'], io, ['PMT-31']);
+  // Unit 56c (56c-7, F173): a new file the plan doesn't name is kept and listed; --also removes it.
+  const kept = await tty(['discard', 'PMT-31'], io, ['PMT-31']);
+  assert.equal(kept.code, EXIT.OK, kept.err);
+  assert.match(kept.out, /kept: app\/Stray\.php \(a new file the plan doesn't name; --also app\/Stray\.php removes it\)/);
+  assert.equal(existsSync(join(f.root, 'app/Stray.php')), true);
+  assert.equal((await tty(['discard', 'PMT-31', '--also', 'app/Nope.php'], io, ['PMT-31'])).code, EXIT.USAGE, '--also names only a new file');
+  const first = await tty(['discard', 'PMT-31', '--also', 'app/Stray.php'], io, ['PMT-31']);
   assert.equal(first.code, EXIT.OK, first.err);
+  assert.match(first.out, /new file, removed: app\/Stray\.php \(--also\)/);
   assert.equal(git(f, 'rev-parse', 'HEAD'), stepCommit);
   assert.equal(existsSync(join(f.root, 'app/Stray.php')), false);
   assert.equal(existsSync(join(f.root, 'app/New.php')), true);
   // On a clean tree, back to the last checkpoint: the step goes.
   const ok = await tty(['discard', 'PMT-31'], io, ['PMT-31']);
   assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.match(ok.out, /in a commit that goes: app\/New\.php/, '56c-7: each file of the commits that go');
   assert.equal(git(f, 'rev-parse', 'HEAD'), git(f, 'rev-parse', 'refs/mirai/checkpoints/PMT-31/1'));
   assert.equal(existsSync(join(f.root, 'app/New.php')), false);
   assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'in-progress');
+  // Unit 56c (56c-6, F172): on another branch with a clean tree, discard switches to the ticket's own.
+  const own = git(f, 'symbolic-ref', '--short', 'HEAD');
   git(f, 'checkout', '-q', 'main');
+  const switched = await tty(['discard', 'PMT-31'], io, ['PMT-31']);
+  assert.equal(switched.code, EXIT.OK, switched.err);
+  assert.match(switched.out, /switched to /);
+  assert.equal(git(f, 'symbolic-ref', '--short', 'HEAD'), own);
+  // A dirty tree on another branch is still refused.
+  git(f, 'checkout', '-q', 'main');
+  writeFileSync(join(f.root, 'app/Stray.php'), 'stray\n');
   assert.equal((await tty(['discard', 'PMT-31'], io, ['PMT-31'])).code, EXIT.BLOCKED);
 });
 

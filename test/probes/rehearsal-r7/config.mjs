@@ -18,8 +18,11 @@ export const R7_BRANCH = 'r7/integration';
 
 // The probe homes: R7's own, and unit 57's before arm (57-17's name). token.mjs and untoken.mjs
 // refuse any other path.
-export const HOME_PREFIX = { r7: '.mirai-probes-r7-', before: '.mirai-probes-u57-before-' };
-export const HOME_RE = /\/\.mirai-probes-(r7|u57-before)-[A-Za-z0-9]{6}$/;
+// Unit 56c's rehearsal (test/probes/rehearsal56c) uses these scripts with its own homes (kind u56c)
+// and its own GitHub integration branch, U56C_BRANCH.
+export const HOME_PREFIX = { r7: '.mirai-probes-r7-', before: '.mirai-probes-u57-before-', u56c: '.mirai-probes-u56c-' };
+export const HOME_RE = /\/\.mirai-probes-(r7|u57-before|u56c)-[A-Za-z0-9]{6}$/;
+export const U56C_BRANCH = 'r56c/integration';
 export const isProbeHome = (path) => HOME_RE.test(String(path ?? ''));
 
 // The conventions merged on the integration branch for B1 (56b-1): the sample app's own

@@ -105,10 +105,38 @@ After every handover (the build, each fix round), MIRAI checks the test files it
   `xit(` and the like, per test adapter (`[classify] skip_markers`).
 - **No level runs fewer tests** than at the baseline (since unit 21b).
 
-A floor-guard stop isn't committed: the work stays in the tree for you to look at.
+A floor-guard stop isn't committed: the work stays in the tree for you to look at. (A step that
+ends `blocked` is different since unit 56c: its work is kept as a patch in the store and the tree
+is left clean; `mirai show` names the patch, and `git apply` puts it back.)
 
 What this can't catch: a new line that weakens a test without a marker (an early `return`, say).
 Rex reads the whole diff, and `review-mr` shows it to you.
+
+## When the developer says a locked red test is wrong (unit 56c, F171)
+
+A red test can be wrong itself: it checks something the criteria don't say, or no correct code can
+pass it. The code step can't change it, so before 56c only a discard and your re-plan got past it.
+Now Kai says so, and MIRAI re-plans that test by itself, **once** (your decision Q-1 = A):
+
+- **How Kai says it:** in the green half or a fix round, `status: blocked` with
+  `blocked_kind: red-test-wrong` and `wrong_tests` (each file and why, at most 5). MIRAI takes it
+  only after its own red check confirmed red, and only for files under that lock; anything else is
+  a plain `blocked`.
+- **What MIRAI does:** the step's work is kept as a patch in the store (never committed); the
+  branch, with its locked test, is set aside as `<branch>-replan-<n>`; the ticket goes back to
+  `ready-for-dev` with reason `red-test-wrong`, its one re-plan used; a `test_replaced` line goes
+  in the journal.
+- **The new plan:** Kai gets `replace-tests.json` (the files, his reasons, the old test text and
+  the plan you approved). The plan check (`replace-tests`) refuses any change but those files'
+  test rows: the frozen block, the Code map, the declared changes and every other row stay
+  byte-equal; a replaced row keeps its ACs (or adds some) and its kind. The plan then goes through
+  the usual gate: it waits for you under the supervised preset.
+- **The check:** Rex gets `replaced.json` and each old test, and a new test that checks less than
+  the old one for the same AC is a blocking finding.
+- **You see it:** "test replaced on SAMPLE-62: `<file>`, reason: …" in `mirai show`, in
+  `mirai review-mr`, in the MR description and in the run report.
+- **A second time** (a second wrong test, or the re-plan already used by your rejection, Rex or
+  the trace) parks `bad-plan`: "the red test is wrong again (`<file>`): <reason>".
 
 ## When a finding is about a locked test (unit 51f)
 

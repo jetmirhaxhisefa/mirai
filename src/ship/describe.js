@@ -4,6 +4,7 @@ import { reviewsOf } from '../agent/review.js';
 import { readPlan } from '../agent/plan.js';
 import { noTestRows, testRows } from '../agent/tdd.js';
 import { readUnlocks } from '../agent/unlock.js';
+import { testsReplacedOf } from '../agent/replace-tests.js';
 import { readInstall } from '../agent/install.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { CITES_CODE } from '../reports/render.js';
@@ -209,6 +210,9 @@ export function describeTicket({ store, ticket, head, ticketPath, base = null, c
   // Unit 51f: a test locked by the red check that a fix round changed is yours to look at.
   const unlocked = [...new Set(readUnlocks(store, ticket).map((u) => u.path))].slice(0, 20);
   if (unlocked.length) data.locked_tests_changed = unlocked;
+  // Unit 56c (56c-5, F171): the tests MIRAI's re-plan replaced.
+  const replaced = testsReplacedOf(store, ticket).slice(-5).map((r) => ({ files: r.files.slice(0, 5), reason: r.reason }));
+  if (replaced.length) data.tests_replaced = replaced;
   // Unit 51n (G2): the ACs the plan leaves without a test, each with its reason, under "Not proved by a test".
   const notTested = notTestedOf(plan);
   if (notTested.length) data.not_tested = notTested;

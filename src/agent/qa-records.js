@@ -38,6 +38,11 @@ export function qaRecords(store, ticket) {
 }
 export const latestQa = (store, ticket) => qaRecords(store, ticket).at(-1) ?? null;
 
+// Unit 56c (56c-8, F174): the commit a build record hands over: its `commit`, or, for a record from
+// before 56c whose hand-over had nothing to commit, the head it checked. Null unless handed over.
+// Every reader of the handed commit goes through it (a test greps src/ for any other).
+export const handedCommit = (last) => (last?.outcome === 'handed-over' ? last.commit ?? last.head ?? null : null);
+
 // The QA pass that covers the code at `head` (unit 50, Scope 8: mirai trace reads it): the latest QA
 // run, a pass, of the last green step's code, with `head` that code or a records-only commit after it.
 // { n, commit, passed: [AC ids] } or null.
@@ -51,7 +56,7 @@ export function qaPassOf(store, ticket, head) {
     return null;
   }
   if (!q || q.record.outcome !== 'pass' || !head) return null;
-  const handed = last?.outcome === 'handed-over' ? last.commit ?? null : null;
+  const handed = handedCommit(last);
   if (handed !== q.record.commit) return null;
   if (head !== q.record.commit && !isAncestor(store.checkout, q.record.commit, head, store.gitEnv)) return null;
   return { n: q.n, commit: q.record.commit, passed: (q.record.verdict?.acs ?? []).filter((a) => a.result === 'pass').map((a) => a.ac) };

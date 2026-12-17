@@ -15,6 +15,7 @@ import { isWriteStaging } from './staging.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { checksFault, envFault } from '../run/faults.js';
 import { saveCutShort } from './cut-short.js';
+import { replaceWrongTests } from './replace-tests.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
@@ -71,6 +72,9 @@ const handoverSchema = (statuses) => Object.freeze({
     blocked_reason: { type: 'string', description: 'with status blocked: why you stopped' },
     // Unit 56 (56-36, F26): said in the MR under "Beyond the plan".
     beyond_plan: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 200 }, description: 'changes you made that the plan didn\'t list, one line each, plain text (at most 10 lines of 200 characters)' },
+    // Unit 56c (56c-1, F171): a blocked green half or fix round whose own locked red test is wrong.
+    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong, else other' },
+    wrong_tests: { type: 'array', maxItems: 5, items: { type: 'object', properties: { file: { type: 'string', maxLength: 300 }, why: { type: 'string', maxLength: 300 } }, required: ['file', 'why'], additionalProperties: false }, description: 'with blocked_kind red-test-wrong: each locked test file that is wrong, and why (at most 5)' },
   },
   required: ['status', 'summary'],
   additionalProperties: false,
@@ -91,7 +95,21 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 50).map((x) => text(x, 300)) : []);
   // Unit 56 (56-36): optional; one line each (a line break becomes a space), kept only when given.
   const beyond = Array.isArray(s.beyond_plan) ? s.beyond_plan.filter((x) => typeof x === 'string').map((x) => text(x.replace(/[\r\n\t]+/g, ' '), 200).trim()).filter(Boolean).slice(0, 10) : [];
-  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}) };
+  // Unit 56c (56c-1): kept only with status blocked; a file is a repo path as Kai wrote it.
+  const kind = s.status === 'blocked' && ['red-test-wrong', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  const wrong = kind === 'red-test-wrong' && Array.isArray(s.wrong_tests) ? s.wrong_tests.filter((w) => w && typeof w.file === 'string' && typeof w.why === 'string').slice(0, 5).map((w) => ({ file: text(w.file.replace(/[\r\n\t]+/g, ' '), 300).trim().replace(/^\.\//, ''), why: text(w.why.replace(/[\r\n\t]+/g, ' '), 300).trim() })).filter((w) => w.file) : [];
+  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}), ...(kind ? { blocked_kind: kind } : {}), ...(wrong.length ? { wrong_tests: wrong } : {}) };
+}
+
+// Unit 56c (56c-1, F171): a blocked hand-over that says its own locked red test is wrong is taken
+// only when this build's red check confirmed red and every file it names is under that lock;
+// anything else is a plain `blocked`. Returns the files [{ file, why }] or null.
+export function wrongRedTests(handover, red) {
+  if (handover?.status !== 'blocked' || handover.blocked_kind !== 'red-test-wrong') return null;
+  const files = handover.wrong_tests ?? [];
+  if (!red?.commit || !files.length) return null;
+  const locked = new Set(red.files ?? []);
+  return files.every((w) => locked.has(w.file)) ? files : null;
 }
 
 export function buildPrompt({ ticket, branch, ownerWork = false, conventions = [] }) {
@@ -137,8 +155,11 @@ export function greenPrompt({ ticket, conventions = [] }) {
     ...conventionLines(conventions, 'build'),
     'Before you hand over, run the tests with mcp__mirai__run_tests and the named checks with mcp__mirai__run_check, and fix what fails.',
     'Hand over with your structured output: status done, or blocked with the reason when you can\'t go on without guessing.',
+    // Unit 56c (56c-1, F171): the one way out of a wrong locked test.
+    RED_TEST_WRONG_LINE,
   ].join('\n');
 }
+export const RED_TEST_WRONG_LINE = 'If a test from your red handover is itself wrong (it checks something the criteria don\'t say, or can\'t pass with correct code), don\'t work around it: hand over status blocked, blocked_kind red-test-wrong, and wrong_tests with each such file and why. MIRAI then re-plans those tests once by itself.';
 
 // MIRAI's own test run after a handover: every named check, then every test level, each judged
 // against the baseline for `base` (D-45). { verdict: 'pass' | 'fail' | 'unknown', runs, why? }.
@@ -671,6 +692,14 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         what: red ? 'green: the code, from the approved plan' : 'build from the approved plan',
       });
       if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
+      // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI re-plans once.
+      if (k.after.red_test_wrong) {
+        const rp = replaceWrongTests({ store, ticket, branch, wrong: k.after.red_test_wrong, now });
+        if (rp.outcome === 'replan') keepBuild(store, ticket, { ...readLast(store, ticket), outcome: 'replan', why: rp.why, replan: { kept_as: rp.kept_as ?? null, red_commit: red?.commit ?? null }, red: null, tdd: null });
+        endState = 'finished';
+        const { red_test_wrong: _w, ...rest } = k.after;
+        return { ...result, ...rest, ...(red ? { red } : {}), outcome: rp.outcome, why: rp.why, ...(rp.park_reason ? { park_reason: rp.park_reason } : {}), ...(rp.kept_as ? { kept_as: rp.kept_as } : {}) };
+      }
       const after = { ...k.after, ...(red ? { red } : {}) };
       if (after.outcome === 'handed-over') endState = 'finished';
       return { ...result, ...after };
@@ -706,8 +735,18 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
   }
   if (handover.status === 'blocked') {
     const why = handover.blocked_reason ?? `${fullName(AGENT)} stopped without a reason`;
-    record({ outcome: 'blocked', why, handover });
-    return { outcome: 'blocked', why, handover };
+    // Unit 56c (56c-6, F172): a blocked step's work is kept as a cut-short patch (52-14), never
+    // committed, and the tree is left clean, so the checkout doesn't refuse the next request.
+    let cut = null;
+    try {
+      cut = saveCutShort({ store, ticket, launchId: r.launchId, runId, cause: 'blocked' });
+    } catch (err) {
+      cut = { error: String(err.message).slice(0, 200) };
+    }
+    // Unit 56c (56c-1, F171): the green half or a fix round says its own locked red test is wrong.
+    const wrong = stage === 'red' ? null : wrongRedTests(handover, red);
+    record({ outcome: 'blocked', why, handover, ...(handover.blocked_kind ? { blocked_kind: handover.blocked_kind } : {}), ...(handover.wrong_tests ? { wrong_tests: handover.wrong_tests } : {}), ...(cut?.patch ? { cut_short: cut.patch } : {}) });
+    return { outcome: 'blocked', why, handover, ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
   }
   let checked;
   try {
@@ -727,6 +766,12 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       });
       checked.checked_fingerprint = checkedPrint;
       checked.fingerprint = observe({ store, base: stepBase, rules, ignoredBefore }).fingerprint;
+      // Unit 56c (56c-8, F174): a hand-over with nothing to commit records the head it checked as
+      // its commit, so every reader (handedCommit) finds the code QA and the review saw.
+      if (!checked.commit) {
+        checked.commit = commitOf(store.checkout, 'HEAD', store.gitEnv);
+        checked.unchanged = true;
+      }
     }
   } catch (err) {
     // Kept, so --recheck has the build to work from (its fingerprint, taken again).
@@ -753,9 +798,9 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       relock = { red: { ...red, relocked } };
     }
   }
-  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
+  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
-  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined };
+  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined, unchanged: undefined };
 }
 
 // The run log's line for a red check (unit 23).

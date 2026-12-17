@@ -320,10 +320,11 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   const gs = openStore(g.io);
   startRun(gs, { preset: 'supervised' });
   writeRunState(gs, 'stopped', { ticket: 'PMT-31' });
-  // `mirai run` of another ticket waits for an open stopped run (unit 52: a ticket MIRAI knows; an
-  // unknown key is refused as unknown-ticket before this).
+  // Unit 56c (56c-11, F176): another ticket's stopped run no longer refuses `mirai run` (a draft is
+  // refused for its own state, and the stopped run is left as it was).
   writeTicketStatus(gs, { ticket: 'PMT-40', state: 'draft' });
-  await assert.rejects(driveTicket({ cwd: g.root, env: g.env, ticket: 'PMT-40', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code === 'run-open' && /mirai resume/.test(e.hint));
+  await assert.rejects(driveTicket({ cwd: g.root, env: g.env, ticket: 'PMT-40', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code !== 'run-open');
+  assert.equal(readRunState(gs).state, 'stopped');
   const ab = await resumeTty(['resume', '--abandon'], { ...g.io });
   assert.equal(ab.code, EXIT.OK, ab.out + ab.err);
   assert.match(ab.out, /given up/);

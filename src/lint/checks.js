@@ -18,6 +18,9 @@ import { checkBusinessChange, checkRequirements } from './requirements.js';
 import { checkBusiness, checkConventions, checkFeatureMap, checkJourneys, checkProject } from './context.js';
 import { DEPENDENCY_KINDS, installData, parseDependency } from '../agent/dependency-rows.js';
 import { isE2ePath } from '../config/e2e.js';
+import { readFrontmatter } from './frontmatter.js';
+import { scanMarkdown } from './markdown.js';
+import { frozenBlock } from './frozen.js';
 
 // Built-in checks a document type switches on by name (`lint_checks = ["ticket"]`, unit 08a).
 // They cover what the generic rules can't express. Each adds problems like the rules do. The
@@ -524,4 +527,55 @@ export function qaCommandName(cell) {
 function posOf(positions, key) {
   const p = positions.get(key);
   return p ? { line: p.line, column: p.column } : { line: 1, column: 1 };
+}
+
+// Unit 56c (56c-3, F171): the plan of MIRAI's own re-plan of a wrong red test may differ from the
+// plan you approved only in the test rows of the named files: every Code map row, declared change,
+// approved frontmatter field (but `round`), the frozen block and every other test row stay
+// byte-equal; a replaced row may change its file and name, keeps its ACs (or adds some) and its
+// kind. A row added for something else, or a widened ticket, is refused. Returns lint problems
+// (code `replace-tests`, error), [] when it holds.
+export function replaceTestsProblems(approved, plan, files) {
+  const out = [];
+  const add = (line, reason) => out.push({ line, code: 'replace-tests', severity: 'error', reason, hint: 'MIRAI\'s re-plan of a wrong red test changes only the named files\' test rows: copy every other part of the approved plan (replace-tests.json, approved_plan) as it is' });
+  const read = (text) => {
+    let fm = null;
+    try {
+      fm = readFrontmatter(text);
+    } catch {
+      fm = null;
+    }
+    const scan = scanMarkdown(fm ? fm.body : text, { firstLine: fm?.bodyLine ?? 1 });
+    const rows = (name) => tableIn({ scan }, name)?.rows ?? [];
+    const raw = (r) => JSON.stringify(Object.keys(r.raw ?? r.cells).sort().map((k) => [k, String((r.raw ?? r.cells)[k] ?? '').trim()]));
+    return { fm: fm?.value ?? {}, frozen: frozenBlock(text), code: rows('Code map').map(raw), declared: rows('Declared changes').map(raw), tests: rows('Test list').map((r) => {
+      const cell = (k) => String(r.cells[k] ?? '').trim();
+      const id = cell('test id').replace(/`/g, '').trim().replace(/^\.\//, '');
+      const sep = id.indexOf('::');
+      return { raw: raw(r), line: r.line, path: sep >= 0 ? id.slice(0, sep) : id, acs: cell('ac').split(',').map((x) => x.trim()).filter(Boolean), kind: (/^(red|after|characterization|e2e)\b/i.exec(cell('kind'))?.[1] ?? cell('kind')).toLowerCase() };
+    }) };
+  };
+  const a = read(approved);
+  const b = read(plan);
+  if (a.frozen.problem || b.frozen.problem || a.frozen.text !== b.frozen.text) add(b.frozen.start ?? 1, 'the frozen block (Intent, Boundaries, Edge cases) changed');
+  for (const k of ['ticket', 'acs', 'risk', 'tdd', 'tests']) if (JSON.stringify(a.fm[k] ?? null) !== JSON.stringify(b.fm[k] ?? null)) add(1, `the frontmatter's ${k} changed`);
+  if (JSON.stringify(a.code) !== JSON.stringify(b.code)) add(1, 'the Code map changed');
+  if (JSON.stringify(a.declared) !== JSON.stringify(b.declared)) add(1, 'the Declared changes changed');
+  const named = new Set(files);
+  const kept = a.tests.filter((r) => !named.has(r.path));
+  const replaced = a.tests.filter((r) => named.has(r.path));
+  // Every other row stays, in its order; what's left in the new list is the replacement rows.
+  const pool = [...b.tests];
+  for (const r of kept) {
+    const i = pool.findIndex((x) => x.raw === r.raw);
+    if (i < 0) add(1, `the test row for ${r.path} (${r.acs.join(', ') || 'no AC'}) changed or went, and its file isn't one the developer named`);
+    else pool.splice(i, 1);
+  }
+  for (const r of replaced) {
+    const i = pool.findIndex((x) => x.kind === r.kind && r.acs.every((ac) => x.acs.includes(ac)));
+    if (i < 0) add(1, `no new row replaces ${r.path}'s ${r.kind} test for ${r.acs.join(', ') || 'no AC'} with the same kind and every one of its ACs`);
+    else pool.splice(i, 1);
+  }
+  for (const x of pool) add(x.line, `a test row (${x.path || 'no Test ID'}) that doesn't replace a row of the named files: the re-plan changes only those rows`);
+  return out;
 }

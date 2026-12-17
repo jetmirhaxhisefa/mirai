@@ -185,6 +185,12 @@ export function afterRound(store, ticket, { findings = [], failures = [], blobs:
   });
 }
 
+// Unit 56c (56c-2, F171): MIRAI's own re-plan of a wrong red test is the ticket's one re-plan: counted
+// here as the status file counts it, and the progress count starts again for the new plan.
+export function markReplan(store, ticket) {
+  return change(store, ticket, (state) => ({ next: { ...state, replans_used: Math.max(1, state.replans_used + 1), round_open: [] }, result: null }));
+}
+
 // Parks a ticket's loop for a reason found elsewhere (a scope violation, a budget).
 export function parkLoop(store, ticket, { reason, why, evidence = [] }) {
   return change(store, ticket, (state) => (state.parked ? { result: state.parked } : { next: { ...state, parked: { reason, why, evidence } }, result: { reason, why, evidence } }));

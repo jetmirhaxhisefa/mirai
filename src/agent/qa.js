@@ -26,7 +26,7 @@ import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { findTarget, runTest } from '../tests/run.js';
 import { trustedFile } from '../trust/snapshot.js';
 import { buildRecordPath, preflight } from './build.js';
-import { latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
+import { handedCommit, latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
 import { behaviourAcs, ticketAcs } from './inputs.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { checkLaunchToken } from './requests.js';
@@ -117,7 +117,7 @@ export function qaParked(store, ticket, parkReason) {
 // Where a fix round starts from a QA FAIL (Decision 3): the latest QA record failed exactly the last
 // green step's code. Returns fix's `from` (`qa: true`, `review`: the QA run's number) or null.
 export function qaStart(store, ticket, last) {
-  const head = last?.outcome === 'handed-over' ? last.commit ?? last.head ?? null : null;
+  const head = handedCommit(last);
   if (!head) return null;
   const q = latestQa(store, ticket);
   if (!q || q.record.outcome !== 'fail' || q.record.commit !== head) return null;
@@ -393,7 +393,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
     } catch {
       last = null;
     }
-    const head = last?.outcome === 'handed-over' ? last.commit ?? last.head ?? null : null;
+    const head = handedCommit(last);
     if (!head) throw fail(`${ticket} has no green step MIRAI committed; QA starts after a review passed`, 'not-qa-ready', `mirai review ${ticket}`);
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');

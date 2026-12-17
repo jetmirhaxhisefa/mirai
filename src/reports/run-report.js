@@ -20,6 +20,7 @@ import { wordsFor } from '../ship/words.js';
 import { remotes } from '../store/git.js';
 import { runInvestigations } from '../investigate/summary.js';
 import { reviewTimeOf } from '../review/review-time.js';
+import { testsReplaced } from '../agent/replace-tests.js';
 
 // The run report (unit 29a, Jet's decision 4; PM2-17; the Milestone A exit evidence): one run's
 // tickets, each with its whole path so far (an earlier run's steps marked), its rounds of the cap,
@@ -173,12 +174,15 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     // Unit 48: your review time in mirai review-mr, for a ticket with an MR: its sessions until the
     // merge ("so far" while it isn't merged); none timed is incomplete, never 0.
     const rt = f.mr !== 'none' ? reviewTimeOf(events, ticket) : undefined;
+    // Unit 56c (56c-5): the tests MIRAI's re-plan replaced.
+    const replaced = testsReplaced(events, ticket).slice(-5).map((r) => ({ files: r.files.slice(0, 5), reason: r.reason }));
     const reviewTime = rt === undefined ? null : rt === null ? { state: 'incomplete', sessions: 0 } : { state: rt.merged ? 'final' : 'so-far', seconds: Math.min(1e7, rt.seconds), sessions: Math.min(1000, rt.sessions) };
     tickets.push({
       ticket, title, state: page?.state ?? 'unknown', ...(page?.risk ? { risk: page.risk } : {}), ...(reviewTime ? { review_time: reviewTime } : {}),
       plan_launches: Math.min(1000, planLaunches), parks: [...parkCounts].map(([reason, count]) => ({ reason: reason.slice(0, 64), count: Math.min(100, count) })), ...parkData,
       rounds: { used: page?.rounds.used ?? 0, of: page?.rounds.of ?? 0, replans: page?.rounds.replans ?? 0, replans_of: page?.rounds.replans_of ?? 1 },
       steps: steps.map(({ seq: _seq, ...s }) => s), ...(mr ? { mr } : {}), feedback, ...(tdd ? { tdd } : {}),
+      ...(replaced.length ? { tests_replaced: replaced } : {}),
     });
     const mine = launches.filter((x) => x.item === ticket && x.run === id);
     if (mine.length) {

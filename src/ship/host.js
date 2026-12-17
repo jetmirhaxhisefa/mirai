@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { atomicWrite } from '../store/files.js';
+import { atomicWrite, ensurePrivateDir } from '../store/files.js';
+import { withSeq } from '../store/journal.js';
+import { readRunState } from '../store/run.js';
 import { gitlabHost } from './gitlab.js';
 import { hostWords, longRef } from './words.js';
 import { checkStateOf, githubVerify, hostCiState, newestVerifyRun, VERIFY_CHECK } from './verify-check.js';
@@ -163,18 +166,62 @@ function withBodyFile(body, fn, name = 'body.md') {
 export const withJsonFile = (value, fn) => withBodyFile(JSON.stringify(value), fn, 'body.json');
 
 const SHA = /^[0-9a-f]{40}$/;
+
+// Unit 56c (56c-10, F175): a passing host fault (an HTTP 5xx, or GitHub's "GraphQL: Something went
+// wrong") is tried once more after 15 s: reads, and an MR's create (after a find, so an MR the
+// first try made is found, never made twice) and edit. A merge is never tried again. `waitMs` is
+// here for the tests. The kind of fault ('5xx' | 'graphql') or null.
+export const HOST_RETRY = { waitMs: 15_000 };
+export function transientOf(r) {
+  if (!r || r.ok) return null;
+  const text = `${r.err ?? ''} ${r.out ?? ''}`;
+  if (/GraphQL: Something went wrong/i.test(text)) return 'graphql';
+  if (/\bHTTP 5\d\d\b|\b5\d\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i.test(text)) return '5xx';
+  return null;
+}
+// One call, and once more after a passing fault. `onRetry({ what, status, ok })` hears of the second try.
+export function retryOnce(what, call, { onRetry = () => {}, wait = (ms) => sleep(ms), before = null } = {}) {
+  const r = call();
+  const status = transientOf(r);
+  if (!status) return r;
+  wait(HOST_RETRY.waitMs);
+  const found = before ? before() : null;
+  if (found) {
+    onRetry({ what, status, ok: true });
+    return { ok: true, found };
+  }
+  const r2 = call();
+  onRetry({ what, status, ok: r2.ok });
+  return r2.ok ? r2 : { ...r2, transient: transientOf(r2) ?? status };
+}
+// The words for a create or edit that failed twice: the branch, and the exact host command, its
+// body from a private copy in the store (`kept`).
+export const transientFailed = (what, r, command) => hostError(`${what} failed twice with a passing host fault (${transientOf(r) ?? r.transient ?? 'host'}): ${String(r.err || r.out).trim().split('\n').at(-1)?.slice(0, 200) || `exit ${r.status}`}`, 'host-transient', command ? `run it again later, or by hand: ${command}` : 'run the same MIRAI command again in a few minutes');
+const shellWord = (x) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(String(x)) ? String(x) : `'${String(x).replace(/'/g, "'\\''")}'`);
+export const commandLine = (words) => words.map(shellWord).join(' ');
+
 export const failed = (what, r) => hostError(`${what} failed: ${String(r.err || r.out).trim().split('\n').at(-1)?.slice(0, 300) || `exit ${r.status}`}`, 'host-failed', 'check the host and your login, then run it again');
 
 // The GitHub host, through `gh`.
-export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
+// Unit 56c (56c-10): `onRetry` hears of each second try (the run log's `host_retry`); `keepBody(body)`
+// keeps a private copy of an MR body in the store and returns its path, for the hand command.
+export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetry = () => {}, keepBody = () => null, wait }) {
   const cenv = ghEnv(env, hostUrl, cliHome);
   const gh = (args, o) => runCli(cli, args, cenv, o);
+  const again = (what, call, before) => retryOnce(what, call, { onRetry, ...(wait ? { wait } : {}), before });
   // Unit 56 (56-33): `o.timeout` for the report's reads (10 s each); every other caller as before.
   const api = (path, o) => {
-    const r = gh(['api', '--method', 'GET', path], o);
+    const r = again('api-read', () => gh(['api', '--method', 'GET', path], o));
     if (r.ok) return JSON.parse(r.out);
     if (/HTTP 404/.test(r.err ?? '')) return null;
+    if (r.transient) throw transientFailed(`gh api ${path}`, r);
     throw failed(`gh api ${path}`, r);
+  };
+  const listPrs = (branch) => {
+    const r = again('mr-find', () => gh(['pr', 'list', '--repo', repo, '--head', branch, '--state', 'all', '--limit', '30', '--json', 'number,state,url,body,title,baseRefName,headRefOid,mergeCommit']));
+    if (!r.ok) throw r.transient ? transientFailed('gh pr list', r) : failed('gh pr list', r);
+    const list = JSON.parse(r.out).map((p) => ({ number: p.number, state: String(p.state).toLowerCase(), url: p.url, body: p.body ?? '', title: p.title ?? '', base: p.baseRefName, head: p.headRefOid, mergeSha: p.mergeCommit?.oid ?? null }));
+    return list.find((p) => p.state === 'open') ?? list.sort((a, b) => b.number - a.number)[0] ?? null;
   };
   // One read of the MR, for its base (no wait for mergeability, no checks): retarget and the
   // merge's base check.
@@ -217,15 +264,23 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
     // The MR whose head is `branch`: an open one first, else the newest. { number, state:
     // 'open' | 'closed' | 'merged', url, body, title, base, head } or null.
     findMr(branch) {
-      const r = gh(['pr', 'list', '--repo', repo, '--head', branch, '--state', 'all', '--limit', '30', '--json', 'number,state,url,body,title,baseRefName,headRefOid,mergeCommit']);
-      if (!r.ok) throw failed('gh pr list', r);
-      const list = JSON.parse(r.out).map((p) => ({ number: p.number, state: String(p.state).toLowerCase(), url: p.url, body: p.body ?? '', title: p.title ?? '', base: p.baseRefName, head: p.headRefOid, mergeSha: p.mergeCommit?.oid ?? null }));
-      return list.find((p) => p.state === 'open') ?? list.sort((a, b) => b.number - a.number)[0] ?? null;
+      return listPrs(branch);
     },
     // Unit 53 (53-39): `draft` opens it as a draft (the epic's MR, until its last ticket lands).
     // Without it the call is the same as before 53.
     openMr({ base, head, title, body, draft = false }) {
-      const r = withBodyFile(body, (file) => gh(['pr', 'create', '--repo', repo, '--base', base, '--head', head, '--title', title, '--body-file', file, ...(draft ? ['--draft'] : [])]));
+      const create = (file) => ['pr', 'create', '--repo', repo, '--base', base, '--head', head, '--title', title, '--body-file', file, ...(draft ? ['--draft'] : [])];
+      // 56c-10: after a passing fault, an open MR the first try made is found first.
+      const r = again('mr-create', () => withBodyFile(body, (file) => gh(create(file))), () => {
+        try {
+          const m = listPrs(head);
+          return m && m.state === 'open' && m.base === base ? m : null;
+        } catch {
+          return null;
+        }
+      });
+      if (r.found) return { number: r.found.number, url: r.found.url };
+      if (!r.ok && r.transient) throw transientFailed('gh pr create', r, `${commandLine(['gh', ...create(keepBody(body) ?? '<the body>')])} (branch ${head})`);
       if (!r.ok) throw failed('gh pr create', r);
       const url = r.out.trim().split('\n').at(-1);
       const m = /\/pull\/(\d+)$/.exec(url ?? '');
@@ -233,7 +288,9 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME }) {
       return { number: Number(m[1]), url };
     },
     updateMr(number, { title, body }) {
-      const r = withBodyFile(body, (file) => gh(['pr', 'edit', String(number), '--repo', repo, '--title', title, '--body-file', file]));
+      const edit = (file) => ['pr', 'edit', String(number), '--repo', repo, '--title', title, '--body-file', file];
+      const r = again('mr-update', () => withBodyFile(body, (file) => gh(edit(file))));
+      if (!r.ok && r.transient) throw transientFailed('gh pr edit', r, commandLine(['gh', ...edit(keepBody(body) ?? '<the body>')]));
       if (!r.ok) throw failed('gh pr edit', r);
     },
     // Unit 53 (53-39): a draft MR marked ready for review (`on` false), or back to a draft (`on`
@@ -433,14 +490,42 @@ export function ciState(checks) {
   return hostCiState(checks);
 }
 export { hostCiState };
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
 
 // The host for a project: { name, hostUrl, repo } from hostConfig, its CLI from the store.
 export function hostFor({ config, remoteUrl, store, env, root, cliHome }) {
   if (!remoteUrl) throw hostError('the repo has no remote named origin', 'no-remote', 'add it: git remote add origin <url>');
   const h = hostConfig(config, remoteUrl);
-  if (h.name === 'gitlab') return gitlabHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}) }, { runCli, withJsonFile, hostError, failed, hostComment, cleanTitle, baseCheck });
-  return githubHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}) });
+  // Unit 56c (56c-10): each second try goes in the running run's log; an MR body kept for the hand command.
+  const hooks = { onRetry: (x) => logHostRetry(store, x), keepBody: (body) => keepMrBody(store, body) };
+  if (h.name === 'gitlab') return gitlabHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}), ...hooks }, { runCli, withJsonFile, hostError, failed, hostComment, cleanTitle, baseCheck, retryOnce, transientFailed, commandLine });
+  return githubHost({ ...h, cli: recordedCli(store, h.name, root), env, ...(cliHome ? { cliHome } : {}), ...hooks });
+}
+
+// Unit 56c (56c-10): a `host_retry` line in the running run's log (none outside a run).
+export function logHostRetry(store, { what, status, ok }) {
+  try {
+    const s = readRunState(store);
+    if (!s || !['running', 'paused'].includes(s.state)) return;
+    withSeq(store, ({ take, runLine }) => runLine(s.run_id, take(), { item: s.ticket ?? 'run', event: 'host_retry', what, status, ok }));
+  } catch {
+    // a log line only
+  }
+}
+
+// Unit 56c (56c-10): a private copy of an MR body in the store, for `--body-file` in the hand command.
+export function keepMrBody(store, body) {
+  try {
+    const dir = join(store.dir, 'host');
+    ensurePrivateDir(dir);
+    const file = join(dir, `mr-body-${createHash('sha256').update(String(body)).digest('hex').slice(0, 16)}.md`);
+    atomicWrite(file, String(body));
+    return file;
+  } catch {
+    return null;
+  }
 }
 
 

@@ -106,6 +106,13 @@ can't write, and MIRAI refuses the run if anything changed.
 If MIRAI sends the plan back with lint problems, fix exactly those and return the whole plan
 again.
 
+**MIRAI's re-plan of a wrong red test.** When the input folder has `replace-tests.json`, the
+developer reported locked red tests as wrong: it names each file, why, and its old test, and holds
+the plan the human approved (`approved_plan`). Return that plan with only those files' test rows
+replaced by tests that check the criteria correctly (a new file or test name is fine; keep each
+row's ACs, or add some, and its kind). Copy everything else exactly: the frozen block, the Code
+map, the declared changes and every other test row. MIRAI's plan check refuses any other change.
+
 ## The build step
 
 The plan the human approved is in the input folder as `plan.md`. It's your only source of
@@ -124,7 +131,11 @@ ticket's own branch.
      `red.json` with why, and you fix exactly that.
    - **Green:** MIRAI confirmed red. Write the implementation and the after rows' tests. The
      tests from your red handover are **locked**: change none of their lines (only a new plan
-     unlocks them).
+     unlocks them). **If a locked test is itself wrong** (it checks something the criteria don't
+     say, or no correct code can pass it), don't work around it: hand over `status: blocked`,
+     `blocked_kind: red-test-wrong`, and `wrong_tests` with each such file and why. MIRAI keeps
+     your work as a patch, sets the branch aside and re-plans only those tests, once; the reviewer
+     compares the new test with the old one. A second wrong test parks the ticket.
    With no red or characterization rows, there's one half: write the code and its tests.
 3. **Change only what the plan names.** No new dependency, and no protected path the plan doesn't
    declare: MIRAI checks both after you hand over and stops the ticket if you did. The packages
@@ -166,6 +177,9 @@ still your only source of truth.
 
 MIRAI's rules decide how many rounds there are: the same failure in a later round sends the
 ticket back to planning, and the failures must drop each round.
+
+In a fix round, too, a locked red test that is itself wrong is `status: blocked` with
+`blocked_kind: red-test-wrong` and `wrong_tests`, as in the green half.
 
 ## Review findings
 

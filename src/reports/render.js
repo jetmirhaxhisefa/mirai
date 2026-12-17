@@ -226,6 +226,8 @@ const MR_INPUT = compileSchema(obj({
   files: arr(obj({ label: text(80), path: repoPath }), 20),
   stack: obj({ number: { type: 'integer', minimum: 1, maximum: 1e9 } }),
   locked_tests_changed: arr(repoPath, 20),
+  // Unit 56c (56c-5, F171): locked red tests the developer reported wrong, replaced by MIRAI's re-plan.
+  tests_replaced: arr(obj({ files: arr(repoPath, 5, 1), reason: text(300) }), 5),
   // Unit 51n (G2): each AC the approved plan leaves without a test, with its reason.
   not_tested: arr(obj({ ac: AC, reason: text(300) }), 50),
   // Unit 55 (55-21): the plan was approved automatically under its developer's standing opt-in.
@@ -273,6 +275,8 @@ const RUN_INPUT = compileSchema(obj({
     // Unit 48: your review time in mirai review-mr (seconds), until the merge or so far; incomplete
     // when no session was timed.
     review_time: obj({ state: { enum: ['final', 'so-far', 'incomplete'] }, seconds: count(1e7), sessions: count(1000) }, ['state', 'sessions']),
+    // Unit 56c (56c-5, F171): locked red tests MIRAI's re-plan replaced.
+    tests_replaced: arr(obj({ files: arr(text(300), 5, 1), reason: text(300) }), 5),
   }, ['ticket', 'title', 'state', 'rounds', 'steps', 'feedback']), 200),
   red_team: obj({ state: text(40), at: isoTime, claude_code: text(40), note: text(300) }, ['state']),
   inbox: arr(obj({ kind: text(40), item: id, text: text(200) }), 200),
@@ -342,6 +346,8 @@ function mrBody(data, h, keep, where) {
   // Unit 55 (55-21): a person reviewing the MR sees that no one read the plan.
   if (data.plan_auto) review.push('', `Plan: ${t(data.plan_auto)}.`);
   // Unit 51f: said first, so it's never missed.
+  // Unit 56c (56c-5): said beside the locked tests a fix round changed.
+  for (const r of data.tests_replaced ?? []) review.push('', `Check this: test replaced on ${t(data.ticket.id)}: ${r.files.map((f) => codeSpan(f)).join(', ')}, reason: ${t(r.reason)} (the developer reported the locked red test wrong; MIRAI re-planned only that test, and the reviewer compared the new test with the old one).`);
   if (data.locked_tests_changed?.length) review.push('', 'Check these: a fix round changed tests that were locked after they failed first (to answer a finding; the reviewer passed the result):', '', list(data.locked_tests_changed.map((p) => codeSpan(p))));
   // Unit 51n (G2): what the plan gate showed, at the merge too.
   if (data.not_tested?.length) review.push('', 'Not proved by a test (the plan\'s no-test rows, approved at the plan gate; the review checked each reason against the diff):', '', list(data.not_tested.map((n) => `${t(n.ac)}: ${t(n.reason)}`)));
@@ -446,6 +452,7 @@ function ticketBlock(k, { t, md, pct, words, who }) {
   if (k.questions?.length) lines.push(`- Park questions: ${k.questions.map((q) => `${t(q.decision_type)} ${q.answer_type} ×${q.count}`).join(', ')}${k.repeated_questions ? `; ${k.repeated_questions} asked again` : ''}`);
   if (k.mr) lines.push(`- ${words.short} ${k.mr.state}${k.mr.url ? ` ${k.mr.url}` : ''}${k.mr.m1 ? `: ${M1_TEXT[k.mr.m1]}${k.mr.m1_why ? ` (${t(k.mr.m1_why)})` : ''}` : ''}`);
   if (k.tdd) lines.push(`- Test-first: ${k.tdd.red} red, ${k.tdd.characterization} characterization, ${k.tdd.after} after${k.tdd.no_test ? `, ${k.tdd.no_test} no-test` : ''}; ${k.tdd.confirmed ? `red confirmed by MIRAI's run${k.tdd.rounds ? ` after ${k.tdd.rounds} red round(s)` : ''}` : k.tdd.red + k.tdd.characterization ? 'red not confirmed' : 'no red check'}`);
+  for (const r of k.tests_replaced ?? []) lines.push(`- Test replaced on ${t(k.ticket)}: ${r.files.map((f) => md ? codeSpan(f) : `\`${t(f)}\``).join(', ')}, reason: ${t(r.reason)}`);
   if (k.review_time) lines.push(`- ${reviewTimeLine(k.review_time)}`);
   for (const f of k.feedback) lines.push(`- Feedback from ${f.by}${f.at ? `, ${localTime(f.at)}` : ''}: ${t(f.text)}`);
   return md ? `### ${head}\n\n${lines.join('\n')}` : `${head}\n${lines.map((l) => `  ${l}`).join('\n')}`;

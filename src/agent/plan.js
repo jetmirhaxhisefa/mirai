@@ -50,6 +50,8 @@ import { inRun, launchInRun } from './run.js';
 import { agentNamer } from './names.js';
 import { investigationRefusal } from '../tickets/types.js';
 import { setAsideBranch, setAsideConfirmedRed } from '../run/set-aside.js';
+import { readReplaceTests, replaceTestsInput, replaceTestsPath } from './replace-tests.js';
+import { replaceTestsProblems } from '../lint/checks.js';
 
 // The plan step (unit 21a; design/01 §6, D-15, R2-C1, R2-M11). Kai, on the planner role (it may
 // change nothing), reads the ticket's inputs and returns the plan as its run's structured output;
@@ -310,7 +312,7 @@ export function gateFor({ preset, text, quick = false, flags = [], ctx = {} }) {
 // accepted ADR (unit 61): one line, the ADR's id and why.
 export const ADR_CONFLICT = /^ADR-CONFLICT:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]{0,63}):[ \t]*(\S[^\n]*)$/;
 
-export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [] }) {
+export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [], replaceTests = false }) {
   const out = via === 'schema'
     ? 'Return the whole plan, frontmatter first, as your structured output\'s `plan`.'
     : 'Return the whole plan, frontmatter first, as the only fenced ```markdown block in your final reply.';
@@ -329,6 +331,8 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
     ...conventionLines(conventions, 'plan'),
     // Unit 62b (decision 4): the approved technical note holds.
     // Unit 51f: a re-plan on a branch that already has a build.
+    // Unit 56c (56c-2, F171): MIRAI's own re-plan of a wrong red test.
+    ...(replaceTests ? [REPLACE_TESTS_LINE] : []),
     ...(onBranch ? ['branch-files.json names the files the ticket\'s branch already has from an earlier plan, and the tests MIRAI confirmed red then: plan changes to those files (Change: change), keep those Test IDs, and mark a new test of behaviour already built as characterization.'] : []),
     ...(techNote ? ['tech-note.md (standard) or hld.md (full) is the approved design: build as it says. Add "## Technical note" to the plan with "Relies on: D-n, …" (the decisions you build on) and, for each decision you can\'t follow, "Departs from D-n: <why>"; the owner accepts or sends the plan back at the gate. A decision another ticket of the epic builds, or one this ticket does not touch, is NOT a departure: leave it out, or say it in Design notes. "Departs from" is only for code this ticket writes that goes against the decision.'] : []),
     // Unit 63: the LLD's shapes are exact.
@@ -353,6 +357,8 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
   }
   return lines.join('\n');
 }
+
+export const REPLACE_TESTS_LINE = 'This is MIRAI\'s re-plan: the developer reported locked red tests as wrong. replace-tests.json names each file, why, and its old test, and holds the plan the human approved (approved_plan). Return that plan with only those files\' test rows replaced by tests that check the criteria correctly (a new file or test name is fine; keep each row\'s ACs, or add some, and its kind). Copy everything else exactly: the frozen block, the Code map, the declared changes and every other test row. MIRAI refuses any other change.';
 
 // The plan lint (08b) with the trust root's registry and the project's levels.
 export function lintPlan(text, { registry, config, ticket, files = null }) {
@@ -475,13 +481,23 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         result.replanFrom = kept;
       }
     }
+    // Unit 56c (56c-2, F171): MIRAI's own re-plan of a wrong red test, until a plan of it passes.
+    const replace = (() => {
+      const r = readReplaceTests(store, ticket);
+      return r && !r.planned && typeof r.approved_plan === 'string' ? r : null;
+    })();
+    if (replace) {
+      given.inputs['replace-tests.json'] = replaceTestsInput(replace);
+      const index = JSON.parse(given.inputs['index.json'] ?? '{}');
+      given.inputs['index.json'] = `${JSON.stringify({ ...index, files: [...(index.files ?? []), { name: 'replace-tests.json', from: 'MIRAI', why: 'the locked red tests the developer reported wrong, their old text, and the plan you approved' }] }, null, 2)}\n`;
+    }
     const onBranch = filesAt(store, `refs/heads/${branch}`);
     const atBase = filesAt(store, trust.baseSha);
     const newFiles = onBranch && atBase ? [...onBranch].filter((f) => !atBase.has(f) && !f.startsWith('.mirai/')) : [];
     const confirmed = readConfirmedRed(store, ticket).map((r) => r.id);
     if (newFiles.length) {
       given.inputs['branch-files.json'] = `${JSON.stringify({ branch, note: 'These files already exist on the ticket\'s branch from an earlier plan: they are changed, not added. Keep the Test IDs of tests already confirmed red; a new test of behaviour already built is characterization.', files: newFiles.slice(0, 200), confirmed_red: confirmed }, null, 2)}\n`;
-      const index = given.index ?? {};
+      const index = JSON.parse(given.inputs['index.json'] ?? '{}');
       given.inputs['index.json'] = `${JSON.stringify({ ...index, files: [...(index.files ?? []), { name: 'branch-files.json', from: 'MIRAI', why: 'files and confirmed tests the ticket\'s branch already has' }] }, null, 2)}\n`;
     }
     // The ticket moves once a plan is through (04's "plan written"): on to the gate, or to a park. A
@@ -510,7 +526,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         try {
           r = await launch({
             ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1], agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, expectBase: trust.baseSha,
-            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs) }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? { ...given.inputs, 'last-plan.md': problems.text } : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
+            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace) }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? { ...given.inputs, 'last-plan.md': problems.text } : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
           });
         } catch (err) {
           // A launch that threw: almost always refused before it started. Its numbers, if it ran,
@@ -550,7 +566,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           rmSync(approvalPath(store, ticket), { force: true });
           storePlan(store, ticket, text);
           stored = true;
-          const found = lintPlan(text, { registry, config, ticket, files: baseFiles }).filter((p) => p.severity === 'error');
+          const found = [...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
           problems = found.length ? Object.assign(found, { text }) : null;
           // The plan step's stages (unit 21e): its lint, and whether the one fix launch follows.
           try {
@@ -560,6 +576,8 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           }
         }
         if (!problems) {
+          // 56c-2: the re-plan's plan is through; its record stays for the review (56c-4).
+          if (replace) atomicWrite(replaceTestsPath(store, ticket), `${JSON.stringify({ ...replace, planned: contentHash(text) }, null, 2)}\n`);
           toInProgress();
           result.outcome = 'waiting';
           // Unit 55 (55-15): the developer's effective preset; a plan the always-wait list doesn't

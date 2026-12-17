@@ -29,6 +29,8 @@ import { noteDecisions } from './tech-note.js';
 import { lldItemIds } from '../lint/lld-items.js';
 import { declaredChanges, LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { checkLaunchToken } from './requests.js';
+import { handedCommit } from './qa-records.js';
+import { readReplaceTests } from './replace-tests.js';
 import { inRun, launchInRun, REVIEW_AGENT } from './run.js';
 import { agentSessionDir, forgetSession } from './session.js';
 import { fullName } from './names.js';
@@ -207,7 +209,7 @@ const withAnswer = (finding, fingerprint, answers) => {
 // accepted), when it reviewed exactly the last green step. Returns fix's `from`, with `review` and
 // `findings` (and `upheld` for disputes you settled).
 export function reviewStart(store, ticket, last) {
-  const head = last?.outcome === 'handed-over' ? last.commit ?? last.head ?? null : null;
+  const head = handedCommit(last);
   if (!head) return null;
   const base = { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null };
   const d = readDisputes(store, ticket);
@@ -237,7 +239,8 @@ function givenAdrIds(inputs) {
   return out;
 }
 
-export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks = false, ownerWork = false, e2ePaths = [], changed = false, related = false, notGiven = false, conventions = [] }) {
+export const REPLACED_PROMPT = 'replaced.json lists red tests the developer reported wrong after they were locked; MIRAI re-planned only those tests, and each replaced-NN.txt holds an old test as it was. Compare each new test with the old one for the same ACs: a new test that checks less than the old one did for the same AC (a weaker expectation, a case dropped, a looser match) is a blocking finding, basis that AC, on the new test\'s file and line.';
+export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks = false, ownerWork = false, e2ePaths = [], changed = false, related = false, notGiven = false, conventions = [], replaced = false }) {
   const lines = [
     `Your step: review, round ${round}, for ticket ${ticket}. MIRAI's checks are green; the change is committed.`,
     'The input folder holds review.diff (the whole change since the branch started), plan.md, ticket.md and index.json; read index.json first.',
@@ -253,6 +256,8 @@ export function reviewPrompt({ ticket, round, testChanges = false, testUnlocks =
   if (testChanges) lines.push('test-changes.json lists existing test files the plan declares it changes, with why: check in review.diff that each change is the one the plan says, and that no expectation got weaker than its AC.');
   // Unit 51f: a fix round changed a test the red check had locked, to answer a finding.
   if (testUnlocks) lines.push('test-unlocks.json lists test files confirmed red before the code that a later fix round changed to answer a finding: read each change in review.diff, and raise a blocking finding if an expectation got weaker than its AC, a case was dropped, or the change goes beyond the finding.');
+  // Unit 56c (56c-4, F171): MIRAI re-planned locked red tests the developer reported wrong.
+  if (replaced) lines.push(REPLACED_PROMPT);
   lines.push('When a finding is that a test is wrong or too weak, name that test file as its file: that is what lets the developer change it.');
   // Unit 51 (design/01 §9: "code and any E2E test"): the E2E test is part of the change you review.
   if (e2ePaths.length) lines.push(`Files under ${e2ePaths.join(', ')} are the journey's end-to-end test, which ${fullName('mirai-qa-e2e')} wrote black-box from the criteria: review it with the code (its names, its stable selectors, that it checks what the criteria say). A finding on it, with its file and line, goes to her; one on the code goes to the developer.`);
@@ -328,7 +333,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     }
     // What's reviewed is exactly MIRAI's commit of the last green step (unit 22), on the ticket's branch:
     // the step's own, or, when it changed nothing (a round that only disputed), the one it started on.
-    const head = last?.outcome === 'handed-over' ? last.commit ?? last.head ?? null : null;
+    const head = handedCommit(last);
     if (last?.outcome !== 'handed-over' || !head) throw fail(`${ticket} has no green step MIRAI committed (last: ${last?.outcome ?? 'no build'}); a review starts after one`, 'not-reviewable', EXIT.BLOCKED, `mirai build ${ticket}, or mirai fix ${ticket}`);
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', EXIT.BLOCKED, `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');
@@ -379,9 +384,14 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     const priorBlocking = prior ? prior.record.findings.filter((f) => f.severity === 'blocking' && !droppedPrints.includes(f.fingerprint ?? findingFingerprint(f))) : [];
     const testChanges = declaredChanges(plan).filter((r) => r.kind === 'test-change').map((r) => ({ path: r.item, why: r.why }));
     const testUnlocks = readUnlocks(store, ticket).map(({ path, round: r, source, commit, findings }) => ({ path, fix_round: r, source, commit, findings }));
+    // Unit 56c (56c-4): the old tests of MIRAI's own re-plan, from the set-aside branch.
+    const replacedRec = readReplaceTests(store, ticket);
+    const replacedFiles = replacedRec?.planned ? replacedRec.files : [];
+    const replacedInputs = Object.fromEntries(replacedFiles.filter((f) => typeof f.text === 'string').map((f, i) => [`replaced-${String(i + 1).padStart(2, '0')}.txt`, f.text]));
     const added = {
       'review.diff': diff.patch,
       ...(testUnlocks.length ? { 'test-unlocks.json': `${JSON.stringify({ test_unlocks: testUnlocks }, null, 2)}\n` } : {}),
+      ...(replacedFiles.length ? { 'replaced.json': `${JSON.stringify({ reason: replacedRec.reason, kept_as: replacedRec.kept_as, files: replacedFiles.map((f, i) => ({ file: f.file, why: f.why, old_test: typeof f.text === 'string' ? `replaced-${String(i + 1).padStart(2, '0')}.txt` : null })) }, null, 2)}\n`, ...replacedInputs } : {}),
       ...(testChanges.length ? { 'test-changes.json': `${JSON.stringify({ test_changes: testChanges }, null, 2)}\n` } : {}),
       'review-files.json': `${JSON.stringify({ base: from, head, files: diff.files }, null, 2)}\n`,
       ...(prior ? {
@@ -392,7 +402,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // index.json names every file in the folder, the review's own included: Rex reads it first, and
     // one that listed only plan.md and ticket.md led it to review the checkout instead of the diff
     // (unit 27b's P2, 2026-11-11).
-    const ADDED_WHY = { 'review.diff': 'the whole change since the branch started', 'review-files.json': 'the changed files, with the base and head commits', 'delta.diff': 'the change since the last review', 'prior-findings.json': 'the last review\'s blocking findings', 'test-changes.json': 'existing tests the plan declares it changes (unit 23)', 'test-unlocks.json': 'locked tests a fix round changed, with the findings that named them' };
+    const ADDED_WHY = { 'review.diff': 'the whole change since the branch started', 'review-files.json': 'the changed files, with the base and head commits', 'delta.diff': 'the change since the last review', 'prior-findings.json': 'the last review\'s blocking findings', 'test-changes.json': 'existing tests the plan declares it changes (unit 23)', 'test-unlocks.json': 'locked tests a fix round changed, with the findings that named them', 'replaced.json': 'red tests the developer reported wrong, replaced by MIRAI\'s re-plan (56c)' };
+    for (const name of Object.keys(replacedInputs)) ADDED_WHY[name] = 'an old red test, as it was before MIRAI\'s re-plan replaced it';
     // Unit 55 (55-29, 55-30): the changed files whole and the old tests of the changed code, after
     // the diff, in the room and the input files left.
     const addedBytes = Object.values(added).reduce((s, t) => s + Buffer.byteLength(t), 0);
@@ -512,7 +523,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         const lens = name !== COMBINED;
         const got = await once({
           label: lens ? `${who(REVIEW_AGENT)} (${name})` : who(REVIEW_AGENT),
-          prompt: lens ? withConventions(lensPrompt(name, { ticket }), lensInputs(name, inputs, { plan }), 'review') : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [], changed: whole.changed_given.length > 0, related: whole.related_tests.length > 0, notGiven: whole.not_given.length > 0, conventions: conventionNames(inputs) }),
+          prompt: lens ? withConventions(lensPrompt(name, { ticket }), lensInputs(name, inputs, { plan }), 'review') : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [], changed: whole.changed_given.length > 0, related: whole.related_tests.length > 0, notGiven: whole.not_given.length > 0, conventions: conventionNames(inputs), replaced: replacedFiles.length > 0 }),
           files: lens ? lensInputs(name, inputs, { plan }) : inputs,
           schema: REVIEW_SCHEMA,
           read: verdictFrom,

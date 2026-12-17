@@ -209,6 +209,11 @@ her second definition) writes or updates the journey's Playwright test, **black-
 ticket's acceptance criteria, its journey (`J-n` in `journeys.md`) and the feature map's stable
 selectors, never from Kai's code. The step runs inside `mirai run`; it has no command of its own.
 
+- **Where (unit 56c, F174):** `e2e.json` gives her the plan's Kind e2e rows (`planned`: the file,
+  the journey and the ACs; still no Code map). A test under another journey is refused and she
+  tries again inside her step; a different file under the right journey is kept and said in her
+  record (`planned_file_differs`). When the trace finds the plan's e2e row missing, her next E2E
+  round writes it (`why: trace-e2e`), never Kai's fix round.
 - **What she writes:** one file per journey in the E2E folder, each test named
   `J-1, AC-SAMPLE-12.1: …` (what `mirai trace` reads), the happy path plus one or two key failure
   paths, with `data-testid`s or ARIA roles and names only. The plan's Code map names the

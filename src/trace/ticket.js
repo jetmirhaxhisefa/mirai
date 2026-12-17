@@ -244,6 +244,8 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
       const at = `plan.md, Test list, line ${row.line}`;
       if (!found.length) {
         miss(row.acs[0], `the plan's test "${row.test || row.id}" (${row.id}, for ${row.acs.join(', ')}) isn't in the gate's results: missing, or renamed`, at, 'plan');
+        // Unit 56c (56c-9, F174): a Kind e2e row's miss is Ivy's (her next E2E round), never Kai's.
+        if (row.kind === 'e2e') missing.at(-1).row = 'e2e';
         continue;
       }
       const named = found.filter((c) => ids(c).some((x) => row.acs.includes(x)));
