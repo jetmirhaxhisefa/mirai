@@ -6,19 +6,19 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { tmp } from '../store/helpers.js';
-import { FEATURES, HOME_RE, isProbeHome, PASS, R7_BRANCH } from './rehearsal-r7/config.mjs';
-import { ANSWERS, pty, runningRequests, terminalStep, terminalSteps } from './rehearsal-r7/lib.mjs';
-import { probeHomes } from './rehearsal-r7/token.mjs';
-import { editConfig, fitConventions, parseArgs } from './rehearsal-r7/prep.mjs';
-import { flags, parseRequests, pick, PROMPT, TOOLS } from './rehearsal-r7/nocontext.mjs';
-import { DEVELOPER_BRIEF, doneLine, firstMessage, listedSteps, runFeature, waitRequests } from './rehearsal-r7/dev.mjs';
-import { b2, f152, f164 } from './rehearsal-r7/checks.mjs';
-import { render } from './rehearsal-r7/results.mjs';
+import { FEATURES, HOME_RE, isProbeHome, PASS, R7_BRANCH } from '../probes/rehearsal-r7/config.mjs';
+import { ANSWERS, pty, runningRequests, terminalStep, terminalSteps } from '../probes/rehearsal-r7/lib.mjs';
+import { probeHomes } from '../probes/rehearsal-r7/token.mjs';
+import { editConfig, fitConventions, parseArgs } from '../probes/rehearsal-r7/prep.mjs';
+import { flags, parseRequests, pick, PROMPT, TOOLS } from '../probes/rehearsal-r7/nocontext.mjs';
+import { DEVELOPER_BRIEF, doneLine, firstMessage, listedSteps, runFeature, waitRequests } from '../probes/rehearsal-r7/dev.mjs';
+import { b2, f152, f164 } from '../probes/rehearsal-r7/checks.mjs';
+import { render } from '../probes/rehearsal-r7/results.mjs';
 
 // R7 prep (2026-12-17): the trimmed no-context rehearsal's harness, with fakes. Nothing here
 // launches an agent, reads a token or touches GitHub.
 
-const PTY = fileURLToPath(new URL('./rehearsal-r7/term.py', import.meta.url));
+const PTY = fileURLToPath(new URL('../probes/rehearsal-r7/term.py', import.meta.url));
 
 test('R7: only R7 and 57-before probe homes are taken (token, untoken, ghlogin, publish)', () => {
   const base = tmp('r7-homes');
@@ -250,7 +250,7 @@ test('R7 results: one row per feature and per pass condition', () => {
 });
 
 test('R7 results: a condition kept as not shown says so with its reason, never pass', async () => {
-  const { render } = await import('./rehearsal-r7/results.mjs');
+  const { render } = await import('../probes/rehearsal-r7/results.mjs');
   const meta = { made: '2026-12-17T00:00:00Z', mirai: 'a'.repeat(40), pin: 'b'.repeat(40), pin_tree: 'c'.repeat(40), host: 'github', branch: 'r7/integration', claude: '2.1.341' };
   const text = render({ home: '/x/.mirai-probes-r7-abcdef', meta, features: {}, checks: { F152: { pass: false }, B1: { pass: true, rows: [] } }, record: null, usage: null, notShown: { F152: 'waiting on the fix unit', B1: 'ignored when it passed' } });
   assert.match(text, /F152: .* \| \*\*not shown\*\*: waiting on the fix unit \|/);
