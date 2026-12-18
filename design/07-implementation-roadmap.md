@@ -152,8 +152,9 @@ units**.
 | 1 | Conventions to Kai and Rex (B1), an honest end of a queue run (B2), F160 | 56b |
 | 2 | R7: 55's no-context rehearsal, trimmed to 3 features (an unattended epic of 2 started from the session, a lone ticket with e2e, a bug). Its real runs are 57's `before` arm; a planted bug today's setup misses is kept and the catch rate reported | 55 (R7), 57 |
 | 2b | R7's dead ends (F171–F176): a wrong locked red test re-planned once by itself, a blocked build's work kept as a patch, discard that lists and keeps, the no-change rebuild's commit and Ivy's planned e2e row, one host retry, another ticket's stopped run set aside | 56c |
-| 3 | Release 52–56 + 56b + 56c, then the Thudos update (one full red team) | — |
-| 4 | Unit 57 Phase 1a: measuring, per-launch numbers, the cost review, the quality harness with its seeds | 57 |
+| 2c | Confidence fixes before the 15 (Jet, 2026-12-18, the five-role review): the judging and time recording, the recovery map with escalation, the phase machine in shadow mode, the golden path and quick start, the fix rule, new tests run 3 times | 56d |
+| 3 | Unit 57 Phase 1a: measuring, per-launch numbers, the cost review, the quality harness with its seeds; plus F180 | 57 |
+| 4 | **One release** 52–57 (52–56, 56b, 56c, 56d, 57 Phase 1a), then the Thudos update: one full red team (Jet, 2026-12-18: one release instead of two) | — |
 | 5 | The 15 judged tickets (the 5 calibration tickets among them) | C checkpoint |
 | 6 | Engineering quality | 58a |
 | 7 | Simplification | 58b |
