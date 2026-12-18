@@ -23,6 +23,7 @@ case "$last" in
   *"Your step: build, its green half"*) s=green;;
   *"Your step: build."*) s=build;;
   *"Your step: plan"*) s=plan;;
+  *"Your step: fix"*"the ticket's owner sent it back"*) s=sendback;;
   *"Your step: fix"*) s=fix;;
   *"Your step: e2e"*) s=e2e;;
   *"Your step: review"*|*"Your step: check findings"*|*"Your step: a short follow-up"*) s=review;;

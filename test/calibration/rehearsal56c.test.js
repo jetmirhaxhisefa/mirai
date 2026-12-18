@@ -10,7 +10,7 @@ import { installStandins, wrapperText } from '../probes/rehearsal56c/standins.mj
 import { approvalOrder, frontField } from '../probes/rehearsal56c/seed.mjs';
 import { judgeR1, judgeR2 } from '../probes/rehearsal56c/checks.mjs';
 import { greenPrompt, redPrompt } from '../../src/agent/build.js';
-import { fixPrompt } from '../../src/agent/fix.js';
+import { fixPrompt, fixSentBackPrompt } from '../../src/agent/fix.js';
 import { reviewPrompt } from '../../src/agent/review.js';
 
 // Unit 56c's rehearsal harness (spec A.5), with fakes: nothing here launches an agent, reads a
@@ -20,13 +20,15 @@ test('56c rehearsal: the step of a launch from MIRAI\'s own prompts', () => {
   assert.equal(stepOf(redPrompt({ ticket: 'SAMPLE-62', branch: 'feature/x' })), 'red');
   assert.equal(stepOf(greenPrompt({ ticket: 'SAMPLE-62' })), 'green');
   assert.equal(stepOf(fixPrompt({ ticket: 'SAMPLE-64', round: 1 })), 'fix');
+  assert.equal(stepOf(fixSentBackPrompt({ ticket: 'SAMPLE-64', round: 1 })), 'sendback');
   assert.equal(stepOf(reviewPrompt({ ticket: 'SAMPLE-64', round: 1 })), 'review');
   assert.equal(stepOf('hello'), 'other');
   assert.match(pickStandin(STANDINS.R1, { ticket: 'SAMPLE-63', step: 'red', n: 1 })?.after, /AC-SAMPLE-63/);
   assert.equal(STANDINS.R1.length, 3, 'after every red round of SAMPLE-63');
   assert.equal(pickStandin(STANDINS.R1, { ticket: 'SAMPLE-62', step: 'red', n: 1 }), null, 'SAMPLE-62 is all real');
   assert.equal(pickStandin(STANDINS.R1, { ticket: 'SAMPLE-63', step: 'green', n: 1 }), null, 'the green half is real');
-  assert.equal(pickStandin(STANDINS.R2, { ticket: 'SAMPLE-64', step: 'fix', n: 1 })?.out.status, 'done');
+  assert.equal(pickStandin(STANDINS.R2, { ticket: 'SAMPLE-64', step: 'sendback', n: 1 })?.out.status, 'done');
+  assert.equal(pickStandin(STANDINS.R2, { ticket: 'SAMPLE-64', step: 'fix', n: 1 }), null, 'a trace or review fix round is real');
   assert.match(WRONG_RED_TEST.text('./App'), /getByRole\('button', \{ name: \/delete\/i \}\)/);
   assert.deepEqual(Object.keys(SEEDS), ['R1', 'R2']);
   assert.deepEqual(Object.keys(PASS), ['R1', 'R2', 'R3']);
@@ -41,7 +43,7 @@ test('56c rehearsal: the mixed claude runs the stand-in for its launch, the real
   writeFileSync(real, '#!/bin/sh\nmkdir -p frontend/src/tasks && printf "%s\\n" "it(\'AC-SAMPLE-63.1: delete\', () => {});" > frontend/src/tasks/Delete.test.tsx\necho "REAL $#"\n', { mode: 0o755 });
   symlinkSync(real, join(bin, 'claude'));
   assert.deepEqual(installStandins(work, 'R1'), [1, 2, 3].map((n) => `SAMPLE-63 red #${n} (real, then changed)`));
-  assert.deepEqual(installStandins(work, 'R2'), ['SAMPLE-64 fix #1']);
+  assert.deepEqual(installStandins(work, 'R2'), ['SAMPLE-64 sendback #1']);
   installStandins(work, 'R1');
   const proj = join(work, 'proj');
   mkdirSync(proj);
@@ -55,9 +57,17 @@ test('56c rehearsal: the mixed claude runs the stand-in for its launch, the real
   assert.equal(readFileSync(join(proj, 'frontend/src/tasks/Delete.test.tsx'), 'utf8').match(/r56cIt\(/g).length, 1);
   assert.match(call(greenPrompt({ ticket: 'SAMPLE-63' })), /^REAL 2/, 'the green half is the real claude');
   assert.match(readFileSync(join(work, 'standin', 'log'), 'utf8'), /real\+after SAMPLE-63 red 1\n[\s\S]*appended R7's wrong test[\s\S]*real\+after SAMPLE-63 red 2\n[\s\S]*appended R7's wrong test[\s\S]*real SAMPLE-63 green 1/);
-  // R2's stand-in fix round answers without the real claude.
+  // R2's stand-in send-back round answers without the real claude, one `fixed` per finding in its
+  // findings.json; any other fix round (the trace's) is the real one.
   installStandins(work, 'R2');
-  assert.match(call(fixPrompt({ ticket: 'SAMPLE-64', round: 1 })), /"structured_output":\{"status":"done"/);
+  symlinkSync(process.execPath, join(bin, 'node'));
+  const input = join(work, 'input');
+  mkdirSync(input);
+  writeFileSync(join(input, 'findings.json'), JSON.stringify({ findings: [{ id: 'F-sb-1' }, { id: 'F-sb-2' }] }));
+  assert.match(call(fixPrompt({ ticket: 'SAMPLE-64', round: 1 })), /^REAL 2/);
+  const sb = spawnSync(join(bin, 'claude'), ['--add-dir', input, '-p', fixSentBackPrompt({ ticket: 'SAMPLE-64', round: 2 })], { cwd: proj, env: { PATH: '/usr/bin:/bin', CLAUDE_CONFIG_DIR: join(work, 'cfg') }, encoding: 'utf8' }).stdout;
+  assert.match(sb, /"structured_output":\{"status":"done"/);
+  assert.deepEqual(JSON.parse(sb.trim().split('\n').at(-1)).structured_output.replies, [{ id: 'F-sb-1', outcome: 'fixed' }, { id: 'F-sb-2', outcome: 'fixed' }]);
   assert.match(wrapperText('/d', '/r'), /exec "\/r" "\$@"/);
   assert.throws(() => installStandins(join(tmp('x'), 'home'), 'R1'), /isn't a 56c probe home/);
 });

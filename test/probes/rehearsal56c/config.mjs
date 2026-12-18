@@ -51,6 +51,13 @@ else
   echo "56c R1: no test file has AC-SAMPLE-63.1; nothing appended"
 fi`;
 
+// The send-back stand-in's shell line (sourced by the wrapper, with the launch's arguments in "$@"
+// and $F, $t, $s, $n set): the input folder is the argument after --add-dir.
+export const SENDBACK_REPLIES = [
+  'd=""; prev=""; for a in "$@"; do [ "$prev" = "--add-dir" ] && d="$a"; prev="$a"; done',
+  `"$F/../bin/node" -e 'const fs=require("fs");const [fj,out]=process.argv.slice(1);const ids=(JSON.parse(fs.readFileSync(fj,"utf8")).findings||[]).map((f)=>f.id).filter(Boolean);const line=JSON.parse(fs.readFileSync(out,"utf8"));line.structured_output.replies=ids.map((id)=>({id,outcome:"fixed"}));fs.writeFileSync(out,JSON.stringify(line)+"\\n")' "$d/findings.json" "$F/$t.$s.$n.json" >> "$F/log" 2>&1`,
+].join('\n');
+
 // Each stand-in launch: the ticket, MIRAI's step as its prompt names it, the how-many-th launch of
 // that step on that ticket it replaces (1 = the first), a shell line run first in the project, and
 // the structured output it returns. Every other launch runs the real Claude Code.
@@ -62,7 +69,9 @@ export const STANDINS = Object.freeze({
     // commit: F174's no-change hand-over, then the real review, QA, the proofs and the PR update.
     // (The spec's "Rex rules re-plan, then a no-change rebuild": Rex can't rule a re-plan on his
     // own, only the loop guard can, after a repeat; this is the same no-change hand-over.)
-    { ticket: 'SAMPLE-64', step: 'fix', nth: 1, sh: ':', out: { status: 'done', summary: 'The branch already has the whole change; nothing to change (stand-in, 56c R2).', tests_run: [], checks_run: [], replies: [] } },
+    // Its replies: one `fixed` per finding in the launch's findings.json (the send-back's ids are
+    // made at send-back time), written over the stand-in's result before it is printed.
+    { ticket: 'SAMPLE-64', step: 'sendback', nth: 1, sh: SENDBACK_REPLIES, out: { status: 'done', summary: 'The branch already has the whole change; nothing to change (stand-in, 56c R2).', tests_run: [], checks_run: [], replies: [] } },
   ],
 });
 
@@ -73,6 +82,7 @@ export function stepOf(prompt) {
   if (/Your step: build, its green half/.test(p)) return 'green';
   if (/Your step: build\./.test(p)) return 'build';
   if (/Your step: plan\b/.test(p)) return 'plan';
+  if (/Your step: fix\b/.test(p) && /the ticket's owner sent it back/.test(p)) return 'sendback';
   if (/Your step: fix\b/.test(p)) return 'fix';
   if (/Your step: e2e\b/.test(p)) return 'e2e';
   if (/Your step: (review|check findings|a short follow-up)/.test(p)) return 'review';

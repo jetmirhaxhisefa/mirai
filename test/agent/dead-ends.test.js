@@ -386,3 +386,16 @@ test('F179 (found in R2): the build guard leaves out skipped cases in the E2E pa
   // No E2E paths in the config: every skip counts.
   assert.equal(e2eSkipsIn(e2e, { paths: [], reportRoot: 'e2e/tests' }), 0);
 });
+
+test('F177 (the trace, found in R2): an e2e ticket whose plan names a new journey (J-3) is traced by a passing test under it', async () => {
+  const { traceTicket } = await import('../../src/trace/ticket.js');
+  const journeysMd = '---\nid: journeys\ntype: journeys\n---\n# Critical journeys\n\n### J-1: Rename a team\n\nSteps: open Teams.\nWhy critical: x.\nE2E test: none yet\n';
+  const plan = PLAN.replace('\n\n## QA needs', '\n| keeps members, end to end | `e2e/tests/teams.spec.ts` | J-3 | AC-PMT-31.1, AC-PMT-31.2 | e2e | e2e |\n\n## QA needs');
+  const ticket = { fm: { id: 'PMT-31', e2e: true }, text: '- AC-PMT-31.1: a\n- AC-PMT-31.2: b\nJourneys: J-1\n' };
+  const unit = [{ level: 'feature', id: 'x::AC-PMT-31.1: a', file: 'x', name: 'AC-PMT-31.1: a', outcome: 'pass' }, { level: 'feature', id: 'x::AC-PMT-31.2: b', file: 'x', name: 'AC-PMT-31.2: b', outcome: 'pass' }];
+  const e2e = (j) => ({ level: 'e2e', id: `teams.spec.ts::${j}, AC-PMT-31.1, AC-PMT-31.2: keeps members`, file: 'teams.spec.ts', name: `${j}, AC-PMT-31.1, AC-PMT-31.2: keeps members`, outcome: 'pass' });
+  const e2eMiss = (t) => t.missing.filter((m) => m.from === 'PMT-31 (e2e)' || /is e2e: true/.test(m.what ?? ''));
+  assert.deepEqual(e2eMiss(traceTicket({ ticket, plan, journeys: journeysMd, cases: [...unit, e2e('J-3')] })), []);
+  // A journey neither the ticket nor the plan names still misses.
+  assert.equal(e2eMiss(traceTicket({ ticket, plan, journeys: journeysMd, cases: [...unit, e2e('J-7')] })).length, 1);
+});
