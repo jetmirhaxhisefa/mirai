@@ -150,13 +150,13 @@ test('56c-9: the plan\'s e2e rows reach Ivy; a wrong journey is a problem, a wro
 
 test('56c-9 (F177, found in R2): a new journey the plan names, not yet in journeys.md, is the ticket\'s journey too', () => {
   const plan = PLAN.replace('\n\n## QA needs', '\n| Log out | `e2e/tests/log-out.spec.ts` | J-3 | AC-PMT-31.1 | e2e | e2e |\n\n## QA needs');
-  const runs = [{ id: 'run-1', name: 'e2e', cases: [{ file: 'e2e/tests/log-out.spec.ts', name: 'J-3, AC-PMT-31.1: log out', outcome: 'pass' }, { file: 'e2e/tests/log-out.spec.ts', name: 'J-2, AC-PMT-31.1: log out', outcome: 'pass' }] }];
+  const runs = [{ id: 'run-1', name: 'e2e', cases: [{ file: 'e2e/tests/log-out.spec.ts', name: 'J-3, AC-PMT-31.1: log out', outcome: 'pass' }, { file: 'e2e/tests/other.spec.ts', name: 'J-2, AC-PMT-31.1: log out', outcome: 'pass' }] }];
   // journeys.md defines J-1 and J-2; the ticket names J-1.
   const ctx = { e2ePaths: ['e2e/**'], level: 'e2e', runs, acs: ['AC-PMT-31.1'], journeys: ['J-1'], planned: plannedE2e(plan) };
   const ok = checkE2eResult({ result: 'written', summary: 's', files: ['e2e/tests/log-out.spec.ts'], tests: [{ file: 'e2e/tests/log-out.spec.ts', name: 'J-3, AC-PMT-31.1: log out', run: 'run-1' }] }, ctx);
   assert.equal(ok.ok, true, JSON.stringify(ok.problems));
   // Still a problem: a journey neither the ticket nor the plan names.
-  const wrong = checkE2eResult({ result: 'written', summary: 's', files: ['e2e/tests/log-out.spec.ts'], tests: [{ file: 'e2e/tests/log-out.spec.ts', name: 'J-2, AC-PMT-31.1: log out', run: 'run-1' }] }, ctx);
+  const wrong = checkE2eResult({ result: 'written', summary: 's', files: ['e2e/tests/other.spec.ts'], tests: [{ file: 'e2e/tests/other.spec.ts', name: 'J-2, AC-PMT-31.1: log out', run: 'run-1' }] }, ctx);
   assert.equal(wrong.ok, false);
   assert.ok(wrong.problems.some((p) => p.code === 'naming' && /not the ticket's journey \(J-1, J-3\)/.test(p.reason)));
 });
@@ -344,4 +344,34 @@ test('56c-5 (found in R1): the merge block names each replaced test, for an epic
     assert.match(text, /- test replaced on SAMPLE-62: `frontend\/src\/App\.rename\.test\.tsx`, reason: getByRole\('textbox'\) also matches the New task input \(the developer reported the locked red test wrong/);
   }
   assert.doesNotMatch(mergeGateBlock({ kind: 'epic', key: 'SAMPLE-61' }).join('\n'), /test replaced/);
+});
+
+test('F178 (found in R2): a skipped or unlisted test of a criterion in her files goes back to her; her inputs name the service variables', async () => {
+  const { serviceEnvNames } = await import('../../src/agent/e2e.js');
+  const file = 'e2e/tests/log-out.spec.ts';
+  const runs = [{ id: 'run-1', name: 'e2e', cases: [
+    { file, name: 'J-1, AC-PMT-31.1: log out', outcome: 'pass' },
+    { file, name: 'J-1, AC-PMT-31.2: another person sees only theirs', outcome: 'skip' },
+    { file, name: 'J-1, AC-PMT-31.3: the button is there', outcome: 'pass' },
+    { file, name: 'helper smoke without a criterion', outcome: 'skip' },
+    { file: 'e2e/tests/smoke.spec.ts', name: 'J-1, AC-PMT-31.2: not hers', outcome: 'skip' },
+  ] }];
+  const ctx = { e2ePaths: ['e2e/**'], level: 'e2e', runs, acs: ['AC-PMT-31.1', 'AC-PMT-31.2', 'AC-PMT-31.3'], journeys: ['J-1'] };
+  const s = { result: 'written', summary: 's', files: [file], tests: [{ file, name: 'J-1, AC-PMT-31.1: log out', run: 'run-1' }] };
+  const c = checkE2eResult(s, ctx);
+  assert.equal(c.ok, false);
+  assert.ok(c.problems.some((p) => p.code === 'not-passed' && /AC-PMT-31\.2/.test(p.reason) && /was skipped/.test(p.reason)), JSON.stringify(c.problems));
+  assert.ok(c.problems.some((p) => p.code === 'unlisted' && /AC-PMT-31\.3/.test(p.reason)));
+  assert.equal(c.problems.filter((p) => p.code === 'not-passed' || p.code === 'unlisted').length, 2, 'no problem for a test with no criterion or outside her files');
+  // Every criterion test named and passed: fine.
+  const runs2 = [{ id: 'run-2', name: 'e2e', cases: runs[0].cases.map((x) => (x.file === file && x.outcome === 'skip' && /AC-/.test(x.name) ? { ...x, outcome: 'pass' } : x)) }];
+  const all = { ...s, tests: runs2[0].cases.filter((x) => x.file === file && /AC-/.test(x.name)).map((x) => ({ file, name: x.name, run: 'run-2' })) };
+  const ok = checkE2eResult(all, { ...ctx, runs: runs2 });
+  assert.equal(ok.ok, true, JSON.stringify(ok.problems));
+  // The service's variable names, never the values; a list or a mapping.
+  const compose = ['services:', '  app:', '    environment:', '      APP_KEY: secret', '  playwright:', '    image: pw', '    environment:', '      BASE_URL: http://frontend:8180', '      # a comment', '      E2E_SECOND_EMAIL: second@example.test', '    depends_on: [app]', '  other:', '    environment:', '      - OTHER=1', ''].join('\n');
+  assert.deepEqual(serviceEnvNames(compose, 'playwright'), ['BASE_URL', 'E2E_SECOND_EMAIL']);
+  assert.deepEqual(serviceEnvNames(compose, 'other'), ['OTHER']);
+  assert.deepEqual(serviceEnvNames(compose, 'missing'), []);
+  assert.doesNotMatch(JSON.stringify(serviceEnvNames(compose, 'app')), /secret/);
 });

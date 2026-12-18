@@ -83,12 +83,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         if (term(work, `approve-plan-${i}`, ['approve', 'SAMPLE-64', '--plan'], APPROVE).code !== 0) throw new Error('the plan approval failed');
       } else if (/approve SAMPLE-64 --qa/.test(r.text)) {
         if (term(work, `approve-qa-${i}`, ['approve', 'SAMPLE-64', '--qa'], APPROVE).code !== 0) throw new Error('the QA approval failed');
-      } else if (process.env.R56C_UNPARK === '1' && /mirai unpark SAMPLE-64/.test(r.text)) {
-        // A park after a MIRAI fix (F177, found in R2's first try): your unpark --retry, once.
+      } else if (['1', 'replan'].includes(process.env.R56C_UNPARK) && /mirai unpark SAMPLE-64/.test(r.text)) {
+        // A park after a MIRAI fix, once: unpark --retry (F177, found in R2's first try), or
+        // --replan for a fresh SAMPLE-64 (F178: the E2E step must run again from a new plan).
+        const how = process.env.R56C_UNPARK === 'replan' ? '--replan' : '--retry';
         process.env.R56C_UNPARK = '0';
-        const u = term(work, `unpark-${i}`, ['unpark', 'SAMPLE-64', '--retry'], [...APPROVE, ['--rule', 'note \\(one line, required: why it can go on\\): ?$=>56c R2: the E2E naming check fixed (F177)']]);
-        console.log(`unpark SAMPLE-64 --retry: exit ${u.code}`);
-        if (u.code !== 0) throw new Error(`mirai unpark SAMPLE-64 --retry: ${u.text.slice(-800)}`);
+        const u = term(work, `unpark-${i}`, ['unpark', 'SAMPLE-64', how], [...APPROVE, ['--rule', 'note \\(one line, required: why it can go on.*\\): ?$=>56c R2: MIRAI changed its E2E step; start over from a new plan']]);
+        console.log(`unpark SAMPLE-64 ${how}: exit ${u.code}`);
+        if (u.code !== 0) throw new Error(`mirai unpark SAMPLE-64 ${how}: ${u.text.slice(-800)}`);
       } else throw new Error(`mirai run SAMPLE-64 stopped (exit ${r.code}): ${r.text.slice(-1200)}`);
     }
     if (!opened) throw new Error('the PR didn\'t open in 6 runs');
