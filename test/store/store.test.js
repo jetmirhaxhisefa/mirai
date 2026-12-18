@@ -212,12 +212,16 @@ test('T5: concurrent appends: 8 processes × 25 lines, none lost or merged, seq 
   const { env, repo, home } = setup();
   const store = createStore({ cwd: repo, env });
   const worker = join(HERE, 'fixtures', 'append-worker.mjs');
+  // Unit 56d (F187): every writer waits at a start line (the go file) until all 8 are ready.
+  const go = join(home, 't5-go');
   const runs = Array.from({ length: 8 }, (_, w) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [worker, repo, home, `w${w}`, String(PER_WORKER)], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(process.execPath, [worker, repo, home, `w${w}`, String(PER_WORKER), go], { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     child.stderr.on('data', (d) => (err += d));
     child.on('exit', (code) => resolve({ code, err }));
   }));
+  for (let waited = 0; Array.from({ length: 8 }, (_, w) => existsSync(`${go}.w${w}.ready`)).includes(false) && waited < 30_000; waited += 10) await new Promise((r) => setTimeout(r, 10));
+  writeFileSync(go, '');
   for (const r of await Promise.all(runs)) assert.equal(r.code, 0, r.err);
 
   const { events, torn } = readJournal(store); // also checks seq increases line by line
