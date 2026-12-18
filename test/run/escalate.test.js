@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
 import { planPath } from '../../src/agent/plan.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
-import { runSummary } from '../../src/cli/commands/run.js';
+import { exitOf as runExit, runSummary } from '../../src/cli/commands/run.js';
 import { driveTicket, STEPS } from '../../src/run/drive.js';
 import { settleStop } from '../../src/run/exits.js';
 import { readPhase } from '../../src/run/phases.js';
@@ -87,8 +87,11 @@ test('56d-9: a repeat climbs one level each time: fresh, clean rebuild, re-plan 
   runs.push(r1.runId);
   assert.equal(r1.stop.kind, 'needs-you');
   assert.equal(r1.stop.code, 'build-blocked');
-  assert.equal(r1.stop.exit.owner, 'mirai');
-  assert.match(r1.stop.exit.line, /^MIRAI's: it tries a fresh try/);
+  assert.equal(r1.stop.recovery.owner, 'mirai');
+  // J2's find: the map's line rides on `recovery`, never on the stop's exit code (`mirai run` failed
+  // closed with "returned no exit code" when it did).
+  assert.ok(Number.isInteger(runExit(r1)), `mirai run's exit code: ${JSON.stringify(runExit(r1))}`);
+  assert.match(r1.stop.recovery.line, /^MIRAI's: it tries a fresh try/);
   assert.match(runSummary(r1, T), /MIRAI's: it tries a fresh try/, 'the stop line says it');
   assert.equal(count.n, 1);
   // Run 2: the same stop, nothing changed: fresh (built again), then a clean rebuild (built again),
@@ -106,12 +109,12 @@ test('56d-9: a repeat climbs one level each time: fresh, clean rebuild, re-plan 
   const r3 = await drive(f, count);
   runs.push(r3.runId);
   assert.equal(r3.stop.code, 'build-blocked');
-  assert.match(r3.stop.exit.line, /a park/, 'the next level is the park (the re-plan is used)');
+  assert.match(r3.stop.recovery.line, /a park/, 'the next level is the park (the re-plan is used)');
   const r4 = await drive(f, count);
   runs.push(r4.runId);
   assert.equal(r4.stop.kind, 'parked');
   assert.equal(r4.stop.code, 'repeat');
-  assert.equal(r4.stop.exit.line, `yours: mirai unpark ${T} --retry, or mirai unpark ${T} --drop`);
+  assert.equal(r4.stop.recovery.line, `yours: mirai unpark ${T} --retry, or mirai unpark ${T} --drop`);
   assert.deepEqual(levelsLogged(store, runs), ['fresh', 'clean-rebuild', 'replan-clean', 'park']);
   const s = readTicketStatus(store, T).status;
   assert.equal(s.state, 'blocked');
@@ -125,7 +128,7 @@ test('56d-9: a repeat climbs one level each time: fresh, clean rebuild, re-plan 
   assert.equal((await tty(['unpark', T, '--retry', '--note', 'try again'], f.io, ['PMT-31'])).code, EXIT.OK);
   const r5 = await drive(f, count);
   assert.equal(r5.stop.code, 'build-blocked');
-  assert.match(r5.stop.exit.line, /fresh try/);
+  assert.match(r5.stop.recovery.line, /fresh try/);
   assert.deepEqual(levelsLogged(store, [r5.runId]), []);
 });
 
@@ -141,14 +144,14 @@ test('56d-9: a human line in between resets the ladder; your stops never escalat
   const r2 = await drive(f, count);
   assert.equal(r2.stop.code, 'build-blocked');
   assert.equal(count.n, 1, 'no build: nextStep\'s stop, seen again after your line, is a first sighting');
-  assert.match(r2.stop.exit.line, /fresh try/);
+  assert.match(r2.stop.recovery.line, /fresh try/);
   // Your stops: the gate, a park, a dirty tree: settled with "yours:", never a level.
   for (const stop of [{ kind: 'gate-plan', code: 'plan-waits', why: 'w', next: 'n' }, { kind: 'parked', code: 'qa-blocked', park_reason: 'qa-blocked', why: 'w', next: 'n' }, { kind: 'refused', code: 'dirty-tree', why: 'w', next: 'n' }]) {
     const a = settleStop({ store, ticket: T, stop });
     const b = settleStop({ store, ticket: T, stop });
     assert.equal(a.go, undefined);
     assert.equal(b.go, undefined, 'the same stop twice: still yours');
-    assert.match(b.stop.exit.line, /^yours: /);
+    assert.match(b.stop.recovery.line, /^yours: /);
   }
 });
 

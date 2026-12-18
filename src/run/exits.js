@@ -296,7 +296,7 @@ export function settleStop({ store, ticket, stop, log = () => {} }) {
     const events = readJournal(store).events;
     const stored = readPhase(store, ticket)?.stop ?? null;
     const used = replanUsed(store, ticket);
-    const decorate = (s, level) => ({ ...s, exit: { owner: exitOf(s)?.owner ?? 'you', line: exitLine(s, ticket, { level, replanUsed: used }) } });
+    const decorate = (s, level) => ({ ...s, recovery: { owner: exitOf(s)?.owner ?? 'you', line: exitLine(s, ticket, { level, replanUsed: used }) } });
     // The stop's wait is the ticket's phase now (56d-10's shadow moves on from it).
     const finish = (s, level) => {
       writePhase(store, ticket, { phase: phaseOf({ stop: s }) });

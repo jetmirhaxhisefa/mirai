@@ -73,7 +73,7 @@ export function runSummary(r, ticket, words = hostWords(null), { quiet = false }
     if (r.here) out.push(`  you're on ${plain(r.here)}`);
     if (!quiet) out.push(`  what to do: ${plain(r.stop?.next ?? `mirai show ${ticket}`)}`);
     // Unit 56d (56d-7): who clears the stop, and the exact command (the recovery map's row).
-    if (r.stop?.exit?.line) out.push(`  ${plain(r.stop.exit.line)}`);
+    if (r.stop?.recovery?.line) out.push(`  ${plain(r.stop.recovery.line)}`);
   }
   return `${out.join('\n')}\n`;
 }
