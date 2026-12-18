@@ -193,7 +193,10 @@ export async function testsAfter({ cwd, env, store, trust, config, keys, base, r
     const then = baseline?.levels?.[name]?.tests;
     const now = result.tests;
     if (judged.verdict === 'pass' && then && now && ((now.total ?? 0) < (then.total ?? 0) || (now.skipped ?? 0) > (then.skipped ?? 0))) {
-      judged = { verdict: 'unknown', fresh: [], why: `fewer tests ran (${now.total ?? 0} against ${then.total ?? 0}) or more were skipped (${now.skipped ?? 0} against ${then.skipped ?? 0}) than at baseline` };
+      // Unit 56c (found in R2): only the half that is true ("fewer tests ran (5 against 1)" read wrong).
+      const fewer = (now.total ?? 0) < (then.total ?? 0) ? `fewer tests ran (${now.total ?? 0} against ${then.total ?? 0})` : null;
+      const skipped = (now.skipped ?? 0) > (then.skipped ?? 0) ? `more were skipped (${now.skipped ?? 0} against ${then.skipped ?? 0})` : null;
+      judged = { verdict: 'unknown', fresh: [], why: `${[fewer, skipped].filter(Boolean).join(' and ')} than at baseline` };
     } else if (judged.verdict === 'pass' && Boolean(then) !== Boolean(now)) {
       judged = { verdict: 'unknown', fresh: [], why: `its test counts can't be compared with the baseline's (${then ? 'none now' : 'none at baseline'})` };
     }
