@@ -90,6 +90,7 @@ The roadmap's older marks (60% merged unedited, under 15 minutes of review, over
 - (B) The mix is required. The run waits until the real backlog fills it.
 - (C) Drop the mix.
 - **Recommended: A.** It keeps "real work only" and still shows what kinds of tickets were judged.
+- **Jet: A (2026-12-18).**
 
 ---
 
