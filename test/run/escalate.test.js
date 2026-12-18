@@ -120,7 +120,7 @@ test('56d-9: a repeat climbs one level each time: fresh, clean rebuild, re-plan 
   assert.equal(readRunState(store).state, 'stopped');
   // The stop_escalated lines carry no message text.
   const line = readRunLog(store, r4.runId).lines.find((l) => l.event === 'stop_escalated');
-  assert.deepEqual(Object.keys(line).filter((k) => !['seq', 'ts', 'run_id', 'item', 'event', 'schema_version'].includes(k)).sort(), ['code', 'level', 'phase', 'ticket', 'to']);
+  assert.deepEqual(Object.keys(line).filter((k) => !['seq', 'ts', 'run_id', 'item', 'event', 'schema_version', 'by'].includes(k)).sort(), ['code', 'level', 'phase', 'ticket', 'to']);
   // mirai unpark --retry (a human line) resets the ladder: the next stop is a stop again.
   assert.equal((await tty(['unpark', T, '--retry', '--note', 'try again'], f.io, ['PMT-31'])).code, EXIT.OK);
   const r5 = await drive(f, count);
