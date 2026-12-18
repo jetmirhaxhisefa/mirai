@@ -7,13 +7,14 @@
 // Per seed, the seeded variant then the clean one, each a lone ticket in the arm home (made by
 // ../rehearsal-r7/prep.mjs --kind before): all tickets written in one commit; each, Vera's pass
 // stood in, approved in the pty; `mirai run <id>` (the stand-in Kai's plan, which waits for you); the plan
-// approved in the pty; `mirai run <id>` again (the stand-in Kai writes the fixed change; MIRAI's
+// approved in the pty (Unit 56d (56d-6): the clean variant's plan is the seed's plan.clean.md when it
+// has one, each row records its plan_file); `mirai run <id>` again (the stand-in Kai writes the fixed change; MIRAI's
 // checks, Rex's review and Ivy's QA are real, or stood in with --dry); then the outcome read from
 // the store (collect.mjs). A blocking review stops the ticket at its fix round (standins.mjs).
 // The result: <work>/results/arm-<arm>-<stamp>.json, which compare.mjs reads.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadSeeds, seedsSha256, seedTicketDoc, VARIANTS } from './seeds.mjs';
+import { loadSeeds, planFile, seedsSha256, seedTicketDoc, VARIANTS } from './seeds.mjs';
 
 export const TICKET_DIR = 'docs/mirai/c57/tickets';
 const HERE = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
@@ -35,7 +36,7 @@ export async function runArm({ arm, dry, seeds, ops, sha }) {
   const started = ops.stamp();
   const rows = [];
   const log = [];
-  const tickets = seeds.flatMap((s) => VARIANTS.map((v) => ({ seed: s, variant: v, id: v === 'seeded' ? s.ticket_seeded : s.ticket_clean, doc: seedTicketDoc(s, v) })));
+  const tickets = seeds.flatMap((s) => VARIANTS.map((v) => ({ seed: s, variant: v, id: v === 'seeded' ? s.ticket_seeded : s.ticket_clean, doc: seedTicketDoc(s, v), plan_file: planFile(s, v) })));
   await ops.writeTickets(tickets);
   for (const t of tickets) {
     const step = async (what, fn) => {
@@ -48,13 +49,13 @@ export async function runArm({ arm, dry, seeds, ops, sha }) {
     if (ops.release) await step('release', () => ops.release());
     const ok = await step('approve', () => ops.approveTicket(t.id));
     if (ok?.code) {
-      rows.push({ seed: t.seed.id, kind: t.seed.kind, slot: t.seed.slot, variant: t.variant, ticket: t.id, complete: false, why: 'the ticket wasn\'t approved' });
+      rows.push({ seed: t.seed.id, kind: t.seed.kind, slot: t.seed.slot, variant: t.variant, ticket: t.id, plan_file: t.plan_file, complete: false, why: 'the ticket wasn\'t approved' });
       continue;
     }
     await step('run-plan', () => ops.run(t.id, `${t.id}-plan`));
     await step('approve-plan', () => ops.approvePlan(t.id));
     await step('run-build', () => ops.run(t.id, `${t.id}-build`));
-    rows.push(await ops.collect(t.seed, t.variant, t.id));
+    rows.push({ ...(await ops.collect(t.seed, t.variant, t.id)), plan_file: t.plan_file });
   }
   return { schema: 'c57-arm/1', arm, dry, seeds_sha256: sha, seeds: seeds.map((s) => s.id), started, finished: ops.stamp(), rows, log };
 }
