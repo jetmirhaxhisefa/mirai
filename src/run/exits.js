@@ -102,6 +102,8 @@ export const EXITS = Object.freeze([
   // 56c-10: the host failed twice with a passing fault; the stop names the hand command.
   you('refused', 'host-transient', ['mirai run <T>']),
   you('refused', 'ticket-busy', ['mirai run <T>']),
+  // 56d-11: a lone ticket's docs merge request waits on the host (a required review or check).
+  you('refused', 'lone-docs-waiting', ['mirai run <T>']),
   you('refused', 'landed-elsewhere', ['mirai drop <T>']),
   you('refused', 'gh-auth', ['gh auth login', 'mirai run <T>']),
   you('refused', 'glab-auth', ['glab auth login', 'mirai run <T>']),
