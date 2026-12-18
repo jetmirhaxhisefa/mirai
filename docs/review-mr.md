@@ -1,4 +1,4 @@
-# Reviewing, merging and sending back from MIRAI (units 29d, 46, 48, 53, 55)
+# Reviewing, merging and sending back from MIRAI (units 29d, 46, 48, 53, 55, 56d)
 
 ```
 mirai review-mr SAMPLE-4          # the MR on one screen; in a terminal, your marks, then: [m]erge [s]end back [l]ater [q]uit
@@ -58,6 +58,31 @@ send back with the 1 you agreed with? [y/N] y
 - **When your marks are signed:** with your decision's own confirmation, so they cost no extra prompt on a merge or a send-back. Later and `q` sign nothing else, so they ask for one confirmation for the marks alone (`type SAMPLE-4 to confirm`, or your passphrase). So does a send-back you abandon before signing it (the offer's or the decision's): your marks are then signed on their own, with `sent_back: false`. Refuse that confirmation too, and MIRAI tells you your marks weren't kept.
 - **What's logged:** one signed `finding_mark` line per mark: the finding's id and fingerprint, its category and kind, `agree` or `disagree`, the review and its round, and `sent_back` (true for the ones that went into the send-back). A mark shows in the packet next time (`[you: agree]`) and isn't asked again.
 - One key (the marks, the offer and the decision) works in a real terminal; with piped input each key is one line. From your session, `/mirai review-mr` shows the blocks and asks nothing.
+
+## A judged ticket: your verdicts and your minutes (unit 56d)
+
+On a ticket marked with `mirai judge` ([judge.md](judge.md)), the screen asks two more things in your
+terminal.
+
+**Your verdicts.** After the marks above, every blocking finding Rex raised, in every round, is
+listed and asked `r`eal or `f`alse, with no default: Enter and any other key are ignored.
+
+```
+a judged ticket: mark each of the reviewer's 2 blocking findings (every round): [r]eal  [f]alse
+  R1 B1 correctness  backend/app/Models/Team.php:40  the rename drops the members  r
+  R2 B3 tests  backend/tests/Feature/TeamTest.php:12  no test for another user's team  f
+```
+
+Each answer is one signed `finding_verdict` line (the finding's id and fingerprint, the review and
+its round, its category, `real` or `false`), signed with your decision's own confirmation, as your
+marks are. A finding with a verdict isn't asked again. M5 counts a `false` as a false alarm
+([metrics.md](metrics.md)).
+
+**Your minutes.** Right after the merge (`m`, or `mirai merge`), MIRAI asks your hands-on minutes on
+the ticket, with its estimate beside it; an epic's merge asks for each judged ticket. The answer
+can't be skipped: an empty one is asked again, and Ctrl-C leaves the merge made and the question for
+your next MIRAI command. When M1 says the ticket was edited or handed back, it then asks the reason:
+a code (`wrong-code`, `missing-part`, `tests`, `style`, `conflict`, `other`) and one line.
 
 ## Your review time (unit 48)
 

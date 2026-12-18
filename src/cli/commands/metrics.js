@@ -22,7 +22,10 @@ export function sessionMetricsEnd(text) {
   return { outcome: 'done', state: `done: ${(lines[0] ?? '').slice(0, 280)}`, happened: [first('M1'), first('M6')].filter(Boolean).join('; ').slice(0, 600) || 'no numbers in this window', running: 'nothing', you: [], next: '' };
 }
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
-import { collectMetrics, metricsText, toolsText } from '../../metrics/metrics.js';
+import { collectMetrics, metricsModel, metricsText, ticketInfo, toolsText } from '../../metrics/metrics.js';
+import { judgedMarkdown, judgedModel, judgedText } from '../../metrics/judged.js';
+import { judgedMarks } from '../../judge/marks.js';
+import { docsOf } from '../../epic/flow.js';
 import { readRunLines } from '../../metrics/runs.js';
 import { weekWindow } from '../../metrics/week.js';
 
@@ -40,7 +43,7 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 export default {
   name: 'metrics',
   summary: 'Print MIRAI\'s metrics M1–M9 and the raw fields behind them (read-only)',
-  usage: 'mirai metrics [--week | --since <YYYY-MM-DD> | --all] [--json] | mirai metrics --m1 [--json] | mirai metrics --qa [--json] | mirai metrics --tools <launch-id|ticket>',
+  usage: 'mirai metrics [--week | --since <YYYY-MM-DD> | --all] [--json] | mirai metrics --m1 [--json] | mirai metrics --qa [--json] | mirai metrics --tools <launch-id|ticket> | mirai metrics --judged [--json | --md]',
   positionals: { min: 0, max: 0 },
   options: {
     week: { type: 'boolean', description: 'this subscription week (the usage ledger\'s window, else the last 168 hours)' },
@@ -50,13 +53,21 @@ export default {
     m1: { type: 'boolean', description: 'the M1 acceptance rate per ticket: merged as is, edited, handed back, closed' },
     qa: { type: 'boolean', description: 'every QA run so far, per ticket type (M8\'s raw part)' },
     tools: { type: 'string', description: 'a launch\'s tool calls in order (a launch id), or every launch of a ticket' },
+    judged: { type: 'boolean', description: 'unit 56d: the judged run: per ticket pass or fail with the reason, the totals against the marks' },
+    md: { type: 'boolean', description: 'with --judged: Markdown with keys, numbers and codes only (for the checkpoint\'s folder)' },
   },
   async run(args, io) {
     const v = args.values;
     const windows = ['week', 'since', 'all'].filter((k) => v[k] !== undefined && v[k] !== false);
     if (windows.length > 1) throw new UsageError(`--${windows.join(' and --')} pick different windows`, 'give one of --week, --since <YYYY-MM-DD>, --all');
-    const views = ['m1', 'qa', 'tools'].filter((k) => v[k] !== undefined && v[k] !== false);
+    const views = ['m1', 'qa', 'tools', 'judged'].filter((k) => v[k] !== undefined && v[k] !== false);
     if (views.length > 1) throw new UsageError(`--${views.join(' and --')} are different views`, 'give one at a time');
+    if (v.md && !v.judged) throw new UsageError('--md goes with --judged', 'mirai metrics --judged --md');
+    if (v.judged) {
+      if (windows.length) throw new UsageError('--judged covers every judged ticket: it takes no window', 'mirai metrics --judged');
+      if (v.json && v.md) throw new UsageError('--json and --md are different views', 'give one at a time');
+      return metricsJudged(args, io);
+    }
     if (v.qa) return metricsQa(args, io);
     if (v.m1) return metricsM1(args, io);
     if (v.tools !== undefined) return metricsTools(args, io);
@@ -149,5 +160,56 @@ export async function metricsTools(args, io) {
     return EXIT.OK;
   }
   io.stdout.write(text);
+  return EXIT.OK;
+}
+
+// Unit 56d (56d-5): `mirai metrics --judged [--json | --md]`, the judged run (src/metrics/judged.js).
+// M1 is read with the host, as --m1 reads it (a final head the journal doesn't have); the older
+// marks come from the metrics/1 model; the mix from each ticket's file at the trust root's commit.
+export async function metricsJudged(args, io) {
+  const store = openStore({ cwd: io.cwd, env: io.env });
+  let config = {};
+  let trust = null;
+  try {
+    trust = snapshot({ cwd: io.cwd, env: io.env });
+    config = trustedConfig(trust);
+  } catch {
+    config = {};
+  }
+  const remoteUrl = remotes(store.checkout, store.gitEnv).get('origin') ?? null;
+  const words = wordsFor({ config, remoteUrl });
+  const events = readJournal(store, { keys: branchKeys(store.checkout, store.branch, store.gitEnv) }).events;
+  const lines = readRunLines(store);
+  let host = null;
+  try {
+    const h = (io.hostOf ?? hostFor)({ config, remoteUrl, store, env: io.env, root: store.checkout });
+    host = { name: h.name, pushUrl: h.pushUrl, helper: h.helper ?? null, ca: h.ca ?? null };
+  } catch {
+    host = null;
+  }
+  let m1Rows = [];
+  try {
+    m1Rows = m1({ root: store.checkout, env: store.gitEnv, events, codePaths: config.gate?.code_paths ?? ['**'], integration: config.git?.integration_branch ?? store.branch, host, words }).rows;
+  } catch {
+    m1Rows = [];
+  }
+  const judged = [...judgedMarks(events).keys()];
+  const tInfos = new Map(judged.map((t) => [t, ticketInfo({ store, ticket: t, events, lines, config, trustBase: trust?.baseSha ?? null })]));
+  const metrics = metricsModel({ events, lines, infos: tInfos, m1Rows, config });
+  const infos = new Map();
+  for (const t of judged) {
+    let fm = null;
+    try {
+      fm = trust ? docsOf({ store, trust, config, ticket: t }).ticket : null;
+    } catch {
+      fm = null;
+    }
+    const ui = events.some((e) => e.type === 'e2e_run' && e.ticket === t && e.result === 'written');
+    infos.set(t, { size: ['S', 'M', 'L'].includes(fm?.size) ? fm.size : null, type: /bug/i.test(String(fm?.ticket_type ?? '')) ? 'bug' : typeof fm?.type === 'string' ? fm.type : null, ui });
+  }
+  const model = judgedModel({ events, lines, m1Rows, infos, metrics });
+  const now = io.now ? io.now() : new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  io.stdout.write(args.values.json ? `${JSON.stringify(model, null, 2)}\n` : args.values.md ? judgedMarkdown(model, { date }) : judgedText(model));
   return EXIT.OK;
 }

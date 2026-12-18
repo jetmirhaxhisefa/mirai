@@ -22,6 +22,9 @@ import { mergeGateBlock, ownMrGateBlock } from '../../run/gate-block.js';
 import { protectionRules } from '../../trust/protected.js';
 import { trustedRegistry } from '../../trust/snapshot.js';
 import { matches } from '../../util/glob.js';
+import { isJudged } from '../../judge/marks.js';
+import { touch } from '../../judge/time.js';
+import { logVerdicts, unjudgedBlocking, verdictLine } from '../../judge/verdicts.js';
 
 // Unit 55 (55-28): the merge block's facts from the packet, in words.
 export function proofsWords(d) {
@@ -255,19 +258,36 @@ async function decide(ticket, d, io, { now, opened }) {
     logged = true;
     logReviewTime(store, { ticket, mr: d.mr?.number ?? null, head: d.head, time: clock.stop(), idleMinutes, ended });
   };
+  // Unit 56d (56d-2): on a judged ticket each key is a touch for MIRAI's estimate.
+  const judged = isJudged(readJournal(store).events, ticket);
+  if (judged) {
+    const key0 = clock.key;
+    clock.key = () => {
+      key0();
+      try {
+        touch(store, { tickets: [ticket], command: 'review-mr', at: 'key', now: now() });
+      } catch {
+        // a lost touch only lowers the estimate
+      }
+    };
+  }
   const p = createPrompter(io);
   const marks = [];
+  const verdicts = [];
   let marksSigned = false;
   const kept = (signer, sentBack) => {
     logMarks(store, signer, ticket, marks.map(({ f: _f, ...m }) => ({ ...m, sent_back: sentBack(m) })));
+    // Unit 56d (56d-3): your verdicts are signed with the same confirmation as your marks.
+    logVerdicts(store, signer, ticket, verdicts);
     marksSigned = true;
   };
   // Jet's K-1: your marks are signed with the decision's own confirmation (the merge's, or the
   // send-back's signed move). Later and q sign nothing else, so they ask for one confirmation for
   // the marks alone; so does a decision abandoned before its signature (K-2). Refused: lost, said.
   const signMarksAlone = async () => {
-    if (marksSigned || !marks.length) return;
-    io.stdout.write(`\nyour ${marks.length} mark${marks.length === 1 ? '' : 's'} on the reviewer's findings, signed with your key:\n`);
+    if (marksSigned || (!marks.length && !verdicts.length)) return;
+    const n = marks.length + verdicts.length;
+    io.stdout.write(`\nyour ${n} mark${n === 1 ? '' : 's'} on the reviewer's findings, signed with your key:\n`);
     try {
       kept(await decisionSigner(io, store, { prompter: p, ticket, confirm: confirmByTyping }), () => false);
     } catch (err) {
@@ -289,6 +309,16 @@ async function decide(ticket, d, io, { now, opened }) {
           return EXIT.OK;
         }
         if (k === 'a' || k === 'd') marks.push({ finding: f.id, fingerprint: f.fingerprint, category: f.category, kind: f.kind, mark: k === 'a' ? 'agree' : 'disagree', review: d.review.n, round: d.review.round ?? d.review.n, f });
+      }
+    }
+    // Unit 56d (56d-3): a judged ticket: every blocking finding of every round, real or false, with
+    // no default (only r or f is taken; Ctrl-C stops).
+    const blocking = judged ? unjudgedBlocking(store, ticket, readJournal(store).events) : [];
+    if (blocking.length) {
+      io.stdout.write(`\na judged ticket: mark each of the reviewer's ${blocking.length} blocking finding${blocking.length === 1 ? '' : 's'} (every round): [r]eal  [f]alse\n`);
+      for (const f of blocking) {
+        const k = await p.key(`  ${verdictLine(f)}  `, ['r', 'f'], { onKey: () => clock.key() });
+        verdicts.push({ ...f, verdict: k === 'r' ? 'real' : 'false' });
       }
     }
     const agreed = marks.filter((m) => m.mark === 'agree');

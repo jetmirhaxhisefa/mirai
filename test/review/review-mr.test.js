@@ -265,3 +265,67 @@ test('56-12: an epic packet answered l after 90 s → one review_time line for t
   const ok = readJournal(f.store, { keys: f.keys() }).events.find((e) => e.type === 'ticket_reviewed' && e.ticket === 'BKT-51');
   assert.ok(ok && ok.answered_after_s >= 90, 'answered_after_s kept');
 });
+
+// ---- Unit 56d (56d-2, 56d-3; A.10): review-mr on a judged ticket ----
+
+// PMT-31 judged; Rex's blocking findings in two rounds: B1 in review 1, B2 in review 2 (a copy of 1).
+async function judgedShipped({ handedOver = false } = {}) {
+  const { readFileSync: read } = await import('node:fs');
+  const { reviewPath } = await import('../../src/agent/review.js');
+  const { findingFingerprint } = await import('../../src/findings/findings.js');
+  const { appendEvent } = await import('../../src/store/journal.js');
+  const f = await shipped();
+  appendEvent(f.store, { type: 'judged_marked', by: 'script', ticket: 'PMT-31', mode: 'mirai' });
+  const finding = (id, line) => ({ id, severity: 'blocking', category: 'correctness', file: 'app/Team.php', line, claim: `${id}: the rename drops members.` });
+  const r1 = JSON.parse(read(reviewPath(f.store, 'PMT-31', 1), 'utf8'));
+  const b1 = { ...finding('B1', 1), fingerprint: findingFingerprint(finding('B1', 1)) };
+  r1.findings = [...(r1.findings ?? []), b1];
+  writeFileSync(reviewPath(f.store, 'PMT-31', 1), `${JSON.stringify(r1, null, 2)}\n`);
+  const b2 = { ...finding('B2', 2), fingerprint: findingFingerprint(finding('B2', 2)) };
+  writeFileSync(reviewPath(f.store, 'PMT-31', 2), `${JSON.stringify({ ...r1, round: 2, findings: [...r1.findings.filter((x) => x.id !== 'B1'), b2] }, null, 2)}\n`);
+  if (handedOver) appendEvent(f.store, { type: 'ticket_handed_over', by: 'script', ticket: 'PMT-31', branch: 'feature/PMT-31', at_sha: 'a'.repeat(40), handover_sha: 'a'.repeat(40), record_hash: `sha256:${'c'.repeat(64)}` });
+  return { f, b1, b2 };
+}
+
+launchTest('56d-3: a judged ticket: every blocking finding of every round asked r/f with no default; signed finding_verdict lines; then the minutes at the merge', async () => {
+  const { f, b1, b2 } = await judgedShipped();
+  // An empty answer and another key are ignored (no default); then r for B1, f for B2; merge; your minutes.
+  const r = await term(reviewMrCmd, f, ['PMT-31'], ['', 'x', 'r', 'f', 'm', 'PMT-31', '', '14']);
+  assert.equal(r.code, EXIT.OK, `${r.err?.message}\n${r.out}`);
+  assert.match(r.out, /a judged ticket: mark each of the reviewer's 2 blocking findings \(every round\): \[r\]eal {2}\[f\]alse/);
+  assert.match(r.out, /R1 B1 correctness {2}app\/Team\.php:1 {2}B1: the rename drops members\./);
+  assert.match(r.out, /R2 B2 correctness {2}app\/Team\.php:2/);
+  assert.equal((r.out.match(/R1 B1 correctness/g) ?? []).length, 3, 'asked again after the empty answer and the other key');
+  assert.match(r.out, /PMT-31: your hands-on minutes \(plan read, approve, review, merge\)\? MIRAI's estimate: \d+: your minutes can't be skipped/);
+  const events = readJournal(f.store, { keys: branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv) }).events;
+  const v = events.filter((e) => e.type === 'finding_verdict');
+  assert.deepEqual(v.map((e) => [e.by, Boolean(e.signature), e.ticket, e.finding, e.fingerprint, e.review, e.round, e.category, e.verdict]), [
+    ['human', true, 'PMT-31', 'B1', b1.fingerprint, 1, 1, 'correctness', 'real'],
+    ['human', true, 'PMT-31', 'B2', b2.fingerprint, 2, 2, 'correctness', 'false'],
+  ]);
+  const merged = events.find((e) => e.type === 'mr_merged');
+  assert.ok(v.every((e) => e.seq < merged.seq), 'signed with the merge\'s own confirmation, before it merges');
+  assert.equal((r.out.match(/type PMT-31 to confirm/g) ?? []).length, 1, 'one confirmation');
+  const time = events.find((e) => e.type === 'judged_time');
+  assert.deepEqual([time.ticket, time.minutes, time.asked], ['PMT-31', 14, 'merge']);
+  assert.ok(time.seq > merged.seq);
+  assert.equal(events.some((e) => e.type === 'judged_edit'), false, 'merged as is: no reason asked');
+  // Every key was a touch for the estimate.
+  const { readTouches } = await import('../../src/judge/time.js');
+  assert.ok(readTouches(f.store).filter((t) => t.command === 'review-mr' && t.at === 'key').length >= 5);
+});
+
+launchTest('56d-3: an edited ticket (M1 handed back) asks the reason code and one line after the minutes; a second review asks no verdict again', async () => {
+  const { f } = await judgedShipped({ handedOver: true });
+  const r = await term(reviewMrCmd, f, ['PMT-31'], ['r', 'r', 'm', 'PMT-31', '20', 'nope', 'tests', '', 'the test missed a team with no members']);
+  assert.equal(r.code, EXIT.OK, `${r.err?.message}\n${r.out}`);
+  assert.match(r.out, /PMT-31: M1 says handed back \(a person's code went in\); a judged ticket fails either way\. Why\?/);
+  assert.match(r.out, /nope isn't one of them/);
+  assert.match(r.out, /the line can't be empty/);
+  const events = readJournal(f.store, { keys: branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv) }).events;
+  const e = events.find((x) => x.type === 'judged_edit');
+  assert.deepEqual([e.by, e.ticket, e.code, e.line], ['script', 'PMT-31', 'tests', 'the test missed a team with no members']);
+  assert.ok(e.seq > events.find((x) => x.type === 'judged_time').seq, 'after the minutes');
+  const { unjudgedBlocking } = await import('../../src/judge/verdicts.js');
+  assert.deepEqual(unjudgedBlocking(f.store, 'PMT-31', events), [], 'a later review-mr asks no verdict again');
+});

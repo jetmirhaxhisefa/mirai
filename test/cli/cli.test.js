@@ -249,7 +249,7 @@ test('T13: the test script runs only MIRAI tests under test/', () => {
 });
 
 test('T14: the real command list is pinned, so every new command is a reviewed test change', () => {
-  assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'autonomous', 'baseline', 'branch', 'build', 'ci', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'escape', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'key', 'lint', 'log', 'merge', 'metrics', 'models', 'notify', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'restart', 'resume', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
+  assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'autonomous', 'baseline', 'branch', 'build', 'ci', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'escape', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'judge', 'key', 'lint', 'log', 'merge', 'metrics', 'models', 'notify', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'restart', 'resume', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
 });
 
 test('52-39 (F90): discard\'s "goes away" line: each porcelain v2 record kind in words', async () => {
