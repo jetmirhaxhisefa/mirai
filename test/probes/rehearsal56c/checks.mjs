@@ -43,7 +43,8 @@ export function judgeR2({ build, e2e, events, packet }) {
     'F174 no-change hand-over records the head': { pass: build?.unchanged === true && Boolean(build?.commit) && build.commit === head, commit: build?.commit ?? null, head },
     'F174 Ivy wrote in the planned file and journey': { pass: Boolean(written) && (written.planned ?? []).length > 0 && !written.planned_file_differs, planned: written?.planned ?? null, files: written?.files ?? null, differs: written?.planned_file_differs ?? null },
     'F174 QA proof minted, PR open': { pass: qaProof },
-    'F164 review-mr lists Ivy\'s e2e test': { pass: /Ivy's e2e test/.test(JSON.stringify(packet ?? '')) },
+    // The text packet says "<file>: Ivy's e2e test"; the --json one marks the file `by: e2e`.
+    'F164 review-mr lists Ivy\'s e2e test': { pass: /Ivy's e2e test/.test(JSON.stringify(packet ?? '')) || (Array.isArray(packet?.files) && packet.files.some((f) => f?.by === 'e2e')), files: Array.isArray(packet?.files) ? packet.files.filter((f) => f?.by === 'e2e').map((f) => f.path) : null },
   };
 }
 

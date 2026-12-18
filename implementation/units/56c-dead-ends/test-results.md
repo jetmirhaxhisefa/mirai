@@ -64,7 +64,7 @@ in the home.
 | R | Home | Result | What was seen |
 |---|---|---|---|
 | R1 (F171) | `nzu7Ml` | **pass** 4/4 (after one product fix found in it, below) | Real agents, `autonomous on`, `mirai run SAMPLE-61` 3 times (two plan gates waited for a no-test row, the always-wait list, and were approved in the pty). F171 came **naturally**, not from the injected test: real Kai's red test for SAMPLE-62 used `getByRole('textbox', { name: /./ })`, which also matches the New task input. Green reported it wrong; journal seq 123 `test_replaced` (`frontend/src/App.rename.test.tsx`, kept as `r56c-feature/SAMPLE-62-…-replan-1`); re-plan auto-approved under autonomous; red check (5 rows), green, review, fix, review, QA in the worker; no discard. SAMPLE-63 then planned, built, reviewed and passed QA. Both landed; epic PR #50 open and mergeable. `review-mr SAMPLE-62` and (after the fix) `review-mr SAMPLE-61` name "test replaced on SAMPLE-62". 32 launches, about 2% of the week |
-| R2 (F174, F164) | `nzu7Ml` | **stopped**, 1/4 (a product decision, F178, below) | Plan (2 launches), red ×2, green, Ivy's E2E. Try 1 parked `bad-verdict` at E2E: F177 (fixed, below). After `mirai unpark SAMPLE-64 --retry`: Ivy's E2E passed MIRAI's check in her planned file and journey (`e2e/tests/log-out.spec.ts`, J-3); Rex passed; QA parked `qa-blocked`: AC-SAMPLE-64.5 inconclusive, `unreachable-data` (F178). The send-back, the no-change hand-over (F174) and Ivy's test in `review-mr` (F164) were not reached. 11 launches (43 in the home), about 3% of the week in all |
+| R2 (F174, F164) | `nzu7Ml` | **pass** 4/4 (after 3 product fixes found in it, F177–F179, below) | Try 1: plan, red ×2, green, Ivy's E2E; parked at E2E on F177 (fixed). After `unpark --retry`: Ivy's test in her planned file and journey (`e2e/tests/log-out.spec.ts`, J-3), Rex passed, QA parked `qa-blocked` on F178 (Jet: A, fixed). `mirai discard` refuses a parked ticket, so `mirai unpark SAMPLE-64 --replan`: a new plan (auto-approved under autonomous), red, green on the same branch; the build stopped on F179 (Jet: A, fixed); `mirai build SAMPLE-64 --recheck` passed. Then Rex, QA pass; the proofs' trace failed on F177's second place (the trace, fixed); Kai's trace fix round; a harness stand-in mismatch (below) cost one `mirai discard` of that round. Then the proofs were minted and the PR opened; `mirai send-back SAMPLE-64` (one finding); the stand-in fix round hands over with nothing to commit: `build.json` `commit` = head `8d02fcc`, `unchanged: true`; review, QA, proofs, PR update. `review-mr SAMPLE-64` lists `e2e/tests/log-out.spec.ts: Ivy's e2e test` (F164; the --json packet marks it `by: e2e`). 22 launches (54 in the home), about 3% of the week in all. Token and gh login removed after (`untoken.mjs`) |
 | R3 (stand-ins) | `lsjeP0` | **pass** 30/30 (clean pass on a fresh home, on 01d4b5bc; after 2 product fixes and 4 harness fixes found in earlier passes on `r2IDPQ`, below) | (a) SAMPLE-150's green half changes the controller and routes and adds a file, then stops blocked: run stopped, ticket in-progress, tree clean on main, `cut_short` with `cause: blocked` and a patch of the 3 files; SAMPLE-151's run then goes on. (b) on SAMPLE-150's branch, `mirai discard SAMPLE-150 --also backend/app/Stray.php` lists the modified controller ("goes back"), Stray.php ("removed, --also") and `docs/mirai/other/interview.md` ("kept"); the interview survives. (c) SAMPLE-162 stopped on a blocked build; `mirai run SAMPLE-163` starts and says "SAMPLE-162's run stopped for you and still waits: mirai run SAMPLE-162 continues it"; SAMPLE-163 waits at its plan gate, is approved and ships; `mirai resume` names `mirai run SAMPLE-162`; after `mirai discard SAMPLE-162`, `mirai run SAMPLE-162` goes to its PR. (d) one GraphQL fault at `gh pr create`: `host_retry {what: mr-create, status: graphql, ok: true}`, the PR opens; two: the run stops with the branch and the exact `gh pr create … --body-file '<kept body>'` command; that command run by hand opens the PR, and the next run uses it (one `mr_opened`). (e) SAMPLE-156: a wrong red test (stand-in claim) → `test_replaced`, the branch set aside, the re-plan waits at gate-plan (supervised); approved; a second wrong test parks `bad-plan` ("again"). SAMPLE-157: plan rejected by you, re-planned, approved; a first wrong test parks `bad-plan` at once, no `test_replaced` |
 
 R1 and R2 found:
@@ -75,16 +75,26 @@ R1 and R2 found:
   creates (not yet in `journeys.md`). The E2E check wanted the plan's journey (56c-9) and, in
   another check, only the journeys `journeys.md` defines: no name passed both, and the step parked.
   The plan's e2e journeys now count as the ticket's.
-- **Open, needs a decision (F178):** Ivy's AC-SAMPLE-64.5 test skips unless `E2E_EMAIL_2` is set;
-  the app already gives the second account as `E2E_SECOND_EMAIL` / `E2E_SECOND_PASSWORD` (the
-  e2e service in `docker-compose.yml`). The E2E check passed because Ivy didn't list the skipped
-  test; QA parked it inconclusive, and `unpark --retry` only re-runs QA on the same test.
+- **Product, fixed (F178, Jet: A):** Ivy's AC-SAMPLE-64.5 test skipped itself unless `E2E_EMAIL_2`
+  was set; the app gives the second account as `E2E_SECOND_EMAIL` / `E2E_SECOND_PASSWORD`. The
+  E2E check passed because she didn't list the skipped test. Now a skipped or unlisted test in her
+  own files that names one of the ticket's criteria goes back to her inside the step, and
+  `e2e.json` names the variables (never the values) the E2E level's compose service sets.
+- **Product, fixed (F179, Jet: A):** the re-plan kept the branch, so her old skipping test stayed,
+  and the build's baseline guard ("more were skipped") stopped Kai, who can't write E2E paths. The
+  guard now leaves out skipped cases in the E2E paths; Ivy's step and QA check them. Its message
+  now says only the half that is true (it said "fewer tests ran (5 against 1)").
+- **Product, fixed (F177, second place):** the proofs' trace had the same journey rule as Ivy's
+  check: it now counts the plan's e2e journeys too.
+- **Not shown live:** F178's new check in Ivy's step. After the re-plan her E2E step didn't run
+  again (her record stood and the e2e level was green), so her old skipping test stayed; QA passed
+  AC-SAMPLE-64.5 by its own check, and Rex left a follow-up naming the skip. Unit-tested only.
 - **Harness:** a probe-home refresh made the red team stale (re-ran `rehearsal56/green.mjs` and
   `mirai baseline`); R7's branches on GitHub (`epic/SAMPLE-61`, `feature/SAMPLE-62-…`,
   `feature/SAMPLE-64-…`) collided, so the probe config uses `r56c-feature/…` and `r56c-epic/…`;
   the wrong test is injected on SAMPLE-63 after every red round (Kai's next round removed it from
   SAMPLE-62); launches go through `rehearsal56c/mi.mjs`, which runs the kept, red-team-tested
-  Claude Code behind the stand-in wrapper; R2's loop answers `unpark --retry` once.
+  Claude Code behind the stand-in wrapper; R2's loop answers `unpark --retry` / `--replan` once. R2's send-back stand-in first matched any fix round (it ate the trace's and failed: a trace fix takes no `replies`); it now matches only the send-back round and replies `fixed` to each finding in that launch's `findings.json`. The F164 check also accepts the --json packet's `by: e2e`.
 
 Earlier R3 passes on `r2IDPQ` found:
 - **Product, fixed (01d4b5bc):** after a set-aside (56c-2, and 55-53's own re-plans), the rebuild was
