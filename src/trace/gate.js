@@ -55,6 +55,15 @@ export const traceSummary = (t) => `trace: ${t.missing.slice(0, 3).map((m) => m.
 export function sendBack({ store, ticket, traced, head, config, now = () => new Date() }) {
   const prior = readTraceRecord(store, ticket);
   const findings = traceFindings(traced);
+  // Unit 56c (56c-9, F174): only Kind e2e rows missing: Ivy's next E2E round writes the journey's
+  // test, no round counted and no move (the ticket stays in-review). Once: a second such miss goes
+  // to the fix loop as before.
+  if (traced.missing.length && traced.missing.every((m) => m.row === 'e2e') && prior?.to !== 'e2e') {
+    const round = readLoop(store, ticket).reviews;
+    ensurePrivateDir(join(store.dir, 'tickets', ticket));
+    atomicWrite(traceRecordPath(store, ticket), `${JSON.stringify({ schema: 1, ticket, commit: head, result: traced.result, round, open: traced.missing.length, missing: traced.missing, findings, to: 'e2e', at: now().toISOString() }, null, 2)}\n`);
+    return { next: 'e2e', why: `the journey's end-to-end test is missing for Ivy's next E2E round: ${traceSummary(traced)}`, findings };
+  }
   const round = readLoop(store, ticket).reviews + 1;
   const failures = traced.missing.map((m) => ({ test: `trace:${m.id}:${m.kind}`, message: m.what }));
   // L5 compares this trace with the last one (like with like); the first is judged on its own.

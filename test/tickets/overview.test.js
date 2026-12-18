@@ -41,7 +41,7 @@ test('51i: groups list initiatives by name, "No initiative" last, with how many 
 test('51i: a stopped run comes first, then a ticket in flight, then the run\'s pick', () => {
   const files = ticketFiles(repo());
   const states = new Map([['BKT-54', 'done'], ['BKT-55', 'ready-for-dev'], ['BKT-56', 'ready-for-dev'], ['BKT-59', 'in-progress']]);
-  assert.equal(nextTicket({ files, states, stopped: { ticket: 'BKT-59' } }).command, 'mirai resume (or give it up: mirai resume --abandon)');
+  assert.equal(nextTicket({ files, states, stopped: { ticket: 'BKT-59' } }).command, 'mirai run BKT-59', '56c-11: mirai run <it> continues it');
   const flying = nextTicket({ files, states, nextFor: (k) => `mirai approve ${k} --plan` });
   assert.deepEqual([flying.ticket, flying.command], ['BKT-59', 'mirai approve BKT-59 --plan']);
   states.set('BKT-59', 'dropped');
@@ -89,5 +89,7 @@ test('53-4 (F133): the stopped run as the run treats it: given up, at a gate, or
   assert.equal(gone.note, 'a stopped run of PMT-99 (no such ticket): the next mirai run gives it up');
   const gate = nextTicket({ files, states, stopped: { ticket: 'BKT-55', view: 'gate', gate: 'gate-plan' } });
   assert.equal(gate.why, 'BKT-55 waits for your plan approval; it blocks nothing');
-  assert.equal(nextTicket({ files, states, stopped: { ticket: 'BKT-55', view: 'blocks' } }).why, 'its run is stopped, and blocks every other run');
+  // Unit 56c (56c-11): it waits for `mirai run <it>`, blocking nothing.
+  const waits = nextTicket({ files, states, stopped: { ticket: 'BKT-55', view: 'waits', command: 'mirai run BKT-55' } });
+  assert.deepEqual([waits.why, waits.command], ['its run stopped for you and still waits', 'mirai run BKT-55']);
 });

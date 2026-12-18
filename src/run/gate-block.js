@@ -1,3 +1,4 @@
+import { testReplacedWords } from '../agent/replace-tests.js';
 import { reviewerName } from '../review/whole-change.js';
 import { hostWords } from '../ship/words.js';
 import { countWords, F104_WORDS, noRedRow } from '../agent/always-wait.js';
@@ -199,14 +200,17 @@ export function ticketApprovalBlock({ initiative, tickets = [], epics = [], fold
 // branch: `direct`), or an epic's (`epic`). Optional inputs, each rendered when given:
 // `unread`: files Rex didn't read (55-31); `autoApprovals`: [{ ticket, label }] plans approved
 // automatically (55-21); `unreviewed`: landed tickets you haven't reviewed (53 Q-2);
-// `protectedPaths`: protected paths the change touches (null: not known).
-export function mergeGateBlock({ kind = 'direct', short = hostWords(null).short, key, mr = null, integration = 'the integration branch', checkout = null, proofs = null, verify = null, unread = [], autoApprovals = [], unreviewed = [], protectedPaths = null }) {
+// `protectedPaths`: protected paths the change touches (null: not known). Unit 56c (56c-5):
+// `testsReplaced`: [{ ticket, files, reason }] red tests the developer reported wrong and MIRAI
+// re-planned (found in R1: the epic's review-mr didn't name them).
+export function mergeGateBlock({ kind = 'direct', short = hostWords(null).short, key, mr = null, integration = 'the integration branch', checkout = null, proofs = null, verify = null, unread = [], autoApprovals = [], unreviewed = [], protectedPaths = null, testsReplaced = [] }) {
   const epic = kind === 'epic';
   const what = epic ? `${key}'s epic ${short}` : `${key}'s ${short}`;
   const checks = [
     `- The proofs at the head: ${proofs ? plain(proofs) : 'as the packet above says'}.${epic ? ' Each landed ticket\'s proofs, as the chain lists them.' : ''}`,
     `- mirai-verify: ${verify ? plain(verify) : 'as the packet above says'}; red here or on the host refuses the merge.`,
     ...(unread?.length ? [`- ${reviewerName()} didn't read: ${unread.map((p) => plain(p)).join(', ')}. Read those files yourself before you merge.`] : []),
+    ...(testsReplaced?.length ? testsReplaced.map((t) => `- ${plain(testReplacedWords(t.ticket, t.files ?? [], t.reason ?? ''))} (the developer reported the locked red test wrong and MIRAI re-planned it; read the new test against the old)`) : []),
     ...(autoApprovals?.length ? autoApprovals.map((a) => `- ${plain(a.ticket)}'s plan was approved automatically${a.label ? ` for ${plain(a.label)}` : ''}: no person read that plan. Read it (mirai show ${plain(a.ticket)}) if the change surprises you.`) : []),
     ...(epic ? [unreviewed?.length ? `- Tickets you haven't reviewed: ${unreviewed.map((t) => plain(t)).join(', ')} (the merge asks you to type their number).` : '- You reviewed every landed ticket.'] : []),
     ...(Array.isArray(protectedPaths) ? [protectedPaths.length ? `- Protected paths changed: ${protectedPaths.map((p) => plain(p)).join(', ')}. Read each change line by line.` : '- No protected path changed.'] : ['- Any protected path in the files (.mirai/, CI files, install scripts): read each change line by line.']),

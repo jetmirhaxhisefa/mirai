@@ -121,8 +121,11 @@ const isDraft = (m) => m?.draft === true || m?.work_in_progress === true || DRAF
 
 // `deps`: { runCli, withJsonFile, hostError, failed, hostComment, cleanTitle, baseCheck } from
 // host.js (shared with the GitHub host; passed in, as host.js imports this file).
-export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps) {
+// Unit 56c (56c-10, F175): `onRetry`, `keepBody` and `wait` as for the GitHub host; GET reads and an
+// MR's create (after a find) and edit are tried once more after a passing fault, a merge never.
+export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetry = () => {}, keepBody = () => null, wait }, deps) {
   const { runCli, withJsonFile, hostError, failed, hostComment } = deps;
+  const again = (what, call, before) => (deps.retryOnce ? deps.retryOnce(what, call, { onRetry, ...(wait ? { wait } : {}), before }) : call());
   const host = new URL(hostUrl).host;
   const configDir = glabConfigDir(env, cliHome);
   // No phoning home: glab's update check runs after any command, telemetry and the what's-new
@@ -134,10 +137,12 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
   const project = `projects/${projectPath(repo)}`;
   // One API call: JSON back, or null for a 404 that `missing` accepts.
   // Unit 56 (56-33): `timeout` for the report's reads (10 s each); every other caller as before.
-  const api = (method, path, { body, missing = null, retry = null, timeout } = {}) => {
+  const api = (method, path, { body, missing = null, retry = null, timeout, again: what = method === 'GET' ? 'api-read' : null, before = null } = {}) => {
     const call = (file) => glab(['api', '--hostname', host, '--method', method, ...(file ? ['--header', 'Content-Type: application/json', '--input', file] : []), path], timeout ? { timeout } : undefined);
-    const once = () => (body === undefined ? call(null) : withJsonFile(body, call));
+    const plain = () => (body === undefined ? call(null) : withJsonFile(body, call));
+    const once = what ? () => again(what, plain, before) : plain;
     let r = once();
+    if (r.found) return { found: r.found };
     for (const ms of retry ? openRetry.delaysMs : []) {
       if (r.ok || !retry.test(`${r.err} ${r.out}`)) break;
       sleep(ms);
@@ -146,7 +151,21 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
     if (r.ok) return JSON.parse(r.out || 'null');
     if (missing && /\b404\b/.test(r.err ?? '') && missing.test(`${r.err} ${r.out}`)) return null;
     if (/\b404\b/.test(r.err ?? '') && /Project Not Found/i.test(`${r.err} ${r.out}`)) throw hostError(`${repo} isn't on ${host}, or your login can't see it`, 'host-failed', 'check the remote and that glab is logged in as a member of the project');
+    if (r.transient && deps.transientFailed) throw deps.transientFailed(`glab api ${method} ${path}`, r, what === 'mr-create' || what === 'mr-update' ? handCommand(what, path, body) : null);
     throw failed(`glab api ${method} ${path}`, r);
+  };
+  const findMrOf = (branch) => {
+    const list = api('GET', `${project}/merge_requests?source_branch=${encodeURIComponent(branch)}&state=all&order_by=created_at&sort=desc&per_page=100`, { again: 'mr-find' });
+    if (!Array.isArray(list)) throw hostError('the host\'s merge request list isn\'t a list', 'host-failed');
+    const mrs = list.filter((m) => m.source_branch === branch).map((m) => ({ number: m.iid, state: STATES[m.state] ?? String(m.state), url: m.web_url, body: m.description ?? '', title: m.title ?? '', base: m.target_branch, head: m.sha, mergeSha: m.squash_commit_sha ?? m.merge_commit_sha ?? null }));
+    return mrs.find((m) => m.state === 'open') ?? mrs.sort((a, b) => b.number - a.number)[0] ?? null;
+  };
+  // Unit 56c (56c-10): the hand command after a create or edit failed twice.
+  const handCommand = (what, path, body) => {
+    const file = keepBody(body?.description ?? '') ?? '<the body>';
+    if (what === 'mr-create') return `${deps.commandLine(['glab', 'mr', 'create', '--repo', repo, '--source-branch', body.source_branch, '--target-branch', body.target_branch, '--title', body.title, '--description', `$(cat ${file})`]).replace(/'\$\(cat ([^)]*)\)'/, '"$(cat $1)"')} (branch ${body.source_branch})`;
+    const iid = /merge_requests\/(\d+)$/.exec(path)?.[1] ?? '<number>';
+    return deps.commandLine(['glab', 'mr', 'update', iid, '--repo', repo, '--title', body.title ?? '', '--description', `$(cat ${file})`]).replace(/'\$\(cat ([^)]*)\)'/, '"$(cat $1)"');
   };
   // One read of the MR (no wait for its merge status): setDraft, retarget, the merge's base check.
   const readMr = (number) => {
@@ -211,22 +230,31 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME }, deps
     },
     // An open MR first, else the newest.
     findMr(branch) {
-      const list = api('GET', `${project}/merge_requests?source_branch=${encodeURIComponent(branch)}&state=all&order_by=created_at&sort=desc&per_page=100`);
-      if (!Array.isArray(list)) throw hostError('the host\'s merge request list isn\'t a list', 'host-failed');
-      const mrs = list.filter((m) => m.source_branch === branch).map((m) => ({ number: m.iid, state: STATES[m.state] ?? String(m.state), url: m.web_url, body: m.description ?? '', title: m.title ?? '', base: m.target_branch, head: m.sha, mergeSha: m.squash_commit_sha ?? m.merge_commit_sha ?? null }));
-      return mrs.find((m) => m.state === 'open') ?? mrs.sort((a, b) => b.number - a.number)[0] ?? null;
+      return findMrOf(branch);
     },
     // Unit 53 (53-39): `draft` opens it as a draft. GitLab has no draft switch on create; its
     // marker is the title's `Draft: ` prefix, put on after cleaning (cleanTitle strips it from
     // MIRAI's titles). Without it the call is the same as before 53.
     openMr({ base, head, title, body, draft = false }) {
       const t = draft ? `${DRAFT}${deps.cleanTitle(title)}` : title;
-      const m = api('POST', `${project}/merge_requests`, { body: { source_branch: head, target_branch: base, title: t, description: body }, retry: NO_SOURCE });
+      const m = api('POST', `${project}/merge_requests`, {
+        body: { source_branch: head, target_branch: base, title: t, description: body }, retry: NO_SOURCE, again: 'mr-create',
+        // 56c-10: an open MR the first try made is found first, never made twice.
+        before: () => {
+          try {
+            const found = findMrOf(head);
+            return found && found.state === 'open' && found.base === base ? found : null;
+          } catch {
+            return null;
+          }
+        },
+      });
+      if (m?.found) return { number: m.found.number, url: m.found.url };
       if (!Number.isInteger(m?.iid) || typeof m.web_url !== 'string') throw hostError('GitLab didn\'t name the new merge request', 'host-failed');
       return { number: m.iid, url: m.web_url };
     },
     updateMr(number, { title, body }) {
-      api('PUT', `${project}/merge_requests/${Number(number)}`, { body: { title, description: body } });
+      api('PUT', `${project}/merge_requests/${Number(number)}`, { body: { title, description: body }, again: 'mr-update' });
     },
     // Unit 53 (53-39): a draft marked ready (`on` false) or back to a draft (`on` true), through
     // the title, as GitLab marks drafts. The MR is read first: nothing is written when it's

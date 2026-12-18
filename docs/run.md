@@ -256,9 +256,12 @@ in your terminal: mirai gate record SAMPLE-1; then /mirai run SAMPLE-1
 Continues your last run. It first says what was in progress, what's parked and what waits for you. A run whose process is gone (a crash, a restart) is taken over: its agent is ended if it's still there. Then the same ticket goes on from where it is. **Round counters and budgets are never reset.**
 
 - After a crash with uncommitted changes in the tree, the run stops and names `mirai discard <ticket>` (your typed confirmation): the half-finished step goes back to its checkpoint, then `mirai resume`.
+- **Every run end goes back to the integration branch** when the tree is clean (unit 56c, F172): a park, a stop or a blocked step too, not only a finished ticket. `mirai run <it>` switches back to its branch, and `mirai discard <it>` does too. A step that ends `blocked` leaves no uncommitted work: it is kept as a patch in the store, as for a launch cut short.
+- **What `mirai discard` lists** (unit 56c, F173): before you type the key, every file: those of the commits that go, every uncommitted change, every new file it removes, and every new file it keeps. A new file the plan doesn't name (its Code map, declared changes or test rows) is kept; `--also <path>` removes it too (repeatable).
 - Moving the run from stopped to running is yours: signed from your terminal, or, from your session, confirmed by the request the store holds. The journal's `run_resumed` line says which.
 - **A stopped queue** (unit 55) continues the same queue (its names, or `--all`), re-picking from the start of the list, with the breaker at 0 and `run.max_hours` counted again from the resume.
-- `mirai resume --abandon` gives the run up. While a stopped run is open, `mirai run` of another ticket says to resume it or give it up.
+- `mirai resume --abandon` gives the run up.
+- **Another ticket's stopped run doesn't block** (unit 56c, F176; your decision Q-2 = A): `mirai run <another ticket>` starts and says "SAMPLE-64's run stopped for you and still waits: mirai run SAMPLE-64 continues it". The stopped run is set aside (never resumed); its ticket keeps its state, its branch and its place under "needs you", and `mirai run <it>` goes on from its state with a fresh breaker (`mirai run <its names>` for a queue run). `mirai resume` after the new run names the same command.
 - **A run stopped only at an approval doesn't block** (unit 51k, pilot F112): when its ticket waits at the plan gate or the QA gate, `mirai run <another ticket>` goes ahead. The waiting ticket keeps its state; after your approval, `mirai run <it>` continues it.
 - **A base that moved meanwhile** (unit 53, F79): a ticket picked up again (`mirai resume`, a new `mirai run`, or after `mirai unpark <ticket> --retry`) whose base moved is rebased onto the latest one before its next step, as in "A moved base" above. Its base is the epic tip for an epic ticket, or the integration branch for a direct one. So commits made meanwhile, such as test data you added, reach the ticket.
 
@@ -290,7 +293,7 @@ It ends with one line:
 Next ticket: BKT-55 (ready, blocks 2): mirai run BKT-55
 ```
 
-In order: a stopped run (it blocks every other run unless it waits at an approval: `mirai resume`, or `--abandon`; since unit 53 `status` reads it as `mirai run` does, so a stopped run of a ticket MIRAI doesn't know says "the next mirai run gives it up"); a ticket in
+In order: a stopped run (since unit 56c it blocks no other run: "its run stopped for you and still waits", with `mirai run <it>`; at an approval it names the approval; since unit 53 `status` reads it as `mirai run` does, so a stopped run of a ticket MIRAI doesn't know says "the next mirai run gives it up"); a ticket in
 flight (`in-progress`, `in-review`, `built`, `blocked`), with its own next command; the first ready
 ticket in the run's pick order; else the first draft whose `after` tickets are done, with its
 approval command (an epic's approval doesn't approve its tickets one by one).
@@ -316,6 +319,15 @@ used (unit 51k, pilot F109).
 
 `mirai drop <ticket>` (unit 51i) works on an `in-progress` ticket too; it gives up a
 stopped run of that ticket, and leaves its branch.
+
+## A passing host fault (unit 56c, F175)
+
+GitHub or GitLab sometimes fails a call for a moment (an HTTP 5xx, or GitHub's "GraphQL: Something
+went wrong"). MIRAI tries a read, an MR's find, create or edit once more after 15 s; before it
+creates an MR again, it looks for one the first try made. A merge is never tried again. Each second
+try is a `host_retry` line in the run log. When it fails twice, the error (`host-transient`) names
+the branch and the exact `gh pr create` (or `glab mr create`) to run by hand, its body in a private
+copy in the store; `mirai docs publish` or `mirai run` then finds that MR.
 
 ## `mirai show <ticket>`
 

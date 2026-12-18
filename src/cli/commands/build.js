@@ -60,7 +60,7 @@ export default {
       if (r.dependencies?.added?.length || r.dependencies?.changedSpecs?.length) io.stdout.write(`  dependencies added or changed (declared): ${[...r.dependencies.added, ...r.dependencies.changedSpecs].map((d) => plain(d.dependency)).join(', ')}\n`);
       for (const t of r.tests?.runs ?? []) io.stdout.write(`  ${t.name}: ${t.verdict}${t.why ? ` (${plain(t.why)})` : ''}${t.fresh.length ? `; new: ${t.fresh.slice(0, 10).map(plain).join(', ')}` : ''}\n`);
       io.stdout.write(`\nbuild of ${ticket}: ${r.outcome}${r.why ? `: ${plain(r.why)}` : ''}\n`);
-      if (r.outcome === 'handed-over') io.stdout.write(`  the ticket is in-review; ${r.commit ? `MIRAI committed the work on ${r.branch} (${String(r.commit).slice(0, 12)})` : `nothing changed on ${r.branch}`}: git log main..\n`);
+      if (r.outcome === 'handed-over') io.stdout.write(`  the ticket is in-review; ${r.commit && !r.unchanged ? `MIRAI committed the work on ${r.branch} (${String(r.commit).slice(0, 12)})` : `nothing changed on ${r.branch}`}: git log main..\n`);
       else if (r.launch?.outcome === 'ok' || r.rechecked) {
         // What's true now (unit 21e, from 21d's checkpoint): a step past the safety checks is committed.
         io.stdout.write(r.commit ? `  MIRAI committed the work on ${r.branch} (${String(r.commit).slice(0, 12)}) for you to look at: git log main..\n` : `  the changes are left uncommitted on ${r.branch} for you to look at (a stop for safety is never committed): git status\n`);

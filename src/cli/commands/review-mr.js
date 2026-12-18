@@ -96,7 +96,7 @@ export default {
       }
       io.stdout.write(epicPacketText(c));
       // Unit 55 (55-28): the merge block, when nothing refuses the merge.
-      if (!c.problems.length) io.stdout.write(`\n${mergeGateBlock({ kind: 'epic', short: wordsOfHost(c.host).short, key: ticket, mr: c.mr?.url ? { url: c.mr.url } : null, integration: c.trust.branch, checkout: c.store.checkout, unreviewed: c.unreviewed, unread: c.unread ?? [], autoApprovals: c.autoApprovals ?? [] }).map((l) => plain(l)).join('\n')}\n`);
+      if (!c.problems.length) io.stdout.write(`\n${mergeGateBlock({ kind: 'epic', short: wordsOfHost(c.host).short, key: ticket, mr: c.mr?.url ? { url: c.mr.url } : null, integration: c.trust.branch, checkout: c.store.checkout, unreviewed: c.unreviewed, unread: c.unread ?? [], autoApprovals: c.autoApprovals ?? [], testsReplaced: c.testsReplaced ?? [] }).map((l) => plain(l)).join('\n')}\n`);
       const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
       if (!terminal || c.problems.length) {
         if (!c.problems.length) io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}\n`);
@@ -169,7 +169,7 @@ export default {
     const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
     if (!open) return EXIT.OK;
     // Unit 55 (55-28): the merge block (the facts from the packet above).
-    io.stdout.write(`\n${mergeGateBlock({ kind: 'direct', short: words.short, key: ticket, mr: { ref: d.mr.number ? words.ref(d.mr.number) : null, url: d.mr.url ?? null }, integration: integrationOf(io, store0.branch), checkout: store0.checkout, proofs: proofsWords(d), verify: verifyWords(d.verify), unread: d.review?.unread ?? [], autoApprovals: (d.auto_approvals ?? []).map((a) => ({ ticket: a.ticket })), protectedPaths: protectedAmong(io, (d.files ?? []).map((f) => f.path)) }).map((l) => plain(l)).join('\n')}\n`);
+    io.stdout.write(`\n${mergeGateBlock({ kind: 'direct', short: words.short, key: ticket, mr: { ref: d.mr.number ? words.ref(d.mr.number) : null, url: d.mr.url ?? null }, integration: integrationOf(io, store0.branch), checkout: store0.checkout, proofs: proofsWords(d), verify: verifyWords(d.verify), unread: d.review?.unread ?? [], autoApprovals: (d.auto_approvals ?? []).map((a) => ({ ticket: a.ticket })), testsReplaced: (d.tests_replaced ?? []).map((t) => ({ ticket, files: t.files, reason: t.reason })), protectedPaths: protectedAmong(io, (d.files ?? []).map((f) => f.path)) }).map((l) => plain(l)).join('\n')}\n`);
     if (!terminal) {
       io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}   (or mirai review-mr ${ticket} there, and answer m; to send it back: mirai send-back ${ticket})\n`);
       return EXIT.OK;

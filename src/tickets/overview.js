@@ -64,12 +64,12 @@ export function groupTickets(keys, files, states) {
 }
 
 // The one next ticket: { ticket, why, command } or null. In order: a stopped run (it blocks every
-// other run); a ticket in flight (MIRAI won't start another well while one is half done, and it
+// other run since 56c; it comes first because it needs you); a ticket in flight (MIRAI won't start another well while one is half done, and it
 // may need you); the first ready ticket in the run's pick order; the first approvable draft whose
 // `after` tickets are done (it needs its own approval first, F94).
 // `stopped`: the open stopped run's { ticket } or null. `nextFor(key)`: that ticket's own next
 // command (from its state), or null.
-// Unit 53 (F133): `stopped` may be `stoppedRunView`'s ({ ticket, view: 'blocks' | 'gives-up' |
+// Unit 53 (F133): `stopped` may be `stoppedRunView`'s ({ ticket, view: 'waits' | 'gives-up' |
 // 'gate', gate }), the run's own rule: a run of a ticket with no status is given up by the next run
 // (said in `note`, and the pick goes on); a run waiting at a gate blocks nothing.
 export function nextTicket({ files, states, stopped = null, nextFor = () => null, flowOf = null }) {
@@ -79,7 +79,8 @@ export function nextTicket({ files, states, stopped = null, nextFor = () => null
     return rest ? { ...rest, note } : null;
   }
   if (stopped?.ticket && stopped.view === 'gate') return { ticket: stopped.ticket, why: `${stopped.ticket} waits for your ${stopped.gate === 'gate-qa' ? 'QA approval' : 'plan approval'}; it blocks nothing`, command: nextFor(stopped.ticket) ?? `mirai show ${stopped.ticket}` };
-  if (stopped?.ticket) return { ticket: stopped.ticket, why: 'its run is stopped, and blocks every other run', command: 'mirai resume (or give it up: mirai resume --abandon)' };
+  // Unit 56c (56c-11, F176): a run stopped for you blocks no other run; it waits for `mirai run <it>`.
+  if (stopped?.ticket) return { ticket: stopped.ticket, why: 'its run stopped for you and still waits', command: stopped.command ?? `mirai run ${stopped.ticket}` };
   const known = [...states.keys()].sort(byKey);
   const flying = known.find((k) => IN_FLIGHT.has(states.get(k)));
   if (flying) return { ticket: flying, why: `${states.get(flying)}, not finished`, command: nextFor(flying) ?? `mirai show ${flying}` };

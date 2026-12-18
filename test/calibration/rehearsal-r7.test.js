@@ -24,7 +24,7 @@ test('R7: only R7 and 57-before probe homes are taken (token, untoken, ghlogin, 
   const base = tmp('r7-homes');
   for (const n of ['.mirai-probes-r7-aB3dE9', '.mirai-probes-u57-before-Zx81Qq', '.mirai-probes-u56-aB3dE9', 'repo']) mkdirSync(join(base, n));
   assert.equal(probeHomes([join(base, '.mirai-probes-r7-aB3dE9'), join(base, '.mirai-probes-u57-before-Zx81Qq')]).length, 2);
-  assert.throws(() => probeHomes([join(base, '.mirai-probes-u56-aB3dE9')]), /isn't an R7 or 57-before probe home: nothing copied/);
+  assert.throws(() => probeHomes([join(base, '.mirai-probes-u56-aB3dE9')]), /isn't an R7, 57-before or 56c probe home: nothing copied/);
   assert.throws(() => probeHomes([join(base, 'repo')]), /nothing copied/);
   assert.throws(() => probeHomes([]), /usage/);
   assert.equal(isProbeHome('/Users/x/.mirai-probes-r7-aB3dE9/b'), false);
@@ -37,6 +37,9 @@ test('R7: prep\'s defaults and its config edits', () => {
   assert.equal(parseArgs(['--kind', 'before']).host, 'standin');
   assert.equal(parseArgs(['--kind', 'before']).branch, 'main');
   assert.throws(() => parseArgs(['--kind', 'other']), /r7 or before/);
+  // Unit 56c: its rehearsal's homes, on their own GitHub branch.
+  assert.deepEqual([parseArgs(['--kind', 'u56c']).host, parseArgs(['--kind', 'u56c']).branch], ['github', 'r56c/integration']);
+  assert.ok(isProbeHome('/Users/x/.mirai-probes-u56c-aB3dE9'));
   const cfg = 'schema_version = 1\n\n[git]\nintegration_branch = "main"\n\n[gate]\npacks = ["php"]\n';
   const out = editConfig(cfg, { branch: R7_BRANCH });
   assert.match(out, /^schema_version = 1\nautonomous_allowed = true\n/);

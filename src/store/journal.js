@@ -430,7 +430,8 @@ export const EVENT_TYPES = Object.freeze({
       journeys: { type: 'array', items: { type: 'string', pattern: /^J-[0-9]{1,4}$/, patternHint: 'a journey id' } },
       files: { type: 'array', items: { type: 'string', pattern: /^[^\n\r\0]{1,300}$/, patternHint: 'a path' } },
       tests: { type: 'integer', min: 0 },
-      why: { type: 'enum', values: ['new', 'checks-e2e-failed', 'review-findings', 'after-fix'] },
+      // Unit 56c (56c-9): `trace-e2e`, the trace found a Kind e2e row's test missing.
+      why: { type: 'enum', values: ['new', 'checks-e2e-failed', 'review-findings', 'after-fix', 'trace-e2e'] },
       findings_in: { type: 'integer', min: 0 },
       journey_proposals: { type: 'integer', min: 0 },
       launch: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' },
@@ -884,6 +885,22 @@ export const EVENT_TYPES = Object.freeze({
     check(e, report) {
       if (e.on === true && e.by !== 'human') report('on', 'an opt-in is your decision, signed with your key (by human)');
       if (e.on === true && e.key_id === undefined) report('key_id', 'an opt-in names the key that signed it');
+    },
+  },
+  // Unit 56c (56c-5, F171): MIRAI re-planned a ticket because the developer said its locked red test
+  // is wrong: the files (repo paths, at most 5), the set-aside branch that keeps the old test, and the
+  // developer's reason (one line, no URL). A record, never a decision.
+  test_replaced: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket,
+      files: { type: 'array', items: { type: 'string', pattern: /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\u0000-\u001f\u007f\\]{1,300}$/, patternHint: 'a repo path' }, minItems: 1 },
+      kept_as: f.branch,
+      reason: { type: 'string', pattern: /^(?![\s\S]*https?:\/\/)[^\n\r]{1,300}$/, patternHint: 'one line of at most 300 characters, no URL' },
+    },
+    required: ['ticket', 'files', 'kept_as', 'reason'],
+    check(e, report) {
+      if (Array.isArray(e.files) && e.files.length > 5) report('files', 'at most 5 files');
     },
   },
   // Unit 55 (55-16): MIRAI applied your opt-in to one plan: a record, signed with the machine key,

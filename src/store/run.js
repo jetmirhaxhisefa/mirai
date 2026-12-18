@@ -67,10 +67,22 @@ export function readRunState(store) {
     // still carry `stop_by`: read, and treated as no deadline.
     && (s.stop_by === undefined || ISO.test(s.stop_by))
     && (s.deadline === undefined || ISO.test(s.deadline))
-    && (s.queue === undefined || queueOk(s.queue));
+    && (s.queue === undefined || queueOk(s.queue))
+    // Unit 56c (56c-11): the stopped run this run set aside, and on that run, which run did.
+    && (s.set_aside === undefined || setAsideOk(s.set_aside))
+    && (s.set_aside_by === undefined || RUN_ID.test(s.set_aside_by));
   if (!ok) throw bad(file, 'is not a valid run state');
   return Object.freeze(s);
 }
+
+function setAsideOk(a) {
+  return a !== null && typeof a === 'object' && !Array.isArray(a) && RUN_ID.test(a.run_id) && (a.ticket === undefined || TICKET.test(a.ticket))
+    && (a.names === undefined || (Array.isArray(a.names) && a.names.length <= 100 && a.names.every((n) => typeof n === 'string' && TICKET.test(n)))) && (a.all === undefined || a.all === true);
+}
+
+// Unit 56c (56c-11): the command that continues a set-aside run: `mirai run <its ticket>`, or
+// `mirai run <its names>` (`mirai run --all`) for a queue run.
+export const setAsideCommand = (a) => (a?.names?.length ? `mirai run ${a.names.join(' ')}` : a?.all ? 'mirai run --all' : `mirai run ${a?.ticket ?? '<ticket>'}`);
 
 // Unit 55 (55-8): a queue run's names (or `--all`), so `mirai resume` continues the same queue.
 function queueOk(q) {
@@ -110,11 +122,19 @@ function writeState(store, state) {
 // Starts a run: `running`, with a `run_started` line. `plan` comes from your global config
 // (D-57), `unknown` when it isn't set. Refused while the last run isn't finished or stopped.
 // Starting over a `stopped` run gives that run up: it can no longer be resumed.
-export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', deadline, queue, now = () => new Date() }) {
+// Unit 56c (56c-11, F176; Jet's Q-2 = A): `setAside`, the run id of another ticket's stopped run
+// this run starts over. That run is set aside, never resumed: `set_aside_by` is written on it first,
+// then the new state keeps `set_aside: { run_id, ticket, names? }` (the one slot holds the new run),
+// and the `run_started` line carries `set_aside`. Its ticket keeps its state: `mirai run <it>`
+// (or `mirai run <its names>` for a queue run) goes on from there.
+// `keepSetAside`: the set-aside record of the run before, carried on (a run of yet another ticket,
+// or the next run of the ticket that set it aside), until that ticket's own run starts.
+export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', deadline, queue, setAside, keepSetAside, now = () => new Date() }) {
   if (deadline !== undefined && !ISO.test(deadline)) throw new TypeError('deadline is a UTC time');
   if (queue !== undefined && !queueOk(queue)) throw new TypeError('not a queue');
-  const line = { item: 'run', event: 'run_started', preset, plan };
-  buildRunLine(runId, 1, line); // checked before a number is taken
+  if (setAside !== undefined && !RUN_ID.test(setAside)) throw new TypeError('setAside is a run id');
+  if (keepSetAside !== undefined && keepSetAside !== null && !setAsideOk(keepSetAside)) throw new TypeError('keepSetAside is a set-aside record');
+  buildRunLine(runId, 1, { item: 'run', event: 'run_started', preset, plan }); // checked before a number is taken
   return withSeq(store, ({ take, runLine }) => {
     const current = readRunState(store);
     if (current && !['finished', 'stopped'].includes(current.state)) {
@@ -124,9 +144,15 @@ export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', 
         hint: 'if it crashed, mirai resume checks its heartbeat and takes it over (unit 28)',
       });
     }
+    const aside = setAside && current?.run_id === setAside && current.state === 'stopped' && current.abandoned !== true
+      ? { run_id: current.run_id, ...(current.ticket ? { ticket: current.ticket } : {}), ...(current.queue?.names ? { names: current.queue.names } : current.queue?.all ? { all: true } : {}) }
+      : null;
+    if (aside) writeState(store, { ...current, abandoned: true, set_aside_by: runId });
+    const line = { item: 'run', event: 'run_started', preset, plan, ...(aside ? { set_aside: aside.run_id } : {}) };
+    buildRunLine(runId, 1, line);
     const seq = take();
     runLine(runId, seq, line);
-    const state = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, state: RUN.initial, started_at: iso(now()), seq, ...(deadline ? { deadline } : {}), ...(queue ? { queue } : {}) };
+    const state = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, state: RUN.initial, started_at: iso(now()), seq, ...(deadline ? { deadline } : {}), ...(queue ? { queue } : {}), ...(aside ? { set_aside: aside } : keepSetAside ? { set_aside: keepSetAside } : {}) };
     writeState(store, state);
     return Object.freeze(state);
   });

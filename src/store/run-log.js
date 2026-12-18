@@ -45,7 +45,8 @@ const LAUNCH_ID = { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 // The run-log event types, fixed in code (a test pins the list).
 export const RUN_EVENTS = Object.freeze({
-  run_started: { preset: { type: 'enum', values: Object.keys(PRESETS) }, plan: { type: 'string', pattern: PLAN, patternHint: 'a plan name such as "max-20x"' } },
+  // Unit 56c (56c-11, F176): `set_aside`, the stopped run of another ticket this run set aside.
+  run_started: { preset: { type: 'enum', values: Object.keys(PRESETS) }, plan: { type: 'string', pattern: PLAN, patternHint: 'a plan name such as "max-20x"' }, set_aside: { type: 'string', pattern: RUN_ID, patternHint: 'a run id' } },
   run_state: { from: { type: 'enum', values: RUN.states }, to: { type: 'enum', values: RUN.states } },
   // One agent launch, written when it ends (its numbers are end-of-launch numbers).
   agent_run: {
@@ -207,7 +208,10 @@ export const RUN_EVENTS = Object.freeze({
     launch_id: LAUNCH_ID,
   },
   // Unit 52: a launch cut short by a fault after the agent worked: its changes saved as a patch.
-  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' } },
+  // Unit 56c (56c-6): `cause`, env-fault or blocked (a step that ended blocked keeps its work the same way).
+  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' }, cause: { type: 'enum', values: ['env-fault', 'blocked'] } },
+  // Unit 56c (56c-10, F175): one host call retried after a passing fault (no URL, no host text).
+  host_retry: { what: { type: 'enum', values: ['mr-create', 'mr-update', 'mr-find', 'api-read'] }, status: { type: 'enum', values: ['5xx', 'graphql'] }, ok: { type: 'boolean' } },
   // Unit 52: the Mac slept during a step.
   wake_gap: { step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' }, slept_s: count, recheck: { type: 'enum', values: ['ok', 'failed'] } },
   // Unit 52: the power source at the start, and again on a battery stop.
@@ -255,6 +259,8 @@ const OPTIONAL = {
   env_fault: ['ticket', 'step', 'launch_id'],
   api_retry: ['launch_id', 'status'],
   power: ['percent'],
+  cut_short: ['cause'],
+  run_started: ['set_aside'],
   land: ['condition'],
   agent_tools: ['truncated'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],

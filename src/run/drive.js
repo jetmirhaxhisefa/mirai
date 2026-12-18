@@ -17,6 +17,7 @@ import { mintLaunchToken } from '../agent/requests.js';
 import { reviewsOf, runReview } from '../agent/review.js';
 import { qaNext, runQa } from '../agent/qa.js';
 import { e2eNext, runE2e, ticketFmAt } from '../agent/e2e.js';
+import { handedCommit } from '../agent/qa-records.js';
 import { launchInRun, takeOver } from '../agent/run.js';
 import { checkProofs } from '../proofs/check.js';
 import { recordProofs } from '../proofs/record.js';
@@ -37,7 +38,7 @@ import { acquireRunLock } from '../store/global.js';
 import { commitOf, isAncestor, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
-import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setRunDeadline, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
+import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setAsideCommand, setRunDeadline, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
 import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
@@ -137,13 +138,17 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // own commit is behind the head from then on.)
     const proofs = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });
     if (proofs.outcome === 'pass') return { step: 'ship', branch };
+    // Unit 56c (56c-9, F174): the trace sent a missing Kind e2e test to Ivy: her round comes before
+    // the passed review's QA and proofs (which would only fail the trace again).
+    const e2e = e2eNext({ store, ticket, last, ticketFm: ticketFmAt({ store, trust, config, ticket }) });
+    if (e2e.step && e2e.why === 'trace-e2e') return { step: 'e2e', branch, why: e2e.why };
     // A passed, complete review of this branch's code: the proofs (they refuse a review whose code
     // changed since, `review-stale`).
     const latest = reviewsOf(store, ticket).at(-1)?.record ?? null;
     const onBranch = latest?.commit && head && (latest.commit === head || isAncestor(store.checkout, latest.commit, head, store.gitEnv));
     // Unit 43 (P2): a fix round after a failing trace hands over new code on top of a passed review;
     // that review covers the code only when the last handed-over commit is the reviewed one (or before it).
-    const handed = last?.outcome === 'handed-over' ? last.commit ?? null : null;
+    const handed = handedCommit(last);
     const covers = !handed || handed === latest?.commit || isAncestor(store.checkout, handed, latest?.commit, store.gitEnv);
     if (latest && onBranch && covers && latest.complete === true && latest.outcome === 'pass') {
       // Unit 50 (design/01 §10): QA after the review, every ticket; a QA pass of the reviewed code
@@ -157,7 +162,6 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // Unit 51 (design/01 §8a): on an e2e: true ticket, Ivy's E2E step comes before Rex's review: a
     // first time, after Kai's checks found the E2E level red (J-1), or with Rex's findings on her test.
     // A written run at the handed commit goes on to the review.
-    const e2e = e2eNext({ store, ticket, last, ticketFm: ticketFmAt({ store, trust, config, ticket }) });
     if (e2e.step) return { step: 'e2e', branch, why: e2e.why };
     return { step: 'review', branch };
   }
@@ -232,7 +236,8 @@ export function afterStep(step, r, ticket) {
       return s;
     }
     case 'build':
-    case 'recheck': return ['handed-over', 'checks-failed'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    // Unit 56c (56c-2): `replan`, a wrong locked red test sent the ticket back to its plan.
+    case 'recheck': return ['handed-over', 'checks-failed', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'fix': return ['handed-over', 'checks-failed', 'replan'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'review': return ['pass', 'changes', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 50: a QA pass goes on to the proofs; a FAIL to the developer's fix round.
@@ -310,16 +315,20 @@ export function blockingStoppedRun(store, { cwd, env, notes = null }) {
   return !waitsAtGate(store, open.ticket, { cwd, env }) ? open : null;
 }
 
+// Unit 56c (56c-11): the words for a set-aside run, at the start of the run that set it aside.
+export const stillWaitsLine = (a) => `${a.ticket}'s run stopped for you and still waits: ${setAsideCommand(a)} continues it`;
+
 // Unit 53 (F133): the open stopped run as `mirai run` would treat it, read only (nothing is given up
 // or written): { ...run, view: 'gives-up' } for a ticket with no status (the next run gives it up),
 // { view: 'gate', gate } for a run waiting at your approval (it blocks nothing), else { view:
-// 'blocks' }; null when no stopped run is open.
+// 'waits', command }; null when no stopped run is open.
 export function stoppedRunView(store, { cwd, env }) {
   const open = openStoppedRun(store);
   if (!open) return null;
   if (!knownTicket(store, open.ticket)) return { ...open, view: 'gives-up' };
   const gate = waitsAtGate(store, open.ticket, { cwd, env });
-  return gate ? { ...open, view: 'gate', gate } : { ...open, view: 'blocks' };
+  // Unit 56c (56c-11): it no longer blocks; it waits for `mirai run <it>` (`command`).
+  return gate ? { ...open, view: 'gate', gate } : { ...open, view: 'waits', command: setAsideCommand({ ticket: open.ticket, ...(open.queue?.names ? { names: open.queue.names } : open.queue?.all ? { all: true } : {}) }) };
 }
 
 // Whether MIRAI has a status for `ticket` (a read error counts as known: it's a store problem, said
@@ -378,7 +387,14 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   // Another ticket's stopped run is resumed or given up first.
   const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env, notes });
-  if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);
+  // Unit 56c (56c-11, F176; Jet's Q-2 = A): another ticket's stopped run no longer refuses this one:
+  // it is set aside when this run starts, its ticket keeps its state, and `mirai run <it>` goes on.
+  const setAside = !resume && open && open.ticket !== ticket ? open : null;
+  if (setAside) {
+    const n = stillWaitsLine({ run_id: setAside.run_id, ticket: setAside.ticket, ...(setAside.queue?.names ? { names: setAside.queue.names } : setAside.queue?.all ? { all: true } : {}) });
+    notes.push(n);
+    say({ type: 'paused', line: `note: ${n}` });
+  }
   // Unit 53 (F82): the checkout where the ticket starts, fetched and fast-forwarded by MIRAI.
   for (const n of prepareCheckout({ store, cwd, env, ticket, extra: epicFetch({ store, cwd, env, ticket }), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes) {
     notes.push(n);
@@ -436,7 +452,10 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       setRunDeadline(store, deadlineFrom(now(), config0.run?.max_hours) ?? null);
     } else {
       // A new run, over a stopped one of this same ticket, which it carries on (decision 1).
-      startRun(store, { runId, preset: effectivePresetOf({ store, env }), deadline: deadlineFrom(now(), config0.run?.max_hours), now });
+      // Unit 56c (56c-11): a set-aside run's record goes on with the next runs until its own ticket runs.
+      const before = setAside ? null : readRunState(store)?.set_aside ?? null;
+      const keepSetAside = before && before.ticket !== ticket && !(before.names ?? []).includes(ticket) ? before : null;
+      startRun(store, { runId, preset: effectivePresetOf({ store, env }), deadline: deadlineFrom(now(), config0.run?.max_hours), ...(setAside ? { setAside: setAside.run_id } : {}), ...(keepSetAside ? { keepSetAside } : {}), now });
     }
     recordProgress(store, { ticket });
     awake = caffeinate();
@@ -477,8 +496,10 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     }
   } finally {
     try {
-      // After the MR, back on the integration branch with a clean tree (design/03).
-      if (endState === 'finished') {
+      // After the MR, back on the integration branch with a clean tree (design/03). Unit 56c (56c-6,
+      // F172): for every end with a clean tree (a park, a stop, a blocked step), so the next ticket
+      // never starts on this one's branch; `mirai run <it>` switches back to its branch (53, F82).
+      {
         const t = snapshot({ cwd, env });
         if (!workTreeChanges(store.checkout, store.gitEnv).length && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== t.branch) switchBranch(store.checkout, t.branch, null, store.gitEnv);
       }

@@ -1,3 +1,4 @@
+import { testsReplaced as testsReplaced0 } from '../agent/replace-tests.js';
 import { wordsOfHost } from '../ship/words.js';
 import { personLabel } from '../ci/records.js';
 import { MiraiError } from '../cli/errors.js';
@@ -85,7 +86,9 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
   // the files Rex didn't read, by ticket.
   const autoApprovals = epicAutoApprovals({ store, events, rows });
   const unread = rows.flatMap((r) => (r.unread ?? []).map((p) => `${r.key}: ${p}`));
-  return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events, ciNotes, autoApprovals, unread };
+  // Unit 56c (56c-5): each landed ticket's replaced red tests.
+  const testsReplaced = rows.filter((r) => r.state === 'integrated' || r.state === 'done').flatMap((r) => testsReplaced0(events, r.key).map((t) => ({ ticket: r.key, files: t.files, reason: t.reason })));
+  return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events, ciNotes, autoApprovals, unread, testsReplaced };
 }
 
 // Unit 56 (56-48): [{ ticket, label }] for the rows with an automatic plan approval. The label is the

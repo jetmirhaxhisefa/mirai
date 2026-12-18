@@ -20,7 +20,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { CLAUDE_VERSION, CONVENTIONS, HOME_PREFIX, LOCAL_PIN, PIN, PIN_TREE, R7_BRANCH, SAMPLE_HTTPS, SAMPLE_SSH } from './config.mjs';
+import { CLAUDE_VERSION, CONVENTIONS, HOME_PREFIX, LOCAL_PIN, PIN, PIN_TREE, R7_BRANCH, SAMPLE_HTTPS, SAMPLE_SSH, U56C_BRANCH } from './config.mjs';
 
 const WT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '');
 const HERE = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
@@ -29,11 +29,12 @@ const REAL = process.env.HOME;
 export function parseArgs(argv) {
   const get = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);
   const kind = get('--kind', 'r7');
-  if (!['r7', 'before'].includes(kind)) throw new Error(`--kind is r7 or before, not ${kind}`);
-  const host = get('--host', kind === 'r7' ? 'github' : 'standin');
+  // Unit 56c: `u56c`, the 56c rehearsal's homes (test/probes/rehearsal56c), on U56C_BRANCH.
+  if (!['r7', 'before', 'u56c'].includes(kind)) throw new Error(`--kind is r7 or before (or u56c), not ${kind}`);
+  const host = get('--host', kind === 'before' ? 'standin' : 'github');
   if (!['github', 'standin'].includes(host)) throw new Error(`--host is github or standin, not ${host}`);
   const source = get('--source', host === 'github' ? SAMPLE_SSH : join(REAL, 'Projects', 'mirai-sample-app'));
-  return { kind, host, source, claude: get('--claude', CLAUDE_VERSION), branch: host === 'github' ? R7_BRANCH : 'main' };
+  return { kind, host, source, claude: get('--claude', CLAUDE_VERSION), branch: host === 'github' ? (kind === 'u56c' ? U56C_BRANCH : R7_BRANCH) : 'main' };
 }
 
 // The project config's edits, as text (pure; tested): the integration branch, the host, the ticket
@@ -146,7 +147,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   edit('backend/database/seeders/DatabaseSeeder.php', "            $user->tasks()->create(['title' => 'Try the task list'])->markDone();\n        }\n", "            $user->tasks()->create(['title' => 'Try the task list'])->markDone();\n        }\n\n        // A second user with four open tasks, and an account with none (for checks of the app).\n        $second = User::updateOrCreate(['email' => 'second@example.test'], ['name' => 'Second User', 'password' => $password]);\n        if ($second->tasks()->doesntExist()) {\n            foreach (range(1, 4) as $n) {\n                $second->tasks()->create(['title' => \"Second task {$n}\"]);\n            }\n        }\n        User::updateOrCreate(['email' => 'empty@example.test'], ['name' => 'Empty User', 'password' => $password]);\n");
   edit('docker-compose.yml', '      E2E_PASSWORD: demo-password\n', '      E2E_PASSWORD: demo-password\n      E2E_SECOND_EMAIL: second@example.test\n      E2E_SECOND_PASSWORD: demo-password\n      E2E_EMPTY_EMAIL: empty@example.test\n      E2E_EMPTY_PASSWORD: demo-password\n');
   git('add', '-A');
-  git('commit', '-qm', `rehearsal prep (${o.kind === 'r7' ? 'R7' : '57 before arm'}): MIRAI at ${execFileSync('/usr/bin/git', ['-C', WT, 'rev-parse', '--short', 'HEAD']).toString().trim()}, probe key, machine key, context and conventions (B1), e2e_paths, ticket prefix, autonomous_allowed`);
+  git('commit', '-qm', `rehearsal prep (${{ r7: 'R7', before: '57 before arm', u56c: '56c' }[o.kind]}): MIRAI at ${execFileSync('/usr/bin/git', ['-C', WT, 'rev-parse', '--short', 'HEAD']).toString().trim()}, probe key, machine key, context and conventions (B1), e2e_paths, ticket prefix, autonomous_allowed`);
   if (o.host === 'standin') {
     git('push', '-q', join(work, 'host.git'), 'HEAD:main');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
