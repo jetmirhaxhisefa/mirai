@@ -258,6 +258,10 @@ const LEVEL_ACTS = Object.freeze({
     if (typeof last?.branch === 'string') {
       const kept = setAsideBranch({ store, ticket, branch: last.branch, word: 'replan' });
       if (kept) setAsideConfirmedRed(store, ticket, kept);
+      // The set-aside branch's build record goes with it, as the clean rebuild's does: else nextStep
+      // reads the old blocked build against a re-plan with the same text (the shadow's
+      // plan/waiting/needs-you, found by the replay of escalate.test.js).
+      renameSync(buildRecordPath(store, ticket), join(store.dir, 'tickets', ticket, `build.${(kept ?? 'set-aside-replan').split('/').join('_')}.json`));
     }
     toIntegration(store);
     const note = `re-plan: the same failure repeated (${code})`.slice(0, 480);

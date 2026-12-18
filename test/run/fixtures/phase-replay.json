@@ -3,13 +3,25 @@
   "source": "test/run/*.test.js",
   "drive_hash": "55887d148eb750a6297950913b148a054e2017fc5ff7a808893094ea94becdc7",
   "tests_exit": 0,
-  "compares": 28,
+  "compares": 34,
   "moves": [
+    {
+      "from": "build",
+      "outcome": "blocked",
+      "derived": "needs-you",
+      "count": 5
+    },
     {
       "from": "build",
       "outcome": "handed-over",
       "derived": "review",
       "count": 3
+    },
+    {
+      "from": "plan",
+      "outcome": "waiting",
+      "derived": "gate-plan",
+      "count": 1
     },
     {
       "from": "plan",

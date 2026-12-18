@@ -28,7 +28,7 @@ export function createHelp(getRouter) {
 // section shows only when the router has them all (a router built for a test lists everything).
 export const GOLDEN = Object.freeze([
   { cli: 'doctor', text: 'mirai doctor', what: 'Is this laptop ready' },
-  { cli: null, text: '/mirai ticket "<line>"', what: 'Write the ticket from one line, with Vera\'s check (in your session)' },
+  { cli: null, text: '/mirai ticket "<line>"', what: 'Write the ticket from one line, checked before you approve it (in your session)' },
   { cli: 'inbox', text: 'mirai inbox', what: 'Approve the ticket, then the plan, and every other wait' },
   { cli: 'run', text: '/mirai run <KEY>', what: 'Run the ticket; again after any stop (the stop line names the command)' },
   { cli: 'review-mr', text: 'mirai review-mr <KEY>', what: 'Read, mark the findings, merge, type your minutes' },

@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
-import { planPath } from '../../src/agent/plan.js';
+import { approvalPath, planPath } from '../../src/agent/plan.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { exitOf as runExit, runSummary } from '../../src/cli/commands/run.js';
 import { driveTicket, STEPS } from '../../src/run/drive.js';
@@ -37,6 +37,8 @@ function standInPlan({ cwd, env, ticket }) {
   const store = openStore({ cwd, env });
   mkdirSync(join(store.dir, 'tickets', ticket), { recursive: true, mode: 0o700 });
   writeFileSync(planPath(store, ticket), PLAN, { mode: 0o600 });
+  // A new plan's old approval goes, as the real plan step removes it (src/agent/plan.js).
+  rmSync(approvalPath(store, ticket), { force: true });
   const current = readTicketStatus(store, ticket).status;
   if (current.state === 'ready-for-dev') {
     move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
