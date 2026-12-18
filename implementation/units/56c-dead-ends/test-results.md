@@ -86,9 +86,22 @@ R1 and R2 found:
   now says only the half that is true (it said "fewer tests ran (5 against 1)").
 - **Product, fixed (F177, second place):** the proofs' trace had the same journey rule as Ivy's
   check: it now counts the plan's e2e journeys too.
-- **Not shown live:** F178's new check in Ivy's step. After the re-plan her E2E step didn't run
-  again (her record stood and the e2e level was green), so her old skipping test stayed; QA passed
-  AC-SAMPLE-64.5 by its own check, and Rex left a follow-up naming the skip. Unit-tested only.
+- **Not shown live: F178's check in Ivy's step** (a reviewer's question, confirmed). All 3 of her
+  launches (09:07, 09:12, 09:32 UTC) ran before the F178 fix was committed. After `--replan`,
+  `e2eNext` returned go with no launch: her last record (`r2.json`, `written`, commit 8a010a1)
+  stood, the e2e level was green (a skip isn't a failure), and no Rex finding on her file, trace
+  miss or red e2e level was pending. So her skipping AC-SAMPLE-64.5 test stayed on the branch; QA
+  passed AC-SAMPLE-64.5 with its own exploratory check, and Rex left a non-blocking follow-up
+  naming the skip. **Proof instead:** a unit test on that exact shape, from R2's agent log (launch
+  `20261218093253-ae73c69d`, run `t-20261218-093310-6d3e1f`: 4 tests, 3 passed, the AC-SAMPLE-64.5
+  test skipped; her result named only the 3): the check refuses it with one `not-passed` problem
+  naming AC-SAMPLE-64.5 and the run (`test/agent/dead-ends.test.js`, "F178 on R2's exact shape").
+  (Her real run's case files are gone from the store, which keeps only the latest runs; its
+  `run_tests` replies are in the agent log.) **No live proof:** a send-back can't reach her
+  (`src/agent/fix.js` splits only Rex's findings by file; a send-back's all go to Kai, who can't
+  write E2E paths), and nothing else in 5 launches or fewer re-runs her step; with her new inputs a
+  live run would most likely show her using `E2E_SECOND_EMAIL`, not the check firing. Logged as
+  F180 (open, below).
 - **Harness:** a probe-home refresh made the red team stale (re-ran `rehearsal56/green.mjs` and
   `mirai baseline`); R7's branches on GitHub (`epic/SAMPLE-61`, `feature/SAMPLE-62-…`,
   `feature/SAMPLE-64-…`) collided, so the probe config uses `r56c-feature/…` and `r56c-epic/…`;

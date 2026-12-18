@@ -399,3 +399,31 @@ test('F177 (the trace, found in R2): an e2e ticket whose plan names a new journe
   // A journey neither the ticket nor the plan names still misses.
   assert.equal(e2eMiss(traceTicket({ ticket, plan, journeys: journeysMd, cases: [...unit, e2e('J-7')] })).length, 1);
 });
+
+test('F178 on R2\'s exact shape: Ivy\'s real launch-3 run (3 passed, AC-SAMPLE-64.5 skipped, left out of her result) is refused', () => {
+  // From R2's agent log (launch 20261218093253-ae73c69d, run t-20261218-093310-6d3e1f): 4 tests,
+  // 3 passed, 1 skipped; her written result named only the 3 that passed.
+  const file = 'e2e/tests/log-out.spec.ts';
+  const names = {
+    two: 'J-3, AC-SAMPLE-64.2: the login form shows no Log out button',
+    one: 'J-3, AC-SAMPLE-64.1, AC-SAMPLE-64.3, AC-SAMPLE-64.4: log out shows the login form, also after a reload',
+    five: 'J-3, AC-SAMPLE-64.5: another person sees only their own tasks',
+    six: 'J-3, AC-SAMPLE-64.6, AC-SAMPLE-64.7: a failed logout keeps the page and can be retried',
+  };
+  const run = 't-20261218-093310-6d3e1f';
+  const runs = [{ id: run, name: 'e2e', outcome: 'pass', cases: [
+    { file: 'log-out.spec.ts', name: names.two, outcome: 'pass' },
+    { file: 'log-out.spec.ts', name: names.one, outcome: 'pass' },
+    { file: 'log-out.spec.ts', name: names.five, outcome: 'skip' },
+    { file: 'log-out.spec.ts', name: names.six, outcome: 'pass' },
+  ] }];
+  const plan = PLAN.replace('\n\n## QA needs', `\n| The log out and switch account journey | \`${file}::J-3, AC-SAMPLE-64.3, AC-SAMPLE-64.4, AC-SAMPLE-64.5: log out and log in as someone else\` | \`J-3\` | AC-SAMPLE-64.5 | e2e | e2e |\n\n## QA needs`);
+  const ctx = { e2ePaths: ['e2e/tests/**'], level: 'e2e', runs, acs: [1, 2, 3, 4, 5, 6, 7].map((n) => `AC-SAMPLE-64.${n}`), journeys: ['J-1'], changed: [file], planned: plannedE2e(plan) };
+  const hers = { result: 'written', summary: 's', files: [file], tests: [names.two, names.one, names.six].map((name) => ({ file, name, run })) };
+  const c = checkE2eResult(hers, ctx);
+  assert.equal(c.ok, false);
+  assert.deepEqual(c.problems.map((p) => p.code), ['not-passed'], JSON.stringify(c.problems));
+  assert.match(c.problems[0].reason, /AC-SAMPLE-64\.5: another person sees only their own tasks" in log-out\.spec\.ts \(AC-SAMPLE-64\.5\) was skipped in run t-20261218-093310-6d3e1f/);
+  // Scoped to her own files: with her files elsewhere, the same run raises no not-passed.
+  assert.equal((checkE2eResult({ ...hers, files: ['e2e/tests/other.spec.ts'] }, { ...ctx, changed: [] }).problems ?? []).some((p) => p.code === 'not-passed'), false);
+});
