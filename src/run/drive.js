@@ -452,7 +452,10 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       setRunDeadline(store, deadlineFrom(now(), config0.run?.max_hours) ?? null);
     } else {
       // A new run, over a stopped one of this same ticket, which it carries on (decision 1).
-      startRun(store, { runId, preset: effectivePresetOf({ store, env }), deadline: deadlineFrom(now(), config0.run?.max_hours), ...(setAside ? { setAside: setAside.run_id } : {}), now });
+      // Unit 56c (56c-11): a set-aside run's record goes on with the next runs until its own ticket runs.
+      const before = setAside ? null : readRunState(store)?.set_aside ?? null;
+      const keepSetAside = before && before.ticket !== ticket && !(before.names ?? []).includes(ticket) ? before : null;
+      startRun(store, { runId, preset: effectivePresetOf({ store, env }), deadline: deadlineFrom(now(), config0.run?.max_hours), ...(setAside ? { setAside: setAside.run_id } : {}), ...(keepSetAside ? { keepSetAside } : {}), now });
     }
     recordProgress(store, { ticket });
     awake = caffeinate();

@@ -127,10 +127,14 @@ function writeState(store, state) {
 // then the new state keeps `set_aside: { run_id, ticket, names? }` (the one slot holds the new run),
 // and the `run_started` line carries `set_aside`. Its ticket keeps its state: `mirai run <it>`
 // (or `mirai run <its names>` for a queue run) goes on from there.
-export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', deadline, queue, setAside, now = () => new Date() }) {
+// `keepSetAside`: the set-aside record of the run before, carried on (a run of yet another ticket,
+// or the next run of the ticket that set it aside), until that ticket's own run starts.
+export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', deadline, queue, setAside, keepSetAside, now = () => new Date() }) {
   if (deadline !== undefined && !ISO.test(deadline)) throw new TypeError('deadline is a UTC time');
   if (queue !== undefined && !queueOk(queue)) throw new TypeError('not a queue');
   if (setAside !== undefined && !RUN_ID.test(setAside)) throw new TypeError('setAside is a run id');
+  if (keepSetAside !== undefined && keepSetAside !== null && !setAsideOk(keepSetAside)) throw new TypeError('keepSetAside is a set-aside record');
+  buildRunLine(runId, 1, { item: 'run', event: 'run_started', preset, plan }); // checked before a number is taken
   return withSeq(store, ({ take, runLine }) => {
     const current = readRunState(store);
     if (current && !['finished', 'stopped'].includes(current.state)) {
@@ -148,7 +152,7 @@ export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', 
     buildRunLine(runId, 1, line);
     const seq = take();
     runLine(runId, seq, line);
-    const state = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, state: RUN.initial, started_at: iso(now()), seq, ...(deadline ? { deadline } : {}), ...(queue ? { queue } : {}), ...(aside ? { set_aside: aside } : {}) };
+    const state = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, state: RUN.initial, started_at: iso(now()), seq, ...(deadline ? { deadline } : {}), ...(queue ? { queue } : {}), ...(aside ? { set_aside: aside } : keepSetAside ? { set_aside: keepSetAside } : {}) };
     writeState(store, state);
     return Object.freeze(state);
   });

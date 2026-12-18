@@ -252,6 +252,11 @@ test('56c-11: a new run sets another ticket\'s stopped run aside; the words name
   assert.equal(setAsideCommand({ ticket: 'A-1', names: ['A-1', 'A-2'] }), 'mirai run A-1 A-2');
   const waits = nextTicket({ files: new Map(), states: new Map(), stopped: { ticket: 'SAMPLE-64', view: 'waits', command: 'mirai run SAMPLE-64' } });
   assert.equal(waits.command, 'mirai run SAMPLE-64');
+  // Found in R3: the record goes on with the next run (the other ticket's run after its plan gate).
+  writeRunState(store, 'finished');
+  startRun(store, { preset: 'supervised', keepSetAside: readRunState(store).set_aside });
+  assert.deepEqual(readRunState(store).set_aside, { run_id: old.run_id, ticket: 'SAMPLE-64' });
+  assert.throws(() => startRun(store, { preset: 'supervised', keepSetAside: { run_id: 'nope' } }), /set-aside record/);
 });
 
 test('56c-7: discard lists every file; a new file the plan doesn\'t name is kept unless --also names it', () => {
@@ -289,4 +294,31 @@ test('56c-7: resetTo with a list cleans only those new files', async () => {
   assert.equal(readFileSync(join(root, 'a.txt'), 'utf8'), 'a\n');
   resetTo(root, head, env, { clean: [] });
   assert.ok(existsSync(join(root, 'kept.txt')));
+});
+
+test('56c-2 (found in R3): a host branch whose tip this laptop set aside is its own, not another machine\'s', async () => {
+  const { ticketBusyElsewhere } = await import('../../src/epic/branch.js');
+  const { store, repo, env } = storeOf();
+  const genv = { ...env, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' };
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, env: genv, encoding: 'utf8' }).trim();
+  const bare = tempDir('host');
+  g(bare, 'init', '-q', '--bare');
+  const commit = (msg) => g(repo, '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', msg) || g(repo, 'rev-parse', 'HEAD');
+  commit('base');
+  const branch = 'feature/PMT-31-team-rename';
+  g(repo, 'switch', '-qc', branch);
+  commit('start');
+  g(repo, 'push', '-q', bare, `${branch}:refs/heads/${branch}`);
+  const host = { pushUrl: bare };
+  const config = { git: { branch_pattern: 'feature/{ticket}-{slug}' } };
+  // Not in the registry, no set-aside branch: another machine's.
+  assert.deepEqual(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), { ticket: 'PMT-31', branch });
+  // Set aside here (renamed to -replan-1): its own.
+  g(repo, 'branch', '-m', branch, `${branch}-replan-1`);
+  assert.equal(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), null);
+  // A tip it doesn't have in a set-aside branch: another machine's again.
+  g(repo, 'switch', '-qc', 'other', 'HEAD~1');
+  commit('elsewhere');
+  g(repo, 'push', '-q', '-f', bare, `other:refs/heads/${branch}`);
+  assert.deepEqual(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), { ticket: 'PMT-31', branch });
 });
