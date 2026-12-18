@@ -185,6 +185,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         continue;
       }
       judgeKey();
+      // A command about a ticket that isn't this one (nor another slot's) waits for Jet: the loop
+      // never approves or runs a ticket J1 didn't make.
+      const stranger = st.argv.find((a) => /^SAMPLE-\d+$/.test(a) && a !== res.key && !others.has(a));
+      if (stranger) {
+        res.needs_jet.push(`needs Jet (a ticket that isn't ${res.key ?? 'this slot\'s'}): mirai ${st.argv.join(' ')}`);
+        continue;
+      }
       let out;
       if (st.argv[0] === 'review-mr' && ticket.host) {
         // B: mark the findings, leave it; then merge on GitHub as you would.
