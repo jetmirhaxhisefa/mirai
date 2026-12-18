@@ -42,7 +42,7 @@ function terminalOnly(io, what, command) {
 export default {
   name: 'judge',
   summary: 'Mark a ticket as judged for the C checkpoint; skip it, note an intervention, give your minutes, time a control task',
-  usage: 'mirai judge <ticket|epic> [--docs] | mirai judge --skip <ticket> "<reason>" | mirai judge --note <ticket> "<one line>" | mirai judge --time <ticket> | mirai judge --control <name> --start|--done',
+  usage: 'mirai judge <key> [--docs] | mirai judge --skip <ticket> "<reason>" | mirai judge --note <ticket> "<one line>" | mirai judge --time <ticket> | mirai judge --control <name> --start|--done',
   positionals: { min: 0, max: 2 },
   options: {
     docs: { type: 'boolean', description: 'with a mark: you run the ticket strictly from the docs (mode docs)' },
