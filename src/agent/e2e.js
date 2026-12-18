@@ -202,7 +202,9 @@ const sameName = (caseName, name) => caseName === name || String(caseName).endsW
 // the result is missing-selector, never a fallback to another selector.
 // Unit 56c (56c-9): `planned`, the plan's Kind e2e rows: a test under another journey is a problem
 // (her retry inside the step); a different file under the right journey is kept, and said in
-// `planned_file_differs`.
+// `planned_file_differs`. Found in 56c's R2 (F177): a journey the plan's e2e row names is one of the
+// ticket's journeys too (a new journey the ticket creates, not yet in journeys.md: the plan is the
+// approved contract), so the two naming checks can't contradict each other.
 export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, changed = [], findingIds = [], testids = [], contents = null, planned = [] }) {
   const problems = [];
   const add = (path, code, reason) => problems.push({ path, code, reason });
@@ -216,6 +218,8 @@ export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, change
     return r && r.name === level ? r : null;
   };
   const value = { result: s.result, summary: one(s.summary, 2000), files: [], tests: [], replies: [], journey_proposals: [] };
+  const plannedJourneys = [...new Set(planned.map((p) => p.journey).filter(Boolean))];
+  const ticketJourneys = journeys.length ? [...new Set([...journeys, ...plannedJourneys])] : journeys;
   if (s.result === 'written') {
     const files = Array.isArray(s.files) ? s.files.filter((f) => typeof f === 'string').map((f) => f.replace(/^\.\//, '')) : [];
     if (!files.length && !changed.length) add('/files', 'required', 'a written result names the E2E files you wrote or changed');
@@ -234,10 +238,10 @@ export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, change
       }
       const file = t.file.replace(/^\.\//, '');
       if (!isE2ePath(e2ePaths, file)) add(`/tests/${i}/file`, 'outside', `${one(file, 120)} isn't under the E2E paths`);
-      const ids = namedIds(t.name, [...acs, ...journeys]);
+      const ids = namedIds(t.name, [...acs, ...ticketJourneys]);
       const js = ids.filter((x) => /^J-[0-9]+$/.test(x));
       if (!js.length || !ids.some((x) => acs.includes(x))) add(`/tests/${i}/name`, 'naming', `"${one(t.name, 120)}" isn't named "J-n, AC-…: …" with the journey and one of the ticket's criteria`);
-      else if (journeys.length && !js.some((x) => journeys.includes(x))) add(`/tests/${i}/name`, 'naming', `"${one(t.name, 120)}" names ${js.join(', ')}, not the ticket's journey (${journeys.join(', ')})`);
+      else if (ticketJourneys.length && !js.some((x) => ticketJourneys.includes(x))) add(`/tests/${i}/name`, 'naming', `"${one(t.name, 120)}" names ${js.join(', ')}, not the ticket's journey (${ticketJourneys.join(', ')})`);
       const r = ourRun(t.run);
       if (!r) add(`/tests/${i}/run`, 'not-this-launch', `${one(t.run, 80)} isn't a run of the ${level} level this launch made`);
       else {
@@ -248,7 +252,6 @@ export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, change
       named.push({ file, name: one(t.name, 400), run: t.run, journeys: js });
     });
     value.tests = named;
-    const plannedJourneys = [...new Set(planned.map((p) => p.journey).filter(Boolean))];
     if (plannedJourneys.length) {
       named.forEach((t, i) => {
         if (t.journeys.length && !t.journeys.some((x) => plannedJourneys.includes(x))) add(`/tests/${i}/name`, 'journey', `"${one(t.name, 120)}" is under ${t.journeys.join(', ')}, and the plan's e2e row names ${plannedJourneys.join(', ')}: write the test under that journey`);

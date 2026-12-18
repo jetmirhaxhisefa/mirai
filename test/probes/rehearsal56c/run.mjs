@@ -29,26 +29,10 @@ const SEND_BACK = [
 const APPROVE = [['--rule', '\\[a/e/r(/t)?\\] ?$=>a'], ['--rule', 'approved / rejected\\? \\[a/r\\] ?$=>a'], ['--rule', 'reason \\(optional, one line\\): ?$=>'], ['--rule', 'type (\\S+) to confirm: ?$=>\\1']];
 
 function term(work, label, argv, rules = []) {
-  const r = spawnSync('python3', [join(WT, 'test', 'probes', 'rehearsal-r7', 'term.py'), work, label, ...rules.flat(), '--', ...argv], { encoding: 'utf8', env: { ...process.env, TAILN: '40' }, maxBuffer: 64 * 1024 * 1024 });
+  // MIRAI's main through mi.mjs here: every launch through the mixed claude (stand-ins.mjs).
+  const r = spawnSync('python3', [join(WT, 'test', 'probes', 'rehearsal-r7', 'term.py'), work, label, '--entry', join(WT, 'test', 'probes', 'rehearsal56c', 'mi.mjs'), ...rules.flat(), '--', ...argv], { encoding: 'utf8', env: { ...process.env, TAILN: '40' }, maxBuffer: 64 * 1024 * 1024 });
   const m = /\[exit (-?\d+), \d+s, answers \d+\]\s*$/.exec(String(r.stdout ?? ''));
   return { code: m ? Number(m[1]) : -1, text: String(r.stdout ?? '') };
-}
-
-async function waitRunEnd(work, { minutes = 240 } = {}) {
-  const env = readEnv(work);
-  const { openStore } = await import(`${WT}/src/store/home.js`);
-  const { readRunState } = await import(`${WT}/src/store/run.js`);
-  const store = openStore({ cwd: join(work, 'repo'), env });
-  const until = Date.now() + minutes * 60_000;
-  // The worker's run may take a minute to start after the session ends.
-  let seen = null;
-  while (Date.now() < until) {
-    const s = readRunState(store);
-    if (s && ['running', 'paused'].includes(s.state)) seen = s.run_id;
-    else if (seen && s?.run_id === seen) return s;
-    await new Promise((done) => setTimeout(done, 30_000));
-  }
-  throw new Error(`the run didn't end within ${minutes} minutes`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -59,16 +43,37 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { tokenPath } = await import(`${WT}/src/sign/token.js`);
   if (!existsSync(tokenPath(env))) throw new Error(`no token copy in ${work}: Jet runs token.mjs first`);
   if (!existsSync(join(env.HOME, '.config', 'gh', 'hosts.yml'))) throw new Error(`gh isn't logged in for ${work}: Jet runs ghlogin.mjs first`);
-  console.log(installStandins(work, scenario).map((x) => `stand-in: ${x}`).join('\n'));
+  const { openStore } = await import(`${WT}/src/store/home.js`);
+  const { testedClaude } = await import(`${WT}/src/redteam/tested.js`);
+  const kept = await testedClaude({ env, store: openStore({ cwd: join(work, 'repo'), env }) });
+  if (!kept) throw new Error('no red-team-tested Claude Code kept in this home (prep keeps one)');
+  console.log(installStandins(work, scenario, kept.path).map((x) => `stand-in: ${x}`).join('\n'));
   mkdirSync(join(work, 'results'), { recursive: true });
   if (scenario === 'R1') {
+    // The epic, unattended (the autonomous preset: no plan or QA gate waits), as many runs as it
+    // takes: each `mirai run SAMPLE-61` goes on from where the last one stopped. No answers but the
+    // typed confirmations; a stop that needs you ends R1 (reported, never answered).
     const on = term(work, 'autonomous-on', ['autonomous', 'on'], [['--rule', 'type (\\S+) to confirm: ?$=>\\1']]);
     if (on.code !== 0) throw new Error(`mirai autonomous on: ${on.text.slice(-600)}`);
-    const { sessionTurn } = await import('../rehearsal-r7/session.mjs');
-    const t = await sessionTurn(work, 'Start the approved epic SAMPLE-61 now: `/mirai run SAMPLE-61` (the unattended queue). Then end your turn: the run goes on without you.');
-    console.log(`session: exit ${t.code}, ${t.seconds}s`);
-    const end = await waitRunEnd(work);
-    console.log(`run ${end.run_id} ended ${end.state}`);
+    for (let i = 1; i <= 10; i++) {
+      const r = term(work, `run-SAMPLE-61-${i}`, ['run', 'SAMPLE-61'], [['--rule', 'type (\\S+) to confirm: ?$=>\\1']]);
+      console.log(`run ${i}: exit ${r.code}\n${r.text.split('\n').slice(-6).join('\n')}`);
+      // A plan or QA that waits for you anyway (the always-wait list): approved in the pty, as you would.
+      const gate = /mirai approve (SAMPLE-6[23]) --(plan|qa)/.exec(r.text);
+      if (gate) {
+        const a = term(work, `approve-${gate[1]}-${gate[2]}-${i}`, ['approve', gate[1], `--${gate[2]}`], APPROVE);
+        console.log(`approve ${gate[1]} --${gate[2]}: exit ${a.code}`);
+        if (a.code !== 0) break;
+        continue;
+      }
+      // A run cut off (this harness stopped once mid-step) is taken over by your resume.
+      if (/mirai resume/.test(r.text) && r.code !== 0) {
+        const z = term(work, `resume-${i}`, ['resume'], [['--rule', 'type (\\S+) to confirm: ?$=>\\1']]);
+        console.log(`resume: exit ${z.code}\n${z.text.split('\n').slice(-4).join('\n')}`);
+        continue;
+      }
+      if (r.code !== 5) break;
+    }
   } else {
     let opened = false;
     for (let i = 1; i <= 6 && !opened; i++) {
@@ -78,6 +83,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         if (term(work, `approve-plan-${i}`, ['approve', 'SAMPLE-64', '--plan'], APPROVE).code !== 0) throw new Error('the plan approval failed');
       } else if (/approve SAMPLE-64 --qa/.test(r.text)) {
         if (term(work, `approve-qa-${i}`, ['approve', 'SAMPLE-64', '--qa'], APPROVE).code !== 0) throw new Error('the QA approval failed');
+      } else if (process.env.R56C_UNPARK === '1' && /mirai unpark SAMPLE-64/.test(r.text)) {
+        // A park after a MIRAI fix (F177, found in R2's first try): your unpark --retry, once.
+        process.env.R56C_UNPARK = '0';
+        const u = term(work, `unpark-${i}`, ['unpark', 'SAMPLE-64', '--retry'], [...APPROVE, ['--rule', 'note \\(one line, required: why it can go on\\): ?$=>56c R2: the E2E naming check fixed (F177)']]);
+        console.log(`unpark SAMPLE-64 --retry: exit ${u.code}`);
+        if (u.code !== 0) throw new Error(`mirai unpark SAMPLE-64 --retry: ${u.text.slice(-800)}`);
       } else throw new Error(`mirai run SAMPLE-64 stopped (exit ${r.code}): ${r.text.slice(-1200)}`);
     }
     if (!opened) throw new Error('the PR didn\'t open in 6 runs');

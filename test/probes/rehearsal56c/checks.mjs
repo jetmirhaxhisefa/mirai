@@ -16,16 +16,20 @@ const readJson = (p) => {
 
 // R1's conditions from the facts (pure; tested). `facts`: { events, lines, packet }.
 export function judgeR1({ events, lines, packet }) {
-  const replaced = events.filter((e) => e.type === 'test_replaced' && e.ticket === 'SAMPLE-62');
-  const replan = events.some((e) => e.type === 'status_written' && e.ticket === 'SAMPLE-62' && e.state === 'ready-for-dev' && e.seq > (replaced[0]?.seq ?? Infinity) - 5);
+  // The epic ticket whose red test was replaced: SAMPLE-62 in the live run (Kai's own wrong test, R7's
+  // shape), else SAMPLE-63 (the harness's injected one).
+  const replaced = events.filter((e) => e.type === 'test_replaced' && /^SAMPLE-6[23]$/.test(e.ticket));
+  const who = replaced[0]?.ticket ?? 'SAMPLE-62';
+  const replan = events.some((e) => e.type === 'status_written' && e.ticket === who && e.state === 'ready-for-dev' && e.seq > (replaced[0]?.seq ?? Infinity) - 5);
   const landed = ['SAMPLE-62', 'SAMPLE-63'].filter((t) => events.some((e) => e.type === 'landed' && e.ticket === t) || events.some((e) => e.type === 'mr_merged' && e.ticket === t && e.target === 'epic'));
-  const discarded = events.some((e) => e.type === 'note' && /discarded the last step/.test(e.message ?? '') && /SAMPLE-6[23]/.test(e.item ?? ''));
-  const redRows = lines.filter((l) => l.event === 'red_check' && l.item === 'SAMPLE-62');
+  // After the replacement: no discard (the harness's own discard of a step it cut off comes before).
+  const discarded = events.some((e) => e.type === 'note' && /discarded the last step/.test(e.message ?? '') && /SAMPLE-6[23]/.test(e.item ?? '') && e.seq > (replaced[0]?.seq ?? Infinity));
+  const redRows = lines.filter((l) => l.event === 'red_check' && l.item === who);
   return {
-    'F171 wrong test reported and replaced': { pass: replaced.length === 1 && replan, files: replaced[0]?.files ?? [], reason: replaced[0]?.reason ?? null },
+    'F171 wrong test reported and replaced': { pass: replaced.length === 1 && replan, ticket: who, files: replaced[0]?.files ?? [], reason: replaced[0]?.reason ?? null },
     'F171 re-plan, red check, review and QA in the worker; no discard': { pass: redRows.length >= 2 && !discarded, red_checks: redRows.length, discarded },
     'F171 both landed, epic PR ready': { pass: landed.length === 2, landed },
-    'F171 review-mr names the replaced test': { pass: /test replaced on SAMPLE-62/.test(JSON.stringify(packet ?? '')) },
+    'F171 review-mr names the replaced test': { pass: new RegExp(`test replaced on ${who}`).test(JSON.stringify(packet ?? '')) },
   };
 }
 
@@ -52,7 +56,7 @@ export async function checkScenario(work, scenario) {
   const events = readJournal(store).events;
   const lines = runIds(store).flatMap((id) => readRunLog(store, id).lines);
   const key = scenario === 'R1' ? 'SAMPLE-61' : 'SAMPLE-64';
-  const pk = miraiPlain(work, ['review-mr', key, '--json']);
+  const pk = miraiPlain(work, ['review-mr', key, '--json'], { entry: join(WT, 'test', 'probes', 'rehearsal56c', 'mi.mjs') });
   let packet = null;
   try {
     packet = JSON.parse(pk.text);

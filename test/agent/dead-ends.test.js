@@ -148,6 +148,19 @@ test('56c-9: the plan\'s e2e rows reach Ivy; a wrong journey is a problem, a wro
   assert.ok(wrong.problems.some((p) => p.code === 'journey'));
 });
 
+test('56c-9 (F177, found in R2): a new journey the plan names, not yet in journeys.md, is the ticket\'s journey too', () => {
+  const plan = PLAN.replace('\n\n## QA needs', '\n| Log out | `e2e/tests/log-out.spec.ts` | J-3 | AC-PMT-31.1 | e2e | e2e |\n\n## QA needs');
+  const runs = [{ id: 'run-1', name: 'e2e', cases: [{ file: 'e2e/tests/log-out.spec.ts', name: 'J-3, AC-PMT-31.1: log out', outcome: 'pass' }, { file: 'e2e/tests/log-out.spec.ts', name: 'J-2, AC-PMT-31.1: log out', outcome: 'pass' }] }];
+  // journeys.md defines J-1 and J-2; the ticket names J-1.
+  const ctx = { e2ePaths: ['e2e/**'], level: 'e2e', runs, acs: ['AC-PMT-31.1'], journeys: ['J-1'], planned: plannedE2e(plan) };
+  const ok = checkE2eResult({ result: 'written', summary: 's', files: ['e2e/tests/log-out.spec.ts'], tests: [{ file: 'e2e/tests/log-out.spec.ts', name: 'J-3, AC-PMT-31.1: log out', run: 'run-1' }] }, ctx);
+  assert.equal(ok.ok, true, JSON.stringify(ok.problems));
+  // Still a problem: a journey neither the ticket nor the plan names.
+  const wrong = checkE2eResult({ result: 'written', summary: 's', files: ['e2e/tests/log-out.spec.ts'], tests: [{ file: 'e2e/tests/log-out.spec.ts', name: 'J-2, AC-PMT-31.1: log out', run: 'run-1' }] }, ctx);
+  assert.equal(wrong.ok, false);
+  assert.ok(wrong.problems.some((p) => p.code === 'naming' && /not the ticket's journey \(J-1, J-3\)/.test(p.reason)));
+});
+
 // A stand-in gh: `pr create` and `pr list` answer from a state file; the first `fails` calls of a
 // verb fail with `error`, after (`made`) or before making the PR.
 function flakyGh({ verb, fails, error, made = false }) {
@@ -321,4 +334,14 @@ test('56c-2 (found in R3): a host branch whose tip this laptop set aside is its 
   commit('elsewhere');
   g(repo, 'push', '-q', '-f', bare, `other:refs/heads/${branch}`);
   assert.deepEqual(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), { ticket: 'PMT-31', branch });
+});
+
+test('56c-5 (found in R1): the merge block names each replaced test, for an epic and a ticket', async () => {
+  const { mergeGateBlock } = await import('../../src/run/gate-block.js');
+  const t = { ticket: 'SAMPLE-62', files: ['frontend/src/App.rename.test.tsx'], reason: 'getByRole(\'textbox\') also matches the New task input' };
+  for (const kind of ['epic', 'direct']) {
+    const text = mergeGateBlock({ kind, key: kind === 'epic' ? 'SAMPLE-61' : 'SAMPLE-62', testsReplaced: [t] }).join('\n');
+    assert.match(text, /- test replaced on SAMPLE-62: `frontend\/src\/App\.rename\.test\.tsx`, reason: getByRole\('textbox'\) also matches the New task input \(the developer reported the locked red test wrong/);
+  }
+  assert.doesNotMatch(mergeGateBlock({ kind: 'epic', key: 'SAMPLE-61' }).join('\n'), /test replaced/);
 });

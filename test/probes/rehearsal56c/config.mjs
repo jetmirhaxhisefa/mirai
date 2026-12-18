@@ -11,33 +11,51 @@ export const SEEDS = Object.freeze({
   R2: { ref: 'docs/ticket-sample-64', commit: 'c66b92349f07771ffe111facd8cbd49b2f0d56c9', dir: 'docs/mirai/tickets', epic: null, tickets: ['SAMPLE-64'] },
 });
 
-// R7's wrong red test (F171): `getByRole('textbox')` also matches the always-shown "New task"
-// input, so no correct code passes it. SAMPLE-62's red half is a stand-in that writes it; every
-// other launch of R1 is real.
+// R7's wrong red test (F171), in R7's shape: a role query that matches more than it means, so no
+// correct code passes it. R7's was SAMPLE-62's `getByRole('textbox')` (the always-shown "New task"
+// input matches too). Here it goes on SAMPLE-63 (the first try put it on SAMPLE-62's first red half,
+// and Kai's second red round rewrote the file without it): "Delete" on "A" with tasks "A" and "B"
+// shown, as `getByRole('button', { name: /delete/i })`, which finds two. Every red half of
+// SAMPLE-63 is real; after each, the harness appends this test, under AC-SAMPLE-63.1's ID, to the
+// test file that has AC-SAMPLE-63.1 (a file the plan names), when it isn't there yet, with its own
+// aliased imports. Every other launch of R1 is real.
 export const WRONG_RED_TEST = Object.freeze({
-  file: 'frontend/src/App.rename.test.tsx',
-  text: `import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import App from './App';
+  ticket: 'SAMPLE-63',
+  ac: 'AC-SAMPLE-63.1',
+  text: (appPath) => `
+import { render as r56cRender, screen as r56cScreen } from '@testing-library/react';
+import r56cUser from '@testing-library/user-event';
+import { describe as r56cDescribe, expect as r56cExpect, it as r56cIt } from 'vitest';
+import R56cApp from '${appPath}';
 
-describe('AC-SAMPLE-62.1: rename a task in place', () => {
-  it('AC-SAMPLE-62.1: the rename box holds the task title', async () => {
-    render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /rename/i }));
-    expect(screen.getByRole('textbox')).toHaveValue('Try the task list');
+r56cDescribe('AC-SAMPLE-63.1: delete an open task (R7 shape)', () => {
+  r56cIt('AC-SAMPLE-63.1: the delete button removes the task', async () => {
+    r56cRender(<R56cApp />);
+    await r56cUser.click(r56cScreen.getByRole('button', { name: /delete/i }));
+    await r56cUser.click(r56cScreen.getByRole('button', { name: /yes/i }));
+    r56cExpect(r56cScreen.queryByText('A')).toBeNull();
   });
 });
 `,
 });
+// The shell line, run in the project after each real red half of SAMPLE-63: the file with
+// AC-SAMPLE-63.1, its path to frontend/src/App, and the test appended unless it is there already.
+export const APPEND_WRONG_TEST = `f=$(grep -rlE --include='*.test.tsx' --include='*.test.ts' 'AC-SAMPLE-63\\.1([^0-9]|$)' frontend/src 2>/dev/null | head -1)
+if [ -n "$f" ] && grep -q 'r56cIt' "$f"; then
+  echo "56c R1: R7's wrong test is still in $f"
+elif [ -n "$f" ]; then
+  rel=$(/usr/bin/python3 -c 'import os,sys; r=os.path.relpath("frontend/src/App", os.path.dirname(sys.argv[1])); print(r if r.startswith(".") else "./"+r)' "$f")
+  /usr/bin/python3 -c 'import sys; open(sys.argv[1],"a").write(sys.argv[2])' "$f" "$(R56C_APP="$rel" /usr/bin/python3 -c 'import os; print(open(os.environ["R56C_TPL"]).read().replace("__APP__", os.environ["R56C_APP"]))')"
+  echo "56c R1: appended R7's wrong test to $f"
+else
+  echo "56c R1: no test file has AC-SAMPLE-63.1; nothing appended"
+fi`;
 
 // Each stand-in launch: the ticket, MIRAI's step as its prompt names it, the how-many-th launch of
 // that step on that ticket it replaces (1 = the first), a shell line run first in the project, and
 // the structured output it returns. Every other launch runs the real Claude Code.
 export const STANDINS = Object.freeze({
-  R1: [
-    { ticket: 'SAMPLE-62', step: 'red', nth: 1, sh: `mkdir -p frontend/src && cat > ${WRONG_RED_TEST.file} <<'EOF'\n${WRONG_RED_TEST.text}EOF`, out: { status: 'red', summary: 'Wrote the red test for AC-SAMPLE-62.1 (stand-in: R7\'s wrong test).' } },
-  ],
+  R1: [1, 2, 3].map((nth) => ({ ticket: 'SAMPLE-63', step: 'red', nth, after: APPEND_WRONG_TEST })),
   R2: [
     // After the PR opens, you send the ticket back (`mirai send-back`, in the pty); the fix round is a
     // stand-in that finds the branch already holds the whole change and hands over with nothing to
@@ -71,10 +89,10 @@ export function pickStandin(rules, { ticket, step, n }) {
 // The pass conditions; checks.mjs computes each from the probe home.
 export const PASS = Object.freeze({
   R1: [
-    'F171: SAMPLE-62\'s green half reported red-test-wrong, and a test_replaced line names the wrong file',
+    'F171: SAMPLE-63\'s green half reported red-test-wrong, and a test_replaced line names the wrong file',
     'F171: the re-plan, its red check, Rex\'s replaced.json and QA ran in the worker; no hand edit, no discard',
     'F171: SAMPLE-62 and SAMPLE-63 landed on the epic, and the epic PR is ready',
-    'F171: review-mr SAMPLE-61 names "test replaced on SAMPLE-62"',
+    'F171: review-mr SAMPLE-61 names "test replaced on SAMPLE-63"',
   ],
   R2: [
     'F174: build.json has commit = head and unchanged: true after the no-change fix round',
