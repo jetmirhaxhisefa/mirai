@@ -20,9 +20,13 @@ export const R7_BRANCH = 'r7/integration';
 // refuse any other path.
 // Unit 56c's rehearsal (test/probes/rehearsal56c) uses these scripts with its own homes (kind u56c)
 // and its own GitHub integration branch, U56C_BRANCH.
-export const HOME_PREFIX = { r7: '.mirai-probes-r7-', before: '.mirai-probes-u57-before-', u56c: '.mirai-probes-u56c-' };
-export const HOME_RE = /\/\.mirai-probes-(r7|u57-before|u56c)-[A-Za-z0-9]{6}$/;
+// Unit 56d's rehearsal (test/probes/rehearsal56d) the same, with kind u56d, U56D_BRANCH and its own
+// branch names (U56D_BRANCHES), so it never meets R7's or 56c's branches on GitHub.
+export const HOME_PREFIX = { r7: '.mirai-probes-r7-', before: '.mirai-probes-u57-before-', u56c: '.mirai-probes-u56c-', u56d: '.mirai-probes-u56d-' };
+export const HOME_RE = /\/\.mirai-probes-(r7|u57-before|u56c|u56d)-[A-Za-z0-9]{6}$/;
 export const U56C_BRANCH = 'r56c/integration';
+export const U56D_BRANCH = 'r56d/integration';
+export const U56D_BRANCHES = Object.freeze({ branch_pattern: 'r56d-feature/{ticket}-{slug}', epic_branch_pattern: 'r56d-epic/{epic}' });
 export const isProbeHome = (path) => HOME_RE.test(String(path ?? ''));
 
 // The conventions merged on the integration branch for B1 (56b-1): the sample app's own

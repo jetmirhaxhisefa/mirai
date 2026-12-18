@@ -37,6 +37,8 @@ test('56d-1: a mark before the start (mode mirai, then docs); refused after the 
   started(store);
   assert.match(startedWhy({ events: journal(store), ticket: 'PMT-31' }), /moved to in-progress/);
   assert.equal(startedWhy({ events: [], lines: [{ event: 'agent_run', item: 'PMT-31', step: 'plan', ts: '2026-12-18T09:00:00Z' }], ticket: 'PMT-31' }), 'its plan launch ran at 2026-12-18 09:00');
+  // A launch about the ticket's document (Vera's check, Tess's writing) isn't its start.
+  assert.equal(startedWhy({ events: [], lines: [{ event: 'agent_run', item: 'PMT-31', step: 'check', ts: '2026-12-18T09:00:00Z' }, { event: 'agent_run', item: 'PMT-31', step: 'write' }], ticket: 'PMT-31' }), null);
   const after = await tty(['judge', 'PMT-31'], f.io);
   assert.equal(after.code, EXIT.BLOCKED);
   assert.match(after.err, /PMT-31 has started \(it moved to in-progress\): a ticket is marked judged before its first plan launch only/);

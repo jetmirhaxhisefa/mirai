@@ -30,8 +30,11 @@ export const isJudged = (events, ticket) => judgedNow(events).has(ticket);
 
 // Has the ticket started (its first plan launched)? A launch for it in a run log, or the journal
 // moving it past ready-for-dev (the plan written), either one. Returns null, or why it has.
+// Only the run's own launches count (A.1: "before the ticket's first plan launch"): a launch about
+// the ticket's document (Tess writing it, Vera checking it) comes before the start.
+export const RUN_LAUNCH_STEPS = Object.freeze(['plan', 'build', 'fix', 'e2e', 'review', 'qa', 'recheck', 'proofs', 'ship', 'rebase', 'land', 'continue']);
 export function startedWhy({ events = [], lines = [], ticket }) {
-  const launch = lines.find((l) => l.event === 'agent_run' && l.item === ticket);
+  const launch = lines.find((l) => l.event === 'agent_run' && l.item === ticket && RUN_LAUNCH_STEPS.includes(l.step));
   if (launch) return `its ${launch.step ?? 'first'} launch ran${launch.ts ? ` at ${String(launch.ts).slice(0, 16).replace('T', ' ')}` : ''}`;
   const moved = events.find((e) => e.type === 'status_written' && e.ticket === ticket && !['draft', 'ready-for-dev'].includes(e.state));
   if (moved) return `it moved to ${moved.state}`;

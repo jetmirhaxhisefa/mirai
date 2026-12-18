@@ -24,7 +24,7 @@ test('R7: only R7 and 57-before probe homes are taken (token, untoken, ghlogin, 
   const base = tmp('r7-homes');
   for (const n of ['.mirai-probes-r7-aB3dE9', '.mirai-probes-u57-before-Zx81Qq', '.mirai-probes-u56-aB3dE9', 'repo']) mkdirSync(join(base, n));
   assert.equal(probeHomes([join(base, '.mirai-probes-r7-aB3dE9'), join(base, '.mirai-probes-u57-before-Zx81Qq')]).length, 2);
-  assert.throws(() => probeHomes([join(base, '.mirai-probes-u56-aB3dE9')]), /isn't an R7, 57-before or 56c probe home: nothing copied/);
+  assert.throws(() => probeHomes([join(base, '.mirai-probes-u56-aB3dE9')]), /isn't an R7, 57-before, 56c or 56d probe home: nothing copied/);
   assert.throws(() => probeHomes([join(base, 'repo')]), /nothing copied/);
   assert.throws(() => probeHomes([]), /usage/);
   assert.equal(isProbeHome('/Users/x/.mirai-probes-r7-aB3dE9/b'), false);
@@ -40,6 +40,11 @@ test('R7: prep\'s defaults and its config edits', () => {
   // Unit 56c: its rehearsal's homes, on their own GitHub branch.
   assert.deepEqual([parseArgs(['--kind', 'u56c']).host, parseArgs(['--kind', 'u56c']).branch], ['github', 'r56c/integration']);
   assert.ok(isProbeHome('/Users/x/.mirai-probes-u56c-aB3dE9'));
+  // Unit 56d: its homes, its GitHub branch and its own ticket and epic branch names.
+  assert.deepEqual([parseArgs(['--kind', 'u56d']).host, parseArgs(['--kind', 'u56d']).branch], ['github', 'r56d/integration']);
+  assert.ok(isProbeHome('/Users/x/.mirai-probes-u56d-aB3dE9'));
+  assert.equal(isProbeHome('/Users/x/.mirai-probes-u56d-j2-aB3dE9'), false);
+  assert.match(editConfig('schema_version = 1\n\n[git]\nintegration_branch = "main"\n', { branch: 'r56d/integration', branches: { branch_pattern: 'r56d-feature/{ticket}-{slug}', epic_branch_pattern: 'r56d-epic/{epic}' } }), /^integration_branch = "r56d\/integration"\nhost = "github"\nbranch_pattern = "r56d-feature\/\{ticket\}-\{slug\}"\nepic_branch_pattern = "r56d-epic\/\{epic\}"$/m);
   const cfg = 'schema_version = 1\n\n[git]\nintegration_branch = "main"\n\n[gate]\npacks = ["php"]\n';
   const out = editConfig(cfg, { branch: R7_BRANCH });
   assert.match(out, /^schema_version = 1\nautonomous_allowed = true\n/);

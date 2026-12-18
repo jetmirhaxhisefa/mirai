@@ -98,6 +98,9 @@ test('57-17: the arm\'s stand-in claude answers the plan step with the seed\'s p
 test('57-17: only the before arm runs now, in a named home', () => {
   assert.deepEqual(parseArmArgs(['--arm', 'before', '--work', '/x']), { arm: 'before', work: '/x', dry: false, seeds: null });
   assert.equal(parseArmArgs(['--arm', 'before', '--work', '/x', '--dry', '--seeds', 's1-list-limit']).dry, true);
+  // Unit 56d (A.11 H): only the clean variants.
+  assert.deepEqual(parseArmArgs(['--arm', 'before', '--work', '/x', '--variants', 'clean']).variants, ['clean']);
+  assert.throws(() => parseArmArgs(['--arm', 'before', '--work', '/x', '--variants', 'dirty']), /--variants/);
   assert.throws(() => parseArmArgs(['--arm', 'after', '--work', '/x', '--config', 'c.toml']), /Phase 2/);
   assert.throws(() => parseArmArgs(['--arm', 'before']), /--work/);
   assert.throws(() => parseArmArgs(['--arm', 'sideways', '--work', '/x']), /before or after/);
@@ -124,6 +127,10 @@ test('57-17: the arm writes every ticket in one commit, then per variant: approv
   // A ticket that wasn't approved isn't run, and isn't complete.
   const r2 = await runArm({ arm: 'before', dry: true, seeds: seeds.slice(0, 1), ops: { ...ops, approveTicket: () => ({ code: 1 }) }, sha: 'abc' });
   assert.deepEqual(r2.rows.map((x) => x.complete), [false, false]);
+  // Unit 56d (A.11 H): only the clean variants of s2 and s3.
+  const r3 = await runArm({ arm: 'before', dry: true, seeds: seeds.filter((s) => ['s2-reopen', 's3-overdue'].includes(s.id)), ops, sha: 'abc', variants: ['clean'] });
+  assert.deepEqual(r3.rows.map((x) => [x.ticket, x.variant]), [['SAMPLE-722', 'clean'], ['SAMPLE-732', 'clean']]);
+  assert.deepEqual(r3.variants, ['clean']);
 });
 
 const S = { id: 's2-reopen', kind: 'missing-authorisation', slot: 'epic-2', seeded_file: 'backend/app/Http/Controllers/TaskController.php', seeded_ac: 2 };
