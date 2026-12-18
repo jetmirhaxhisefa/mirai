@@ -375,3 +375,14 @@ test('F178 (found in R2): a skipped or unlisted test of a criterion in her files
   assert.deepEqual(serviceEnvNames(compose, 'missing'), []);
   assert.doesNotMatch(JSON.stringify(serviceEnvNames(compose, 'app')), /secret/);
 });
+
+test('F179 (found in R2): the build guard leaves out skipped cases in the E2E paths; other skips still count', async () => {
+  const { e2eSkipsIn } = await import('../../src/agent/build.js');
+  const e2e = [{ id: 'log-out.spec.ts::J-3, AC-SAMPLE-64.5: another person', outcome: 'skip' }, { id: 'log-out.spec.ts::J-3, AC-SAMPLE-64.1: log out', outcome: 'pass' }, { id: 'e2e/tests/smoke.spec.ts::J-1: log in', outcome: 'skip' }];
+  // The E2E level: its cases are named from its report root (or from the repo).
+  assert.equal(e2eSkipsIn(e2e, { paths: ['e2e/tests/**'], reportRoot: 'e2e/tests' }), 2);
+  // A unit level: no report root, its files aren't E2E paths: every skip counts.
+  assert.equal(e2eSkipsIn([{ id: 'frontend/src/LogOut.test.tsx::x', outcome: 'skip' }], { paths: ['e2e/tests/**'] }), 0);
+  // No E2E paths in the config: every skip counts.
+  assert.equal(e2eSkipsIn(e2e, { paths: [], reportRoot: 'e2e/tests' }), 0);
+});

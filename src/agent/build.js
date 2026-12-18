@@ -161,6 +161,29 @@ export function greenPrompt({ ticket, conventions = [] }) {
 }
 export const RED_TEST_WRONG_LINE = 'If a test from your red handover is itself wrong (it checks something the criteria don\'t say, or can\'t pass with correct code), don\'t work around it: hand over status blocked, blocked_kind red-test-wrong, and wrong_tests with each such file and why. MIRAI then re-plans those tests once by itself.';
 
+// Unit 56c (F179): how many of a run's skipped cases are in the project's E2E paths (the case's
+// file as the report names it, from the repo or from the level's report root). 0 when the run's
+// cases can't be read or don't match their hash: the guard then counts every skip, as before.
+export function e2eSkipsIn(cases, { paths = [], reportRoot = null } = {}) {
+  if (!paths.length) return 0;
+  const root = typeof reportRoot === 'string' ? reportRoot.replace(/\/+$/, '') : '';
+  return (cases ?? []).filter((c) => c && c.outcome === 'skip' && typeof c.id === 'string' && c.id.includes('::')).filter((c) => {
+    const f = c.id.slice(0, c.id.indexOf('::'));
+    return isE2ePath(paths, f) || (root !== '' && isE2ePath(paths, `${root}/${f}`));
+  }).length;
+}
+function e2eSkipsOf(store, result, config, name) {
+  try {
+    if (!result?.id || typeof result.cases_sha256 !== 'string' || !(result.tests?.skipped > 0)) return 0;
+    const bytes = readFileSync(join(store.dir, 'tests', result.id, 'cases.json'));
+    if (createHash('sha256').update(bytes).digest('hex') !== result.cases_sha256) return 0;
+    const level = (config.testing?.levels ?? []).find((l) => l?.name === name) ?? null;
+    return e2eSkipsIn(JSON.parse(bytes.toString('utf8')).cases, { paths: e2ePathsOf(config), reportRoot: level?.report_root ?? null });
+  } catch {
+    return 0;
+  }
+}
+
 // MIRAI's own test run after a handover: every named check, then every test level, each judged
 // against the baseline for `base` (D-45). { verdict: 'pass' | 'fail' | 'unknown', runs, why? }.
 // No baseline is never green, even when every run passed (the spec; 21b review), and a baseline
@@ -192,10 +215,13 @@ export async function testsAfter({ cwd, env, store, trust, config, keys, base, r
     let judged = againstBaseline(result, baseline ? knownFailures(baseline, name) : null);
     const then = baseline?.levels?.[name]?.tests;
     const now = result.tests;
-    if (judged.verdict === 'pass' && then && now && ((now.total ?? 0) < (then.total ?? 0) || (now.skipped ?? 0) > (then.skipped ?? 0))) {
+    // Unit 56c (F179, found in R2): a skipped case in the project's E2E paths isn't the developer's
+    // (he can't write there): Ivy's step (F178) and QA check those. The guard counts the others.
+    const nowSkipped = Math.max(0, (now?.skipped ?? 0) - e2eSkipsOf(store, result, config, name));
+    if (judged.verdict === 'pass' && then && now && ((now.total ?? 0) < (then.total ?? 0) || nowSkipped > (then.skipped ?? 0))) {
       // Unit 56c (found in R2): only the half that is true ("fewer tests ran (5 against 1)" read wrong).
       const fewer = (now.total ?? 0) < (then.total ?? 0) ? `fewer tests ran (${now.total ?? 0} against ${then.total ?? 0})` : null;
-      const skipped = (now.skipped ?? 0) > (then.skipped ?? 0) ? `more were skipped (${now.skipped ?? 0} against ${then.skipped ?? 0})` : null;
+      const skipped = nowSkipped > (then.skipped ?? 0) ? `more were skipped (${nowSkipped} against ${then.skipped ?? 0})` : null;
       judged = { verdict: 'unknown', fresh: [], why: `${[fewer, skipped].filter(Boolean).join(' and ')} than at baseline` };
     } else if (judged.verdict === 'pass' && Boolean(then) !== Boolean(now)) {
       judged = { verdict: 'unknown', fresh: [], why: `its test counts can't be compared with the baseline's (${then ? 'none now' : 'none at baseline'})` };
