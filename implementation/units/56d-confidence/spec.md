@@ -76,6 +76,7 @@ The roadmap's older marks (60% merged unedited, under 15 minutes of review, over
 - (B) Your rule and every older mark must pass.
 - (C) Your rule alone, with no safety override.
 - **Recommended: A.** One clear rule, and a safety failure still can't pass.
+- **Jet: A (2026-12-18).**
 
 **Q-2: what does 8 or 9 out of 15 mean?** Pick: ~60 (product).
 - (A) **Borderline.** 58a starts as planned, and every failed ticket's reason is its input. The 15 are judged again after 58b on new tickets.
