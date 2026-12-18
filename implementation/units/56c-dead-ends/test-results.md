@@ -23,18 +23,17 @@ publish, gh login and token copy). R3's: `/Users/jetmir.haxhisefa/.mirai-probes-
 
 ## Full suite (macOS, `caffeinate -i npm test`)
 
-Once, on 01d4b5bc: **1781 tests, 1780 pass, 1 fail**, 62 min. The failure was in the test, not the
-code: `test/run/run.test.js` test 28 (56c-11's line in it) expected `mirai run` of a draft ticket to
-throw, but with Q-2 A the run starts, sets the other ticket's run aside and stops for the draft.
-The test now asserts that (`set_aside` names PMT-31). It passes on its own:
-`node --test --test-name-pattern="^28: resume after a crash" test/run/run.test.js`, 1 pass.
-An earlier run on 6bd20806 was stopped part-way when CI found the two failures fixed in 01d4b5bc.
+On 09094ef4 (the final code): **1787 tests, 1787 pass, 0 fail**, 77 min. Earlier, on 01d4b5bc:
+1781 / 1780 (`test/run/run.test.js` test 28 expected the old refusal; the test was fixed). A run
+by mistake with a bare `node --test` (fixtures and probes too) is not counted; its one real
+failure, `test/baseline/baseline.test.js` 49 T1, passes alone (timing, under R2's load).
 
 ## CI
 
-GitHub Actions, ubuntu, node 22 and 24: **green** on 01d4b5bc (run 50194209053). The run on
-6bd20806 failed on `test/store/logs.test.js` T14 and `test/store/store.test.js` T10, both fixed in
-01d4b5bc. The macOS jobs are skipped on pull requests (the workflow's rule).
+GitHub Actions, ubuntu, node 22 and 24: **green** on 09094ef4 (run 50310281628), the final code
+head; also green on 01d4b5bc and 9102fd54. The run on 6bd20806 failed on `test/store/logs.test.js`
+T14 and `test/store/store.test.js` T10, both fixed in 01d4b5bc. The macOS jobs are skipped on pull
+requests (the workflow's rule).
 
 ## Rehearsal harness (`test/probes/rehearsal56c/`)
 
