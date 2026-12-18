@@ -130,7 +130,8 @@ export function fixPrompt({ ticket, round, unlocked = [], redLocked = false }) {
 // Where a fix round starts from the ticket's last build record (`last`), or null (unit 28's run asks
 // the same question): the failing step MIRAI committed (`fix_from`), carried across a stop that's no
 // one's decision, or Rex's blocking findings / the disputes you said stand (24a).
-export const CARRIED = Object.freeze(['usage-limit', 'env-fault', 'killed', 'discarded']);
+// Unit 56d (56d-9): `escalated`, the recovery ladder's fresh try (src/run/exits.js): the same step again.
+export const CARRIED = Object.freeze(['usage-limit', 'env-fault', 'killed', 'discarded', 'escalated']);
 export function fixFrom(store, ticket, last) {
   const carried = CARRIED.includes(last?.outcome);
   let from = null;

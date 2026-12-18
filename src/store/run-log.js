@@ -248,6 +248,26 @@ export const RUN_EVENTS = Object.freeze({
     files: { type: 'array', items: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/, patternHint: 'a file name' } },
   },
   report_failed: { why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line' } },
+  // Unit 56d (56d-10): the shadow phase machine's disagreement with nextStep after a step: the
+  // phases the table allowed (`|`-joined, or `refused`), nextStep's, the step and its outcome, and
+  // the finding of a known difference. No message text.
+  phase_disagree: {
+    ticket: TICKET_KEY,
+    expected: { type: 'string', pattern: /^[a-z|-]{1,120}$/, patternHint: 'phases joined by |' },
+    derived: { type: 'string', pattern: /^[a-z-]{1,20}$/, patternHint: 'a phase' },
+    step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' },
+    outcome: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'an outcome word' },
+    known: { type: 'string', pattern: /^F\d{1,4}$/, patternHint: 'a finding id' },
+  },
+  // Unit 56d (56d-9): a repeat of MIRAI's own stop went one level up the ladder: the phase it
+  // stopped at, the stop's code, the level run, and where it goes.
+  stop_escalated: {
+    ticket: TICKET_KEY,
+    phase: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a phase or stop kind' },
+    code: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a stop code' },
+    level: { type: 'enum', values: ['fresh', 'clean-rebuild', 'replan-clean', 'park'] },
+    to: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a phase' },
+  },
 });
 const OPTIONAL = {
   finding: ['symbol', 'line', 'basis_ref', 'downgraded', 'kind'],
@@ -262,6 +282,7 @@ const OPTIONAL = {
   cut_short: ['cause'],
   run_started: ['set_aside'],
   land: ['condition'],
+  phase_disagree: ['known'],
   agent_tools: ['truncated'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],
   agent_run: ['over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],

@@ -8,6 +8,7 @@ import { EXIT } from '../exit-codes.js';
 import { UsageError } from '../errors.js';
 import { checkTicketArg, readApprovedFile } from '../human-move.js';
 import { showData, showText } from '../../run/show.js';
+import { phaseLine } from '../../run/phases.js';
 import { openStore } from '../../store/home.js';
 import { snapshot, trustedRegistry } from '../../trust/snapshot.js';
 import { trustOverlayFiles, trustedOverlays } from '../../trust/overlays.js';
@@ -88,7 +89,11 @@ export default {
     if (args.values.json) {
       const { plan, ...rest } = d;
       io.stdout.write(`${JSON.stringify({ ...rest, plan: plan ? { ...plan, text: undefined } : null }, null, 2)}\n`);
-    } else io.stdout.write(showText(d, { full: Boolean(args.values.full), words: projectWords({ cwd: io.cwd, env: io.env, store: openStore({ cwd: io.cwd, env: io.env }) }) }));
+    } else {
+      io.stdout.write(showText(d, { full: Boolean(args.values.full), words: projectWords({ cwd: io.cwd, env: io.env, store: openStore({ cwd: io.cwd, env: io.env }) }) }));
+      // Unit 56d (56d-10): the shadow phase machine, one line.
+      if (args.values.full) io.stdout.write(`${phaseLine(openStore({ cwd: io.cwd, env: io.env }), name)}\n`);
+    }
     return EXIT.OK;
   },
 };

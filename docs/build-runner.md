@@ -104,3 +104,18 @@ report lists the cases that ran.
 2. The session builds them in order overnight, with the runner checking each one. Before asking you
    to approve a unit that touches the cage, it runs `redteam-full` on that unit's last commit.
 3. In the morning, review the finished units.
+
+## The fix rule (unit 56d)
+
+Every new fix to how a run goes on after a stop is **a row in the recovery map plus a test, never a
+new branch in `src/run/drive.js`**:
+
+- a new stop gets a row in `src/run/exits.js` (its owner, the commands that change state, and for
+  MIRAI's own stops the escalation ladder); `test/run/exits.test.js` fails for a stop with no row, a
+  row whose only command is a look (`show`, `status`, `log`), a command or flag the CLI doesn't have,
+  and an error code on the run path that is neither in the map nor on its reasoned "not a stop" list;
+- `test/run/fix-rule.test.js` pins the number of `if` statements in `nextStep` and `afterStep`.
+  Fewer is allowed (move the pin down in the same change); more fails;
+- a change to `nextStep` or `afterStep` needs the phase replay again (`node scripts/phase-replay.mjs`,
+  about 10 minutes): `test/run/phases.test.js` refuses a replay older than the code;
+- every spec's checklist asks for this.

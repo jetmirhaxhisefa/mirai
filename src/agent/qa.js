@@ -97,8 +97,8 @@ export function qaNext({ store, ticket, commit, config, events }) {
   if (!q || q.record.commit !== commit || q.record.outcome !== 'pass') return { step: 'qa' };
   if ((config?.gates?.qa ?? 'auto') !== 'human') return { go: true };
   const a = qaApproval(events, store, ticket, q);
-  if (!a) return { stop: { kind: 'gate-qa', why: `${ticket}'s QA passed (run ${q.n}); the qa gate waits for your approval`, next: `read it (less '${qaReportPath(store, ticket).replace(/'/g, "'\\''")}'), then: mirai approve ${ticket} --qa` } };
-  if (a.decision === 'rejected') return { stop: { kind: 'needs-you', why: `you rejected ${ticket}'s QA pass (run ${q.n})${a.reason ? `: ${a.reason}` : ''}`, next: `mirai show ${ticket}; send it back to the developer (mirai unpark, mirai send-back) or drop it` } };
+  if (!a) return { stop: { kind: 'gate-qa', code: 'qa-waits', why: `${ticket}'s QA passed (run ${q.n}); the qa gate waits for your approval`, next: `read it (less '${qaReportPath(store, ticket).replace(/'/g, "'\\''")}'), then: mirai approve ${ticket} --qa` } };
+  if (a.decision === 'rejected') return { stop: { kind: 'needs-you', code: 'qa-rejected', why: `you rejected ${ticket}'s QA pass (run ${q.n})${a.reason ? `: ${a.reason}` : ''}`, next: `mirai show ${ticket}; send it back to the developer (mirai unpark, mirai send-back) or drop it` } };
   return { go: true };
 }
 

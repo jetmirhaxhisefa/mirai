@@ -51,6 +51,8 @@ import { ticketStart } from '../store/branch-record.js';
 import { landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
+import { LEVELS, settleStop } from './exits.js';
+import { shadowStep } from './phases.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
 const shellQuote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
@@ -99,7 +101,7 @@ export function nextStep({ store, ticket, trust, config, keys }) {
   // status line kept (a merge writes `mr_merged`, not a status move).
   const merged = ticketFacts(readJournal(store).events, ticket);
   if (merged.mr === 'merged' && merged.mergedInto === 'integration') return { merged: { mr: merged.url ?? null, mergeSha: merged.mergeSha ?? null } };
-  if (status.state === 'blocked') return { stop: { kind: 'parked', why: `${ticket} is parked (${status.park_reason ?? 'no reason'})${status.note ? `: ${status.note}` : ''}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, status.park_reason)}` } };
+  if (status.state === 'blocked') return { stop: { kind: 'parked', code: status.park_reason ?? 'no-reason', why: `${ticket} is parked (${status.park_reason ?? 'no reason'})${status.note ? `: ${status.note}` : ''}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, status.park_reason)}` } };
   if (status.state === 'ready-for-dev') return { step: 'plan' };
   let last = null;
   try {
@@ -108,20 +110,20 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     last = null;
   }
   if (status.state === 'in-progress') {
-    if (!existsSync(planPath(store, ticket))) return { stop: { kind: 'needs-you', why: `${ticket} is in-progress with no plan`, next: `mirai show ${ticket}` } };
+    if (!existsSync(planPath(store, ticket))) return { stop: { kind: 'needs-you', code: 'no-plan', why: `${ticket} is in-progress with no plan`, next: `nothing to build from: mirai drop ${ticket} (or approve it again: mirai approve ${ticket} --file <path>)` } };
     const plan = readFileSync(planPath(store, ticket));
-    if (!planApproval(store, ticket, keys).ok) return { stop: { kind: 'gate-plan', why: `${ticket}'s plan waits for your approval`, next: `read it (less ${shellQuote(planPath(store, ticket))}), then: mirai approve ${ticket} --plan` } };
+    if (!planApproval(store, ticket, keys).ok) return { stop: { kind: 'gate-plan', code: 'plan-waits', why: `${ticket}'s plan waits for your approval`, next: `read it (less ${shellQuote(planPath(store, ticket))}), then: mirai approve ${ticket} --plan` } };
     if (!last || last.plan_sha256 !== contentHash(plan)) return { step: 'build' };
     // Unit 52 (52-8): checks cut by an environment fault are run again on the same tree, not the agent.
     if (recheckable(last)) return { step: 'recheck' };
     if (fixFrom(store, ticket, last)) return { step: 'fix' };
     // Unit 53 (53-33): a restart's clean branch is built next (the plan as approved).
     if (CARRIED.includes(last.outcome) || last.outcome === 'restarted') return { step: 'build' };
-    return { stop: { kind: 'needs-you', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}` } };
+    return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}` } };
   }
   if (status.state === 'in-review') {
     const branch = last?.branch;
-    if (typeof branch !== 'string') return { stop: { kind: 'needs-you', why: `${ticket} is in-review with no branch MIRAI built`, next: `mirai show ${ticket}` } };
+    if (typeof branch !== 'string') return { stop: { kind: 'needs-you', code: 'no-branch', why: `${ticket} is in-review with no branch MIRAI built`, next: `finish it yourself: mirai handover ${ticket}` } };
     const head = commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv);
     const facts = ticketFacts(readJournal(store).events, ticket);
     // Unit 53 (53-14, 53-20): an epic-flow ticket's MR goes on to MIRAI's land (or, when the epic
@@ -158,14 +160,14 @@ export function nextStep({ store, ticket, trust, config, keys }) {
       if (qa.stop) return { stop: qa.stop };
       return { step: 'proofs', branch };
     }
-    if (latest && latest.commit === head && latest.outcome === 'needs-you') return { stop: { kind: 'needs-you', why: `${fullName('mirai-reviewer')}'s review of ${ticket} stopped for you: ${latest.why ?? 'a protected path'}`, next: `mirai show ${ticket}` } };
+    if (latest && latest.commit === head && latest.outcome === 'needs-you') return { stop: { kind: 'needs-you', code: 'review-protected', why: `${fullName('mirai-reviewer')}'s review of ${ticket} stopped for you: ${latest.why ?? 'a protected path'}`, next: `look at it (mirai show ${ticket}), then: mirai handover ${ticket}, and mirai handback ${ticket} --rex-only --accept-protected <path>` } };
     // Unit 51 (design/01 §8a): on an e2e: true ticket, Ivy's E2E step comes before Rex's review: a
     // first time, after Kai's checks found the E2E level red (J-1), or with Rex's findings on her test.
     // A written run at the handed commit goes on to the review.
     if (e2e.step) return { step: 'e2e', branch, why: e2e.why };
     return { step: 'review', branch };
   }
-  return { stop: { kind: 'needs-you', why: `${ticket} is ${status.state}`, next: `mirai show ${ticket}` } };
+  return { stop: { kind: 'needs-you', code: `state-${status.state}`, why: `${ticket} is ${status.state}`, next: `mirai review-mr ${ticket} (or, for a ticket you took over, mirai handback ${ticket} --kai)` } };
 }
 
 // Keeps the Mac awake for the run (R-M6): src/platform/awake.js (unit 52: outside the run's
@@ -217,18 +219,19 @@ const lastLaunch = (r) => r?.launch ?? r?.launches?.at(-1) ?? r?.rounds?.at(-1)?
 export function afterStep(step, r, ticket) {
   const o = r.outcome;
   const why = r.why ?? null;
-  const stop = (kind, next, w = why) => ({ stop: { kind, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next } });
+  // Unit 56d (56d-7): each stop carries its code (`<step>-<outcome>`, a park's reason) for the map.
+  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next } });
   if (o === 'usage-limit') return { limit: true };
   // An environment fault runs the step again; the breaker (loop.breaker in a row) stops the run.
   if (o === 'env-fault') return { go: true };
-  if (o === 'killed') return stop('interrupted', `continue: mirai resume (or mirai run ${ticket})`);
-  if (o === 'parked' || o === 'bad-plan') return stop('parked', `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, o === 'bad-plan' ? 'bad-plan' : r.park_reason ?? null)}`);
+  if (o === 'killed') return stop('interrupted', `continue: mirai resume (or mirai run ${ticket})`, why, 'killed');
+  if (o === 'parked' || o === 'bad-plan') return stop('parked', `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, o === 'bad-plan' ? 'bad-plan' : r.park_reason ?? null)}`, why, o === 'bad-plan' ? 'bad-plan' : r.park_reason ?? 'no-reason');
   switch (step) {
     // Unit 55 (55-15): a plan approved automatically under your opt-in goes on to its build.
     case 'plan': {
       if (o === 'auto-approved') return { go: true };
       if (o !== 'waiting') return stop('needs-you', `mirai show ${ticket}`);
-      const s = stop('gate-plan', `read the plan${r.path ? ` (less ${shellQuote(r.path)})` : ''}, then: mirai approve ${ticket} --plan; then mirai run ${ticket}`, r.gate?.why?.join('; ') ?? null);
+      const s = stop('gate-plan', `read the plan${r.path ? ` (less ${shellQuote(r.path)})` : ''}, then: mirai approve ${ticket} --plan; then mirai run ${ticket}`, r.gate?.why?.join('; ') ?? null, 'plan-waits');
       // Unit 55 (55-24): the always-wait codes, for the notification's fixed words.
       s.stop.reasons = (r.gate?.waits ?? []).map((w) => w.code);
       // 55-18: the gate block's first line under your autonomous preset.
@@ -663,207 +666,223 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   let merged = null;
   let landed = null;
   let api = { key: null, tries: 0 };
-  for (let i = 0; i < MAX_STEPS && !stopped; i++) {
-    if (launchOptions.signal?.aborted) {
-      stopped = { kind: 'interrupted', why: 'stopped by you', next: 'continue: mirai resume' };
-      break;
-    }
-    // Unit 56b (56-4): the trust snapshot, the config, the keys and the next step's read: a throw
-    // here is the run's `error` stop, never a run left `finished` with no report.
-    let trust;
-    let config;
-    let n;
-    try {
-      trust = snapshot({ cwd, env });
-      config = configOverride ?? trustedConfig(trust);
-      const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
-      n = nextStep({ store, ticket, trust, config, keys });
-    } catch (err) {
-      stopped = errorStop(err, 'next-step', ticket, say);
-      break;
-    }
-    if (n.merged) {
-      merged = n.merged;
-      mr = n.merged.mr;
-      endState = 'finished';
-      notes.push(`${ticket} is done: merged${n.merged.mergeSha ? ` as ${String(n.merged.mergeSha).slice(0, 7)}` : ''}; nothing to run`);
-      break;
-    }
-    if (n.done) {
-      mr = n.done.mr;
-      branch = n.done.branch;
-      if (n.done.landed) landed = { epic: flowEpic({ store, cwd, env, ticket }), branch: n.done.epicBranch ?? null };
-      endState = 'finished';
-      break;
-    }
-    if (n.stop) {
-      stopped = n.stop;
-      break;
-    }
-    // Unit 55 (55-5, 55-37): past the run's deadline (run.max_hours), the run ends at this step
-    // boundary, never inside a launch; the ticket keeps its state and resumes from here.
-    if (Number.isFinite(fx.deadline) && fx.now().getTime() >= fx.deadline) {
-      stopped = maxHoursStop(fx, ticket);
-      break;
-    }
-    // The session stops before your key signs (decision 2).
-    // Unit 29b: unless the machine key signs MIRAI's records here.
-    if (n.step === 'proofs' && via === 'session' && !machineReady(env, store)) {
-      stopped = { kind: 'gate-proofs', why: `${ticket}'s review passed; its proofs are signed with your key, in your terminal only, until the machine key is set up (mirai key new --machine)`, next: `in your terminal: mirai gate record ${ticket}; then /mirai run ${ticket}` };
-      break;
-    }
-    // Unit 52 (52-22): on battery under 20%, a clean stop before the next step (never a fault).
-    const p = fx.power();
-    const low = batteryStop(p, { before: n.step });
-    if (low) {
-      logLine(store, runId, { item: ticket, event: 'power', source: p.source, ...(Number.isInteger(p.percent) ? { percent: p.percent } : {}) });
-      stopped = low;
-      break;
-    }
-    // The ticket's branch, for the steps that work on it.
-    // Unit 56b (56-4): a switch that fails (an untracked file in the way) is the `error` stop too.
-    try {
-      if (n.branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== n.branch) switchBranch(store.checkout, n.branch, null, store.gitEnv);
-    } catch (err) {
-      stopped = errorStop(err, 'branch-switch', ticket, say);
-      break;
-    }
-    // The baseline before a build from the integration branch (decision 4a): reused when this
-    // commit has one; never allowed to grow without you.
-    if (n.step === 'build' && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch) {
-      say({ type: 'step', step: 'baseline', ticket });
-      let b;
+  // Unit 56d (56d-9): every stop is settled by the recovery map (src/run/exits.js): its exit line,
+  // and a repeat of MIRAI's own stop goes one level up the ladder and the steps run on.
+  for (let climbs = 0; ; climbs++) {
+    for (let i = 0; i < MAX_STEPS && !stopped; i++) {
+      if (launchOptions.signal?.aborted) {
+        stopped = { kind: 'interrupted', why: 'stopped by you', next: 'continue: mirai resume' };
+        break;
+      }
+      // Unit 56b (56-4): the trust snapshot, the config, the keys and the next step's read: a throw
+      // here is the run's `error` stop, never a run left `finished` with no report.
+      let trust;
+      let config;
+      let n;
       try {
-        b = await steps.recordBaseline({ cwd, env, refuseGrowth: true, onEvent: (e) => say({ type: 'baseline', event: e }) });
+        trust = snapshot({ cwd, env });
+        config = configOverride ?? trustedConfig(trust);
+        const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+        n = nextStep({ store, ticket, trust, config, keys });
       } catch (err) {
-        stopped = { kind: 'baseline', why: `the baseline of ${trust.branch}: ${err.message}`, next: err.hint ?? `look at it, then: mirai baseline` };
+        stopped = errorStop(err, 'next-step', ticket, say);
         break;
       }
-      if (b.baseline?.complete === false) {
-        stopped = { kind: 'baseline', why: `the baseline of ${trust.branch} is incomplete`, next: 'mirai baseline show, then mirai baseline' };
+      if (n.merged) {
+        merged = n.merged;
+        mr = n.merged.mr;
+        endState = 'finished';
+        notes.push(`${ticket} is done: merged${n.merged.mergeSha ? ` as ${String(n.merged.mergeSha).slice(0, 7)}` : ''}; nothing to run`);
         break;
       }
-    }
-    // Unit 53 (53-21): inside the conflict attempt Kai gets one launch, never a second.
-    const attempt = readAttempt(store, ticket);
-    if (attempt && n.step === 'fix' && attempt.kai) {
-      const note = attemptFailed(store, ticket, 'kai', 'a second fix round: the attempt gives the developer one launch');
-      stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
-      break;
-    }
-    say({ type: 'step', step: n.step, ticket });
-    recordProgress(store, { ticket, step: n.step });
-    writeHeartbeat(store, { runId, ticket, step: n.step });
-    const mark = wakeMark({ now: () => fx.now().getTime() });
-    let r;
-    try {
-      r = await runStep(n.step, { cwd, env, ticket, run: { store, runId, deadline: fx.deadline }, launchOptions, steps });
-    } catch (err) {
-      // Unit 52: a store write that hit a full disk is an environment fault, not a refusal.
-      const full = envFault(err);
-      if (full) r = { outcome: 'env-fault', why: err.message, fault: full };
-      // Unit 54 (54-66, F140): Ctrl-C during a step stops git's child too; that is your stop, not a
-      // fault or a refusal (the words of 'killed' in afterStep).
-      else if (err?.code === 'git-interrupted' || launchOptions.signal?.aborted) {
-        stopped = { kind: 'interrupted', why: `${n.step} of ${ticket}: stopped by you`, next: 'continue: mirai resume' };
-        break;
-      } else {
-        stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}) };
+      if (n.done) {
+        mr = n.done.mr;
+        branch = n.done.branch;
+        if (n.done.landed) landed = { epic: flowEpic({ store, cwd, env, ticket }), branch: n.done.epicBranch ?? null };
+        endState = 'finished';
         break;
       }
-    }
-    done.push({ step: n.step, outcome: r.outcome, why: r.why ?? null });
-    say({ type: 'step-done', step: n.step, ticket, outcome: r.outcome, why: r.why ?? null, result: r });
-    // Unit 52 (52-23): a sleep during the step: said, and Docker checked before anything goes on.
-    const slept = sleptSince(mark, wakeMark({ now: () => fx.now().getTime() }), fx.wake());
-    if (slept.slept) {
-      const a = await afterSleep(fx, { ticket, step: n.step, sleptMs: slept.ms });
+      if (n.stop) {
+        stopped = n.stop;
+        break;
+      }
+      // Unit 55 (55-5, 55-37): past the run's deadline (run.max_hours), the run ends at this step
+      // boundary, never inside a launch; the ticket keeps its state and resumes from here.
+      if (Number.isFinite(fx.deadline) && fx.now().getTime() >= fx.deadline) {
+        stopped = maxHoursStop(fx, ticket);
+        break;
+      }
+      // The session stops before your key signs (decision 2).
+      // Unit 29b: unless the machine key signs MIRAI's records here.
+      if (n.step === 'proofs' && via === 'session' && !machineReady(env, store)) {
+        stopped = { kind: 'gate-proofs', why: `${ticket}'s review passed; its proofs are signed with your key, in your terminal only, until the machine key is set up (mirai key new --machine)`, next: `in your terminal: mirai gate record ${ticket}; then /mirai run ${ticket}` };
+        break;
+      }
+      // Unit 52 (52-22): on battery under 20%, a clean stop before the next step (never a fault).
+      const p = fx.power();
+      const low = batteryStop(p, { before: n.step });
+      if (low) {
+        logLine(store, runId, { item: ticket, event: 'power', source: p.source, ...(Number.isInteger(p.percent) ? { percent: p.percent } : {}) });
+        stopped = low;
+        break;
+      }
+      // The ticket's branch, for the steps that work on it.
+      // Unit 56b (56-4): a switch that fails (an untracked file in the way) is the `error` stop too.
+      try {
+        if (n.branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== n.branch) switchBranch(store.checkout, n.branch, null, store.gitEnv);
+      } catch (err) {
+        stopped = errorStop(err, 'branch-switch', ticket, say);
+        break;
+      }
+      // The baseline before a build from the integration branch (decision 4a): reused when this
+      // commit has one; never allowed to grow without you.
+      if (n.step === 'build' && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch) {
+        say({ type: 'step', step: 'baseline', ticket });
+        let b;
+        try {
+          b = await steps.recordBaseline({ cwd, env, refuseGrowth: true, onEvent: (e) => say({ type: 'baseline', event: e }) });
+        } catch (err) {
+          stopped = { kind: 'baseline', why: `the baseline of ${trust.branch}: ${err.message}`, next: err.hint ?? `look at it, then: mirai baseline` };
+          break;
+        }
+        if (b.baseline?.complete === false) {
+          stopped = { kind: 'baseline', why: `the baseline of ${trust.branch} is incomplete`, next: 'mirai baseline show, then mirai baseline' };
+          break;
+        }
+      }
+      // Unit 53 (53-21): inside the conflict attempt Kai gets one launch, never a second.
+      const attempt = readAttempt(store, ticket);
+      if (attempt && n.step === 'fix' && attempt.kai) {
+        const note = attemptFailed(store, ticket, 'kai', 'a second fix round: the attempt gives the developer one launch');
+        stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
+        break;
+      }
+      say({ type: 'step', step: n.step, ticket });
+      recordProgress(store, { ticket, step: n.step });
+      writeHeartbeat(store, { runId, ticket, step: n.step });
+      const mark = wakeMark({ now: () => fx.now().getTime() });
+      let r;
+      try {
+        r = await runStep(n.step, { cwd, env, ticket, run: { store, runId, deadline: fx.deadline }, launchOptions, steps });
+      } catch (err) {
+        // Unit 52: a store write that hit a full disk is an environment fault, not a refusal.
+        const full = envFault(err);
+        if (full) r = { outcome: 'env-fault', why: err.message, fault: full };
+        // Unit 54 (54-66, F140): Ctrl-C during a step stops git's child too; that is your stop, not a
+        // fault or a refusal (the words of 'killed' in afterStep).
+        else if (err?.code === 'git-interrupted' || launchOptions.signal?.aborted) {
+          stopped = { kind: 'interrupted', why: `${n.step} of ${ticket}: stopped by you`, next: 'continue: mirai resume' };
+          break;
+        } else {
+          stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}) };
+          break;
+        }
+      }
+      done.push({ step: n.step, outcome: r.outcome, why: r.why ?? null });
+      say({ type: 'step-done', step: n.step, ticket, outcome: r.outcome, why: r.why ?? null, result: r });
+      // Unit 52 (52-23): a sleep during the step: said, and Docker checked before anything goes on.
+      const slept = sleptSince(mark, wakeMark({ now: () => fx.now().getTime() }), fx.wake());
+      if (slept.slept) {
+        const a = await afterSleep(fx, { ticket, step: n.step, sleptMs: slept.ms });
+        if (a.stop) {
+          stopped = a.stop;
+          break;
+        }
+        notes.push(a.note);
+      }
+      // Unit 52 (52-4): an environment fault, from the step's result, its launch or its test runs.
+      const fault = r.outcome === 'env-fault' || r.fault ? envFault(r) : null;
+      if (fault) {
+        const launch = lastLaunch(r);
+        // Claude's API (52-13): up to 3 retries after 1, 4 and 15 minutes (±20%); the 4th is one fault.
+        if (fault.code === 'api') {
+          const key = `${ticket}:${n.step}`;
+          api = { key, tries: api.key === key ? api.tries + 1 : 1 };
+          if (api.tries <= API_BACKOFF_S.length) {
+            const waitS = Math.round(API_BACKOFF_S[api.tries - 1] * (0.8 + 0.4 * fx.random()));
+            const status = statusOf(r, fault);
+            if (Number.isFinite(fx.deadline) && fx.now().getTime() + waitS * 1000 > fx.deadline) {
+              stopped = { kind: 'fault', fault_code: 'api', code: 'max-hours', why: `Claude's API is ${apiWords(status)}; the next try (in ${Math.max(1, Math.round(waitS / 60))} min) would be after ${DEADLINE_WORDS} (${fx.maxHours ?? '?'} h)`, next: faultFix('api'), fix: faultFix('api') };
+              break;
+            }
+            logLine(store, runId, { item: ticket, event: 'api_retry', ticket, step: n.step, attempt: api.tries, wait_s: waitS, ...(status ? { status } : {}), ...(launch?.id ? { launch_id: launch.id } : {}) });
+            const line = `waiting ${Math.max(1, Math.round(waitS / 60))} min: Claude's API is ${apiWords(status)}; retry ${api.tries} of ${API_BACKOFF_S.length}. Ctrl-C stops; mirai resume continues later`;
+            say({ type: 'paused', line });
+            if ((await waitInRun(fx, waitS * 1000, { ticket, step: n.step, progress: line })) === 'interrupted') {
+              stopped = { kind: 'interrupted', why: 'stopped by you while waiting for Claude\'s API', next: 'continue: mirai resume' };
+              break;
+            }
+            continue;
+          }
+          api = { key: null, tries: 0 };
+        }
+        const h = await onFault(fx, fault, { where: r.fault?.level ? 'test-run' : 'step', ticket, step: n.step, launchId: launch?.id ?? null });
+        if (h.stop) {
+          stopped = h.stop;
+          break;
+        }
+        continue;
+      }
+      // A step that ended without an environment fault resets the breaker (52-5).
+      if (!['usage-limit', 'killed'].includes(r.outcome)) {
+        recordFault(store, runId, { fault: false, limit: fx.limit });
+        api = { key: null, tries: 0 };
+      }
+      // Unit 53 (53-21): a failed step of the conflict attempt parks the ticket, naming the step.
+      if (attempt && !['usage-limit', 'killed', 'env-fault'].includes(r.outcome)) {
+        if (n.step === 'fix') markKai(store, ticket);
+        const failedAt = attemptStep(n.step, r);
+        if (failedAt) {
+          const note = attemptFailed(store, ticket, failedAt, r.why ?? r.outcome);
+          stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
+          break;
+        }
+        if (n.step === 'land' && r.outcome === 'landed') clearAttempt(store, ticket);
+      }
+      // Unit 56b (56-4): the config read after a step is the next step's read: a throw is the error stop.
+      let config1;
+      try {
+        config1 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
+      } catch (err) {
+        stopped = errorStop(err, 'next-step', ticket, say);
+        break;
+      }
+      const a = afterStep(n.step, r, ticket);
+    // Unit 56d (56d-10): the phase machine in shadow: the table's phase against nextStep's, logged.
+    shadowStep({ store, runId, ticket, step: n.step, outcome: r.outcome, derive: () => nextStep({ store, ticket, trust: snapshot({ cwd, env }), config: config1, keys: branchKeys(store.checkout, store.branch, store.gitEnv) }), log: (line) => logLine(store, runId, line) });
+      if (a.limit) {
+        const line = lastLaunch(r)?.line ?? null;
+        const w = await waitForReset({ store, runId, ticket, step: n.step, line, config: config1, signal: launchOptions.signal ?? null, now, sleep, say, env, probe: steps.probeUsage ? () => steps.probeUsage({ cwd, env, store, runId, launchOptions }) : null, deadline: fx.deadline });
+        if (w.stop) {
+          stopped = w.stop;
+          break;
+        }
+        continue;
+      }
+      if (a.shipped) {
+        mr = r.mr?.url ?? null;
+        branch = r.branch ?? null;
+        if (n.step === 'land') landed = { epic: flowEpic({ store, cwd, env, ticket }), branch: r.epic ?? null, mergeSha: r.mergeSha ?? null };
+        endState = 'finished';
+        break;
+      }
       if (a.stop) {
         stopped = a.stop;
         break;
       }
-      notes.push(a.note);
     }
-    // Unit 52 (52-4): an environment fault, from the step's result, its launch or its test runs.
-    const fault = r.outcome === 'env-fault' || r.fault ? envFault(r) : null;
-    if (fault) {
-      const launch = lastLaunch(r);
-      // Claude's API (52-13): up to 3 retries after 1, 4 and 15 minutes (±20%); the 4th is one fault.
-      if (fault.code === 'api') {
-        const key = `${ticket}:${n.step}`;
-        api = { key, tries: api.key === key ? api.tries + 1 : 1 };
-        if (api.tries <= API_BACKOFF_S.length) {
-          const waitS = Math.round(API_BACKOFF_S[api.tries - 1] * (0.8 + 0.4 * fx.random()));
-          const status = statusOf(r, fault);
-          if (Number.isFinite(fx.deadline) && fx.now().getTime() + waitS * 1000 > fx.deadline) {
-            stopped = { kind: 'fault', fault_code: 'api', code: 'max-hours', why: `Claude's API is ${apiWords(status)}; the next try (in ${Math.max(1, Math.round(waitS / 60))} min) would be after ${DEADLINE_WORDS} (${fx.maxHours ?? '?'} h)`, next: faultFix('api'), fix: faultFix('api') };
-            break;
-          }
-          logLine(store, runId, { item: ticket, event: 'api_retry', ticket, step: n.step, attempt: api.tries, wait_s: waitS, ...(status ? { status } : {}), ...(launch?.id ? { launch_id: launch.id } : {}) });
-          const line = `waiting ${Math.max(1, Math.round(waitS / 60))} min: Claude's API is ${apiWords(status)}; retry ${api.tries} of ${API_BACKOFF_S.length}. Ctrl-C stops; mirai resume continues later`;
-          say({ type: 'paused', line });
-          if ((await waitInRun(fx, waitS * 1000, { ticket, step: n.step, progress: line })) === 'interrupted') {
-            stopped = { kind: 'interrupted', why: 'stopped by you while waiting for Claude\'s API', next: 'continue: mirai resume' };
-            break;
-          }
-          continue;
-        }
-        api = { key: null, tries: 0 };
-      }
-      const h = await onFault(fx, fault, { where: r.fault?.level ? 'test-run' : 'step', ticket, step: n.step, launchId: launch?.id ?? null });
-      if (h.stop) {
-        stopped = h.stop;
-        break;
-      }
-      continue;
-    }
-    // A step that ended without an environment fault resets the breaker (52-5).
-    if (!['usage-limit', 'killed'].includes(r.outcome)) {
-      recordFault(store, runId, { fault: false, limit: fx.limit });
-      api = { key: null, tries: 0 };
-    }
-    // Unit 53 (53-21): a failed step of the conflict attempt parks the ticket, naming the step.
-    if (attempt && !['usage-limit', 'killed', 'env-fault'].includes(r.outcome)) {
-      if (n.step === 'fix') markKai(store, ticket);
-      const failedAt = attemptStep(n.step, r);
-      if (failedAt) {
-        const note = attemptFailed(store, ticket, failedAt, r.why ?? r.outcome);
-        stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
-        break;
-      }
-      if (n.step === 'land' && r.outcome === 'landed') clearAttempt(store, ticket);
-    }
-    // Unit 56b (56-4): the config read after a step is the next step's read: a throw is the error stop.
-    let config1;
-    try {
-      config1 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
-    } catch (err) {
-      stopped = errorStop(err, 'next-step', ticket, say);
+    if (!stopped && endState !== 'finished') stopped = { kind: 'needs-you', code: 'max-steps', why: `${MAX_STEPS} steps in one run`, next: `mirai run ${ticket}` };
+    if (!stopped) break;
+    const settled = settleStop({ store, ticket, stop: stopped, log: (line) => logLine(store, runId, line) });
+    // Each climb is one level higher, so a ladder ends in a stop; the bound is a guard only.
+    if (!settled.go || climbs >= LEVELS.length) {
+      stopped = settled.stop ?? stopped;
       break;
     }
-    const a = afterStep(n.step, r, ticket);
-    if (a.limit) {
-      const line = lastLaunch(r)?.line ?? null;
-      const w = await waitForReset({ store, runId, ticket, step: n.step, line, config: config1, signal: launchOptions.signal ?? null, now, sleep, say, env, probe: steps.probeUsage ? () => steps.probeUsage({ cwd, env, store, runId, launchOptions }) : null, deadline: fx.deadline });
-      if (w.stop) {
-        stopped = w.stop;
-        break;
-      }
-      continue;
-    }
-    if (a.shipped) {
-      mr = r.mr?.url ?? null;
-      branch = r.branch ?? null;
-      if (n.step === 'land') landed = { epic: flowEpic({ store, cwd, env, ticket }), branch: r.epic ?? null, mergeSha: r.mergeSha ?? null };
-      endState = 'finished';
-      break;
-    }
-    if (a.stop) {
-      stopped = a.stop;
-      break;
-    }
+    stopped = null;
+    notes.push(`${ticket}: the same stop came back, so MIRAI tries the next level: ${settled.level}`);
+    say({ type: 'paused', line: `note: ${ticket}: the same stop came back with nothing changed: MIRAI tries ${settled.level}` });
   }
-  if (!stopped && endState !== 'finished') stopped = { kind: 'needs-you', why: `${MAX_STEPS} steps in one run`, next: `mirai show ${ticket}` };
   return { stopped, endState, mr, branch, merged, landed };
 }
 
