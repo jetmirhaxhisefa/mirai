@@ -29,7 +29,21 @@ brief said `u56d-*`, which R7's token and prep scripts take):
 | 56d-14 | `test/scripts/thrice.test.js`; the CI job |
 | Harness | `test/calibration/rehearsal56d.test.js` (5), `test/calibration/rehearsal-r7.test.js` (u56d homes) |
 
-Pending below: the thrice run, the full suite and CI on the merged head.
+### Runs on the merged head
+
+- **Thrice** (`scripts/thrice.mjs`, every new or changed test file 3 times): all 3 of 3 except
+  `test/run/phases.test.js` (3 of 3 red: the replay found F186, fixed; then 3 of 3 green). Files
+  changed after that run 3 times on their own: escalate, phases, cli, naming, store.
+- **Shadow replay** (`scripts/phase-replay.mjs`): 34 compares over `test/run/*.test.js`, 0
+  unexplained (after F186). 56c's R1/R2 run logs are gone (their home was deleted after 56c), so
+  their moves come from 56c's recorded sequences in the fixture's source; J2 adds a live run (0).
+- **Full suite** (`caffeinate -i npm test`, once, at e710e5b8, 66 min): 1874 of 1875. The one red is
+  `test/redteam/cage-unchanged.test.js` (main's P02/P03 guard: the cage equals main's), red by
+  design on any unit that changes `src/` (F188, for Jet; CI skips it: shallow checkout). The spec's
+  "3 times in a row" is not done yet (the brief asked for one run here).
+- **CI** on c8eba39c: ubuntu Node 22 and 24 green, thrice Node 22 and 24 green. On e710e5b8 thrice
+  Node 24 found store T5's overlap flake (F187, fixed); on 5d00c2a7 the naming test found an agent
+  name in the help text (fixed).
 
 ## Rehearsal harness (`test/probes/rehearsal56d/`)
 
@@ -61,6 +75,21 @@ Pending below: the thrice run, the full suite and CI on the merged head.
 
 Found: F184 (the park note says it twice) and F185 (the Next line names `mirai build`, the map
 `mirai run`).
+
+## Findings from the build
+
+| F | What | Status |
+|---|---|---|
+| F181 | `noTicketHint` still names `docs publish`/`docs merge` for a lone ticket | open, 57 |
+| F182 | `/mirai help --all` not on the session list | open, 57 |
+| F183 | the map's line on `stop.exit` broke `mirai run`'s exit code | fixed (J2 try 1) |
+| F184 | the repeat park's note says it twice | open, 57 |
+| F185 | Next line names `mirai build`, the map `mirai run` | open, 58b |
+| F186 | `replan-clean` left the old build record | fixed (replay) |
+| F187 | store T5's writers didn't always overlap (CI flake) | fixed |
+| F188 | P02/P03's cage-unchanged test fails on a cage-changing unit | open, Jet |
+
+Also marked: F88, F94, F98, F100, F113, F117, F120, F168, F171–F179 (A.9).
 
 ## J1, H, C, J3
 
