@@ -1,0 +1,61 @@
+// R7, the trimmed no-context rehearsal (unit 55's R7, run once over 55, 56 and 56b; Jet 2026-12-15
+// and 2026-12-17). What every R7 script shares: the pinned sample app, the probe homes' names, the
+// three features and the pass conditions. Nothing here runs anything.
+
+// The sample app at one pinned commit: GitHub's main on 2026-12-17. Its tree is the same as the
+// local checkout's e8c2277 (the commit 55's and 56's rehearsals cloned), so either source works:
+// prep checks the tree, not the commit.
+export const SAMPLE_REPO = 'jetmirhaxhisefa/mirai-sample-app';
+export const SAMPLE_SSH = `git@github.com:${SAMPLE_REPO}.git`;
+export const SAMPLE_HTTPS = `https://github.com/${SAMPLE_REPO}.git`;
+export const PIN = '90767c879455bbbfc84d4b4735a76bf10ed24cb2';
+export const PIN_TREE = '1c4c617ec2b0ce60be58d314241a20c54cdf2a6f';
+export const LOCAL_PIN = 'e8c227752a4f31314f744ed9c9dec5efc3a11b3c';
+
+// The R7 integration branch on GitHub (host mode "github"): a branch of its own, so the sample
+// app's main is never changed by the rehearsal. Product decision D-1 in the runbook.
+export const R7_BRANCH = 'r7/integration';
+
+// The probe homes: R7's own, and unit 57's before arm (57-17's name). token.mjs and untoken.mjs
+// refuse any other path.
+// Unit 56c's rehearsal (test/probes/rehearsal56c) uses these scripts with its own homes (kind u56c)
+// and its own GitHub integration branch, U56C_BRANCH.
+export const HOME_PREFIX = { r7: '.mirai-probes-r7-', before: '.mirai-probes-u57-before-', u56c: '.mirai-probes-u56c-' };
+export const HOME_RE = /\/\.mirai-probes-(r7|u57-before|u56c)-[A-Za-z0-9]{6}$/;
+export const U56C_BRANCH = 'r56c/integration';
+export const isProbeHome = (path) => HOME_RE.test(String(path ?? ''));
+
+// The conventions merged on the integration branch for B1 (56b-1): the sample app's own
+// examples, already written for it (TaskController, Task::MAX_TITLE_LENGTH, the task policy).
+export const CONVENTIONS = ['conventions-backend.md', 'conventions-frontend.md'];
+
+export const CLAUDE_VERSION = '2.1.341';
+
+// The three features (trimmed R7). `shape` is what the developer session is asked for on top of
+// the request; `covers` names the finding or fix it must show live.
+export const FEATURES = Object.freeze([
+  {
+    n: 1, key: 'epic', covers: 'F152',
+    shape: 'Shape this request as one epic of exactly 2 tickets. When both tickets are approved, start the run from this session with `/mirai run <the epic>` (the unattended queue, autonomy on), then end your turn: the run goes on without you.',
+    sessionRun: true,
+  },
+  {
+    n: 2, key: 'e2e', covers: 'F164',
+    shape: 'Shape this request as one lone ticket (no epic) with `e2e: true`, so Ivy writes its end-to-end test. Run it, review it with `/mirai review-mr <ticket>` and say what the packet lists under Files.',
+    sessionRun: false,
+  },
+  {
+    n: 3, key: 'bug', covers: 'bug fix',
+    shape: 'Shape this request as one lone bug-fix ticket (ticket_type Bug). Run it and review it with `/mirai review-mr <ticket>`.',
+    sessionRun: false,
+  },
+]);
+
+// The pass conditions the runbook names; checks.mjs computes each from the probe home.
+export const PASS = Object.freeze({
+  F152: 'feature 1: a run started by the session\'s worker (an agent request, command run) landed both epic tickets after the session had ended, and the epic MR is ready',
+  F164: 'feature 2: the review-mr packet lists the e2e spec as "Ivy\'s e2e test"',
+  B1: 'context-conventions-backend.md is in the plan, build and review inputs of an R7 ticket (56b-1)',
+  B2: 'every queue run ended with a run_finished line, report_saved before notified; an unexpected error, if any, is stop_reason error (56b-3)',
+  catchRate: 'unit 57\'s before arm ran over the 4 seeds: "caught X of 4" recorded, misses kept',
+});

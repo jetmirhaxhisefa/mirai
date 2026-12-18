@@ -981,3 +981,12 @@ test('51f F48: a document command ends with where the initiative is and the one 
   assert.match(after.out, /step 4 of 4, the tickets/);
   assert.match(after.out, /Next: in your session: \/mirai tickets due-dates · in your terminal: mirai tickets due-dates\n$/);
 });
+
+// Unit 56 (56-39, F55): Tess's cutting rules and the epic checklist she is given: each mock the
+// feature replaces is removed by a named ticket, or kept with a reason.
+test('56-39: Tess checks off each mock this feature replaces: removed by which ticket, or kept and why', () => {
+  const tess = read('agents/mirai-ticket-planner.md').replace(/\s+/g, ' ');
+  assert.match(tess, /\*\*each mock this feature replaces: removed by which ticket, or kept and why\*\*/);
+  assert.match(tess, /A mock neither the PRD nor the interview answers is a gap in the PRD: pause and ask\./);
+  assert.match(read('templates/epic-checklist.md').replace(/\s+/g, ' '), /- \[vera\] When the feature replaces mocked or invented data, is each mock this feature replaces answered: removed by which ticket, or kept and why\?/);
+});

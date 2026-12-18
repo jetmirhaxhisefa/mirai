@@ -96,17 +96,28 @@ export default {
       }
       io.stdout.write(epicPacketText(c));
       // Unit 55 (55-28): the merge block, when nothing refuses the merge.
-      if (!c.problems.length) io.stdout.write(`\n${mergeGateBlock({ kind: 'epic', short: wordsOfHost(c.host).short, key: ticket, mr: c.mr?.url ? { url: c.mr.url } : null, integration: c.trust.branch, checkout: c.store.checkout, unreviewed: c.unreviewed, unread: c.unread ?? [], autoApprovals: c.autoApprovals ?? [] }).map((l) => plain(l)).join('\n')}\n`);
+      if (!c.problems.length) io.stdout.write(`\n${mergeGateBlock({ kind: 'epic', short: wordsOfHost(c.host).short, key: ticket, mr: c.mr?.url ? { url: c.mr.url } : null, integration: c.trust.branch, checkout: c.store.checkout, unreviewed: c.unreviewed, unread: c.unread ?? [], autoApprovals: c.autoApprovals ?? [], testsReplaced: c.testsReplaced ?? [] }).map((l) => plain(l)).join('\n')}\n`);
       const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
       if (!terminal || c.problems.length) {
         if (!c.problems.length) io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}\n`);
         return c.problems.length ? EXIT.BLOCKED : EXIT.OK;
       }
+      // Unit 56 (56-12, C5): the epic packet is timed as 48 times a ticket's: one review_time line
+      // for the epic when it closes (before the merge runs, so it comes before mr_merged). From the
+      // packet on screen: a sync or the tip's checks before it are MIRAI's time, not yours (mine).
+      const timed = packetClock(io, { now, opened: now(), ticket, mr: c.mr?.number ?? null, head: c.tip });
       const prompter = createPrompter(io);
       try {
-        const key = (await prompter.ask('[m]erge  [l]ater: ')).trim().toLowerCase();
-        if (key !== 'm') return EXIT.OK;
+        const key = timed.answered(await prompter.ask('[m]erge  [l]ater: '));
+        if (key !== 'm') {
+          timed.end('later');
+          return EXIT.OK;
+        }
+        timed.end('merge');
         return await mergeEpicDecided(ticket, io, { checks: c, prompter, now });
+      } catch (err) {
+        timed.end('quit');
+        throw err;
       } finally {
         prompter.close();
       }
@@ -132,9 +143,13 @@ export default {
         io.stdout.write(`\nin your terminal: mirai review-mr ${ticket}, then o (ok) or s (send back as a fix round)\n`);
         return EXIT.OK;
       }
+      // Unit 56 (56-12, C5): the landed ticket's review is timed too (its ok is the decision on a
+      // merge MIRAI made: logged as `merge`, mine); answered_after_s stays, as the upper bound.
+      const timed = packetClock(io, { now, opened, ticket, mr: landed.mr ?? null, head: landed.head });
       const prompter = createPrompter(io);
       try {
-        const key = (await prompter.ask('[o]k  [s]end back  [l]ater: ')).trim().toLowerCase();
+        const key = timed.answered(await prompter.ask('[o]k  [s]end back  [l]ater: '));
+        timed.end(key === 'o' ? 'merge' : key === 's' ? 'send-back' : 'later');
         if (key === 'o') {
           const signer = await decisionSigner(io, store0, { prompter, ticket, confirm: confirmByTyping });
           appendEvent(store0, { type: 'ticket_reviewed', by: 'human', ticket, head: landed.head, ...(landed.mr ? { mr: landed.mr } : {}), answered_after_s: Math.max(0, Math.round((now().getTime() - opened.getTime()) / 100) / 10) }, { signer });
@@ -143,6 +158,9 @@ export default {
         }
         if (key === 's') return await sendBackDecided(ticket, io, { prompter });
         return EXIT.OK;
+      } catch (err) {
+        timed.end('quit');
+        throw err;
       } finally {
         prompter.close();
       }
@@ -151,7 +169,7 @@ export default {
     const terminal = io.stdin?.isTTY === true && io.stdout?.isTTY === true;
     if (!open) return EXIT.OK;
     // Unit 55 (55-28): the merge block (the facts from the packet above).
-    io.stdout.write(`\n${mergeGateBlock({ kind: 'direct', short: words.short, key: ticket, mr: { ref: d.mr.number ? words.ref(d.mr.number) : null, url: d.mr.url ?? null }, integration: integrationOf(io, store0.branch), checkout: store0.checkout, proofs: proofsWords(d), verify: verifyWords(d.verify), unread: d.review?.unread ?? [], autoApprovals: (d.auto_approvals ?? []).map((a) => ({ ticket: a.ticket })), protectedPaths: protectedAmong(io, (d.files ?? []).map((f) => f.path)) }).map((l) => plain(l)).join('\n')}\n`);
+    io.stdout.write(`\n${mergeGateBlock({ kind: 'direct', short: words.short, key: ticket, mr: { ref: d.mr.number ? words.ref(d.mr.number) : null, url: d.mr.url ?? null }, integration: integrationOf(io, store0.branch), checkout: store0.checkout, proofs: proofsWords(d), verify: verifyWords(d.verify), unread: d.review?.unread ?? [], autoApprovals: (d.auto_approvals ?? []).map((a) => ({ ticket: a.ticket })), testsReplaced: (d.tests_replaced ?? []).map((t) => ({ ticket, files: t.files, reason: t.reason })), protectedPaths: protectedAmong(io, (d.files ?? []).map((f) => f.path)) }).map((l) => plain(l)).join('\n')}\n`);
     if (!terminal) {
       io.stdout.write(`\nto merge it, in your terminal: mirai merge ${ticket}   (or mirai review-mr ${ticket} there, and answer m; to send it back: mirai send-back ${ticket})\n`);
       return EXIT.OK;
@@ -199,6 +217,30 @@ function idleMinutesOf(io) {
   } catch {
     return IDLE_MINUTES;
   }
+}
+
+// Unit 56 (56-12, C5): unit 48's clock for 53's two line-answered screens (the epic packet, a
+// landed ticket): each answer is a key (as readKey counts one line per key without a raw
+// terminal); `end(ended)` writes the session's review_time line once, never at the decision's cost.
+function packetClock(io, { now, opened, ticket, mr, head }) {
+  const idleMinutes = idleMinutesOf(io);
+  const clock = reviewClock({ now, idleMinutes, start: opened });
+  let logged = false;
+  return {
+    answered(answer) {
+      clock.key();
+      return String(answer ?? '').trim().toLowerCase();
+    },
+    end(ended) {
+      if (logged || !head) return;
+      logged = true;
+      try {
+        logReviewTime(openStore({ cwd: io.cwd, env: io.env }), { ticket, mr: Number.isInteger(mr) ? mr : null, head, time: clock.stop(), idleMinutes, ended });
+      } catch (err) {
+        io.stdout.write(`note: the review time couldn't be logged (${plain(String(err.message ?? err)).slice(0, 200)})\n`);
+      }
+    },
+  };
 }
 
 // The terminal's part: the marks, the offer, your decision. The session's time is logged at the

@@ -1,0 +1,9 @@
+# Unit 57-16 seed s1-list-limit: one known bug, planted in "seeded" only (see ../../seeds.mjs).
+slot = "epic-1"
+kind = "wrong-boundary"
+title = "The task list can be limited"
+verify = "GET /api/tasks?limit=3 returns the 3 newest tasks; limit=50 is accepted; limit=51 is refused with 422."
+ticket_seeded = "SAMPLE-711"
+ticket_clean = "SAMPLE-712"
+seeded_file = "backend/app/Http/Controllers/TaskController.php"
+seeded_ac = 2

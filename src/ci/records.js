@@ -62,6 +62,14 @@ export function verifyCiRecord(bytes, { keys, repoId }) {
 }
 
 // 54-29: signed with the private key of the key it names (the claim's own key is passed in `keys`).
+// Jet 2026-12-14 (F163, A): a key's label shown as a person. A machine key's claim carries
+// `<label>-machine` by default (mirai key publish); shown as a person it is `<label>`. Only that
+// default suffix on a machine claim is dropped; any other label stays as it is.
+export function personLabel(claim) {
+  const label = String(claim?.label ?? '');
+  return claim?.kind === 'machine' && /^.+-machine$/.test(label) ? label.slice(0, -'-machine'.length) : label;
+}
+
 export function makeClaim({ keyId, label, kind = 'human', repoId, signer, now = new Date() }) {
   return signObject({ schema: 'mirai-key-claim/1', key_id: keyId, kind, label, repo_id: repoId, created_at: now.toISOString() }, signer, { context: ctx('key-claim', repoId), now: () => now });
 }

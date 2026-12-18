@@ -10,46 +10,11 @@ import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { appendEvent, readJournal, ticketFacts } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
-import { epicDocs, epicRepo } from '../helpers/epic.js';
+import { epicDone } from '../helpers/epic.js';
 import { tempDir } from '../tests/run-fixture.js';
 
-// Unit 53 (53-30): mirai review-mr / merge <EPIC>.
-function epicDone({ land = ['BKT-51', 'BKT-52', 'BKT-53'] } = {}) {
-  const f = epicRepo({ docs: epicDocs({ after: {} }) });
-  const key = createKeyPair(f.env);
-  writePublicKeyFile(f.root, key.keyId, key.publicPem);
-  f.git('add', '-A');
-  f.git('commit', '-qm', 'your key');
-  f.git('push', '-q', f.bare, 'main');
-  f.make();
-  for (const [i, k] of land.entries()) {
-    const l = f.land(k, `f${i}.txt`);
-    appendEvent(f.store, { type: 'mr_opened', by: 'script', ticket: k, head: l.head, target: 'epic/BKT-50', number: 10 + i, url: `https://github.com/o/r/pull/${10 + i}` });
-    appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket: k, target: 'epic', epic: 'BKT-50', head: l.head, merge_sha: l.merge });
-  }
-  f.git('push', '-q', f.bare, 'epic/BKT-50');
-  const tip = f.hostTip('epic/BKT-50');
-  appendEvent(f.store, { type: 'mr_opened', by: 'script', item: 'BKT-50', head: tip, target: 'main', number: 40, url: 'https://github.com/o/r/pull/40' });
-  const calls = { merge: [], deleted: [] };
-  const host = {
-    pushUrl: f.bare, helper: null, ca: null,
-    mrState: () => ({ state: 'open', head: f.hostTip('epic/BKT-50'), mergeable: true, why: null, ci: { state: 'passed', checks: [] } }),
-    mergeMr(number, { head, base }) {
-      calls.merge.push({ number, head, base });
-      const work = join(tempDir('emerge'), 'w');
-      execFileSync('/usr/bin/git', ['clone', '-q', '-b', base, f.bare, work]);
-      execFileSync('/usr/bin/git', ['-C', work, '-c', 'user.email=h@example.com', '-c', 'user.name=host', 'merge', '-q', '--no-ff', '-m', `Merge #${number}`, head]);
-      execFileSync('/usr/bin/git', ['-C', work, 'push', '-q', 'origin', base]);
-      return { mergeSha: execFileSync('/usr/bin/git', ['-C', work, 'rev-parse', 'HEAD']).toString().trim() };
-    },
-    deleteBranch: (b) => calls.deleted.push(b),
-  };
-  // Unit 54: the fixture's lands carry no proofs, so its mirai-verify gate is a green stand-in here
-  // (test/ci/epic.test.js checks epic MRs with real proofs).
-  const gate = () => ({ decision: { ok: true, notes: [] } });
-  const checks = (o = {}) => epicMergeChecks({ cwd: f.root, env: f.env, epic: 'BKT-50', hostOf: () => host, gate, ...o });
-  return { ...f, host, calls, checks, tip, signer: () => loadSigner(f.env, f.store) };
-}
+// Unit 53 (53-30): mirai review-mr / merge <EPIC>. The fixture (epicDone) is in test/helpers/epic.js
+// since unit 56 (56-12's review-mr tests use it too).
 
 test('53-30: the packet; a ticket not landed refuses (Q-1 A); the unreviewed count typed (Q-2 A); the merge signed, pinned to the epic tip; every ticket done', async () => {
   const g = epicDone({ land: ['BKT-51', 'BKT-52'] });
@@ -169,4 +134,35 @@ test('55-28: review-mr on an epic prints the merge block: the epic MR, the ticke
   const lines = out.split('\n');
   const at = blockPartIndexes(lines.slice(lines.findIndex((l) => l.startsWith('What this is:'))));
   assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), JSON.stringify(at));
+});
+
+// Unit 56 (56-48, K16): the epic merge block names the automatic plan approvals (with the
+// developer's label) and the files Rex didn't read, as the ticket path does (55-21, 55-28).
+test('56-48: an epic with one automatic approval and one unread file → both lines in the merge block', async () => {
+  const { mergeGateBlock } = await import('../../src/run/gate-block.js');
+  const { loadRecordSigner } = await import('../../src/sign/signer.js');
+  const { mkdirSync } = await import('node:fs');
+  const f = epicDone();
+  const you = f.signer().keyId;
+  // Your key's claim on main (unit 54's label); not pushed, so the epic needs no sync.
+  writeFileSync(join(f.root, '.mirai', 'keys', `${you}.claim.json`), `${JSON.stringify({ key_id: you, label: 'Jet laptop' })}\n`);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'your claim');
+  appendEvent(f.store, { type: 'plan_auto_approved', by: 'machine', item: 'BKT-51', ticket: 'BKT-51', approval_hash: `sha256:${'b'.repeat(64)}`, on_behalf_of: you, opt_in: { seq: 1, sha256: `sha256:${'c'.repeat(64)}` }, rules: 3 }, { signer: loadRecordSigner(f.env, f.store) });
+  const dir = join(f.store.dir, 'tickets', 'BKT-52');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, 'review-r1.json'), `${JSON.stringify({ n: 1, outcome: 'pass', unread: ['src/Big.php'] })}\n`, { mode: 0o600 });
+  const c = f.checks();
+  assert.deepEqual(c.problems, []);
+  assert.deepEqual(c.autoApprovals, [{ ticket: 'BKT-51', label: 'Jet laptop' }]);
+  assert.deepEqual(c.unread, ['BKT-52: src/Big.php']);
+  const block = mergeGateBlock({ kind: 'epic', key: 'BKT-50', integration: 'main', unreviewed: c.unreviewed, unread: c.unread, autoApprovals: c.autoApprovals }).join('\n');
+  assert.match(block, /^- Rex didn't read: BKT-52: src\/Big\.php\. Read those files yourself before you merge\.$/m);
+  assert.match(block, /^- BKT-51's plan was approved automatically for Jet laptop: no person read that plan\./m);
+  // And review-mr <EPIC> prints them (it passes the checks' lists to the block).
+  const { default: reviewMrCmd } = await import('../../src/cli/commands/review-mr.js');
+  let out = '';
+  await reviewMrCmd.run({ positionals: ['BKT-50'], values: {} }, { cwd: f.root, env: f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (x) => (out += x) }, hostOf: () => f.host, ciGate: () => ({ decision: { ok: true, notes: [] } }) });
+  assert.match(out, /BKT-51's plan was approved automatically for Jet laptop/);
+  assert.match(out, /didn't read: BKT-52: src\/Big\.php/);
 });

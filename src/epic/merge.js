@@ -1,12 +1,15 @@
+import { testsReplaced as testsReplaced0 } from '../agent/replace-tests.js';
 import { wordsOfHost } from '../ship/words.js';
+import { personLabel } from '../ci/records.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { hostFor } from '../ship/host.js';
 import { contentHash } from '../sign/sign.js';
-import { branchKeys } from '../sign/keys.js';
-import { commitOf, fetchBranch, fetchHostIntegration, isAncestor, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { branchKeys, integrationRef } from '../sign/keys.js';
+import { blobAt, commitOf, fetchBranch, fetchHostIntegration, isAncestor, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal } from '../store/journal.js';
+import { autoApprovalOf } from '../run/autonomy.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { epicHost } from './branch.js';
 import { epicChain, provenWith } from './chain.js';
@@ -78,7 +81,44 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
     if (lastLand && lastLand.merge_sha !== tip && !testsPassedOnHost(live.ci) && !tipChecked(events, epic, tip)) problems.push({ code: 'tip-unchecked', why: `${branch}'s tip is a sync no ticket's checks ran on: the checks run on it first (review-mr does it)` });
   }
   const unreviewed = rows.filter((r) => (r.state === 'integrated' || r.state === 'done') && !r.reviewed).map((r) => r.key);
-  return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events, ciNotes };
+  // Unit 56 (56-48, K16): the merge block's two lines for an epic, as the ticket path has them (55-21,
+  // 55-28): the tickets whose plan was approved automatically, each with its developer's label, and
+  // the files Rex didn't read, by ticket.
+  const autoApprovals = epicAutoApprovals({ store, events, rows });
+  const unread = rows.flatMap((r) => (r.unread ?? []).map((p) => `${r.key}: ${p}`));
+  // Unit 56c (56c-5): each landed ticket's replaced red tests.
+  const testsReplaced = rows.filter((r) => r.state === 'integrated' || r.state === 'done').flatMap((r) => testsReplaced0(events, r.key).map((t) => ({ ticket: r.key, files: t.files, reason: t.reason })));
+  return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events, ciNotes, autoApprovals, unread, testsReplaced };
+}
+
+// Unit 56 (56-48): [{ ticket, label }] for the rows with an automatic plan approval. The label is the
+// opt-in key's claim label (unit 54's `.mirai/keys/<id>.claim.json` on the integration branch), else
+// the key id itself (mine: the ticket path names the key too); never a throw.
+export function epicAutoApprovals({ store, events, rows, labelOf = null }) {
+  const label = labelOf ?? claimLabeller(store);
+  return rows.filter((r) => r.planAuto).map((r) => {
+    const a = autoApprovalOf(events, r.key);
+    const keyId = a?.onBehalfOf ?? null;
+    return { ticket: r.key, label: keyId ? (label(keyId) ?? keyId) : null };
+  });
+}
+
+function claimLabeller(store) {
+  let ref = null;
+  try {
+    ref = integrationRef(store.checkout, store.branch, store.gitEnv);
+  } catch {
+    ref = null;
+  }
+  return (keyId) => {
+    if (!ref || !/^k-[0-9a-f]{16}$/.test(String(keyId))) return null;
+    try {
+      const c = JSON.parse(blobAt(store.checkout, ref, `.mirai/keys/${keyId}.claim.json`, store.gitEnv, { maxBytes: 16 * 1024 }).toString('utf8'));
+      return c?.key_id === keyId && typeof c.label === 'string' && /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/.test(c.label) ? personLabel(c) : null;
+    } catch {
+      return null;
+    }
+  };
 }
 
 // Unit 54 (54-63): whether the host's checks on the tip count as the tip's checks. `mirai-verify`

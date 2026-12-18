@@ -22,7 +22,7 @@ Merge      the host can merge it · M1 if you merge now: as is
 Diff       +41 −0 in 1 file (mirai review-mr SAMPLE-4 --diff for all of it)
 ```
 
-- **Files:** each changed code file (over `gate.code_paths`) with its row in the plan's Code map. A file the plan doesn't name, or one it only reads, is flagged.
+- **Files:** each changed code file (over `gate.code_paths`) with its row in the plan's Code map. A file the plan doesn't name, or one it only reads, is flagged. On a ticket whose plan has an `e2e` row, a file under `[testing] e2e_paths` that Ivy's e2e step committed is listed as "Ivy's e2e test", not flagged (unit 56, F107). The ticket's MR uses the same check for its "Beyond the plan" list.
 - **Tests:** the build's levels and checks, and the baseline's known failures.
 - **Test-first** (unit 23, [tdd.md](tdd.md)): the plan's rows by kind (red, characterization, after), the red commit MIRAI confirmed, and each red row's assertion message from its red check; and each existing test the plan declares it changes (`test-change`), whose diff `--diff` shows.
 - **Review:** Rex's last review, its model and minutes, and the files it read (while its launch is among the last 50 MIRAI keeps); a review that read only its input says so. Code changed after the review is named.
@@ -63,7 +63,7 @@ send back with the 1 you agreed with? [y/N] y
 
 MIRAI times your review in `mirai review-mr`, in your terminal: from the moment the screen opens to your decision (merge, send back, later) or `q`. A gap between two keys longer than `review.idle_minutes` (default 5, [config.md](config.md)) is idle: it's left out whole, so a coffee break in the middle doesn't count. Each session is one `review_time` line in the journal (MIRAI's): the ticket, the MR's number, the head you reviewed, the active seconds, the idle seconds left out, the keys you pressed, and how the session ended. Sessions add up until the merge.
 
-`mirai report` shows each ticket's review time, and `mirai report --m1` each merged MR's ([report.md](report.md)). A review on the host isn't timed, and neither is one from before unit 48: that ticket's review time is incomplete, never 0 minutes.
+Since unit 56 the same clock runs in an epic's review (`mirai review-mr <E>`) and a landed ticket's; an epic's sessions count for the epic MR. `mirai metrics` shows each MR's review time, and `mirai metrics --m1` each merged MR's ([metrics.md](metrics.md)). A review on the host isn't timed, and neither is one from before unit 48: that ticket's review time is incomplete, never 0 minutes.
 
 ## `mirai merge`
 

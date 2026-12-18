@@ -20,6 +20,7 @@ import { wordsFor } from '../ship/words.js';
 import { remotes } from '../store/git.js';
 import { runInvestigations } from '../investigate/summary.js';
 import { reviewTimeOf } from '../review/review-time.js';
+import { testsReplaced } from '../agent/replace-tests.js';
 
 // The run report (unit 29a, Jet's decision 4; PM2-17; the Milestone A exit evidence): one run's
 // tickets, each with its whole path so far (an earlier run's steps marked), its rounds of the cap,
@@ -50,7 +51,8 @@ function launchText(l) {
 }
 
 // The report's data for `runId` (the newest run when null).
-export async function runReportData({ cwd, env, runId = null, host = null, redTeam = redTeamStatus }) {
+// Unit 56 (C3): `partial` builds a running run's report (state `running`) instead of refusing it.
+export async function runReportData({ cwd, env, runId = null, host = null, redTeam = redTeamStatus, partial = false }) {
   const store = openStore({ cwd, env });
   const ids = runIds(store);
   if (ids.length === 0) throw Object.assign(new MiraiError('no run here yet', EXIT.FAILURE), { code: 'no-run', hint: 'mirai run <ticket>' });
@@ -61,8 +63,9 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
   const states = lines.filter((l) => l.event === 'run_state').map((l) => l.to);
   const ended = lines.some((l) => l.event === 'run_finished');
   const last = states.at(-1);
-  if (!ended && (last === 'running' || last === undefined)) throw Object.assign(new MiraiError(`run ${id} is still going`, EXIT.BLOCKED), { code: 'run-going', hint: 'mirai status' });
-  const state = ['finished', 'stopped', 'paused'].includes(last) ? last : 'stopped';
+  const going = !ended && (last === 'running' || last === undefined);
+  if (going && !partial) throw Object.assign(new MiraiError(`run ${id} is still going`, EXIT.BLOCKED), { code: 'run-going', hint: 'mirai status' });
+  const state = going ? 'running' : ['finished', 'stopped', 'paused'].includes(last) ? last : 'stopped';
   const startSeq = started?.seq ?? lines[0]?.seq ?? 0;
   const endSeq = lines.at(-1)?.seq ?? startSeq;
   const endTs = lines.at(-1)?.ts ?? null;
@@ -135,7 +138,7 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     const f = facts.get(ticket) ?? { mr: 'none' };
     let mr;
     if (f.mr !== 'none') {
-      const cls = config.gate?.code_paths && config.git?.integration_branch ? classifyTicket({ root: store.checkout, env: store.gitEnv, ticket, facts: f, codePaths: config.gate.code_paths, integration: config.git.integration_branch, host, words }) : null;
+      const cls = config.gate?.code_paths && config.git?.integration_branch ? classifyTicket({ root: store.checkout, env: store.gitEnv, ticket, facts: f, codePaths: config.gate.code_paths, integration: config.git.integration_branch, host, words, events }) : null;
       mr = { state: f.mr, ...(f.url ? { url: f.url } : {}), ...(cls ? { m1: cls.class, ...(cls.why ? { m1_why: cls.why.slice(0, 300) } : {}) } : {}) };
     }
     const feedback = events.filter((e) => e.type === 'feedback' && e.ticket === ticket).map((e) => ({ by: e.by === 'human' ? 'you' : e.by === 'script' ? 'your terminal' : 'your session', ...(iso(e.ts) ? { at: e.ts } : {}), text: e.text }));
@@ -171,12 +174,15 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     // Unit 48: your review time in mirai review-mr, for a ticket with an MR: its sessions until the
     // merge ("so far" while it isn't merged); none timed is incomplete, never 0.
     const rt = f.mr !== 'none' ? reviewTimeOf(events, ticket) : undefined;
+    // Unit 56c (56c-5): the tests MIRAI's re-plan replaced.
+    const replaced = testsReplaced(events, ticket).slice(-5).map((r) => ({ files: r.files.slice(0, 5), reason: r.reason }));
     const reviewTime = rt === undefined ? null : rt === null ? { state: 'incomplete', sessions: 0 } : { state: rt.merged ? 'final' : 'so-far', seconds: Math.min(1e7, rt.seconds), sessions: Math.min(1000, rt.sessions) };
     tickets.push({
       ticket, title, state: page?.state ?? 'unknown', ...(page?.risk ? { risk: page.risk } : {}), ...(reviewTime ? { review_time: reviewTime } : {}),
       plan_launches: Math.min(1000, planLaunches), parks: [...parkCounts].map(([reason, count]) => ({ reason: reason.slice(0, 64), count: Math.min(100, count) })), ...parkData,
       rounds: { used: page?.rounds.used ?? 0, of: page?.rounds.of ?? 0, replans: page?.rounds.replans ?? 0, replans_of: page?.rounds.replans_of ?? 1 },
       steps: steps.map(({ seq: _seq, ...s }) => s), ...(mr ? { mr } : {}), feedback, ...(tdd ? { tdd } : {}),
+      ...(replaced.length ? { tests_replaced: replaced } : {}),
     });
     const mine = launches.filter((x) => x.item === ticket && x.run === id);
     if (mine.length) {

@@ -131,6 +131,31 @@ const RUN = () => ({
   red_team: { state: 'green', at: '2026-10-24T01:00:00.000Z', claude_code: '2.1.319' },
 });
 
+// Unit 56 (56-36, F26; K17): code spans kept whole, never with the punctuation around them;
+// "Why" labelled as the ticket's; "Beyond the plan" under What changed; 55's plan_auto line and
+// 51f's locked-tests line still first under Review.
+test('56-36: the MR description: spans whole, Why labelled, Beyond the plan listed, Review\'s first lines kept', () => {
+  const what = ['Add (`@storybook/addon-docs`, `@storybook/addon-themes`) to `.storybook/main.ts`', 'Pin (@storybook/addon-docs, both 8.x) and wrap stories in MemoryRouter, Tooltip'];
+  const md = renderMrDescription({ ...MR(), what_changed: what, why_approved: '2026-11-17' });
+  assert.match(md, /^- Add \(`@storybook\/addon-docs`, `@storybook\/addon-themes`\) to `\.storybook\/main\.ts`$/m);
+  assert.match(md, /^- Pin \(`@storybook\/addon-docs`, both 8\.x\) and wrap stories in MemoryRouter, Tooltip$/m);
+  assert.ok(!md.includes('`(@storybook/addon-docs,`'), md);
+  assert.match(md, /## Why\n\nFrom the ticket as approved on 2026-11-17:\n\nRenaming a team left/);
+  // An unclosed backtick stays text, escaped; a span can't carry markup out.
+  assert.match(renderMrDescription({ ...MR(), what_changed: ['a ` lone tick'] }), /^- a \\` lone tick$/m);
+  assert.match(renderMrDescription({ ...MR(), what_changed: ['`# x` and `[l](https://evil.example)`'] }), /^- `# x` and `\[l\]\(https:\/\/evil\.example\)`$/m);
+  // Beyond the plan: the files outside the Code map, then the handover's lines.
+  const beyond = { files: [{ path: 'frontend/.storybook/main.ts', flag: 'not in the plan\'s Code map' }], notes: ['Added `viteFinal`: the path aliases need it.'] };
+  const b = renderMrDescription({ ...MR(), beyond_plan: beyond });
+  assert.match(b, /## What changed\n\n- Members are looked up by team id\.\n- Old slugs redirect to the new one\.\n\nBeyond the plan \(changes the approved plan didn't list\):\n\n- `frontend\/\.storybook\/main\.ts`: not in the plan's Code map\n- From the developer's handover: Added `viteFinal`: the path aliases need it\.\n\n## Review/);
+  assert.throws(() => renderMrDescription({ ...MR(), beyond_plan: { notes: Array(11).fill('x') } }), ReportError);
+  assert.throws(() => renderMrDescription({ ...MR(), beyond_plan: { notes: ['x'.repeat(201)] } }), ReportError);
+  assert.throws(() => renderMrDescription({ ...MR(), beyond_plan: { files: [{ path: 'a.js', flag: 'anything' }] } }), ReportError);
+  // K17: the plan_auto line, then the locked-tests line, first under Review.
+  const r = renderMrDescription({ ...MR(), plan_auto: 'approved automatically for its developer', locked_tests_changed: ['tests/A.php'], beyond_plan: beyond });
+  assert.match(r, /## Review\n\nReview: PASS after 2 rounds \(MIRAI\)\n\nPlan: approved automatically for its developer\.\n\nCheck these: a fix round changed tests/);
+});
+
 test('T7: the QA and run reports render their template\'s sections from checked data, escaped', () => {
   const verdict = JSON.stringify({
     verdict: 'fail',

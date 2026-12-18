@@ -1,3 +1,4 @@
+import { testReplacedWords, testsReplaced as testsReplaced0 } from '../agent/replace-tests.js';
 import { autoApprovalOf } from '../run/autonomy.js';
 import { hostWords, wordsOfHost } from '../ship/words.js';
 import { checkProofs } from '../proofs/check.js';
@@ -95,6 +96,8 @@ export function epicMrText({ store, trust, config, keys, epic, events, words = h
     ...(landed.some((r) => r.protectedPaths.length) ? landed.filter((r) => r.protectedPaths.length).map((r) => `- ${r.key}: ${r.protectedPaths.map((p) => `\`${plain(p)}\``).join(', ')} (declared in its approved plan)`) : ['None.']),
     // Unit 55 (55-31, F102): changed files the review didn't read whole.
     ...(landed.some((r) => r.unread?.length) ? ['', `### ${reviewerName()} didn't read`, '', ...landed.filter((r) => r.unread?.length).map((r) => `- ${r.key}: ${reviewerName()} didn't read: ${r.unread.slice(0, 8).map((p) => `\`${plain(p)}\``).join(', ')}${r.unread.length > 8 ? ', …' : ''}`)] : []),
+    // Unit 56c (56c-5): red tests the developer reported wrong and MIRAI re-planned, by ticket.
+    ...(landed.some((r) => testsReplaced0(events, r.key).length) ? ['', '### Tests replaced', '', ...landed.flatMap((r) => testsReplaced0(events, r.key).map((t) => `- ${plain(testReplacedWords(r.key, t.files, t.reason))}`))] : []),
     '',
     '### Sync merges',
     '',

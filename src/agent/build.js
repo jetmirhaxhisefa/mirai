@@ -15,6 +15,7 @@ import { isWriteStaging } from './staging.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { checksFault, envFault } from '../run/faults.js';
 import { saveCutShort } from './cut-short.js';
+import { replaceWrongTests } from './replace-tests.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
@@ -41,7 +42,7 @@ import { loadRecordSigner } from '../sign/signer.js';
 import { installDependencies, releaseInstalls } from './install.js';
 import { keepLineEndings } from './line-endings.js';
 import { newDependencies } from './deps.js';
-import { planInputs } from './inputs.js';
+import { conventionLines, conventionNames, planInputs } from './inputs.js';
 import { AGENT, declaredChanges, LAUNCH_OPTIONS, namerOf, planApproval, ticketRecord } from './plan.js';
 import { fullName } from './names.js';
 import { checkLaunchToken } from './requests.js';
@@ -69,6 +70,11 @@ const handoverSchema = (statuses) => Object.freeze({
     tests_run: { type: 'array', items: { type: 'string' }, description: 'the test levels or files you ran, with their results' },
     checks_run: { type: 'array', items: { type: 'string' }, description: 'the named checks you ran, with their results' },
     blocked_reason: { type: 'string', description: 'with status blocked: why you stopped' },
+    // Unit 56 (56-36, F26): said in the MR under "Beyond the plan".
+    beyond_plan: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 200 }, description: 'changes you made that the plan didn\'t list, one line each, plain text (at most 10 lines of 200 characters)' },
+    // Unit 56c (56c-1, F171): a blocked green half or fix round whose own locked red test is wrong.
+    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong, else other' },
+    wrong_tests: { type: 'array', maxItems: 5, items: { type: 'object', properties: { file: { type: 'string', maxLength: 300 }, why: { type: 'string', maxLength: 300 } }, required: ['file', 'why'], additionalProperties: false }, description: 'with blocked_kind red-test-wrong: each locked test file that is wrong, and why (at most 5)' },
   },
   required: ['status', 'summary'],
   additionalProperties: false,
@@ -87,29 +93,48 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   if (Object.keys(s).some((k) => !Object.hasOwn(HANDOVER_SCHEMA.properties, k))) return { problem: 'the handover has fields MIRAI doesn\'t take' };
   if (!statuses.includes(s.status) || typeof s.summary !== 'string') return { problem: `the handover needs a status (${statuses.join(' or ')}) and a summary` };
   const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 50).map((x) => text(x, 300)) : []);
-  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000) };
+  // Unit 56 (56-36): optional; one line each (a line break becomes a space), kept only when given.
+  const beyond = Array.isArray(s.beyond_plan) ? s.beyond_plan.filter((x) => typeof x === 'string').map((x) => text(x.replace(/[\r\n\t]+/g, ' '), 200).trim()).filter(Boolean).slice(0, 10) : [];
+  // Unit 56c (56c-1): kept only with status blocked; a file is a repo path as Kai wrote it.
+  const kind = s.status === 'blocked' && ['red-test-wrong', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  const wrong = kind === 'red-test-wrong' && Array.isArray(s.wrong_tests) ? s.wrong_tests.filter((w) => w && typeof w.file === 'string' && typeof w.why === 'string').slice(0, 5).map((w) => ({ file: text(w.file.replace(/[\r\n\t]+/g, ' '), 300).trim().replace(/^\.\//, ''), why: text(w.why.replace(/[\r\n\t]+/g, ' '), 300).trim() })).filter((w) => w.file) : [];
+  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}), ...(kind ? { blocked_kind: kind } : {}), ...(wrong.length ? { wrong_tests: wrong } : {}) };
 }
 
-export function buildPrompt({ ticket, branch, ownerWork = false }) {
+// Unit 56c (56c-1, F171): a blocked hand-over that says its own locked red test is wrong is taken
+// only when this build's red check confirmed red and every file it names is under that lock;
+// anything else is a plain `blocked`. Returns the files [{ file, why }] or null.
+export function wrongRedTests(handover, red) {
+  if (handover?.status !== 'blocked' || handover.blocked_kind !== 'red-test-wrong') return null;
+  const files = handover.wrong_tests ?? [];
+  if (!red?.commit || !files.length) return null;
+  const locked = new Set(red.files ?? []);
+  return files.every((w) => locked.has(w.file)) ? files : null;
+}
+
+export function buildPrompt({ ticket, branch, ownerWork = false, conventions = [] }) {
   return [
     `Your step: build. The ticket: ${ticket}. You're on its branch, ${branch}.`,
     'The input folder holds plan.md (the plan the human approved: your only source of truth), ticket.md and index.json.',
     // Unit 46 (Decision 7): the owner did part of it by hand.
     ...(ownerWork ? ['owner-work.md lists the acceptance criteria the human owner already finished by hand, with their commits: build only what the plan still needs, and leave the owner\'s work as it is.'] : []),
     'Follow the plan\'s tasks and test list. Write tests the way this project already does. Change nothing the plan doesn\'t name, add no dependency it doesn\'t declare, and never commit.',
+    // Unit 56b (B1): the project's merged conventions.
+    ...conventionLines(conventions, 'build'),
     'Before you hand over, run the tests with mcp__mirai__run_tests and the named checks with mcp__mirai__run_check, and fix what fails.',
     'Hand over with your structured output: status done, or blocked with the reason when you can\'t go on without guessing.',
   ].join('\n');
 }
 
 // Unit 23: the red handover, a red round's, and the green resume after it.
-export function redPrompt({ ticket, branch, earlier = [] }) {
+export function redPrompt({ ticket, branch, earlier = [], conventions = [] }) {
   return [
     `Your step: build, its red half. The ticket: ${ticket}. You're on its branch, ${branch}.`,
     'The input folder holds plan.md (the plan the human approved: your only source of truth), ticket.md and index.json.',
     'Write the tests the plan\'s test list names (its red and characterization rows; after rows come later), the way this project already writes tests. For each new symbol they call, add a stub that compiles and returns a wrong value, so each red test fails by its check, not by an error. Write no implementation yet.',
     'Run them with mcp__mirai__run_tests: red rows must fail by an assertion, characterization rows must pass. Change nothing else, add no dependency, and never commit.',
     'Run the named checks with mcp__mirai__run_check too: nothing they report may be in your test files, which are locked after this step.',
+    ...conventionLines(conventions, 'build'),
     ...(earlier.length ? [`This branch already has code from an earlier plan of this ticket. MIRAI confirmed these tests red then, so they may pass now; keep their test IDs and don't break the code to make them fail: ${earlier.join(', ')}. A new red row must still fail by an assertion.`] : []),
     'Hand over with your structured output: status red, or blocked with the reason. MIRAI then runs them itself and, when it confirms red, sends you on to green.',
   ].join('\n');
@@ -123,13 +148,40 @@ export function redRoundPrompt({ ticket, round }) {
     'Hand over again with status red, or blocked with the reason.',
   ].join('\n');
 }
-export function greenPrompt({ ticket }) {
+export function greenPrompt({ ticket, conventions = [] }) {
   return [
     `Your step: build, its green half. The ticket: ${ticket}. MIRAI confirmed red: each red test fails by its check.`,
     'Now write the implementation the plan\'s tasks name, and the after rows\' tests. The tests from your red handover are locked: don\'t change them (only a new plan unlocks them), and add no skip or focus marker anywhere.',
+    ...conventionLines(conventions, 'build'),
     'Before you hand over, run the tests with mcp__mirai__run_tests and the named checks with mcp__mirai__run_check, and fix what fails.',
     'Hand over with your structured output: status done, or blocked with the reason when you can\'t go on without guessing.',
+    // Unit 56c (56c-1, F171): the one way out of a wrong locked test.
+    RED_TEST_WRONG_LINE,
   ].join('\n');
+}
+export const RED_TEST_WRONG_LINE = 'If a test from your red handover is itself wrong (it checks something the criteria don\'t say, or can\'t pass with correct code), don\'t work around it: hand over status blocked, blocked_kind red-test-wrong, and wrong_tests with each such file and why. MIRAI then re-plans those tests once by itself.';
+
+// Unit 56c (F179): how many of a run's skipped cases are in the project's E2E paths (the case's
+// file as the report names it, from the repo or from the level's report root). 0 when the run's
+// cases can't be read or don't match their hash: the guard then counts every skip, as before.
+export function e2eSkipsIn(cases, { paths = [], reportRoot = null } = {}) {
+  if (!paths.length) return 0;
+  const root = typeof reportRoot === 'string' ? reportRoot.replace(/\/+$/, '') : '';
+  return (cases ?? []).filter((c) => c && c.outcome === 'skip' && typeof c.id === 'string' && c.id.includes('::')).filter((c) => {
+    const f = c.id.slice(0, c.id.indexOf('::'));
+    return isE2ePath(paths, f) || (root !== '' && isE2ePath(paths, `${root}/${f}`));
+  }).length;
+}
+function e2eSkipsOf(store, result, config, name) {
+  try {
+    if (!result?.id || typeof result.cases_sha256 !== 'string' || !(result.tests?.skipped > 0)) return 0;
+    const bytes = readFileSync(join(store.dir, 'tests', result.id, 'cases.json'));
+    if (createHash('sha256').update(bytes).digest('hex') !== result.cases_sha256) return 0;
+    const level = (config.testing?.levels ?? []).find((l) => l?.name === name) ?? null;
+    return e2eSkipsIn(JSON.parse(bytes.toString('utf8')).cases, { paths: e2ePathsOf(config), reportRoot: level?.report_root ?? null });
+  } catch {
+    return 0;
+  }
 }
 
 // MIRAI's own test run after a handover: every named check, then every test level, each judged
@@ -163,8 +215,14 @@ export async function testsAfter({ cwd, env, store, trust, config, keys, base, r
     let judged = againstBaseline(result, baseline ? knownFailures(baseline, name) : null);
     const then = baseline?.levels?.[name]?.tests;
     const now = result.tests;
-    if (judged.verdict === 'pass' && then && now && ((now.total ?? 0) < (then.total ?? 0) || (now.skipped ?? 0) > (then.skipped ?? 0))) {
-      judged = { verdict: 'unknown', fresh: [], why: `fewer tests ran (${now.total ?? 0} against ${then.total ?? 0}) or more were skipped (${now.skipped ?? 0} against ${then.skipped ?? 0}) than at baseline` };
+    // Unit 56c (F179, found in R2): a skipped case in the project's E2E paths isn't the developer's
+    // (he can't write there): Ivy's step (F178) and QA check those. The guard counts the others.
+    const nowSkipped = Math.max(0, (now?.skipped ?? 0) - e2eSkipsOf(store, result, config, name));
+    if (judged.verdict === 'pass' && then && now && ((now.total ?? 0) < (then.total ?? 0) || nowSkipped > (then.skipped ?? 0))) {
+      // Unit 56c (found in R2): only the half that is true ("fewer tests ran (5 against 1)" read wrong).
+      const fewer = (now.total ?? 0) < (then.total ?? 0) ? `fewer tests ran (${now.total ?? 0} against ${then.total ?? 0})` : null;
+      const skipped = nowSkipped > (then.skipped ?? 0) ? `more were skipped (${nowSkipped} against ${then.skipped ?? 0})` : null;
+      judged = { verdict: 'unknown', fresh: [], why: `${[fewer, skipped].filter(Boolean).join(' and ')} than at baseline` };
     } else if (judged.verdict === 'pass' && Boolean(then) !== Boolean(now)) {
       judged = { verdict: 'unknown', fresh: [], why: `its test counts can't be compared with the baseline's (${then ? 'none now' : 'none at baseline'})` };
     }
@@ -495,7 +553,7 @@ export function preflight({ cwd, env, store, ticket, unattended, state = 'in-pro
   // Unit 46 (Decision 7): after `mirai handback`, what you did by hand (the ACs you ticked, your
   // commits, your note) goes in as owner-work.md, for the developer and the reviewer.
   const owner = ownerWorkInputs(readJournal(store, { keys }).events, ticket);
-  const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, plan: approved.text, limits, adrContext: state === 'in-review', extra: owner });
+  const given = planInputs({ root: store.checkout, env: store.gitEnv, commit: trust.baseSha, ticketId: ticket, config, store, plan: approved.text, limits, adrContext: state === 'in-review', extra: owner, registry });
   const record = ticketRecord(store, ticket, keys);
   if (!record.approved || record.approved.content_hash !== contentHash(given.ticket.bytes)) throw fail(`${ticket} on the integration branch isn't the file you approved`, 'ticket-changed', EXIT.BLOCKED, `read it and approve it as merged: mirai approve ${ticket} --file ${given.ticket.path}`);
   let fm = {};
@@ -629,7 +687,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         for (let attempt = 0; attempt <= MAX_RED_ROUNDS && !red; attempt++) {
           const k = await kai({
             token: attempt === 0 ? launchToken : nextToken(),
-            prompt: attempt === 0 ? redPrompt({ ticket, branch, earlier: reds.map((r) => r.id).filter((id) => earlier.includes(id)) }) : redRoundPrompt({ ticket, round: attempt }),
+            prompt: attempt === 0 ? redPrompt({ ticket, branch, earlier: reds.map((r) => r.id).filter((id) => earlier.includes(id)), conventions: conventionNames(given.inputs) }) : redRoundPrompt({ ticket, round: attempt }),
             schema: RED_HANDOVER_SCHEMA,
             inputs: attempt === 0 ? given.inputs : { ...given.inputs, 'red.json': `${JSON.stringify({ round: attempt, rows: problems }, null, 2)}\n` },
             step: attempt === 0 ? 'build-red' : `build-red-${attempt}`, stage: 'red',
@@ -658,11 +716,19 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       }
       const k = await kai({
         token: red ? nextToken() : launchToken,
-        prompt: red ? greenPrompt({ ticket }) : buildPrompt({ ticket, branch, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md') }),
+        prompt: red ? greenPrompt({ ticket, conventions: conventionNames(given.inputs) }) : buildPrompt({ ticket, branch, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), conventions: conventionNames(given.inputs) }),
         schema: HANDOVER_SCHEMA, inputs: given.inputs, step: 'build', stage: null,
         what: red ? 'green: the code, from the approved plan' : 'build from the approved plan',
       });
       if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
+      // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI re-plans once.
+      if (k.after.red_test_wrong) {
+        const rp = replaceWrongTests({ store, ticket, branch, wrong: k.after.red_test_wrong, now });
+        if (rp.outcome === 'replan') keepBuild(store, ticket, { ...readLast(store, ticket), outcome: 'replan', why: rp.why, replan: { kept_as: rp.kept_as ?? null, red_commit: red?.commit ?? null }, red: null, tdd: null });
+        endState = 'finished';
+        const { red_test_wrong: _w, ...rest } = k.after;
+        return { ...result, ...rest, ...(red ? { red } : {}), outcome: rp.outcome, why: rp.why, ...(rp.park_reason ? { park_reason: rp.park_reason } : {}), ...(rp.kept_as ? { kept_as: rp.kept_as } : {}) };
+      }
       const after = { ...k.after, ...(red ? { red } : {}) };
       if (after.outcome === 'handed-over') endState = 'finished';
       return { ...result, ...after };
@@ -698,8 +764,18 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
   }
   if (handover.status === 'blocked') {
     const why = handover.blocked_reason ?? `${fullName(AGENT)} stopped without a reason`;
-    record({ outcome: 'blocked', why, handover });
-    return { outcome: 'blocked', why, handover };
+    // Unit 56c (56c-6, F172): a blocked step's work is kept as a cut-short patch (52-14), never
+    // committed, and the tree is left clean, so the checkout doesn't refuse the next request.
+    let cut = null;
+    try {
+      cut = saveCutShort({ store, ticket, launchId: r.launchId, runId, cause: 'blocked' });
+    } catch (err) {
+      cut = { error: String(err.message).slice(0, 200) };
+    }
+    // Unit 56c (56c-1, F171): the green half or a fix round says its own locked red test is wrong.
+    const wrong = stage === 'red' ? null : wrongRedTests(handover, red);
+    record({ outcome: 'blocked', why, handover, ...(handover.blocked_kind ? { blocked_kind: handover.blocked_kind } : {}), ...(handover.wrong_tests ? { wrong_tests: handover.wrong_tests } : {}), ...(cut?.patch ? { cut_short: cut.patch } : {}) });
+    return { outcome: 'blocked', why, handover, ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
   }
   let checked;
   try {
@@ -719,6 +795,12 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       });
       checked.checked_fingerprint = checkedPrint;
       checked.fingerprint = observe({ store, base: stepBase, rules, ignoredBefore }).fingerprint;
+      // Unit 56c (56c-8, F174): a hand-over with nothing to commit records the head it checked as
+      // its commit, so every reader (handedCommit) finds the code QA and the review saw.
+      if (!checked.commit) {
+        checked.commit = commitOf(store.checkout, 'HEAD', store.gitEnv);
+        checked.unchanged = true;
+      }
     }
   } catch (err) {
     // Kept, so --recheck has the build to work from (its fingerprint, taken again).
@@ -745,7 +827,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       relock = { red: { ...red, relocked } };
     }
   }
-  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
+  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
   return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined };
 }

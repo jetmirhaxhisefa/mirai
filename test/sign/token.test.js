@@ -125,6 +125,16 @@ test('T2e: status says when the token was set, and asks for renewal after 330 da
   assert.match((await run(['token', 'status'], env, { tty: false })).out, /renew it soon/);
 });
 
+test('56b (F170): a set time a second ahead of the clock shows "0 days ago", never -1', async () => {
+  const env = freshHome();
+  writeToken(env, TOKEN);
+  const ahead = new Date(Date.now() + 1000);
+  utimesSync(tokenPath(env), ahead, ahead);
+  const out = (await run(['token', 'status'], env, { tty: false })).out;
+  assert.match(out, /\(0 days ago\)/);
+  assert.doesNotMatch(out, /-\d+ days ago/);
+});
+
 test('T1b: the hidden reader switches raw mode on, and off again on Enter, Ctrl-C and overflow', async () => {
   const fakeTty = (input) => {
     const stdin = Readable.from([input]);

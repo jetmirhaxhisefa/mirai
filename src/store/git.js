@@ -597,11 +597,15 @@ export function deleteBranchRef(root, branch, expect, env) {
 
 // Puts the checkout back at commit `sha` (unit 22's discard): tracked files reset, and new files
 // git sees removed. Ignored files are never touched.
-export function resetTo(root, sha, env) {
+// Unit 56c (56c-7, F173): `clean`, a list of paths, removes only those new files (literal paths,
+// never a pattern); [] removes none. Left out, every new file git sees goes, as before.
+export function resetTo(root, sha, env, { clean: only } = {}) {
   if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  if (only !== undefined && (!Array.isArray(only) || only.some((p) => typeof p !== 'string' || !p || p.startsWith('/') || p.includes('\0')))) throw new StoreError('the paths to clean are repo paths', { code: 'bad-path' });
   const reset = git(root, ['reset', '--quiet', '--hard', sha], env, { timeout: 120_000 });
   if (!reset.ok) throw new StoreError('git couldn\'t reset the tree', { code: 'git-failed' });
-  const clean = git(root, ['clean', '--quiet', '--force', '-d', '--', '.'], env, { timeout: 120_000 });
+  if (only !== undefined && !only.length) return;
+  const clean = git(root, ['clean', '--quiet', '--force', '-d', '--', ...(only === undefined ? ['.'] : only.map((p) => `:(literal)${p}`))], env, { timeout: 120_000 });
   if (!clean.ok) throw new StoreError('git couldn\'t remove the new files', { code: 'git-failed' });
 }
 

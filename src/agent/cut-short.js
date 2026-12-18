@@ -14,7 +14,8 @@ import { withSeq } from '../store/journal.js';
 export const cutShortRef = (ticket, launchId) => `tickets/${ticket}/cut-short/${launchId}.patch`;
 
 // Returns null when the tree was clean, else { patch (store ref), files, untracked, empty }.
-export function saveCutShort({ store, ticket, launchId, runId = null }) {
+// Unit 56c (56c-6, F172): `cause` 'blocked' for a step that ended blocked (its work kept the same way).
+export function saveCutShort({ store, ticket, launchId, runId = null, cause = 'env-fault' }) {
   if (!workTreeChanges(store.checkout, store.gitEnv).length) return null;
   const { patch, untracked } = uncommittedPatch(store.checkout, store.gitEnv);
   const files = (String(patch).match(/^diff --git /gm) ?? []).length;
@@ -23,12 +24,12 @@ export function saveCutShort({ store, ticket, launchId, runId = null }) {
   ensurePrivateDir(dir);
   const ref = cutShortRef(ticket, launchId);
   atomicWrite(join(store.dir, ref), patch);
-  atomicWrite(join(dir, `${launchId}.json`), `${JSON.stringify({ launch_id: launchId, head: commitOf(store.checkout, 'HEAD', store.gitEnv), untracked, files }, null, 2)}\n`);
+  atomicWrite(join(dir, `${launchId}.json`), `${JSON.stringify({ launch_id: launchId, head: commitOf(store.checkout, 'HEAD', store.gitEnv), untracked, files, cause }, null, 2)}\n`);
   resetTo(store.checkout, commitOf(store.checkout, 'HEAD', store.gitEnv), store.gitEnv);
-  const out = { patch: ref, files, untracked, empty: patch.length === 0 };
+  const out = { patch: ref, files, untracked, empty: patch.length === 0, cause };
   if (runId) {
     try {
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: ticket, event: 'cut_short', ticket, launch_id: launchId, patch: ref, files, refunded: out.empty }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: ticket, event: 'cut_short', ticket, launch_id: launchId, patch: ref, files, refunded: out.empty, cause }));
     } catch {
       // the patch is kept; the line is a record only
     }

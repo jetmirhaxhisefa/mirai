@@ -37,12 +37,16 @@ const storeRef = {
   patternHint: 'a path inside the store, such as "tickets/T-12/review-r1.md"',
 };
 
+// Unit 56 (56-25): an agent_tools target: describeTool's plain path (its head, cut with "…"), "a
+// file", or a level or check name.
+const CALL_TARGET = { type: 'string', pattern: /^(?:a file|[A-Za-z0-9._@+/-]{1,200}…?)$/, patternHint: 'a project path, "a file" or a level' };
 const TICKET_KEY = { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a ticket key' };
 const LAUNCH_ID = { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a launch id' };
 
 // The run-log event types, fixed in code (a test pins the list).
 export const RUN_EVENTS = Object.freeze({
-  run_started: { preset: { type: 'enum', values: Object.keys(PRESETS) }, plan: { type: 'string', pattern: PLAN, patternHint: 'a plan name such as "max-20x"' } },
+  // Unit 56c (56c-11, F176): `set_aside`, the stopped run of another ticket this run set aside.
+  run_started: { preset: { type: 'enum', values: Object.keys(PRESETS) }, plan: { type: 'string', pattern: PLAN, patternHint: 'a plan name such as "max-20x"' }, set_aside: { type: 'string', pattern: RUN_ID, patternHint: 'a run id' } },
   run_state: { from: { type: 'enum', values: RUN.states }, to: { type: 'enum', values: RUN.states } },
   // One agent launch, written when it ends (its numbers are end-of-launch numbers).
   agent_run: {
@@ -166,8 +170,12 @@ export const RUN_EVENTS = Object.freeze({
     fault_code: { type: 'enum', values: FAULT_CODES },
     untouched: { type: 'array', items: TICKET_KEY },
     // Unit 55 (55-5): why a queue run ended, and its counts.
-    stop_reason: { type: 'string', pattern: /^(nothing-ready|usage-[a-z-]{1,20}|breaker|max-hours|redteam-stale|interrupted|limit|refused|fault|power)$/, patternHint: 'a stop reason' },
+    stop_reason: { type: 'string', pattern: /^(nothing-ready|usage-[a-z-]{1,20}|breaker|max-hours|redteam-stale|interrupted|limit|refused|fault|power|error)$/, patternHint: 'a stop reason' },
     auto_approved: count, waits: count, skipped: count,
+    // Unit 56b (B2): an unexpected throw's own code (a plain word only) and where it happened. Never
+    // its message, its stack or a path.
+    error_code: { type: 'string', pattern: /^[a-z][a-z0-9_-]{0,63}$/, patternHint: 'an error code' },
+    error_where: { type: 'enum', values: ['next-step', 'branch-switch', 'queue'] },
   },
   // Unit 55: a queue run's start (its names or --all, the effective preset), each pick and each skip.
   queue_started: { names: { type: 'array', items: TICKET_KEY }, all: { type: 'boolean' }, preset: { type: 'enum', values: Object.keys(PRESETS) }, autonomy: { type: 'string', pattern: /^(on|off: [a-z-]{1,20})$/, patternHint: 'on, or off: <the missing condition>' } },
@@ -200,7 +208,10 @@ export const RUN_EVENTS = Object.freeze({
     launch_id: LAUNCH_ID,
   },
   // Unit 52: a launch cut short by a fault after the agent worked: its changes saved as a patch.
-  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' } },
+  // Unit 56c (56c-6): `cause`, env-fault or blocked (a step that ended blocked keeps its work the same way).
+  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' }, cause: { type: 'enum', values: ['env-fault', 'blocked'] } },
+  // Unit 56c (56c-10, F175): one host call retried after a passing fault (no URL, no host text).
+  host_retry: { what: { type: 'enum', values: ['mr-create', 'mr-update', 'mr-find', 'api-read'] }, status: { type: 'enum', values: ['5xx', 'graphql'] }, ok: { type: 'boolean' } },
   // Unit 52: the Mac slept during a step.
   wake_gap: { step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' }, slept_s: count, recheck: { type: 'enum', values: ['ok', 'failed'] } },
   // Unit 52: the power source at the start, and again on a battery stop.
@@ -208,18 +219,50 @@ export const RUN_EVENTS = Object.freeze({
   // Unit 53: a land step's outcome (the failed condition when refused), and a wait for CI at land.
   land: { ticket: TICKET_KEY, outcome: { type: 'enum', values: ['landed', 'refused', 'rebased', 'attempt', 'parked', 'waiting'] }, condition: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a condition name' } },
   ci_wait: { ticket: TICKET_KEY, waited_s: count, state: { type: 'enum', values: ['passed', 'failed', 'pending', 'none'] } },
+  // Unit 56 (56-25): each tool call of one launch, in order: the tool and describeTool's target (a
+  // project-relative path, "a file", a level or check name, or null), a subagent's with `sub`.
+  // Never a command, a pattern, file content, a URL or the agent's text. Kept with the run log, never
+  // pruned with the raw streams (56-27).
+  agent_tools: {
+    launch_id: LAUNCH_ID,
+    calls: {
+      type: 'array',
+      items: {
+        type: 'table',
+        fields: {
+          i: { type: 'integer', min: 1 },
+          tool: { type: 'string', pattern: /^[A-Za-z][A-Za-z0-9_]{0,63}$/, patternHint: 'a tool name' },
+          target: { type: 'choice', pick: (v) => (v === null ? { type: 'enum', values: [null] } : CALL_TARGET) },
+          sub: { type: 'enum', values: [true] },
+        },
+        required: ['i', 'tool', 'target'],
+      },
+    },
+    truncated: { type: 'enum', values: [true] },
+  },
+  // Unit 56: the end-of-run report saved (the run it's for, whether the run was still going, the
+  // file names it wrote, names only), or not saved (why, one line).
+  report_saved: {
+    run: { type: 'string', pattern: RUN_ID, patternHint: 'a run id' },
+    partial: { type: 'boolean' },
+    files: { type: 'array', items: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/, patternHint: 'a file name' } },
+  },
+  report_failed: { why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line' } },
 });
 const OPTIONAL = {
   finding: ['symbol', 'line', 'basis_ref', 'downgraded', 'kind'],
   session_ended: ['note'],
   // What tdd resolved to (unit 23): first when a red check confirmed the plan's red rows.
   checks: ['tdd_applied'],
-  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched', 'stop_reason', 'auto_approved', 'waits', 'skipped'],
+  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched', 'stop_reason', 'auto_approved', 'waits', 'skipped', 'error_code', 'error_where'],
   queue_started: ['names', 'all', 'autonomy'],
   env_fault: ['ticket', 'step', 'launch_id'],
   api_retry: ['launch_id', 'status'],
   power: ['percent'],
+  cut_short: ['cause'],
+  run_started: ['set_aside'],
   land: ['condition'],
+  agent_tools: ['truncated'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],
   agent_run: ['over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
 };

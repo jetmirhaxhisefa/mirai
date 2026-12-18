@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createMachineKey, writePublicKeyFile, branchKeys } from '../../src/sign/keys.js';
-import { loadRecordSigner } from '../../src/sign/signer.js';
+import { createKeyPair, createMachineKey, writePublicKeyFile, branchKeys } from '../../src/sign/keys.js';
+import { loadRecordSigner, loadSigner } from '../../src/sign/signer.js';
+import { epicMergeChecks } from '../../src/epic/merge.js';
 import { openStore } from '../../src/store/home.js';
 import { appendEvent } from '../../src/store/journal.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
@@ -71,4 +72,43 @@ export function epicRepo({ machine = true, docs = null } = {}) {
     return { head, parent, merge: f.git('rev-parse', branch) };
   };
   return { ...f, io, store, bare, host, keys, make, hostTip, land };
+}
+
+// Unit 53 (53-30): an epic BKT-50 with its tickets landed and its epic MR (#40) open on a stand-in
+// host whose merge really merges (moved here from test/review/epic-merge.test.js in unit 56).
+export function epicDone({ land = ['BKT-51', 'BKT-52', 'BKT-53'] } = {}) {
+  const f = epicRepo({ docs: epicDocs({ after: {} }) });
+  const key = createKeyPair(f.env);
+  writePublicKeyFile(f.root, key.keyId, key.publicPem);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'your key');
+  f.git('push', '-q', f.bare, 'main');
+  f.make();
+  for (const [i, k] of land.entries()) {
+    const l = f.land(k, `f${i}.txt`);
+    appendEvent(f.store, { type: 'mr_opened', by: 'script', ticket: k, head: l.head, target: 'epic/BKT-50', number: 10 + i, url: `https://github.com/o/r/pull/${10 + i}` });
+    appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket: k, target: 'epic', epic: 'BKT-50', head: l.head, merge_sha: l.merge });
+  }
+  f.git('push', '-q', f.bare, 'epic/BKT-50');
+  const tip = f.hostTip('epic/BKT-50');
+  appendEvent(f.store, { type: 'mr_opened', by: 'script', item: 'BKT-50', head: tip, target: 'main', number: 40, url: 'https://github.com/o/r/pull/40' });
+  const calls = { merge: [], deleted: [] };
+  const host = {
+    pushUrl: f.bare, helper: null, ca: null,
+    mrState: () => ({ state: 'open', head: f.hostTip('epic/BKT-50'), mergeable: true, why: null, ci: { state: 'passed', checks: [] } }),
+    mergeMr(number, { head, base }) {
+      calls.merge.push({ number, head, base });
+      const work = join(tempDir('emerge'), 'w');
+      execFileSync('/usr/bin/git', ['clone', '-q', '-b', base, f.bare, work]);
+      execFileSync('/usr/bin/git', ['-C', work, '-c', 'user.email=h@example.com', '-c', 'user.name=host', 'merge', '-q', '--no-ff', '-m', `Merge #${number}`, head]);
+      execFileSync('/usr/bin/git', ['-C', work, 'push', '-q', 'origin', base]);
+      return { mergeSha: execFileSync('/usr/bin/git', ['-C', work, 'rev-parse', 'HEAD']).toString().trim() };
+    },
+    deleteBranch: (b) => calls.deleted.push(b),
+  };
+  // Unit 54: the fixture's lands carry no proofs, so its mirai-verify gate is a green stand-in here
+  // (test/ci/epic.test.js checks epic MRs with real proofs).
+  const gate = () => ({ decision: { ok: true, notes: [] } });
+  const checks = (o = {}) => epicMergeChecks({ cwd: f.root, env: f.env, epic: 'BKT-50', hostOf: () => host, gate, ...o });
+  return { ...f, host, calls, checks, tip, signer: () => loadSigner(f.env, f.store) };
 }

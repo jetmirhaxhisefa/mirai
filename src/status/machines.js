@@ -53,7 +53,9 @@ export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progre
 // (a bad plan). The orchestrator gets one re-plan per ticket, whatever the reason.
 // Unit 42b: `investigation-failed`, an investigation whose run failed (its finding still failed the
 // lint after its fix round, or a launch failed): back to ready-for-dev with the reason, to run again.
-export const REPLAN_REASONS = Object.freeze(['plan-rejected', 'bad-plan', 'investigation-failed']);
+// Unit 56c (56c-2, F171): `red-test-wrong`, MIRAI's own re-plan when the developer's locked red test is
+// itself wrong (only those test rows change; still the ticket's one re-plan).
+export const REPLAN_REASONS = Object.freeze(['plan-rejected', 'bad-plan', 'investigation-failed', 'red-test-wrong']);
 
 // `mirai unpark` choices and where each one leads (three, decided 2026-10-23).
 // Unit 24a: `accept`, for a disputed park only (mirai unpark checks it): the disputed findings you

@@ -13,6 +13,9 @@ What happens once the MVP (`07` Milestones A–F) is built.
   (`2_Efforts/MIRAI - How it works`, "Phase 2 followups", and the linked ticketing prompt). It
   replaces the backlog with a staged plan, records every decision, and points to one design
   addendum per feature group (`10`–`18`, and `20` added on 2026-11-18). Phase 3 of your note is not covered.
+- **2026-12-17** (Jet, external review `21-external-review.md`): rows P50–P56 in §5 take what left
+  the MVP (69, 71/73, 72, 74–76, 57's Phase 1b and 2, 58) and the start for new apps; P49 moves
+  into the MVP's simplification unit (`07` row 58b).
 
 **How to read this plan (for whoever builds it):**
 
@@ -90,8 +93,9 @@ logs show. Stage 0 is fixed, because the team needs it.
 
 ### 2.2 Judging against the success and kill criteria (D-38)
 
-This is the **second** judging. The first is inside the MVP, on the 15 pilot tickets after the
-5 calibration tickets (`07`). Same pass marks, new tickets.
+This is the **second** judging. The first is inside the MVP, on 15 pilot tickets with the 5
+calibration tickets counted among them, before Milestone D (`07`'s C checkpoint; Jet,
+2026-12-17, external review design/21). Same pass marks, new tickets.
 
 | Result | Next |
 |---|---|
@@ -241,7 +245,9 @@ record the decisions.
 `12` P09.
 
 **Unit 72 (workspace mode) is now needed, not optional.** Your team case is several services
-in one workspace (D-42). It stays in Milestone D and counts as a core unit there.
+in one workspace (D-42). It stays in Milestone D and counts as a core unit there. **Changed
+2026-12-17 (Jet, external review design/21):** moved to post-MVP P52, built only when a real
+project needs it.
 
 ---
 
@@ -269,7 +275,14 @@ the review of stage 1 confirmed it.
 | P46 | **UI and UX quality: a project UI guide, UI criteria per state, a visual judge and a before/after view** (Jet, 2026-12-10; from the pilot's findings sort, `implementation/units/30-pilot/triage-2026-12-10.md`; F27, F83). Interview first, then a design Jet approves. It adds:<br>• **a project UI guide:** found from the code during setup (tokens, components, layout and copy patterns, the screens that already exist) and kept as a context file that agents read and you approve, like the conventions. Source: `~/Projects/mirai-sources/cursor-plugins/dyl-stack/skills/build-figma/references/design-system-discovery.md`;<br>• **UI acceptance criteria per state:** for a ticket that changes a screen, Tess writes what the screen shows when it is empty, loading, in error, successful and disabled, and at narrow and wide sizes. Vera's checklist checks that each state is there and can be tested. Sources: `~/Projects/mirai-sources/bmad-method/skills/method/bmad-agent-ux-designer/` and `~/Projects/mirai-sources/bmad-method/skills/method/bmod-method/doc-templates/template-ux-epic.md`;<br>• **a visual judge on Ivy's screenshots:** a separate launch that compares her screenshots with the UI guide and the ticket's UI criteria. It writes findings the way Rex does (file or screen, the criterion, the evidence), and it judges, never edits. An accessibility pass runs beside it (labels, contrast, keyboard paths, focus). Sources: `~/Projects/mirai-sources/cursor-plugins/dyl-stack/skills/build-figma/references/visual-judge.md`, `~/Projects/mirai-sources/addyosmani-agent-skills/skills/frontend-ui-engineering/SKILL.md`, `~/Projects/mirai-sources/addyosmani-agent-skills/agents/accessibility-auditor.md`;<br>• **a before/after view at review:** `review-mr` shows each UI criterion with the screenshots from the integration branch and from the ticket's branch side by side. It says how to see the change yourself: the URL, the test login and the command. `mirai preview <ticket> [service]` runs the ticket's branch in its own image with a local port open (F27, F83).<br>**Done when:** on a sample-app UI ticket, the UI guide is approved, the ticket's UI criteria cover every state, a seeded visual defect (a missing empty state, low contrast) is found by the judge with a screenshot, and `review-mr` shows the before/after pairs and a working preview command | 1 (after the review confirms it) | MVP units 39, 42, 48, 49, 50, 51 | `09` |
 | P47 | **Auto-merge into the integration branch, a personal opt-in** (Jet, 2026-12-11, unit 53 Q-4: moved post-MVP from unit 38's decision). With `[merge] auto = true` in a developer's personal config only, MIRAI merges a complete, proven epic MR (and a direct ticket's MR) into the integration branch itself, signed with the machine key; while it is on, every MIRAI command prints a warning in the warning colour. Until then nothing reaches the integration branch without a person's signed merge. Decide with unit 56's metrics (how often Rex and Ivy miss what the person finds). Interview first | 1 (after the review confirms it) | MVP units 53, 56 | `09` |
 | P48 | **Stacking for lone tickets outside an epic** (Jet, 2026-12-11, unit 53 Q-3: moved post-MVP). A lone ticket whose `after` ticket has an open MR starts from that branch (at most 2 levels), is rebased with `--onto` when the parent merges, pushed with `--force-with-lease` and an explicit expected commit; children never merge into a parent. The spec is written: `implementation/units/53-epic-branches/spec.md` §11 (53-34..53-38). **Watch on the pilot:** at unit 55's Thudos tickets, count lone tickets that waited on an open parent and for how long; if it blocks or slows the work a lot, Jet brings it back into the MVP | 1 (or earlier, if the pilot shows it blocks) | MVP unit 53 | `09` |
-| P49 | **Shared red-team stack (`shares_stack`, 54-41 (b), F134 (b))** (Jet, 2026-12-12, unit 55 Q-2: moved post-MVP). Cases marked safe to share reuse one Compose start per red-team template instead of one per case. Needs its own security review of each case's marking: a leftover from one case must never make another case pass or fail (a false green). Saves minutes per short run; the short run is already ~25 min on the sample app. | 1 | MVP unit 54 | `09` |
+| P49 | **Shared red-team stack (`shares_stack`, 54-41 (b), F134 (b))** (Jet, 2026-12-12, unit 55 Q-2: moved post-MVP). Cases marked safe to share reuse one Compose start per red-team template instead of one per case. Needs its own security review of each case's marking: a leftover from one case must never make another case pass or fail (a false green). Saves minutes per short run; the short run is already ~25 min on the sample app. **Brought into the MVP's simplification unit, `07` row 58b (Jet, 2026-12-17, external review design/21).** | ~~1~~ MVP (58b) | MVP unit 54 | `09` |
+| P50 | **Retention: `mirai clean` + `mirai archive`** (was MVP row 69; moved to post-MVP, Jet 2026-12-17, external review design/21: nothing is old enough to delete yet). Scope and "Done when" as `07` row 69: `clean` lists bulky text older than `retention.days` after merge and deletes only after a yes; `archive` moves `superseded`/`obsolete` documents | 1 (once about 90 days of use exist) | MVP units 05, 56 | `07` row 69 |
+| P51 | **Cursor and Codex drivers** (was MVP rows 71 and 73, with 45c's Cursor and Codex parts; moved to post-MVP, Jet 2026-12-17, external review design/21). **First, try one Codex review by hand**: a second model as reviewer has value, a second driver doubles the safety work. Scope and "Done when" as `07` rows 71 and 73 | 1 (after the review confirms it) | MVP units 19, 40, 11, 45b, 45c | `07` rows 71, 73 |
+| P52 | **Workspace mode** (was MVP row 72; moved to post-MVP, Jet 2026-12-17, external review design/21). **Built only when a real project needs it.** Scope and "Done when" as `07` row 72 (several `repos`, the proof split, cross-repo E2E and release, a red team per service repo) | When a project needs it | MVP units 38, 28, 67, 14, 39 | `07` row 72 |
+| P53 | **Sync-back: `mirai promote`, the leak scanner, `mirai contribute`** (was MVP rows 74, 75 and 76, Milestone E; moved to post-MVP, Jet 2026-12-17, external review design/21: one maintainer, one main project). Scope and "Done when" as `07` rows 74–76 | 1 (after the review confirms it) | MVP units 70, 39 | `07` rows 74–76 |
+| P54 | **Unit 57's Phase 1b and Phase 2** (moved to post-MVP, Jet 2026-12-17, external review design/21): budget enforcement per step (the `STEP_BUDGETS` table, weighted tokens, the `over-budget` outcome and the `budget` park), the size class, the rollback switch per step and its signal, cheaper models or tiers per step, the cold-start allowance, `ticket_estimate` per size. **Built only if the cost review of the 15 judged tickets shows real waste.** Every change still ships only with the quality harness's "no worse" verdict. Spec: `implementation/units/57-calibration/spec.md`, sections 1 and 4 and Phase 2 (57-1..57-8, 57-15, 57-21, 57-22, 57-40..57-46) | 1 (after the cost review) | MVP unit 57, the C checkpoint | `implementation/units/57-calibration/spec.md` |
+| P55 | **Tier escalation** (was MVP row 58; cut from the MVP, Jet 2026-12-17, external review design/21). A light step that fails its check twice is retried once on the next tier up, outside the review rounds. **Built only if the data shows light steps failing twice** | 1 (only on data) | MVP unit 57, P54 | `07` row 58 |
+| P56 | **A start for new apps, and a proof on a new app** (Jet, 2026-12-17, external review design/21; F50, which the triage of 2026-12-10 had sent to P44). An empty repo gets a simple structure, 5–10 conventions, a test setup (TEA's `bmad-tea-framework` as the reference) and one working page; then MIRAI runs one ticket to MR on that new app. MVP row 58c (unit A) and 59 (a second **existing** app) stay without it. Interview first | 1 (after the review confirms it) | MVP units 58c, 59 | `21-external-review.md` §B.8 |
 | P10 | Review data pack | 1 (built during the measuring period) | MVP units 45, 46, 48, 56 | `13` |
 | P11 | `mirai retro` | 1 | P10, P12 | `13` |
 | P12 | The regression set | 1 (built during the measuring period) | MVP units 02, 28, 29e | `13` |
@@ -293,11 +306,11 @@ the review of stage 1 confirmed it.
 | P25a | Epic autopilot: the merge | 4 | P24, MVP units 53, 54, 29b | `16` |
 | P25b | Epic autopilot: reject and repair | 4 | P25a | `16` |
 | P25c | Epic autopilot: the unreviewed limit and the final MR | 4 | P25a | `16` |
-| P26 | Two tickets at once in two services | 4 | Review, MVP unit 72 | `16` |
+| P26 | Two tickets at once in two services | 4 | Review, ~~MVP unit 72~~ P52 (was 72) | `16` |
 | P27 | A checkout per run | 4 | Review | `16` |
 | P28 | Second ticket while the first waits | 4 | P26, P27 | `16` |
 | P29 | `mirai resolve` (conflicts) | 4 | P27 | `16` |
-| P30 | Verifier model per role, Codex as a review lens | 4 | MVP unit 71 | `16` |
+| P30 | Verifier model per role, Codex as a review lens | 4 | ~~MVP unit 71~~ P51 (was 71) | `16` |
 | P31 | Evidence source contract, logs | 5 | Review | `17` |
 | P31b | Evidence: databases | 5 | P31 | `17` |
 | P32 | Staging and production adapters (GCP, AWS) | 5 | P31, P31b | `17` |
@@ -308,7 +321,7 @@ the review of stage 1 confirmed it.
 | P37 | Nightly detect | 5 | P32, P33, MVP units 39, 51 | `17` |
 | P38 | Nightly diagnose and exploratory testing | 5 | P34, P35, P37 | `17` |
 | P39 | Security audit: code and dependencies | 5 | P33 | `17` |
-| P40 | Project skills and agent additions | 6 | MVP units 37, 74, P20 | `18` |
+| P40 | Project skills and agent additions | 6 | MVP unit 37, ~~74~~ P53 (was 74), P20 | `18` |
 | P41 | `mirai review-external` | 6 | MVP units 24, 24b, 27a, 27b | `18` |
 | P42 | `mirai-brainstorm` | 6 | Review, MVP units 31, 34, 35, 41, 44 | `20` |
 | P43 | **Scripts and languages** (PM-47). Interview first. It explores and then fixes the rules: <br>• **languages:** JavaScript, and whether Python is allowed, for what, and how its runtime is checked;<br>• **where scripts live and how they're structured:** MIRAI's own, and a project's in `.mirai/custom/scripts/` (39);<br>• **tests and approval;**<br>• **finding work worth a script:** the review's log reading (stage 1) lists the agent work that recurs and costs tokens, and each item is either scripted or kept with a reason;<br>• **a check that refuses** a new language, or a script outside the agreed places.<br>**Done when:** the rules are written and enforced, and a seeded one-off Bash script in a MIRAI change is refused | 4 | Review, MVP units 19c, 37, 38, 39 | §3 PM-47 |
@@ -366,6 +379,14 @@ Kept from version 1 and from `07`'s Later list, unchanged in meaning:
   you under the V1 condition, on Ubuntu too). A hardware key for signing.
 - A helper that moves a monorepo's documents into a new workspace repo. Per-tool plugins.
 - `mirai-test-plan`. Acceptance-test-first for every ticket.
+- **Other model providers: a brainstorm or investigation first** (Jet, 2026-12-15). For example
+  DeepSeek (much cheaper per token, can sit behind Claude Code) or self-hosted open-weight models.
+  Not a unit yet. Look at it only if unit 57's cost review shows the weekly limit is still the
+  bottleneck after its optimizations. Questions to answer: billing (per token, beside the Claude
+  subscription), where the code goes (GDPR, client rules; prefer self-hosted or EU-hosted), quality
+  on build, review and e2e (more rounds can cost more than they save), and safety (a different model
+  needs its own full red team). If it goes ahead: light steps first, with 57's before/after quality
+  test on seeded bugs.
 
 ## 8. The process per feature (lighter than the MVP)
 

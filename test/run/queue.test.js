@@ -345,3 +345,25 @@ test('55-34: nothing reachable from driveQueue merges into the integration branc
   // The land's one merge is into the epic branch.
   assert.match(read(join(root, 'src/run/land.js'), 'utf8'), /mergeMr\(facts\.number, \{ head, base: flow\.branch \}\)/);
 });
+
+// Unit 56 (56-5, 56-46, K4): run_finished, then report_saved (run log), then notified (journal), by
+// the one seq counter; the run-ended and wait notifications carry a file:// link to the saved page.
+test('56-5, 56-46: the order by seq; each notification links its saved page; none after a failing saver', async () => {
+  const { reportRun } = await import('../helpers/report-run.js');
+  const { r, store, sent } = await reportRun();
+  const lines = readRunLog(store, r.runId).lines;
+  const fin = lines.find((l) => l.event === 'run_finished').seq;
+  const saved = lines.filter((l) => l.event === 'report_saved' && l.partial === false).at(-1).seq;
+  const notified = readJournal(store).events.filter((e) => e.type === 'notified' && e.event === 'run-ended').at(-1).seq;
+  assert.ok(fin < saved && saved < notified, `${fin} < ${saved} < ${notified}`);
+  const end = sent.find((s) => s.event === 'run-ended');
+  assert.equal(end.open, (await import('node:url')).pathToFileURL(join(store.dir, 'reports', `${r.runId}.html`)).href);
+  assert.ok(!end.line.includes('file:'), 'the link is never in the shown text');
+  const waits = sent.filter((s) => s.event === 'waits');
+  assert.equal(waits.length, 3);
+  for (const w of waits) assert.match(w.open, /^file:\/\/\/.*\/reports\/r-[0-9a-f-]+\.html$/);
+  const partials = lines.filter((l) => l.event === 'report_saved' && l.partial === true);
+  assert.equal(partials.length, 3, 'a partial report before each wait notification');
+  const failing = await reportRun({ saver: async () => { throw new Error('no'); } });
+  assert.ok(failing.sent.length >= 1 && failing.sent.every((s) => !s.open));
+});

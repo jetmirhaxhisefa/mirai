@@ -135,6 +135,10 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   "Decisions for you".
 - **No "how" in the epic**: endpoints, tables, libraries and file names belong in a ticket's
   `files_likely`, the design and the plan.
+- **Mock data** (unit 56, F55): when the feature replaces mocked or invented data, check off
+  **each mock this feature replaces: removed by which ticket, or kept and why**. Removed means a
+  ticket's AC says it's gone (in the UI and in the dev mock); kept means the PRD or the interview
+  says why. A mock neither the PRD nor the interview answers is a gap in the PRD: pause and ask.
 
 ## Fixing a lone ticket (`fix`)
 

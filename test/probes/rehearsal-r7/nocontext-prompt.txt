@@ -1,0 +1,11 @@
+You are the product owner of this small task-list web app. Its code is in this folder: a Laravel API (backend/), a React frontend (frontend/) and browser tests (e2e/tests/). Read as much of it as you need to understand what the app does today and who uses it.
+
+Write exactly 3 requests for the development team, the way a product owner writes them in a tracker: plain language, for developers, no code.
+
+1. A feature big enough that the team will split it into two separate pieces of work.
+2. A change users will see and click through in the browser, small enough for one piece of work.
+3. A bug in the current code: what happens, the steps to see it, and what should happen instead. It must be a real bug you found in this code, not an invented one.
+
+For each request give: a title, why it matters to users, what should happen (with examples), and what is out of scope. Don't write code, tests or technical designs.
+
+Answer with only the 3 requests, in Markdown, each starting with a heading line "## Request <n>: <title>", in the order above.

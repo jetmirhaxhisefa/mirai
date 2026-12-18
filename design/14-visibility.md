@@ -188,7 +188,7 @@ Rules:
   doesn't know: approvals waiting, parks, pauses, the report, releases. **Check first** how to
   send mail with no dependency: an SMTP relay with credentials is the likely answer.
 - **Failures are quiet for the run and loud in the report.** A failed send never stops or slows
-  a run. The morning report lists what couldn't be sent.
+  a run. The end-of-run report lists what couldn't be sent.
 - **No storm.** Events of one kind within a short window are sent as one message.
 - **A missed run is an event too.** If a scheduled night run or nightly check didn't start, a
   message says so (`17`).

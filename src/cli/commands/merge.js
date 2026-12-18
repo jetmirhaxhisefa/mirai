@@ -49,7 +49,7 @@ export async function mergeEpicDecided(epic, io, { now = () => new Date(), check
   const c = checks ?? epicMergeChecks({ cwd: io.cwd, env: io.env, epic, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
   if (!checks) io.stdout.write(epicPacketText(c));
   // Unit 55 (55-28): the merge block after the packet (review-mr prints it there itself).
-  if (!checks && !c.problems.length) io.stdout.write(`\n${mergeGateBlock({ kind: 'epic', short: wordsOfHost(c.host).short, key: epic, mr: c.mr?.url ? { url: c.mr.url } : null, integration: c.trust.branch, checkout: c.store.checkout, unreviewed: c.unreviewed, unread: c.unread ?? [], autoApprovals: c.autoApprovals ?? [] }).map((l) => plain(l)).join('\n')}\n\n`);
+  if (!checks && !c.problems.length) io.stdout.write(`\n${mergeGateBlock({ kind: 'epic', short: wordsOfHost(c.host).short, key: epic, mr: c.mr?.url ? { url: c.mr.url } : null, integration: c.trust.branch, checkout: c.store.checkout, unreviewed: c.unreviewed, unread: c.unread ?? [], autoApprovals: c.autoApprovals ?? [], testsReplaced: c.testsReplaced ?? [] }).map((l) => plain(l)).join('\n')}\n\n`);
   if (c.problems.length) {
     const err = new MiraiError(`${epic} can't be merged: ${c.problems[0].why}`, EXIT.BLOCKED);
     err.code = c.problems[0].code;

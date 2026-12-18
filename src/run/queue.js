@@ -20,8 +20,10 @@ import { envFault } from './faults.js';
 import { prepareCheckout } from './checkout.js';
 import { epicFetch, machineKeyMissing } from '../epic/flow.js';
 import { machineReady } from '../sign/signer.js';
-import { checkStart, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
+import { checkStart, errorFields, errorStop, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
 import { envRecheck } from './recheck.js';
+import { logReportFailed } from '../reports/save.js';
+import { hostWords } from '../ship/words.js';
 
 // Unit 52 (52-10, 52-11, 52-17): a run of several tickets, in order, under one run id and one
 // breaker. Row 55 puts a command on it (`mirai run` of a queue); 52 builds the part that decides.
@@ -82,6 +84,8 @@ export function stopReasonOf(stop) {
   if (stop.kind === 'interrupted') return 'interrupted';
   if (stop.kind === 'limit') return 'limit';
   if (stop.kind === 'fault' || stop.kind === 'power') return stop.kind;
+  // Unit 56b (B2): an unexpected throw.
+  if (stop.kind === 'error') return 'error';
   return 'refused';
 }
 
@@ -164,6 +168,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
   }
   let stop = null;
+  // The ticket the loop is on, for the net's stop (56b).
+  let current = null;
   let finished = 0;
   let parked = 0;
   const ran = new Map();
@@ -224,9 +230,11 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         stop = { kind: 'interrupted', why: 'stopped by you', next: 'continue: mirai resume' };
         break;
       }
+      current = null;
       const pick = pickNext();
       if (!pick) break;
       const { ticket } = pick;
+      current = ticket;
       if (!order.includes(ticket)) order.push(ticket);
       if (queued) logLine(store, runId, { item: ticket, event: 'queue_pick', ticket, why: String(pick.why ?? 'ready').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 200) || 'ready' });
       // 55-47: after a merge-setting stop, the other epics' tickets would only reach the same stop.
@@ -339,12 +347,31 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         if (landCondition === 'merge-method') mergeMethodHit = ticket;
         const w = { ticket, kind: st.kind, why: st.why ?? null, condition: landCondition ?? condition, epic: pick.epic ?? null, reasons: st.reasons ?? [], step: st.step ?? null, parkReason: st.kind === 'parked' ? (/\(([a-z][a-z-]{0,30})\)/.exec(st.why ?? '')?.[1] ?? null) : null };
         waits.push(w);
-        if (queued && WAITS.includes(st.kind)) sendNotify({ event: 'waits', ...w });
+        if (queued && WAITS.includes(st.kind)) {
+          // Unit 56 (56-46, C3, K5): the report so far is saved first and linked; a failure sends it
+          // without the link.
+          let open = null;
+          if (steps.writeRunReport) {
+            try {
+              open = (await steps.writeRunReport({ cwd, env, runId, extra: { notes: [...notes], waits: [...waits] }, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }))?.link ?? null;
+            } catch (err) {
+              if (!err?.reportFailedLogged) logReportFailed(store, runId, err);
+              open = null;
+            }
+          }
+          sendNotify({ event: 'waits', ...w, ...(open ? { open } : {}) });
+        }
         continue;
       }
       stop = { ...st, ticket };
       break;
     }
+  } catch (err) {
+    // Unit 56b (56-3, B2): the net. Any throw in the loop (the pick, the progress write, a step that
+    // threw) ends the run `stopped` with stop reason `error`; the report and the notification below
+    // still run. The ticket keeps its state, and mirai resume continues it.
+    stop = errorStop(err, 'queue', current, say);
+    if (current) results[current] = { state: 'stopped', stop };
   } finally {
     try {
       const s = readRunState(store);
@@ -358,27 +385,36 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         share = 0;
       }
       const untouched0 = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length } : {}) }));
     } finally {
       awake.stop();
       release();
     }
   }
-  // The run's report, saved once it has ended (a failure is a note, never the run's).
+  const untouched = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
+  if (stop && untouched.length) notes.push(`not started, as they were: ${untouched.join(', ')}`);
+  // Unit 56 (56-5, K1): the run's report (model, text, page), saved once it has ended; a failure is a
+  // note and a `report_failed` line, never the run's.
+  let report = null;
   if (queued && steps.writeRunReport) {
     try {
-      await steps.writeRunReport({ cwd, env, runId });
+      report = (await steps.writeRunReport({ cwd, env, runId, extra: { notes: [...notes], waits: [...waits] }, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) ?? null;
     } catch (err) {
+      if (!err?.reportFailedLogged) logReportFailed(store, runId, err);
       notes.push(`the run's report wasn't saved: ${err.message}; mirai report ${runId} builds it`);
     }
   }
-  const untouched = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-  if (stop && untouched.length) notes.push(`not started, as they were: ${untouched.join(', ')}`);
   const reason = stopReasonOf(stop);
-  // 55-24: one notification when the run ends, after its report (a report failure never holds it back).
-  if (queued) sendNotify({ event: 'run-ended', reason, landed: Object.values(results).filter((r) => r.state === 'finished').length, waits, skipped, stop });
+  // 55-24: one notification when the run ends, after its report (a report failure never holds it
+  // back). Unit 56 (56-46, 56-47): the page's link, and the counts from the report's model.
+  if (queued) {
+    const c = report?.model?.counts ?? null;
+    const landed = Object.values(results).filter((r) => r.state === 'finished' && r.landed).length;
+    const mrs = Object.values(results).filter((r) => r.state === 'finished' && !r.landed && r.mr).length;
+    sendNotify({ event: 'run-ended', reason, faultCode: stop?.fault_code ?? null, landed: c ? c.landed : landed, mrs: c ? c.mrs : mrs, parked: c ? c.parked : waits.filter((w) => w.kind === 'parked').length, skipped: c ? c.skipped : skipped.length, waits, stop, short: report?.model?.words?.short ?? hostWords(null).short, ...(report?.link ? { open: report.link } : {}) });
+  }
   await Promise.allSettled(pending);
-  return { runId, outcome: stop ? 'stopped' : 'finished', stop, stopReason: reason, preset: effective, tickets: results, order, untouched, steps: done, notes, waits, skipped, autoApproved };
+  return { runId, outcome: stop ? 'stopped' : 'finished', stop, stopReason: reason, preset: effective, tickets: results, order, untouched, steps: done, notes, waits, skipped, autoApproved, ...(report ? { report } : {}) };
 }
 
 // A stop's breaker count back to 0 (mirai resume of a queue, for row 55).

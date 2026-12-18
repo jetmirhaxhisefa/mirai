@@ -42,7 +42,8 @@ phone = "https://ntfy.sh/<your-topic>" # optional; off when unset
   variables and read by a fixed script, so nothing in it can run as a command. A click does
   nothing, so when a run's report page exists the line ends `(mirai report --open)`.
 - **terminal-notifier (optional, macOS):** when `terminal-notifier` is on your PATH, MIRAI uses it
-  instead, and a click opens the run's report. MIRAI never installs it; `mirai doctor` says
+  instead, and a click opens the run's report page (`reports/<run-id>.html`, saved just before the
+  notification: the report so far for a wait, the whole report at the run's end; unit 56). MIRAI never installs it; `mirai doctor` says
   whether it's there. To add it: `brew install terminal-notifier`.
 - **Ubuntu** (`notify-send`) and **Windows through WSL** (a PowerShell toast) are built and tested,
   and run live when MIRAI supports those systems (post-MVP).

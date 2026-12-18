@@ -209,12 +209,18 @@ ahead: read the PRD's checklist (`.mirai/framework/registry/templates/prd-checkl
 `[vera]` lines) against the answers so far, the way she and the verifier will read them.
 
 For each item the answers leave open (who can see what, what happens at a limit, a time zone, what
-someone who loses access still sees, how a success metric is measured …):
+someone who loses access still sees, how a success metric is measured, what mock data stays …):
 
 - **your guess is shaky** (no source points one way, or two would): ask it as a real question, as
   above, one at a time;
 - **your guess is confident** (a source says it: business.md, journeys.md, the code, an earlier
   answer): write it as an assumption, with that source.
+
+**Mock data** (unit 56, F55): when the feature replaces mocked or invented data (a widget's sample
+entries, a dev mock, a hard-coded list), ask: **"what mock data stays, and who removes it?"** Name
+each mock you found in the code, and for each one get the answer: removed by this feature, removed
+by a later ticket (which), or kept, and why. The pilot's holiday tickets replaced one mock and left
+its neighbours (mock leave entries and their legend) for no one.
 
 Then show the owner the whole list at once, numbered, and ask: "ok, or correct any by number":
 

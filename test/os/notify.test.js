@@ -190,3 +190,12 @@ test('55-22 desktop off: nothing sent on that channel', async () => {
   const r = await sendNotification({ env: {}, event: 'run-ended', line: 'MIRAI: run ended', settings: { desktop: false, phone: null }, deps: { desktop: () => assert.fail('off') } });
   assert.deepEqual(r.sent, []);
 });
+
+// Unit 56 (56-46, K2): a store path with a space gives a %20 link, which notifyCommand keeps.
+test('56-46: a store path with a space → a %20 file:// link, kept by terminal-notifier\'s -open', async () => {
+  const { pathToFileURL } = await import('node:url');
+  const link = pathToFileURL('/Users/x/Library/Application Support/mirai/stores/abc/reports/r-20261213-140000-abcd.html').href;
+  assert.match(link, /Application%20Support/);
+  const c = notifyCommand({ title: 'MIRAI', body: 'MIRAI: run ended: nothing ready', open: link }, { platform: 'darwin', which: (n) => (n === 'terminal-notifier' ? '/opt/homebrew/bin/terminal-notifier' : null) });
+  assert.ok(c.args.includes(link), JSON.stringify(c.args));
+});

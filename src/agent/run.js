@@ -20,7 +20,7 @@ import { freshReading, latestWeekly, rateLimits, recordReadings, usageLimit } fr
 import { workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { withSeq } from '../store/journal.js';
-import { readRunLog, runIds } from '../store/run-log.js';
+import { buildRunLine, readRunLog, runIds } from '../store/run-log.js';
 import { newRunId, readRunState, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
 import { snapshot, trustedConfig, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
 import { protectionRules } from '../trust/protected.js';
@@ -32,7 +32,7 @@ import { checkLaunchToken, spendLaunchToken } from './requests.js';
 import { agentSessionDir, forgetSession, keepSession, restoreSession } from './session.js';
 import { testedClaude } from '../redteam/tested.js';
 import { isTicket, removeOldPin } from '../redteam/move.js';
-import { progressLine, progressTracker } from './progress.js';
+import { agentToolsLine, progressLine, progressTracker } from './progress.js';
 import { checkIgnoredCheckable, checkNothingHidden, checkPendingIgnored, findRole, IGNORED_ENTRY_BUDGET, ignoredState, recordPendingIgnored, scopeViolations, trustedRoles } from './scope.js';
 import { familyNote, pickTier, pickVerifier } from './tiers.js';
 import { knownModel, shippedModels } from './models.js';
@@ -397,6 +397,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
   let progress = () => {};
   let progressSeen = () => {};
   let toolCalls = () => [];
+  let callList = () => ({ calls: [], truncated: false });
   let progressEnd = () => {};
   let stopTrailing = () => {};
   let beat = null;
@@ -413,6 +414,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     // the heartbeat's last line for `mirai status`, at most every few seconds. Never the run's cost.
     const tracker = progressTracker({ root: launched.cwd, agent: progressLabel ?? (agentDef ? fullNameIn(trustedRegistry(trust), agentDef.name) : role.name), model, tools: launched.expectedInit.tools, levels });
     toolCalls = tracker.toolCalls;
+    callList = tracker.callList;
     let lastLine;
     let lastBeat = 0;
     let trailing = null;
@@ -659,6 +661,16 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       runLine(runId, n, line);
       return n;
     });
+    // Unit 56 (56-25, 56-27): each tool call of the launch, in order, as its own run-log line next to
+    // agent_run (kept with the run log; the raw stream is pruned, this isn't). Never at the cost of
+    // the launch: the summary above already has the counts.
+    try {
+      const tools = agentToolsLine({ item, launchId, ...callList() });
+      buildRunLine(runId, 1, tools); // checked before its number is taken: a bad line uses none up
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), tools));
+    } catch {
+      // a lost list costs only the per-call detail
+    }
     // The global ledger's delta, once per line (05b: never counted twice).
     if (share !== null) {
       try {

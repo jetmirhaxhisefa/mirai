@@ -1,3 +1,4 @@
+import { setAsideCommand } from '../../store/run.js';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError } from '../errors.js';
 import { progressPrinter } from '../progress.js';
@@ -61,8 +62,11 @@ export default {
     const store = openStore({ cwd: io.cwd, env: io.env });
     let s = readRunState(store);
     if (!s) throw Object.assign(new MiraiError('there\'s no run to resume', EXIT.BLOCKED), { code: 'no-run', hint: 'start one: mirai run <ticket>' });
-    if (s.state === 'finished') throw Object.assign(new MiraiError(`the last run (${s.run_id}) finished; there's nothing to resume`, EXIT.BLOCKED), { code: 'finished', hint: 'start one: mirai run <ticket>' });
+    // Unit 56c (56c-11, F176): a run set aside by a later one is continued by `mirai run <its ticket>`.
+    const aside = s.set_aside ? `; ${s.set_aside.ticket ?? 'a ticket'}'s run (${s.set_aside.run_id}) was set aside and still waits: ${setAsideCommand(s.set_aside)} continues it` : '';
+    if (s.state === 'finished') throw Object.assign(new MiraiError(`the last run (${s.run_id}) finished; there's nothing to resume${aside}`, EXIT.BLOCKED), { code: 'finished', hint: s.set_aside ? setAsideCommand(s.set_aside) : 'start one: mirai run <ticket>' });
     if (s.abandoned) throw Object.assign(new MiraiError(`the last run (${s.run_id}) was given up`, EXIT.BLOCKED), { code: 'abandoned', hint: 'start one: mirai run <ticket>' });
+
     // A live run is never taken over: its lock holder is still there.
     const holder = runLockHolder(io.env);
     if (holder && holder.run_id === s.run_id && alive(holder.pid) && holder.pid !== process.pid) throw Object.assign(new MiraiError(`run ${s.run_id} is still going (pid ${holder.pid})`, EXIT.BLOCKED), { code: 'run-active', hint: 'mirai status shows it; Ctrl-C in its terminal stops it' });

@@ -177,7 +177,10 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
   } catch {
     planRows = [];
   }
-  const candidates = [...acs, ...planRows.flatMap((r) => r.acs), ...journeysOf(ticket.text, journeys).defined];
+  // Unit 56c (F177, found in R2): a journey the plan's e2e rows name (a new one the ticket creates,
+  // not yet in journeys.md) is one of the ticket's journeys too, as Ivy's step takes it.
+  const planJourneys = [...new Set(planRows.filter((r) => r.kind === 'e2e').flatMap((r) => (r.symbols ?? []).map((x) => String(x).replace(/`/g, '').trim())).filter((x) => /^J-[0-9]+$/.test(x)))];
+  const candidates = [...acs, ...planRows.flatMap((r) => r.acs), ...journeysOf(ticket.text, journeys).defined, ...planJourneys];
   const ids = (c) => namedIds(c.name, candidates);
   const passed = cases.filter((c) => c.outcome === 'pass');
   const shown = (c) => c.id ?? c.name;
@@ -210,7 +213,8 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
   }
   // An e2e ticket: a passing test named with its journey and one of its AC IDs.
   if (ticket.fm?.e2e === true) {
-    const j = journeysOf(ticket.text, journeys);
+    const j0 = journeysOf(ticket.text, journeys);
+    const j = { ...j0, wanted: [...new Set([...j0.wanted, ...planJourneys])] };
     if (!j.defined.length) miss(key, `${key} is e2e: true, but .mirai/context/journeys.md defines no journey (J-n) to name its end-to-end test with`, '.mirai/context/journeys.md', 'e2e');
     else {
       const hit = passed.find((c) => {
@@ -244,6 +248,8 @@ export function traceTicket({ ticket, plan = null, cases = [], journeys = null, 
       const at = `plan.md, Test list, line ${row.line}`;
       if (!found.length) {
         miss(row.acs[0], `the plan's test "${row.test || row.id}" (${row.id}, for ${row.acs.join(', ')}) isn't in the gate's results: missing, or renamed`, at, 'plan');
+        // Unit 56c (56c-9, F174): a Kind e2e row's miss is Ivy's (her next E2E round), never Kai's.
+        if (row.kind === 'e2e') missing.at(-1).row = 'e2e';
         continue;
       }
       const named = found.filter((c) => ids(c).some((x) => row.acs.includes(x)));

@@ -119,6 +119,12 @@ the fixed template: Why (the ticket), What changed (the plan's tasks), `Review: 
 Risk and the ticket's path. **No review findings**: a note that names a file or a line stays local
 and is only counted. The description starts with `<!-- mirai:mr-description@v1 -->`.
 
+Since unit 56 (F26): Why starts "From the ticket as approved on <date>:"; What changed ends with
+**Beyond the plan**, the changed files outside the plan's Code map (or that the plan only reads)
+and the developer's `beyond_plan` lines from the handover; code spans stay whole, and a long line
+is cut at a word, ending "… (full text: …)" with where to read it (`mirai show <T>`). A file under
+`[testing] e2e_paths` that Ivy's e2e step committed isn't listed there (F107).
+
 Nothing in it acts on the host: a line can't start with `/` (GitLab runs a line like `/merge` or
 `/close` as a command, when the MR is opened and when it's edited), and anything a host turns into
 a mention or a link (`@all`, `#12`, `!12`, `~label`, `%milestone`, GitLab's `[[_TOC_]]` and the

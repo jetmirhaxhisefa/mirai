@@ -6,11 +6,11 @@ import { join, relative, sep } from 'node:path';
 import { buildRecordPath } from '../agent/build.js';
 import { planPath } from '../agent/plan.js';
 import { readUnlocks } from '../agent/unlock.js';
+import { testReplacedWords, testsReplacedOf } from '../agent/replace-tests.js';
 import { reviewsOf } from '../agent/review.js';
 import { readBaseline } from '../baseline/store.js';
-import { tableIn } from '../lint/checks.js';
-import { readFrontmatter } from '../lint/frontmatter.js';
-import { scanMarkdown } from '../lint/markdown.js';
+import { e2eCommitted, E2E_FILE, filesAgainstPlan } from './code-map.js';
+import { e2ePathsOf } from '../config/e2e.js';
 import { codeFiles } from '../proofs/hash.js';
 import { claudeLine, claudeOf, tddEvidence } from '../proofs/record.js';
 import { notTestedOf } from '../ship/describe.js';
@@ -46,19 +46,8 @@ const readJson = (path) => {
   }
 };
 
-// The plan's Code map: [{ path, change }] (`add` | `change` | `read` | …), from its table.
-export function codeMap(planText) {
-  if (!planText) return [];
-  let fm = null;
-  try {
-    fm = readFrontmatter(planText);
-  } catch {
-    fm = null;
-  }
-  const body = fm ? fm.body : planText;
-  const t = tableIn({ scan: scanMarkdown(body, { firstLine: fm?.bodyLine ?? 1 }) }, 'Code map');
-  return (t?.rows ?? []).map((r) => ({ path: (r.cells.path ?? '').trim(), change: (r.cells.change ?? '').trim().toLowerCase() })).filter((r) => r.path);
-}
+// The plan's Code map: moved to ./code-map.js (unit 56, 56-36), kept here for its importers.
+export { codeMap } from './code-map.js';
 
 // What a launch did, from its run-log line and, while kept (the last 50), its stream: the model,
 // minutes, tool counts and the files it read (paths only, never their contents).
@@ -164,11 +153,9 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
     const mb = mergeBase(store.checkout, head, trust.baseSha, store.gitEnv);
     const base = (mb && mb !== head ? mb : null) ?? build?.base ?? null;
     if (base) {
-      const map = codeMap(planText);
-      for (const p of codeFiles(store.checkout, base, head, codePaths, store.gitEnv)) {
-        const row = map.find((r) => r.path === p);
-        out.files.push({ path: p, change: row?.change ?? null, flag: !row ? 'not in the plan\'s Code map' : row.change === 'read' ? 'the plan only reads it' : null });
-      }
+      // Unit 56 (56-36, 56-37): one function for this flag and the MR's "Beyond the plan"; Ivy's
+      // e2e files on a ticket with an e2e row are hers, not outside the plan.
+      out.files = filesAgainstPlan({ files: codeFiles(store.checkout, base, head, codePaths, store.gitEnv), planText, e2ePaths: e2ePathsOf(config), e2eFiles: e2eCommitted(store, ticket, head) });
       // The diff over the code files only (MIRAI's records and docs left out, as in Files).
       const code = new Set(out.files.map((f) => f.path));
       const patch = reviewPatch(store.checkout, base, head, store.gitEnv).toString('utf8').split(/(?=^diff --git )/m)
@@ -194,6 +181,8 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   out.tdd = tddEvidence(build);
   // Unit 51f: tests locked by the red check that a fix round changed.
   out.test_unlocks = readUnlocks(store, ticket);
+  // Unit 56c (56c-5, F171): locked red tests MIRAI's re-plan replaced.
+  out.tests_replaced = testsReplacedOf(store, ticket);
   // Unit 51n (F120): the Claude Code each step ran on.
   out.claude_code = claudeOf(store, ticket);
   try {
@@ -283,7 +272,7 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
   const row = (k, v) => out.push(`${k.padEnd(11)}${v}`);
   const flagged = d.files.filter((f) => f.flag);
   row('Files', `${word(d.files.length, 'code file')} changed${d.files.length ? (flagged.length ? `, ${flagged.length} outside the plan:` : ', all in the plan\'s Code map') : ''}`);
-  for (const f of d.files) out.push(`  ${plain(f.path)}${f.change ? `: ${plain(f.change)}` : ''}${f.flag ? `  ← ${f.flag}` : ''}`);
+  for (const f of d.files) out.push(`  ${plain(f.path)}${f.change ? `: ${plain(f.change)}` : ''}${f.by === 'e2e' ? `: ${E2E_FILE}` : ''}${f.flag ? `  ← ${f.flag}` : ''}`);
   const known = d.known_failures.length ? ` · the baseline knows ${d.known_failures.map((k) => `${plain(k.id.split('::').at(-1))} (${k.state})`).join(', ')}` : '';
   row('Tests', d.tests.length ? `${d.tests.map((t) => `${plain(t.name)} ${t.verdict}`).join(', ')}${known}` : 'no build record');
   if (d.tdd) {
@@ -292,6 +281,7 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
     row('Test-first', `${c.red ?? 0} red, ${c.characterization ?? 0} characterization, ${c.after ?? 0} after${c.no_test ? `, ${c.no_test} no-test` : ''} · ${red ? `red confirmed at ${String(red.commit ?? '').slice(0, 7)}${red.rounds ? ` after ${word(red.rounds, 'red round')}` : ''}` : 'no red check (no red rows)'}`);
     for (const r of red?.rows ?? []) out.push(`  ${plain(r.test)}: ${r.kind === 'red' ? `failed first${r.message ? `: ${plain(r.message).slice(0, 160)}` : ''}` : 'passed on today\'s code'}`);
   }
+  for (const r of d.tests_replaced ?? []) out.push(`  ${plain(testReplacedWords(d.ticket, r.files, r.reason))} (the old test is on ${plain(r.kept_as ?? 'the set-aside branch')})`);
   for (const u of d.test_unlocks ?? []) {
     out.push(`  CHANGED A LOCKED TEST: ${plain(u.path)} in fix round ${u.round} (${plain(u.commit.slice(0, 7))}; mirai review-mr ${d.ticket} --diff shows it)`);
     for (const f of u.findings ?? []) out.push(`    because of ${plain(f.id)}: ${plain(f.claim)}`);

@@ -71,6 +71,67 @@ export function reviewTimeOf(events, ticket) {
   };
 }
 
+// Unit 56 (56-11, C5): your review time per MR, for M6. A ticket MR: its own sessions until it
+// merged (as reviewTimeOf). An epic MR (unit 53, the MR you actually merge): its own `review_time`
+// sessions (ticket = the epic's key) plus its tickets' sessions, until the epic merged into the
+// integration branch (mergeEpic's `mr_merged` lines, target integration, with the epic; or
+// `epic_merged`). `tickets`: the epic's tickets; left empty, the ones the journal ties to the epic
+// (its lands and merges). Returns null when no session was timed (incomplete, never 0), else
+// { seconds, idle_seconds, sessions, merged }.
+export function mrReviewTime(events, { epic = null, ticket = null, tickets = [] } = {}) {
+  if (!epic && !ticket) return null;
+  if (!epic) return reviewTimeOf(events, ticket);
+  const own = tickets.length ? tickets : epicTicketsOf(events, epic);
+  const keys = new Set([epic, ...own]);
+  const merged = epicMergedAt(events, epic, own);
+  const sessions = events.filter((e) => e.type === 'review_time' && keys.has(e.ticket) && (merged === null || e.seq < merged));
+  if (!sessions.length) return null;
+  return {
+    seconds: sessions.reduce((s, e) => s + e.active_seconds, 0),
+    idle_seconds: sessions.reduce((s, e) => s + e.idle_seconds, 0),
+    sessions: sessions.length,
+    merged: merged !== null,
+  };
+}
+
+// The tickets the journal ties to an epic: its lands and the merges into (or with) it, in order.
+function epicTicketsOf(events, epic) {
+  const out = [];
+  for (const e of events) {
+    if ((e.type === 'landed' || e.type === 'mr_merged') && e.epic === epic && typeof e.ticket === 'string' && !out.includes(e.ticket)) out.push(e.ticket);
+  }
+  return out;
+}
+
+// The seq of an epic's merge into the integration branch, or null.
+function epicMergedAt(events, epic, tickets = []) {
+  const hit = events.find((e) => (e.type === 'epic_merged' && e.epic === epic)
+    || (e.type === 'mr_merged' && e.target === 'integration' && (e.epic === epic || e.ticket === epic || (e.epic === undefined && tickets.includes(e.ticket)))));
+  return hit?.seq ?? null;
+}
+
+// Unit 56 (56-11): the MR's timeline, shown beside your review time as an upper bound (labelled so;
+// never summed into M6): opened → merged in seconds (null while it isn't merged or wasn't opened by
+// MIRAI), and the longest `answered_after_s` of its tickets' landed-ticket oks (53's packet-open to
+// answer time). `key`: an epic's key or a ticket's.
+export function mrTimeline(events, key) {
+  const isEpic = events.some((e) => (e.type === 'mr_opened' && e.item === key && e.ticket === undefined) || (e.type === 'epic_merged' && e.epic === key) || ((e.type === 'landed' || e.type === 'mr_merged') && e.epic === key));
+  const opened = events.find((e) => e.type === 'mr_opened' && (isEpic ? e.item === key && e.ticket === undefined : e.ticket === key)) ?? null;
+  const tickets = isEpic ? epicTicketsOf(events, key) : [key];
+  const mergedSeq = isEpic ? epicMergedAt(events, key, tickets) : (events.find((e) => e.type === 'mr_merged' && e.ticket === key)?.seq ?? null);
+  const merged = mergedSeq === null ? null : events.find((e) => e.seq === mergedSeq);
+  const ms = opened && merged ? Date.parse(merged.ts) - Date.parse(opened.ts) : NaN;
+  const answers = events.filter((e) => e.type === 'ticket_reviewed' && tickets.includes(e.ticket) && Number.isFinite(e.answered_after_s)).map((e) => e.answered_after_s);
+  return {
+    label: 'upper bound',
+    key,
+    epic: isEpic,
+    opened_to_merged_s: Number.isFinite(ms) && ms >= 0 ? Math.round(ms / 1000) : null,
+    answered_after_s: answers.length ? Math.max(...answers) : null,
+    merged: merged !== null,
+  };
+}
+
 // "12 min 30 s", "45 s".
 export function reviewTimeText(seconds) {
   const m = Math.floor(seconds / 60);

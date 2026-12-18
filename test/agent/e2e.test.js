@@ -187,10 +187,14 @@ launchTest('51 T2: refused results: a test not named "J-n, AC-…", a run of ano
   const runs = [{ id: 't-1', name: 'e2e', outcome: 'pass', cases: [{ file: 'a.spec.ts', name: 'J-1, AC-X.1: works', outcome: 'pass' }, { file: 'a.spec.ts', name: 'J-1, AC-X.1: fails', outcome: 'fail' }] }, { id: 't-2', name: 'unit', outcome: 'pass', cases: [] }];
   const codes = (s) => {
     const c = checkE2eResult(s, { ...ok, runs, changed: ['e2e/tests/a.spec.ts'] });
-    return c.ok ? [] : c.problems.map((p) => `${p.path} ${p.code}`);
+    // Unit 56c (F178): the whole-result codes for her unlisted criterion tests are asserted below.
+    return c.ok ? [] : c.problems.filter((p) => p.path !== '/tests').map((p) => `${p.path} ${p.code}`);
   };
   const w = (tests, extra = {}) => ({ result: 'written', summary: 's', files: ['e2e/tests/a.spec.ts'], tests, ...extra });
   assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: works', run: 't-1' }])), []);
+  // The failing "fails" test is hers and names AC-X.1, and her result leaves it out: refused (F178).
+  const left = checkE2eResult(w([{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: works', run: 't-1' }]), { ...ok, runs, changed: ['e2e/tests/a.spec.ts'] });
+  assert.deepEqual(left.problems.map((p) => `${p.path} ${p.code}`), ['/tests not-passed']);
   assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'AC-X.1: works', run: 't-1' }])), ['/tests/0/name naming', '/tests/0/run not-in-run']);
   assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'J-2, AC-X.1: works', run: 't-1' }])), ['/tests/0/name naming', '/tests/0/run not-in-run']);
   assert.deepEqual(codes(w([{ file: 'e2e/tests/a.spec.ts', name: 'J-1, AC-X.1: works', run: 't-2' }])), ['/tests/0/run not-this-launch']);

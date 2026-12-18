@@ -37,12 +37,12 @@ test('53-4: a stopped run of a ticket with no status: the next run gives it up; 
   assert.deepEqual(runState(store), before, 'the run state file is unchanged');
 });
 
-test('53-4: a stopped run of a known ticket, not at a gate, blocks every other run', async () => {
+test('53-4, 56c-11: a stopped run of a known ticket, not at a gate, still waits and names mirai run', async () => {
   const f = await approvedTicket();
   const store = openStore(f.io);
   stoppedRun(store, 'PMT-31');
   const r = await tty(['status'], f.io);
-  assert.match(r.out, /Next ticket: PMT-31 \(its run is stopped, and blocks every other run\)/);
+  assert.match(r.out, /Next ticket: PMT-31 \(its run stopped for you and still waits\): mirai run PMT-31/);
 });
 
 launchTest('53-4: a run waiting at the plan gate blocks nothing', async () => {

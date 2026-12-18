@@ -17,11 +17,12 @@ import { mintLaunchToken } from '../agent/requests.js';
 import { reviewsOf, runReview } from '../agent/review.js';
 import { qaNext, runQa } from '../agent/qa.js';
 import { e2eNext, runE2e, ticketFmAt } from '../agent/e2e.js';
+import { handedCommit } from '../agent/qa-records.js';
 import { launchInRun, takeOver } from '../agent/run.js';
 import { checkProofs } from '../proofs/check.js';
 import { recordProofs } from '../proofs/record.js';
 import { machineReady } from '../sign/signer.js';
-import { writeRunReport } from '../reports/run-report.js';
+import { logReportFailed, writeEndReport as writeRunReport } from '../reports/save.js';
 import { protectionRules } from '../trust/protected.js';
 import { BREAKER_DEFAULT, recordFault } from '../loop/guard.js';
 import { envFault, FAULT_WHAT, faultFix } from './faults.js';
@@ -37,7 +38,7 @@ import { acquireRunLock } from '../store/global.js';
 import { commitOf, isAncestor, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
-import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setRunDeadline, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
+import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setAsideCommand, setRunDeadline, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
 import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
@@ -137,13 +138,17 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // own commit is behind the head from then on.)
     const proofs = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths: config.gate?.code_paths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });
     if (proofs.outcome === 'pass') return { step: 'ship', branch };
+    // Unit 56c (56c-9, F174): the trace sent a missing Kind e2e test to Ivy: her round comes before
+    // the passed review's QA and proofs (which would only fail the trace again).
+    const e2e = e2eNext({ store, ticket, last, ticketFm: ticketFmAt({ store, trust, config, ticket }) });
+    if (e2e.step && e2e.why === 'trace-e2e') return { step: 'e2e', branch, why: e2e.why };
     // A passed, complete review of this branch's code: the proofs (they refuse a review whose code
     // changed since, `review-stale`).
     const latest = reviewsOf(store, ticket).at(-1)?.record ?? null;
     const onBranch = latest?.commit && head && (latest.commit === head || isAncestor(store.checkout, latest.commit, head, store.gitEnv));
     // Unit 43 (P2): a fix round after a failing trace hands over new code on top of a passed review;
     // that review covers the code only when the last handed-over commit is the reviewed one (or before it).
-    const handed = last?.outcome === 'handed-over' ? last.commit ?? null : null;
+    const handed = handedCommit(last);
     const covers = !handed || handed === latest?.commit || isAncestor(store.checkout, handed, latest?.commit, store.gitEnv);
     if (latest && onBranch && covers && latest.complete === true && latest.outcome === 'pass') {
       // Unit 50 (design/01 §10): QA after the review, every ticket; a QA pass of the reviewed code
@@ -157,7 +162,6 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // Unit 51 (design/01 §8a): on an e2e: true ticket, Ivy's E2E step comes before Rex's review: a
     // first time, after Kai's checks found the E2E level red (J-1), or with Rex's findings on her test.
     // A written run at the handed commit goes on to the review.
-    const e2e = e2eNext({ store, ticket, last, ticketFm: ticketFmAt({ store, trust, config, ticket }) });
     if (e2e.step) return { step: 'e2e', branch, why: e2e.why };
     return { step: 'review', branch };
   }
@@ -232,7 +236,8 @@ export function afterStep(step, r, ticket) {
       return s;
     }
     case 'build':
-    case 'recheck': return ['handed-over', 'checks-failed'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    // Unit 56c (56c-2): `replan`, a wrong locked red test sent the ticket back to its plan.
+    case 'recheck': return ['handed-over', 'checks-failed', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'fix': return ['handed-over', 'checks-failed', 'replan'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'review': return ['pass', 'changes', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 50: a QA pass goes on to the proofs; a FAIL to the developer's fix round.
@@ -310,16 +315,20 @@ export function blockingStoppedRun(store, { cwd, env, notes = null }) {
   return !waitsAtGate(store, open.ticket, { cwd, env }) ? open : null;
 }
 
+// Unit 56c (56c-11): the words for a set-aside run, at the start of the run that set it aside.
+export const stillWaitsLine = (a) => `${a.ticket}'s run stopped for you and still waits: ${setAsideCommand(a)} continues it`;
+
 // Unit 53 (F133): the open stopped run as `mirai run` would treat it, read only (nothing is given up
 // or written): { ...run, view: 'gives-up' } for a ticket with no status (the next run gives it up),
 // { view: 'gate', gate } for a run waiting at your approval (it blocks nothing), else { view:
-// 'blocks' }; null when no stopped run is open.
+// 'waits', command }; null when no stopped run is open.
 export function stoppedRunView(store, { cwd, env }) {
   const open = openStoppedRun(store);
   if (!open) return null;
   if (!knownTicket(store, open.ticket)) return { ...open, view: 'gives-up' };
   const gate = waitsAtGate(store, open.ticket, { cwd, env });
-  return gate ? { ...open, view: 'gate', gate } : { ...open, view: 'blocks' };
+  // Unit 56c (56c-11): it no longer blocks; it waits for `mirai run <it>` (`command`).
+  return gate ? { ...open, view: 'gate', gate } : { ...open, view: 'waits', command: setAsideCommand({ ticket: open.ticket, ...(open.queue?.names ? { names: open.queue.names } : open.queue?.all ? { all: true } : {}) }) };
 }
 
 // Whether MIRAI has a status for `ticket` (a read error counts as known: it's a store problem, said
@@ -378,7 +387,14 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   if (noMachine) throw fail(noMachine.why, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   // Another ticket's stopped run is resumed or given up first.
   const open = resume ? openStoppedRun(store) : blockingStoppedRun(store, { cwd, env, notes });
-  if (!resume && open && open.ticket !== ticket) throw fail(`a stopped run of ${open.ticket} (${open.run_id}) isn't finished: it stopped for you, not at an approval`, 'run-open', `continue it: mirai resume; or give it up: mirai resume --abandon (${open.ticket} keeps its state)`);
+  // Unit 56c (56c-11, F176; Jet's Q-2 = A): another ticket's stopped run no longer refuses this one:
+  // it is set aside when this run starts, its ticket keeps its state, and `mirai run <it>` goes on.
+  const setAside = !resume && open && open.ticket !== ticket ? open : null;
+  if (setAside) {
+    const n = stillWaitsLine({ run_id: setAside.run_id, ticket: setAside.ticket, ...(setAside.queue?.names ? { names: setAside.queue.names } : setAside.queue?.all ? { all: true } : {}) });
+    notes.push(n);
+    say({ type: 'paused', line: `note: ${n}` });
+  }
   // Unit 53 (F82): the checkout where the ticket starts, fetched and fast-forwarded by MIRAI.
   for (const n of prepareCheckout({ store, cwd, env, ticket, extra: epicFetch({ store, cwd, env, ticket }), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes) {
     notes.push(n);
@@ -436,7 +452,10 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       setRunDeadline(store, deadlineFrom(now(), config0.run?.max_hours) ?? null);
     } else {
       // A new run, over a stopped one of this same ticket, which it carries on (decision 1).
-      startRun(store, { runId, preset: effectivePresetOf({ store, env }), deadline: deadlineFrom(now(), config0.run?.max_hours), now });
+      // Unit 56c (56c-11): a set-aside run's record goes on with the next runs until its own ticket runs.
+      const before = setAside ? null : readRunState(store)?.set_aside ?? null;
+      const keepSetAside = before && before.ticket !== ticket && !(before.names ?? []).includes(ticket) ? before : null;
+      startRun(store, { runId, preset: effectivePresetOf({ store, env }), deadline: deadlineFrom(now(), config0.run?.max_hours), ...(setAside ? { setAside: setAside.run_id } : {}), ...(keepSetAside ? { keepSetAside } : {}), now });
     }
     recordProgress(store, { ticket });
     awake = caffeinate();
@@ -477,8 +496,10 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     }
   } finally {
     try {
-      // After the MR, back on the integration branch with a clean tree (design/03).
-      if (endState === 'finished') {
+      // After the MR, back on the integration branch with a clean tree (design/03). Unit 56c (56c-6,
+      // F172): for every end with a clean tree (a park, a stop, a blocked step), so the next ticket
+      // never starts on this one's branch; `mirai run <it>` switches back to its branch (53, F82).
+      {
         const t = snapshot({ cwd, env });
         if (!workTreeChanges(store.checkout, store.gitEnv).length && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== t.branch) switchBranch(store.checkout, t.branch, null, store.gitEnv);
       }
@@ -495,16 +516,18 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       } catch {
         share = 0;
       }
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: endState === 'finished' ? 1 : 0, tickets_parked: stopped?.kind === 'parked' ? 1 : 0, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stopped?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stopped.code) ? { stop_code: stopped.code } : {}), ...(stopped?.usage ? { usage: usageNumbers(stopped.usage) } : {}), ...(stopped?.fault_code ? { fault_code: stopped.fault_code } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: endState === 'finished' ? 1 : 0, tickets_parked: stopped?.kind === 'parked' ? 1 : 0, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stopped?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stopped.code) ? { stop_code: stopped.code } : {}), ...(stopped?.usage ? { usage: usageNumbers(stopped.usage) } : {}), ...(stopped?.fault_code ? { fault_code: stopped.fault_code } : {}), ...errorFields(stopped) }));
     } finally {
       awake.stop();
       release();
     }
-    // Unit 29a: the run's report, saved once it has ended (a failure is a note, never the run's).
+    // Unit 29a, 56 (56-5): the run's report, saved once it has ended (a failure is a note and a
+    // `report_failed` line, never the run's). A one-ticket run notifies nothing (K4).
     if (steps.writeRunReport) {
       try {
-        await steps.writeRunReport({ cwd, env, runId });
+        await steps.writeRunReport({ cwd, env, runId, extra: { notes: [...notes] }, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
       } catch (err) {
+        if (!err?.reportFailedLogged) logReportFailed(store, runId, err);
         notes.push(`the run's report wasn't saved: ${err.message}; mirai report ${runId} builds it`);
       }
     }
@@ -645,10 +668,20 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       stopped = { kind: 'interrupted', why: 'stopped by you', next: 'continue: mirai resume' };
       break;
     }
-    const trust = snapshot({ cwd, env });
-    const config = configOverride ?? trustedConfig(trust);
-    const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
-    const n = nextStep({ store, ticket, trust, config, keys });
+    // Unit 56b (56-4): the trust snapshot, the config, the keys and the next step's read: a throw
+    // here is the run's `error` stop, never a run left `finished` with no report.
+    let trust;
+    let config;
+    let n;
+    try {
+      trust = snapshot({ cwd, env });
+      config = configOverride ?? trustedConfig(trust);
+      const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+      n = nextStep({ store, ticket, trust, config, keys });
+    } catch (err) {
+      stopped = errorStop(err, 'next-step', ticket, say);
+      break;
+    }
     if (n.merged) {
       merged = n.merged;
       mr = n.merged.mr;
@@ -688,7 +721,13 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       break;
     }
     // The ticket's branch, for the steps that work on it.
-    if (n.branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== n.branch) switchBranch(store.checkout, n.branch, null, store.gitEnv);
+    // Unit 56b (56-4): a switch that fails (an untracked file in the way) is the `error` stop too.
+    try {
+      if (n.branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== n.branch) switchBranch(store.checkout, n.branch, null, store.gitEnv);
+    } catch (err) {
+      stopped = errorStop(err, 'branch-switch', ticket, say);
+      break;
+    }
     // The baseline before a build from the integration branch (decision 4a): reused when this
     // commit has one; never allowed to grow without you.
     if (n.step === 'build' && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch) {
@@ -794,7 +833,14 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       }
       if (n.step === 'land' && r.outcome === 'landed') clearAttempt(store, ticket);
     }
-    const config1 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
+    // Unit 56b (56-4): the config read after a step is the next step's read: a throw is the error stop.
+    let config1;
+    try {
+      config1 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
+    } catch (err) {
+      stopped = errorStop(err, 'next-step', ticket, say);
+      break;
+    }
     const a = afterStep(n.step, r, ticket);
     if (a.limit) {
       const line = lastLaunch(r)?.line ?? null;
@@ -820,6 +866,29 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   if (!stopped && endState !== 'finished') stopped = { kind: 'needs-you', why: `${MAX_STEPS} steps in one run`, next: `mirai show ${ticket}` };
   return { stopped, endState, mr, branch, merged, landed };
 }
+
+// Unit 56b (B2): an unexpected throw ends the run `stopped`, stop reason `error`, honestly: never
+// `finished`, and (in a queue run) with the report saved and the run-ended notification sent. Only
+// the error's code, when it is a plain word, and where it happened (a fixed list) go to the run log;
+// its message is said in the run's terminal only (`say`), never logged, reported or notified.
+export const ERROR_WHERE = Object.freeze(['next-step', 'branch-switch', 'queue']);
+export const ERROR_WORDS = 'run stopped: an unexpected error';
+const PLAIN_CODE = /^[a-z][a-z0-9_-]{0,63}$/;
+export function errorStop(err, where, ticket = null, say = null) {
+  const w = ERROR_WHERE.includes(where) ? where : 'queue';
+  const code = typeof err?.code === 'string' && PLAIN_CODE.test(err.code) ? err.code : null;
+  if (say) {
+    try {
+      const msg = String(err?.message ?? err).replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 300);
+      say({ type: 'paused', line: `an unexpected error (${w}${ticket ? `, ${ticket}` : ''}): ${msg}${err?.hint ? ` (${String(err.hint).replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 200)})` : ''}` });
+    } catch {
+      // a display only
+    }
+  }
+  return { kind: 'error', code: 'unexpected-error', why: ERROR_WORDS, next: ticket ? `mirai show ${ticket}, then mirai resume` : 'mirai resume', error_where: w, ...(code ? { error_code: code } : {}), ...(ticket ? { ticket } : {}) };
+}
+// The run_finished fields of an error stop: { error_code?, error_where }, or {}.
+export const errorFields = (stop) => (stop?.kind === 'error' ? { error_where: ERROR_WHERE.includes(stop.error_where) ? stop.error_where : 'queue', ...(typeof stop.error_code === 'string' && PLAIN_CODE.test(stop.error_code) ? { error_code: stop.error_code } : {}) } : {});
 
 // Unit 55 (55-37): the stop at the run's deadline.
 export const maxHoursStop = (fx, ticket) => ({ kind: 'max-hours', code: 'max-hours', why: `the run reached run.max_hours (${fx.maxHours ?? '?'} h from its start)${ticket ? ` before ${ticket}'s next step` : ''}`, next: 'continue: mirai resume' });

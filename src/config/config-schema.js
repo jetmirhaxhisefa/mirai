@@ -10,7 +10,7 @@ import { checkTicketTypes } from '../tickets/types.js';
 // (D-57); personal files can't change team policy. `*` allows every key below a table.
 export const LAYER_KEYS = Object.freeze({
   project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.epic_branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
-    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*', 'ci.*', 'autonomous_allowed'],
+    'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*', 'ci.*', 'autonomous_allowed', 'report.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
   'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.max_hours', 'run.on_limit', 'run.max_wait_minutes'],
   'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*', 'autonomy.on', 'notify.*'],
@@ -529,6 +529,15 @@ export const CONFIG_SCHEMA = {
             return undefined;
           },
         },
+      },
+    },
+    // Unit 56 (56-32; Jet, Q-4 C): the report's team section. `team_per_person` (default false) adds
+    // per-developer rows of the team totals (MRs merged, tickets landed), by owner label. A project
+    // setting only (a protected path): a personal file setting it is a config error.
+    report: {
+      type: 'table',
+      fields: {
+        team_per_person: { type: 'boolean' },
       },
     },
     usage: {

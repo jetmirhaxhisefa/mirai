@@ -286,6 +286,8 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   assert.match(res.out, new RegExp(`last run: ${crashed}, running \\(its process is gone: it crashed\\)`));
   assert.match(res.out, /note: an earlier run .* had crashed/, `${res.code} ${res.err}`);
   assert.match(res.out, /in progress: PMT-31/);
+  // Unit 56 (56-8, Q-2 (check 2) A): a one-ticket run keeps its block, plus one line before Next.
+  assert.match(res.out, /\nthe run's report: mirai report\n(Next:|\s*$)/);
   const ev = readJournal(store).events.filter((e) => e.type === 'run_resumed');
   assert.equal(ev.length, 1);
   assert.deepEqual([ev[0].by, ev[0].via, ev[0].run_id], ['human', 'terminal', crashed]);
@@ -318,10 +320,13 @@ launchTest('28: resume after a crash: the dead run is taken over, your signed mo
   const gs = openStore(g.io);
   startRun(gs, { preset: 'supervised' });
   writeRunState(gs, 'stopped', { ticket: 'PMT-31' });
-  // `mirai run` of another ticket waits for an open stopped run (unit 52: a ticket MIRAI knows; an
-  // unknown key is refused as unknown-ticket before this).
+  // Unit 56c (56c-11, F176): another ticket's stopped run no longer refuses `mirai run`: the new run
+  // sets it aside (named in set_aside) and stops for its own reason (a draft can't be run).
   writeTicketStatus(gs, { ticket: 'PMT-40', state: 'draft' });
-  await assert.rejects(driveTicket({ cwd: g.root, env: g.env, ticket: 'PMT-40', caffeinate: awake().fn, steps: steps(), preflight: null }), (e) => e.code === 'run-open' && /mirai resume/.test(e.hint));
+  const other = await driveTicket({ cwd: g.root, env: g.env, ticket: 'PMT-40', caffeinate: awake().fn, steps: steps(), preflight: null }).catch((e) => e);
+  assert.notEqual(other?.code, 'run-open');
+  assert.equal(other.outcome, 'stopped');
+  assert.deepEqual([readRunState(gs).state, readRunState(gs).ticket, readRunState(gs).set_aside?.ticket], ['stopped', 'PMT-40', 'PMT-31']);
   const ab = await resumeTty(['resume', '--abandon'], { ...g.io });
   assert.equal(ab.code, EXIT.OK, ab.out + ab.err);
   assert.match(ab.out, /given up/);
@@ -458,8 +463,10 @@ launchTest('29a: each run saves its report: the ticket\'s whole path (an earlier
   // mirai report: the last run, as text; --json; an unknown run id.
   const out = await tty(['report'], f.io, []);
   assert.equal(out.code, EXIT.OK, out.err);
-  assert.match(out.out, /^Run r-\d{8}-\d{6}-[0-9a-f]{4}, \d{4}-\d{2}-\d{2}\n=+/);
-  assert.match(out.out, /PMT-31: .*rounds 0 of 2, re-plans 0 of 1/);
+  // Unit 56 (56-7): the report/2 text view, rebuilt now (29a's view stays for report/1 files).
+  assert.match(out.out, new RegExp(`\\nrun ${r2.runId}: ended: [^\\n]*\\(as of \\d\\d:\\d\\d, \\d{1,2} [A-Z][a-z]{2}\\)\\n\\nNeeds you\\n`));
+  assert.match(out.out, /\n {2}PMT-31: MR open · /);
+  assert.equal((out.out.match(/^Next:/gm) ?? []).length, 1);
   assert.equal(JSON.parse((await tty(['report', '--json'], f.io, [])).out).run.id, r2.runId);
   assert.equal((await tty(['report', r1.runId], f.io, [])).code, EXIT.OK);
   assert.notEqual((await tty(['report', 'r-20200101-000000-0000'], f.io, [])).code, EXIT.OK);

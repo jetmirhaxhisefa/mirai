@@ -170,8 +170,24 @@ export function ticketBusyElsewhere({ store, config, ticket, host }) {
     return null;
   }
   const pattern = config.git?.branch_pattern ?? 'feature/{ticket}-{slug}';
-  for (const name of heads.keys()) if (ticketBranchOf(pattern, ticket, name)) return { ticket, branch: name };
+  for (const [name, sha] of heads) if (ticketBranchOf(pattern, ticket, name) && !ownSetAside(store, name, sha)) return { ticket, branch: name };
   return null;
+}
+
+// Unit 56c (found in R3): a branch this laptop set aside (a re-plan or a restart, 55-53 and 56c-2)
+// leaves the registry, but the host still has its start, which this laptop pushed (55-35). Its tip
+// in the history of a kept `<branch>-replan-<n>` or `-restart-<n>` here is this laptop's own, not
+// another machine's: the ticket is rebuilt, and ship's lease replaces that start (its own commit).
+function ownSetAside(store, name, sha) {
+  if (!sha || !commitOf(store.checkout, sha, store.gitEnv)) return false;
+  for (const word of ['replan', 'restart']) {
+    for (let n = 1; n <= 20; n++) {
+      const kept = commitOf(store.checkout, `refs/heads/${name}-${word}-${n}`, store.gitEnv);
+      if (!kept) break;
+      if (isAncestor(store.checkout, sha, kept, store.gitEnv)) return true;
+    }
+  }
+  return false;
 }
 
 // Unit 55 (R4, 2026-12-13): a ticket another machine already built and landed. Before its branch is

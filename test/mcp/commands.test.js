@@ -392,3 +392,20 @@ test('55-41 /mirai notify test: quick, the argv, signs nothing', () => {
   assert.deepEqual(COMMANDS['notify test'].argv({}), ['notify', 'test']);
   assert.deepEqual(checkCommand({ command: 'notify test' }), { args: { command: 'notify test' } });
 });
+
+// Unit 56 (56-9): /mirai metrics and /mirai escape are on the session list (not gates).
+test('56-9: the argv for metrics and escape; their values checked', async () => {
+  const { COMMANDS, checkCommand, GATES } = await import('../../src/mcp/tools/commands.js');
+  assert.deepEqual(COMMANDS.metrics.argv({ week: true }), ['metrics', '--week']);
+  assert.deepEqual(COMMANDS.metrics.argv({ since: '2026-12-01', json: true }), ['metrics', '--since', '2026-12-01', '--json']);
+  assert.deepEqual(COMMANDS.metrics.argv({ tools: 'SAMPLE-91' }), ['metrics', '--tools', 'SAMPLE-91']);
+  assert.deepEqual(COMMANDS.escape.argv({ ticket: 'SAMPLE-91', by: 'you', doc: 'prd' }), ['escape', 'SAMPLE-91', '--by', 'you', '--doc', 'prd']);
+  assert.deepEqual(COMMANDS.escape.argv({ list: true }), ['escape', '--list']);
+  assert.deepEqual(COMMANDS.report.argv({ json: true }), ['report', '--json']);
+  assert.ok(!GATES.metrics && !GATES.escape);
+  assert.ok(!checkCommand({ command: 'escape', ticket: 'SAMPLE-91', by: 'you' }).refused);
+  assert.match(checkCommand({ command: 'escape', ticket: 'SAMPLE-91', by: 'boss' }).refused, /by is qa, you or production/);
+  assert.match(checkCommand({ command: 'metrics', since: 'yesterday' }).refused, /since is a date/);
+  assert.ok(!checkCommand({ command: 'metrics', week: true }).refused);
+  assert.match(checkCommand({ command: 'report', week: true }).refused, /doesn't take week/);
+});
