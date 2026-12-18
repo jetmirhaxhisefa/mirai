@@ -257,7 +257,7 @@ export const RUN_EVENTS = Object.freeze({
     derived: { type: 'string', pattern: /^[a-z-]{1,20}$/, patternHint: 'a phase' },
     step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' },
     outcome: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'an outcome word' },
-    known: { type: 'string', pattern: /^F\d{1,4}$/, patternHint: 'a finding id' },
+    known: { type: 'string', pattern: /^(F\d{1,4}|stand-in)$/, patternHint: 'a finding id' },
   },
   // Unit 56d (56d-9): a repeat of MIRAI's own stop went one level up the ladder: the phase it
   // stopped at, the stop's code, the level run, and where it goes.

@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "source": "test/run/*.test.js",
+  "drive_hash": "55887d148eb750a6297950913b148a054e2017fc5ff7a808893094ea94becdc7",
+  "tests_exit": 0,
+  "compares": 28,
+  "moves": [
+    {
+      "from": "build",
+      "outcome": "handed-over",
+      "derived": "review",
+      "count": 3
+    },
+    {
+      "from": "plan",
+      "outcome": "waiting",
+      "derived": "plan",
+      "count": 3
+    },
+    {
+      "from": "proofs",
+      "outcome": "recorded",
+      "derived": "ship",
+      "count": 6
+    },
+    {
+      "from": "qa",
+      "outcome": "pass",
+      "derived": "proofs",
+      "count": 4
+    },
+    {
+      "from": "recheck",
+      "outcome": "handed-over",
+      "derived": "review",
+      "count": 1
+    },
+    {
+      "from": "review",
+      "outcome": "pass",
+      "derived": "qa",
+      "count": 4
+    },
+    {
+      "from": "ship",
+      "outcome": "opened",
+      "derived": "opened",
+      "count": 7
+    }
+  ]
+}

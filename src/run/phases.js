@@ -98,7 +98,11 @@ export function phaseOf(n) {
 
 // Known differences between the table and nextStep: each with its reason and the finding it is
 // tracked under. A disagreement matching one is explained; any other is unexplained.
-export const KNOWN_DIFFERENCES = Object.freeze([]);
+export const KNOWN_DIFFERENCES = Object.freeze([
+  // Not MIRAI's: the run tests' plan stand-ins (queue, any-time, end-words, error-stop) return
+  // `waiting` without moving the ticket; the real plan step moves it to in-progress before its gate.
+  { from: 'plan', outcome: 'waiting', derived: 'plan', reason: 'a test stand-in for the plan step that leaves the ticket ready-for-dev', finding: 'stand-in' },
+]);
 
 export const explained = (d) => KNOWN_DIFFERENCES.find((k) => k.from === d.expectedFrom && k.outcome === d.outcome && k.derived === d.derived) ?? null;
 
