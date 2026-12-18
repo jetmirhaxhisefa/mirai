@@ -83,6 +83,7 @@ The roadmap's older marks (60% merged unedited, under 15 minutes of review, over
 - (B) Run 5 more real tickets and judge 20: pass at 14 of 20.
 - (C) Treat it as rethink.
 - **Recommended: A.** With 15 tickets, 8 or 9 is too noisy to call. 58a is the first step of a rethink either way.
+- **Jet: A (2026-12-18).**
 
 **Q-3: the mix rule (3 medium or large, 3 UI, 3 bugs) and "one real feature split into tickets".** Pick: ~65 (product).
 - (A) **The mix is a target.** It is filled from the real backlog (real bugs, real UI). A shortfall is logged and doesn't stop the judging.
