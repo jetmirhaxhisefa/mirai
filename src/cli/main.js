@@ -5,6 +5,7 @@ import { createHelp, detail, overview } from './commands/help.js';
 import { VERSION } from './commands/version.js';
 import { COMMANDS } from './commands/index.js';
 import { afterCommand, afterRefusal } from './next.js';
+import { judgedAfter, judgedBefore } from '../judge/gate.js';
 
 export { COMMANDS };
 
@@ -41,7 +42,16 @@ export async function main(argv, io, commands = COMMANDS) {
       io.stdout.write(detail(cmd));
       return EXIT.OK;
     }
-    const code = await cmd.run(args, io);
+    // Unit 56d (56d-2): once a ticket is judged, a command about it is a touch, and a judged
+    // ticket merged without your minutes is asked first (src/judge/gate.js).
+    const clock = io.now ?? (() => new Date());
+    const before = await judgedBefore({ name: cmd.name, args, io, now: clock });
+    let code;
+    try {
+      code = await cmd.run(args, before?.prompter ? { ...io, prompter: before.prompter } : io);
+    } finally {
+      judgedAfter(before, { name: cmd.name, now: clock });
+    }
     // Fail closed: a command that forgets its exit code must never look like success.
     if (!Number.isInteger(code)) {
       throw new MiraiError(`command "${cmd.name}" returned no exit code`, EXIT.FAILURE);

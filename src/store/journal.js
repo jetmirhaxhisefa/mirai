@@ -946,6 +946,75 @@ export const EVENT_TYPES = Object.freeze({
     },
     required: ['ticket', 'found_by', 'source'],
   },
+  // Unit 56d (56d-1..56d-4; What's logged): the judged run, MIRAI's lines. A ticket marked judged
+  // before its first plan launch (`mode`: mirai, or docs when run strictly from the docs); a skip,
+  // before the start only, with your one-line reason; your hands-on minutes beside MIRAI's estimate
+  // (`asked`: at the merge, at the next terminal command after a merge on the host, or at a control's
+  // done); the reason for an edit when M1 says edited or handed back (a code and one line); an author
+  // intervention (one line); a control task's start and done (a plain Claude Code task, timed).
+  judged_marked: {
+    privileged: true,
+    fields: { ticket: f.ticket, mode: { type: 'enum', values: ['mirai', 'docs'] } },
+    required: ['ticket', 'mode'],
+  },
+  judged_skip: {
+    privileged: true,
+    fields: { ticket: f.ticket, reason: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line, up to 200 characters' } },
+    required: ['ticket', 'reason'],
+  },
+  // A control's minutes (`asked: control`) name the control (`control`) instead of a ticket.
+  judged_time: {
+    privileged: true,
+    fields: { ticket: f.ticket, control: { type: 'string', pattern: /^[a-z0-9][a-z0-9_-]{0,63}$/, patternHint: 'a control task\'s name' }, minutes: { type: 'integer', min: 0, max: 1440 }, estimate: { type: 'integer', min: 0 }, asked: { type: 'enum', values: ['merge', 'next-command', 'control'] } },
+    required: ['minutes', 'estimate', 'asked'],
+    check(e, report) {
+      if (e.asked === 'control' ? (e.control === undefined || e.ticket !== undefined) : (e.ticket === undefined || e.control !== undefined)) report('ticket', 'a ticket\'s minutes name the ticket; a control\'s (asked: control) name the control instead');
+    },
+  },
+  judged_edit: {
+    privileged: true,
+    fields: { ticket: f.ticket, code: { type: 'enum', values: ['wrong-code', 'missing-part', 'tests', 'style', 'conflict', 'other'] }, line: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line, up to 200 characters' } },
+    required: ['ticket', 'code', 'line'],
+  },
+  judged_note: {
+    privileged: true,
+    fields: { ticket: f.ticket, line: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line, up to 200 characters' } },
+    required: ['ticket', 'line'],
+  },
+  judged_control: {
+    privileged: true,
+    fields: {
+      name: { type: 'string', pattern: /^[a-z0-9][a-z0-9_-]{0,63}$/, patternHint: 'a control task\'s name' },
+      phase: { type: 'enum', values: ['start', 'done'] },
+      size: { type: 'enum', values: ['S', 'M', 'L'] },
+      // The spec's `type`: named `kind` here, as every line's `type` is its event type.
+      kind: { type: 'enum', values: ['story', 'bug', 'ui'] },
+      minutes: { type: 'integer', min: 0, max: 1440 },
+      estimate: { type: 'integer', min: 0 },
+    },
+    required: ['name', 'phase'],
+    check(e, report) {
+      if (e.phase === 'done' && (e.minutes === undefined || e.estimate === undefined)) report('minutes', 'a control\'s done carries your minutes and MIRAI\'s estimate');
+      if (e.phase === 'start' && (e.minutes !== undefined || e.estimate !== undefined)) report('minutes', 'a control\'s start carries no minutes');
+    },
+  },
+  // Unit 56d (56d-3; What's logged): your verdict on one of Rex's blocking findings in `mirai
+  // review-mr` on a judged ticket, signed: the finding's id, fingerprint, the review and round it is
+  // from, its category, and `real` or `false`. M5 (56-18) counts a `false` as a false alarm (K7).
+  finding_verdict: {
+    privileged: true,
+    human: true,
+    fields: {
+      ticket: f.ticket,
+      finding: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
+      fingerprint: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a finding fingerprint' },
+      review: { type: 'integer', min: 1 },
+      round: { type: 'integer', min: 1 },
+      category: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'a finding category' },
+      verdict: { type: 'enum', values: ['real', 'false'] },
+    },
+    required: ['ticket', 'finding', 'fingerprint', 'review', 'round', 'category', 'verdict'],
+  },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },
 });

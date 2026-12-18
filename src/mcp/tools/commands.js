@@ -35,7 +35,7 @@ const STAGE = /^(scan|migrate|context|connect|verify-app|finish)$/;
 // Unit 55: a queue's names, epics and tickets, space-separated (up to 20).
 const NAMES = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?: [A-Za-z0-9][A-Za-z0-9._-]{0,63}){0,19}$/;
 // The arguments a command may take besides those it needs (unit 39's optional ones).
-const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths', 'by', 'doc', 'since', 'tools']);
+const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths', 'by', 'doc', 'since', 'tools', 'control', 'size']);
 // Each command: the arguments it takes, and its argv for `mirai`. `quick`: answered at once (the
 // tool waits for its worker, a few seconds); else it runs on and `mirai_status` follows it.
 export const COMMANDS = Object.freeze({
@@ -90,8 +90,23 @@ export const COMMANDS = Object.freeze({
   // Unit 56 (56-9): the metrics (read-only), and an escape: a bug found after a ticket passed (not a
   // gate: it records what you found, D-34). The page's link comes with /mirai report; no browser is
   // opened from the session.
-  metrics: { quick: true, flags: ['json', 'm1', 'qa', 'week', 'all'], opts: ['since', 'tools'], argv: (a) => ['metrics', ...(a.week ? ['--week'] : []), ...(a.all ? ['--all'] : []), ...(a.since ? ['--since', a.since] : []), ...(a.json ? ['--json'] : []), ...(a.m1 ? ['--m1'] : []), ...(a.qa ? ['--qa'] : []), ...(a.tools ? ['--tools', a.tools] : [])] },
+  // Unit 56d (56d-5): --judged [--json | --md], the judged run (read-only).
+  metrics: { quick: true, flags: ['json', 'm1', 'qa', 'week', 'all', 'judged', 'md'], opts: ['since', 'tools'], argv: (a) => ['metrics', ...(a.week ? ['--week'] : []), ...(a.all ? ['--all'] : []), ...(a.since ? ['--since', a.since] : []), ...(a.json ? ['--json'] : []), ...(a.m1 ? ['--m1'] : []), ...(a.qa ? ['--qa'] : []), ...(a.tools ? ['--tools', a.tools] : []), ...(a.judged ? ['--judged'] : []), ...(a.md ? ['--md'] : [])] },
   escape: { quick: true, takes: ['ticket'], flags: ['list'], opts: ['by', 'doc', 'note'], argv: (a) => ['escape', ...(a.ticket ? [a.ticket] : []), ...(a.list ? ['--list'] : []), ...(a.by ? ['--by', a.by] : []), ...(a.doc ? ['--doc', a.doc] : []), ...(a.note ? ['--note', a.note] : [])] },
+  // Unit 56d (56d-1, 56d-4; K16): a judged mark, a skip before the start, an intervention, a control's
+  // start (not gates: they sign nothing). Your minutes are yours to type: `judge --time` is a gate here
+  // (it answers with the terminal command), and a control's --done refuses here, naming it.
+  judge: {
+    quick: true,
+    takes: ['ticket', 'type'],
+    flags: ['docs', 'skip', 'start', 'done'],
+    opts: ['note', 'reason', 'control', 'size'],
+    argv: (a) => (a.control
+      ? ['judge', '--control', a.control, ...(a.start ? ['--start'] : []), ...(a.done ? ['--done'] : []), ...(a.size ? ['--size', a.size] : []), ...(a.type ? ['--type', a.type] : [])]
+      : a.note ? ['judge', '--note', a.ticket, '--', a.note]
+        : a.skip ? ['judge', '--skip', a.ticket, '--', a.reason]
+          : ['judge', a.ticket, ...(a.docs ? ['--docs'] : [])]),
+  },
   // Unit 45b: which model runs each step, and a change of one (it writes the project config or your
   // personal file and renders; it never commits). Not a gate: the change is a normal committed one.
   models: { quick: true, flags: ['json'], argv: (a) => ['models', ...(a.json ? ['--json'] : [])] },
@@ -241,6 +256,8 @@ export const GATES = Object.freeze({
   'review-mr --key': () => 'mirai review-mr --key <number>   (or --update, --ci for MIRAI\'s other own changes)',
   // Unit 55 (55-12): your standing opt-in is a decision, signed with your key, typed.
   'autonomous on': () => 'mirai autonomous on',
+  // Unit 56d (A.2): your minutes are your own number; the session's model must not type it.
+  'judge --time': (a) => `mirai judge --time ${a.ticket ?? '<ticket>'}`,
 });
 
 const refuse = (code, message) => ({ body: { outcome: 'refused', code, message }, isError: true });
@@ -254,7 +271,7 @@ export function checkCommand(args) {
   const out = { command };
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -331,7 +348,7 @@ export function checkCommand(args) {
     if (typeof args.initiative !== 'string' || !INITIATIVE.test(args.initiative) || args.initiative === 'tickets') return { refused: 'initiative must be an initiative\'s folder name under the docs root, such as due-dates' };
     out.initiative = args.initiative;
   }
-  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all', 'week', 'list']) {
+  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
     if (!(spec.flags ?? []).includes(flag)) return { refused: `${command} doesn't take ${flag}` };
@@ -345,6 +362,17 @@ export function checkCommand(args) {
     for (const k of ['ticket', 'level', 'file', 'type', 'initiative', 'path', 'stage', 'target', 'value', 'names']) if (out[k] !== undefined && ![...(spec.needs ?? []), ...(spec.takes ?? [])].includes(k)) return { refused: `${command} doesn't take ${k}` };
     // Unit 51j: docs publish and docs merge name an initiative or a lone ticket, one of them.
     if ((command === 'docs publish' || command === 'docs merge') && (out.initiative === undefined) === (out.ticket === undefined)) return { refused: `${command} needs initiative (an initiative's folder) or ticket (a lone ticket's key), one of them` };
+    // Unit 56d: judge is a mark (ticket), a skip (ticket, reason), a note (ticket, note) or a control
+    // (control, start or done), exactly one of them.
+    if (command === 'judge') {
+      const shape = out.control !== undefined ? 'control' : out.note !== undefined ? 'note' : out.skip ? 'skip' : 'mark';
+      if (shape === 'control' && (out.ticket !== undefined || out.note !== undefined || out.skip || out.docs || out.reason !== undefined || Boolean(out.start) === Boolean(out.done))) return { refused: 'judge with control takes start or done (and with start: size, type), nothing else' };
+      if (shape !== 'control' && (out.start || out.done || out.size !== undefined || out.type !== undefined)) return { refused: 'start, done, size and type go with control' };
+      if (shape !== 'control' && out.ticket === undefined) return { refused: 'judge needs ticket' };
+      if (shape === 'note' && (out.skip || out.docs || out.reason !== undefined)) return { refused: 'judge with note takes ticket and note only' };
+      if (shape === 'skip' && (out.reason === undefined || out.docs)) return { refused: 'judge with skip needs ticket and reason (one line), nothing else' };
+      if (shape === 'mark' && out.reason !== undefined) return { refused: 'reason goes with skip' };
+    }
     // Unit 61: adr new needs its slug.
     if (command === 'adr new' && out.slug === undefined) return { refused: 'adr new needs slug' };
     if (command === 'design decide' && (out.question === undefined || out.pick === undefined || out.hard === undefined)) return { refused: 'design decide needs question (Q-n), pick (a letter, or arlo) and hard (yes or no)' };
@@ -366,7 +394,7 @@ export const miraiCommand = Object.freeze({
       level: { type: 'string', pattern: NAME.source, description: 'the test level or check, for test' },
       names: { type: 'string', pattern: NAMES.source, description: 'with run or run plan: a queue of epics and tickets, space-separated, run in that order (unit 55)' },
       all: { type: 'boolean', description: 'with run or run plan: every ready ticket of the project (unit 55)' },
-      type: { type: 'string', pattern: NAME.source, description: 'a document type, for show template and show checklist (unit 37)' },
+      type: { type: 'string', pattern: NAME.source, description: 'a document type, for show template and show checklist (unit 37); with judge control start: story, bug or ui (unit 56d)' },
       initiative: { type: 'string', pattern: INITIATIVE.source, description: 'an initiative (its folder under the docs root), for docs publish and docs merge (unit 38), write and requirements (unit 41), tickets (unit 42), design (unit 64)' },
       file: { type: 'string', pattern: FILE.source, description: 'a document\'s path in the repo: the epic file for epic render (unit 33), the document for reader-test (unit 34) and verify (unit 40)' },
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
@@ -381,6 +409,13 @@ export const miraiCommand = Object.freeze({
       diff: { type: 'boolean', description: 'with review-mr: the whole diff of the code' },
       week: { type: 'boolean', description: 'with metrics: this week only (the usage window, else the last 168 hours) (unit 56)' },
       list: { type: 'boolean', description: 'with escape: every escape recorded (unit 56)' },
+      judged: { type: 'boolean', description: 'with metrics: the judged run, per ticket pass or fail with the reason, the totals against the marks (unit 56d)' },
+      md: { type: 'boolean', description: 'with metrics judged: Markdown with keys, numbers and codes only (unit 56d)' },
+      skip: { type: 'boolean', description: 'with judge: skip a judged ticket before it starts, with reason (unit 56d)' },
+      start: { type: 'boolean', description: 'with judge control: the control task starts now (unit 56d)' },
+      done: { type: 'boolean', description: 'with judge control: done; your minutes are asked in your terminal (unit 56d)' },
+      control: { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,63}$', description: 'with judge: a control task (a plain Claude Code task) by its name (unit 56d)' },
+      size: { type: 'string', enum: ['S', 'M', 'L'], description: 'with judge control start: its size (unit 56d)' },
       since: { type: 'string', pattern: '^\\d{4}-\\d\\d-\\d\\d$', description: 'with metrics: from this date (YYYY-MM-DD) (unit 56)' },
       tools: { type: 'string', pattern: WORD.source, description: 'with metrics: a launch id or a ticket key: its agent tool calls in order (unit 56)' },
       by: { type: 'string', enum: ['qa', 'you', 'production'], description: 'with escape: who found the bug after the ticket passed (unit 56)' },
@@ -406,7 +441,7 @@ export const miraiCommand = Object.freeze({
       server: { type: 'string', pattern: WORD.source, description: 'with custom add of .mcp.json: the server' },
       service: { type: 'string', pattern: WORD.source, description: 'with custom add of a hook kept as a check: its compose service' },
       place: { type: 'string', description: 'with setup decide: the repo path a kept item is at now (the path custom add printed, or the item\'s own path where it may stay)' },
-      note: { type: 'string', description: 'with escape: one plain line, kept in the journal only (unit 56); with setup decide: one line on what became of it, such as "used as a source for conventions-app.md" with drop; with setup verify-app --login stub: how a test logs in through the stub' },
+      note: { type: 'string', description: 'with escape: one plain line, kept in the journal only (unit 56); with judge: an author intervention on a judged ticket, one line (unit 56d); with setup decide: one line on what became of it, such as "used as a source for conventions-app.md" with drop; with setup verify-app --login stub: how a test logs in through the stub' },
       drop: { type: 'boolean', description: 'with setup decide: the item is dropped' },
       summary: { type: 'string', description: 'with setup decide: what the item does, from the research (one line)' },
       slug: { type: 'string', pattern: WORD.source, description: 'with adr new: the new ADR\'s file name after its number, such as reminder-queue (unit 61)' },
@@ -416,7 +451,7 @@ export const miraiCommand = Object.freeze({
       change: { type: 'string', pattern: LINE.source, description: 'with design: a change to the approved design, in your words (one line, unit 65)' },
       question: { type: 'string', pattern: WORD.source, description: 'with design decide: the question, Q-n (unit 65b)' },
       pick: { type: 'string', pattern: WORD.source, description: 'with design decide: the option\'s letter, or arlo for his call' },
-      reason: { type: 'string', pattern: LINE.source, description: 'with design decide: the owner\'s reason, in their words (one line)' },
+      reason: { type: 'string', pattern: LINE.source, description: 'with design decide: the owner\'s reason, in their words (one line); with judge skip: why the ticket is skipped (unit 56d)' },
       hard: { type: 'string', pattern: WORD.source, description: 'with design decide: yes or no, whether it is hard to reverse' },
       n: { type: 'integer', description: 'with setup checklist: a line you mark done' },
     },

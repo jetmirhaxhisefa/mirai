@@ -222,16 +222,20 @@ export function metricsModel({ events, lines, infos = new Map(), m1Rows = [], wi
     if (r.dispute_cause === 'reviewer-wrong' && !(r.findings ?? []).length) rulingOf.set(`${r.ticket}:*`, 'reviewer-wrong');
   }
   const markOf = new Map(events.filter((e) => e.type === 'finding_mark').map((e) => [`${e.ticket}:${e.fingerprint}`, e.mark]));
+  // Unit 56d (56d-3, K7): your verdict in review-mr on a judged ticket (`finding_verdict`, signed)
+  // decides when there is one: a `false` is a false alarm, a `real` is real (the newest counts).
+  const verdictOf = new Map(events.filter((e) => e.type === 'finding_verdict').map((e) => [`${e.ticket}:${e.fingerprint}`, e.verdict]));
   let real = 0;
   let marked = 0;
   for (const [key, f] of blocking) {
     const ruling = rulingOf.get(key) ?? rulingOf.get(`${f.item}:*`) ?? null;
     const mark = markOf.get(key) ?? null;
     const outcome = outcomes.get(`${f.item}:${f.id}`) ?? null;
-    const judged = ruling !== null || mark !== null || outcome === 'fixed' || outcome === 'false';
+    const verdict = verdictOf.get(key) ?? null;
+    const judged = verdict !== null || ruling !== null || mark !== null || outcome === 'fixed' || outcome === 'false';
     if (!judged) continue;
     marked += 1;
-    if (mark !== 'disagree' && ruling !== 'reviewer-wrong' && outcome !== 'false') real += 1;
+    if (verdict !== null ? verdict === 'real' : (mark !== 'disagree' && ruling !== 'reviewer-wrong' && outcome !== 'false')) real += 1;
   }
 
   // M6 (56-11): per merged MR.
