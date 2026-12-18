@@ -46,6 +46,7 @@ import { defaultSleep, DEADLINE_WORDS, waitForReset } from './pause.js';
 import { fullName } from '../agent/names.js';
 import { preflight as doctorPreflight } from '../doctor/preflight.js';
 import { prepareCheckout } from './checkout.js';
+import { landLoneTicket } from '../store/connectors/lone-land.js';
 import { epicFetch, machineKeyMissing, ticketFlow } from '../epic/flow.js';
 import { ticketStart } from '../store/branch-record.js';
 import { landTicket } from './land.js';
@@ -397,6 +398,12 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
   }
   // Unit 53 (F82): the checkout where the ticket starts, fetched and fast-forwarded by MIRAI.
   for (const n of prepareCheckout({ store, cwd, env, ticket, extra: epicFetch({ store, cwd, env, ticket }), ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }).notes) {
+    notes.push(n);
+    say({ type: 'paused', line: `note: ${n}` });
+  }
+  // Unit 56d (56d-11, F98, F113): an approved lone ticket's docs merge request, published and merged
+  // by MIRAI before the plan (no gate: your ticket approval covers it); its refusals stand.
+  for (const n of await landLoneTicket({ cwd, env, ticket, resume, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) {
     notes.push(n);
     say({ type: 'paused', line: `note: ${n}` });
   }
