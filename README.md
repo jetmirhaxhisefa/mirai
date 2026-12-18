@@ -15,6 +15,10 @@ measuring, and then 15 judged pilot tickets before Milestone D. The build order 
 the external review"), and [`implementation/PROGRESS.md`](implementation/PROGRESS.md) records
 each unit and its state.
 
+**New here?** Start with [`docs/quick-start.md`](docs/quick-start.md): five commands from a line
+of text to a merged change (unit 56d: the golden path; `mirai help` lists the same five, and
+`mirai run` takes a lone ticket's docs merge request through by itself).
+
 This page is a summary for reading. The real source is the `design/` folder. When they disagree,
 `design/` wins.
 

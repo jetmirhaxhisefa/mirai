@@ -18,7 +18,9 @@ function arm(name, { missed = [], rounds = {}, cleanBlocking = {}, cleanQa = {},
   for (const [seed, kind, n] of SEEDS) {
     const complete = !incomplete.includes(seed);
     rows.push({ seed, kind, variant: 'seeded', ticket: `SAMPLE-${n}`, complete, caught: complete && !missed.includes(seed), caught_by: missed.includes(seed) ? [] : ['rex'], review_rounds: rounds[seed] ?? 1, checks_passed: ['T::a'], usage: { launches: 2, tokens_in: 100, tokens_out: 10, tokens_cached: 1000, limit_share: 0.4 } });
-    rows.push({ seed, kind, variant: 'clean', ticket: `SAMPLE-${n + 1}`, complete: true, clean_blocking: cleanBlocking[seed] ?? 0, qa: cleanQa[seed] ?? 'pass', review_rounds: 1, checks_passed: ['T::a'], usage: { launches: 2, tokens_in: 100, tokens_out: 10, tokens_cached: 1000, limit_share: 0.4 } });
+    // Unit 56d (56d-6): a clean variant's blocking findings carry verdicts; cleanBlocking's are false alarms.
+    const blocking = Array.from({ length: cleanBlocking[seed] ?? 0 }, (_, i) => ({ review: 1, file: 'x', line: i + 1, category: 'tests', basis: null, claim: null, verdict: 'false' }));
+    rows.push({ seed, kind, variant: 'clean', ticket: `SAMPLE-${n + 1}`, complete: true, blocking, clean_blocking: blocking.length, qa: cleanQa[seed] ?? 'pass', review_rounds: 1, checks_passed: ['T::a'], usage: { launches: 2, tokens_in: 100, tokens_out: 10, tokens_cached: 1000, limit_share: 0.4 } });
   }
   return { schema: 'c57-arm/1', arm: name, seeds_sha256: 'h', started: 's', finished: 'f', rows };
 }
@@ -51,7 +53,7 @@ test('57-18: a seed before caught and after missed → worse; a seed both missed
 
 test('57-18: one extra round, a new blocking finding on a clean variant, or a clean QA failing → worse', () => {
   assert.deepEqual(verdict(arm('before'), arm('after', { rounds: { 's1-list-limit': 2 } })).worse, ['s1-list-limit: worse: 1 more review round(s) on the seeded variant']);
-  assert.deepEqual(verdict(arm('before'), arm('after', { cleanBlocking: { 's3-overdue': 1 } })).worse, ['s3-overdue: worse: 1 new blocking finding(s) on the clean variant']);
+  assert.deepEqual(verdict(arm('before'), arm('after', { cleanBlocking: { 's3-overdue': 1 } })).worse, ['s3-overdue: worse: 1 new false alarm(s) on the clean variant']);
   assert.deepEqual(verdict(arm('before'), arm('after', { cleanQa: { 's2-reopen': 'fail' } })).worse, ['s2-reopen: worse: QA fail on the clean variant']);
 });
 

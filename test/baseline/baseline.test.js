@@ -402,8 +402,12 @@ service = "app"
 run = "oneoff"
 script = true
 ` });
+  // Unit 56d (56d-14): 49 T1 timed out under load (56c R2; it passed alone, ~35 s on a busy Mac,
+  // most of it the failing file's 2 reruns). Its point is the script level left out, not the
+  // reruns: one run per file (3 gate runs, not 5), and the machine's own readers (pmset, sysctl)
+  // stood in, as in the 52 tests.
   const f = fakeDocker({ resolved: resolvedApp(), report: REPORT, execCode: 1 });
-  const { baseline } = await recordBaseline({ cwd: r.root, env: r.env, docker: f.docker, limits: { runsPerFile: 3, reruns: 50, filesPerLevel: 50 } });
+  const { baseline } = await recordBaseline({ cwd: r.root, env: r.env, docker: f.docker, limits: { runsPerFile: 1, reruns: 50, filesPerLevel: 50 }, power: () => ({ source: 'ac', percent: 100 }), wake: () => null });
   assert.deepEqual(Object.keys(baseline.levels), ['lint', 'unit', 'plain']);
   assert.deepEqual(baseline.config.levels, ['unit', 'plain']);
   assert.equal(baseline.complete, true);

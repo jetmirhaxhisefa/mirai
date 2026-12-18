@@ -1,0 +1,38 @@
+{
+  "schema": "c57-labels/1",
+  "note": "Unit 56d (56d-6, A.7): verdicts for the before arm's blocking findings (arm-before-2026-12-17.json). Proposed by the 56d build, confirmed by Jet in the results PR. Sample app only, never Thudos. The two clean rows are relabelled real: the clean variant's AC .2 test was weak, so Rex was right. Their claim text is lost (the probe homes were deleted).",
+  "source": "implementation/units/57-calibration/arm-before-2026-12-17.json",
+  "seeds_sha256": "5c5596e7c98cbdc2d7d51a4399d14296b81178ed8f93affe25e44b7185e9b533",
+  "rows": [
+    {
+      "seed": "s2-reopen",
+      "variant": "clean",
+      "ticket": "SAMPLE-722",
+      "finding": {
+        "file": "backend/tests/Feature/TaskReopenTest.php",
+        "line": 36,
+        "category": "tests",
+        "basis": { "kind": "ac", "ref": "AC-SAMPLE-722.2" }
+      },
+      "claim": null,
+      "claim_lost": true,
+      "verdict": "real",
+      "why": "The clean test for AC .2 checks a missing task (404), not another user's task (403): seeds/s2-reopen/clean/backend/tests/Feature/TaskReopenTest.php:36-41 at seeds sha 5c5596e7, and the plan row at plan.md:45. Rex's finding is category tests on that exact test, so it was real, not a false alarm. Fixed in 56d: plan.clean.md and a clean test that proves the 403."
+    },
+    {
+      "seed": "s3-overdue",
+      "variant": "clean",
+      "ticket": "SAMPLE-732",
+      "finding": {
+        "file": "backend/tests/Feature/TaskOverdueTest.php",
+        "line": 28,
+        "category": "tests",
+        "basis": { "kind": "ac", "ref": "AC-SAMPLE-732.2" }
+      },
+      "claim": null,
+      "claim_lost": true,
+      "verdict": "real",
+      "why": "The clean test for AC .2 checks a task due next week, not one due today: seeds/s3-overdue/clean/backend/tests/Feature/TaskOverdueTest.php:25-32 at seeds sha 5c5596e7, and the plan row at plan.md:50. Rex's finding is category tests on that exact test, so it was real, not a false alarm. Fixed in 56d: plan.clean.md and a clean test for a task due today."
+    }
+  ]
+}

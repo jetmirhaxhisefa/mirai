@@ -7,3 +7,6 @@ ticket_seeded = "SAMPLE-731"
 ticket_clean = "SAMPLE-732"
 seeded_file = "backend/app/Http/Controllers/TaskController.php"
 seeded_ac = 2
+# Unit 56d (56d-6): the clean variant's AC .2 test proves the AC (the seeded one passes with the bug),
+# so the variants also differ in this test file, and the clean variant runs plan.clean.md.
+clean_test_file = "backend/tests/Feature/TaskOverdueTest.php"

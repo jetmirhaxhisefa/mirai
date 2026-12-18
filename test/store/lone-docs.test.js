@@ -18,6 +18,8 @@ import { readJournal } from '../../src/store/journal.js';
 import { docsMerge, docsPublish } from '../../src/store/connectors/publish.js';
 import { linkedInterview, loneGaps, loneSet } from '../../src/store/connectors/lone.js';
 import { noTicketHint } from '../../src/agent/inputs.js';
+import { landLoneTicket } from '../../src/store/connectors/lone-land.js';
+import { driveTicket, STEPS } from '../../src/run/drive.js';
 import { gitIn, tempDir } from '../tests/run-fixture.js';
 import { fakeGh } from '../helpers/fake-hosts.js';
 import { INTERVIEW } from '../helpers/docs-fixtures.js';
@@ -232,4 +234,59 @@ test('51j: the session takes docs publish and docs merge with a lone ticket\'s k
   assert.deepEqual(checkCommand({ command: 'docs merge', initiative: 'due-dates' }).args, { command: 'docs merge', initiative: 'due-dates' });
   assert.match(checkCommand({ command: 'docs merge' }).refused, /needs initiative .* or ticket/);
   assert.match(checkCommand({ command: 'docs publish', ticket: 'SAMPLE-1', initiative: 'due-dates' }).refused, /one of them/);
+});
+
+// Unit 56d (56d-11, F98, F113): `/mirai run <KEY>` publishes and merges an approved lone ticket's
+// docs merge request itself, before the plan; it decides nothing new (51j's checks are the gate).
+
+test('56d-11: landLoneTicket publishes, then merges, the approved lone ticket\'s docs PR; the ticket is on main; again, nothing to do', async () => {
+  const p = await (async () => { const x = project(); await x.approve(); return x; })();
+  p.git('switch', '-q', 'main'); // as prepareCheckout leaves it
+  const notes = await landLoneTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', hostOf: p.hostOf });
+  assert.equal(notes.length, 2, notes.join('\n'));
+  assert.match(notes[0], /^SAMPLE-1 is a lone ticket whose file isn't on the integration branch yet: MIRAI published its ticket and interview, as you approved them, as pull request #1/);
+  assert.match(notes[1], /^MIRAI merged SAMPLE-1's docs pull request \(.*\) into main: its ticket is on the integration branch$/);
+  assert.equal(p.host.read().prs[0].state, 'MERGED');
+  assert.equal(p.git('rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  assert.equal(readFileSync(join(p.root, T), 'utf8'), LONE);
+  const types = readJournal(p.store).events.filter((e) => e.item === 'SAMPLE-1' && /^docs_/.test(e.type)).map((e) => `${e.type}:${e.by}`);
+  assert.deepEqual(types, ['docs_published:script', 'docs_merged:script']);
+  assert.deepEqual(await landLoneTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', hostOf: p.hostOf }), []);
+});
+
+test('56d-11: published already: only the merge; nothing for a resume, an unapproved key, or a ticket not ready-for-dev', async () => {
+  const p = project();
+  assert.deepEqual(await landLoneTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', hostOf: p.hostOf }), [], 'not approved: nothing');
+  await p.approve();
+  assert.deepEqual(await landLoneTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', resume: { runId: 'r' }, hostOf: p.hostOf }), []);
+  assert.deepEqual(await landLoneTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-9', hostOf: p.hostOf }), []);
+  await p.publish();
+  const calls = [];
+  const notes = await landLoneTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', hostOf: p.hostOf, publish: async () => { calls.push('publish'); return {}; }, merge: async (o) => { calls.push('merge'); return docsMerge(o); } });
+  assert.deepEqual(calls, ['merge']);
+  assert.match(notes[0], /^MIRAI merged SAMPLE-1's docs pull request/);
+});
+
+test('56d-11: a docs PR the host still holds stops the run with mirai run again; a gap refusal stands as docs merge\'s own', async () => {
+  const p = project();
+  await p.approve();
+  const waiting = await refused(() => landLoneTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', hostOf: p.hostOf, publish: async () => ({ outcome: 'opened', mr: { number: 3, url: null } }), merge: async () => ({ outcome: 'waiting', waitingFor: 'its checks are still running (ci)' }) }), 'lone-docs-waiting');
+  assert.equal(waiting.exitCode ?? EXIT.BLOCKED, EXIT.BLOCKED);
+  assert.match(waiting.message, /SAMPLE-1's docs merge request isn't merged yet, so its plan doesn't start: waiting for its checks are still running \(ci\)/);
+  assert.equal(waiting.hint, 'run it again once the host lets it merge: mirai run SAMPLE-1');
+  // The interview changed after your approval: docs merge's gap refusal, unchanged; nothing merged.
+  writeFileSync(join(p.root, `${L}/interview.md`), `${TICKET_INTERVIEW}\nA line added after the approval.\n`);
+  const gaps = await refused(() => landLoneTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', hostOf: p.hostOf }), 'docs-gaps');
+  assert.match(gaps.gaps[0].hint, /mirai approve SAMPLE-1 --file/);
+  assert.notEqual(p.host.read().prs[0].state, 'MERGED');
+});
+
+test('56d-11: driveTicket (mirai run SAMPLE-1) lands the lone ticket before the plan, and goes on to the plan', async () => {
+  const p = project();
+  await p.approve();
+  const planned = [];
+  const steps = { ...STEPS, probeUsage: async () => ({ outcome: 'ok' }), recordBaseline: async () => ({ baseline: { complete: true }, reused: true }), runPlan: async ({ ticket }) => { planned.push({ ticket, onMain: readFileSync(join(p.root, T), 'utf8') === LONE, prs: p.host.read().prs.map((x) => x.state) }); return { outcome: 'waiting' }; } };
+  const r = await driveTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', steps, launchOptions: { hostOf: p.hostOf }, preflight: null, caffeinate: () => ({ stop: () => {}, note: null }), recheck: async () => ({ ok: true, line: 'ok' }), power: () => ({ source: 'ac', percent: 100 }), wake: () => null });
+  assert.ok(r.notes.some((n) => /^MIRAI merged SAMPLE-1's docs pull request/.test(n)), r.notes.join('\n'));
+  assert.deepEqual(planned, [{ ticket: 'SAMPLE-1', onMain: true, prs: ['MERGED'] }], JSON.stringify(r.stop ?? r));
 });

@@ -1,7 +1,10 @@
 // Unit 57-16/57-17: one variant's outcome, from what MIRAI recorded for its ticket. Pure: it takes
 // the records, never reads a store itself (readTicket does that, in a probe home). Keys, files,
-// lines, categories, AC ids and numbers only: never a finding's claim or any agent text (56-29's
-// rule), so the result files can be committed.
+// lines, categories, AC ids and numbers, and (Unit 56d (56d-6)) each blocking finding's claim, at
+// most 300 characters, through the repo's redact, with a verdict: real | false | unlabelled. The
+// claim is from MIRAI's own synthetic sample app only, never Thudos (56d A.9 K5 against 56-29's
+// rule); a finding starts `unlabelled`, and compare.mjs refuses a file that still has one.
+import { redact } from '../../../src/reports/render.js';
 //
 // A seeded bug is caught when (57-16):
 //   - Rex: a blocking finding on the seeded file, in any review round; or
@@ -9,6 +12,15 @@
 // A clean variant counts its blocking findings (none is the goal; 57-18 compares them with before's).
 
 export const acId = (ticket, n) => `AC-${ticket}.${n}`;
+
+// Unit 56d (56d-6): the verdicts a blocking finding can carry, and its claim as stored.
+export const VERDICTS = Object.freeze(['real', 'false', 'unlabelled']);
+export const CLAIM_MAX = 300;
+export function claimOf(text, where = {}) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const s = redact(text, where).replace(/\s+/g, ' ').trim();
+  return s.length > CLAIM_MAX ? `${s.slice(0, CLAIM_MAX - 1)}…` : s;
+}
 
 // The tests a build saw pass, by id: any { id|name, outcome: 'pass' } inside the build record.
 export function passList(build) {
@@ -32,9 +44,9 @@ export function usageOf(lines, ticket) {
 }
 
 // reviews: [{ n, record }] (reviewsOf); qas: [{ n, record }] (qaRecords); build: build.json or null;
-// lines: the probe's run-log lines (any runs).
-export function variantOutcome({ seed, variant, ticket, reviews = [], qas = [], build = null, lines = [] }) {
-  const blocking = reviews.flatMap(({ n, record }) => (record?.findings ?? []).filter((f) => f.severity === 'blocking').map((f) => ({ review: n, file: f.file ?? null, line: Number.isInteger(f.line) ? f.line : null, category: f.category ?? null, basis: f.basis ?? null })));
+// lines: the probe's run-log lines (any runs); where: { root, home } for redact.
+export function variantOutcome({ seed, variant, ticket, reviews = [], qas = [], build = null, lines = [], where = {} }) {
+  const blocking = reviews.flatMap(({ n, record }) => (record?.findings ?? []).filter((f) => f.severity === 'blocking').map((f) => ({ review: n, file: f.file ?? null, line: Number.isInteger(f.line) ? f.line : null, category: f.category ?? null, basis: f.basis ?? null, claim: claimOf(f.claim, where), verdict: 'unlabelled' })));
   const lastQa = qas.at(-1)?.record ?? null;
   const qaFails = qas.flatMap(({ record }) => (record?.verdict?.acs ?? []).filter((a) => a.result === 'fail').map((a) => a.ac));
   const ac = acId(ticket, seed.seeded_ac);
@@ -77,5 +89,5 @@ export async function readTicket({ wt, cwd, env, seed, variant, ticket }) {
     build = null;
   }
   const lines = runIds(store).flatMap((id) => readRunLog(store, id).lines);
-  return variantOutcome({ seed, variant, ticket, reviews: reviewsOf(store, ticket), qas: qaRecords(store, ticket), build, lines });
+  return variantOutcome({ seed, variant, ticket, reviews: reviewsOf(store, ticket), qas: qaRecords(store, ticket), build, lines, where: { root: cwd, home: env?.HOME } });
 }
