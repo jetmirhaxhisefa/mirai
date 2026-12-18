@@ -1014,6 +1014,9 @@ export const EVENT_TYPES = Object.freeze({
       verdict: { type: 'enum', values: ['real', 'false'] },
     },
     required: ['ticket', 'finding', 'fingerprint', 'review', 'round', 'category', 'verdict'],
+    check(e, report) {
+      if (e.by !== 'human') report('by', 'a verdict is yours, signed with your key (by human)');
+    },
   },
   note: { privileged: false, fields: { message: f.text }, required: ['message'] },
   template_gap: { privileged: false, fields: { template: f.text, section: f.text, message: f.text }, required: ['template', 'section', 'message'] },

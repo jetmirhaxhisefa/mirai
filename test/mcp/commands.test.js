@@ -409,3 +409,23 @@ test('56-9: the argv for metrics and escape; their values checked', async () => 
   assert.ok(!checkCommand({ command: 'metrics', week: true }).refused);
   assert.match(checkCommand({ command: 'report', week: true }).refused, /doesn't take week/);
 });
+
+// Unit 56d (K16): /mirai judge (a mark, a skip, a note, a control's start) and metrics --judged are on
+// the session list; your minutes (judge --time) are a gate there: it answers with the terminal command.
+test('56d K16: the argv for judge and metrics --judged; judge --time answers with the terminal command; the shapes checked', async () => {
+  const { COMMANDS, checkCommand, GATES, miraiCommand } = await import('../../src/mcp/tools/commands.js');
+  assert.deepEqual(COMMANDS.judge.argv({ ticket: 'BKT-70', docs: true }), ['judge', 'BKT-70', '--docs']);
+  assert.deepEqual(COMMANDS.judge.argv({ ticket: 'BKT-70', note: '-read the docs' }), ['judge', '--note', 'BKT-70', '--', '-read the docs']);
+  assert.deepEqual(COMMANDS.judge.argv({ ticket: 'BKT-70', skip: true, reason: 'not real work' }), ['judge', '--skip', 'BKT-70', '--', 'not real work']);
+  assert.deepEqual(COMMANDS.judge.argv({ control: 'c1', start: true, size: 'S', type: 'ui' }), ['judge', '--control', 'c1', '--start', '--size', 'S', '--type', 'ui']);
+  assert.deepEqual(COMMANDS.metrics.argv({ judged: true, md: true }), ['metrics', '--judged', '--md']);
+  assert.ok(!GATES.judge && GATES['judge --time']);
+  assert.equal(GATES['judge --time']({ ticket: 'BKT-70' }), 'mirai judge --time BKT-70');
+  const r = await miraiCommand.run({ command: 'judge --time', ticket: 'BKT-70' }, { policy: { tools: {}, checkout: '/x' } });
+  assert.equal(r.body.outcome, 'yours');
+  assert.match(r.body.run_in_your_terminal, /mirai judge --time BKT-70$/);
+  for (const ok of [{ ticket: 'BKT-70' }, { ticket: 'BKT-70', docs: true }, { ticket: 'BKT-70', note: 'one line' }, { ticket: 'BKT-70', skip: true, reason: 'why' }, { control: 'c1', start: true, size: 'M', type: 'bug' }, { control: 'c1', done: true }]) assert.equal(checkCommand({ command: 'judge', ...ok }).refused, undefined, JSON.stringify(ok));
+  for (const [bad, re] of [[{}, /judge needs ticket/], [{ ticket: 'BKT-70', skip: true }, /needs ticket and reason/], [{ control: 'c1' }, /start or done/], [{ control: 'c1', start: true, done: true }, /start or done/], [{ control: 'c1', start: true, ticket: 'BKT-70' }, /nothing else/], [{ ticket: 'BKT-70', start: true }, /go with control/], [{ ticket: 'BKT-70', note: 'a\nb' }, /isn't a value/], [{ ticket: 'BKT-70', reason: 'x' }, /reason goes with skip/]]) assert.match(checkCommand({ command: 'judge', ...bad }).refused ?? '', re, JSON.stringify(bad));
+  assert.equal(checkCommand({ command: 'metrics', judged: true, json: true }).refused, undefined);
+  assert.match(checkCommand({ command: 'report', judged: true }).refused, /doesn't take judged/);
+});
