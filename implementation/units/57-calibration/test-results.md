@@ -3,7 +3,13 @@
 Branch `unit/57-build` (draft PR #254, https://github.com/jetmirhaxhisefa/mirai/pull/254), from
 `main` 341acf6f.
 
-The R2 section, the thrice run, the full suite and CI get filled in after R2.
+The R2 section, the full suite and CI get filled in after R2.
+
+## Unit tests
+
+- **Thrice** (`scripts/thrice.mjs` at 23bb3b34): all 20 new or changed test files passed 3 times out of 3
+  (60 of 60 runs). Added after that run: `test/calibration/rehearsal57.test.js` and the u57 case in
+  `test/calibration/rehearsal-r7.test.js` (22 tests, green); they get their 3 runs with the full suite.
 
 ## Rehearsal (spec A.4)
 
