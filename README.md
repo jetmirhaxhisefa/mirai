@@ -5,15 +5,14 @@ takes work from idea to deployment: brief → PRD → design → tickets → pla
 MR → release. Scripts decide and agents write. Every document and every merge needs your
 approval.
 
-**Status (2026-12-17):** Milestones A and B are built, and MIRAI runs on a real pilot project.
-Milestone C (unattended runs) is built through unit 56 and merged, but not released yet (the
-latest release is v0.4.8). The roadmap was re-ordered after an external review
-([`design/21-external-review.md`](design/21-external-review.md), Jet's decisions of 2026-12-17):
-next come a fix unit (56b), a no-context rehearsal, the release of 52–56 with 56b, unit 57's
-measuring, and then 15 judged pilot tickets before Milestone D. The build order is in
-[`design/07-implementation-roadmap.md`](design/07-implementation-roadmap.md) ("Build order after
-the external review"), and [`implementation/PROGRESS.md`](implementation/PROGRESS.md) records
-each unit and its state.
+**Status (2026-12-19):** Milestones A and B are built, and MIRAI runs on a real pilot project.
+Milestone C (unattended runs) and unit 57's measuring (Phase 1a) are built and released in
+v0.5.0 (units 52–57, with 56b, 56c and 56d). Next come 15 judged pilot tickets, then the cost
+review, before Milestone D. The roadmap was re-ordered after an external review
+([`design/21-external-review.md`](design/21-external-review.md), Jet's decisions of 2026-12-17).
+The build order is in [`design/07-implementation-roadmap.md`](design/07-implementation-roadmap.md)
+("Build order after the external review"), and
+[`implementation/PROGRESS.md`](implementation/PROGRESS.md) records each unit and its state.
 
 **New here?** Start with [`docs/quick-start.md`](docs/quick-start.md): five commands from a line
 of text to a merged change (unit 56d: the golden path; `mirai help` lists the same five, and
