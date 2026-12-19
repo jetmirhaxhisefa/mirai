@@ -116,10 +116,10 @@ Checks: A and B merge PASS · B asked at the next command PASS · metrics --judg
 gaps 0 / interventions 1 listed PASS · J3 PASS · **C fails "edited" with its reason FAIL** and **every minute
 question asked once FAIL**, both only because PR #58 isn't merged.
 
-**B's two extra steps.** (1) The second `approve --plan` (01:08 UTC+1 log, 02:08 local) was the
+**B's two extra steps.** (1) The second `approve --plan` (01:08 UTC) was the
 re-plan out of a wrong locked test (56c Q-1 A): AC-SAMPLE-67.4 counted `listTasks` calls across tests
 (Vitest doesn't clear mocks), so MIRAI replaced the test, re-planned once and asked for the plan
-approval again. (2) `unpark --retry` (01:34) answered a `qa-blocked` park: Ivy's round 1 marked all 6
+approval again. (2) `unpark --retry` (01:34 UTC) answered a `qa-blocked` park: Ivy's round 1 marked all 6
 criteria inconclusive / unclear-ac on test evidence only; the retry (MIRAI's suggested choice) passed
 all 6 with screenshots (F191). Under Jet's rule (merged, zero edits, ≤ 30 min of his time) neither is
 an edit and both took seconds, inside the 9 minutes, so B passes. Neither is an author intervention
