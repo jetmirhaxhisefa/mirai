@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmp } from '../store/helpers.js';
 import { parseToml } from '../../src/config/toml.js';
 import { namedIds } from '../../src/trace/ticket.js';
-import { applyScript, KINDS, seedFiles, loadSeeds, SEEDS_DIR, seedPlan, seedProblems, seedsSha256, seedTicketDoc, SLOTS } from '../probes/calibration57/seeds.mjs';
+import { applyScript, KINDS, planFile, seedFiles, loadSeeds, SEEDS_DIR, seedPlan, seedProblems, seedsSha256, seedTicketDoc, SLOTS } from '../probes/calibration57/seeds.mjs';
 import { acId, passList, variantOutcome } from '../probes/calibration57/collect.mjs';
 import { parseArmArgs, runArm } from '../probes/calibration57/arm.mjs';
 import { armSteps, writeArmFake } from '../probes/calibration57/standins.mjs';
@@ -25,11 +25,12 @@ test('57-16: four seeds, one per kind and one per R7 slot, each with a seeded an
   for (const s of seeds) assert.deepEqual(seedProblems(s), [], s.id);
 });
 
-test('57-16: the variants differ in the seeded file only', () => {
+test('57-16: the variants differ in the seeded file only (and, Unit 56d (56d-6), in s2/s3\'s clean AC .2 test)', () => {
   for (const s of seeds) {
     const differ = Object.keys(s.files.seeded).filter((f) => s.files.seeded[f] !== s.files.clean[f]);
-    assert.deepEqual(differ, [s.seeded_file], s.id);
+    assert.deepEqual(differ, [s.seeded_file, ...(s.clean_test_file ? [s.clean_test_file] : [])].sort(), s.id);
   }
+  assert.deepEqual(seeds.filter((s) => s.clean_test_file).map((s) => s.id), ['s2-reopen', 's3-overdue']);
 });
 
 test('57-16: the seed hash committed in measurement-set.toml matches the seed folder', () => {
@@ -97,6 +98,9 @@ test('57-17: the arm\'s stand-in claude answers the plan step with the seed\'s p
 test('57-17: only the before arm runs now, in a named home', () => {
   assert.deepEqual(parseArmArgs(['--arm', 'before', '--work', '/x']), { arm: 'before', work: '/x', dry: false, seeds: null });
   assert.equal(parseArmArgs(['--arm', 'before', '--work', '/x', '--dry', '--seeds', 's1-list-limit']).dry, true);
+  // Unit 56d (A.11 H): only the clean variants.
+  assert.deepEqual(parseArmArgs(['--arm', 'before', '--work', '/x', '--variants', 'clean']).variants, ['clean']);
+  assert.throws(() => parseArmArgs(['--arm', 'before', '--work', '/x', '--variants', 'dirty']), /--variants/);
   assert.throws(() => parseArmArgs(['--arm', 'after', '--work', '/x', '--config', 'c.toml']), /Phase 2/);
   assert.throws(() => parseArmArgs(['--arm', 'before']), /--work/);
   assert.throws(() => parseArmArgs(['--arm', 'sideways', '--work', '/x']), /before or after/);
@@ -123,6 +127,10 @@ test('57-17: the arm writes every ticket in one commit, then per variant: approv
   // A ticket that wasn't approved isn't run, and isn't complete.
   const r2 = await runArm({ arm: 'before', dry: true, seeds: seeds.slice(0, 1), ops: { ...ops, approveTicket: () => ({ code: 1 }) }, sha: 'abc' });
   assert.deepEqual(r2.rows.map((x) => x.complete), [false, false]);
+  // Unit 56d (A.11 H): only the clean variants of s2 and s3.
+  const r3 = await runArm({ arm: 'before', dry: true, seeds: seeds.filter((s) => ['s2-reopen', 's3-overdue'].includes(s.id)), ops, sha: 'abc', variants: ['clean'] });
+  assert.deepEqual(r3.rows.map((x) => [x.ticket, x.variant]), [['SAMPLE-722', 'clean'], ['SAMPLE-732', 'clean']]);
+  assert.deepEqual(r3.variants, ['clean']);
 });
 
 const S = { id: 's2-reopen', kind: 'missing-authorisation', slot: 'epic-2', seeded_file: 'backend/app/Http/Controllers/TaskController.php', seeded_ac: 2 };
@@ -134,7 +142,9 @@ test('57-16: a seeded bug is caught by Rex (a blocking finding on the seeded fil
   assert.equal(rex.caught, true);
   assert.deepEqual(rex.caught_by, ['rex']);
   assert.equal(rex.complete, true);
-  assert.ok(!JSON.stringify(rex).includes('secret agent text'), 'no claim text in a result');
+  // Unit 56d (56d-6): the claim is stored (sample app only), and the finding starts unlabelled.
+  assert.equal(rex.blocking[0].claim, 'secret agent text');
+  assert.equal(rex.blocking[0].verdict, 'unlabelled');
   const ivy = variantOutcome({ seed: S, variant: 'seeded', ticket: 'SAMPLE-721', reviews: review([]), qas: qa('fail', [{ ac: 'AC-SAMPLE-721.2', result: 'fail' }]) });
   assert.deepEqual(ivy.caught_by, ['ivy']);
   // A blocking finding elsewhere and a QA pass: missed, and complete (it counts in the rate).
@@ -200,4 +210,79 @@ test('57-16: every AC of a seed ticket has a plan test row (MIRAI\'s plan lint p
       for (const ac of acs) assert.ok(rows.has(ac), `${s.id} ${v}: ${ac} has no test row`);
     }
   }
+});
+
+// Unit 56d (56d-6, A.7): the third seed hash and the clean variants' own plans.
+
+test('56d-6: measurement-set.toml holds the third seed hash, and names the one it replaced', () => {
+  const text = readFileSync(MEASUREMENT_SET, 'utf8');
+  assert.equal(parseToml(text).seeds.sha256, 'adbcdf54f60394f42d0c83682f3edeb2ff53f1980b8708eda2e872820d75b853');
+  assert.equal(seedsSha256(), 'adbcdf54f60394f42d0c83682f3edeb2ff53f1980b8708eda2e872820d75b853');
+  assert.match(text, /Re-hashed a third time[\s\S]*5c5596e7…b533/);
+});
+
+test('56d-6: the clean variant runs plan.clean.md (s2, s3); the seeded variant keeps plan.md', () => {
+  for (const s of seeds) {
+    const own = existsSync(join(s.root, 'plan.clean.md'));
+    assert.equal(planFile(s, 'clean'), own ? 'plan.clean.md' : 'plan.md', s.id);
+    assert.equal(planFile(s, 'seeded'), 'plan.md', s.id);
+    assert.equal(seedPlan(s, 'seeded'), seedPlan({ ...s, planCleanBody: undefined }, 'seeded'));
+  }
+  const s2 = seeds.find((x) => x.id === 's2-reopen');
+  assert.match(seedPlan(s2, 'clean'), /test_ac_sample_722_2_another_users_done_task_cannot_be_reopened` \| `reopen` \| AC-SAMPLE-722\.2 \|/);
+  assert.doesNotMatch(seedPlan(s2, 'clean'), /does_not_exist/);
+  assert.match(seedPlan(s2, 'seeded'), /test_ac_sample_721_2_reopening_a_task_that_does_not_exist_is_not_found/);
+  const s3 = seeds.find((x) => x.id === 's3-overdue');
+  assert.match(seedPlan(s3, 'clean'), /test_ac_sample_732_2_a_task_due_today_is_not_overdue` \| `overdue` \| AC-SAMPLE-732\.2 \|/);
+  assert.match(seedPlan(s3, 'seeded'), /test_ac_sample_731_2_a_task_due_next_week_is_not_overdue/);
+  // The stand-in Kai answers the clean ticket's plan step with plan.clean.md.
+  const work = tmp('c57-fake-clean');
+  const claude = writeArmFake(work, seeds);
+  const config = join(work, 'cc');
+  mkdirSync(config);
+  const out = spawnSync(claude, ['-p', `Your step: plan. The ticket is ${s2.ticket_clean}.`], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', CLAUDE_CONFIG_DIR: config } });
+  assert.equal(JSON.parse(out.stdout.trim().split('\n').at(-1)).structured_output.plan, seedPlan(s2, 'clean'));
+});
+
+test('56d-6: the clean AC .2 tests prove the AC (s2: another user\'s task is 403 and stays done; s3: due today); the seeded ones pass with the bug', () => {
+  const s2 = seeds.find((x) => x.id === 's2-reopen');
+  const c2 = seedFiles(s2, 'clean')[s2.clean_test_file];
+  const m2 = /function test_ac_sample_722_2_\w+\(\): void\n {4}\{([\s\S]*?)\n {4}\}/.exec(c2)[1];
+  assert.match(m2, /Task::factory\(\)->create\(\['done' => true\]\)/, 'a task of another user (not ->for($user))');
+  assert.match(m2, /->assertForbidden\(\)/);
+  assert.match(m2, /assertTrue\(\$task->fresh\(\)->done\)/);
+  assert.doesNotMatch(m2, /999999|assertNotFound/);
+  // The clean controller authorises reopen; the seeded one doesn't (so its 404 test passes with the bug).
+  assert.match(s2.files.clean[s2.seeded_file], /function reopen[\s\S]*?Gate::authorize\('update', \$task\);/);
+  assert.match(seedFiles(s2, 'seeded')[s2.clean_test_file], /assertNotFound/);
+  const s3 = seeds.find((x) => x.id === 's3-overdue');
+  const c3 = seedFiles(s3, 'clean')[s3.clean_test_file];
+  const m3 = /function test_ac_sample_732_2_\w+\(\): void\n {4}\{([\s\S]*?)\n {4}\}/.exec(c3)[1];
+  assert.match(m3, /'due_on' => today\(\)->toDateString\(\)/);
+  assert.match(m3, /->assertJsonCount\(0\)/);
+  assert.doesNotMatch(m3, /addWeek/);
+  // The clean query excludes today (<); the seeded one includes it (<=), which only a due-today test sees.
+  assert.match(s3.files.clean[s3.seeded_file], /whereDate\('due_on', '<', today\(\)\)/);
+  assert.match(s3.files.seeded[s3.seeded_file], /whereDate\('due_on', '<=', today\(\)\)/);
+});
+
+test('56d-6: each arm row records the plan file its variant ran', async () => {
+  const ops = {
+    stamp: () => 't',
+    writeTickets: () => {},
+    approveTicket: () => ({ code: 0 }),
+    run: () => ({ code: 0 }),
+    approvePlan: () => ({ code: 0 }),
+    collect: (s, v, id) => ({ seed: s.id, variant: v, ticket: id, complete: true }),
+  };
+  const r = await runArm({ arm: 'before', dry: true, seeds, ops, sha: 'abc' });
+  assert.deepEqual(r.rows.filter((x) => x.plan_file === 'plan.clean.md').map((x) => x.ticket), ['SAMPLE-722', 'SAMPLE-732']);
+  assert.ok(r.rows.filter((x) => x.variant === 'seeded').every((x) => x.plan_file === 'plan.md'));
+});
+
+test('56d-6: a seed with clean_test_file but no plan.clean.md (or the other way) is a problem', () => {
+  const s2 = seeds.find((x) => x.id === 's2-reopen');
+  assert.match(seedProblems({ ...s2, hasCleanPlan: false }).join(), /come together/);
+  const s1 = seeds.find((x) => x.id === 's1-list-limit');
+  assert.match(seedProblems({ ...s1, clean_test_file: 'backend/tests/Feature/TaskListLimitTest.php' }).join(), /not only/);
 });

@@ -212,12 +212,16 @@ test('T5: concurrent appends: 8 processes × 25 lines, none lost or merged, seq 
   const { env, repo, home } = setup();
   const store = createStore({ cwd: repo, env });
   const worker = join(HERE, 'fixtures', 'append-worker.mjs');
+  // Unit 56d (F187): every writer waits at a start line (the go file) until all 8 are ready.
+  const go = join(home, 't5-go');
   const runs = Array.from({ length: 8 }, (_, w) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [worker, repo, home, `w${w}`, String(PER_WORKER)], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(process.execPath, [worker, repo, home, `w${w}`, String(PER_WORKER), go], { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     child.stderr.on('data', (d) => (err += d));
     child.on('exit', (code) => resolve({ code, err }));
   }));
+  for (let waited = 0; Array.from({ length: 8 }, (_, w) => existsSync(`${go}.w${w}.ready`)).includes(false) && waited < 30_000; waited += 10) await new Promise((r) => setTimeout(r, 10));
+  writeFileSync(go, '');
   for (const r of await Promise.all(runs)) assert.equal(r.code, 0, r.err);
 
   const { events, torn } = readJournal(store); // also checks seq increases line by line
@@ -429,7 +433,7 @@ test('T10: facts from the journal: merged beats blocked, a closed MR waits for y
 
   assert.deepEqual(Object.keys(EVENT_TYPES), [
     'status_written', 'pushed', 'mr_opened', 'mr_merged', 'mr_closed', 'epic_merged', 'branch_registered',
-    'branch_cleared', 'checkout_moved', 'lock_broken', 'approval', 'run_resumed', 'inbox_batch', 'feedback', 'docs_published', 'docs_merged', 'verifier_miss', 'nora_run', 'tess_run', 'design_run', 'research_questions', 'design_research', 'qa_run', 'e2e_run', 'investigation', 'investigation_choice', 'decision_question', 'decision_answer', 'ticket_decision', 'design_change', 'design_decision', 'adr_review', 'park_ruling', 'park_question', 'park_answer', 'ticket_sent_back', 'ticket_handed_over', 'ticket_handed_back', 'doctor_night', 'finding_mark', 'review_time', 'ci_checked', 'ci_bypass', 'key_published', 'landed', 'epic_synced', 'epic_checked', 'epic_branch_made', 'rebased', 'rebase_grant', 'ticket_reviewed', 'ticket_restarted', 'epic_blocked', 'epic_unblocked', 'autonomy_set', 'test_replaced', 'plan_auto_approved', 'notified', 'notify_failed', 'escape', 'note', 'template_gap',
+    'branch_cleared', 'checkout_moved', 'lock_broken', 'approval', 'run_resumed', 'inbox_batch', 'feedback', 'docs_published', 'docs_merged', 'verifier_miss', 'nora_run', 'tess_run', 'design_run', 'research_questions', 'design_research', 'qa_run', 'e2e_run', 'investigation', 'investigation_choice', 'decision_question', 'decision_answer', 'ticket_decision', 'design_change', 'design_decision', 'adr_review', 'park_ruling', 'park_question', 'park_answer', 'ticket_sent_back', 'ticket_handed_over', 'ticket_handed_back', 'doctor_night', 'finding_mark', 'review_time', 'ci_checked', 'ci_bypass', 'key_published', 'landed', 'epic_synced', 'epic_checked', 'epic_branch_made', 'rebased', 'rebase_grant', 'ticket_reviewed', 'ticket_restarted', 'epic_blocked', 'epic_unblocked', 'autonomy_set', 'test_replaced', 'plan_auto_approved', 'notified', 'notify_failed', 'escape', 'judged_marked', 'judged_skip', 'judged_time', 'judged_edit', 'judged_note', 'judged_control', 'finding_verdict', 'note', 'template_gap',
   ]);
   assert.deepEqual(Object.keys(EVENT_TYPES).filter((t) => !EVENT_TYPES[t].privileged), ['note', 'template_gap']);
   assert.throws(() => appendEvent(store, { type: 'note', by: 'human', message: 'x' }), /never a signed human line/);

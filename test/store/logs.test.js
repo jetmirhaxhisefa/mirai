@@ -67,7 +67,7 @@ test('T11: run log: a line with tier, model and limit_share validates; bad lines
   // A finding keeps bulky text out of the line, by reference.
   buildRunLine(run.run_id, 9, { item: 'T-1', event: 'finding', id: 'F-1', round: 2, severity: 'should-fix', category: 'security', downgraded: true, file: 'src/a.js', line: 42, symbol: 'save', basis_ref: 'AC-12.3', fingerprint: 'a'.repeat(64), text_ref: { ref: 'tickets/T-1/review-r1.md', sha256: 'b'.repeat(64) } });
 
-  assert.deepEqual(Object.keys(RUN_EVENTS), ['run_started', 'run_state', 'agent_run', 'checks', 'finding', 'finding_outcome', 'template_gap', 'red_check', 'test_unlock', 'session_started', 'session_ended', 'run_finished', 'queue_started', 'queue_pick', 'queue_skip', 'over_reserve', 'env_fault', 'api_retry', 'cut_short', 'host_retry', 'wake_gap', 'power', 'land', 'ci_wait', 'agent_tools', 'report_saved', 'report_failed']);
+  assert.deepEqual(Object.keys(RUN_EVENTS), ['run_started', 'run_state', 'agent_run', 'checks', 'finding', 'finding_outcome', 'template_gap', 'red_check', 'test_unlock', 'session_started', 'session_ended', 'run_finished', 'queue_started', 'queue_pick', 'queue_skip', 'over_reserve', 'env_fault', 'api_retry', 'cut_short', 'host_retry', 'wake_gap', 'power', 'land', 'ci_wait', 'agent_tools', 'report_saved', 'report_failed', 'phase_disagree', 'stop_escalated']);
   // Unit 52: the fault lines, as the spec's "What's logged" lists them.
   buildRunLine(run.run_id, 9, { item: 'T-1', event: 'env_fault', ticket: 'T-1', step: 'build', code: 'docker-down', count: 1, why: 'Docker Desktop isn\'t running', where: 'preflight' });
   assert.throws(() => buildRunLine(run.run_id, 9, { item: 'T-1', event: 'env_fault', code: 'flaky', count: 1, why: 'x', where: 'step' }), /code/);
@@ -374,4 +374,42 @@ test('T20: mirai status shows the run and the global lock, in text and JSON', as
   writeFileSync(lockFile, JSON.stringify({ repo_id: 'other-0123456789ab', run_id: run.run_id, pid: dead, host: hostname(), purpose: 'run', started_at: new Date().toISOString() }), { mode: 0o600 });
   r = await cli(['status'], { cwd: repo, env });
   assert.match(r.out, new RegExp(`global lock: left by a dead run of other-0123456789ab \\(run r-\\S+, pid ${dead}\\); the next run breaks it`));
+});
+
+// Unit 56d (What's logged): the judged run's journal lines, MIRAI's (`by: script`), and your signed
+// `finding_verdict`. One line each, no message text in the run log (they are journal lines only).
+test('56d: the judged lines: each valid as MIRAI\'s; finding_verdict yours, signed; bad shapes refused', async () => {
+  const { checkEvent } = await import('../../src/store/journal.js');
+  const ok = [
+    { type: 'judged_marked', by: 'script', ticket: 'BKT-70', mode: 'docs' },
+    { type: 'judged_skip', by: 'script', ticket: 'BKT-70', reason: 'the backlog changed' },
+    { type: 'judged_time', by: 'script', ticket: 'BKT-70', minutes: 14, estimate: 11, asked: 'merge' },
+    { type: 'judged_time', by: 'script', ticket: 'BKT-70', minutes: 14, estimate: 11, asked: 'next-command' },
+    { type: 'judged_time', by: 'script', control: 'c1-rename', minutes: 9, estimate: 7, asked: 'control' },
+    { type: 'judged_edit', by: 'script', ticket: 'BKT-70', code: 'missing-part', line: 'the empty list case' },
+    { type: 'judged_note', by: 'script', ticket: 'BKT-70', line: 'read docs/run.md' },
+    { type: 'judged_control', by: 'script', name: 'c1-rename', phase: 'start', size: 'M', kind: 'bug' },
+    { type: 'judged_control', by: 'script', name: 'c1-rename', phase: 'done', minutes: 9, estimate: 7 },
+    { type: 'finding_verdict', by: 'human', ticket: 'BKT-70', finding: 'B1', fingerprint: 'f'.repeat(64), review: 2, round: 2, category: 'correctness', verdict: 'false' },
+  ];
+  for (const e of ok) assert.doesNotThrow(() => checkEvent(e), e.type);
+  const bad = [
+    [{ type: 'judged_marked', by: 'human', ticket: 'BKT-70', mode: 'mirai' }, /written only by MIRAI itself/],
+    [{ type: 'judged_marked', by: 'script', ticket: 'BKT-70', mode: 'skip' }, /mode/],
+    [{ type: 'judged_skip', by: 'script', ticket: 'BKT-70', reason: 'two\nlines' }, /reason/],
+    [{ type: 'judged_time', by: 'script', minutes: 5, estimate: 1, asked: 'merge' }, /a ticket's minutes name the ticket/],
+    [{ type: 'judged_time', by: 'script', ticket: 'BKT-70', control: 'c1', minutes: 5, estimate: 1, asked: 'control' }, /name the control instead/],
+    [{ type: 'judged_time', by: 'script', ticket: 'BKT-70', minutes: -1, estimate: 1, asked: 'merge' }, /minutes/],
+    [{ type: 'judged_time', by: 'script', ticket: 'BKT-70', minutes: 5, estimate: 1, asked: 'later' }, /asked/],
+    [{ type: 'judged_edit', by: 'script', ticket: 'BKT-70', code: 'lazy', line: 'x' }, /code/],
+    [{ type: 'judged_note', by: 'script', ticket: 'BKT-70', line: 'x'.repeat(201) }, /line/],
+    [{ type: 'judged_control', by: 'script', name: 'c1', phase: 'done' }, /carries your minutes/],
+    [{ type: 'judged_control', by: 'script', name: 'c1', phase: 'start', minutes: 3, estimate: 1 }, /carries no minutes/],
+    [{ type: 'finding_verdict', by: 'script', ticket: 'BKT-70', finding: 'B1', fingerprint: 'f'.repeat(64), review: 1, round: 1, category: 'correctness', verdict: 'real' }, /a verdict is yours, signed/],
+    [{ type: 'finding_verdict', by: 'human', ticket: 'BKT-70', finding: 'B1', fingerprint: 'f'.repeat(64), review: 1, round: 1, category: 'correctness', verdict: 'maybe' }, /verdict/],
+    [{ type: 'finding_verdict', by: 'session', registration_id: 's-0123456789ab', ticket: 'BKT-70', finding: 'B1', fingerprint: 'f'.repeat(64), review: 1, round: 1, category: 'correctness', verdict: 'real' }, /written only by MIRAI itself or by you, signed/],
+  ];
+  for (const [e, re] of bad) assert.throws(() => checkEvent(e), re, `${e.type} ${JSON.stringify(e).slice(0, 80)}`);
+  // None of them is a run-log event: no message text goes to the run log.
+  for (const t of ['judged_marked', 'judged_skip', 'judged_time', 'judged_edit', 'judged_note', 'judged_control', 'finding_verdict']) assert.equal(RUN_EVENTS.includes?.(t) ?? Object.hasOwn(RUN_EVENTS, t), false, t);
 });

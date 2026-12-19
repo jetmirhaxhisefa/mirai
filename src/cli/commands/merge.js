@@ -9,6 +9,7 @@ import { decisionSigner } from '../../sign/signer.js';
 import { plain } from '../../status/text.js';
 import { hostWords, longRef, wordsOfHost } from '../../ship/words.js';
 import { mergeGateBlock } from '../../run/gate-block.js';
+import { judgedMergeQuestions } from '../../judge/merge-questions.js';
 
 // mirai merge <ticket> (unit 29d; D-34: your merge is the gate): the ticket's MR merged from MIRAI,
 // with a merge commit pinned to the head you reviewed. Yours only: a real terminal and the ticket
@@ -34,13 +35,26 @@ export async function mergeDecided(ticket, io, { now = () => new Date(), checks 
         io.stdout.write(`note: ${plain(String(err.message ?? err)).slice(0, 300)}\n`);
       }
     }
+    const r = mergeTicket({ cwd: io.cwd, env: io.env, ticket, signer, answeredAfterS: (now().getTime() - asked) / 1000, checks: c, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+    io.stdout.write(`merged: ${ticket}'s ${w.long}${r.mr.url ? ` ${plain(r.mr.url)}` : ''} as ${r.mergeSha.slice(0, 7)} (your merge, signed); ${ticket} is done\n`);
+    for (const n of r.notes) io.stdout.write(`note: ${plain(n)}\n`);
+    // Unit 56d (56d-2, 56d-3): a judged ticket's minutes (and an edit's reason), after the merge.
+    await judgedQuestions(io, c.store, p, [ticket]);
+    return EXIT.OK;
   } finally {
     if (!prompter) p.close();
   }
-  const r = mergeTicket({ cwd: io.cwd, env: io.env, ticket, signer, answeredAfterS: (now().getTime() - asked) / 1000, checks: c, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
-  io.stdout.write(`merged: ${ticket}'s ${w.long}${r.mr.url ? ` ${plain(r.mr.url)}` : ''} as ${r.mergeSha.slice(0, 7)} (your merge, signed); ${ticket} is done\n`);
-  for (const n of r.notes) io.stdout.write(`note: ${plain(n)}\n`);
-  return EXIT.OK;
+}
+
+// Unit 56d: the judged questions after a merge MIRAI made. Ctrl-C there leaves the merge made and the
+// minutes owed: they are asked at your next MIRAI command (src/judge/gate.js).
+async function judgedQuestions(io, store, p, tickets) {
+  try {
+    await judgedMergeQuestions({ store: store ?? openStore({ cwd: io.cwd, env: io.env }), io, prompter: p, tickets });
+  } catch (err) {
+    if (err?.exitCode !== EXIT.INTERRUPTED) throw err;
+    io.stdout.write(`\nstopped: the merge is made; your minutes are asked at your next MIRAI command (or now: mirai judge --time ${tickets[0]})\n`);
+  }
 }
 
 // Unit 53 (53-30): `mirai merge <EPIC>`, and review-mr's [m]erge on an epic. The packet first; any
@@ -64,13 +78,15 @@ export async function mergeEpicDecided(epic, io, { now = () => new Date(), check
     if (c.unreviewed.length) typed = (await p.ask(`${c.unreviewed.length} ticket(s) you haven't reviewed (${c.unreviewed.join(', ')}): type their number to merge them anyway: `)).trim();
     io.stdout.write(`merge ${epic}'s epic ${wordsOfHost(c.host).long} at ${c.tip.slice(0, 7)} into ${c.trust.branch}, with a merge commit, signed with your key\n`);
     signer = await decisionSigner(io, c.store, { prompter: p, ticket: epic, confirm: confirmByTyping });
+    const r = mergeEpic({ checks: c, signer, typedCount: typed, answeredAfterS: (now().getTime() - asked) / 1000 });
+    io.stdout.write(`merged: ${epic} into ${c.trust.branch} as ${r.mergeSha.slice(0, 7)} (your merge, signed); ${r.tickets.join(', ')} done\n`);
+    for (const n of r.notes) io.stdout.write(`note: ${plain(n)}\n`);
+    // Unit 56d (A.2): an epic asks your minutes per judged ticket, each with its own estimate.
+    await judgedQuestions(io, c.store, p, r.tickets);
+    return EXIT.OK;
   } finally {
     if (!prompter) p.close();
   }
-  const r = mergeEpic({ checks: c, signer, typedCount: typed, answeredAfterS: (now().getTime() - asked) / 1000 });
-  io.stdout.write(`merged: ${epic} into ${c.trust.branch} as ${r.mergeSha.slice(0, 7)} (your merge, signed); ${r.tickets.join(', ')} done\n`);
-  for (const n of r.notes) io.stdout.write(`note: ${plain(n)}\n`);
-  return EXIT.OK;
 }
 
 export default {

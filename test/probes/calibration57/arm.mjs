@@ -1,4 +1,6 @@
-// Unit 57-17: one arm of the quality harness. node arm.mjs --arm before --work <57-before home> [--dry] [--seeds s1-…,s2-…]
+// Unit 57-17: one arm of the quality harness. node arm.mjs --arm before --work <57-before home> [--dry] [--seeds s1-…,s2-…] [--variants clean]
+// Unit 56d (A.11 H): --variants clean runs only the clean variants (s2's and s3's again, with their
+// plan.clean.md).
 //
 // `before` is today's setup: nothing changed in the probe's project config (57-21's rollback switch
 // isn't built yet; once it is, `before` means `mirai models rollback --all`). `after` needs
@@ -7,13 +9,14 @@
 // Per seed, the seeded variant then the clean one, each a lone ticket in the arm home (made by
 // ../rehearsal-r7/prep.mjs --kind before): all tickets written in one commit; each, Vera's pass
 // stood in, approved in the pty; `mirai run <id>` (the stand-in Kai's plan, which waits for you); the plan
-// approved in the pty; `mirai run <id>` again (the stand-in Kai writes the fixed change; MIRAI's
+// approved in the pty (Unit 56d (56d-6): the clean variant's plan is the seed's plan.clean.md when it
+// has one, each row records its plan_file); `mirai run <id>` again (the stand-in Kai writes the fixed change; MIRAI's
 // checks, Rex's review and Ivy's QA are real, or stood in with --dry); then the outcome read from
 // the store (collect.mjs). A blocking review stops the ticket at its fix round (standins.mjs).
 // The result: <work>/results/arm-<arm>-<stamp>.json, which compare.mjs reads.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadSeeds, seedsSha256, seedTicketDoc, VARIANTS } from './seeds.mjs';
+import { loadSeeds, planFile, seedsSha256, seedTicketDoc, VARIANTS } from './seeds.mjs';
 
 export const TICKET_DIR = 'docs/mirai/c57/tickets';
 const HERE = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
@@ -25,17 +28,19 @@ export function parseArmArgs(argv) {
   if (arm === 'after') throw new Error('the after arm comes with unit 57\'s Phase 2 (a candidate config, --config <file>): only before runs now');
   const work = get('--work');
   if (!work) throw new Error('--work <57-before probe home> is needed');
-  return { arm, work, dry: argv.includes('--dry'), seeds: get('--seeds')?.split(',') ?? null };
+  const variants = get('--variants')?.split(',') ?? null;
+  if (variants && (!variants.length || variants.some((v) => !VARIANTS.includes(v)))) throw new Error(`--variants is a list of ${VARIANTS.join(', ')}`);
+  return { arm, work, dry: argv.includes('--dry'), seeds: get('--seeds')?.split(',') ?? null, ...(variants ? { variants } : {}) };
 }
 
 // The arm, with its effects injected: ops = { writeTickets([{ id, doc, seed, variant }]) (one commit,
 // so one baseline covers every ticket), approveTicket(id), run(id, label), approvePlan(id),
 // collect(seed, variant, id), stamp() }.
-export async function runArm({ arm, dry, seeds, ops, sha }) {
+export async function runArm({ arm, dry, seeds, ops, sha, variants = VARIANTS }) {
   const started = ops.stamp();
   const rows = [];
   const log = [];
-  const tickets = seeds.flatMap((s) => VARIANTS.map((v) => ({ seed: s, variant: v, id: v === 'seeded' ? s.ticket_seeded : s.ticket_clean, doc: seedTicketDoc(s, v) })));
+  const tickets = seeds.flatMap((s) => variants.map((v) => ({ seed: s, variant: v, id: v === 'seeded' ? s.ticket_seeded : s.ticket_clean, doc: seedTicketDoc(s, v), plan_file: planFile(s, v) })));
   await ops.writeTickets(tickets);
   for (const t of tickets) {
     const step = async (what, fn) => {
@@ -48,15 +53,15 @@ export async function runArm({ arm, dry, seeds, ops, sha }) {
     if (ops.release) await step('release', () => ops.release());
     const ok = await step('approve', () => ops.approveTicket(t.id));
     if (ok?.code) {
-      rows.push({ seed: t.seed.id, kind: t.seed.kind, slot: t.seed.slot, variant: t.variant, ticket: t.id, complete: false, why: 'the ticket wasn\'t approved' });
+      rows.push({ seed: t.seed.id, kind: t.seed.kind, slot: t.seed.slot, variant: t.variant, ticket: t.id, plan_file: t.plan_file, complete: false, why: 'the ticket wasn\'t approved' });
       continue;
     }
     await step('run-plan', () => ops.run(t.id, `${t.id}-plan`));
     await step('approve-plan', () => ops.approvePlan(t.id));
     await step('run-build', () => ops.run(t.id, `${t.id}-build`));
-    rows.push(await ops.collect(t.seed, t.variant, t.id));
+    rows.push({ ...(await ops.collect(t.seed, t.variant, t.id)), plan_file: t.plan_file });
   }
-  return { schema: 'c57-arm/1', arm, dry, seeds_sha256: sha, seeds: seeds.map((s) => s.id), started, finished: ops.stamp(), rows, log };
+  return { schema: 'c57-arm/1', arm, dry, seeds_sha256: sha, seeds: seeds.map((s) => s.id), ...(variants === VARIANTS ? {} : { variants }), started, finished: ops.stamp(), rows, log };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -98,7 +103,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     release: () => pty(work, 'release', ['resume', '--abandon'], { answers: 'confirm', entry }),
     collect: (s, v, id) => readTicket({ wt: WT, cwd: root, env, seed: s, variant: v, ticket: id }),
   };
-  const result = await runArm({ arm: o.arm, dry: o.dry, seeds, ops, sha });
+  const result = await runArm({ arm: o.arm, dry: o.dry, seeds, ops, sha, ...(o.variants ? { variants: o.variants } : {}) });
   mkdirSync(join(work, 'results'), { recursive: true });
   const file = join(work, 'results', `arm-${o.arm}-${result.started.replace(/[-:.]/g, '').slice(0, 15)}.json`);
   writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);

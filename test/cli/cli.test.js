@@ -41,17 +41,28 @@ async function inMemory(argv, commands, env = {}) {
 
 const cmd = (name, run, extra = {}) => ({ name, summary: `Test-only ${name}`, usage: `mirai ${name}`, run, ...extra });
 
-test('T1: --help lists every registered command with its summary, sorted', () => {
+// Unit 56d (56d-11, A.6): bare help shows the 5 golden-path commands first; `help --all` lists
+// every registered command (T1 before 56d listed them all on --help).
+test('T1: --help shows the golden path; help --all lists every registered command with its summary, sorted', () => {
   const r = cli(['--help']);
   assert.equal(r.code, 0);
   assert.match(r.out, /^Usage: mirai <command>/);
-  assert.match(r.out, /\n  help\s+Show all commands/);
-  assert.match(r.out, /\n  version\s+Print the MIRAI version/);
-  assert.ok(r.out.indexOf('  help') < r.out.indexOf('  version'), 'sorted by name');
+  const golden = ['mirai doctor', '/mirai ticket "<line>"', 'mirai inbox', '/mirai run <KEY>', 'mirai review-mr <KEY>'];
+  const at = golden.map((g, i) => r.out.indexOf(`  ${i + 1}. ${g} `));
+  assert.ok(at.every((x) => x > 0), r.out);
+  assert.deepEqual([...at].sort((x, y) => x - y), at, 'in the golden order');
+  assert.match(r.out, /mirai help --all/);
+  assert.doesNotMatch(r.out, /\n  version\s+Print the MIRAI version/, 'the rest only under --all');
   assert.equal(r.err, '');
   for (const alias of [['-h'], ['help']]) {
     assert.equal(cli(alias).out, r.out, `mirai ${alias[0]} prints the same help`);
   }
+  const all = cli(['help', '--all']);
+  assert.equal(all.code, 0);
+  assert.match(all.out, /\n  help\s+Show the 5 golden-path commands/);
+  assert.match(all.out, /\n  version\s+Print the MIRAI version/);
+  assert.ok(all.out.indexOf('  help') < all.out.indexOf('  version'), 'sorted by name');
+  for (const name of ['doctor', 'inbox', 'run', 'review-mr', 'approve']) assert.match(all.out, new RegExp(`\\n  ${name} +\\S`), name);
 });
 
 test('T2: no arguments prints the same help, exit 0', () => {
@@ -238,7 +249,7 @@ test('T13: the test script runs only MIRAI tests under test/', () => {
 });
 
 test('T14: the real command list is pinned, so every new command is a reviewed test change', () => {
-  assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'autonomous', 'baseline', 'branch', 'build', 'ci', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'escape', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'key', 'lint', 'log', 'merge', 'metrics', 'models', 'notify', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'restart', 'resume', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
+  assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'autonomous', 'baseline', 'branch', 'build', 'ci', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'escape', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'judge', 'key', 'lint', 'log', 'merge', 'metrics', 'models', 'notify', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'restart', 'resume', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
 });
 
 test('52-39 (F90): discard\'s "goes away" line: each porcelain v2 record kind in words', async () => {

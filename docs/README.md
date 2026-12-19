@@ -7,6 +7,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 
 ## Start here
 
+- [quick-start.md](quick-start.md): the golden path in 2 pages: before you start, the 5 commands (`mirai doctor`, `/mirai ticket`, `mirai inbox`, `/mirai run`, `mirai review-mr`) with what you see, what a stop looks like, and where your time goes (unit 56d).
 - [install.md](install.md): install MIRAI, set up a repo with `mirai init`, see the version and the help.
 - [setup.md](setup.md): `/mirai setup`, the guided setup in your session: the ledger, migrating your AI items, the context files, the hand checklist, and `mirai custom add` for items added later.
 - [config.md](config.md): every config key, who may set it, its default and what it does.
@@ -51,6 +52,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 - [handover.md](handover.md): `mirai handover` and `mirai handback`: finishing a ticket by hand, and giving it back.
 - [report.md](report.md): `mirai report`, the M1 acceptance rate and `mirai feedback`.
 - [metrics.md](metrics.md): `mirai metrics` (M1–M9 and the raw fields behind them, a launch's tool calls) and `mirai escape`.
+- [judge.md](judge.md): `mirai judge`, the judged run of the C checkpoint (marks, your minutes, verdicts, `mirai metrics --judged`).
 
 ## Safety and trust
 

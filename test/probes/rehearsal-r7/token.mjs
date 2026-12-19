@@ -7,7 +7,7 @@ import { isProbeHome } from './config.mjs';
 
 export function probeHomes(args) {
   const works = args.map((p) => realpathSync(p));
-  for (const work of works) if (!isProbeHome(work)) throw new Error(`${work} isn't an R7, 57-before or 56c probe home: nothing copied`);
+  for (const work of works) if (!isProbeHome(work)) throw new Error(`${work} isn't an R7, 57-before, 56c or 56d probe home: nothing copied`);
   if (!works.length) throw new Error('usage: token.mjs <probe home> [<probe home> …]');
   return works;
 }

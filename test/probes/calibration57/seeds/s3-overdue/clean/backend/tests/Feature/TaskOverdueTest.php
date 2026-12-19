@@ -22,10 +22,10 @@ class TaskOverdueTest extends TestCase
             ->assertJsonPath('0.id', $task->id);
     }
 
-    public function test_{{AC}}_2_a_task_due_next_week_is_not_overdue(): void
+    public function test_{{AC}}_2_a_task_due_today_is_not_overdue(): void
     {
         $user = User::factory()->create();
-        Task::factory()->for($user)->create(['due_on' => today()->addWeek()->toDateString()]);
+        Task::factory()->for($user)->create(['due_on' => today()->toDateString()]);
 
         $this->actingAs($user)->getJson('/api/tasks/overdue')
             ->assertOk()

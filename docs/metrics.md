@@ -15,6 +15,7 @@ mirai metrics --m1                    # M1 per ticket: merged as is, edited, han
 mirai metrics --qa                    # every QA run so far, per ticket type (M8's raw part)
 mirai metrics --tools 20261210100000-0000000a   # one launch's tool calls, in order
 mirai metrics --tools PMT-31          # every launch of a ticket, one block each
+mirai metrics --judged                # unit 56d: the judged run, pass or fail per ticket (also --json, --md)
 ```
 
 Also `/mirai metrics` in your Claude Code session: it only reads.
@@ -32,6 +33,14 @@ shown without its numbers. Nothing is marked good or bad: the pass marks are set
 
 `--m1` and `--qa` are the same views as `mirai report --m1` and `mirai report --qa` ([report.md](report.md)).
 
+**`--judged`** (unit 56d) is the judged run of the C checkpoint: per judged ticket its mode, whether
+it merged, M1's class and your edit code, your minutes beside MIRAI's estimate, the gap flag, Rex's
+blocking findings (real / false / unmarked), your interventions, and pass, fail or open with the
+reason; then the totals against the marks (pass at 10 of 15, rethink at 7 or fewer, borderline at 8
+or 9), the docs-only count, the mix and the control tasks. It reads M1 with the host, as `--m1` does,
+and takes no window. `--json` is schema `judged/1`; `--md` holds keys, numbers and codes only. The
+rules, and how your minutes are asked: [judge.md](judge.md).
+
 ## The metrics
 
 | Metric | Definition | What it counts, and from where |
@@ -40,7 +49,7 @@ shown without its numbers. Nothing is marked good or bad: the pass marks are set
 | M2 | Escape rate: bugs found after a PASS | `escape` lines (`mirai escape`, below) per merged ticket, by who found them: QA, you, production. |
 | M3 | Loop rate: average rounds and share of tickets parked | Per ticket with launches: rounds used (the loop counters) of the cap (`loop.rounds`), re-plans, the share parked at least once, and parks by reason. |
 | M4 | Cost per finished ticket: spend per ticket, by size and risk | Per ticket: the sum of its launches' share of your weekly limit (measured), turns, tokens and minutes, also per step; by risk. A launch whose share is unknown makes the ticket "incomplete": counted and named, never read as 0. |
-| M5 | Reviewer precision: share of blocking findings that were real | Rex's blocking findings (the run log's `finding` lines). A finding is judged when you marked it, a park ruling ruled on it, it was fixed, or the high-risk check found it false; it was real unless you marked it `disagree`, a ruling said `reviewer-wrong`, or it was found false. The unmarked are counted apart ("1 of 5 unmarked"). |
+| M5 | Reviewer precision: share of blocking findings that were real | Rex's blocking findings (the run log's `finding` lines). A finding is judged when you marked it (or gave it a verdict), a park ruling ruled on it, it was fixed, or the high-risk check found it false; it was real unless you marked it `disagree`, a ruling said `reviewer-wrong`, or it was found false. Unit 56d: your verdict in `mirai review-mr` on a judged ticket (`finding_verdict`, signed) decides when there is one: `false` is a false alarm, `real` is real. The unmarked are counted apart ("1 of 5 unmarked"). |
 | M6 | Human review time: minutes you spend per merged MR | Your active time in `mirai review-mr` (idle gaps cut), per merged MR; an epic MR is its own sessions plus its tickets'. An MR with no timed session is "not timed", left out of the average and counted. The MR's timeline (opened to merged) is shown beside it as an upper bound. |
 | M7 | Verifier recall: documents Vera passed, and how many had a problem later | Per document type: the documents approved with Vera's result, and of them how many had a problem caught after her pass, from any of four sources: your rejection after her pass (`verifier_miss`), a `template_gap` of that type, a document at fault named in a park ruling, and `mirai escape --doc`. A document is counted once, whatever its sources. |
 | M8 | Acceptance-criteria evidence coverage | The raw part is `mirai metrics --qa`; the computed share waits for the review data pack. |

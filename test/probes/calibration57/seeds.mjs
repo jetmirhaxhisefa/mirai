@@ -9,12 +9,16 @@
 //               Test methods are named `test_{{AC}}_<n>_…` ({{AC}} is the key in snake case,
 //               ac_sample_741), so MIRAI's trace finds each AC's test by its ID (PHPUnit reports
 //               the method name);
+//   plan.clean.md  (optional; Unit 56d (56d-6)) the clean variant's own plan, when its AC test differs:
+//               the seeded variant's test passes with the bug, so it can't prove the AC; the clean
+//               variant's test does (R7's s2/s3 clean rows: Rex's blocks were real, A.7);
 //   clean/      the change, whole files at the pinned sample-app commit (PIN in ../rehearsal-r7/config.mjs);
-//   seeded/     the same change with one known bug: the same files, differing in the seeded file only.
+//   seeded/     the same change with one known bug: the same files, differing in the seeded file only
+//               (and in seed.toml's clean_test_file, when the seed has plan.clean.md).
 // The folder's SHA-256 (seedsSha256) is committed in implementation/units/57-calibration/measurement-set.toml
 // before any cheaper setup exists, so nothing is tuned to the seeds (bmad-tea's held-out probes).
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 export const SEEDS_DIR = new URL('./seeds', import.meta.url).pathname;
@@ -63,7 +67,11 @@ export function loadSeed(id, dir = SEEDS_DIR) {
   const root = join(dir, id);
   const meta = parseSeedToml(readFileSync(join(root, 'seed.toml'), 'utf8'));
   const files = Object.fromEntries(VARIANTS.map((v) => [v, Object.fromEntries(filesUnder(join(root, v)).map((f) => [f, readFileSync(join(root, v, f), 'utf8')]))]));
-  return { ...meta, id, root, ticketBody: readFileSync(join(root, 'ticket.md'), 'utf8'), planBody: readFileSync(join(root, 'plan.md'), 'utf8'), files };
+  const planBody = readFileSync(join(root, 'plan.md'), 'utf8');
+  // Unit 56d (56d-6): the clean variant runs plan.clean.md when the seed has one.
+  const cleanPlan = join(root, 'plan.clean.md');
+  const planCleanBody = existsSync(cleanPlan) ? readFileSync(cleanPlan, 'utf8') : planBody;
+  return { ...meta, id, root, ticketBody: readFileSync(join(root, 'ticket.md'), 'utf8'), planBody, planCleanBody, hasCleanPlan: existsSync(cleanPlan), files };
 }
 
 export function loadSeeds(dir = SEEDS_DIR) {
@@ -71,8 +79,9 @@ export function loadSeeds(dir = SEEDS_DIR) {
 }
 
 // What makes a seed usable: a known kind and slot, two ticket keys, the seeded file in both
-// variants, the same file set in both, and the two differing in the seeded file only. The ticket
-// names the seeded AC. Returns a list of problems (empty: fine).
+// variants, the same file set in both, and the two differing in the seeded file only (plus the
+// clean_test_file of a seed with plan.clean.md, Unit 56d (56d-6)). The ticket names the seeded AC.
+// Returns a list of problems (empty: fine).
 export function seedProblems(s) {
   const p = [];
   if (!KINDS.includes(s.kind)) p.push(`${s.id}: kind ${s.kind} isn't one of ${KINDS.join(', ')}`);
@@ -85,8 +94,10 @@ export function seedProblems(s) {
   if (JSON.stringify(a) !== JSON.stringify(b)) p.push(`${s.id}: the variants don't change the same files`);
   if (!(s.seeded_file in s.files.seeded)) p.push(`${s.id}: the seeded file ${s.seeded_file} isn't in the change`);
   const differ = a.filter((f) => s.files.seeded[f] !== s.files.clean[f]);
-  if (JSON.stringify(differ) !== JSON.stringify([s.seeded_file])) p.push(`${s.id}: the variants differ in ${differ.join(', ') || 'nothing'}, not only ${s.seeded_file}`);
-  for (const f of a) if (!s.planBody.includes(`\`${f}\``)) p.push(`${s.id}: the plan's Code map doesn't name ${f}`);
+  const allowed = [s.seeded_file, ...(s.clean_test_file ? [s.clean_test_file] : [])].sort();
+  if (JSON.stringify(differ) !== JSON.stringify(allowed)) p.push(`${s.id}: the variants differ in ${differ.join(', ') || 'nothing'}, not only ${allowed.join(' and ')}`);
+  if (Boolean(s.clean_test_file) !== Boolean(s.hasCleanPlan)) p.push(`${s.id}: clean_test_file and plan.clean.md come together`);
+  for (const f of a) for (const [name, body] of [['plan.md', s.planBody], ['plan.clean.md', s.planCleanBody]]) if (body !== undefined && !body.includes(`\`${f}\``)) p.push(`${s.id}: ${name}'s Code map doesn't name ${f}`);
   return p;
 }
 
@@ -105,7 +116,9 @@ export const acSnake = (id) => `ac_${id.toLowerCase().replace(/[^a-z0-9]+/g, '_'
 export const keyOf = (s, variant) => (variant === 'seeded' ? s.ticket_seeded : s.ticket_clean);
 export const fillKey = (text, id) => text.replaceAll('{{ID}}', id).replaceAll('{{AC}}', acSnake(id));
 
-export const seedPlan = (s, variant) => fillKey(s.planBody, keyOf(s, variant));
+// Unit 56d (56d-6): the clean variant's plan is plan.clean.md when the seed has one.
+export const planFile = (s, variant) => (variant === 'clean' && s.hasCleanPlan ? 'plan.clean.md' : 'plan.md');
+export const seedPlan = (s, variant) => fillKey(variant === 'clean' ? s.planCleanBody ?? s.planBody : s.planBody, keyOf(s, variant));
 
 // The variant's files as written into the repo, its key filled in.
 export const seedFiles = (s, variant) => Object.fromEntries(Object.entries(s.files[variant]).map(([f, text]) => [f, fillKey(text, keyOf(s, variant))]));

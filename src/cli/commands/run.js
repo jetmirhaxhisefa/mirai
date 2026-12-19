@@ -72,6 +72,8 @@ export function runSummary(r, ticket, words = hostWords(null), { quiet = false }
     if (why && !state.includes(why) && !['gate-plan', 'gate-qa', 'interrupted'].includes(r.stop?.kind)) out.push(`  why: ${why}`);
     if (r.here) out.push(`  you're on ${plain(r.here)}`);
     if (!quiet) out.push(`  what to do: ${plain(r.stop?.next ?? `mirai show ${ticket}`)}`);
+    // Unit 56d (56d-7): who clears the stop, and the exact command (the recovery map's row).
+    if (r.stop?.recovery?.line) out.push(`  ${plain(r.stop.recovery.line)}`);
   }
   return `${out.join('\n')}\n`;
 }
