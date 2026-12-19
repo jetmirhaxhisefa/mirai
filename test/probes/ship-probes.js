@@ -16,6 +16,7 @@ import { pushBranch } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
 import { readJournal, ticketFacts } from '../../src/store/journal.js';
 import { seeded, setup, showReview } from './review-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 27a's P1, in a sample-app clone with a probe home (as 26b's P1: your token copied in for
 // Rex, the red-team gate stubbed green, Docker Desktop running), against the REAL GitHub repo
@@ -148,7 +149,7 @@ async function run() {
     process.stderr.write('--yes: it uses your Claude subscription (Sonnet, 1 run), Docker, and opens then closes a real PR on your GitHub sample-app repo\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

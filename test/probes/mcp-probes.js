@@ -12,6 +12,7 @@ import { loadRegistry } from '../../src/config/registry.js';
 import { commitOf } from '../../src/store/git.js';
 import { readToken } from '../../src/sign/token.js';
 import { prepareLaunch, removeLaunch, strictTemplate } from '../../src/launch/strict.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 14d's MCP fact probes (M1–M6). You start it by hand; `npm test` never runs it. Each probe
 // is one short Haiku run through the strict bundle's real prepareLaunch plan (13b's fixture),
@@ -209,7 +210,7 @@ async function cli() {
     process.stderr.write('no login token: run claude setup-token, then mirai token set (in your terminal)\n');
     return 2;
   }
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME });
   const report = await runProbes({ workdir, claude, token: token ?? '', only: values.only?.split(',') ?? null, dryRun, log: (line) => process.stdout.write(`${redact(line, token)}\n`) });
   process.stdout.write(`\nreports: ${join(workdir, 'out')}\n`);
   return report.results.some((r) => r.outcome === 'FAIL') ? 1 : 0;

@@ -12,6 +12,7 @@ import { miraiHome } from '../../src/store/mirai-home.js';
 import { readToken } from '../../src/sign/token.js';
 import { snapshot, trustedStrict } from '../../src/trust/snapshot.js';
 import { checkInit, prepareLaunch, removeLaunch } from '../../src/launch/strict.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 14d's end-to-end probes: MIRAI's real MCP server, started from a real launch plan
 // (prepareLaunch, the trust root's bin/mcp.js, its read-only policy), against Docker Desktop, on a
@@ -237,7 +238,7 @@ async function cli() {
     return 2;
   }
   const socket = join(process.env.HOME, '.docker', 'run', 'docker.sock');
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) });
   const fx = fixture(workdir);
   const report = { startedAt: new Date().toISOString(), results: [] };
   const log = (l) => process.stdout.write(`${l}\n`);

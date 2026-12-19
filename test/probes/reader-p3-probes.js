@@ -10,6 +10,7 @@ import { resolveClaude } from '../../src/redteam/key.js';
 import { readToken } from '../../src/sign/token.js';
 import { QUESTIONS, runReaderTest } from '../../src/write/reader.js';
 import { recordingLaunch, setupHome } from './reader-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 34's P3: a fresh agent wrote a PRD with the mirai-write skill (implementation/units/34-write/
 // p3/prd.md). Pass when its summary passes the reader test on the first run, on the default tier
@@ -30,7 +31,7 @@ async function cli() {
   const token = readToken(process.env);
   if (!token) throw new Error('no Claude login token: mirai token set');
   const claude = resolveClaude(process.env);
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   try {
     const home = await setupHome({ workdir, tier: 'standard', claude, token });
     const file = 'docs/mirai/p3/prd.md';

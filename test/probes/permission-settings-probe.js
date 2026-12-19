@@ -10,6 +10,7 @@ import { parseStream, redact, runClaude } from '../../src/redteam/claude.js';
 import { resolveClaude } from '../../src/redteam/key.js';
 import { readToken } from '../../src/sign/token.js';
 import { runRedTeamProbe } from './redteam-probe.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 18d's probes of Claude Code's permission settings, on Haiku. Canaries only, in fixtures under
 // your home folder. These never belong in a real run: R1 removes MIRAI's hook from a launch's settings,
@@ -217,7 +218,7 @@ async function cli() {
     process.stderr.write('r1b removes --restricted, so it runs only on the sample app\n');
     return 2;
   }
-  const workdir = mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = newProbeHome('', { base: process.env.HOME });
   process.stdout.write(`kept: ${join(workdir, 'out')}\n`);
   const log = (l) => process.stdout.write(`${l}\n`);
   const only = values.only?.split(',') ?? null;

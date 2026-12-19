@@ -14,6 +14,7 @@ import { loadSigner } from '../../src/sign/signer.js';
 import { readToken, writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { QUESTIONS, runReaderTest, summaryText } from '../../src/write/reader.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 34's P2: which model runs the reader test. Haiku (`light`) and Sonnet (`standard`) each run
 // the real reader (runReaderTest, the path `mirai reader-test` takes: the kept Claude Code, no
@@ -347,7 +348,7 @@ async function cli() {
   try {
     const homes = [];
     for (const m of MODELS) {
-      const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+      const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
       workdirs.push(workdir);
       homes.push({ ...m, home: await setupHome({ workdir, tier: m.tier, claude, token }) });
     }

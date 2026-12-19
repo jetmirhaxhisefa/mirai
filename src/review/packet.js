@@ -268,7 +268,8 @@ export function packetText(d, { diff = false, words = d.words ?? hostWords(null)
     const h = d.verify.host === 'none' ? 'not set up (your local result decides)' : d.verify.host === 'red' ? `red: ${plain(d.verify.host_rule ?? 'a finding')}` : d.verify.host === 'host-error' ? 'couldn\'t run on the host (your local result decides)' : d.verify.host;
     out.push(`  mirai-verify: ${h} · here: ${d.verify.local}${d.verify.finding ? `: ${plain(d.verify.finding)}` : ''}`);
   }
-  if (d.host && !d.head_is_mirais) out.push(`  the ${words.long}'s head ${d.head?.slice(0, 7)} isn't what MIRAI pushed (${d.pushed?.slice(0, 7) ?? 'nothing'}): someone pushed after MIRAI`);
+  // Unit 57 (57-57, F193): the line names both ways on.
+  if (d.host && !d.head_is_mirais) out.push(`  the ${words.long}'s head ${d.head?.slice(0, 7)} isn't what MIRAI pushed (${d.pushed?.slice(0, 7) ?? 'nothing'}): someone pushed after MIRAI. Two ways on: merge it on the host as an edited ticket (your next MIRAI command asks why), or mirai send-back ${d.ticket ?? '<ticket>'}`);
   const row = (k, v) => out.push(`${k.padEnd(11)}${v}`);
   const flagged = d.files.filter((f) => f.flag);
   row('Files', `${word(d.files.length, 'code file')} changed${d.files.length ? (flagged.length ? `, ${flagged.length} outside the plan:` : ', all in the plan\'s Code map') : ''}`);

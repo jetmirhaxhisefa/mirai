@@ -146,7 +146,9 @@ your last signed line on the ticket. The levels:
 3. **replan-clean:** the ticket's one re-plan, reason `bad-plan` ("the same failure repeated"), on
    a clean branch. Skipped when the re-plan is used already (56c's automatic one counts). The new plan
    goes through its gate and 55's always-wait list as any plan.
-4. **park:** reason `repeat`, with a note naming the stop and the levels tried. Your exit:
+4. **park:** reason `repeat`, with a one-sentence note (unit 57, F184): "The same stop came back
+   with nothing changed: <code>; tried: <levels>." The loop guard's own `repeat` (after a re-plan)
+   keeps its own sentence; the two are never joined. Your exit:
    `mirai unpark <ticket> --retry`.
 
 A step after the hand-over (review, QA, Ivy's step, the proofs, a rebase) and the build's own checks
@@ -339,9 +341,13 @@ ticket in the run's pick order; else the first draft whose `after` tickets are d
 approval command (an epic's approval doesn't approve its tickets one by one).
 
 **A lone ticket not on the integration branch yet (unit 51j).** A ready lone ticket whose file
-isn't on your integration branch can't run (the plan reads it from there), so its next command is
-`mirai docs publish <KEY>`, then `mirai docs merge <KEY>` ([documents.md](documents.md), "To the
-integration branch"); `mirai run`'s refusal names the same two.
+isn't on your integration branch can't run as it is (the plan reads it from there). Since 56d-11
+`mirai run <KEY>` lands its docs on the integration branch itself first, so its Next, the approval's
+Next and the hint all name `mirai run <KEY>` (unit 57, F181, F190); `mirai docs publish <KEY>`, then
+`mirai docs merge <KEY>`, still work by hand ([documents.md](documents.md), "To the integration
+branch"). `mirai inbox` lists a lone ticket `/mirai ticket` wrote and Vera passed that isn't approved
+yet, with its approve command. Interview and ticket files are never written or pushed by hand: a
+commit of them ahead of the remote is refused naming `/mirai docs publish <KEY>`, never a git push.
 
 ## Gate stops: one block (unit 51i)
 

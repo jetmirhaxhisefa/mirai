@@ -103,6 +103,7 @@ test('tsx twin', async () => {});
 export const BROKEN = Object.freeze({
   'e2e/tests/probe-broken.spec.ts': `import { test } from '@playwright/test';
 import { nope } from './probe-does-not-exist';
+import { newProbeHome } from './home.mjs';
 
 test('x', async () => { nope(); });
 `,
@@ -274,7 +275,7 @@ async function cli() {
     return 2;
   }
   const app = resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app'));
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) });
   const report = await runAdapterProbes({ app, workdir, only: values.only?.split(',') ?? null, keep: values.keep === true, log: (l) => process.stdout.write(`${l}\n`) });
   process.stdout.write(`\nreport: ${join(workdir, 'out', 'adapter-results.json')}\n`);
   return report.results.some((r) => r.leftovers.length) ? 1 : 0;

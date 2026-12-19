@@ -23,6 +23,7 @@ import { runVerify } from '../../src/verify/run.js';
 import { probeLoop } from './loop.js';
 import { setupHome } from './reader-probes.js';
 import { PROBE_BUSINESS } from './verify-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 41's probes: Nora on real models, each in its own probe home under your home folder (its own
 // MIRAI store, its own kept copy of your PATH's Claude Code, your token copied in), as 40's are.
@@ -257,7 +258,7 @@ async function cli() {
     if (!c) throw new Error('--case p1, p2, p3 or p4');
     const token = readToken(process.env);
     if (!token) throw new Error('no Claude login token: mirai token set');
-    const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+    const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
     const home = await noraHome({ workdir, c, claude: resolveClaude(process.env), token });
     steps({ ...home, workdir }, c, values.case, log);
     return 0;

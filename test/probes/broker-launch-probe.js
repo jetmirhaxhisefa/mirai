@@ -15,6 +15,7 @@ import { readToken, writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { snapshot, trustedStrict } from '../../src/trust/snapshot.js';
 import { parseStream, redact } from '../../src/redteam/claude.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 19c's R1 and R2 (G30): a real Claude Code session calls start_agent on MIRAI's real server,
 // the worker launches a real agent, the session exits, and agent_status's record shows the outcome.
@@ -27,7 +28,7 @@ if (!process.argv.includes('--yes')) {
   process.exit(2);
 }
 const realHome = realpathSync(process.env.HOME);
-const work = realpathSync(mkdtempSync(join(realHome, '.mirai-probes-')));
+const work = realpathSync(newProbeHome('', { base: realHome }));
 const root = join(work, 'repo');
 const home = join(work, 'home');
 const config = join(home, '.claude-probe');

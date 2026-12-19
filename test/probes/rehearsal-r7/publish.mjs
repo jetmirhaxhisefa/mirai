@@ -5,14 +5,14 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { R7_BRANCH, SAMPLE_SSH, U56C_BRANCH, U56D_BRANCH } from './config.mjs';
+import { R7_BRANCH, SAMPLE_SSH, U56C_BRANCH, U56D_BRANCH, U57_BRANCH } from './config.mjs';
 import { sshPush } from './lib.mjs';
 import { probeHomes } from './token.mjs';
 
 const [work] = probeHomes(process.argv.slice(2, 3));
 const meta = JSON.parse(readFileSync(join(work, 'r7.json'), 'utf8'));
 // Unit 56c and 56d: their homes publish their own branch the same way.
-const BRANCH = { u56c: U56C_BRANCH, u56d: U56D_BRANCH }[meta.kind] ?? R7_BRANCH;
+const BRANCH = { u56c: U56C_BRANCH, u56d: U56D_BRANCH, u57: U57_BRANCH }[meta.kind] ?? R7_BRANCH;
 if (meta.host !== 'github' || meta.branch !== BRANCH) throw new Error(`${work} isn't an R7, 56c or 56d home on GitHub`);
 const root = join(work, 'repo');
 const there = spawnSync('/usr/bin/git', ['ls-remote', '--heads', SAMPLE_SSH, BRANCH], { encoding: 'utf8' });

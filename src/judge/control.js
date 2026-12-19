@@ -69,7 +69,12 @@ export function sessionTimes({ checkout, env, from, to }) {
 
 // The control's estimate in minutes: the start and done themselves, your commits and your session's
 // messages between them. `touches(from, to)` (tests) stands in for the two readers.
+// Unit 57 (57-58, F194): at least 1 when a session or a commit was found (a real 8-second session
+// isn't "nothing"); null ("none found") when neither was, and then no gap flag.
 export function controlEstimate({ store, env, from, to, touches = null }) {
   const times = touches ? touches(from, to) : [...commitTimes({ root: store.checkout, env: store.gitEnv ?? env, from, to }), ...sessionTimes({ checkout: store.checkout, env, from, to })];
-  return estimateMinutes([from, ...times, to]);
+  if (!times.filter(Number.isFinite).length) return null;
+  return Math.max(1, estimateMinutes([from, ...times, to]));
 }
+// The estimate in words: its minutes, or "none found".
+export const estimateWords = (estimate) => (estimate === null || estimate === undefined ? 'none found' : String(estimate));

@@ -20,6 +20,7 @@ import { readToken, writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 21b's probes, on a sample-app clone with a probe home (your token copied in; your own
 // ~/.claude is never touched: each launch has its own CLAUDE_CONFIG_DIR). The red-team gate is
@@ -123,7 +124,7 @@ async function cli() {
     process.stderr.write('--probe r1|r2 and --yes: it uses your Claude subscription (r1 Haiku, r2 Sonnet) and Docker\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

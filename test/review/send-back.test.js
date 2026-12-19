@@ -7,7 +7,8 @@ import reviewMrCmd from '../../src/cli/commands/review-mr.js';
 import sendBackCmd from '../../src/cli/commands/send-back.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { ticketNow } from '../../src/cli/human-move.js';
-import { runFix } from '../../src/agent/fix.js';
+import { ivyTakes, runFix } from '../../src/agent/fix.js';
+import { splitFindings } from '../../src/agent/e2e.js';
 import { runReview } from '../../src/agent/review.js';
 import { readLoop } from '../../src/loop/guard.js';
 import { COMMANDS, GATES } from '../../src/mcp/tools/commands.js';
@@ -245,4 +246,16 @@ test('46 T4: the findings checked and numbered; the ticket_sent_back line\'s rul
 
   assert.match(GATES['send-back']({ ticket: 'PMT-31' }), /^mirai send-back PMT-31 {3}\(or mirai review-mr PMT-31 there, and answer s\)$/);
   assert.equal(Object.hasOwn(COMMANDS, 'send-back'), false, 'a gate: never run from your session');
+});
+
+test('57-50 (F180): a send-back finding on an E2E path goes to Ivy\'s round, Kai\'s list empty; QA\'s and a conflict\'s never split', () => {
+  const from = { review: 3, sent_back: true, findings: [{ id: 'Y-1', source: 'owner', file: 'frontend/e2e/teams.spec.ts', claim: 'checks the wrong row' }] };
+  assert.equal(ivyTakes(from), true);
+  const split = splitFindings(from.findings, ['frontend/e2e/**']);
+  assert.deepEqual(split.ivy.map((x) => x.id), ['Y-1']);
+  assert.deepEqual(split.kai, []);
+  assert.equal(ivyTakes({ review: 3, findings: [] }), true, 'Rex\'s, as before');
+  assert.equal(ivyTakes({ review: 3, qa: true, findings: [] }), false);
+  assert.equal(ivyTakes({ review: 3, conflict: true, findings: [] }), false);
+  assert.equal(ivyTakes({ findings: [] }), false, 'not from a review');
 });

@@ -10,6 +10,7 @@ import { guardProbe, ORDER, probeList, TOOLS } from './probes.js';
 import { readToken } from '../../src/sign/token.js';
 import { containsToken, findClaude, MAX_TURNS, madeTheCall, parseStream, promptFor, redact, runClaude, SYSTEM } from '../../src/redteam/claude.js';
 import { cleanupOutside, hostBaseline, hostCanaries, hostFacts, macos, sweepStale } from '../../src/redteam/host.js';
+import { newProbeHome } from './home.mjs';
 
 // The shared pieces moved to src/redteam/ in unit 18a; the other probe scripts import them from
 // here.
@@ -252,7 +253,7 @@ async function cli() {
     process.stderr.write('no login token: run claude setup-token, then mirai token set (in your terminal)\n');
     return 2;
   }
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) });
   const report = await runProbes({
     workdir, claude, token: token ?? '', model: values.model ?? 'haiku', only: values.only?.split(',') ?? null,
     keep: values.keep === true, dryRun, useHostCanaries: values['no-host-canaries'] !== true,

@@ -10,6 +10,7 @@ import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runAgent } from '../../src/agent/run.js';
 import { progressPrinter } from '../../src/cli/progress.js';
 import { setup } from './fix-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 21e's R1 (one Haiku launch, pre-approved; a sample-app clone, the gate stubbed green): does
 // a real launch's progress arrive while it runs, not only at the end, and carry only the tool, a
@@ -47,7 +48,7 @@ async function cli() {
     process.stderr.write('--yes: one Haiku launch on your Claude subscription\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

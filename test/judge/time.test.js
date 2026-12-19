@@ -156,12 +156,16 @@ test('56d-2: Ctrl-C ends the command without running it; outside a terminal it r
   assert.equal(r.code, EXIT.NEEDS_HUMAN);
   assert.match(r.err, /PMT-31 was merged and your minutes aren't in yet: they are your own number, typed in your terminal/);
   assert.match(r.err, /in your terminal: mirai judge --time PMT-31/);
+  // Unit 57 (57-56, F192): the hint ends with the refused command, to run again.
+  assert.match(r.err, /in your terminal: mirai judge --time PMT-31; then run it again: mirai status/);
+  assert.match((await piped(['show', 'PMT-31'])).err, /then run it again: mirai show PMT-31/);
   // Never asked first: judge, help, version, doctor.
   assert.equal((await piped(['version'])).code, EXIT.OK);
   assert.equal((await piped(['help'])).code, EXIT.OK);
   const t = await piped(['judge', '--time', 'PMT-31']);
   assert.equal(t.code, EXIT.NEEDS_HUMAN, 'your minutes: your terminal only');
   assert.match(t.err, /in your terminal: mirai judge --time PMT-31/);
+  assert.doesNotMatch(t.err, /run it again/, 'the refused command is the minutes command itself');
   // In your terminal: mirai judge --time.
   r = await tty(['judge', '--time', 'PMT-31'], f.io, ['7']);
   assert.equal(r.code, EXIT.OK, r.err);

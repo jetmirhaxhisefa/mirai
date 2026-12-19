@@ -14,7 +14,8 @@ import { probeHomes } from '../rehearsal-r7/token.mjs';
 
 const [work] = probeHomes(process.argv.slice(2, 3));
 const meta = JSON.parse(readFileSync(join(work, 'r7.json'), 'utf8'));
-if (meta.kind !== 'u56d') throw new Error(`${work} isn't a 56d home`);
+// Unit 57: R2's home (kind u57) starts from the same point.
+if (!['u56d', 'u57'].includes(meta.kind)) throw new Error(`${work} isn't a 56d or 57 R2 home`);
 if (meta.published) throw new Error(`${work} is published already: seed before publish`);
 const env = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
 const root = join(work, 'repo');

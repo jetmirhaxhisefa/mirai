@@ -32,6 +32,7 @@ import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { readToken, writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { startRun, writeRunState } from '../../src/store/run.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 29c's probes (your OK, 2026-11-14). No model, nothing outside a temporary folder.
 //   29c P1: mirai doctor on your sample app as it is (reads only).
@@ -170,7 +171,7 @@ const realDockerDisk = (o) => dockerDiskInfo({ env: o.env, setup: dockerSetup(o.
 // A probe home: the sample app cloned (origin removed), MIRAI refreshed, a key committed, a token
 // (yours for the model probes, a stand-in otherwise), MIRAI's hooks, the trust root for main.
 async function probeHome({ token = STANDIN } = {}) {
-  const workdir = realpathSync(mkdtempSync(join(REAL_HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: REAL_HOME, keep: Boolean(values.keep) }));
   const root = join(workdir, 'repo');
   mkdirSync(join(workdir, 'home'), { recursive: true, mode: 0o700 });
   const home = realpathSync(join(workdir, 'home'));

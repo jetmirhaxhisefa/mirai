@@ -26,6 +26,14 @@ import { ticketApprovalBlock } from '../../run/gate-block.js';
 // line>" after its short interview). The output ends with her state, as `mirai show <initiative>`
 // prints it, and each document's full path and link.
 
+// The run's last line when it isn't done (a done run ends on its approval line). Unit 57 (57-59 (3),
+// F190): a done lone ticket used to end on "look at why" too (the else hung off the set's block).
+export function tessTail({ state, initiative, one = false }) {
+  if (state === 'done') return null;
+  if (state === 'paused') return `next: answer the question in your session (it resumes the interview); your answer changes the PRD, so /mirai write ${plain(initiative)} brings it in line and you approve the PRD again; then start her again: /mirai tickets ${plain(initiative)}`;
+  return `next: look at why, then start her again: mirai tickets ${plain(initiative)}${one ? ' --one' : ''}`;
+}
+
 export function createTicketsCommand({ launch = null, verifyLaunch = null, readerLaunch = null } = {}) {
   return {
     name: 'tickets',
@@ -140,8 +148,8 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
             // the next line above says what to do
           }
         }
-        else if (r.state === 'paused') out.push(`next: answer the question in your session (it resumes the interview); your answer changes the PRD, so /mirai write ${plain(initiative)} brings it in line and you approve the PRD again; then start her again: /mirai tickets ${plain(initiative)}`);
-        else out.push(`next: look at why, then start her again: mirai tickets ${plain(initiative)}${one ? ' --one' : ''}`);
+        const tail = tessTail({ state: r.state, initiative, one });
+        if (tail) out.push(tail);
         io.stdout.write(`${out.join('\n')}\n`);
         return r.state === 'done' ? EXIT.OK : r.state === 'paused' ? EXIT.NEEDS_HUMAN : EXIT.FAILURE;
       } finally {
