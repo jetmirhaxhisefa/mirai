@@ -5,7 +5,7 @@ Jet pastes everything between the two lines into the Claude Code session he runs
 `~/src/mirai`. The session knows nothing else about MIRAI; this prompt is all its context. Jet's
 one-line paste is:
 
-`Read https://raw.githubusercontent.com/jetmirhaxhisefa/mirai/unit/p02-p03-build/implementation/units/p02-p03-ubuntu/research-run-prompt.md and follow the prompt between its two horizontal lines exactly.`
+`Read https://raw.githubusercontent.com/jetmirhaxhisefa/mirai/main/implementation/units/p02-p03-ubuntu/research-run-prompt.md and follow the prompt between its two horizontal lines exactly.`
 
 ---
 
@@ -65,9 +65,16 @@ Desktop for Linux is left untested). Where this prompt and the spec differ, this
 - **Long runs:** the probe runs take from 30 minutes to over an hour each. Start each with the
   Bash tool's background mode (`run_in_background`), wait for it to end, then read its output.
   Never start two harnesses at the same time.
-- **Keep the machine awake:** each harness runs under `systemd-inhibit --what=sleep` (Linux's
-  `caffeinate`). If it answers "Access denied", run the same command without the
-  `systemd-inhibit … --` prefix and record that in the report.
+- **Keep the machine awake:** this machine is a laptop that Jet may reach over SSH with the lid
+  closed. Its sleep is switched off system-wide (the remote-access setup's part 1, step 7:
+  `sleep.target` masked, lid switch ignored), and step 1 checks that before anything runs. On top
+  of that, each harness runs under `systemd-inhibit --what=sleep:idle` (Linux's `caffeinate`). If
+  it answers "Access denied" (common in an SSH or `machinectl` session), run the same command
+  without the `systemd-inhibit … --` prefix and record that in the report. The masked sleep still
+  keeps the machine awake.
+- **A dropped SSH connection must not stop a run:** Jet starts this session inside `tmux` (the
+  remote-access setup's "Daily use"). If he tells you he isn't in tmux, ask him to restart the
+  session in tmux before step 5.
 - **No ssh-agent:** each harness command starts with `env -u SSH_AUTH_SOCK`.
 - **A blocker** is a fact that fails and that no settings key, deny rule, launch flag or install
   step closes (spec §5). The harness prints `BLOCKER candidates: …`. Tell Jet at once, in one
@@ -81,10 +88,12 @@ Desktop for Linux is left untested). Where this prompt and the spec differ, this
 **1. Who and where (read-only)**
 
 ```bash
-whoami; echo "$XDG_RUNTIME_DIR"; cd ~/src/mirai && git status --short | head -5; git branch --show-current
+whoami; echo "$XDG_RUNTIME_DIR"; cd ~/src/mirai && git status --short | head -5; git branch --show-current; systemctl is-enabled sleep.target suspend.target
 ```
 
-You see `miraiprobe`, `/run/user/<uid>`, a clean tree, and `unit/p02-p03-ubuntu`.
+You see `miraiprobe`, `/run/user/<uid>`, a clean tree, `unit/p02-p03-ubuntu`, and `masked` twice.
+If it's not `masked`: stop, and ask Jet to do the remote-access setup's part 1, step 7 (its file is
+`implementation/units/p02-p03-ubuntu/ssh-remote-setup-prompt.md` in the same repo) before going on.
 
 **2. The work-secrets check** (rule 2), exactly as written there.
 
@@ -141,7 +150,7 @@ cd ~/src/mirai && env -u SSH_AUTH_SOCK node test/probes/linux/sandbox-probes.js 
 It lists the plan and ends with `62 claude runs`. Then, in the background:
 
 ```bash
-cd ~/src/mirai && env -u SSH_AUTH_SOCK systemd-inhibit --what=sleep --why="MIRAI P02 probes" -- node test/probes/linux/sandbox-probes.js --yes 2>&1 | tee ~/p02-sandbox.log | tail -40
+cd ~/src/mirai && env -u SSH_AUTH_SOCK systemd-inhibit --what=sleep:idle --why="MIRAI P02 probes" -- node test/probes/linux/sandbox-probes.js --yes 2>&1 | tee ~/p02-sandbox.log | tail -40
 ```
 
 At the end it prints `reports: <folder>/out`. If it stopped at `l0-on` (the sandbox isn't on in
@@ -153,7 +162,7 @@ This builds the sample app's images on the rootless daemon first (from its own D
 can take 20 minutes or more the first time), then runs the probes. In the background:
 
 ```bash
-cd ~/src/mirai && env -u SSH_AUTH_SOCK systemd-inhibit --what=sleep --why="MIRAI P03 rootless" -- node test/probes/linux/docker-probes.js --yes --setup rootless 2>&1 | tee ~/p03-rootless.log | tail -40
+cd ~/src/mirai && env -u SSH_AUTH_SOCK systemd-inhibit --what=sleep:idle --why="MIRAI P03 rootless" -- node test/probes/linux/docker-probes.js --yes --setup rootless 2>&1 | tee ~/p03-rootless.log | tail -40
 ```
 
 **9. P03, rootful (L12–L18): the `docker` group for this phase only**
@@ -168,7 +177,7 @@ Check here: `getent group docker` lists `miraiprobe`. Then, in the background (`
 command the group without a new login):
 
 ```bash
-cd ~/src/mirai && sg docker -c 'env -u SSH_AUTH_SOCK systemd-inhibit --what=sleep --why="MIRAI P03 rootful" -- node test/probes/linux/docker-probes.js --yes --setup rootful' 2>&1 | tee ~/p03-rootful.log | tail -40
+cd ~/src/mirai && sg docker -c 'env -u SSH_AUTH_SOCK systemd-inhibit --what=sleep:idle --why="MIRAI P03 rootful" -- node test/probes/linux/docker-probes.js --yes --setup rootful' 2>&1 | tee ~/p03-rootful.log | tail -40
 ```
 
 As soon as it ends, whatever its outcome, Jet removes the group again:
