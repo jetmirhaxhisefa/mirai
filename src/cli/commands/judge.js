@@ -5,8 +5,9 @@ import { createPrompter, viaOf } from '../tty.js';
 import { plainNote } from './escape.js';
 import { controlEstimate, CONTROL_NAME, openControl } from '../../judge/control.js';
 import { epicTicketKeys, judgedMarks, judgedNow, startedWhy } from '../../judge/marks.js';
+import { askEditReason, judgedM1Rows, judgedMergeQuestions } from '../../judge/merge-questions.js';
 import { owedTimes, seeJudgedHostMerges } from '../../judge/pending.js';
-import { askAndRecordTime, askMinutes, gapFlag } from '../../judge/time.js';
+import { askMinutes, gapFlag } from '../../judge/time.js';
 import { readRunLines } from '../../metrics/runs.js';
 import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
@@ -138,7 +139,22 @@ async function time(io, key) {
   const store = openStore({ cwd: io.cwd, env: io.env });
   let events = readJournal(store).events;
   if (!judgedNow(events).has(key)) throw new UsageError(`${key} isn't judged`, 'mirai metrics --judged lists the judged tickets');
-  if (events.some((e) => e.type === 'judged_time' && e.ticket === key)) throw Object.assign(new UsageError(`${key}'s minutes are in already`, 'mirai metrics --judged shows them'), { code: 'judged-timed' });
+  if (events.some((e) => e.type === 'judged_time' && e.ticket === key)) {
+    // The minutes are in; why it was edited may still be owed (M1 couldn't read the merge then).
+    if (!events.some((e) => e.type === 'judged_edit' && e.ticket === key)) {
+      const cls = editClass(store, io, events, key);
+      if (cls === 'edited' || cls === 'handed-back') {
+        const p = createPrompter(io);
+        try {
+          await askEditReason({ store, io, prompter: p, ticket: key, cls });
+        } finally {
+          p.close();
+        }
+        return EXIT.OK;
+      }
+    }
+    throw Object.assign(new UsageError(`${key}'s minutes are in already`, 'mirai metrics --judged shows them'), { code: 'judged-timed' });
+  }
   try {
     if (seeJudgedHostMerges({ store, io, events, now: (io.now ?? (() => new Date()))().getTime() }).length) events = readJournal(store).events;
   } catch {
@@ -150,11 +166,20 @@ async function time(io, key) {
   }
   const p = createPrompter(io);
   try {
-    await askAndRecordTime({ store, io, prompter: p, ticket: key, asked: 'next-command' });
+    await judgedMergeQuestions({ store, io, prompter: p, tickets: [key], asked: 'next-command' });
   } finally {
     p.close();
   }
   return EXIT.OK;
+}
+
+// M1's class for one ticket ('edited', 'handed-back', 'as-is', 'unknown'), or null when it can't be read.
+function editClass(store, io, events, key) {
+  try {
+    return judgedM1Rows({ store, io, events, tickets: [key] }).find((r) => r.ticket === key)?.class ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function control(io, v) {

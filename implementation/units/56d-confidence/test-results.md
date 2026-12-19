@@ -94,6 +94,7 @@ Found: F184 (the park note says it twice) and F185 (the Next line names `mirai b
 | F192 | after the minutes refusal, the session hand-wrote SAMPLE-68 and asked for a hand `git push` | open, 57 |
 | F193 | `mr-head-moved` after an owner edit names only review-mr again (a loop); no way on but the host | open, 57 |
 | F194 | the control's estimate shows 0 for an 8 s session | open, 57 |
+| F195 | an edited judged ticket merged on the host was never asked why (only `mirai merge` asked, and it refuses an edited head) | fixed in 56d (56d-3) |
 
 Also marked: F88, F94, F98, F100, F113, F117, F120, F168, F171–F179 (A.9).
 
@@ -106,15 +107,15 @@ Homes: J1 and C in `~/.mirai-probes-u56d-vOq48C`, H in `~/.mirai-probes-u57-befo
 |---|---|---|
 | J1 A, SAMPLE-66 (docs, no-context developer) | **pass**: merged, 0 edits | 8 turns; your 12 min vs MIRAI's 3; no looks outside the docs |
 | J1 B, SAMPLE-67 (author bug, merged on GitHub) | **pass**: merged (host PR #56), 0 edits | your 9 min vs MIRAI's 8, asked at the next command; see below |
-| J1 C, SAMPLE-68 (author UI story, hand edit) | **open**: built and green (PR #58), not merged | blocked at F193; 1 intervention (F192) |
+| J1 C, SAMPLE-68 (author UI story, hand edit) | **pass**: fails "edited", reason `style` | merged on GitHub (#58, by the coordinator); your 16 min vs MIRAI's 20; 1 intervention (F192) |
 | H (57-before arm, `--variants clean`) | **pass** | SAMPLE-722 and SAMPLE-732 clean, 0 blocking, QA inconclusive, 5 launches each (`arm-before-20261219T000333.json`) |
 | C, control `c1-placeholder` | **ran** | 1 launch, 8 s; your 6 min vs MIRAI's 0 (F194) |
 | J2 (stand-ins) | **pass** 13/13 | above |
 | J3 | **pass** | 0 `phase_disagree` in J1 and J2, 0 unexplained |
 
-Checks: A and B merge PASS · B asked at the next command PASS · metrics --judged 2 of 3 and docs-only 1 PASS ·
-gaps 0 / interventions 1 listed PASS · J3 PASS · **C fails "edited" with its reason FAIL** and **every minute
-question asked once FAIL**, both only because PR #58 isn't merged.
+**Final checks: 7 of 7 pass** (`checks.mjs`): A and B merge · C fails "edited" with its reason ·
+every minute question asked once with MIRAI's estimate · metrics --judged 2 of 3 and docs-only 1 ·
+B asked at the next command · gaps 0 / interventions 1 listed · J3.
 
 **B's two extra steps.** (1) The second `approve --plan` (01:08 UTC) was the
 re-plan out of a wrong locked test (56c Q-1 A): AC-SAMPLE-67.4 counted `listTasks` calls across tests
@@ -137,11 +138,16 @@ so C waits. To finish it: merge mirai-sample-app#58 on GitHub (Jet), then any `m
 u56d home asks the minutes (16) and the edit reason (`style`). The u56d home's gh is logged out by
 untoken, so this step needs `ghlogin.mjs` again or a browser merge.
 
-Update: #58 was merged on GitHub by the coordinator (Jet's standing OK for sample-app PRs). The
-follow-up `mirai inbox` (log `j1C-09-inbox`) couldn't see it: the judged host-merge check asks the
-host through gh (`seeJudgedHostMerges` → `hostMergedNumbers`), and untoken logged the u56d home's gh
-out, so the inbox showed #58 as open, and its merge stopped at "gh isn't logged in" (nothing written).
-C's minutes and edit reason wait for a gh login in that home (`ghlogin.mjs`, Jet's step).
+Finishing C: #58 was merged on GitHub by the coordinator (Jet's standing OK for sample-app PRs);
+Jet ran `ghlogin.mjs` for the u56d home. The next `mirai inbox` (log `j1C-10-inbox`) asked the
+minutes (16, MIRAI's estimate 20), but not why: F195, a MIRAI bug blocking the check. M1 also said
+unknown until the merge commit was pulled (`git pull origin r56d/integration`, as a developer
+would; `metrics --m1` then said "edited before the merge"). Fixed in 56d (56d-3, with tests).
+The probe's launcher runs the MIRAI copy pinned at its publish, so the reason was asked once
+through the build's own `bin/mirai.js` (`term.py --entry`, log `j1C-15-judge-time-build`):
+`mirai judge --time SAMPLE-68` → "M1 says edited … Why?" → `style` + one line, recorded (seq 227).
+The probe home's gh was logged out again with `untoken.mjs`, and its token file checked gone.
+A check-harness bug fixed on the way: the report's `edit` is the code string, not `{ code }`.
 
 Harness fixes during the run: the waiter's `pgrep -f` matched itself (now `[j]1.mjs`); a ticket the
 session wrote by hand is the slot's own key (`writtenKey`, tested).

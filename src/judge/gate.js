@@ -7,7 +7,8 @@ import { openStore } from '../store/home.js';
 import { allTicketFacts, readJournal } from '../store/journal.js';
 import { epicTicketKeys, judgedNow } from './marks.js';
 import { owedTimes, seeJudgedHostMerges } from './pending.js';
-import { askAndRecordTime, minutesRefusal, touch, TOUCH_COMMANDS } from './time.js';
+import { judgedMergeQuestions } from './merge-questions.js';
+import { minutesRefusal, touch, TOUCH_COMMANDS } from './time.js';
 
 // Unit 56d (56d-2; A.2 "can't be skipped"): what every command does first once a ticket is judged
 // (hooked in src/cli/main.js, the spec's src/cli/index.js).
@@ -76,7 +77,8 @@ export async function judgedBefore({ name, args, io, now = () => new Date() }) {
   const prompter = createPrompter(io);
   try {
     io.stdout.write(`first, your minutes for ${owed.length === 1 ? 'a judged ticket' : `${owed.length} judged tickets`} merged since your last MIRAI command (Ctrl-C: nothing runs)\n`);
-    for (const ticket of owed) await askAndRecordTime({ store, io, prompter, ticket, asked: 'next-command' });
+    // The same questions as at `mirai merge`: the minutes, then why when M1 says edited (56d-3).
+    await judgedMergeQuestions({ store, io, prompter, tickets: owed, asked: 'next-command' });
     io.stdout.write('\n');
   } catch (err) {
     prompter.close();

@@ -176,3 +176,37 @@ test('56d-2: judge --time refuses a ticket that isn\'t merged or isn\'t judged',
   assert.match(r.err, /PMT-31 isn't merged yet: your minutes are asked at its merge/);
   assert.equal((await tty(['judge', '--time', 'PMT-99'], f.io, ['5'])).code, EXIT.USAGE);
 });
+
+const HANDED = { type: 'ticket_handed_over', by: 'script', ticket: 'PMT-31', branch: 'feature/PMT-31', at_sha: 'a'.repeat(40), handover_sha: 'a'.repeat(40), record_hash: `sha256:${'c'.repeat(64)}` };
+
+test('56d-3: an edited ticket merged on the host: the next command asks the minutes, then why (as the merge would)', async () => {
+  const { f, store, host } = await openMr();
+  appendEvent(store, HANDED);
+  const later = () => new Date(Date.now() + 6 * MIN);
+  const r = await tty(['status'], f.io, ['9', 'nope', 'tests', 'the empty team case'], { hostOf: host(true), now: later });
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /recorded: PMT-31, your 9 min/);
+  assert.match(r.out, /PMT-31: M1 says handed back \(a person's code went in\); a judged ticket fails either way\. Why\?/);
+  assert.match(r.out, /nope isn't one of them/);
+  const events = journal(store);
+  assert.deepEqual(events.filter((e) => e.type === 'judged_time').map((e) => [e.ticket, e.minutes, e.asked]), [['PMT-31', 9, 'next-command']]);
+  const e = events.find((x) => x.type === 'judged_edit');
+  assert.deepEqual([e.ticket, e.code, e.line], ['PMT-31', 'tests', 'the empty team case']);
+  const again = await tty(['status'], f.io, [], { hostOf: host(true), now: later });
+  assert.doesNotMatch(again.out, /Why\?|your minutes/, 'asked once');
+});
+
+test('56d-3: the minutes in but why still owed (M1 couldn\'t tell then): judge --time asks only why; then it is in already', async () => {
+  const { f, store } = await openMr();
+  appendEvent(store, HANDED);
+  appendEvent(store, { type: 'mr_merged', by: 'script', ticket: 'PMT-31', target: 'integration' });
+  appendEvent(store, { type: 'judged_time', by: 'script', item: 'PMT-31', ticket: 'PMT-31', minutes: 9, estimate: 4, asked: 'next-command' });
+  let r = await tty(['judge', '--time', 'PMT-31'], f.io, ['style', 'one comment line']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.doesNotMatch(r.out, /hands-on minutes/);
+  assert.match(r.out, /recorded: PMT-31's edit, reason style/);
+  assert.deepEqual(journal(store).filter((x) => x.type === 'judged_edit').map((x) => [x.code, x.line]), [['style', 'one comment line']]);
+  r = await tty(['judge', '--time', 'PMT-31'], f.io, []);
+  assert.equal(r.code, EXIT.USAGE);
+  assert.match(r.err, /PMT-31's minutes are in already/);
+});

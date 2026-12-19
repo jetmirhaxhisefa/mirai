@@ -18,7 +18,7 @@ export function j1Checks({ report, times, slots, logs }) {
   const row = (slot) => report.tickets.find((t) => t.ticket === slots[slot]?.key) ?? null;
   const [a, b, c] = ['A', 'B', 'C'].map(row);
   add('A and B merge', a?.merged && b?.merged, `A ${a?.merged}, B ${b?.merged}`);
-  add('C fails "edited" with its reason', c?.result === 'fail' && c?.m1 === 'edited' && Boolean(c?.edit?.code), JSON.stringify(c ? { result: c.result, why: c.why, m1: c.m1, edit: c.edit } : null));
+  add('C fails "edited" with its reason', c?.result === 'fail' && c?.m1 === 'edited' && Boolean(c?.edit), JSON.stringify(c ? { result: c.result, why: c.why, m1: c.m1, edit: c.edit } : null));
   const keys = ['A', 'B', 'C'].map((s) => slots[s]?.key).filter(Boolean);
   const per = keys.map((k) => ({ k, n: times.filter((t) => t.ticket === k).length, estimate: times.find((t) => t.ticket === k)?.estimate }));
   add('every minute question is asked once, with MIRAI\'s estimate', per.length === 3 && per.every((p) => p.n === 1 && Number.isInteger(p.estimate)) && logs.questions.every((q) => /MIRAI's estimate: \d+/.test(q)), JSON.stringify(per));

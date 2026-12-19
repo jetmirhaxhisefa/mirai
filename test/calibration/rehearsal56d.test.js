@@ -59,7 +59,7 @@ test('56d J1: the checks from the judged report', () => {
   const report = { totals: { judged: 3, pass: 2 }, docs_only: { have: 1 }, tickets: [
     { ticket: 'SAMPLE-1', merged: true, result: 'pass' },
     { ticket: 'SAMPLE-2', merged: true, result: 'pass' },
-    { ticket: 'SAMPLE-3', merged: true, result: 'fail', m1: 'edited', edit: { code: 'style' } },
+    { ticket: 'SAMPLE-3', merged: true, result: 'fail', m1: 'edited', edit: 'style' },
   ] };
   const times = [{ ticket: 'SAMPLE-1', estimate: 9, asked: 'merge' }, { ticket: 'SAMPLE-2', estimate: 4, asked: 'next-command' }, { ticket: 'SAMPLE-3', estimate: 11, asked: 'merge' }];
   const c = j1Checks({ report, times, slots, logs: { questions: ['SAMPLE-1: your hands-on minutes (…)? MIRAI\'s estimate: 9: 12'] } });
