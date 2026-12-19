@@ -85,7 +85,19 @@ const qaSteps = (i) => ({
   recordBaseline: async () => ({ baseline: { complete: true }, reused: true }),
   runQa: (o) => STEPS.runQa({ ...o, launch: i.launch, testRun: async () => ({ outcome: 'pass', id: 't-start' }) }),
   recordProofs: (o) => STEPS.recordProofs({ ...o, run: passing }),
-  shipTicket: async ({ ticket }) => ({ ticket, outcome: 'opened' }),
+  // The host stood in: the push and the MR as the real ship records them (no network).
+  shipTicket: async ({ cwd, env, ticket }) => {
+    const store = openStore({ cwd, env });
+    const { buildRecordPath } = await import(`${WT}/src/agent/build.js`);
+    const readBuild = (st, t) => JSON.parse(readFileSync(buildRecordPath(st, t), 'utf8'));
+    const { commitOf } = await import(`${WT}/src/store/git.js`);
+    const { appendEvent } = await import(`${WT}/src/store/journal.js`);
+    const branch = readBuild(store, ticket)?.branch;
+    const head = commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv);
+    appendEvent(store, { type: 'pushed', by: 'script', ticket, branch, sha: head, proofs: 'pass' });
+    appendEvent(store, { type: 'mr_opened', by: 'script', ticket, head, target: 'main', number: 1, url: 'https://github.com/acme/app/pull/1' });
+    return { ticket, outcome: 'opened' };
+  },
   writeRunReport: null,
 });
 
@@ -163,7 +175,8 @@ await safely('c', async () => {
   const env = JSON.parse(readFileSync(join(home, 'env.json'), 'utf8'));
   const store = openStore({ cwd: join(home, 'repo'), env });
   const park = readJournal(store).events.filter((e) => e.type === 'status_written' && e.ticket === 'SAMPLE-190' && e.park_reason === 'repeat').at(-1);
-  check('c', 'the repeat park\'s note is one sentence: "The same stop came back with nothing changed: build-blocked; tried: fresh, clean-rebuild, replan-clean."', park && /^The same stop came back with nothing changed: build-blocked; tried: fresh, clean-rebuild, replan-clean\.$/.test(park.note ?? '') && !/after a re-plan/.test(park.note ?? ''), park?.note ?? 'no park line');
+  // One sentence, then (as every park note) the evidence it names.
+  check('c', 'the repeat park\'s note is one sentence: "The same stop came back with nothing changed: build-blocked; tried: fresh, clean-rebuild, replan-clean."', park && /^The same stop came back with nothing changed: build-blocked; tried: fresh, clean-rebuild, replan-clean\.( Evidence: \S+)?$/.test(park.note ?? '') && !/after a re-plan/.test(park.note ?? ''), park?.note ?? 'no park line');
   disagree.push(...(out.phase_disagree ?? []));
   const ok = results.filter((x) => x.part === 'c').every((x) => x.ok);
   writeFileSync(join(work, 'r1c-j2-results.json'), JSON.stringify(out, null, 2));
