@@ -15,6 +15,8 @@ export function r2Checks({ report, events, lines, slots, logs }) {
   const add = (name, ok, detail = '') => out.push({ name, ok: Boolean(ok), detail: String(detail).slice(0, 800) });
   const A = slots.A ?? {};
   const B = slots.B ?? {};
+  // B2, when B parked on a wrong premise: the ticket that must merge and be listed by the inbox.
+  const M = slots.B2 ?? B;
   const row = (k) => report.tickets.find((t) => t.ticket === k) ?? null;
   // F191, watched: A's QA runs. If round 1 never opened a screen, the re-run fired and nothing parked.
   const qa = events.filter((e) => e.type === 'qa_run' && e.ticket === A.key);
@@ -31,14 +33,14 @@ export function r2Checks({ report, events, lines, slots, logs }) {
   add('metrics --judged: A fails "edited" with its reason', a?.result === 'fail' && a?.m1 === 'edited' && Boolean(a?.edit), JSON.stringify(a ? { result: a.result, why: a.why, m1: a.m1, edit: a.edit } : null));
   add('B (F192): its session\'s first command was refused for A\'s minutes, naming the command to run again', (B.run_again ?? []).length > 0 && (B.run_again[0]?.turn ?? 99) <= 2, JSON.stringify(B.run_again ?? null));
   // interview.md is the session's own record (the mirai-interview skill writes it): not hand work.
-  const hand = [...(A.hand_work ?? []), ...(B.hand_work ?? [])].filter((x) => !/interview\.md$/.test(x));
+  const hand = [...(A.hand_work ?? []), ...(B.hand_work ?? []), ...(slots.B2?.hand_work ?? [])].filter((x) => !/interview\.md$/.test(x));
   add('B (F192): no ticket file written by hand, no git push (A and B)', hand.length === 0, hand.join('; '));
-  add('B (F190): the inbox listed B for approval with its approve command', logs.inbox.some((t) => B.key && new RegExp(`${B.key}[\\s\\S]{0,400}(approve|waits for your approval)`).test(t)), `${logs.inbox.length} inbox outputs`);
-  const b = row(B.key);
-  add('B merges', b?.merged === true, JSON.stringify(b ? { result: b.result, why: b.why } : null));
-  const steps = ['A', 'B'].flatMap((s) => (slots[s]?.terminal ?? []).map((x) => ({ ...x, slot: s })));
+  add('B (F190): the inbox listed B for approval with its approve command', logs.inbox.some((t) => M.key && new RegExp(`${M.key}[\\s\\S]{0,400}(approve|waits for your approval)`).test(t)), `${logs.inbox.length} inbox outputs`);
+  const b = row(M.key);
+  add(`B merges${slots.B2 ? ' (B2, after B parked)' : ''}`, b?.merged === true, JSON.stringify(b ? { result: b.result, why: b.why } : null));
+  const steps = ['A', 'B', 'B2'].flatMap((s) => (slots[s]?.terminal ?? []).map((x) => ({ ...x, slot: s })));
   const gaps = steps.filter((s) => s.by !== 'harness' && !GOLDEN.includes(String(s.command).replace(/^mirai\s+/, '').split(/\s+/)[0]) && !s.named && !/^mirai judge --time /.test(s.command));
-  const jet = [...(A.needs_jet ?? []), ...(B.needs_jet ?? [])];
+  const jet = [...(A.needs_jet ?? []), ...(B.needs_jet ?? []), ...(slots.B2?.needs_jet ?? [])];
   add('0 interventions and 0 golden-path gaps', gaps.length === 0 && jet.length === 0, `gaps ${gaps.map((g) => `${g.slot} ${g.command}`).join('; ') || 'none'}; needs Jet: ${jet.join('; ') || 'none'}`);
   const dis = lines.filter((l) => l.event === 'phase_disagree');
   add('the shadow: 0 unexplained phase_disagree', dis.every((d) => d.known), `${dis.length} in all, ${dis.filter((d) => !d.known).length} unexplained`);
@@ -59,7 +61,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   process.env.TMPDIR = env.TMPDIR;
   const slots = Object.fromEntries(TICKETS.map((t) => [t.slot, existsSync(join(work, 'results', `r2-${t.slot}.json`)) ? JSON.parse(readFileSync(join(work, 'results', `r2-${t.slot}.json`), 'utf8')) : null]));
   const logDir = join(work, 'log');
-  const logs = existsSync(logDir) ? readdirSync(logDir).filter((f) => /^r2[AB]-/.test(f) && f.endsWith('.txt')).sort() : [];
+  const logs = existsSync(logDir) ? readdirSync(logDir).filter((f) => /^r2(A|B|B2)-/.test(f) && f.endsWith('.txt')).sort() : [];
   const text = (f) => readFileSync(join(logDir, f), 'utf8');
   const session = existsSync(join(logDir, 'session.txt')) ? text('session.txt') : '';
   const all = session + logs.map(text).join('\n');
@@ -82,7 +84,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const tokened = existsSync(tokenPath(env)) || existsSync(join(env.HOME, '.config', 'gh', 'hosts.yml'));
   if (!process.argv.includes('--no-finish')) {
     if (res.pass && tokened) console.log(`not finished: run untoken.mjs first (a token copy or gh login is still in ${work})`);
-    else finish(work, { ok: res.pass, results: ['results/r2-checks.json', 'results/r2-A.json', 'results/r2-B.json', 'log/commands.tsv'] });
+    else finish(work, { ok: res.pass, results: ['results/r2-checks.json', 'results/r2-A.json', 'results/r2-B.json', 'results/r2-B2.json', 'log/commands.tsv'] });
   }
   process.exitCode = res.pass ? 0 : 1;
 }

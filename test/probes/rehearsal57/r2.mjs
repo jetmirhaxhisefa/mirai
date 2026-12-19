@@ -1,4 +1,4 @@
-// r2.mjs <work> A|B [--max-turns N] [--wait-hours H] [--continue "<message>"]: one of R2's judged
+// r2.mjs <work> A|B|B2 [--max-turns N] [--wait-hours H] [--continue "<message>"]: one of R2's judged
 // tickets (spec A.4), end to end, after prep (`rehearsal-r7/prep.mjs --kind u57`), publish, Jet's gh
 // login and Jet's token copy. From 56d's j1.mjs.
 //
@@ -90,7 +90,7 @@ export function handWork(events) {
 // Claude Code refuses it from the model, disable-model-invocation). The person types it as the
 // next message; the golden path, not an intervention (pure; tested).
 export function sessionAsk(reply) {
-  const m = /`(\/mirai (?:run|resume|build|show|status|ticket|review-mr|docs publish)\b[^`\n]*)`/.exec(String(reply)) ?? /in your session: (\/mirai (?:run|resume)\s+\S+)/.exec(String(reply));
+  const m = /`(\/mirai (?:run|resume|build|show|status|review-mr|docs publish)\b[^`\n]*)`/.exec(String(reply)) ?? /in your session: (\/mirai (?:run|resume)\s+\S+)/.exec(String(reply));
   return m ? m[1].trim() : null;
 }
 
@@ -102,7 +102,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   const [work] = probeHomes(args.slice(0, 1));
   const ticket = TICKETS.find((t) => t.slot === args[1]);
-  if (!ticket) throw new Error('usage: r2.mjs <work> A|B [--max-turns N] [--wait-hours H] [--continue "<message>"]');
+  if (!ticket) throw new Error('usage: r2.mjs <work> A|B|B2 [--max-turns N] [--wait-hours H] [--continue "<message>"]');
   const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
   const env = readEnv(work);
   process.env.TMPDIR = env.TMPDIR;
@@ -119,13 +119,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const idFile = `session-r2-${ticket.slot}`;
   const cont = opt('--continue', null);
   if (cont === null && existsSync(join(work, idFile))) throw new Error(`${idFile} exists: ${ticket.slot} has a session (--continue "<message>")`);
-  const others = new Set(readdirSync(join(work, 'results')).filter((f) => /^r2-[AB]\.json$/.test(f) && f !== `r2-${ticket.slot}.json`).map((f) => JSON.parse(readFileSync(join(work, 'results', f), 'utf8')).key).filter(Boolean));
+  const others = new Set(readdirSync(join(work, 'results')).filter((f) => /^r2-(A|B|B2)\.json$/.test(f) && f !== `r2-${ticket.slot}.json`).map((f) => JSON.parse(readFileSync(join(work, 'results', f), 'utf8')).key).filter(Boolean));
   const res = cont !== null ? JSON.parse(readFileSync(resPath, 'utf8')) : { slot: ticket.slot, mode: ticket.mode, line: ticket.line, key: null, before: keysIn(events()), turns: [], terminal: [], session_commands: [], hand_work: [], run_again: [], marked: null, hand_edit: null, edited_refusal: null, host_merge: null, needs_jet: [], waited: [], done: null };
   const save = () => writeFileSync(resPath, `${JSON.stringify(res, null, 2)}\n`);
   // Your minutes for every slot's ticket can be asked at any command (A's, at B's first).
   const allMinutes = () => {
     const m = res.key ? { [res.key]: ticket.minutes } : {};
-    for (const f of readdirSync(join(work, 'results')).filter((x) => /^r2-[AB]\.json$/.test(x))) {
+    for (const f of readdirSync(join(work, 'results')).filter((x) => /^r2-(A|B|B2)\.json$/.test(x))) {
       const r = JSON.parse(readFileSync(join(work, 'results', f), 'utf8'));
       const t = TICKETS.find((x) => x.slot === r.slot);
       if (r.key && t) m[r.key] = t.minutes;

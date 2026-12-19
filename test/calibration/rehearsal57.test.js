@@ -9,7 +9,7 @@ import { isProbeHome } from '../probes/rehearsal-r7/config.mjs';
 // Unit 57's rehearsal scripts (spec A.4): their pure parts. No launch, no network.
 
 test('57 R2: two tickets, A a UI story with e2e, an owner edit and a host merge; B a bug', () => {
-  assert.deepEqual(TICKETS.map((t) => [t.slot, Boolean(t.e2e), Boolean(t.edit), Boolean(t.host)]), [['A', true, true, true], ['B', false, false, false]]);
+  assert.deepEqual(TICKETS.map((t) => [t.slot, Boolean(t.e2e), Boolean(t.edit), Boolean(t.host)]), [['A', true, true, true], ['B', false, false, false], ['B2', false, false, false]]);
   assert.equal(doneLine('ok\nR57-DONE: merged\n'), 'merged');
   assert.ok(isProbeHome('/Users/x/.mirai-probes-u57-r2-abcdef'));
   assert.equal(isProbeHome('/Users/x/.mirai-probes-u57-r1-abcdef'), false);

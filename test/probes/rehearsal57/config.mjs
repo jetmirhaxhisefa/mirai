@@ -25,6 +25,13 @@ export const TICKETS = Object.freeze([
     line: 'Bug: a task title of only spaces is accepted and shows as an empty row',
     context: 'The bug, from the product owner: in the New task form, type a title of only spaces and save. The task is created and the list shows an empty row. Expected: the API refuses a blank title (after trimming) with the same validation error as an empty one (422, "The title field is required."), and the form shows it. Out of scope: trimming titles that have text.',
   },
+  // B2: B's premise was wrong (the sample app's TrimStrings middleware already makes the API refuse
+  // a blank title, found by Kai; B parked after the ladder's re-plan). The real bug Kai found instead.
+  {
+    slot: 'B2', mode: 'mirai', who: 'author', minutes: 7,
+    line: 'Bug: the New task form shows its own message for a title of only spaces instead of the API\'s',
+    context: 'The bug, from the product owner: in the New task form, a title of only spaces shows the form\'s own text "A title is required." The API\'s message for it is "The title field is required." The form should show that same text, so both say the same. Out of scope: the API (it already refuses a blank title) and any other message.',
+  },
 ]);
 
 // A's hand edit (56d-3's "edited"): one comment line in a frontend file the PR changed, committed on
