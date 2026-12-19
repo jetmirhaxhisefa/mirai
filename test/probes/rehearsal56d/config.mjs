@@ -73,6 +73,8 @@ export const ALLOWED = Object.freeze([
   /^doctor$/, /^inbox$/, /^(run|resume)(\s|$)/, /^review-mr\s+SAMPLE-\d+$/, /^approve\s/, /^merge\s+SAMPLE-\d+$/,
   /^judge --time SAMPLE-\d+$/, /^(show|status|log|report)(\s|$)/, /^unpark\s+SAMPLE-\d+\s+--retry$/, /^discard\s+SAMPLE-\d+$/, /^build\s+SAMPLE-\d+\s+--recheck$/,
   /^baseline$/, /^help(\s+--all)?$/,
+  // Doctor's to-do names it: the session's own MCP server, in the probe's session config (R7's).
+  /^session-server install$/,
 ]);
 
 // The developer's brief. A: no MIRAI context but the quick start and docs/; B and C: the author.

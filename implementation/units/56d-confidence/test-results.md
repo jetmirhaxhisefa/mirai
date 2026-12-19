@@ -39,7 +39,7 @@ brief said `u56d-*`, which R7's token and prep scripts take):
   their moves come from 56c's recorded sequences in the fixture's source; J2 adds a live run (0).
 - **Full suite** (`caffeinate -i npm test`, once, at e710e5b8, 66 min): 1874 of 1875. The one red is
   `test/redteam/cage-unchanged.test.js` (main's P02/P03 guard: the cage equals main's), red by
-  design on any unit that changes `src/` (F188, for Jet; CI skips it: shallow checkout). The spec's
+  design on any unit that changes `src/` (F188; Jet A 2026-12-19: the test is deleted, the release red team covers cage changes). The spec's
   "3 times in a row" is not done yet (the brief asked for one run here).
 - **CI** on c8eba39c: ubuntu Node 22 and 24 green, thrice Node 22 and 24 green. On e710e5b8 thrice
   Node 24 found store T5's overlap flake (F187, fixed); on 5d00c2a7 the naming test found an agent
@@ -87,7 +87,7 @@ Found: F184 (the park note says it twice) and F185 (the Next line names `mirai b
 | F185 | Next line names `mirai build`, the map `mirai run` | open, 58b |
 | F186 | `replan-clean` left the old build record | fixed (replay) |
 | F187 | store T5's writers didn't always overlap (CI flake) | fixed |
-| F188 | P02/P03's cage-unchanged test fails on a cage-changing unit | open, Jet |
+| F188 | P02/P03's cage-unchanged test fails on a cage-changing unit | fixed (Jet A 2026-12-19: test deleted) |
 
 Also marked: F88, F94, F98, F100, F113, F117, F120, F168, F171–F179 (A.9).
 

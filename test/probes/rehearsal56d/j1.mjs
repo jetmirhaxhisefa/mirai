@@ -147,7 +147,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     return m;
   };
-  const pty = (label, argv, decide = 'm') => term(work, `j1${ticket.slot}-${String(res.terminal.length + 1).padStart(2, '0')}-${label}`, argv, answersFor({ minutes: allMinutes(), decide }));
+  // `session-server install` runs with the session's own config (CLAUDE_CONFIG_DIR), as R7's loop does.
+  const pty = (label, argv, decide = 'm') => term(work, `j1${ticket.slot}-${String(res.terminal.length + 1).padStart(2, '0')}-${label}`, argv, [...(argv[0] === 'session-server' ? [['--env', `CLAUDE_CONFIG_DIR=${join(work, 'claude-config')}`]] : []), ...answersFor({ minutes: allMinutes(), decide })]);
   const judgeKey = () => {
     if (res.key || res.marked) return;
     const fresh = keysIn(events()).filter((k) => !res.before.includes(k) && !others.has(k));
