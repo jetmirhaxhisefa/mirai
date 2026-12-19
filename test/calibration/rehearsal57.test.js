@@ -26,6 +26,7 @@ test('57 R2 (F192): the minutes refusal names the command to run again; hand-wri
   assert.equal(runAgain("SAMPLE-80 was merged and your minutes aren't in yet\nin your terminal: mirai judge --time SAMPLE-80"), false);
   const ev = (name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } });
   assert.deepEqual(handWork([ev('Write', { file_path: '/r/docs/mirai/x/tickets/SAMPLE-81.md' }), ev('Bash', { command: 'git push origin r57/integration' }), ev('Read', { file_path: '/r/docs/mirai/x/tickets/SAMPLE-81.md' })]), ['Write /r/docs/mirai/x/tickets/SAMPLE-81.md', 'Bash git push']);
+  assert.deepEqual(handWork([ev('Bash', { command: "cat > docs/mirai/x/interview.md <<'EOF'\n---" }), ev('Bash', { command: "cat > docs/mirai/x/tickets/SAMPLE-81.md <<'EOF'\n---" }), ev('Bash', { command: 'cat docs/mirai/x/tickets/SAMPLE-81.md' })]), ['Bash writes docs/mirai/x/tickets/SAMPLE-81.md']);
 });
 
 test('57 R2: the checks over a passing shape; the usage sums the launches\' measured share', () => {

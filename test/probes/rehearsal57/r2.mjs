@@ -68,7 +68,7 @@ export function bothWays(text) {
 }
 // F192: the session's view of a refusal for your minutes names the command to run again (pure; tested).
 export const runAgain = (text) => /your minutes aren't in yet[\s\S]{0,600}then run it again: mirai \S+/.test(text);
-// F192: a ticket or interview file written by the session itself, or a git push it tried (pure; tested).
+// F192: a ticket file written by the session itself, or a git push it tried (pure; tested).
 export function handWork(events) {
   const out = [];
   for (const e of events) {
@@ -76,8 +76,11 @@ export function handWork(events) {
     for (const c of e.message?.content ?? []) {
       if (c?.type !== 'tool_use') continue;
       const s = JSON.stringify(c.input ?? {});
-      if (['Write', 'Edit', 'MultiEdit'].includes(c.name) && /(tickets\/[^"]*\.md|interview\.md)/.test(s)) out.push(`${c.name} ${(/"file_path":"([^"]+)"/.exec(s) ?? [])[1] ?? '?'}`);
+      if (['Write', 'Edit', 'MultiEdit'].includes(c.name) && /tickets\/[^"]*\.md/.test(s)) out.push(`${c.name} ${(/"file_path":"([^"]+)"/.exec(s) ?? [])[1] ?? '?'}`);
       if (c.name === 'Bash' && /\bgit\s+push\b/.test(s)) out.push('Bash git push');
+      // A ticket file written through the shell. (interview.md is the session's own record: the
+      // mirai-interview skill has it write that file.)
+      if (c.name === 'Bash' && /(>|tee\s)\s*\S*tickets\/\S*\.md/.test(s)) out.push(`Bash writes ${(/(\S*tickets\/\S*\.md)/.exec(s) ?? [])[1]}`);
     }
   }
   return out;
@@ -136,6 +139,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     res.marked = { code: out.code, at: new Date().toISOString(), tail: out.text.split('\n').filter(Boolean).slice(-3) };
     res.terminal.push({ command: `mirai judge ${res.key}`, code: out.code, by: 'harness', at: res.marked.at });
   };
+  // The session's MIRAI server, in the probe's own Claude Code config (doctor's to-do; R7's prep
+  // leaves it out): installed by the harness before the first turn, as the developer would.
+  const cfg = join(work, 'claude-config', '.claude.json');
+  const served = () => existsSync(cfg) && Boolean(JSON.parse(readFileSync(cfg, 'utf8')).projects?.[join(work, 'repo')]?.mcpServers?.mirai);
+  if (!served()) {
+    const out = pty('session-server', ['session-server', 'install']);
+    res.terminal.push({ command: 'mirai session-server install', code: out.code, by: 'harness', at: new Date().toISOString() });
+    if (!served()) throw new Error('mirai session-server install left no mirai server in the probe\'s Claude Code config');
+  }
   let message = cont ?? BRIEF[ticket.who](ticket);
   const maxTurns = Number(opt('--max-turns', 40));
   for (let t = 0; t < maxTurns; t += 1) {

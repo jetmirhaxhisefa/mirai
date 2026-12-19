@@ -30,7 +30,9 @@ export function r2Checks({ report, events, lines, slots, logs }) {
   const a = row(A.key);
   add('metrics --judged: A fails "edited" with its reason', a?.result === 'fail' && a?.m1 === 'edited' && Boolean(a?.edit), JSON.stringify(a ? { result: a.result, why: a.why, m1: a.m1, edit: a.edit } : null));
   add('B (F192): its session\'s first command was refused for A\'s minutes, naming the command to run again', (B.run_again ?? []).length > 0 && (B.run_again[0]?.turn ?? 99) <= 2, JSON.stringify(B.run_again ?? null));
-  add('B (F192): no ticket or interview file written by hand, no git push (A and B)', [...(A.hand_work ?? []), ...(B.hand_work ?? [])].length === 0, [...(A.hand_work ?? []), ...(B.hand_work ?? [])].join('; '));
+  // interview.md is the session's own record (the mirai-interview skill writes it): not hand work.
+  const hand = [...(A.hand_work ?? []), ...(B.hand_work ?? [])].filter((x) => !/interview\.md$/.test(x));
+  add('B (F192): no ticket file written by hand, no git push (A and B)', hand.length === 0, hand.join('; '));
   add('B (F190): the inbox listed B for approval with its approve command', logs.inbox.some((t) => B.key && new RegExp(`${B.key}[\\s\\S]{0,400}(approve|waits for your approval)`).test(t)), `${logs.inbox.length} inbox outputs`);
   const b = row(B.key);
   add('B merges', b?.merged === true, JSON.stringify(b ? { result: b.result, why: b.why } : null));
