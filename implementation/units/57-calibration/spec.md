@@ -1,14 +1,218 @@
 ---
 unit: "57"
 name: calibration
-status: "Spec for review; not built, not merged. Jet's intent (outcome, user, why now, Q-1 B, Q-2 A, Q-3 A, Q-4 A, the folded findings and the scope) was confirmed with an explicit yes on 2026-12-15 and is the source of truth. Every other choice is mine and marked as such. Seven product questions are open (Q-5..Q-11 below; numbered on from the intent's Q-1..Q-4). Changed 2026-12-17 (Jet, external review design/21, confirmed yes): 57 builds Phase 1a only; Phase 1b and Phase 2 moved to post-MVP P54; Q-1 B's move of the 15 judged tickets and Q-11 B are reversed (the 15 come back before Milestone D, the 5 calibration tickets among them); R7 keeps a seeded bug today's setup misses and reports the catch rate. See 'Decisions of 2026-12-17' below."
-roadmap: row 57 (design/07; R-M4, PM2-16, P10's cold starts; C17 from 55), with finding F106 (57's half) (triage of 2026-12-10, PR #221). F160 moved to unit 56b (Jet, 2026-12-17, external review item 1 A)
-depends_on: ["20", "51", "52", "53", "54", "55", "56"]
+status: "Check 2 (2026-12-19), for review; not built, not merged. Approved in #243 (2026-12-15, Phase 1a only since 2026-12-17). Check 2 re-checks it against 56b, 56c and 56d as built (main c5b1f39d), follows the roadmap's new order (#251: one release 52–57), and folds in F180–F194 plus F190 as rows 57-50..57-59. Jet's earlier answers (Q-1..Q-11) stand as recorded in A.9. One new question is open: Q-12 (check 2)."
+roadmap: row 57 (design/07; R-M4, PM2-16, P10's cold starts; C17 from 55), with F106 (57's half); build order step 3 (#251): "57 Phase 1a + F180"; findings F180, F181, F182, F184, F189, F190, F191, F192, F193, F194 (30-pilot/findings.md, target 57)
+depends_on: ["20", "51", "52", "53", "54", "55", "56", "56b", "56c", "56d"]
 ---
 
-# Unit 57: the calibration run
+# Unit 57: the calibration run (Phase 1a) and the fixes before the release
 
-## Decisions of 2026-12-17 (Jet, 2026-12-17, external review design/21)
+## Check 2 (2026-12-19)
+
+What changed since #243, and why:
+- **Order.** 57 now comes **before** the release, not after it: 56d → 57 → **one release 52–57** with one red team → the 15 judged tickets (roadmap #251). The Phase 1a patch release (Q-9 B) is gone, so 57 costs no Thudos round of its own.
+- **Already built, not built again.** The quality harness (57-16..57-18) was built during R7 and 56d: seeds, `arm.mjs` (`before`), `compare.mjs`, labels, the catch rate (4 of 4). 56d also built the judged recording and `mirai metrics --judged`. 57 reuses both. It adds a second reader for neither.
+- **What 57 still builds of Phase 1a:** per-launch numbers in `metrics/1` (57-10), the measurement marks (57-11), the cost review (57-12..57-14, 57-24) and its session entry (57-15, back from P54 under the session-commands rule: the release's red team covers the cage file).
+- **The cost review covers the 15 judged tickets** (the 2026-12-17 decision), read from the judged marks, after the C checkpoint. The cost review's exclusions never change a judged result.
+- **Ten findings become rows 57-50..57-59.** The nine in the brief, plus F190, whose proposed target is also 57.
+- The clash list is in A.3. The 2026-12-15 text, with Jet's answers, stays as history in A.9.
+
+## Why
+
+The 15 judged tickets are the MVP's go or rethink. Two things must hold before they start:
+- **The numbers are recorded per launch.** A ticket's cost can't be split by launch afterwards. F106's 114-turn e2e launch shows only as an average in today's `metrics/1`.
+- **The stops 56d's rehearsal found are fixed.** Each one would cost a judged ticket an intervention or a false fail. Examples: QA parked on a screen it never opened (F191). A refusal named only itself (F193). The session wrote a ticket by hand (F192). Ivy's old e2e test survived a re-plan (F180).
+
+## What 57 builds (rows in A.1 and A.2)
+
+1. **Per-launch numbers** (57-10): `launches[]`, the declared size, the ticket type and the e2e flag in `metrics/1`. These are read from the same ticket reader that `--judged` uses.
+2. **The cost review** (57-11..57-15, 57-24): `mirai metrics --cost-review` over the judged tickets. It shows usage per step and size, the top 3 sources of waste, proposed values (for P54), the e2e loop count, and a "MIRAI's fault?" list for you to mark (Q-5 A).
+3. **The harness baseline, committed** (57-19): the before arm at today's seed hash, with s2/s3's clean rows from 56d. That arm file was lost with its probe home, which is F189's cost.
+4. **Ten fixes:**
+   - Ivy re-runs after a plan change, and a send-back finding on an e2e file goes to her (F180, 57-50).
+   - QA re-runs once by itself when it never opened the screen, before it parks (F191, 57-55).
+   - Stop texts that name the way on: F181 (57-51), F184 (57-53), F190 (57-59), F192 (57-56), F193 (57-57).
+   - `/mirai help --all` in the session (F182, 57-52).
+   - A control's estimate that never shows 0 (F194, 57-58).
+   - Probe homes deleted on pass, their results kept (F189, 57-54).
+
+**Not in 57:** budgets, enforcement, the size class, rollback, cheaper models (post-MVP P54). The 20-seed harness (58a). The phase machine deciding (58b). F185 (58b).
+
+## What changes for you
+
+- After the 15 tickets, one command writes the cost review. You mark the "MIRAI's fault?" lines and approve it. P54 is built only if it shows real waste.
+- Fewer false stops on judged tickets (F191, F180).
+- Every refusal names the way on. Example: after your hand edit, "merge it on the host as an edited ticket (the next command asks why), or `mirai send-back <KEY>`".
+
+## Order
+
+56b → R7 → 56c → 56d → **57** → one release 52–57 and the Thudos update (one full red team) → the 15 judged tickets → the cost review (57's last step, after the C checkpoint).
+
+## Done when
+
+1. The new and touched tests pass 3 times each (56d-14's thrice job). CI is green. The full suite passes 3 times in a row under `caffeinate -i`.
+2. The exit test is green. The fix-rule pin is not raised. The shadow replay shows 0 unexplained disagreements, including F180's and F191's new moves.
+3. **The rehearsal passes** (A.4), using at most **6% of a week** of real agents. It re-tests F191 and F193 on the sample app.
+4. Every finding 57 touches is marked in `30-pilot/findings.md`. The docs are done (57-30).
+5. Then the release 52–57, with one red team. 57 runs no red team of its own.
+6. **After the 15:** the cost review is generated, marked and approved by you, and copied into this folder.
+
+## Cost
+
+- **Build:** smaller than 56d. Two metrics readers, one generator, and ten small fixes, all local.
+- **Rehearsal:** about 30 real launches plus about 20 developer-session turns, which is **about 3–5% of a week**. It stops and reports before 6%. Everything else is stand-ins.
+- **Red team:** 0 of its own. 57 changes two cage files (`src/agent/inputs.js`, `src/mcp/tools/commands.js`), and the release's single run covers them.
+
+## Thudos impact (details in A.5)
+
+- **No Thudos step of its own.** 57 rides in the 52–57 release: 55's steps 1–8, then one full `mirai redteam run --kept` (about 75–80 minutes).
+- After the 15 judged tickets: `mirai metrics --cost-review` on your laptop. You mark it, approve it, and Claude copies it into MIRAI's repo by PR.
+- What you see on Thudos is listed under "What changes for you".
+
+## Open questions
+
+**Q-12 (check 2): the 5 calibration tickets inside the 15.** Interview: ~85%. Pick: ~75 (product).
+Q-4 A asked for 2 small, 2 medium and 1 small epic of 2–3 tickets run unattended. Since 2026-12-17 they count among the 15. 56d's mix (Q-3 A) is a target: 3 medium or large, 3 UI, 3 bugs. The cost review now reads all 15.
+- (A) **Fold them into the mix as a target.** Add "at least 2 small, and one small epic of 2–3 run unattended" to 56d's mix line. A shortfall is shown, never a block. The roadmap's "5 calibration tickets marked" becomes those rows in the measurement marks.
+- (B) Required: the 15 must include them, and the run waits for the backlog to fill them.
+- (C) Drop the 5-ticket shape. The cost review takes whatever the 15 are.
+- **Recommended: A.** It keeps the unattended epic, which is the only overnight data before Milestone D, and it follows your Q-3 A rule (real work, a target).
+
+---
+
+## Appendix
+
+### A.1 Phase 1a rows after check 2
+
+The requirement text and tests are in A.9 (history). Only the changes are listed here.
+
+| # | Status after check 2 | What changes |
+|---|---|---|
+| 57-10 | **Build** | `launches[]` per ticket row: launch id, step, round, tier, `model_used`, outcome, turns, tokens in, out and cached, weighted tokens (in + out + 0.1 × cached, C4), minutes, limit share, `run_tests` calls. Also `size_declared`, `ticket_type`, `e2e`. The three come from the ticket reader `src/metrics/judged.js` already uses for the mix (one reader, mine). `budget` and `tier_source` are not added (P54). `RAW_FIELDS`/`TICKET_FIELDS` gain the fields |
+| 57-11 | **Build, changed** | The set's tickets are the store's judged tickets (56d-1), not a hand list. `measurement-set.toml` keeps: the seeds, sample-app rows, and `[[marks]]` rows with `key`, `counted`, `excluded_because` (code + finding id), `calibration` (Q-12) and `concurrent_use`. A judged ticket with no mark counts. BKT-59 stays `no`, `mirai-fault`, F99/F110. A mark never changes a judged result (56d-1: a stop is a fail) |
+| 57-12 | **Build, changed** | `--set` reads the marks file. The default window is the judged tickets. Section 1's "MIRAI's fault?" list adds 56d's `repeat` parks, `stop_escalated` levels and F191's QA re-runs, beside 56c's `red-test-wrong` re-plans. Section 4 (`tdd` on/off) stays. The judged result is shown per ticket as a column, read from `--judged --json` and not recomputed |
+| 57-13, 57-14 | **Build, unchanged** | The proposals are input for P54 only. They are marked "P54 proposal" |
+| 57-15 | **Build (back from P54)** | `/mirai metrics --cost-review` on the session list (`src/mcp/tools/commands.js`, quick, read-only). Why: Jet's session-commands rule. With one release red team, the cage file costs nothing extra |
+| 57-16, 57-17, 57-18 | **Built** (R7 prep, 56c, 56d-6) | Nothing to build. `arm.mjs --arm after` stays refused until P54. Q-10 B applies in P54 |
+| 57-19 | **New (mine)** | Commit `arm-before-2026-12-19.json`: the 12-17 arm with s2/s3's clean rows from 56d's H (0 blocking, QA inconclusive, 5 launches each). Each row is marked `reconstructed: 56d test-results`, because the arm file went with its probe home. Regenerate `quality-2026-12-19.md` at hash `adbcdf54…b853`. No re-run: P54 re-runs `before` if it is ever built. Test: `test/calibration/harness.test.js` (the committed arm's hash = the set's) |
+| 57-24 | **Build** | Unchanged (F106: run → edit → run cycles per e2e launch) |
+| 57-30 | **Build, Phase 1a part** | `docs/metrics.md` (`--cost-review`, the new fields). `docs/loop-rules.md`: "no caps until 57" → "no caps until P54". `docs/config.md`: `e2e_budget_minutes` "read by nothing (P54)". `docs/judge.md`: the cost review after the 15. Plus each finding's doc line (A.2) |
+| 57-1..57-8, 57-21, 57-22, 57-40..57-46 | **P54** (unchanged since 2026-12-17) | — |
+
+### A.2 The findings, as rows
+
+| # | Finding | Requirement | Test / rehearsal |
+|---|---|---|---|
+| 57-50 | **F180** (Jet OK) | (1) `e2eNext` (`src/agent/e2e.js:376`) takes Ivy's last `written` record as standing only when its `plan_sha256` equals the current plan's. Otherwise her step runs again, why `plan-changed`. (2) A send-back finding (`mirai send-back`, not only Rex's) on an E2E path goes to Ivy, as `splitFindings` does for Rex's (`src/agent/fix.js:286-305`). (3) The phase table knows the move, and 56d K14's known risk is closed | `test/agent/e2e.test.js`: a re-planned e2e ticket → `e2e`, `plan-changed`; the same plan → goes on. `test/review/send-back.test.js`: a send-back finding on `frontend/e2e/*` → Ivy's round, Kai's list empty. Replay 0 unexplained. R1(b) |
+| 57-51 | **F181** | `noTicketHint` (`src/agent/inputs.js:133`, cage) names `mirai run <KEY>` for a lone ticket, not `docs publish`/`docs merge` | `test/agent/inputs.test.js`; R1(d) |
+| 57-52 | **F182** | The session's `help` takes `--all` (`src/mcp/tools/commands.js:54`, cage) | `test/mcp/commands.test.js`: `/mirai help --all` → the full list |
+| 57-53 | **F184** | A `repeat` park from the ladder writes one sentence: "The same stop came back with nothing changed: <code>; tried: <levels>." The loop guard's `repeat` (`src/loop/park.js:14`, after a re-plan) keeps its own sentence. The two are never joined | `test/run/escalate.test.js`: the note's exact text; R1(c) |
+| 57-54 | **F189** (Jet OK) | A helper `test/probes/home.mjs`: `probeHome(kind)` makes `~/.mirai-probes-<kind>-*`. `finish(home, { ok, results })` first copies the named result files to `~/.mirai-probe-results/<kind>/<stamp>/` (outside the home). It deletes the home on pass and keeps it on failure, printing its path. A rehearsal that spans scripts deletes at its final `checks.mjs` pass. Every script that makes such a home uses the helper | `test/probes/home.test.js`: pass → home gone, results kept; fail → home kept. A source scan: no file under `test/` makes a `.mirai-probes-` home without the helper. R4 |
+| 57-55 | **F191** | QA's result where **every** screen criterion is `inconclusive` with no screenshot in its evidence becomes the stop `qa-no-screen-evidence`. Its map row (`src/run/exits.js`, the fix rule) is owner `mirai`, ladder `fresh` → `park`, and its first sighting takes `fresh` at once: one new QA launch with a line "open each screen criterion's screen". A second identical result parks `qa-blocked` as today, with a note naming the re-run. `unclear-ac` needs a quoted phrase from the criterion, or it counts as `inconclusive` (mine) | `test/agent/qa.test.js`: the shape → one re-run, no park; twice → `qa-blocked` with the note; `unclear-ac` without a phrase → `inconclusive`. `test/run/exits.test.js`: the row. R1(a); watched live in R2 |
+| 57-56 | **F192** | (1) The minutes refusal (`src/judge/gate.js`, `minutesRefusal`) ends with "then run it again: <the refused command>". (2) The refusal for a ticket file not yet on the remote names `/mirai docs publish <KEY>`, never a `git push`. (3) The session skill says: "never write interview or ticket files by hand; `/mirai ticket` writes them" | `test/judge/time.test.js`: the line names the refused command. The verify refusal's test. The skill text test. R2 (SAMPLE-B) |
+| 57-57 | **F193** (56d-3 fixed the asking, not the text) | The `mr-head-moved` refusal of `mirai merge`/`review-mr` (`src/review/merge.js:66`) and the packet's "someone pushed after MIRAI" line name both ways on: "merge it on the host as an edited ticket (your next MIRAI command asks why), or `mirai send-back <KEY>`". It never names `review-mr` alone. The host-side refusals (`src/ship/host.js:408`, `gitlab.js:375`) keep "review it again", because there the head moved after your review | `test/review/review-mr.test.js` and `test/review/host-merge.test.js`: the text. R2 (SAMPLE-A) |
+| 57-58 | **F194** | A control's estimate (`src/judge/control.js`) is at least 1 minute when a session or commit was found. With none, it says "none found" (`estimate: null`) and gives no gap flag | `test/judge/judge.test.js`: 8 s → 1; none → "none found". R1(e) |
+| 57-59 | **F190** (proposed target 57; not in the brief's list, folded here) | (1) `mirai inbox` lists a lone ticket that `/mirai ticket` wrote and Vera passed but that isn't approved yet, with its approve command, read from the session's ticket requests. (2) The approval's Next names `/mirai run <KEY>` for a lone ticket. (3) Tess's last line agrees with her result | `test/inbox/inbox.test.js`; the approve Next in `test/cli/cli.test.js`; Tess's line in `test/documents/tess.test.js`; R1(d), R2 (SAMPLE-B) |
+
+### A.3 Clash check 2 (main c5b1f39d)
+
+Checked against 56b, 56c and 56d's specs and test-results, the code at c5b1f39d, roadmap #251, and the findings file. The reference repos were not needed: no decision here turns on them.
+
+| # | Clash | Resolution |
+|---|---|---|
+| K2-1 | **Order**: the spec says release → 57; #251 says 57 → one release 52–57 | Fixed (Order; A.9's decisions row). 56d's A.12 "57 Phase 1a as a patch" is superseded too |
+| K2-2 | **Q-9 B** (1a as a patch release with no red team) | Superseded: there is no patch. Q-9 stays as history |
+| K2-3 | **Harness built**: 57-16..57-18 exist (`test/probes/calibration57/*`, `test/calibration/{harness,compare,labels}.test.js`) | Marked built. 57 builds none of it again |
+| K2-4 | **Baseline lost**: 56d's H rows (`arm-before-20261219T000333.json`) were never committed, and the home is deleted. `quality-2026-12-17.md` is at the old hash | 57-19: reconstruct and commit, with no re-run. 57-54 keeps results before deleting from now on |
+| K2-5 | **Judged recording** (56d-1..5) vs 57-11's hand set | The judged marks are the set (56d K6 taken further). The marks file holds only exclusions and the calibration flag |
+| K2-6 | **Size and type twice**: `judged.js` already reads size, type and UI from the ticket file | 57-10 uses the same reader |
+| K2-7 | **Exclusion vs judging**: 57's MIRAI-fault exclusion vs 56d's "a stop is a fail" | Different questions. An exclusion removes a ticket from the cost numbers only, never from the judged result |
+| K2-8 | **The cage test** C16 / P02's `cage-unchanged` | Gone (F188, Jet A 2026-12-19). The "Phase 1a changes no cage file" test is dropped. The release's red team covers 57's two cage files |
+| K2-9 | **57-15 in P54** | Back in 57 (session rule; no extra red team) |
+| K2-10 | **The fix rule** (56d-13) vs F180/F191 | F191 is a map row, not a `drive.js` branch. F180 is in `e2eNext`, outside the pinned `nextStep`/`afterStep`. The pin can't rise |
+| K2-11 | **The shadow** (56d-10) vs the new moves (Ivy again after a re-plan; QA again) | Moves added to `src/run/phases.js`. The replay fixture regenerated. 0 unexplained |
+| K2-12 | **Parks never escalate** (A.4 of 56d) vs F191's re-run | The re-run happens before any park: the QA result is a MIRAI-owned stop, and its `park` level is today's `qa-blocked` |
+| K2-13 | **F193 vs 56d-3/F195** | 56d-3 made the host-merge path ask why. F193's text still loops (`merge.js:66`). 57-57 fixes only the text |
+| K2-14 | **F184's two `repeat` sources** | The ladder's park and the guard's park get distinct notes (57-53) |
+| K2-15 | **Q-4 A's 5 tickets vs 56d's mix (Q-3 A)** | Q-12 (check 2) |
+| K2-16 | **The cost review's timing**: after the 5 → after the 15 | After the C checkpoint (2026-12-17 decision; roadmap row 57's done line). It doesn't block the release |
+| K2-17 | **56b-6 (F160)**, 56c's re-plan (`red-test-wrong`), set-aside and `host-transient` | No clash. The cost review lists `red-test-wrong` re-plans and set-asides as "check" items |
+| K2-18 | **C17**: P02/P03 merged (#241) and shares the subscription | Unchanged: no P02/P03 harness during a judged ticket. `concurrent_use` in the marks |
+
+### A.4 The rehearsal
+
+Scripts are in `test/probes/rehearsal57/`, from `rehearsal56d/`. Homes are `~/.mirai-probes-u57-*`, made through 57-54's helper: deleted on pass, kept on failure, with results copied first. Everything runs under `caffeinate -i`. Results go in `implementation/units/57-calibration/test-results.md`. If a step fails, MIRAI is fixed, not the test, and the step runs again.
+
+- **R1, stand-ins** (stand-in claude, fake `gh`, a dummy token; 0 real launches):
+  - (a) **F191:** a stand-in Ivy gives every screen criterion `inconclusive` with no screenshot. QA re-runs once by itself (`stop_escalated`, `fresh`), the stand-in passes, and the ticket goes on to the proofs with no park. The same shape twice → `qa-blocked`, with a note naming the re-run. `unclear-ac` with no phrase → `inconclusive`.
+  - (b) **F180:** an e2e ticket, `mirai unpark --replan` → Ivy's step runs again (`plan-changed`). A `mirai send-back` finding on her spec file → her round, not Kai's.
+  - (c) **F184:** 56d's J2 ladder up to the park. The note is one sentence.
+  - (d) **F181, F190:** a lone ticket's hint and approval Next name `/mirai run`. The inbox lists the written, checked, unapproved lone ticket.
+  - (e) **F194:** a control with an 8-second session → 1. One with none → "none found".
+  - (f) **The shadow:** 0 unexplained `phase_disagree` across R1 and R2.
+- **R2, real** (the sample app on GitHub, judged, supervised; the pty plays you):
+  - **SAMPLE-A, a small UI story with e2e.** Real Kai, Ivy, Rex and QA. F191 is watched live: if QA round 1 shows the shape, the re-run fires and nothing parks. Either way the result is recorded. Then the harness makes a one-line owner edit on the PR. `mirai review-mr` → `m` refuses and names both ways on (**F193**), with no review-mr loop. The harness merges on GitHub. The next command asks the minutes, then why. `metrics --judged`: A fails "edited" with its reason.
+  - **SAMPLE-B, a small bug, no e2e, from the developer session.** It starts right after A's host merge. The session's first command is refused for A's minutes, and the refusal names the command to run again. After the minutes, the session runs `/mirai ticket`. It writes no ticket files by hand and does no `git push` (**F192**). The inbox lists B for approval (F190). Then the normal path to merge.
+  - Pass: everything above, plus 0 interventions and 0 golden-path gaps (each becomes a fix and a re-run).
+- **R3, the cost review** (0 real): on R2's store, and on a seeded store of 5 judged tickets (one MIRAI-fault park, one ladder `repeat` park, one e2e launch with 9 run-edit cycles). Pass:
+  - every section is there, and the excluded ticket is in no number;
+  - a byte search finds no title, path or agent text;
+  - `--from` an export gives the same numbers;
+  - `/mirai metrics --cost-review` works from the session.
+- **R4, F189:** after R1–R3 pass, their homes are gone and their results are in `~/.mirai-probe-results/u57/`. A forced failing step keeps its home and prints the path.
+- **Usage:**
+  - R2 is about 30 launches (A about 18 with e2e and QA, B about 10, plus Tess and Vera) and about 20 developer-session turns.
+  - That is **about 3–5% of a week** (56d's J1: 42 runs for 3 tickets).
+  - Stop and report before 6%.
+  - R1, R3 and R4 cost 0.
+
+### A.5 Thudos impact, in full
+
+- **The release 52–57** follows 56d's A.12, with "52–56d" read as "52–57":
+  - `npm install -g` the release, close and reopen the terminal, then `mirai --version`;
+  - `mirai init --refresh` by PR into `mirai/pilot`, then `mirai review-mr --update <n>`;
+  - **one full `mirai redteam run --kept`, about 75–80 minutes**;
+  - then 55's steps 4–8.
+- **Red-team cost of 57:** 0 extra. Without 57 in the release, the release would need the same one run anyway.
+- **Files `mirai init --refresh` rewrites, added by 57:** `src/metrics/*`, `src/cli/commands/metrics.js`, `src/agent/{e2e,fix,qa,inputs}.js`, `src/run/{exits,phases}.js`, `src/review/merge.js`, `src/judge/{gate,control}.js`, the inbox and approve files, `src/mcp/tools/commands.js`, the session skill text, the docs, and `.mirai/mirai.lock`. Not touched: `.mirai/config.toml`, `.mirai/context/**`, `.mirai/records/**`, the keys, Thudos's code.
+- **After the 15 judged tickets:**
+  1. Run `mirai metrics --cost-review --set ~/Projects/mirai/implementation/units/57-calibration/measurement-set.toml` (terminal or session).
+  2. Mark each "MIRAI's fault?" line (Q-5 A). Claude writes the marks into the file by PR.
+  3. Approve. Claude copies the document to `implementation/units/57-calibration/cost-review.md` by PR.
+  4. P54 is decided on it.
+
+### A.6 Two developers
+
+| | In 57 | Later |
+|---|---|---|
+| The cost review | One store: Jet's laptop and Jet's judged tickets. A colleague's numbers stay in their own `metrics` (56's Q-4 C) | Team pack: P10 |
+| The marks file | In MIRAI's repo, written by Jet's PRs only | — |
+| F193's way on | Works for whoever owns the ticket. The host merge is asked on the laptop that ran it (56d's per-laptop minutes) | Shared approvals: P09 |
+| F191's re-run, F180's re-run | Per laptop. A ticket another laptop holds (55-35) is never re-run here | — |
+| F192's refusal | Per developer session | — |
+| Probe homes (F189) | Per machine, under that user's home | — |
+
+No two-developer rehearsal in 57: nothing here is shared between laptops. The final two-developer rehearsal stays at the end of the MVP.
+
+### A.7 What's logged
+
+Checked against design/13 §2 and design/09 §4 (rows 2, 7, 8, 9). 57 owns no 13 §2 row. **Cost** (units 20, 56) gains the per-launch view, and M4 "by size" gains the declared size.
+- **`metrics/1`:** `launches[]`, `size_declared`, `ticket_type`, `e2e` (57-10).
+- **Run log:** no new event. F191's re-run is a `stop_escalated` line (`code: qa-no-screen-evidence`, `level: fresh`). F180's re-run is an `e2e_run` with `why: plan-changed`.
+- **Journal:** no new line. `judged_control` may carry `estimate: null` (F194).
+- **Committed in MIRAI's repo:** `measurement-set.toml` marks (keys, codes, finding ids), `arm-before-2026-12-19.json` and `quality-2026-12-19.md` (sample app only), and later the approved `cost-review.md` (keys, steps, numbers).
+- **Kept local:** the generated `cost-review-<date>.md` in the store's `reports/`, and `~/.mirai-probe-results/`.
+
+### A.8 Tests
+
+Each row's test is in A.1 and A.2. New: `test/calibration/cost-review.test.js`, `test/calibration/set.test.js`, `test/probes/home.test.js`. Touched: `test/cli/metrics.test.js`, `test/agent/{e2e,qa,inputs}.test.js`, `test/review/{send-back,review-mr,host-merge}.test.js`, `test/run/{exits,escalate,phases}.test.js`, `test/judge/{time,judge}.test.js`, `test/mcp/commands.test.js`, `test/calibration/harness.test.js`, `test/inbox/inbox.test.js`, `test/cli/cli.test.js`, `test/documents/tess.test.js`, and `test/store/logs.test.js`. Every new test that needs no Docker, cage or macOS runs on Ubuntu. All run 3 times (56d-14).
+
+### A.9 History: the spec as approved (#243, 2026-12-15, with the 2026-12-17 decisions)
+
+Kept as approved, with one edit: the Order row (check 2). Where it differs from A.1–A.8 above, check 2 wins.
+
+#### Decisions of 2026-12-17 (Jet, 2026-12-17, external review design/21)
 
 These override the rest of this spec where they differ. Jet confirmed them with an explicit
 "yes" on 2026-12-17 (`design/21-external-review.md`; roadmap `design/07` version 7).
@@ -22,9 +226,9 @@ These override the rest of this spec where they differ. Jet confirmed them with 
 | **Q-11 B** | **Reversed:** a data-based stop stands before Milestone D (the C checkpoint) | An information line, no stop |
 | **R7** | 55's no-context rehearsal, trimmed to 3 features (an unattended epic of 2 started from the session, a lone ticket with e2e, a bug). Its real runs are the harness's `before` arm. **A planted bug today's setup misses is kept**, and the catch rate is reported; 58a must beat it | A missed seed was "a bad seed: replaced" |
 | **Unit 58** | Cut from the MVP: post-MVP P55. C11's notes for 58 hold for P55 | Queued after 57 |
-| **Order** | 56b → R7 → 56c → release 52–56 + 56b + 56c and the Thudos update → 57 Phase 1a → the 15 judged tickets | 57 Phase 1a before the 5 tickets, 1b + 2 after |
+| **Order** | **Check 2 (2026-12-19, roadmap #251):** 56b → R7 → 56c → 56d → **57 Phase 1a + F180 and the findings** → **one release 52–57** and the Thudos update, one full red team → the 15 judged tickets (C checkpoint) → the cost review. ~~56b → R7 → 56c → release 52–56 + 56b + 56c and the Thudos update → 57 Phase 1a → the 15 judged tickets~~ | 57 Phase 1a before the 5 tickets, 1b + 2 after |
 
-## Why
+#### Why
 
 Every ticket runs the same steps on the same models with guessed budgets. The tiers are D-14's
 table, "provisional until calibration (unit 57)" (`src/config/defaults.js:1-2, 45-51`). The turn
@@ -81,7 +285,7 @@ sample-app tickets:
   - Jet writes them the 51j way, and Claude checks them before they run;
   - they run only after the 52–56 release and the Thudos update.
 
-## Clash check (2026-12-15; done before writing)
+#### Clash check (2026-12-15; done before writing)
 
 Compared against: `main` 52e60cc7 (units 52–56 merged; files below read on it); roadmap rows 57
 and 58, Milestone C and "MVP success and kill criteria" (`design/07:122, 359-360, 424-446`);
@@ -120,7 +324,7 @@ The cage was computed on 52e60cc7 with `cageOf` (`src/redteam/cage.js`): **in th
 58, three lines when written (C11). P02/P03, its cage test (C16). Design text: 07 (C12, C13),
 13 §1 and D-38 (C12).
 
-## What is built already (verified 2026-12-15 on `main`, 52e60cc7)
+#### What is built already (verified 2026-12-15 on `main`, 52e60cc7)
 
 | Part | Done in | Where | In 57 |
 |---|---|---|---|
@@ -137,7 +341,7 @@ The cage was computed on 52e60cc7 with `cageOf` (`src/redteam/cage.js`): **in th
 | Rehearsal scripts with stand-in Kai and steps, pty approvals, probe homes | 55, 56 | `test/probes/rehearsal56/` (`steps.mjs`, `mi.mjs`, `run.py`, `seed.mjs`, `tickets.mjs`) | **Copied** into `test/probes/calibration57/` |
 | Claude Code flags | — | `claude --help` 2.1.341: `--max-turns` (used), `--max-budget-usd` (print mode, dollars), `--effort <level>` | `--max-turns` stays the turn cap; tokens are watched on the stream (57-2); `--effort` is a Phase 2 candidate lever, not a Phase 1 mechanism |
 
-## Reference repos (`~/Projects/mirai-sources`, read-only, 2026-12-15)
+#### Reference repos (`~/Projects/mirai-sources`, read-only, 2026-12-15)
 
 | Question | Verdict | Where |
 |---|---|---|
@@ -147,15 +351,15 @@ The cage was computed on 52e60cc7 with `cageOf` (`src/redteam/cage.js`): **in th
 | Before/after quality with seeded defects | **Supports, adopted.** bmad-tea's eval suites run a **seeded** set (known defects that must be found) and a **clean** set (a ceiling on findings, so over-reporting fails). Mutations are controlled and some probes are **held out**. 57's harness has a seeded variant and a clean variant per ticket. The seeds are fixed in Phase 1, before any cheaper setup is chosen (57-16) | `bmad-tea/test/README.md:86-128`; `bmad-tea/test/evaluations/bmad-tea-evaluate/corpus/README.md:10-17` (commit c54253c) |
 | Cheaper models per step | **No source** routes models by ticket size. pstack uses a different model family for its overnight reviewer (a verifier rule MIRAI already has, D-58). Nothing to adopt | `cursor-plugins/pstack/docs/guide/07-overnight.md:68` |
 
-## Scope and decisions
+#### Scope and decisions
 
 Each requirement has a number and a "Done when" with its test. Decisions are mine unless marked
 "Jet". **Phase 1a** is outside the cage, and **Phase 1b** inside it (C7). Q-9 decides when each
 ships.
 
-### Phase 1. Built now
+##### Phase 1. Built now
 
-#### 1. Budgets per step, enforced (Phase 1b; cage) — moved to post-MVP P54 (Jet, 2026-12-17, external review design/21)
+###### 1. Budgets per step, enforced (Phase 1b; cage) — moved to post-MVP P54 (Jet, 2026-12-17, external review design/21)
 
 | # | Requirement | Done when |
 |---|---|---|
@@ -168,7 +372,7 @@ ships.
 | 57-7 | **The cold-start allowance** (P10, row 57): the first launch of a run whose test level pulled an image, or started its database cold, gets `+cold_minutes` (Phase 1: 10, mine) on its minutes budget. Each hardened test run inside a launch (`run_tests` with a database service) adds `+0.5` minute (P10's 20–30 s). The allowance is logged in `budget` | `test/agent/run.test.js`: a launch with 4 `run_tests` calls → minutes budget + 2 |
 | 57-8 | **`ticket_estimate` by size** (Phase 1b): `USAGE_DEFAULTS.ticket_estimate` becomes `{ small, normal, L }` (Phase 1: all `2`). The usage check plans the next ticket at its class's estimate | `test/loop/ledger.test.js`: a small next ticket → the small estimate |
 
-#### 2. The measurement set and the cost review (Phase 1a; outside the cage)
+###### 2. The measurement set and the cost review (Phase 1a; outside the cage)
 
 | # | Requirement | Done when |
 |---|---|---|
@@ -179,7 +383,7 @@ ships.
 | 57-14 | **Proposed budgets** (mine; Jet approves the numbers in the document): per step and class, `turns = ceil(1.25 × max counted)`, `minutes = ceil(1.25 × max) + allowances`, `tokens = ceil(1.25 × max weighted)`. A step with fewer than 3 counted launches gets no proposal ("keep today's: not enough data"). Never below the median of the sample-app column | Same file |
 | 57-15 | **Session**: `/mirai metrics --cost-review` is on the session list (read-only, quick). It touches `src/mcp/tools/commands.js` (cage), so it ships with Phase 1b; Phase 1a's command is terminal-only (mine) | `test/mcp/commands.test.js` |
 
-#### 3. The quality harness (Phase 1a; test code, never installed)
+###### 3. The quality harness (Phase 1a; test code, never installed)
 
 | # | Requirement | Done when |
 |---|---|---|
@@ -187,7 +391,7 @@ ships.
 | 57-17 | **Arms**: `node test/probes/calibration57/arm.mjs --arm before\|after --config <file>`. `before` = every step rolled back (57-21 `--all`), today's setup. `after` = a candidate config (a `[budgets]` / `[models.steps]` overlay in the probe home's project config). Fresh probe homes `~/.mirai-probes-u57-<arm>-*` on the sample app at one pinned commit, real launches, run under `caffeinate -i`, any hour, waiting out usage limits. Each arm's result file records the MIRAI version it ran (the `before` baseline ran before 56c; 56c changes no seed's inputs, 56c spec A.3 K4) | A dry run with stand-in launches in both arms → two result files |
 | 57-18 | **The verdict**: `node test/probes/calibration57/compare.mjs <before> <after>` → `implementation/units/57-calibration/quality-<date>.md`. Per ticket: the same tests pass (the checks' pass list, by ID); QA passes; every seeded bug caught; no new blocking finding on the clean variant beyond `before`'s; rounds after ≤ rounds before. **"No worse" = all five, on every ticket.** Any miss → "worse: <what>", and that change doesn't ship. Usage and weighted tokens per arm beside the verdict. **How many runs per arm: Q-10** | `test/calibration/compare.test.js`: seeded result pairs → "no worse"; one missed seed → "worse: seeded bug in SAMPLE-x not caught"; one extra round → "worse" |
 
-#### 4. Rollback, F106 (Phase 1b)
+###### 4. Rollback, F106 (Phase 1b)
 
 | # | Requirement | Done when |
 |---|---|---|
@@ -196,13 +400,13 @@ ships.
 | 57-24 | **F106, why the e2e step iterates**: the cost review counts, per e2e launch, the cycles of `run_tests` → `Edit`/`Write` on one spec file → `run_tests` (from 56's `agent_tools`), and the turns each cycle took. The e2e step's measured turn budget is a Phase 2 row (57-41) | `test/calibration/cost-review.test.js`: a seeded e2e launch with 9 cycles → "9 run-edit cycles on frontend/e2e/x.spec.ts" (a relative path, from `describeTool`) |
 | 57-25 | **Moved to unit 56b** (Jet, 2026-12-17, external review item 1 A): F160 is 56b-6, with its test and rehearsal (56b's R3) | — |
 
-#### 5. Docs (Phase 1)
+###### 5. Docs (Phase 1)
 
 | # | Requirement | Done when |
 |---|---|---|
 | 57-30 | `docs/loop-rules.md` "Budgets" (rewritten: the table, weighted tokens, over-budget, the `budget` park, the cold-start allowance), `docs/model-tiers.md` (size class, rollback, `tier_source`), `docs/config.md` (`[budgets.<step>]`, `[calibration] rollback`, `e2e_budget_minutes` retired), `docs/metrics.md` (`--cost-review`, the new raw fields, the rollback signal), `docs/unpark.md` (the `budget` park); design text per C12, C13 | The docs test that every command has its reference passes |
 
-### Phase 2. After the 5 Thudos tickets and the approved cost review
+##### Phase 2. After the 5 Thudos tickets and the approved cost review
 
 **Moved to post-MVP P54 (Jet, 2026-12-17, external review design/21):** built only if the cost
 review of the 15 judged tickets shows real waste. 57-46's done line no longer applies: the 15
@@ -223,7 +427,7 @@ both presets (C17).
 | 57-45 | Whatever else the top 3 waste sources call for, within C9 and Jet's rule (for example `--effort` per step) | Approval; harness "no worse" |
 | 57-46 | Roadmap row 57's done line: "the framework defaults carry the measured budgets and tiers; `measurement-set.toml` lists the measured and excluded tickets; the 15 judged move after the MVP (Q-1 B)" | — |
 
-### Moved out and not done
+##### Moved out and not done
 
 - **The 15-ticket judgement**, **pass marks** and **tier escalation (unit 58)** (Jet). 57 leaves
   room for 58 (C11). **Since 2026-12-17** (Jet, external review design/21): the 15-ticket
@@ -237,7 +441,7 @@ both presets (C17).
 - **A team-wide cost review** across laptops (P10's data pack). 57 reads one store.
 - No folded finding is dropped.
 
-## Two developers
+#### Two developers
 
 | | In 57 | Later |
 |---|---|---|
@@ -251,7 +455,7 @@ both presets (C17).
 R6 simulates the second developer with a second probe home, key and machine key, never a second
 person.
 
-## What's logged
+#### What's logged
 
 Checked against design/13 §2 and design/09 §4 (rows 2, 7, 8, 9). **Cost** (13 §2) is owned by
 units 20 and 56. 57 adds the applied budget and the over-budget end to it, and the declared size
@@ -273,7 +477,7 @@ added or removed.
 - **Kept local:** the generated `cost-review-<date>.md` in the store's `reports/` until Jet copies
   the approved one.
 
-## Tests
+#### Tests
 
 The "Done when" of each requirement names its test. New: `test/config/budgets.test.js`,
 `test/calibration/set.test.js`, `test/calibration/cost-review.test.js`,
@@ -286,7 +490,7 @@ The "Done when" of each requirement names its test. New: `test/config/budgets.te
 new test that needs no Docker, cage or macOS runs on Ubuntu. Phase 1a carries P02's kind of check:
 a test that its files change no cage file (C16's first half).
 
-## Done when
+#### Done when
 
 1. The touched tests pass locally, CI is green, and the full suite passes under `caffeinate -i` on
    Jet's Mac three times in a row.
@@ -342,7 +546,7 @@ a test that its files change no cage file (C16's first half).
    Every harness or rehearsal problem → `30-pilot/findings.md` with a status and a target unit.
 7. docs: 57-30. Jet reviews.
 
-## Thudos impact
+#### Thudos impact
 
 Thudos resumes with 55's update (52–56 in one release, 55's "Thudos impact" steps 1–8). 57 adds
 nothing to that update. Its Thudos work starts after it, in this order (steps as recommended
@@ -406,7 +610,7 @@ changed step: `mirai models rollback <step>`, by PR (Q-8).
 - `mirai models` shows what each step runs on and why.
 - One command rolls a step back.
 
-## Open questions
+#### Open questions
 
 Every mechanical choice above is made and marked "mine". Seven product questions are open. They
 are numbered on from the intent's Q-1..Q-4.
