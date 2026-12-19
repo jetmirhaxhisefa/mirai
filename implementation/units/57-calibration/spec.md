@@ -72,12 +72,13 @@ The 15 judged tickets are the MVP's go or rethink. Two things must hold before t
 
 ## Open questions
 
-**Q-12 (check 2): the 5 calibration tickets inside the 15.** Interview: ~85%. Pick: ~75 (product).
+**Q-12 (check 2), answered A: the 5 calibration tickets inside the 15.** Interview: ~85%. Pick: ~75 (product).
 Q-4 A asked for 2 small, 2 medium and 1 small epic of 2–3 tickets run unattended. Since 2026-12-17 they count among the 15. 56d's mix (Q-3 A) is a target: 3 medium or large, 3 UI, 3 bugs. The cost review now reads all 15.
 - (A) **Fold them into the mix as a target.** Add "at least 2 small, and one small epic of 2–3 run unattended" to 56d's mix line. A shortfall is shown, never a block. The roadmap's "5 calibration tickets marked" becomes those rows in the measurement marks.
 - (B) Required: the 15 must include them, and the run waits for the backlog to fill them.
 - (C) Drop the 5-ticket shape. The cost review takes whatever the 15 are.
 - **Recommended: A.** It keeps the unattended epic, which is the only overnight data before Milestone D, and it follows your Q-3 A rule (real work, a target).
+- **Answer: A (Jet, 2026-12-19).** The mix gains "at least 2 small, and one small epic of 2–3 run unattended" as a target; a shortfall is shown, never a block.
 
 ---
 
