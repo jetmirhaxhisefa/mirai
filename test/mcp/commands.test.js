@@ -429,3 +429,33 @@ test('56d K16: the argv for judge and metrics --judged; judge --time answers wit
   assert.equal(checkCommand({ command: 'metrics', judged: true, json: true }).refused, undefined);
   assert.match(checkCommand({ command: 'report', judged: true }).refused, /doesn't take judged/);
 });
+
+// Unit 57 (57-52 F182, 57-15, 57-56 (3) F192): /mirai help --all; /mirai metrics --cost-review; the
+// session's skill text on interview and ticket files.
+test('57-52, 57-15: help takes all (the full list); metrics takes cost_review and a marks file; the shapes checked', async () => {
+  assert.deepEqual(COMMANDS.help.argv({}), ['help']);
+  assert.deepEqual(COMMANDS.help.argv({ all: true }), ['help', '--all']);
+  assert.equal(checkCommand({ command: 'help', all: true }).refused, undefined);
+  assert.ok(!GATES.help);
+  assert.deepEqual(COMMANDS.metrics.argv({ cost_review: true }), ['metrics', '--cost-review']);
+  assert.deepEqual(COMMANDS.metrics.argv({ cost_review: true, set: '~/Projects/mirai/implementation/units/57-calibration/measurement-set.toml' }), ['metrics', '--cost-review', '--set', '~/Projects/mirai/implementation/units/57-calibration/measurement-set.toml']);
+  assert.equal(checkCommand({ command: 'metrics', cost_review: true, set: 'implementation/units/57-calibration/measurement-set.toml' }).refused, undefined);
+  for (const bad of ['../secrets.toml', 'a/../../b.toml', 'marks.json', 'a b.toml', '$HOME/x.toml']) assert.ok(checkCommand({ command: 'metrics', cost_review: true, set: bad }).refused, bad);
+  assert.ok(!GATES.metrics);
+  // The full list, through the CLI: help --all names commands the short list doesn't.
+  const out = [];
+  const err = [];
+  const code = await main(['help', '--all'], { stdout: { write: (s) => out.push(s) }, stderr: { write: (s) => err.push(s) }, env: process.env, cwd: process.cwd() });
+  const short = [];
+  await main(['help'], { stdout: { write: (s) => short.push(s) }, stderr: { write: () => {} }, env: process.env, cwd: process.cwd() });
+  assert.equal(code, 0, err.join(''));
+  assert.ok(out.join('').length > short.join('').length, 'the full list is longer');
+});
+
+test('57-56 (F192): the session skill says never to write interview or ticket files by hand; /mirai ticket writes them', () => {
+  const skill = readFileSync(fileURLToPath(new URL('../../registry/skills/mirai-docs/SKILL.md', import.meta.url)), 'utf8');
+  assert.match(skill, /never write interview or ticket files by hand/);
+  assert.match(skill, /\/mirai\s+ticket/);
+  assert.match(MIRAI_COMMAND, /Never write interview or ticket files by hand: `\/mirai ticket "<one line>"` writes them/);
+  assert.doesNotMatch(MIRAI_COMMAND, /git push/);
+});

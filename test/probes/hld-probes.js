@@ -23,6 +23,7 @@ import { runsOf } from '../../src/verify/gate.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { runReaderTest } from '../../src/write/reader.js';
 import { seedPrdChecks, tessHome } from './tess-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 62's probes (spec "Probes (real)").
 // - P1 (Vera on Sonnet twice, one reader test): an HLD for the sample app's owner-only due dates
@@ -176,7 +177,7 @@ async function cli() {
       const workdir = realpathSync(values.home);
       home = { workdir, root: join(workdir, 'repo'), home: join(workdir, 'home'), env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: join(workdir, 'home'), USER: process.env.USER, LANG: 'C' } };
     } else {
-      const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+      const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
       home = { ...(await tessHome({ workdir, key: 'p1', c: { initiative: 'due-dates' }, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
       const FIX = new URL('../fixtures/sample-due-dates/', import.meta.url).pathname;
       for (const n of ['brief.md', 'interview.md', 'prd.md']) writeFileSync(join(home.root, D, n), readFileSync(join(FIX, n)));

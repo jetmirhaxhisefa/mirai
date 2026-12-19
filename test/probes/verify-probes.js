@@ -15,6 +15,7 @@ import { subjectHash, verifyResultFor } from '../../src/store/verify-results.js'
 import { render } from '../../src/install/render.js';
 import { runReaderTest } from '../../src/write/reader.js';
 import { setupHome } from './reader-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 40's probes: Vera on real models. Each tier works in its own probe home (its own MIRAI store,
 // its own kept copy of your PATH's Claude Code, your token copied in), as 34's reader probes do, so
@@ -356,7 +357,7 @@ async function cli() {
   const workdirs = [];
   try {
     if (probe === 'p3-home') {
-      const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+      const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
       workdirs.push(workdir);
       const home = await verifyHome({ workdir, tier: 'standard', claude, token });
       put(home.root, 'docs/mirai/p3/brief.md', read('implementation/units/31-brief/p2-agent-brief.md'));
@@ -365,7 +366,7 @@ async function cli() {
       return 0;
     }
     if (probe === 'p2') {
-      const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+      const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
       workdirs.push(workdir);
       const home = await verifyHome({ workdir, tier: 'standard', claude, token });
       const item = set.find((s) => s.name === 'p3-prd');
@@ -380,7 +381,7 @@ async function cli() {
     log(`P1: ${set.length} documents per tier. Claude Code on your PATH: ${claude.version}; each probe home keeps its own copy of it`);
     const homes = [];
     for (const t of TIERS) {
-      const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+      const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
       workdirs.push(workdir);
       homes.push({ ...t, home: await verifyHome({ workdir, tier: t.tier, claude, token }) });
     }

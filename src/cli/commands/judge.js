@@ -3,7 +3,7 @@ import { MiraiError, UsageError } from '../errors.js';
 import { checkTicketArg } from '../human-move.js';
 import { createPrompter, viaOf } from '../tty.js';
 import { plainNote } from './escape.js';
-import { controlEstimate, CONTROL_NAME, openControl } from '../../judge/control.js';
+import { controlEstimate, CONTROL_NAME, estimateWords, openControl } from '../../judge/control.js';
 import { epicTicketKeys, judgedMarks, judgedNow, startedWhy } from '../../judge/marks.js';
 import { askEditReason, judgedM1Rows, judgedMergeQuestions } from '../../judge/merge-questions.js';
 import { owedTimes, seeJudgedHostMerges } from '../../judge/pending.js';
@@ -206,12 +206,14 @@ async function control(io, v) {
   const p = createPrompter(io);
   let minutes;
   try {
-    minutes = await askMinutes(p, io, `control ${name}: your hands-on minutes? MIRAI's estimate: ${estimate}: `);
+    minutes = await askMinutes(p, io, `control ${name}: your hands-on minutes? MIRAI's estimate: ${estimateWords(estimate)}: `);
   } finally {
     p.close();
   }
-  appendEvent(store, { type: 'judged_control', by: 'script', name, phase: 'done', ...(start.size ? { size: start.size } : {}), ...(start.kind ? { kind: start.kind } : {}), minutes, estimate });
-  appendEvent(store, { type: 'judged_time', by: 'script', control: name, minutes, estimate, asked: 'control' });
-  io.stdout.write(`recorded: control ${name}, your ${minutes} min (MIRAI's estimate ${estimate})${gapFlag(minutes, estimate) ? ' · the gap is flagged (over max(10 min, half your number))' : ''}\n`);
+  // Unit 57 (57-58): "none found" is no estimate field and no gap flag.
+  const est = estimate === null ? {} : { estimate };
+  appendEvent(store, { type: 'judged_control', by: 'script', name, phase: 'done', ...(start.size ? { size: start.size } : {}), ...(start.kind ? { kind: start.kind } : {}), minutes, ...est });
+  appendEvent(store, { type: 'judged_time', by: 'script', control: name, minutes, ...est, asked: 'control' });
+  io.stdout.write(`recorded: control ${name}, your ${minutes} min (MIRAI's estimate ${estimateWords(estimate)})${estimate !== null && gapFlag(minutes, estimate) ? ' · the gap is flagged (over max(10 min, half your number))' : ''}\n`);
   return EXIT.OK;
 }

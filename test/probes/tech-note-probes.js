@@ -21,6 +21,7 @@ import { runVerify } from '../../src/verify/run.js';
 import { runReaderTest } from '../../src/write/reader.js';
 import { fakeGh } from '../helpers/fake-hosts.js';
 import { seedPrdChecks, tessHome } from './tess-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 62b's probes (spec "Probes (real)"), in a probe home of 42's (the sample app, MIRAI, a key,
 // your token), the red-team gate stubbed green, every approval signed with the probe home's key.
@@ -230,7 +231,7 @@ async function cli() {
   }
   const token = readToken(process.env);
   if (!token) throw new Error('no Claude login token: mirai token set');
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const home = { ...(await tessHome({ workdir, key: values.probe, c: { initiative: 'due-dates' }, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
   log(`the probe home: ${workdir}`);
   // --own: 44's owner-only documents (no teams, no email), which fit the sample app as it is. Their

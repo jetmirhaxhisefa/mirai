@@ -23,6 +23,18 @@ sha256 = "adbcdf54f60394f42d0c83682f3edeb2ff53f1980b8708eda2e872820d75b853"
 count = 4
 committed = "2026-12-17"
 
-# The tickets (57-11) are added by the 57 build: one [[tickets]] row per measured ticket with key,
-# source (thudos | sample-app), size_declared, ran_on, counted, excluded_because, concurrent_use.
-# R7's sample-app tickets come in with source = "sample-app" (C15).
+# The marks (57-11, check 2): the set's tickets are the store's judged tickets (56d-1), not a hand
+# list; a judged ticket with no mark counts. One [[marks]] row per ticket the file says something
+# about: key, counted (yes | no), excluded_because { code, findings } (required when not counted;
+# code one of mirai-fault, concurrent-use, not-comparable, harness), calibration (small | medium |
+# epic-unattended, Q-12), concurrent_use (none | p02-p03 | another-session | unknown, C17), source
+# (thudos | sample-app; [set] source is the default). Read by `mirai metrics --cost-review --set
+# <this file>` (src/metrics/cost-set.js), which refuses any other field and any free text.
+[set]
+source = "thudos"
+
+# BKT-59: excluded before it ran (Q-1 B, 57-11): its cost was MIRAI's own dead ends.
+[[marks]]
+key = "BKT-59"
+counted = "no"
+excluded_because = { code = "mirai-fault", findings = ["F99", "F110"] }

@@ -199,3 +199,51 @@ test('56 R8: from your session, mirai metrics\' end record names the window and 
   assert.match(DEFINITIONS.M6, /per merged MR/);
   void metricsText;
 });
+
+// Unit 57 (57-10, 57-12, 57-15): the per-launch and declared fields, and `mirai metrics --cost-review`.
+
+test('57-10: each ticket carries launches[] (weighted tokens, run_tests, cycles), its declared size, type and e2e, judged and recoveries', async () => {
+  const { f } = await seeded();
+  const model = JSON.parse((await tty(['metrics', '--json'], f.io)).out);
+  const t = model.tickets.find((x) => x.ticket === 'PMT-31');
+  assert.deepEqual(t.launches.map((l) => [l.launch_id, l.step, l.turns, l.weighted_tokens, l.run_tests]), [[L1, 'build', 114, 11, 1], [L2, 'review-high-risk', 3, 11, 0]]);
+  assert.deepEqual(t.launches[0].cycles, []);
+  assert.equal(t.judged, null, 'not marked judged');
+  assert.ok(Object.hasOwn(t, 'size_declared') && Object.hasOwn(t, 'ticket_type') && Object.hasOwn(t, 'e2e'));
+  assert.deepEqual(t.recoveries, { red_test_wrong: 0, escalations: [], qa_screen_reruns: 0 });
+});
+
+test('57-12, 57-15: --cost-review writes cost-review-<date>.md to the store\'s reports folder and prints its path; --from reads an export; --set is checked', async () => {
+  const { f, store } = await seeded();
+  const r = await tty(['metrics', '--cost-review'], f.io);
+  assert.equal(r.code, EXIT.OK, r.err);
+  const path = r.out.match(/^written: (.+)$/m)[1];
+  assert.ok(path.startsWith(join(store.dir, 'reports', 'cost-review-')));
+  const doc = readFileSync(path, 'utf8');
+  assert.match(doc, /^# Cost review, \d{4}-\d{2}-\d{2}$/m);
+  assert.match(doc, /No ticket is judged: every ticket with a launch, 1, 1 counted/);
+  assert.ok(!doc.includes(SECRET));
+  // --from: the same numbers from a metrics/1 export (sections 2–8 match).
+  const exp = join(f.io.cwd, '..', 'm.json');
+  writeFileSync(exp, (await tty(['metrics', '--json'], f.io)).out);
+  const r2 = await tty(['metrics', '--cost-review', '--from', exp], f.io);
+  assert.equal(r2.code, EXIT.OK, r2.err);
+  const doc2 = readFileSync(r2.out.match(/^written: (.+)$/m)[1], 'utf8');
+  assert.equal(doc2.slice(doc2.indexOf('## 2.')), doc.slice(doc.indexOf('## 2.')));
+  assert.match(doc2, /not in an export/);
+  // A bad marks file, a stray flag, a window: refused.
+  const bad = join(f.io.cwd, '..', 'bad.toml');
+  writeFileSync(bad, 'schema_version = 1\n[[marks]]\nkey = "PMT-31"\ncounted = "no"\n');
+  const r3 = await tty(['metrics', '--cost-review', '--set', bad], f.io);
+  assert.equal(r3.code, EXIT.USAGE);
+  assert.match(r3.err, /names its reason/);
+  const ok = join(f.io.cwd, '..', 'ok.toml');
+  writeFileSync(ok, 'schema_version = 1\n[[marks]]\nkey = "PMT-31"\ncounted = "no"\nexcluded_because = { code = "harness", findings = ["F1"] }\n');
+  const r4 = await tty(['metrics', '--cost-review', '--set', ok], f.io);
+  assert.equal(r4.code, EXIT.OK, r4.err);
+  assert.match(r4.out, /0 of 1 ticket counted/);
+  assert.equal((await tty(['metrics', '--set', ok], f.io)).code, EXIT.USAGE);
+  assert.equal((await tty(['metrics', '--cost-review', '--week'], f.io)).code, EXIT.USAGE);
+  assert.equal((await tty(['metrics', '--cost-review', '--judged'], f.io)).code, EXIT.USAGE);
+  assert.equal((await tty(['metrics', '--cost-review', '--from', bad], f.io)).code, EXIT.USAGE);
+});

@@ -15,6 +15,7 @@ import { openStore } from '../../src/store/home.js';
 import { readRunLog, runIds } from '../../src/store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { setup, tty } from './fix-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 24a's probes, on a sample-app clone with a probe home, as 21c's (your token copied in; your
 // own ~/.claude is never touched). The red-team gate is stubbed green. Docker Desktop must be running
@@ -123,7 +124,7 @@ async function cli() {
     process.stderr.write('--probe r2|r3 and --yes: it uses your Claude subscription (Sonnet: r2 one run, r3 about three) and Docker\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

@@ -24,6 +24,7 @@ import { snapshot, trustedRegistry } from '../../src/trust/snapshot.js';
 import { passVera } from '../helpers/vera.js';
 import { setup } from './fix-probes.js';
 import { autoApprove, CASES, tessHome } from './tess-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 43's probes: `mirai trace` on real models and the real host. Each runs in its own probe home
 // under your home folder (its own MIRAI store, your token copied in), with the red-team gate stubbed
@@ -457,7 +458,7 @@ async function cli() {
     return bad ? 1 : 0;
   }
   if (values.probe === 'p3') {
-    const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+    const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
     const home = await setHome({ workdir, token: STANDIN });
     if (!values.auto) {
       p3Steps(home, log);
@@ -476,7 +477,7 @@ async function cli() {
   }
   const token = readToken(process.env);
   if (!token) throw new Error('no Claude login token: mirai token set');
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const ctx = { log, workdir, keep: false };
   let passed = false;
   try {

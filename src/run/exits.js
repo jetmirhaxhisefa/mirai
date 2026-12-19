@@ -66,6 +66,10 @@ export const EXITS = Object.freeze([
   mirai('needs-you', 'plan-*', ['mirai run <T>'], LIGHT),
   mirai('needs-you', 'review-*', ['mirai run <T>'], LIGHT),
   mirai('needs-you', 'qa-*', ['mirai run <T>'], LIGHT),
+  // Unit 57 (57-55, F191): QA never opened a screen (every screen criterion inconclusive, no
+  // screenshot). Its first sighting takes the fresh try at once: one new QA launch told to open each
+  // screen criterion's screen. The same result again is QA's own park, qa-blocked, naming the re-run.
+  { ...mirai('needs-you', 'qa-no-screen-evidence', ['mirai run <T>'], LIGHT), atOnce: true },
   mirai('needs-you', 'e2e-*', ['mirai run <T>'], LIGHT),
   mirai('needs-you', 'proofs-*', ['mirai run <T>'], LIGHT),
   mirai('needs-you', 'rebase-*', ['mirai run <T>'], LIGHT),
@@ -273,7 +277,8 @@ const LEVEL_ACTS = Object.freeze({
   },
   park({ store, ticket, code, tried }) {
     const why = `the same stop came back with nothing changed: ${code}; tried: ${tried.length ? tried.join(', ') : 'nothing yet'}`;
-    parkTicket(store, ticket, { reason: 'repeat', why, evidence: [`phases/${ticket}.json`] });
+    // Unit 57 (57-53, F184): one sentence, never joined to the loop guard's `repeat` sentence.
+    parkTicket(store, ticket, { reason: 'repeat', own: `The same stop came back with nothing changed: ${code}; tried: ${tried.length ? tried.join(', ') : 'nothing yet'}.`, evidence: [`phases/${ticket}.json`] });
     return { stop: { kind: 'parked', code: 'repeat', park_reason: 'repeat', why: `${ticket} is parked (repeat): ${why}`, next: `mirai unpark ${ticket} --retry` } };
   },
 });
@@ -321,7 +326,8 @@ export function settleStop({ store, ticket, stop, log = () => {} }) {
         tried = [];
       }
     }
-    const repeat = stored && stored.code === code && stored.fingerprint === fp.hash;
+    // Unit 57 (57-55): a row taken at once climbs on its first sighting too.
+    const repeat = (stored && stored.code === code && stored.fingerprint === fp.hash) || (row.atOnce === true && level < 0);
     if (!repeat) {
       writePhase(store, ticket, { stop: { code, fingerprint: fp.hash, human: fp.human, level, tried, ladder: row.ladder } });
       return finish(stop, level);

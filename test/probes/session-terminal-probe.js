@@ -7,12 +7,13 @@ import { readToken } from '../../src/sign/token.js';
 import { redact } from '../../src/redteam/claude.js';
 import { resolveClaude } from '../../src/redteam/key.js';
 import { buildSessionFixture, realFolderFacts, removeFixture } from '../../src/redteam/session-run.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 18e's R2: one real terminal session (Claude Code's interface under /usr/bin/script, on a
 // fixture, one Haiku prompt): does a command from its Bash see terminals, and /dev/tty? The token
 // is in this run's environment (fd 3 doesn't survive script); the prompt only writes test results.
 const realHome = realpathSync(process.env.HOME);
-const workdir = realpathSync(mkdtempSync(join(realHome, '.mirai-probes-')));
+const workdir = realpathSync(newProbeHome('', { base: realHome }));
 const before = realFolderFacts(realHome);
 const app = join(realHome, 'Projects', 'mirai-sample-app');
 const fx = buildSessionFixture({ workdir, checkout: app, branch: 'main' });

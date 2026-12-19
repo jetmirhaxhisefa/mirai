@@ -130,6 +130,33 @@ test('56d-4: a control: --start (size, type), --done asks your minutes with MIRA
   assert.equal((await tty(['judge', '--control', 'c9', '--done'], f.io)).code, EXIT.USAGE, 'never started');
 });
 
+test('57-58 (F194): a control\'s estimate is at least 1 minute when a session or commit was found; with none it says "none found", no estimate, no gap flag', async () => {
+  const { controlEstimate } = await import('../../src/judge/control.js');
+  const s0 = Date.parse('2026-12-19T09:00:00Z');
+  // An 8-second session: 1, never 0.
+  assert.equal(controlEstimate({ store: null, from: s0, to: s0 + 8_000, touches: () => [s0 + 2_000, s0 + 6_000] }), 1);
+  assert.equal(controlEstimate({ store: null, from: s0, to: s0 + 3 * 60 * 60_000, touches: () => [] }), null);
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  let t = Date.parse('2026-12-19T09:00:00Z');
+  const now = () => new Date(t);
+  assert.equal((await tty(['judge', '--control', 'c2-none', '--start'], f.io)).code, EXIT.OK);
+  t = Date.parse(journal(store).find((e) => e.type === 'judged_control').ts) + 30 * 60_000;
+  const d = await tty(['judge', '--control', 'c2-none', '--done'], f.io, ['6'], { now, controlTouches: () => [] });
+  assert.equal(d.code, EXIT.OK, d.err);
+  assert.match(d.out, /MIRAI's estimate: none found: /);
+  assert.match(d.out, /recorded: control c2-none, your 6 min \(MIRAI's estimate none found\)\n/);
+  const done = journal(store).filter((e) => e.type === 'judged_control').at(-1);
+  assert.equal(done.estimate, undefined);
+  assert.deepEqual(judgedModel({ events: journal(store) }).controls.at(-1), { name: 'c2-none', size: null, kind: null, minutes: 6, estimate: null, gap_flag: null, done: true });
+  // An 8-second session through the command: 1.
+  assert.equal((await tty(['judge', '--control', 'c3-short', '--start'], f.io)).code, EXIT.OK);
+  const s3 = Date.parse(journal(store).filter((e) => e.type === 'judged_control').at(-1).ts);
+  t = s3 + 8_000;
+  const e = await tty(['judge', '--control', 'c3-short', '--done'], f.io, ['6'], { now, controlTouches: () => [s3 + 4_000] });
+  assert.match(e.out, /MIRAI's estimate: 1: /);
+});
+
 test('56d-1: piped, outside a terminal and a session, a mark is refused like any command that needs you', async () => {
   const f = await approvedTicket();
   const p = await piped(f, ['judge', 'PMT-31']);

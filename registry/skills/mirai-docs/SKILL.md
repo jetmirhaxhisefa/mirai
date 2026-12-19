@@ -10,6 +10,9 @@ under the docs folder that `AGENTS.md` names. MIRAI checks each one against its 
 
 ## Before you write
 
+- **In a developer's Claude session, never write interview or ticket files by hand**: `/mirai
+  ticket "<one line>"` writes them (its interview, then Tess's ticket, checked by Vera), and
+  `/mirai docs publish <KEY>` takes them to the host. Never commit or push them yourself.
 - Find the template for the type: the one you're given, or `mirai show template <type>` (`story`,
   `bug`). It's the project's: a project may rename or add sections. A filled example is in
   `.mirai/framework/registry/examples/<type>.md`.

@@ -18,6 +18,7 @@ import { pushBranch } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
 import { readJournal, ticketFacts } from '../../src/store/journal.js';
 import { seeded, setup, showReview } from './review-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 27b's P1 (gitlab.com) and P2 (a local GitLab CE with a self-signed certificate authority),
 // in a sample-app clone with a probe home (as 27a's P1: your Claude token copied in for Rex, the
@@ -241,7 +242,7 @@ async function run() {
     process.stderr.write('--yes --repo <group/project>: it uses your Claude subscription (Sonnet, 1 run), Docker, and opens then deletes real merge requests and branches on that GitLab project\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

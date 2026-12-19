@@ -44,6 +44,9 @@ test('R7: prep\'s defaults and its config edits', () => {
   assert.deepEqual([parseArgs(['--kind', 'u56d']).host, parseArgs(['--kind', 'u56d']).branch], ['github', 'r56d/integration']);
   assert.ok(isProbeHome('/Users/x/.mirai-probes-u56d-aB3dE9'));
   assert.equal(isProbeHome('/Users/x/.mirai-probes-u56d-j2-aB3dE9'), false);
+  // Unit 57: R2's homes take a token; its stand-in homes never do.
+  assert.ok(isProbeHome('/Users/x/.mirai-probes-u57-r2-aB3dE9'));
+  for (const k of ['u57-r1', 'u57-r1c', 'u57-r3', 'u57']) assert.equal(isProbeHome(`/Users/x/.mirai-probes-${k}-aB3dE9`), false, k);
   assert.match(editConfig('schema_version = 1\n\n[git]\nintegration_branch = "main"\n', { branch: 'r56d/integration', branches: { branch_pattern: 'r56d-feature/{ticket}-{slug}', epic_branch_pattern: 'r56d-epic/{epic}' } }), /^integration_branch = "r56d\/integration"\nhost = "github"\nbranch_pattern = "r56d-feature\/\{ticket\}-\{slug\}"\nepic_branch_pattern = "r56d-epic\/\{epic\}"$/m);
   const cfg = 'schema_version = 1\n\n[git]\nintegration_branch = "main"\n\n[gate]\npacks = ["php"]\n';
   const out = editConfig(cfg, { branch: R7_BRANCH });

@@ -10,12 +10,13 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { WT, REAL } from './lib.mjs';
+import { newProbeHome } from '../home.mjs';
 
 const { values } = parseArgs({ options: { repo: { type: 'string' }, int: { type: 'string' }, host: { type: 'string' }, suffix: { type: 'string' } } });
 const host = values.host ?? 'github';
 const repo = values.repo ?? (host === 'gitlab' ? 'jettmir.h/mirai-sample-app' : 'jetmirhaxhisefa/mirai-sample-app');
 const int = values.int ?? 'mirai-probe/54-int';
-const work = realpathSync(mkdtempSync(join(REAL, `.mirai-probes-u54${values.suffix ?? ''}-`)));
+const work = realpathSync(newProbeHome(`u54${values.suffix ?? ''}`, { base: REAL, span: true }));
 const home = join(work, 'home');
 for (const d of [home, join(home, '.config', 'mirai'), join(work, 'log')]) mkdirSync(d, { recursive: true, mode: 0o700 });
 writeFileSync(join(home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "MIRAI Probe"\nauthor_email = "probe@example.invalid"\n', { mode: 0o600 });

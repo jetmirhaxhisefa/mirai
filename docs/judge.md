@@ -43,7 +43,7 @@ counted.
   terminal, before that command runs. Ctrl-C ends the command without running it.
 - **It can't be skipped.** An empty answer is asked again. Every command asks first, except `judge`,
   `help`, `version` and `doctor`. Outside a terminal (a script, your session's `/mirai`), the command
-  refuses and names `mirai judge --time <KEY>`. A running worker is never interrupted: the question
+  refuses and names `mirai judge --time <KEY>`, then the refused command to run again (unit 57, F192). A running worker is never interrupted: the question
   comes before a command starts.
 - **Terminal only.** Your session's model must not type your number: `/mirai judge --time` answers
   with the terminal command and runs nothing.
@@ -115,7 +115,14 @@ report lines and decide nothing.
 
 **Below the tickets:** the docs-only count (target at least 4); the mix, a target and never a block:
 3 medium or large (the ticket file's size M or L), 3 UI (a ticket Ivy wrote an e2e test for), 3 bugs
-(the ticket's type), each with its shortfall; and the control tasks.
+(the ticket's type), and (unit 57, Q-12) 2 small (size S) and one small epic of 2–3 tickets run
+unattended (all S, each picked by a queue run started with autonomy on), each with its shortfall; and
+the control tasks. A control with no session or commit found says "none found" and has no gap flag;
+one that found any is at least 1 minute (F194).
+
+**After the 15:** `mirai metrics --cost-review --set <measurement-set.toml>` writes the cost review of
+the judged tickets, the document you approve before P54 sets any budget (see [metrics.md](metrics.md)).
+A mark there takes a ticket out of the cost numbers; it never changes its judged result.
 
 `--json` is the whole report (schema `judged/1`). `--md` writes keys, numbers and codes only, for
 `implementation/units/c-checkpoint/`: no titles, paths, claims, notes or reasons in your words, and

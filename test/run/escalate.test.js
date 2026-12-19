@@ -122,6 +122,9 @@ test('56d-9: a repeat climbs one level each time: fresh, clean rebuild, re-plan 
   assert.equal(s.state, 'blocked');
   assert.equal(s.park_reason, 'repeat');
   assert.match(s.note, /build-blocked; tried: fresh, clean-rebuild, replan-clean/);
+  // Unit 57 (57-53, F184): the ladder's park writes one sentence, never the loop guard's beside it.
+  assert.match(s.note, /^The same stop came back with nothing changed: build-blocked; tried: fresh, clean-rebuild, replan-clean\./);
+  assert.doesNotMatch(s.note, /after a re-plan/);
   assert.equal(readRunState(store).state, 'stopped');
   // The stop_escalated lines carry no message text.
   const line = readRunLog(store, r4.runId).lines.find((l) => l.event === 'stop_escalated');
@@ -175,4 +178,11 @@ test('56d-9: a used re-plan is skipped: fresh, clean rebuild, then the park', as
   assert.match(readTicketStatus(store, T).status.note, /tried: fresh, clean-rebuild/);
   assert.equal(readPhase(store, T).phase, 'parked');
   assert.equal(existsSync(buildRecordPath(store, T)), true);
+});
+
+test('57-53 (F184): the loop guard\'s repeat park keeps its own sentence; the ladder\'s is one sentence of its own', async () => {
+  const { parkingNote } = await import('../../src/loop/park.js');
+  assert.match(parkingNote({ reason: 'repeat', why: 'x' }), /^The same problem came back after a re-plan\. x/);
+  const own = parkingNote({ reason: 'repeat', own: 'The same stop came back with nothing changed: build-blocked; tried: fresh.', evidence: ['phases/T-1.json'] });
+  assert.equal(own, 'The same stop came back with nothing changed: build-blocked; tried: fresh. Evidence: phases/T-1.json');
 });

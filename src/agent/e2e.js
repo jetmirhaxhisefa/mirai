@@ -387,6 +387,9 @@ export function e2eNext({ store, ticket, last, ticketFm }) {
   const trace = traceToE2e(store, ticket);
   if (trace && !list.some((x) => x.record.why === 'trace-e2e' && x.record.answers_trace === trace.at)) return { step: 'e2e', why: 'trace-e2e', trace };
   if (latest?.record.result === 'written' && latest.record.commit === handed) return { go: true };
+  // Unit 57 (57-50, F180): her written test stands only for the plan it was written for. After a
+  // re-plan (no run of hers under the plan Kai built from), her step runs again.
+  if (typeof last.plan_sha256 === 'string' && list.some((x) => x.record.result === 'written') && !list.some((x) => x.record.plan_sha256 === last.plan_sha256)) return { step: 'e2e', why: 'plan-changed' };
   if (!list.some((x) => x.record.result === 'written')) return { step: 'e2e', why: latest && ['app-fail', 'missing-selector'].includes(latest.record.result) ? 'after-fix' : 'new' };
   if (last.e2e_red) return { step: 'e2e', why: 'checks-e2e-failed' };
   if (latest && ['app-fail', 'missing-selector'].includes(latest.record.result)) return { step: 'e2e', why: 'after-fix' };
@@ -444,6 +447,8 @@ export function e2ePrompt({ ticket, round, why, retry = false, findings = false 
     'review-findings': `${fullName('mirai-reviewer')} raised findings on your test: findings.json lists them. Fix each one, or dispute it with one sentence.`,
     'after-fix': `${fullName('mirai-developer')} fixed what you sent back: write or finish the test again.`,
     // Unit 56c (56c-9, F174)
+    // Unit 57 (57-50, F180)
+    'plan-changed': 'The ticket was re-planned since you wrote its end-to-end test: plan.md and e2e.json are the new plan\'s. Check the journey\'s test against them and update it (or write it again) to what the criteria now say.',
     'trace-e2e': 'MIRAI\'s trace found no passing test for the plan\'s e2e row: e2e.json\'s planned and trace_missing say which journey and criteria. Write that test under the planned journey, named with it and the criteria.',
   }[why] ?? '';
   return [

@@ -15,6 +15,7 @@ import { readJournal } from '../../src/store/journal.js';
 import { runTess } from '../../src/tess/run.js';
 import { runVerify } from '../../src/verify/run.js';
 import { autoApprove, tessHome } from './tess-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 45b's probes (spec "Probes (real)"), each in a probe home of 42's (the sample app, MIRAI, a
 // key, your token, a kept Claude Code), with the red-team gate stubbed green as 42's are.
@@ -104,7 +105,7 @@ async function cli() {
   }
   const token = readToken(process.env);
   if (!token) throw new Error('no Claude login token: mirai token set');
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const home = { ...(await tessHome({ workdir, key: values.probe, c: { initiative: 'due-dates' }, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
   log(`the probe home: ${workdir}`);
   let checks;

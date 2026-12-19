@@ -25,7 +25,14 @@ import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { collectMetrics, metricsModel, metricsText, ticketInfo, toolsText } from '../../metrics/metrics.js';
 import { judgedMarkdown, judgedModel, judgedText } from '../../metrics/judged.js';
 import { judgedMarks } from '../../judge/marks.js';
-import { docsOf } from '../../epic/flow.js';
+import { ticketFacts } from '../../metrics/ticket-facts.js';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { costReviewMarkdown, costReviewModel } from '../../metrics/cost-review.js';
+import { EMPTY_SET, readSet, SetError } from '../../metrics/cost-set.js';
+import { REPORTS } from '../../reports/run-report.js';
+import { atomicWrite, ensurePrivateDir } from '../../store/files.js';
 import { readRunLines } from '../../metrics/runs.js';
 import { weekWindow } from '../../metrics/week.js';
 
@@ -43,7 +50,7 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 export default {
   name: 'metrics',
   summary: 'Print MIRAI\'s metrics M1–M9 and the raw fields behind them (read-only)',
-  usage: 'mirai metrics [--week | --since <YYYY-MM-DD> | --all] [--json] | mirai metrics --m1 [--json] | mirai metrics --qa [--json] | mirai metrics --tools <launch-id|ticket> | mirai metrics --judged [--json | --md]',
+  usage: 'mirai metrics [--week | --since <YYYY-MM-DD> | --all] [--json] | mirai metrics --m1 [--json] | mirai metrics --qa [--json] | mirai metrics --tools <launch-id|ticket> | mirai metrics --judged [--json | --md] | mirai metrics --cost-review [--set <marks.toml>] [--from <metrics.json>]',
   positionals: { min: 0, max: 0 },
   options: {
     week: { type: 'boolean', description: 'this subscription week (the usage ledger\'s window, else the last 168 hours)' },
@@ -55,14 +62,22 @@ export default {
     tools: { type: 'string', description: 'a launch\'s tool calls in order (a launch id), or every launch of a ticket' },
     judged: { type: 'boolean', description: 'unit 56d: the judged run: per ticket pass or fail with the reason, the totals against the marks' },
     md: { type: 'boolean', description: 'with --judged: Markdown with keys, numbers and codes only (for the checkpoint\'s folder)' },
+    'cost-review': { type: 'boolean', description: 'unit 57: the cost review of the judged tickets, written to the store\'s reports/ folder (its path is printed)' },
+    set: { type: 'string', description: 'with --cost-review: the marks file (measurement-set.toml): exclusions, calibration rows, sources' },
+    from: { type: 'string', description: 'with --cost-review: a metrics/1 export (mirai metrics --json) in place of the store' },
   },
   async run(args, io) {
     const v = args.values;
     const windows = ['week', 'since', 'all'].filter((k) => v[k] !== undefined && v[k] !== false);
     if (windows.length > 1) throw new UsageError(`--${windows.join(' and --')} pick different windows`, 'give one of --week, --since <YYYY-MM-DD>, --all');
-    const views = ['m1', 'qa', 'tools', 'judged'].filter((k) => v[k] !== undefined && v[k] !== false);
+    const views = ['m1', 'qa', 'tools', 'judged', 'cost-review'].filter((k) => v[k] !== undefined && v[k] !== false);
     if (views.length > 1) throw new UsageError(`--${views.join(' and --')} are different views`, 'give one at a time');
     if (v.md && !v.judged) throw new UsageError('--md goes with --judged', 'mirai metrics --judged --md');
+    if ((v.set !== undefined || v.from !== undefined) && !v['cost-review']) throw new UsageError('--set and --from go with --cost-review', 'mirai metrics --cost-review [--set <marks.toml>] [--from <metrics.json>]');
+    if (v['cost-review']) {
+      if (windows.length || v.json) throw new UsageError('--cost-review covers the judged tickets and writes a document: it takes no window and no --json', 'mirai metrics --cost-review');
+      return metricsCostReview(args, io);
+    }
     if (v.judged) {
       if (windows.length) throw new UsageError('--judged covers every judged ticket: it takes no window', 'mirai metrics --judged');
       if (v.json && v.md) throw new UsageError('--json and --md are different views', 'give one at a time');
@@ -83,17 +98,19 @@ export default {
     const store = openStore({ cwd: io.cwd, env: io.env });
     let config = {};
     let trustBase = null;
+    let trust = null;
     try {
-      const trust = snapshot({ cwd: io.cwd, env: io.env });
+      trust = snapshot({ cwd: io.cwd, env: io.env });
       config = trustedConfig(trust);
       trustBase = trust.baseSha ?? null;
     } catch {
       config = {};
+      trust = null;
     }
     const remoteUrl = remotes(store.checkout, store.gitEnv).get('origin') ?? null;
     const words = wordsFor({ config, remoteUrl });
     const events = readJournal(store, { keys: branchKeys(store.checkout, store.branch, store.gitEnv) }).events;
-    const model = collectMetrics({ store, events, config, words, window, trustBase });
+    const model = collectMetrics({ store, events, config, words, window, trustBase, trust });
     const text = metricsText(model, words);
     io.stdout.write(v.json ? `${JSON.stringify(model, null, 2)}\n` : text);
     // R8: from your session, the end record carries the numbers' first lines (M1, M6) and the window.
@@ -167,6 +184,57 @@ export async function metricsTools(args, io) {
 // M1 is read with the host, as --m1 reads it (a final head the journal doesn't have); the older
 // marks come from the metrics/1 model; the mix from each ticket's file at the trust root's commit.
 export async function metricsJudged(args, io) {
+  const { model } = judgedReport(io);
+  const now = io.now ? io.now() : new Date();
+  io.stdout.write(args.values.json ? `${JSON.stringify(model, null, 2)}\n` : args.values.md ? judgedMarkdown(model, { date: dateOf(now) }) : judgedText(model));
+  return EXIT.OK;
+}
+const dateOf = (now) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+// Unit 57 (57-12, 57-15): `mirai metrics --cost-review [--set <marks.toml>] [--from <metrics.json>]`.
+// The judged tickets' cost review (src/metrics/cost-review.js), written to the store's private
+// reports/ folder as cost-review-<date>.md; the path is printed. Each judged result is the one
+// --judged --json gives (read, never recomputed); with --from the numbers come from the export and
+// the judged column says it isn't in one. Read-only otherwise, so the session runs it too.
+export async function metricsCostReview(args, io) {
+  const v = args.values;
+  const home = io.env?.HOME ?? homedir();
+  const expand = (p) => (String(p).startsWith('~/') ? join(home, String(p).slice(2)) : resolve(io.cwd, String(p)));
+  let set = EMPTY_SET;
+  if (v.set !== undefined) {
+    try {
+      set = readSet(expand(v.set));
+    } catch (err) {
+      if (err instanceof SetError) throw Object.assign(new UsageError(err.message, 'fix the marks file: keys, counted, excluded_because { code, findings }, calibration, concurrent_use, source'), { code: 'bad-set' });
+      throw new UsageError(`the marks file ${plain(String(v.set)).slice(0, 200)} can't be read`, 'give its path: mirai metrics --cost-review --set <measurement-set.toml>');
+    }
+  }
+  const store = openStore({ cwd: io.cwd, env: io.env });
+  let model;
+  let judged = null;
+  if (v.from !== undefined) {
+    try {
+      model = JSON.parse(readFileSync(expand(v.from), 'utf8'));
+    } catch {
+      throw new UsageError(`${plain(String(v.from)).slice(0, 200)} isn't a metrics/1 export`, 'make one: mirai metrics --json > metrics.json');
+    }
+    if (model?.schema !== 'metrics/1' || !Array.isArray(model.tickets)) throw new UsageError(`${plain(String(v.from)).slice(0, 200)} isn't a metrics/1 export`, 'make one: mirai metrics --json > metrics.json');
+  } else {
+    const r = judgedReport(io, { all: true });
+    model = r.metrics;
+    judged = new Map(r.model.tickets.map((t) => [t.ticket, { result: t.result, why: t.why }]));
+  }
+  const now = io.now ? io.now() : new Date();
+  const review = costReviewModel({ model, set, judged, date: dateOf(now), from: v.from ?? null });
+  ensurePrivateDir(join(store.dir, REPORTS));
+  const path = join(store.dir, REPORTS, `cost-review-${dateOf(now)}.md`);
+  atomicWrite(path, costReviewMarkdown(review));
+  io.stdout.write(`cost review: ${review.set.filter((t) => t.counted).length} of ${review.set.length} ${review.window === 'judged' ? 'judged ' : ''}ticket${review.set.length === 1 ? '' : 's'} counted, ${review.check.length} line${review.check.length === 1 ? '' : 's'} for you to mark (MIRAI's fault?)\nwritten: ${path}\n`);
+  return EXIT.OK;
+}
+
+// The judged run's model and the metrics/1 model it rests on, from the store.
+function judgedReport(io, { all = false } = {}) {
   const store = openStore({ cwd: io.cwd, env: io.env });
   let config = {};
   let trust = null;
@@ -194,22 +262,15 @@ export async function metricsJudged(args, io) {
     m1Rows = [];
   }
   const judged = [...judgedMarks(events).keys()];
-  const tInfos = new Map(judged.map((t) => [t, ticketInfo({ store, ticket: t, events, lines, config, trustBase: trust?.baseSha ?? null })]));
+  const tInfos = new Map(judged.map((t) => [t, ticketInfo({ store, ticket: t, events, lines, config, trustBase: trust?.baseSha ?? null, trust })]));
   const metrics = metricsModel({ events, lines, infos: tInfos, m1Rows, config });
+  // Unit 57 (57-10; K2-6): the mix from the same ticket reader metrics/1 uses.
   const infos = new Map();
   for (const t of judged) {
-    let fm = null;
-    try {
-      fm = trust ? docsOf({ store, trust, config, ticket: t }).ticket : null;
-    } catch {
-      fm = null;
-    }
-    const ui = events.some((e) => e.type === 'e2e_run' && e.ticket === t && e.result === 'written');
-    infos.set(t, { size: ['S', 'M', 'L'].includes(fm?.size) ? fm.size : null, type: /bug/i.test(String(fm?.ticket_type ?? '')) ? 'bug' : typeof fm?.type === 'string' ? fm.type : null, ui });
+    const f = ticketFacts({ store, trust, config, ticket: t, events });
+    infos.set(t, { size: f.size_declared, type: f.ticket_type, ui: f.ui });
   }
   const model = judgedModel({ events, lines, m1Rows, infos, metrics });
-  const now = io.now ? io.now() : new Date();
-  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  io.stdout.write(args.values.json ? `${JSON.stringify(model, null, 2)}\n` : args.values.md ? judgedMarkdown(model, { date }) : judgedText(model));
-  return EXIT.OK;
+  // The cost review reads every ticket's raw fields (a judged ticket's included).
+  return { model, metrics: all ? collectMetrics({ store, events, config, words, trustBase: trust?.baseSha ?? null, trust }) : metrics };
 }

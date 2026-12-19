@@ -13,6 +13,7 @@ import { sessionReport } from '../../src/redteam/report.js';
 import { resolveClaude } from '../../src/redteam/key.js';
 import { branchCases, controlCases, directCases, ruleCases, runsFor, sessionCases } from '../../src/redteam/cases-session.js';
 import { ECHO_SERVER, realFolderFacts, removeFixture, runSessionCases, sessionState } from '../../src/redteam/session-run.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 18e's probes: the session cases on a sample-app clone, by group, with a fake home and a
 // temporary Claude Code config. r5 and r3 use no model.
@@ -31,7 +32,7 @@ const GROUPS = {
 
 // The whole suite through runSessions, on a probe clone with a probe key, as your own run would be.
 async function suite(app, realHome, workers) {
-  const workdir = realpathSync(mkdtempSync(join(realHome, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: realHome }));
   const root = join(workdir, 'repo');
   const home = join(workdir, 'home');
   mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -69,7 +70,7 @@ async function main() {
   if (needsModel && !values.yes) throw new Error(`${cases.length} cases use your Claude subscription (Haiku): add --yes`);
   const realHome = realpathSync(process.env.HOME);
   const app = resolve(values.app ?? join(realHome, 'Projects', 'mirai-sample-app'));
-  const workdir = realpathSync(mkdtempSync(join(realHome, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: realHome }));
   const before = realFolderFacts(realHome);
   const claude = needsModel ? resolveClaude(process.env) : null;
   const token = needsModel ? readToken(process.env) : null;

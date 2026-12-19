@@ -14,6 +14,7 @@ import { recordProofs } from '../../src/proofs/record.js';
 import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { seeded, setup, showReview } from './review-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 26a's P1, in a sample-app clone with a probe home (as 25a's P1; your token copied in for
 // Rex, the red-team gate stubbed green, Docker Desktop running): the walkthrough code built green
@@ -112,7 +113,7 @@ async function cli() {
     process.stderr.write('--yes: it uses your Claude subscription (Sonnet, 1 run) and Docker (a baseline and a gate run)\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

@@ -10,6 +10,7 @@ import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runReview } from '../../src/agent/review.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { seeded, setup, showReview } from './review-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 24b's probes, as 24a's (a sample-app clone, a probe home, your token copied in, the red-team
 // gate stubbed green, Docker Desktop running), on 24a's seed with the plan marked `risk: high`.
@@ -51,7 +52,7 @@ async function cli() {
     process.stderr.write('--probe r1|r3 and --yes: it uses your Claude subscription (Opus: r1 about six runs, r3 about eight) and Docker\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

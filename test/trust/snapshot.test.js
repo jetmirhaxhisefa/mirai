@@ -232,6 +232,13 @@ test('T7: the snapshot refuses a bad base, writing nothing', () => {
   writeFileSync(join(clone, 'README.md'), '# Local only\n');
   git(clone, 'commit', '-qam', 'not pushed');
   refused(c, 'base-not-pushed');
+  assert.throws(() => snapshot({ cwd: clone, env: c.env }), (e) => /git push origin/.test(e.hint));
+  // Unit 57 (57-56, F192): commits ahead that carry a ticket's file name /mirai docs publish, never a git push.
+  mkdirSync(join(clone, 'docs/mirai/tickets'), { recursive: true });
+  writeFileSync(join(clone, 'docs/mirai/tickets/SAMPLE-7.md'), '# by hand\n');
+  git(clone, 'add', '-A');
+  git(clone, 'commit', '-qm', 'a ticket by hand');
+  assert.throws(() => snapshot({ cwd: clone, env: c.env }), (e) => e.code === 'base-not-pushed' && /\/mirai docs publish SAMPLE-7/.test(e.hint) && !/git push origin/.test(e.hint));
 });
 
 test('T8: gates read the snapshot, not the work tree', () => {

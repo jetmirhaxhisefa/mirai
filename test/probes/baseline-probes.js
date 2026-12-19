@@ -10,6 +10,7 @@ import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { openStore } from '../../src/store/home.js';
 import { recordBaseline } from '../../src/baseline/record.js';
 import { report } from '../../src/cli/commands/baseline.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 17b: the test baseline of a throwaway clone of the sample app under your home folder (its
 // origin removed, a temporary MIRAI home and a signing key made there, never yours), with this
@@ -83,7 +84,7 @@ async function cli() {
     return 2;
   }
   const app = resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app'));
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) });
   const r = await runBaselineProbe({ app, workdir, keep: values.keep === true, log: (l) => process.stdout.write(`${l}\n`) });
   process.stdout.write(`\n${report(r.baseline)}\nruns: ${r.runs}; second baseline reused: ${r.reused_second_time}\nkept: ${join(workdir, 'out')}\n`);
   return 0;

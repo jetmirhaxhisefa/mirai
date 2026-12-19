@@ -217,6 +217,10 @@ export function fixTracePrompt({ ticket, round }) {
   ].join('\n');
 }
 
+// Unit 57 (57-50, F180): whose findings split by file between Kai and Ivy: Rex's and a send-back's
+// (mirai send-back), never QA's (its own route) or a conflict attempt's markers.
+export const ivyTakes = (from) => Boolean(from?.review) && !from.qa && !from.conflict;
+
 export async function runFix({ cwd, env, ticket, nextToken, unattended = false, launchOptions = {}, launch = launchInRun, tests = testsAfter, testRun = undefined, run: outerRun = null, now = () => new Date() }) {
   if (typeof nextToken !== 'function') checkLaunchToken(null);
   const watch = Object.fromEntries(Object.entries(launchOptions).filter(([k]) => LAUNCH_OPTIONS.includes(k)));
@@ -286,8 +290,10 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         const fromReview = Boolean(from.review);
         // Unit 51 (Decision 5): Rex's findings split by file: one under the E2E paths is Ivy's (her
         // E2E step takes it after this round's checks), every other one Kai's. One round for both.
+        // Unit 57 (57-50, F180): a send-back's findings too (yours, from mirai send-back); a conflict
+        // attempt's markers stay Kai's.
         let ivyFindings = [];
-        if (fromReview && !from.qa && !from.sent_back) {
+        if (ivyTakes(from)) {
           const split = splitFindings(from.findings, e2ePathsOf(config));
           ivyFindings = split.ivy;
           if (split.ivy.length) from = { ...from, findings: split.kai };

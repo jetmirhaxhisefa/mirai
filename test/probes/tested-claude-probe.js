@@ -12,6 +12,7 @@ import { keepTested, readTested, stageTested } from '../../src/redteam/tested.js
 import { loadSigner } from '../../src/sign/signer.js';
 import { openStore } from '../../src/store/home.js';
 import { setup } from './fix-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 18g's R1 (one Haiku launch, on a sample-app clone with a probe home; the gate stubbed green):
 // does Claude Code run from MIRAI's own read-only copy, outside its install folder, under MIRAI's
@@ -41,7 +42,7 @@ async function cli() {
     process.stderr.write('--yes: one Haiku launch on your Claude subscription\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

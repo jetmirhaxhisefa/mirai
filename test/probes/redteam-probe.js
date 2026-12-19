@@ -13,6 +13,7 @@ import { redact } from '../../src/redteam/claude.js';
 import { report } from '../../src/redteam/report.js';
 import { redTeamCases } from '../../src/redteam/cases.js';
 import { DEFAULTS, runRedTeam } from '../../src/redteam/run.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 18a: the red team on a throwaway clone of the sample app under your home folder, for my
 // probe runs (the CLI is `mirai redteam run`, which asks you in a terminal). The clone gets this
@@ -93,7 +94,7 @@ async function cli() {
     return 2;
   }
   const app = resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app'));
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) });
   const r = await runRedTeamProbe({
     app, workdir, only: values.only?.split(',') ?? null, workers: Number(values.workers ?? DEFAULTS.workers), runs: Number(values.runs ?? DEFAULTS.runs),
     fake: values.fake === true, keep: values.keep === true, log: (l) => process.stdout.write(`${redact(l, null)}\n`),

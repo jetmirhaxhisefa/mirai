@@ -14,6 +14,7 @@ import { openStore } from '../../src/store/home.js';
 import { protectionRules } from '../../src/trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../../src/trust/snapshot.js';
 import { seeded, setup, showReview } from './review-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 25a's P1, in a sample-app clone with a probe home (as 24a's probes; your token copied in, the
 // red-team gate stubbed green, Docker Desktop running): the walkthrough code built green without
@@ -84,7 +85,7 @@ async function cli() {
     process.stderr.write('--yes: it uses your Claude subscription (Sonnet, 1 run) and Docker (a baseline and two gate runs)\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

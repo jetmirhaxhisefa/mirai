@@ -85,10 +85,14 @@ export async function askAndRecordTime({ store, io, prompter, ticket, asked }) {
 }
 
 // Refused outside a terminal: the minutes are your own number, never a session's or a script's.
-export function minutesRefusal(tickets) {
+// Unit 57 (57-56, F192): the hint ends with the refused command, to run again afterwards.
+const word = (x) => (/^[A-Za-z0-9_./=:,@%+-]+$/.test(x) ? x : `'${x.replace(/'/g, "'\\''")}'`);
+export const refusedCommand = (argv) => (Array.isArray(argv) && argv.length ? `mirai ${argv.map((x) => word(String(x).replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 300))).join(' ')}`.slice(0, 400) : null);
+export function minutesRefusal(tickets, argv = null) {
   const t = tickets[0];
   const err = new MiraiError(`${tickets.join(', ')} ${tickets.length === 1 ? 'was' : 'were'} merged and your minutes ${tickets.length === 1 ? 'aren\'t' : 'aren\'t'} in yet: they are your own number, typed in your terminal`, EXIT.NEEDS_HUMAN);
   err.code = 'judged-time';
-  err.hint = `in your terminal: mirai judge --time ${t}`;
+  const again = refusedCommand(argv);
+  err.hint = `in your terminal: mirai judge --time ${t}${again ? `; then run it again: ${again}` : ''}`;
   return err;
 }

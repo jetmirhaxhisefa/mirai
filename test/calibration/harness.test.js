@@ -286,3 +286,26 @@ test('56d-6: a seed with clean_test_file but no plan.clean.md (or the other way)
   const s1 = seeds.find((x) => x.id === 's1-list-limit');
   assert.match(seedProblems({ ...s1, clean_test_file: 'backend/tests/Feature/TaskListLimitTest.php' }).join(), /not only/);
 });
+
+// Unit 57 (57-19, F183, check 2): the committed before arm rests on today's seeds.
+
+test('57-19: arm-before-2026-12-19.json carries the seed hash of measurement-set.toml; its s2/s3 clean rows say they are reconstructed', () => {
+  const arm = JSON.parse(readFileSync(new URL('../../implementation/units/57-calibration/arm-before-2026-12-19.json', import.meta.url), 'utf8'));
+  const set = parseToml(readFileSync(MEASUREMENT_SET));
+  assert.equal(arm.arm, 'before');
+  assert.equal(arm.seeds_sha256, set.seeds.sha256);
+  assert.equal(arm.seeds_sha256, seedsSha256());
+  const re = arm.rows.filter((r) => r.reconstructed);
+  assert.deepEqual(re.map((r) => `${r.seed} ${r.variant}`).sort(), ['s2-reopen clean', 's3-overdue clean']);
+  for (const r of re) {
+    assert.equal(r.reconstructed, '56d test-results');
+    assert.equal(r.clean_blocking, 0);
+    assert.equal(r.qa, 'inconclusive');
+    assert.equal(r.usage.launches, 5);
+    assert.equal(r.plan_file, 'plan.clean.md');
+  }
+  assert.equal(arm.rows.length, 8);
+  const quality = readFileSync(new URL('../../implementation/units/57-calibration/quality-2026-12-19.md', import.meta.url), 'utf8');
+  assert.match(quality, new RegExp(`seeds sha256 \`${set.seeds.sha256}\``));
+  assert.match(quality, /Caught 4 of 4/);
+});

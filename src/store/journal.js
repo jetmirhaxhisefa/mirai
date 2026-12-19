@@ -401,12 +401,15 @@ export const EVENT_TYPES = Object.freeze({
       launch_ids: { type: 'array', items: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' } },
       reason: f.park_reason,
       why: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
+      // Unit 57 (57-55, F191): an inconclusive run that never opened a screen: MIRAI re-runs QA once
+      // (the recovery map's `qa-no-screen-evidence`), so it names no park.
+      no_screen_evidence: { type: 'boolean' },
     },
     required: ['ticket', 'round', 'rerun', 'verdict', 'criteria', 'issues', 'launches'],
     check(e, report) {
       // Unit 52 (52-7): blocked and app-down are environment faults, no longer parks; older lines keep
       // their reason `environment`.
-      if (['inconclusive', 'bad-verdict'].includes(e.verdict) && e.reason === undefined) report('reason', 'a QA run that parked names its park reason');
+      if (['inconclusive', 'bad-verdict'].includes(e.verdict) && e.reason === undefined && !(e.verdict === 'inconclusive' && e.no_screen_evidence === true)) report('reason', 'a QA run that parked names its park reason');
       if (['pass', 'fail'].includes(e.verdict) && e.reason !== undefined) report('reason', 'a QA pass or fail doesn\'t park');
       if (e.launches > 0 && e.launch === undefined) report('launch', 'a QA run with a launch names it');
     },
@@ -431,7 +434,8 @@ export const EVENT_TYPES = Object.freeze({
       files: { type: 'array', items: { type: 'string', pattern: /^[^\n\r\0]{1,300}$/, patternHint: 'a path' } },
       tests: { type: 'integer', min: 0 },
       // Unit 56c (56c-9): `trace-e2e`, the trace found a Kind e2e row's test missing.
-      why: { type: 'enum', values: ['new', 'checks-e2e-failed', 'review-findings', 'after-fix', 'trace-e2e'] },
+      // Unit 57 (57-50, F180): `plan-changed`, her last test was written for another plan.
+      why: { type: 'enum', values: ['new', 'checks-e2e-failed', 'review-findings', 'after-fix', 'trace-e2e', 'plan-changed'] },
       findings_in: { type: 'integer', min: 0 },
       journey_proposals: { type: 'integer', min: 0 },
       launch: { type: 'string', pattern: /^[0-9]{14}-[0-9a-f]{8}$/, patternHint: 'a launch id' },
@@ -966,8 +970,10 @@ export const EVENT_TYPES = Object.freeze({
   judged_time: {
     privileged: true,
     fields: { ticket: f.ticket, control: { type: 'string', pattern: /^[a-z0-9][a-z0-9_-]{0,63}$/, patternHint: 'a control task\'s name' }, minutes: { type: 'integer', min: 0, max: 1440 }, estimate: { type: 'integer', min: 0 }, asked: { type: 'enum', values: ['merge', 'next-command', 'control'] } },
-    required: ['minutes', 'estimate', 'asked'],
+    // Unit 57 (57-58, F194): a control with no session or commit found has no estimate ("none found").
+    required: ['minutes', 'asked'],
     check(e, report) {
+      if (e.estimate === undefined && e.asked !== 'control') report('estimate', 'a ticket\'s minutes carry MIRAI\'s estimate');
       if (e.asked === 'control' ? (e.control === undefined || e.ticket !== undefined) : (e.ticket === undefined || e.control !== undefined)) report('ticket', 'a ticket\'s minutes name the ticket; a control\'s (asked: control) name the control instead');
     },
   },
@@ -994,7 +1000,8 @@ export const EVENT_TYPES = Object.freeze({
     },
     required: ['name', 'phase'],
     check(e, report) {
-      if (e.phase === 'done' && (e.minutes === undefined || e.estimate === undefined)) report('minutes', 'a control\'s done carries your minutes and MIRAI\'s estimate');
+      // Unit 57 (57-58, F194): its estimate, unless none was found (no session, no commit).
+      if (e.phase === 'done' && e.minutes === undefined) report('minutes', 'a control\'s done carries your minutes');
       if (e.phase === 'start' && (e.minutes !== undefined || e.estimate !== undefined)) report('minutes', 'a control\'s start carries no minutes');
     },
   },

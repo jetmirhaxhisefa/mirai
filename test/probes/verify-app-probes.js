@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { newProbeHome } from './home.mjs';
 
 // Unit 49's probes (spec "Probes (real)"). Each runs on a throwaway clone of the sample app
 // (~/Projects/mirai-sample-app, origin removed) in its own MIRAI home under ~/.mirai-probes-u49-*
@@ -85,7 +86,7 @@ const docker = { socket: SOCKET };
 // A probe home: the sample app cloned (origin removed), MIRAI refreshed, a key committed, a token
 // (yours for the model probes, a stand-in otherwise), MIRAI's hooks, the trust root for main.
 function probeHome({ token = STANDIN, change = null } = {}) {
-  const workdir = realpathSync(mkdtempSync(join(REAL_HOME, '.mirai-probes-u49-')));
+  const workdir = realpathSync(newProbeHome('u49', { base: REAL_HOME, keep: Boolean(values.keep) }));
   const root = join(workdir, 'repo');
   mkdirSync(join(workdir, 'home'), { recursive: true, mode: 0o700 });
   const home = realpathSync(join(workdir, 'home'));

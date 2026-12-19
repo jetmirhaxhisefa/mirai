@@ -22,6 +22,7 @@ import { runTest } from '../../../src/tests/run.js';
 import { DOCKER, linuxFacts, preflight, rootlessSocket, ROOTFUL_SOCKET, startCanaryServers } from './host.js';
 import { loadToken, reachCheck } from './sandbox-probes.js';
 import { runSeries, summarize, writeReport } from './run.js';
+import { newProbeHome } from '../home.mjs';
 
 // Unit P03's harness: Docker and git on Ubuntu (the spec's §5.2, L12–L20; research/11 for Linux).
 // By hand, on the Linux server, as the probe user, once per Docker setup:
@@ -510,7 +511,7 @@ async function cli() {
   }
   const home = realpathSync(process.env.HOME);
   const sample = values.sample ? resolve(values.sample) : join(home, 'src', 'mirai-sample-app');
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(home, `.mirai-probes-linux-docker-${values.setup}-`));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome(`linux-docker-${values.setup}`, { base: home, keep: Boolean(values.keep) });
   if (readdirSync(workdir).length) {
     process.stderr.write(`${workdir}: the work folder must be empty\n`);
     return 2;

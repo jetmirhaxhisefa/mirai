@@ -19,7 +19,7 @@ mirai which            # outside a repo: "not inside a git repository"
 
 - **`mirai version`** (or `mirai --version`) prints the version.
 - **`mirai help`** shows the 5 golden-path commands ([quick-start.md](quick-start.md)); `mirai help --all`
-  lists every command; `mirai help <command>` (or `mirai <command> --help`) shows one command's
+  lists every command (from your session too: `/mirai help --all`, unit 57, F182); `mirai help <command>` (or `mirai <command> --help`) shows one command's
   usage and options.
 - **Every config key** is in [config.md](config.md); [README.md](README.md) lists every page.
 

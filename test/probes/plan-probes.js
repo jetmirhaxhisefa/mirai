@@ -15,6 +15,7 @@ import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { readToken, writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { main } from '../../src/cli/main.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 21a's probes, on a sample-app clone with a probe home (your token copied in; your own
 // ~/.claude and ~/.claude.json are never touched: each launch has its own CLAUDE_CONFIG_DIR).
@@ -164,7 +165,7 @@ async function cli() {
     process.stderr.write('--probe r1|r2|r3 and --yes: it uses your Claude subscription (r1 and r3 Haiku, r2 Sonnet)\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

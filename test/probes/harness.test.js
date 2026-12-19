@@ -188,8 +188,9 @@ test('T7: a call counts only as written; G18 needs every section and counts only
 test('T13b: npm test never runs the real harness', () => {
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.scripts.test, 'node --test "test/**/*.test.js"');
-  // The only file here npm test picks up is this one.
-  assert.deepEqual(readdirSync(HERE_DIR).filter((f) => f.endsWith('.test.js')), ['harness.test.js']);
+  // The only files here npm test picks up are this one and, unit 57 (57-54), the probe-home helper's
+  // own test (a temporary base, no probe run).
+  assert.deepEqual(readdirSync(HERE_DIR).filter((f) => f.endsWith('.test.js')).sort(), ['harness.test.js', 'home.test.js']);
 });
 
 // ---- Unit 14a: the Docker and git harnesses (no Docker used; git runs on a throwaway fixture) ----

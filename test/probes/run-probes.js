@@ -20,6 +20,7 @@ import { readRunLog } from '../../src/store/run-log.js';
 import { readHeartbeat, readRunState } from '../../src/store/run.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { setup } from './review-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 28's probes, on a sample-app clone with a probe home (as 27a's P1: your Claude token copied
 // in, the red-team gate stubbed green, Docker Desktop running). Every approval and signature uses
@@ -249,7 +250,7 @@ async function cli() {
     process.stderr.write('--probe r1|r2 and --yes: it uses your Claude subscription (Sonnet: r1 about 3 runs, r2 about 3), Docker, and r1 opens then closes a real PR on your GitHub sample-app repo\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   const ctx = { log, workdir, keep: false, after: [] };
   try {
