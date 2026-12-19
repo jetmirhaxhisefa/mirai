@@ -17,7 +17,7 @@
 //     HAND_EDIT); the merge then asks your edit's reason.
 // Writes <work>/results/j1-<slot>.json; logs in <work>/log.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ALLOWED, BRIEF, HAND_EDIT, TICKETS, WT, answersFor } from './config.mjs';
 import { probeHomes } from '../rehearsal-r7/token.mjs';
@@ -83,6 +83,16 @@ const openPr = (env, key) => {
 };
 
 // B: you merge its PR on GitHub (a merge commit, else a squash: whichever the repo allows).
+// A ticket the session wrote by hand isn't in the store until it is approved (F190), so a key
+// named by `--file docs/mirai/tickets/<KEY>.md` is this slot's when that file was written after
+// the slot started and the key wasn't there before nor another slot's.
+export function writtenKey(repo, argv, since, taken) {
+  const f = argv[argv.indexOf('--file') + 1];
+  const m = argv.includes('--file') && /^docs\/mirai\/tickets\/(SAMPLE-\d+)\.md$/.exec(f ?? '');
+  if (!m || taken.has(m[1]) || !existsSync(join(repo, f))) return null;
+  return statSync(join(repo, f)).mtimeMs >= since ? m[1] : null;
+}
+
 export function hostMerge(env, key) {
   const pr = openPr(env, key);
   if (!pr) return { ok: false, why: `no open PR for ${key}` };
@@ -149,11 +159,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   };
   // `session-server install` runs with the session's own config (CLAUDE_CONFIG_DIR), as R7's loop does.
   const pty = (label, argv, decide = 'm') => term(work, `j1${ticket.slot}-${String(res.terminal.length + 1).padStart(2, '0')}-${label}`, argv, [...(argv[0] === 'session-server' ? [['--env', `CLAUDE_CONFIG_DIR=${join(work, 'claude-config')}`]] : []), ...answersFor({ minutes: allMinutes(), decide })]);
-  const judgeKey = () => {
-    if (res.key || res.marked) return;
-    const fresh = keysIn(events()).filter((k) => !res.before.includes(k) && !others.has(k));
-    if (!fresh.length) return;
-    res.key = fresh[0];
+  // A result from before started_at existed: the slot began at its first turn's start.
+  res.started_at ??= res.turns[0] ? new Date(Date.parse(res.turns[0].ended_at) - (res.turns[0].seconds + 5) * 1000).toISOString() : new Date().toISOString();
+  const judgeKey = (argv = []) => {
+    if (res.marked?.code === 0) return;
+    if (!res.key) {
+      const written = writtenKey(join(work, 'repo'), argv, Date.parse(res.started_at), new Set([...res.before, ...others]));
+      const fresh = [...keysIn(events()).filter((k) => !res.before.includes(k) && !others.has(k)), ...(written ? [written] : [])];
+      if (!fresh.length) return;
+      res.key = fresh[0];
+    }
+    // A hand-written ticket can't be judged until MIRAI knows it: try again at the next step.
+    if (res.marked && !keysIn(events()).includes(res.key)) return;
     const out = pty('judge', ['judge', res.key, ...(ticket.mode === 'docs' ? ['--docs'] : [])]);
     res.marked = { code: out.code, at: new Date().toISOString(), tail: out.text.split('\n').filter(Boolean).slice(-3) };
     res.terminal.push({ command: `mirai judge ${res.key}${ticket.mode === 'docs' ? ' --docs' : ''}`, code: out.code, by: 'harness', at: res.marked.at });
@@ -185,7 +202,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         else res.needs_jet.push(st.refused);
         continue;
       }
-      judgeKey();
+      judgeKey(st.argv);
       // A command about a ticket that isn't this one (nor another slot's) waits for Jet: the loop
       // never approves or runs a ticket J1 didn't make.
       const stranger = st.argv.find((a) => /^SAMPLE-\d+$/.test(a) && a !== res.key && !others.has(a));

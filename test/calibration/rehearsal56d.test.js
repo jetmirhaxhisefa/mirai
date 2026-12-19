@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ALLOWED, answersFor, GOLDEN, TICKETS, WT } from '../probes/rehearsal56d/config.mjs';
-import { doneLine, looksOutside, sessionCommands, terminalStep } from '../probes/rehearsal56d/j1.mjs';
+import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { doneLine, looksOutside, sessionCommands, terminalStep, writtenKey } from '../probes/rehearsal56d/j1.mjs';
 import { gaps, j1Checks } from '../probes/rehearsal56d/checks.mjs';
 
 // Unit 56d's rehearsal harness (spec A.11): the pure parts. Nothing real runs.
@@ -65,4 +68,21 @@ test('56d J1: the checks from the judged report', () => {
   assert.equal(gaps([{ command: 'mirai run SAMPLE-1' }, { command: 'mirai judge SAMPLE-1', by: 'harness' }]).length, 0);
   const bad = j1Checks({ report: { ...report, totals: { judged: 3, pass: 3 } }, times: [...times, times[0]], slots, logs: { questions: [] } });
   assert.deepEqual(bad.filter((x) => !x.ok).map((x) => x.name), ['every minute question is asked once, with MIRAI\'s estimate', 'metrics --judged shows 2 of 3 (pass) and the docs-only count of 1']);
+});
+
+test('56d J1: a ticket the session wrote by hand is its own key, an old or taken one is not', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'j1-key-'));
+  try {
+    mkdirSync(join(repo, 'docs/mirai/tickets'), { recursive: true });
+    for (const k of ['SAMPLE-8', 'SAMPLE-7', 'SAMPLE-6']) writeFileSync(join(repo, `docs/mirai/tickets/${k}.md`), 'x');
+    const old = new Date(Date.now() - 3600e3);
+    utimesSync(join(repo, 'docs/mirai/tickets/SAMPLE-7.md'), old, old);
+    const since = Date.now() - 60e3;
+    const approve = (k) => ['approve', k, '--file', `docs/mirai/tickets/${k}.md`];
+    assert.equal(writtenKey(repo, approve('SAMPLE-8'), since, new Set(['SAMPLE-6'])), 'SAMPLE-8');
+    assert.equal(writtenKey(repo, approve('SAMPLE-7'), since, new Set()), null);
+    assert.equal(writtenKey(repo, approve('SAMPLE-6'), since, new Set(['SAMPLE-6'])), null);
+    assert.equal(writtenKey(repo, approve('SAMPLE-9'), since, new Set()), null);
+    assert.equal(writtenKey(repo, ['run', 'SAMPLE-8'], since, new Set()), null);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
 });
