@@ -78,6 +78,9 @@ asks the MVP to log, and the sizes unit 57 reads:
 | Decision questions | `decision_questions`: per decision type and your answer type; per document in `documents` |
 | Store kind | `store_kind`: `repo` or `local` (`docs.store`) |
 | Cost | `steps` (per step: launches, turns, tokens, minutes, limit share, incomplete), `usage` (the ticket's sums), `rounds` (used, re-plans) |
+| Cost per launch (unit 57) | `launches[]`: per launch its id, step, round, tier, `model_used`, outcome, turns, tokens in, out and cached, `weighted_tokens` (in + out + 0.1 × cached), minutes, limit share, `run_tests` calls and `cycles` (the run → edit → run loops per file, F106; `null` when no tool calls were recorded) |
+| Declared size, type and e2e (unit 57) | `size_declared` (the ticket file's S, M or L), `ticket_type` (`bug` or the file's type), `e2e`, and `judged` (`mirai`, `docs`, `skipped`, or `null` when not marked judged) |
+| Recoveries (unit 57) | `recoveries`: `red_test_wrong` (56c's re-plans out of a wrong locked test), `escalations` (56d's ladder climbs: code and level), `qa_screen_reruns` (F191's QA re-runs) |
 
 And: `size` (files and lines changed, acceptance criteria, Code map rows), `risk`, `tdd` (`on` when
 a red check confirmed the plan's red rows, else `off`), `ci_bypass`, `plan_auto_approved` (count,
@@ -89,6 +92,35 @@ never a guess.
 
 No view holds file content, a command, a note or an agent's text: keys, counts, fixed words,
 reason codes and relative paths only.
+
+## `--cost-review`: the cost of the judged tickets (unit 57)
+
+```
+mirai metrics --cost-review [--set <measurement-set.toml>] [--from <metrics.json>]
+```
+
+Writes `cost-review-<date>.md` to the store's private `reports/` folder and prints its path. It
+covers the judged tickets (`mirai judge`), not skipped ones; with nothing judged yet, every ticket with
+a launch, and it says so. `--set` reads the marks file
+(`implementation/units/57-calibration/measurement-set.toml` in MIRAI's repo): a `[[marks]]` row per
+ticket it says something about (`counted`, `excluded_because` with a reason code and finding ids,
+`calibration`, `concurrent_use`, `source`); any other field, or free text, is refused. A ticket not
+counted is listed with its reason and is in no number. `--from` reads a `metrics/1` export in place of
+the store (the same numbers; the judged result column then says it isn't in an export). It takes no
+window and no `--json`. From your session: `/mirai metrics --cost-review` (`cost_review`, `set`).
+
+The document's eight sections: (1) the set, with the "MIRAI's fault?" list you mark: re-plans out of a
+wrong locked test apart from the other re-plans, `repeat` parks, `stop_escalated` levels, QA re-runs;
+(2) per step and declared size, Thudos and the sample app apart: launches, rounds, and per launch the
+median and max of turns, weighted tokens (in, out, cached), minutes and limit share; (3) each ticket's
+share of weighted tokens per step; (4) `tdd` on and off; (5) cold starts (each ticket's first launch);
+(6) the top 3 sources of waste by a fixed rule ((a) a step taking 25% or more of a small ticket, (b) a
+launch at 2 × its step's median turns or more, (c) a step launched again on one ticket, (d) a run →
+edit → run loop of 3 cycles or more on one file), with every other candidate below; (7) proposed
+values per step and size, `ceil(1.25 × max)` of 3 or more counted launches, never below the sample
+app's median, each a **P54 proposal** you approve (nothing reads them before P54); (8) the e2e step's
+loops ("9 run-edit cycles on frontend/e2e/x.spec.ts"). Keys, numbers and reason codes only; the one
+path is a cycle's file.
 
 ## `--tools`: each agent tool call
 

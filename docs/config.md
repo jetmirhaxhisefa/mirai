@@ -123,7 +123,7 @@ A whole list (an array) is replaced, never merged.
 | `testing.levels[].workdir` | project | none | The working folder inside the container, such as `"/app"`; unset, the service's own working folder. |
 | `testing.levels[].timeout_minutes` | project | `15` | The hard time limit for one run of the level, from 1 to 240 minutes. |
 | `testing.levels[].run` | project | `"exec"` | `"exec"` runs the level inside the running service; `"oneoff"` runs it in a fresh container of that service. |
-| `testing.e2e_budget_minutes` | project | `15` | A time budget for the E2E suite; nothing reads it yet. |
+| `testing.e2e_budget_minutes` | project | `15` | A time budget for the E2E suite; read by nothing (P54 sets the e2e step's budget from unit 57's measured loops). |
 | `testing.e2e_paths` | project | `[]` | Where the E2E tests live; they become protected paths that only the QA agent may change (the rule `e2e`): every template's sandbox and hook refuse a write there but Ivy's E2E step's, and the plan lint refuses a plan that names one for the developer (unit 51). `mirai setup verify-app --e2e-paths` writes it from the Playwright level's report folder (`["e2e/tests/**"]`); none means no E2E step. |
 
 ## [checks]

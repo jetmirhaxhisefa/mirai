@@ -70,8 +70,15 @@ Each one carries its **cause** and Ivy's **proposal**:
 - `needs-command`: the config lines of the named QA command it needs. Read them, add the command
   to `.mirai/config.toml` (or a different one), commit it on the integration branch.
 - `unclear-ac`: the criterion rewritten. Change the criterion through its document (the ticket,
-  approved again).
+  approved again). Since unit 57 (F191) the proposal must quote a phrase of the criterion it finds
+  unclear; one that quotes nothing counts as a plain inconclusive.
 - `unreachable-data`: the test data it needs. Add it (a seeder, a fixture), commit it.
+
+**QA that never opened a screen** (unit 57, F191): when every screen criterion comes back
+inconclusive with no screenshot, MIRAI doesn't park. It runs QA once more at once, a fresh launch
+told to open each screen criterion's screen with the script level and judge it from its screenshot
+(the stop `qa-no-screen-evidence`, MIRAI's own). If the same comes back, the ticket parks
+`qa-blocked` as above, its note naming that re-run.
 
 Then `mirai unpark <ticket> --retry`: the ticket goes back to `in-review`, and the next
 `mirai run` runs QA again. The same holds for a QA `environment` or `bad-verdict` park.

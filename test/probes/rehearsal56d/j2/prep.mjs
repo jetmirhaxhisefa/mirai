@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { newProbeHome } from '../../home.mjs';
 const WT = fileURLToPath(new URL('../../../..', import.meta.url)).replace(/\/$/, '');
 const REAL = process.env.HOME;
-const work = realpathSync(newProbeHome('u56d', { base: REAL, span: true }));
+// Unit 57 (R1 (c)): PROBE_KIND names the home's kind (u57-r1c for 57's rehearsal); 56d's is u56d.
+const work = realpathSync(newProbeHome(process.env.PROBE_KIND ?? 'u56d', { base: REAL, span: true }));
 const home = join(work, 'home'), bin = join(work, 'bin'), tmp = join(work, 'tmp'), root = join(work, 'repo');
 for (const d of [home, bin, tmp, join(home, '.config', 'mirai'), join(home, 'Library', 'Preferences'), join(home, 'Library', 'Keychains'), join(home, '.docker', 'run'), join(work, 'claude-config')]) mkdirSync(d, { recursive: true, mode: 0o700 });
 writeFileSync(join(home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "MIRAI Probe"\nauthor_email = "probe@example.invalid"\n[usage]\nreserve = 25\n', { mode: 0o600 });
