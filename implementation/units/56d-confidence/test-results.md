@@ -137,6 +137,12 @@ so C waits. To finish it: merge mirai-sample-app#58 on GitHub (Jet), then any `m
 u56d home asks the minutes (16) and the edit reason (`style`). The u56d home's gh is logged out by
 untoken, so this step needs `ghlogin.mjs` again or a browser merge.
 
+Update: #58 was merged on GitHub by the coordinator (Jet's standing OK for sample-app PRs). The
+follow-up `mirai inbox` (log `j1C-09-inbox`) couldn't see it: the judged host-merge check asks the
+host through gh (`seeJudgedHostMerges` → `hostMergedNumbers`), and untoken logged the u56d home's gh
+out, so the inbox showed #58 as open, and its merge stopped at "gh isn't logged in" (nothing written).
+C's minutes and edit reason wait for a gh login in that home (`ghlogin.mjs`, Jet's step).
+
 Harness fixes during the run: the waiter's `pgrep -f` matched itself (now `[j]1.mjs`); a ticket the
 session wrote by hand is the slot's own key (`writtenKey`, tested).
 
