@@ -65,7 +65,7 @@ export function aheadTicketHint(root, from, to, env) {
   const ticket = names.find((n) => /(^|\/)tickets\/[^/]+\.md$/.test(n));
   if (!ticket && !names.some((n) => /(^|\/)interview\.md$/.test(n))) return null;
   const key = ticket ? /([A-Z][A-Z0-9]*-[0-9]+)/.exec(ticket.split('/').at(-1))?.[1] ?? null : null;
-  return `those commits carry a ticket's documents (${(ticket ?? names.find((n) => /interview\.md$/.test(n))).slice(0, 200)}): MIRAI publishes a ticket through its own docs merge request, never a git push: /mirai docs publish ${key ?? '<KEY>'} (in your terminal: mirai docs publish ${key ?? '<KEY>'}); a ticket is written with /mirai ticket "<one line>", never by hand`;
+  return `those commits carry a ticket's documents (${(ticket ?? names.find((n) => /interview\.md$/.test(n))).slice(0, 200)}): MIRAI publishes a ticket's documents itself, never a git push: /mirai docs publish ${key ?? '<KEY>'} (in your terminal: mirai docs publish ${key ?? '<KEY>'}); a ticket is written with /mirai ticket "<one line>", never by hand`;
 }
 
 // The integration branch's commit: the local branch, which must match its remote-tracking branch
