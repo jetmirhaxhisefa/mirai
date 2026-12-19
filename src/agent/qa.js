@@ -565,8 +565,9 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       }
 
       // 4. The record, the evidence, the report, the line.
-      // Unit 57 (57-55): an `unclear-ac` that quotes nothing of its criterion is a plain inconclusive.
-      checked = settleUnclear(checked, acTexts);
+      // Unit 57 (57-55): an `unclear-ac` that quotes nothing of its criterion is a plain inconclusive
+      // (for the stop, the park's why and the line; the record and the report keep the verdict as given).
+      const settled = settleUnclear(checked, acTexts);
       const cited = [...new Set([...checked.acs.flatMap((a) => a.evidence), ...checked.issues.flatMap((x) => x.evidence)].map((e) => e.ref))];
       const kept = keepEvidence(store, ticket, n, cited, evidence);
       let outcome = qaOutcome(checked);
@@ -576,7 +577,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       const accepted = findings.filter((f) => dropped.includes(f.fingerprint)).map((f) => f.id);
       findings = findings.filter((f) => !dropped.includes(f.fingerprint));
       if (outcome === 'fail' && !findings.length) outcome = checked.acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : 'pass';
-      const inconclusive = checked.acs.filter((a) => a.result === 'inconclusive');
+      const inconclusive = settled.acs.filter((a) => a.result === 'inconclusive');
       const why = outcome === 'fail' ? `${findings.length} QA finding${findings.length === 1 ? '' : 's'}: ${findings.slice(0, 3).map((f) => f.symbol).join(', ')}`
         // Unit 52 (52-34, F130): every inconclusive criterion is named, with its cause.
         : outcome === 'inconclusive' ? inconclusiveWhy(inconclusive)
@@ -584,7 +585,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       // Unit 57 (57-55, F191): no screen opened: the first time MIRAI's own stop (one fresh QA launch,
       // the recovery map's `qa-no-screen-evidence` row); after that re-run, the park as before, its note
       // naming the re-run.
-      const shape = outcome === 'inconclusive' && noScreenEvidence(checked);
+      const shape = outcome === 'inconclusive' && noScreenEvidence(settled);
       keep({ outcome, why, launch: launchId, verdict: checked, findings, ...(accepted.length ? { accepted } : {}), ...(shape && !screenRerun ? { no_screen_evidence: true } : {}), evidence: Object.fromEntries(cited.map((ref) => [ref, { kinds: evidence[ref]?.kinds ?? [], via: evidence[ref]?.via ?? null, run: evidence[ref]?.run?.id ?? null, ...(kept[ref] ?? {}) }])) });
       try {
         atomicWrite(qaReportPath(store, ticket), renderQaReport({ ticket, round: n, verdict: checked }));
@@ -592,12 +593,12 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         // the record stands; mirai show reads it
       }
       if (shape && !screenRerun) {
-        journal({ verdict: outcome, criteria: checked.acs, issues: checked.issues, why, launchId, noScreen: true });
+        journal({ verdict: outcome, criteria: settled.acs, issues: checked.issues, why, launchId, noScreen: true });
         return { ...result, outcome: 'no-screen-evidence', why: `no screen criterion was opened (no screenshot): ${why}`, report: qaReportPath(store, ticket) };
       }
       const rerunNote = shape && screenRerun ? `; MIRAI re-ran QA once already (run ${screenRerun.n}), asking it to open each screen criterion's screen, and the same came back` : '';
       const reason = outcome === 'inconclusive' ? 'qa-blocked' : null;
-      journal({ verdict: outcome, criteria: checked.acs, issues: checked.issues, reason, why: `${why ?? ''}${rerunNote}` || null, launchId });
+      journal({ verdict: outcome, criteria: settled.acs, issues: checked.issues, reason, why: `${why ?? ''}${rerunNote}` || null, launchId });
       // Unit 52 (52-7): the app stopped answering during QA: an environment fault, never a park.
       if (outcome === 'blocked') return { ...result, outcome: 'env-fault', why, fault: envFault({ source: 'qa', outcome: 'blocked', why }) };
       result.path = qaPath(store, ticket, n);

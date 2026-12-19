@@ -114,6 +114,21 @@ test('51 T1: e2eNext: no e2e ticket goes on; a first run, a red E2E level, Rex\'
   assert.deepEqual(e2eNext({ store, ticket: 'T-1', last: { outcome: 'checks-failed' }, ticketFm: { e2e: true } }), { go: true });
 });
 
+test('57-50 (F180): her written test stands only for the plan it was written for: a re-plan brings her step back, why plan-changed; the same plan goes on', () => {
+  const dir = realpathSync(tempDir('e2e-plan'));
+  const store = { dir, checkout: dir };
+  mkdirSync(join(dir, 'e2e', 'T-1'), { recursive: true });
+  writeFileSync(join(dir, 'e2e', 'T-1', 'r1.json'), JSON.stringify({ result: 'written', base: 'k1', commit: 'i1', plan_sha256: 'p1' }));
+  const last = (o) => ({ outcome: 'handed-over', commit: 'k2', ...o });
+  assert.deepEqual(e2eNext({ store, ticket: 'T-1', last: last({ plan_sha256: 'p1' }), ticketFm: { e2e: true } }), { go: true });
+  assert.deepEqual(e2eNext({ store, ticket: 'T-1', last: last({ plan_sha256: 'p2' }), ticketFm: { e2e: true } }), { step: 'e2e', why: 'plan-changed' });
+  // Her run under the new plan: it stands again.
+  writeFileSync(join(dir, 'e2e', 'T-1', 'r2.json'), JSON.stringify({ result: 'written', base: 'k2', commit: 'i2', plan_sha256: 'p2' }));
+  assert.deepEqual(e2eNext({ store, ticket: 'T-1', last: last({ commit: 'k3', plan_sha256: 'p2' }), ticketFm: { e2e: true } }), { go: true });
+  // A build record with no plan hash (older): nothing to compare, as before.
+  assert.deepEqual(e2eNext({ store, ticket: 'T-1', last: last({ commit: 'k3' }), ticketFm: { e2e: true } }), { go: true });
+});
+
 launchTest('51 T1: an e2e: true ticket goes build → checks → e2e → review; no E2E level parks qa-blocked (no-e2e-level) and the app not starting is an environment fault (52-7), with no launch', async () => {
   const f = await e2eReady();
   assert.equal(state(f).state, 'in-review');

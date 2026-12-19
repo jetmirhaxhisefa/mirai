@@ -153,14 +153,15 @@ const refused = async (fn, code) => {
   return assert.fail(`expected ${code}`);
 };
 
-test('51j: the approval of a lone ticket binds the interview it links; its Next line is the docs publish', async () => {
+test('51j, 57-59 (F190): the approval of a lone ticket binds the interview it links; its Next line is the run (which lands the docs itself, 56d-11)', async () => {
   const p = project();
   const ok = await p.approve();
   assert.match(ok.out, /approved: SAMPLE-1 is ready-for-dev/);
   const line = readJournal(p.store).events.filter((e) => e.type === 'approval' && e.item === 'SAMPLE-1').at(-1);
   assert.deepEqual(line.files, [{ path: `${L}/interview.md`, content_hash: contentHash(Buffer.from(TICKET_INTERVIEW)) }]);
-  assert.match(ok.out, /Next: in your session: \/mirai docs publish SAMPLE-1 · in your terminal: mirai docs publish SAMPLE-1; then .*mirai docs merge SAMPLE-1/);
-  assert.deepEqual(p.next(), { command: 'mirai docs publish SAMPLE-1', then: 'mirai docs merge SAMPLE-1' });
+  assert.match(ok.out, /Next: in your session: \/mirai run SAMPLE-1 · in your terminal: mirai run SAMPLE-1\n/);
+  assert.doesNotMatch(ok.out, /Next: .*docs (publish|merge)/);
+  assert.deepEqual(p.next(), { command: 'mirai run SAMPLE-1' });
   assert.equal(linkedInterview(T, LONE), `${L}/interview.md`);
 });
 
@@ -178,7 +179,8 @@ test('51j: docs publish <KEY> carries exactly the ticket and its interview on do
   const pr = p.host.read().prs[0];
   assert.equal(pr.title, 'Docs: ticket SAMPLE-1');
   assert.match(pr.body, /your signed approval/);
-  assert.deepEqual(p.next(), { command: 'mirai docs merge SAMPLE-1', then: 'mirai run SAMPLE-1' });
+  // Unit 57 (57-59): the run lands it (a docs publish of yours stays allowed); the Next is the run.
+  assert.deepEqual(p.next(), { command: 'mirai run SAMPLE-1' });
   // The merge: your approval covers both files; then your checkout is on main, with the ticket.
   p.git('switch', '-q', 'ticket-log-format');
   const m = await p.merge();
@@ -228,7 +230,7 @@ test('51j: refusals name the way: no approval, a ticket of an initiative, the in
   assert.doesNotMatch(noTicketHint(p.store, 'SAMPLE-1', 'docs/mirai'), /docs publish|docs merge/);
   assert.match(noTicketHint(p.store, 'SAMPLE-9', 'docs/mirai'), /^merge the approved ticket into the integration branch first/);
   // A refused docs command for a lone ticket still ends with the ticket's step.
-  assert.match(afterRefusal({ argv: ['docs', 'publish', 'SAMPLE-1'], io: { cwd: p.root, env: p.env }, err: { hint: 'look at the branch on the host, then run it again' } }), /^Next: .*mirai docs publish SAMPLE-1/);
+  assert.match(afterRefusal({ argv: ['docs', 'publish', 'SAMPLE-1'], io: { cwd: p.root, env: p.env }, err: { hint: 'look at the branch on the host, then run it again' } }), /^Next: .*mirai run SAMPLE-1/);
 });
 
 test('51j: the session takes docs publish and docs merge with a lone ticket\'s key, or an initiative, one of them', () => {
@@ -291,4 +293,24 @@ test('56d-11: driveTicket (mirai run SAMPLE-1) lands the lone ticket before the 
   const r = await driveTicket({ cwd: p.root, env: p.env, ticket: 'SAMPLE-1', steps, launchOptions: { hostOf: p.hostOf }, preflight: null, caffeinate: () => ({ stop: () => {}, note: null }), recheck: async () => ({ ok: true, line: 'ok' }), power: () => ({ source: 'ac', percent: 100 }), wake: () => null });
   assert.ok(r.notes.some((n) => /^MIRAI merged SAMPLE-1's docs pull request/.test(n)), r.notes.join('\n'));
   assert.deepEqual(planned, [{ ticket: 'SAMPLE-1', onMain: true, prs: ['MERGED'] }], JSON.stringify(r.stop ?? r));
+});
+
+// Unit 57 (57-59 (1), F190): the inbox lists a lone ticket /mirai ticket wrote and Vera passed, not
+// yet approved, with its approve command; once approved it is gone from that list.
+test('57-59 (F190): mirai inbox lists a written, checked lone ticket waiting for your approval, with its approve command', async () => {
+  const { collectInbox } = await import('../../src/inbox/collect.js');
+  const { appendEvent } = await import('../../src/store/journal.js');
+  const p = project();
+  const box = (await collectInbox({ cwd: p.root, env: p.env, redTeam: async () => ({ state: 'green' }) })).needs.filter((n) => n.kind === 'ticket');
+  assert.deepEqual(box, [], 'no ticket request on record: nothing listed');
+  appendEvent(p.store, { type: 'tess_run', by: 'script', item: 'log-format', run_id: 'r-20261219-100000-abcd', state: 'running', mode: 'one', ticket: 'SAMPLE-1' });
+  appendEvent(p.store, { type: 'tess_run', by: 'script', item: 'log-format', run_id: 'r-20261219-100000-abcd', state: 'done', mode: 'one', ticket: 'SAMPLE-1', rounds: { lint: 1, verify: 1 } });
+  const waiting = (await collectInbox({ cwd: p.root, env: p.env, redTeam: async () => ({ state: 'green' }) })).needs.filter((n) => n.kind === 'ticket');
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].item, 'SAMPLE-1');
+  assert.deepEqual(waiting[0].argv, ['approve', 'SAMPLE-1', '--file', T]);
+  assert.match(waiting[0].text, /waits for your approval/);
+  await p.approve();
+  const after = (await collectInbox({ cwd: p.root, env: p.env, redTeam: async () => ({ state: 'green' }) })).needs.filter((n) => n.kind === 'ticket' && n.item === 'SAMPLE-1' && n.argv?.[0] === 'approve');
+  assert.deepEqual(after, [], 'approved: no longer waiting');
 });

@@ -319,6 +319,49 @@ launchTest('50 T4: an inconclusive criterion parks qa-blocked with no round; the
   assert.equal(nextStep(ctx(f)).step, 'qa');
 });
 
+// ---- Unit 57 (57-55, F191): QA that never opened a screen ------------------------------------
+
+const noScreen = (store, id) => {
+  const e = evidence(store, id);
+  return { verdict: 'inconclusive', acs: [{ ac: 'AC-PMT-31.1', surface: 'internal', result: 'pass', evidence: [{ kind: 'test', ref: e.level }] }, { ac: 'AC-PMT-31.2', surface: 'screen', result: 'inconclusive', evidence: [], cause: 'unreachable-data', proposal: 'seed a team first' }], issues: [] };
+};
+
+test('57-55: the shape: every screen criterion inconclusive with no screenshot; an unclear-ac that quotes nothing of its criterion counts as inconclusive', async () => {
+  const { noScreenEvidence, settleUnclear, qaPrompt, SCREENS_LINE } = await import('../../src/agent/qa.js');
+  const scr = (o) => ({ ac: 'AC-X.1', surface: 'screen', result: 'inconclusive', evidence: [], cause: 'unreachable-data', ...o });
+  assert.equal(noScreenEvidence({ acs: [scr(), { ac: 'AC-X.2', surface: 'internal', result: 'pass', evidence: [] }] }), true);
+  assert.equal(noScreenEvidence({ acs: [scr(), scr({ ac: 'AC-X.3', result: 'pass', evidence: [{ kind: 'screenshot', ref: 'r/a.png' }] })] }), false, 'one screen judged');
+  assert.equal(noScreenEvidence({ acs: [scr({ evidence: [{ kind: 'screenshot', ref: 'r/a.png' }] })] }), false, 'a screenshot taken');
+  assert.equal(noScreenEvidence({ acs: [{ ac: 'AC-X.2', surface: 'internal', result: 'inconclusive', evidence: [] }] }), false, 'no screen criterion');
+  assert.equal(noScreenEvidence({ acs: [scr({ cause: 'unclear-ac' })] }), false, 'a genuine unclear criterion');
+  const texts = { 'AC-X.1': 'The list shows overdue tasks in red' };
+  const vague = settleUnclear({ acs: [scr({ cause: 'unclear-ac', proposal: 'say what the list should show' })] }, texts).acs[0];
+  assert.equal(vague.cause, undefined);
+  assert.equal(vague.claimed_cause, 'unclear-ac');
+  const quoted = settleUnclear({ acs: [scr({ cause: 'unclear-ac', proposal: 'which "overdue tasks" are meant: due before today or before now?' })] }, texts).acs[0];
+  assert.equal(quoted.cause, 'unclear-ac');
+  assert.equal(noScreenEvidence({ acs: [vague] }), true, 'a vague unclear-ac is the shape');
+  assert.ok(qaPrompt({ ticket: 'T-1', round: 2, rerun: false, screens: true }).includes(SCREENS_LINE));
+  assert.ok(!qaPrompt({ ticket: 'T-1', round: 1, rerun: false }).includes(SCREENS_LINE));
+});
+
+launchTest('57-55: the shape → one fresh QA launch at once, told to open each screen, no park; the same again → qa-blocked, the note naming the re-run', async () => {
+  const f = await passed({ config: QA_CONFIG });
+  const i = ivy(f.store, [noScreen, noScreen]);
+  const r1 = await qa(f, { launch: i.launch });
+  assert.equal(r1.outcome, 'no-screen-evidence', r1.why);
+  assert.equal(state(f).state, 'in-review', 'no park');
+  assert.equal(nextStep(ctx(f)).step, 'qa');
+  assert.deepEqual(qaRuns(f).map((e) => [e.verdict, e.reason ?? null, e.no_screen_evidence ?? false]), [['inconclusive', null, true]]);
+  const r2 = await qa(f, { launch: i.launch });
+  assert.match(i.calls[1].prompt, /open each screen criterion's screen with the script level/);
+  assert.doesNotMatch(i.calls[0].prompt, /open each screen criterion's screen/);
+  assert.equal(r2.outcome, 'parked');
+  assert.deepEqual([state(f).state, state(f).park_reason], ['blocked', 'qa-blocked']);
+  assert.match(qaRuns(f).at(-1).why, /MIRAI re-ran QA once already \(run 1\)/);
+  assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 0, 'no round used');
+});
+
 // ---- T5: the app won't start ----------------------------------------------------------------
 
 launchTest('50 T5, 52-7: the app won\'t start: an environment fault (stack-down), no park, Ivy not launched, no round; the next step is QA again', async () => {

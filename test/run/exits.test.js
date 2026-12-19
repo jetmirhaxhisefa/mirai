@@ -154,3 +154,21 @@ test('56d-7: A.4\'s never-escalated stops are yours', () => {
   }
   assert.equal(relative(ROOT, join(ROOT, 'src/run/exits.js')), 'src/run/exits.js');
 });
+
+// Unit 57 (57-55, F191): QA that never opened a screen.
+test('57-55: qa-no-screen-evidence: MIRAI\'s, fresh then park, taken at once on its first sighting', async () => {
+  const { exitOf, settleStop } = await import('../../src/run/exits.js');
+  const { openStore } = await import('../../src/store/home.js');
+  const { approvedTicket } = await import('../proofs/fixture.js');
+  const stop = { kind: 'needs-you', code: 'qa-no-screen-evidence', step: 'qa', why: 'qa of PMT-31: no-screen-evidence', next: 'x' };
+  const row = exitOf(stop);
+  assert.equal(row.owner, 'mirai');
+  assert.deepEqual([...row.ladder], ['fresh', 'park']);
+  assert.equal(row.atOnce, true);
+  assert.equal(exitOf({ ...stop, code: 'qa-other' }).atOnce, undefined, 'the other QA stops wait for a repeat');
+  const f = await approvedTicket();
+  const logs = [];
+  const r = settleStop({ store: openStore(f.io), ticket: 'PMT-31', stop, log: (l) => logs.push(l) });
+  assert.deepEqual(r, { go: true, level: 'fresh' });
+  assert.deepEqual(logs.map((l) => [l.event, l.code, l.level, l.to]), [['stop_escalated', 'qa-no-screen-evidence', 'fresh', 'qa']]);
+});

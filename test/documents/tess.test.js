@@ -990,3 +990,12 @@ test('56-39: Tess checks off each mock this feature replaces: removed by which t
   assert.match(tess, /A mock neither the PRD nor the interview answers is a gap in the PRD: pause and ask\./);
   assert.match(read('templates/epic-checklist.md').replace(/\s+/g, ' '), /- \[vera\] When the feature replaces mocked or invented data, is each mock this feature replaces answered: removed by which ticket, or kept and why\?/);
 });
+
+// Unit 57 (57-59 (3), F190): Tess's last line agrees with her result.
+test('57-59 (F190): a done run, lone or a set, ends on its approval line, never on "look at why"; a failed one says it', async () => {
+  const { tessTail } = await import('../../src/cli/commands/tickets.js');
+  assert.equal(tessTail({ state: 'done', initiative: 'log-format', one: true }), null);
+  assert.equal(tessTail({ state: 'done', initiative: 'log-format' }), null);
+  assert.equal(tessTail({ state: 'failed', initiative: 'log-format', one: true }), 'next: look at why, then start her again: mirai tickets log-format --one');
+  assert.match(tessTail({ state: 'paused', initiative: 'log-format' }), /^next: answer the question in your session/);
+});

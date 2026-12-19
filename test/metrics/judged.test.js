@@ -79,7 +79,7 @@ test('56d-5: 15 judged tickets: each result and its reason, the totals, the verd
   assert.deepEqual(m.totals, { judged: 15, target: 15, pass: 10, fail: 3, open: 2, skipped: 1 });
   assert.deepEqual([m.verdict.verdict, m.verdict.safety], ['pass', []]);
   assert.deepEqual(m.docs_only, { have: 4, target: 4 });
-  assert.deepEqual(m.mix, { medium_large: { have: 3, target: 3, short: 0 }, ui: { have: 2, target: 3, short: 1 }, bugs: { have: 3, target: 3, short: 0 }, unknown: 0 });
+  assert.deepEqual(m.mix, { medium_large: { have: 3, target: 3, short: 0 }, ui: { have: 2, target: 3, short: 1 }, bugs: { have: 3, target: 3, short: 0 }, unknown: 0, small: { have: 12, target: 2, short: 0 }, unattended_epic: { have: 0, target: 1, short: 1 } });
   assert.deepEqual(m.controls, [{ name: 'c1-rename-button', size: 'S', kind: 'ui', minutes: 25, estimate: 9, gap_flag: true, done: true }]);
   assert.equal(m.older_marks.merged_unedited.value, 0.92, '12 of 13 merged as is');
   const text = judgedText(m);
@@ -87,7 +87,7 @@ test('56d-5: 15 judged tickets: each result and its reason, the totals, the verd
   assert.match(text, /^BKT-15 .*open: your minutes aren't in yet: mirai judge --time$/m);
   assert.match(text, /^Totals: 10 pass · 3 fail · 2 open, of 15 \(pass at 10, rethink at 7 or fewer, borderline at 8 or 9\)$/m);
   assert.match(text, /^Verdict: pass \(10 passed \(pass at 10\)\)$/m);
-  assert.match(text, /^Mix \(a target, never a block\): medium or large 3 of 3 · UI 2 of 3 \(short 1\) · bugs 3 of 3$/m);
+  assert.match(text, /^Mix \(a target, never a block\): medium or large 3 of 3 · UI 2 of 3 \(short 1\) · bugs 3 of 3 · small 12 of 2 · small epic of 2–3 run unattended 0 of 1 \(short 1\)$/m);
   assert.match(text, /^Docs only: 4 \(target at least 4\)$/m);
   assert.match(text, /^ {2}merged unedited: 92% of 13 merged \(mark 60%\)$/m);
 });
@@ -158,4 +158,17 @@ test('56d-5: mirai metrics --judged through the CLI: text, --json (judged/1), --
   assert.equal((await tty(['metrics', '--judged', '--week'], f.io)).code, EXIT.USAGE);
   assert.equal((await tty(['metrics', '--judged', '--m1'], f.io)).code, EXIT.USAGE);
   assert.equal((await tty(['metrics', '--judged', '--json', '--md'], f.io)).code, EXIT.USAGE);
+});
+
+// Unit 57 (Q-12 A): 2 small tickets and one small epic of 2–3 run unattended, as a target.
+test('57 Q-12: the unattended epic: 2–3 judged tickets of one epic, all S, each picked by a queue run started with autonomy on', async () => {
+  const { unattendedEpics } = await import('../../src/metrics/judged.js');
+  const rows = [{ ticket: 'BKT-1', epic: 'BKT-E1', size: 'S' }, { ticket: 'BKT-2', epic: 'BKT-E1', size: 'S' }, { ticket: 'BKT-3', epic: 'BKT-E2', size: 'S' }, { ticket: 'BKT-4', epic: 'BKT-E2', size: 'M' }, { ticket: 'BKT-5', epic: null, size: 'S' }];
+  const lines = [
+    { event: 'queue_started', run_id: 'r1', autonomy: 'on' }, { event: 'queue_pick', run_id: 'r1', ticket: 'BKT-1' }, { event: 'queue_pick', run_id: 'r1', ticket: 'BKT-2' },
+    { event: 'queue_started', run_id: 'r2', autonomy: 'off' }, { event: 'queue_pick', run_id: 'r2', ticket: 'BKT-3' }, { event: 'queue_pick', run_id: 'r1', ticket: 'BKT-4' },
+  ];
+  assert.deepEqual(unattendedEpics(rows, lines), ['BKT-E1']);
+  assert.deepEqual(unattendedEpics(rows, lines.filter((l) => l.ticket !== 'BKT-2')), [], 'a ticket not picked unattended');
+  assert.deepEqual(unattendedEpics([rows[0]], lines), [], 'one ticket is no epic of 2–3');
 });
