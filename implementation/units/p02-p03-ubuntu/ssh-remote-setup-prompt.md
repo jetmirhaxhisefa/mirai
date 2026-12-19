@@ -86,7 +86,7 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 
 **7. Never sleep** (sudo, Jet runs it). Closing the lid or leaving the laptop idle no longer suspends it.
 ```bash
-sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target && printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\nIdleAction=ignore\n' | sudo tee /etc/systemd/logind.conf.d/10-awake.conf && sudo systemctl kill -s HUP systemd-logind
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target && sudo mkdir -p /etc/systemd/logind.conf.d && printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\nIdleAction=ignore\n' | sudo tee /etc/systemd/logind.conf.d/10-awake.conf && sudo systemctl kill -s HUP systemd-logind
 ```
 Check: `systemctl is-enabled sleep.target suspend.target` prints `masked` twice.
 
