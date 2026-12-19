@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { hostFor } from '../ship/host.js';
@@ -81,6 +82,17 @@ export function hostMergedNumbers({ store, io, numbers, since, integration, now 
     // no cache: read again next time
   }
   return { merged, cached: false };
+}
+
+// Unit 57 (F196): forgets the cached host read. Called where MIRAI tells you to merge on the host
+// next (the edited-head refusal), so the next command reads the host again instead of a read made
+// before your merge (up to HOST_CACHE_MS old). Never fails.
+export function forgetHostMerges(store) {
+  try {
+    rmSync(cachePath(store), { force: true });
+  } catch {
+    // read again after HOST_CACHE_MS
+  }
 }
 
 // Finds the merges on the host and records them. Returns the tickets recorded (a failed read: []).

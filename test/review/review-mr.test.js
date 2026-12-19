@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import mergeCmd from '../../src/cli/commands/merge.js';
@@ -84,7 +84,12 @@ launchTest('29d: merge refuses: a head pushed after MIRAI, CI failing or pending
   const other = f.bareGit('commit-tree', '-p', head, '-m', 'by hand', `${head}^{tree}`);
   f.bareGit('update-ref', `refs/heads/${branch}`, other);
   // Unit 57 (57-57, F193): the refusal names both ways on, never review-mr alone.
+  // F196: and it forgets the cached host read, so the next command sees your merge on the host.
+  const hostCache = join(f.store.dir, 'judged', 'host.json');
+  mkdirSync(join(f.store.dir, 'judged'), { recursive: true });
+  writeFileSync(hostCache, `${JSON.stringify({ at: Date.now(), numbers: [1], merged: [] })}\n`);
   assert.throws(() => mergeChecks({ cwd: f.root, env: f.env, ticket: 'PMT-31', hostOf: f.hostOf }), (e) => e.code === 'mr-head-moved' && /merge it on the host as an edited ticket \(your next MIRAI command asks why\), or mirai send-back PMT-31/.test(e.hint) && !/review-mr/.test(e.hint));
+  assert.equal(existsSync(hostCache), false);
   // The packet's line too.
   const pk = await term(reviewMrCmd, f, ['PMT-31'], ['q']);
   assert.match(pk.out, /someone pushed after MIRAI\. Two ways on: merge it on the host as an edited ticket \(your next MIRAI command asks why\), or mirai send-back PMT-31/);

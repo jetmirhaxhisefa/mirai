@@ -14,6 +14,7 @@ import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { readFileSync } from 'node:fs';
 import { ciGate } from '../ci/gate.js';
 import { mergeMethodProblem } from '../ship/verify-check.js';
+import { forgetHostMerges } from '../judge/pending.js';
 
 // `mirai merge <ticket>` (unit 29d, Jet's decisions 2 and 3; D-34: your merge is the gate). In a
 // real terminal only, with the ticket key typed (the command checks both before calling this).
@@ -67,7 +68,11 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
     throw fail(`${ticket}'s ${w.short} ${facts.url ?? ''} is ${live.state}`, 'mr-closed', `reopen it on the host and run mirai ship ${ticket}, or mirai drop ${ticket}`);
   }
   const head = live.head;
-  if (head !== facts.lastPush) throw fail(`the ${w.long}'s head ${head.slice(0, 7)} isn't what MIRAI pushed (${String(facts.lastPush).slice(0, 7)}): someone pushed after MIRAI`, 'mr-head-moved', mrHeadMovedWays(ticket));
+  if (head !== facts.lastPush) {
+    // F196: the refusal's first way is a merge on the host; the next command must see it.
+    forgetHostMerges(store);
+    throw fail(`the ${w.long}'s head ${head.slice(0, 7)} isn't what MIRAI pushed (${String(facts.lastPush).slice(0, 7)}): someone pushed after MIRAI`, 'mr-head-moved', mrHeadMovedWays(ticket));
+  }
   if (!commitOf(store.checkout, head, store.gitEnv)) throw fail(`${head.slice(0, 7)} isn't in this clone`, 'not-in-clone', 'git fetch origin, then run it again');
   const codePaths = config.gate?.code_paths ?? ['**'];
   const proofs = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });

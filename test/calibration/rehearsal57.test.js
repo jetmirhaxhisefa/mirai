@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { bothWays, handWork, runAgain } from '../probes/rehearsal57/r2.mjs';
+import { bothWays, handWork, runAgain, sessionAsk } from '../probes/rehearsal57/r2.mjs';
 import { r2Checks, usageOf } from '../probes/rehearsal57/checks.mjs';
 import { doneLine, TICKETS } from '../probes/rehearsal57/config.mjs';
 import { isProbeHome } from '../probes/rehearsal-r7/config.mjs';
@@ -39,4 +39,10 @@ test('57 R2: the checks over a passing shape; the usage sums the launches\' meas
   const checks = r2Checks({ report, events, lines: [], slots, logs: { questions: ["SAMPLE-80: your hands-on minutes (plan read, approve, review, merge)? MIRAI's estimate: 6:"], inbox: ['SAMPLE-81  a lone ticket written and checked: it waits for your approval (read it first: docs/mirai/x/tickets/SAMPLE-81.md)'] } });
   assert.deepEqual(checks.filter((c) => !c.ok).map((c) => c.name), []);
   assert.deepEqual(usageOf([{ event: 'agent_run', limit_share: 0.4 }, { event: 'agent_run', limit_share_source: 'unknown' }, { event: 'checks' }]), { launches: 2, limit_share: 0.4, unmeasured: 1 });
+});
+
+test('57 R2: the /mirai command the session asks you to type is typed as the next message', () => {
+  assert.equal(sessionAsk('Please run this in your session:\n\n`/mirai run SAMPLE-70`\n\nMIRAI tries a fresh try'), '/mirai run SAMPLE-70');
+  assert.equal(sessionAsk('Next: in your session: /mirai run SAMPLE-70 · in your terminal: mirai run SAMPLE-70'), '/mirai run SAMPLE-70');
+  assert.equal(sessionAsk('TERMINAL: mirai review-mr SAMPLE-70'), null);
 });

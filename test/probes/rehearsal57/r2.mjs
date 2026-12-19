@@ -86,6 +86,14 @@ export function handWork(events) {
   return out;
 }
 
+// The `/mirai <command>` the session asks you to type in it (the /mirai command is yours to type:
+// Claude Code refuses it from the model, disable-model-invocation). The person types it as the
+// next message; the golden path, not an intervention (pure; tested).
+export function sessionAsk(reply) {
+  const m = /`(\/mirai (?:run|resume|build|show|status|ticket|review-mr|docs publish)\b[^`\n]*)`/.exec(String(reply)) ?? /in your session: (\/mirai (?:run|resume)\s+\S+)/.exec(String(reply));
+  return m ? m[1].trim() : null;
+}
+
 const keysIn = (events) => [...new Set(events.flatMap((e) => [e.ticket, e.item]).filter((k) => /^SAMPLE-\d+$/.test(String(k ?? ''))))];
 // 56d's answers, with 57's hand-edit line.
 const answers57 = (o) => answersFor(o).map((a) => a.map((x) => String(x).replace(/=>56d J1: a hand edit before the merge \(one comment line, by the owner\)$/, `=>${HAND_EDIT.line}`)));
@@ -206,6 +214,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     save();
     if (res.needs_jet.length) break;
+    const ask = !steps.length && !ids.length ? sessionAsk(r.reply) : null;
+    if (ask && (res.typed ?? []).filter((x) => x === ask).length < 3) {
+      (res.typed ??= []).push(ask);
+      save();
+      message = ask;
+      continue;
+    }
     const done = doneLine(r.reply);
     if (done && !steps.length && !ids.length) {
       res.done = done;
