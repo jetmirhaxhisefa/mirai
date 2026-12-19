@@ -76,7 +76,9 @@ export function ticketNext({ cwd, env, ticket }) {
     // through its own docs merge request first; a run before that only refuses.
     if (status.state === 'ready-for-dev') {
       const landing = loneLanding({ store, events: readJournal(store).events, ticket, docsRoot: config.docs?.root ?? 'docs/mirai', integration: config.git?.integration_branch ?? store.branch });
-      if (landing) return landing;
+      // Unit 57 (57-59, F190; F181's other place): since 56d-11 the run lands the lone ticket's docs
+      // itself, so its Next is the run.
+      if (landing) return { command: `mirai run ${ticket}` };
     }
     const n = nextStep({ store, ticket, trust, config, keys: branchKeys(store.checkout, store.branch, store.gitEnv) });
     // Unit 51i (F81): a merged ticket is done; what comes next is the next ticket's step.

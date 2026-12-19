@@ -286,8 +286,10 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         const fromReview = Boolean(from.review);
         // Unit 51 (Decision 5): Rex's findings split by file: one under the E2E paths is Ivy's (her
         // E2E step takes it after this round's checks), every other one Kai's. One round for both.
+        // Unit 57 (57-50, F180): a send-back's findings too (yours, from mirai send-back); a conflict
+        // attempt's markers stay Kai's.
         let ivyFindings = [];
-        if (fromReview && !from.qa && !from.sent_back) {
+        if (fromReview && !from.qa && !from.conflict) {
           const split = splitFindings(from.findings, e2ePathsOf(config));
           ivyFindings = split.ivy;
           if (split.ivy.length) from = { ...from, findings: split.kai };

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { newProbeHome } from './home.mjs';
 
 // Unit 51's probes (spec "Probes (real)"). Ivy is the real model in every one (her E2E step, and her
 // QA step where the probe goes that far); Kai and Rex are real in P1, P4 and P5 (and Kai in P3).
@@ -142,7 +143,7 @@ const standInOptions = (path) => ({ claude: path, status: green, check: () => []
 const realOptions = () => ({ claude: resolveClaude(process.env).real, status: green });
 
 function newHome() {
-  const workdir = realpathSync(mkdtempSync(join(REAL_HOME, '.mirai-probes-u51-')));
+  const workdir = realpathSync(newProbeHome('u51', { base: REAL_HOME, keep: Boolean(values.keep) }));
   mkdirSync(join(workdir, 'home'), { recursive: true, mode: 0o700 });
   const home = realpathSync(join(workdir, 'home'));
   const gitEnv = { PATH: '/usr/bin:/bin', HOME: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };

@@ -45,7 +45,7 @@ export async function main(argv, io, commands = COMMANDS) {
     // Unit 56d (56d-2): once a ticket is judged, a command about it is a touch, and a judged
     // ticket merged without your minutes is asked first (src/judge/gate.js).
     const clock = io.now ?? (() => new Date());
-    const before = await judgedBefore({ name: cmd.name, args, io, now: clock });
+    const before = await judgedBefore({ name: cmd.name, args, io, argv, now: clock });
     let code;
     try {
       code = await cmd.run(args, before?.prompter ? { ...io, prompter: before.prompter } : io);

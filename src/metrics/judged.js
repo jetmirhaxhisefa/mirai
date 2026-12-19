@@ -26,6 +26,11 @@ import { gapFlag } from '../judge/time.js';
 // The mix (Q-3 A) is a target: 3 medium or large (the ticket file's size M or L), 3 UI (a ticket Ivy
 // wrote an e2e test for: an `e2e_run` line with result `written`), 3 bugs (the ticket file's type,
 // or its ticket type, a bug). A shortfall is shown, never a block.
+// Unit 57 (Q-12 A, Jet 2026-12-19): the 5 calibration tickets folded in as a target too: at least 2
+// small (size S), and one small epic of 2–3 tickets run unattended (an epic whose judged tickets are
+// 2 or 3, all S, each picked by a queue run started with autonomy on).
+export const SMALL_TARGET = 2;
+export const UNATTENDED_EPIC_TARGET = 1;
 
 export const JUDGED_SCHEMA = 'judged/1';
 export const TARGET = 15;
@@ -145,6 +150,12 @@ export function judgedModel({ events, lines = [], m1Rows = [], infos = new Map()
     ui: mixOf(count((r) => r.ui === true)),
     bugs: mixOf(count((r) => /^bug$/i.test(String(r.type ?? '')))),
     unknown: count((r) => r.size === null && r.type === null),
+    // Unit 57 (Q-12 A).
+    small: { have: count((r) => r.size === 'S'), target: SMALL_TARGET, short: Math.max(0, SMALL_TARGET - count((r) => r.size === 'S')) },
+    unattended_epic: (() => {
+      const have = unattendedEpics(judged, lines).length;
+      return { have, target: UNATTENDED_EPIC_TARGET, short: Math.max(0, UNATTENDED_EPIC_TARGET - have) };
+    })(),
   };
   const controls = [];
   for (const e of events) {
@@ -152,7 +163,8 @@ export function judgedModel({ events, lines = [], m1Rows = [], infos = new Map()
     if (e.phase === 'start') controls.push({ name: e.name, size: e.size ?? null, kind: e.kind ?? null, minutes: null, estimate: null, gap_flag: null, done: false });
     else {
       const c = controls.filter((x) => x.name === e.name && !x.done).at(-1);
-      if (c) Object.assign(c, { minutes: e.minutes, estimate: e.estimate, gap_flag: gapFlag(e.minutes, e.estimate), done: true });
+      // Unit 57 (57-58): no estimate ("none found"): no gap flag.
+      if (c) Object.assign(c, { minutes: e.minutes, estimate: e.estimate ?? null, gap_flag: e.estimate === undefined ? null : gapFlag(e.minutes, e.estimate), done: true });
     }
   }
   return {
@@ -168,6 +180,16 @@ export function judgedModel({ events, lines = [], m1Rows = [], infos = new Map()
   };
 }
 const round2 = (x) => Math.round(x * 100) / 100;
+
+// Unit 57 (Q-12 A): the epics whose judged tickets are 2 or 3, all S, each picked by a queue run
+// whose start says autonomy on (the run log's queue_started and queue_pick lines).
+export function unattendedEpics(rows, lines = []) {
+  const auto = new Set(lines.filter((l) => l.event === 'queue_started' && l.autonomy === 'on').map((l) => l.run_id));
+  const picked = new Set(lines.filter((l) => l.event === 'queue_pick' && auto.has(l.run_id)).map((l) => l.ticket));
+  const byEpic = new Map();
+  for (const r of rows) if (r.epic) byEpic.set(r.epic, [...(byEpic.get(r.epic) ?? []), r]);
+  return [...byEpic].filter(([, list]) => list.length >= 2 && list.length <= 3 && list.every((r) => r.size === 'S' && picked.has(r.ticket))).map(([epic]) => epic).sort();
+}
 
 const dash = (v) => (v === null || v === undefined ? '-' : String(v));
 const blockingCell = (b) => `${b.real}/${b.false}/${b.unmarked}`;
@@ -201,9 +223,9 @@ export function judgedText(model) {
   out.push('', `Docs only: ${model.docs_only.have} (target at least ${model.docs_only.target})`);
   const m = model.mix;
   const mixLine = (label, x) => `${label} ${x.have} of ${x.target}${x.short ? ` (short ${x.short})` : ''}`;
-  out.push(`Mix (a target, never a block): ${mixLine('medium or large', m.medium_large)} · ${mixLine('UI', m.ui)} · ${mixLine('bugs', m.bugs)}${m.unknown ? ` · ${m.unknown} with no size or type on record` : ''}`);
+  out.push(`Mix (a target, never a block): ${mixLine('medium or large', m.medium_large)} · ${mixLine('UI', m.ui)} · ${mixLine('bugs', m.bugs)} · ${mixLine('small', m.small)} · ${mixLine('small epic of 2–3 run unattended', m.unattended_epic)}${m.unknown ? ` · ${m.unknown} with no size or type on record` : ''}`);
   out.push('', model.controls.length ? 'Controls (plain Claude Code tasks):' : 'Controls: none yet (mirai judge --control <name> --start)');
-  for (const c of model.controls) out.push(`  ${c.name}${c.size ? ` ${c.size}` : ''}${c.kind ? ` ${c.kind}` : ''}: ${c.done ? `your ${c.minutes} min, MIRAI's estimate ${c.estimate}${c.gap_flag ? ' (gap flagged)' : ''}` : 'started, not done'}`);
+  for (const c of model.controls) out.push(`  ${c.name}${c.size ? ` ${c.size}` : ''}${c.kind ? ` ${c.kind}` : ''}: ${c.done ? `your ${c.minutes} min, MIRAI's estimate ${c.estimate ?? 'none found'}${c.gap_flag ? ' (gap flagged)' : ''}` : 'started, not done'}`);
   out.push('', 'As JSON: mirai metrics --judged --json · for implementation/units/c-checkpoint/: mirai metrics --judged --md');
   return `${out.join('\n')}\n`;
 }
@@ -223,7 +245,7 @@ export function judgedMarkdown(model, { date = null } = {}) {
   out.push(`older marks: merged-unedited ${o.merged_unedited.value ?? '-'} of ${o.merged_unedited.of}; review-minutes ${o.review_minutes.value ?? '-'} of ${o.review_minutes.of}; usage-share ${o.usage_share.value ?? '-'}; parked ${o.parked.value} of ${o.parked.of}; escapes ${o.escapes.value}`);
   out.push(`docs-only: ${model.docs_only.have} (target ${model.docs_only.target})`);
   const m = model.mix;
-  out.push(`mix: medium-large ${m.medium_large.have}/${m.medium_large.target}, ui ${m.ui.have}/${m.ui.target}, bugs ${m.bugs.have}/${m.bugs.target}, unknown ${m.unknown}`);
+  out.push(`mix: medium-large ${m.medium_large.have}/${m.medium_large.target}, ui ${m.ui.have}/${m.ui.target}, bugs ${m.bugs.have}/${m.bugs.target}, small ${m.small.have}/${m.small.target}, unattended-epic ${m.unattended_epic.have}/${m.unattended_epic.target}, unknown ${m.unknown}`);
   model.controls.forEach((c, i) => out.push(`control C${i + 1}: size ${dash(c.size)}, type ${dash(c.kind)}, minutes ${dash(c.minutes)}, estimate ${dash(c.estimate)}, gap ${c.gap_flag === null ? '-' : c.gap_flag ? 'yes' : 'no'}`));
   return `${out.join('\n')}\n`;
 }

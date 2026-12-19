@@ -21,6 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CLAUDE_VERSION, CONVENTIONS, HOME_PREFIX, LOCAL_PIN, PIN, PIN_TREE, R7_BRANCH, SAMPLE_HTTPS, SAMPLE_SSH, U56C_BRANCH, U56D_BRANCH, U56D_BRANCHES } from './config.mjs';
+import { newProbeHome } from '../home.mjs';
 
 const WT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '');
 const HERE = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
@@ -71,7 +72,7 @@ export function fitConventions(text, checks) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const o = parseArgs(process.argv.slice(2));
-  const work = realpathSync(mkdtempSync(join(REAL, HOME_PREFIX[o.kind])));
+  const work = realpathSync(newProbeHome(HOME_PREFIX[o.kind], { base: REAL, span: true }));
   const home = join(work, 'home'), bin = join(work, 'bin'), tmp = join(work, 'tmp'), root = join(work, 'repo');
   for (const d of [home, bin, tmp, join(work, 'log'), join(work, 'results'), join(home, '.config', 'mirai'), join(home, 'Library', 'Preferences'), join(home, 'Library', 'Keychains'), join(home, '.docker', 'run'), join(work, 'claude-config')]) mkdirSync(d, { recursive: true, mode: 0o700 });
   writeFileSync(join(home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "MIRAI Probe"\nauthor_email = "probe@example.invalid"\n[usage]\nreserve = 25\n', { mode: 0o600 });

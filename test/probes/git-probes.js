@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { runGitProbes } from '../../src/redteam/probes/git.js';
+import { newProbeHome } from './home.mjs';
 
 // Units 14a and 14b's git probes, by hand. Since unit 18c they live in src/redteam/probes/git.js
 // and also run as part of the red team.
@@ -21,7 +22,7 @@ async function cli() {
     process.stderr.write('this plants hostile git config in a throwaway fixture under your home folder; add --yes to run\n');
     return 2;
   }
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) });
   const report = await runGitProbes({ workdir, only: values.only?.split(',') ?? null, keep: values.keep === true, mirai: values.mirai === true, log: (l) => process.stdout.write(`${l}\n`) });
   process.stdout.write(`\nreports: ${join(workdir, 'out')}\n`);
   return report.results.some((r) => r.outcome === 'FAIL') ? 1 : 0;

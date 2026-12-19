@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { newProbeHome } from './home.mjs';
 
 // Unit 48's probes (spec "Probes (real)"). Each runs in its own probe folder, ~/.mirai-probes-u48-*
 // (TMPDIR points there, so the fixture's repo and MIRAI home are made in it), deleted at the end.
@@ -31,7 +32,7 @@ if (OWN_DIR) {
     console.log('--probe p1|p2|p3|p4 and --yes: p1 and p2 launch the real reviewer on your subscription (one Sonnet run each); p4 opens a PR on jetmirhaxhisefa/mirai-sample-app and closes it; p3 takes about 6 minutes');
     process.exit(2);
   }
-  process.env.TMPDIR = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-u48-')));
+  process.env.TMPDIR = realpathSync(newProbeHome('u48', { base: process.env.HOME }));
 }
 const WORKDIR = process.env.TMPDIR;
 

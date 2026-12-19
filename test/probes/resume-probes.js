@@ -17,6 +17,7 @@ import { runTest } from '../../src/tests/run.js';
 import { ticketReport } from './checkpoint-report.js';
 import { setup, tty } from './fix-probes.js';
 import { init } from '../../src/install/init.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 21d's probes, on a sample-app clone with a probe home (as 21c's; the red-team gate stubbed
 // green). Docker Desktop must be running for R1.
@@ -169,7 +170,7 @@ async function cli() {
     process.stderr.write('--probe r1|r2 and --yes: it uses your Claude subscription (r1 Sonnet, r2 Haiku) and Docker (r1)\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

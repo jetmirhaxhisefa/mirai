@@ -18,6 +18,7 @@ import { writeToken } from '../../src/sign/token.js';
 import { blobAt, changedLines } from '../../src/store/git.js';
 import { gateChanges } from '../../src/tests/diff-coverage.js';
 import { seeded, setup, showReview } from './review-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 26b's P1, in a sample-app clone with a probe home (as 26a's P1; your token copied in for
 // Rex, the red-team gate stubbed green, Docker Desktop running). The clone's main first gets the
@@ -119,7 +120,7 @@ async function run() {
     process.stderr.write('--yes: it uses your Claude subscription (Sonnet, 1 run) and Docker (a baseline, a gate run, a unit run)\n');
     return 2;
   }
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const log = (l) => process.stdout.write(`${l}\n`);
   try {
     const ctx = setup({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir });

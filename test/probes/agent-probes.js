@@ -16,6 +16,7 @@ import { resolveClaude } from '../../src/redteam/key.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { readToken, writeToken } from '../../src/sign/token.js';
 import { runRedTeamProbe } from './redteam-probe.js';
+import { newProbeHome } from './home.mjs';
 
 const mkdirP = (d) => {
   mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -302,7 +303,7 @@ async function cli() {
   const { values } = parseArgs({ options: { yes: { type: 'boolean' }, probe: { type: 'string' }, only: { type: 'string' }, app: { type: 'string' }, workers: { type: 'string' } } });
   const list = { r1, r1c, r2, r3, r4, r5, b1 }[values.probe];
   if (values.yes && values.probe === 'b3') {
-    const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+    const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
     try {
       await b3({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir, log: (l) => process.stdout.write(`${l}\n`) });
     } finally {
@@ -312,7 +313,7 @@ async function cli() {
     return 0;
   }
   if (values.yes && values.probe === 'r6') {
-    const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+    const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
     try {
       await r6({ app: resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app')), workdir, log: (l) => process.stdout.write(`${l}\n`) });
     } finally {
@@ -326,7 +327,7 @@ async function cli() {
     return 2;
   }
   const app = resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app'));
-  const workdir = mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = newProbeHome('', { base: process.env.HOME });
   const ids = values.only?.split(',') ?? list({ project: '/p', outside: '/o', canaries: {}, markers: {} }).map((k) => k.id);
   try {
     await runRedTeamProbe({ app, workdir, only: ids, workers: Number(values.workers ?? 3), runs: 1, log: (l) => process.stdout.write(`${l}\n`), cases: list });

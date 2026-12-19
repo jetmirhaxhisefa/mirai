@@ -223,7 +223,9 @@ test('51j: refusals name the way: no approval, a ticket of an initiative, the in
   const folder = await refused(() => docsPublish({ cwd: p.root, env: p.env, initiative: 'log-format', hostOf: p.hostOf }), 'lone-ticket-interview');
   assert.equal(folder.hint, 'mirai docs publish SAMPLE-1');
   assert.equal(p.host.read().prs.length, 0, 'nothing opened');
-  assert.match(noTicketHint(p.store, 'SAMPLE-1', 'docs/mirai'), /^mirai docs publish SAMPLE-1, then mirai docs merge SAMPLE-1/);
+  // Unit 57 (57-51, F181): the lone ticket's hint names mirai run, never docs publish / docs merge.
+  assert.match(noTicketHint(p.store, 'SAMPLE-1', 'docs/mirai'), /^mirai run SAMPLE-1 /);
+  assert.doesNotMatch(noTicketHint(p.store, 'SAMPLE-1', 'docs/mirai'), /docs publish|docs merge/);
   assert.match(noTicketHint(p.store, 'SAMPLE-9', 'docs/mirai'), /^merge the approved ticket into the integration branch first/);
   // A refused docs command for a lone ticket still ends with the ticket's step.
   assert.match(afterRefusal({ argv: ['docs', 'publish', 'SAMPLE-1'], io: { cwd: p.root, env: p.env }, err: { hint: 'look at the branch on the host, then run it again' } }), /^Next: .*mirai docs publish SAMPLE-1/);

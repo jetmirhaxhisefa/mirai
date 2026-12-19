@@ -13,6 +13,7 @@ import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { snapshot } from '../../src/trust/snapshot.js';
 import { addArgs, sessionServer } from '../../src/mcp/session.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 15b's session probes: how one of your own Claude Code sessions (not sandboxed, not
 // --strict-mcp-config) gets a server registered at local scope, never committed. The server is
@@ -262,7 +263,7 @@ async function cli() {
   }
   const claude = values.claude ?? findClaude();
   if (!claude) throw new Error('needs claude on PATH');
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) });
   const fx = fixture(workdir);
   const log = (l) => process.stdout.write(`${l}\n`);
   // Both fixtures live under the workdir, so its path covers them.

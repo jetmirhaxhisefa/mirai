@@ -44,7 +44,7 @@ export function commandTickets({ name, args, events, io, store }) {
 
 // Before the command. Returns { store, tickets, prompter } (prompter: the one the minutes were asked
 // on, for the command to reuse: two line readers on one input would split its lines), or null.
-export async function judgedBefore({ name, args, io, now = () => new Date() }) {
+export async function judgedBefore({ name, args, io, argv = null, now = () => new Date() }) {
   let store;
   let events;
   try {
@@ -73,7 +73,7 @@ export async function judgedBefore({ name, args, io, now = () => new Date() }) {
     owed = [];
   }
   if (!owed.length) return { store, tickets, prompter: null };
-  if (io.stdin?.isTTY !== true || io.stdout?.isTTY !== true) throw minutesRefusal(owed);
+  if (io.stdin?.isTTY !== true || io.stdout?.isTTY !== true) throw minutesRefusal(owed, argv);
   const prompter = createPrompter(io);
   try {
     io.stdout.write(`first, your minutes for ${owed.length === 1 ? 'a judged ticket' : `${owed.length} judged tickets`} merged since your last MIRAI command (Ctrl-C: nothing runs)\n`);

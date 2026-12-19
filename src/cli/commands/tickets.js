@@ -140,7 +140,11 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
             // the next line above says what to do
           }
         }
-        else if (r.state === 'paused') out.push(`next: answer the question in your session (it resumes the interview); your answer changes the PRD, so /mirai write ${plain(initiative)} brings it in line and you approve the PRD again; then start her again: /mirai tickets ${plain(initiative)}`);
+        // Unit 57 (57-59, F190): a lone ticket that is done ends on its approval line above, never on
+        // "look at why" (the else used to hang off the set's block).
+        else if (r.state === 'done') {
+          // the approval line above is the last one
+        } else if (r.state === 'paused') out.push(`next: answer the question in your session (it resumes the interview); your answer changes the PRD, so /mirai write ${plain(initiative)} brings it in line and you approve the PRD again; then start her again: /mirai tickets ${plain(initiative)}`);
         else out.push(`next: look at why, then start her again: mirai tickets ${plain(initiative)}${one ? ' --one' : ''}`);
         io.stdout.write(`${out.join('\n')}\n`);
         return r.state === 'done' ? EXIT.OK : r.state === 'paused' ? EXIT.NEEDS_HUMAN : EXIT.FAILURE;

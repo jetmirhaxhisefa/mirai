@@ -27,6 +27,10 @@ import { mergeMethodProblem } from '../ship/verify-check.js';
 // branch deleted on the host, and your checkout on the integration branch, fast-forwarded (only
 // with a clean work tree; else said). Returns { ticket, mr, head, mergeSha, notes }.
 
+
+// Unit 57 (57-57, F193): MIRAI merges only what it pushed, so an edited head is refused; the
+// refusal names both ways on, never review-mr alone (which would refuse the same again).
+export const mrHeadMovedWays = (ticket) => `MIRAI merges only what it pushed. Two ways on: merge it on the host as an edited ticket (your next MIRAI command asks why), or mirai send-back ${ticket}`;
 const fail = (message, code, hint, exitCode = EXIT.BLOCKED) => Object.assign(new MiraiError(message, exitCode), { code, ...(hint ? { hint } : {}) });
 
 // 54-53: null, or { why, setting }; a host that can't be read here says nothing (doctor says it).
@@ -63,7 +67,7 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
     throw fail(`${ticket}'s ${w.short} ${facts.url ?? ''} is ${live.state}`, 'mr-closed', `reopen it on the host and run mirai ship ${ticket}, or mirai drop ${ticket}`);
   }
   const head = live.head;
-  if (head !== facts.lastPush) throw fail(`the ${w.long}'s head ${head.slice(0, 7)} isn't what MIRAI pushed (${String(facts.lastPush).slice(0, 7)}): someone pushed after MIRAI`, 'mr-head-moved', `look at it: mirai review-mr ${ticket}; MIRAI merges only what it pushed and you reviewed`);
+  if (head !== facts.lastPush) throw fail(`the ${w.long}'s head ${head.slice(0, 7)} isn't what MIRAI pushed (${String(facts.lastPush).slice(0, 7)}): someone pushed after MIRAI`, 'mr-head-moved', mrHeadMovedWays(ticket));
   if (!commitOf(store.checkout, head, store.gitEnv)) throw fail(`${head.slice(0, 7)} isn't in this clone`, 'not-in-clone', 'git fetch origin, then run it again');
   const codePaths = config.gate?.code_paths ?? ['**'];
   const proofs = checkProofs({ root: store.checkout, env: store.gitEnv, ticket, commit: head, integration: trust.baseSha, codePaths, keys, repoId: store.repoId, rules: protectionRules(trustedRegistry(trust), config).rules, docsRoot: config.docs?.root });

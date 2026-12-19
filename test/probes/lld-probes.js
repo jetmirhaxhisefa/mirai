@@ -23,6 +23,7 @@ import { runReaderTest } from '../../src/write/reader.js';
 import { FAKE_CLAUDE, fakeReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
 import { seedPrdChecks, tessHome } from './tess-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 63's probes (spec "Probes (real)"), in one probe home:
 // - P1 (Vera on Sonnet): the owner-only due dates on `full`, with 62's P1 HLD and ADR (approved
@@ -174,7 +175,7 @@ async function cli() {
     const workdir = realpathSync(values.home);
     home = { workdir, root: join(workdir, 'repo'), home: join(workdir, 'home'), env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: join(workdir, 'home'), USER: process.env.USER, LANG: 'C' } };
   } else {
-    const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+    const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
     home = { ...(await tessHome({ workdir, key: 'p1', c: { initiative: 'due-dates' }, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
   }
   log(`the probe home: ${home.workdir}${resumed ? ' (resumed)' : ''}`);

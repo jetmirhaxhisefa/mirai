@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { newProbeHome } from './home.mjs';
 
 // Unit 50b's probe (spec "Probes (real)"). No model; Docker is yours, through its socket in your home,
 // and the sample app's images must be built.
@@ -56,7 +57,7 @@ const docker = { socket: SOCKET };
 
 // A MIRAI home with the sample app's clone: MIRAI refreshed, a key, committed, the trust root taken.
 function sampleHome() {
-  const workdir = realpathSync(mkdtempSync(join(REAL_HOME, '.mirai-probes-u50b-')));
+  const workdir = realpathSync(newProbeHome('u50b', { base: REAL_HOME, keep: Boolean(values.keep) }));
   mkdirSync(join(workdir, 'home'), { recursive: true, mode: 0o700 });
   const home = realpathSync(join(workdir, 'home'));
   const gitEnv = { PATH: '/usr/bin:/bin', HOME: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };

@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { checkConfig, readConfigFile, PROJECT_CONFIG } from '../config/load.js';
 import { parseToml } from '../config/toml.js';
 import { loadRegistry } from '../config/registry.js';
-import { catBlobs, commitOf, isAncestor, lsTree, remotes } from '../store/git.js';
+import { catBlobs, changedNames, commitOf, isAncestor, lsTree, remotes } from '../store/git.js';
 import { matches } from '../util/glob.js';
 import { openStore } from '../store/home.js';
 import { atomicWrite, ensurePrivateDir, processInfo, readPrivateFile, stoppedWords } from '../store/files.js';
@@ -53,6 +53,21 @@ const PARTS = Object.freeze(['.mirai/framework', '.mirai/mirai.lock', '.mirai/co
 // skills, and everything they @-import.
 const INSTRUCTION_PATHS = Object.freeze(['.claude/CLAUDE.md', '.claude/rules/**', '.claude/skills/**', '.agents/skills/**']);
 
+// Unit 57 (57-56, F192): commits ahead that carry a ticket's file (or its interview) by hand: MIRAI
+// publishes a ticket through its own docs merge request, never a hand push. The hint, or null.
+export function aheadTicketHint(root, from, to, env) {
+  let names = [];
+  try {
+    names = changedNames(root, from, to, env);
+  } catch {
+    return null;
+  }
+  const ticket = names.find((n) => /(^|\/)tickets\/[^/]+\.md$/.test(n));
+  if (!ticket && !names.some((n) => /(^|\/)interview\.md$/.test(n))) return null;
+  const key = ticket ? /([A-Z][A-Z0-9]*-[0-9]+)/.exec(ticket.split('/').at(-1))?.[1] ?? null : null;
+  return `those commits carry a ticket's documents (${(ticket ?? names.find((n) => /interview\.md$/.test(n))).slice(0, 200)}): MIRAI publishes a ticket through its own docs merge request, never a git push: /mirai docs publish ${key ?? '<KEY>'} (in your terminal: mirai docs publish ${key ?? '<KEY>'}); a ticket is written with /mirai ticket "<one line>", never by hand`;
+}
+
 // The integration branch's commit: the local branch, which must match its remote-tracking branch
 // when there is one (no fetch: MIRAI's own commands never use the network). A branch that exists
 // only on the remote is used from there.
@@ -64,7 +79,7 @@ export function baseCommit(root, branch, env) {
   if (local && tracked && local !== tracked) {
     // Only what's on both sides counts; this never fetches, so two refs that are both behind
     // the host still agree (run `git fetch` yourself first for the latest).
-    const hint = isAncestor(root, tracked, local, env) ? `${branch} has commits ${remote} doesn't: push them (git push ${remote} ${branch})`
+    const hint = isAncestor(root, tracked, local, env) ? (aheadTicketHint(root, tracked, local, env) ?? `${branch} has commits ${remote} doesn't: push them (git push ${remote} ${branch})`)
       : isAncestor(root, local, tracked, env) ? `${remote}/${branch} has commits your ${branch} doesn't: pull them (git pull, or git fetch ${remote} ${branch}:${branch} from another branch)`
         : `${branch} and ${remote}/${branch} have both moved on: bring them together first`;
     throw new TrustError(`${branch} here (${local.slice(0, 12)}) and ${remote}/${branch} (${tracked.slice(0, 12)}) differ`, { code: 'base-not-pushed', hint });

@@ -318,5 +318,6 @@ test('15a T9: the broker probes stay canary-only and local, and the model is alw
   for (const m of text.matchAll(/'--model', ([^,\]]+)/g)) assert.equal(m[1].trim(), "'haiku'");
   assert.ok(!/claude-opus|claude-sonnet|'opus'|'sonnet'/.test(text));
   assert.ok(!/DOCKER|docker\.sock|tests\/docker\.js/.test(text), 'the broker probes need no Docker');
-  assert.match(text, /mkdtempSync\(join\(process\.env\.HOME, '\.mirai-probes-'\)\)/, 'the fixture is under your home folder');
+  // Unit 57 (57-54, F189): made through the probe-home helper (deleted on pass).
+  assert.match(text, /newProbeHome\('', \{ base: process\.env\.HOME[,}]/, 'the fixture is under your home folder');
 });

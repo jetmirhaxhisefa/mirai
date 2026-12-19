@@ -15,6 +15,7 @@ import { parseToml } from '../../../src/config/toml.js';
 import { readToken, readTokenAt } from '../../../src/sign/token.js';
 import { linuxFacts, preflight, rootlessSocket, ROOTFUL_SOCKET, startCanaryAgent, startCanaryProcess, startCanaryServers } from './host.js';
 import { runSeries, summarize, writeReport } from './run.js';
+import { newProbeHome } from '../home.mjs';
 
 // Unit P02's harness: Claude Code's sandbox on Ubuntu (the spec's §5.1, L0–L11; research/10 for
 // Linux). You start it by hand on the Linux server, as the probe user; `npm test` never runs it.
@@ -586,7 +587,7 @@ async function cli() {
     process.stderr.write('no login token: run claude setup-token, then mirai token set (or pass --token-file <a 0600 file>)\n');
     return 2;
   }
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(realpathSync(process.env.HOME), '.mirai-probes-linux-sandbox-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('linux-sandbox', { base: realpathSync(process.env.HOME), keep: Boolean(values.keep) });
   const report = await runSandboxProbes({ workdir, claude, token: token ?? '', model: values.model ?? 'haiku', only: values.only?.split(',') ?? null, keep: values.keep === true, dryRun,
     log: (line) => process.stdout.write(`${redact(line, token)}\n`) });
   process.stdout.write(`\nreports: ${join(workdir, 'out')}\n${report.blockers.length ? `BLOCKER candidates: ${report.blockers.join(', ')}\n` : ''}${report.stopped ? `stopped: ${report.stopped}\n` : ''}`);

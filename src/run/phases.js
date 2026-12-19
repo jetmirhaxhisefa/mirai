@@ -37,6 +37,7 @@ export const TRANSITIONS = Object.freeze({
   'gate-plan': { approved: ['build'], rejected: ['plan'] },
   build: {
     // Handed over: in-review, so Ivy's E2E step (an e2e: true ticket) or Rex's review comes next.
+    // Unit 57 (57-50, F180): after a re-plan, Ivy's step again (`plan-changed`) is this same move.
     'handed-over': ['review', 'e2e'],
     'checks-failed': ['fix', 'recheck'],
     // 56c-2: a wrong locked red test sent the ticket back to its plan.
@@ -64,7 +65,8 @@ export const TRANSITIONS = Object.freeze({
     parked: ['parked'],
     '*': stopped('review'),
   },
-  qa: { pass: ['proofs', 'gate-qa', 'ship'], fail: ['fix'], parked: ['parked'], '*': stopped('qa') },
+  // Unit 57 (57-55, F191): QA never opened a screen: QA again (the map's fresh try, at once).
+  qa: { pass: ['proofs', 'gate-qa', 'ship'], fail: ['fix'], 'no-screen-evidence': ['qa', 'needs-you'], parked: ['parked'], '*': stopped('qa') },
   'gate-qa': { approved: ['proofs'], rejected: ['needs-you'] },
   // A failing trace sends the ticket back to the fix loop, to Ivy (56c-9), or to its re-plan.
   proofs: { recorded: ['ship', 'land', 'rebase'], 'trace-failed': ['fix', 'e2e', 'plan', 'parked'], parked: ['parked'], '*': stopped('proofs') },

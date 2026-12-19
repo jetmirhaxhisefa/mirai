@@ -21,6 +21,7 @@ import { ticketRows } from '../../src/tickets/set-screen.js';
 import { runReaderTest } from '../../src/write/reader.js';
 import { fakeGh } from '../helpers/fake-hosts.js';
 import { tessHome } from './tess-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 45's probe P1 (spec "Probes (real)"): from an approved PRD to a merged ticket set, on the
 // sample app, with the real ticket planner (Tess, Sonnet), the real verifier and the real reader
@@ -166,7 +167,7 @@ async function cli() {
   }
   const token = readToken(process.env);
   if (!token) throw new Error('no Claude login token: mirai token set');
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) }));
   const home = { ...(await tessHome({ workdir, key: 'p1', c: C, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
   log(`the probe home: ${workdir}`);
   let r;

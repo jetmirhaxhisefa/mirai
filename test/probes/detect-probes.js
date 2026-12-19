@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { init } from '../../src/install/init.js';
 import { detect } from '../../src/detect/detect.js';
 import { report } from '../../src/cli/commands/detect.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 17a: `mirai detect` on a throwaway clone of the sample app under your home folder (its
 // origin removed, a temporary MIRAI home), with this checkout's MIRAI (mirai init --refresh,
@@ -53,7 +54,7 @@ async function cli() {
     return 2;
   }
   const app = resolve(values.app ?? join(process.env.HOME, 'Projects', 'mirai-sample-app'));
-  const workdir = values.workdir ? resolve(values.workdir) : mkdtempSync(join(process.env.HOME, '.mirai-probes-'));
+  const workdir = values.workdir ? resolve(values.workdir) : newProbeHome('', { base: process.env.HOME, keep: Boolean(values.keep) });
   const r = await runDetectProbe({ app, workdir, keep: values.keep === true });
   process.stdout.write(`${report(r)}\nkept: ${join(workdir, 'out')}\n`);
   return 0;

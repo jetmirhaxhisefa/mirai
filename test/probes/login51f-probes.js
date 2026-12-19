@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { newProbeHome } from './home.mjs';
 
 // Unit 51f's login probe: the real login check (`mirai setup done verify-app`'s proveLogin) on a
 // throwaway clone of the sample app, in a probe home under ~/.mirai-probes-u51f-*, with MIRAI's
@@ -29,7 +30,7 @@ const check = (what, cond, detail = '') => {
   if (!cond) ok = false;
 };
 
-const workdir = realpathSync(mkdtempSync(join(REAL_HOME, '.mirai-probes-u51f-')));
+const workdir = realpathSync(newProbeHome('u51f', { base: REAL_HOME }));
 try {
   mkdirSync(join(workdir, 'home', '.config', 'mirai'), { recursive: true, mode: 0o700 });
   const home = realpathSync(join(workdir, 'home'));

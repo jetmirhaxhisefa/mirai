@@ -25,6 +25,7 @@ import { snapshot, trustedConfig, trustedRegistry } from '../../src/trust/snapsh
 import { probeLoop } from './loop.js';
 import { setupHome } from './reader-probes.js';
 import { autoAnswer } from './tess-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 44's probes: the mirai-prd workflow on real models, each in its own probe home under your home
 // folder (its own MIRAI store, a kept copy of your PATH's Claude Code, your token copied in), on the
@@ -488,7 +489,7 @@ async function cli() {
   const token = readToken(process.env);
   if (!token) throw new Error('no Claude login token: mirai token set');
   if (key === 'p1' && !values.auto) {
-    const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+    const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
     steps(await prdHome({ workdir, key, claude: resolveClaude(process.env), token }), log);
     return 0;
   }
@@ -501,7 +502,7 @@ async function cli() {
     return 2;
   }
   if (key === 'p1-run') return p1Run(values.home, log);
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   log(`the probe home: ${workdir}`);
   const home = await prdHome({ workdir, key, claude: resolveClaude(process.env), token });
   const r = await runProbe(home, key, { log });

@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WT, REAL, probe, signers, ticket, committerOf, trustedAt, verifyMr, openStore } from './lib.mjs';
+import { newProbeHome } from '../home.mjs';
 
 const [workArg, step] = process.argv.slice(2);
 const A = probe(workArg);
@@ -91,7 +92,7 @@ const anna = { name: 'Anna', email: 'anna@example.invalid' };
 const B = state.B ? probe(state.B.work) : null;
 
 if (step === 'join') {
-  const work = realpathSync(mkdtempSync(join(REAL, '.mirai-probes-u54b-')));
+  const work = realpathSync(newProbeHome('u54b', { base: REAL, span: true }));
   const home = join(work, 'home');
   for (const d of [home, join(home, '.config', 'mirai'), join(work, 'log')]) mkdirSync(d, { recursive: true, mode: 0o700 });
   writeFileSync(join(home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "Anna Probe"\nauthor_email = "anna@example.invalid"\n', { mode: 0o600 });

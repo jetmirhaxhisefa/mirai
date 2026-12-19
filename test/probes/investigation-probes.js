@@ -18,6 +18,7 @@ import { deriveTicketState } from '../../src/status/derive.js';
 import { runInvestigation } from '../../src/investigate/run.js';
 import { tessHome } from './tess-probes.js';
 import { commit, put } from './design-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 42b's probes (spec "Probes (real)"), in a probe home (the sample app, your token), the
 // red-team gate stubbed green (P4 is the red team itself, on the runner):
@@ -237,7 +238,7 @@ async function cli() {
   }
   const token = readToken(process.env);
   if (!token) throw new Error('no Claude login token: mirai token set');
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const home = { ...(await tessHome({ workdir, key: `42b-${values.probe}`, c: { one: true }, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
   log(`the probe home: ${home.workdir}`);
   withTests(home);

@@ -30,6 +30,7 @@ import { FAKE_CLAUDE, fakeReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
 import { probeLoop, waitForConfirmed } from './loop.js';
 import { setupHome } from './reader-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 42's probes: Tess on real models, each in its own probe home under your home folder (its own
 // MIRAI store, its own kept copy of your PATH's Claude Code, your token copied in), as 41's are. Her
@@ -347,7 +348,7 @@ async function cli() {
     if (!c) throw new Error('--case p1, p2, p3 or p4');
     const token = readToken(process.env);
     if (!token) throw new Error('no Claude login token: mirai token set');
-    const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+    const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
     const home = await tessHome({ workdir, key: values.case, c, claude: resolveClaude(process.env), token });
     steps({ ...home, workdir }, values.case, c, log);
     return 0;

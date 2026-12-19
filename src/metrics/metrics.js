@@ -22,7 +22,9 @@ const VERIFIER = personaOf('mirai-verifier') ?? 'mirai-verifier';
 import { allTicketFacts, ticketsInJournal } from '../store/journal.js';
 import { blobAt, commitOf, mergeBase } from '../store/git.js';
 import { readRunLines } from './runs.js';
-import { ticketUsage } from './usage.js';
+import { launchRows, ticketUsage } from './usage.js';
+import { ticketFacts } from './ticket-facts.js';
+import { judgedMarks } from '../judge/marks.js';
 import { inWindow, mrReviewTimeOf, mrUpperBound } from './week.js';
 
 // Unit 56 (56-16..56-23, C11; design/13 §2, design/00 M1–M9): `mirai metrics`' model, schema
@@ -67,6 +69,12 @@ export const RAW_FIELDS = Object.freeze({
   'Queue skips (55)': ['queue_skips'],
   'Judgement model (C10)': ['judgement'],
   'M1 and M6': ['m1', 'review_time'],
+  // Unit 57 (57-10): each launch's numbers, and what the ticket's file declares (one reader with
+  // --judged's mix); `judged`, the ticket's judged mode (the cost review's default set).
+  'Cost per launch (57)': ['launches'],
+  'Declared size, type and e2e (57)': ['size_declared', 'ticket_type', 'e2e', 'judged'],
+  // Unit 57 (57-12): MIRAI's own recoveries, the cost review's "MIRAI's fault?" check items.
+  'Recoveries (57)': ['recoveries'],
 });
 export const TICKET_FIELDS = Object.freeze(['ticket', ...new Set(Object.values(RAW_FIELDS).flat())]);
 
@@ -115,7 +123,7 @@ function launchesOf(lines, ticket) {
 
 // One ticket's raw fields. `info`: what the store and git said about it ({ risk, size, review,
 // rounds, tdd }); `events`, `lines`: the whole journal and run logs.
-export function ticketRow({ ticket, events, lines, info = {}, m1Row = null, storeKind = 'repo', types = documentTypes() }) {
+export function ticketRow({ ticket, events, lines, info = {}, m1Row = null, storeKind = 'repo', types = documentTypes(), judged = null }) {
   const mine = (e) => e.ticket === ticket;
   const launches = launchesOf(lines, ticket);
   const findings = lines.filter((l) => l.event === 'finding' && l.item === ticket);
@@ -166,6 +174,19 @@ export function ticketRow({ ticket, events, lines, info = {}, m1Row = null, stor
     judgement: launches.filter((l) => JUDGEMENT_STEPS.has(l.step)).map((l) => judgementOf(l.step, l.tier, l.model_used ?? l.model, l.escalated_from)),
     m1: m1Row ? m1Row.class : null,
     review_time: rt ? { seconds: rt.seconds, sessions: rt.sessions } : null,
+    // Unit 57 (57-10).
+    launches: launchRows(lines, ticket),
+    size_declared: info.size_declared ?? null,
+    ticket_type: info.ticket_type ?? null,
+    e2e: info.e2e ?? null,
+    judged,
+    // Unit 57 (57-12): 56c's automatic re-plans out of a wrong locked test (`test_replaced`), the
+    // ladder's climbs (56d, `stop_escalated`: code and level) and F191's QA re-runs.
+    recoveries: {
+      red_test_wrong: events.filter((e) => e.type === 'test_replaced' && mine(e)).length,
+      escalations: lines.filter((l) => l.event === 'stop_escalated' && (l.ticket === ticket || l.item === ticket)).map((l) => ({ code: l.code ?? null, level: l.level ?? null })),
+      qa_screen_reruns: events.filter((e) => e.type === 'qa_run' && mine(e) && e.no_screen_evidence === true).length,
+    },
   };
 }
 
@@ -186,7 +207,10 @@ export function metricsModel({ events, lines, infos = new Map(), m1Rows = [], wi
   // A merged epic's key is in the journal as a ticket too (its review time, its epic merge); it isn't a ticket row.
   const epics = new Set(events.filter((e) => e.type === 'epic_merged' || e.type === 'epic_branch_made').map((e) => e.epic));
   const rowsByTicket = new Map(m1Rows.map((r) => [r.ticket, r]));
-  const rows = tickets.filter((t) => !epics.has(t)).map((t) => ticketRow({ ticket: t, events, lines, info: infos.get(t) ?? {}, m1Row: rowsByTicket.get(t) ?? null, storeKind, types }));
+  // Unit 57 (57-10): a judged ticket's mode (mirai, docs, or skipped), else null.
+  const marks = judgedMarks(events);
+  const judgedOf = (t) => (marks.has(t) ? (marks.get(t).skipped ? 'skipped' : marks.get(t).mode) : null);
+  const rows = tickets.filter((t) => !epics.has(t)).map((t) => ticketRow({ ticket: t, events, lines, info: infos.get(t) ?? {}, m1Row: rowsByTicket.get(t) ?? null, storeKind, types, judged: judgedOf(t) }));
 
   // M1 over the window's merges.
   const mergedIn = new Set(evIn.filter((e) => ((e.type === 'mr_merged' && e.target === 'integration') || e.type === 'mr_closed') && e.ticket).map((e) => e.ticket));
@@ -340,8 +364,11 @@ export function documentStages({ events, allEvents = events }) {
 
 // What the store and git say about one ticket (sizes, risk, tdd, the review's unread files). Each
 // part that can't be read is null, never a guess.
-export function ticketInfo({ store, ticket, events, lines, config = {}, trustBase = null }) {
+export function ticketInfo({ store, ticket, events, lines, config = {}, trustBase = null, trust = null }) {
   const info = { risk: null, tdd: null, size: { files: null, lines_changed: null, acs: null, code_map_rows: null }, review: { unread: null, not_given: null }, rounds: null };
+  // Unit 57 (57-10): the ticket file's declared size, type and e2e flag (src/metrics/ticket-facts.js).
+  const declared = ticketFacts({ store, trust, config, ticket, events });
+  Object.assign(info, { size_declared: declared.size_declared, ticket_type: declared.ticket_type, e2e: declared.e2e });
   let planText = null;
   try {
     planText = readFileSync(planPath(store, ticket), 'utf8');
@@ -422,7 +449,7 @@ export function diffSize(root, env, base, head) {
 }
 
 // The whole model from a store (the CLI's path): reads, then calls metricsModel.
-export function collectMetrics({ store, events, config = {}, host = null, words = hostWords(host?.name ?? null), window = null, trustBase = null, generated = null }) {
+export function collectMetrics({ store, events, config = {}, host = null, words = hostWords(host?.name ?? null), window = null, trustBase = null, trust = null, generated = null }) {
   const lines = readRunLines(store);
   let m1Rows = [];
   try {
@@ -432,7 +459,7 @@ export function collectMetrics({ store, events, config = {}, host = null, words 
   }
   const infos = new Map();
   const tickets = new Set([...ticketsInJournal(events), ...lines.filter((l) => l.event === 'agent_run' && /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/.test(l.item ?? '')).map((l) => l.item)]);
-  for (const t of tickets) infos.set(t, ticketInfo({ store, ticket: t, events, lines, config, trustBase }));
+  for (const t of tickets) infos.set(t, ticketInfo({ store, ticket: t, events, lines, config, trustBase, trust }));
   let qa = null;
   try {
     qa = qaSummary({ events, store });

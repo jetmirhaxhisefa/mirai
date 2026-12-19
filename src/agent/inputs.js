@@ -127,10 +127,11 @@ function approvedDesignDoc({ root, env, commit, docsRoot, ticketPath, store, typ
 }
 
 // Unit 51j (F98, F113): a lone ticket gets there through its own docs merge request; any other
-// ticket with its initiative's.
+// ticket with its initiative's. Unit 57 (57-51, F181): since 56d-11, `mirai run` lands an approved
+// lone ticket's docs itself, so the hint names it.
 export function noTicketHint(store, ticketId, docsRoot) {
   try {
-    if (store && loneTicketPath(readJournal(store).events, ticketId, docsRoot)) return `mirai docs publish ${ticketId}, then mirai docs merge ${ticketId} (its ticket and interview reach the integration branch; then run it again)`;
+    if (store && loneTicketPath(readJournal(store).events, ticketId, docsRoot)) return `mirai run ${ticketId} (it lands the approved lone ticket's docs on the integration branch itself, then builds it)`;
   } catch {
     // the generic hint
   }

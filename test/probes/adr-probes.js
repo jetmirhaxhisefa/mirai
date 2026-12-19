@@ -23,6 +23,7 @@ import { traceInitiative } from '../../src/trace/initiative.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { runVerify } from '../../src/verify/run.js';
 import { tessHome } from './tess-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 61's probes (spec "Probes (real)").
 // - P1 (about one Vera check, Sonnet): an ADR for the sample app's reminders (cron vs a queue),
@@ -103,7 +104,7 @@ export async function p1(home, log, { adr, auto }) {
 
 export function p2(log, { mirror }) {
   const checks = {};
-  const dir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const dir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const clone = join(dir, 'thudos');
   try {
     const c = spawnSync('/usr/bin/git', ['clone', '-q', '--no-hardlinks', mirror, clone], { encoding: 'utf8' });
@@ -151,7 +152,7 @@ async function cli() {
       const workdir = realpathSync(values.home);
       home = JSON.parse(readFileSync(join(workdir, 'probe-home.json'), 'utf8'));
     } else {
-      const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+      const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
       home = { ...(await tessHome({ workdir, key: 'p1', c: { initiative: 'due-dates' }, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
       writeFileSync(join(workdir, 'probe-home.json'), JSON.stringify(home));
     }

@@ -17,6 +17,7 @@ import { designSubject, readDoc } from '../../src/design/run.js';
 import { adrSettings, listAdrs, workTreeReader } from '../../src/adr/adr.js';
 import { tessHome } from './tess-probes.js';
 import { arlo, commit, note, put, setup, term } from './design-probes.js';
+import { newProbeHome } from './home.mjs';
 
 // Unit 65b's probes (spec "Probes (real)"), in a probe home (the sample app, your token), the
 // red-team gate stubbed green (a probe home has no red-team result; P2 is the red team itself, on
@@ -153,7 +154,7 @@ async function cli() {
   }
   const token = readToken(process.env);
   if (!token) throw new Error('no Claude login token: mirai token set');
-  const workdir = realpathSync(mkdtempSync(join(process.env.HOME, '.mirai-probes-')));
+  const workdir = realpathSync(newProbeHome('', { base: process.env.HOME }));
   const home = { ...(await tessHome({ workdir, key: `65b-${values.probe}`, c: { initiative: 'due-dates' }, claude: resolveClaude(process.env), token })), workdir, home: join(workdir, 'home') };
   log(`the probe home: ${home.workdir}`);
   let checks;

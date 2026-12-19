@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { BASELINE_FOLDER, readBaseline } from '../baseline/store.js';
@@ -78,6 +78,7 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
   }
   for (const w of waitingInvestigations(rows, events)) needs.push({ kind: 'investigation', item: w.ticket, text: w.answer ? `its finding: ${plain(w.answer)}` : 'its finding waits for your choice', argv: ['investigate', w.ticket, '--decide'] });
   needs.push(...documentsWaiting({ cwd, env, store }));
+  needs.push(...loneTicketsWaiting({ cwd, env, store, events, known: new Set(rows.filter((r) => r.state !== 'unreadable' && readTicketStatus(store, r.ticket)?.status).map((r) => r.ticket)) }));
   let red;
   try {
     red = await redTeam({ cwd, env });
@@ -271,6 +272,31 @@ function documentsWaiting({ cwd, env, store }) {
       } else if (d.type && d.state !== 'approved' && d.state !== 'unreadable') {
         out.push({ kind: 'document', item: d.rel, text: `${plain(d.type)}${d.id ? ` ${plain(d.id)}` : ''}: ${d.state}`, argv: ['approve', '--file', d.rel] });
       }
+    }
+  }
+  return out;
+}
+
+// Unit 57 (57-59, F190): a lone ticket `/mirai ticket` wrote and Vera passed (the session's ticket
+// request: its last `tess_run`, mode one or fix, done), not approved yet: its file is on the
+// session's docs branch, not in the store, so no status names it. Listed with its approve command.
+export function loneTicketsWaiting({ cwd, env, store, events, known = new Set() }) {
+  const out = [];
+  const last = new Map();
+  for (const e of events) if (e.type === 'tess_run' && (e.mode === 'one' || e.mode === 'fix') && typeof e.ticket === 'string' && e.state !== 'running') last.set(e.ticket, e);
+  const approved = new Set(events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'ticket' && e.decision !== 'rejected').map((e) => String(e.item).toLowerCase()));
+  let conn = null;
+  for (const [key, e] of last) {
+    if (e.state !== 'done' || known.has(key) || approved.has(key.toLowerCase())) continue;
+    try {
+      conn ??= docsStoreFor({ cwd, env, store }).conn;
+      const abs = join(dirname(conn.pathOf('story', null, 'X.md')), `${key}.md`);
+      if (!existsSync(abs)) continue;
+      const rel = conn.relOf(abs) ?? abs;
+      const open = Number.isInteger(e.open?.vera) && e.open.vera > 0 ? `, with ${e.open.vera} must-fix finding${e.open.vera === 1 ? '' : 's'} open` : '';
+      out.push({ kind: 'ticket', item: key, text: `a lone ticket written and checked${open}: it waits for your approval (read it first: ${plain(rel)})`, argv: ['approve', key, '--file', rel] });
+    } catch {
+      // no docs store here: nothing to list
     }
   }
   return out;
