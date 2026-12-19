@@ -88,13 +88,62 @@ Found: F184 (the park note says it twice) and F185 (the Next line names `mirai b
 | F186 | `replan-clean` left the old build record | fixed (replay) |
 | F187 | store T5's writers didn't always overlap (CI flake) | fixed |
 | F188 | P02/P03's cage-unchanged test fails on a cage-changing unit | fixed (Jet A 2026-12-19: test deleted) |
+| F189 | probe scripts never delete their home | open, 57 (Jet A) |
+| F190 | inbox misses a new lone ticket; approve's Next; Tess's stale line | open, 57 |
+| F191 | QA parked SAMPLE-67 `qa-blocked` (6× unclear-ac, test evidence only); retry passed all 6 with screenshots | open, 57 |
+| F192 | after the minutes refusal, the session hand-wrote SAMPLE-68 and asked for a hand `git push` | open, 57 |
+| F193 | `mr-head-moved` after an owner edit names only review-mr again (a loop); no way on but the host | open, 57 |
+| F194 | the control's estimate shows 0 for an 8 s session | open, 57 |
 
 Also marked: F88, F94, F98, F100, F113, F117, F120, F168, F171–F179 (A.9).
 
-## J1, H, C, J3
+## J1, H, C, J3 (real agents, 2026-12-19)
 
-Not run yet: they wait for Jet's token copy (see the PR).
+Homes: J1 and C in `~/.mirai-probes-u56d-vOq48C`, H in `~/.mirai-probes-u57-before-5YxMkc`, J2 in
+`~/.mirai-probes-u56d-KGpQQZ`. Checks: `node test/probes/rehearsal56d/checks.mjs <u56d-vOq48C> <u56d-KGpQQZ>`.
+
+| Scenario | Result | Notes |
+|---|---|---|
+| J1 A, SAMPLE-66 (docs, no-context developer) | **pass**: merged, 0 edits | 8 turns; your 12 min vs MIRAI's 3; no looks outside the docs |
+| J1 B, SAMPLE-67 (author bug, merged on GitHub) | **pass**: merged (host PR #56), 0 edits | your 9 min vs MIRAI's 8, asked at the next command; see below |
+| J1 C, SAMPLE-68 (author UI story, hand edit) | **open**: built and green (PR #58), not merged | blocked at F193; 1 intervention (F192) |
+| H (57-before arm, `--variants clean`) | **pass** | SAMPLE-722 and SAMPLE-732 clean, 0 blocking, QA inconclusive, 5 launches each (`arm-before-20261219T000333.json`) |
+| C, control `c1-placeholder` | **ran** | 1 launch, 8 s; your 6 min vs MIRAI's 0 (F194) |
+| J2 (stand-ins) | **pass** 13/13 | above |
+| J3 | **pass** | 0 `phase_disagree` in J1 and J2, 0 unexplained |
+
+Checks: A and B merge PASS · B asked at the next command PASS · metrics --judged 2 of 3 and docs-only 1 PASS ·
+gaps 0 / interventions 1 listed PASS · J3 PASS · **C fails "edited" with its reason FAIL** and **every minute
+question asked once FAIL**, both only because PR #58 isn't merged.
+
+**B's two extra steps.** (1) The second `approve --plan` (01:08 UTC+1 log, 02:08 local) was the
+re-plan out of a wrong locked test (56c Q-1 A): AC-SAMPLE-67.4 counted `listTasks` calls across tests
+(Vitest doesn't clear mocks), so MIRAI replaced the test, re-planned once and asked for the plan
+approval again. (2) `unpark --retry` (01:34) answered a `qa-blocked` park: Ivy's round 1 marked all 6
+criteria inconclusive / unclear-ac on test evidence only; the retry (MIRAI's suggested choice) passed
+all 6 with screenshots (F191). Under Jet's rule (merged, zero edits, ≤ 30 min of his time) neither is
+an edit and both took seconds, inside the 9 minutes, so B passes. Neither is an author intervention
+in 56d-4's sense (no `judge --note`): one is a planned gate, the other is a MIRAI false stop worth
+fixing (F191).
+
+**C, where it stopped.** The session's first command was refused until B's minutes were in (56d-2,
+right). Afterwards it wrote SAMPLE-68 by hand and asked for a hand `git push` to the integration
+branch (F192); `approve` refused it without Vera's result (right). The owner's redirect ("use MIRAI's
+commands") was logged as an intervention (`judge --note`), and then the ticket went verify → publish →
+approve → plan → build → review → QA green, with the PR open at #58. The harness made the owner's
+hand edit (one comment line) and `review-mr` → `m` refused: the head isn't what MIRAI pushed (right),
+with no way named but itself (F193). Merging #58 on GitHub is outside this run's brief (no merges),
+so C waits. To finish it: merge mirai-sample-app#58 on GitHub (Jet), then any `mirai` command in the
+u56d home asks the minutes (16) and the edit reason (`style`). The u56d home's gh is logged out by
+untoken, so this step needs `ghlogin.mjs` again or a browser merge.
+
+Harness fixes during the run: the waiter's `pgrep -f` matched itself (now `[j]1.mjs`); a ticket the
+session wrote by hand is the slot's own key (`writtenKey`, tested).
+
+Tokens: removed from both homes with `untoken.mjs`; both token files checked gone; u56d's gh logged out.
 
 ## Usage
 
-J2: 0 launches. J1, H and C: not started.
+J2: 0 launches. J1: 42 agent runs (A, B, C including Tess/Vera, Rex, Ivy, QA and the re-plan) plus
+34 developer-session turns. H: 10. Control: 1. In all, 53 MIRAI launches, within the 55–65 cap.
+The week's percentage can't be read from here (no usage reads); Jet's usage page has it.
