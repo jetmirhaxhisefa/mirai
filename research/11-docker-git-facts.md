@@ -24,6 +24,8 @@ All three are run by hand; `npm test` never runs them. Every probe is listed in
 - macOS 26.7;
 - 2026-10-25.
 
+**Linux:** the Ubuntu 24.04 twin of these facts (L12–L20, rootless and rootful Docker 29.10.2, git 2.43.0) is `research/11-linux.md` (unit P03).
+
 A fact here holds for those versions only; unit 18 re-runs the probes after every update.
 
 **The test conditions:**

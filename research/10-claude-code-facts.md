@@ -14,6 +14,8 @@ listed in `implementation/units/13a-claude-facts/test-results.md`.
 2026-10-25. A fact here holds for that version and that macOS only; unit 18 re-checks them after
 every Claude Code or macOS update. Headless launches on any other OS are refused until probed.
 
+**Linux:** the Ubuntu 24.04 twin of these facts (L0–L11, Claude Code 2.1.353) is `research/10-linux.md` (unit P02).
+
 **The test conditions** (what the facts don't cover):
 - **one run per probe** (G18's keychain deny passed twice). Facts that depend on the model doing
   something are re-checked N≥3 times in unit 18;

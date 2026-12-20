@@ -43,9 +43,19 @@ work is the proof, because everything MIRAI's safety rests on was measured on a 
 
 - whether Ubuntu 24.04's restriction on unprivileged user namespaces affects Claude Code's
   sandbox on Linux, and what must be installed or allowed;
+  **Answer (P02, 2026-12-20):** the sandbox works with the restriction left on, through
+  Ubuntu's AppArmor bwrap profile; it needs `bubblewrap` and `socat`, never the global sysctl
+  (Q-3 A). `doctor --platform` checks all four (`research/10-linux.md`, L0 and the delta table).
 - whether the deny rules MIRAI uses (path patterns, per-path unix sockets) behave the same on
   Linux;
+  **Answer (P02):** file denies hold, the `**/.env*` glob included (never relied on: exact
+  paths per launch, plus each case variant, since ext4 is case-sensitive); every Unix socket is
+  blocked whatever `allowUnixSockets` says, so per-path socket rules have no effect on Linux
+  (`research/10-linux.md`, L3, L6, L11).
 - whether Docker Desktop on WSL counts as the setup P03 proves, or needs its own proof.
+  **Answer (P03):** it needs its own proof. P03 proved rootless Docker Engine on Ubuntu only;
+  Docker Desktop stays untested (Q-4 A), and WSL gets its own run in P06
+  (`research/11-linux.md`).
 
 ## 3. Windows
 
