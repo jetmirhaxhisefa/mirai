@@ -9,15 +9,16 @@ import { systemOf } from '../os/index.js';
 // profile, never the global switch; Q-4 A, Docker Desktop for Linux is not tested yet. WSL is
 // P06's (design/11).
 
-// What the research ran on, filled from research/10-linux.md and research/11-linux.md once the
-// probes have run (the spec's build order, step 4). Empty means nothing is proven yet: a version
-// then reads yellow, "not tested yet", never ok.
+// What the research ran on: research/11-linux.md's "Tested versions" (the Ubuntu server run,
+// 2026-12-20; Claude Code 2.1.353, bubblewrap 0.9.0). Ubuntu by VERSION_ID, the kernel by its full
+// `uname -r`. Anything else reads yellow ("not tested"), or red below the lowest tested Docker or
+// Compose; an empty list would mean nothing is proven yet.
 export const TESTED = Object.freeze({
-  ubuntu: Object.freeze([]),
-  kernel: Object.freeze([]),
-  git: Object.freeze([]),
-  docker: Object.freeze([]),
-  compose: Object.freeze([]),
+  ubuntu: Object.freeze(['24.04']),
+  kernel: Object.freeze(['6.8.0-149-generic']),
+  git: Object.freeze(['2.43.0']),
+  docker: Object.freeze(['29.10.2']),
+  compose: Object.freeze(['5.8.1']),
 });
 
 export const PATHS = Object.freeze({

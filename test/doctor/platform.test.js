@@ -18,12 +18,13 @@ const LINUX = Object.freeze({ platform: 'linux', supported: false });
 const MAC = Object.freeze({ platform: 'darwin', supported: true });
 const ROOTLESS = '/run/user/1001/docker.sock';
 
-// A healthy Ubuntu 24.04 with rootless Docker; `over` replaces answers: files (path -> text, or
+// A healthy Ubuntu 24.04 with rootless Docker, at the versions the research ran on
+// (research/11-linux.md); `over` replaces answers: files (path -> text, or
 // true for a file that exists), commands ("cmd args" -> { status, stdout } or null when missing).
 function machine(over = {}) {
   const files = {
-    '/proc/version': 'Linux version 6.8.0-1555-generic (buildd@lcy02) #1 SMP',
-    '/etc/os-release': 'PRETTY_NAME="Ubuntu 24.04.3 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n',
+    '/proc/version': 'Linux version 6.8.0-149-generic (buildd@lcy02) #1 SMP',
+    '/etc/os-release': 'PRETTY_NAME="Ubuntu 24.04.5 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n',
     '/proc/self/status': 'Name:\tnode\nSeccomp:\t0\nSeccomp_filters:\t0\n',
     [PATHS.userns]: '1\n',
     [PATHS.bwrapProfile]: true, [PATHS.bwrap]: true, [PATHS.socat]: true, [PATHS.git]: true, [PATHS.docker]: true, [PATHS.compose]: true,
@@ -32,15 +33,15 @@ function machine(over = {}) {
   };
   const ok = (stdout) => ({ status: 0, stdout, stderr: '' });
   const commands = {
-    'uname -r': ok('6.8.0-1555-generic\n'),
+    'uname -r': ok('6.8.0-149-generic\n'),
     'uname -m': ok('x86_64\n'),
     'id -nG': ok('miraiprobe\n'),
     [`${PATHS.bwrap} --version`]: ok('bubblewrap 0.9.0\n'),
     [`${PATHS.bwrap} --ro-bind / / --unshare-user --unshare-pid true`]: ok(''),
     [`${PATHS.socat} -V`]: ok('socat by Gerhard Rieger and contributors - see www.dest-unreach.org\nsocat version 1.8.0.0 on 2024\n'),
     [`${PATHS.docker} info --format {{json .SecurityOptions}}`]: ok('["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]\n'),
-    [`${PATHS.docker} --version`]: ok('Docker version 27.3.1, build ce12230\n'),
-    [`${PATHS.compose} version --short`]: ok('2.29.7\n'),
+    [`${PATHS.docker} --version`]: ok('Docker version 29.10.2, build 57d3ebd\n'),
+    [`${PATHS.compose} version --short`]: ok('5.8.1\n'),
     [`${PATHS.git} --version`]: ok('git version 2.43.0\n'),
     ...(over.commands ?? {}),
   };
@@ -61,20 +62,35 @@ function machine(over = {}) {
 const byId = (r, id) => r.items.find((i) => i.id === id);
 const check = (over, id, options = {}) => byId(platformChecks(machine(over), { system: LINUX, ...options }), id);
 
-test('P02/P03: a healthy Ubuntu with rootless Docker: every check ok but the untested versions; the order', () => {
+test('P02/P03: the machine the research ran on, with rootless Docker: every check ok; the order', () => {
   const r = platformChecks(machine(), { system: LINUX });
   assert.equal(r.system, 'linux');
   assert.deepEqual(r.items.map((i) => i.id), ['os', 'bwrap', 'socat', 'userns', 'seccomp', 'docker-setup', 'docker-client', 'git']);
-  for (const id of ['bwrap', 'socat', 'userns', 'seccomp', 'docker-setup']) assert.equal(byId(r, id).state, 'ok', `${id}: ${byId(r, id).detail}`);
-  // Nothing is proven before the research has run: versions read "not tested yet", never ok.
-  for (const id of ['os', 'docker-client', 'git']) {
-    assert.equal(byId(r, id).state, 'yellow', id);
-    assert.match(byId(r, id).detail, /not tested yet/);
-    assert.ok(byId(r, id).hint, `${id} has a fix line`);
-  }
-  assert.match(byId(r, 'os').detail, /Ubuntu 24\.04\.3 LTS, kernel 6\.8\.0-1555-generic/);
+  for (const i of r.items) assert.equal(i.state, 'ok', `${i.id}: ${i.detail}`);
+  assert.match(byId(r, 'os').detail, /Ubuntu 24\.04\.5 LTS, kernel 6\.8\.0-149-generic \(tested\)/);
+  assert.match(byId(r, 'docker-client').detail, /docker 29\.10\.2 \(tested\); compose 5\.8\.1 \(tested\)/);
+  assert.match(byId(r, 'git').detail, /git 2\.43\.0 \(tested\)/);
   assert.match(byId(r, 'bwrap').detail, /bubblewrap 0\.9\.0/);
   assert.match(byId(r, 'docker-setup').detail, /rootless Docker at \/run\/user\/1001\/docker\.sock/);
+});
+
+test('P02/P03: versions the research didn\'t run on: yellow with a fix line, never ok; Docker or Compose below the tested one is red', () => {
+  const kernel = check({ commands: { 'uname -r': { status: 0, stdout: '6.8.0-1555-generic\n' } } }, 'os');
+  assert.equal(kernel.state, 'yellow');
+  assert.match(kernel.detail, /kernel 6\.8\.0-1555-generic: kernel not tested; recorded as untested, never assumed equal/);
+  assert.ok(kernel.hint);
+  const release = check({ files: { '/etc/os-release': 'PRETTY_NAME="Ubuntu 26.04 LTS"\nVERSION_ID="26.04"\nID=ubuntu\n' } }, 'os');
+  assert.equal(release.state, 'yellow');
+  assert.match(release.detail, /release not tested/);
+  const newer = check({ commands: { [`${PATHS.docker} --version`]: { status: 0, stdout: 'Docker version 29.11.0, build x\n' } } }, 'docker-client');
+  assert.equal(newer.state, 'yellow');
+  assert.match(newer.detail, /docker 29\.11\.0 isn't a tested version \(29\.10\.2\); compose 5\.8\.1 \(tested\)/);
+  const older = check({ commands: { [`${PATHS.compose} version --short`]: { status: 0, stdout: '2.29.7\n' } } }, 'docker-client');
+  assert.equal(older.state, 'red');
+  assert.match(older.detail, /compose 2\.29\.7 is older than every tested version \(5\.8\.1\)/);
+  const oldGit = check({ commands: { [`${PATHS.git} --version`]: { status: 0, stdout: 'git version 2.39.5\n' } } }, 'git');
+  assert.equal(oldGit.state, 'yellow', 'git is never red for its version');
+  assert.match(oldGit.hint, /run P03's git probes on this version/);
 });
 
 test('P02/P03: bwrap and socat: missing or too old is red with the apt line; 0.4.x is yellow', () => {
@@ -142,16 +158,12 @@ test('P02/P03 Q-1 A, Q-4 A: docker-setup refuses the docker group, Docker Deskto
   assert.deepEqual(info.opts.env, { PATH: '/usr/bin:/bin', HOME: '/home/miraiprobe', DOCKER_HOST: `unix://${ROOTLESS}` });
 });
 
-test('P02/P03: docker-client red when the client or Compose plugin is missing; git missing red, any version at most yellow', () => {
+test('P02/P03: docker-client red when the client or Compose plugin is missing; git missing red', () => {
   const noCompose = check({ files: { [PATHS.compose]: null } }, 'docker-client');
   assert.equal(noCompose.state, 'red');
   assert.equal(noCompose.hint, 'sudo apt-get install docker-ce-cli docker-compose-plugin');
   assert.equal(check({ files: { [PATHS.docker]: null } }, 'docker-client').state, 'red');
-  assert.match(check({}, 'docker-client').detail, /docker 27\.3\.1: not tested yet .*; compose 2\.29\.7: not tested yet/);
   assert.equal(check({ files: { [PATHS.git]: null } }, 'git').state, 'red');
-  const git = check({}, 'git');
-  assert.equal(git.state, 'yellow');
-  assert.match(git.hint, /run P03's git probes on this version/);
 });
 
 test('P02/P03: the system: not Ubuntu is red; WSL is one red line (P06); macOS is one line and no check', () => {
@@ -196,8 +208,11 @@ test('P02/P03: mirai doctor --platform on Linux: each item with its mark, the to
   assert.equal(await doctorCmd.run({ positionals: [], values: { platform: true } }, healthy.io), EXIT.OK);
   assert.match(healthy.out(), /^ok {6}bwrap {12}bubblewrap 0\.9\.0$/m);
   assert.match(healthy.out(), /claude-sandbox +not run: add --live/);
-  assert.match(healthy.out(), /^to do:\n {2}os: run P02\/P03's probes/m);
-  assert.match(healthy.out(), /5 ok, 3 yellow, 0 red\n$/);
+  assert.match(healthy.out(), /8 ok, 0 yellow, 0 red\n$/);
+  const untested = io({ system: LINUX, platformAsk: machine({ commands: { 'uname -r': { status: 0, stdout: '6.8.0-1555-generic\n' } } }) });
+  assert.equal(await doctorCmd.run({ positionals: [], values: { platform: true } }, untested.io), EXIT.OK);
+  assert.match(untested.out(), /^to do:\n {2}os: run P02\/P03's probes/m);
+  assert.match(untested.out(), /7 ok, 1 yellow, 0 red\n$/);
 
   const group = io({ system: LINUX, platformAsk: machine({ commands: { 'id -nG': { status: 0, stdout: 'miraiprobe docker\n' } } }) });
   assert.equal(await doctorCmd.run({ positionals: [], values: { platform: true } }, group.io), EXIT.NEEDS_HUMAN);
