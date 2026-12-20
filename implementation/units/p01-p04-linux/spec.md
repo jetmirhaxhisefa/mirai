@@ -102,6 +102,7 @@ Pick: ~75 (design).
 - (B) Run the laptop red team on the Mac's kept 2.1.339. P02 never probed 2.1.339 on Linux.
 - (C) Wait for 58a's F198 work. This unit can't finish before 58a.
 - **Recommended: A.** The same reading, done once; both ship in one release, and P02 measured 2.1.353.
+- **Jet: A (2026-12-20).** F198 part (1) is built here; 58a keeps parts (2) and (3).
 
 **Q-2 (P01+P04 spec): when does the build merge into main?** Interview: ~90%. Pick: ~80 (design).
 A merge is not a release, but any release cut from main would carry it.
