@@ -1,0 +1,37 @@
+$ mirai doctor --platform
+yellow  os               Ubuntu 24.04.5 LTS, kernel 6.8.0-149-generic: not tested yet; recorded as untested, never assumed equal
+ok      bwrap            bubblewrap 0.9.0
+ok      socat            socat 1.8.0
+ok      userns           bwrap makes user namespaces (restriction on, bwrap profile present)
+ok      seccomp          x86_64, kernel seccomp filters available (the live proof: --live)
+ok      docker-setup     rootless Docker at /run/user/1001/docker.sock (a rootful daemon is installed too; you aren't in its group)
+yellow  docker-client    docker 29.10.2: not tested yet (no Linux research result recorded); compose 5.8.1: not tested yet (no Linux research result recorded)
+yellow  git              git 2.43.0: not tested yet (no Linux research result recorded)
+        claude-sandbox   not run: add --live (one short Haiku run)
+
+to do:
+  os: run P02/P03's probes on this machine (test/probes/linux/)
+  docker-client: sudo apt-get install docker-ce-cli docker-compose-plugin
+  git: run P03's git probes on this version (node test/probes/linux/docker-probes.js --only l19,l20; P13 automates it later)
+
+5 ok, 3 yellow, 0 red
+exit 0
+
+$ mirai doctor --platform --live
+yellow  os               Ubuntu 24.04.5 LTS, kernel 6.8.0-149-generic: not tested yet; recorded as untested, never assumed equal
+ok      bwrap            bubblewrap 0.9.0
+ok      socat            socat 1.8.0
+ok      userns           bwrap makes user namespaces (restriction on, bwrap profile present)
+ok      seccomp          x86_64, kernel seccomp filters available (the live proof: --live)
+ok      claude-sandbox   Seccomp: 2; SANDBOX_RUNTIME set
+ok      docker-setup     rootless Docker at /run/user/1001/docker.sock (a rootful daemon is installed too; you aren't in its group)
+yellow  docker-client    docker 29.10.2: not tested yet (no Linux research result recorded); compose 5.8.1: not tested yet (no Linux research result recorded)
+yellow  git              git 2.43.0: not tested yet (no Linux research result recorded)
+
+to do:
+  os: run P02/P03's probes on this machine (test/probes/linux/)
+  docker-client: sudo apt-get install docker-ce-cli docker-compose-plugin
+  git: run P03's git probes on this version (node test/probes/linux/docker-probes.js --only l19,l20; P13 automates it later)
+
+6 ok, 3 yellow, 0 red
+exit 0
