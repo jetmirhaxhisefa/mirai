@@ -7,11 +7,12 @@ Read this before any Linux, Ubuntu, WSL or Windows work. The results are in `tes
 ## State
 
 - **The research run is done** on Jet's Ubuntu server (as `miraiprobe`, 2026-12-20), pushed on
-  `unit/p02-p03-results` at `84b5345f` (built from `unit/p02-p03-build` at `c30981e7`).
-  No pull request yet; nothing merged.
+  `unit/p02-p03-results` at `84b5345f` (built from `unit/p02-p03-build` at `c30981e7`),
+  folded on the Mac into the P02/P03 results PR (branch `unit/p02-p03-fold`).
 - **No blocker.** P02: L1–L9 pass, L0 inconclusive (only `bwrapPath`, P02-F1), L10–L11
   recorded. P03 rootless: all pass but L15 (inconclusive, subordinate-id files); rootful: L15
-  FAIL. Both Docker sockets are unreachable from the sandbox in both setups.
+  FAIL. Both Docker sockets are unreachable from the sandbox (the rootful one tested in the rootful
+  phase).
 - **Headless runs on Linux are still refused** (R3-M7): there is no Linux red-team result yet.
 
 ## Next, in order
@@ -24,9 +25,10 @@ Read this before any Linux, Ubuntu, WSL or Windows work. The results are in `tes
    findings log with status and target unit (X7); fill `doctor --platform`'s tested versions from
    `research/11-linux.md`; ask Jet's approval; merge on green CI.
 2. **Decisions for Jet, before P04:**
-   - **L15 (P03-F1):** which fix empties the ownership list under rootless: services as
-     container root (`user: "0:0"`), or a cleanup in the user namespace after each run
-     (`research/11-linux.md`, "Fixes for L15").
+   - **L15 (P03-F1): decided, A (Jet, 2026-12-20).** Under rootless Docker MIRAI sets
+     `user: "0:0"` on every service when it tightens the resolved Compose file; P04 builds and
+     probes it. The cleanup container (option 2) isn't chosen (`research/11-linux.md`,
+     "Fixes for L15").
    - **P02-F6, which touches macOS:** Claude Code 2.1.353 ships bytecode, so the red team's
      binary readers (R1, S1, `[strict.binary]`) can't read the settings keys or the sandbox
      profile. Check what the Mac's red team does when the kept binary moves to such a build
@@ -34,8 +36,8 @@ Read this before any Linux, Ubuntu, WSL or Windows work. The results are in `tes
 3. **P01:** the OS module's Linux answers and the XDG home (`~/.local/share/mirai`); today the
    runner still uses `~/Library/Application Support/mirai` on Linux (P03-F6).
 4. **P04:** build the Linux strict bundle from `research/10-linux.md`'s delta; port the red team
-   (escape cases L8, L7's secret-store denies); probe the chosen L15 fix; always set
-   `DOCKER_HOST` to the rootless socket (P03-F4).
+   (escape cases L8, L7's secret-store denies); build and probe L15's `user: "0:0"` (decided
+   A); always set `DOCKER_HOST` to the rootless socket (P03-F4).
 5. **P05:** the kept agent binary per platform, the session server on Linux, `doctor` refusing
    rootful Docker and `docker` group membership (P03-F2, P03-F3), keep-awake for unattended runs
    (P02-F10).
