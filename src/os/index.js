@@ -205,7 +205,7 @@ export const SECRET_PLACES = Object.freeze([
   /\.local\/share\/keyrings/, /\.local\/share\/mirai/, /\.git-credentials/, /\.claude\/\.credentials\.json/,
 ]);
 
-// Exact process start times (F231). Linux's `ps -o lstart` is the boot time (whole seconds, from
+// Exact process start times (F235). Linux's `ps -o lstart` is the boot time (whole seconds, from
 // /proc/stat) plus the start in clock ticks, so it can read more than a second early against
 // Date.now(); a process started just after a launch then looks older than the launch. On Linux this
 // gives a reader, pid -> start in ms (to a clock tick), from /proc/uptime and /proc/<pid>/stat; on

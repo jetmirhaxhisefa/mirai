@@ -72,3 +72,33 @@ the Ubuntu laptop) is not done: it waits for Jet's token and pre-push entries.
   14 failures: 13 from the battery stop above and 1 real one, fixed.
 - **Linux container (node:22-bookworm, Mac Docker):** used only as a smoke check. It found F224.
   Debian has no `lsof`, so 51m T3–T5 fail there; that is the container's fault, not the code's.
+
+## CI on ubuntu: the fix rounds (913d5ffa, cba07025, and the renumbering commit)
+
+- **913d5ffa:** 39 of 1951 tests failed on ubuntu (Node 22 and 24) on the part 3 head.
+  - 4 were code bugs on Linux:
+    - the guard didn't allow the run's own secret-service bus;
+    - the guard didn't mask fixture paths in allow entries;
+    - the key threw `no-docker-host` without `XDG_RUNTIME_DIR` (F230);
+    - `unsupported-system` was missing from the exit map.
+  - The rest assumed macOS and are now system-aware, with no skips:
+    - BSD `sed -i ""`;
+    - the old `macos` key part;
+    - CI's temp folder sitting under the home;
+    - the CA file path;
+    - the Mac's strict and floor facts, now rendered as `darwin`;
+    - `.GIT` on a case-sensitive disk;
+    - `/var/empty`;
+    - a symlinked checkout as the second spelling;
+    - the rootless `info` call and its hint;
+    - the doctor's system line;
+    - the 6 deny rules for both systems' stores.
+  - Checked in a node:22-bookworm container and on the Mac before the push.
+- **cba07025:** `51m T5` on ubuntu Node 24: the cleanup left an agent's orphan running.
+  - Linux's `ps -o lstart` reads 1–2 s early, so a process started just after the launch looked
+    older than the launch. Zombies also counted as live.
+  - `processTable` now leaves zombies out, and on Linux takes start times from `/proc` (F235).
+  - Reproduced in 3 of 4 container runs before the fix. After it: 4 of 4 on Node 22 and 2 of 2 on
+    Node 24, with lsof installed.
+- **Node 24 at 60 min on 913d5ffa** was runner speed. The same job took 34 min on the push before,
+  and every test ran about 2x slower, mostly old ones. timeout-minutes was not raised.

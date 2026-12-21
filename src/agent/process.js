@@ -30,11 +30,11 @@ export async function processTable() {
   const out = await exec('/bin/ps', ['-axww', '-o', 'pid=,ppid=,pgid=,uid=,stat=,lstart=,command='], { timeout: 10_000 });
   if (out === null) return null;
   const uid = process.getuid();
-  // On Linux the exact start from /proc (F231); lstart there can read over a second early.
+  // On Linux the exact start from /proc (F235); lstart there can read over a second early.
   const exact = startTimes();
   return out.split('\n').flatMap((l) => {
     const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(l);
-    // Unit P01+P04 (F231): a zombie (state Z) has ended and holds nothing; it waits only for its
+    // Unit P01+P04 (F235): a zombie (state Z) has ended and holds nothing; it waits only for its
     // parent to reap it, and no signal moves it. Counted, it read as a survivor of the cleanup.
     if (!m || Number(m[4]) !== uid || m[5].startsWith('Z')) return [];
     return [{ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), started: exact?.(Number(m[1])) ?? Date.parse(m[6]), startedText: m[6], command: m[7] }];
