@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 
-import { lsofPath } from '../os/index.js';
+import { lsofPath, startTimes } from '../os/index.js';
 
 // An agent's processes (unit 19a; R3-M8, G21). 19a's R4 probe: on macOS a background job gets its
 // own process group, and a double fork or a setsid leaves the tree, so killing the agent's group
@@ -27,12 +27,17 @@ const exec = (file, args, options) => new Promise((done) => {
 
 // Every process of yours: [{ pid, ppid, pgid, started, startedText, command }], or null if `ps` failed.
 export async function processTable() {
-  const out = await exec('/bin/ps', ['-axww', '-o', 'pid=,ppid=,pgid=,uid=,lstart=,command='], { timeout: 10_000 });
+  const out = await exec('/bin/ps', ['-axww', '-o', 'pid=,ppid=,pgid=,uid=,stat=,lstart=,command='], { timeout: 10_000 });
   if (out === null) return null;
   const uid = process.getuid();
+  // On Linux the exact start from /proc (F231); lstart there can read over a second early.
+  const exact = startTimes();
   return out.split('\n').flatMap((l) => {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(l);
-    return m && Number(m[4]) === uid ? [{ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), started: Date.parse(m[5]), startedText: m[5], command: m[6] }] : [];
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(l);
+    // Unit P01+P04 (F231): a zombie (state Z) has ended and holds nothing; it waits only for its
+    // parent to reap it, and no signal moves it. Counted, it read as a survivor of the cleanup.
+    if (!m || Number(m[4]) !== uid || m[5].startsWith('Z')) return [];
+    return [{ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), started: exact?.(Number(m[1])) ?? Date.parse(m[6]), startedText: m[6], command: m[7] }];
   });
 }
 

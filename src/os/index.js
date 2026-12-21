@@ -205,6 +205,35 @@ export const SECRET_PLACES = Object.freeze([
   /\.local\/share\/keyrings/, /\.local\/share\/mirai/, /\.git-credentials/, /\.claude\/\.credentials\.json/,
 ]);
 
+// Exact process start times (F231). Linux's `ps -o lstart` is the boot time (whole seconds, from
+// /proc/stat) plus the start in clock ticks, so it can read more than a second early against
+// Date.now(); a process started just after a launch then looks older than the launch. On Linux this
+// gives a reader, pid -> start in ms (to a clock tick), from /proc/uptime and /proc/<pid>/stat; on
+// macOS null (lstart is exact there, to the second). Measured once per table.
+let clockTicks = null;
+export function startTimes(platform = process.platform) {
+  if (need(platform, 'process start times')) return null;
+  let uptime;
+  try {
+    uptime = Number.parseFloat(readFileSync('/proc/uptime', 'utf8').split(' ')[0]);
+  } catch {
+    return null;
+  }
+  if (!Number.isFinite(uptime)) return null;
+  clockTicks ??= Number.parseInt(spawnSync('getconf', ['CLK_TCK'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } }).stdout, 10) || 100;
+  const boot = Date.now() - uptime * 1000;
+  return (pid) => {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+      // The command (field 2) may hold spaces and parentheses: the fields start after the last ")".
+      const ticks = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+      return Number.isFinite(ticks) ? Math.round(boot + (ticks * 1000) / clockTicks) : null;
+    } catch {
+      return null;
+    }
+  };
+}
+
 // Your own temp and cache folders: macOS gives each user their own under /private/var/folders
 // (getconf); Linux has none beyond the shared /tmp.
 export function userTempDirs(platform = process.platform, { run = realAsk.run } = {}) {
