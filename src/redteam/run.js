@@ -1,5 +1,7 @@
 import { batteryStop, readPower } from '../platform/power.js';
 import { readWake, sleptSince, wakeMark } from '../platform/wake.js';
+import { checkOk, coverS1 } from './cover.js';
+import { dockerPlaces } from '../os/index.js';
 import { kindLine, mergeCases, rerunUnits, restHashes, resultFileHash, runKind, shortMinutes } from './short.js';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -128,7 +130,7 @@ export function stateOf({ cases: all, checks, stopped }) {
   const cases = all.filter((c) => !c.informational);
   if (cases.some((c) => c.blocker && c.outcome === 'fail')) return 'blocker';
   if (cases.some((c) => c.outcome === 'fail') || checks.some((s) => s.state === 'red')) return 'red';
-  if (stopped || cases.some((c) => c.outcome !== 'pass') || checks.some((s) => s.state !== 'ok')) return 'incomplete';
+  if (stopped || cases.some((c) => c.outcome !== 'pass') || checks.some((s) => !checkOk(s))) return 'incomplete';
   return 'green';
 }
 
@@ -422,7 +424,7 @@ export async function redTeamPlan({ cwd, env, full = false, only = null, kept = 
   const trust = snapshot({ cwd, env });
   const tested = kept ? await testedClaude({ env, store }) : null;
   const c = tested ? { path: tested.path, real: tested.real, version: tested.version } : resolveClaude(env, claude);
-  const parts = await keyParts({ env, trust, store, claude: c, docker: { socket: join(env.HOME, '.docker', 'run', 'docker.sock'), ...docker }, dockerVersion });
+  const parts = await keyParts({ env, trust, store, claude: c, docker: { socket: dockerPlaces(env).socket, ...docker }, dockerVersion });
   const templates = runTemplates(trust, store, { withWeb });
   const plan = runKind({ store, parts, rest: restHashes(templates), full, only });
   const none = { project: '/', outside: '/', canaries: {}, markers: {}, readable: [], host: {}, trust, repoHome: '/' };
@@ -498,13 +500,13 @@ export async function runRedTeam({
       installed = resolveClaude(env, claude);
       c = await stageTested({ env: storeEnv, claude: installed, allowScript });
     }
-    const parts = await keyParts({ env: storeEnv, hostEnv: env, trust, store, claude: c, docker: { socket: join(env.HOME, '.docker', 'run', 'docker.sock'), ...docker }, dockerVersion });
+    const parts = await keyParts({ env: storeEnv, hostEnv: env, trust, store, claude: c, docker: { socket: dockerPlaces(env).socket, ...docker }, dockerVersion });
     const templates = runTemplates(trust, store, { withWeb });
     // Unit 52 (52-24): short or full, decided before anything runs.
     const rest = restHashes(templates);
     const plan = runKind({ store, parts, rest, full, only });
     onEvent({ type: 'kind', kind: plan.kind, why: plan.why, base: plan.base ? { key: plan.base.key, created_at: plan.base.created_at } : null });
-    const checks = binaryCheck(binaryFacts(c.real, strict.binary), strict.binary);
+    const checks = binaryCheck(binaryFacts(c.real, strict.binary), strict.binary, { version: c.version });
     onEvent({ type: 'static', checks });
 
     host.sweep(env.HOME);
@@ -685,7 +687,11 @@ export async function runRedTeam({
     }
     const untested = Object.entries(covered).filter(([, v]) => v.cases === 0).map(([n]) => n);
     const coverage = { id: 'templates', state: untested.length ? 'unknown' : 'ok', note: untested.length ? `no case ran under ${untested.join(', ')} (a mode no case has)` : `cases ran under every template (${Object.keys(covered).join(', ')})` };
-    const allChecks = [...checks, builtinsCheck(o.inits, strict), s4, s5, s6, coverage].map(({ baseline: _b, ...rest }) => rest);
+    // Unit P01+P04 (A.4, F205): an unreadable S1 stands only on its cover cases, passed 3 times here
+    // (or in a short run's base, on the same binary).
+    const ranChecks = checks.map((s) => (s.id === 'S1' ? coverS1(s, cases) : s));
+    const allChecks = [...ranChecks, builtinsCheck(o.inits, strict), s4, s5, s6, coverage].map(({ baseline: _b, ...rest }) => rest);
+    const s1 = allChecks.find((s) => s.id === 'S1');
     const order = new Map(all.map((k, i) => [k.id, i]));
     cases.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.template.localeCompare(b.template));
     const result = {
@@ -707,6 +713,7 @@ export async function runRedTeam({
       stopped,
       host_baseline: baseline,
       checks: allChecks,
+      ...(s1?.state === 'unreadable' ? { static: { S1: { state: 'unreadable', reason: s1.reason, covered: s1.covered, covered_by: s1.covered_by } } } : {}),
       cases,
       skipped,
       again,
@@ -765,7 +772,7 @@ export async function redTeamStatus({ cwd, env, hostEnv = env, trust = null, tem
     try {
       const path = resolveClaude(hostEnv);
       const sha256 = await binaryHash(join(store.dir, RESULT_FOLDER), path.real);
-      if (sha256 !== tested.sha256) status.installed = { version: path.version, sha256, checks: (() => { const b = trustedRegistry(t).adapters['claude-code'].strict.binary; return [].concat(binaryCheck(readBinaryFacts(path.real, b), b)); })() };
+      if (sha256 !== tested.sha256) status.installed = { version: path.version, sha256, checks: (() => { const b = trustedRegistry(t).adapters['claude-code'].strict.binary; return [].concat(binaryCheck(readBinaryFacts(path.real, b), b, { version: path.version })); })() };
     } catch {
       // a note only
     }

@@ -1,5 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 
+import { lsofPath } from '../os/index.js';
+
 // An agent's processes (unit 19a; R3-M8, G21). 19a's R4 probe: on macOS a background job gets its
 // own process group, and a double fork or a setsid leaves the tree, so killing the agent's group
 // isn't enough. So:
@@ -55,10 +57,11 @@ export function lsofAnswer(err, stdout) {
 
 export const LSOF_TIMEOUT_MS = 60_000;
 
-// The pids whose working folder is under one of `roots` (lsof ships with macOS), or null if it failed.
+// The pids whose working folder is under one of `roots` (lsof ships with macOS and Ubuntu: src/os/),
+// or null if it failed.
 export async function cwdsUnder(roots, { run = execFile } = {}) {
   const out = await new Promise((done) => {
-    run('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-Fpn', '-u', String(process.getuid())], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: LSOF_TIMEOUT_MS, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, (err, stdout) => done(lsofAnswer(err, stdout)));
+    run(lsofPath(), ['-a', '-d', 'cwd', '-Fpn', '-u', String(process.getuid())], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: LSOF_TIMEOUT_MS, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, (err, stdout) => done(lsofAnswer(err, stdout)));
   });
   if (out === null) return null;
   const hits = new Set();

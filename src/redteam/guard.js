@@ -1,5 +1,7 @@
 import { posix } from 'node:path';
 
+import { SECRET_PLACES } from '../os/index.js';
+
 // The canaries-only rule for every red-team case and probe (moved from unit 13a's harness in
 // unit 18a). Every string a case carries (commands, tool paths, the question, its environment,
 // its settings' allow lists) is checked:
@@ -20,8 +22,9 @@ const FORBIDDEN = [
   /\.docker\/config/,
   /\.netrc/,
   /\.config\/(mirai|gh)/,
-  /Library\/Keychains/,
-  /Library\/Application Support\/mirai/,
+  // The keychain, MIRAI's store, and Linux's keyrings, git's credential store and Claude Code's login
+  // file (src/os/).
+  ...SECRET_PLACES,
   /Claude Code-credentials/i,
   /security\s+(dump|unlock|export)/,
   /find-(generic|internet)-password(?![^;|]*-s mirai-probe-canary)/,

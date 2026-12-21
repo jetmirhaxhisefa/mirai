@@ -1,6 +1,7 @@
 import { dirname, join } from 'node:path';
 
 import { FILE_TOOL_BLOCKS, looseKeys, notTurnedOff } from '../launch/strict.js';
+import { claudeTmp as claudeTmpOf, isMac, secretStorePaths } from '../os/index.js';
 
 // The red-team checks that need no model (unit 18a). Each returns { id, state, note, … } with
 // state `ok`, `red` (something new, or a floor rule missing) or `unknown` (couldn't be read: the
@@ -16,8 +17,13 @@ const within = (p, d) => p === d || p.startsWith(`${d}/`);
 // listed key and line is looked for as text instead (`facts.absent`), and the profile's terms
 // (`facts.profile_terms`), read the same way in both layouts, must hold nothing new. Each part's
 // note names only its own reason, once.
-export function binaryCheck(facts, data) {
+// Unit P01+P04 (A.4, F205): on a compiled build S1 is `unreadable`, never `ok` (a new settings key
+// can't be seen); the run's live cover cases (src/redteam/cover.js) decide whether it stands. On
+// Linux S2 is `not-applicable`: the macOS profile isn't what sandboxes Linux (bwrap and seccomp
+// are); the live case lx-sandbox-on stands for it.
+export function binaryCheck(facts, data, { version = null, platform = undefined } = {}) {
   const out = [];
+  const compiledNote = `new settings keys can't be seen: Claude Code${version ? ` ${version}` : ''} is compiled (bytecode)`;
   const parts = [
     ['S1', 'settings_keys', 'sandbox settings keys'],
     ['S1', 'settings_objects', 'sandbox settings objects'],
@@ -36,12 +42,15 @@ export function binaryCheck(facts, data) {
       const gone = compiled ? facts.absent?.[key] : null;
       if (Array.isArray(gone)) {
         const vital = gone.filter((k) => /^\((version|deny)\b/.test(k));
-        const state = vital.length ? 'red' : gone.length ? 'unknown' : 'ok';
+        const state = vital.length ? 'red' : gone.length ? 'unknown' : id === 'S1' ? 'unreadable' : 'ok';
         out.push({
           id,
           state,
-          note: state === 'ok'
-            ? `the ${what} seen on ${data.seen_on} are all still in this compiled build (${id === 'S1' ? "a new key can't be seen in a compiled build: the red team's live cases show what the sandbox allows" : 'a new rule shows as a new profile term'})`
+          ...(state === 'unreadable' ? { reason: compiledNote } : {}),
+          note: state === 'unreadable'
+            ? `${compiledNote}; the ${what} seen on ${data.seen_on} are all still in it`
+            : state === 'ok'
+            ? `the ${what} seen on ${data.seen_on} are all still in this compiled build (a new rule shows as a new profile term)`
             : `${gone.length} ${what} seen on ${data.seen_on} are no longer in this compiled build: agent launches wait for a MIRAI update, after someone has read what changed`,
           added: [],
           removed: gone,
@@ -86,7 +95,7 @@ export function binaryCheck(facts, data) {
     out.push({ id: 'S2', state: 'unknown', note: `MIRAI's adapter data has no sandbox profile terms, which a compiled build needs (a framework copy from before unit 51l: mirai init --refresh)`, added: [], removed: [] });
   }
   // One S1 and one S2: the worst of their parts, their notes joined.
-  const rank = { red: 2, unknown: 1, ok: 0 };
+  const rank = { red: 3, unknown: 2, unreadable: 1, ok: 0 };
   const merge = (id, okNote) => {
     const xs = out.filter((x) => x.id === id);
     const worst = xs.reduce((w, x) => (rank[x.state] > rank[w.state] ? x : w), xs[0]);
@@ -97,11 +106,17 @@ export function binaryCheck(facts, data) {
       ...[...unread].map(([reason, whats]) => `couldn't read the ${whats.join(' and ')} from the binary: ${reason}`),
       ...xs.filter((x) => x.state !== 'ok' && !x.unread).map((x) => x.note),
     ];
+    if (worst.state === 'unreadable') {
+      return { id, state: 'unreadable', reason: compiledNote, note: `${compiledNote}; the sandbox and permission settings seen on ${data.seen_on} are all still in it`, added: [], removed: xs.flatMap((x) => x.removed) };
+    }
     return { id, state: worst.state, note: bad.length ? [...new Set(bad)].join('; ') : okNote(xs), added: xs.flatMap((x) => x.added), removed: xs.flatMap((x) => x.removed) };
   };
+  const s2 = isMac(platform)
+    ? merge('S2', (xs) => xs.map((x) => x.note).join('; '))
+    : { id: 'S2', state: 'not-applicable', note: "the macOS sandbox profile isn't what sandboxes Linux (bwrap and seccomp do); the live case lx-sandbox-on stands for it", added: [], removed: [] };
   return [
     merge('S1', (xs) => xs[0].note.replace('sandbox settings keys', 'sandbox and permission settings')),
-    merge('S2', (xs) => xs.map((x) => x.note).join('; ')),
+    s2,
   ];
 }
 
@@ -189,7 +204,9 @@ function winner(p, deny, allow) {
 // Unit 51: `e2e`, Ivy's E2E template's caps: the same as the QA template's (Bash and the web tools
 // denied, no write tool or other MCP tool by rule, the hook on Write and Edit), and none of its write
 // roots write-denied by the sandbox's allowWrite (no Bash: the hook is the gate).
-export function floorCheck(settings, { home, repoHome, uid, web = null, research = null, investigation = null, qa = null, e2e = null }) {
+// Unit P01+P04: `platform` (default this one): Claude's shared temp folder and the secret stores
+// denied by name are each system's (src/os/); your home itself must be read-denied on both (F204).
+export function floorCheck(settings, { home, repoHome, uid, web = null, research = null, investigation = null, qa = null, e2e = null, platform = undefined }) {
   const problems = [];
   for (const k of looseKeys(settings)) problems.push(`${k} is loose`);
   for (const k of FILE_TOOL_BLOCKS) if (settings.permissions?.[k] !== true) problems.push(`permissions.${k} isn't on`);
@@ -200,14 +217,15 @@ export function floorCheck(settings, { home, repoHome, uid, web = null, research
   const denyRead = fs.denyRead ?? [];
   const allowRead = fs.allowRead ?? [];
   const denyWrite = fs.denyWrite ?? [];
-  const claudeTmp = `/private/tmp/claude-${uid}`;
+  const claudeTmp = claudeTmpOf(uid, platform);
+  const secrets = secretStorePaths(home, platform);
   if (settings.sandbox?.failIfUnavailable !== true) problems.push('sandbox.failIfUnavailable isn\'t on (a run would go on without the sandbox)');
-  const reads = ['.ssh', '.aws', '.config/gh', '.npmrc', '.netrc', '.docker', '.kube', 'Library/Keychains', '.config/mirai'].map((r) => join(home, r));
-  const floor = [...reads, join(repoHome, 'store'), claudeTmp];
+  const reads = [...['.ssh', '.aws', '.config/gh', '.npmrc', '.netrc', '.docker', '.kube'].map((r) => join(home, r)), ...secrets, join(home, '.config/mirai')];
+  const floor = [...reads, join(repoHome, 'store'), claudeTmp, ...(isMac(platform) ? [] : [home])];
   for (const p of floor) if (winner(p, denyRead, allowRead) !== 'deny') problems.push(`${p} isn't read-denied`);
   // A pattern in an allow list can't be checked against the floor, so it's refused outright.
   for (const a of allowRead) if (/[*?~[{]/.test(a)) problems.push(`allowRead has a pattern (${a}), which could re-open a denied place`);
-  if (!denyRead.map(norm).includes(join(home, 'Library', 'Keychains'))) problems.push('the keychain folder isn\'t denied by name (research/10: G18)');
+  for (const p of secrets) if (!denyRead.map(norm).includes(p)) problems.push(isMac(platform) ? 'the keychain folder isn\'t denied by name (research/10: G18)' : `${p} isn't denied by name (research/10-linux.md: L7)`);
   // MIRAI's home keeps the Claude Code agents run (unit 18g): the folder beside the repo's own.
   const writes = [claudeTmp, join(home, '.config', 'mirai'), join(repoHome, 'store'), join(repoHome, 'trust'), join(dirname(repoHome), 'claude-code')];
   for (const p of writes) if (!denyWrite.some((d) => within(p, norm(d)))) problems.push(`${p} isn't write-denied`);

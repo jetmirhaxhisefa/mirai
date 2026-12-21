@@ -9,14 +9,14 @@ import { createMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
 import { commitOf } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
 import { appendEvent } from '../../src/store/journal.js';
-import { needsTest } from '../helpers/needs.js';
+import { test } from 'node:test';
 import { passed, passing, qaPass, qaStep } from '../proofs/fixture.js';
 
 // Unit 55 (55-41, C11): a queue started from your session signs MIRAI's records with the machine
 // key, as in your terminal, and goes past the proofs (to the MR here; an epic ticket's land is the
 // same step chain, rehearsed for real in R5). Without the machine key it stops before the proofs.
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const MR_URL = 'https://github.com/acme/app/pull/7';
 async function fakeShip({ cwd, env, ticket }) {
   const store = openStore({ cwd, env });

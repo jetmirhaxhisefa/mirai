@@ -12,12 +12,11 @@ import { pushBranch } from '../../src/store/git.js';
 import { readJournal, ticketFacts } from '../../src/store/journal.js';
 import { passed } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 import { shortRef } from '../../src/ship/words.js';
 import { fakeGlab, stackedBare } from '../helpers/fake-hosts.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 27b: the GitLab host. No network: a stand-in `glab` plays GitLab's API (branches from a
 // local bare repo, merge requests in a JSON file); the push goes to that bare repo by path.

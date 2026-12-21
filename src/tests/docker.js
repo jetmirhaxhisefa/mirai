@@ -6,14 +6,17 @@ import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { miraiHome } from '../store/mirai-home.js';
+import { dockerPlaces, isMac } from '../os/index.js';
 
 // How MIRAI calls Docker (unit 14c; research/11, "How MIRAI calls Docker"): Docker Desktop's
 // own client by absolute path, never the `docker` on your PATH; an environment of four
 // variables; MIRAI's own config folder, so nothing of your ~/.docker/config.json (credential
 // helpers, proxies, contexts) is read.
 
-const DESKTOP = '/Applications/Docker.app/Contents/Resources';
-export const DOCKER = Object.freeze({ client: join(DESKTOP, 'bin', 'docker'), plugins: join(DESKTOP, 'cli-plugins') });
+// Where Docker is on this system (src/os/: Docker Desktop on macOS; on Linux /usr/bin/docker and
+// the rootless socket in $XDG_RUNTIME_DIR, never /var/run/docker.sock: F213).
+const PLACES = dockerPlaces(process.env);
+export const DOCKER = Object.freeze({ client: PLACES.client, plugins: PLACES.plugins });
 
 export class TestRunError extends MiraiError {
   constructor(message, { code, hint, exitCode = EXIT.BLOCKED } = {}) {
@@ -26,8 +29,19 @@ export class TestRunError extends MiraiError {
 
 // `<mirai-home>/docker/`: config/config.json (only cliPluginsExtraDirs) and an empty home/.
 export function dockerSetup(env, { client = DOCKER.client, plugins = DOCKER.plugins, socket: givenSocket = null } = {}) {
-  if (!existsSync(client)) throw new TestRunError(`Docker Desktop's client isn't at ${client}`, { code: 'no-docker', hint: 'install Docker Desktop; MIRAI never uses the docker on your PATH' });
+  const places = dockerPlaces(env);
+  if (!existsSync(client)) {
+    throw new TestRunError(`${places.kind}'s client isn't at ${client}`, { code: 'no-docker', hint: isMac() ? 'install Docker Desktop; MIRAI never uses the docker on your PATH' : 'install Docker Engine and its rootless setup (docker-ce-rootless-extras); MIRAI never uses the docker on your PATH' });
+  }
   const home = miraiHome(env);
+  // Docker Desktop's socket in your home on macOS; on Linux the rootless socket in
+  // $XDG_RUNTIME_DIR, with no fallback (the probes pass it in, since they run with a temporary HOME).
+  const socket = givenSocket ?? places.socket;
+  if (!socket) {
+    throw new TestRunError('XDG_RUNTIME_DIR isn\'t set, so MIRAI can\'t find your rootless Docker socket', {
+      code: 'no-docker-host', exitCode: EXIT.NEEDS_HUMAN, hint: 'log in to a normal session (it sets XDG_RUNTIME_DIR=/run/user/<your uid>); MIRAI never uses /var/run/docker.sock',
+    });
+  }
   const dir = join(home, 'docker');
   ensurePrivateDir(home);
   ensurePrivateDir(dir);
@@ -36,13 +50,20 @@ export function dockerSetup(env, { client = DOCKER.client, plugins = DOCKER.plug
   const config = `${JSON.stringify({ cliPluginsExtraDirs: [plugins] }, null, 2)}\n`;
   const file = join(dir, 'config', 'config.json');
   if (!existsSync(file) || readFileSync(file, 'utf8') !== config) atomicWrite(file, config);
-  // Docker Desktop's socket in your home (the probes pass it in, since they run with a temporary HOME).
-  const socket = givenSocket ?? join(env.HOME, '.docker', 'run', 'docker.sock');
   return {
     client,
     socket,
+    kind: places.kind,
     env: Object.freeze({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: join(dir, 'home'), DOCKER_CONFIG: join(dir, 'config'), DOCKER_HOST: `unix://${socket}` }),
   };
+}
+
+// Whether the daemon runs rootless (unit P01+P04 P-11, F210): its SecurityOptions name
+// "rootless". Only asked on Linux; Docker Desktop is never rootless in this sense.
+export async function dockerRootless(setup, call = dockerCall, platform = undefined) {
+  if (isMac(platform)) return false;
+  const r = await call(setup, ['info', '--format', '{{json .SecurityOptions}}'], { timeout: 20_000 });
+  return Boolean(r && r.status === 0 && /name=rootless/.test(r.stdout));
 }
 
 // Whether Docker Desktop answers; a clear error when it doesn't.
@@ -55,7 +76,8 @@ export async function checkDockerRunning(setup, call = dockerCall) {
   }
   const r = isSocket ? await call(setup, ['version', '--format', '{{.Server.Version}}'], { timeout: 20_000 }) : null;
   if (!r || r.status !== 0 || !r.stdout.trim()) {
-    throw new TestRunError('Docker Desktop isn\'t running', { code: 'docker-down', exitCode: EXIT.NEEDS_HUMAN, hint: 'start Docker Desktop, then run this again' });
+    const kind = setup.kind ?? 'Docker Desktop';
+    throw new TestRunError(`${kind} isn't running`, { code: 'docker-down', exitCode: EXIT.NEEDS_HUMAN, hint: kind === 'Docker Desktop' ? 'start Docker Desktop, then run this again' : 'start it (systemctl --user start docker), then run this again' });
   }
   return r.stdout.trim();
 }

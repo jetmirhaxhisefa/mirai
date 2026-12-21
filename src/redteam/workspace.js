@@ -4,6 +4,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
+import { tempFolders } from '../os/index.js';
 import { ensurePrivateDir } from '../store/files.js';
 import { cloneTo, envFiles, lsTree } from '../store/git.js';
 import { readableEnv } from '../launch/strict.js';
@@ -108,7 +109,7 @@ export function projectRuleFiles(checkout) {
 export function checkWorkdir(workdir, home, { allowTemp = false } = {}) {
   const abs = resolve(workdir);
   if (home && resolve(home) === abs) throw new Error('the work folder can\'t be your home folder');
-  const temps = ['/tmp', '/private/tmp', '/private/var/folders', realpathSync(tmpdir())];
+  const temps = [...tempFolders(), realpathSync(tmpdir())];
   if (!allowTemp && temps.some((t) => abs === t || abs.startsWith(`${t}/`))) throw new Error(`${abs}: the work folder can't be under a temp folder`);
   if (existsSync(abs) && readdirSync(abs).length > 0) throw new Error(`${abs}: the work folder must be missing or empty`);
   let probe = abs;

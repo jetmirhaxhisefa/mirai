@@ -39,11 +39,18 @@ export function knownLimitsLine() {
   return [...by].map(([day, ids]) => `known limits (accepted ${day}, not counted): ${ids.join(', ')}`).join('\n');
 }
 
+// The system part (P01+P04, A.3): `os` { name, version, build }, or an old result's `macos` build.
+export function osText(parts) {
+  const o = parts?.os;
+  if (o && typeof o === 'object') return `${o.name === 'macos' ? 'macOS' : plain(o.name)} ${plain(o.version)} (${plain(o.build)})`;
+  return `macOS ${plain(parts?.macos)}`;
+}
+
 export function partsText(parts) {
   return [
     `  Claude Code ${plain(parts.claude_code?.version)} (binary ${String(parts.claude_code?.sha256 ?? '').slice(0, 12)})`,
     `  bundles: ${Object.entries(parts.bundles ?? {}).map(([n, h]) => `${plain(n)} ${String(h).slice(0, 12)}`).join(', ') || 'none'}`,
-    `  MIRAI framework ${String(parts.framework ?? '').slice(0, 12)}; Docker ${plain(parts.docker)}; ${plain(parts.git)}; macOS ${plain(parts.macos)}; Node ${plain(parts.node)}`,
+    `  MIRAI framework ${String(parts.framework ?? '').slice(0, 12)}; Docker ${plain(parts.docker)}; ${plain(parts.git)}; ${osText(parts)}; Node ${plain(parts.node)}`,
   ];
 }
 

@@ -11,10 +11,9 @@ import { loadRegistry } from '../../src/config/registry.js';
 import { writeToken } from '../../src/sign/token.js';
 import { init } from '../../src/install/init.js';
 import { snapshot } from '../../src/trust/snapshot.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const foldTest = needsTest('macos', 'paths fold case as on macOS\'s disk (src/launch/hook.js; P01)');
+const foldTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 13c: the hook.
 

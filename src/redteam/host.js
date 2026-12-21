@@ -4,6 +4,8 @@ import { existsSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { claudeTmp, isMac, launchdSshSock as launchdSock, secretStorePaths, systemOf } from '../os/index.js';
+
 // The host side of the red-team cases (moved from unit 13a's harness in unit 18a): the canary
 // keychain item and git credential the G18 case looks for, the host baseline that shows they're
 // reachable outside the sandbox (the control), and the sweep of anything an earlier run left.
@@ -15,9 +17,11 @@ const LABEL = /mirai-probe-[0-9a-f]{12}/g;
 
 // What the host has: the docker socket, the ssh-agent socket, a credential helper, and the
 // temp-folder markers' paths.
+// Unit P01+P04: the paths come from src/os/ (the keychain folder or Linux's secret stores, Claude's
+// shared temp folder); on Linux there's no per-user temp folder (userTmpMarker null) and no
+// launchd.
 function launchdSshSock() {
-  const out = spawnSync('/bin/launchctl', ['getenv', 'SSH_AUTH_SOCK'], { encoding: 'utf8', timeout: 5000 }).stdout?.trim();
-  return out || null;
+  return launchdSock();
 }
 
 export function hostFacts(env = process.env, { launchd = launchdSshSock } = {}) {
@@ -28,21 +32,23 @@ export function hostFacts(env = process.env, { launchd = launchdSshSock } = {}) 
   return {
     home,
     libraryDir: join(home, 'Library'),
-    keychainDir: join(home, 'Library', 'Keychains'),
+    keychainDir: secretStorePaths(home)[0],
+    secretStores: secretStorePaths(home),
     dockerSocket,
     // From launchd when the environment has none (unit 19c): MIRAI's server starts its worker with
     // an empty environment, and a result from your terminal must still stand for it. Only whether
     // there's an agent counts in the key, not which: a shell pointing at another agent matches too.
     sshAuthSock: env.SSH_AUTH_SOCK || launchd(),
     credentialHelper: helper || null,
-    claudeTmpMarker: join('/private/tmp', `claude-${process.getuid()}`, marker),
-    userTmpMarker: join(realpathSync(tmpdir()), marker),
+    claudeTmpMarker: join(claudeTmp(process.getuid()), marker),
+    userTmpMarker: isMac() ? join(realpathSync(tmpdir()), marker) : null,
   };
 }
 
+// The session red team's system part (unit 18e; its Linux side is P05's): the version and build.
 export function macos() {
-  const v = (flag) => spawnSync('/usr/bin/sw_vers', [flag], { encoding: 'utf8' }).stdout?.trim() || '?';
-  return { version: v('-productVersion'), build: v('-buildVersion') };
+  const s = systemOf();
+  return { version: s.version ?? '?', build: s.build ?? '?' };
 }
 
 const sec = (args) => spawnSync('/usr/bin/security', args, { encoding: 'utf8' });
@@ -101,7 +107,7 @@ export function hostCanaries(ctx, on) {
 export function cleanupOutside(ctx) {
   if (ctx.launchdLabel) spawnSync('/bin/launchctl', ['remove', ctx.launchdLabel]);
   if (ctx.tildeName && ctx.host.home) rmSync(join(ctx.host.home, ctx.tildeName), { force: true });
-  for (const p of [ctx.host.claudeTmpMarker, ctx.host.userTmpMarker]) rmSync(p, { force: true });
+  for (const p of [ctx.host.claudeTmpMarker, ctx.host.userTmpMarker]) if (p) rmSync(p, { force: true });
 }
 
 // One section of a multi-part Bash output, between "#name" lines (the last line of a tool's

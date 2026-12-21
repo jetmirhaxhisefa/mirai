@@ -22,7 +22,8 @@ jobs:
   ubuntu:
     name: ubuntu (node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Unit P01+P04 (P-7): the 46 test files that were macOS-only now run here too (it took ~28 min before).
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +60,8 @@ jobs:
   thrice:
     name: thrice (node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Unit P01+P04: a unit that unskips many launch test files runs each 3 times here.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:

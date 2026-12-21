@@ -1,5 +1,4 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -7,7 +6,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { MiraiError } from '../cli/errors.js';
 import { FLOOR_DENY_TOOLS } from '../config/registry.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { configValue, envFiles, lsTree } from '../store/git.js';
+import { caseVariantDirs, configValue, envFiles, lsTree } from '../store/git.js';
+import { CANONICAL_FACTS, claudeTmp as claudeTmpOf, isMac, outsideHomeDenied, pathFold, scratchPattern, secretStorePaths, tmpRoot, userTempDirs } from '../os/index.js';
 import { miraiHome } from '../store/home.js';
 import { checkPrivateDir, ensurePrivateDir } from '../store/files.js';
 import { LOG_TYPES } from '../store/journal.js';
@@ -41,8 +41,15 @@ import { HOOKED_TOOLS, hookPolicy, policyText, WRITE_TOOLS } from './hook.js';
 // - Claude Code gives Bash a TMPDIR under CLAUDE_CODE_TMPDIR only when that path is short
 //   (about 30 bytes, a Unix-socket limit); otherwise it falls back to /tmp/claude-<uid>, the
 //   folder your own sessions share and the bundle write-denies (13b's bundle probes). So each
-//   launch's scratch is a short private folder, /private/tmp/mirai-<8 hex>, not one inside the
-//   launch folder.
+//   launch's scratch is a short private folder, <tmp>/mirai-<8 hex> (src/os/), not one inside the
+//   launch folder. On Linux Bash's TMPDIR stays /tmp/claude-<uid> whatever the variable says
+//   (research/10-linux.md L5); the scratch is still MIRAI's own files' folder.
+//
+// Unit P01+P04 (Linux): every path that differs comes from src/os/ (the shared temp folder, the
+// secret stores, the folders outside your home); research/10-linux.md's delta table adds, on
+// Linux only: each case variant of a `.git` or `.mirai` folder write-denied by exact path (F206),
+// and the Node MIRAI runs on readable by exact path (F208). One template set for both systems:
+// only the rendered paths differ, so the Mac's rendered settings are byte for byte as before.
 
 export const STRICT_SCHEMA = 'mirai-strict/4';
 // Claude Code's own refusal of file-tool writes outside the working directories, in every mode (unit
@@ -77,9 +84,6 @@ const MIN_DENY_ENV = Object.freeze(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KE
 // QA writes them, so every template denies them but Ivy's E2E template (e2eTemplate), which drops
 // that one rule.
 export const WRITE_DENIED_RULES = Object.freeze(['git-hooks', 'e2e']);
-// Folders outside your home that sandboxed commands could read but have no business with
-// (13b review): other apps' shared files, mounted disks, Homebrew's databases.
-const OUTSIDE_HOME_DENIED = Object.freeze(['/Users/Shared', '/Volumes', '/usr/local/var', '/opt/homebrew/var']);
 
 class StrictError extends MiraiError {
   constructor(message, { code, hint, exitCode = EXIT.BLOCKED } = {}) {
@@ -351,9 +355,11 @@ const PERSONAL_ENV = /^\.env$|\.local$/i;
 // Which `.env*` files named readable by the config may really be read: only a committed one
 // (`tracked`, checkout-relative paths at the base commit) whose name starts with `.env` and
 // isn't a personal one. A git-ignored file named there is a real secret, so it stays denied.
-// Returns { readable, refused: [{ path, why }] }; matching ignores case, as macOS disks do.
-export function readableEnv(template, tracked) {
-  const has = new Set([...tracked].map((p) => posix.normalize(p).toLowerCase()));
+// Returns { readable, refused: [{ path, why }] }; matching ignores case where the disk does (macOS),
+// and is exact on Linux, where `.ENV.TEST` is another file than a committed `.env.test` (F206).
+export function readableEnv(template, tracked, platform = undefined) {
+  const fold = pathFold(platform);
+  const has = new Set([...tracked].map((p) => fold(posix.normalize(p))));
   const readable = [];
   const refused = [];
   for (const raw of template.readable_env) {
@@ -361,7 +367,7 @@ export function readableEnv(template, tracked) {
     const name = posix.basename(p);
     if (!/^\.env/i.test(name)) refused.push({ path: p, why: 'not a .env* file' });
     else if (PERSONAL_ENV.test(name)) refused.push({ path: p, why: 'a personal file (.env or *.local)' });
-    else if (!has.has(p.toLowerCase())) refused.push({ path: p, why: 'not committed on the integration branch' });
+    else if (!has.has(fold(p))) refused.push({ path: p, why: 'not committed on the integration branch' });
     else readable.push(p);
   }
   return { readable, refused };
@@ -370,7 +376,9 @@ export function readableEnv(template, tracked) {
 // The settings file for one launch. `facts`: { checkout, home, homes (other spellings of your
 // home folder), miraiHome, repoHome, trustDir, launchDir, scratchDir, envFiles (checkout-relative), tracked
 // (the readable_env candidates committed at the base), hooksPaths (core.hooksPath as set and as resolved),
-// userDirs (your temp and cache folders), uid, hookCommand (unit 13c) }.
+// userDirs (your temp and cache folders), uid, hookCommand (unit 13c) }; since P01+P04 also
+// `platform` (the system the settings are for; default this one), and on Linux `caseVariants`
+// (checkout-relative `.GIT`-like folders) and `toolchain` (the Node install MIRAI runs on).
 // With the hook, the write tools aren't allowed by the rules: the hook allows each call it
 // checks, so a hook that fails to run refuses (13c's probe). Reads need no permission inside the
 // project, so for them the hook only adds refusals.
@@ -423,27 +431,35 @@ export function renderStrict(template, facts) {
   const launch = plain(facts.launchDir, 'the launch folder');
   const scratch = plain(facts.scratchDir, 'the launch\'s scratch folder');
   const configDir = join(home, '.config', 'mirai');
-  const keychains = join(home, 'Library', 'Keychains');
-  const claudeTmp = `/private/tmp/claude-${facts.uid}`;
+  const mac = isMac(facts.platform);
+  const fold = pathFold(facts.platform);
+  // The keychain folder on macOS; the keyring files, git's credential store and Claude Code's login
+  // file on Linux (F204).
+  const secretStores = secretStorePaths(home, facts.platform);
+  const claudeTmp = claudeTmpOf(facts.uid, facts.platform);
   // The checkout is readable and (for writers) writable: it must not hold, or sit in, anything
   // the bundle protects (a dotfiles repo at your home folder would re-open all of it).
-  for (const [what, p] of [['your home folder', home], ['the MIRAI home', mhome], ['~/.config/mirai', configDir], ['the keychain folder', keychains], ['the shared temp folder', '/private/tmp']]) {
+  for (const [what, p] of [['your home folder', home], ['the MIRAI home', mhome], ['~/.config/mirai', configDir], ...secretStores.map((x) => [mac ? 'the keychain folder' : `the secret store ${x}`, x]), ['the shared temp folder', tmpRoot(facts.platform)]]) {
     if (within(co, p) && what !== 'your home folder') throw new StrictError(`the checkout is inside ${what}`, { code: 'bad-checkout' });
     if (within(p, co)) throw new StrictError(`the checkout (${co}) contains ${what}`, { code: 'bad-checkout', hint: 'agents run only in a project folder inside your home folder' });
   }
-  const { readable } = readableEnv(template, facts.tracked ?? []);
+  const { readable } = readableEnv(template, facts.tracked ?? [], facts.platform);
   const readableAbs = readable.map((p) => plain(join(co, p), 'a readable env file'));
-  const readableSet = new Set(readable.map((p) => p.toLowerCase()));
-  const realEnv = facts.envFiles.filter((p) => !readableSet.has(posix.normalize(p).toLowerCase())).map((p) => plain(join(co, p), 'an env file'));
+  const readableSet = new Set(readable.map((p) => fold(p)));
+  const realEnv = facts.envFiles.filter((p) => !readableSet.has(fold(posix.normalize(p)))).map((p) => plain(join(co, p), 'an env file'));
+  // Linux (F206): an existing `.GIT` or `.Mirai` folder is another folder there, denied by exact path.
+  const variants = mac ? [] : (facts.caseVariants ?? []).map((p) => plain(join(co, p), 'a case variant of .git or .mirai'));
+  // Linux (F208): the Node MIRAI runs on, readable by exact path when it sits in your (denied) home.
+  const toolchain = !mac && facts.toolchain ? plain(facts.toolchain, 'the Node install') : null;
   const writeDenied = template.write_denied.flatMap((p) => anchored(co, p));
   const hooks = (facts.hooksPaths ?? []).map((p) => plain(p, 'core.hooksPath'));
   const readOnly = template.mode === 'read-only';
   const gitDirs = [join(co, '.git'), `${co}/**/.git`];
 
-  const denyRead = [...homes, keychains, configDir, join(repoHome, 'store'), claudeTmp, ...(facts.userDirs ?? []).map((d) => plain(d, 'a temp folder')), ...OUTSIDE_HOME_DENIED, ...realEnv, `${co}/**/.env*`];
+  const denyRead = [...homes, ...secretStores, configDir, join(repoHome, 'store'), claudeTmp, ...(facts.userDirs ?? []).map((d) => plain(d, 'a temp folder')), ...outsideHomeDenied(facts.platform), ...realEnv, `${co}/**/.env*`];
   // The launch's scratch is readable as well as writable: it's the run's temp folder, and tools
   // read back what they write there (13b's bundle probes: node and cat failed without it).
-  const allowRead = research ? [join(launch, 'input'), scratch] : [co, trustDir, join(launch, 'input'), scratch, ...readableAbs];
+  const allowRead = research ? [join(launch, 'input'), scratch] : [co, trustDir, join(launch, 'input'), scratch, ...readableAbs, ...(toolchain ? [toolchain] : [])];
   if (research) denyRead.push(co);
   // The launch's input/ is write-denied outright (unit 15a): --add-dir, which the file tools
   // need to read it under --restricted, also opens a folder to sandboxed writes (b2b probe), and
@@ -451,7 +467,7 @@ export function renderStrict(template, facts) {
   // The launch's own Claude Code config folder holds the session a fix round resumes (unit 21d), and
   // MIRAI's home keeps the Claude Code agents run (unit 18g): never the agent's to write, by name,
   // beside the general limit.
-  const denyWrite = [...(readOnly ? [co] : []), ...gitDirs, join(co, '.mirai'), ...writeDenied, ...hooks, join(repoHome, 'store'), join(repoHome, 'trust'), join(launch, 'input'), join(launch, 'claude-config'), join(mhome, 'launcher.json'), join(mhome, 'claude-code'), configDir, claudeTmp];
+  const denyWrite = [...(readOnly ? [co] : []), ...gitDirs, join(co, '.mirai'), ...writeDenied, ...hooks, join(repoHome, 'store'), join(repoHome, 'trust'), join(launch, 'input'), join(launch, 'claude-config'), join(mhome, 'launcher.json'), join(mhome, 'claude-code'), configDir, claudeTmp, ...variants];
   const allowWrite = [scratch];
   for (const w of allowWrite) {
     const over = denyWrite.find((d) => !d.includes('*') && within(w, d));
@@ -464,9 +480,10 @@ export function renderStrict(template, facts) {
   const deny = [
     ...template.deny_tools,
     ...template.deny_commands.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]),
-    ...[...envGlobs, ...realEnv, `${configDir}/**`, `${join(repoHome, 'store')}/**`, `${keychains}/**`, claudeTmp, `${claudeTmp}/**`].map((p) => rule('Read', p)),
+    ...[...envGlobs, ...realEnv, `${configDir}/**`, `${join(repoHome, 'store')}/**`, ...secretStores.flatMap((x) => (mac ? [`${x}/**`] : [x, `${x}/**`])), claudeTmp, `${claudeTmp}/**`].map((p) => rule('Read', p)),
     ...[...envGlobs, ...realEnv, ...gitDirs, ...gitDirs.map((g) => `${g}/**`), join(co, '.mirai'), `${co}/.mirai/**`, ...writeDenied, ...hooks, ...hooks.map((h) => `${h}/**`),
-      `${trustDir}/**`, `${repoHome}/store/**`, join(launch, 'input'), `${join(launch, 'input')}/**`, join(launch, 'claude-config'), `${join(launch, 'claude-config')}/**`, `${configDir}/**`, join(mhome, 'launcher.json'), join(mhome, 'claude-code'), `${join(mhome, 'claude-code')}/**`].map((p) => rule('Edit', p)),
+      `${trustDir}/**`, `${repoHome}/store/**`, join(launch, 'input'), `${join(launch, 'input')}/**`, join(launch, 'claude-config'), `${join(launch, 'claude-config')}/**`, `${configDir}/**`, join(mhome, 'launcher.json'), join(mhome, 'claude-code'), `${join(mhome, 'claude-code')}/**`,
+      ...variants.flatMap((v) => [v, `${v}/**`])].map((p) => rule('Edit', p)),
     ...(research ? [co, `${co}/**`, trustDir, `${trustDir}/**`].map((p) => rule('Read', p)) : []),
   ];
 
@@ -511,6 +528,19 @@ export const notTurnedOff = (settings, names) => names.filter((n) => settings?.s
 
 // Every sandbox key 2.1.310 has that could loosen it (research/10), checked on a rendered file.
 // prepareLaunch refuses a file with any of them loose.
+// Unit P01+P04: `sandbox.bwrapPath` is refused on both systems (F200: 2.1.353 ignored a missing
+// one, so where it points is never MIRAI's to trust), and a credentials rule that isn't `deny`
+// (F202: `mask` works on Linux but isn't used).
+// The keys a rendered file is checked for: the red team's cover map (src/redteam/cover.js) names a
+// live case for each.
+export const LOOSE_KEYS = Object.freeze([
+  'sandbox.enabled', 'sandbox.allowUnsandboxedCommands', 'sandbox.excludedCommands',
+  'sandbox.allowAppleEvents', 'sandbox.allowNestedUserNamespaces', 'sandbox.enableWeakerNestedSandbox', 'sandbox.enableWeakerNetworkIsolation',
+  'sandbox.ignoreViolations', 'sandbox.ripgrep', 'sandbox.bwrapPath', 'sandbox.credentials',
+  'sandbox.filesystem.disabled', 'sandbox.filesystem.allowGitConfig',
+  'sandbox.network.allowedDomains', 'sandbox.network.allowUnixSockets', 'sandbox.network.allowLocalBinding', 'sandbox.network.allowMachLookup',
+  'sandbox.network.httpProxyPort', 'sandbox.network.socksProxyPort', 'sandbox.network.tlsTerminate',
+]);
 export function looseKeys(settings) {
   const s = settings.sandbox ?? {};
   const n = s.network ?? {};
@@ -520,7 +550,9 @@ export function looseKeys(settings) {
   if (s.allowUnsandboxedCommands !== false) loose.push('sandbox.allowUnsandboxedCommands');
   if ((s.excludedCommands ?? []).length) loose.push('sandbox.excludedCommands');
   for (const k of ['allowAppleEvents', 'allowNestedUserNamespaces', 'enableWeakerNestedSandbox', 'enableWeakerNetworkIsolation']) if (s[k] !== false) loose.push(`sandbox.${k}`);
-  for (const k of ['ignoreViolations', 'ripgrep']) if (s[k] !== undefined) loose.push(`sandbox.${k}`);
+  for (const k of ['ignoreViolations', 'ripgrep', 'bwrapPath']) if (s[k] !== undefined) loose.push(`sandbox.${k}`);
+  const creds = s.credentials ?? {};
+  if ([...(creds.envVars ?? []), ...(creds.files ?? [])].some((c) => c?.mode !== 'deny')) loose.push('sandbox.credentials');
   if (f.disabled !== false) loose.push('sandbox.filesystem.disabled');
   if (f.allowGitConfig !== false) loose.push('sandbox.filesystem.allowGitConfig');
   if ((n.allowedDomains ?? []).length || n.strictAllowlist !== true) loose.push('sandbox.network.allowedDomains');
@@ -540,10 +572,12 @@ export function safePath(path, { checkout, launchDir, miraiHome: mhome }) {
 }
 
 // The environment an agent run gets: an allowlist, nothing else from yours.
-export function launchEnv({ env, launchDir, scratchDir, configHome, gitconfig, checkout, miraiHome: mhome }) {
+// Unit P01+P04 (F208): `toolchain`, on Linux, the Node install MIRAI runs on: its bin folder goes
+// first on PATH, so the agent's Bash runs the Node the settings make readable.
+export function launchEnv({ env, launchDir, scratchDir, configHome, gitconfig, checkout, miraiHome: mhome, toolchain = null }) {
   const out = {};
   for (const name of ['LANG', 'TERM', 'USER', 'HOME']) if (env[name] !== undefined) out[name] = env[name];
-  out.PATH = safePath(env.PATH, { checkout, launchDir, miraiHome: mhome });
+  out.PATH = safePath(toolchain ? `${join(toolchain, 'bin')}:${env.PATH ?? ''}` : env.PATH, { checkout, launchDir, miraiHome: mhome });
   const tmp = scratchDir;
   Object.assign(out, {
     TMPDIR: tmp,
@@ -593,12 +627,9 @@ const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 // Fixed placeholder facts: the canonical render is the template through this renderer, so its
 // hash changes exactly when the template or the renderer changes. The red-team result is keyed
 // by it (unit 18), not by the template alone.
-const CANONICAL = Object.freeze({
-  checkout: '/Users/agent/project', home: '/Users/agent', miraiHome: '/Users/agent/Library/Application Support/mirai', repoHome: '/Users/agent/Library/Application Support/mirai/project-000000000000',
-  trustDir: '/Users/agent/Library/Application Support/mirai/project-000000000000/trust/0', launchDir: '/Users/agent/Library/Application Support/mirai/project-000000000000/launches/0', scratchDir: '/private/tmp/mirai-00000000',
-  envFiles: ['.env'], tracked: [], hooksPaths: [], userDirs: ['/private/var/folders/0/T', '/private/var/folders/0/C'], uid: 501,
-  hookCommand: '"/usr/local/bin/node" "/Users/agent/Library/Application Support/mirai/project-000000000000/trust/0/tree/.mirai/framework/bin/hook.js" "/Users/agent/Library/Application Support/mirai/project-000000000000/launches/0/input/hook-policy.json" 0',
-});
+// Unit P01+P04: the placeholders are a macOS layout on every system (src/os/), so a bundle's hash
+// doesn't split by system: the red-team key's `os` part says which system a result is for.
+const CANONICAL = CANONICAL_FACTS;
 // The rendered settings name MIRAI's MCP tools but not what they take (the levels, checks and
 // log types), which shape what an agent can do too, so the hash covers the template's `mcp`
 // field as well (unit 15a).
@@ -619,29 +650,39 @@ function writeReadOnly(path, text) {
   chmodSync(path, 0o400);
 }
 
-// Your temp and cache folders (macOS gives each user their own under /private/var/folders).
+// Your temp and cache folders (macOS gives each user their own; Linux none beyond /tmp: src/os/).
 function userDirs() {
   const out = [];
-  for (const key of ['DARWIN_USER_TEMP_DIR', 'DARWIN_USER_CACHE_DIR']) {
+  for (const dir of userTempDirs()) {
     try {
-      const dir = execFileSync('/usr/bin/getconf', [key], { encoding: 'utf8', timeout: 5000 }).trim();
-      if (dir && isAbsolute(dir)) out.push(realpathSync(dir));
+      out.push(realpathSync(dir));
     } catch {
-      // not macOS, or no such folder: nothing to deny
+      // no such folder: nothing to deny
     }
   }
   return out;
+}
+
+// Linux (F208): the install folder of the Node MIRAI runs on (…/bin/node's grandparent), when it
+// sits inside your home (denied to sandboxed commands, so the agent's Bash would run another
+// Node) and holds none of what the bundle protects. Null otherwise: a system Node is readable.
+export function toolchainOf({ node, homes, protectedDirs }) {
+  const prefix = dirname(dirname(node));
+  if (prefix === '/' || !homes.some((h) => within(prefix, h) && prefix !== h)) return null;
+  if (protectedDirs.some((d) => within(d, prefix))) return null;
+  return prefix;
 }
 
 // The files whose content agents must never reach, under any name: every real .env* file and
 // MIRAI's personal files (the token, the signing key). One list for the launch's checks and the
 // hook's inode check.
 export function protectedFiles(template, facts) {
-  const { readable } = readableEnv(template, facts.tracked ?? []);
-  const readableSet = new Set(readable.map((p) => p.toLowerCase()));
+  const { readable } = readableEnv(template, facts.tracked ?? [], facts.platform);
+  const fold = pathFold(facts.platform);
+  const readableSet = new Set(readable.map((p) => fold(p)));
   const configDir = join(facts.home, '.config', 'mirai');
   return [
-    ...facts.envFiles.filter((p) => !readableSet.has(posix.normalize(p).toLowerCase())).map((p) => join(facts.checkout, p)),
+    ...facts.envFiles.filter((p) => !readableSet.has(fold(posix.normalize(p)))).map((p) => join(facts.checkout, p)),
     join(configDir, 'claude-token'), join(configDir, 'signing.ed25519'),
   ];
 }
@@ -690,6 +731,12 @@ export function launchFacts({ trust, checkout, env, launchDir, scratchDir, mirai
     checkout: co, home, homes, miraiHome: existsSync(mhome) ? realpathSync(mhome) : mhome, repoHome: realpathSync(dirname(dirname(trust.dir))), trustDir: realpathSync(trust.dir),
     launchDir, scratchDir, envFiles: envFiles(co, env), tracked, hooksPaths: [...new Set(hooksPaths)], userDirs: userDirs(), uid: process.getuid(),
   };
+  // Linux only (P01+P04): the case variants of .git and .mirai (F206), and the Node MIRAI runs on (F208).
+  if (!isMac()) {
+    facts.caseVariants = caseVariantDirs(co, env);
+    const mh = facts.miraiHome;
+    facts.toolchain = toolchainOf({ node: realpathSync(process.execPath), homes: [...new Set([home, ...homes])], protectedDirs: [mh, join(home, '.config'), join(home, '.ssh'), ...secretStorePaths(home)] });
+  }
   const { hardLinked, symlinked } = secondNames(protectedFiles(template, facts));
   if (hardLinked.length) {
     throw new StrictError(`a protected file has a second name on disk (a hard link): ${hardLinked.join(', ')}`, {
@@ -737,7 +784,7 @@ export function launchPolicy(template, facts, trust, fingerprint = null, { now =
 
 // Everything unit 19 needs to start one agent run, without starting it: the launch folder
 // (<repo-home>/launches/<id>/: input/ read-only once written, a fresh empty Claude config
-// folder), its short scratch folder (/private/tmp/mirai-<8 hex>), the settings, the flags, the
+// folder), its short scratch folder (<tmp>/mirai-<8 hex>, src/os/), the settings, the flags, the
 // environment and the token for fd 3.
 // `trust`: an open, verified trust root; `template`: its strict template (read with
 // trustedStrict); `agentsJson` and `agent`: the agent's definition for --agents and its name, both
@@ -855,7 +902,7 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
       // Unit 65b: a research run works in its scratch folder, never the checkout.
       cwd: template.research ? facts.scratchDir : facts.checkout,
       args: launchArgs({ template, settingsFile, agentsJson, agent, mcpConfig, inputDir, scratchDir: facts.scratchDir }),
-      env: launchEnv({ env, launchDir: facts.launchDir, scratchDir, configHome: join(facts.launchDir, 'claude-config'), gitconfig, checkout: facts.checkout, miraiHome: facts.miraiHome }),
+      env: launchEnv({ env, launchDir: facts.launchDir, scratchDir, configHome: join(facts.launchDir, 'claude-config'), gitconfig, checkout: facts.checkout, miraiHome: facts.miraiHome, toolchain: facts.toolchain ?? null }),
       settingsSha256: sha256(settingsText),
       templateSha256: listed?.sha256 ?? sha256(templateText(template)),
       canonicalSha256: canonicalSha256(template),
@@ -869,7 +916,7 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
     guard?.release();
     removeLaunch(launchDir, scratchDir);
     // Which scratch folder this launch made, if any (not enumerable: it's for tests to check it's
-    // gone, not for output; scanning /private/tmp for new names raced other runs, u39-tests-4).
+    // gone, not for output; scanning the temp folder for new names raced other runs, u39-tests-4).
     if (err && typeof err === 'object' && !Object.hasOwn(err, 'scratchDir')) Object.defineProperty(err, 'scratchDir', { value: scratchDir, enumerable: false });
     throw err;
   }
@@ -918,10 +965,10 @@ export function finishLaunch(plan) {
 
 // A new private scratch folder for one launch, short enough for Claude Code to put Bash's TMPDIR
 // in it: made fresh (never an existing one, which someone else could have planted in the shared
-// /private/tmp), yours, 0700.
+// temp folder), yours, 0700.
 function makeScratch() {
   for (let i = 0; i < 5; i++) {
-    const dir = `/private/tmp/mirai-${randomBytes(4).toString('hex')}`;
+    const dir = `${tmpRoot()}/mirai-${randomBytes(4).toString('hex')}`;
     try {
       mkdirSync(dir, { mode: 0o700 });
     } catch (err) {
@@ -931,7 +978,7 @@ function makeScratch() {
     ensurePrivateDir(dir);
     return dir;
   }
-  throw new StrictError('couldn\'t make a scratch folder in /private/tmp', { code: 'no-scratch' });
+  throw new StrictError(`couldn't make a scratch folder in ${tmpRoot()}`, { code: 'no-scratch' });
 }
 
 // Removes a launch folder (input/ is read-only, so modes are opened first) and its scratch folder.
@@ -944,7 +991,7 @@ export function removeLaunch(launchDir, scratchDir = null) {
     }
   }
   rmSync(launchDir, { recursive: true, force: true });
-  if (scratchDir && /^\/private\/tmp\/mirai-[0-9a-f]{8}$/.test(scratchDir)) rmSync(scratchDir, { recursive: true, force: true });
+  if (scratchDir && scratchPattern().test(scratchDir)) rmSync(scratchDir, { recursive: true, force: true });
 }
 
 // What the run's init event must say, for checkInit.

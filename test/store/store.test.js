@@ -16,6 +16,7 @@ import { appendEvent, EVENT_TYPES, JOURNAL_SCHEMA_VERSION, readJournal, ticketFa
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { deriveTicketState } from '../../src/status/derive.js';
 import { cli, deadPid, git, HERE, makeRepo, mode, refused, setup, tmp, unchanged, unchangedAsync } from './helpers.js';
+import { miraiHome } from '../../src/store/mirai-home.js';
 
 // ---- Tests --------------------------------------------------------------------------------
 
@@ -149,7 +150,7 @@ test('T2: the store lives outside the work tree; a HOME inside the checkout is r
   const { env, repo } = setup();
   const store = unchanged(repo, () => createStore({ cwd: repo, env }));
   assert.ok(!store.dir.startsWith(store.checkout + sep));
-  assert.ok(store.dir.includes(join('Library', 'Application Support', 'mirai', store.repoId)));
+  assert.ok(store.dir.startsWith(join(miraiHome(env), store.repoId)), store.dir);
 
   const inside = { HOME: join(repo, 'home'), PATH: process.env.PATH };
   unchanged(repo, () => refused(() => createStore({ cwd: repo, env: inside }), 'inside-work-tree'));

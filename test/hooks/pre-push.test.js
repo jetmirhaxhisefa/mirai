@@ -14,10 +14,9 @@ import { PACKAGE_ROOT } from '../../src/install/parts.js';
 import { openStore } from '../../src/store/home.js';
 import { COV_CONFIG, TOKEN, coveringRun, passed } from '../proofs/fixture.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 26a: MIRAI's pre-push hook, through real `git push`es to a bare repo (no model, no Docker,
 // no network). The push goes to the bare repo's path, so the repo keeps no remote (its id, and so

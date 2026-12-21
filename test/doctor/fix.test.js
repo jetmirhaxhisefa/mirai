@@ -14,9 +14,8 @@ import { installHooks } from '../../src/hooks/install.js';
 import { isAlive, setProcessReader } from '../../src/store/files.js';
 import { openStore } from '../../src/store/home.js';
 import { passed } from '../proofs/fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
-const launchTest = needsTest('macos', 'the doctor fixture: its store uses macOS\'s /private/tmp (P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const LAUNCHER = fileURLToPath(new URL('../../bin/launch.js', import.meta.url));
 const stubs = { redTeam: async () => ({ state: 'green', result: { created_at: '2026-11-14T10:00:00.000Z' }, parts: { claude_code: { version: '2.1.319' } } }), session: () => ({ state: 'current' }), images: async () => [], claudeAuth: () => ({ loggedIn: true }), dockerDisk: async () => ({ free: 50e9, used: 10e9, reclaimable: 0, limit: 60e9 }), hostOf: () => ({ visibility: () => 'private' }) };
 

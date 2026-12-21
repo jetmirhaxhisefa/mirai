@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { recordReadings } from '../../src/loop/ledger.js';
 import { appendUsage } from '../../src/store/global.js';
@@ -9,13 +9,14 @@ import { costliestSteps, ticketUsage, usageByTicket, usageWords } from '../../sr
 import { inWindow, weekLines, weekNumbers, weekWindow } from '../../src/metrics/week.js';
 import { hostWords } from '../../src/ship/words.js';
 import { tempDir } from '../tests/run-fixture.js';
+import { miraiHome } from '../../src/store/mirai-home.js';
 
 // Unit 56 (56-13, M4; 56-42, "the week"; 56-10's value line). A temporary HOME holds the usage
 // ledger and the readings; nothing of yours is read.
 
 const home = () => {
   const h = tempDir('u56-usage');
-  mkdirSync(join(h, 'Library', 'Application Support'), { recursive: true });
+  mkdirSync(dirname(miraiHome({ HOME: h })), { recursive: true });
   return { HOME: h };
 };
 const launch = (seq, item, step, extra = {}) => ({ run: 'r-20261210-100000-aaaa', seq, event: 'agent_run', item, step, ts: '2026-12-10T10:00:00.000Z', turns: 10, tokens_in: 100, tokens_out: 20, tokens_cached: 1000, minutes: 2.5, limit_share: 1.2, limit_share_source: 'measured', ...extra });

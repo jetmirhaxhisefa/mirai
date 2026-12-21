@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { canonical, changedParts, keyOf } from './key.js';
 import { baseHolds, listResults, readResult, resultFileHash, wholeParts } from './store.js';
+import { s1Stands } from './cover.js';
 
 export { baseHolds, resultFileHash };
 
@@ -12,7 +13,8 @@ export { baseHolds, resultFileHash };
 
 // The parts a short run needs equal to its base's; `bundles` is checked template by template below
 // (its rest hashes), `compose` is the part that changed.
-export const SAME_PARTS = Object.freeze(['claude_code', 'framework', 'docker', 'git', 'macos', 'node', 'project_rules', 'host_controls']);
+// Unit P01+P04: `os` (a base recorded with `macos` is read through liftParts, src/redteam/key.js).
+export const SAME_PARTS = Object.freeze(['claude_code', 'framework', 'docker', 'git', 'os', 'node', 'project_rules', 'host_controls']);
 
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
@@ -56,6 +58,9 @@ export function runKind({ store, parts, rest, full = false, only = null, keys = 
   const differ = changedParts(was, parts);
   const other = differ.filter((p) => SAME_PARTS.includes(p));
   if (other.length) return { kind: 'full', why: `${other.join(', ')} changed`, base };
+  // Unit P01+P04 (A.4 item 6, F205): the same binary, so the base's cover cases ran on it; its S1
+  // must be readable and ok, or unreadable and covered.
+  if (!s1Stands(base)) return { kind: 'full', why: "the full result's S1 isn't covered by its live cases (Claude Code is compiled: new settings keys can't be seen)", base };
   if (!differ.includes('compose')) return { kind: 'full', why: differ.length ? `${differ.join(', ')} changed` : 'nothing changed since the full result', base };
   const names = Object.keys(rest).sort();
   const baseNames = Object.keys(baseRest).sort();

@@ -33,6 +33,14 @@ export const PATHS = Object.freeze({
 });
 
 export const MACOS_LINE = 'macOS: the platform checks are part of mirai doctor';
+
+// mirai doctor's first line (unit P01+P04, P-5): which system this is, and whether MIRAI supports
+// it ("System: Ubuntu 24.04 (Linux 6.8.0-149), supported").
+export function systemItem(system = systemOf()) {
+  return system.supported
+    ? { id: 'system', title: 'System', state: 'ok', detail: `${system.label}, supported` }
+    : { id: 'system', title: 'System', state: 'red', detail: `${system.label}, not supported yet${system.why ? ` (${system.why})` : ''}`, hint: system.wsl ? 'WSL2 is P06 (design/11); until then, use Ubuntu' : 'use macOS or Ubuntu 24.04 LTS' };
+}
 export const WSL_LINE = 'WSL: not proven yet (P06)';
 
 const ROOTLESS_SETUP = 'dockerd-rootless-setuptool.sh install && systemctl --user enable --now docker (as you; needs docker-ce-rootless-extras and uidmap: sudo apt-get install docker-ce-rootless-extras uidmap)';
@@ -191,8 +199,9 @@ function gitCheck(ask) {
 // The checks. `ask`: { run(cmd, args, { env }) -> { status, stdout, stderr } | null, exists(path),
 // read(path) -> text | null, env, uid }. `live`: the claude-sandbox run's reading, or null.
 // Returns { system: 'macos' | 'wsl' | 'linux' | <platform>, line?, items }.
+// Unit P01+P04: macOS is told by the system's name (Linux is supported now too).
 export function platformChecks(ask, { system = systemOf(), live = null } = {}) {
-  if (system.supported) return { system: 'macos', line: MACOS_LINE, items: [] };
+  if (system.name === 'macos') return { system: 'macos', line: MACOS_LINE, items: [] };
   if (system.platform !== 'linux') return { system: system.platform, line: `${system.platform}: no platform checks yet (Ubuntu first, then WSL in P06; design/11)`, items: [] };
   const sys = readSystem(ask);
   if (sys.wsl) return { system: 'wsl', line: WSL_LINE, items: [item('wsl', 'red', WSL_LINE, 'WSL2 is P06 (design/11); until then, use Ubuntu')] };

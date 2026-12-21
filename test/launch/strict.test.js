@@ -17,10 +17,9 @@ import { writeToken } from '../../src/sign/token.js';
 import { main } from '../../src/cli/main.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { trustFingerprint } from '../../src/trust/verify.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 13b: the strict bundle.
 
@@ -621,9 +620,9 @@ launchTest('15a T8: the input folder: names, counts and sizes checked first; rea
 test('40a T3: every template turns off ship-local and steward; the canonical hash covers it; a run that still loads one is refused', () => {
   for (const mode of ['read-write', 'read-only']) {
     const t = template(undefined, mode);
-    assert.deepEqual(t.builtin.skills_off, ['claude-approvals', 'ship-local', 'steward'], mode);
+    assert.deepEqual(t.builtin.skills_off, ['claude-approvals', 'eval-builder', 'ship-local', 'steward'], mode);
     for (const s of t.builtin.skills_off) assert.ok(!t.builtin.skills.includes(s), s);
-    assert.deepEqual(renderStrict(t, FACTS).skillOverrides, { 'claude-approvals': 'off', 'ship-local': 'off', steward: 'off' }, mode);
+    assert.deepEqual(renderStrict(t, FACTS).skillOverrides, { 'claude-approvals': 'off', 'eval-builder': 'off', 'ship-local': 'off', steward: 'off' }, mode);
   }
   const t = template();
   // Dropping one changes the rendered settings, so the canonical hash (what a red-team result covers) too.

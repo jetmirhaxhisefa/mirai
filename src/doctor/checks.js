@@ -449,7 +449,8 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     if (dead.length) return red(`${dead.length} lock${dead.length === 1 ? '' : 's'} left by a process that's gone (${dead.map((l) => `pid ${l.holder.pid}`).slice(0, 3).join(', ')})`, 'mirai doctor --fix removes them', 'locks');
     if (state === null && ids.length) return red(`the run state is missing; the newest run log is ${ids.at(-1)}`, 'mirai doctor --fix rebuilds it from the run log', 'run-state');
     if (state !== null && !runStateMatchesLog(store)) return red(`the run state (${state.state}) doesn't match run ${state.run_id}'s log`, 'mirai doctor --fix rebuilds it from the run log', 'run-state');
-    return ok(`journal, ${ids.length} run log${ids.length === 1 ? '' : 's'}, the counter and the run state read cleanly`);
+    // Unit P01+P04 (P-5): where the store is (the XDG folder on Linux).
+    return ok(`${store.home}: journal, ${ids.length} run log${ids.length === 1 ? '' : 's'}, the counter and the run state read cleanly`);
   });
   // Unit 47: a run holding the run lock (one run at a time across your projects, D-57): worth
   // knowing by day, a stop before a run or a night.

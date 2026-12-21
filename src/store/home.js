@@ -216,8 +216,9 @@ export function createStore({ cwd, env, now = () => new Date() }) {
   const home = miraiHome(env);
   const p = storePaths(home, id.repoId);
   checkOutside(home, id.checkout);
-  // ~/Library/Application Support is a normal macOS folder; only MIRAI's own folders are private.
-  mkdirSync(join(env.HOME, 'Library', 'Application Support'), { recursive: true, mode: 0o700 });
+  // The folder the home sits in (~/Library/Application Support, ~/.local/share or XDG_DATA_HOME) is
+  // a normal folder of yours; only MIRAI's own folders are private.
+  mkdirSync(dirname(home), { recursive: true, mode: 0o700 });
   ensurePrivateDir(home);
   const related = findRelatedStore(home, id, env);
   if (related) throw identityChanged(related, id);

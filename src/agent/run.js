@@ -37,6 +37,7 @@ import { checkIgnoredCheckable, checkNothingHidden, checkPendingIgnored, findRol
 import { familyNote, pickTier, pickVerifier } from './tiers.js';
 import { knownModel, shippedModels } from './models.js';
 import { personalWhy, withPersonalModels } from '../config/personal-models.js';
+import { isMac } from '../os/index.js';
 
 // One agent run (unit 19a; D-12): the checks, the process, the end, the log. MIRAI's whole cage is in
 // prepareLaunch; this decides whether to start at all, watches the first event, and leaves a true
@@ -70,7 +71,7 @@ export function checkRedTeam(status, store, readBlockerDecision = readDecision) 
   const claudeChanged = status.state === 'stale' && (status.changed ?? []).includes('claude_code');
   const command = `mirai redteam run${status.tested && !claudeChanged ? ' --kept' : ''}`;
   const hint = `run it yourself, in a terminal outside Claude Code: ${command}`;
-  const what = (changed) => [...new Set(changed.map((c) => (c === 'claude_code' ? 'a newer Claude Code is kept' : c === 'macos' ? 'macOS changed' : KEY_PART_NAMES.has(c) ? 'MIRAI\'s agent settings changed since the last green run' : c)))].join('; ');
+  const what = (changed) => [...new Set(changed.map((c) => (c === 'claude_code' ? 'a newer Claude Code is kept' : c === 'macos' ? 'macOS changed' : c === 'os' ? `${isMac() ? 'macOS' : 'the system (Linux)'} changed` : KEY_PART_NAMES.has(c) ? 'MIRAI\'s agent settings changed since the last green run' : c)))].join('; ');
   if (status.state !== 'green') throw Object.assign(refuse(`the red team isn't green for this launch: ${status.state}`, `redteam-${status.state}`, status.state === 'stale' ? `changed: ${status.changed.join(', ')} (${what(status.changed)}). ${hint}` : hint), { next: command });
   if (status.blocker_seen && !readBlockerDecision(store, status.blocker_seen.id)) throw refuse(`a red-team run on this Claude Code and macOS found a blocker (${status.blocker_seen.created_at})`, 'redteam-blocker-seen', `read it (mirai redteam show ${status.blocker_seen.id}); to go on anyway: mirai redteam accept-blocker ${status.blocker_seen.id} --note <why>`);
 }

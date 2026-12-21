@@ -13,11 +13,10 @@ import { ciState } from '../../src/ship/host.js';
 import { branchKeys } from '../../src/sign/keys.js';
 import { commitOf, symbolicBranch } from '../../src/store/git.js';
 import { readJournal, ticketFacts } from '../../src/store/journal.js';
-import { needsTest } from '../helpers/needs.js';
 import { REMOTE, shipped, term } from './host-stand-in.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 29d: mirai review-mr and mirai merge. No network: a stand-in gh plays GitHub over a local
 // bare repo (its branches), pull requests in a JSON file, and a merge that really merges, pinned to

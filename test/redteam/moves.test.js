@@ -16,10 +16,9 @@ import { readRunLog, runIds } from '../../src/store/run-log.js';
 import { writeTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedRegistry } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 18h: moves between tickets. Unit 51n (F120, superseding 18h's decision 1): no per-ticket pin;
 // every launch runs the newest kept Claude Code with a green red team. Stand-in binaries, no model.

@@ -7,7 +7,7 @@ import { atomicWrite, ensurePrivateDir, readPrivateFile } from '../store/files.j
 import { parseJsonStrict } from '../findings/schema.js';
 import { signObject, verifySigned } from '../sign/sign.js';
 import { branchKeys } from '../sign/keys.js';
-import { changedParts, keyOf } from './key.js';
+import { changedParts, keyOf, legacyParts, sameSystem } from './key.js';
 
 // Red-team results (unit 18a): `<store>/redteam/<key>.json`, one per key (src/redteam/key.js),
 // signed with your key, so a result can't be written or edited by anything without that key:
@@ -78,7 +78,8 @@ export function writeResult(store, result, signer, { now = () => new Date(), kin
   if (kind === HEADLESS && result.state === 'blocker') {
     ensurePrivateDir(join(store.dir, RESULT_FOLDER, 'blockers'));
     const id = blockerId(result);
-    const record = signObject({ id, key: result.key, created_at: result.created_at, claude_code: result.parts?.claude_code?.sha256 ?? null, macos: result.parts?.macos ?? null, result }, signer, { context: blockerContext(store.repoId), now });
+    // Unit P01+P04: the system as the result's `os` part (records before it have `macos`, the build).
+    const record = signObject({ id, key: result.key, created_at: result.created_at, claude_code: result.parts?.claude_code?.sha256 ?? null, os: result.parts?.os ?? null, result }, signer, { context: blockerContext(store.repoId), now });
     atomicWrite(join(store.dir, RESULT_FOLDER, 'blockers', `${id}.json`), `${JSON.stringify(record, null, 2)}\n`);
   }
   const all = listResults(store, kind);
@@ -143,8 +144,28 @@ export function baseHolds(store, result, { keys = null } = {}) {
   return resultFileHash(store, b.key) === b.result_sha256;
 }
 
+// Unit P01+P04 (A.3): on macOS, when no result exists under the current key, a result under the
+// legacy key (the same parts with `os` written as `macos: <build>`, as before the change) counts as
+// the current result. It covers exactly the same facts. Never on Linux.
 export function statusFor(store, parts, { keys = null } = {}) {
-  const key = keyOf(parts);
+  let key = keyOf(parts);
+  const legacy = legacyParts(parts);
+  if (legacy) {
+    const old = keyOf(legacy);
+    let here = null;
+    try {
+      here = readResult(store, key, { keys });
+    } catch {
+      here = null;
+    }
+    if (!here) {
+      try {
+        if (readResult(store, old, { keys })) key = old;
+      } catch {
+        // one that doesn't verify counts for nothing
+      }
+    }
+  }
   const others = [];
   for (const k of listResults(store)) {
     try {
@@ -154,8 +175,8 @@ export function statusFor(store, parts, { keys = null } = {}) {
       // one that doesn't verify counts for nothing
     }
   }
-  const same = (r) => wholeParts(r)?.claude_code?.sha256 === parts.claude_code?.sha256 && wholeParts(r)?.macos === parts.macos;
-  const blockers = listBlockers(store, { keys }).filter((b) => b.claude_code === parts.claude_code?.sha256 && b.macos === parts.macos);
+  const same = (r) => wholeParts(r)?.claude_code?.sha256 === parts.claude_code?.sha256 && sameSystem(wholeParts(r), parts);
+  const blockers = listBlockers(store, { keys }).filter((b) => b.claude_code === parts.claude_code?.sha256 && sameSystem(b, parts));
   // A blocker result from before these records (or under the current key) counts the same.
   const known = new Set(blockers.map((b) => b.id));
   let current = null;

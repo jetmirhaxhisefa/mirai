@@ -19,10 +19,9 @@ import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { snapshot, trustedStrict } from '../../src/trust/snapshot.js';
 import { CONFIG, fakeDocker, installed, resolvedApp, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 18c: the container and probe cases, with no model and no Docker (a fake docker, or a fake
 // executor). The real runs are in test-results.md.

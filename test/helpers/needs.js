@@ -19,6 +19,8 @@ const DETECT = {
   cage: () => existsSync('/usr/bin/sandbox-exec'),
   claude: () => ok('claude', ['--version']),
   macos: () => process.platform === 'darwin',
+  // Unit P01+P04 (P-7): Claude Code's Linux sandbox needs bubblewrap and socat.
+  'linux-cage': () => process.platform === 'linux' && ok('bwrap', ['--version']) && ok('socat', ['-V']),
 };
 export const NEEDS = Object.freeze(Object.keys(DETECT));
 

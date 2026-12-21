@@ -48,13 +48,17 @@ const SERVICE_KEYS = new Set(['image', 'command', 'entrypoint', 'environment', '
   'read_only', 'init', 'stop_grace_period', 'stop_signal', 'tty', 'stdin_open', 'labels', 'expose', 'hostname']);
 
 // `labels`: added to every service; `output`: { service, source, target } for the run's output
-// folder, bound read-write into the level's service.
-export function tighten(resolved, { project, labels, output }) {
+// folder, bound read-write into the level's service. `rootless` (unit P01+P04 P-11, F210, Jet A):
+// under rootless Docker every service runs as container root, which is you on the host, so what
+// it writes into the copy stays yours (an image's own non-root user maps to a subordinate uid that
+// you can't remove).
+export function tighten(resolved, { project, labels, output, rootless = false }) {
   const c = structuredClone(resolved);
   c.name = project;
   for (const [name, s] of Object.entries(c.services ?? {})) {
     for (const k of DAYTIME_KEYS) delete s[k];
     s.labels = { ...(s.labels ?? {}), ...labels };
+    if (rootless) s.user = '0:0';
     if (output && name === output.service) {
       s.volumes = [...(s.volumes ?? []), { type: 'bind', source: output.source, target: output.target, bind: { create_host_path: false } }];
     }

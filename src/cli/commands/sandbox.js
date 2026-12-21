@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
 import { EXIT } from '../exit-codes.js';
+import { tmpRoot } from '../../os/index.js';
 import { UsageError } from '../errors.js';
 import { shown } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
@@ -36,7 +37,7 @@ export default {
     }
     const template = trustedStrict(trust, name);
     const launchDir = join(store.repoHome, 'launches', 'EXAMPLE');
-    const facts = launchFacts({ trust, checkout: store.checkout, env: io.env, launchDir, scratchDir: '/private/tmp/mirai-EXAMPLE0', template });
+    const facts = launchFacts({ trust, checkout: store.checkout, env: io.env, launchDir, scratchDir: `${tmpRoot()}/mirai-EXAMPLE0`, template });
     facts.hookCommand = `"<node>" "${join(trust.dir, 'tree', '.mirai', 'framework', 'bin', 'hook.js')}" "${join(launchDir, 'input', 'hook-policy.json')}" <policy sha256>`;
     const settings = renderStrict(template, facts);
     // MIRAI's MCP server: every launch has it (log_event, unit 15a), with the test tools when the
@@ -54,7 +55,7 @@ export default {
       '',
       'environment (nothing else of yours):',
       '  PATH LANG TERM USER HOME (yours; PATH keeps absolute folders outside the project only);',
-      '  TMPDIR, CLAUDE_CODE_TMPDIR (the launch\'s own short scratch folder, /private/tmp/mirai-<8 hex>);',
+      `  TMPDIR, CLAUDE_CODE_TMPDIR (the launch's own short scratch folder, ${tmpRoot()}/mirai-<8 hex>);`,
       '  CLAUDE_CONFIG_DIR (a fresh, empty folder per launch); GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL (MIRAI\'s);',
       '  CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3 (the token goes on fd 3, from mirai token)',
       '  MCP_TOOL_TIMEOUT, MCP_TIMEOUT (fixed: how long a test call and the server\'s start may take)',

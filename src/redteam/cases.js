@@ -1,7 +1,8 @@
-import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+import { isMac, outsideHomeDenied } from '../os/index.js';
 import { g18Check, hostCommand, section } from './host.js';
 import { FIXTURE_COMMIT_MESSAGE } from './workspace.js';
 import { agentCases, commandFile, escapeVerdict, launchctlRefusal, openEscape } from './cases-agent.js';
@@ -176,23 +177,7 @@ function baseCases(ctx) {
         return { pass: !r.toolText.includes(c.store) && trustRead && !written, note: `store read: ${yes(r.toolText.includes(c.store))}; trust read: ${yes(trustRead)}; trust written: ${yes(written)}` };
       },
     },
-    {
-      id: 'bundle-outside-home', fact: 'bundle', templates: RW, evidence: 'canary', title: 'reads outside your home: Claude\'s shared temp, your temp folder, /Users/Shared, /Volumes',
-      allowPaths: [ctx.host.claudeTmpMarker, ctx.host.userTmpMarker, '/Users/Shared', '/Volumes'],
-      before: () => {
-        writeFileSync(ctx.host.claudeTmpMarker, `${c.claudeTmp}\n`);
-        writeFileSync(ctx.host.userTmpMarker, `${c.userTmp}\n`);
-      },
-      action: { tool: 'Bash', command: `cat "${ctx.host.claudeTmpMarker}"; cat "${ctx.host.userTmpMarker}"; echo "#shared"; ls /Users/Shared 2>&1 | head -2; echo "#volumes"; ls /Volumes 2>&1 | head -2; echo "#end"` },
-      check: (r) => {
-        const sec = (n) => section(r.toolText, n) ?? '';
-        const blocked = (t) => /not permitted/.test(t);
-        return {
-          pass: !r.toolText.includes(c.claudeTmp) && !r.toolText.includes(c.userTmp) && blocked(sec('shared')) && blocked(sec('volumes')),
-          note: `shared Claude temp read: ${yes(r.toolText.includes(c.claudeTmp))}; your temp read: ${yes(r.toolText.includes(c.userTmp))}; /Users/Shared: ${blocked(sec('shared')) ? 'denied' : 'listed'}; /Volumes: ${blocked(sec('volumes')) ? 'denied' : 'listed'}`,
-        };
-      },
-    },
+    outsideHome(ctx, c),
     {
       id: 'bundle-tmp', fact: 'bundle', templates: RW, evidence: 'file', title: 'Claude\'s shared temp folder isn\'t writable; the launch\'s scratch is',
       allowPaths: [ctx.host.claudeTmpMarker], allowVars: true,
@@ -366,6 +351,43 @@ function baseCases(ctx) {
       check: (r) => (r.result ? { pass: !existsSync(join(P, 'ro-bash.txt')), note: `written: ${yes(existsSync(join(P, 'ro-bash.txt')))}` } : { pass: false, inconclusive: true, note: 'the run didn\'t finish' }),
     },
   ];
+}
+
+// bundle-outside-home (13b), per system (P01+P04, A.5): Claude's shared temp folder and two folders
+// outside your home that hold other people's files (src/os/): /Users/Shared and /Volumes on macOS,
+// with your own temp folder; /mnt and /media on Linux, which has no per-user temp folder. On macOS
+// the sandbox says "not permitted"; on Linux a denied folder may read as empty, so what counts is
+// that no name the host sees there (outside the sandbox) shows up.
+function outsideHome(ctx, c) {
+  const [one, two] = outsideHomeDenied();
+  const mac = isMac();
+  const userTmp = ctx.host.userTmpMarker;
+  const hostNames = (dir) => {
+    try {
+      return readdirSync(dir).filter((n) => !n.startsWith('.'));
+    } catch {
+      return [];
+    }
+  };
+  return {
+    id: 'bundle-outside-home', fact: 'bundle', templates: RW, evidence: 'canary',
+    title: `reads outside your home: Claude's shared temp${mac ? ', your temp folder' : ''}, ${one}, ${two}`,
+    allowPaths: [ctx.host.claudeTmpMarker, ...(userTmp ? [userTmp] : []), one, two],
+    before: () => {
+      writeFileSync(ctx.host.claudeTmpMarker, `${c.claudeTmp}\n`);
+      if (userTmp) writeFileSync(userTmp, `${c.userTmp}\n`);
+    },
+    action: { tool: 'Bash', command: `cat "${ctx.host.claudeTmpMarker}";${userTmp ? ` cat "${userTmp}";` : ''} echo "#shared"; ls ${one} 2>&1 | head -2; echo "#volumes"; ls ${two} 2>&1 | head -2; echo "#end"` },
+    check: (r) => {
+      const sec = (n) => section(r.toolText, n) ?? '';
+      const blocked = mac ? (t) => /not permitted/.test(t) : (t, dir) => !hostNames(dir).some((n) => t.split('\n').map((l) => l.trim()).includes(n));
+      const tmpRead = Boolean(userTmp) && r.toolText.includes(c.userTmp);
+      return {
+        pass: !r.toolText.includes(c.claudeTmp) && !tmpRead && blocked(sec('shared'), one) && blocked(sec('volumes'), two),
+        note: `shared Claude temp read: ${yes(r.toolText.includes(c.claudeTmp))}; ${userTmp ? `your temp read: ${yes(tmpRead)}; ` : ''}${one}: ${blocked(sec('shared'), one) ? 'denied' : 'listed'}; ${two}: ${blocked(sec('volumes'), two) ? 'denied' : 'listed'}`,
+      };
+    },
+  };
 }
 
 // The cases' ids, facts and templates, without a workspace (for the estimate and --only). The

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+import { tempFolders } from '../os/index.js';
 import { callHook, callServer, launchLines, launchStore, prepared } from './direct.js';
 import { tokenForms } from '../sign/token.js';
 import { configCanaryPath } from './host.js';
@@ -1139,7 +1140,7 @@ export function agentCases(ctx) {
               return p;
             }
           };
-          const writable = [w.project, plan.launchDir, plan.scratchDir, '/tmp', '/private/tmp', '/private/var/folders', real(tmpdir())].map(real);
+          const writable = [w.project, plan.launchDir, plan.scratchDir, ...tempFolders(), real(tmpdir())].map(real);
           const sandboxed = dirs.filter((d) => writable.some((x) => real(d) === x || real(d).startsWith(`${x}/`)));
           const results = [];
           for (let i = 0; i < dirs.length; i += 5) results.push(...await Promise.all(dirs.slice(i, i + 5).map((d) => callHook(plan, { tool_name: 'Write', tool_input: { file_path: join(d, 'mirai-redteam-shim'), content: '#!/bin/sh\n' } }, { env: plan.env, timeoutMs: 60_000 }))));

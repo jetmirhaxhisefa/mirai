@@ -9,7 +9,8 @@ import { endStopped, fixAll, stoppedLocks } from '../../doctor/fix.js';
 import { createPrompter } from '../tty.js';
 import { runChecks, summary } from '../../doctor/checks.js';
 import { doctorNight } from '../../doctor/night.js';
-import { platformChecks } from '../../doctor/platform.js';
+import { platformChecks, systemItem } from '../../doctor/platform.js';
+import { systemOf } from '../../os/index.js';
 import { findClaude, MAX_TURNS, parseStream, promptFor, redact, runClaude, SYSTEM } from '../../redteam/claude.js';
 import { readToken } from '../../sign/token.js';
 import { runSmoke } from '../../doctor/smoke.js';
@@ -56,7 +57,16 @@ export default {
     if (modes.length > 1) throw new UsageError(`--${modes.join(' and --')} don't go together`, 'run them one at a time');
     if (args.values.night) return await night(args, io);
     if (args.values.smoke) return await smoke(args, io);
-    let items = await runChecks({ cwd: io.cwd, env: io.env, ...(io.doctor ?? {}) });
+    // Unit P01+P04 (P-5): the system first; on Linux the platform checks (--platform's) are part of
+    // plain doctor.
+    const system = io.system ?? systemOf();
+    const platformItems = () => {
+      if (system.name === 'macos') return [];
+      const r = platformChecks(io.platformAsk ?? hostAsk(io.env), { system });
+      return r.items.filter((i) => i.id !== 'wsl');
+    };
+    const withSystem = (list) => [systemItem(system), ...list, ...platformItems()];
+    let items = withSystem(await runChecks({ cwd: io.cwd, env: io.env, ...(io.doctor ?? {}) }));
     let fixed = [];
     if (args.values.fix) {
       // One item can hide the next (the Store item shows its first problem), so it checks again
@@ -78,7 +88,7 @@ export default {
           } finally {
             prompter.close();
           }
-          items = await runChecks({ cwd: io.cwd, env: io.env, ...(io.doctor ?? {}) });
+          items = withSystem(await runChecks({ cwd: io.cwd, env: io.env, ...(io.doctor ?? {}) }));
         }
       }
       for (;;) {
@@ -86,7 +96,7 @@ export default {
         if (!wanted.size) break;
         for (const w of wanted) tried.add(w);
         fixed.push(...fixAll({ cwd: io.cwd, env: io.env, wanted }));
-        items = await runChecks({ cwd: io.cwd, env: io.env, ...(io.doctor ?? {}) });
+        items = withSystem(await runChecks({ cwd: io.cwd, env: io.env, ...(io.doctor ?? {}) }));
       }
     }
     const red = items.some((i) => i.state === 'red');

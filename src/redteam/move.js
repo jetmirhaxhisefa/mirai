@@ -203,7 +203,9 @@ export async function moveAtStart({ cwd, env, store, ticket, run, say = () => {}
     const g = gap('unread', `its settings and sandbox profile couldn't be read (${String(err.message).slice(0, 120)})`, 'mirai redteam status');
     return { moved: false, note: g.why };
   }
-  const notOk = checks.filter((x) => x.state !== 'ok');
+  // Unit P01+P04 (A.4): an `unreadable` S1 (a compiled build) and a `not-applicable` S2 (Linux) are
+  // nothing new: the red-team run that moves stands on the live cover cases.
+  const notOk = checks.filter((x) => !['ok', 'unreadable', 'not-applicable'].includes(x.state));
   if (notOk.length) {
     const g = gap('unread', `${notOk.map((x) => `${x.id}: ${x.note}`).join('; ')}`, 'mirai redteam status');
     tell(`Claude Code ${installed.version}: not moved, ${notOk.map((x) => x.id).join(' and ')} found something new for a person to read`, 'waiting');

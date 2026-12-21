@@ -21,11 +21,10 @@ import { readRunLog } from '../../src/store/run-log.js';
 import { openStore } from '../../src/store/home.js';
 import { snapshot, trustedStrict } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
-const psTest = needsTest('macos', 'reads processes the way macOS\'s ps reports them (P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
+const psTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 19a: the launch, with a stand-in `claude` and no model.
 

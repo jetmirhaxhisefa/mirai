@@ -11,10 +11,9 @@ import {
 } from '../../src/store/git.js';
 import { repoGuard, repoState } from '../../src/store/repo-state.js';
 import { classifyRepoKey, allowEntryProblem } from '../../src/config/git-repo-keys.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const gitPinTest = needsTest('macos', 'git\'s pinned settings point at /var/empty, a macOS folder (P01)');
+const gitPinTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 14b: pinned host git, the repo check and the integrity hash. Real git on temporary repos;
 // nothing touches your real home or repos.

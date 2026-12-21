@@ -23,14 +23,13 @@ import { readRunLog, runIds } from '../../src/store/run-log.js';
 import { readRunState } from '../../src/store/run.js';
 import { passed, TOKEN, tty } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 47: mirai doctor, full. The new checks (T1), --night (T2), --smoke (T3), the check before a
 // run (T4) and the session list (T8). The machine's own answers (claude auth status, Docker's disk,
 // the host, the red team) and the smoke launch's Claude Code are stood in: no real launch, no Docker.
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 const LAUNCHER = fileURLToPath(new URL('../../bin/launch.js', import.meta.url));
 const greenTeam = async () => ({ state: 'green', result: { created_at: '2026-11-14T10:00:00.000Z' }, parts: { claude_code: { version: '2.1.319' } } });

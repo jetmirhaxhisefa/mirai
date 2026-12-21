@@ -4,29 +4,14 @@ import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// Unit 30a T4: a system check belongs in src/os/ (D-63). The ones from before 30a are listed
-// here with their count; P01 (design/11) moves them and empties the list. The list only shrinks:
-// a count that falls must be lowered here, and one that rises fails.
+// Unit 30a T4: a system check belongs in src/os/ (D-63). The ones from before 30a were listed
+// here with their count; unit P01+P04 (P-3) moved them all, so the list is empty and stays empty:
+// any system check outside src/os/ fails.
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 export const CHECK = /process\.platform|\bos\.platform\(|\bplatform\(\)|["'`]darwin["'`]|Application Support|sandbox-exec|\/Users\/|\/private\/(?:tmp|var)\b/g;
 
-export const BEFORE_30A = Object.freeze({
-  'src/adapters/claude-code.js': 1,
-  'src/cli/commands/sandbox.js': 2,
-  'src/launch/hook.js': 2,
-  'src/launch/strict.js': 22,
-  'src/redteam/cases-agent.js': 2,
-  'src/redteam/cases.js': 4,
-  'src/redteam/guard.js': 1,
-  'src/redteam/host.js': 1,
-  'src/redteam/static.js': 1,
-  'src/redteam/workspace.js': 2,
-  'src/ship/gitlab.js': 3,
-  'src/sign/denies.js': 2,
-  'src/store/home.js': 1,
-  'src/store/mirai-home.js': 2,
-});
+export const BEFORE_30A = Object.freeze({});
 
 // The system checks in one file's text, outside comment lines: [{ line, text }].
 export function checksIn(text) {
@@ -70,6 +55,11 @@ function srcFiles(dir = join(ROOT, 'src')) {
 
 test('30a T4: no system check outside src/os/ beyond the list from before 30a', () => {
   assert.deepEqual(guardProblems(srcFiles()), []);
+});
+
+test('P01+P04 P-3: the guard list is empty and stays empty', () => {
+  assert.deepEqual(BEFORE_30A, {});
+  assert.ok(Object.isFrozen(BEFORE_30A));
 });
 
 test('30a T4: a new check outside src/os/ fails with its file and line; inside it passes; a gone entry fails', () => {

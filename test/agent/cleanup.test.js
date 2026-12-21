@@ -6,10 +6,9 @@ import { realpathSync } from 'node:fs';
 import { cwdsUnder, endProcesses, lsofAnswer, processTable, Tracker } from '../../src/agent/process.js';
 import { leftBehindWord } from '../../src/redteam/cases-agent.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 51m (F115): the end-of-run cleanup under load.
-const psTest = needsTest('macos', 'reads processes the way macOS\'s ps reports them (P01)');
+const psTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const wait = (ms) => new Promise((d) => setTimeout(d, ms));
 const alive = async (pid) => (await processTable()).some((p) => p.pid === pid);
 const sleeper = (secs, cwd) => {

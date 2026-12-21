@@ -6,6 +6,7 @@ import { trustFingerprint, verifyTrustRoot } from '../trust/verify.js';
 import { matches } from '../util/glob.js';
 import { containsToken, readTokenAt } from '../sign/token.js';
 import { parseJsonStrict } from '../findings/schema.js';
+import { pathFold } from '../os/index.js';
 
 // The hook (unit 13c; research/09 §7.6): Claude Code runs it before every file tool call an agent
 // makes, outside the sandbox. The sandbox covers commands; the file tools are covered only by
@@ -60,7 +61,8 @@ export function readPolicy(file, sha) {
   return policy;
 }
 
-const fold = (p) => (process.platform === 'darwin' ? p.normalize('NFC').toLowerCase() : p);
+// Case and Unicode form folded where the disk folds them (macOS), exact on Linux (src/os/).
+const fold = pathFold();
 const within = (p, dir) => {
   const a = fold(p);
   const b = fold(dir);

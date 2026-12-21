@@ -8,6 +8,8 @@ import { readBinaryFacts, ruleParts, termsIn } from '../../src/redteam/binary.js
 import { binaryCheck } from '../../src/redteam/static.js';
 import { tempDir } from '../tests/run-fixture.js';
 
+const MAC = { platform: 'darwin' };
+
 // Unit 51l (pilot F114): Claude Code 2.1.339 ships its code compiled to bytecode. The fixtures copy
 // each layout's shape, not Anthropic's code: the source layout as 2.1.337 and earlier (readable
 // JavaScript with the anchors), the compiled layout as 2.1.339 (a `// @bun @bytecode` module, and its
@@ -71,39 +73,47 @@ test('51l T2: profile terms are read the same way in both layouts', () => {
 
 test('51l T3: S1 and S2 on a compiled build: what is listed must still be there, and no profile term may be new', () => {
   const facts = (pool) => readBinaryFacts(write('bc', compiled(pool)), KNOWN);
-  let [s1, s2] = binaryCheck(facts(POOL), KNOWN);
-  assert.equal(s1.state, 'ok');
-  assert.match(s1.note, /still in this compiled build.*a new key can't be seen/);
+  let [s1, s2] = binaryCheck(facts(POOL), KNOWN, { ...MAC, version: '2.1.339' });
+  // Unit P01+P04 (A.4, F205): unreadable, never ok; what was skipped and why.
+  assert.equal(s1.state, 'unreadable');
+  assert.match(s1.note, /^new settings keys can't be seen: Claude Code 2\.1\.339 is compiled \(bytecode\); .* are all still in it/);
+  assert.equal(s1.reason, "new settings keys can't be seen: Claude Code 2.1.339 is compiled (bytecode)");
   assert.equal(s2.state, 'ok');
+  // On Linux S2 is not-applicable (the macOS profile doesn't sandbox Linux); S1 the same.
+  const [l1, l2] = binaryCheck(facts(POOL), KNOWN, { platform: 'linux', version: '2.1.353' });
+  assert.equal(l1.state, 'unreadable');
+  assert.equal(l2.state, 'not-applicable');
+  assert.match(l2.note, /lx-sandbox-on/);
+  assert.equal(binaryCheck(facts(`${POOL}(allow file-write-create)`), KNOWN, { platform: 'linux' })[1].state, 'not-applicable', 'a new macOS term means nothing on Linux');
   // A listed key gone: unknown, named.
-  [s1] = binaryCheck(facts(POOL.replace('failIfUnavailable', 'failIfUnreachable')), KNOWN);
+  [s1] = binaryCheck(facts(POOL.replace('failIfUnavailable', 'failIfUnreachable')), KNOWN, MAC);
   assert.equal(s1.state, 'unknown');
   assert.ok(s1.removed.includes('failIfUnavailable'));
   // A (version or (deny line gone: red.
-  [, s2] = binaryCheck(facts(POOL.replace('(version 1)', '(versio 1)')), KNOWN);
+  [, s2] = binaryCheck(facts(POOL.replace('(version 1)', '(versio 1)')), KNOWN, MAC);
   assert.equal(s2.state, 'red');
   // A new profile term (a new allowed operation): red, named.
-  [, s2] = binaryCheck(facts(`${POOL}(allow file-write-create)`), KNOWN);
+  [, s2] = binaryCheck(facts(`${POOL}(allow file-write-create)`), KNOWN, MAC);
   assert.equal(s2.state, 'red');
   assert.deepEqual(s2.added, ['(allow file-write-create']);
   assert.match(s2.note, /1 new sandbox profile terms since 2\.1\.339 \(\(allow file-write-create\)/);
   // Adapter data from before 51l (no terms): a compiled build can't be judged.
   const { profile_terms: _t, terms_seen_on: _s, ...old } = KNOWN;
-  [, s2] = binaryCheck(facts(POOL), old);
+  [, s2] = binaryCheck(facts(POOL), old, MAC);
   assert.equal(s2.state, 'unknown');
   assert.match(s2.note, /mirai init --refresh/);
 });
 
 test('51l T4: on a source build the terms check holds too, and an unread binary names its reason once per check', () => {
   const src = readBinaryFacts(write('src', SOURCE), KNOWN);
-  assert.ok(binaryCheck(src, KNOWN).every((x) => x.state === 'ok'));
+  assert.ok(binaryCheck(src, KNOWN, MAC).every((x) => x.state === 'ok'));
   const more = readBinaryFacts(write('src2', SOURCE.replace('"(allow process-exec)",', '"(allow process-exec)","(allow file-write-create)",')), KNOWN);
-  const [, s2] = binaryCheck(more, KNOWN);
+  const [, s2] = binaryCheck(more, KNOWN, MAC);
   assert.equal(s2.state, 'red');
   assert.ok(s2.added.includes('(allow file-write-create)'), 'the rule list');
   assert.ok(s2.added.includes('(allow file-write-create'), 'and the term');
   // Unread (no anchors, no mark): each check says its own reason, the anchor sentence once.
-  const [u1, u2] = binaryCheck(readBinaryFacts(write('none', 'nothing'), KNOWN), KNOWN);
+  const [u1, u2] = binaryCheck(readBinaryFacts(write('none', 'nothing'), KNOWN, MAC), KNOWN);
   assert.equal(u1.state, 'unknown');
   assert.equal(u1.note.split("settings schema's anchor").length - 1, 1, u1.note);
   assert.equal(u2.note.split("profile's anchor").length - 1, 1, u2.note);

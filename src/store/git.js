@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 
@@ -291,6 +291,37 @@ export function envFiles(root, env) {
     if (!r.ok) throw new StoreError('git ls-files failed', { code: 'git-failed' });
     for (const n of r.out.toString('utf8').split('\0').filter(Boolean)) out.add(n);
   }
+  return [...out].sort();
+}
+
+// The case variants of `.git` and `.mirai` folders in the work tree (`.GIT/`, `sub/.Mirai/`):
+// on a case-sensitive disk (Linux, F206) they are other folders, which the exact `.git` rules
+// don't cover. Found from git's lists (tracked, new and ignored files under them) and the
+// checkout's own top level (an empty folder git doesn't list). Checkout-relative, sorted.
+export function caseVariantDirs(root, env) {
+  const out = new Set();
+  const wanted = new Set(['.git', '.mirai']);
+  const take = (rel) => {
+    const parts = rel.split('/');
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (wanted.has(parts[i].toLowerCase()) && !wanted.has(parts[i])) {
+        out.add(parts.slice(0, i + 1).join('/'));
+        return;
+      }
+    }
+  };
+  for (const args of [['--cached', '--others', '--exclude-standard'], ['--others', '--ignored', '--exclude-standard']]) {
+    const r = git(root, ['ls-files', '-z', ...args, '--', ':(glob,icase)**/.git/**', ':(glob,icase)**/.mirai/**'], env, { raw: true, timeout: 60_000, maxBuffer: 16 * MAX_OUTPUT });
+    if (!r.ok) throw new StoreError('git ls-files failed', { code: 'git-failed' });
+    for (const n of r.out.toString('utf8').split('\0').filter(Boolean)) take(n);
+  }
+  let top = [];
+  try {
+    top = readdirSync(root);
+  } catch {
+    top = [];
+  }
+  for (const n of top) if (wanted.has(n.toLowerCase()) && !wanted.has(n)) out.add(n);
   return [...out].sort();
 }
 

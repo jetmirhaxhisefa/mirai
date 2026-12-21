@@ -29,10 +29,9 @@ import { installed, tempDir } from '../tests/run-fixture.js';
 // model, no Docker), on a ticket Kai built and Rex passed.
 
 import { CASES, PASSED, TOKEN, casesFolder, claudeWith, done, passed, passing, tty, watch } from './fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 launchTest('25a: gate record mints a review and a gate proof for HEAD, signed, in one commit of only them; gate check passes with the public keys', async () => {
   const f = await passed();

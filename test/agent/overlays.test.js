@@ -19,10 +19,9 @@ import { snapshot, trustedRegistry, trustedStrict } from '../../src/trust/snapsh
 import { openStore } from '../../src/store/home.js';
 import { agentTemplate } from '../../src/launch/strict.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 37 T5: agent overlays at the launch, with a stand-in claude and no model.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const TOKEN = `sk-ant-oat01-${'Ag3_-k'.repeat(16)}`;
 const INIT = '{"type":"system","subtype":"init","permissionMode":"dontAsk"}';
 const RESULT = '{"type":"result","subtype":"success","is_error":false,"result":"done","num_turns":2,"usage":{"input_tokens":5,"output_tokens":6}}';

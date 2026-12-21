@@ -10,10 +10,10 @@ import { join as joinStore, joinPlan } from '../../src/install/join.js';
 import { lockText, readLock, sha256 } from '../../src/install/lock.js';
 import { loadRegistry } from '../../src/config/registry.js';
 import { changeOf, classify, protectionRules } from '../../src/trust/protected.js';
-import { needsTest } from '../helpers/needs.js';
+import { miraiHome } from '../../src/store/mirai-home.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const macosTest = needsTest('macos', 'the sealed copy runs a launch that reads macOS\'s per-user temp folders (src/launch/strict.js; P01)');
+const macosTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 const LAUNCHER = join(PACKAGE_ROOT, 'bin/launch.js');
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
@@ -152,7 +152,7 @@ test('T6: mirai which says which copy runs, and why', () => {
   const r = installed();
   const which = mirai(r.root, r.env, 'which');
   assert.equal(which.status, 0);
-  assert.match(which.stdout, /^runs: .*\/Library\/Application Support\/mirai\/[^/]+\/store\/runtime\/[0-9a-f]{64}\/bin\/mirai\.js\nwhy: the copy committed on main \([0-9a-f]{12}\), run sealed from the store\n$/);
+  assert.match(which.stdout, /^runs: .*\/(?:Library\/Application Support|\.local\/share)\/mirai\/[^/]+\/store\/runtime\/[0-9a-f]{64}\/bin\/mirai\.js\nwhy: the copy committed on main \([0-9a-f]{12}\), run sealed from the store\n$/);
   const outside = mirai(tempDir('plain'), r.env, 'which', 'init');
   assert.match(outside.stdout, /^runs: .*bin\/mirai\.js\nwhy: init always runs this launcher's MIRAI\n$/);
   writeFileSync(join(r.root, '.mirai/framework/src/cli/main.js'), '// edited\n');
@@ -179,7 +179,7 @@ test('T6b: the launcher\'s store cache is checked, never trusted', () => {
   const b = installed(PACKAGE_ROOT, home);
   assert.equal(mirai(a.root, a.env, 'status').status, 0);
   assert.equal(mirai(b.root, b.env, 'status').status, 0);
-  const cacheFile = join(home, 'Library/Application Support/mirai/launcher.json');
+  const cacheFile = join(miraiHome({ HOME: home }), 'launcher.json');
   const cache = JSON.parse(readFileSync(cacheFile, 'utf8'));
   const idA = cache.checkouts[realpathSync(a.root)];
   const idB = cache.checkouts[realpathSync(b.root)];
@@ -215,7 +215,7 @@ test('T2b: links, a forged cache and a newer lock are refused with their own rea
   // The cache holds repo ids only: a path to a forged store record anywhere is ignored.
   const forged = tempDir('forged');
   writeFileSync(join(forged, 'store.json'), JSON.stringify({ schema_version: 1, repo_id: 'x', roots: [], remote: null, checkout: realpathSync(r.root), integration_branch: 'agent/x' }));
-  writeFileSync(join(r.env.HOME, 'Library/Application Support/mirai/launcher.json'), JSON.stringify({ schema_version: 1, checkouts: { [realpathSync(r.root)]: forged } }), { mode: 0o600 });
+  writeFileSync(join(miraiHome(r.env), 'launcher.json'), JSON.stringify({ schema_version: 1, checkouts: { [realpathSync(r.root)]: forged } }), { mode: 0o600 });
   assert.match(mirai(r.root, r.env, 'which').stdout, /why: the copy committed on main/);
   // A lock on main from a newer MIRAI (a higher schema, a new field) is read tolerantly: only
   // the framework entries count.

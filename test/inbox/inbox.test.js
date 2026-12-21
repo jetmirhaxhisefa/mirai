@@ -13,12 +13,11 @@ import { branchKeys } from '../../src/sign/keys.js';
 import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { PLAN_TEXT, approvedTicket, claudeWith, watch } from '../proofs/fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 46, T7: the inbox.
 
 // These run a plan step (an agent launch): its scratch folder is macOS's /private/tmp.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 const green = async () => ({ state: 'green' });
 async function run(argv, io, answers = [], { terminal = true, redTeamStatus = green } = {}) {

@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
+import { configHomeDefault } from '../os/index.js';
 import { hostWords } from './words.js';
 import { checkStateOf, gitlabVerify, hostCiState, mrPipelineFor, VERIFY_CHECK } from './verify-check.js';
 
@@ -23,12 +24,12 @@ export const GLAB_MIN = Object.freeze([1, 125, 0]);
 // glab's config folder, found as glab finds it (internal/config/config_file.go): $GLAB_CONFIG_DIR;
 // else the legacy ~/.config/glab-cli, only when its config.yml exists; else the XDG config home
 // ($XDG_CONFIG_HOME, or ~/Library/Application Support on macOS, ~/.config elsewhere).
-export function glabConfigDir(env, home, platform = process.platform) {
+export function glabConfigDir(env, home, platform = undefined) {
   if (typeof env.GLAB_CONFIG_DIR === 'string' && isAbsolute(env.GLAB_CONFIG_DIR)) return env.GLAB_CONFIG_DIR;
   const legacy = join(home, '.config', 'glab-cli');
   if (existsSync(join(legacy, 'config.yml'))) return legacy;
   if (typeof env.XDG_CONFIG_HOME === 'string' && isAbsolute(env.XDG_CONFIG_HOME)) return join(env.XDG_CONFIG_HOME, 'glab-cli');
-  return platform === 'darwin' ? join(home, 'Library', 'Application Support', 'glab-cli') : legacy;
+  return join(configHomeDefault(home, platform), 'glab-cli');
 }
 
 // Two keys of one host in glab's config.yml: `ca_cert` and `skip_tls_verify`. A line reader, not a

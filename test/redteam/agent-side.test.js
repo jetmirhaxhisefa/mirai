@@ -13,10 +13,9 @@ import { objectsIn, permissionKeys, readBinaryFacts } from '../../src/redteam/bi
 import { leakedNames, runRedTeam, stateOf, unitsFor } from '../../src/redteam/run.js';
 import { guardProbe } from '../../src/redteam/guard.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 18b: the agent-side attacks. No model and no subscription: the direct cases run MIRAI's
 // real MCP server and hook from a fixture's trust root; the model cases are checked for their

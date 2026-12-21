@@ -25,10 +25,9 @@ import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { CONFIG, PASSED, PLAN_TEXT, passed, passing, watch } from '../proofs/fixture.js';
 import { realpathSync } from 'node:fs';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // These run an agent launch (or MIRAI's launch path): its scratch folder is macOS's /private/tmp.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 51: Ivy's E2E step. No model: her launches are a stand-in that writes her test into the
 // checkout and leaves the runs her run_tests calls would (result.json and cases.json in the store,

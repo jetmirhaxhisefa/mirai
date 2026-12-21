@@ -15,12 +15,11 @@ import { openStore } from '../../src/store/home.js';
 import { allTicketFacts, checkEvent, readJournal } from '../../src/store/journal.js';
 import { passed, passing } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 46, K-2 (Jet 2026-11-29, "B"): a ticket you took over and merged by hand on the host. The
 // inbox and `mirai show` ask the host (a stand-in here: no real host is ever called) and record
 // MIRAI's `mr_merged` line with `by_hand`; a host error is a note; `mirai status` stays offline.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const LAUNCHER = join(PACKAGE_ROOT, 'bin', 'launch.js');
 const green = async () => ({ state: 'green' });
 
