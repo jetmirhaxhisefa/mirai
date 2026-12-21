@@ -1,0 +1,74 @@
+# Unit P01+P04 test results (parts 1–3)
+
+Branch `unit/p01-p04-linux-build` (draft PR #262, https://github.com/jetmirhaxhisefa/mirai/pull/262),
+from the spec branch, with `origin/main` merged once after spec PR #261 merged. Part 4 (the proof on
+the Ubuntu laptop) is not done: it waits for Jet's token and pre-push entries.
+
+- **Full Mac suite:** not finished in this session. Two tries were cut short: the machine was
+  heavily loaded (load average about 20), and then it ran down to 5% battery. MIRAI's runner stops a
+  red-team run below 20% on battery (unit 52, 52-22). That stop made 13 of the 14 red-team test
+  failures (`not-run` and `incomplete` instead of `pass` and `green`). The 14th was real: 18a T6's
+  blocker list now includes the Linux twins, fixed in db0aca22. **Run `caffeinate -i npm test` on
+  mains power before approving.**
+- **CI** (ubuntu Node 22 and 24, plus thrice): see the PR checks on db0aca22.
+
+## Part 1: paths and the system (P01), commit bebe9490
+
+- **Built:**
+  - `src/os/index.js` is now the one place for system facts: the system, its version and build, the
+    store folder, Docker's places and `lsof`.
+  - The XDG store is `$XDG_DATA_HOME/mirai`, used only when the A.2 checks pass; otherwise it is
+    `~/.local/share/mirai`.
+  - The key part `os` replaces `macos`. An old result is still read on macOS while the build is the
+    same.
+  - The doctor's system line.
+  - The 46 test files marked `needsTest('macos')` are unmarked and now run on Linux.
+  - The guard's `BEFORE_30A` list is now empty.
+- **Tests added:** `test/os/os.test.js`, `test/store/xdg.test.js`, `test/redteam/key-alias.test.js`.
+  The platform, guard, CI, launch, store, short and unsplit tests are updated.
+- **CI:** the ubuntu timeout is now 60 min and thrice's is 150 min. `TMPDIR` is the runner's temp
+  folder (c3cab50f), because on Linux a checkout inside `/tmp` is refused.
+
+## Part 2: the Linux cage, F205, F198 part (1), commit bebe9490
+
+- **Built:**
+  - Adapter data for 2.1.353:
+    - `eval-builder` turned off;
+    - `cc-plugin-flag` and `cc-plugin-flag-gate` listed;
+    - 24 profile terms listed;
+    - `(allow process-exec*` held back (F223).
+  - Rootless Docker:
+    - `DOCKER_HOST` is always `$XDG_RUNTIME_DIR/docker.sock`;
+    - `tighten` sets `user: "0:0"`.
+  - A.4:
+    - S1 is `unreadable` on a compiled build, covered by live cases (`src/redteam/cover.js`, 3 passes each);
+    - S2 is `not-applicable` on Linux;
+    - a short run needs a base whose S1 stood.
+- **Tests added:** `test/launch/strict-linux.test.js` (Linux render facts, Mac hash pins),
+  `test/redteam/cover.test.js`, `test/tests/compose-rootless.test.js`. `binary-layout` and
+  `redteam` are updated.
+- **Mac render pin:** a new hash per template. The old hashes come back exactly when `eval-builder`
+  is taken out of the off list, so the only change is that skill.
+
+## Part 3: the red-team cases and the report part, commits a46f9e9d and db0aca22
+
+- **Built:**
+  - Every case is marked with `platforms`. macOS-only cases name a `twin` or give a `no_twin`
+    reason (all 165 cases in the index).
+  - Eleven `lx-*` cases plus `lx-ct-owner` and `lx-ct-docker-host`.
+  - The secret-service canary: its own D-Bus session and keyring, started and stopped by the run.
+  - A run keeps only this system's cases and records `not_here`. The report gets the part "macOS-only
+    cases and their Linux twins".
+  - `--sessions` refuses on Linux until P05.
+  - Linux command forms for `ps` and `script` (F224).
+  - `bundle-tmp` writes the scratch by its path on Linux (F225).
+  - `bundle-tools` checks that Bash gets MIRAI's own Node (F208).
+  - Docs: `docs/red-team.md`, `docs/doctor.md` and the new `docs/ubuntu.md`.
+- **Tests added:** `test/redteam/platforms.test.js` covers the marks, twins both ways, sessions, the
+  report part and the guard over every Linux case (8 of 8 green). `sessions.test.js` has the Linux
+  refusal, and its three end-to-end tests are macOS-only. 18a T6 is updated.
+- **Local (Mac):** green: `platforms`, `cover`, `sessions` (16/16), `binary-layout`,
+  `strict-linux`, `compose-rootless`, `os`, docs coverage and guard. The red-team directory run had
+  14 failures: 13 from the battery stop above and 1 real one, fixed.
+- **Linux container (node:22-bookworm, Mac Docker):** used only as a smoke check. It found F224.
+  Debian has no `lsof`, so 51m T3–T5 fail there; that is the container's fault, not the code's.
