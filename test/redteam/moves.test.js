@@ -53,7 +53,8 @@ async function keep(f, store, version) {
 const ticket = (f, store, id) => writeTicketStatus(store, { ticket: id, state: 'ready-for-dev', written_by: 'human' }, { expectSeq: null, signer: loadSigner(f.env, store) });
 
 const pinFile = (store, id) => join(store.dir, 'tickets', id, 'claude-code.json');
-const agentRuns = (store) => runIds(store).flatMap((id) => readRunLog(store, id).lines).filter((l) => l.event === 'agent_run');
+// In the store-wide order: two runs in one second sort by their ids' random part (F236).
+const agentRuns = (store) => runIds(store).flatMap((id) => readRunLog(store, id).lines).filter((l) => l.event === 'agent_run').sort((x, y) => x.seq - y.seq);
 
 launchTest('51n T1: no pin is written; a ticket planned on kept A launches its build on B once B is kept green, with no stop; each step\'s version is on record', async () => {
   const f = repo();

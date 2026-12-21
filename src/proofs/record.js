@@ -105,14 +105,19 @@ export function tddEvidence(last) {
 // be read is passed over.
 export function claudeOf(store, ticket) {
   const out = [];
+  // In the store-wide order (seq): run ids name the second only, so two runs started in one second
+  // sort by their random part (F236).
+  const all = [];
   for (const id of runIds(store)) {
-    let lines;
     try {
-      ({ lines } = readRunLog(store, id));
+      all.push(...readRunLog(store, id).lines);
     } catch {
       continue;
     }
-    for (const l of lines) {
+  }
+  all.sort((x, y) => x.seq - y.seq);
+  {
+    for (const l of all) {
       if (l.event !== 'agent_run' || l.item !== ticket || (l.claude_code === undefined && l.claude_sha256 === undefined)) continue;
       const version = l.claude_code ?? null;
       const sha256 = l.claude_sha256 ?? null;

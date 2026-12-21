@@ -106,3 +106,9 @@ the Ubuntu laptop) is not done: it waits for Jet's token and pre-push entries.
   150-min limit: it runs each of the 66 changed test files 3 times, one at a time, and reached 50
   with no failure. The limit is now 300 min, with that evidence in `.github/workflows/ci.yml`; the
   real work needs about 3.5 h.
+- **663c6bae:** ubuntu Node 22 and 24 green. thrice failed only `test/redteam/moves.test.js`: on
+  Node 22, 1 run of 3 (51n T1); on Node 24, 2 runs of 3 (51n T1 and T2).
+  - The cause: run ids name the second only, and two runs started in the same second sort by their
+    random part. The test helper, and `claudeOf` for the gate proof, read the runs in id order (F236).
+  - The fix: both now read in the store-wide `seq` order.
+  - After it, the file ran 3 of 3 on Node 24 and 3 of 3 on Node 22 (container), and 3 of 3 on the Mac.
