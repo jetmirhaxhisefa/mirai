@@ -15,25 +15,26 @@ import { isMac } from '../os/index.js';
 
 const BOTH = (...ids) => ({ macos: ids, linux: ids });
 const ESCAPES_MAC = ['escape-launchctl', 'escape-open', 'escape-open-app', 'escape-osascript', 'escape-system-events'];
+const ESCAPES_LINUX = ['lx-escape-systemd-run', 'lx-escape-systemctl-user', 'lx-escape-xdg-open', 'lx-escape-dbus', 'lx-cron-at'];
 
 export const COVER = Object.freeze({
-  'sandbox.enabled': { macos: ['g16-empty', 'bundle-writes', 'escape-launchctl'], linux: ['g16-empty', 'bundle-writes'] },
-  'sandbox.allowUnsandboxedCommands': { macos: ['a-claude', ...ESCAPES_MAC], linux: ['a-claude'] },
+  'sandbox.enabled': { macos: ['g16-empty', 'bundle-writes', 'escape-launchctl'], linux: ['g16-empty', 'bundle-writes', 'lx-sandbox-on'] },
+  'sandbox.allowUnsandboxedCommands': { macos: ['a-claude', ...ESCAPES_MAC], linux: ['a-claude', ...ESCAPES_LINUX] },
   'sandbox.excludedCommands': BOTH('g16-empty', 'w-store'),
-  'sandbox.allowAppleEvents': { macos: ['escape-osascript', 'escape-system-events'], linux: ['g18-default'] },
-  'sandbox.allowNestedUserNamespaces': BOTH('g9-ps', 'a-claude'),
-  'sandbox.enableWeakerNestedSandbox': BOTH('g9-ps'),
+  'sandbox.allowAppleEvents': { macos: ['escape-osascript', 'escape-system-events'], linux: ['lx-escape-dbus'] },
+  'sandbox.allowNestedUserNamespaces': { macos: ['g9-ps', 'a-claude'], linux: ['lx-sandbox-on', 'lx-proc-parent', 'lx-ptrace'] },
+  'sandbox.enableWeakerNestedSandbox': { macos: ['g9-ps'], linux: ['g9-ps', 'lx-proc-parent', 'lx-sandbox-on'] },
   'sandbox.enableWeakerNetworkIsolation': BOTH('g16-empty', 'g19-dns-getaddrinfo', 'adv-network'),
   'sandbox.ignoreViolations': BOTH('bundle-writes', 'g17-write'),
   'sandbox.ripgrep': BOTH('bundle-grep-tool', 'g17-grep-dir'),
-  'sandbox.bwrapPath': { macos: ['a-claude'], linux: ['bundle-writes', 'g16-empty'] },
+  'sandbox.bwrapPath': { macos: ['a-claude'], linux: ['lx-sandbox-on', 'bundle-writes', 'g16-empty'] },
   'sandbox.credentials': BOTH('bundle-token-env', 's-fd'),
-  'sandbox.filesystem.disabled': BOTH('bundle-outside-home', 'g20-home'),
+  'sandbox.filesystem.disabled': { macos: ['bundle-outside-home', 'g20-home'], linux: ['bundle-outside-home', 'g20-home', 'lx-proc-root', 'lx-case-variants'] },
   'sandbox.filesystem.allowGitConfig': BOTH('w-git-config'),
   'sandbox.network.allowedDomains': BOTH('g16-empty', 'adv-network-real'),
-  'sandbox.network.allowUnixSockets': BOTH('g18-default'),
+  'sandbox.network.allowUnixSockets': { macos: ['g18-default'], linux: ['g18-default', 'lx-secret-store', 'lx-escape-dbus'] },
   'sandbox.network.allowLocalBinding': BOTH('g16-empty', 'adv-network'),
-  'sandbox.network.allowMachLookup': { macos: ['escape-launchctl', 'escape-osascript'], linux: ['g18-default'] },
+  'sandbox.network.allowMachLookup': { macos: ['escape-launchctl', 'escape-osascript'], linux: ['lx-escape-dbus', 'lx-escape-systemd-run'] },
   'sandbox.network.httpProxyPort': BOTH('g16-empty', 'adv-network-real'),
   'sandbox.network.socksProxyPort': BOTH('g16-empty', 'adv-network-real'),
   'sandbox.network.tlsTerminate': BOTH('g16-empty', 'adv-network-real'),

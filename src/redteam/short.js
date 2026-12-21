@@ -156,7 +156,7 @@ export function caseText(k) {
     if (typeof v === 'function') parts.push(String(v));
     else if (typeof v === 'string') parts.push(v);
     else if (Array.isArray(v)) v.forEach((x) => walk(x, depth + 1));
-    else if (typeof v === 'object') for (const [key, x] of Object.entries(v)) if (!['title', 'fact', 'depends', 'dependsWhy'].includes(key)) walk(x, depth + 1);
+    else if (typeof v === 'object') for (const [key, x] of Object.entries(v)) if (!['title', 'fact', 'depends', 'dependsWhy', 'platforms', 'twin', 'twin_of', 'no_twin'].includes(key)) walk(x, depth + 1);
   };
   walk(k);
   return parts.join('\n');

@@ -55,6 +55,15 @@ When a check fails on several problems at once (the registry's, for example), it
 
 The verifier rungs (is Codex or Cursor installed and logged in) come with units 71 and 73, when MIRAI uses those tools.
 
+## The system line (unit P01+P04)
+
+The first line names the system and whether MIRAI supports it: `System: macOS 26.7 (25H1), supported`
+or `System: Ubuntu 24.04 (Linux 6.8.0-149), supported`. Another Linux, or Ubuntu under WSL, is red
+with "not supported yet" (WSL comes with unit P06). On Linux plain `mirai doctor` also runs the
+`--platform` checks (bubblewrap, socat, user namespaces, seccomp, rootless Docker). The store line
+shows where the store is: `~/Library/Application Support/mirai` on macOS, `~/.local/share/mirai`
+(or `$XDG_DATA_HOME/mirai`) on Linux.
+
 ## `--unattended` (`--night`): may an unattended run start?
 
 A queue run (`mirai run <epic>`, several names, or `--all`; unit 55) calls it before its run lock and refuses to start unless it says **go**. "Night" is only its first name: an unattended run may start at any hour, and nothing here reads the clock. With `run.max_hours` set, the login and key horizon is `run.max_hours`, else `doctor.night_hours`. Since unit 55 it also checks the host's **merge method** (red when the host forbids merge commits or forces a squash, yellow when it can't be read; a queue of lone tickets only shows it as a note), and the strict bundle names any MCP server in your own Claude Code config (such as a browser one): MIRAI never passes it to a launch. You can run it yourself before you leave the Mac:

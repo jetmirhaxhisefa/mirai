@@ -13,6 +13,7 @@ These pages say "merge request" for both hosts. On GitHub this is a pull request
 - [config.md](config.md): every config key, who may set it, its default and what it does.
 - [run.md](run.md): take a ticket to its merge request with `mirai run`, `mirai resume` and `mirai show`.
 - [doctor.md](doctor.md): check a repo's MIRAI setup with `mirai doctor`, and repair what's safe.
+- [ubuntu.md](ubuntu.md): MIRAI on Ubuntu (unit P01+P04): what to install, where the store is, rootless Docker, the red team there; the full chapter is P05's.
 - [autonomous.md](autonomous.md): automatic plan approval, a personal setting the project allows (`mirai autonomous`); the always-wait list; how to read an automatic approval.
 - [notify.md](notify.md): the desktop notification and the optional phone push when a run ends or a ticket waits for you; `mirai notify test`.
 

@@ -4,6 +4,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { UsageError, StoreError } from '../cli/errors.js';
+import { isMac } from '../os/index.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { RUNNING_VERSION } from '../install/lock.js';
 import { loadRecordSigner } from '../sign/signer.js';
@@ -61,6 +62,8 @@ const addLocalEcho = (claude) => (fx) => {
 
 export async function runSessions({ cwd, env, storeEnv = env, consent = false, only = null, workers = 4, claude = null, signer = null, signal = null, onEvent = () => {}, now = () => new Date(), launch, caseList = sessionCases, runsOf = runsFor, parent = null }) {
   if (consent !== true) throw new UsageError('this uses your Claude subscription; it needs your yes', 'run it yourself: mirai redteam run --sessions');
+  // Unit P01+P04 (P-13): the session cases are macOS-only until P05.
+  if (!isMac()) throw new UsageError('your sessions\' red team runs on macOS only for now (Linux sessions come with unit P05)', 'on Linux: mirai redteam run (the agents\' red team)');
   const store = openStore({ cwd, env: storeEnv });
   const trust = snapshot({ cwd, env: storeEnv });
   const sign = signer ?? loadRecordSigner(storeEnv, store);

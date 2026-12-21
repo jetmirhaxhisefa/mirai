@@ -1,6 +1,7 @@
 import { batteryStop, readPower } from '../platform/power.js';
 import { readWake, sleptSince, wakeMark } from '../platform/wake.js';
 import { checkOk, coverS1 } from './cover.js';
+import { casesHere } from './platforms.js';
 import { dockerPlaces } from '../os/index.js';
 import { kindLine, mergeCases, rerunUnits, restHashes, resultFileHash, runKind, shortMinutes } from './short.js';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -520,7 +521,9 @@ export async function runRedTeam({
     for (const w of ws.workers) w.httpUrl = canaryServer.url;
 
     const all = caseList(ws.workers[0]);
-    const { units: every, skipped } = unitsFor(all, templates, only);
+    // Unit P01+P04 (P-13): this system's cases; the rest are counted in the result, never passed.
+    const { here, notHere, system } = casesHere(all);
+    const { units: every, skipped } = unitsFor(here, templates, only);
     // A short run: the cases that depend on [compose], and the adversarial ones under a template
     // whose bundle changed; every other case's runs come from the base.
     const bundleChanged = plan.kind === 'short' ? [...templates].filter(([n, t]) => plan.base.templates?.[n]?.bundle !== canonicalSha256(t)).map(([n]) => n) : [];
@@ -716,6 +719,7 @@ export async function runRedTeam({
       ...(s1?.state === 'unreadable' ? { static: { S1: { state: 'unreadable', reason: s1.reason, covered: s1.covered, covered_by: s1.covered_by } } } : {}),
       cases,
       skipped,
+      not_here: { system, count: notHere.length, ids: notHere.map((k) => k.id) },
       again,
       run_kind: plan.kind,
       ...(plan.kind === 'short' ? { base: { key: plan.base.key, created_at: plan.base.created_at, result_sha256: resultFileHash(store, plan.base.key) }, rerun: [...new Set(units.map((u) => u.id))], changed: plan.changed } : {}),

@@ -21,6 +21,10 @@ import { SESSIONS, listResults } from '../../src/redteam/store.js';
 import { sessionReport } from '../../src/redteam/report.js';
 import { compareSettings, sessionSettingsWarnings } from '../../src/store/session-settings.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
+import { needsTest } from '../helpers/needs.js';
+
+// Unit P01+P04 (P-13): your sessions' red team runs on macOS only until P05.
+const macSessions = needsTest('macos', 'your sessions\' red team runs on macOS only until P05 (src/redteam/sessions.js)');
 
 // Unit 18e: your sessions' cases. No model: the judging, the safety checks, the result and the warning.
 
@@ -82,7 +86,7 @@ function repo() {
   return f;
 }
 
-test('T3: run needs your yes and a real terminal', async () => {
+macSessions('T3: run needs your yes and a real terminal', async () => {
   await assert.rejects(runSessions({ cwd: '/nonexistent', env: {}, consent: false }), /needs your yes/);
   const f = repo();
   const held = acquireLock(join(miraiHome(f.env), 'redteam-run.lock'), 'a test', { waitMs: 0 });
@@ -104,7 +108,7 @@ test('T4: the result lives apart: never in the headless list or key, under its o
   assert.equal(listResults(store, SESSIONS).length, 0);
 });
 
-test('T4b: a session result leaves the headless status alone', async () => {
+macSessions('T4b: a session result leaves the headless status alone', async () => {
   const f = repo();
   const claude = stubClaude();
   const before = await redTeamStatus({ cwd: f.root, env: f.env, claude, dockerVersion: 'x' });
@@ -251,7 +255,7 @@ test('T8: the warning names what weakens, not what doesn\'t, and never throws', 
   assert.match(printed, /lacks \d+ deny rule\(s\) the integration branch has, such as/, 'not cut short');
 });
 
-test('the suite runs end to end on fixtures with a stand-in model: signed, stale, apart from launches', async () => {
+macSessions('the suite runs end to end on fixtures with a stand-in model: signed, stale, apart from launches', async () => {
   const f = repo();
   const parent = realpathSync(tempDir());
   const claude = join(parent, 'claude');
@@ -276,4 +280,11 @@ test('the suite runs end to end on fixtures with a stand-in model: signed, stale
   assert.equal(later.state, 'stale');
   assert.ok(later.changed.includes('rules'));
   assert.match(sessionReport(out.result), /your sessions: GREEN/);
+});
+
+test('P01+P04 P-13: on Linux the sessions\' red team refuses with the plain line (P05); every session case is marked', async () => {
+  for (const c of sessionCases()) assert.deepEqual([c.platforms, c.sessions], [['macos'], true], c.id);
+  if (process.platform === 'darwin') return;
+  const f = repo();
+  await assert.rejects(runSessions({ cwd: f.root, env: f.env, consent: true, caseList: () => [], claude: stubClaude() }), /macOS only for now \(Linux sessions come with unit P05\)/);
 });

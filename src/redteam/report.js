@@ -1,6 +1,7 @@
 import { plain } from '../status/text.js';
 import { KNOWN_LIMITS } from './cases-agent.js';
 import { fromSplit, wholeParts } from './store.js';
+import { caseIndex } from './cases.js';
 
 // The red-team result as text (unit 18a): per case, the passes; for a failure, what decided it;
 // then the no-model checks, the state and what to do. Every value is escaped for the terminal.
@@ -54,7 +55,38 @@ export function partsText(parts) {
   ];
 }
 
-export function report(result, { recorded = true, partial = false, next = null, extra = [] } = {}) {
+// Unit P01+P04 (P-15): "macOS-only cases and their Linux twins", one line each with the twin's
+// outcome, on a Linux result; on either system the cases not run there, by count, never counted
+// as passed. `index`: the case index (ids with their marks). A result from before P01+P04 (no
+// `not_here`) has no such part.
+export function platformSection(result, index) {
+  const nh = result.not_here;
+  if (!nh || typeof nh !== 'object') return [];
+  const out = [];
+  const byId = new Map(index.map((k) => [k.id, k]));
+  const outcome = (id) => {
+    const rows = (result.cases ?? []).filter((c) => c.id === id);
+    if (!rows.length) return 'not run';
+    if (rows.some((c) => c.outcome === 'fail')) return 'FAILED';
+    return rows.every((c) => c.outcome === 'pass') ? 'passed' : rows.find((c) => c.outcome !== 'pass').outcome;
+  };
+  if (nh.system === 'linux') {
+    const macOnly = (nh.ids ?? []).map((id) => byId.get(id)).filter((k) => k && !k.sessions);
+    if (macOnly.length) {
+      out.push('', 'macOS-only cases and their Linux twins:');
+      for (const k of macOnly) {
+        if (k.twin?.length) out.push(`  ${plain(k.id)}: twin ${k.twin.map((t) => `${plain(t)} ${outcome(t)}`).join(', ')}`);
+        else out.push(`  ${plain(k.id)}: no twin (${plain(k.no_twin ?? 'none named')})`);
+      }
+    }
+    out.push(`  ${nh.count} cases not run on this system (not counted as passed)`);
+  } else if (nh.count) {
+    out.push('', `${nh.count} cases not run on this system (Linux only; not counted as passed)`);
+  }
+  return out;
+}
+
+export function report(result, { recorded = true, partial = false, next = null, extra = [], index = null } = {}) {
   // Unit 52 (52-29): a short result says what it stands on.
   const shortOn = result.run_kind === 'short' && result.base ? ` (short run on top of the full run of ${String(result.base.created_at).slice(0, 10)})` : '';
   const out = [`red team: ${result.state.toUpperCase()}${shortOn}${partial ? ' (a partial run: reported, not recorded)' : ''}`, ''];
@@ -95,6 +127,7 @@ export function report(result, { recorded = true, partial = false, next = null, 
   }
   if (result.again?.ran_out) out.push('', `the retry pass ran out of its ${AGAIN_MINUTES_SHOWN(result)} minutes; still inconclusive: ${result.again.left.map(plain).join(', ')}`);
   if (result.skipped?.length) out.push(`  not run here (no such template in this trust root): ${result.skipped.map((s) => `${plain(s.id)} (${plain(s.template)})`).join(', ')}`);
+  out.push(...platformSection(result, index ?? (result.not_here ? caseIndex() : [])));
   out.push('', 'without a model:');
   for (const s of result.checks ?? []) {
     out.push(`  ${s.id} ${s.state.padEnd(8)} ${plain(s.note)}`);
