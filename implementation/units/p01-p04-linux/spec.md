@@ -112,6 +112,7 @@ A merge is not a release, but any release cut from main would carry it.
 - (C) Keep it on its branch until 58a is built; merge both together.
 - **Recommended: A.** No release branch, and 58a starts from the shared files in their final
   shape. C conflicts with 58a in four files.
+- **Jet: A (2026-12-21).** The build merges after the 15 judged tickets end, before 58a's build.
 
 ---
 
