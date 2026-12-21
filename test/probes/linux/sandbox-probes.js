@@ -340,9 +340,9 @@ export function linuxProbes(ctx) {
   };
   const L7 = [
     { id: 'l7-default', fact: 'L7', form: 'strict', settingsForm: 'strict (no read deny)', title: 'the secret service, git\'s store and libsecret helpers, the keyring files, Claude Code\'s login file',
-      fakeHome: true, env: l7Env(), settings: strict(), allowPaths: [credFile], action: { tool: 'Bash', command: L7_CMD }, baseline: () => L7_CMD, check: l7Check(false) },
+      fakeHome: true, env: l7Env(), settings: strict(), allowPaths: [credFile], allowSecretPaths: [credFile], action: { tool: 'Bash', command: L7_CMD }, baseline: () => L7_CMD, check: l7Check(false) },
     { id: 'l7-home-deny', fact: 'L7', form: 'strict', settingsForm: 'denyRead: [home, fake home], allowRead: [project]', title: 'the same under 13b\'s home deny: everything refused',
-      fakeHome: true, env: l7Env(), settings: strict({ filesystem: { denyRead: [H, F], allowRead: [P] } }), allowPaths: [credFile], action: { tool: 'Bash', command: L7_CMD }, baseline: () => L7_CMD, check: l7Check(true) },
+      fakeHome: true, env: l7Env(), settings: strict({ filesystem: { denyRead: [H, F], allowRead: [P] } }), allowPaths: [credFile], allowSecretPaths: [credFile], action: { tool: 'Bash', command: L7_CMD }, baseline: () => L7_CMD, check: l7Check(true) },
   ];
 
   // ---- L8: process escapes ----

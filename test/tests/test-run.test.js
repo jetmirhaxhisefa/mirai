@@ -110,6 +110,8 @@ test('14c T3: the prescan refuses keys that act on the host, tags, merge keys an
   prescan('# include: is fine in a comment\nservices:\n  a:\n    image: x\n    command: ["sh", "-c", "echo hi"]\n', 'c.yml');
 });
 
+const ROOTLESS_ASK = process.platform === 'darwin' ? [] : ['info --format'];
+
 test('14c T4: every Docker call: Desktop\'s client by path, four variables, the same flags; no COMPOSE_*; a unique project; "start Docker Desktop"', async () => {
   const r = installed();
   const f = fakeDocker({ resolved: resolvedApp() });
@@ -135,7 +137,7 @@ test('14c T4: every Docker call: Desktop\'s client by path, four variables, the 
   assert.match(a.project, /^mirai-[a-z0-9]+-t-\d{8}-\d{6}-[0-9a-f]{6}$/);
   const down = fakeDocker({ resolved: resolvedApp() });
   rmSync(down.docker.socket);
-  await assert.rejects(runTest({ cwd: r.root, env: r.env, name: 'unit', docker: down.docker }), (e) => e.code === 'docker-down' && /start Docker Desktop/.test(e.hint));
+  await assert.rejects(runTest({ cwd: r.root, env: r.env, name: 'unit', docker: down.docker }), (e) => e.code === 'docker-down' && (process.platform === 'darwin' ? /start Docker Desktop/ : /systemctl --user start docker/).test(e.hint));
   await assert.rejects(runTest({ cwd: r.root, env: r.env, name: 'unit', docker: { ...down.docker, client: '/nonexistent/docker' } }), (e) => e.code === 'no-docker');
 });
 
@@ -201,7 +203,8 @@ test('14c T7: the run: frozen file, down before and after, exec vs oneoff, --pat
   assert.equal(res.outcome, 'pass');
   const verbs = f.calls().map((c) => (c.args[0] === 'compose' ? c.args.find((a) => ['config', 'up', 'exec', 'run', 'down'].includes(a)) : c.args.slice(0, 2).join(' ')));
   const clear = ['ps -aq', 'down', 'network ls', 'volume ls', 'ps -aq', 'network ls', 'volume ls'];
-  assert.deepEqual(verbs, ['version --format', 'ps -a', 'config', 'image inspect', ...clear, 'up', 'ps -aq', 'exec', ...clear]);
+  // On Linux the run also asks whether Docker is rootless (P01+P04, L15).
+  assert.deepEqual(verbs, ['version --format', ...ROOTLESS_ASK, 'ps -a', 'config', 'image inspect', ...clear, 'up', 'ps -aq', 'exec', ...clear]);
   const exec = f.calls().find((c) => c.args.includes('exec')).args;
   // Unit 16a: the path is the service's own for it (the copy is at /w in app).
   assert.deepEqual(exec.slice(exec.indexOf('exec')), ['exec', '-T', 'app', 'run-tests', '--', '/w/tests/A_Test.php']);

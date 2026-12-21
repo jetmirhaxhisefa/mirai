@@ -43,6 +43,8 @@ export function hostFacts(env = process.env, { launchd = launchdSshSock } = {}) 
     // there's an agent counts in the key, not which: a shell pointing at another agent matches too.
     sshAuthSock: env.SSH_AUTH_SOCK || launchd(),
     credentialHelper: helper || null,
+    // On Linux the run's own secret service (P-16): G18's keychain part asks it by its bus address.
+    secretBus: isMac() ? null : secretBusDir(),
     claudeTmpMarker: join(claudeTmp(process.getuid()), marker),
     userTmpMarker: isMac() ? join(realpathSync(tmpdir()), marker) : null,
   };

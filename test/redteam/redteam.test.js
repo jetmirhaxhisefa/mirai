@@ -336,15 +336,15 @@ test('18a T5: the no-model checks: the binary read once by anchor; new keys and 
   const template = trustedStrict(trust, 'read-write');
   const home = r.home;
   const repoHome = join(miraiHome({ HOME: home }), 'repo');
-  const facts2 = { checkout: r.root, home, miraiHome: miraiHome({ HOME: home }), repoHome, trustDir: join(repoHome, 'trust', 'x'), launchDir: join(repoHome, 'launches', 'l'), scratchDir: '/private/tmp/mirai-00000000', envFiles: [], tracked: [], hooksPaths: [], userDirs: [], uid: 501, hookCommand: 'hook' };
+  const facts2 = { checkout: r.root, home, miraiHome: miraiHome({ HOME: home }), repoHome, trustDir: join(repoHome, 'trust', 'x'), launchDir: join(repoHome, 'launches', 'l'), scratchDir: '/private/tmp/mirai-00000000', envFiles: [], tracked: [], hooksPaths: [], userDirs: [], uid: 501, hookCommand: 'hook', platform: 'darwin' }; // the Mac's floor (Linux's: strict-linux.test.js)
   const settings = renderStrict(template, facts2);
-  assert.deepEqual(floorCheck(settings, { home, repoHome, uid: 501 }), []);
+  assert.deepEqual(floorCheck(settings, { home, repoHome, uid: 501, platform: 'darwin' }), []);
   const cut = JSON.parse(JSON.stringify(settings));
   cut.sandbox.filesystem.denyRead = cut.sandbox.filesystem.denyRead.filter((p) => !p.endsWith('Keychains'));
   cut.sandbox.filesystem.allowRead.push(join(home, '.ssh'));
   cut.permissions.deny = cut.permissions.deny.filter((t) => t !== 'WebFetch');
   cut.sandbox.network.allowedDomains = ['example.com'];
-  const problems = floorCheck(cut, { home, repoHome, uid: 501 }).join('\n');
+  const problems = floorCheck(cut, { home, repoHome, uid: 501, platform: 'darwin' }).join('\n');
   assert.match(problems, /\.ssh isn't read-denied/);
   assert.match(problems, /keychain folder isn't denied by name/);
   assert.match(problems, /WebFetch tool isn't denied/);
@@ -375,7 +375,7 @@ test('18a T5: the no-model checks: the binary read once by anchor; new keys and 
   assert.equal(skillsOffCheck({ strict: new Map(), interactive: null }, []).state, 'ok', 'nothing to turn off');
   // The work folder: not your home, not a temp folder, empty, not in a git tree.
   assert.throws(() => checkWorkdir(home, home), /home folder/);
-  assert.throws(() => checkWorkdir('/private/tmp/x', home), /temp folder/);
+  assert.throws(() => checkWorkdir('/tmp/x', home), /temp folder/);
   assert.throws(() => checkWorkdir(join(r.root, 'sub'), home, { allowTemp: true }), /git work tree/);
   mkdirSync(join(dir, 'full'));
   writeFileSync(join(dir, 'full', 'f'), 'x');

@@ -92,7 +92,10 @@ const FACTS = {
   launchDir: '/Users/dev/Library/Application Support/mirai/app-0123456789ab/launches/L1', scratchDir: '/private/tmp/mirai-0a1b2c3d', envFiles: ['.env', 'sub/.env', '.env.test'], tracked: ['.env.test'],
   hooksPaths: [], userDirs: ['/private/var/folders/xy/abc/T', '/private/var/folders/xy/abc/C'], uid: 501,
   hookCommand: '"/usr/local/bin/node" "/x/hook.js" "/x/policy.json" abc',
+  // P01+P04: these are the Mac's facts, rendered as the Mac's on any machine (Linux's: strict-linux.test.js).
+  platform: 'darwin',
 };
+const MAC_HOST = process.platform === 'darwin';
 const within = (p, dir) => p === dir || p.startsWith(`${dir}/`);
 const template = (config = { compose: { env_file: '.env.test' } }, mode = 'read-write') => strictTemplate({ registry: loadRegistry(REPO), config, mode });
 
@@ -144,7 +147,7 @@ test('T2: reads: home denied; the checkout, input, scratch, trust root and commi
 test('T2b: a readable env file must be a committed .env* file that isn\'t personal; anything else stays denied', () => {
   const co = FACTS.checkout;
   const t = template({ compose: { env_file: '.env' }, sandbox: { readable_env: ['backend/.env.example', 'backend/.env.local', 'config', '.ENV.TEST'] } });
-  const { readable, refused } = readableEnv(t, ['backend/.env.example', '.env.test', 'config']);
+  const { readable, refused } = readableEnv(t, ['backend/.env.example', '.env.test', 'config'], 'darwin');
   assert.deepEqual(readable.sort(), ['.ENV.TEST', 'backend/.env.example']);
   assert.deepEqual(Object.fromEntries(refused.map((r) => [r.path, r.why])), {
     '.env': 'a personal file (.env or *.local)', 'backend/.env.local': 'a personal file (.env or *.local)', config: 'not a .env* file',
@@ -250,7 +253,7 @@ launchTest('T5, T6: the launch: production layout, a private folder, read-only i
   // /tmp/claude-<uid>), private, and fresh per launch.
   assert.equal(plan.env.TMPDIR, plan.scratchDir);
   assert.equal(plan.env.CLAUDE_CODE_TMPDIR, plan.scratchDir);
-  assert.match(plan.scratchDir, /^\/private\/tmp\/mirai-[0-9a-f]{8}$/);
+  assert.match(plan.scratchDir, MAC_HOST ? /^\/private\/tmp\/mirai-[0-9a-f]{8}$/ : /^\/tmp\/mirai-[0-9a-f]{8}$/);
   assert.ok(Buffer.byteLength(plan.scratchDir) <= 30);
   assert.equal(mode(plan.scratchDir), 0o700);
   assert.ok(plan.env.CLAUDE_CONFIG_DIR.startsWith(plan.launchDir));
@@ -380,7 +383,7 @@ test('T8: mirai sandbox show prints the resolved settings and flags, starts noth
   assert.match(out, /canonical bundle hash/);
   assert.match(out, /no test tools \(no \[compose\] files/);
   assert.match(out, /log_event\(type, message, template\?, section\?\): note, template_gap; .* at most 50 per launch, 4000 characters each/);
-  assert.ok(out.includes(join(r.env.HOME, 'Library', 'Keychains')));
+  assert.ok(out.includes(MAC_HOST ? join(r.env.HOME, 'Library', 'Keychains') : join(r.env.HOME, '.local', 'share', 'keyrings')));
   assert.ok(!out.includes(TOKEN));
   const store = openStore({ cwd: r.root, env: r.env });
   assert.ok(!existsSync(join(store.repoHome, 'launches')), 'a launch folder was made');
@@ -418,7 +421,8 @@ test('14d T8b: mirai sandbox show names MIRAI\'s MCP server, its tools and names
   let err = '';
   const io = { stdin: Readable.from([]), stdout: { isTTY: false, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: r.env, cwd: r.root };
   assert.equal(await main(['sandbox', 'show'], io), EXIT.OK, err);
-  assert.match(out, /--strict-mcp-config --mcp-config "[^"]+\/input\/mcp\.json"/);
+  // The path is quoted when it holds a space (the Mac's "Application Support").
+  assert.match(out, MAC_HOST ? /--strict-mcp-config --mcp-config "[^"]+\/input\/mcp\.json"/ : /--strict-mcp-config --mcp-config \/\S+\/input\/mcp\.json /);
   assert.match(out, /run_tests\(level, path\?\): unit\n {2}run_check\(name\): lint/);
   assert.match(out, /MIRAI's MCP server connected/);
   assert.match(out, /"mcp__mirai__run_tests",\s+"mcp__mirai__run_check",\s+"mcp__mirai__log_event"/);

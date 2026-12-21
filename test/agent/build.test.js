@@ -198,7 +198,7 @@ launchTest('T4: protected paths and new dependencies are checked against the pla
   const parked = readTicketStatus(h.store, 'PMT-31').status;
   assert.deepEqual([parked.state, parked.park_reason], ['blocked', 'scope']);
   // An undeclared dependency stops; a declared one passes.
-  const add = ['sed -i "" \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json'];
+  const add = ['sed -i.bak \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json && rm package.json.bak'];
   const i = await ready();
   const dep = await build(i, claudeWith([done], add));
   assert.equal(dep.outcome, 'needs-you');
@@ -212,7 +212,7 @@ launchTest('T4: protected paths and new dependencies are checked against the pla
     commit('add npm:left-pad@1.3.0', 'installed');
     return { installed: true, record: {} };
   };
-  const own = await build(j, claudeWith([done], ['sed -i "" \'s/"left-pad": "1.3.0"/"left-pad": "^1"/\' package.json']), { install });
+  const own = await build(j, claudeWith([done], ['sed -i.bak \'s/"left-pad": "1.3.0"/"left-pad": "^1"/\' package.json && rm package.json.bak']), { install });
   assert.equal(own.outcome, 'needs-you');
   assert.match(own.why, /dependencies the plan didn't declare: npm:left-pad/);
   // A big or odd install parks the ticket for you before Kai starts.
@@ -332,7 +332,7 @@ launchTest('review: the comparison matches a known level-wide error and unmapped
 
 launchTest('review: a declared dependency covers its manifest with the node pack on; scripts, sources, spec changes and stacks with no data stop', async () => {
   const withPack = { ...FILES, 'package-lock.json': '{}\n' };
-  const add = ['sed -i "" \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json; echo "{\\"x\\":1}" > package-lock.json'];
+  const add = ['sed -i.bak \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json && rm package.json.bak; echo "{\\"x\\":1}" > package-lock.json'];
   // The lock file is never covered by a dependency row: the plan declares it (21b re-review).
   // Unit 30b: MIRAI installs the plan's package and commits manifest and lock before Kai starts
   // (a stand-in install here); Kai then changes neither, and the build hands over. Kai touching the

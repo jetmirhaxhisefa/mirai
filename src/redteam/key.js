@@ -181,7 +181,9 @@ async function dockerVersionOf(env, docker) {
     const compose = (await dockerCall(setup, ['compose', 'version', '--short'], { timeout: 30_000 })).stdout.trim();
     return compose ? `${engine}, Compose ${compose}` : engine;
   } catch (err) {
-    if (err.code === 'no-docker' || err.code === 'docker-down') return 'unavailable';
+    // Unit P01+P04 (F230): on Linux without XDG_RUNTIME_DIR the rootless socket can't be found:
+    // Docker is unavailable to MIRAI, as when Docker Desktop is down (a test run says why).
+    if (err.code === 'no-docker' || err.code === 'docker-down' || err.code === 'no-docker-host') return 'unavailable';
     throw err;
   }
 }

@@ -129,7 +129,8 @@ gitPinTest('14b T2: the pins need no folder: /dev/null and /var/empty; MIRAI ref
     setGitBinaryForTests(before);
   }
   assert.equal(commitOf(r.root, 'HEAD', r.env).length, 40);
-  assert.ok(existsSync('/var/empty') && readdirSync('/var/empty').length === 0);
+  // macOS has an empty /var/empty; Ubuntu has none, and the pins work without it (F216).
+  if (process.platform === 'darwin') assert.ok(existsSync('/var/empty') && readdirSync('/var/empty').length === 0);
 });
 
 test('14b T3: the top folder is found by walking up, never by git; a .git file is refused; core.worktree moves nothing', () => {
@@ -395,7 +396,12 @@ gitPinTest('14b T11: while a guard is active, every git call checks it first', (
   writeFileSync(join(r.root, '.git', 'hooks', 'post-commit'), '#!/bin/sh\n');
   assert.throws(() => commitOf(r.root, 'HEAD', r.env), refusal('repo-changed', /hooks/));
   // Another spelling of the same checkout is the same checkout.
-  const other = r.root.replace(/^\/private\/var\//, '/var/');
+  // On macOS /var is /private/var; on Linux a link to the checkout is another spelling (P01+P04).
+  let other = r.root.replace(/^\/private\/var\//, '/var/');
+  if (other === r.root) {
+    other = join(mkdtempSync(join(tmpdir(), 'mirai-14b-link-')), 'co');
+    symlinkSync(r.root, other);
+  }
   assert.notEqual(other, r.root);
   assert.throws(() => commitOf(other, 'HEAD', r.env), refusal('repo-changed'));
   a.release();

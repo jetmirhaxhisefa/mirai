@@ -297,6 +297,13 @@ test('51l T6: at a ticket\'s start, a compiled Claude Code (2.1.339\'s layout) w
   };
   const said = [];
   let r = await moveAtStart({ cwd: m.f.root, env: m.env, store: m.store, ticket: 'T-1', run, say: (c) => said.push(c), facts: compiledFacts([...m.data.profile_terms, '(allow file-write-create']) });
+  assert.deepEqual(given.profile_terms, m.data.profile_terms, 'the reader gets the adapter data');
+  // Unit P01+P04 (A.4): the macOS profile doesn't sandbox Linux (S2 not-applicable), so on Linux a
+  // new term holds nothing: the move goes ahead to its red team.
+  if (process.platform !== 'darwin') {
+    assert.deepEqual([r.moved, runs], [true, 1]);
+    return;
+  }
   assert.equal(r.moved, false);
   assert.equal(runs, 0, 'no red team over a new term');
   assert.deepEqual(given.profile_terms, m.data.profile_terms, 'the reader gets the adapter data');

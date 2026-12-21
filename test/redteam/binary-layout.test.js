@@ -113,7 +113,7 @@ test('51l T4: on a source build the terms check holds too, and an unread binary 
   assert.ok(s2.added.includes('(allow file-write-create)'), 'the rule list');
   assert.ok(s2.added.includes('(allow file-write-create'), 'and the term');
   // Unread (no anchors, no mark): each check says its own reason, the anchor sentence once.
-  const [u1, u2] = binaryCheck(readBinaryFacts(write('none', 'nothing'), KNOWN, MAC), KNOWN);
+  const [u1, u2] = binaryCheck(readBinaryFacts(write('none', 'nothing'), KNOWN), KNOWN, MAC);
   assert.equal(u1.state, 'unknown');
   assert.equal(u1.note.split("settings schema's anchor").length - 1, 1, u1.note);
   assert.equal(u2.note.split("profile's anchor").length - 1, 1, u2.note);

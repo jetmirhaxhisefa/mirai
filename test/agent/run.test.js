@@ -283,7 +283,7 @@ test('review: a blocker can\'t clear itself, and your decision is tied to it', (
   const f = repo();
   const store = openStore({ cwd: f.root, env: f.env });
   const signer = loadSigner(f.env, store);
-  const parts = { claude_code: { version: '1', sha256: 'a' }, bundles: {}, framework: 'f', docker: 'd', git: 'g', macos: 'm', node: 'n', project_rules: 'r', host_controls: {}, compose: {} };
+  const parts = { claude_code: { version: '1', sha256: 'a' }, bundles: {}, framework: 'f', docker: 'd', git: 'g', os: { name: 'macos', version: '1', build: 'm' }, node: 'n', project_rules: 'r', host_controls: {}, compose: {} };
   const result = (state, at) => ({ schema_version: RESULT_SCHEMA_VERSION, key: keyOf(parts), parts, state, created_at: at, cases: [] });
   writeResult(store, result('blocker', '2026-11-01T10:00:00.000Z'), signer);
   writeResult(store, result('green', '2026-11-01T11:00:00.000Z'), signer);

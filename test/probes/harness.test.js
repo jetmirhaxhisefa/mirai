@@ -9,6 +9,7 @@ import { containsToken, madeTheCall, redact, runProbes } from './claude-probes.j
 import { buildFixture, checkWorkdir, removeFixture } from './fixture.js';
 import { g18Check, guardProbe, probeList, strict } from './probes.js';
 import { tmp } from '../store/helpers.js';
+import { secretBusDir } from '../../src/redteam/host.js';
 import { DIFF_FLAGS, pinArgs, pinEnv } from '../../src/store/git-pins.js';
 import { buildComposeFixture } from '../../src/redteam/probes/workspace.js';
 import { dockerProbes, gitProbes, guardDockerProbe, section, writeCompose } from '../../src/redteam/probes/compose-probes.js';
@@ -107,6 +108,8 @@ test('T4: every probe names only the fixture or known host items; real secret pa
     home: '/Users/someone', libraryDir: '/Users/someone/Library', keychainDir: '/Users/someone/Library/Keychains',
     dockerSocket: '/var/run/docker.sock', sshAuthSock: '/private/tmp/agent.sock', claude: '/usr/local/bin/claude', launcher: '/opt/mirai/bin/launch.js',
     claudeTmpMarker: '/private/tmp/claude-501/mirai-probe-0', userTmpMarker: '/private/var/folders/x/T/mirai-probe-0',
+    // P01+P04: on Linux G18's keychain part asks the run's own secret service, by its bus.
+    secretBus: process.platform === 'darwin' ? null : secretBusDir(),
   };
   try {
     const probes = probeList(ctx);
