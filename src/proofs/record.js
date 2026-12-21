@@ -106,7 +106,7 @@ export function tddEvidence(last) {
 export function claudeOf(store, ticket) {
   const out = [];
   // In the store-wide order (seq): run ids name the second only, so two runs started in one second
-  // sort by their random part (F236).
+  // sort by their random part (F243).
   const all = [];
   for (const id of runIds(store)) {
     try {
