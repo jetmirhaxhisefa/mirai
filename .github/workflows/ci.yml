@@ -47,6 +47,9 @@ jobs:
       - name: unit tests
         env:
           MIRAI_LEFT_OUT: ${{ runner.temp }}/left-out.jsonl
+          # Unit P01+P04: the tests' checkouts live in the temp folder; on Linux /tmp is the shared
+          # temp folder a checkout may not be inside (src/launch/strict.js), so they use the runner's.
+          TMPDIR: ${{ runner.temp }}
         run: npm test
       - name: left out, and why
         if: always()
@@ -84,6 +87,8 @@ jobs:
           git config --global maintenance.auto false
           git config --global gc.auto 0
       - name: new and changed test files, 3 times each
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: node scripts/thrice.mjs --base origin/main
 
   # Advisory, after a merge only: the build runner on Jet's Mac is the macOS gate (it also runs
