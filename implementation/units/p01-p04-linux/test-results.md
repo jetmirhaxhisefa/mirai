@@ -102,3 +102,7 @@ the Ubuntu laptop) is not done: it waits for Jet's token and pre-push entries.
     Node 24, with lsof installed.
 - **Node 24 at 60 min on 913d5ffa** was runner speed. The same job took 34 min on the push before,
   and every test ran about 2x slower, mostly old ones. timeout-minutes was not raised.
+- **201c8682:** ubuntu Node 22 and 24 both green. thrice (Node 22 and 24) was cancelled at its
+  150-min limit: it runs each of the 66 changed test files 3 times, one at a time, and reached 50
+  with no failure. The limit is now 300 min, with that evidence in `.github/workflows/ci.yml`; the
+  real work needs about 3.5 h.

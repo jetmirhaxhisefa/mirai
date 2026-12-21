@@ -63,8 +63,10 @@ jobs:
   thrice:
     name: thrice (node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    # Unit P01+P04: a unit that unskips many launch test files runs each 3 times here.
-    timeout-minutes: 150
+    # Unit P01+P04: a unit that unskips many launch test files runs each 3 times here, one at a
+    # time: its 66 changed files reached 50 in 150 min with no failure (run 50855370080; the agent
+    # files alone take 1-2 h), so the whole set needs about 3.5 h. GitHub's cap is 360.
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
