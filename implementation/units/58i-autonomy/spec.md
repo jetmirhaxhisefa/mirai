@@ -1,0 +1,113 @@
+---
+unit: "58i"
+name: autonomy
+status: "Spec for review; not built, not merged. Scope and intent are Jet's (2026-12-22, explicit yes: design/22 Unit 1 plus run mode from Unit 2; stops by scope Q-2 = A; decision style A; F241 A). Every other choice is mine and marked as such in A.1. One open question (Q-1, at the end)."
+roadmap: "new unit after 58h, before BKT-60's remaining 18 tickets; source is design/22 (PR #263) Unit 1 + Unit 2's run mode, F240 and F241 (findings, origin/docs/f218); the rest of Unit 2 becomes 58j"
+depends_on: ["55", "56b", "56c", "56d", "57", "58h"]
+---
+
+# Unit 58i: autonomy (park by scope, run mode)
+
+## Why
+
+BKT-60 has 18 tickets left. Today a run of it ends at the first thing that isn't on a short list: a refusal of any kind ends the whole run (`GOES_ON`, src/run/queue.js:39, lists five ticket stops; every other stop breaks the loop at queue.js:366), a run whose only blockers are plan approvals ends instead of waiting (F240), and autonomy is a standing switch, not a way of running (F241). design/22 found the cause is structural: stops are listed state by state, not classified by scope, and an unknown one ends the run.
+
+**The outcome:** `/mirai run BKT-60` works through the 18 tickets by itself. You come back to what landed, what's parked and why, and the product questions that need you.
+
+## What changes for you
+
+- **`/mirai run BKT-60` is autonomous by itself.** Running an epic means autonomous (when your licence allows it); a single ticket stays supervised. High-risk plans and the rest of the always-wait list still wait for you.
+- **The run doesn't end because something waits.** After you approve a plan, it goes on without a second command. It moves to the next ready ticket by itself.
+- **A machine problem pauses the run, it never parks a ticket.** Docker down, usage limit or reserve, battery, Claude or GitHub login, network: the run pauses and resumes by itself when the cause clears. A stale red team says what to run, and resumes on `/mirai run` or `mirai resume`.
+- **A ticket problem parks that ticket only.** Tests that won't go green, a product question, a rejected plan: that ticket parks, the tickets after it wait, the rest go on.
+- **An unknown stop parks its ticket, then MIRAI tries one ticket that doesn't depend on it.** The same unknown stop again pauses the run (likely a MIRAI or machine problem); otherwise the run goes on. Scripts decide, never an agent.
+- **Agents decide the small things and ask you the product ones.** Documents answer → they follow. A reversible engineering choice inside the ticket → the agent decides, logs it, and you see the list at the epic merge. A product or intent question → that ticket parks with the question. Hard to undo or protected → always parks.
+- **Two plans waiting at once are one sitting.** The session shows both (for example BKT-68 and BKT-70) in one block, with one terminal command.
+- **Every stop says reason, rule and next step**, in the session, the report and the notification.
+
+## What 58i builds (rows 58i-1..58i-12)
+
+| # | Row | Test |
+|---|---|---|
+| 58i-1 | **One stop record** for every stop: ticket, step, code, scope (`run` or `ticket`), reason, rule that fired, what was tried, next step, how it resumes (`auto: <cause>` or `manual: <command>`). The session's run end, `mirai report` and the notification print from it. | A table test: every row of the recovery map (src/run/exits.js) and every refusal code the run path throws has a scope and words; a stop with no reason fails. |
+| 58i-2 | **One closed scope table** (src/run/scope.js): run-wide codes pause, ticket codes park (or wait at a gate), anything else is `unknown`. Replaces `GOES_ON` and the "any refusal ends the run" rule. | Each code in the table routes as listed; a new code not in the table is `unknown`. |
+| 58i-3 | **Run-wide pause.** The run is `paused`, no ticket parks, the ticket keeps its step. MIRAI checks the cause (Docker, battery, GitHub login, network every 2 min; usage at its reset time, else the existing 30-min probe) and resumes by itself. Red team stale, a baseline that grew and a missing machine key say the command and resume on `mirai resume` or `/mirai run <epic>`. | Stubbed Docker down at a preflight: paused, nothing parked; Docker back: the same ticket goes on, no command. |
+| 58i-4 | **Ticket park.** A ticket-scoped refusal parks that ticket with its own code (it no longer ends the run). Its `after:` chain waits; independent tickets go on. | Park BKT-72 in the 19-ticket fixture: 73, 74, 75, 77, 78 wait; 76 and 79 still land. |
+| 58i-5 | **Unknown stop.** Park the ticket (reason `unknown`, the code kept), then pick one ticket outside its `after:` chain. The same code again: that ticket keeps its state and the run pauses (manual resume). Anything else: the run goes on. | Both branches, in the fixture. |
+| 58i-6 | **Context from the approved commit.** Each launch gets a read-only `docs/` folder with the approved commit's documents (from git objects, never the work tree). 58h's fitter still picks the core pushed into `input/`; what it leaves out is now named with its `docs/` path, not "read it in the checkout". | The 58h-7 fixture at twice Thudos size: every left-out file of every step and lens is in `docs/`, byte-equal to the commit; a red-team case: an agent can't write `docs/` or read past it. |
+| 58i-7 | **Decision style A.** Plan and build hand-overs carry `decisions` (kind 2) and `questions` (kind 3). A question parks the ticket (`product-question`). By rule: the always-wait list gains auth, permission, migration and secret paths and a ticket's `checkpoint: plan` (F241); kind 4 (protected paths, new dependencies, install scripts) parks the ticket in a run. Decisions are listed in `mirai review-mr <EPIC>` and the epic MR. | A stubbed hand-over with a question parks with that question; one with decisions lists them at `review-mr`; a plan touching a migration waits under autonomy. |
+| 58i-8 | **Autonomy per run (F241 A).** `run <epic>` autonomous when licensed (`--supervised` overrides); `run <ticket>` supervised (`--autonomous` allowed); `run t1 t2 --autonomous`; `--all` needs `--autonomous`. The signed opt-in plus `autonomous_allowed` become the licence. The automatic approval names the run id. | The four forms; a lone ticket's plan waits with autonomy licensed. |
+| 58i-9 | **The run stays alive (F240).** With nothing ready and only waits left, the run is `waiting` and picks up an approval or unpark within 30 s, from the terminal or `mirai inbox`. Bounded by `run.max_hours` and a new `run.idle_hours` (24); past it, it ends `waiting` with the queue kept. A run you start meanwhile sets it aside. | The fixture's BKT-61 plan waits; after its approval the run goes on to BKT-62 with no second command. |
+| 58i-10 | **Approval sittings.** When two or more plans wait, the session's run status and run end show one block: each plan's ticket, risk, why it waits, its declared changes; one command, `mirai inbox` (one key unlock, as today). | BKT-68 and BKT-70 wait together: one block, one command; after the batch the run goes on. |
+| 58i-11 | **Two notification kinds**, fixed templates: `MIRAI: run paused: <reason>, resumes when <cause> clears` (or `resumes on mirai resume`), and `MIRAI: parked: <ticket>, <reason>, <n> tickets wait on it`. | The templates hold keys, counts and fixed words only (docs/notify.md rules). |
+| 58i-12 | **The shape test, no tokens, in CI:** the 19-ticket BKT-60 graph (4 high risk, BKT-61 gating all) through the real queue with stub steps that still fit real inputs: the 61 wait, the 68+70 sitting, a forced pause and auto-resume, a forced park with independent tickets landing, both unknown branches. | Fails on today's main; passes on the branch. |
+
+## Done when
+
+1. 58i-12 fails on main and passes on the branch, in CI.
+2. **Rehearsal on the sample app, one sitting.** (a) The 19-ticket BKT-60-shaped epic, Thudos-sized documents, stub agents, through the real store, git, epic branch and land, with the three forced cases (a pause and auto-resume, a park while independent tickets land, an unknown stop). (b) Real agents on a 5-ticket slice started with `/mirai run <epic>` in a session: the gating high-risk plan waits and the run goes on after one approval; two high-risk plans as one sitting; a stubbed product question parks one ticket while an independent one lands. The report lists landed, parked and why, and the question.
+3. A full red team green on the Mac (58i changes the cage, see Thudos impact); full suite green on the Mac and in CI.
+
+## Cost
+
+- Build: about 2–3 days by an agent.
+- Rehearsal: (a) no tokens; (b) about 25–35 real launches, 2–3 hours.
+- Release **0.6.0** after your approve.
+
+## Thudos impact
+
+**A full red team is needed (about 80 minutes, your terminal).** 58i changes cage files, which changes the red team's `framework` key: src/launch/strict.js (the `docs/` folder), src/agent/fit.js and src/agent/inputs.js (the index), src/agent/always-wait.js (new rules), src/status/machines.js (new park reasons), src/store/run.js, src/store/global.js and src/store/run-log.js (the paused/waiting states and events). These are all in the computed cage (src/redteam/cage.js); I don't see a way to build 58i without touching them. Then `/mirai run BKT-60` once. The steps come with the release, ready to copy.
+
+## Open questions
+
+One, Q-1 at the end: whether 58i also makes the set approval ready the tickets (F239).
+
+## Appendix
+
+### A.1 Choices (mine)
+
+- **Run-wide codes (pause):** `docker-down`, `sleep`, `no-image`, `disk-full`, `stack-down` at a preflight on the integration branch, `api` and `host-transient` after their retries, `login`, `gh-auth`, `power`, every `usage-*` and the weekly limit, `redteam-stale`, `baseline-grew`, `needs-machine-key`. The last three resume on a command (MIRAI can't see their fix). **Ticket codes:** gates, parks, `needs-you`, `review-protected`, `inputs-too-large`, `rebase-conflict`, `stack-down` inside a ticket's step (its own change may have broken the stack), the 58h launch refusals. `max-hours` and Ctrl-C still end the run: they are your limits.
+- **The breaker pauses instead of stopping** in a queue run. Two faults in a row still mean "the machine is wrong"; now the run waits for the cause instead of ending.
+- **Polling costs nothing but usage.** Docker, battery, `gh auth status` and network are local checks every 2 min. Usage waits for the known reset time; without one, the existing probe (one small launch every 30 min, src/run/pause.js:36).
+- **One idle cap, `run.idle_hours` (default 24, 1–72)**, for any span with no step running (a pause or a wait). The 5-hour wait keeps `run.max_wait_minutes`. A weekly limit further away than the cap ends the run `paused-out` with `mirai resume`. Reason: a run that waits for days on a laptop is a surprise; 24 h covers a night and a working day.
+- **Unknown stop, second hit:** the second ticket is not parked; it keeps its state, and resume runs its step again. Only the first stays parked (`mirai unpark --retry` stays yours: unpark is an always-human gate). Reason: the second hit says the cause is probably not that ticket.
+- **design/22's "three parks with the same reason stop the run" is replaced** by your unknown-stop rule. Known ticket reasons never pause the run: each is that ticket's own.
+- **No agent in the control flow.** design/22's advisory diagnosis agent at a park is not built here (58j or later).
+- **The `docs/` folder** holds the approved commit's documents only (the docs root, `decisions/`, `.mirai/context/`), not code: code is in the checkout already. It sits beside `input/` in the launch folder, readable and write-denied like `input/` (src/launch/strict.js:448, 456). Research launches keep today's inputs.
+- **Product questions at plan time** wait as a plan (the always-wait list gains "an open product question"); at build time a hand-over `blocked_kind: product-question` parks. Both keep dependants waiting, the rest go on. `decisions` and `questions` are at most 20 each per hand-over.
+- **The idle run yields.** It holds the run lock while it waits; `mirai run <other>` asks it to step aside (a request it checks every 30 s), and it ends `waiting` with the queue kept, set aside as in 56c (F176). `/mirai run BKT-60` continues it. Reason: one run at a time (D-57) and one run state per store (src/store/run.js) stay true.
+- **Sitting notifications:** one per wait, as today; the second plan's says "2 plans wait for your approval".
+- **The stub sits at the step, not the launch**: a harness in test/ passes stub steps to `driveQueue` (as test/run/queue.test.js does), and the stubs still run the real input assembly. No CLI flag, no stub path in the launcher (src/agent/run.js is cage).
+- **The real slice is a 5-ticket epic**, not 19: S1 high risk, gating all; S2 and S3 high risk, both after S1 (the sitting, as 68 and 70); S4 after S1 (the forced product question); S5 after S3 (lands while S4 is parked). The shape is proven by (a); (b) proves the session, the real gates and the real agents.
+- **No new command.** The new `run` flags (`--autonomous`, `--supervised`) go on the session list with `run` (src/mcp/tools/commands.js:68).
+
+### A.2 Clash check (2026-12-22)
+
+- **58h (built):** 58i-6 builds on src/agent/fit.js; only the left-out words change (fit.js:62). 58h-4's stop fields become 58i-1's record.
+- **What's built and changes:** src/run/queue.js (`GOES_ON`, `SKIP_CODES` become the scope table; `stopReasonOf` gains `waiting`, `paused-out`); src/run/pause.js (reused for the weekly limit and reserve); src/run/faults.js (the breaker pauses); src/run/autonomy.js and docs/autonomous.md (the licence); src/agent/always-wait.js (`ALWAYS_WAIT_RULES` 1 → 2); src/run/notify-text.js; src/agent/build.js and src/agent/plan.js (hand-over schemas); src/run/exits.js (a scope column). src/tickets/pick.js doesn't change: it already holds `after:` chains and lets a plan without a branch hold nothing (pick.js:26–28, queue-pick.js:91).
+- **58a:** F240 and F241 move here. F239 is Q-1. F236's rest, F244–F247, the battery-reading tests and F232 stay in 58a.
+- **58j (next autonomy unit):** plan-first batching, parallel lenses, autonomy metrics. 58i's sitting is the reactive form; 58j writes the epic's plans up front. 58i's stop record is 58j's metrics source.
+- **P01+P04:** no overlap; the polling uses the operating-system module.
+
+### A.3 Two developers
+
+Runs, pauses, waits and parks are per laptop. An epic run on two laptops still skips the other's ticket (`epic-busy`). Your licence is yours; a colleague's `run <epic>` is autonomous only on their licence. Decisions and questions are in the ticket's MR, so a colleague reviewing the epic sees them. Notifications go to the one who runs.
+
+### What's logged
+
+Checked against design/13 §2 and design/09 §4.
+- **Run log:** `run_paused` (code, scope, `resumes`: auto or manual, cause words); `run_resumed` with `by: mirai` and the minutes paused; `queue_waiting` (waits, plans) and `queue_woke` (ticket, by approval or unpark); `unknown_probe` (parked ticket, tried ticket, `same` or `other`); `run_set_aside` (by run id); `run_finished` gains `stop_scope` and `stop_rule`.
+- **Park line:** the park reason plus the original code, `scope` and `known`/`unknown`.
+- **Decision questions** (design/13 §2): a product question writes the existing `decision-question` event with its `decision_type`; your answer at unpark writes `decision-answer`.
+- **Build and plan records:** `decisions` (choice, why, reversible), at most 20.
+- **Launch record:** `docs` (file count, bytes).
+- **Notifications:** `notified` lines with the events `paused` and `parked`.
+
+## Q-1 (open)
+
+**Should the set approval of an epic make its tickets ready (F239), in 58i?**
+
+- A. Yes, in 58i: approving the epic and its ticket set moves every ticket to `ready-for-dev` (each ticket's content hash is already signed, so a later edit still needs a new approval). A ticket not yet approved otherwise stops an autonomous epic run.
+- B. No, keep it in 58a; approve BKT-60's remaining tickets one by one (or by batch in the inbox) before the run.
+
+Recommended: A. design/22 counts it as one of run mode's three changes, and if BKT-60's tickets aren't approved yet, 18 key prompts stand between `/mirai run BKT-60` and the outcome. It is small (src/documents/position.js:100) and changes no gate's signature.
