@@ -49,7 +49,8 @@ test('58i-16: the epic preflight lists both tickets up front, grouped by what yo
   const p = epicPreflight({ cwd: f.root, env: f.env, names: ['BKT-60'] });
   assert.deepEqual(p.qaMissing.map((x) => [x.ticket, x.name]), [['BKT-66', 'qa-mysql-migrate'], ['BKT-76', 'qa-mysql-migrate']]);
   const text = epicPreflightText(p);
-  assert.match(text, /add these QA commands, then one red team run:\n {2}qa-mysql-migrate \(BKT-66, BKT-76\)/);
+  assert.match(text, /add these QA commands \(.*in an existing compose service no red team is needed\):\n {2}qa-mysql-migrate \(BKT-66, BKT-76\)/);
+  assert.doesNotMatch(text, /then one red team/);
   assert.match(text, /BKT-66 and BKT-76 wait \(needs-setup\) until then; the others run/);
 });
 
