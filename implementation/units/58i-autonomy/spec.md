@@ -1,7 +1,7 @@
 ---
 unit: "58i"
 name: autonomy
-status: "Spec for review; not built, not merged. Scope and intent are Jet's (2026-12-22, explicit yes: design/22 Unit 1 plus run mode from Unit 2; stops by scope Q-2 = A; decision style A; F241 A). Every other choice is mine and marked as such in A.1. One open question (Q-1, at the end)."
+status: "Spec for review; not built, not merged. Scope and intent are Jet's (2026-12-22, explicit yes: design/22 Unit 1 plus run mode from Unit 2; stops by scope Q-2 = A; decision style A; F241 A). Every other choice is mine and marked as such in A.1. Q-1 answered A (F239, row 58i-13)."
 roadmap: "new unit after 58h, before BKT-60's remaining 18 tickets; source is design/22 (PR #263) Unit 1 + Unit 2's run mode, F240 and F241 (findings, origin/docs/f218); the rest of Unit 2 becomes 58j"
 depends_on: ["55", "56b", "56c", "56d", "57", "58h"]
 ---
@@ -25,7 +25,7 @@ BKT-60 has 18 tickets left. Today a run of it ends at the first thing that isn't
 - **Two plans waiting at once are one sitting.** The session shows both (for example BKT-68 and BKT-70) in one block, with one terminal command.
 - **Every stop says reason, rule and next step**, in the session, the report and the notification.
 
-## What 58i builds (rows 58i-1..58i-12)
+## What 58i builds (rows 58i-1..58i-13)
 
 | # | Row | Test |
 |---|---|---|
@@ -41,6 +41,7 @@ BKT-60 has 18 tickets left. Today a run of it ends at the first thing that isn't
 | 58i-10 | **Approval sittings.** When two or more plans wait, the session's run status and run end show one block: each plan's ticket, risk, why it waits, its declared changes; one command, `mirai inbox` (one key unlock, as today). | BKT-68 and BKT-70 wait together: one block, one command; after the batch the run goes on. |
 | 58i-11 | **Two notification kinds**, fixed templates: `MIRAI: run paused: <reason>, resumes when <cause> clears` (or `resumes on mirai resume`), and `MIRAI: parked: <ticket>, <reason>, <n> tickets wait on it`. | The templates hold keys, counts and fixed words only (docs/notify.md rules). |
 | 58i-12 | **The shape test, no tokens, in CI:** the 19-ticket BKT-60 graph (4 high risk, BKT-61 gating all) through the real queue with stub steps that still fit real inputs: the 61 wait, the 68+70 sitting, a forced pause and auto-resume, a forced park with independent tickets landing, both unknown branches. | Fails on today's main; passes on the branch. |
+| 58i-13 | **The set approval readies its tickets (F239, Q-1 = A).** Approving an epic and its ticket set moves every ticket in it to `ready-for-dev`; each ticket's signed content hash is checked at its run, so a ticket edited after the set approval waits for its own approval. `mirai show` no longer asks for each ticket's approval after the set's. | Approve a 3-ticket set: all three `ready-for-dev`, no per-ticket prompt; edit one: that one waits for its own approval, the others run. |
 
 ## Done when
 
@@ -60,7 +61,7 @@ BKT-60 has 18 tickets left. Today a run of it ends at the first thing that isn't
 
 ## Open questions
 
-One, Q-1 at the end: whether 58i also makes the set approval ready the tickets (F239).
+None. Q-1 (F239) answered A by Jet (2026-12-22): the set approval makes its tickets `ready-for-dev`; a ticket edited after it needs its own approval again. This is row 58i-13.
 
 ## Appendix
 
@@ -85,7 +86,7 @@ One, Q-1 at the end: whether 58i also makes the set approval ready the tickets (
 
 - **58h (built):** 58i-6 builds on src/agent/fit.js; only the left-out words change (fit.js:62). 58h-4's stop fields become 58i-1's record.
 - **What's built and changes:** src/run/queue.js (`GOES_ON`, `SKIP_CODES` become the scope table; `stopReasonOf` gains `waiting`, `paused-out`); src/run/pause.js (reused for the weekly limit and reserve); src/run/faults.js (the breaker pauses); src/run/autonomy.js and docs/autonomous.md (the licence); src/agent/always-wait.js (`ALWAYS_WAIT_RULES` 1 → 2); src/run/notify-text.js; src/agent/build.js and src/agent/plan.js (hand-over schemas); src/run/exits.js (a scope column). src/tickets/pick.js doesn't change: it already holds `after:` chains and lets a plan without a branch hold nothing (pick.js:26–28, queue-pick.js:91).
-- **58a:** F240 and F241 move here. F239 is Q-1. F236's rest, F244–F247, the battery-reading tests and F232 stay in 58a.
+- **58a:** F240 and F241 move here. F239 is in 58i (Q-1 = A, row 58i-13). F236's rest, F244–F247, the battery-reading tests and F232 stay in 58a.
 - **58j (next autonomy unit):** plan-first batching, parallel lenses, autonomy metrics. 58i's sitting is the reactive form; 58j writes the epic's plans up front. 58i's stop record is 58j's metrics source.
 - **P01+P04:** no overlap; the polling uses the operating-system module.
 
@@ -103,7 +104,7 @@ Checked against design/13 §2 and design/09 §4.
 - **Launch record:** `docs` (file count, bytes).
 - **Notifications:** `notified` lines with the events `paused` and `parked`.
 
-## Q-1 (open)
+## Q-1 (answered: A, Jet 2026-12-22)
 
 **Should the set approval of an epic make its tickets ready (F239), in 58i?**
 
