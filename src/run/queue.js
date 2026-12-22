@@ -123,9 +123,9 @@ export function stopReasonOf(stop) {
 }
 
 // Unit 58i (58i-9): the store's sequence number; any write of yours (an approval, an unpark) moves it.
-// Unit 58i (58i-16): with the integration branch's tip, so a commit there (a QA command added for a
-// `needs-setup` wait) wakes the run too.
-const seqMark = (store) => {
+// Unit 58i (58i-16): with the integration branch's tip while a ticket waits `needs-setup` (`tip`), so
+// a commit there (the QA command added) wakes the run too. Only then: a git call per 30 s poll adds up.
+const seqMark = (store, tip0 = false) => {
   let seq = null;
   try {
     seq = readFileSync(join(store.dir, 'seq'), 'utf8').trim();
@@ -133,10 +133,12 @@ const seqMark = (store) => {
     seq = null;
   }
   let tip = null;
-  try {
-    tip = commitOf(store.checkout, store.branch, store.gitEnv);
-  } catch {
-    tip = null;
+  if (tip0) {
+    try {
+      tip = commitOf(store.checkout, store.branch, store.gitEnv);
+    } catch {
+      tip = null;
+    }
   }
   return `${seq}:${tip}`;
 };
@@ -503,7 +505,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     const block = plans.length >= 2 ? sittingBlock(store, plans) : null;
     if (block) say({ type: 'sitting', plans: block.plans, line: block.line });
     say({ type: 'paused', line: `waiting for you: ${pending.map((w) => `${w.ticket} (${w.now})`).slice(0, 6).join(', ')}${pending.length > 6 ? ', …' : ''}; the run goes on after your approval or unpark (mirai inbox)` });
-    let mark = seqMark(store);
+    let mark = seqMark(store, setupWaits.size > 0);
     const t0 = fx.now().getTime();
     const end = (stop) => {
       try {
@@ -524,7 +526,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       }
       if (Number.isFinite(fx.deadline) && fx.now().getTime() >= fx.deadline) return end(maxHoursStop(fx, null));
       if (fx.now().getTime() - t0 >= idleMs) return end({ kind: 'waiting', code: 'waiting', why: `nothing was ready for ${Math.round(idleMs / 3_600_000)} h (run.idle_hours); the queue is kept`, next: 'mirai inbox, then mirai resume' });
-      const m = seqMark(store);
+      const m = seqMark(store, setupWaits.size > 0);
       if (m === mark) continue;
       mark = m;
       // Something of yours changed: the tickets that ran ask again (a gate answered keeps its seq).
