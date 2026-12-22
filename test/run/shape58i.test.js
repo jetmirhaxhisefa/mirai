@@ -67,8 +67,10 @@ test('58i-12: BKT-60\'s shape (19 tickets, 4 high risk, BKT-61 gating all) throu
   assert.deepEqual([park72.reason, park72.code, park72.scope, park72.known], ['refused', 'inputs-too-large', 'ticket', 'known']);
 
   // The pause and its automatic resume: nothing parked for it, the same ticket went on.
-  const paused = ev('run_paused');
+  // (The second unknown hit, below, pauses the run too: its line has scope unknown.)
+  const paused = ev('run_paused').filter((l) => l.scope === 'run');
   assert.equal(paused.length, 1, JSON.stringify(paused));
+  assert.deepEqual(ev('run_paused').filter((l) => l.scope === 'unknown').map((l) => [l.code, l.resumes]), [['mystery-two', 'manual']]);
   assert.deepEqual([paused[0].code, paused[0].scope, paused[0].resumes], ['docker-down', 'run', 'auto']);
   const resumed = ev('run_resumed');
   assert.equal(resumed.length, 1);
