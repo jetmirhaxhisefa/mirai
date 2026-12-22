@@ -310,7 +310,16 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   const pickNext = () => {
     if (!queued) return list.length ? { ticket: list.shift(), why: 'named' } : null;
     for (let guard = 0; guard < 500; guard++) {
-      const exclude = new Set([...skipHold, ...[...ran.entries()].filter(([t, seq]) => statusSeq(store, t) === seq).map(([t]) => t)]);
+      // Unit 58i: a ticket this run parked isn't offered again while it is still parked (a park moves
+      // its status seq, so `ran` alone let a stand-in source offer it forever: the 56b-4 loop).
+      const stillParked = [...parkedHere].filter((t) => {
+        try {
+          return readTicketStatus(store, t)?.status?.state === 'blocked';
+        } catch {
+          return true;
+        }
+      });
+      const exclude = new Set([...skipHold, ...stillParked, ...[...ran.entries()].filter(([t, seq]) => statusSeq(store, t) === seq).map(([t]) => t)]);
       const p = next({ exclude, lastEpic });
       if (!p) return null;
       if (exclude.has(p.ticket)) {
@@ -435,6 +444,9 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     // dependencies, install scripts), parks its ticket in a run; the rest go on.
     const hard = st0.kind === 'gate-plan' ? (st0.reasons ?? []).filter((c) => HARD_TO_UNDO.includes(c)) : [];
     const st = hard.length ? { kind: 'refused', code: 'hard-to-undo', why: `its plan waits for you: ${hard.join(', ')} (hard to undo or protected); approve it after mirai unpark ${ticket} --retry`, next: `mirai show ${ticket}` } : st0;
+    // 56b-3/56b-4: an unexpected error (a throw in MIRAI's own code, a config that no longer parses)
+    // stops the run, saved and notified; it is never a ticket's park.
+    if (st.kind === 'error') return { stop: { ...st, ticket } };
     const route = routeOf(st);
     // The unknown stop's probe: the ticket tried after it ended. Skips, pauses and your limits say
     // nothing about it.
