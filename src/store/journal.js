@@ -918,6 +918,8 @@ export const EVENT_TYPES = Object.freeze({
       on_behalf_of: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' },
       opt_in: { type: 'table', fields: { seq: { type: 'integer', min: 1 }, sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['seq', 'sha256'] },
       rules: { type: 'integer', min: 1 },
+      // Unit 58i (58i-8): the run whose mode made the approval automatic.
+      run_id: { type: 'string', pattern: /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/, patternHint: 'a run id' },
     },
     required: ['ticket', 'approval_hash', 'on_behalf_of', 'opt_in', 'rules'],
   },
@@ -927,7 +929,7 @@ export const EVENT_TYPES = Object.freeze({
   // phone channel's URL holds your topic).
   notified: {
     privileged: true,
-    fields: { event: { type: 'enum', values: ['run-ended', 'waits', 'test'] }, channel: { type: 'enum', values: ['desktop', 'phone'] }, ok: { type: 'boolean' }, ticket: f.ticket },
+    fields: { event: { type: 'enum', values: ['run-ended', 'waits', 'test', 'paused', 'parked'] }, channel: { type: 'enum', values: ['desktop', 'phone'] }, ok: { type: 'boolean' }, ticket: f.ticket },
     required: ['event', 'channel', 'ok'],
   },
   notify_failed: {

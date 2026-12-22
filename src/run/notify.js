@@ -14,7 +14,8 @@ import { NOTIFY_KEY } from './notify-text.js';
 // `settings`: { desktop, phone } when the caller has them; else read from your global file.
 // `deps`: { desktop(msg, opts), phone(url, line), platform, home } stand-ins for tests.
 
-export const EVENTS = Object.freeze(['run-ended', 'waits', 'test']);
+// Unit 58i (58i-11): a run paused, a ticket parked.
+export const EVENTS = Object.freeze(['run-ended', 'waits', 'test', 'paused', 'parked']);
 
 const whyLine = (why) => String(why ?? 'failed').replace(/[\r\n]+/g, ' ').replace(/[a-z][a-z0-9+.-]*:\/\/\S*/gi, '<link>').replace(/:\/\//g, ' ').trim().slice(0, 200) || 'failed';
 

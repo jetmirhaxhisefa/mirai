@@ -47,7 +47,10 @@ export const DOCUMENT = machine('document', {
 // `sign-proofs`: proofs are signed from your terminal only until row 29b's machine key.
 // Unit 50: `qa-blocked`, a QA run with a criterion it couldn't check (a QA command missing, a
 // criterion too vague, test data the app can't reach): yours to settle; no round is used.
-export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progress', 'environment', 'rebase-conflict', 'bad-plan', 'scope', 'disputed', 'high-risk-review', 'bad-verdict', 'sign-proofs', 'deps-review', 'adr-conflict', 'qa-blocked']);
+export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progress', 'environment', 'rebase-conflict', 'bad-plan', 'scope', 'disputed', 'high-risk-review', 'bad-verdict', 'sign-proofs', 'deps-review', 'adr-conflict', 'qa-blocked',
+  // Unit 58i (58i-4, 58i-5, 58i-7): a ticket-scoped refusal (its code kept in the note and the park
+  // line), an unknown stop, a product question for you, and a plan that is hard to undo or protected.
+  'refused', 'unknown', 'product-question', 'hard-to-undo']);
 
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated
 // (a bad plan). The orchestrator gets one re-plan per ticket, whatever the reason.
@@ -85,6 +88,9 @@ export const TICKET = machine('ticket', {
     { from: 'in-progress', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked' },
     { from: 'in-review', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked' },
     { from: 'waiting', to: 'blocked', by: script, needs: ['park_reason'], why: 'rebase conflict' },
+    // Unit 58i (58i-4): a queue run parks a ticket refused before its plan was written (its unpark
+    // --retry goes back to ready-for-dev: there is no plan to build).
+    { from: 'ready-for-dev', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked by a queue run before its plan' },
     ...Object.entries(UNPARK_CHOICES).map(([choice, to]) => (
       { from: 'blocked', to, by: human, needs: ['note', 'choice'], choice, why: `unpark: ${choice}` })),
     { from: 'draft', to: 'dropped', by: human, why: 'you drop it' },
@@ -107,10 +113,15 @@ export const TICKET = machine('ticket', {
 });
 
 export const RUN = machine('run', {
-  states: ['running', 'paused', 'stopped', 'finished'],
+  // Unit 58i (58i-9): `waiting`, a queue run with nothing ready and only waits left: it stays alive
+  // and picks up your approval or unpark.
+  states: ['running', 'paused', 'stopped', 'finished', 'waiting'],
   initial: 'running',
   final: ['finished'],
   moves: [
+    { from: 'running', to: 'waiting', by: script, why: 'nothing ready, only waits left (58i-9)' },
+    { from: 'waiting', to: 'running', by: script, why: 'your approval or unpark made a ticket ready' },
+    { from: 'waiting', to: 'stopped', by: script, why: 'run.idle_hours, run.max_hours, you, or a run you started set it aside' },
     { from: 'running', to: 'paused', by: script, why: 'usage limit hit' },
     { from: 'paused', to: 'running', by: script, why: 'limit reset, resume from checkpoint' },
     { from: 'paused', to: 'stopped', by: script, why: 'a wait past run.max_hours, or the weekly limit' },

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
@@ -158,6 +158,9 @@ export default {
       else if (choice === 'replan') to = 'ready-for-dev';
       else if (choice === 'accept') to = open.filter((x) => !acceptIds.includes(x.id)).length === 0 ? 'in-review' : 'in-progress';
       else if (PLAN_PARKS.includes(parkReason)) to = 'ready-for-dev';
+      // Unit 58i (58i-4, 58i-5): a queue run parked it before its plan was written: back to
+      // ready-for-dev, for its plan (no re-plan is counted).
+      else if (!existsSync(planPath(store, ticket))) to = 'ready-for-dev';
       // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
       // in-review, where QA runs again; no round is used.
       else if (qaParked(store, ticket, parkReason)) to = 'in-review';

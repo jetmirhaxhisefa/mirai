@@ -24,19 +24,46 @@ import { checkStart, errorFields, errorStop, refusedFields, faultContext, knownT
 import { envRecheck } from './recheck.js';
 import { logReportFailed } from '../reports/save.js';
 import { hostWords } from '../ship/words.js';
+import { parkTicket } from '../loop/park.js';
+import { docsRootOf, ticketFiles } from '../tickets/overview.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { writeHeartbeat, takeStepAside } from '../store/run.js';
+import { CAUSES, routeOf, stopRecord } from './scope.js';
+import { defaultCauses } from './causes.js';
+import { sittingBlock } from './sitting.js';
+import { askWaitingRun } from './step-aside.js';
+import { nextStep } from './drive.js';
+import { branchKeys } from '../sign/keys.js';
 
 // Unit 52 (52-10, 52-11, 52-17): a run of several tickets, in order, under one run id and one
 // breaker. Row 55 puts a command on it (`mirai run` of a queue); 52 builds the part that decides.
 //
 // For each ticket: the preflight (a red that is an environment fault counts for the breaker, with the
-// 60 s wait and the recheck), then the ticket's steps. A gate, a park or a "needs you" stop of one
-// ticket goes on to the next (a waiting ticket blocks nothing, F112); a breaker, Ctrl-C, a usage stop,
-// a battery or sleep stop, or any refusal ends the whole run. The tickets it never reached are
-// `untouched`: nothing of theirs was read for writing, so their status, loop state, park state,
-// branch and journal events are as they were.
+// 60 s wait and the recheck), then the ticket's steps.
+//
+// A fixed list (52's form): a gate, a park or a "needs you" stop of one ticket goes on to the next (a
+// waiting ticket blocks nothing, F112); a breaker, Ctrl-C, a usage stop, a battery or sleep stop, or
+// any refusal ends the whole run. The tickets it never reached are `untouched`: nothing of theirs was
+// read for writing, so their status, loop state, park state, branch and journal events are as they
+// were.
+//
+// Unit 58i (58i-2..58i-5, 58i-9): a queue run (`next`) settles every stop by its scope
+// (src/run/scope.js). A machine problem pauses the run (no ticket parks) and MIRAI resumes it when
+// the cause clears, or says the command when it can't see the fix. A ticket's own problem waits at
+// its gate or parks that ticket; its `after:` chain waits and the rest go on. An unknown stop parks
+// its ticket and the run tries one ticket outside its chain: the same stop again pauses the run for
+// you. With nothing ready and only waits left the run waits (`idleWait`), and goes on after your
+// approval or unpark. `max-hours` and Ctrl-C end the run: they are your limits.
 
-// The stops after which the next ticket goes on.
+// The stops after which the next ticket goes on (the fixed list's rule; a queue run's is the table).
 export const GOES_ON = Object.freeze(['gate-plan', 'gate-qa', 'gate-proofs', 'parked', 'needs-you']);
+// Unit 58i (58i-3, 58i-9): a paused run checks its cause every 2 minutes (usage and Claude's login
+// every 30, the existing probe's pace); a waiting run looks for your approval or unpark every 30 s.
+export const PAUSE_POLL_MS = 120_000;
+export const PROBE_POLL_MS = 30 * 60_000;
+export const WAIT_POLL_MS = 30_000;
+export const IDLE_HOURS_DEFAULT = 24;
 
 const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, hint });
 
@@ -86,8 +113,46 @@ export function stopReasonOf(stop) {
   if (stop.kind === 'fault' || stop.kind === 'power') return stop.kind;
   // Unit 56b (B2): an unexpected throw.
   if (stop.kind === 'error') return 'error';
+  // Unit 58i: a pause that ran out (run.idle_hours, or the same unknown stop twice), and a waiting
+  // run that ended with its queue kept.
+  if (stop.kind === 'paused-out') return 'paused-out';
+  if (stop.kind === 'waiting') return 'waiting';
   return 'refused';
 }
+
+// Unit 58i (58i-9): the store's sequence number; any write of yours (an approval, an unpark) moves it.
+const seqMark = (store) => {
+  try {
+    return readFileSync(join(store.dir, 'seq'), 'utf8').trim();
+  } catch {
+    return null;
+  }
+};
+
+// Unit 58i (58i-11): how many tickets wait on `ticket` through their `after:` chains.
+export function dependantsOf(store, ticket) {
+  let files;
+  try {
+    files = ticketFiles(store.checkout, docsRootOf(store.checkout));
+  } catch {
+    return [];
+  }
+  const after = new Map();
+  for (const f of files.values()) {
+    const id = f.value?.id;
+    if (typeof id === 'string' && Array.isArray(f.value?.after)) after.set(id, f.value.after.map(String));
+  }
+  const out = new Set();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [id, deps] of after) if (!out.has(id) && deps.some((d) => d === ticket || out.has(d))) out.add(id), grew = true;
+  }
+  return [...out];
+}
+
+// One line of MIRAI's own words for the run log's `cause` field.
+const causeWords = (route) => String(route.resumes === 'auto' ? CAUSES[route.cause] ?? route.words : route.words).replace(/[^a-zA-Z0-9 ',.()/:-]/g, ' ').slice(0, 200) || 'a machine problem';
 
 // The ticket's status seq (a ticket that ran and didn't move on isn't taken again in the same run).
 const statusSeq = (store, ticket) => {
@@ -104,7 +169,7 @@ const statusSeq = (store, ticket) => {
 // before the run lock; a refusal leaves nothing behind. `notify(event)`: 55-24's two events. `resume`:
 // { runId, move(store) } to continue a stopped queue run, with the breaker at 0. `usage`: the
 // per-ticket usage check, unattended (55-5), in a queue run.
-export async function driveQueue({ cwd, env, tickets = null, next = null, queue = null, check = null, notify = null, resume = null, preset = null, via = 'terminal', launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random, usage = usageCheck }) {
+export async function driveQueue({ cwd, env, tickets = null, next = null, queue = null, check = null, notify = null, resume = null, preset = null, via = 'terminal', launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random, usage = usageCheck, idleWait = false, causes = null }) {
   const store = openStore({ cwd, env });
   const notes = [];
   const say = (e) => {
@@ -128,6 +193,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   // 55-6, 55-9: the whole queue's checks and the unattended preflight, before the run lock.
   if (check) notes.push(...((await check({ store, cwd, env })) ?? []));
   const runId = resume?.runId ?? newRunId(now());
+  // Unit 58i (58i-9): a run waiting in this repo is asked to step aside first.
+  if (!resume) await askWaitingRun(store, runId, env, sleep ? { sleep } : {});
   const { release } = acquireRunLock(store, runId, env);
   const config0 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
   let auto0 = null;
@@ -136,7 +203,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   } catch {
     auto0 = null;
   }
-  const effective = preset ?? (auto0?.on ? 'autonomous' : 'supervised');
+  // Unit 58i (58i-8): the run's mode; autonomous only with the licence (no preset: an epic's default).
+  const effective = (preset ?? 'autonomous') === 'autonomous' && auto0?.on ? 'autonomous' : 'supervised';
   let awake = { stop: () => {}, note: null };
   try {
     if (resume) {
@@ -187,6 +255,44 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
   };
   let list = queued ? null : [...tickets];
+  // Unit 58i: the unknown stop's probe ({ parked, code }), the tickets this run parked, a pick the
+  // wait found, and the tickets a skip holds for the whole run (built elsewhere).
+  let probe = null;
+  const parkedHere = new Set();
+  let woke = null;
+  const sticky = new Set();
+  const idleMs = Math.round((Number(config0.run?.idle_hours) > 0 ? Number(config0.run.idle_hours) : IDLE_HOURS_DEFAULT) * 3_600_000);
+  const keysNow = () => branchKeys(store.checkout, store.branch, store.gitEnv);
+  // What a ticket waits for now: its stop's kind, or null when it no longer waits.
+  const waitsNow = (ticket) => {
+    try {
+      const st = readTicketStatus(store, ticket)?.status;
+      if (st?.state === 'blocked') return 'parked';
+      const trust = snapshot({ cwd, env });
+      const n = nextStep({ store, ticket, trust, config: configOverride ?? trustedConfig(trust), keys: keysNow() });
+      return n.stop ? n.stop.kind : null;
+    } catch {
+      return null;
+    }
+  };
+  const pendingWaits = () => {
+    const seen = new Map();
+    for (const w of waits) seen.set(w.ticket, w);
+    for (const t of parkedHere) if (!seen.has(t)) seen.set(t, { ticket: t, kind: 'parked', reasons: [] });
+    return [...seen.values()].map((w) => ({ ...w, now: waitsNow(w.ticket) })).filter((w) => w.now);
+  };
+  // A fresh heartbeat while the run pauses or waits (every 4 min: run.js's stale mark is 5).
+  let lastBeat = -Infinity;
+  const beat = (progress) => {
+    const t = fx.now().getTime();
+    if (t - lastBeat < 240_000) return;
+    lastBeat = t;
+    try {
+      writeHeartbeat(store, { runId, progress: progress.slice(0, 300) });
+    } catch {
+      // a status detail
+    }
+  };
   const pickNext = () => {
     if (!queued) return list.length ? { ticket: list.shift(), why: 'named' } : null;
     for (let guard = 0; guard < 500; guard++) {
@@ -212,10 +318,198 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     skipHold.add(ticket);
     // 55-33: a skip isn't a run: once another ticket ends, it is asked again. A ticket built on
     // another machine (R4) won't change by waiting: not asked again in this run.
-    if (code === 'landed-elsewhere') ran.set(ticket, statusSeq(store, ticket));
-    else ran.delete(ticket);
+    if (code === 'landed-elsewhere') {
+      ran.set(ticket, statusSeq(store, ticket));
+      sticky.add(ticket);
+    } else ran.delete(ticket);
     logLine(store, runId, { item: ticket, event: 'queue_skip', ticket, code });
     say({ type: 'paused', line: `${ticket} skipped: ${why}` });
+  };
+  const checks = causes ?? defaultCauses({ fx, env, power, usage: usage ? () => usage({ env, unattended: true, store }) : null, probe: steps.probeUsage ? () => steps.probeUsage({ cwd, env, store, runId, launchOptions }) : null });
+  const sinceMin = (t0) => Math.max(0, Math.round((fx.now().getTime() - t0) / 60_000));
+  // Unit 58i (58i-3): the run-wide pause. Returns { resumed: true }, or { stop } to end the run.
+  const pauseRun = async (st, route, ticket) => {
+    const manual = route.resumes !== 'auto';
+    try {
+      writeRunState(store, 'paused', ticket ? { ticket } : {});
+    } catch {
+      // a run state that can't move still pauses: the lines below say it
+    }
+    logLine(store, runId, { item: ticket ?? 'run', event: 'run_paused', code: route.code, scope: 'run', resumes: manual ? 'manual' : 'auto', cause: causeWords(route) });
+    sendNotify({ event: 'paused', reason: route.code, ...(manual ? { manual: true } : { cause: route.cause }), ticket: ticket ?? null });
+    if (manual) {
+      say({ type: 'paused', line: `run paused: ${route.words}; ${route.command ?? 'mirai resume'}` });
+      return { stop: { ...st, ticket, next: st.next ?? route.command } };
+    }
+    const t0 = fx.now().getTime();
+    say({ type: 'paused', line: `run paused: ${route.words}; MIRAI checks every ${route.cause === 'usage' || route.cause === 'claude-login' ? '30 min' : '2 min'} and goes on when ${CAUSES[route.cause] ?? 'it clears'}. Ctrl-C stops; mirai resume continues later` });
+    const every = route.cause === 'usage' || route.cause === 'claude-login' ? PROBE_POLL_MS : PAUSE_POLL_MS;
+    for (;;) {
+      const until = fx.now().getTime() + every;
+      while (fx.now().getTime() < until) {
+        if (launchOptions.signal?.aborted) break;
+        beat(`paused: ${route.words}`);
+        await fx.sleep(Math.min(WAIT_POLL_MS, Math.max(0, until - fx.now().getTime())), launchOptions.signal ?? null);
+      }
+      if (launchOptions.signal?.aborted) return { stop: { kind: 'interrupted', why: 'stopped by you while the run was paused', next: 'continue: mirai resume', ticket } };
+      if (Number.isFinite(fx.deadline) && fx.now().getTime() >= fx.deadline) return { stop: { ...maxHoursStop(fx, ticket), ticket } };
+      let ok = false;
+      try {
+        ok = Boolean(await (checks[route.cause] ?? (async () => false))());
+      } catch {
+        ok = false;
+      }
+      if (ok) {
+        try {
+          writeRunState(store, 'running', ticket ? { ticket } : {});
+        } catch {
+          // as above
+        }
+        logLine(store, runId, { item: ticket ?? 'run', event: 'run_resumed', who: 'mirai', minutes: sinceMin(t0) });
+        resetBreaker(store, runId);
+        say({ type: 'resumed', line: `${CAUSES[route.cause] ?? 'the cause cleared'}: the run goes on${ticket ? ` with ${ticket}` : ''}` });
+        return { resumed: true };
+      }
+      if (fx.now().getTime() - t0 >= idleMs) {
+        return { stop: { kind: 'paused-out', code: route.code, ...(st.fault_code ? { fault_code: st.fault_code } : {}), ...(st.usage ? { usage: st.usage } : {}), why: `the run was paused ${Math.round(idleMs / 3_600_000)} h (run.idle_hours): ${route.words}`, next: `when ${CAUSES[route.cause] ?? 'the cause clears'}: mirai resume`, ticket } };
+      }
+    }
+  };
+  // Unit 58i (58i-4, 58i-5): parks `ticket` for this run; false when its state can't park.
+  const parkHere = (ticket, reason, code, why, known) => {
+    try {
+      parkTicket(store, ticket, { reason, why: `${code}: ${String(why ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 260)}` });
+    } catch {
+      return false;
+    }
+    parkedHere.add(ticket);
+    parked += 1;
+    logLine(store, runId, { item: ticket, event: 'queue_park', ticket, reason, code, scope: known ? 'ticket' : 'unknown', known: known ? 'known' : 'unknown' });
+    const deps = dependantsOf(store, ticket);
+    say({ type: 'paused', line: `${ticket} parked (${reason}: ${code}); ${deps.length ? `${deps.length} ticket${deps.length === 1 ? '' : 's'} after it wait, ` : ''}the run goes on with the others` });
+    sendNotify({ event: 'parked', ticket, reason: code, waiting: deps.length });
+    return true;
+  };
+  // A ticket's wait (a gate, a park, a "needs you"): noted and notified, and the next ticket goes on.
+  const noteWait = async (ticket, st, pick) => {
+    const landCondition = st.land ? (['mirai-verify', 'ci-failed', 'ci-pending', 'merge-method'].includes(st.land.condition) ? st.land.condition : 'refused') : null;
+    if (landCondition === 'merge-method') mergeMethodHit = ticket;
+    const w = { ticket, kind: st.kind, why: st.why ?? null, condition: landCondition, epic: pick?.epic ?? null, reasons: st.reasons ?? [], step: st.step ?? null, parkReason: st.kind === 'parked' ? (/\(([a-z][a-z-]{0,30})\)/.exec(st.why ?? '')?.[1] ?? null) : null };
+    waits.push(w);
+    if (queued && WAITS.includes(st.kind)) {
+      // Unit 56 (56-46, C3, K5): the report so far is saved first and linked; a failure sends it
+      // without the link.
+      let open = null;
+      if (steps.writeRunReport) {
+        try {
+          open = (await steps.writeRunReport({ cwd, env, runId, extra: { notes: [...notes], waits: [...waits] }, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) }))?.link ?? null;
+        } catch (err) {
+          if (!err?.reportFailedLogged) logReportFailed(store, runId, err);
+          open = null;
+        }
+      }
+      // Unit 58i (58i-10): the second plan's notification says how many plans wait.
+      const plans = st.kind === 'gate-plan' ? new Set(waits.filter((x) => x.kind === 'gate-plan' && (x.ticket === ticket || waitsNow(x.ticket) === 'gate-plan')).map((x) => x.ticket)).size : 0;
+      sendNotify({ event: 'waits', ...w, ...(plans >= 2 ? { plans } : {}), ...(open ? { open } : {}) });
+    }
+  };
+  // Unit 58i: settles a queue run's stop by its scope. Returns { go: true } (the next ticket),
+  // { again: true } (a pause cleared: pick again), or { stop } (the run ends).
+  const settle = async (ticket, st, pick) => {
+    const route = routeOf(st);
+    // The unknown stop's probe: the ticket tried after it ended. Skips, pauses and your limits say
+    // nothing about it.
+    if (probe && ticket !== probe.parked && !['skip', 'pause', 'end'].includes(route.route)) {
+      const same = route.route === 'unknown' && route.code === probe.code;
+      logLine(store, runId, { item: ticket, event: 'unknown_probe', parked: probe.parked, tried: ticket, result: same ? 'same' : 'other' });
+      const was = probe;
+      probe = null;
+      if (same) {
+        const stop = { kind: 'paused-out', code: route.code, scope: 'unknown', why: `the same unknown stop (${route.code}) came back at ${ticket} after ${was.parked}: likely a MIRAI or machine problem, so the run pauses for you`, next: `look at it (mirai show ${was.parked}, mirai show ${ticket}), then mirai resume`, ticket };
+        logLine(store, runId, { item: ticket, event: 'run_paused', code: route.code, scope: 'unknown', resumes: 'manual', cause: 'the same unknown stop came back' });
+        sendNotify({ event: 'paused', reason: 'unknown', manual: true, ticket });
+        return { stop };
+      }
+    }
+    switch (route.route) {
+      case 'skip':
+        skip(ticket, st.code ?? route.code, st.why ?? route.words);
+        return { go: true };
+      case 'pause': {
+        const p = await pauseRun(st, route, ticket);
+        return p.stop ? { stop: p.stop } : { again: true };
+      }
+      case 'end':
+        return { stop: { ...st, ticket } };
+      case 'park':
+        if (parkHere(ticket, route.park ?? 'refused', route.code, st.why ?? route.words, true)) return { go: true };
+        await noteWait(ticket, { ...st, kind: 'needs-you' }, pick);
+        return { go: true };
+      case 'unknown':
+        if (parkHere(ticket, 'unknown', route.code, st.why ?? route.words, false)) {
+          probe = { parked: ticket, code: route.code };
+          return { go: true };
+        }
+        await noteWait(ticket, { ...st, kind: 'needs-you' }, pick);
+        return { go: true };
+      default:
+        await noteWait(ticket, st, pick);
+        return { go: true };
+    }
+  };
+  // Unit 58i (58i-9, 58i-10): nothing ready and only waits left: the run waits for your approval or
+  // unpark. Returns { pick } when a ticket woke it, else { stop }; null when nothing waits.
+  const waitForYou = async () => {
+    const pending = pendingWaits();
+    if (!pending.length) return null;
+    const plans = pending.filter((w) => w.now === 'gate-plan');
+    try {
+      writeRunState(store, 'waiting');
+    } catch {
+      return null;
+    }
+    logLine(store, runId, { item: 'run', event: 'queue_waiting', waits: pending.length, plans: plans.length });
+    const block = plans.length >= 2 ? sittingBlock(store, plans) : null;
+    if (block) say({ type: 'sitting', plans: block.plans, line: block.line });
+    say({ type: 'paused', line: `waiting for you: ${pending.map((w) => `${w.ticket} (${w.now})`).slice(0, 6).join(', ')}${pending.length > 6 ? ', …' : ''}; the run goes on after your approval or unpark (mirai inbox)` });
+    let mark = seqMark(store);
+    const t0 = fx.now().getTime();
+    const end = (stop) => {
+      try {
+        writeRunState(store, 'stopped');
+      } catch {
+        // the end below writes it
+      }
+      return { stop };
+    };
+    for (;;) {
+      beat('waiting for your approval or unpark');
+      await fx.sleep(WAIT_POLL_MS, launchOptions.signal ?? null);
+      if (launchOptions.signal?.aborted) return end({ kind: 'interrupted', why: 'stopped by you while the run waited', next: 'continue: mirai resume' });
+      const by = takeStepAside(store);
+      if (by) {
+        logLine(store, runId, { item: 'run', event: 'run_set_aside', set_aside_by: by });
+        return end({ kind: 'waiting', code: 'waiting', why: `set aside by run ${by}; the queue is kept`, next: queue?.all ? 'mirai run --all --autonomous' : `mirai run ${(queue?.names ?? []).join(' ')}`.trim() });
+      }
+      if (Number.isFinite(fx.deadline) && fx.now().getTime() >= fx.deadline) return end(maxHoursStop(fx, null));
+      if (fx.now().getTime() - t0 >= idleMs) return end({ kind: 'waiting', code: 'waiting', why: `nothing was ready for ${Math.round(idleMs / 3_600_000)} h (run.idle_hours); the queue is kept`, next: 'mirai inbox, then mirai resume' });
+      const m = seqMark(store);
+      if (m === mark) continue;
+      mark = m;
+      // Something of yours changed: the tickets that ran ask again (a gate answered keeps its seq).
+      for (const t of [...ran.keys()]) if (!sticky.has(t)) ran.delete(t);
+      skipHold.clear();
+      const p = pickNext();
+      if (!p) continue;
+      try {
+        writeRunState(store, 'running');
+      } catch {
+        // as above
+      }
+      logLine(store, runId, { item: p.ticket, event: 'queue_woke', ticket: p.ticket, woke_by: parkedHere.has(p.ticket) ? 'unpark' : 'approval' });
+      say({ type: 'resumed', line: `${p.ticket} is ready again: the run goes on` });
+      return { pick: p };
+    }
   };
   try {
     logLine(store, runId, { item: 'run', event: 'power', source: power0.source, ...(Number.isInteger(power0.percent) ? { percent: power0.percent } : {}) });
@@ -231,7 +525,16 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         break;
       }
       current = null;
-      const pick = pickNext();
+      let pick = woke ?? pickNext();
+      woke = null;
+      if (!pick && queued && idleWait) {
+        const w = await waitForYou();
+        if (w?.stop) {
+          stop = w.stop;
+          break;
+        }
+        pick = w?.pick ?? null;
+      }
       if (!pick) break;
       const { ticket } = pick;
       current = ticket;
@@ -254,8 +557,14 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
           u = usage({ env, unattended: true, store, ticket });
         }
         if (!u.go) {
-          stop = { kind: 'limit', code: `usage-${u.cap}`, why: `no new ticket: ${u.why}`, next: u.cap === 'reserve' ? 'after your usage resets: mirai resume' : 'mirai resume', ticket, ...(u.numbers && Object.keys(u.numbers).length ? { usage: u.numbers } : {}) };
-          break;
+          const st = { kind: 'limit', code: `usage-${u.cap}`, why: `no new ticket: ${u.why}`, next: u.cap === 'reserve' ? 'after your usage resets: mirai resume' : 'mirai resume', ticket, ...(u.numbers && Object.keys(u.numbers).length ? { usage: u.numbers } : {}) };
+          // Unit 58i (58i-3): a usage stop pauses the run until the usage allows the next ticket.
+          const s1 = await settle(ticket, st, pick);
+          if (s1.stop) {
+            stop = s1.stop;
+            break;
+          }
+          continue;
         }
       }
       // 52-17: the preflight before each ticket, a red fault counted by the breaker.
@@ -269,7 +578,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
             const fault = preflightFault(err);
             if (!fault) {
               const red = (err.items ?? []).find((i) => i?.id === 'redteam');
-              pre = queued && (red || isRedteamRefusal(err.code)) ? redteamStaleStop(red ?? err, ticket) : { kind: 'refused', why: err.message, next: err.hint ?? 'mirai doctor', code: err.code ?? 'preflight' };
+              pre = queued && (red || isRedteamRefusal(err.code)) ? redteamStaleStop(red ?? err, ticket) : { kind: 'refused', why: err.message, next: err.hint ?? 'mirai doctor', code: err.code ?? 'preflight', ...(queued ? { preflight: true } : {}) };
               break;
             }
             const h = await onFault(fx, fault, { where: 'preflight', ticket });
@@ -281,6 +590,16 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         }
       }
       if (pre) {
+        if (queued) {
+          // Unit 58i: the preflight is the machine's: a red that isn't a known code pauses the run for
+          // you (mirai doctor), it never parks the ticket.
+          const s1 = pre.preflight && routeOf(pre).route !== 'pause' ? { stop: (await pauseRun(pre, { code: /^[a-z][a-z0-9_-]{0,63}$/.test(pre.code) ? pre.code : 'preflight', route: 'pause', resumes: 'manual', command: 'mirai doctor, then mirai resume', words: 'a preflight check is red' }, ticket)).stop } : await settle(ticket, pre, pick);
+          if (s1.stop) {
+            stop = s1.stop;
+            break;
+          }
+          continue;
+        }
         stop = { ...pre, ticket };
         break;
       }
@@ -294,6 +613,14 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       } catch (err) {
         if (queued && SKIP_CODES.includes(err.code)) {
           skip(ticket, err.code, err.message);
+          continue;
+        }
+        if (queued) {
+          const s1 = await settle(ticket, { kind: 'refused', why: err.message, next: err.hint ?? null, code: err.code ?? null }, pick);
+          if (s1.stop) {
+            stop = s1.stop;
+            break;
+          }
           continue;
         }
         stop = { kind: 'refused', why: err.message, next: err.hint ?? null, code: err.code, ticket };
@@ -323,6 +650,11 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       // again forever (R4, 2026-12-13).
       if (!(queued && st0?.kind === 'refused' && SKIP_CODES.includes(st0.code))) skipHold.clear();
       if (t.endState === 'finished') {
+        // Unit 58i (58i-5): a ticket that ended well answers the unknown stop's probe: another outcome.
+        if (queued && probe && ticket !== probe.parked) {
+          logLine(store, runId, { item: ticket, event: 'unknown_probe', parked: probe.parked, tried: ticket, result: 'other' });
+          probe = null;
+        }
         finished += 1;
         results[ticket] = { state: 'finished', ...(t.mr ? { mr: t.mr } : {}), ...(t.landed ? { landed: true } : {}) };
         continue;
@@ -341,6 +673,15 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       }
       results[ticket] = { state: 'stopped', stop: st };
       if (st.kind === 'parked') parked += 1;
+      if (queued) {
+        const s1 = await settle(ticket, st, pick);
+        if (s1.stop) {
+          stop = s1.stop;
+          results[ticket] = { state: 'stopped', stop };
+          break;
+        }
+        continue;
+      }
       if (GOES_ON.includes(st.kind)) {
         const landCondition = st.land ? (['mirai-verify', 'ci-failed', 'ci-pending', 'merge-method'].includes(st.land.condition) ? st.land.condition : 'refused') : null;
         const condition = landCondition;
@@ -377,7 +718,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       const s = readRunState(store);
       const endState = stop ? 'stopped' : 'finished';
       const lastTicket = stop?.ticket ?? order.at(-1);
-      if (s?.run_id === runId && ['running', 'paused'].includes(s.state)) writeRunState(store, endState, lastTicket ? { ticket: lastTicket } : {});
+      if (s?.run_id === runId && ['running', 'paused', 'waiting'].includes(s.state)) writeRunState(store, s.state === 'running' ? endState : 'stopped', lastTicket ? { ticket: lastTicket } : {});
       let share = 0;
       try {
         share = readRunLog(store, runId).lines.filter((l) => l.event === 'agent_run' && typeof l.limit_share === 'number').reduce((t, l) => t + l.limit_share, 0);
@@ -385,7 +726,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         share = 0;
       }
       const untouched0 = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...refusedFields(stop), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...refusedFields(stop), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length, ...scopeFields(stop) } : {}) }));
     } finally {
       awake.stop();
       release();
@@ -415,6 +756,23 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   }
   await Promise.allSettled(pending);
   return { runId, outcome: stop ? 'stopped' : 'finished', stop, stopReason: reason, preset: effective, tickets: results, order, untouched, steps: done, notes, waits, skipped, autoApproved, ...(report ? { report } : {}) };
+}
+
+// Unit 58i (58i-1): run_finished's stop_scope and stop_rule, and the way forward of a stop that
+// isn't a refusal (a refusal's is 58h's stop_next).
+export function scopeFields(stop) {
+  if (!stop) return {};
+  let rec = null;
+  try {
+    rec = stopRecord({ stop, ticket: stop.ticket ?? null });
+  } catch {
+    return {};
+  }
+  const r = routeOf(stop);
+  const scope = stop.scope ?? r.scope;
+  const rule = /^[a-z]{1,10}(: [a-z0-9_ ()-]{1,80})?$/.test(r.rule) ? r.rule : null;
+  const next = String(rec.next ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 300);
+  return { stop_scope: ['run', 'ticket', 'end', 'unknown'].includes(scope) ? scope : 'unknown', ...(rule ? { stop_rule: rule } : {}), ...(stop.kind !== 'refused' && next ? { stop_next: next } : {}) };
 }
 
 // A stop's breaker count back to 0 (mirai resume of a queue, for row 55).

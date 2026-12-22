@@ -373,7 +373,7 @@ export function unknownTicketError(store, ticket) {
 // `preflight` (unit 47): doctor's 2-second check, before the run lock; null skips it (the tests
 // whose stand-in steps aren't about it).
 // Unit 52: `recheck`, `power`, `wake`, `random`: the environment's stand-ins (faultContext).
-export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume = null, launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight, loginCheck = proveLogin, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random }) {
+export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume = null, preset = null, launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight, loginCheck = proveLogin, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random }) {
   const store = openStore({ cwd, env });
   const notes = [];
   const say = (e) => {
@@ -465,7 +465,8 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       // Unit 56c (56c-11): a set-aside run's record goes on with the next runs until its own ticket runs.
       const before = setAside ? null : readRunState(store)?.set_aside ?? null;
       const keepSetAside = before && before.ticket !== ticket && !(before.names ?? []).includes(ticket) ? before : null;
-      startRun(store, { runId, preset: effectivePresetOf({ store, env }), deadline: deadlineFrom(now(), config0.run?.max_hours), ...(setAside ? { setAside: setAside.run_id } : {}), ...(keepSetAside ? { keepSetAside } : {}), now });
+      // Unit 58i (58i-8, F241 A): one ticket runs supervised unless asked autonomous (and licensed).
+      startRun(store, { runId, preset: preset === 'autonomous' && effectivePresetOf({ store, env }) === 'autonomous' ? 'autonomous' : 'supervised', deadline: deadlineFrom(now(), config0.run?.max_hours), ...(setAside ? { setAside: setAside.run_id } : {}), ...(keepSetAside ? { keepSetAside } : {}), now });
     }
     recordProgress(store, { ticket });
     awake = caffeinate();
@@ -594,7 +595,9 @@ export function breakerStop(faults, last) {
   const list = faults.length ? faults : [{ code: last.code, where: 'step', ticket: '?' }];
   const same = list.every((f) => f.code === list[0].code);
   const what = same ? `${FAULT_WHAT[list[0].code]} (${list.map(whereWords).join(', and ')})` : list.map((f) => `${FAULT_WHAT[f.code]} ${whereWords(f)}`).join(', then ');
-  return { kind: 'breaker', fault_code: last.code, why: `${list.length} environment faults in a row: ${what}`, next: last.fix ?? faultFix(last.code, last), fix: last.fix ?? faultFix(last.code, last) };
+  // Unit 58i (A.1): where the first fault in the row was seen: `stack-down` at a preflight is the
+  // run's, inside a ticket's step it is that ticket's.
+  return { kind: 'breaker', fault_code: last.code, why: `${list.length} environment faults in a row: ${what}`, next: last.fix ?? faultFix(last.code, last), fix: last.fix ?? faultFix(last.code, last), ...(typeof list[0]?.where === 'string' ? { where: list[0].where } : {}) };
 }
 
 export const logLine = (store, runId, line) => {

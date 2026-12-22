@@ -216,7 +216,7 @@ function layerMessage(kind, path) {
   if (shown === 'report' || shown.startsWith('report.')) return [`${shown === 'report' ? 'report.team_per_person' : shown} is a project setting`, 'set it in .mirai/config.toml (committed and reviewed), never in a personal file'];
   return [
     `${shown} can't be set in a personal file`,
-    kind === 'personal-global' ? 'this file holds only [subscription], [usage], [signing], [claude_code], [doctor], [notify], [autonomy] on, git.allow_repo_config, git.author_name, git.author_email and tests.max_parallel' : 'this file holds only models.light, models.standard, models.deep, models.steps, run.max_hours, run.on_limit and run.max_wait_minutes',
+    kind === 'personal-global' ? 'this file holds only [subscription], [usage], [signing], [claude_code], [doctor], [notify], [autonomy] on, git.allow_repo_config, git.author_name, git.author_email and tests.max_parallel' : 'this file holds only models.light, models.standard, models.deep, models.steps, run.max_hours, run.on_limit, run.max_wait_minutes and run.idle_hours',
   ];
 }
 

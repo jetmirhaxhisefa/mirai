@@ -12,7 +12,7 @@ export const LAYER_KEYS = Object.freeze({
   project: ['schema_version', 'preset', 'git.integration_branch', 'git.host', 'git.host_url', 'git.branch_pattern', 'git.epic_branch_pattern', 'git.trailer', 'git.commit_format', 'git.committer_email', 'models.*', 'loop.*', 'testing.*', 'checks.*', 'compose.*', 'repos',
     'workspace.*', 'resources.*', 'gate.*', 'gates.*', 'retention.*', 'run.*', 'docs.*', 'sandbox.*', 'tickets.*', 'adr.*', 'design.*', 'investigate.*', 'review.*', 'qa.*', 'land.*', 'ci.*', 'autonomous_allowed', 'report.*'],
   // Unit 45b (Jet's answer 2 "A"): your step tiers too, for your own launches.
-  'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.max_hours', 'run.on_limit', 'run.max_wait_minutes'],
+  'personal-repo': ['schema_version', 'models.light', 'models.standard', 'models.deep', 'models.steps.*', 'run.max_hours', 'run.on_limit', 'run.max_wait_minutes', 'run.idle_hours'],
   'personal-global': ['schema_version', 'subscription.*', 'usage.*', 'git.allow_repo_config', 'git.author_name', 'git.author_email', 'tests.max_parallel', 'signing.unlock', 'claude_code.move', 'doctor.*', 'autonomy.on', 'notify.*'],
 });
 
@@ -482,6 +482,8 @@ export const CONFIG_SCHEMA = {
         // Unit 28: at a 5-hour usage limit, wait for the reset or stop; and the longest wait.
         on_limit: { type: 'enum', values: ['wait', 'stop'] },
         max_wait_minutes: { type: 'integer', min: 1, max: 600 },
+        // Unit 58i (58i-9, A.1): the longest span with no step running (a pause or a wait), in hours.
+        idle_hours: { type: 'number', min: 1, max: 72 },
       },
     },
     // How many test runs may run at once across all your projects (unit 14d). Personal global

@@ -51,6 +51,11 @@ const PARK_EXITS = Object.freeze({
   'adr-conflict': ['mirai unpark <T> --retry'],
   'bad-plan': ['mirai unpark <T> --retry', 'mirai unpark <T> --replan'],
   'rebase-conflict': ['mirai unpark <T> --retry'],
+  // Unit 58i: parks of a queue run.
+  refused: ['mirai unpark <T> --retry'],
+  unknown: ['mirai unpark <T> --retry'],
+  'product-question': ['mirai unpark <T> --retry'],
+  'hard-to-undo': ['mirai unpark <T> --retry'],
 });
 
 export const EXITS = Object.freeze([
