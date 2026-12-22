@@ -1,3 +1,4 @@
+import { decisionLines } from '../agent/decisions.js';
 import { testReplacedWords, testsReplaced as testsReplaced0 } from '../agent/replace-tests.js';
 import { autoApprovalOf } from '../run/autonomy.js';
 import { hostWords, wordsOfHost } from '../ship/words.js';
@@ -98,6 +99,8 @@ export function epicMrText({ store, trust, config, keys, epic, events, words = h
     ...(landed.some((r) => r.unread?.length) ? ['', `### ${reviewerName()} didn't read`, '', ...landed.filter((r) => r.unread?.length).map((r) => `- ${r.key}: ${reviewerName()} didn't read: ${r.unread.slice(0, 8).map((p) => `\`${plain(p)}\``).join(', ')}${r.unread.length > 8 ? ', …' : ''}`)] : []),
     // Unit 56c (56c-5): red tests the developer reported wrong and MIRAI re-planned, by ticket.
     ...(landed.some((r) => testsReplaced0(events, r.key).length) ? ['', '### Tests replaced', '', ...landed.flatMap((r) => testsReplaced0(events, r.key).map((t) => `- ${plain(testReplacedWords(r.key, t.files, t.reason))}`))] : []),
+    // Unit 58i (58i-7): the choices the agents made inside their tickets.
+    ...(decisionLines(store, landed.map((r) => r.key)).length ? ['', '### Decisions the agents made', '', ...decisionLines(store, landed.map((r) => r.key)).slice(0, 60).map((d) => `- ${plain(d)}`)] : []),
     '',
     '### Sync merges',
     '',

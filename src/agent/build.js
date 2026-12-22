@@ -37,6 +37,7 @@ import { verifyBranchAt } from '../store/branch-record.js';
 import { epicFor, epicHost, pushStart, ticketBusyElsewhere, ticketBusyRefusal, landedElsewhere, landedElsewhereRefusal } from '../epic/branch.js';
 import { writeHeartbeat } from '../store/run.js';
 import { addCheckpoint } from './checkpoints.js';
+import { decisionsFrom, DECISIONS_SCHEMA, parkForQuestions, questionsFrom, QUESTIONS_SCHEMA } from './decisions.js';
 import { commitStep } from './commit.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { installDependencies, releaseInstalls } from './install.js';
@@ -74,7 +75,10 @@ const handoverSchema = (statuses) => Object.freeze({
     // Unit 56 (56-36, F26): said in the MR under "Beyond the plan".
     beyond_plan: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 200 }, description: 'changes you made that the plan didn\'t list, one line each, plain text (at most 10 lines of 200 characters)' },
     // Unit 56c (56c-1, F171): a blocked green half or fix round whose own locked red test is wrong.
-    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong, else other' },
+    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'product-question', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong; product-question when only the owner can answer what the ticket should do (list them in questions); else other' },
+    // Unit 58i (58i-7): kind 2, the choices Kai made; kind 3, the product questions he can't answer.
+    decisions: DECISIONS_SCHEMA,
+    questions: QUESTIONS_SCHEMA,
     wrong_tests: { type: 'array', maxItems: 5, items: { type: 'object', properties: { file: { type: 'string', maxLength: 300 }, why: { type: 'string', maxLength: 300 } }, required: ['file', 'why'], additionalProperties: false }, description: 'with blocked_kind red-test-wrong: each locked test file that is wrong, and why (at most 5)' },
   },
   required: ['status', 'summary'],
@@ -97,9 +101,12 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   // Unit 56 (56-36): optional; one line each (a line break becomes a space), kept only when given.
   const beyond = Array.isArray(s.beyond_plan) ? s.beyond_plan.filter((x) => typeof x === 'string').map((x) => text(x.replace(/[\r\n\t]+/g, ' '), 200).trim()).filter(Boolean).slice(0, 10) : [];
   // Unit 56c (56c-1): kept only with status blocked; a file is a repo path as Kai wrote it.
-  const kind = s.status === 'blocked' && ['red-test-wrong', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  const kind = s.status === 'blocked' && ['red-test-wrong', 'product-question', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  // Unit 58i (58i-7): at most 20 of each, one plain line per field.
+  const decisions = decisionsFrom(s.decisions);
+  const questions = questionsFrom(s.questions);
   const wrong = kind === 'red-test-wrong' && Array.isArray(s.wrong_tests) ? s.wrong_tests.filter((w) => w && typeof w.file === 'string' && typeof w.why === 'string').slice(0, 5).map((w) => ({ file: text(w.file.replace(/[\r\n\t]+/g, ' '), 300).trim().replace(/^\.\//, ''), why: text(w.why.replace(/[\r\n\t]+/g, ' '), 300).trim() })).filter((w) => w.file) : [];
-  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}), ...(kind ? { blocked_kind: kind } : {}), ...(wrong.length ? { wrong_tests: wrong } : {}) };
+  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}), ...(kind ? { blocked_kind: kind } : {}), ...(wrong.length ? { wrong_tests: wrong } : {}), ...(decisions.length ? { decisions } : {}), ...(questions.length ? { questions } : {}) };
 }
 
 // Unit 56c (56c-1, F171): a blocked hand-over that says its own locked red test is wrong is taken
@@ -763,6 +770,11 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     record({ outcome: 'agent-failed', why: handover.problem });
     return { outcome: 'agent-failed', why: handover.problem };
   }
+  // Unit 58i (58i-7): the hand-over's decisions go on every record of the step.
+  if (handover.decisions?.length) {
+    const record0 = record;
+    record = (extra) => record0({ ...extra, decisions: handover.decisions });
+  }
   if (handover.status === 'blocked') {
     const why = handover.blocked_reason ?? `${fullName(AGENT)} stopped without a reason`;
     // Unit 56c (56c-6, F172): a blocked step's work is kept as a cut-short patch (52-14), never
@@ -776,6 +788,11 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     // Unit 56c (56c-1, F171): the green half or a fix round says its own locked red test is wrong.
     const wrong = stage === 'red' ? null : wrongRedTests(handover, red);
     record({ outcome: 'blocked', why, handover, ...(handover.blocked_kind ? { blocked_kind: handover.blocked_kind } : {}), ...(handover.wrong_tests ? { wrong_tests: handover.wrong_tests } : {}), ...(cut?.patch ? { cut_short: cut.patch } : {}) });
+    // Unit 58i (58i-7): a product question parks the ticket for you, with its questions.
+    if (handover.blocked_kind === 'product-question' && handover.questions?.length) {
+      const parked = parkForQuestions(store, ticket, handover.questions);
+      return { outcome: 'parked', park_reason: 'product-question', why: parked, handover, questions: handover.questions, ...(cut ? { cut_short: cut } : {}) };
+    }
     return { outcome: 'blocked', why, handover, ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
   }
   let checked;

@@ -89,6 +89,12 @@ type = "boolean"
 type = "enum"
 values = ["auto", "first", "after"]
 
+# Unit 58i (58i-7, F241): `checkpoint: plan`, the ticket's plan always waits for you, also in an
+# autonomous run.
+[frontmatter.fields.checkpoint]
+type = "enum"
+values = ["plan"]
+
 [frontmatter.fields.tests]
 type = "enum"
 values = ["required", "optional"]

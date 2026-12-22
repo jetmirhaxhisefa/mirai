@@ -26,6 +26,10 @@ export const WAIT_REASON_WORDS = Object.freeze({
   'no-red': 'nothing seen failing first',
   replan: 'a re-plan after your rejection',
   'no-machine-key': 'no machine key here',
+  // Unit 58i (58i-7, F241).
+  'sensitive-path': 'auth, permission, migration or secret paths',
+  checkpoint: 'the ticket asks to see its plan',
+  'product-question': 'an open product question',
 });
 
 // A land's `needs-you` (C10, K5): the condition's fixed words, never its `why`.

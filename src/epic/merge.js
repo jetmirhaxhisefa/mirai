@@ -1,3 +1,5 @@
+import { decisionLines } from '../agent/decisions.js';
+import { plain } from '../status/text.js';
 import { testsReplaced as testsReplaced0 } from '../agent/replace-tests.js';
 import { wordsOfHost } from '../ship/words.js';
 import { personLabel } from '../ci/records.js';
@@ -88,7 +90,9 @@ export function epicMergeChecks({ cwd, env, epic, hostOf = hostFor, sync = false
   const unread = rows.flatMap((r) => (r.unread ?? []).map((p) => `${r.key}: ${p}`));
   // Unit 56c (56c-5): each landed ticket's replaced red tests.
   const testsReplaced = rows.filter((r) => r.state === 'integrated' || r.state === 'done').flatMap((r) => testsReplaced0(events, r.key).map((t) => ({ ticket: r.key, files: t.files, reason: t.reason })));
-  return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events, ciNotes, autoApprovals, unread, testsReplaced };
+  // Unit 58i (58i-7): the choices the agents made, by ticket, for you to see before the merge.
+  const decisions = decisionLines(store, rows.map((r) => r.key));
+  return { store, trust, config, host, keys, epic, branch, tip, rows, chain, mr, live, problems, unreviewed, synced, events, ciNotes, autoApprovals, unread, testsReplaced, decisions };
 }
 
 // Unit 56 (56-48): [{ ticket, label }] for the rows with an automatic plan approval. The label is the
@@ -141,6 +145,8 @@ export function epicPacketText(c) {
   lines.push(`epic chain: ${c.chain.ok ? `every commit accounted for (${c.chain.checked})` : `FOREIGN: ${c.chain.foreign.map((x) => `${x.sha.slice(0, 12)} (${x.why})`).join('; ')}`}`);
   for (const r of c.rows) lines.push(`  ${r.key}  ${r.state}${r.head ? `  landed ${r.head.slice(0, 7)} by MIRAI${r.keyId ? ` (machine key ${r.keyId})` : ''}` : ''}  proofs: ${r.proofs ?? '-'}  ${r.reviewed ? 'reviewed by you' : 'not reviewed by you'}${r.fixRounds ? `  fix rounds: ${r.fixRounds}` : ''}`);
   lines.push('', c.unreviewed.length ? `not reviewed by you: ${c.unreviewed.join(', ')}` : 'you reviewed every landed ticket');
+  // Unit 58i (58i-7): the agents' decisions (reversible engineering choices), one line each.
+  if (c.decisions?.length) lines.push('', `decisions the agents made (${c.decisions.length}):`, ...c.decisions.slice(0, 60).map((d) => `  ${plain(d)}`));
   if (c.live) lines.push(`host: ${c.live.state}, ${c.live.mergeable === true ? 'mergeable' : `not mergeable${c.live.why ? ` (${c.live.why})` : ''}`}, CI ${c.live.ci?.state ?? 'none'}`);
   if (c.live) lines.push(`mirai-verify on the host: ${c.live.verify?.state === 'none' || !c.live.verify ? 'not set up (your local result decides)' : c.live.verify.state}`);
   for (const n of c.ciNotes ?? []) lines.push(`note: ${n}`);
