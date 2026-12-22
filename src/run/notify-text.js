@@ -30,6 +30,7 @@ export const WAIT_REASON_WORDS = Object.freeze({
   'sensitive-path': 'auth, permission, migration or secret paths',
   checkpoint: 'the ticket asks to see its plan',
   'product-question': 'an open product question',
+  'qa-command-missing': 'a QA command it needs doesn\'t exist yet',
 });
 
 // A land's `needs-you` (C10, K5): the condition's fixed words, never its `why`.

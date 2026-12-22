@@ -60,6 +60,7 @@ Whatever the preset, a plan waits for you when:
 | auth, permission, migration or secret paths | its Code map changes such a path (by folder or file name: `auth`, `permissions`, `migrations`, `secrets`, `.env`, …) (unit 58i, F241) |
 | the ticket asks to see its plan | the ticket's frontmatter has `checkpoint: plan` (unit 58i) |
 | an open product question | the plan lists a question only you can answer (unit 58i) |
+| a QA command it needs doesn't exist yet | its QA needs row names a command that isn't in `.mirai/config.toml` (unit 58i, after BKT-61) |
 
 **In an autonomous run, some of these park the ticket** (unit 58i): protected paths, new
 dependencies and install scripts are hard to undo, so the ticket parks (`hard-to-undo`) and the run

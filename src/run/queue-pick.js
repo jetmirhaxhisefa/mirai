@@ -85,7 +85,9 @@ export function resolveNames({ store, names, world }) {
 const scopeOf = (item, world) => (item.kind === 'ticket' ? [item.key] : [...world.files.values()].filter((f) => typeof f.value?.epic === 'string' && f.value.epic.toLowerCase() === item.key.toLowerCase()).map((f) => f.value.id));
 
 // Whether a ticket under way waits for nothing but MIRAI: its next step is a step, not a stop.
-const resumable = (world, key) => IN_FLIGHT.includes(world.states.get(key) ?? '') && Boolean(world.stepOf(key)?.step);
+// Unit 58i (58i-16): a `needs-setup` wait is picked too, so the run records it as its wait (and
+// wakes when the QA command lands) instead of skipping the ticket without a word.
+const resumable = (world, key) => IN_FLIGHT.includes(world.states.get(key) ?? '') && (Boolean(world.stepOf(key)?.step) || world.stepOf(key)?.stop?.code === 'needs-setup');
 
 // Q-1 B: a ticket that waits at the plan gate and has no branch yet holds nothing.
 export const holdsFn = (store, world) => (t) => {
@@ -105,7 +107,7 @@ function pickInput(world) {
 // Ties of the pick (blocks, priority) go to the epic of the ticket that ended last (`lastEpic`).
 export function readyOrder({ store, world, exclude = new Set(), lastEpic = null }) {
   const tickets = pickInput(world);
-  const under = tickets.filter((t) => resumable(world, t.value.id)).map((t) => ({ ...t, why: `under way (${world.states.get(t.value.id)}), next: ${world.stepOf(t.value.id).step}` }));
+  const under = tickets.filter((t) => resumable(world, t.value.id)).map((t) => ({ ...t, why: `under way (${world.states.get(t.value.id)}), next: ${world.stepOf(t.value.id).step ?? `waits ${world.stepOf(t.value.id).stop?.code}`}` }));
   const picked = runPick(tickets, { flowOf: world.flowOf, holds: holdsFn(store, world) });
   const rank = (t) => ['high', 'normal', 'low'].indexOf(t.value.priority ?? 'normal');
   if (lastEpic && picked.length > 1) {

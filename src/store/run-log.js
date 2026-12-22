@@ -202,7 +202,7 @@ export const RUN_EVENTS = Object.freeze({
   // Unit 58i (58i-9): nothing ready, only waits left (how many, of them plans); and a ticket that
   // woke the run (`woke_by`: your approval or an unpark; `by` is every line's writer, script).
   queue_waiting: { waits: count, plans: count },
-  queue_woke: { ticket: TICKET_KEY, woke_by: { type: 'enum', values: ['approval', 'unpark'] } },
+  queue_woke: { ticket: TICKET_KEY, woke_by: { type: 'enum', values: ['approval', 'unpark', 'setup'] } },
   // Unit 58i (58i-5): the one ticket tried after an unknown stop, and whether it met the same stop.
   unknown_probe: { parked: TICKET_KEY, tried: TICKET_KEY, result: { type: 'enum', values: ['same', 'other'] } },
   // Unit 58i (58i-9, F176): a waiting run set aside by a run you started (its id).

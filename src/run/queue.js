@@ -7,7 +7,7 @@ import { recordFault } from '../loop/guard.js';
 import { batteryStop, batteryWarning, readPower } from '../platform/power.js';
 import { readWake } from '../platform/wake.js';
 import { acquireRunLock } from '../store/global.js';
-import { symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { withSeq } from '../store/journal.js';
 import { readRunLog } from '../store/run-log.js';
@@ -123,12 +123,22 @@ export function stopReasonOf(stop) {
 }
 
 // Unit 58i (58i-9): the store's sequence number; any write of yours (an approval, an unpark) moves it.
+// Unit 58i (58i-16): with the integration branch's tip, so a commit there (a QA command added for a
+// `needs-setup` wait) wakes the run too.
 const seqMark = (store) => {
+  let seq = null;
   try {
-    return readFileSync(join(store.dir, 'seq'), 'utf8').trim();
+    seq = readFileSync(join(store.dir, 'seq'), 'utf8').trim();
   } catch {
-    return null;
+    seq = null;
   }
+  let tip = null;
+  try {
+    tip = commitOf(store.checkout, store.branch, store.gitEnv);
+  } catch {
+    tip = null;
+  }
+  return `${seq}:${tip}`;
 };
 
 // Unit 58i (58i-11): how many tickets wait on `ticket` through their `after:` chains.
@@ -261,6 +271,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   // wait found, and the tickets a skip holds for the whole run (built elsewhere).
   let probe = null;
   const parkedHere = new Set();
+  // Unit 58i (58i-16): tickets waiting `needs-setup` (a QA command to add).
+  const setupWaits = new Set();
   let woke = null;
   const sticky = new Set();
   const idleMs = Math.round((Number(config0.run?.idle_hours) > 0 ? Number(config0.run.idle_hours) : IDLE_HOURS_DEFAULT) * 3_600_000);
@@ -398,6 +410,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     if (landCondition === 'merge-method') mergeMethodHit = ticket;
     const w = { ticket, kind: st.kind, why: st.why ?? null, condition: landCondition, epic: pick?.epic ?? null, reasons: st.reasons ?? [], step: st.step ?? null, parkReason: st.kind === 'parked' ? (/\(([a-z][a-z-]{0,30})\)/.exec(st.why ?? '')?.[1] ?? null) : null };
     waits.push(w);
+    if (st.code === 'needs-setup') setupWaits.add(ticket);
     if (queued && WAITS.includes(st.kind)) {
       // Unit 56 (56-46, C3, K5): the report so far is saved first and linked; a failure sends it
       // without the link.
@@ -512,7 +525,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       } catch {
         // as above
       }
-      logLine(store, runId, { item: p.ticket, event: 'queue_woke', ticket: p.ticket, woke_by: parkedHere.has(p.ticket) ? 'unpark' : 'approval' });
+      logLine(store, runId, { item: p.ticket, event: 'queue_woke', ticket: p.ticket, woke_by: parkedHere.has(p.ticket) ? 'unpark' : setupWaits.has(p.ticket) ? 'setup' : 'approval' });
       say({ type: 'resumed', line: `${p.ticket} is ready again: the run goes on` });
       return { pick: p };
     }

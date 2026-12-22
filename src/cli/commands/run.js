@@ -23,6 +23,7 @@ import { planQueue, queueStartCheck, sourceOf } from '../../run/unattended.js';
 import { readQueueWorld, resolveNames, UNAPPROVED_WORDS } from '../../run/queue-pick.js';
 import { queueEndWords } from '../../run/queue-words.js';
 import { sittingBlock } from '../../run/sitting.js';
+import { epicPreflight, epicPreflightText } from '../../run/epic-preflight.js';
 import { parkDecision, parkDecisionText } from '../../run/park-decision.js';
 import { reportModel } from '../../reports/model.js';
 import { renderText } from '../../reports/views/text.js';
@@ -226,6 +227,8 @@ export function withSignals(fn) {
 export async function runQueueCommand(io, { names, all, via, store, resume = null, queue = null, preset = null }) {
   const plan = planQueue({ store, cwd: io.cwd, env: io.env, names: queue?.names ?? names, all: queue?.all ?? all });
   for (const n of [...(plan.unapproved.length ? [UNAPPROVED_WORDS(plan.unapproved)] : [])]) io.stdout.write(`note: ${n}\n`);
+  // Unit 58i (58i-16): every ticket not built yet, checked first; what needs you, in one list.
+  if (!resume) io.stdout.write(preflightWords(io, { names: queue?.names ?? names, all: queue?.all ?? all }));
   return await withSignals(async (abort, hard) => {
     const progress = progressPrinter(io, io.progressTiming ?? {});
     try {
@@ -287,6 +290,15 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
       progress.stop();
     }
   });
+}
+
+// Unit 58i (58i-16): the epic preflight's list, or '' (a display only: the run's own stops decide).
+function preflightWords(io, { names, all }) {
+  try {
+    return epicPreflightText(epicPreflight({ cwd: io.cwd, env: io.env, names: names ?? [], all: Boolean(all) }));
+  } catch {
+    return '';
+  }
 }
 
 // 55-47: the host's merge setting in MIRAI's words, or null.
@@ -352,6 +364,7 @@ export default {
     if (args.values.plan === true) {
       const p = await runPlanText({ store, cwd: io.cwd, env: io.env, names, all, ...(io.runChecks ? { checks: io.runChecks } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}), ...(io.usage ? { usage: io.usage } : {}) });
       io.stdout.write(p.text);
+      io.stdout.write(preflightWords(io, { names, all }));
       return EXIT.OK;
     }
     // 55-1 (F131): a name that is neither a ticket nor an epic refuses the run before anything else.

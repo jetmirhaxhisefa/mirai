@@ -157,6 +157,12 @@ export function alwaysWaitContext({ store, ticket, keys, trust = null, flags = u
   const pd = readPlanDecisions(store, ticket);
   const text = readPlan(store, ticket);
   if (pd?.questions?.length && text !== null && pd.plan_sha256 === contentHash(text)) extra.questions = pd.questions.length;
+  // Unit 58i (58i-16): the integration branch's QA commands, for the missing-QA-command rule.
+  try {
+    if (trust) extra.qaCommands = (trustedConfig(trust).testing?.levels ?? []).filter((l) => l.qa_command === true).map((l) => l.name);
+  } catch {
+    // no config to read: the rule is skipped
+  }
   let rejected = false;
   try {
     const evs = events ?? readJournal(store, { keys }).events;

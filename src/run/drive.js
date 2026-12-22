@@ -1,3 +1,4 @@
+import { missingQaCommands } from '../agent/always-wait.js';
 import { spawn } from 'node:child_process';
 import { stayAwake } from '../platform/awake.js';
 import { versionNote } from '../doctor/preflight.js';
@@ -114,7 +115,16 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     if (!existsSync(planPath(store, ticket))) return { stop: { kind: 'needs-you', code: 'no-plan', why: `${ticket} is in-progress with no plan`, next: `nothing to build from: mirai drop ${ticket} (or approve it again: mirai approve ${ticket} --file <path>)` } };
     const plan = readFileSync(planPath(store, ticket));
     if (!planApproval(store, ticket, keys).ok) return { stop: { kind: 'gate-plan', code: 'plan-waits', why: `${ticket}'s plan waits for your approval`, next: `read it (less ${shellQuote(planPath(store, ticket))}), then: mirai approve ${ticket} --plan` } };
-    if (!last || last.plan_sha256 !== contentHash(plan)) return { step: 'build' };
+    if (!last || last.plan_sha256 !== contentHash(plan)) {
+      // Unit 58i (58i-16, Jet's A): a plan whose QA need has no command isn't built: it waits
+      // `needs-setup` (a ticket-scope wait; a queue goes on with the others).
+      const missing = missingQaCommands(plan.toString('utf8'), (config?.testing?.levels ?? []).filter((l) => l.qa_command === true).map((l) => l.name));
+      if (missing.length) {
+        const names = [...new Set(missing.map((m) => m.name))];
+        return { stop: { kind: 'needs-you', code: 'needs-setup', step: 'build', why: `${ticket} needs QA command${names.length === 1 ? '' : 's'} that don't exist yet (${names.join(', ')}) for ${missing.map((m) => m.ac).join(', ')}: it isn't built until ${names.length === 1 ? 'it exists' : 'they exist'}`, next: `add ${names.join(', ')} to .mirai/config.toml ([[testing.levels]] with qa_command = true, in an existing compose service: no red team needed) and commit it on the integration branch; or answer the plan's QA needs row with none (mirai unpark is not needed: the run picks it up)` } };
+      }
+      return { step: 'build' };
+    }
     // Unit 52 (52-8): checks cut by an environment fault are run again on the same tree, not the agent.
     if (recheckable(last)) return { step: 'recheck' };
     if (fixFrom(store, ticket, last)) return { step: 'fix' };
