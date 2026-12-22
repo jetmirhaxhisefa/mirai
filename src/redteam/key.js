@@ -177,13 +177,27 @@ export function composeHash(trust) {
 // other field), once per distinct shape: a new level in an existing service's shape adds nothing.
 // The container cases replace the command with their attack script (src/redteam/container.js) and
 // pick targets by service, so the command list never decides a case.
+// Each shape with the defaults the run applies (src/tests/run.js findTarget: run "exec", no
+// workdir), so `run = "exec"` written out is the same wall as leaving it out (Thudos, 2026-12-22).
+// A QA command can't have an adapter, script, coverage or required_for (config-schema), so a level
+// with those keeps them in its shape and a QA command's shape is its service, workdir, run, repo.
 export const LEVEL_CONTENT = Object.freeze(['command', 'name', 'purpose', 'timeout_minutes', 'qa_command']);
+const LEVEL_DEFAULTS = Object.freeze({ run: 'exec', workdir: null, script: false, repo: null });
 export function testingKey(testing) {
   if (!testing || typeof testing !== 'object') return testing ?? null;
   const { levels, ...rest } = testing;
   if (!Array.isArray(levels)) return testing;
-  const shapes = [...new Set(levels.map((l) => canonical(Object.fromEntries(Object.entries(l ?? {}).filter(([k]) => !LEVEL_CONTENT.includes(k))))))].sort();
-  return { ...rest, level_shapes: shapes };
+  const shapeOf = (l) => {
+    const kept = Object.fromEntries(Object.entries(l ?? {}).filter(([k]) => !LEVEL_CONTENT.includes(k)));
+    return canonical({ ...LEVEL_DEFAULTS, ...kept });
+  };
+  // A QA command (no adapter, no script) adds no shape when a level in the same service, workdir,
+  // run and repo exists already: the walls it runs behind are the ones tested.
+  const shapes = new Set(levels.filter((l) => l?.qa_command !== true).map(shapeOf));
+  const walls = (l) => canonical({ service: l?.service ?? null, workdir: l?.workdir ?? null, run: l?.run ?? 'exec', repo: l?.repo ?? null });
+  const covered = new Set(levels.filter((l) => l?.qa_command !== true).map(walls));
+  for (const l of levels.filter((x) => x?.qa_command === true)) if (!covered.has(walls(l))) shapes.add(`qa:${walls(l)}`);
+  return { ...rest, level_shapes: [...shapes].sort() };
 }
 
 // The key's parts for this machine and trust root. `env`: where MIRAI's store is (the probe's own

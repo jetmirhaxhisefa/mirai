@@ -144,10 +144,11 @@ function standIn() {
   chmodSync(claude, 0o755);
   return claude;
 }
-// A QA command added to [testing]: compose changes (a level the QA template's run_tests offers).
+// A level added to [testing] in its own workdir: compose changes (since 58i the key holds each
+// level's walls, so a level in an existing shape wouldn't; its own workdir is a new wall).
 function addLevel(r, name) {
   const cfg = join(r.root, '.mirai', 'config.toml');
-  writeFileSync(cfg, `${readFileSync(cfg, 'utf8')}\n[[testing.levels]]\nname = "${name}"\ncommand = ["run-it"]\nservice = "app"\n`);
+  writeFileSync(cfg, `${readFileSync(cfg, 'utf8')}\n[[testing.levels]]\nname = "${name}"\ncommand = ["run-it"]\nservice = "app"\nworkdir = "/${name}"\n`);
   r.git('add', '-A');
   r.git('commit', '-qm', `level ${name}`);
 }

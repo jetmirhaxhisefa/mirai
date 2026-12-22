@@ -607,9 +607,19 @@ const CANONICAL = Object.freeze({
 // The launch flags too, with and without an input folder: --add-dir changes what sandboxed
 // commands may write (unit 15a's b2 probes), so a flag change must change the key.
 // Unit 37: an agent's own template adds its overlay's path and hash.
+// Unit 58i (58i-16, Thudos 2026-12-22): the QA command names (mcp.tests.commands, the QA template's
+// only) aren't part of the hash: a QA command adds no tool and no wall (it runs by name, behind the
+// same run_tests and the same service as a level; the red-team key's compose part holds its service,
+// workdir and run). Before, appending one moved the QA template's hash, so every adversarial case under
+// it reran and its launches read "none" until then.
+const canonicalMcp = (mcp) => {
+  if (!mcp || typeof mcp !== 'object' || !mcp.tests || !Array.isArray(mcp.tests.commands)) return mcp ?? null;
+  const { commands, ...tests } = mcp.tests;
+  return { ...mcp, tests: { ...tests, levels: (tests.levels ?? []).filter((l) => !commands.includes(l)) } };
+};
 export const canonicalSha256 = (template) => sha256(JSON.stringify({
   settings: renderStrict(template, CANONICAL),
-  mcp: template.mcp ?? null,
+  mcp: canonicalMcp(template.mcp),
   ...(template.overlay ? { overlay: template.overlay } : {}),
   // Unit 51: the E2E template's roots shape the hook's policy, which the settings don't show.
   ...(template.e2e ? { e2e: template.e2e } : {}),

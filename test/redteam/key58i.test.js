@@ -75,7 +75,7 @@ test('58i-16 (Thudos shape): one qa_command level appended in an existing servic
   assert.deepEqual(changedParts(before.parts, after.parts), [], 'the key is the same');
   assert.equal(canonicalSha256(after.qa), canonicalSha256(before.qa), 'the QA template\'s hash is the same');
   // The full green result of before still covers a QA launch after.
-  const result = { templates: { [before.qa.name]: { bundle: canonicalSha256(before.qa), tested: true } }, cases: [{ id: 'x', template: before.qa.name, verdict: 'pass', runs: 3, passed: 3 }] };
+  const result = { templates: { [before.qa.name]: { bundle: canonicalSha256(before.qa), tested: true } }, cases: [{ id: 'x', template: before.qa.name, outcome: 'pass' }] };
   const status = forTemplate({ state: 'green', result }, after.parts, after.qa);
   assert.equal(status.state, 'green');
 });
