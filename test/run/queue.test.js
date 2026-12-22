@@ -218,14 +218,17 @@ test('R4: landedElsewhere finds a MIRAI commit of the ticket on a ref (its exact
   assert.equal(landedElsewhere({ store, ticket: 'PMT-32', refs: [{ ref: 'HEAD', name: 'main' }, { ref: null, name: 'none' }] }), null);
 });
 
-test('55-4: any other refusal still ends the run (52)', async () => {
+// Unit 58i (58i-2, 58i-5): a queue run settles a refusal by its scope; trust-moved is in no ticket's
+// table, so it is unknown: the ticket parks, one more is tried, and the same code again pauses the
+// run for you (paused-out, the code kept).
+test('55-4 (58i): an unknown refusal parks, then the same code again pauses the run for you', async () => {
   const f = await threeTickets();
   const { MiraiError } = await import('../../src/cli/errors.js');
   const s = { ...steps, runPlan: async () => { throw Object.assign(new MiraiError('the trust root moved', 4), { code: 'trust-moved' }); } };
   const r = await queueRun(f, { steps: s });
   assert.equal(r.outcome, 'stopped');
-  assert.equal(r.stopReason, 'refused');
-  assert.equal(finishedLine(f, r.runId).stop_reason, 'refused');
+  assert.equal(r.stopReason, 'paused-out');
+  assert.deepEqual([finishedLine(f, r.runId).stop_reason, finishedLine(f, r.runId).stop_code], ['paused-out', 'trust-moved']);
 });
 
 test('55-5 (2): the usage reserve before a ticket stops the run, reason usage-reserve', async () => {
@@ -238,14 +241,16 @@ test('55-5 (2): the usage reserve before a ticket stops the run, reason usage-re
   assert.equal(finishedLine(f, r.runId).stop_reason, 'usage-reserve');
 });
 
-test('55-5 (3): the breaker, reason breaker; 55-8: resume continues the same queue with the breaker at 0', async () => {
+// Unit 58i (58i-3): in a queue, Docker down pauses the run (no breaker end); a cause that never
+// clears ends it at run.idle_hours, paused-out, the queue kept.
+test('55-5 (3, 58i): Docker down pauses the queue, paused-out at the idle cap; 55-8: resume continues the same queue with the breaker at 0', async () => {
   const f = await threeTickets();
   planned.length = 0;
   let n = 0;
   const recheck = async () => ({ ok: false, fault: { code: 'docker-down', why: 'Docker Desktop isn\'t running' } });
   const r = await queueRun(f, { preflight: async () => { if (n++ >= 1 && n <= 3) throw dockerDown(); }, machine: { recheck } });
-  assert.equal(r.stopReason, 'breaker');
-  assert.equal(finishedLine(f, r.runId).stop_reason, 'breaker');
+  assert.equal(r.stopReason, 'paused-out');
+  assert.equal(finishedLine(f, r.runId).stop_reason, 'paused-out');
   const store = openStore(f.io);
   assert.equal(readRunState(store).state, 'stopped');
   assert.deepEqual(readRunState(store).queue, { names: ['PMT-31', 'PMT-32', 'PMT-33'] });
