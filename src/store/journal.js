@@ -875,6 +875,9 @@ export const EVENT_TYPES = Object.freeze({
   epic_branch_made: { privileged: true, fields: { epic: f.ticket, branch: f.branch, base_sha: f.sha, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['epic', 'branch', 'base_sha', 'flow'] },
   // 53-20, 53-21: MIRAI's rebase of a ticket onto a moved base, and the one conflict attempt's round.
   rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
+  // Unit 58i (58i-14): a retry from your session, with no key, once per park: the park (its status
+  // seq and reason), the move it made, and the run that stays alive, if one does.
+  session_retried: { privileged: true, fields: { ticket: f.ticket, park_seq: { type: 'integer', min: 1 }, move_seq: { type: 'integer', min: 1 }, park_reason: f.park_reason, run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' } }, required: ['ticket', 'park_seq', 'move_seq', 'park_reason'] },
   rebase_grant: { privileged: true, fields: { ticket: f.ticket, round: { type: 'integer', min: 1 } }, required: ['ticket', 'round'] },
   // 53-26: your ok on a landed ticket; 53-33: your restart of a ticket from a clean branch.
   ticket_reviewed: { privileged: true, human: true, fields: { ticket: f.ticket, mr: { type: 'integer', min: 1 }, head: f.sha, answered_after_s: { type: 'number', min: 0 } }, required: ['ticket', 'head'] },

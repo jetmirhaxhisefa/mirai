@@ -93,6 +93,10 @@ export const TICKET = machine('ticket', {
     { from: 'ready-for-dev', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked by a queue run before its plan' },
     ...Object.entries(UNPARK_CHOICES).map(([choice, to]) => (
       { from: 'blocked', to, by: human, needs: ['note', 'choice'], choice, why: `unpark: ${choice}` })),
+    // Unit 58i (58i-14, Jet's A): the session's retry, no key, once per park (src/run/session-retry.js
+    // checks the once; a second retry of the same park needs your signed unpark).
+    ...['in-progress', 'in-review', 'ready-for-dev'].map((to) => (
+      { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'session-retry', why: 'session retry: no key, once per park' })),
     { from: 'draft', to: 'dropped', by: human, why: 'you drop it' },
     { from: 'ready-for-dev', to: 'dropped', by: human, why: 'you drop it' },
     // Unit 51i (pilot F100): a ticket half built can be dropped too (its branch stays). A parked one

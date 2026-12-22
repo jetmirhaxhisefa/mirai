@@ -61,9 +61,10 @@ import token from './token.js';
 import trace from './trace.js';
 import trust from './trust.js';
 import unpark from './unpark.js';
+import retry from './retry.js';
 import version from './version.js';
 
 // The real command list, fixed in code: a file dropped into this folder does nothing.
 // Later units add their commands here, by name. `help` is added by main.js, because it
 // needs the router itself.
-export const COMMANDS = [adr, agent, approve, autonomous, baseline, branchCmd, build, ci, config, custom, design, detect, discard, docs, doctor, drop, epic, escapeCmd, feedback, fix, gate, handback, handover, hook, inbox, init, investigate, judge, key, lint, log, merge, metrics, models, notify, plan, protectedCmd, readerTest, redteam, render, report, requirements, restart, resume, review, reviewMr, run, sandbox, sendBack, session, sessionServer, setup, ship, show, status, test, tickets, token, trace, trust, unpark, verify, version, write];
+export const COMMANDS = [adr, agent, approve, autonomous, baseline, branchCmd, build, ci, config, custom, design, detect, discard, docs, doctor, drop, epic, escapeCmd, feedback, fix, gate, handback, handover, hook, inbox, init, investigate, judge, key, lint, log, merge, metrics, models, notify, plan, protectedCmd, readerTest, redteam, render, report, requirements, restart, resume, retry, review, reviewMr, run, sandbox, sendBack, session, sessionServer, setup, ship, show, status, test, tickets, token, trace, trust, unpark, verify, version, write];

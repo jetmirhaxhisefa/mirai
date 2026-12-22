@@ -157,17 +157,7 @@ export default {
       if (choice === 'drop') to = 'dropped';
       else if (choice === 'replan') to = 'ready-for-dev';
       else if (choice === 'accept') to = open.filter((x) => !acceptIds.includes(x.id)).length === 0 ? 'in-review' : 'in-progress';
-      else if (PLAN_PARKS.includes(parkReason)) to = 'ready-for-dev';
-      // Unit 58i (58i-4, 58i-5): a queue run parked it before its plan was written: back to
-      // ready-for-dev, for its plan (no re-plan is counted).
-      else if (!existsSync(planPath(store, ticket))) to = 'ready-for-dev';
-      // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
-      // in-review, where QA runs again; no round is used.
-      else if (qaParked(store, ticket, parkReason)) to = 'in-review';
-      // Unit 51: the same for a park of Ivy's E2E step at the handed code (no E2E level, the app down,
-      // her bad result): back to in-review, where the step runs again.
-      else if (e2eParked(store, ticket, parkReason)) to = 'in-review';
-      else to = noneStand(items, answered) ? 'in-review' : 'in-progress';
+      else to = retryTarget(store, ticket, parkReason, { items, answered });
       const statusChoice = to === 'in-review' ? 'accept' : to === 'ready-for-dev' ? 're-plan' : STATUS_CHOICE[choice];
 
       let grant = null;
@@ -225,8 +215,23 @@ export default {
   },
 };
 
+// Where a retry takes a parked ticket (the keyed --retry and, unit 58i-14, the session's retry).
+export function retryTarget(store, ticket, parkReason, { items = [], answered = [] } = {}) {
+  if (PLAN_PARKS.includes(parkReason)) return 'ready-for-dev';
+  // Unit 58i (58i-4, 58i-5): a queue run parked it before its plan was written: back to
+  // ready-for-dev, for its plan (no re-plan is counted).
+  if (!existsSync(planPath(store, ticket))) return 'ready-for-dev';
+  // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
+  // in-review, where QA runs again; no round is used.
+  if (qaParked(store, ticket, parkReason)) return 'in-review';
+  // Unit 51: the same for a park of Ivy's E2E step at the handed code (no E2E level, the app down,
+  // her bad result): back to in-review, where the step runs again.
+  if (e2eParked(store, ticket, parkReason)) return 'in-review';
+  return noneStand(items, answered) ? 'in-review' : 'in-progress';
+}
+
 // The ticket's normal rounds (loop rules: 2, or 3 for high risk; the trusted config's caps).
-function normalRoundsOf(io, store, ticket) {
+export function normalRoundsOf(io, store, ticket) {
   let config = {};
   try {
     config = trustedConfig(snapshot({ cwd: io.cwd, env: io.env }));

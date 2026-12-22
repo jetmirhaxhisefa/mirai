@@ -166,6 +166,36 @@ from the ticket's state, and so does a refusal that names a command. The stops:
 
 The exit code: 0 for the MR, 5 for a gate or a stop for you, 4 for a park or a refusal (such as no `origin` remote, or a closed MR), 130 for Ctrl-C.
 
+### A park in a supervised run is a decision (unit 58i)
+
+In a supervised run (one ticket, or `--supervised`), a parked ticket ends with a decision, not
+"parked, run two commands". It lists each cause with the agent's proposal (Ivy's cause and proposal
+for each QA criterion, Kai's reason for a dispute, the loop guard's reason), then the options and
+MIRAI's recommendation:
+
+```
+SAMPLE-61 needs a decision (parked: qa-blocked)
+  the causes (2):
+    AC-SAMPLE-61.3: needs-command; proposal: add a QA command for the MySQL migration level (Ivy (mirai-qa))
+    AC-SAMPLE-61.5: needs-command; proposal: the same command
+  the options:
+    retry: /mirai retry SAMPLE-61 in your session, or mirai retry SAMPLE-61 (no key, once for this park)
+    re-plan: mirai unpark SAMPLE-61 --replan (your key)
+    drop: mirai unpark SAMPLE-61 --drop (your key)
+  MIRAI recommends: retry, because nothing needed a decision
+```
+
+The park is still recorded, so nothing is lost if the session closes.
+
+**Retry with no key, once per park.** `/mirai retry <ticket>` in your session (or `mirai retry
+<ticket>`) does what `mirai unpark <ticket> --retry` does, with no key and no interview. It sends the
+ticket back to the same place, grants the same fresh rounds, and keeps the disputed findings.
+It writes a `session_retried` journal line with no signature: the park, the move and the run. If the
+ticket parks again for the same reason, with no signed move of yours in between, the second retry
+needs your key: "the second retry of this park needs your key: mirai unpark <ticket> --retry".
+`--accept`, `--drop`, `--replan`, `--accept-deps`, a `sign-proofs` park and every approval keep your key.
+A run that is waiting picks the retried ticket up within 30 seconds, with no second `/mirai run`.
+
 ### Whose stop it is, and the same stop twice (unit 56d)
 
 Every stop ends with one line saying who clears it and the exact command. The line comes from one

@@ -23,6 +23,7 @@ import { planQueue, queueStartCheck, sourceOf } from '../../run/unattended.js';
 import { readQueueWorld, resolveNames, UNAPPROVED_WORDS } from '../../run/queue-pick.js';
 import { queueEndWords } from '../../run/queue-words.js';
 import { sittingBlock } from '../../run/sitting.js';
+import { parkDecision, parkDecisionText } from '../../run/park-decision.js';
 import { reportModel } from '../../reports/model.js';
 import { renderText } from '../../reports/views/text.js';
 import { runPlanText } from '../../run/run-plan.js';
@@ -130,7 +131,7 @@ function waitingBefore({ store, io, plan, r }) {
   }
 }
 
-export function finishRun(io, r, ticket, { store, via }) {
+export function finishRun(io, r, ticket, { store, via, supervised = true }) {
   const words = projectWords({ cwd: io.cwd, env: io.env, store });
   // Unit 52 (52-31): the plan's QA needs against the integration branch's QA commands.
   const qaCommands = r.stop?.kind === 'gate-plan' ? qaCommandsOf(io) : null;
@@ -150,6 +151,16 @@ export function finishRun(io, r, ticket, { store, via }) {
   const quiet = Boolean(block) || (named !== null && next.includes(named)) || r.stop?.code === 'usage-reserve';
   io.stdout.write(runSummary(r, ticket, words, { quiet }));
   io.stdout.write(block);
+  // Unit 58i (58i-14, Jet's A): a supervised run's park is a decision: causes, proposals, options.
+  let decision = null;
+  if (supervised && r.stop?.kind === 'parked') {
+    try {
+      decision = parkDecision(store, ticket);
+    } catch {
+      decision = null;
+    }
+    if (decision) io.stdout.write(`\n${parkDecisionText(decision)}`);
+  }
   // Unit 56 (56-8, Q-2 (check 2) A): a one-ticket run keeps its gate block, plus one line.
   io.stdout.write('the run\'s report: mirai report\n');
   io.stdout.write(next);
@@ -157,7 +168,8 @@ export function finishRun(io, r, ticket, { store, via }) {
     try {
       const planText = r.stop?.kind === 'gate-plan' ? readTextOrNull(`${store.dir}/tickets/${ticket}/plan.md`) : null;
       const redTeamMinutes = String(r.stop?.code ?? '').startsWith('redteam-') ? lastRedTeamMinutes(store) : null;
-      writeEnd(store, io.env.MIRAI_SESSION_REQUEST, runEndReport(r, ticket, { store, planText, next, redTeamMinutes, qaCommands }));
+      const end = runEndReport(r, ticket, { store, planText, next, redTeamMinutes, qaCommands });
+      writeEnd(store, io.env.MIRAI_SESSION_REQUEST, decision ? withDecision(end, decision) : end);
     } catch {
       // the worker makes a minimal report from the output
     }
@@ -246,12 +258,25 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
       }
       if (model) io.stdout.write(`\n${renderText(model, { short: Boolean(io.stdout.isTTY) })}`);
       if (r.sitting) io.stdout.write(`\n${r.sitting.line}\n`);
+      // Unit 58i (58i-14): a supervised queue's parks, each as a decision (at most 3 here).
+      const decisions = [];
+      if (preset === 'supervised') {
+        for (const w of (r.waits ?? []).filter((x) => x.kind === 'parked').slice(0, 3)) {
+          try {
+            const d = parkDecision(store, w.ticket);
+            if (d) decisions.push(d);
+          } catch {
+            // a display only
+          }
+        }
+        for (const d of decisions) io.stdout.write(`\n${parkDecisionText(d)}`);
+      }
       // The report couldn't be built at all: 55's end words, so the run's facts are still said.
       else io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null, words: projectWords({ cwd: io.cwd, env: io.env, store }), epicOf: Object.fromEntries(plan.scope.map((t) => [t.ticket, t.epic])), earlier: waitingBefore({ store, io, plan, r }) }));
       if (link) io.stdout.write(`the page: ${link}\n`);
       if (via === 'session' && io.env?.MIRAI_SESSION_REQUEST) {
         try {
-          writeEnd(store, io.env.MIRAI_SESSION_REQUEST, sessionQueueEnd(r, model, link));
+          writeEnd(store, io.env.MIRAI_SESSION_REQUEST, decisions.reduce((end, d) => withDecision(end, d), sessionQueueEnd(r, model, link)));
         } catch {
           // the worker makes a minimal report from the output
         }
@@ -273,6 +298,14 @@ function mergeSettingWords(io, store) {
   } catch {
     return null;
   }
+}
+
+// Unit 58i (58i-14): the session's end with a park's decision: the options first (a keyless retry
+// in the session's form), then the rest; the decision's words for the session to show.
+export function withDecision(end, d) {
+  const opts = d.options.map((o) => (o.key ? { say: 'in your terminal (your key)', command: o.terminal } : { say: 'in your session (no key, once for this park)', command: o.session }));
+  const you = [...opts, ...(end.you ?? []).filter((y) => !opts.some((o) => o.command === y.command))].slice(0, 6);
+  return { ...end, you, decisions: [...(end.decisions ?? []), { ticket: d.ticket, reason: d.reason, causes: d.causes, options: d.options, recommended: d.recommended, text: parkDecisionText(d) }] };
 }
 
 // 56-9 (K14): a session-started queue's end report: its commands, its Next and the page's link
@@ -354,7 +387,7 @@ export default {
       try {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
         const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, launchOptions, preset: mode.preset, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}) });
-        return finishRun(io, r, ticket, { store, via });
+        return finishRun(io, r, ticket, { store, via, supervised: mode.preset !== 'autonomous' });
       } finally {
         progress.stop();
       }
