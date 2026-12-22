@@ -90,3 +90,21 @@ test('56-47 (K10): one stop-word table: every stop_reason value has words; fault
   assert.equal(stopWords('fault', 'disk-full'), 'run stopped: an environment fault');
   assert.equal(runEndedLine({ reason: 'fault', faultCode: 'docker-down' }), 'MIRAI: run stopped: Docker is down. start Docker, then mirai resume');
 });
+
+// Unit 58i (58i-11): two notification kinds, fixed templates: a run paused, a ticket parked.
+test('58i-11: run paused and parked: the fixed templates hold keys, counts and fixed words only', async () => {
+  const { pausedLine, parkedLine, PAUSE_WORDS } = await import('../../src/run/notify-text.js');
+  assert.equal(pausedLine({ reason: 'docker-down', cause: 'docker' }), 'MIRAI: run paused: Docker is down, resumes when Docker answers again clears');
+  assert.equal(pausedLine({ reason: 'redteam-stale', manual: true }), 'MIRAI: run paused: the red team is stale, resumes on mirai resume');
+  assert.equal(pausedLine({ reason: 'usage-week-max', cause: 'usage' }), 'MIRAI: run paused: a usage limit, resumes when your usage resets clears');
+  assert.equal(parkedLine({ ticket: 'BKT-72', reason: 'inputs-too-large', waiting: 5 }), 'MIRAI: parked: BKT-72, its inputs are too large, 5 tickets wait on it');
+  assert.equal(parkedLine({ ticket: 'BKT-67', reason: 'mystery-one', waiting: 1 }), 'MIRAI: parked: BKT-67, an unknown stop, 1 ticket waits on it');
+  assert.equal(parkedLine({ ticket: 'BKT-67', reason: 'mystery-one', waiting: 0 }), 'MIRAI: parked: BKT-67, an unknown stop, 0 tickets wait on it');
+  // Nothing but keys, counts and the table's words: a path, a branch or an agent's text never passes.
+  const evil = parkedLine({ ticket: 'feature/BKT-72 src/secret.js', reason: 'see /Users/jet/.ssh/id_rsa', waiting: -3 });
+  assert.equal(evil, 'MIRAI: parked: a ticket, an unknown stop, 0 tickets wait on it');
+  assert.equal(pausedLine({ reason: 'rm -rf /', cause: 'https://evil' }), 'MIRAI: run paused: a machine problem, resumes on mirai resume');
+  for (const [code, words] of Object.entries(PAUSE_WORDS)) assert.ok(/^[a-z0-9 ',.()-]+$/i.test(words) && words.length < 80, code);
+  // The sitting: the second plan's notification says how many wait.
+  assert.equal(waitLine({ ticket: 'BKT-70', kind: 'gate-plan', reasons: ['high-risk'], plans: 2 }), 'MIRAI: BKT-70 waits for your plan approval (high risk); 2 plans wait for your approval');
+});

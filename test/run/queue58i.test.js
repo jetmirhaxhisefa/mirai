@@ -1,0 +1,177 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { readRunLog } from '../../src/store/run-log.js';
+import { readRunState, requestStepAside } from '../../src/store/run.js';
+import { readTicketStatus } from '../../src/store/tickets.js';
+import { PreflightError } from '../../src/doctor/preflight.js';
+import { approveAll, bkt60, dockerDown, planWaits, runBkt60 } from '../helpers/bkt60.js';
+
+// Unit 58i (58i-3, 58i-4, 58i-5, 58i-9, 58i-10, 58i-11): the queue run by scope, on BKT-60's shape
+// (test/helpers/bkt60.js: 19 tickets in a real store, stub steps, no tokens).
+
+const linesOf = (f, r, event) => readRunLog(f.store, r.runId).lines.filter((l) => l.event === event);
+const state = (f, t) => readTicketStatus(f.store, t)?.status ?? null;
+const blocked = (f) => Object.fromEntries(['BKT-61', 'BKT-62', 'BKT-63', 'BKT-64', 'BKT-65', 'BKT-66', 'BKT-67', 'BKT-68', 'BKT-69', 'BKT-70', 'BKT-71', 'BKT-72', 'BKT-73', 'BKT-74', 'BKT-75', 'BKT-76', 'BKT-77', 'BKT-78', 'BKT-79'].filter((t) => state(f, t)?.state === 'blocked').map((t) => [t, state(f, t).park_reason]));
+
+test('58i-3: Docker down at a preflight: the run is paused, nothing parked; Docker back: the same ticket goes on, no command', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  let preflights = 0;
+  let rechecks = 0;
+  const { r, seen, states, notified } = await runBkt60(f, {
+    idleWait: false,
+    preflight: async () => {
+      if (++preflights === 1) throw dockerDown();
+    },
+    // Down for the 60 s check and the breaker's; back at the pause's first 2-minute check.
+    recheck: async () => (++rechecks <= 1 ? { ok: false, fault: { code: 'docker-down', why: 'Docker Desktop isn\'t running' } } : { ok: true, line: 'Docker answers' }),
+  });
+  assert.ok(states.includes('paused'), 'the run was paused while it waited for Docker');
+  const p = linesOf(f, r, 'run_paused');
+  assert.deepEqual(p.map((l) => [l.code, l.scope, l.resumes]), [['docker-down', 'run', 'auto']]);
+  const back = linesOf(f, r, 'run_resumed');
+  assert.equal(back.length, 1);
+  assert.equal(back[0].who, 'mirai');
+  assert.ok(Number.isInteger(back[0].minutes) && back[0].minutes >= 2, JSON.stringify(back[0]));
+  assert.deepEqual(blocked(f), {}, 'nothing parked');
+  assert.equal(seen.plan[0], 'BKT-61', 'the same ticket went on after the pause');
+  assert.ok(notified.some((e) => e.event === 'paused' && e.reason === 'docker-down' && e.cause === 'docker'));
+});
+
+test('58i-3: a stale red team pauses the run for a command: it says the command, parks nothing, and ends resumable', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const stale = new PreflightError('red team', { hint: 'mirai redteam run --kept', items: [{ id: 'redteam', title: 'Red team', state: 'red', night: true, detail: 'the red team is stale (changed: framework)' }] });
+  const { r, notified } = await runBkt60(f, { idleWait: false, preflight: async () => { throw stale; } });
+  assert.equal(r.outcome, 'stopped');
+  assert.equal(r.stopReason, 'redteam-stale');
+  assert.deepEqual(linesOf(f, r, 'run_paused').map((l) => [l.code, l.resumes]), [['redteam-stale', 'manual']]);
+  assert.deepEqual(blocked(f), {});
+  assert.equal(readRunState(f.store).state, 'stopped');
+  assert.ok(notified.some((e) => e.event === 'paused' && e.manual === true));
+});
+
+test('58i-4: BKT-72 refused for itself parks with its own code; 73, 74, 75, 77, 78 wait; 76 and 79 still land', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const { r, seen, notified } = await runBkt60(f, { forced: { 'BKT-72': 'inputs-too-large' }, you: approveAll });
+  assert.deepEqual(blocked(f), { 'BKT-72': 'refused' });
+  assert.match(state(f, 'BKT-72').note, /inputs-too-large/);
+  for (const t of ['BKT-73', 'BKT-74', 'BKT-75', 'BKT-77', 'BKT-78']) {
+    assert.equal(state(f, t).state, 'ready-for-dev', `${t} waits`);
+    assert.ok(!seen.plan.includes(t), `${t} never started`);
+  }
+  for (const t of ['BKT-76', 'BKT-79', 'BKT-62', 'BKT-71']) assert.ok(seen.build.includes(t), `${t} landed`);
+  const park = linesOf(f, r, 'queue_park');
+  assert.deepEqual(park.map((l) => [l.ticket, l.reason, l.code, l.scope, l.known]), [['BKT-72', 'refused', 'inputs-too-large', 'ticket', 'known']]);
+  const n = notified.find((e) => e.event === 'parked');
+  assert.deepEqual([n.ticket, n.reason, n.waiting], ['BKT-72', 'inputs-too-large', 5]);
+  // Only waits left (the park and its chain): the run waits for you, then ends `waiting` at run.idle_hours.
+  assert.equal(r.stopReason, 'waiting');
+  assert.deepEqual(readRunState(f.store).queue, { names: ['BKT-60'] }, 'the queue is kept');
+});
+
+test('58i-5: an unknown stop parks its ticket (unknown, the code kept); the ticket tried next ends otherwise: the run goes on', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const { r, seen } = await runBkt60(f, { forced: { 'BKT-67': 'mystery-one' }, you: approveAll });
+  assert.deepEqual(blocked(f), { 'BKT-67': 'unknown' });
+  assert.match(state(f, 'BKT-67').note, /mystery-one/);
+  const probes = linesOf(f, r, 'unknown_probe');
+  assert.equal(probes.length, 1);
+  assert.deepEqual([probes[0].parked, probes[0].result], ['BKT-67', 'other']);
+  assert.notEqual(probes[0].tried, 'BKT-67');
+  assert.ok(['BKT-72', 'BKT-73', 'BKT-74', 'BKT-78', 'BKT-79'].every((t) => seen.build.includes(t)), 'the run went on');
+  assert.deepEqual(linesOf(f, r, 'queue_park').map((l) => [l.ticket, l.reason, l.code, l.known]), [['BKT-67', 'unknown', 'mystery-one', 'unknown']]);
+});
+
+test('58i-5: the same unknown stop again: that ticket keeps its state and the run pauses for you (manual resume)', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  // The second and the third plan after BKT-61's meet the same unknown stop.
+  const forced = (ticket, n) => (n === 1 || n === 2 ? 'mystery-two' : null);
+  const { r, seen } = await runBkt60(f, { forced, you: approveAll });
+  const [first, second] = [seen.plan[1], seen.plan[2]];
+  assert.equal(state(f, first).park_reason, 'unknown');
+  assert.equal(state(f, second).state, 'ready-for-dev', 'the second keeps its state');
+  const probes = linesOf(f, r, 'unknown_probe');
+  assert.deepEqual(probes.map((l) => [l.parked, l.tried, l.result]), [[first, second, 'same']]);
+  assert.equal(r.outcome, 'stopped');
+  assert.equal(r.stopReason, 'paused-out');
+  assert.equal(readRunState(f.store).state, 'stopped');
+  const fin = linesOf(f, r, 'run_finished').at(-1);
+  assert.deepEqual([fin.stop_reason, fin.stop_code, fin.stop_scope], ['paused-out', 'mystery-two', 'unknown']);
+  assert.ok(fin.stop_next.includes('mirai resume'));
+  assert.equal(seen.plan.length, 3, 'nothing ran after the pause');
+});
+
+test('58i-9: BKT-61\'s plan waits; after its approval the run goes on to BKT-62 with no second command, within 30 s', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  let approvedAt = null;
+  const { r, seen, states, clock } = await runBkt60(f, {
+    you: ({ store, state: s, marks, approve, clock: now }) => {
+      if (s === 'waiting' && planWaits(store, 'BKT-61', marks)) {
+        approve('BKT-61');
+        approvedAt = now;
+      }
+    },
+  });
+  assert.ok(states.includes('waiting'));
+  const waiting = linesOf(f, r, 'queue_waiting');
+  assert.deepEqual([waiting[0].waits, waiting[0].plans], [1, 1]);
+  const woke = linesOf(f, r, 'queue_woke')[0];
+  assert.deepEqual([woke.ticket, woke.by], ['BKT-61', 'approval']);
+  assert.ok(Date.parse(woke.ts) - approvedAt <= 30_000, 'picked up within 30 s');
+  assert.ok(seen.build.includes('BKT-61') && seen.plan.includes('BKT-62'), 'it went on to BKT-62');
+  assert.equal(new Set(readRunLog(f.store, r.runId).lines.filter((l) => l.event === 'run_started').map((l) => l.run_id)).size, 1, 'one run');
+  void clock;
+});
+
+test('58i-9: with nothing ready and only waits left, the run ends `waiting` at run.idle_hours, the queue kept; a run you start meanwhile sets it aside', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const { r, clock } = await runBkt60(f, {});
+  assert.equal(r.stopReason, 'waiting');
+  assert.equal(readRunState(f.store).state, 'stopped');
+  const started = Date.parse(readRunLog(f.store, r.runId).lines[0].ts);
+  assert.ok(clock() - started >= 24 * 3_600_000, 'run.idle_hours (24) by default');
+  // A second run asks the waiting one to step aside: it ends `waiting`, set aside by that run.
+  const g = await bkt60();
+  let asked = false;
+  const s = await runBkt60(g, {
+    you: ({ state: st }) => {
+      if (st === 'waiting' && !asked) {
+        requestStepAside(g.store, 'r-20261222-210000-abcd');
+        asked = true;
+      }
+    },
+  });
+  assert.equal(s.r.stopReason, 'waiting');
+  assert.deepEqual(linesOf(g, s.r, 'run_set_aside').map((l) => l.by), ['r-20261222-210000-abcd']);
+});
+
+test('58i-10: BKT-68 and BKT-70 wait together: one block, one command; after the batch the run goes on', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const { r, seen, events, notified } = await runBkt60(f, {
+    forced: { 'BKT-72': 'inputs-too-large' },
+    you: ({ store, state: s, marks, approve }) => {
+      if (s !== 'waiting') return;
+      if (planWaits(store, 'BKT-61', marks)) approve('BKT-61');
+      else if (planWaits(store, 'BKT-68', marks) && planWaits(store, 'BKT-70', marks)) {
+        approve('BKT-68');
+        approve('BKT-70');
+      }
+    },
+  });
+  const sit = events.filter((e) => e.type === 'sitting');
+  assert.equal(sit.length, 1, 'one block');
+  assert.deepEqual(sit[0].plans.map((p) => p.ticket).sort(), ['BKT-68', 'BKT-70']);
+  for (const p of sit[0].plans) {
+    assert.equal(p.risk, 'high');
+    assert.ok(p.why.includes('high risk'), JSON.stringify(p));
+    assert.ok(Array.isArray(p.declared));
+  }
+  assert.equal((sit[0].line.match(/mirai inbox/g) ?? []).length, 1, sit[0].line);
+  assert.match(sit[0].line, /BKT-68/);
+  assert.match(sit[0].line, /BKT-70/);
+  assert.ok(linesOf(f, r, 'queue_waiting').some((l) => l.plans === 2));
+  assert.ok(seen.build.includes('BKT-69') && seen.build.includes('BKT-71'), 'after the batch the run went on');
+  // The second plan's notification says how many wait.
+  const waits = notified.filter((e) => e.event === 'waits' && e.kind === 'gate-plan');
+  assert.ok(waits.some((e) => e.plans === 2), JSON.stringify(waits.map((e) => [e.ticket, e.plans])));
+});
