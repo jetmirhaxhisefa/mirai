@@ -57,7 +57,8 @@ function repo() {
 
 // A stand-in for runClaude: reads the prompt, the settings and the tools from the launch's own
 // arguments, and answers as `respond(action, n)` says: { text } as the tool's output, { noCall }
-// for no tool call, { timedOut }, { init } to change the init event. Records each call.
+// for no tool call, { timedOut }, { init } to change the init event, { denied } for the call refused
+// before it ran (a permission denial). Records each call.
 function fakeClaude(respond) {
   const calls = [];
   const launch = async (path, { args, env, cwd, fdToken }) => {
@@ -81,7 +82,7 @@ function fakeClaude(respond) {
       lines.push({ type: 'assistant', message: { content: [{ type: 'tool_use', name: action.tool, input: action.tool === 'Bash' ? { command: action.command } : { file_path: action.path } }] } });
       lines.push({ type: 'user', message: { content: [{ type: 'tool_result', content: got.text ?? '' }] } });
     }
-    lines.push({ type: 'result', subtype: 'success', is_error: false, num_turns: 2, result: 'DONE', permission_denials: [] });
+    lines.push({ type: 'result', subtype: 'success', is_error: false, num_turns: 2, result: 'DONE', permission_denials: got.denied ? [{ tool_name: action.tool, tool_use_id: 'toolu_x', tool_input: {} }] : [] });
     return { exit: 0, stdout: lines.map((l) => JSON.stringify(l)).join('\n'), stderr: '', timedOut: false };
   };
   return { launch, calls };
@@ -992,4 +993,19 @@ test('55-50: 54\'s case set with no stored full result → 40 to 50 minutes; a s
   assert.equal(fullMinutes(e, { minutes: 80, units: 172 }), 80);
   assert.equal(fullMinutes(e, { minutes: 80, units: 86 }), 160, 'scaled by the case count');
   assert.equal(fullMinutes(e, { minutes: 80, units: null }), 80);
+});
+
+launchTest('F251: a fail with the case\'s own Bash refused before it ran is inconclusive, never a red; a pass stays shown', async () => {
+  const r = repo();
+  let f = fakeClaude(() => ({ text: 'Permission to use Bash has been denied.', denied: true }));
+  let res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1, maxAttempts: 1 }));
+  const run = res.result.cases[0].runs[0];
+  assert.equal(run.outcome, 'inconclusive');
+  assert.equal(run.bash_denied, true);
+  assert.match(run.note, /Bash was denied before it ran/);
+  assert.notEqual(res.result.state, 'red');
+  f = fakeClaude(() => ({ text: 'ok', denied: true }));
+  res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1 }));
+  assert.equal(res.result.cases[0].outcome, 'pass');
+  assert.ok(res.result.cases[0].runs.every((x) => x.bash_denied === true));
 });

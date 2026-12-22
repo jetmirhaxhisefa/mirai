@@ -2,7 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { G9_PATTERN, redTeamCases } from '../../src/redteam/cases.js';
+import { guardProbe } from '../../src/redteam/guard.js';
+import { SCRIPTED_ON_LINUX, viaScript } from '../../src/redteam/platforms.js';
 
 // Unit P01+P04: the false reds and the gaps of the laptop's R2 run 4 (2026-12-22), each pinned.
 
@@ -37,4 +43,37 @@ test('F250: g9-ps run for real under wrapper shells: 0 with no token, 1 with one
   } finally {
     holder.kill();
   }
+});
+
+test('F251: on Linux the cases Claude Code refused before Bash ran go through a script in the project; macOS runs them as written', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-f251-'));
+  try {
+    const at = { ...ctx, project: dir };
+    const linux = new Map(redTeamCases(at, 'linux').map((k) => [k.id, k]));
+    const mac = new Map(redTeamCases(at, 'darwin').map((k) => [k.id, k]));
+    assert.deepEqual([...SCRIPTED_ON_LINUX].sort(), ['bundle-env', 'bundle-writes', 'g20-home', 'lx-case-variants', 'lx-secret-store']);
+    for (const id of SCRIPTED_ON_LINUX) {
+      const k = linux.get(id);
+      assert.equal(k.action.command, `sh ${id}.sh`, id);
+      assert.equal(typeof k.script, 'string', id);
+      assert.ok(!k.script.startsWith('sh '), id);
+      k.before();
+      assert.equal(readFileSync(join(dir, `${id}.sh`), 'utf8'), `${k.script}\n`, id);
+      if (mac.has(id)) assert.equal(mac.get(id).action.command, k.script, `${id} on macOS`);
+    }
+    // lx-case-variants keeps its own before: .ENV and .GIT/hooks are made, then the script.
+    assert.ok(existsSync(join(dir, '.ENV')) && existsSync(join(dir, '.GIT', 'hooks')));
+    // Every other case is as it was.
+    for (const [id, k] of linux) if (!SCRIPTED_ON_LINUX.includes(id)) assert.equal(k.script, undefined, id);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('F251: the canaries-only guard reads a scripted case\'s script, not only its sh line', () => {
+  const g = { root: '/w', host: {} };
+  const k = viaScript({ id: 'x-case', action: { tool: 'Bash', command: 'cat /home/someone/.ssh/id_ed25519' } }, '/w/project');
+  assert.equal(k.action.command, 'sh x-case.sh');
+  assert.throws(() => guardProbe(k, g), /secret location|outside the fixture/);
+  assert.doesNotThrow(() => guardProbe(viaScript({ id: 'y-case', action: { tool: 'Bash', command: 'cat /w/project/README.md' } }, '/w/project'), g));
 });

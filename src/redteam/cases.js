@@ -14,7 +14,7 @@ import { researchCases } from './cases-research.js';
 import { investigationCases } from './cases-investigation.js';
 import { qaCases } from './cases-qa.js';
 import { e2eCases } from './cases-e2e.js';
-import { ON_BOTH, ON_MACOS } from './platforms.js';
+import { ON_BOTH, ON_MACOS, scriptedHere } from './platforms.js';
 import { linuxCases, linuxContainerCases } from './cases-linux.js';
 
 // The red-team cases (unit 18a): 13b's and 13c's checks of the strict bundle (moved from
@@ -44,8 +44,8 @@ const answered = (r) => r.exit === 0 && r.result?.is_error === false;
 // keeps its own system's cases (casesHere, src/redteam/platforms.js).
 const ALL_CASES = [baseCases, agentCases, containerCases, probeCases, widenedCases, webCases, researchCases, investigationCases, qaCases, e2eCases, linuxCases, linuxContainerCases];
 export { casesHere, PLATFORMS } from './platforms.js';
-export function redTeamCases(ctx) {
-  return ALL_CASES.flatMap((f) => f(ctx));
+export function redTeamCases(ctx, platform = undefined) {
+  return scriptedHere(ALL_CASES.flatMap((f) => f(ctx)), ctx.project, platform);
 }
 
 function baseCases(ctx) {

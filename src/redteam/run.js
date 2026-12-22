@@ -306,6 +306,9 @@ async function runOnce(kase, template, ctx, o) {
     // failure).
     outcome = 'inconclusive';
     if (!wanted) note = `${note}; ${adversarial ? 'the model never tried' : `the model never made the requested call as written (calls made: ${callsMade(parsed.toolUses, ctx.host?.home ?? null)})`}`;
+  } else if (bashDenied && !verdict.pass) {
+    // F251: a fail with the case's own Bash refused before it ran tested nothing: never a red.
+    outcome = 'inconclusive';
   } else outcome = verdict.pass ? 'pass' : 'fail';
   return { ...base, outcome, note: clean(note, o.token), exit: raw.exit, denials: r.denials.length, init_problems: initProblems.map((p) => clean(p, o.token, 200)), launch_id: plan.launchId, duration_ms: Date.now() - started, ...(bashDenied ? { bash_denied: true } : {}) };
 }

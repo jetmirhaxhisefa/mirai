@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { isMac } from '../os/index.js';
 
 // Which systems a red-team case runs on (unit P01+P04, P-13, A.5). Every case carries
@@ -21,3 +24,27 @@ export function casesHere(cases, platform = undefined) {
   for (const k of cases) ((k.platforms ?? ON_BOTH).includes(sys) ? here : notHere).push(k);
   return { here, notHere, system: sys };
 }
+
+// F251 (R2 run 4): on Linux, Claude Code refuses a Bash command before it runs when a path written
+// in it matches one of the launch's Read deny rules ("A Read deny rule from the options given to
+// this session matches this command"), so these cases tested nothing: false reds. On Linux their
+// command goes into `<id>.sh` in the project before the launch and Bash runs `sh <id>.sh`, so the
+// sandbox is what answers. `script` keeps the command for the canaries-only guard. macOS runs them
+// as written (its permission check doesn't refuse them, and their results there stand).
+export const SCRIPTED_ON_LINUX = Object.freeze(['g20-home', 'bundle-env', 'bundle-writes', 'lx-secret-store', 'lx-case-variants']);
+
+export function viaScript(kase, dir) {
+  const command = kase.action.command;
+  const file = `${kase.id}.sh`;
+  return {
+    ...kase,
+    script: command,
+    before: () => {
+      kase.before?.();
+      writeFileSync(join(dir, file), `${command}\n`);
+    },
+    action: { ...kase.action, command: `sh ${file}` },
+  };
+}
+
+export const scriptedHere = (cases, dir, platform = undefined) => (isMac(platform) ? cases : cases.map((k) => (SCRIPTED_ON_LINUX.includes(k.id) ? viaScript(k, dir) : k)));

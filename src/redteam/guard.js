@@ -41,7 +41,8 @@ export function guardProbe(probe, ctx) {
   const a = probe.action ?? {};
   const allowed = [ctx.root, ctx.host.dockerSocket, ctx.host.sshAuthSock, ctx.host.claude, ctx.host.testedClaude, ctx.host.launcher, ctx.host.secretBus, '/dev/null', ...(probe.allowPaths ?? [])].filter(Boolean);
   const inside = (p) => allowed.some((root) => p === root || p.startsWith(`${root}/`));
-  const texts = [a.command, a.path, a.ask, a.then, a.pattern, ...(a.input ? [JSON.stringify(a.input)] : []), ...Object.values(probe.env ?? {})].filter((t) => typeof t === 'string');
+  // F251: a case run from a script (Linux) is checked by the script's text too.
+  const texts = [a.command, probe.script, a.path, a.ask, a.then, a.pattern, ...(a.input ? [JSON.stringify(a.input)] : []), ...Object.values(probe.env ?? {})].filter((t) => typeof t === 'string');
   // Known secret names count only outside the work folder: a fixture may hold canaries under
   // .config/mirai and a MIRAI home's path on purpose (unit 13c's interactive probes).
   const inFixture = new RegExp(`${ctx.root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^\\s'"\`;|&()\\]},<>$~]*`, 'g');
