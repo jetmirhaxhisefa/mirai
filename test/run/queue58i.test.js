@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { reportModel } from '../../src/reports/model.js';
 import assert from 'node:assert/strict';
 
 import { readRunLog } from '../../src/store/run-log.js';
@@ -99,6 +100,11 @@ test('58i-5: the same unknown stop again: that ticket keeps its state and the ru
   assert.deepEqual([fin.stop_reason, fin.stop_code, fin.stop_scope], ['paused-out', 'mystery-two', 'unknown']);
   assert.ok(fin.stop_next.includes('mirai resume'));
   assert.equal(seen.plan.length, 3, 'nothing ran after the pause');
+  // 58i-1: mirai report prints from the same record: its scope, and the way on.
+  const m = await reportModel({ cwd: f.root, env: f.env, runId: r.runId, redTeam: null, team: () => null, week: () => null, partial: false });
+  assert.equal(m.rest.stop.scope, 'unknown');
+  assert.match(m.rest.stop.step, /mirai resume/);
+  assert.ok(m.header.lines.some((l) => /\(unknown\)/.test(l)), m.header.lines.join(" / "));
 });
 
 test('58i-9: BKT-61\'s plan waits; after its approval the run goes on to BKT-62 with no second command, within 30 s', { timeout: 120_000 }, async () => {
