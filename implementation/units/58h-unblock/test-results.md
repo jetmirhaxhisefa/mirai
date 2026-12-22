@@ -102,3 +102,27 @@ Run on their own (passing):
   plan step refused before any launch (`ticket-changed`), and MIRAI's fitter giving every lens but
   the blind hunter 35–36 input files (the old count refused past 32).
 - Release 0.5.1 after Jet's approve.
+
+## Rehearsal (2026-12-22, real agents, Claude Code 2.1.341): pass 10/10
+
+Probe home `~/.mirai-probes-u58h-rzk6gG` (deleted on pass; results in `~/.mirai-probe-results/u58h/2026-12-22T10-21-33-645Z`).
+
+| Check | Result |
+|---|---|
+| inputs | 29 documents, 14 ADRs, 10 context files; lens files: blind-hunter 3, edge-cases 35, verification-gap 35, intent-alignment 36, security 36, architecture 36 (the old cap was 32) |
+| started | `/mirai run SAMPLE-E58` from the session (request q-20261222095415-5fa3b6ee) |
+| plan | SAMPLE-581's plan waited (high risk), approved |
+| lenses | all 6 returned |
+| noRefusedLaunch | none |
+| qa | round 1 pass |
+| landed | SAMPLE-581 landed by machine in the epic SAMPLE-E58 (sample-app MR 64) |
+| refusedRun | run r-20261222-102016-187a: `stop_code` ticket-changed, `stop_why` and `stop_next` kept |
+| refusedSession | the session's run end shows the why, the rule and the Next |
+| refusedReport | `mirai report <run id>` and `/mirai report <run id>` show the why, the rule and the Next |
+
+Usage: 13 launches, under 1% of the week. No launch had files left out (the Thudos-sized set fits the byte budget).
+
+**Seen, not 58h's (go to Unit 1 / 58a):**
+- After the plan approval, the epic run needed a second `/mirai run` (F240).
+- After SAMPLE-581 landed, the epic run did not go on to SAMPLE-582 by itself; the harness's fallback `/mirai run SAMPLE-582` started it. The session first said it was moving on, then corrected itself.
+- At the plan wait, the session also tried `mirai approve --file` on 4 initiative documents (each exit 2, nothing changed): the inbox's waiting documents still lead it there (F236's rest).
