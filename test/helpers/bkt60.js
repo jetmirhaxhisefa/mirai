@@ -95,7 +95,8 @@ export function approvePlan(f, ticket) {
 
 // `forced`: { ticket: code } or (ticket, n) → code | null (n: the plan steps before this one):
 // the ticket's plan step is refused with that code, before anything of it is written.
-export function stubSteps(f, seen, { forced = {} } = {}) {
+// `plans`: { ticket: plan text } in place of planFor (58i-16: a plan with QA needs).
+export function stubSteps(f, seen, { forced = {}, plans = {} } = {}) {
   const toInProgress = (store, ticket) => {
     const current = readTicketStatus(store, ticket).status;
     move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
@@ -112,7 +113,7 @@ export function stubSteps(f, seen, { forced = {} } = {}) {
       const code = codeOf(ticket);
       if (code) throw Object.assign(new MiraiError(`${ticket}: a forced stop (${code})`, EXIT.BLOCKED), { code, hint: `mirai show ${ticket}` });
       const store = openStore({ cwd, env });
-      writeFileSync(planPath(store, ticket), planFor(ticket));
+      writeFileSync(planPath(store, ticket), plans[ticket] ?? planFor(ticket));
       toInProgress(store, ticket);
       if (HIGH.has(ticket)) return { outcome: 'waiting', path: planPath(store, ticket), gate: { gate: 'human', why: ['a high-risk ticket'], waits: [{ code: 'high-risk', why: 'a high-risk ticket' }] } };
       // Stands in for the machine key's automatic approval of a plan the always-wait list doesn't hold.
@@ -138,7 +139,7 @@ export const planWaits = (store, ticket, marks) => readTicketStatus(store, ticke
 // One queue run of BKT-60 with a fake clock. `you(ctx)`: what you do at each sleep while the run
 // waits (ctx: { store, clock, marks, approve(ticket) }), once per change of the run's state. Returns
 // { r, seen, events, notified, marks, states } (states: each run state seen at a sleep, in order).
-export async function runBkt60(f, { forced = {}, you = null, preflight = null, recheck = null, idleWait = true, extra = {} } = {}) {
+export async function runBkt60(f, { forced = {}, plans = {}, you = null, preflight = null, recheck = null, idleWait = true, extra = {} } = {}) {
   const store = f.store;
   const seen = { plan: [], build: [] };
   let clock = new Date('2026-12-22T20:00:00Z').getTime();
@@ -160,7 +161,7 @@ export async function runBkt60(f, { forced = {}, you = null, preflight = null, r
   };
   const r = await driveQueue({
     cwd: f.root, env: f.env, next: queueSource({ store, cwd: f.root, env: f.env, items: [{ kind: 'epic', key: 'BKT-60' }] }).next, queue: { names: ['BKT-60'] },
-    steps: stubSteps(f, seen, { forced }), idleWait, usage: () => ({ go: true }),
+    steps: stubSteps(f, seen, { forced, plans }), idleWait, usage: () => ({ go: true }),
     preflight: preflight ?? (async () => {}),
     recheck: recheck ?? (async () => ({ ok: true, line: 'Docker answers' })),
     power: () => ({ source: 'ac', percent: 100 }), wake: () => null, caffeinate: () => ({ stop: () => {}, note: null }),
