@@ -168,7 +168,22 @@ export function composeHash(trust) {
     }
   }
   // Test adapters decide how a level runs and how its report is read (18c review).
-  return sha256(canonical({ files: bytes, compose: config.compose, testing: config.testing ?? null, checks: config.checks ?? null, adapters: trustedAdapters(trust) }));
+  return sha256(canonical({ files: bytes, compose: config.compose, testing: testingKey(config.testing), checks: config.checks ?? null, adapters: trustedAdapters(trust) }));
+}
+
+// Unit 58i (58i-16, Jet's A): [testing] as the red team sees it. A level's command, name, purpose,
+// timeout_minutes and qa_command are the reviewed command's content, not a wall: they don't count.
+// What it runs in does (its service, workdir, run mode, env, mounts, script flag, adapter, every
+// other field), once per distinct shape: a new level in an existing service's shape adds nothing.
+// The container cases replace the command with their attack script (src/redteam/container.js) and
+// pick targets by service, so the command list never decides a case.
+export const LEVEL_CONTENT = Object.freeze(['command', 'name', 'purpose', 'timeout_minutes', 'qa_command']);
+export function testingKey(testing) {
+  if (!testing || typeof testing !== 'object') return testing ?? null;
+  const { levels, ...rest } = testing;
+  if (!Array.isArray(levels)) return testing;
+  const shapes = [...new Set(levels.map((l) => canonical(Object.fromEntries(Object.entries(l ?? {}).filter(([k]) => !LEVEL_CONTENT.includes(k))))))].sort();
+  return { ...rest, level_shapes: shapes };
 }
 
 // The key's parts for this machine and trust root. `env`: where MIRAI's store is (the probe's own
