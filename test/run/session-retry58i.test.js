@@ -4,6 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { main } from '../../src/cli/main.js';
+import { retryTarget } from '../../src/cli/commands/unpark.js';
+import { openItems } from '../../src/unpark/interview.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { checkCommand, COMMANDS, GATES } from '../../src/mcp/tools/commands.js';
 import { parkDecision, parkDecisionText } from '../../src/run/park-decision.js';
@@ -70,16 +72,19 @@ test('58i-14: a supervised qa-blocked stop is a decision: each criterion\'s caus
 
 test('58i-14: a session retry needs no key and works once; the same park again needs your key', async () => {
   const { f, store } = await qaParked();
+  // Where the keyed retry would take it, from the same function.
+  const want = retryTarget(store, 'PMT-31', 'qa-blocked', { items: openItems(store, 'PMT-31', { parkReason: 'qa-blocked' }) });
   const run1 = quiet(f);
   assert.equal(await main(['retry', 'PMT-31'], run1.io), EXIT.OK, run1.err() + run1.out());
-  assert.match(run1.out(), /retried: PMT-31 is in-review again \(session retry, no key; once for this park\)/);
-  assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'in-review', 'a QA park goes back to in-review, as the keyed retry');
+  assert.match(run1.out(), new RegExp(`retried: PMT-31 is ${want} again \\(session retry, no key; once for this park\\)`));
+  assert.equal(readTicketStatus(store, 'PMT-31').status.state, want, 'the same place as the keyed retry');
   const line = readJournal(store).events.filter((e) => e.type === 'session_retried' && e.ticket === 'PMT-31');
   assert.equal(line.length, 1);
   assert.equal(line[0].park_reason, 'qa-blocked');
   assert.equal(line[0].signature, undefined, 'no signature');
   assert.ok(Number.isInteger(line[0].park_seq));
   // QA parks it again for the same cause: the second retry of this park needs your key.
+  if (want === 'ready-for-dev') step(store, 'PMT-31', 'in-progress');
   step(store, 'PMT-31', 'blocked', { park_reason: 'qa-blocked', note: 'QA could not check 2 criteria' });
   const run2 = quiet(f);
   assert.equal(await main(['retry', 'PMT-31'], run2.io), EXIT.NEEDS_HUMAN);
