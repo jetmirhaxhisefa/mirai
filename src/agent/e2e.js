@@ -30,6 +30,7 @@ import { buildRecordPath, keepBuild, preflight } from './build.js';
 import { commitStep } from './commit.js';
 import { e2ePath, e2eRecords, e2eRef, latestE2e } from './e2e-records.js';
 import { behaviourAcs, documentsAt, ticketAcs } from './inputs.js';
+import { withStepFiles } from './fit.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { fullName } from './names.js';
 import { startApp } from './qa.js';
@@ -64,7 +65,7 @@ export const E2E_STEP = 'e2e';
 export const E2E_MAX_TURNS = 120;
 export const E2E_TIMEOUT_MS = 45 * 60_000;
 export const E2E_TRIES = 2;
-const PLAN_INPUT_LIMITS = Object.freeze({ files: INPUT_LIMITS.files - 6, bytes: Math.floor(INPUT_LIMITS.bytes / 2) });
+const PLAN_INPUT_LIMITS = Object.freeze({ bytes: Math.floor(INPUT_LIMITS.bytes / 2) });
 const MAX_TESTS = 50;
 
 const fail = (message, code, hint, exit = EXIT.BLOCKED) => Object.assign(new MiraiError(message, exit), { code, ...(hint ? { hint } : {}) });
@@ -650,9 +651,10 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       };
       const WHY = { 'e2e.json': 'the criteria, the journey, the E2E level and folders, the existing tests, the data-testids the plan names', 'feature-map.md': 'the app\'s screens, routes and stable selectors', 'findings.json': 'the reviewer\'s findings on your test', ...(skill ? { [`${skill.name}.md`]: 'how to start, log in to and look at the app' } : {}) };
       // Black-box: the plan's Code map and tasks stay out (the testids are in e2e.json).
-      const baseGiven = Object.fromEntries(Object.entries(given.inputs).filter(([k]) => k !== 'plan.md' && k !== 'index.json'));
-      const index = { ...given.index, files: [...(given.index?.files ?? []).filter((f) => f.name !== 'plan.md'), ...Object.entries(added).map(([name, text]) => ({ name, from: 'MIRAI', why: WHY[name], bytes: Buffer.byteLength(text) }))] };
-      const baseInputs = { ...baseGiven, ...added, 'index.json': `${JSON.stringify(index, null, 2)}\n` };
+      // Unit 58h (58h-1): the step's own files and the ticket's inputs, fitted as one folder.
+      const stepFiles = Object.entries(added).map(([name, text]) => ({ name, text, why: WHY[name] }));
+      const fitted = (more = []) => withStepFiles(given, [...stepFiles, ...more], { drop: ['plan.md'] }).inputs;
+      const baseInputs = fitted();
       const rules = protectionRules(registry, config);
       const ignoredBefore = ignoredFingerprint({ root: store.checkout, env: store.gitEnv, rules });
 
@@ -668,7 +670,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         }
         const guard = beforeLaunch(store, ticket, { round: false, risk: fm.risk === 'high' ? 'high' : 'normal' });
         if (!guard.go) return { ...result, outcome: 'parked', park_reason: guard.park.reason, why: guard.park.why ?? guard.park.reason };
-        const inputs = attempt > 1 ? { ...baseInputs, 'problems.json': `${JSON.stringify({ problems: problems.slice(0, 30) }, null, 2)}\n` } : baseInputs;
+        const inputs = attempt > 1 ? fitted([{ name: 'problems.json', text: `${JSON.stringify({ problems: problems.slice(0, 30) }, null, 2)}\n`, why: 'what MIRAI found wrong in your last result' }]) : baseInputs;
         let r;
         try {
           r = await launch({

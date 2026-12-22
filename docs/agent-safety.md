@@ -730,8 +730,9 @@ earlier rounds) is written into that run's `input/files/` before it starts:
   scratch;
 - **this run only:** the folder is in this run's `allowRead` and `--add-dir`, and in no other
   run's;
-- **checked names:** lower case, ending in `.md`, `.json`, `.txt` or `.diff`; at most 32 files
-  and 4 MiB;
+- **checked names:** lower case, ending in `.md`, `.json`, `.txt` or `.diff`; at most 4 MiB in
+  all (unit 58h took the 32-file count away: MIRAI's input fitter keeps every launch under the
+  bytes, so a launch past them is a MIRAI bug, stopped with the code `inputs-over-budget`);
 - **gone after the run,** with the rest of the launch folder.
 
 - **no instruction files:** `claude.md`, `agents.md` and the like are refused as input names (on

@@ -5,6 +5,7 @@ import { findingFingerprint, isNeverBlocking, NEVER_BLOCKING } from '../findings
 import { SCHEMA_DIR } from '../findings/verdicts.js';
 import { frozenBlock } from '../lint/frozen.js';
 import { included } from '../util/glob.js';
+import { fitInputs, RANK as INPUT_RANK, rankOf } from '../agent/fit.js';
 
 // The high-risk review's lenses (unit 24b; design/01 §9, L7). In round 1 a high-risk ticket gets
 // one Rex launch per lens, one after another (decision 1), each in a fresh context that never sees
@@ -13,8 +14,16 @@ import { included } from '../util/glob.js';
 //
 // Each lens is Rex (one agent, one prompt file) with a focus given in the launch's prompt, and its
 // own inputs: the blind hunter gets the diff only, on purpose.
+//
+// Unit 58h (58h-3; F242): every other lens gets its own fitted folder, never "all": the review's own
+// files, the code (the changed files whole and their tests), the project's conventions (56b-2) and
+// the ADRs the ticket names, and then what its focus checks against (the design documents, the epic,
+// the other ADRs). Each folder is fitted on its own (src/agent/fit.js), so no lens is refused.
 
 const DIFF_FILES = ['review.diff', 'review-files.json'];
+// The ranks every lens but the blind hunter gets, and what each one adds.
+const CODE = [INPUT_RANK.required, INPUT_RANK.adrNamed, INPUT_RANK.context, INPUT_RANK.conventions, INPUT_RANK.related, INPUT_RANK.changed];
+const ranked = (...ranks) => (all, extra) => Object.fromEntries(Object.entries(all).filter(([name]) => ranks.includes(extra.ranks?.[name] ?? rankOf(name))));
 
 export const LENSES = Object.freeze([
   Object.freeze({
@@ -26,27 +35,29 @@ export const LENSES = Object.freeze([
   Object.freeze({
     name: 'edge-cases',
     focus: 'Trace every path through the changed code: empty, missing and invalid inputs, errors and their handling, limits, concurrency, and what a deletion leaves behind. Check the plan\'s Edge cases one by one, then the ones it missed.',
-    inputs: (all) => all,
+    // The design documents name the failures a contract must handle (the LLD's).
+    inputs: ranked(...CODE, INPUT_RANK.design),
   }),
   Object.freeze({
     name: 'verification-gap',
     focus: 'Claims without proof: for each of the plan\'s ACs and Test list entries, is there a test in the change that really proves it (it would fail if the behaviour broke)? A test that passes whatever the code does proves nothing.',
-    inputs: (all) => all,
+    inputs: ranked(...CODE),
   }),
   Object.freeze({
     name: 'intent-alignment',
     focus: 'intent.md is the plan\'s frozen block, verbatim: the Intent, Boundaries and Edge cases the human approved. Name the defensible readings of the intent, which one this diff implements, and where it diverges: something the Boundaries rule out, or something the intent needs that the diff doesn\'t do.',
-    inputs: (all, extra) => ({ ...all, ...(extra.intent ? { 'intent.md': extra.intent } : {}) }),
+    // What the intent came from: the epic and the documents that define the ticket's ACs, the design.
+    inputs: (all, extra) => ({ ...ranked(...CODE, INPUT_RANK.design, INPUT_RANK.epic)(all, extra), ...(extra.intent ? { 'intent.md': extra.intent } : {}) }),
   }),
   Object.freeze({
     name: 'security',
     focus: 'Security: authorization (who may do this, to whose data), injection, secrets in code or logs, data exposed in responses or errors, unsafe defaults, and trust in input that comes from outside.',
-    inputs: (all) => all,
+    inputs: ranked(...CODE, INPUT_RANK.design, INPUT_RANK.adrOther),
   }),
   Object.freeze({
     name: 'architecture',
     focus: 'Architecture: does the change follow the ADRs and design documents the ticket is governed by (in the input folder)? Cite the ADR a finding breaks as its basis.',
-    inputs: (all) => all,
+    inputs: ranked(...CODE, INPUT_RANK.design, INPUT_RANK.epic, INPUT_RANK.adrOther),
     // Only with something to check against (decision 2).
     applies: ({ adrs }) => adrs.length > 0,
   }),
@@ -63,18 +74,31 @@ export const lensOf = (name) => {
   return l;
 };
 
-// A lens's input folder: its files, and an index.json naming exactly those. `all`: the review's
-// inputs (plan inputs, the diff files). `plan`: the approved plan's text, for intent.md.
-export function lensInputs(name, all, { plan = null } = {}) {
+// A lens's input folder: its files, fitted, and an index.json naming exactly those (with where each
+// came from, as the review's index.json says) and what was left out. `all`: the review's inputs (plan
+// inputs, the diff files, the whole change). `plan`: the approved plan's text, for intent.md.
+// `ranks`: the plan inputs' ranks (planInputs's), so a named ADR is told from another one.
+export function lensInputs(name, all, { plan = null, ranks = {} } = {}) {
   const lens = lensOf(name);
   // An approved plan always has its block (the plan gate checks it); without one, the lens gets
   // plan.md only.
   const block = plan === null ? null : frozenBlock(plan);
   const intent = typeof block?.text === 'string' ? `${block.text}\n` : null;
-  const { 'index.json': _index, ...rest } = all;
-  const files = lens.inputs(rest, { intent });
-  const index = { schema: 'mirai-inputs/1', lens: name, files: Object.keys(files).map((n) => ({ name: n, bytes: Buffer.byteLength(files[n]) })) };
-  return { ...files, 'index.json': `${JSON.stringify(index, null, 2)}\n` };
+  const { 'index.json': indexText, ...rest } = all;
+  let review = {};
+  try {
+    review = JSON.parse(indexText ?? '{}') ?? {};
+  } catch {
+    review = {};
+  }
+  const known = new Map((Array.isArray(review.files) ? review.files : []).filter((e) => e && typeof e.name === 'string').map((e) => [e.name, e]));
+  const files = lens.inputs(rest, { intent, ranks });
+  const list = Object.entries(files).map(([n, text]) => {
+    const e = known.get(n) ?? {};
+    return { name: n, text, ...(e.from !== undefined ? { from: e.from } : {}), ...(e.path !== undefined ? { path: e.path } : {}), ...(e.why !== undefined ? { why: e.why } : {}), rank: n === 'intent.md' ? INPUT_RANK.required : ranks[n] ?? rankOf(n) };
+  });
+  const leftOut = Array.isArray(review.left_out) ? review.left_out : [];
+  return fitInputs(list, { index: { schema: 'mirai-inputs/1', lens: name, ...(review.ticket ? { ticket: review.ticket } : {}), ...(review.commit ? { commit: review.commit } : {}), left_out: leftOut, ...(Array.isArray(review.not_given) && review.not_given.length ? { not_given: review.not_given } : {}), ...(Array.isArray(review.deleted) && review.deleted.length ? { deleted: review.deleted } : {}) } }).inputs;
 }
 
 export function lensPrompt(name, { ticket }) {

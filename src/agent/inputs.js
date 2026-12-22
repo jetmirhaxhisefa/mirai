@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { INPUT_LIMITS } from '../launch/strict.js';
+import { fitInputs, RANK } from './fit.js';
 import { sameKey } from '../lint/checks.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { TICKET_ID } from '../status/ticket-file.js';
@@ -23,7 +24,8 @@ import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 // what it covers (an FR or AC id in their text), the project's conventions (unit 56b: the context
 // conventions-<service>.md first, then a root CONTRIBUTING.md or CONVENTIONS.md), and the plans of its
 // epic's other tickets, from the store. `index.json` names every file, where it came from and what
-// was left out: past 15a's cap (32 files, 4 MiB) a file is left out whole and named, never cut.
+// was left out: past the launch's bytes (4 MiB; unit 58h: no file count) a file is left out whole and
+// named, lowest priority first (src/agent/fit.js), never cut.
 
 const DOC_MAX = 1024 * 1024;
 const SCAN_MAX = 5000;
@@ -225,15 +227,16 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
   // Candidates in order of need; each { name, path, why, text }. One file per path; two paths
   // whose names clean up the same get a number, never one lost.
   const wanted = [];
-  const want = (name, path, why, text) => {
+  // Unit 58h (58h-1): each with its rank (src/agent/fit.js), for the one fitter.
+  const want = (name, path, why, text, rank) => {
     if (wanted.some((w) => w.path === path)) return;
     let n = name;
     for (let i = 2; wanted.some((w) => w.name === n); i++) n = name.replace(/\.md$/, `-${i}.md`);
-    wanted.push({ name: n, path, why, text });
+    wanted.push({ name: n, path, why, text, rank });
   };
-  if (plan !== null) want('plan.md', `store: tickets/${ticket.fm.id}/plan.md`, 'the approved plan: the sole source of truth', plan);
-  want('ticket.md', ticket.path, 'the ticket', ticket.text);
-  if (plan === null) want('plan-template.md', 'MIRAI: templates/plan.md', 'the plan template to fill', template);
+  if (plan !== null) want('plan.md', `store: tickets/${ticket.fm.id}/plan.md`, 'the approved plan: the sole source of truth', plan, RANK.required);
+  want('ticket.md', ticket.path, 'the ticket', ticket.text, RANK.required);
+  if (plan === null) want('plan-template.md', 'MIRAI: templates/plan.md', 'the plan template to fill', template, RANK.required);
   const missing = [];
   const fm = ticket.fm;
   for (const key of ['epic', 'governed_by', 'covers_fr', 'covers_ac']) {
@@ -245,7 +248,7 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
   const forPlan = plan === null;
   if (forPlan && epicId) {
     const epic = byId(epicId)[0];
-    if (epic) want('epic.md', epic.path, `its epic, ${epicId}`, epic.text);
+    if (epic) want('epic.md', epic.path, `its epic, ${epicId}`, epic.text, RANK.epic);
     else missing.push({ id: epicId, why: 'its epic is not on the integration branch' });
   }
   // Unit 61: the project's ADR folder at the same commit; an accepted ADR there comes with the ADR
@@ -255,8 +258,8 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
     const inFolder = adrSet.find((a) => sameKey(a.id, adr));
     if (inFolder?.status === 'accepted' && adrContext) continue;
     const d = byId(adr)[0];
-    if (d) want(fileName('adr', adr), d.path, `governed_by ${adr}`, d.text);
-    else if (inFolder) want(fileName('adr', adr), inFolder.path, `governed_by ${adr} (${inFolder.status})`, inFolder.text);
+    if (d) want(fileName('adr', adr), d.path, `governed_by ${adr}`, d.text, RANK.adrNamed);
+    else if (inFolder) want(fileName('adr', adr), inFolder.path, `governed_by ${adr} (${inFolder.status})`, inFolder.text, RANK.adrNamed);
     else missing.push({ id: adr, why: 'governed_by names a document that is not on the integration branch' });
   }
   // Unit 51f (rehearsal): FR-1 and AC-FR-1.1 are numbered per initiative, so a ticket in an
@@ -269,7 +272,7 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
   for (const ref of forPlan ? [...ids(fm.covers_fr).filter((x) => DOC_ID.test(x)), ...ids(fm.covers_ac).filter((x) => AC_ID.test(x))] : []) {
     const word = new RegExp(`(^|[^A-Za-z0-9-])${escapeRe(ref)}($|[^A-Za-z0-9])`);
     const d = (own.some((x) => x.fm?.type === 'prd') ? defining : docs).find((x) => x !== ticket && x.fm && !TICKET_TYPES.includes(x.fm.type) && x.fm.type !== 'plan' && word.test(x.text));
-    if (d) want(fileName('doc', d.fm.id ?? d.path), d.path, `defines ${ref}`, d.text);
+    if (d) want(fileName('doc', d.fm.id ?? d.path), d.path, `defines ${ref}`, d.text, RANK.epic);
     else missing.push({ id: ref, why: 'no document on the integration branch defines it' });
   }
   // Unit 56b (B1): the signed rules setup wrote, .mirai/context/conventions-<service>.md, before the
@@ -277,7 +280,7 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
   // needs it.
   if (registry) {
     const c = contextConventionsAt({ root, env, commit, config, registry });
-    for (const x of c.given) want(x.name, x.path, x.why, x.text);
+    for (const x of c.given) want(x.name, x.path, x.why, x.text, RANK.context);
     missing.push(...c.leftOut);
   }
   const conventions = lsTree(root, commit, '.', env, { sizes: true }) ?? [];
@@ -285,7 +288,7 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
     const e = conventions.find((x) => x.path === name && x.type === 'blob' && x.mode !== '120000' && x.size <= DOC_MAX);
     if (e) {
       const bytes = catBlobs(root, [e.sha], env, { maxBytes: DOC_MAX, maxTotal: DOC_MAX + 1024 }).get(e.sha);
-      if (bytes) want(fileName('conventions', name.replace(/\.md$/, '')), name, 'the project\'s conventions', bytes.toString('utf8'));
+      if (bytes) want(fileName('conventions', name.replace(/\.md$/, '')), name, 'the project\'s conventions', bytes.toString('utf8'), RANK.conventions);
     }
   }
   if (forPlan && epicId) {
@@ -299,7 +302,7 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
       } catch {
         continue;
       }
-      want(fileName('plan', id), `store: tickets/${id}/plan.md`, `the plan of ${id}, in the same epic`, text);
+      want(fileName('plan', id), `store: tickets/${id}/plan.md`, `the plan of ${id}, in the same epic`, text, RANK.sibling);
     }
   }
 
@@ -310,41 +313,28 @@ export function planInputs({ root, env, commit, ticketId, config, store, templat
     const adrs = adrSet;
     const rel = ticket.path.startsWith(`${docsRoot}/`) ? ticket.path.slice(docsRoot.length + 1).split('/') : [];
     const initiative = rel.length > 2 && rel[1] === 'tickets' ? rel[0] : null;
-    for (const x of adrInputs(adrs, { initiative, ids: ids(fm.covers_fr), governedBy: ids(fm.governed_by), text: `${ticket.text}\n${plan ?? ''}` })) want(x.name, x.from, x.why, x.text);
+    const named = ids(fm.governed_by).map((x) => x.toLowerCase());
+    for (const x of adrInputs(adrs, { initiative, ids: ids(fm.covers_fr), governedBy: ids(fm.governed_by), text: `${ticket.text}\n${plan ?? ''}` })) want(x.name, x.from, x.why, x.text, named.some((id) => x.name === `adr-${id.replace(/[^a-z0-9._-]/g, '-')}.md`) ? RANK.adrNamed : RANK.adrOther);
   }
   // Unit 62b: the approved technical note, for the plan (its decisions to cite) and the review (its
   // decisions to check the code against).
   if (adrContext) {
     const note = approvedTechNote({ root, env, commit, docsRoot, ticketPath: ticket.path, store });
-    if (note) want('tech-note.md', note.path, `the approved technical note ${note.id}: its Decisions (D-n) hold for this ticket`, note.text);
+    if (note) want('tech-note.md', note.path, `the approved technical note ${note.id}: its Decisions (D-n) hold for this ticket`, note.text, RANK.design);
     // Unit 62: on full, the approved HLD: its components, flows, conventions and Decisions hold.
     const hld = approvedHld({ root, env, commit, docsRoot, ticketPath: ticket.path, store });
-    if (hld) want('hld.md', hld.path, `the approved HLD ${hld.id}: its components, flows, conventions table and Decisions (D-n) hold for this ticket`, hld.text);
+    if (hld) want('hld.md', hld.path, `the approved HLD ${hld.id}: its components, flows, conventions table and Decisions (D-n) hold for this ticket`, hld.text, RANK.design);
     // Unit 63: the approved LLD: the exact shapes (C-n contracts, S-n schema changes) the ticket's
     // \`uses\` names are built as it says.
     const lld = approvedLld({ root, env, commit, docsRoot, ticketPath: ticket.path, store });
-    if (lld) want('lld.md', lld.path, `the approved LLD ${lld.id}: the names, contracts (C-n), schema changes (S-n) and failures the ticket's uses names hold exactly`, lld.text);
+    if (lld) want('lld.md', lld.path, `the approved LLD ${lld.id}: the names, contracts (C-n), schema changes (S-n) and failures the ticket's uses names hold exactly`, lld.text, RANK.design);
   }
-  // Unit 30c: files the caller adds (your review notes), right after the ticket's own.
-  for (const x of extra) want(x.name, x.from, x.why, x.text);
-  // Fill to the cap, index.json included: what doesn't fit is left out whole, and named.
-  const inputs = {};
-  const given = [];
-  const leftOut = [...missing];
-  let bytes = 0;
-  const reserve = 16 * 1024;
-  for (const w of wanted) {
-    const size = Buffer.byteLength(w.text);
-    if (given.length + 1 >= limits.files || bytes + size + reserve > limits.bytes) {
-      if (['ticket.md', 'plan-template.md', 'plan.md'].includes(w.name)) throw fail(`the ticket's inputs are larger than a launch takes (${limits.bytes / 1024 / 1024} MiB)`, 'inputs-too-large');
-      leftOut.push({ path: w.path, why: `over the input cap (${limits.files} files, ${limits.bytes / 1024 / 1024} MiB)`, bytes: size });
-      continue;
-    }
-    inputs[w.name] = w.text;
-    given.push({ name: w.name, from: w.path, why: w.why, bytes: size });
-    bytes += size;
-  }
-  const index = { schema: 'mirai-inputs/1', ticket: ticket.fm.id, commit, files: given, left_out: leftOut };
-  inputs['index.json'] = `${JSON.stringify(index, null, 2)}\n`;
-  return { inputs, index, ticket: { id: ticket.fm.id, path: ticket.path, fm: ticket.fm, text: ticket.text, bytes: ticket.bytes }, commit };
+  // Unit 30c: files the caller adds (your review notes, your own work): your words, never left out.
+  for (const x of extra) want(x.name, x.from, x.why, x.text, RANK.required);
+  // Unit 58h (58h-1): one fit, index.json included: what doesn't fit is left out whole, and named,
+  // lowest priority first. There is no file count; the bytes are the step's (`limits.bytes`).
+  const fit = fitInputs(wanted.map((w) => ({ name: w.name, from: w.path, why: w.why, text: w.text, rank: w.rank })), { bytes: limits.bytes ?? INPUT_LIMITS.bytes, index: { schema: 'mirai-inputs/1', ticket: ticket.fm.id, commit, left_out: missing } });
+  const { inputs, index } = fit;
+  const ranks = Object.fromEntries(wanted.map((w) => [w.name, w.rank]));
+  return { inputs, index, ranks, ticket: { id: ticket.fm.id, path: ticket.path, fm: ticket.fm, text: ticket.text, bytes: ticket.bytes }, commit };
 }

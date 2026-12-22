@@ -31,6 +31,7 @@ import { sentBackStart } from '../sendback/record.js';
 import { agentSessionDir, forgetSession } from './session.js';
 import { unlockFor } from './unlock.js';
 import { replaceWrongTests } from './replace-tests.js';
+import { withStepFiles } from './fit.js';
 
 // Fix rounds (unit 21c; design/01 §7 and §8, D-18, R-M4, R-M5). When MIRAI's own test run after a
 // handover found new failures, the ticket stays in-progress with MIRAI's commit (21b, 22). `mirai
@@ -316,10 +317,11 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         const fromTrace = !fromReview && Boolean(from.trace);
         // Unit 46: a send-back's findings also say whose words they are (source, author, kind).
         const sent = fromReview ? from.findings.map(({ id, category, file, line, symbol, basis, claim, suggestion, source, author, kind, steps, evidence, surface }) => ({ id, category, file, line, symbol, basis, claim, ...(suggestion ? { suggestion } : {}), ...(from.sent_back ? { source, ...(author ? { author } : {}), ...(kind ? { kind } : {}) } : {}), ...(from.qa ? { source: 'qa', ...(surface ? { surface } : {}), ...(from.e2e && kind ? { kind } : {}), steps: steps ?? [], evidence: evidence ?? [] } : {}) })) : [];
-        const inputs = fromReview
-          ? { ...given.inputs, 'findings.json': `${JSON.stringify({ round, review: from.review, upheld: Boolean(from.upheld), findings: sent }, null, 2)}\n` }
-          : fromTrace ? { ...given.inputs, 'trace.json': `${JSON.stringify({ round, trace: from.trace, findings: from.findings }, null, 2)}\n` }
-          : { ...given.inputs, 'failures.json': `${JSON.stringify({ round, failures: failures.slice(0, MAX_FAILURES), more: Math.max(0, failures.length - MAX_FAILURES), runs: (failedRuns?.runs ?? []).filter((x) => x.verdict === 'fail').map((x) => ({ level: x.name, why: x.why, output_tail: x.output_tail ?? null })) }, null, 2)}\n` };
+        // Unit 58h (58h-1): the round's own file and the ticket's inputs, fitted as one folder.
+        const inputs = withStepFiles(given, [fromReview
+          ? { name: 'findings.json', text: `${JSON.stringify({ round, review: from.review, upheld: Boolean(from.upheld), findings: sent }, null, 2)}\n`, why: 'the findings this round answers' }
+          : fromTrace ? { name: 'trace.json', text: `${JSON.stringify({ round, trace: from.trace, findings: from.findings }, null, 2)}\n`, why: 'the trace\'s missing links this round fixes' }
+          : { name: 'failures.json', text: `${JSON.stringify({ round, failures: failures.slice(0, MAX_FAILURES), more: Math.max(0, failures.length - MAX_FAILURES), runs: (failedRuns?.runs ?? []).filter((x) => x.verdict === 'fail').map((x) => ({ level: x.name, why: x.why, output_tail: x.output_tail ?? null })) }, null, 2)}\n`, why: 'the failing tests this round fixes' }]).inputs;
         // Unit 51f (F61, F63): the locked test files this round's blocking findings name; a
         // failing-test round after such a round keeps them until the checks are green.
         const unlock = fromTrace ? null : from.unlock ?? (fromReview

@@ -124,6 +124,8 @@ function mergeSetting({ store, env, config, hostOf }) {
 export function reasonOfFinished(fin) {
   if (!fin) return null;
   if (typeof fin.stop_reason === 'string') return fin.stop_reason;
+  // Unit 58h (58h-4): a refused stop keeps its why.
+  if (typeof fin.stop_why === 'string') return 'refused';
   const code = String(fin.stop_code ?? '');
   if (/^usage-/.test(code)) return code.replace(/_/g, '-');
   if (/^redteam-/.test(code)) return 'redteam-stale';
@@ -317,6 +319,8 @@ export async function gatherFacts({ cwd, env, runId = null, hostOf = null, now =
   return {
     run: {
       id, state: data.run.state, partial: going, preset: qs?.preset ?? data.run.preset ?? 'supervised', queue: Boolean(qs), reason: going ? null : reasonOfFinished(fin), fault_code: fin?.fault_code ?? null,
+      // Unit 58h (58h-4; F242): a refused stop's why, the refusing rule's code and its way forward.
+      stop_why: typeof fin?.stop_why === 'string' ? fin.stop_why : null, stop_code: typeof fin?.stop_code === 'string' ? fin.stop_code : null, stop_next: typeof fin?.stop_next === 'string' ? fin.stop_next : null,
       // Unit 56b: the ticket the run stopped on (its last run_state line to stopped), for the error stop's command.
       stop_ticket: KEY(lines.filter((l) => l.event === 'run_state' && l.to === 'stopped').at(-1)?.item) ?? null,
       auto_approved: count(fin?.auto_approved), limit_share: typeof fin?.limit_share === 'number' ? fin.limit_share : null, ended_at: lines.at(-1)?.ts ?? null,
@@ -340,6 +344,14 @@ export function timeWords(iso) {
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return '?';
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+// Unit 58h (58h-4, 58h-6): a refused stop's way forward: { line, command }. Its own next (the refusing
+// rule's hint), else a look at the ticket it stopped on. `command`: the first mirai command in it.
+function refusedNext(run, where) {
+  const line = run.stop_next ? safeLine(run.stop_next, where) : run.stop_ticket ? `mirai show ${run.stop_ticket}` : 'mirai status';
+  const command = /\bmirai [a-z][a-z-]*(?: (?!(?:then|and|or)\b)[A-Za-z0-9._@/+-]+)*/.exec(line)?.[0] ?? null;
+  return { line, command };
 }
 
 // The model, from facts. Pure: the same facts and `now` give the same model.
@@ -428,7 +440,13 @@ export function buildModel(f, { now = new Date() } = {}) {
   const stopped = !f.run.partial && reason && reason !== 'nothing-ready';
   // Unit 56b (B2): an unexpected error's step names the ticket it stopped on.
   const errorStep = sk === 'error' ? stopNext('error', f.run.stop_ticket ?? null) : null;
-  const stop = { reason: reason ?? null, ...(f.run.fault_code ? { fault_code: f.run.fault_code } : {}), words: f.run.partial ? 'the run is still going' : stopWords(reason, f.run.fault_code), ...(stopped && (errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk]) ? { step: errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk] } : {}) };
+  // Unit 58h (58h-4; F242): a refused stop says why, the rule that refused it, and its own way forward.
+  const refusedStep = stopped && sk === 'refused' ? refusedNext(f.run, where) : null;
+  const stop = {
+    reason: reason ?? null, ...(f.run.fault_code ? { fault_code: f.run.fault_code } : {}), words: f.run.partial ? 'the run is still going' : stopWords(reason, f.run.fault_code),
+    ...(stopped && sk === 'refused' && f.run.stop_why ? { why: safeLine(f.run.stop_why, where) } : {}), ...(stopped && sk === 'refused' && f.run.stop_code && /^[a-z][a-z0-9_-]{0,63}$/.test(f.run.stop_code) ? { code: f.run.stop_code } : {}),
+    ...(stopped && (refusedStep?.line ?? errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk]) ? { step: refusedStep?.line ?? errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk] } : {}),
+  };
   const usage = (f.usage ?? []).filter((u) => KEY(u.ticket)).map((u) => ({ key: u.ticket, turns: int(u.turns), tokens: int(u.tokens), minutes: u.minutes ?? 0, ...(typeof u.limit_share === 'number' ? { limit_share: u.limit_share } : { limit_share: null }) }));
 
   // Counts of this run (56-47: the notification's line takes these).
@@ -451,13 +469,18 @@ export function buildModel(f, { now = new Date() } = {}) {
   const waitingAll = counts.waiting + counts.parked;
   if (waitingAll) outcomeParts.push(`${waitingAll} wait${waitingAll === 1 ? 's' : ''} for you`);
   if (counts.skipped) outcomeParts.push(`${counts.skipped} skipped`);
-  const head = f.run.partial ? 'still going' : stop.words.replace(/^run /, '');
+  // Unit 58h (58h-4): a refused stop's why is in the header, so the first screen says it.
+  const head = f.run.partial ? 'still going' : `${stop.words.replace(/^run /, '')}${stop.why ? `: ${stop.why}` : ''}`;
   header.push(`run ${f.run.id}: ${head}${ready.length ? '' : ', nothing ready to merge'}${outcomeParts.length ? `; ${outcomeParts.join(', ')}` : ''} (as of ${timeWords(asOf)})`);
 
   // Next (56-3, K11): the first Needs you item's command; the stop's; the first Ready item's; a
   // plan of the ready tickets; else nothing waits.
+  // Unit 58h (58h-6; F242): a refused stop's own way forward comes before what waited already (the
+  // inbox's documents, earlier waits); a gate this run reached still comes first.
   let next;
-  if (needs.length) next = { command: needs[0].command, line: needs[0].command };
+  const thisRunWait = needs.length && !needs[0].earlier && ['plan', 'qa', 'land', 'park', 'needs-you'].includes(needs[0].kind);
+  if (refusedStep && !thisRunWait) next = { command: refusedStep.command, line: refusedStep.line };
+  else if (needs.length) next = { command: needs[0].command, line: needs[0].command };
   else if (stopped && errorStep) next = { command: f.run.stop_ticket ? `mirai show ${f.run.stop_ticket}` : 'mirai resume', line: errorStep };
   else if (stopped && STOP_COMMAND[sk]) next = { command: STOP_COMMAND[sk], line: STOP_COMMAND[sk] };
   else if (ready.length) next = { command: ready[0].command, line: ready[0].command };

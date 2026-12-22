@@ -526,7 +526,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       } catch {
         share = 0;
       }
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: endState === 'finished' ? 1 : 0, tickets_parked: stopped?.kind === 'parked' ? 1 : 0, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stopped?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stopped.code) ? { stop_code: stopped.code } : {}), ...(stopped?.usage ? { usage: usageNumbers(stopped.usage) } : {}), ...(stopped?.fault_code ? { fault_code: stopped.fault_code } : {}), ...errorFields(stopped) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: endState === 'finished' ? 1 : 0, tickets_parked: stopped?.kind === 'parked' ? 1 : 0, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stopped?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stopped.code) ? { stop_code: stopped.code } : {}), ...(stopped?.usage ? { usage: usageNumbers(stopped.usage) } : {}), ...(stopped?.fault_code ? { fault_code: stopped.fault_code } : {}), ...errorFields(stopped), ...refusedFields(stopped) }));
     } finally {
       awake.stop();
       release();
@@ -913,6 +913,16 @@ export function errorStop(err, where, ticket = null, say = null) {
   }
   return { kind: 'error', code: 'unexpected-error', why: ERROR_WORDS, next: ticket ? `mirai show ${ticket}, then mirai resume` : 'mirai resume', error_where: w, ...(code ? { error_code: code } : {}), ...(ticket ? { ticket } : {}) };
 }
+// Unit 58h (58h-4; F242): the run_finished fields of a refused stop: its why and its way forward, one
+// line each (the refusing rule's code is stop_code), or {}. The report and the session's run end say
+// them; before 58h a refused run said only "a step was refused".
+const oneLine = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+export const refusedFields = (stop) => {
+  if (stop?.kind !== 'refused') return {};
+  const why = oneLine(stop.why, 500);
+  const next = oneLine(stop.next, 300);
+  return { ...(why ? { stop_why: why } : {}), ...(next ? { stop_next: next } : {}) };
+};
 // The run_finished fields of an error stop: { error_code?, error_where }, or {}.
 export const errorFields = (stop) => (stop?.kind === 'error' ? { error_where: ERROR_WHERE.includes(stop.error_where) ? stop.error_where : 'queue', ...(typeof stop.error_code === 'string' && PLAIN_CODE.test(stop.error_code) ? { error_code: stop.error_code } : {}) } : {});
 

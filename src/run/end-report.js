@@ -51,7 +51,8 @@ export function runStateWords(r, ticket) {
     case 'error': return { outcome: 'stopped', state: 'stopped: an unexpected error' };
     default:
       if (String(stop.code ?? '').startsWith('redteam-')) return { outcome: 'waiting', state: 'waiting for you: a red-team run' };
-      return { outcome: stop.kind === 'refused' ? 'stopped' : 'waiting', state: `${stop.kind === 'refused' ? 'stopped' : 'waiting for you'}: ${why}` };
+      // Unit 58h (58h-4; F242): a refused stop names the rule that refused it.
+      return { outcome: stop.kind === 'refused' ? 'stopped' : 'waiting', state: `${stop.kind === 'refused' ? 'stopped' : 'waiting for you'}: ${why}${stop.kind === 'refused' && typeof stop.code === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? ` (the rule: ${stop.code})` : ''}` };
   }
 }
 
