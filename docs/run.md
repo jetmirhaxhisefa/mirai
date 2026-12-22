@@ -312,6 +312,58 @@ Several people may run MIRAI on one project, each on their own laptop, against o
 
 Nothing here reads the clock. Landing, the conflict attempt, the epic sync and the epic MR work the same in any run, at any hour. `[run]` settings limit usage, never whether an epic can finish.
 
+## Before the run: the epic preflight (unit 58i)
+
+`mirai run <epic>` and `mirai run --plan <epic>` first check every ticket not built yet. Nothing is
+built for this. You get one list, grouped by what you do:
+
+```
+before the run (19 tickets not built yet, checked):
+add these QA commands (.mirai/config.toml, [[testing.levels]] with qa_command = true; in an existing compose service no red team is needed):
+  qa-mysql-migrate (BKT-66, BKT-76)
+  BKT-66 and BKT-76 wait (needs-setup) until then; the others run
+approve these plans (mirai inbox):
+  BKT-61: high-risk
+fix these criteria (an Evidence line each: screen, endpoint, test <name> or command <name>):
+  BKT-70: AC-BKT-70.2
+```
+
+A ticket whose plan needs a QA command that doesn't exist is not built. It waits `needs-setup`.
+That is a wait for one ticket: its dependants wait too, the others go on. Commit the command on the
+integration branch and the waiting run picks it up within 30 seconds. No unpark is needed.
+
+A QA command in an existing compose service doesn't make the red team stale. The red team checks
+the service, its workdir, how it runs, its env and the compose files. It never checks a command's
+content, name, purpose or timeout. A new service, workdir, env or compose file still needs one.
+
+The plan gate also stops on a missing QA command (the always-wait list, docs/autonomous.md).
+
+## Evidence for every criterion (unit 58i)
+
+Each acceptance criterion names its proof on a line under it:
+
+```
+- AC-BKT-61.1: A role grants its permissions
+  - Then the permission check allows it
+  - Evidence: test unit:RoleGrantsPermissionTest
+```
+
+The kinds: `screen`, `endpoint`, `test <level:name>`, `command <name>`. The ticket lint refuses a
+criterion without one (story@v4 and bug@v3; older tickets keep passing). For `test …`, MIRAI runs
+the named tests before QA and hands Ivy the result. A pass passes the criterion, a failure fails it.
+It is never "unclear" because no screen shows it.
+
+## A pilot park becomes a replay case (unit 58i)
+
+Every pilot park is a test: `test/run/park-replay.test.js`. When a new one happens:
+
+1. Write its finding in `implementation/units/30-pilot/findings.md`.
+2. Add a case at the same shape (the 19-ticket fixture in `test/helpers/bkt60.js`, stub agents).
+   Name the finding in the case's title.
+3. The case must show one of three ends: no park; a stop with a product-question or hard-to-undo
+   reason; or a stop before the build (the epic preflight).
+4. If no stub can reach it (the app's own environment), list it in the file's header with why.
+
 ## Usage limits
 
 Before the first launch, if your usage reading is older than `usage.stale_hours` (12), one Haiku launch with no tools reads it.
