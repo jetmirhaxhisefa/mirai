@@ -52,6 +52,9 @@ export const RUN_EVENTS = Object.freeze({
   agent_run: {
     launch_id: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a launch id' },
     // Unit 58h (What's logged): the input files the fitter left out of the launch (src/agent/fit.js).
+    // Unit 58i (58i-6): the launch's docs/ folder.
+    docs_files: { type: 'integer', min: 0, max: 2000 },
+    docs_bytes: { type: 'integer', min: 0 },
     inputs_left_out: { type: 'array', items: { type: 'table', fields: { name: { type: 'string', pattern: /^[a-z0-9][a-z0-9._-]{0,63}$/, patternHint: 'an input file name' }, why: { type: 'enum', values: ['over the input cap'] }, bytes: { type: 'integer', min: 0 } }, required: ['name', 'why', 'bytes'] } },
     // Unit 28: the launch's tool calls as a summary, each tool and how often.
     tool_calls: { type: 'array', items: { type: 'table', fields: { tool: { type: 'string', pattern: /^[A-Za-z][A-Za-z0-9_]{0,63}$/, patternHint: 'a tool name' }, n: { type: 'integer', min: 1 } }, required: ['tool', 'n'] }, uniqueBy: 'tool' },
@@ -322,7 +325,7 @@ const OPTIONAL = {
   phase_disagree: ['known'],
   agent_tools: ['truncated'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],
-  agent_run: ['inputs_left_out', 'over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
+  agent_run: ['docs_files', 'docs_bytes', 'inputs_left_out', 'over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
 };
 // Rules across fields, per event.
 const CHECKS = {

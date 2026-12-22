@@ -38,6 +38,7 @@ import { familyNote, pickTier, pickVerifier } from './tiers.js';
 import { knownModel, shippedModels } from './models.js';
 import { personalWhy, withPersonalModels } from '../config/personal-models.js';
 import { fitLaunch, leftOutOf } from './fit.js';
+import { commitDocs, docsRoots, pointLeftOut } from './docs-folder.js';
 
 // One agent run (unit 19a; D-12): the checks, the process, the end, the log. MIRAI's whole cage is in
 // prepareLaunch; this decides whether to start at all, watches the first event, and leaves a true
@@ -302,7 +303,7 @@ export function scopeRole(role, template) {
 
 // One launch inside a run whose lock the caller holds (unit 19c, for unit 28's `mirai run`):
 // every check, then the launch. With `startRun`, it starts the run state itself, as runAgent does.
-export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
+export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, docs: withDocs = true, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
   const stopped = () => {
     if (signal?.aborted) throw Object.assign(new MiraiError('stopped by you before it started', EXIT.INTERRUPTED), { code: 'interrupted' });
   };
@@ -386,16 +387,17 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   void now;
   if (begin) startRun(store, { runId, preset: config.preset, plan, now });
   const levels = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).map((l) => l.name)];
-  return await launchAndLog({ store, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
+  return await launchAndLog({ store, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, withDocs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
 }
 
-async function launchAndLog({ store, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
+async function launchAndLog({ store, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, withDocs = true, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
   let launched = null;
   let finished = false;
   let endState = 'stopped';
   let sessionClean = false;
   let spawned = false;
   let leftOut = [];
+  let docsCount = null;
   let progress = () => {};
   let progressSeen = () => {};
   let toolCalls = () => [];
@@ -410,8 +412,13 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     verifyTrustRoot(trust);
     // Unit 58h (58h-1): the last fit; a folder that already fits passes as it is.
     inputs = fitLaunch(inputs);
+    // Unit 58i (58i-6): docs/, the approved commit's documents from git objects; what the fitter
+    // left out is named by its docs/ path (re-fitted if those words tip the folder over).
+    const docs = withDocs ? commitDocs({ root: store.checkout, commit: trust.baseSha, env: store.gitEnv, roots: docsRoots(trustedConfig(trust)) }) : { files: [], bytes: 0 };
+    docsCount = { files: docs.files.length, bytes: docs.bytes };
+    inputs = fitLaunch(pointLeftOut(inputs, new Set(docs.files.map((d) => d.path))));
     leftOut = leftOutOf(inputs);
-    launched = prepareLaunch({ trust, template, checkout: store.checkout, env, item, inputs, fingerprint, ...(webSeed ? { webSeed } : {}), ...(agentDef ? { agentsJson: agentDef.json, agent: agentDef.name } : {}) });
+    launched = prepareLaunch({ trust, template, checkout: store.checkout, env, item, inputs, fingerprint, docs: docs.files, ...(webSeed ? { webSeed } : {}), ...(agentDef ? { agentsJson: agentDef.json, agent: agentDef.name } : {}) });
     launched.expectedInit.model = model;
     if (jsonSchema) launched.expectedInit.tools = launchTools(template, { structured: true });
     if (createHash('sha256').update(readFileSync(join(launched.launchDir, 'input', 'settings.json'))).digest('hex') !== launched.settingsSha256) throw refuse('the launch\'s settings changed before it started', 'settings-changed');
@@ -652,6 +659,8 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       settings_sha256: hashes.settings, canonical_sha256: hashes.canonical, token_fingerprint: tokenFingerprint(token),
       // Unit 58h (What's logged): the files the fitter left out of this launch, by name, with bytes.
       ...(leftOut.length ? { inputs_left_out: leftOut } : {}),
+      // Unit 58i (58i-6): the launch's docs/ folder, by count and bytes.
+      ...(docsCount ? { docs_files: docsCount.files, docs_bytes: docsCount.bytes } : {}),
       ...(typeof c.version === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(c.version) ? { claude_code: c.version } : {}),
       // Unit 51n (F120): which binary, by its hash, so each step's Claude Code is on record; and the
       // old pin this launch removed.

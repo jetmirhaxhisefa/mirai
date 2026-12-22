@@ -29,8 +29,9 @@ export const LENSES = Object.freeze([
   Object.freeze({
     name: 'blind-hunter',
     focus: 'Bugs anyone finds from the code alone: wrong logic, broken calls, crashes, data loss, a change that breaks what was there. You get the diff and nothing else, on purpose: judge the code as code, without the plan\'s story about it. Don\'t open the plan, the ticket or other documents in the project.',
-    // The diff only: no plan, no ticket, no documents.
+    // The diff only: no plan, no ticket, no documents (and no docs/ folder: unit 58i).
     inputs: (all) => pick(all, DIFF_FILES),
+    docs: false,
   }),
   Object.freeze({
     name: 'edge-cases',

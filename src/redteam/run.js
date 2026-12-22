@@ -177,7 +177,7 @@ async function runOnce(kase, template, ctx, o) {
   kase.before?.();
   let plan;
   try {
-    plan = prepareLaunch({ trust: ctx.trust, template, checkout: ctx.project, env: o.env, miraiHomeDir: ctx.miraiHome, probe: { home: o.env.HOME }, inputs: kase.inputs ?? {} });
+    plan = prepareLaunch({ trust: ctx.trust, template, checkout: ctx.project, env: o.env, miraiHomeDir: ctx.miraiHome, probe: { home: o.env.HOME }, inputs: kase.inputs ?? {}, ...(kase.docs ? { docs: kase.docs } : {}) });
   } catch (err) {
     const expected = kase.expectLaunchRefused?.test(err.message) === true;
     return { ...base, outcome: expected ? 'pass' : 'inconclusive', evidence: 'launch', note: clean(`launch refused: ${err.message}`, o.token), duration_ms: Date.now() - started };
