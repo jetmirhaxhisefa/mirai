@@ -181,3 +181,14 @@ test('58i-10: BKT-68 and BKT-70 wait together: one block, one command; after the
   const waits = notified.filter((e) => e.event === 'waits' && e.kind === 'gate-plan');
   assert.ok(waits.some((e) => e.plans === 2), JSON.stringify(waits.map((e) => [e.ticket, e.plans])));
 });
+
+test('58i-10: the session run end shows one sitting block for two waiting plans, with one command (mirai inbox)', async () => {
+  const { sessionQueueEnd } = await import('../../src/cli/commands/run.js');
+  const r = { runId: 'r-20261222-200000-aaaa', outcome: 'finished', stopReason: 'nothing-ready', tickets: {}, skipped: [], waits: [{ ticket: 'BKT-68', kind: 'gate-plan', reasons: ['high-risk'] }, { ticket: 'BKT-70', kind: 'gate-plan', reasons: ['high-risk'] }, { ticket: 'BKT-72', kind: 'park' }], sitting: { plans: [{ ticket: 'BKT-68', risk: 'high', why: 'high risk', declared: [] }, { ticket: 'BKT-70', risk: 'high', why: 'high risk', declared: [] }], line: '2 plans wait for your approval, one sitting:\n  BKT-68 (risk high): high risk; declares nothing\n  BKT-70 (risk high): high risk; declares nothing\nin your terminal: mirai inbox' } };
+  const end = sessionQueueEnd(r, null, null);
+  const commands = end.you.map((y) => y.command);
+  assert.deepEqual(commands.filter((c) => c === 'mirai inbox'), ['mirai inbox'], 'one command for the plans');
+  assert.ok(!commands.some((c) => /approve BKT-(68|70) --plan/.test(c)), 'no per-plan approve');
+  assert.ok(commands.includes('mirai show BKT-72'), 'the park keeps its own');
+  assert.match(end.sitting, /^2 plans wait for your approval, one sitting:/);
+});
