@@ -15,7 +15,7 @@ const store = await storeOf(work);
 const before = agentRuns(store);
 const ans = answersFor({});
 const status = term(work, 'r1-redteam-status', ['redteam', 'status']);
-const approve = term(work, 'r1-approve', ['approve', R1_KEY], ans);
+const approve = term(work, 'r1-approve', ['approve', R1_KEY, '--file', `docs/mirai/tickets/${R1_KEY}.md`], ans);
 if (approve.code !== 0) console.log(`approve exited ${approve.code}:\n${approve.text.split('\n').slice(-15).join('\n')}`);
 if (ahead(work) > 0) pushIntegration(work);
 const run = term(work, 'r1-run', ['run', R1_KEY], ans);
