@@ -61,7 +61,22 @@ What's logged (spec): `run_finished.stop_why`/`stop_next`; `agent_run.inputs_lef
 
 ## Full suite (Mac)
 
-SUITE_RESULT
+**Not finished: the machine ran low on memory and the full suite was stopped.** Another full
+suite (P01+P04's) was running at the same time. `caffeinate -i npm test` at 649da626 ran for 84 min.
+When it was killed it stood at 1486 tests: 1397 passed, 75 cancelled by the kill, 14 marked failed.
+None of the 14 has an assertion or error message in the log. They are tests that were running when
+the process was killed (redteam 18a–18d, 21c/21d, 24a h-review-diff, 25a, 42b, 43 T6, T4b, the
+long `build.test.js` and `trace.test.js` files). The `test/run/*` files never started. A clean run
+on a quiet machine is still owed before approve.
+
+Run on their own (passing):
+
+| Files | Result |
+|---|---|
+| `test/agent/review.test.js` + `test/agent/fit-58h.test.js` (`--test-concurrency=1`, 10 min) | 27 of 27 |
+| `test/agent/fit.test.js` | 8 of 8 |
+| `test/documents/tess.test.js`, `test/agent/inputs.test.js`, `test/agent/plan.test.js`, `test/launch/strict.test.js`, `test/review/lenses.test.js`, `test/review/whole-change.test.js`, `test/verify/*` | 105 of 105. The 2 that failed at first were the old tight-budget expectations: fixed, then green on their own |
+| `test/run/exits.test.js`, `test/reports/model.test.js`, `test/mcp/commands.test.js`, `test/run/end-words.test.js`, `test/run/error-stop.test.js` | 56 of 56 |
 
 ## Findings rows
 
