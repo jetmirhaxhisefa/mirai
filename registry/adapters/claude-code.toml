@@ -66,7 +66,7 @@ deny_env = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKE
 # the organization-policy plugins ("your organization asks you to confirm before mods Claude writes
 # turn on"; "a settings event a plugin raises passes only when a person caused it"): it adds
 # checks, no tool of its own. cc-plugin-flag is its feature-flag half (no string of its own in the
-# compiled build besides the name). Both listed like cc-plugin-verbs (pending Jet's yes); the
+# compiled build besides the name). Both listed (Jet A, 2026-12-22: harmless new built-ins are listed without asking; only turning one off is asked); the
 # red team on 2.1.353 checks the rest (S3 then shows exactly these as known).
 builtin_version = "2.1.353"
 builtin_skills_off = ["claude-approvals", "eval-builder", "ship-local", "steward"]
