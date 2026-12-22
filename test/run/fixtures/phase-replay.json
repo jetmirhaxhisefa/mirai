@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "source": "test/run/*.test.js",
-  "drive_hash": "55887d148eb750a6297950913b148a054e2017fc5ff7a808893094ea94becdc7",
+  "drive_hash": "916eb8d615136e05d0f42da9cb6e20f804af30787e9d2b4b1473d923b9280ee9",
   "tests_exit": 0,
-  "compares": 34,
+  "compares": 144,
   "moves": [
     {
       "from": "build",
@@ -14,8 +14,20 @@
     {
       "from": "build",
       "outcome": "handed-over",
+      "derived": "merged",
+      "count": 106
+    },
+    {
+      "from": "build",
+      "outcome": "handed-over",
       "derived": "review",
       "count": 3
+    },
+    {
+      "from": "plan",
+      "outcome": "auto-approved",
+      "derived": "build",
+      "count": 1
     },
     {
       "from": "plan",
@@ -27,7 +39,7 @@
       "from": "plan",
       "outcome": "waiting",
       "derived": "plan",
-      "count": 3
+      "count": 6
     },
     {
       "from": "proofs",
