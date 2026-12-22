@@ -356,3 +356,14 @@ test('14b T13: the --mirai harness runs every git.js export on the fixture, sees
   assert.equal(existsSync(join(workdir, 'git')), false, 'fixture removed');
   assert.ok(existsSync(join(workdir, 'out', 'git-mirai-results.md')));
 });
+
+test('F248: a Docker client that can\'t start fails the P5 probe, never the whole run', async () => {
+  const workdir = join(tmp('docker-probes-missing'), 'w');
+  const report = await runDockerProbes({
+    workdir, docker: join(workdir, 'no-such-docker'), realHome: '/nonexistent-home',
+    probes: (ctx) => dockerProbes(ctx).filter((p) => p.id === 'p5-kill-sigterm'),
+  });
+  const r = report.results.find((x) => x.id === 'p5-kill-sigterm');
+  assert.equal(r.outcome, 'FAIL');
+  assert.match(r.note, /didn't start: ENOENT/);
+});
