@@ -111,21 +111,48 @@ export function frameworkHash(trust, { all = false } = {}) {
   const prefix = 'tree/.mirai/framework/';
   const listed = (trust.manifest?.files ?? []).filter((f) => f.path.startsWith(prefix));
   if (!listed.length) throw new StoreError('the trust root has no MIRAI framework files', { code: 'no-framework', hint: 'run: mirai init --refresh, and commit it' });
+  // Read through the trust root's own check (each file's hash against the manifest).
+  const read = (rel) => {
+    try {
+      return trustedFile(trust, `.mirai/framework/${rel}`).toString('utf8');
+    } catch {
+      return null;
+    }
+  };
+  return frameworkHashOf(listed, read, { all });
+}
+
+// Unit 58i (Jet's A, 2026-12-22): the top package.json counts without its `version`: a release that
+// changes no cage file keeps the result (before, every version bump made every result stale). Its
+// other fields (name, type, bin, exports, dependencies, engines, …) still count. A package.json that
+// doesn't parse counts by its bytes (fails closed).
+export const PACKAGE_JSON = '.mirai/framework/package.json';
+export function packageKey(text) {
+  try {
+    const pkg = JSON.parse(String(text));
+    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return null;
+    const { version, ...rest } = pkg;
+    return sha256(canonical(rest));
+  } catch {
+    return null;
+  }
+}
+// `listed`: the manifest's framework entries ({ path: 'tree/.mirai/framework/…', sha256 }); `read(rel)`:
+// a framework file's text, or null.
+export function frameworkHashOf(listed, read, { all = false } = {}) {
+  const prefix = 'tree/.mirai/framework/';
   let keep = listed;
   if (!all) {
-    // Read through the trust root's own check (each file's hash against the manifest).
-    const read = (rel) => {
-      try {
-        return trustedFile(trust, `.mirai/framework/${rel}`).toString('utf8');
-      } catch {
-        return null;
-      }
-    };
     const cage = cageOf(listed.map((f) => f.path.slice(prefix.length)), read);
     // A cage that can't be known is the whole copy (fails closed).
     if (cage) keep = listed.filter((f) => cage.has(f.path.slice(prefix.length)));
   }
-  return sha256(`${keep.map((f) => `${f.sha256}  ${f.path}`).sort().join('\n')}\n`);
+  const hashOf = (f) => {
+    if (all || f.path !== `tree/${PACKAGE_JSON}`) return f.sha256;
+    const k = packageKey(read('package.json'));
+    return k ? `package-without-version:${k}` : f.sha256;
+  };
+  return sha256(`${keep.map((f) => `${hashOf(f)}  ${f.path}`).sort().join('\n')}\n`);
 }
 
 // The hash of the project's Claude Code rule files in `checkout`: name and content hash each, or
