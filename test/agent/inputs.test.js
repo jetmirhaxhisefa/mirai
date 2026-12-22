@@ -107,13 +107,15 @@ test('56b-1: sorted, up to 128 KiB together; past it, a file is left out whole a
 });
 
 test('56b-1: a root CONVENTIONS.md is still given, after the context files', () => {
-  const f = repo({ '.mirai/context/conventions-web.md': conventions('web'), 'CONVENTIONS.md': '# How we work\n' });
+  const f = repo({ '.mirai/context/conventions-web.md': conventions('web'), 'CONVENTIONS.md': `# How we work\n${'- a rule of ours\n'.repeat(256)}` });
   const got = f.inputs();
   const names = got.index.files.map((x) => x.name);
   assert.ok(names.includes('conventions-conventions.md'));
   assert.ok(names.indexOf('context-conventions-web.md') < names.indexOf('conventions-conventions.md'));
-  // At the launch cap the signed rules win: room for one more file goes to the context file.
-  const tight = f.inputs({ limits: { files: 4, bytes: 4 * 1024 * 1024 } });
+  // At the launch's bytes the signed rules win: 1 KiB short, the root file leaves, the context file
+  // stays (unit 58h: no file count; the fitter leaves the lowest rank first).
+  const total = Object.values(got.inputs).reduce((s, t) => s + Buffer.byteLength(t), 0);
+  const tight = f.inputs({ limits: { bytes: total - 1024 } });
   assert.deepEqual(Object.keys(tight.inputs).sort(), ['context-conventions-web.md', 'index.json', 'plan-template.md', 'ticket.md']);
   assert.ok(tight.index.left_out.some((x) => x.path === 'CONVENTIONS.md'));
 });

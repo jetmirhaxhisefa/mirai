@@ -114,7 +114,7 @@ In order, until the cap:
 6. the project's conventions (`CONTRIBUTING.md`, `CONVENTIONS.md`);
 7. the plans of the epic's other tickets that you approved, from the store.
 
-`index.json` lists each file, where it came from, and what was left out. **The cap is 32 files and 4 MiB** (unit 15a). A file that doesn't fit is left out whole and named there, never cut short. Kai is told to say in the plan what it's missing.
+`index.json` lists each file, where it came from, and what was left out. **The cap is 4 MiB for the whole folder; there is no file count** (unit 58h; before it, 32 files and 4 MiB). Every step's launch (plan, build, fix, each review lens, QA, E2E) is fitted by one fitter: the ticket, the plan, the diff and the step's own files never leave; the rest leave whole, by priority, and are named there, never cut short: first the changed files (the largest first), then the existing tests of the changed code, the other tickets' plans, the other ADRs, a root `CONTRIBUTING.md` or `CONVENTIONS.md`, the signed context conventions, the epic and the defining documents, the HLD, LLD and technical note, and last the ADRs the ticket is `governed_by`. A file left out can be read in the checkout. Kai is told to say in the plan what it's missing. The launch's own size check stays as a backstop: if it ever fires, it is a MIRAI bug and stops with the code `inputs-over-budget`.
 
 ## The plan step: `mirai plan <ticket>`
 

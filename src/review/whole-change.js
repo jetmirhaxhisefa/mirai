@@ -14,8 +14,8 @@ import { plain } from '../status/text.js';
 //   with its path and "a file this change touches: read it whole"); a deleted file is named only;
 // - the existing tests of the changed code (`related-NN.txt`, and `related-tests.json` with each
 //   one's path and why it was picked).
-// The launch's input folder takes flat names only (src/launch/strict.js: INPUT_NAME, at most 32
-// files and 4 MiB), so a file's path is in the index, never in its name. What doesn't fit is left
+// The launch's input folder takes flat names only (src/launch/strict.js: INPUT_NAME, 4 MiB; unit 58h:
+// no file count), so a file's path is in the index, never in its name. What doesn't fit is left
 // out by name (`not_given`): it is in the checkout at the head, where Rex can read it.
 // After the review, the changed files are compared with what Rex read (packet.js's launchDepth):
 // an unread one gets one short follow-up launch; still unread, it is named in the record (`unread`).
@@ -56,16 +56,16 @@ function routesOf(patch, path) {
 }
 
 // The input files for the review, after the diff. `files`: reviewDiff's [{ path, status, binary }].
-// `bytes`: the room left after the diff and the other inputs; `slots`: input files left (the index
-// counted already). Returns { inputs, entries (for index.json), changed_given: [path],
+// `bytes`: the room left after the diff and the other inputs. `slots`: unit 58h took the file count
+// away, so it is unbounded unless a caller gives one (the review's fitter leaves files by bytes). Returns { inputs, entries (for index.json), changed_given: [path],
 // not_given: [{ path, why }], deleted: [path], related_tests: [{ path, why, given }] }.
-export function wholeChangeInputs({ root, env, head, files, patch = '', bytes, slots, budgetBytes }) {
+export function wholeChangeInputs({ root, env, head, files, patch = '', bytes, slots = Infinity, budgetBytes }) {
   const inputs = {};
   const entries = [];
   const notGiven = [];
   const deleted = files.filter((f) => f.status === 'deleted').map((f) => f.path);
   let roomBytes = Math.max(0, Math.floor(bytes));
-  let roomSlots = Math.max(0, Math.floor(slots));
+  let roomSlots = Number.isFinite(slots) ? Math.max(0, Math.floor(slots)) : Infinity;
   // The tree at the head, with blob ids and sizes: one call.
   const tree = (lsTree(root, head, '.', env, { recursive: true, sizes: true }) ?? []).filter((e) => e.type === 'blob');
   const byPath = new Map(tree.map((e) => [e.path, e]));
@@ -91,7 +91,7 @@ export function wholeChangeInputs({ root, env, head, files, patch = '', bytes, s
     }
     const t = body.toString('utf8');
     if (roomSlots < 1 || bytesOf(t) > roomBytes) {
-      notGiven.push({ path: c.path, why: roomSlots < 1 ? 'no room left in the review\'s input folder (32 files): read it in the checkout' : `over the review's input budget (${Math.round(bytesOf(t) / 1024)} KiB): read it in the checkout` });
+      notGiven.push({ path: c.path, why: roomSlots < 1 ? 'no room left in the review\'s input folder: read it in the checkout' : `over the review's input budget (${Math.round(bytesOf(t) / 1024)} KiB): read it in the checkout` });
       continue;
     }
     given.push({ path: c.path, text: t });

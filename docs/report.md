@@ -9,14 +9,15 @@ terminal or session, and as a page in your browser. Both come from the same data
 
 ```
 mirai report                          # the last run's report, rebuilt now
-mirai report r-20261114-124456-5474   # an earlier run's
+mirai report r-20261114-124456-5474   # an earlier run's, by its id (mirai status names the last one)
 mirai report --json                   # the data (report/2), for scripts
 mirai report --open                   # writes the page again and opens it in your browser
 mirai report --m1                     # the same as mirai metrics --m1 (metrics.md)
 mirai report --qa                     # the same as mirai metrics --qa
 ```
 
-Also `/mirai report` in your session: the same text as the terminal, and the page's link.
+Also `/mirai report` in your session: the same text as the terminal, and the page's link; an
+earlier run's report is `/mirai report r-20261114-124456-5474` there too (unit 58h).
 
 - **Rebuilt now.** The report is built again each time you ask, from what the store says now: a
   plan you approved after the run has left Needs you. The header ends "(as of 14:02, 11 Dec)". The
@@ -69,7 +70,8 @@ the page: file:///Users/you/Library/Application%20Support/mirai/…/reports/r-20
 - the value line: MRs merged via MIRAI this week (and their tickets), how many without edits (M1),
   how many handed back; with nothing merged yet, "no MR merged via MIRAI this week yet";
 - your usage this week;
-- the run: its id, how it ended, and its counts (landed, MRs open, waiting, parked, skipped).
+- the run: its id, how it ended, and its counts (landed, MRs open, waiting, parked, skipped). A run
+  stopped because a step was refused says why here, in the refusal's own words (unit 58h).
 
 **Needs you**: everything that waits for you, by the step it blocks (a plan before QA before a land
 before a park), then age, each with its one command:
@@ -93,9 +95,17 @@ count and up to 5 paths).
 
 **The rest**: this run's other tickets (landed, parked, skipped and why, not started), how the run
 ended and at which step, the preset, the costliest steps, usage, the judgement model, this run's
-template gaps, the red team, the merge gate, and notes.
+template gaps, the red team, the merge gate, and notes. A refused stop says why, the rule that
+refused it (its code), and what to do:
 
-**Next**: exactly one line. The first Needs you command; else the command for how the run stopped
+```
+run stopped: a step was refused: review of BKT-61: … (the rule: inputs-over-budget)
+  what to do: mirai show BKT-61
+```
+
+**Next**: exactly one line. After a refused step, that stop's own way forward comes first, before
+documents and earlier waits in Needs you (only a gate this run reached comes before it; unit 58h).
+Otherwise the first Needs you command; else the command for how the run stopped
 (`mirai redteam run --kept` for a stale red team; `mirai resume` after a breaker, a usage stop or
 Ctrl-C; "start Docker, then mirai resume"); else the first Ready item's `mirai review-mr`; else
 `mirai run --plan --all` when tickets are ready; else "nothing waits for you".

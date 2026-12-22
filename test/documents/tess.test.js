@@ -638,7 +638,7 @@ test('42 T10: a Tech Debt ticket lints with its own template (37\'s replacement 
 
 // ---- New build items (the re-check) -----------------------------------------------------------
 
-test('42 (re-check): Vera\'s 32-file input cap: the largest set (20 tickets) fits; past it, the refusal names the split', async () => {
+test('42 (re-check), 58h-2: Vera\'s input cap is bytes only: 20 tickets fit, and 35 (no file count, F231); past the bytes, the refusal names the split', async () => {
   const tickets = {};
   const keys = Array.from({ length: 20 }, (_, i) => `SAMPLE-${101 + i}`);
   for (const k of keys) tickets[`${D}/tickets/${k}.md`] = TICKETS['tickets/SAMPLE-52.md'].replace(/SAMPLE-52/g, k);
@@ -646,8 +646,12 @@ test('42 (re-check): Vera\'s 32-file input cap: the largest set (20 tickets) fit
   const s = verifySubject({ cwd: f.root, env: f.env, file: `${D}/epic-due-dates.md` });
   assert.equal(s.files.length, 20);
   const { inputs } = verifyInputs(s);
-  assert.ok(Object.keys(inputs).length <= INPUT_LIMITS.files, `${Object.keys(inputs).length} files`);
+  assert.ok(Object.values(inputs).reduce((n, t) => n + Buffer.byteLength(t), 0) <= INPUT_LIMITS.bytes);
   for (let i = 0; i < 15; i++) put(f, `${D}/tickets/SAMPLE-${201 + i}.md`, TICKETS['tickets/SAMPLE-52.md'].replace(/SAMPLE-52/g, `SAMPLE-${201 + i}`));
+  const more = verifyInputs(verifySubject({ cwd: f.root, env: f.env, file: `${D}/epic-due-dates.md` }));
+  assert.ok(Object.keys(more.inputs).length > 32, `${Object.keys(more.inputs).length} files: past the old 32-file count`);
+  const big = `\n${'A long line of the ticket that stands for a very large body of text.\n'.repeat(13000)}`;
+  for (let i = 0; i < 5; i++) put(f, `${D}/tickets/SAMPLE-${201 + i}.md`, `${TICKETS['tickets/SAMPLE-52.md'].replace(/SAMPLE-52/g, `SAMPLE-${201 + i}`)}${big}`);
   assert.throws(() => verifyInputs(verifySubject({ cwd: f.root, env: f.env, file: `${D}/epic-due-dates.md` })), (e) => e.code === 'verify-too-large' && /split the epic/.test(e.hint));
 });
 

@@ -37,6 +37,7 @@ import { checkIgnoredCheckable, checkNothingHidden, checkPendingIgnored, findRol
 import { familyNote, pickTier, pickVerifier } from './tiers.js';
 import { knownModel, shippedModels } from './models.js';
 import { personalWhy, withPersonalModels } from '../config/personal-models.js';
+import { fitLaunch, leftOutOf } from './fit.js';
 
 // One agent run (unit 19a; D-12): the checks, the process, the end, the log. MIRAI's whole cage is in
 // prepareLaunch; this decides whether to start at all, watches the first event, and leaves a true
@@ -394,6 +395,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
   let endState = 'stopped';
   let sessionClean = false;
   let spawned = false;
+  let leftOut = [];
   let progress = () => {};
   let progressSeen = () => {};
   let toolCalls = () => [];
@@ -406,6 +408,9 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     // while this hashes shows up at the hook's first call.
     const fingerprint = trustFingerprint(trust.dir);
     verifyTrustRoot(trust);
+    // Unit 58h (58h-1): the last fit; a folder that already fits passes as it is.
+    inputs = fitLaunch(inputs);
+    leftOut = leftOutOf(inputs);
     launched = prepareLaunch({ trust, template, checkout: store.checkout, env, item, inputs, fingerprint, ...(webSeed ? { webSeed } : {}), ...(agentDef ? { agentsJson: agentDef.json, agent: agentDef.name } : {}) });
     launched.expectedInit.model = model;
     if (jsonSchema) launched.expectedInit.tools = launchTools(template, { structured: true });
@@ -645,6 +650,8 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       tokens_in: count(usage.input_tokens), tokens_cached: count(usage.cache_read_input_tokens) + count(usage.cache_creation_input_tokens), tokens_out: count(usage.output_tokens), turns: count(parsed.result?.num_turns), minutes: Math.round((Date.now() - started) / 600) / 100,
       ...(share === null ? { limit_share_source: 'unknown' } : { limit_share: share, limit_share_source: 'measured' }), ...(limited ? { limit_window: limited.window, ...(limited.resets_at ? { resets_at: new Date(limited.resets_at * 1000).toISOString() } : {}) } : {}), verdict: outcome === 'ok' ? 'pass' : outcome === 'agent-failed' ? 'fail' : 'error', outcome, survivors: survivors.length + suspects.length, unproven: unproven.length,
       settings_sha256: hashes.settings, canonical_sha256: hashes.canonical, token_fingerprint: tokenFingerprint(token),
+      // Unit 58h (What's logged): the files the fitter left out of this launch, by name, with bytes.
+      ...(leftOut.length ? { inputs_left_out: leftOut } : {}),
       ...(typeof c.version === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(c.version) ? { claude_code: c.version } : {}),
       // Unit 51n (F120): which binary, by its hash, so each step's Claude Code is on record; and the
       // old pin this launch removed.

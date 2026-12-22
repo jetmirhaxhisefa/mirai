@@ -15,6 +15,8 @@ import { startOf, workerGone } from './agents.js';
 // your typed confirmation: here they answer with the terminal command, and run nothing.
 
 const TICKET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+// Unit 58h (58h-5; F242): a run's id, for report (as `mirai report <run id>` takes it).
+const RUN_ID = /^r-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const CODE = /^[0-9a-f]{16}$/;
 // An initiative: a folder under the docs root (unit 38).
@@ -87,7 +89,8 @@ export const COMMANDS = Object.freeze({
   'review-mr': { quick: true, needs: ['ticket'], flags: ['diff', 'json'], argv: (a) => ['review-mr', a.ticket, ...(a.diff ? ['--diff'] : []), ...(a.json ? ['--json'] : [])] },
   // Unit 29a: the last run's report, or the M1 rate (read-only; it saves a report not saved yet).
   // Unit 50: --qa, every QA run per ticket type (read-only).
-  report: { quick: true, flags: ['json', 'm1', 'qa'], argv: (a) => ['report', ...(a.json ? ['--json'] : []), ...(a.m1 ? ['--m1'] : []), ...(a.qa ? ['--qa'] : [])] },
+  // Unit 58h (58h-5; F242): an earlier run's report, by its id (docs/report.md).
+  report: { quick: true, takes: ['run_id'], flags: ['json', 'm1', 'qa'], argv: (a) => ['report', ...(a.run_id ? [a.run_id] : []), ...(a.json ? ['--json'] : []), ...(a.m1 ? ['--m1'] : []), ...(a.qa ? ['--qa'] : [])] },
   // Unit 56 (56-9): the metrics (read-only), and an escape: a bug found after a ticket passed (not a
   // gate: it records what you found, D-34). The page's link comes with /mirai report; no browser is
   // opened from the session.
@@ -272,9 +275,14 @@ export function checkCommand(args) {
   if (typeof command !== 'string' || (!Object.hasOwn(COMMANDS, command) && !Object.hasOwn(GATES, command))) return { refused: `command must be one of: ${[...Object.keys(COMMANDS), ...Object.keys(GATES)].join(', ')}` };
   const spec = COMMANDS[command] ?? { needs: [], flags: [] };
   const out = { command };
+  // Unit 58h (58h-5; F242): a run id given as the ticket (the session's slip on the pilot) is the run id.
+  if (command === 'report' && typeof args.ticket === 'string' && RUN_ID.test(args.ticket) && args.run_id === undefined) {
+    const { ticket, ...rest } = args;
+    args = { ...rest, run_id: ticket };
+  }
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'run_id', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -339,6 +347,10 @@ export function checkCommand(args) {
     if (typeof args.ticket !== 'string' || !TICKET.test(args.ticket)) return { refused: 'ticket must be a ticket key' };
     out.ticket = args.ticket;
   }
+  if (args.run_id !== undefined) {
+    if (typeof args.run_id !== 'string' || !RUN_ID.test(args.run_id)) return { refused: 'run_id must be a run\'s id, such as r-20261114-124456-5474 (mirai status names the last one)' };
+    out.run_id = args.run_id;
+  }
   if (args.names !== undefined) {
     if (typeof args.names !== 'string' || !NAMES.test(args.names)) return { refused: 'names must be epic and ticket keys, space-separated, such as "SAMPLE-E1 SAMPLE-95"' };
     out.names = args.names;
@@ -366,7 +378,7 @@ export function checkCommand(args) {
     // Unit 55: run names one ticket, a queue (names) or all, exactly one of them.
     if (command === 'run' && [out.ticket, out.names, out.all].filter((x) => x !== undefined).length !== 1) return { refused: 'run needs ticket (one ticket), names (epics and tickets, space-separated) or all, one of them' };
     if (command === 'run plan' && out.all && (out.ticket || out.names)) return { refused: 'run plan takes names or all, not both' };
-    for (const k of ['ticket', 'level', 'file', 'type', 'initiative', 'path', 'stage', 'target', 'value', 'names']) if (out[k] !== undefined && ![...(spec.needs ?? []), ...(spec.takes ?? [])].includes(k)) return { refused: `${command} doesn't take ${k}` };
+    for (const k of ['ticket', 'run_id', 'level', 'file', 'type', 'initiative', 'path', 'stage', 'target', 'value', 'names']) if (out[k] !== undefined && ![...(spec.needs ?? []), ...(spec.takes ?? [])].includes(k)) return { refused: `${command} doesn't take ${k}` };
     // Unit 51j: docs publish and docs merge name an initiative or a lone ticket, one of them.
     if ((command === 'docs publish' || command === 'docs merge') && (out.initiative === undefined) === (out.ticket === undefined)) return { refused: `${command} needs initiative (an initiative's folder) or ticket (a lone ticket's key), one of them` };
     // Unit 56d: judge is a mark (ticket), a skip (ticket, reason), a note (ticket, note) or a control
@@ -398,6 +410,7 @@ export const miraiCommand = Object.freeze({
     properties: {
       command: { type: 'string', enum: [...Object.keys(COMMANDS), ...Object.keys(GATES)] },
       ticket: { type: 'string', pattern: TICKET.source, description: 'the ticket key, for plan, build, fix, review, run, show, ship, branch verify and the gates' },
+      run_id: { type: 'string', pattern: RUN_ID.source, description: 'with report: an earlier run\'s id (r-YYYYMMDD-HHMMSS-xxxx), for its report; without it, the last run\'s (unit 58h)' },
       level: { type: 'string', pattern: NAME.source, description: 'the test level or check, for test' },
       names: { type: 'string', pattern: NAMES.source, description: 'with run or run plan: a queue of epics and tickets, space-separated, run in that order (unit 55)' },
       all: { type: 'boolean', description: 'with run or run plan: every ready ticket of the project (unit 55); with help: every command (unit 57)' },
