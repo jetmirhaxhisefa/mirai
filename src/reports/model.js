@@ -321,6 +321,8 @@ export async function gatherFacts({ cwd, env, runId = null, hostOf = null, now =
       id, state: data.run.state, partial: going, preset: qs?.preset ?? data.run.preset ?? 'supervised', queue: Boolean(qs), reason: going ? null : reasonOfFinished(fin), fault_code: fin?.fault_code ?? null,
       // Unit 58h (58h-4; F242): a refused stop's why, the refusing rule's code and its way forward.
       stop_why: typeof fin?.stop_why === 'string' ? fin.stop_why : null, stop_code: typeof fin?.stop_code === 'string' ? fin.stop_code : null, stop_next: typeof fin?.stop_next === 'string' ? fin.stop_next : null,
+      // Unit 58i (58i-1): the stop record's scope and the rule that fired.
+      stop_scope: typeof fin?.stop_scope === 'string' ? fin.stop_scope : null, stop_rule: typeof fin?.stop_rule === 'string' ? fin.stop_rule : null,
       // Unit 56b: the ticket the run stopped on (its last run_state line to stopped), for the error stop's command.
       stop_ticket: KEY(lines.filter((l) => l.event === 'run_state' && l.to === 'stopped').at(-1)?.item) ?? null,
       auto_approved: count(fin?.auto_approved), limit_share: typeof fin?.limit_share === 'number' ? fin.limit_share : null, ended_at: lines.at(-1)?.ts ?? null,
@@ -446,7 +448,10 @@ export function buildModel(f, { now = new Date() } = {}) {
     reason: reason ?? null, ...(f.run.fault_code ? { fault_code: f.run.fault_code } : {}), words: f.run.partial ? 'the run is still going' : stopWords(reason, f.run.fault_code),
     ...(stopped && sk === 'refused' && f.run.stop_why ? { why: safeLine(f.run.stop_why, where) } : {}), ...(stopped && sk === 'refused' && f.run.stop_code && /^[a-z][a-z0-9_-]{0,63}$/.test(f.run.stop_code) ? { code: f.run.stop_code } : {}),
     ...(stopped && (refusedStep?.line ?? errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk]) ? { step: refusedStep?.line ?? errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk] } : {}),
+    // Unit 58i (58i-1): the stop record, as the run logged it (scope, rule; resumes by its step).
+    ...(stopped && f.run.stop_scope ? { scope: f.run.stop_scope } : {}), ...(stopped && f.run.stop_rule ? { rule: safeLine(f.run.stop_rule, where) } : {}),
   };
+  if (stopped && !stop.step && f.run.stop_next) stop.step = safeLine(f.run.stop_next, where);
   const usage = (f.usage ?? []).filter((u) => KEY(u.ticket)).map((u) => ({ key: u.ticket, turns: int(u.turns), tokens: int(u.tokens), minutes: u.minutes ?? 0, ...(typeof u.limit_share === 'number' ? { limit_share: u.limit_share } : { limit_share: null }) }));
 
   // Counts of this run (56-47: the notification's line takes these).
@@ -470,7 +475,7 @@ export function buildModel(f, { now = new Date() } = {}) {
   if (waitingAll) outcomeParts.push(`${waitingAll} wait${waitingAll === 1 ? 's' : ''} for you`);
   if (counts.skipped) outcomeParts.push(`${counts.skipped} skipped`);
   // Unit 58h (58h-4): a refused stop's why is in the header, so the first screen says it.
-  const head = f.run.partial ? 'still going' : `${stop.words.replace(/^run /, '')}${stop.why ? `: ${stop.why}` : ''}`;
+  const head = f.run.partial ? 'still going' : `${stop.words.replace(/^run /, '')}${stop.why ? `: ${stop.why}` : ''}${stop.scope && stop.scope !== 'ticket' ? ` (${stop.scope === 'run' ? 'run-wide' : stop.scope})` : ''}`;
   header.push(`run ${f.run.id}: ${head}${ready.length ? '' : ', nothing ready to merge'}${outcomeParts.length ? `; ${outcomeParts.join(', ')}` : ''} (as of ${timeWords(asOf)})`);
 
   // Next (56-3, K11): the first Needs you item's command; the stop's; the first Ready item's; a
