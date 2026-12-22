@@ -23,6 +23,9 @@ import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { contentHash } from '../../src/sign/sign.js';
 import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
+import { readTicketStatus } from '../../src/store/tickets.js';
+import { ticketRecord } from '../../src/agent/plan.js';
+import { routeOf } from '../../src/run/scope.js';
 import { installed } from '../tests/run-fixture.js';
 import { passReader } from '../helpers/reader.js';
 import { veraBefore } from '../helpers/vera.js';
@@ -481,8 +484,9 @@ test('33 T7: approving the epic: one decision signs the epic and every ticket; a
   assert.match(ok.out, /^ {2}docs\/mirai\/due-dates\/tickets\/SAMPLE-53\.md {3}sha256:/m);
   assert.match(ok.out, new RegExp(`^${join(realpathSync(f.root), D, 'epic-due-dates.md').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
   assert.match(ok.out, /approved: the epic SAMPLE-50 and its 7 tickets, as they are now \(accepted; signed with k-[0-9a-f]+, seq [0-9]+\); a change to any of them needs a new approval/);
-  assert.equal(lines(), n + 1);
-  const e = readJournal(store).events.at(-1);
+  // Unit 58i (58i-13): the set's line, then one approval line per ticket (`set`), in one step.
+  const e = readJournal(store).events.find((x) => x.type === 'approval' && x.kind === 'epic' && x.seq > n);
+  assert.equal(readJournal(store).events.filter((x) => x.seq > e.seq && x.type === 'approval' && x.kind === 'ticket' && x.set === 'SAMPLE-50').length, 7);
   assert.deepEqual([e.kind, e.item, e.path, e.content_hash, e.decision], ['epic', 'SAMPLE-50', `${D}/epic-due-dates.md`, contentHash(Buffer.from(EPIC)), 'accepted']);
   assert.deepEqual(e.files, Object.entries(TICKETS).map(([p, t]) => ({ path: `${D}/${p}`, content_hash: contentHash(Buffer.from(t)) })));
   assert.ok(e.signature);
@@ -496,6 +500,37 @@ test('33 T7: approving the epic: one decision signs the epic and every ticket; a
   assert.equal(epicApproval(store, 'SAMPLE-50', Buffer.from(EPIC), [...ticketBytes(f), { path: `${D}/tickets/SAMPLE-58.md`, bytes: Buffer.from('x') }]).stale, true);
   // A changed epic too.
   assert.equal(epicApproval(store, 'SAMPLE-50', Buffer.from(`${EPIC}\n`), ticketBytes(f)).stale, true);
+});
+
+test('58i-13: the set approval readies its tickets: all ready-for-dev, no per-ticket prompt; an edited ticket waits for its own approval, the others run', async () => {
+  const f = setFixture();
+  const store = openStore({ cwd: f.root, env: f.env });
+  await passReader(f, `${D}/prd.md`);
+  assert.equal((await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd'])).code, EXIT.OK);
+  await passReader(f, `${D}/epic-due-dates.md`);
+  const ok = await tty(APPROVE_EPIC, f.io, ['a', 'SAMPLE-50']);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  const keys = Object.keys(TICKETS).map((p) => /(SAMPLE-[0-9]+)/.exec(p)[1]);
+  for (const k of keys) assert.equal(readTicketStatus(store, k)?.status?.state, 'ready-for-dev', `${k} is ready-for-dev`);
+  assert.match(ok.out, /^ready-for-dev: SAMPLE-5[0-9](, SAMPLE-5[0-9])* \(approved with the set/m);
+  // Each ticket's approval is the set's, with the hash you saw.
+  for (const [p, t] of Object.entries(TICKETS)) {
+    const k = /(SAMPLE-[0-9]+)/.exec(p)[1];
+    const r = ticketRecord(store, k);
+    assert.deepEqual([r.approved.set, r.approved.path, r.approved.content_hash], ['SAMPLE-50', `${D}/${p}`, contentHash(Buffer.from(t))]);
+  }
+  // mirai show <ticket> no longer asks for the ticket's own approval.
+  const show = await tty(['show', keys[0]], f.io, [], { vera: false });
+  assert.doesNotMatch(show.out, new RegExp(`mirai approve ${keys[0]} --file`));
+  // An edited ticket: its approval no longer matches its bytes (its run refuses ticket-changed, a
+  // wait for its own approval); the others' still do.
+  const edited = Object.keys(TICKETS)[1];
+  writeFileSync(f.at(edited), swap(TICKETS[edited], 'size: S', 'size: M'));
+  const k1 = /(SAMPLE-[0-9]+)/.exec(edited)[1];
+  assert.notEqual(ticketRecord(store, k1).approved.content_hash, contentHash(readFileSync(f.at(edited))));
+  assert.equal(routeOf({ kind: 'refused', code: 'ticket-changed' }).route, 'wait');
+  const other = Object.keys(TICKETS)[2];
+  assert.equal(ticketRecord(store, /(SAMPLE-[0-9]+)/.exec(other)[1]).approved.content_hash, contentHash(readFileSync(f.at(other))));
 });
 
 test('33 T8: mirai show due-dates lists the brief, the PRD and the epic, each with its state and full path; the epic line gives its ticket count', async () => {
