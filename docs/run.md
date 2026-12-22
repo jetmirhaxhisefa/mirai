@@ -16,13 +16,28 @@ The next step is read from the ticket every time, never remembered. So running `
 mirai run --plan SAMPLE-E1      # what a run would do; starts nothing, writes nothing
 mirai run SAMPLE-E1             # the epic's tickets, in the pick order
 mirai run SAMPLE-E1 SAMPLE-95   # E1's tickets, then SAMPLE-95
-mirai run --all                 # every ready ticket of the project
+mirai run --all --autonomous    # every ready ticket of the project (--all needs --autonomous)
 ```
+
+**Supervised or autonomous, per run (unit 58i).** Autonomy is a licence: your signed opt-in plus the
+project's `autonomous_allowed` ([autonomous.md](autonomous.md)). Each run then picks its mode:
+
+| Form | Mode |
+|---|---|
+| `mirai run <epic>` | autonomous when you hold the licence; `--supervised` makes it supervised |
+| `mirai run <ticket>` | supervised; `--autonomous` makes it autonomous |
+| `mirai run t1 t2 --autonomous` | autonomous (without the flag: supervised) |
+| `mirai run --all --autonomous` | `--all` needs `--autonomous` (or `--plan`) |
+
+`--autonomous` without the licence refuses the run with what is missing. `--autonomous` and
+`--supervised` together refuse it. `mirai plan <ticket>` outside a run is supervised. An automatic
+approval names the run that made it.
 
 One ticket alone runs as above. Anything else is a **queue run**: exactly the named items, in the order named (an epic's tickets in its pick order: `after`, priority, `order`, approval date). `--all` takes every ready ticket, epics and lone tickets; a tie goes to the epic of the ticket that ended last, so an epic reaches its MR sooner. A name that is neither a ticket nor an epic refuses the run before anything starts.
 
 - **It re-picks.** After each ticket ends, the run asks for the next ready one. An epic's next ticket becomes ready when the one before it lands, in the same run. A ticket runs at most once per run unless it moved on and is ready again.
 - **A ticket that needs you waits; the run moves on.** A plan waiting for your approval, a QA gate, a park or a land that needs you stops that ticket, and the next one runs. A waiting plan doesn't hold its epic: its siblings that don't come `after` it still run.
+- **Every stop has a scope (unit 58i).** One closed table (`src/run/scope.js`) says what a stop is. See "A queue run's stops: pause, park, wait" below.
 - **Skips.** A ticket another laptop has in flight (`epic-busy`, `ticket-busy`), an epic blocked by a sync conflict (`epic-blocked`), or, after the host refused merge commits once, another epic's ticket (`merge-method`), is skipped with the words, and asked again after each ticket that ends. A ticket another laptop already built and landed (its MIRAI commits are on the epic branch or the integration branch, and this laptop has no branch of it) is skipped once, `landed-elsewhere`, and not asked again: `mirai drop <ticket>` takes it off this laptop.
 - **Tickets you haven't approved yet** are named before the first launch: "approve them now or the run skips them".
 
@@ -32,10 +47,41 @@ One ticket alone runs as above. Anything else is a **queue run**: exactly the na
 |---|---|
 | `nothing-ready` | nothing left to take (the normal end) |
 | `usage-reserve`, `usage-week-max`, `usage-night-max` | the next ticket would pass your usage caps (checked before each ticket) |
-| `breaker` | `loop.breaker` environment faults in a row |
+| `waiting` | only waits were left, and nothing changed for `run.idle_hours` (unit 58i); the queue is kept |
+| `paused-out` | a pause for you: a stale red team, a baseline that grew, no machine key, a usage cap past its window, the breaker, or the same unknown stop twice (unit 58i). `stop_code` keeps the cause; `mirai resume` goes on |
+| `breaker` | `loop.breaker` environment faults in a row (a list of named tickets; a queue pauses: `paused-out`) |
 | `max-hours` | `run.max_hours` hours since the run started (checked between steps, never inside a launch) |
 | `redteam-stale` | a launch was refused: the red team is stale for the current versions. `mirai redteam run --kept` in your terminal, then `mirai resume` |
 | `interrupted`, `limit`, `refused`, `fault`, `power` | Ctrl-C, a weekly limit, a refusal, a fault the breaker stopped on, battery |
+
+### A queue run's stops: pause, park, wait (unit 58i)
+
+A queue run (an epic, several tickets, `--all`) settles each stop by its scope:
+
+| Scope | What happens | Examples |
+|---|---|---|
+| **run** | The run **pauses**. No ticket parks; the ticket keeps its step. MIRAI checks the cause and goes on by itself. | Docker down, battery, the host's login, the network (checked every 2 min); a usage window (checked at its reset, else every 30 min) |
+| **run, manual** | The run pauses and ends `paused-out` with the command. Nothing parks. | a stale red team (`mirai redteam run --kept`), a baseline that grew, no machine key |
+| **ticket** | The ticket **parks** with its own code. Its `after:` chain waits; the other tickets go on. | inputs too large, a bad plan, a refusal about the ticket, a product question, a plan that is hard to undo |
+| **gate** | The ticket **waits** for you; the run goes on. | a plan approval, QA, the proofs |
+| **unknown** | The ticket parks (`unknown`, the code kept). MIRAI tries one ticket outside its `after:` chain. The same code again: that ticket keeps its state and the run pauses for you. Anything else: the run goes on. | a code no table knows |
+
+A list of named tickets (`mirai run t1 t2`) keeps the older rule: a ticket that stops ends its own
+part, and the breaker ends the run.
+
+**The run stays alive.** With nothing ready and only waits left, the run is `waiting`. It picks up
+an approval or an unpark within 30 seconds, from your terminal or `mirai inbox`, and goes on with no
+second command. It is bounded by `run.max_hours` and `run.idle_hours` (1 to 72, 24 by default): past
+it, the run ends `waiting` and the queue is kept. A run you start meanwhile asks the waiting run to
+step aside (same repository only), and it ends at once.
+
+**Plans wait together.** When two or more plans wait, the session's run status and run end show one
+block: each plan's ticket, risk, why it waits and its declared changes, then one command, `mirai
+inbox` (one key unlock).
+
+The run log has the record: `run_paused`, `run_resumed`, `queue_park`, `queue_waiting`,
+`queue_woke`, `unknown_probe`, `run_set_aside`; `run_finished` gains `stop_scope`, `stop_rule` and
+`stop_next`. `mirai report` prints the same record.
 
 Each queue run ends with its report's text view (unit 56, [report.md](report.md)): the header, what needs you (one line and its command each; tickets that already waited before the run started are listed too, marked "from before this run"), what's ready to merge, the rest, one `Next:` line and the page's link. The run log's `run_finished` line has `stop_reason`.
 

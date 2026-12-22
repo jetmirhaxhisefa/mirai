@@ -39,6 +39,11 @@ After the list, the inbox works through it with you:
    investigation's choice), `l` leaves it for later, and `q` stops. Whatever you leave stays in
    the inbox for next time.
 
+**A waiting run picks up your answers (unit 58i).** A queue run with only waits left stays
+`waiting`. Approve plans or unpark tickets here and it goes on within 30 seconds, with no second
+command. When two or more plans wait, the run shows one block (each plan's ticket, risk, why it
+waits, its declared changes) and one command: `mirai inbox`.
+
 ## From your session, or for scripts
 
 ```
