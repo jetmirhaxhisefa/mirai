@@ -726,11 +726,17 @@ test('18g review: the copy is what is tested, hashed as copied; a bad copy is re
   await assert.rejects(stageTested({ env: r.env, claude: { real: join(npm, 'cli.js'), version: '2.1.314' }, allowScript: true }), (e) => e.code === 'claude-not-native');
   // A script (a version manager's shim runs whatever is newest): refused outside MIRAI's own tests.
   await assert.rejects(stageTested({ env: r.env, claude: { real: r.claude, version: '2.1.314' } }), (e) => e.code === 'claude-not-native');
-  // A Mach-O file passes by its first bytes.
+  // A Mach-O file passes by its first bytes on macOS; an ELF file on Linux (F244: the laptop's
+  // native Claude Code is ELF), and neither on the other system.
   const macho = join(tempDir('bin'), 'claude');
   writeFileSync(macho, Buffer.concat([Buffer.from('cffaedfe', 'hex'), Buffer.from('#!/bin/sh\n')]), { mode: 0o755 });
+  const elf = join(tempDir('bin'), 'claude');
+  writeFileSync(elf, Buffer.concat([Buffer.from('7f454c46', 'hex'), Buffer.from('\x02\x01\x01')]), { mode: 0o755 });
   const { nativeCheck } = await import('../../src/redteam/tested.js');
-  assert.doesNotThrow(() => nativeCheck(macho));
+  assert.doesNotThrow(() => nativeCheck(macho, { platform: 'darwin' }));
+  assert.doesNotThrow(() => nativeCheck(elf, { platform: 'linux' }));
+  assert.throws(() => nativeCheck(elf, { platform: 'darwin' }), (e) => e.code === 'claude-not-native');
+  assert.throws(() => nativeCheck(macho, { platform: 'linux' }), (e) => e.code === 'claude-not-native');
   // A record that doesn't verify refuses, never read as "none".
   mkdirSync(join(store.dir, 'redteam'), { recursive: true, mode: 0o700 });
   writeFileSync(join(store.dir, 'redteam', 'tested-claude.json'), '{"current":{"sha256":"' + 'a'.repeat(64) + '"}}', { mode: 0o600 });

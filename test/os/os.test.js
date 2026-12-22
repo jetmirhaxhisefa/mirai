@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  appDataDir, appDataDirTilde, CANONICAL_FACTS, claudeTmp, configHomeDefault, isMac, lsofPath, osPart, outsideHomeDenied, pathFold, sandboxName,
+  appDataDir, appDataDirTilde, CANONICAL_FACTS, claudeTmp, configHomeDefault, isMac, lsofPath, nativeHeads, osPart, outsideHomeDenied, pathFold, sandboxName,
   scratchPattern, SECRET_PLACES, secretStoreName, secretStorePaths, STORE_TILDES, SUPPORTED, systemOf, tempFolders, tmpRoot, UnsupportedSystem, userTempDirs,
 } from '../../src/os/index.js';
 
@@ -78,6 +78,12 @@ test('P01+P04 P-1: each answer that differs has its macOS and its Linux value', 
   assert.equal(isMac('linux'), false);
   // The secret places no red-team case may name, both systems'.
   for (const p of ['/h/Library/Keychains/x', '/h/.local/share/keyrings/login.keyring', '/h/.git-credentials', '/h/.claude/.credentials.json', '/h/.local/share/mirai/x']) assert.ok(SECRET_PLACES.some((re) => re.test(p)), p);
+});
+
+test('P01+P04 (F244): a native Claude Code is Mach-O on macOS and ELF on Linux', () => {
+  assert.deepEqual([...nativeHeads('darwin')], ['cffaedfe', 'feedfacf', 'cafebabe', 'bebafeca']);
+  assert.deepEqual([...nativeHeads('linux')], ['7f454c46']);
+  assert.throws(() => nativeHeads('win32'), UnsupportedSystem);
 });
 
 test('P01+P04 A.6: the canonical render\'s placeholder facts are a macOS layout on every system', () => {

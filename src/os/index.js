@@ -280,6 +280,12 @@ export function launchdSshSock(platform = process.platform, { run = realAsk.run 
 // sw_vers): the case and host code asks this, never the platform.
 export const isMac = (platform = process.platform) => need(platform, 'which system this is');
 
+// The first four bytes (hex) a native Claude Code starts with (unit 18g's allow list, F244): a
+// Mach-O file on macOS, an ELF file on Linux. A JavaScript install or a shim matches neither.
+const MACHO_HEADS = Object.freeze(['cffaedfe', 'feedfacf', 'cafebabe', 'bebafeca']);
+const ELF_HEADS = Object.freeze(['7f454c46']);
+export const nativeHeads = (platform = process.platform) => (need(platform, 'what a native Claude Code is') ? MACHO_HEADS : ELF_HEADS);
+
 // lsof, which finds the processes working in a launch's folders (src/agent/process.js): macOS
 // ships it in /usr/sbin, Ubuntu in /usr/bin.
 export const lsofPath = (platform = process.platform) => (need(platform, 'where lsof is') ? '/usr/sbin/lsof' : '/usr/bin/lsof');
