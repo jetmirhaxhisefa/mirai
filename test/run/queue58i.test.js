@@ -110,7 +110,7 @@ test('58i-5: the same unknown stop again: that ticket keeps its state and the ru
 test('58i-9: BKT-61\'s plan waits; after its approval the run goes on to BKT-62 with no second command, within 30 s', { timeout: 120_000 }, async () => {
   const f = await bkt60();
   let approvedAt = null;
-  const { r, seen, states, clock } = await runBkt60(f, {
+  const { r, seen, states, events } = await runBkt60(f, {
     you: ({ store, state: s, marks, approve, clock: now }) => {
       if (s === 'waiting' && planWaits(store, 'BKT-61', marks)) {
         approve('BKT-61');
@@ -123,19 +123,21 @@ test('58i-9: BKT-61\'s plan waits; after its approval the run goes on to BKT-62 
   assert.deepEqual([waiting[0].waits, waiting[0].plans], [1, 1]);
   const woke = linesOf(f, r, 'queue_woke')[0];
   assert.deepEqual([woke.ticket, woke.woke_by], ['BKT-61', 'approval']);
-  assert.ok(Date.parse(woke.ts) - approvedAt <= 30_000, 'picked up within 30 s');
+  // The fake clock's (a run log line's ts is the wall clock): the run said it goes on within 30 s.
+  const resumed = events.find((e) => e.type === 'resumed');
+  assert.ok(resumed && Number.isFinite(approvedAt), 'the run said it goes on');
+  assert.ok(resumed.at >= approvedAt && resumed.at - approvedAt <= 30_000, `picked up within 30 s (${resumed.at - approvedAt} ms)`);
   assert.ok(seen.build.includes('BKT-61') && seen.plan.includes('BKT-62'), 'it went on to BKT-62');
   assert.equal(new Set(readRunLog(f.store, r.runId).lines.filter((l) => l.event === 'run_started').map((l) => l.run_id)).size, 1, 'one run');
-  void clock;
 });
 
 test('58i-9: with nothing ready and only waits left, the run ends `waiting` at run.idle_hours, the queue kept; a run you start meanwhile sets it aside', { timeout: 120_000 }, async () => {
   const f = await bkt60();
-  const { r, clock } = await runBkt60(f, {});
+  const { r, clock, started } = await runBkt60(f, {});
   assert.equal(r.stopReason, 'waiting');
   assert.equal(readRunState(f.store).state, 'stopped');
-  const started = Date.parse(readRunLog(f.store, r.runId).lines[0].ts);
-  assert.ok(clock() - started >= 24 * 3_600_000, 'run.idle_hours (24) by default');
+  const idle = clock() - started;
+  assert.ok(idle >= 24 * 3_600_000 && idle < 25 * 3_600_000, `run.idle_hours (24) by default (${idle} ms)`);
   // A second run asks the waiting one to step aside: it ends `waiting`, set aside by that run.
   const g = await bkt60();
   let asked = false;

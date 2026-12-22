@@ -138,11 +138,14 @@ export const planWaits = (store, ticket, marks) => readTicketStatus(store, ticke
 
 // One queue run of BKT-60 with a fake clock. `you(ctx)`: what you do at each sleep while the run
 // waits (ctx: { store, clock, marks, approve(ticket) }), once per change of the run's state. Returns
-// { r, seen, events, notified, marks, states } (states: each run state seen at a sleep, in order).
+// { r, seen, events, notified, marks, states, clock, started } (states: each run state seen at a sleep,
+// in order; each event carries `at`, the fake clock when it was said). Times are the fake clock's: a
+// run log line's `ts` is the wall clock and never compares with it.
 export async function runBkt60(f, { forced = {}, plans = {}, you = null, preflight = null, recheck = null, idleWait = true, extra = {} } = {}) {
   const store = f.store;
   const seen = { plan: [], build: [] };
   let clock = new Date('2026-12-22T20:00:00Z').getTime();
+  const started = clock;
   const marks = {};
   const events = [];
   const notified = [];
@@ -165,9 +168,9 @@ export async function runBkt60(f, { forced = {}, plans = {}, you = null, preflig
     preflight: preflight ?? (async () => {}),
     recheck: recheck ?? (async () => ({ ok: true, line: 'Docker answers' })),
     power: () => ({ source: 'ac', percent: 100 }), wake: () => null, caffeinate: () => ({ stop: () => {}, note: null }),
-    notify: (e) => notified.push(e), onEvent: (e) => events.push(e), now: () => new Date(clock), sleep, ...extra,
+    notify: (e) => notified.push(e), onEvent: (e) => events.push({ ...e, at: clock }), now: () => new Date(clock), sleep, ...extra,
   });
-  return { r, seen, events, notified, marks, states, clock: () => clock };
+  return { r, seen, events, notified, marks, states, clock: () => clock, started };
 }
 
 // You approve every high-risk plan as soon as the run waits on it (the 68 + 70 sitting together).
