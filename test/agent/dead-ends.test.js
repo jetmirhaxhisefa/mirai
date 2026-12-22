@@ -38,7 +38,7 @@ const FILE = 'tests/Feature/TeamRenameTest.php';
 const RED = { commit: 'a'.repeat(40), files: [FILE, 'tests/Unit/RenameTeamTest.php'] };
 
 test('56c-1: blocked_kind and wrong_tests are in the hand-over schema and kept only with status blocked', () => {
-  assert.deepEqual(HANDOVER_SCHEMA.properties.blocked_kind.enum, ['red-test-wrong', 'other']);
+  assert.deepEqual(HANDOVER_SCHEMA.properties.blocked_kind.enum, ['red-test-wrong', 'product-question', 'other']); // 58i-7: product-question
   assert.equal(HANDOVER_SCHEMA.properties.wrong_tests.maxItems, 5);
   const h = handoverFrom({ status: 'blocked', summary: 's', blocked_reason: 'the test is wrong', blocked_kind: 'red-test-wrong', wrong_tests: [{ file: `./${FILE}`, why: 'checks a slug\nthe criteria never name' }] }, { statuses: ['done', 'blocked'] });
   assert.equal(h.blocked_kind, 'red-test-wrong');

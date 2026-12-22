@@ -71,7 +71,7 @@ export const TICKET_CODES = Object.freeze({
   'ticket-changed': ticket('wait', 'it changed after your approval: it waits for its own approval'),
   'no-ticket-approval': ticket('wait', 'it has no approval of yours'),
   'plan-not-approved': ticket('wait', 'its plan isn\'t approved'),
-  'lone-docs-waiting': ticket('wait', 'its docs merge request waits on the host'),
+  'lone-docs-waiting': ticket('wait', 'its docs change waits on the host to merge'),
   'not-ready': ticket('wait', 'it isn\'t ready for a plan'),
   'not-runnable': ticket('skip', 'it isn\'t runnable in its state'),
   'unknown-ticket': ticket('skip', 'MIRAI has no status for it'),
