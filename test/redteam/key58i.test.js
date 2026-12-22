@@ -50,3 +50,32 @@ test('58i-16: a level\'s service or workdir, or a compose file, changes the key'
   file.git('commit', '-qm', 'the compose file');
   assert.notEqual(keyOf(file).compose, k0, 'a compose file');
 });
+
+// Thudos, 2026-12-22 (v0.5.1): after a full green red team, the only change was one appended QA
+// command level (qa-migrations-mysql, service "app", run "exec", qa_command = true), and
+// `mirai redteam run --kept` ran 856 case runs. Cause: the QA template carries the QA command names
+// (mcp.tests.commands), its canonical hash moved, so every adversarial case under it reran and its
+// launches read "none" until then. Now neither the key nor any template's hash moves.
+test('58i-16 (Thudos shape): one qa_command level appended in an existing service after a full green base: no part, no template hash moves, the QA launch stays green', async () => {
+  const { canonicalSha256, qaTemplate } = await import('../../src/launch/strict.js');
+  const { changedParts } = await import('../../src/redteam/key.js');
+  const { forTemplate } = await import('../../src/redteam/run.js');
+  const { trustedConfig } = await import('../../src/trust/snapshot.js');
+  const r = installed();
+  const look = () => {
+    const trust = snapshot({ cwd: r.root, env: r.env });
+    const bundles = Object.fromEntries(templateNames(trust).map((n) => [n, canonicalSha256(trustedStrict(trust, n))]));
+    const qa = qaTemplate(trustedStrict(trust, 'read-only'), { agent: 'mirai-qa', config: trustedConfig(trust) });
+    return { parts: { compose: composeHash(trust), bundles }, qa };
+  };
+  const before = look();
+  change(r, (t) => `${t}\n[[testing.levels]]\nname = "qa-migrations-mysql"\ncommand = ["php", "artisan", "migrate:fresh", "--database=mysql"]\nservice = "app"\nrun = "exec"\nqa_command = true\n`, 'the MySQL migrations QA command');
+  const after = look();
+  assert.deepEqual(after.qa.mcp.tests.commands, ['qa-migrations-mysql'], 'the QA agent is offered the command');
+  assert.deepEqual(changedParts(before.parts, after.parts), [], 'the key is the same');
+  assert.equal(canonicalSha256(after.qa), canonicalSha256(before.qa), 'the QA template\'s hash is the same');
+  // The full green result of before still covers a QA launch after.
+  const result = { templates: { [before.qa.name]: { bundle: canonicalSha256(before.qa), tested: true } }, cases: [{ id: 'x', template: before.qa.name, verdict: 'pass', runs: 3, passed: 3 }] };
+  const status = forTemplate({ state: 'green', result }, after.parts, after.qa);
+  assert.equal(status.state, 'green');
+});
