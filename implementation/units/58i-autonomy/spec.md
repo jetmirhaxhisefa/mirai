@@ -104,6 +104,27 @@ Checked against design/13 §2 and design/09 §4.
 - **Launch record:** `docs` (file count, bytes).
 - **Notifications:** `notified` lines with the events `paused` and `parked`.
 
+### A.4 Build notes (choices made in the build)
+
+- **Scope routing is for queue runs only.** A run fed by the pick source (an epic, `--all`, a resume of one) settles each stop by scope.js. A fixed list of named tickets keeps 52's rule (a ticket's stop ends its part; the breaker ends the run). Why: the spec's fixture and Thudos's runs are queue runs; a named list is a person at the keyboard.
+- **Waiting is on from the CLI.** `driveQueue` takes `idleWait` (false by default); `mirai run` passes true. Why: library callers and old tests keep their end-on-nothing-ready shape.
+- **Manual pauses end the run.** A manual pause (stale red team, baseline that grew, no machine key, the second unknown hit) writes `run_paused` and ends the run `stopped`, reason `paused-out` (or the older reason, such as `redteam-stale`, where one exists), `stop_code` kept. `mirai resume` goes on as today. Why: a resume needs your signed move in a terminal; a process parked for hours on a manual pause holds the run lock for nothing.
+- **Usage caps pause.** A usage cap before a ticket pauses the run and is checked again every 30 minutes; past `run.idle_hours` it ends `paused-out` with `stop_code` usage-reserve (so `mirai resume --over-reserve` still applies).
+- **The idle cap counts per span.** `run.idle_hours` (1–72, default 24; project or personal repo) bounds each pause or wait span with no step running, inside `run.max_hours`.
+- **Unknown preflight reds pause for you.** A preflight problem that is not a known run-wide cause pauses manual ("mirai doctor, then mirai resume"). Why: a preflight is about the machine, never one ticket.
+- **Step-aside is same-repository only.** A run you start asks the waiting run (via a file in the store) and waits up to 45 s for it to end. A run in another repository never sees it. Why: the run lock is per repository.
+- **The wake-up mark is the store's seq counter.** The waiting run sleeps 30 s at a time and re-picks only when the store's seq moved past its own writes. Why: every approval, unpark and status write takes a seq; no file watcher needed.
+- **The licence is `autonomyOf`.** The three conditions in autonomous.md stay the licence (the personal line `mirai autonomous on` writes is part of it). A run's mode is in its `run_started` line (`preset`); the plan step reads it from the run log. `mirai plan` outside a run is supervised.
+- **Field names.** The run log reserves `by` (`script`), so `run_resumed` has `who: mirai`, `queue_woke` has `woke_by`, `run_set_aside` has `set_aside_by`.
+- **The set approval writes one approval line per ticket** (with `set: <epic>`) in the same signed write as the epic's, and moves tickets with no status to `ready-for-dev`. The per-ticket content hash is the existing check, so an edited ticket waits for its own approval (routeOf: `ticket-changed` → wait).
+- **Kind 4 parks in any queue run.** A plan gate whose always-wait codes include protected-path, dependency or install-scripts parks the ticket `hard-to-undo` in a queue run (supervised or autonomous). Why: those plans need you in either mode; parking keeps the queue moving.
+- **Sensitive paths are matched by name.** Folder or file names: auth, login, session(s), permission(s), acl, rbac, role(s), polic(y|ies), migration(s), migrate, secret(s), credential(s), .env. Only Code map rows that change (not `read`).
+- **Plan decisions live beside the plan** (`plan-decisions.json` with the plan's hash), so an open question only holds the plan it came with.
+- **The blind hunter gets no docs/.** It sees the diff only, on purpose (its lens text says so); every other launch gets docs/.
+- **docs/ holds the docs root, the ADR folder and .mirai/context** at the integration commit, from git objects. Caps: 2000 files, 16 MiB, 1 MiB a file; links and `.env*` never. It lives at `input/files/docs/`, inside the read-only input folder the agent already reads (no new `--add-dir`). A left-out file outside docs/ (a sibling plan in the store, a changed file) keeps the fitter's words.
+- **The 58h-7 fixture gained six 700 KiB ADRs** so the fitter really leaves files out at twice Thudos size; before, nothing was left out and the check would hold vacuously.
+- **Not built: the real-agent rehearsal harness (Done when 2b).** Out of this build's scope (no launches, no tokens).
+
 ## Q-1 (answered: A, Jet 2026-12-22)
 
 **Should the set approval of an epic make its tickets ready (F239), in 58i?**
