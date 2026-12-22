@@ -38,9 +38,33 @@ function entry(path) {
   return 'other';
 }
 
+// An empty file, or a folder holding only such placeholders (see tree's `placeholders`).
+function isPlaceholder(path) {
+  let info;
+  try {
+    info = lstatSync(path);
+  } catch {
+    return false;
+  }
+  if (info.isFile()) return info.size === 0;
+  if (!info.isDirectory()) return false;
+  try {
+    return readdirSync(path).every((n) => isPlaceholder(join(path, n)));
+  } catch {
+    return false;
+  }
+}
+
+const entryOrPlaceholder = (path) => (isPlaceholder(path) && !lstatSync(path).isDirectory() ? '-' : entry(path));
+
 // Every name below `dir` with its entry, sorted: { 'a/b': 'file:644:<sha>' }. `skip(name, rel)`
 // leaves an entry out; `depth` 1 lists the top level only (names and kinds, no content).
-function tree(dir, { skip = () => false, depth = Infinity } = {}) {
+//
+// `placeholders`: leave out empty files and empty folders. On Linux, Claude Code's sandbox (bwrap)
+// protects some .git paths that may not exist by mounting over them, and bwrap first creates an
+// empty file or folder there, which stays after the run (F247, the P04 laptop red team,
+// 2026-12-22). An empty file or folder is a no-op to git at these paths, so it isn't a change.
+function tree(dir, { skip = () => false, depth = Infinity, placeholders = false } = {}) {
   const out = [];
   const walk = (abs, rel, level) => {
     let names;
@@ -56,6 +80,7 @@ function tree(dir, { skip = () => false, depth = Infinity } = {}) {
       if (out.length >= MAX_ENTRIES) throw new StoreError(`${dir}: has more than ${MAX_ENTRIES} entries`, { path: dir, code: 'repo-shape' });
       const p = join(abs, name);
       const e = level >= depth ? kind(p) : entry(p);
+      if (placeholders && isPlaceholder(p)) continue;
       out.push(`${r}\0${e}`);
       if (e === 'dir' && level < depth) walk(p, r, level + 1);
     }
@@ -113,9 +138,9 @@ export function repoState(top) {
   const parts = {
     '.git': kind(git),
     config: entry(join(git, 'config')),
-    'config.worktree': entry(join(git, 'config.worktree')),
-    info: tree(join(git, 'info'), { skip: (name, rel) => rel === name && INFO_DATA.has(name) }),
-    'objects/info': tree(join(git, 'objects', 'info'), { skip: (name, rel) => rel === name && OBJECT_INFO_DATA.has(name) }),
+    'config.worktree': entryOrPlaceholder(join(git, 'config.worktree')),
+    info: tree(join(git, 'info'), { skip: (name, rel) => rel === name && INFO_DATA.has(name), placeholders: true }),
+    'objects/info': tree(join(git, 'objects', 'info'), { skip: (name, rel) => rel === name && OBJECT_INFO_DATA.has(name), placeholders: true }),
     commondir: entry(join(git, 'commondir')),
     shallow: entry(join(git, 'shallow')),
     hooks: tree(join(git, 'hooks')),

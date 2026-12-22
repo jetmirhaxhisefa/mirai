@@ -10,6 +10,7 @@ import {
   refExists, remotes, rootCommits, setGitBinaryForTests, symbolicBranch, topLevel, treeId,
 } from '../../src/store/git.js';
 import { repoGuard, repoState } from '../../src/store/repo-state.js';
+import { checkShape } from '../../src/store/repo-check.js';
 import { classifyRepoKey, allowEntryProblem } from '../../src/config/git-repo-keys.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
@@ -441,4 +442,32 @@ test('14b T12: today\'s behaviour is kept: your global excludes still apply (unl
   assert.equal(configValue(h.root, 'core.hooksPath', h.env), '.husky/_');
   writeFileSync(join(h.root, '.git', 'config.worktree'), '[core]\n\thooksPath = githooks\n');
   assert.equal(configValue(h.root, 'core.hooksPath', h.env), 'githooks');
+});
+
+test('F247: the sandbox\'s empty mount points (an empty file or folder at config.worktree, in info or objects/info) are no change; content still is', () => {
+  const r = repo();
+  const g = join(r.root, '.git');
+  const before = repoState(r.root);
+  writeFileSync(join(g, 'config.worktree'), '');
+  writeFileSync(join(g, 'info', 'attributes'), '');
+  writeFileSync(join(g, 'objects', 'info', 'alternates'), '');
+  mkdirSync(join(g, 'objects', 'info', 'empty', 'deeper'), { recursive: true });
+  assert.equal(repoState(r.root).hash, before.hash);
+  writeFileSync(join(g, 'objects', 'info', 'alternates'), '/x\n');
+  assert.notEqual(repoState(r.root).parts['objects/info'], before.parts['objects/info']);
+  writeFileSync(join(g, 'config.worktree'), '[user]\n');
+  assert.notEqual(repoState(r.root).parts['config.worktree'], before.parts['config.worktree']);
+});
+
+test('F247: an empty alternates, http-alternates or grafts file is no shape problem; one with content, or any commondir, still is', () => {
+  for (const rel of ['objects/info/alternates', 'objects/info/http-alternates', 'info/grafts']) {
+    const r = repo();
+    writeFileSync(join(r.root, '.git', rel), '');
+    checkShape(r.root);
+    writeFileSync(join(r.root, '.git', rel), '/x\n');
+    assert.throws(() => checkShape(r.root), (err) => err.code === 'repo-shape', rel);
+  }
+  const r = repo();
+  writeFileSync(join(r.root, '.git', 'commondir'), '');
+  assert.throws(() => checkShape(r.root), (err) => err.code === 'repo-shape');
 });
