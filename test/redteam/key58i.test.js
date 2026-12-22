@@ -79,3 +79,35 @@ test('58i-16 (Thudos shape): one qa_command level appended in an existing servic
   const status = forTemplate({ state: 'green', result }, after.parts, after.qa);
   assert.equal(status.state, 'green');
 });
+
+// Unit 58i (Jet's A, 2026-12-22): MIRAI's own package.json is cage data, but its `version` is no
+// wall: a release that changes no cage file keeps the red-team result. Its name, type, bin, exports,
+// dependencies and engines still count.
+test('58i: package.json without its version in the key: a version bump keeps the framework part; bin or dependencies change it', async () => {
+  const { frameworkHashOf } = await import('../../src/redteam/key.js');
+  const { trustedFile } = await import('../../src/trust/snapshot.js');
+  const r = installed();
+  const trust = snapshot({ cwd: r.root, env: r.env });
+  const listed = trust.manifest.files.filter((f) => f.path.startsWith('tree/.mirai/framework/'));
+  const real = (rel) => {
+    try {
+      return trustedFile(trust, `.mirai/framework/${rel}`).toString('utf8');
+    } catch {
+      return null;
+    }
+  };
+  const pkg0 = JSON.parse(real('package.json'));
+  // The same copy with another package.json: its manifest hash and its text both changed.
+  const hashWith = (fn) => {
+    const pkg = structuredClone(pkg0);
+    fn(pkg);
+    const text = `${JSON.stringify(pkg, null, 2)}\n`;
+    const files = listed.map((f) => (f.path === 'tree/.mirai/framework/package.json' ? { ...f, sha256: createHash('sha256').update(text).digest('hex') } : f));
+    return frameworkHashOf(files, (rel) => (rel === 'package.json' ? text : real(rel)));
+  };
+  const base = frameworkHashOf(listed, real);
+  assert.equal(hashWith(() => {}), base, 'the same package.json re-serialized');
+  assert.equal(hashWith((p) => { p.version = '9.9.9'; }), base, 'a version bump alone');
+  assert.notEqual(hashWith((p) => { p.bin = { ...(p.bin ?? {}), other: 'bin/other.js' }; }), base, 'bin');
+  assert.notEqual(hashWith((p) => { p.dependencies = { ...(p.dependencies ?? {}), 'left-pad': '1.3.0' }; }), base, 'dependencies');
+});
