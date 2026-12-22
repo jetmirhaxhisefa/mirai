@@ -387,6 +387,23 @@ launchTest('review: no approval of yours, refused; a ticket changed after approv
   assert.equal((await plan(g, claudeAnswering([{ plan: PLAN }]))).outcome, 'waiting');
 });
 
+launchTest('F249: a ticket underway (in-review) whose file changed can be approved again, and stays in-review', async () => {
+  const g = await repo();
+  const { signHumanMove } = await import('../../src/store/tickets.js');
+  const { writeTicketStatus } = await import('../../src/store/tickets.js');
+  const signer = loadSigner(g.env, g.store);
+  for (const state of ['in-progress', 'in-review']) {
+    try { signHumanMove(g.store, signer, { ticket: 'PMT-31', state }); } catch { writeTicketStatus(g.store, { ticket: 'PMT-31', state, written_by: 'script' }); }
+  }
+  assert.equal(readTicketStatus(g.store, 'PMT-31').status.state, 'in-review');
+  writeFileSync(join(g.root, 'docs/mirai/tickets/PMT-31.md'), TICKET.replace('the old slug redirects', 'the old slug redirects, always'));
+  g.git('commit', '-qam', 'criteria reworded while in review');
+  const again = await tty(['approve', 'PMT-31', '--file', 'docs/mirai/tickets/PMT-31.md'], { cwd: g.root, env: g.env }, ['e', 'criteria reworded', 'PMT-31']);
+  assert.equal(again.code, EXIT.OK, again.err);
+  assert.match(again.out, /approved again: PMT-31, .*it stays in-review/);
+  assert.equal(readTicketStatus(g.store, 'PMT-31').status.state, 'in-review');
+});
+
 launchTest('review: an approved plan can still be rejected; a plan with no frozen block can be rejected; the approval goes on rejection', async () => {
   const f = await repo();
   await plan(f, claudeAnswering([{ plan: PLAN }]));
