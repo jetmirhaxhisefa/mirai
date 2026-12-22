@@ -29,6 +29,25 @@ import { queueNotifier } from '../../run/queue-notify.js';
 import { epicHost } from '../../epic/branch.js';
 import { mergeMethodProblem } from '../../ship/verify-check.js';
 import { planForApproval } from './approve.js';
+import { autonomyOf } from '../../run/autonomy.js';
+
+// Unit 58i (58i-8, F241 A): the run's mode from its form and flags. An epic: autonomous when your
+// licence allows it (--supervised overrides); tickets and --all: supervised unless --autonomous,
+// which needs the licence (`refused` says what is missing). The licence is autonomyOf: the
+// project's autonomous_allowed and your signed opt-in (mirai autonomous on).
+export function runMode({ store, env, epic, autonomous, supervised, licence = null }) {
+  let a = licence;
+  if (!a) {
+    try {
+      a = autonomyOf({ store, env });
+    } catch (err) {
+      a = { on: false, why: `the licence can't be read (${err.message})` };
+    }
+  }
+  if (supervised) return { preset: 'supervised', licence: a };
+  if (autonomous) return a.on ? { preset: 'autonomous', licence: a } : { preset: 'supervised', licence: a, refused: a.why };
+  return { preset: epic && a.on ? 'autonomous' : 'supervised', licence: a };
+}
 
 // Whether a name is an epic (not a ticket MIRAI knows).
 function isEpicName({ store, cwd, env, name }) {
@@ -189,7 +208,7 @@ export function withSignals(fn) {
 }
 
 // Unit 55 (55-1, 55-2, 55-41): a queue run of the named items or of every ready ticket, unattended.
-export async function runQueueCommand(io, { names, all, via, store, resume = null, queue = null }) {
+export async function runQueueCommand(io, { names, all, via, store, resume = null, queue = null, preset = null }) {
   const plan = planQueue({ store, cwd: io.cwd, env: io.env, names: queue?.names ?? names, all: queue?.all ?? all });
   for (const n of [...(plan.unapproved.length ? [UNAPPROVED_WORDS(plan.unapproved)] : [])]) io.stdout.write(`note: ${n}\n`);
   return await withSignals(async (abort, hard) => {
@@ -198,7 +217,7 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
       const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
       const notify = io.notify ?? queueNotifier({ store, env: io.env });
       const r = await driveQueue({
-        cwd: io.cwd, env: io.env, next: sourceOf({ store, cwd: io.cwd, env: io.env, plan }).next, queue: queue ?? (all ? { all: true } : { names }), via, launchOptions, onEvent: eventPrinter(io), notify, resume,
+        cwd: io.cwd, env: io.env, next: sourceOf({ store, cwd: io.cwd, env: io.env, plan }).next, queue: queue ?? (all ? { all: true } : { names }), via, launchOptions, onEvent: eventPrinter(io), notify, resume, idleWait: true, ...(preset ? { preset } : {}),
         check: resume ? null : queueStartCheck({ plan, ...(io.doctorNight ? { night: io.doctorNight } : {}) }),
         ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}), ...(io.usage !== undefined ? { usage: io.usage } : {}),
       });
@@ -261,11 +280,15 @@ export function sessionQueueEnd(r, model, link) {
 export default {
   name: 'run',
   summary: `Take one ticket to its ${hostWords(null).long}, or a queue of epics and tickets unattended, stopping only where you're needed`,
-  usage: 'mirai run <ticket> [<ticket> …] [--all] [--plan] (a ticket, an epic, several, or every ready one)',
+  usage: 'mirai run <ticket> [<ticket> …] [--all] [--plan] [--autonomous | --supervised] (a ticket, an epic, several, or every ready one)',
   positionals: { min: 0, max: 50 },
   options: {
     all: { type: 'boolean', description: 'every ready ticket of the project (epics and lone tickets), by the run\'s pick order' },
     plan: { type: 'boolean', description: 'show what the run would do (the tickets, their order and plan gates, the start\'s checks, the stop rules); start nothing' },
+    // Unit 58i (58i-8, F241 A): autonomy is a way of running. An epic runs autonomous when your
+    // licence allows it; a ticket, or several, supervised; --all only with --autonomous.
+    autonomous: { type: 'boolean', description: 'this run approves plans the always-wait list doesn\'t hold, by the machine key (needs your licence: mirai autonomous on, and autonomous_allowed)' },
+    supervised: { type: 'boolean', description: 'every plan of this run waits for you, also for an epic' },
   },
   async run(args, io) {
     const names = args.positionals;
@@ -273,6 +296,10 @@ export default {
     if (!all && !names.length) throw Object.assign(new MiraiError('name a ticket or an epic, or --all', EXIT.USAGE), { code: 'usage', hint: 'mirai run <ticket>, mirai run <epic>, mirai run --all; mirai run --plan … shows a run first' });
     if (all && names.length) throw Object.assign(new MiraiError('--all runs every ready ticket: name none with it', EXIT.USAGE), { code: 'usage' });
     for (const n of names) checkTicketArg(n);
+    const autonomous = args.values.autonomous === true;
+    const supervised = args.values.supervised === true;
+    if (autonomous && supervised) throw Object.assign(new MiraiError('choose one: --autonomous or --supervised', EXIT.USAGE), { code: 'usage' });
+    if (all && !autonomous && args.values.plan !== true) throw Object.assign(new MiraiError('mirai run --all runs every ready ticket unattended: say so with --autonomous', EXIT.USAGE), { code: 'usage', hint: 'mirai run --all --autonomous (mirai run --plan --all shows it first)' });
     const store = openStore({ cwd: io.cwd, env: io.env });
     // 55-7: read-only, from the terminal or the session alike.
     if (args.values.plan === true) {
@@ -286,8 +313,12 @@ export default {
     // MIRAI's pre-push hook must be on before agents start (unit 26a).
     requireHooks({ store, env: io.env });
     // 55-1: one ticket alone runs as today; an epic, two or more names, or --all is a queue run.
-    const single = !all && names.length === 1 && !isEpicName({ store, cwd: io.cwd, env: io.env, name: names[0] });
-    if (!single) return await runQueueCommand(io, { names, all, via, store });
+    const epicNamed = names.some((n) => isEpicName({ store, cwd: io.cwd, env: io.env, name: n }));
+    const single = !all && names.length === 1 && !epicNamed;
+    // 58i-8: the run's mode. --autonomous needs your licence (said, never a silent supervised run).
+    const mode = runMode({ store, env: io.env, epic: epicNamed, autonomous, supervised });
+    if (mode.refused) throw Object.assign(new MiraiError(`this run can't be autonomous: ${mode.refused}`, EXIT.BLOCKED), { code: 'not-licensed', hint: 'mirai autonomous (it says what is missing); or run it without --autonomous' });
+    if (!single) return await runQueueCommand(io, { names, all, via, store, preset: mode.preset });
     const [ticket] = names;
     // Unit 42b: an investigation runs as mirai investigate (its finding, no plan, build or MR).
     if (isInvestigationKey({ store, cwd: io.cwd, env: io.env, key: ticket })) {
@@ -308,7 +339,7 @@ export default {
       const progress = progressPrinter(io, io.progressTiming ?? {});
       try {
         const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}), ...(io.hostOf ? { hostOf: io.hostOf } : {}) };
-        const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, launchOptions, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}) });
+        const r = await driveTicket({ cwd: io.cwd, env: io.env, ticket, via, launchOptions, preset: mode.preset, onEvent: eventPrinter(io), ...(io.runSteps ? { steps: io.runSteps } : {}), ...(io.caffeinate ? { caffeinate: io.caffeinate } : {}), ...(io.sleep ? { sleep: io.sleep } : {}), ...(io.now ? { now: io.now } : {}), ...(io.preflight !== undefined ? { preflight: io.preflight } : {}), ...(io.recheck ? { recheck: io.recheck } : {}), ...(io.power ? { power: io.power } : {}), ...(io.wake ? { wake: io.wake } : {}) });
         return finishRun(io, r, ticket, { store, via });
       } finally {
         progress.stop();

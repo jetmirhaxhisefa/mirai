@@ -65,7 +65,9 @@ export const COMMANDS = Object.freeze({
   // machine key here, the run signs MIRAI's records with it, as in your terminal, and reaches the
   // land; without it, it stops before the proofs (your key signs those, in your terminal).
   // Unit 55 (55-41): one ticket, or a queue: `names` (epics and tickets, space-separated) or `all`.
-  run: { takes: ['ticket', 'names'], flags: ['all'], tty: true, run: true, argv: (a) => ['run', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
+  // Unit 58i (58i-8, F241 A): the run's mode, `autonomous` or `supervised` (an epic runs autonomous
+  // when your licence allows it; --all needs autonomous).
+  run: { takes: ['ticket', 'names'], flags: ['all', 'autonomous', 'supervised'], tty: true, run: true, argv: (a) => ['run', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : []), ...(a.autonomous ? ['--autonomous'] : []), ...(a.supervised ? ['--supervised'] : [])] },
   // Unit 55 (55-7): what a run would do, read-only.
   'run plan': { quick: true, takes: ['ticket', 'names'], flags: ['all'], argv: (a) => ['run', '--plan', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
   // Unit 55 (55-12): your autonomy's state, and turning it off (no key: it only takes autonomy away).
@@ -420,6 +422,8 @@ export const miraiCommand = Object.freeze({
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
       kept: { type: 'boolean', description: 'with redteam run: the command to type tests the Claude Code agents run now' },
       abandon: { type: 'boolean', description: 'with resume: give the stopped run up instead' },
+      autonomous: { type: 'boolean', description: 'with run: this run approves plans the always-wait list doesn\'t hold (needs the licence: mirai autonomous on and autonomous_allowed); --all needs it (unit 58i)' },
+      supervised: { type: 'boolean', description: 'with run: every plan of this run waits for you, also for an epic (unit 58i)' },
       over_reserve: { type: 'boolean', description: 'with resume, only after a stop on the usage reserve and the person\'s yes to the question the /mirai command gives: the stopped run\'s ticket goes past the reserve (night_max and week_max still apply). Give no ticket: resume takes none' },
       full: { type: 'boolean', description: 'with show: every finding\'s text, the plan, the parking note whole' },
       json: { type: 'boolean', description: 'with show or report: as JSON' },

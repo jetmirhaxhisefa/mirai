@@ -40,6 +40,7 @@ import { sameKey, tableIn } from '../lint/checks.js';
 import { renderNotes, reviewNotes } from './review-notes.js';
 import { normalizePlan } from '../lint/normalize.js';
 import { readRunState, writeRunState } from '../store/run.js';
+import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { templateTextOf } from '../config/overlays.js';
@@ -205,7 +206,7 @@ export function autoApprovalOk({ store, keys, text, approval, ticket = null, tru
 // writer of `by: 'auto'`. Signed with this laptop's machine key only (never loadRecordSigner, which
 // falls back to your key); refused when autonomy is off, the machine key isn't ready, or the
 // always-wait list holds the plan. Returns { ok: true, approval } or { ok: false, why, code }.
-export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.checkout, store.branch, store.gitEnv), trust = null, flags = undefined, now = () => new Date(), ready = machineReady }) {
+export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.checkout, store.branch, store.gitEnv), trust = null, flags = undefined, now = () => new Date(), ready = machineReady, runId = null }) {
   const text = readPlan(store, ticket);
   if (text === null) return { ok: false, code: 'no-plan', why: 'there is no plan' };
   const events = readJournal(store, { keys }).events;
@@ -223,8 +224,19 @@ export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.ch
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(approvalPath(store, ticket), `${JSON.stringify(approval, null, 2)}\n`);
-  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES }, { signer });
+  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...(typeof runId === 'string' && /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(runId) ? { run_id: runId } : {}) }, { signer });
   return { ok: true, approval, optIn: a.optIn };
+}
+
+// Unit 58i (58i-8): the preset of the run a step runs in (`outer`: { runId }), or 'supervised'.
+// The run's `run_started` line holds it.
+export function runPresetOf(store, outer) {
+  if (!outer?.runId) return 'supervised';
+  try {
+    return readRunLog(store, outer.runId).lines.find((l) => l.event === 'run_started')?.preset === 'autonomous' ? 'autonomous' : 'supervised';
+  } catch {
+    return 'supervised';
+  }
 }
 
 export const NO_MACHINE_KEY_WORDS = 'no machine key here: mirai key new --machine, then mirai key publish (it proposes the key for review)';
@@ -585,11 +597,14 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           // hold is approved at once under their standing opt-in, by the machine key (55-16, 55-45).
           const events = readJournal(store, { keys }).events;
           const autonomy = autonomyOf({ store, env, keys, events });
+          // Unit 58i (58i-8, F241 A): autonomy is per run: only a plan step inside a run started
+          // autonomous (and while your licence holds); `mirai plan` alone and a supervised run wait.
+          const runPreset = runPresetOf(store, outer ? { runId } : null);
           const flags = techNoteFlags(text, given.inputs['tech-note.md'] ?? given.inputs['hld.md'] ?? null);
           const ctx = alwaysWaitContext({ store, ticket, keys, trust, flags, events });
-          result.gate = gateFor({ preset: autonomy.on ? 'autonomous' : 'supervised', text, quick: isQuickTicket(events, ticket, config.docs?.root ?? 'docs/mirai'), flags, ctx });
+          result.gate = gateFor({ preset: autonomy.on && runPreset === 'autonomous' ? 'autonomous' : 'supervised', text, quick: isQuickTicket(events, ticket, config.docs?.root ?? 'docs/mirai'), flags, ctx });
           if (result.gate.gate === 'auto') {
-            const a = autoApprovePlan({ store, env, ticket, keys, trust, flags, now });
+            const a = autoApprovePlan({ store, env, ticket, keys, trust, flags, now, runId: outer ? runId : null });
             if (a.ok) {
               result.outcome = 'auto-approved';
               result.autoApproved = { onBehalfOf: a.optIn.keyId, optIn: a.optIn.seq };
