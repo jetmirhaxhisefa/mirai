@@ -13,7 +13,8 @@ test('58i-1: every row of the recovery map has a scope and words', () => {
   for (const row of EXITS) {
     const stop = { kind: row.match.kind, ...(row.match.code ? { code: concrete(row.match.code) } : {}), ...(row.match.kind === 'parked' ? { park_reason: row.match.code } : {}), ...(['breaker', 'fault'].includes(row.match.kind) ? { fault_code: 'docker-down' } : {}) };
     const r = routeOf(stop);
-    assert.ok(SCOPES.includes(r.scope) && r.scope !== 'unknown', `${JSON.stringify(row.match)} has a scope (${r.scope})`);
+    // An unexpected throw is the unknown rule's own case (park, then one probe).
+    assert.ok(SCOPES.includes(r.scope) && (r.scope !== 'unknown' || row.match.kind === 'error'), `${JSON.stringify(row.match)} has a scope (${r.scope})`);
     assert.ok(r.words.length > 5, `${JSON.stringify(row.match)} has words`);
     assert.equal(row.scope, r.scope, `${JSON.stringify(row.match)}: the map's scope column`);
   }

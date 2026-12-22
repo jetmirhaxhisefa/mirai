@@ -15,6 +15,7 @@ import { readJournal } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { phaseOf, readPhase, writePhase } from './phases.js';
 import { setAsideBranch, setAsideConfirmedRed } from './set-aside.js';
+import { routeOf } from './scope.js';
 
 // Unit 56d (56d-7..56d-9): the recovery map. One table names, for every way a run can stop, who
 // clears it (`you` or `mirai`), the commands that change state, and for MIRAI's own stops the
@@ -34,8 +35,13 @@ const LIGHT = Object.freeze(['fresh', 'park']);
 // The commands that only look: a row whose only command is one of these is no exit (56d-8).
 export const LOOKS = Object.freeze(['show', 'status', 'log']);
 
-const you = (kind, code, commands) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'you', commands });
-const mirai = (kind, code, commands, ladder) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'mirai', commands, ladder });
+// Unit 58i (58i-1, A.2): each row's scope (src/run/scope.js): run, ticket or end.
+const scopeOfMatch = (kind, code) => {
+  const c = typeof code === 'string' && code.endsWith('-*') ? `${code.slice(0, -1)}x` : code;
+  return routeOf({ kind, ...(c ? { code: c } : {}), ...(kind === 'parked' && c ? { park_reason: c } : {}), ...(['breaker', 'fault'].includes(kind) ? { fault_code: 'docker-down' } : {}) }).scope;
+};
+const you = (kind, code, commands) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'you', commands, scope: scopeOfMatch(kind, code) });
+const mirai = (kind, code, commands, ladder) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'mirai', commands, ladder, scope: scopeOfMatch(kind, code) });
 
 // Each park reason's exit (unit 30c, F23: no dead ends; unit 46: the loop guard's parks grant rounds).
 const PARK_EXITS = Object.freeze({
