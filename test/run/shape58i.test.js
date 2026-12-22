@@ -49,7 +49,7 @@ test('58i-12: BKT-60\'s shape (19 tickets, 4 high risk, BKT-61 gating all) throu
   assert.ok(marks['BKT-61'], 'BKT-61\'s plan waited while the run was waiting');
   const woke61 = ev('queue_woke').find((l) => l.ticket === 'BKT-61');
   assert.ok(woke61, JSON.stringify(ev('queue_woke')));
-  assert.equal(woke61.by, 'approval');
+  assert.equal(woke61.woke_by, 'approval');
   assert.ok(ev('queue_waiting').length >= 2, 'it waited for 61, and for the sitting');
 
   // Landed: BKT-61 and everything that doesn't wait on a park or an unknown stop.

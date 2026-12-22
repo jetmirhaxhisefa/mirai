@@ -104,6 +104,8 @@ export function stubSteps(f, seen, { forced = {} } = {}) {
   const codeOf = (ticket) => (typeof forced === 'function' ? forced(ticket, seen.plan.length - 1) : forced[ticket] ?? null);
   return {
     ...STEPS, probeUsage: null, writeRunReport: null,
+    // The integration branch's baseline, as a project with no failing tests records it.
+    recordBaseline: async () => ({ baseline: { complete: true } }),
     async runPlan({ cwd, env, ticket }) {
       realInputs({ cwd, env, ticket });
       seen.plan.push(ticket);
@@ -134,8 +136,8 @@ export const dockerDown = () => new PreflightError('stopped before it started: d
 export const planWaits = (store, ticket, marks) => readTicketStatus(store, ticket)?.status?.state === 'in-progress' && readPlan(store, ticket) !== null && !marks[ticket];
 
 // One queue run of BKT-60 with a fake clock. `you(ctx)`: what you do at each sleep while the run
-// waits (ctx: { store, clock, marks, approve(ticket) }). Returns { r, seen, events, notified, marks,
-// states } (states: the run states seen at each sleep).
+// waits (ctx: { store, clock, marks, approve(ticket) }), once per change of the run's state. Returns
+// { r, seen, events, notified, marks, states } (states: each run state seen at a sleep, in order).
 export async function runBkt60(f, { forced = {}, you = null, preflight = null, recheck = null, idleWait = true, extra = {} } = {}) {
   const store = f.store;
   const seen = { plan: [], build: [] };
@@ -144,9 +146,15 @@ export async function runBkt60(f, { forced = {}, you = null, preflight = null, r
   const events = [];
   const notified = [];
   const states = [];
+  // You look once each time the run's state moves (a sleep in the same state sees nothing new).
+  let last = null;
   const sleep = async (ms) => {
     clock += ms;
-    const s = readRunState(store)?.state;
+    const rs = readRunState(store);
+    const s = rs?.state;
+    // A new run state line (its seq) is a change too: waiting, running, then waiting again.
+    if (`${s}:${rs?.seq}` === last) return;
+    last = `${s}:${rs?.seq}`;
     states.push(s);
     if (you) you({ store, clock, marks, state: s, approve: (t) => { approvePlan(f, t); marks[t] = clock; } });
   };

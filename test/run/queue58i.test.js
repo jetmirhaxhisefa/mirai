@@ -116,7 +116,7 @@ test('58i-9: BKT-61\'s plan waits; after its approval the run goes on to BKT-62 
   const waiting = linesOf(f, r, 'queue_waiting');
   assert.deepEqual([waiting[0].waits, waiting[0].plans], [1, 1]);
   const woke = linesOf(f, r, 'queue_woke')[0];
-  assert.deepEqual([woke.ticket, woke.by], ['BKT-61', 'approval']);
+  assert.deepEqual([woke.ticket, woke.woke_by], ['BKT-61', 'approval']);
   assert.ok(Date.parse(woke.ts) - approvedAt <= 30_000, 'picked up within 30 s');
   assert.ok(seen.build.includes('BKT-61') && seen.plan.includes('BKT-62'), 'it went on to BKT-62');
   assert.equal(new Set(readRunLog(f.store, r.runId).lines.filter((l) => l.event === 'run_started').map((l) => l.run_id)).size, 1, 'one run');
@@ -142,7 +142,7 @@ test('58i-9: with nothing ready and only waits left, the run ends `waiting` at r
     },
   });
   assert.equal(s.r.stopReason, 'waiting');
-  assert.deepEqual(linesOf(g, s.r, 'run_set_aside').map((l) => l.by), ['r-20261222-210000-abcd']);
+  assert.deepEqual(linesOf(g, s.r, 'run_set_aside').map((l) => l.set_aside_by), ['r-20261222-210000-abcd']);
 });
 
 test('58i-10: BKT-68 and BKT-70 wait together: one block, one command; after the batch the run goes on', { timeout: 120_000 }, async () => {
