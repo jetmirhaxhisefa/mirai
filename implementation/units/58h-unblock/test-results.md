@@ -96,5 +96,9 @@ Run on their own (passing):
 ## Not done here
 
 - The rehearsal (Done when 2): sample app, Thudos-sized epic, `/mirai run <epic>`, then a forced
-  refusal shown in the session and `mirai report <run id>`. Needs Jet's token copy.
+  refusal shown in the session and `mirai report <run id>`. Needs Jet's token copy. The harness is
+  `test/probes/rehearsal58h/` (its README has the order of commands; every script's `--dry-run`
+  passes, no launch): seed's dry run approves both tickets in a scratch clone, shows SAMPLE-582's
+  plan step refused before any launch (`ticket-changed`), and MIRAI's fitter giving every lens but
+  the blind hunter 35–36 input files (the old count refused past 32).
 - Release 0.5.1 after Jet's approve.
