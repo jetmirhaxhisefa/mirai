@@ -22,6 +22,7 @@ import { driveQueue } from '../../run/queue.js';
 import { planQueue, queueStartCheck, sourceOf } from '../../run/unattended.js';
 import { readQueueWorld, resolveNames, UNAPPROVED_WORDS } from '../../run/queue-pick.js';
 import { queueEndWords } from '../../run/queue-words.js';
+import { sittingBlock } from '../../run/sitting.js';
 import { reportModel } from '../../reports/model.js';
 import { renderText } from '../../reports/views/text.js';
 import { runPlanText } from '../../run/run-plan.js';
@@ -189,6 +190,8 @@ export function eventPrinter(io) {
       if (e.type === 'step') io.stderr.write(`[run] ${e.step}…\n`);
       else if (e.type === 'step-done') io.stderr.write(`[run] ${e.step}: ${e.outcome}${e.why ? `: ${plain(e.why).slice(0, 200)}` : ''}\n`);
       else if (e.type === 'paused' || e.type === 'resumed') io.stderr.write(`[run] ${plain(e.line)}\n`);
+      // Unit 58i (58i-10): the run status's sitting block, as it waits.
+      else if (e.type === 'sitting') io.stderr.write(`[run] ${String(e.line).split('\n').map((l) => plain(l)).join('\n      ')}\n`);
     } catch {
       // a display only
     }
@@ -234,7 +237,15 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
           model = null;
         }
       }
+      // Unit 58i (58i-10): two or more waiting plans: one sitting block, one command.
+      try {
+        const block = sittingBlock(store, (r.waits ?? []).filter((w) => w.kind === 'gate-plan'));
+        if (block) r.sitting = block;
+      } catch {
+        // a display only
+      }
       if (model) io.stdout.write(`\n${renderText(model, { short: Boolean(io.stdout.isTTY) })}`);
+      if (r.sitting) io.stdout.write(`\n${r.sitting.line}\n`);
       // The report couldn't be built at all: 55's end words, so the run's facts are still said.
       else io.stdout.write(queueEndWords(r, { setting: r.waits?.some((w) => w.condition === 'merge-method') ? mergeSettingWords(io, store) : null, words: projectWords({ cwd: io.cwd, env: io.env, store }), epicOf: Object.fromEntries(plan.scope.map((t) => [t.ticket, t.epic])), earlier: waitingBefore({ store, io, plan, r }) }));
       if (link) io.stdout.write(`the page: ${link}\n`);
@@ -267,14 +278,17 @@ function mergeSettingWords(io, store) {
 // 56-9 (K14): a session-started queue's end report: its commands, its Next and the page's link
 // come from the report model (55's waits only when no model could be built).
 export function sessionQueueEnd(r, model, link) {
-  const needs = model ? model.needs_you.filter((n) => n.command).slice(0, 5).map((n) => ({ say: 'in your terminal', command: n.command })) : r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` }));
+  const needs0 = model ? model.needs_you.filter((n) => n.command).slice(0, 5).map((n) => ({ say: 'in your terminal', command: n.command })) : r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` }));
+  // Unit 58i (58i-10): a sitting's plans take one command, mirai inbox, in place of each approve.
+  const sat = new Set((r.sitting?.plans ?? []).map((p) => p.ticket));
+  const needs = sat.size ? [{ say: 'in your terminal', command: 'mirai inbox' }, ...needs0.filter((n) => ![...sat].some((t) => n.command === `mirai approve ${t} --plan`) && n.command !== 'mirai inbox')] : needs0;
   // Unit 58h (58h-4, 58h-6; F242): a refused stop says why and its rule, and its own way forward
   // comes first (the report's Next), before what waited already.
   const refused = r.stop?.kind === 'refused';
   const why = refused && r.stop.why ? `: ${plain(r.stop.why).slice(0, 300)}${r.stop.code ? ` (the rule: ${plain(r.stop.code)})` : ''}` : '';
   const first = refused && model?.next?.command && !needs.some((n) => n.command === model.next.command) ? [{ say: 'first', command: model.next.command }] : [];
   const you = [...first, ...needs].slice(0, 5);
-  return { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}${why}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you, next: model ? `Next: ${model.next.line}` : '', ...(link ? { read: link } : {}) };
+  return { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}${why}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you, ...(r.sitting?.line ? { sitting: r.sitting.line } : {}), next: model ? `Next: ${model.next.line}` : '', ...(link ? { read: link } : {}) };
 }
 
 export default {
