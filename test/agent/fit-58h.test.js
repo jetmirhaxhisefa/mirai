@@ -94,13 +94,19 @@ for a in "$@"; do printf '%s\\n' "$a"; done > ${dir}/args$n
 inputs=$(sed -n '/^--add-dir$/{n;p;}' ${dir}/args$n)
 ls "$inputs" > ${dir}/$n-names
 for f in index.json findings.json findings-to-check.json; do [ -f "$inputs/$f" ] && cp "$inputs/$f" ${dir}/$n-$f; done
+[ -d "$inputs/docs" ] && (cd "$inputs/docs" && find . -type f | sort | while read -r p; do printf '%s %s %s\\n' "$(git hash-object "$p")" "$(stat -f %Lp "$p")" "\${p#./}"; done) > ${dir}/$n-docs
+[ -d "$inputs/docs" ] && (touch "$inputs/docs/new.md" 2>/dev/null && echo yes || echo no) > ${dir}/$n-docs-write
 . ${dir}/b$n.sh
 echo '${INIT}'
 for f in "$inputs"/*; do [ -f "$f" ] && printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\\n' "$f"; done
 cat ${dir}/r$n.json
 `, { mode: 0o755 });
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null);
-  return { path, args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), names: (n) => (read(`${n}-names`) ?? '').split('\n').filter(Boolean), input: (n, name) => read(`${n}-${name}`), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
+  const docs = (n) => (read(`${n}-docs`) ?? '').split('\n').filter(Boolean).map((l) => {
+    const [sha, mode, ...p] = l.split(' ');
+    return { sha, mode, path: p.join(' ') };
+  });
+  return { docs, docsWritable: (n) => (read(`${n}-docs-write`) ?? '').trim(), path, args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), names: (n) => (read(`${n}-names`) ?? '').split('\n').filter(Boolean), input: (n, name) => read(`${n}-${name}`), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
 }
 const watch = (claude) => ({ claude: claude.path, status: green, check: () => [] });
 
@@ -174,4 +180,30 @@ launchTest('58h-7: a Thudos-sized ticket (x2) goes plan → build → every revi
   assert.equal(r2.outcome, 'pass', `${r2.outcome}: ${r2.why}`);
   assert.ok(claude.names(9).includes('delta.diff') && claude.names(9).includes('prior-findings.json'));
   assert.equal(claude.launches(), 10);
+
+  // Unit 58i (58i-6): every launch has docs/, the approved commit's documents byte-equal (by their
+  // git blob ids), read-only; every left-out file of every step and lens is there, by its docs/ path.
+  const commit = snapshot(io).baseSha;
+  const tree = new Map(f.git('ls-tree', '-r', commit).trim().split('\n').map((l) => { const [meta, path] = l.split('\t'); return [path, meta.split(' ')[2]]; }));
+  let pointed = 0;
+  for (const n of [...Array(claude.launches()).keys()]) {
+    const docs = claude.docs(n);
+    assert.ok(docs.length >= 46, `launch ${n} has the commit's documents in docs/ (${docs.length})`);
+    for (const d of docs) {
+      assert.equal(d.sha, tree.get(d.path), `launch ${n}: docs/${d.path} is byte-equal to the commit`);
+      assert.equal(d.mode, '400', `launch ${n}: docs/${d.path} is read-only`);
+    }
+    assert.equal(claude.docsWritable(n), 'no', `launch ${n}: docs/ takes no new file`);
+    const index = claude.input(n, 'index.json');
+    const left = index ? JSON.parse(index).left_out ?? [] : [];
+    const paths = new Set(docs.map((d) => d.path));
+    for (const x of left.filter((e) => typeof e.path === 'string' && tree.has(e.path) && /^(docs|\.mirai\/context)\//.test(e.path))) {
+      assert.ok(paths.has(x.path), `launch ${n}: the left-out ${x.path} is in docs/`);
+      assert.equal(x.docs_path, `docs/${x.path}`);
+      assert.match(x.why, /read it at docs\//);
+      assert.doesNotMatch(x.why, /in the checkout/);
+      pointed++;
+    }
+  }
+  assert.ok(pointed > 0, 'the fixture leaves files out (twice Thudos size), each named by its docs/ path');
 });
