@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: story
-template: story@v3
+template: story@v4
 ticket_type: Story
 repo: "."
 risk: normal
@@ -44,11 +44,12 @@ What the user can do when this ships, end to end.
 
 ## Acceptance criteria
 
-<!-- done when: each criterion has its own ID (AC-<id>.n), a short name, and Given / When / Then; each states a rule, not one example, and the failure paths have their own criteria -->
+<!-- done when: each criterion has its own ID (AC-<id>.n), a short name, Given / When / Then, and its proof on an Evidence line (screen, endpoint, test <name> for internal behaviour, or command <name>); each states a rule, not one example, and the failure paths have their own criteria -->
 - AC-PMT-1.1: Short name of the behaviour
   - Given the state before: data, user, settings
   - When the one action
   - Then what a person or a test can observe
+  - Evidence: screen
 
 ## Boundaries
 

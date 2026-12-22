@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: bug
-template: bug@v2
+template: bug@v3
 ticket_type: Bug
 repo: "."
 risk: normal
@@ -52,15 +52,17 @@ Not applicable — replace this line with a hypothesis, or say why there is none
 
 ## Acceptance criteria
 
-<!-- done when: each criterion states the fixed behaviour, from the reproduction and from each related case the fix touches; every one is proven by a test that fails on the defect and passes on the fix -->
+<!-- done when: each criterion states the fixed behaviour, from the reproduction and from each related case the fix touches; every one is proven by a test that fails on the defect and passes on the fix, and names its proof on an Evidence line (screen, endpoint, test <name> or command <name>) -->
 - AC-PMT-1.1: The expected behaviour holds
   - Given the state from the reproduction
   - When the reproduction steps are followed
   - Then what should happen, happens
+  - Evidence: screen
 - AC-PMT-1.2: A related case the fix touches
   - Given the related state
   - When the same action
   - Then the behaviour there is right too
+  - Evidence: test unit:RelatedCaseTest
 
 ## References
 

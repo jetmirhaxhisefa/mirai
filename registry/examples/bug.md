@@ -1,7 +1,7 @@
 ---
 id: PMT-31
 type: bug
-template: bug@v2
+template: bug@v3
 repo: "."
 risk: normal
 size: S
@@ -42,10 +42,12 @@ updating the cached slug on the members' records.
   - Given a team with members
   - When a manager renames it
   - Then the team page lists the same members under the new name
+  - Evidence: screen
 - AC-PMT-31.2: Links to the old name still work
   - Given a bookmark to the team's page under its old name
   - When a member opens it after the rename
   - Then they land on the team page under the new name
+  - Evidence: endpoint
 
 ## References
 

@@ -1,3 +1,4 @@
+import { evidenceProblems, evidenceRequired } from '../tickets/evidence.js';
 import { installScriptRows, installScriptStep } from '../agent/always-wait.js';
 import { checkSummary } from './summary.js';
 import { checkWriting } from './writing.js';
@@ -242,6 +243,11 @@ export const CHECKS = Object.freeze({
     }
     // Unit 42 (Scope 3): every AC is one a reviewer could test.
     for (const p of testabilityProblems(doc, def)) add(p);
+    // Unit 58i (58i-15): from story@v4 / bug@v3, every AC names its evidence.
+    if (evidenceRequired(value.template)) {
+      const lines = doc.scan?.lines ?? [];
+      for (const p of evidenceProblems(lines.map((l) => l.text ?? '').join('\n'), { template: value.template })) add({ code: p.code, line: lines[p.line - 1]?.line ?? 1, column: 1, reason: p.reason, hint: p.hint });
+    }
     // Unit 42 (decisions 6 and 7): the ticket's type is one of the project's, and runs as this
     // document's type (Story as a story, Bug as a bug, Spike as an investigation).
     if (value.ticket_type !== undefined) {

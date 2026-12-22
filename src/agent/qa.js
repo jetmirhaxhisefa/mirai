@@ -34,6 +34,7 @@ import { checkLaunchToken } from './requests.js';
 import { acceptedFindings, reviewsOf } from './review.js';
 import { fullName } from './names.js';
 import { inRun, launchInRun } from './run.js';
+import { acEvidence } from '../tickets/evidence.js';
 
 // The QA step (unit 50; design/01 §10, D-48; Jet's decisions 2026-11-29). In in-review, after Rex's
 // passed, complete review of the ticket's head, Ivy (mirai-qa, read-only, a fresh context every time,
@@ -341,6 +342,47 @@ export function quotesCriterion(a, text) {
 }
 // `unclear-ac` with no quoted phrase from the criterion counts as a plain inconclusive (its cause
 // dropped, the claim kept as `claimed_cause`). Returns the verdict with those criteria rewritten.
+// Unit 58i (58i-15, Jet's A): an internal criterion (`- Evidence: test <name>`) is proven by its named
+// tests, which MIRAI runs before Ivy (proveInternal) and hands her (qa.json's `proven_by`). Her verdict
+// on it is then settled from their results: all passed: pass; one failed: fail (a finding, a fix
+// round); none ran: inconclusive, named (never unclear-ac for "no screen shows it").
+// `results`: { ac: [{ test, outcome, run }] }.
+export function settleInternal(verdict, evidence = {}, results = {}) {
+  return { ...verdict, acs: verdict.acs.map((a) => {
+    if (evidence[a.ac]?.kind !== 'test') return a;
+    const runs = results[a.ac] ?? [];
+    const { cause: _c, proposal: _p, claimed_cause: _cc, ...rest } = a;
+    const failed = runs.filter((x) => x.outcome !== 'pass');
+    if (runs.length && !failed.length) return { ...rest, result: 'pass', surface: 'internal', note: one(`proven by ${runs.map((x) => `${x.test} (run ${x.run ?? '?'})`).join(', ')}`, 300) };
+    if (failed.length) return { ...rest, result: 'fail', surface: 'internal', note: one(`${failed.map((x) => `${x.test} failed (run ${x.run ?? '?'})`).join(', ')}`, 300) };
+    return { ...rest, result: 'inconclusive', surface: 'internal', cause: 'needs-command', proposal: one(`the named test ${evidence[a.ac].name} didn't run: check its name and level in the ticket's Evidence line`, 300) };
+  }) };
+}
+
+// The named tests of each internal criterion, run by MIRAI: { ac: [{ test, outcome, run }] }. A
+// name `<level>:<test>` picks the level; a bare name runs in the first test level.
+export async function proveInternal({ cwd, env, evidence, levels, testRun, signal = null }) {
+  const out = {};
+  const testLevels = (levels ?? []).filter((l) => l.script !== true && l.qa_command !== true).map((l) => l.name);
+  for (const [ac, e] of Object.entries(evidence ?? {})) {
+    if (e.kind !== 'test') continue;
+    out[ac] = [];
+    for (const full of String(e.name).split(',').slice(0, 5)) {
+      const m = /^([a-z0-9][a-z0-9_-]{0,63}):(.+)$/.exec(full);
+      const level = m && testLevels.includes(m[1]) ? m[1] : testLevels[0];
+      const test = m && testLevels.includes(m[1]) ? m[2] : full;
+      if (!level) continue;
+      try {
+        const r = await testRun({ cwd, env, name: level, test, by: 'mirai', signal });
+        out[ac].push({ test: full, outcome: r?.outcome === 'pass' ? 'pass' : r?.outcome === 'fail' ? 'fail' : 'error', run: r?.id ?? null });
+      } catch {
+        out[ac].push({ test: full, outcome: 'error', run: null });
+      }
+    }
+  }
+  return out;
+}
+
 export function settleUnclear(verdict, acTexts = {}) {
   return { ...verdict, acs: verdict.acs.map((a) => (a.result === 'inconclusive' && a.cause === 'unclear-ac' && !quotesCriterion(a, acTexts[a.ac]) ? (({ cause: _c, ...rest }) => ({ ...rest, claimed_cause: 'unclear-ac' }))(a) : a)) };
 }
@@ -500,7 +542,10 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       } catch {
         touched = [];
       }
-      const qaJson = { ticket, run: n, rerun: rerun > 0, ticket_type: ticketType, criteria: acs.map((ac) => ({ ac, text: one(acTexts[ac] ?? '', 1000), ...(namesUi(acTexts[ac], uiNames) ? { surface_must_be: 'screen or endpoint, never internal (it names a route, a screen or a data-testid)' } : {}) })), app: tools.app, tools, touched: touched.slice(0, 300), evidence_refs: 'a screenshot: <run id>/<file>.png; an output or a test: <run id> (or the test ID you ran)' };
+      // Unit 58i (58i-15): the internal criteria's named tests, run by MIRAI first; Ivy gets them.
+      const evidenceOf = acEvidence(given.ticket?.text ?? '');
+      const internal = await proveInternal({ cwd, env, evidence: Object.fromEntries(Object.entries(evidenceOf).filter(([ac]) => acs.includes(ac))), levels: config.testing?.levels ?? [], testRun, signal: watch.signal ?? null });
+      const qaJson = { ticket, run: n, rerun: rerun > 0, ticket_type: ticketType, criteria: acs.map((ac) => ({ ac, text: one(acTexts[ac] ?? '', 1000), ...(evidenceOf[ac] ? { evidence: evidenceOf[ac] } : {}), ...(internal[ac] ? { proven_by: internal[ac], judge_from: 'the named tests\' results here: an internal criterion is never unclear-ac for no screen showing it' } : {}), ...(namesUi(acTexts[ac], uiNames) ? { surface_must_be: 'screen or endpoint, never internal (it names a route, a screen or a data-testid)' } : {}) })), app: tools.app, tools, touched: touched.slice(0, 300), evidence_refs: 'a screenshot: <run id>/<file>.png; an output or a test: <run id> (or the test ID you ran)' };
       const added = {
         'qa.json': `${JSON.stringify(qaJson, null, 2)}\n`,
         'qa-tools.md': qaToolsText(tools, qaNeeds(given.inputs?.['plan.md'] ?? '')),
@@ -570,6 +615,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       // 4. The record, the evidence, the report, the line.
       // Unit 57 (57-55): an `unclear-ac` that quotes nothing of its criterion is a plain inconclusive
       // (for the stop, the park's why and the line; the record and the report keep the verdict as given).
+      checked = settleInternal(checked, evidenceOf, internal);
       const settled = settleUnclear(checked, acTexts);
       const cited = [...new Set([...checked.acs.flatMap((a) => a.evidence), ...checked.issues.flatMap((x) => x.evidence)].map((e) => e.ref))];
       const kept = keepEvidence(store, ticket, n, cited, evidence);
