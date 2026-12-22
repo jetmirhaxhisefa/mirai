@@ -1,8 +1,8 @@
-# Unit P01+P04 test results (parts 1–3)
+# Unit P01+P04 test results (parts 1–4)
 
 Branch `unit/p01-p04-linux-build` (draft PR #262, https://github.com/jetmirhaxhisefa/mirai/pull/262),
-from the spec branch, with `origin/main` merged once after spec PR #261 merged. Part 4 (the proof on
-the Ubuntu laptop) is not done: it waits for Jet's token and pre-push entries.
+from the spec branch, with `origin/main` merged once after spec PR #261 merged. Part 4: R6 is done
+on the Mac; R1–R5 on the Ubuntu laptop wait for Jet's run of `part4-run-prompt.md` (both at the end).
 
 - **Full Mac suite:** not finished in this session. Two tries were cut short: the machine was
   heavily loaded (load average about 20), and then it ran down to 5% battery. MIRAI's runner stops a
@@ -122,3 +122,49 @@ the Ubuntu laptop) is not done: it waits for Jet's token and pre-push entries.
   - New test: os.test checks 50 spawns on Linux. T5's assertion now prints the cleanup's answer if
     it fails.
   - After the fix, in the container: Node 22 and 24 green, and cleanup.test 6 of 6 in a loop.
+
+## Part 4: the proof, prepared on the Mac (R6 run, R1–R5 ready for the laptop)
+
+- **F244, found by reading before the laptop run:** the red team keeps and tests only a native
+  Claude Code, checked by its first bytes, and the list held Mach-O only. On Linux (an ELF build)
+  `mirai redteam run` would have refused at once (`claude-not-native`), so R2 could never start.
+  CI's red-team tests use script stand-ins and couldn't see it. Fixed: `nativeHeads` in the OS
+  module (Mach-O on macOS, ELF on Linux), with tests in `test/os/os.test.js` and
+  `test/redteam/redteam.test.js` (18g review).
+- **The rehearsal scripts:** `test/probes/rehearsal-p04/` (prep, ghtoken, publish, r1, r2, refresh,
+  r4, r5, finish on the laptop; r6 on the Mac). Their pure parts are tested in
+  `test/calibration/rehearsal-p04.test.js` (8 tests, green on the Mac). One probe home
+  (`~/.mirai-probes-p04-*`, made and finished through `test/probes/home.mjs`) holds the store for
+  R1–R5. The usage gate reads the weekly share before every launching step and stops before part 4
+  reaches 10% of a week (or at 80% of the week).
+- **The laptop prompt:** `implementation/units/p01-p04-linux/part4-run-prompt.md`. The sample app
+  gets no hook guard: MIRAI pushes with git hooks off by design, so a hook would never see those
+  pushes. Its limits are the fine-grained token (only `mirai-sample-app`, Contents and Pull requests)
+  and the scripts' own rule (only `mirai/…` branches, never `main`). gh's login sits inside the probe
+  home, so `~/.config/gh` stays absent and the work-secrets check stays as it is.
+
+### R6 on the Mac: a store written by today's code reads as valid (A.3)
+
+`node test/probes/rehearsal-p04/r6.mjs --out implementation/units/p01-p04-linux/results`. origin/main
+(d018f22d) is taken out of git into a scratch folder and run in its own process. It writes a fixture
+store with a blocker result, a signed decision and a green result, each keyed with
+`macos: 25G72` (this Mac's build, read by main's own `sw_vers` reader). Then this branch's code
+reads that store: **8 of 8 pass** (`results/r6.json`).
+- The green result is the current one under the alias (green, the old key).
+- The blocker is still seen on this Mac, and the decision stays attached; the launch gate lets a
+  launch start.
+- `changedParts` reads the old parts as `os`: nothing changed. The old parts are exactly this
+  code's legacy form of today's facts.
+- On another macOS build the old result is stale for `os`, and the blocker isn't that build's.
+
+### The full Mac suite
+
+**Not finished in this session.** `caffeinate -i npm test` was started once on mains power at
+598bf22c (battery at 7% and charging; load average about 25 with another agent's work on the Mac).
+After about 12 minutes Claude Code stopped it because the machine ran critically low on memory. The
+files it had listed as failed by then (`test/agent/*` at 570–745 s each) are files cut off by that
+stop, not results. Not restarted. Run instead, on the Mac, green: `test/calibration/rehearsal-p04.test.js`,
+`test/os/os.test.js`, `test/os/guard.test.js`, `test/probes/home.test.js` (22 of 22), and the 18g
+review test in `test/redteam/redteam.test.js`, which has the F244 cases. CI on the push (ubuntu
+Node 22 and 24, plus thrice) covers the rest. **Before approving, run the full suite once on a quiet
+Mac on mains power.**
