@@ -15,7 +15,7 @@ import { TICKET } from '../../status/machines.js';
 import { move } from '../../status/move.js';
 import { openStore } from '../../store/home.js';
 import { checkEvent, readJournal, withSeq } from '../../store/journal.js';
-import { checkTicketStatusWrite, writeTicketStatusIn } from '../../store/tickets.js';
+import { checkTicketStatusWrite, readTicketStatus, writeTicketStatusIn } from '../../store/tickets.js';
 import { contentHash, signObject } from '../../sign/sign.js';
 import { effectivePresetOf } from '../../run/autonomy.js';
 import { alwaysWaitContext, approvalPath, declaredChanges, gateFor, lintPlan, planApproval, planContext, planPath, readPlan, ticketRecord } from '../../agent/plan.js';
@@ -1037,12 +1037,26 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         if (contentHash(readApprovedFile(store.checkout, store.checkout, journeys.rel).bytes) !== contentHash(journeys.before)) throw new MiraiError(`${journeys.rel} changed while you were answering; nothing was written`, EXIT.FAILURE);
         writeFileSync(journeys.abs, journeys.after, { mode: statSync(journeys.abs).mode & 0o777 });
       }
+      // Unit 58i (58i-13, F239; Q-1 A): the set's approval readies its tickets. Each ticket gets its
+      // own approval line (`set`: this epic), with the hash you saw, and a ticket MIRAI has no status
+      // for yet moves to ready-for-dev; one signature step, one key unlock. A ticket edited after
+      // this waits for its own approval (its run checks the hash: ticket-changed).
+      const setLines = decision === 'rejected' ? [] : again.tickets.filter((t) => !dropped.some((d) => d.ticket === t.id)).map((t) => ({
+        ticket: t.id,
+        line: checkEvent({ type: 'approval', by: 'human', item: t.id, kind: 'ticket', path: t.path, content_hash: contentHash(t.bytes), decision: 'accepted', set: id, answered_after_s: answeredAfter }),
+        ready: !readTicketStatus(store, t.id)?.status,
+      }));
+      for (const s of setLines) if (s.ready) checkTicketStatusWrite(store, { ticket: s.ticket, state: 'ready-for-dev', written_by: 'human' }, { expectSeq: null, signer });
       let seq;
       try {
         seq = withSeq(store, (ctx) => {
           for (const d of dropped) ctx.event(ctx.take(), decisionEvent({ initiative, epic: id, round, d }), { signer });
           const k = ctx.take();
           ctx.event(k, approval, { signer });
+          for (const s of setLines) {
+            ctx.event(ctx.take(), s.line, { signer });
+            if (s.ready) writeTicketStatusIn(ctx, store, { ticket: s.ticket, state: 'ready-for-dev', written_by: 'human' }, { expectSeq: null, signer });
+          }
           if (journeyLine) ctx.event(ctx.take(), journeyLine, { signer });
           for (const m of misses) ctx.event(ctx.take(), m);
           return k;
@@ -1057,7 +1071,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       if (journeyLine) io.stdout.write(`added to ${journeys.rel}: ${journeys.blocks.map((b) => b.id).join(', ')}, approved with the set (seq ${seq + 1}); commit it\n`);
       io.stdout.write(decision === 'rejected'
         ? `recorded: the epic ${id} and its ${n} tickets rejected (signed with ${signer.keyId}, seq ${seq})\n`
-        : `approved: the epic ${id} and its ${n} tickets, as they are now (${decision}; signed with ${signer.keyId}, seq ${seq}); a change to any of them needs a new approval\nrelease: ${mode}, signed with the set${dropped.length ? `; dropped: ${dropped.map((d) => plain(d.ticket)).join(', ')}` : ''}\n`);
+        : `approved: the epic ${id} and its ${n} tickets, as they are now (${decision}; signed with ${signer.keyId}, seq ${seq}); a change to any of them needs a new approval\nrelease: ${mode}, signed with the set${dropped.length ? `; dropped: ${dropped.map((d) => plain(d.ticket)).join(', ')}` : ''}\nready-for-dev: ${setLines.filter((s) => s.ready).map((s) => plain(s.ticket)).join(', ') || 'none new'} (approved with the set; a ticket edited from now on waits for its own approval)\n`);
       // Unit 45 (Scope 5): the documents go to the integration branch: MIRAI publishes the initiative
       // (the set as you signed it) and merges its docs MR (38), the only merge MIRAI performs.
       if (decision !== 'rejected') await publishAndMerge({ io, initiative });

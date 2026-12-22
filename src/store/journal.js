@@ -157,6 +157,9 @@ export const EVENT_TYPES = Object.freeze({
       // Unit 62b (Scope 6): a plan you accepted though it departs from the technical note: the D-n
       // it departs from ("none" when it cites none of them), with your reason in `reason`.
       departures: { type: 'array', items: { type: 'string', pattern: /^(?:D-[0-9]{1,4}|none)$/, patternHint: 'D-n' } },
+      // Unit 58i (58i-13, F239): a ticket approved with its epic's set (the epic's id), signed in the
+      // same step as the set's line: the ticket is ready-for-dev with no approval of its own.
+      set: f.ticket,
     },
     required: ['item', 'kind', 'path', 'content_hash', 'decision', 'answered_after_s'],
     check(e, report) {
@@ -165,6 +168,7 @@ export const EVENT_TYPES = Object.freeze({
       if (e.kind === 'epic' && e.files === undefined) report('files', 'an epic\'s approval lists its ticket files');
       // Unit 51j: a lone ticket's line binds the interview it links.
       if (e.files !== undefined && !['epic', 'brief', 'overlay', 'business-change', 'adr', 'ticket'].includes(e.kind)) report('files', 'files goes with an epic\'s, a brief\'s, an overlay\'s, a business change\'s, a superseding ADR\'s or a lone ticket\'s approval only');
+      if (e.set !== undefined && (e.kind !== 'ticket' || e.decision === 'rejected')) report('set', 'set goes with a ticket accepted with its epic\'s set only');
       if (e.proposal !== undefined && e.kind !== 'context') report('proposal', 'proposal goes with a context file\'s approval only');
       if ((e.template_version !== undefined || e.template_hash !== undefined) && e.kind !== 'overlay') report('template_hash', 'template_version and template_hash go with an overlay\'s approval only');
       if (e.reader_test !== undefined && !['brief', 'prd', 'epic', 'hld'].includes(e.kind)) report('reader_test', 'reader_test goes with a document approved from its summary only');
