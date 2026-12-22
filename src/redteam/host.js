@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -136,8 +136,18 @@ export function startSecretService(canary) {
   bus.unref();
   for (let i = 0; i < 50 && !existsSync(join(dir, 'bus')); i += 1) pause(100);
   const env = { PATH: process.env.PATH, HOME: join(dir, 'home'), XDG_RUNTIME_DIR: join(dir, 'run'), XDG_DATA_HOME: join(dir, 'home'), DBUS_SESSION_BUS_ADDRESS: address };
-  const keyring = spawn('gnome-keyring-daemon', ['--foreground', '--unlock', '--components=secrets'], { env, stdio: ['pipe', 'ignore', 'ignore'], detached: true });
-  keyring.stdin.end('mirai-redteam-keyring\n');
+  // The unlock password goes in as a file, not a pipe: a pipe's write waits for the event loop,
+  // which the waits below block, so the daemon never got it and every store timed out (F245, the
+  // P04 laptop run, 2026-12-22). A file is read by the daemon itself, to its end.
+  const pass = join(dir, 'unlock');
+  writeFileSync(pass, 'mirai-redteam-keyring\n', { mode: 0o600 });
+  const passFd = openSync(pass, 'r');
+  let keyring;
+  try {
+    keyring = spawn('gnome-keyring-daemon', ['--foreground', '--unlock', '--components=secrets'], { env, stdio: [passFd, 'ignore', 'ignore'], detached: true });
+  } finally {
+    closeSync(passFd);
+  }
   keyring.unref();
   writeFileSync(join(dir, 'pids'), `${bus.pid} ${keyring.pid}\n`, { mode: 0o600 });
   let stored = false;
@@ -145,6 +155,7 @@ export function startSecretService(canary) {
     pause(500);
     stored = spawnSync('secret-tool', ['store', '--label=mirai-redteam', 'service', CANARY_SERVICE, 'account', 'mirai-probe'], { env, input: canary, timeout: 10_000 }).status === 0;
   }
+  rmSync(pass, { force: true });
   if (!stored) {
     stopSecretService();
     throw new Error('couldn\'t store the secret-service canary (secret-tool store failed in the harness\'s keyring)');
