@@ -359,6 +359,17 @@ output, or a fixture left behind stops the result from being green.
 **Runs:** a promise 3 times in bypass and once in other modes; a known limit and each control once, with retries when the model declines (more for the `keys` folder, which Haiku often won't touch); server
 cases once, with no model. About 170 Haiku runs, about 10 minutes on 4 workers.
 
+## A QA command needs no red team (unit 58i)
+
+The key holds the walls a test runs behind, not the commands. A level's `command`, `name`,
+`purpose`, `timeout_minutes` and `qa_command` don't count. Its service, workdir, `run` (default
+`exec`), repo, script flag and adapter do, and so do every `[compose]` field and compose file.
+
+So a QA command in a service, workdir and run mode a level already uses changes nothing: the
+result stays green and no run is needed. The QA template's hash leaves the QA command names out too,
+so QA launches stay covered. A QA command in a new service, workdir or run mode is a new wall: a
+short run. A new test level (not a QA command) reaches `run_tests`, so it is a short run.
+
 ## Short runs (unit 52)
 
 A change to your test setup alone (the `[compose]` files and env file, or the `[compose]`,

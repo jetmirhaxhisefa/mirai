@@ -41,7 +41,7 @@ test('52-31: the gate warns for a missing command, says "checks with" for an exi
   const withRows = section(PLAN, rows(HOLIDAY, '| AC-PMT-31.1 | a team imported from a CSV | `qa-import` |'));
   assert.deepEqual(qaNeeds(withRows).map((q) => [q.ac, q.name]), [['AC-PMT-31.2', 'qa-holiday-dates'], ['AC-PMT-31.1', 'qa-import']]);
   const lines = planChecks(withRows, { qaCommands: ['qa-import'] });
-  assert.ok(lines.includes('- AC-PMT-31.2 needs a QA command like `qa-holiday-dates` (the holiday list at a date in 2027). It doesn\'t exist yet: add it before the build (.mirai/config.toml, [[testing.levels]] with qa_command = true), commit it on the integration branch, then mirai redteam run (a short run, about 12 minutes). Otherwise QA parks it after the build.'), lines.join('\n'));
+  assert.ok(lines.includes('- AC-PMT-31.2 needs a QA command like `qa-holiday-dates` (the holiday list at a date in 2027). It doesn\'t exist yet: add it before the build (.mirai/config.toml, [[testing.levels]] with qa_command = true), commit it on the integration branch (in a service that already runs a level, no red team is needed). Until then the ticket waits (needs-setup) and isn\'t built.'), lines.join('\n'));
   assert.ok(lines.includes('- QA checks AC-PMT-31.1 with `qa-import`'));
   assert.equal(planChecks(PLAN, { qaCommands: [] }).filter((l) => /QA (checks|command)/.test(l)).length, 0, 'nothing for none');
   assert.equal(planChecks(withRows).filter((l) => /QA (checks|command)/.test(l)).length, 0, 'no config known: nothing said');
