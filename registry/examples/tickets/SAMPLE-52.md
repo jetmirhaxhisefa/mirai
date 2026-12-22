@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-52
 type: story
-template: story@v3
+template: story@v4
 ticket_type: Story
 repo: "."
 risk: normal
@@ -30,10 +30,12 @@ Today is the team's own calendar day. This closes the main failure of setting a 
   - Given today is 2027-01-14 in the team's time zone
   - When the creator enters 2027-01-13
   - Then the date is refused with "Due dates can't be in the past." and the old date stays
+  - Evidence: screen
 - AC-SAMPLE-52.2: Today's date is accepted
   - Given today is 2027-01-14 in the team's time zone
   - When the creator enters 2027-01-14
   - Then the task shows "Due 14 Jan 2027"
+  - Evidence: screen
 
 These deliver AC-FR-6.1 from the PRD.
 

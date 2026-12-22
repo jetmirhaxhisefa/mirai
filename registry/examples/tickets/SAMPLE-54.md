@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-54
 type: story
-template: story@v3
+template: story@v4
 ticket_type: Story
 repo: "."
 risk: normal
@@ -30,10 +30,12 @@ again an hour later, once. Assignees then don't miss a reminder because of a sho
   - Given the mail service refuses Ana's reminder at 00:00
   - When an hour passes
   - Then the reminder is sent again, and the failure is in the log
+  - Evidence: test feature:RefusedReminderRetriedOnceTest
 - AC-SAMPLE-54.2: Only one retry
   - Given the retry is refused too
   - When another hour passes
   - Then nothing more is sent, and both failures are in the log
+  - Evidence: test feature:RefusedReminderRetriedOnceTest
 
 These deliver AC-FR-7.1 from the PRD.
 

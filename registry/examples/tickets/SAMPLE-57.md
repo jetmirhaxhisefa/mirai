@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-57
 type: story
-template: story@v3
+template: story@v4
 ticket_type: Story
 repo: "."
 risk: normal
@@ -30,14 +30,17 @@ It shows within 2 seconds for a team with 500 open tasks. Only a team lead opens
   - Given tasks 1, 5 and 2 days overdue
   - When the lead opens the overdue page
   - Then they show in the order 5, 2, 1
+  - Evidence: screen
 - AC-SAMPLE-57.2: Nothing overdue
   - Given a team with no overdue task
   - When the lead opens the overdue page
   - Then it says "Nothing is overdue"
+  - Evidence: screen
 - AC-SAMPLE-57.3: Within 2 seconds
   - Given the test data set of 500 open tasks
   - When the lead opens the overdue page in the browser
   - Then it shows within 2 seconds
+  - Evidence: screen
 
 These deliver AC-FR-2.1 and AC-FR-2.2, and NFR-1, from the PRD.
 

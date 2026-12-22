@@ -34,6 +34,8 @@ export function acceptanceCriteria(doc, def) {
     // A sub-line (Given / When / Then) or a wrapped line belongs to the AC above; a line that
     // isn't indented closes it ("These deliver … from the PRD").
     const last = out.at(-1);
+    // Unit 58i (58i-15): the Evidence line names the proof, not the outcome: not part of the text.
+    if (last && !last.closed && /^\s+[-*+][ \t]+evidence:/i.test(t)) continue;
     if (last && !last.closed && /^\s+\S/.test(t)) last.body += ` ${t.trim().replace(/^[-*+][ \t]+/, '')}`;
     else if (last) last.closed = true;
   }
