@@ -94,6 +94,9 @@ export const EXITS = Object.freeze([
   you('needs-you', 'review-protected', ['mirai handover <T>', 'mirai handback <T> --rex-only --accept-protected <path>']),
   you('needs-you', 'qa-rejected', ['mirai send-back <T>', 'mirai unpark <T> --retry', 'mirai drop <T>']),
   you('needs-you', 'state-*', ['mirai review-mr <T>', 'mirai handback <T> --kai']),
+  // Unit 58i (58i-16): a plan whose QA need has no command waits; adding it (committed on the
+  // integration branch) lets the run take it, or the next run.
+  you('needs-you', 'needs-setup', ['mirai run <T>']),
   // The run's own stops: yours.
   you('interrupted', null, ['mirai resume', 'mirai run <T>']),
   you('limit', null, ['mirai resume']),
@@ -104,6 +107,10 @@ export const EXITS = Object.freeze([
   you('baseline', null, ['mirai baseline']),
   you('redteam-stale', null, ['mirai redteam run --kept', 'mirai resume']),
   you('error', null, ['mirai resume']),
+  // Unit 58i (58i-3, 58i-5, 58i-9): a pause past run.idle_hours (or the same unknown stop twice), and
+  // a waiting run that ended at run.idle_hours or was set aside: the queue is kept.
+  you('paused-out', null, ['mirai resume']),
+  you('waiting', null, ['mirai inbox', 'mirai resume']),
   // Refusals on the run path that stop it, each with its exit (the rest: NOT_A_STOP below).
   you('refused', 'dirty-tree', ['mirai discard <T>']),
   you('refused', 'wrong-branch', ['mirai run <T>']),

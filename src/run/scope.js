@@ -98,6 +98,9 @@ export const END_CODES = Object.freeze({
   killed: end('the step was stopped'),
   'run-going': end('another run is going'),
   'not-resumable': end('the run can\'t be resumed'),
+  // Unit 58i: a pause that ran out (no code of its own), and a waiting run that ended (58i-9).
+  'paused-out': end('the run was paused past run.idle_hours'),
+  waiting: end('nothing was ready for run.idle_hours, or another run set this one aside; the queue is kept'),
 });
 
 // The reasoned families of src/run/exits.js's NOT_A_STOP, each with its scope (58i-1: every code
@@ -142,6 +145,9 @@ export function routeOf(stop) {
   if (code && Object.hasOwn(RUN_CODES, code)) return routed(code, RUN_CODES[code], `run: ${code}`);
   if (code && Object.hasOwn(END_CODES, code)) return routed(code, END_CODES[code], `end: ${code}`);
   if (code && Object.hasOwn(TICKET_CODES, code)) return routed(code, TICKET_CODES[code], `ticket: ${code}`);
+  // Unit 58i: a run's own end once paused or waiting past run.idle_hours. A pause that ran out keeps
+  // its cause's code (matched above); the same unknown stop twice stays unknown.
+  if ((kind === 'paused-out' && !code) || kind === 'waiting') return routed(code ?? kind, END_CODES[kind], `end: ${kind}`);
   // An unexpected throw (56b's net): the unknown rule's own case, with its words.
   if (kind === 'error') return { scope: 'unknown', route: 'unknown', code: code && PLAIN.test(code) ? code : 'unexpected-error', known: false, rule: 'unknown: error', words: 'an unexpected error' };
   if (kind === 'refused' && code) {

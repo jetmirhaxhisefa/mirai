@@ -215,12 +215,15 @@ export default {
   },
 };
 
+// The park reasons a queue run gives a ticket refused for itself or stopped in a way MIRAI doesn't know.
+const QUEUE_PARKS = Object.freeze(['refused', 'unknown']);
+
 // Where a retry takes a parked ticket (the keyed --retry and, unit 58i-14, the session's retry).
 export function retryTarget(store, ticket, parkReason, { items = [], answered = [] } = {}) {
   if (PLAN_PARKS.includes(parkReason)) return 'ready-for-dev';
-  // Unit 58i (58i-4, 58i-5): a queue run parked it before its plan was written: back to
-  // ready-for-dev, for its plan (no re-plan is counted).
-  if (!existsSync(planPath(store, ticket))) return 'ready-for-dev';
+  // Unit 58i (58i-4, 58i-5): a queue run parked it (refused or unknown) before its plan was written:
+  // back to ready-for-dev, for its plan (no re-plan is counted). Other parks keep their targets.
+  if (QUEUE_PARKS.includes(parkReason) && !existsSync(planPath(store, ticket))) return 'ready-for-dev';
   // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
   // in-review, where QA runs again; no round is used.
   if (qaParked(store, ticket, parkReason)) return 'in-review';

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { settleInternal } from '../../src/agent/qa.js';
+import { qaReportView, settleInternal } from '../../src/agent/qa.js';
+import { renderQaReport } from '../../src/reports/render.js';
 import { qaOutcome } from '../../src/agent/qa.js';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -93,4 +94,17 @@ test('58i-15: a stubbed QA on an internal criterion: its named test passes → p
   // No result for the test (it didn't run): MIRAI says so; still not unclear-ac.
   const none = settleInternal(verdict(), ev, {});
   assert.notEqual(none.acs[1].cause, 'unclear-ac');
+});
+
+test('58i-15: the QA report is written from a settled verdict (its named tests as test evidence); a verdict with no internal criterion is passed on as it is', () => {
+  const ev = acEvidence(ticket('test unit:RenameKeepsMembershipTest'));
+  const results = { 'AC-PMT-31.2': [{ test: 'unit:RenameKeepsMembershipTest', outcome: 'pass', run: 't-1' }] };
+  const pass = settleInternal(verdict(), ev, results);
+  const report = renderQaReport({ ticket: 'PMT-31', round: 1, verdict: qaReportView(pass, results) });
+  assert.match(report, /\| AC-PMT-31\.2 \| internal \| pass \| test: t-1 \|/);
+  assert.match(report, /Pass\./);
+  const failed = { 'AC-PMT-31.2': [{ test: 'unit:RenameKeepsMembershipTest', outcome: 'fail', run: 't-2' }] };
+  assert.match(renderQaReport({ ticket: 'PMT-31', round: 1, verdict: qaReportView(settleInternal(verdict(), ev, failed), failed) }), /Fail\./);
+  const plain = verdict();
+  assert.equal(settleInternal(plain, acEvidence(ticket('screen')), {}), plain, 'the same object');
 });

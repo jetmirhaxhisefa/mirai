@@ -348,6 +348,8 @@ export function quotesCriterion(a, text) {
 // round); none ran: inconclusive, named (never unclear-ac for "no screen shows it").
 // `results`: { ac: [{ test, outcome, run }] }.
 export function settleInternal(verdict, evidence = {}, results = {}) {
+  // No internal criterion: the verdict as Ivy gave it, the same object (the report checks it as parsed).
+  if (!verdict.acs.some((a) => evidence[a.ac]?.kind === 'test')) return verdict;
   return { ...verdict, acs: verdict.acs.map((a) => {
     if (evidence[a.ac]?.kind !== 'test') return a;
     const runs = results[a.ac] ?? [];
@@ -361,6 +363,17 @@ export function settleInternal(verdict, evidence = {}, results = {}) {
 
 // The named tests of each internal criterion, run by MIRAI: { ac: [{ test, outcome, run }] }. A
 // name `<level>:<test>` picks the level; a bare name runs in the first test level.
+// The settled verdict as the QA report shows it (schema-valid): each settled internal criterion's
+// named tests as its `test` evidence, no `note` or `claimed_cause`, and the verdict its criteria
+// give (blocked stays blocked). Returned as JSON text: the report's check parses it.
+export function qaReportView(verdict, results = {}) {
+  const acs = verdict.acs.map(({ note: _n, claimed_cause: _c, ...a }) => (a.surface === 'internal' && results[a.ac]?.length && a.result !== 'inconclusive'
+    ? { ...a, evidence: [...a.evidence, ...results[a.ac].map((x) => ({ kind: 'test', ref: String(x.run ?? x.test).slice(0, 256) }))].slice(0, 20) }
+    : a));
+  const v = verdict.verdict === 'blocked' ? 'blocked' : acs.some((a) => a.result === 'fail') ? 'fail' : acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : verdict.verdict === 'fail' ? 'fail' : 'pass';
+  return JSON.stringify({ ...verdict, verdict: v, acs });
+}
+
 export async function proveInternal({ cwd, env, evidence, levels, testRun, signal = null }) {
   const out = {};
   const testLevels = (levels ?? []).filter((l) => l.script !== true && l.qa_command !== true).map((l) => l.name);
@@ -615,6 +628,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       // 4. The record, the evidence, the report, the line.
       // Unit 57 (57-55): an `unclear-ac` that quotes nothing of its criterion is a plain inconclusive
       // (for the stop, the park's why and the line; the record and the report keep the verdict as given).
+      const asGiven = checked;
       checked = settleInternal(checked, evidenceOf, internal);
       const settled = settleUnclear(checked, acTexts);
       const cited = [...new Set([...checked.acs.flatMap((a) => a.evidence), ...checked.issues.flatMap((x) => x.evidence)].map((e) => e.ref))];
@@ -637,7 +651,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       const shape = outcome === 'inconclusive' && noScreenEvidence(settled);
       keep({ outcome, why, launch: launchId, verdict: checked, findings, ...(accepted.length ? { accepted } : {}), ...(shape && !screenRerun ? { no_screen_evidence: true } : {}), evidence: Object.fromEntries(cited.map((ref) => [ref, { kinds: evidence[ref]?.kinds ?? [], via: evidence[ref]?.via ?? null, run: evidence[ref]?.run?.id ?? null, ...(kept[ref] ?? {}) }])) });
       try {
-        atomicWrite(qaReportPath(store, ticket), renderQaReport({ ticket, round: n, verdict: checked }));
+        atomicWrite(qaReportPath(store, ticket), renderQaReport({ ticket, round: n, verdict: checked === asGiven ? checked : qaReportView(checked, internal) }));
       } catch {
         // the record stands; mirai show reads it
       }
