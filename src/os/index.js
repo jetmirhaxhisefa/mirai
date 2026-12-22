@@ -227,7 +227,9 @@ export function startTimes(platform = process.platform) {
       const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
       // The command (field 2) may hold spaces and parentheses: the fields start after the last ")".
       const ticks = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
-      return Number.isFinite(ticks) ? Math.round(boot + (ticks * 1000) / clockTicks) : null;
+      // The start lies within its clock tick, and /proc/uptime is cut to 10 ms: the latest it can
+      // be, so a process started just after a launch never reads as from before it.
+      return Number.isFinite(ticks) ? Math.round(boot + ((ticks + 1) * 1000) / clockTicks + 10) : null;
     } catch {
       return null;
     }

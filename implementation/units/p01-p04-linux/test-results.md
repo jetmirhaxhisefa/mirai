@@ -112,3 +112,13 @@ the Ubuntu laptop) is not done: it waits for Jet's token and pre-push entries.
     random part. The test helper, and `claudeOf` for the gate proof, read the runs in id order (F243).
   - The fix: both now read in the store-wide `seq` order.
   - After it, the file ran 3 of 3 on Node 24 and 3 of 3 on Node 22 (container), and 3 of 3 on the Mac.
+- **1831dbe9:** ubuntu Node 22 and 24 green, thrice Node 22 green. thrice Node 24 failed `51m T5`
+  once in 3 runs.
+  - The cause: the /proc start time was the start of its clock tick, and `/proc/uptime` is cut to
+    10 ms, so it read up to 6 ms early. A container measurement put it before the moment just ahead
+    of the spawn in 231 of 400 spawns. When the launch's second had just begun, the cleanup's floor
+    missed the orphan.
+  - The fix: `startTimes` gives the latest the start can be (0 of 400 early).
+  - New test: os.test checks 50 spawns on Linux. T5's assertion now prints the cleanup's answer if
+    it fails.
+  - After the fix, in the container: Node 22 and 24 green, and cleanup.test 6 of 6 in a loop.

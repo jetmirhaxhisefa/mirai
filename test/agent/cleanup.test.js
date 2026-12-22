@@ -95,9 +95,10 @@ psTest('51m T5: a process from before the launch is never killed, even under an 
   await wait(300);
   // The old process shown as the orphan's child (a reused ppid): it started before the launch.
   const table = async () => (await processTable()).map((p) => (p.pid === orphan.pid ? { ...p, ppid: 1 } : p.pid === old.pid ? { ...p, ppid: orphan.pid } : p));
-  await endProcesses(new Tracker(999999, table), { killRoots: [scratch], since, table, graceMs: 0 });
+  const out = await endProcesses(new Tracker(999999, table), { killRoots: [scratch], since, table, graceMs: 0 });
   await wait(200);
-  assert.equal(await alive(orphan.pid), false);
+  const row = (await processTable()).find((p) => p.pid === orphan.pid);
+  assert.equal(await alive(orphan.pid), false, JSON.stringify({ out, row, since, now: Date.now() }));
   assert.equal(await alive(old.pid), true, 'what started before the launch is left alone');
   kill(old.pid);
   kill(orphan.pid);

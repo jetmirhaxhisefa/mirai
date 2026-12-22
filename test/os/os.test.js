@@ -85,3 +85,23 @@ test('P01+P04 A.6: the canonical render\'s placeholder facts are a macOS layout 
   assert.equal(CANONICAL_FACTS.scratchDir, '/private/tmp/mirai-00000000');
   assert.ok(Object.isFrozen(CANONICAL_FACTS));
 });
+
+test('P01+P04 (F235): on Linux a start time from /proc is never before the moment just ahead of the spawn; on macOS there is none', async () => {
+  const { startTimes } = await import('../../src/os/index.js');
+  const { spawn } = await import('node:child_process');
+  if (process.platform === 'darwin') {
+    assert.equal(startTimes(), null);
+    return;
+  }
+  // Measured (2026-12-21): the start's own tick and /proc/uptime's 10 ms cut put the plain sum up
+  // to 6 ms early in over half of the spawns; the cleanup's floor then missed such an orphan.
+  for (let i = 0; i < 50; i++) {
+    const since = Date.now();
+    const c = spawn('/bin/sleep', ['5'], { stdio: 'ignore' });
+    await new Promise((done) => setTimeout(done, 5));
+    const started = startTimes()(c.pid);
+    c.kill('SIGKILL');
+    assert.ok(started >= since, `started ${started} before ${since}`);
+    assert.ok(started - since < 1000, 'and close to it');
+  }
+});
