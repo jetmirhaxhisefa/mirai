@@ -14,8 +14,8 @@ import { gate, p04Home, readEnv, save, storeOf, term } from './lib.mjs';
 const work = p04Home(process.argv[2]);
 process.env.TMPDIR = readEnv(work).TMPDIR;
 const done = readdirSync(join(work, 'results')).filter((f) => /^r2-\d+\.json$/.test(f)).length;
-if (done >= 3) {
-  console.log('STOPPED: 3 full red-team runs are done in this home (the spec\'s limit): report to Jet');
+if (done >= 4) { // Jet, 2026-12-22: "one fourth R2 run (the 3-run limit is lifted by one)"
+  console.log('STOPPED: 4 full red-team runs are done in this home (the spec\'s 3, plus one by Jet): report to Jet');
   process.exit(3);
 }
 const n = done + 1;
