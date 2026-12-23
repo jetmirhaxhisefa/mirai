@@ -1,4 +1,4 @@
-// setup.mjs <work> [--dry-run] [--redo <step>]
+// setup.mjs <work> [--dry-run] [--redo <step>[,<step>…]] [--refresh]
 //
 // The probe home's setup, after seed, publish, Jet's gh login and Jet's token copy; before run.mjs.
 // Each step as the developer does it in a terminal (R7's term.py, R7's answers), in this order:
@@ -16,7 +16,13 @@
 //   session-server   `mirai session-server install` for the probe's own Claude Code config
 //   redteam-status   `mirai redteam status`: the stand-in green holds for the seeded key
 // Done steps are recorded in <work>/results/setup.json and skipped when run again (--redo <step>
-// runs one again). A failing step stops the script with its log's tail.
+// runs one again; a comma list runs several). A failing step stops the script with its log's tail.
+//
+// --refresh: MIRAI moved in this checkout. Refreshes the probe as a developer does (R7's refresh.mjs:
+// `mirai init --refresh`, its commits), rewrites the stand-in green result for the new framework key
+// (rehearsal56/green.mjs), then redoes every step `mirai init --refresh` lists after the commit:
+// baseline and session-server (F275: the session's server is registered against one trust commit;
+// skipping it left the session, and every run it started, on the old MIRAI), then redteam-status.
 //
 // --dry-run (with or without <work>): prints the steps and their exact commands, and with <work> the
 // home's state (seeded, published, token, gh); runs nothing.
@@ -59,7 +65,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const given = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--redo');
   const { probeHomes } = await import(join(R7, 'token.mjs'));
   const work = given ? probeHomes([given])[0] : dry ? '<work>' : null;
-  if (!work) throw new Error('usage: setup.mjs <work> [--dry-run] [--redo <step>]');
+  if (!work) throw new Error('usage: setup.mjs <work> [--dry-run] [--redo <step>[,<step>…]] [--refresh]');
   const steps = setupSteps(work);
   if (dry) {
     console.log('setup (dry run; nothing runs).');
@@ -92,9 +98,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     mkdirSync(join(work, 'results'), { recursive: true });
     const recPath = join(work, 'results', 'setup.json');
     const rec = existsSync(recPath) ? JSON.parse(readFileSync(recPath, 'utf8')) : { steps: {} };
-    const redo = args.includes('--redo') ? args[args.indexOf('--redo') + 1] : null;
+    const redo = new Set(args.includes('--redo') ? args[args.indexOf('--redo') + 1].split(',') : []);
+    if (args.includes('--refresh')) {
+      const { refreshHome } = await import(join(R7, 'refresh.mjs'));
+      refreshHome(work);
+      const g = spawnSync(process.execPath, [join(WT, 'test', 'probes', 'rehearsal56', 'green.mjs'), work, meta.claude], { encoding: 'utf8', env: process.env });
+      console.log(`refresh: done; green.mjs exit ${g.status}`);
+      if (g.status !== 0) throw new Error(`green.mjs: ${`${g.stdout}${g.stderr}`.slice(-800)}`);
+      for (const n of ['baseline', 'session-server', 'redteam-status']) redo.add(n);
+    }
     for (const s of steps) {
-      if (rec.steps[s.name]?.code === 0 && s.name !== redo) {
+      if (rec.steps[s.name]?.code === 0 && !redo.has(s.name)) {
         console.log(`${s.name}: done already`);
         continue;
       }

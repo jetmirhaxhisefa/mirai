@@ -241,3 +241,17 @@ test('55-19 (F14): a Code map row changing a manifest\'s install scripts is a wa
   assert.match(hit[0].reason, /frontend\/package\.json changes install scripts: the build stops for you at this change \(21b\)\. Add the scripts yourself on the integration branch first, then reject for a re-plan; or approve, and answer the build's stop/);
   assert.equal(lintText(row('`dependencies`'), { source: 'plan.md', registry: reg }).filter((p) => p.code === 'plan-install-scripts').length, 0);
 });
+
+test('F279: a protected-path row names a path MIRAI protects (core, [gate] packs or protected, E2E paths); one no rule covers is refused', () => {
+  const project = { ...PROJECT, gate: { packs: ['php'], protected: ['config/billing.php'] } };
+  const declare = (path) => replace(PLAN, '| none | | |', `| protected-path | \`${path}\` | w |`);
+  for (const ok of ['docker-compose.yml', 'backend/docker-compose.yml', 'composer.json', 'config/billing.php', '.github/workflows/ci.yml']) {
+    assert.deepEqual(only(declare(ok), project), [], ok);
+  }
+  // The rehearsal's case: a route file a team check watches is not a protected path.
+  assert.deepEqual(only(declare('backend/routes/api.php'), project), ['plan-protected']);
+  const p = problems(declare('backend/routes/api.php'), project).find((x) => x.code === 'plan-protected');
+  assert.match(p.reason, /backend\/routes\/api\.php isn't a protected path/);
+  // A lint without the project's [gate] (no config) can't tell: no rule.
+  assert.deepEqual(only(declare('backend/routes/api.php')), []);
+});

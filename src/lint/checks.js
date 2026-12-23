@@ -19,6 +19,7 @@ import { checkBusinessChange, checkRequirements } from './requirements.js';
 import { checkBusiness, checkConventions, checkFeatureMap, checkJourneys, checkProject } from './context.js';
 import { DEPENDENCY_KINDS, installData, parseDependency } from '../agent/dependency-rows.js';
 import { isE2ePath } from '../config/e2e.js';
+import { matches } from '../util/glob.js';
 import { readFrontmatter } from './frontmatter.js';
 import { scanMarkdown } from './markdown.js';
 import { frozenBlock } from './frozen.js';
@@ -163,6 +164,18 @@ function testIdProblem(cell, level, { files, added, adapters }, report) {
     report(`the level ${level} (${adapters[level]}) doesn't run ${ext} files like ${path}`, fits.length ? `use the level ${fits.join(' or ')}` : 'pick the level whose runner runs this file');
   }
 }
+// F279: a declared protected path is one a rule covers: the core, the project's [gate] packs and
+// [gate] protected, and its E2E paths. Without the project's [gate] (a lint with no config) every
+// path passes: nothing says which packs are on.
+function protectedByRule(ctx, path) {
+  const gate = ctx.project?.gate;
+  const defs = Object.values(ctx.registry?.protectedPaths ?? {});
+  if (!gate || !defs.length) return true;
+  const patterns = defs.filter((d) => d.scope === 'core' || (gate.packs ?? []).includes(d.name)).flatMap((d) => d.rules.flatMap((x) => x.paths));
+  patterns.push(...(gate.protected ?? []), ...(ctx.project?.e2ePaths ?? []));
+  return patterns.some((g) => matches(g, path));
+}
+
 const DECLARED = ['protected-path', 'dependency', 'dev-dependency', 'test-change', 'none'];
 // A protected path is a repo-relative path or glob; a dependency is <ecosystem>:<name>, so the
 // broker can match an install exactly (npm:left-pad, composer:guzzlehttp/guzzle).
@@ -506,6 +519,7 @@ export const CHECKS = Object.freeze({
       if (r.cells.item === '' || r.cells.why === '') add({ code: 'plan-table', ...where, reason: 'a declared change needs its Item and its Why' });
       else if (kind === 'protected-path' && e2ePaths.length && isE2ePath(e2ePaths, r.cells.item.replace(/`/g, '').trim())) add({ code: 'plan-e2e', ...where, reason: `${clip(r.cells.item)} is under the project's E2E paths: a plan can't declare it for the developer`, hint: E2E_HINT });
       else if (kind === 'protected-path' && (!REPO_PATH.test(r.cells.item) || /[*?[\]{}]/.test(r.cells.item))) add({ code: 'plan-table', ...where, reason: 'a protected path is one exact file path inside the repo (no patterns: a plan names each file, unit 12)', hint: 'no *, ?, [ ] or { }, no leading /, no drive letter, no ..' });
+      else if (kind === 'protected-path' && !protectedByRule(ctx, r.cells.item.replace(/`/g, '').replace(/^\.\//, '').trim())) add({ code: 'plan-protected', ...where, reason: `${clip(r.cells.item.replace(/`/g, '').trim())} isn't a protected path: no rule of MIRAI's or the project's ([gate] packs, [gate] protected) covers it, so declaring it makes the plan wait for you for nothing (F279)`, hint: 'drop the row: change the file as the Code map says (a file a team check watches is not a protected path)' });
       else if (kind === 'test-change' && (!REPO_PATH.test(r.cells.item) || /[*?[\]{}]/.test(r.cells.item))) add({ code: 'plan-table', ...where, reason: 'a test-change is one exact test file path inside the repo (no patterns)', hint: 'name each existing test file whose lines change, with why' });
       else if (kind === 'test-change' && redFiles.has(r.cells.item.replace(/`/g, '').replace(/^\.\//, '').trim())) add({ code: 'plan-red-lock', ...where, reason: `${clip(r.cells.item)} gets red tests and changes to its existing tests: from the red commit on it's locked, so the code step can't make those changes`, hint: 'put the red tests in a new test file, and keep the existing tests\' changes in this one' });
       else if (DEPENDENCY_KINDS.includes(kind)) {
