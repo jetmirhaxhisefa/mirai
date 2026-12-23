@@ -468,3 +468,19 @@ test('52-40 (F93): the run\'s version note: the copy newer, the launcher newer, 
   assert.equal(versionNote({}, '0.4.7'), null);
   assert.equal(versionNote({ MIRAI_LAUNCHER_VERSION: '0.10.0' }, '0.9.9').startsWith('this project\'s copy is 0.9.9'), true, 'compared as numbers');
 });
+
+launchTest('P01+P04 (R2 run 4, R1): with no red-team result, mirai run\'s stop says so in words and names the command, never "the red team is none"', async () => {
+  const f = await ready();
+  const claude = smokeClaude();
+  const { redTeam: _team, ...checks } = stubs();
+  const withStubs = (o) => preflight({ ...o, checks });
+  const steps = new Proxy({}, { get: () => async () => ({ outcome: 'ok' }) });
+  const noneTeam = async () => ({ state: 'none' });
+  await assert.rejects(driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', steps, caffeinate: () => ({ stop: () => {}, note: null }), launchOptions: { claude: claude.path, status: noneTeam }, preflight: withStubs }), (e) => {
+    assert.match(e.message, /doctor found a red item: Red team \(there's no red-team result yet for the Claude Code agents run\)/);
+    assert.doesNotMatch(e.message, /the red team is none/);
+    assert.match(e.hint, /mirai redteam run/);
+    return true;
+  });
+  assert.equal(claude.launches(), 0);
+});

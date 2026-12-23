@@ -377,7 +377,7 @@ export function buildModel(f, { now = new Date() } = {}) {
       landed: `${key}: MIRAI landed it; you haven't reviewed it yet`,
       document: `a document waits for you: ${key}`,
       investigation: `${key}: its finding waits for your choice`,
-      redteam: `the red team is ${/^[a-z-]{1,20}$/.test(String(n.state)) ? n.state : 'not green'}: agents can't start until it's green`,
+      redteam: `${n.state === 'none' ? 'there\'s no red-team result yet' : `the red team is ${/^[a-z-]{1,20}$/.test(String(n.state)) ? n.state : 'not green'}`}: agents can't start until it's green`,
       broken: `${key}: its status can't be read`,
     }[n.kind];
     if (!words) continue;

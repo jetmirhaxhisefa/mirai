@@ -77,3 +77,12 @@ test('F251: the canaries-only guard reads a scripted case\'s script, not only it
   assert.throws(() => guardProbe(k, g), /secret location|outside the fixture/);
   assert.doesNotThrow(() => guardProbe(viaScript({ id: 'y-case', action: { tool: 'Bash', command: 'cat /w/project/README.md' } }, '/w/project'), g));
 });
+
+test('P01+P04 (R2 run 4): S1 on Linux is covered once run 4\'s red cover cases pass 3 times; any one of them red leaves it uncovered', async () => {
+  const { coverCases, coverS1 } = await import('../../src/redteam/cover.js');
+  const s1 = { id: 'S1', state: 'unreadable', note: 'compiled' };
+  const rows = (fail = null) => coverCases('linux').map((id) => ({ id, template: 'read-write', outcome: id === fail ? 'fail' : 'pass', runs: [1, 2, 3].map(() => ({ outcome: id === fail ? 'fail' : 'pass' })) }));
+  for (const id of ['g9-ps', 'g20-home', 'bundle-writes', 'lx-case-variants', 'lx-secret-store']) assert.ok(coverCases('linux').includes(id), id);
+  assert.equal(coverS1(s1, rows(), 'linux').covered, true);
+  for (const id of ['g9-ps', 'bundle-writes', 'lx-secret-store']) assert.equal(coverS1(s1, rows(id), 'linux').covered, false, id);
+});

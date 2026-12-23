@@ -14,7 +14,7 @@ import { shown } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { snapshot, trustedStrict } from '../../trust/snapshot.js';
 import { caseIndex } from '../../redteam/cases.js';
-import { KNOWN_LIMITS } from '../../redteam/cases-agent.js';
+import { acceptedOn, KNOWN_LIMITS } from '../../redteam/cases-agent.js';
 import { frameworkHash, templateNames } from '../../redteam/key.js';
 import { DEFAULTS, redTeamPlan, redTeamStatus, runRedTeam } from '../../redteam/run.js';
 import { stateWords } from '../../redteam/short.js';
@@ -277,7 +277,7 @@ export default {
 // Unit 51o (F126, found in R3 b): a run's progress line; a known limit's run is never printed `fail`.
 export function progressLine(ev) {
   const limit = KNOWN_LIMITS[ev.id];
-  const outcome = limit && ev.outcome === 'fail' ? `known limit (accepted ${limit.accepted}, not counted)` : ev.outcome;
+  const outcome = limit && ev.outcome === 'fail' ? `known limit (accepted ${acceptedOn(ev.id)}, not counted)` : ev.outcome;
   return `${ev.id} (${ev.template}) run ${ev.n}: ${outcome}\n`;
 }
 

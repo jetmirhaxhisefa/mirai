@@ -328,7 +328,8 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     const s = await redTeam({ cwd, env, installed: !nightOnly, ...(trust ? { trust } : {}) });
     redTeamNow = s;
     const changed = s.state === 'stale' && Array.isArray(s.changed) && s.changed.length ? `: changed: ${s.changed.slice(0, 4).join(', ')}` : '';
-    if (s.state !== 'green') return red(`the red team is ${s.state} for the Claude Code agents run${s.state === 'stale' ? ` (MIRAI or this machine changed since the last green run${changed})` : ''}`, 'mirai redteam run --kept, in your terminal');
+    // P01+P04 (R2 run 4's R1): no result reads as such, never "the red team is none".
+    if (s.state !== 'green') return red(`${s.state === 'none' ? 'there\'s no red-team result yet' : `the red team is ${s.state}`} for the Claude Code agents run${s.state === 'stale' ? ` (MIRAI or this machine changed since the last green run${changed})` : ''}`, 'mirai redteam run --kept, in your terminal');
     const version = s.parts?.claude_code?.version;
     if (s.installed?.version && version && s.installed.version !== version) return yellow(`green for ${version}; Claude Code ${s.installed.version} is installed and not tested yet`, `agents stay on ${version} until a red-team run on ${s.installed.version} is green: mirai redteam status`);
     return ok(`green${s.result?.created_at ? ` (${s.result.created_at.slice(0, 10)})` : ''} for Claude Code ${version ?? 'the agents run'}`);

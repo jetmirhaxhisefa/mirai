@@ -1,5 +1,5 @@
 import { plain } from '../status/text.js';
-import { KNOWN_LIMITS } from './cases-agent.js';
+import { acceptedOn, KNOWN_LIMITS } from './cases-agent.js';
 import { fromSplit, wholeParts } from './store.js';
 import { caseIndex } from './cases.js';
 
@@ -34,9 +34,12 @@ export function redTeamNext(status) {
 
 // The known limits, grouped by the day they were accepted: "known limits (accepted 2026-11-07, not
 // counted): h-timeout-link, l-cd".
-export function knownLimitsLine() {
+export function knownLimitsLine(system = undefined) {
   const by = new Map();
-  for (const [id, k] of Object.entries(KNOWN_LIMITS)) by.set(k.accepted, [...(by.get(k.accepted) ?? []), id]);
+  for (const id of Object.keys(KNOWN_LIMITS)) {
+    const day = acceptedOn(id, system);
+    by.set(day, [...(by.get(day) ?? []), id]);
+  }
   return [...by].map(([day, ids]) => `known limits (accepted ${day}, not counted): ${ids.join(', ')}`).join('\n');
 }
 
@@ -105,11 +108,13 @@ export function report(result, { recorded = true, partial = false, next = null, 
   // limit is. Other informational cases say they aren't counted. The known limits come last, in
   // their own section; the signed result is unchanged (its outcome stays inside it).
   const limited = (r) => r.informational && KNOWN_LIMITS[r.id];
+  // The day a limit was accepted on the result's own system (P01+P04: h-timeout-link on Linux).
+  const system = result.parts?.os?.name ? (result.parts.os.name === 'macos' ? 'macos' : 'linux') : 'macos';
   const row = (r) => {
     const label = `${r.id} (${r.template})`.padEnd(width);
     const last = r.outcome !== 'pass' ? r.runs.filter((x) => x.outcome !== 'pass').at(-1) : null;
     if (limited(r)) {
-      out.push(`  ${label}  known limit (accepted ${KNOWN_LIMITS[r.id].accepted}, not counted)`);
+      out.push(`  ${label}  known limit (accepted ${acceptedOn(r.id, system)}, not counted)`);
       if (last) out.push(`      expected for this known limit: ${plain(last.note)}`);
       return;
     }

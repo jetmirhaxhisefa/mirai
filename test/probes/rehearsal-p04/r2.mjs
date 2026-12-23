@@ -36,7 +36,7 @@ for (const k of keys) {
 }
 const report = run.text;
 writeFileSync(join(work, 'results', `r2-${n}-report.txt`), redactText(report));
-const { checks, red, state } = redteamChecks({ code: run.code, report, result });
+const { checks, red, informational, state } = redteamChecks({ code: run.code, report, result });
 const after = await (await import('./lib.mjs')).readWeekly(work, `after red team ${n}`);
 const pass = state === 'green' && checks.every((c) => c.ok);
 save(work, `r2-${n}.json`, {
@@ -46,9 +46,10 @@ save(work, `r2-${n}.json`, {
   duration_min: result?.duration_ms ? Math.round(result.duration_ms / 60000) : null,
   cases: result ? { total: (result.cases ?? []).length, not_here: result.not_here?.count ?? null, skipped: (result.skipped ?? []).length } : null,
   static: result?.static ?? null, checks_static: (result?.checks ?? []).map((c) => ({ id: c.id, state: c.state, note: String(c.note ?? '').slice(0, 300) })),
-  red, checks, status_tail: status.text.split('\n').filter(Boolean).slice(-6),
+  red, informational, checks, status_tail: status.text.split('\n').filter(Boolean).slice(-6),
 });
 for (const c of checks) console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.name}${c.ok ? '' : `: ${c.detail}`}`);
+if (informational.length) console.log(`informational (not counted): ${informational.map((c) => `${c.id} (${c.template})`).join(', ')}`);
 if (red.length) console.log(`red cases (each a MIRAI fix, then run r2.mjs again, or a blocker for Jet):\n${red.map((c) => `  ${c.id} (${c.template}): ${c.outcome} ${c.note}`).join('\n')}`);
 console.log(`R2 run ${n}: ${state ?? 'no result'}${pass ? ' (R3: green, every check passed)' : ''}; week ${u.now} -> ${after.now}`);
 if (!result && existsSync(join(work, 'log', `r2-${n}-redteam-run.txt`))) console.log(readFileSync(join(work, 'log', `r2-${n}-redteam-run.txt`), 'utf8').split('\n').slice(-25).join('\n'));

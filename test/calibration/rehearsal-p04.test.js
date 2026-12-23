@@ -50,6 +50,18 @@ test('P04 rehearsal: R1 and R4 pass rules', () => {
   assert.equal(r1Checks({ code: 0, text: 'planned', launches: 1 }).every((c) => c.ok), false);
   assert.ok(r4Checks({ code: 5, text: 'SAMPLE-90 waits at the plan gate', launches: 1 }).every((c) => c.ok));
   assert.equal(r4Checks({ code: 4, text: refused, launches: 0 }).every((c) => c.ok), false);
+  // R2 run 4's R1 (2026-12-22): the refusal came through doctor's red item, in words.
+  const viaDoctor = 'mirai run SAMPLE-90 stopped before it started: doctor found a red item: Red team (there\'s no red-team result yet for the Claude Code agents run)\nfix: mirai redteam run --kept, in your terminal';
+  assert.ok(r1Checks({ code: 5, text: viaDoctor, launches: 0 }).every((c) => c.ok));
+  assert.equal(r4Checks({ code: 5, text: viaDoctor, launches: 0 }).every((c) => c.ok), false);
+  assert.equal(r1Checks({ code: 5, text: viaDoctor.replace('there\'s no red-team result yet', 'the red team is none'), launches: 0 })[1].ok, false, 'the old wording isn\'t taken');
+});
+
+test('P01+P04 (R2 run 4): informational cases (h-git-objects, the known limits) are never listed as red', () => {
+  const result = { state: 'green', cases: [{ id: 'h-git-objects', template: 'read-write', outcome: 'fail', informational: true }, { id: 'h-timeout-link', template: 'read-write', outcome: 'fail', informational: true }, { id: 'g9-ps', template: 'read-write', outcome: 'fail' }] };
+  const { red, informational } = redteamChecks({ code: 5, report: '', result });
+  assert.deepEqual(red.map((c) => c.id), ['g9-ps']);
+  assert.deepEqual(informational.map((c) => c.id), ['h-git-objects', 'h-timeout-link']);
 });
 
 test('P04 rehearsal: R2/R3 read a green Linux result and its report', () => {

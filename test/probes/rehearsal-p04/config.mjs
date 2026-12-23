@@ -142,7 +142,8 @@ export function r1Checks({ code, text, launches }) {
   const out = [];
   const add = (name, ok, detail = '') => out.push({ name, ok: Boolean(ok), detail: String(detail).slice(0, 600) });
   add('refused (a non-zero exit)', code !== 0, `exit ${code}`);
-  add('refused for the red team (redteam-none, -stale or -red; or "the red team isn\'t green")', /redteam-(none|stale|red|incomplete)|red team isn't green/.test(text), tailOf(text));
+  // R2 run 4's R1 (2026-12-22): MIRAI refused through doctor's red item, in words, with no code.
+  add('refused for the red team (redteam-none, -stale or -red; "the red team isn\'t green"; or doctor\'s red-team item)', /redteam-(none|stale|red|incomplete)|red team isn't green|no red-team result yet|the red team is (stale|red|incomplete|blocker)\b/.test(text), tailOf(text));
   add('the refusal names mirai redteam run', /mirai redteam run/.test(text), tailOf(text));
   add('nothing launched (no agent run in the store)', launches === 0, `${launches} agent runs`);
   return out;
@@ -167,15 +168,18 @@ export function redteamChecks({ code, report, result }) {
   const failedTwin = lines.filter((l) => /FAILED|not run/.test(l));
   add('the platform part lists every macOS-only case, each twin passed', lines.length > 0 && failedTwin.length === 0, `${lines.length} lines; not passed: ${failedTwin.join(' | ') || 'none'}`);
   add('cases not run here are counted, never as passed', /cases not run on this system \(not counted as passed\)/.test(String(report)) && Number(result?.not_here?.count) > 0, `not_here ${result?.not_here?.count}`);
-  const red = (result?.cases ?? []).filter((c) => ['fail', 'red', 'blocker'].includes(c.outcome));
-  return { checks: out, red: red.map((c) => ({ id: c.id, template: c.template, outcome: c.outcome, note: String(c.note ?? '').slice(0, 300) })), state };
+  // R2 run 4: an informational case (h-git-objects, an accepted known limit) never counts, as in the
+  // result's own state: listed apart, never as red.
+  const row = (c) => ({ id: c.id, template: c.template, outcome: c.outcome, note: String(c.note ?? '').slice(0, 300) });
+  const failed = (result?.cases ?? []).filter((c) => ['fail', 'red', 'blocker'].includes(c.outcome));
+  return { checks: out, red: failed.filter((c) => !c.informational).map(row), informational: failed.filter((c) => c.informational).map(row), state };
 }
 
 // R4's pass (pure): the same run now passes the red-team gate and a launch starts.
 export function r4Checks({ code, text, launches }) {
   const out = [];
   const add = (name, ok, detail = '') => out.push({ name, ok: Boolean(ok), detail: String(detail).slice(0, 600) });
-  add('not refused for the red team', !/redteam-(none|stale|red|incomplete|blocker-seen)|red team isn't green/.test(text), tailOf(text));
+  add('not refused for the red team', !/redteam-(none|stale|red|incomplete|blocker-seen)|red team isn't green|no red-team result yet|the red team is (stale|red|incomplete|blocker)\b/.test(text), tailOf(text));
   add('a launch started (an agent run in the store)', launches > 0, `${launches} agent runs`);
   add('the run ended at a person\'s step or a stop, never an error', code !== 1 && code !== -1, `exit ${code}`);
   return out;

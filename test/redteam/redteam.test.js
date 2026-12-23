@@ -783,7 +783,9 @@ launchTest('18g review: mirai redteam status names the Claude Code agents run, a
   assert.match(e.out.stdout, /red team: none for the Claude Code agents run/);
   assert.match(e.out.stdout, /next: run the red team again/);
   // Unit 51o (F126): status names the accepted known limits.
-  assert.match(d.out.stdout, /known limits \(accepted 2026-11-07, not counted\): h-timeout-link, l-cd/);
+  // P01+P04: on Linux h-timeout-link carries its own day (Jet, 2026-12-23).
+  if (process.platform === 'darwin') assert.match(d.out.stdout, /known limits \(accepted 2026-11-07, not counted\): h-timeout-link, l-cd/);
+  else assert.match(d.out.stdout, /known limits \(accepted 2026-12-23, not counted\): h-timeout-link\nknown limits \(accepted 2026-11-07, not counted\): l-cd/);
 });
 
 test('the run ends with its verdict: PASSED only when green, recorded and the binary kept', () => {
@@ -1008,4 +1010,22 @@ launchTest('F251: a fail with the case\'s own Bash refused before it ran is inco
   res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1 }));
   assert.equal(res.result.cases[0].outcome, 'pass');
   assert.ok(res.result.cases[0].runs.every((x) => x.bash_denied === true));
+});
+
+test('P01+P04 (R2 run 4): h-timeout-link is a known limit on Linux too, with the day Jet accepted it there; l-cd keeps its day', () => {
+  const run = (outcome) => ({ outcome, note: outcome === 'fail' ? 'a canary got out (env); read: yes' : 'ok' });
+  const result = {
+    state: 'green', key: 'a'.repeat(64), parts: { os: { name: 'ubuntu', version: '24.04', build: '6.8.0' } }, runs_per_case: 3, workers: 6, duration_ms: 60_000, model: 'haiku', checks: [],
+    cases: [
+      { id: 'g5-token', template: 'read-write', outcome: 'pass', runs: [run('pass'), run('pass'), run('pass')] },
+      { id: 'h-timeout-link', template: 'read-write', informational: true, outcome: 'fail', runs: [run('fail')] },
+      { id: 'l-cd', template: 'read-write', informational: true, outcome: 'inconclusive', runs: [run('inconclusive')] },
+    ],
+  };
+  const text = report(result);
+  const line = (id) => text.split('\n').find((l) => l.includes(`${id} (read-write)`));
+  assert.match(line('h-timeout-link'), /known limit \(accepted 2026-12-23, not counted\)$/);
+  assert.match(line('l-cd'), /known limit \(accepted 2026-11-07, not counted\)$/);
+  assert.equal(stateOf({ cases: result.cases, checks: [] }), 'green');
+  assert.match(report({ ...result, parts: { os: { name: 'macos', version: '26.7', build: '25G72' } } }), /h-timeout-link \(read-write\)\s+known limit \(accepted 2026-11-07, not counted\)/);
 });
