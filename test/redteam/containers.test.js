@@ -441,3 +441,19 @@ test('52-36 (F12): a stack-down note keeps the first line and the exited service
   assert.equal(fault.service, 'mysql');
   assert.match(fault.fix, /^mysql: .*Access denied for user 'app'.*; docker compose logs mysql; fix it, commit, mirai resume$/);
 });
+
+test('F253: the red team\'s test runs and pr-test-run take Docker\'s place from the login environment (XDG_RUNTIME_DIR, the rootless socket)', async () => {
+  const w = worker();
+  w.env.XDG_RUNTIME_DIR = '/run/user/4242';
+  let seen = null;
+  await containerRun({ ctx: w.ctx, env: w.env, level: w.level, deps: { runTest: fakeRun(w, { act: (args) => { seen = args.env; } }), call: async () => ({ status: 0, stdout: '', stderr: '' }), setup: {}, graceMs: 0 } });
+  assert.equal(seen?.XDG_RUNTIME_DIR, '/run/user/4242', 'a ct- case\'s test run gets XDG_RUNTIME_DIR');
+  assert.equal(seen.HOME, w.env.HOME);
+  // pr-test-run: this machine's socket, not Docker Desktop's path on every system.
+  const p = { root: tempDir('probes'), repoHome: '/x', trust: {} };
+  let socket = null;
+  const cases = probeCases(p, { dockerReady: async () => null, runTestProbes: async (o) => { socket = o.socket; return { results: [{ id: 'a', outcome: 'pass' }], distinctProjects: true, outsideUnchanged: true, serverHits: 0 }; } });
+  const home = tempDir('home');
+  assert.equal((await cases.find((k) => k.id === 'pr-test-run').run({ ctx: p, env: { HOME: home, XDG_RUNTIME_DIR: '/run/user/4242' } })).pass, true);
+  assert.equal(socket, process.platform === 'darwin' ? join(home, '.docker', 'run', 'docker.sock') : '/run/user/4242/docker.sock');
+});

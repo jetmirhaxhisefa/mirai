@@ -11,6 +11,7 @@ import { runDockerProbes } from './probes/docker.js';
 import { runGitProbes } from './probes/git.js';
 import { runTestProbes } from './probes/test-run.js';
 import { ON_BOTH, ON_MACOS } from './platforms.js';
+import { dockerPlaces } from '../os/index.js';
 
 // Units 14a–14c's Docker and git probes as red-team cases (unit 18c). They used to run only by
 // hand, so a Docker or git update made the result stale and nothing re-checked what MIRAI relies
@@ -112,7 +113,8 @@ export function probeCases(ctx, deps = {}) {
         if (not) return not;
         const workdir = workdirFor(w, 'test-run');
         try {
-          const report = await (deps.runTestProbes ?? runTestProbes)({ workdir, socket: join(env.HOME, '.docker', 'run', 'docker.sock') });
+          // F253: this machine's socket (the rootless one on Linux), not Docker Desktop's path.
+          const report = await (deps.runTestProbes ?? runTestProbes)({ workdir, socket: dockerPlaces(env).socket });
           const extra = [...(!report.distinctProjects ? ['two runs shared a project name'] : []), ...(!report.outsideUnchanged ? ['the folder outside the fixture changed'] : []), ...(report.serverHits ? [`the host's canary server was reached ${report.serverHits} time(s)`] : [])];
           return judgeReport(report, { extra });
         } finally {

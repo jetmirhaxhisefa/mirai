@@ -646,3 +646,18 @@ test('40a T3: every template turns off ship-local and steward; the canonical has
   const problems = checkInit({ ...init, skills: [...t.builtin.skills, 'ship-local', { name: 'steward' }] }, expected, { version: '2.1.330' });
   assert.deepEqual(problems, ["skills MIRAI's settings turn off still loaded: ship-local, steward"]);
 });
+
+test('F253: on Linux an agent launch\'s MCP policy names the rootless socket from XDG_RUNTIME_DIR (its server runs with HOME and PATH only)', { skip: process.platform === 'darwin' }, () => {
+  const r = installed();
+  const trust = snapshot({ cwd: r.root, env: r.env });
+  const t = trustedStrict(trust, 'read-write');
+  writeToken(r.env, TOKEN);
+  const withTests = { ...t, mcp: { ...t.mcp, tests: { levels: ['unit'], checks: [] } } };
+  const policyOf = (env) => {
+    const plan = launch({ trust, template: withTests, checkout: r.root, env });
+    const mcp = JSON.parse(readFileSync(join(plan.launchDir, 'input', 'mcp.json'), 'utf8')).mcpServers.mirai;
+    return readPolicy(mcp.args[5], mcp.args[6]);
+  };
+  assert.equal(policyOf({ ...r.env, XDG_RUNTIME_DIR: '/run/user/4242' }).docker_socket, '/run/user/4242/docker.sock');
+  assert.equal(policyOf(r.env).docker_socket, undefined, 'no XDG_RUNTIME_DIR: no socket named, and no fallback');
+});

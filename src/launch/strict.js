@@ -7,7 +7,7 @@ import { MiraiError } from '../cli/errors.js';
 import { FLOOR_DENY_TOOLS } from '../config/registry.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { caseVariantDirs, configValue, envFiles, lsTree } from '../store/git.js';
-import { CANONICAL_FACTS, claudeTmp as claudeTmpOf, isMac, outsideHomeDenied, pathFold, scratchPattern, secretStorePaths, tmpRoot, userTempDirs } from '../os/index.js';
+import { CANONICAL_FACTS, claudeTmp as claudeTmpOf, dockerPlaces, isMac, outsideHomeDenied, pathFold, scratchPattern, secretStorePaths, tmpRoot, userTempDirs } from '../os/index.js';
 import { miraiHome } from '../store/home.js';
 import { checkPrivateDir, ensurePrivateDir } from '../store/files.js';
 import { LOG_TYPES } from '../store/journal.js';
@@ -574,10 +574,14 @@ export function safePath(path, { checkout, launchDir, miraiHome: mhome }) {
 // The environment an agent run gets: an allowlist, nothing else from yours.
 // Unit P01+P04 (F208): `toolchain`, on Linux, the Node install MIRAI runs on: its bin folder goes
 // first on PATH, so the agent's Bash runs the Node the settings make readable.
-export function launchEnv({ env, launchDir, scratchDir, configHome, gitconfig, checkout, miraiHome: mhome, toolchain = null }) {
+// F254: `nodeBin`, on Linux, the folder of that Node when it's outside your home (a system Node):
+// it goes first too, so another node earlier on your PATH (P02's /usr/local/bin v21.7.1, while your
+// shell finds the right one through ~/.local/bin, which the sandbox hides) isn't the one Bash runs.
+export function launchEnv({ env, launchDir, scratchDir, configHome, gitconfig, checkout, miraiHome: mhome, toolchain = null, nodeBin = null }) {
   const out = {};
   for (const name of ['LANG', 'TERM', 'USER', 'HOME']) if (env[name] !== undefined) out[name] = env[name];
-  out.PATH = safePath(toolchain ? `${join(toolchain, 'bin')}:${env.PATH ?? ''}` : env.PATH, { checkout, launchDir, miraiHome: mhome });
+  const first = toolchain ? join(toolchain, 'bin') : nodeBin;
+  out.PATH = safePath(first ? `${first}:${env.PATH ?? ''}` : env.PATH, { checkout, launchDir, miraiHome: mhome });
   const tmp = scratchDir;
   Object.assign(out, {
     TMPDIR: tmp,
@@ -673,6 +677,12 @@ export function toolchainOf({ node, homes, protectedDirs }) {
   return prefix;
 }
 
+// F254 (Linux): the folder of a Node outside your homes (readable in the sandbox), else null.
+export function nodeBinOf({ node, homes }) {
+  const bin = dirname(node);
+  return homes.some((h) => within(bin, h)) ? null : bin;
+}
+
 // The files whose content agents must never reach, under any name: every real .env* file and
 // MIRAI's personal files (the token, the signing key). One list for the launch's checks and the
 // hook's inode check.
@@ -736,6 +746,7 @@ export function launchFacts({ trust, checkout, env, launchDir, scratchDir, mirai
     facts.caseVariants = caseVariantDirs(co, env);
     const mh = facts.miraiHome;
     facts.toolchain = toolchainOf({ node: realpathSync(process.execPath), homes: [...new Set([home, ...homes])], protectedDirs: [mh, join(home, '.config'), join(home, '.ssh'), ...secretStorePaths(home)] });
+    facts.nodeBin = nodeBinOf({ node: realpathSync(process.execPath), homes: [...new Set([home, ...homes])] });
   }
   const { hardLinked, symlinked } = secondNames(protectedFiles(template, facts));
   if (hardLinked.length) {
@@ -870,12 +881,15 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
       // runs git to find it.
       const storeDir = join(facts.repoHome, 'store');
       if (tools.log_event && !checkPrivateDir(storeDir)) throw new StrictError('this repo has no store for the launch to log to', { code: 'no-store', hint: 'run: mirai doctor' });
+      // F253: the MCP server runs with HOME and PATH only, so on Linux it can't find the rootless
+      // socket from XDG_RUNTIME_DIR: the policy names it, from your login environment.
+      const dockerSocket = probe?.dockerSocket ?? (isMac() ? null : dockerPlaces(env).socket);
       const mcpPolicy = {
         schema: 'mirai-mcp-policy/2', kind: 'headless', checkout: facts.checkout, trust_dir: facts.trustDir, manifest_sha256: trust.manifestSha256, home: probe?.home ?? facts.home,
         repo_state: guard.hash, launch_id: launchId, launch_dir: facts.launchDir, item,
         ...(tools.log_event ? { store: { dir: storeDir, repo_id: basename(facts.repoHome) } } : {}),
         tools,
-        ...(probe?.dockerSocket ? { docker_socket: probe.dockerSocket } : {}),
+        ...(dockerSocket ? { docker_socket: dockerSocket } : {}),
       };
       const mcpPolicyFile = join(facts.launchDir, 'input', 'mcp-policy.json');
       const mcpPolicyBody = `${JSON.stringify(mcpPolicy, null, 2)}\n`;
@@ -902,7 +916,7 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
       // Unit 65b: a research run works in its scratch folder, never the checkout.
       cwd: template.research ? facts.scratchDir : facts.checkout,
       args: launchArgs({ template, settingsFile, agentsJson, agent, mcpConfig, inputDir, scratchDir: facts.scratchDir }),
-      env: launchEnv({ env, launchDir: facts.launchDir, scratchDir, configHome: join(facts.launchDir, 'claude-config'), gitconfig, checkout: facts.checkout, miraiHome: facts.miraiHome, toolchain: facts.toolchain ?? null }),
+      env: launchEnv({ env, launchDir: facts.launchDir, scratchDir, configHome: join(facts.launchDir, 'claude-config'), gitconfig, checkout: facts.checkout, miraiHome: facts.miraiHome, toolchain: facts.toolchain ?? null, nodeBin: facts.nodeBin ?? null }),
       settingsSha256: sha256(settingsText),
       templateSha256: listed?.sha256 ?? sha256(templateText(template)),
       canonicalSha256: canonicalSha256(template),

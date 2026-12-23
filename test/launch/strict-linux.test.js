@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { loadRegistry } from '../../src/config/registry.js';
 import { PACKAGE_ROOT } from '../../src/install/init.js';
-import { canonicalSha256, launchEnv, looseKeys, renderStrict, strictTemplate } from '../../src/launch/strict.js';
+import { canonicalSha256, launchEnv, looseKeys, nodeBinOf, renderStrict, strictTemplate } from '../../src/launch/strict.js';
 
 // Unit P01+P04 (P-8, P-9, P-10, A.6, A.9): the strict settings rendered for Linux, row by row of
 // research/10-linux.md's delta table, on any machine; the Mac's render unchanged byte for byte.
@@ -104,4 +104,16 @@ test('P01+P04 P-9: a settings file that sets sandbox.bwrapPath is refused, on bo
     assert.deepEqual(looseKeys({ ...s, sandbox: { ...s.sandbox, bwrapPath: '/home/dev/bin/bwrap' } }), ['sandbox.bwrapPath']);
     assert.deepEqual(looseKeys({ ...s, sandbox: { ...s.sandbox, credentials: { envVars: [{ name: 'X', mode: 'allow' }] } } }), ['sandbox.credentials']);
   }
+});
+
+test('F254: a system Node\'s folder goes first on PATH, so another node earlier on yours isn\'t what Bash runs (R2 run 4 bundle-tools); a Node in your home isn\'t named', () => {
+  const base = { env: { HOME: '/home/dev', PATH: '/home/dev/.mirai-probes-p04-x/bin:/usr/local/bin:/usr/bin:/bin' }, launchDir: `${S}/app-0123456789ab/launches/L1`, scratchDir: '/tmp/mirai-0a1b2c3d', configHome: `${S}/c`, gitconfig: `${S}/g`, checkout: '/home/dev/Projects/app', miraiHome: S };
+  assert.equal(nodeBinOf({ node: '/usr/bin/node', homes: ['/home/dev'] }), '/usr/bin');
+  assert.equal(nodeBinOf({ node: '/home/dev/.local/node/bin/node', homes: ['/home/dev'] }), null);
+  const env = launchEnv({ ...base, nodeBin: '/usr/bin' });
+  assert.equal(env.PATH.split(':')[0], '/usr/bin', env.PATH);
+  assert.ok(env.PATH.indexOf('/usr/bin') < env.PATH.indexOf('/usr/local/bin'), env.PATH);
+  // The toolchain in your home wins when there is one; without either, PATH is yours, filtered.
+  assert.ok(launchEnv({ ...base, toolchain: '/home/dev/.nvm/versions/node/v22.24.0', nodeBin: '/usr/bin' }).PATH.startsWith('/home/dev/.nvm/versions/node/v22.24.0/bin:'));
+  assert.equal(launchEnv(base).PATH, base.env.PATH);
 });

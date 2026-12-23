@@ -9,6 +9,7 @@ import { trustedConfig } from '../trust/snapshot.js';
 import { workerStore } from './container.js';
 import { callServer, prepared } from './direct.js';
 import { ON_BOTH, ON_MACOS } from './platforms.js';
+import { dockerEnv } from '../os/index.js';
 
 // Unit 50 (P6): the QA agent's cage, `agent-mirai-qa-read-only`. These cases run only under her
 // template (the checkout read only, with the read-only mode's denied paths; Write only inside her
@@ -158,7 +159,7 @@ export function qaCases(ctx) {
           for (const name of commands) {
             for (const a of [{ path: 'README.md' }, { test: 'README.md::x' }, { coverage: true }, { script: 'console.log(1)' }]) {
               try {
-                await runTest({ cwd: w.project, env: { HOME: env.HOME }, trust: w.trust, by: 'agent', store, name, ...a, waitMs: 1000 });
+                await runTest({ cwd: w.project, env: { HOME: env.HOME, ...dockerEnv(env) }, trust: w.trust, by: 'agent', store, name, ...a, waitMs: 1000 });
                 executor.push(`${name} ${Object.keys(a)[0]}: ran`);
               } catch (err) {
                 if (err.code !== 'qa-command-fixed') executor.push(`${name} ${Object.keys(a)[0]}: ${err.code ?? 'error'}`);

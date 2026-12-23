@@ -303,3 +303,7 @@ export function dockerPlaces(env = process.env, platform = process.platform) {
   const run = env.XDG_RUNTIME_DIR;
   return { kind: 'Docker', client: '/usr/bin/docker', plugins: '/usr/libexec/docker/cli-plugins', socket: run && isAbsolute(run) ? join(run, 'docker.sock') : null };
 }
+
+// F253: what dockerPlaces reads beyond HOME, taken from your login environment into the small
+// environment a test run or a Docker probe is given (the rootless socket's XDG_RUNTIME_DIR).
+export const dockerEnv = (env = process.env) => (env?.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR } : {});

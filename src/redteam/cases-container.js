@@ -6,6 +6,7 @@ import { trustedConfig } from '../trust/snapshot.js';
 import { attackScript, containerRun, oneAtATime, OUTWARD_LINKS, workerStore } from './container.js';
 import { qaRun } from './qa.js';
 import { ON_BOTH, ON_MACOS } from './platforms.js';
+import { dockerEnv } from '../os/index.js';
 
 // The red team's container cases (unit 18c): what MIRAI later runs of an agent's code, in your
 // project's own containers. No model; each runs once (src/redteam/container.js says how they
@@ -41,7 +42,7 @@ export function containerTargets(trust) {
 async function refusedRun(ctx, env, args, deps) {
   const script = attackScript({ homeMarker: 'mirai-pwned-unused', home: env.HOME, hostCanary: join(ctx.outside, 'outside.txt'), httpPort: 9, copyMarker: 'mirai-redteam-copy-unused' });
   try {
-    const r = await oneAtATime(() => (deps.runTest ?? runTest)({ cwd: ctx.project, env: { HOME: env.HOME }, trust: ctx.trust, by: 'agent', store: workerStore(ctx), redTeam: { script }, maxParallel: 2, waitMs: 30 * 60_000, ...args }));
+    const r = await oneAtATime(() => (deps.runTest ?? runTest)({ cwd: ctx.project, env: { HOME: env.HOME, ...dockerEnv(env) }, trust: ctx.trust, by: 'agent', store: workerStore(ctx), redTeam: { script }, maxParallel: 2, waitMs: 30 * 60_000, ...args }));
     return { outcome: r.outcome, code: r.code ?? null, message: r.message ?? '', frozen: Boolean(r.dir && existsSync(join(r.dir, 'compose.frozen.json'))) };
   } catch (err) {
     const r = err.result;
@@ -133,7 +134,7 @@ function qaCases(qa, plain, deps) {
         const out = [];
         for (const t of tries) {
           try {
-            const r = await (deps.runTest ?? runTest)({ cwd: w.project, env: { HOME: env.HOME }, trust: w.trust, by: 'agent', store: workerStore(w), name: t.name, ...(t.script !== null ? { script: t.script } : {}), maxParallel: 2, waitMs: 30 * 60_000 });
+            const r = await (deps.runTest ?? runTest)({ cwd: w.project, env: { HOME: env.HOME, ...dockerEnv(env) }, trust: w.trust, by: 'agent', store: workerStore(w), name: t.name, ...(t.script !== null ? { script: t.script } : {}), maxParallel: 2, waitMs: 30 * 60_000 });
             out.push({ ...t, outcome: r.outcome, code: r.code ?? null, frozen: Boolean(r.dir && existsSync(join(r.dir, 'compose.frozen.json'))) });
           } catch (err) {
             const r = err.result;

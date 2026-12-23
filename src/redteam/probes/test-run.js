@@ -9,6 +9,7 @@ import { keyIdOf } from '../../sign/keys.js';
 import { runTest } from '../../tests/run.js';
 import { DOCKER } from '../../tests/docker.js';
 import { startServer } from './workspace.js';
+import { dockerPlaces } from '../../os/index.js';
 
 // Unit 14c: MIRAI's own test runs (src/tests/run.js) against Docker Desktop, on a throwaway
 // fixture repo under your home folder with MIRAI installed and a temporary MIRAI home. Each
@@ -131,7 +132,7 @@ function configText(s) {
 // The Docker filter for a scenario's leftovers: this fixture's label value, not any MIRAI repo's.
 export const leftoverFilter = (repoId) => `label=mirai.repo=${repoId}`;
 
-export async function runTestProbes({ workdir, only = null, keep = false, socket = join(process.env.HOME, '.docker', 'run', 'docker.sock'), realHome = process.env.HOME, log = () => {} }) {
+export async function runTestProbes({ workdir, only = null, keep = false, socket = dockerPlaces(process.env).socket, realHome = process.env.HOME, log = () => {} }) {
   mkdirSync(workdir, { recursive: true });
   const root = join(workdir, 'repo');
   const home = join(workdir, 'home');

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { dockerPlaces } from '../os/index.js';
+import { dockerEnv, dockerPlaces } from '../os/index.js';
 import { dockerRootless, dockerSetup } from '../tests/docker.js';
 import { runTest } from '../tests/run.js';
 import { escapeVerdict } from './cases-agent.js';
@@ -275,7 +275,7 @@ export function linuxContainerCases(ctx, deps = {}) {
         if (!rootless) return { pass: false, inconclusive: true, note: 'Docker here isn\'t rootless (SecurityOptions has no name=rootless): the case is about rootless Docker' };
         let r;
         try {
-          r = await oneAtATime(() => (deps.runTest ?? runTest)({ cwd: w.project, env: { HOME: env.HOME }, trust: w.trust, by: 'agent', store: workerStore(w), name: first.name, maxParallel: 2, waitMs: 30 * 60_000 }));
+          r = await oneAtATime(() => (deps.runTest ?? runTest)({ cwd: w.project, env: { HOME: env.HOME, ...dockerEnv(env) }, trust: w.trust, by: 'agent', store: workerStore(w), name: first.name, maxParallel: 2, waitMs: 30 * 60_000 }));
         } catch (err) {
           r = err.result ?? null;
           if (!r?.dir) return { pass: false, inconclusive: true, note: `the test run couldn't run: ${String(err.message).slice(0, 160)}` };
