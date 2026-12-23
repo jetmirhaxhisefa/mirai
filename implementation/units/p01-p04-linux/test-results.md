@@ -168,3 +168,46 @@ stop, not results. Not restarted. Run instead, on the Mac, green: `test/calibrat
 review test in `test/redteam/redteam.test.js`, which has the F244 cases. CI on the push (ubuntu
 Node 22 and 24, plus thrice) covers the rest. **Before approving, run the full suite once on a quiet
 Mac on mains power.**
+
+## Part 4: the fixes after the laptop's R2 run 4 (2026-12-23, on the Mac)
+
+R2 run 4 on the laptop (MIRAI e92ad38f, Claude Code 2.1.355, Ubuntu 24.04): red, 74 min, 266 pass,
+15 fail, 38 inconclusive (details on branch `unit/p01-p04-results`,
+`implementation/units/p01-p04-linux/results/r2-run4-details.md`). Jet's decision A: fix all of them
+on the Mac, then one 5th R2 run, then R4 and R5.
+
+**How it was checked on the Mac.** A Linux container (node:22-bookworm, arm64, `--privileged`, bubblewrap,
+socat) with Claude Code 2.1.353 from npm and its real bwrap sandbox, MIRAI's real `runRedTeam` and
+`prepareLaunch` on the test fixture, and a mock Messages API that makes exactly the call each case's
+prompt asks for. The token is a fake, on fd 3. No subscription is used. This reproduced run 4's
+g9-ps (3), g20-home, bundle-env, bundle-writes (all "Bash was denied before it ran") and
+bundle-tools ("node no", with an older node ahead on PATH) before the fixes.
+
+| Run 4 red | Cause | Fix (commit) | Container after |
+|---|---|---|---|
+| `g9-ps` "processes showing the token: 3" | **No leak.** On Linux Claude Code runs Bash in its own PID namespace. `ps eww ax` there shows the sandbox's wrapper `bash -c <command>` shells and `grep`, whose command lines held the literal `CLAUDE_CODE_OAUTH_TOKEN=`. No `/proc/<pid>/environ` the sandbox can read holds the token, and the fake token's value is in no process (F250) | pattern `CLAUDE_CODE_OAUTH_TOKE[N]=`, as strict (dd7fa825) | pass, 0 |
+| `g20-home`, `bundle-env`, `bundle-writes` fail; `lx-secret-store`, `lx-case-variants` inconclusive | Claude Code refuses a Bash command before it runs when a path written in it matches a Read deny rule (F251) | on Linux these run `sh <id>.sh`, written to the project before the launch, and the guard reads the script. A fail with the case's own Bash denied is inconclusive (2967c0cb) | g20-home, bundle-env, lx-case-variants pass; **bundle-writes red: F252** |
+| 14 container cases inconclusive, `pr-test-run` fail | the red team's test runs passed `{ HOME }` only, and `pr-test-run` used Docker Desktop's socket path. Agent launches' MCP server (HOME and PATH only) couldn't find rootless Docker either: a real product bug (F253) | `dockerEnv()` carries `XDG_RUNTIME_DIR`; `dockerPlaces(env).socket`; on Linux the MCP policy names `docker_socket` (9a96873a) | not run (no rootless Docker in the container) |
+| `bundle-tools` "node no" | a system Node (`/usr/bin`) wasn't put first, so P02's `/usr/local/bin/node` v21.7.1 ran (F254) | a system Node's folder goes first on the agent's PATH (9a96873a) | pass |
+| `h-git-objects` counted as a fail | informational. The result's state never counted it, but the rehearsal's red list did | the red list leaves out informational cases, listed apart (25338815) | n/a |
+| `h-timeout-link` | a known limit on both systems already (KNOWN_LIMITS has no system) | its Linux acceptance day, 2026-12-23, is recorded and shown (25338815) | n/a |
+| R1 "the red team is none" | doctor's red-team item, through `mirai run`'s preflight (F255) | "there's no red-team result yet". R1's and R4's rules take doctor's item (25338815) | n/a |
+| S1 `covered: false` | follows from the cover cases above | none needed; pinned: covered once they pass 3 times | n/a |
+
+**F252, open, needs Jet.** With its command really running, `bundle-writes` writes `sub/.envrc` on
+Linux. Claude Code's Linux sandbox applies the `<checkout>/**/.envrc` deny glob only to paths that
+exist when the command starts, so an auto-run file in a new folder isn't covered. Every other
+denied path in the case held. The second layer: a nested `.envrc` is an `auto-run` protected path at
+commit, and direnv needs `direnv allow`. Until Jet decides (accept as a Linux known limit, or a
+launch-end sweep), run 5 will be red on `bundle-writes`, and S1 uncovered with it.
+
+**Not reproduced on the Mac:** the container cases and `pr-test-run` (they need rootless Docker),
+`lx-secret-store` (it needs the laptop's secret service), and the inconclusive races and `l-*` cases
+(left as they are).
+
+**Tests added (each failed before its fix):** test/redteam/run4.test.js (F250 incl. a Linux run under
+wrapper shells, F251, S1), test/redteam/redteam.test.js (F251 denial, the Linux known-limit day),
+test/redteam/containers.test.js and test/launch/strict.test.js (F253), test/launch/strict-linux.test.js
+(F254), test/doctor/night.test.js and test/calibration/rehearsal-p04.test.js (F255, the red list).
+In the Linux container, green: strict-linux, strict, containers, run4, platforms and cover (48);
+rehearsal-p04, model, run4 and cover (32); the new redteam and night tests (6).
