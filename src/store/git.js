@@ -37,6 +37,8 @@ export function setGitBinaryForTests(path) {
   checked.clear();
   return before;
 }
+// The git binary in use (a cache of what git read keys on it: unit 58i's base-read memo).
+export const currentGitBinary = () => gitBinary;
 
 // Checkouts whose repo check passed in this process, with what it depended on.
 const checked = new Map();

@@ -154,6 +154,9 @@ export async function runBkt60(f, { forced = {}, plans = {}, you = null, preflig
   let last = null;
   const sleep = async (ms) => {
     clock += ms;
+    // One turn of the event loop (no real wait): with only promises in between, the test's own
+    // timeout timer could never fire, and a run that loops forever would eat the CI job instead.
+    await new Promise((res) => setImmediate(res));
     const rs = readRunState(store);
     const s = rs?.state;
     // A new run state line (its seq) is a change too: waiting, running, then waiting again.
