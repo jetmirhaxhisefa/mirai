@@ -54,10 +54,15 @@ export function parkDecision(store, ticket) {
     ...(replansUsed < 1 ? [{ choice: 're-plan', key: true, terminal: `mirai unpark ${ticket} --replan` }] : []),
     { choice: 'drop', key: true, terminal: `mirai unpark ${ticket} --drop` },
   ];
+  // F272: a product question is yours to answer (the unpark interview records the answer for the
+  // next run); a retry reruns with it still open.
+  const question = reason === 'product-question';
+  if (question) options.unshift({ choice: 'answer', key: true, terminal: `mirai unpark ${ticket}`, why: 'the interview asks each open question and records your answer' });
   if (reason === 'disputed' && causes.some((c) => c.item !== 'the loop guard')) options.splice(1, 0, { choice: 'accept', key: true, terminal: `mirai unpark ${ticket} --accept ${causes.filter((c) => c.item !== 'the loop guard').map((c) => c.item).join(',')}` });
   const s = suggest({ parkReason: reason, loopParked: Boolean(loop.parked), replansLeft: replansUsed < 1 });
   const pick = s.choice === 'replan' ? 're-plan' : s.choice;
-  return { ticket, reason, note: one(st.note, 300), causes, options, recommended: { choice: pick, why: s.why } };
+  const recommended = question ? { choice: 'answer', why: 'the developer asked a product question only you can answer; a retry runs with it still open' } : { choice: pick, why: s.why };
+  return { ticket, reason, note: one(st.note, 300), causes, options, recommended };
 }
 
 export function parkDecisionText(d) {

@@ -399,6 +399,16 @@ are in it. API only: no screen changes in this ticket.
   - When the demo user exports
   - Then none of the second user's tasks is in the file
   - Evidence: test feature:TaskExportOwnTasksTest
+- AC-${LONE}.3: Nobody logged in gets no data
+  - Given no one is logged in
+  - When GET /api/tasks/export is sent
+  - Then the answer is 401 and no task data is returned
+  - Evidence: test feature:TaskExportAuthTest
+- AC-${LONE}.4: A person with no tasks gets the header row only
+  - Given the demo user owns no tasks
+  - When they export
+  - Then the answer is 200, text/csv, with the header row and no other row
+  - Evidence: test feature:TaskExportEmptyTest
 
 ## Boundaries
 

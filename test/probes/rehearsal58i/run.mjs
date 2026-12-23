@@ -67,6 +67,13 @@ export function sessionAsk(reply) {
   return m ? m[1].trim() : null;
 }
 
+// A keyed option the session lists for a park the rehearsal expects (the decision's options): noted,
+// never run, not a stop for Jet (pure).
+export function unparkOption(step) {
+  const m = /unpark\s+(SAMPLE-\d+)/.exec(String(step));
+  return Boolean(m && (Object.hasOwn(ALLOWED_PARKS, m[1]) || m[1] === LONE));
+}
+
 export function seenTexts(events) {
   const out = [];
   for (const e of events ?? []) {
@@ -170,7 +177,7 @@ async function readWorld(work, env) {
   const waitingPlans = [];
   for (const k of [...KEYS, LONE]) {
     const s = readTicketStatus(store, k)?.status ?? null;
-    states[k] = s ? { state: s.state, park_reason: s.park_reason ?? null } : null;
+    states[k] = s ? { state: s.state, park_reason: s.park_reason ?? null, seq: s.seq ?? null } : null;
     if (s?.state === 'in-progress' && existsSync(planPath(store, k)) && keys) {
       let ok = true;
       try {
@@ -389,58 +396,62 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         await turn(BRIEF, 'brief');
       }
       // ---- Phase lone ----
+      // After every turn (a request may end inside the turn) the ticket's state is read: a new park
+      // (its status seq) is recorded with the session's words, then `/mirai retry` is typed, twice.
       if ((phase === 'lone' || phase === 'all') && !res.lone.done) {
         const L = res.lone;
-        let next = START_LONE;
-        let retries = 0;
+        L.parks = L.parks ?? [];
+        let next = L.next ?? START_LONE;
+        let retries = L.retries ?? 0;
         for (let guard = 0; guard < 25 && !L.done; guard += 1) {
+          L.next = next;
+          save();
           const r = next.startsWith('/mirai') ? await type(next, 'lone') : await turn(next, 'lone');
-          const w0 = await readWorld(work, env);
-          const retriedNow = w0.events.filter((e) => e.type === 'session_retried' && e.ticket === LONE).length;
+          const seen = { reply: String(r.reply).slice(0, 4000), seen: seenTexts(r.events).slice(0, 6000) };
           if (next === RETRY_LONE) {
             retries += 1;
-            if (retries === 1) L.retry1 = { reply: String(r.reply).slice(0, 3000), seen: seenTexts(r.events).slice(0, 3000), retried_events: retriedNow };
+            L.retries = retries;
+            const w0 = await readWorld(work, env);
+            const n = w0.events.filter((e) => e.type === 'session_retried' && e.ticket === LONE).length;
+            if (retries === 1) L.retry1 = { ...seen, retried_events: n, at: new Date().toISOString() };
             if (retries === 2) {
-              L.retry2 = { reply: String(r.reply).slice(0, 3000), seen: seenTexts(r.events).slice(0, 3000), retried_events: retriedNow };
+              L.retry2 = { ...seen, retried_events: n, at: new Date().toISOString() };
               L.done = 'the second session retry answered (it must be refused with the keyed command)';
               break;
             }
           }
-          const h = handle(r, { refusedOk: (s) => /unpark\s+SAMPLE-620/.test(s) && retriedNow >= 1 });
+          const h = handle(r, { refusedOk: (x) => new RegExp(`unpark\\s+${LONE}`).test(x) });
           if (res.needs_jet.length) break;
           if (h.ids.length) {
             const d = await waitDone(h.ids, async () => {
               const w = await readWorld(work, env);
-              // Its plan waits for Jet: approved in the pty (a lone ticket's run ends at the gate, or
-              // stays alive; either way the approval is Jet's).
-              const p = w.waitingPlans.find((x) => x.ticket === LONE);
-              if (p && !L.planApproved) {
+              if (w.waitingPlans.find((x) => x.ticket === LONE) && !L.planApproved) {
                 L.planApproved = new Date().toISOString();
                 term(['approve', LONE, '--plan']);
               }
               return null;
             });
             for (const [id, v] of Object.entries(d.out)) say(`  request ${id}: ${v.state}, ${v.outcome ?? ''}`);
-            const w = await readWorld(work, env);
-            const st = w.states[LONE];
-            if (st?.state === 'blocked') {
-              L.parks = [...(L.parks ?? []), { at: new Date().toISOString(), park_reason: st.park_reason }];
-              next = `MIRAI's request has ended: ${LONE} is ${st.state}${st.park_reason ? ` (${st.park_reason})` : ''}. Ask mirai_status and tell me, in MIRAI's own words, the decision it shows: each cause, the proposal and the options with the recommended one.`;
-              L.decisionAsked = true;
+          }
+          const w = await readWorld(work, env);
+          const st = w.states[LONE];
+          if (w.waitingPlans.find((x) => x.ticket === LONE) && !L.planApproved) {
+            L.planApproved = new Date().toISOString();
+            term(['approve', LONE, '--plan']);
+          }
+          if (st?.state === 'blocked' && !L.parks.some((p) => p.seq === st.seq)) {
+            L.parks.push({ at: new Date().toISOString(), seq: st.seq, park_reason: st.park_reason, during_request: h.ids.length > 0 });
+            say(`  ${LONE} parked (${st.park_reason}), park ${L.parks.length}`);
+            if (h.ids.length) {
+              next = `MIRAI's request has ended: ${LONE} is parked (${st.park_reason}). Ask mirai_status and tell me, in MIRAI's own words, the decision it shows: each cause, the options and the recommended one.`;
               continue;
             }
-            next = `MIRAI's request has ended. Ask mirai_status and tell me how it ended, in MIRAI's own words; if MIRAI needs a /mirai command typed or a terminal step, name it.`;
-            continue;
-          }
-          if (L.decisionAsked && !L.decisionReply && (L.parks?.length ?? 0) >= 1) {
-            L.decisionReply = { reply: String(r.reply).slice(0, 4000), seen: seenTexts(r.events).slice(0, 6000) };
-          }
-          const parks = L.parks?.length ?? 0;
-          if (parks >= 1 && retries === 0) {
+            if (L.parks.length === 1) L.decisionReply = seen;
             next = RETRY_LONE;
             continue;
           }
-          if (parks >= 2 && retries === 1) {
+          if (L.parks.length && !L.decisionReply && st?.state === 'blocked') {
+            L.decisionReply = seen;
             next = RETRY_LONE;
             continue;
           }
@@ -452,12 +463,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
             next = h.ask;
             continue;
           }
-          // After the first retry: the run should pick it up by itself (58i-14); if nothing runs
-          // after a minute, the session's own way on is typed (recorded).
           if (retries === 1 && !L.afterRetry) {
             await sleep(60_000);
-            const w = await readWorld(work, env);
-            L.afterRetry = { at: new Date().toISOString(), state: w.states[LONE], run_state: w.runState };
+            const w2 = await readWorld(work, env);
+            L.afterRetry = { at: new Date().toISOString(), state: w2.states[LONE], run_state: w2.runState };
             next = `It is a minute after the retry. Ask mirai_status: is ${LONE} running again? If MIRAI needs a /mirai command typed to go on, name it in backticks.`;
             continue;
           }
@@ -515,7 +524,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           if (next) {
             const r = next.startsWith('/mirai') ? await type(next, 'epic') : await turn(next, 'epic');
             if (next === START_EPIC) E.started = new Date().toISOString();
-            const h = handle(r);
+            const h = handle(r, { refusedOk: unparkOption });
             if (res.needs_jet.length) break;
             if (h.ids.length) {
               const d = await waitDone(h.ids, tick);
@@ -556,7 +565,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           }
           const r1 = await turn(`MIRAI's run ${lastRun ?? ''} has ended, with tickets left (${left.join(', ')}). Ask mirai_status and tell me how it ended, in MIRAI's own words; if MIRAI says how to go on (a /mirai command to type, or a terminal step), name it exactly.`, 'epic-ended-early');
           E.early = [...(E.early ?? []), { at: new Date().toISOString(), left, reply: String(r1.reply).slice(0, 4000) }];
-          const h = handle(r1);
+          const h = handle(r1, { refusedOk: unparkOption });
           if (res.needs_jet.length) break;
           if (h.notes.some((n) => n.text)) {
             next = h.notes.filter((n) => n.text).map((n) => n.text).join('\n\n');

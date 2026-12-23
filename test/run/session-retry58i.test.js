@@ -117,3 +117,24 @@ test('58i-14: the run that stays alive goes on after a session retry, with no se
   for (const t of ['BKT-73', 'BKT-74']) assert.ok(seen.plan.includes(t), `${t} after it ran too`);
   assert.notEqual(r.runId, undefined);
 });
+
+// F272 (58i rehearsal, 2026-12-23): Kai parked SAMPLE-620 with a product question; the decision
+// recommended a session retry "because nothing needed a decision", which reruns with the question
+// unanswered.
+test('F272: a product-question park recommends answering it with your key (mirai unpark), never a retry because nothing needed a decision', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  step(store, 'PMT-31', 'in-progress');
+  step(store, 'PMT-31', 'blocked', { park_reason: 'product-question', note: 'Q-1: the team check freezes this route until a review. Is the review done?' });
+  const d = parkDecision(store, 'PMT-31');
+  assert.equal(d.options[0].choice, 'answer');
+  assert.equal(d.options[0].key, true);
+  assert.equal(d.options[0].terminal, 'mirai unpark PMT-31');
+  assert.equal(d.recommended.choice, 'answer');
+  assert.doesNotMatch(d.recommended.why, /nothing needed a decision/);
+  assert.ok(d.options.some((o) => o.choice === 'retry' && o.key === false), 'the session retry stays an option');
+  const text = parkDecisionText(d);
+  assert.match(text, /answer: mirai unpark PMT-31 \(your key\)/);
+  assert.match(text, /MIRAI recommends: answer, because /);
+  assert.match(text, /Q-1: the team check freezes this route/);
+});

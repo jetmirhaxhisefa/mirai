@@ -47,3 +47,16 @@ test('58i-18: the suite never reads the real battery: the default reader answers
   assert.equal(testPower('nonsense'), null);
   assert.deepEqual(readPower({ run: () => ({ status: 0, stdout: BATTERY }) }), { source: 'battery', percent: 64 });
 });
+
+test('58i-18: MIRAI_TEST_POWER changes nothing outside the test runner (a real run reads the real source)', async () => {
+  const { fakePower } = await import('../../src/platform/power.js');
+  assert.equal(fakePower({ MIRAI_TEST_POWER: 'battery:3' }), null, 'no NODE_TEST_CONTEXT: a real run');
+  assert.deepEqual(fakePower({ MIRAI_TEST_POWER: 'battery:3', NODE_TEST_CONTEXT: 'child-v8' }), { source: 'battery', percent: 3 });
+  assert.equal(fakePower({ NODE_TEST_CONTEXT: 'child-v8' }), null);
+  // A process outside the runner with the variable set: the stand-in is never its answer.
+  const { execFileSync } = await import('node:child_process');
+  const url = new URL('../../src/platform/power.js', import.meta.url).href;
+  const env = { PATH: process.env.PATH, MIRAI_TEST_POWER: 'battery:3' };
+  const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const p = await import(${JSON.stringify(url)}); console.log(JSON.stringify(p.readPower({ run: undefined }) ?? null))`], { env, encoding: 'utf8' }));
+  assert.notDeepEqual(out, { source: 'battery', percent: 3 });
+});

@@ -31,9 +31,16 @@ export function testPower(value) {
   const percent = m[2] !== undefined && Number(m[2]) <= 100 ? Number(m[2]) : m[1] === 'ac' ? 100 : null;
   return { source: m[1], percent };
 }
-export function readPower({ run = pmset } = {}) {
+// The suite's stand-in reading, or null. Only inside Node's test runner (`node --test` sets
+// NODE_TEST_CONTEXT in every test process): a MIRAI_TEST_POWER left in a shell never changes a real
+// run's battery check.
+export function fakePower(env = process.env) {
+  if (!env.NODE_TEST_CONTEXT) return null;
+  return testPower(env.MIRAI_TEST_POWER);
+}
+export function readPower({ run = pmset, env = process.env } = {}) {
   if (run === pmset) {
-    const fake = testPower(process.env.MIRAI_TEST_POWER);
+    const fake = fakePower(env);
     if (fake) return fake;
   }
   try {
