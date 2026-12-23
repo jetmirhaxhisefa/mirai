@@ -392,7 +392,7 @@ a short run: [compose] changed; 25 cases, about 12 minutes (the rest from the fu
 - A short result names its base (the full run's key, date and file hash); `mirai redteam status` reads it as green only while that base still holds.
 - Claude Code, the cage, the bundles beyond their test levels, Docker, git, macOS or Node changed: a full run, and the line says why.
 - `--full` always runs everything.
-- The run keeps the Mac awake (`caffeinate`, ended with it); on battery it warns, and under 20% it stops, unrecorded.
+- The run keeps the Mac awake (`caffeinate`, ended with it). On the charger it never checks the battery; on battery it warns once at the start (the % and about 45 minutes) and stops, unrecorded, only under 5% (unit 58i-18; runs and the baseline stop under 20%).
 - A sleep during the run makes the result inconclusive (`sleep_gaps`), never green.
 
 ## The key: what a result is valid for

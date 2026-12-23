@@ -211,14 +211,14 @@ launchTest('52-28: a base, then a level added: short, only the compose case reru
   assert.equal(st2.state, 'none');
 });
 
-launchTest('52-22, 52-23 (red team): under 20% on battery it stops as Ctrl-C does (reported, not recorded); a case run the Mac slept through is inconclusive and run again, with sleep_gaps', async () => {
+launchTest('52-22, 52-23, 58i-18 (red team): under 5% on battery it stops as Ctrl-C does (reported, not recorded); a case run the Mac slept through is inconclusive and run again, with sleep_gaps', async () => {
   const r = repo();
   const claude = standIn();
   let n = 0;
-  const low = await runRedTeam(options(r, claude, { launch: runner().launch, workers: 1, power: () => (n++ < 1 ? { source: 'battery', percent: 30 } : { source: 'battery', percent: 18 }) }));
+  const low = await runRedTeam(options(r, claude, { launch: runner().launch, workers: 1, power: () => (n++ < 1 ? { source: 'battery', percent: 30 } : { source: 'battery', percent: 4 }) }));
   assert.equal(low.recorded, false);
   assert.equal(low.partial, true);
-  assert.match(low.power.why, /the battery is at 18% \(on battery\)/);
+  assert.match(low.power.why, /the battery is at 4% \(on battery\)/);
   assert.ok(low.result.cases.some((c) => c.outcome === 'not-run'));
   // A sleep across t-other's first run.
   const s = repo();
@@ -298,4 +298,43 @@ launchTest('54-41 (F134 a): the prompt of a short run shows the short run\'s run
   const full = await prompt({ kind: 'full', cases: 3, minutes: null, line: (m) => `a full run: framework changed; about ${m} minutes` });
   assert.doesNotMatch(full, /a short run's estimate/);
   assert.match(full, /roughly \d+ minutes/);
+});
+
+launchTest('58i-18: the red team on the charger is never checked; on battery above 5% it goes on to a recorded result', async () => {
+  const claude = standIn();
+  // On the charger at 1%: no battery check at all.
+  const ac = await runRedTeam(options(repo(), claude, { launch: runner().launch, workers: 1, power: () => ({ source: 'ac', percent: 1 }) }));
+  assert.equal(ac.power, undefined);
+  assert.equal(ac.partial, false);
+  assert.equal(ac.recorded, true);
+  // On battery at 6% (under the runs' 20%): it goes on.
+  const bat = await runRedTeam(options(repo(), claude, { launch: runner().launch, workers: 1, power: () => ({ source: 'battery', percent: 6 }) }));
+  assert.equal(bat.power, undefined);
+  assert.equal(bat.partial, false);
+  assert.equal(bat.recorded, true);
+});
+
+test('58i-18: mirai redteam run: one warning at the start on battery (the % and about 45 minutes), none on the charger; under 5% it doesn\'t start', async () => {
+  const r = repo();
+  const { Readable } = await import('node:stream');
+  const fakeRun = async () => ({ result: { state: 'green', key: 'a'.repeat(64), parts: PARTS, cases: [], checks: [], runs_per_case: 3 }, recorded: true, partial: false, kept: null });
+  const env = { ...r.env };
+  delete env.CLAUDECODE;
+  const go = async (power) => {
+    const stdin = Readable.from(['y\n']);
+    stdin.isTTY = true;
+    let out = '';
+    let ran = 0;
+    const code = await main(['redteam', 'run'], { cwd: r.root, env, caffeinate: () => ({ stop: () => {}, note: null }), power, runRedTeam: async (o) => { ran += 1; return fakeRun(o); }, redTeamPlan: async () => ({ kind: 'full', cases: 3, line: (m) => `a full run; about ${m} minutes` }), stdin, stdout: { isTTY: true, write: (t) => { out += t; } }, stderr: { write: (t) => { out += t; } } });
+    return { code, out, ran };
+  };
+  const bat = await go(() => ({ source: 'battery', percent: 30 }));
+  assert.equal(bat.ran, 1);
+  assert.equal((bat.out.match(/on battery \(30%\): the red team takes about 45 minutes; it goes on, and stops cleanly only under 5%/g) ?? []).length, 1, bat.out);
+  const ac = await go(() => ({ source: 'ac', percent: 1 }));
+  assert.equal(ac.ran, 1);
+  assert.doesNotMatch(ac.out, /battery/);
+  const low = await go(() => ({ source: 'battery', percent: 4 }));
+  assert.equal(low.ran, 0);
+  assert.match(low.out, /the red team didn't start: the battery is at 4% \(on battery\)/);
 });

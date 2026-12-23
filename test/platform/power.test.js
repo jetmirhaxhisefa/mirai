@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { batteryStop, batteryWarning, parsePmset, readPower } from '../../src/platform/power.js';
+import { batteryStop, batteryWarning, parsePmset, readPower, REDTEAM_BATTERY_FLOOR, redTeamBatteryWarning, testPower } from '../../src/platform/power.js';
 
 // Unit 52-21, 52-22: the power source from `pmset -g batt`'s real outputs.
 const AC = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=24117347)\t100%; charged; 0:00 remaining present: true\n";
@@ -27,4 +27,23 @@ test('52-21, 52-22: the warning on battery, the stop under 20% on battery only',
   assert.deepEqual(s, { kind: 'power', why: 'stopped before review: the battery is at 18% (on battery)', next: 'Plug in, then mirai resume', code: 'power' });
   assert.equal(batteryStop({ source: 'battery', percent: 25 }), null);
   assert.equal(batteryStop({ source: 'ac', percent: 5 }), null, 'on AC at 5%: goes on');
+});
+
+test('58i-18: the red team\'s battery rule: its own floor (5%), the runs\' stays 20%; one warning at its start on battery, none on the charger', () => {
+  assert.equal(REDTEAM_BATTERY_FLOOR, 5);
+  assert.equal(redTeamBatteryWarning({ source: 'battery', percent: 30 }), 'on battery (30%): the red team takes about 45 minutes; it goes on, and stops cleanly only under 5%. Plug in if you can.');
+  assert.equal(redTeamBatteryWarning({ source: 'ac', percent: 2 }), null, 'on the charger: no check at all');
+  assert.equal(redTeamBatteryWarning({ source: 'unknown', percent: null }), null);
+  assert.equal(batteryStop({ source: 'battery', percent: 6 }, { floor: REDTEAM_BATTERY_FLOOR }), null);
+  assert.equal(batteryStop({ source: 'battery', percent: 4 }, { floor: REDTEAM_BATTERY_FLOOR }).code, 'power');
+  assert.equal(batteryStop({ source: 'ac', percent: 1 }, { floor: REDTEAM_BATTERY_FLOOR }), null);
+  assert.equal(batteryStop({ source: 'battery', percent: 19 }).code, 'power', 'runs and the baseline keep 20%');
+});
+
+test('58i-18: the suite never reads the real battery: the default reader answers MIRAI_TEST_POWER; a stand-in reader is used as given', () => {
+  assert.equal(process.env.MIRAI_TEST_POWER, 'ac', 'npm test loads test/helpers/no-real-battery.js');
+  assert.deepEqual(readPower(), { source: 'ac', percent: 100 });
+  assert.deepEqual(testPower('battery:4'), { source: 'battery', percent: 4 });
+  assert.equal(testPower('nonsense'), null);
+  assert.deepEqual(readPower({ run: () => ({ status: 0, stdout: BATTERY }) }), { source: 'battery', percent: 64 });
 });

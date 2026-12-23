@@ -1,4 +1,4 @@
-import { batteryStop, readPower } from '../platform/power.js';
+import { batteryStop, readPower, REDTEAM_BATTERY_FLOOR } from '../platform/power.js';
 import { readWake, sleptSince, wakeMark } from '../platform/wake.js';
 import { kindLine, mergeCases, rerunUnits, restHashes, resultFileHash, runKind, shortMinutes } from './short.js';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -571,12 +571,13 @@ export async function runRedTeam({
       return u;
     };
     const results = [];
-    // Unit 52 (52-22, 52-23): under 20% on battery, a stop as Ctrl-C's (reported, not recorded); a
-    // case run the Mac slept through is inconclusive (the retry pass runs it again).
+    // Unit 52 (52-22, 52-23): low on battery, a stop as Ctrl-C's (reported, not recorded); a case run
+    // the Mac slept through is inconclusive (the retry pass runs it again). Unit 58i (58i-18): the
+    // red team's floor is 5% on battery; on the charger nothing is checked.
     let powerStop = null;
     const sleepGaps = [];
     const watched = async (u, w, out = undefined) => {
-      const low = batteryStop(safe(power), { before: `${u.id}` });
+      const low = batteryStop(safe(power), { before: `${u.id}`, floor: REDTEAM_BATTERY_FLOOR });
       if (low) {
         powerStop ??= low;
         stopped ??= low.why;

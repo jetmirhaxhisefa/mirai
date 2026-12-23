@@ -245,7 +245,8 @@ test('T12: source files import only node: modules and relative paths, as plain s
 test('T13: the test script runs only MIRAI tests under test/', () => {
   // A bare `node --test` searches the whole repo, including the external clones in
   // research/_sources, and would run their code.
-  assert.equal(PKG.scripts.test, 'node --test "test/**/*.test.js"');
+  // Unit 58i (58i-18): the preload keeps the real battery out of every test.
+  assert.equal(PKG.scripts.test, 'node --import ./test/helpers/no-real-battery.js --test "test/**/*.test.js"');
 });
 
 test('T14: the real command list is pinned, so every new command is a reviewed test change', () => {

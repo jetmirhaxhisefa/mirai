@@ -37,6 +37,8 @@ const runOnce = (cwd, file) => {
   const t0 = Date.now();
   // A run inside another node --test (this script's own test) must not report to it instead.
   const { NODE_TEST_CONTEXT: _parent, ...env } = process.env;
+  // Unit 58i (58i-18): as npm test, never the real battery (test/helpers/no-real-battery.js).
+  env.MIRAI_TEST_POWER ??= 'ac';
   const r = spawnSync(process.execPath, ['--test', file], { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { ok: r.status === 0, ms: Date.now() - t0, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 };

@@ -18,7 +18,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'mirai-phase-replay-'));
 const file = join(dir, 'replay.jsonl');
 const files = readdirSync(join(ROOT, 'test', 'run')).filter((f) => f.endsWith('.test.js') && f !== 'phases.test.js').map((f) => join('test', 'run', f));
-const r = spawnSync(process.execPath, ['--test', ...files], { cwd: ROOT, env: { ...process.env, MIRAI_PHASE_REPLAY: file }, stdio: ['ignore', 'inherit', 'inherit'] });
+const r = spawnSync(process.execPath, ['--test', ...files], { cwd: ROOT, env: { MIRAI_TEST_POWER: 'ac', ...process.env, MIRAI_PHASE_REPLAY: file }, stdio: ['ignore', 'inherit', 'inherit'] });
 let lines = [];
 try {
   lines = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));

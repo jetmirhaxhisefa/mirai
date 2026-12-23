@@ -1,5 +1,5 @@
 import { stayAwake } from '../../platform/awake.js';
-import { batteryStop, batteryWarning, readPower } from '../../platform/power.js';
+import { batteryStop, readPower, REDTEAM_BATTERY_FLOOR, redTeamBatteryWarning } from '../../platform/power.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
@@ -236,16 +236,17 @@ export default {
     const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
     for (const sig of SIGNALS) process.on(sig, onInt);
     // Unit 52 (52-20, 52-21): MIRAI keeps the Mac awake for the run; on battery, a warning first.
+    // Unit 58i (58i-18): the red team's floor is 5% on battery (runs and the baseline keep 20%).
     const awake = (io.caffeinate ?? stayAwake)();
     if (awake.note) io.stderr.write(`note: ${awake.note}\n`);
     const p0 = (io.power ?? readPower)();
-    const low0 = batteryStop(p0);
+    const low0 = batteryStop(p0, { floor: REDTEAM_BATTERY_FLOOR });
     if (low0) {
       awake.stop();
       for (const sig of SIGNALS) process.removeListener(sig, onInt);
       throw Object.assign(new MiraiError(`the red team didn't start: ${low0.why}`, EXIT.NEEDS_HUMAN), { code: 'power', hint: 'plug in, then mirai redteam run' });
     }
-    const warn = batteryWarning(p0);
+    const warn = redTeamBatteryWarning(p0);
     if (warn) io.stderr.write(`note: ${warn}\n`);
     try {
       const { result, recorded, partial, kept, power } = await (io.runRedTeam ?? runRedTeam)({
@@ -261,7 +262,7 @@ export default {
       // can't differ. A run on a newer Claude Code that wasn't green says how to try it again.
       const after = await nextAfterRun(io, result, { useKept: args.values.kept === true, partial });
       io.stdout.write(report(result, { recorded, partial, next: after.next, extra: after.extra }));
-      // Unit 52 (52-22): stopped as Ctrl-C stops it, under 20% on battery.
+      // Unit 52 (52-22): stopped as Ctrl-C stops it, low on battery (58i-18: under 5%).
       if (power) io.stdout.write(`\n${power.why}. Plug in, then mirai redteam run\n`);
       if (kept?.ok) io.stdout.write(`agents now run Claude Code ${kept.version}, the binary this run tested\n`);
       else if (kept) io.stdout.write(`green, but MIRAI couldn't keep the binary it tested (${kept.why}): agents stay on the one they ran before\n`);

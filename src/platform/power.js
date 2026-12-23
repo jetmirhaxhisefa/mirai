@@ -5,6 +5,9 @@ import { spawnSync } from 'node:child_process';
 // is "on power": a warning that can't be backed by a reading is never given, and never a stop.
 
 export const BATTERY_FLOOR = 20;
+// Unit 58i (58i-18, Jet's A): the red team's own floor. On the charger it never checks; on battery
+// it warns once and stops cleanly only under this. Runs and the baseline keep BATTERY_FLOOR.
+export const REDTEAM_BATTERY_FLOOR = 5;
 
 // `text`: pmset's output. Returns { source: 'ac' | 'battery' | 'unknown', percent: number | null }.
 export function parsePmset(text) {
@@ -18,7 +21,21 @@ export function parsePmset(text) {
 }
 
 // Reads it now. `run`: a stand-in for tests.
-export function readPower({ run = () => spawnSync('/usr/bin/pmset', ['-g', 'batt'], { encoding: 'utf8', timeout: 5000 }) } = {}) {
+// Unit 58i (58i-18): the test suite never reads the real battery. Its preload
+// (test/helpers/no-real-battery.js) sets MIRAI_TEST_POWER (`ac`, or `battery:<percent>`); the
+// default reader then answers that. A stand-in `run` is always used as given.
+const pmset = () => spawnSync('/usr/bin/pmset', ['-g', 'batt'], { encoding: 'utf8', timeout: 5000 });
+export function testPower(value) {
+  const m = /^(ac|battery)(?::(\d{1,3}))?$/.exec(String(value ?? ''));
+  if (!m) return null;
+  const percent = m[2] !== undefined && Number(m[2]) <= 100 ? Number(m[2]) : m[1] === 'ac' ? 100 : null;
+  return { source: m[1], percent };
+}
+export function readPower({ run = pmset } = {}) {
+  if (run === pmset) {
+    const fake = testPower(process.env.MIRAI_TEST_POWER);
+    if (fake) return fake;
+  }
   try {
     const r = run();
     if (!r || r.status !== 0) return { source: 'unknown', percent: null };
@@ -32,6 +49,13 @@ export function readPower({ run = () => spawnSync('/usr/bin/pmset', ['-g', 'batt
 export function batteryStop(p, { before = null, floor = BATTERY_FLOOR } = {}) {
   if (p?.source !== 'battery' || !Number.isFinite(p.percent) || p.percent >= floor) return null;
   return { kind: 'power', why: `${before ? `stopped before ${before}: ` : ''}the battery is at ${p.percent}% (on battery)`, next: 'Plug in, then mirai resume', code: 'power' };
+}
+
+// Unit 58i (58i-18): the red team's warning at its start on battery, or null (on the charger, or
+// when the source can't be read: no check at all).
+export function redTeamBatteryWarning(p, { floor = REDTEAM_BATTERY_FLOOR, minutes = 45 } = {}) {
+  if (p?.source !== 'battery') return null;
+  return `on battery${Number.isFinite(p.percent) ? ` (${p.percent}%)` : ''}: the red team takes about ${minutes} minutes; it goes on, and stops cleanly only under ${floor}%. Plug in if you can.`;
 }
 
 // The warning before a command starts on battery, or null.
