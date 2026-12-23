@@ -11,6 +11,7 @@ import { baseCommit, snapshot, trustedConfig, trustedRegistry } from '../../trus
 import { staleImages } from '../../agent/install.js';
 import { readRunState } from '../../store/run.js';
 import { nextLine } from '../next.js';
+import { reRegisterSessionServer } from '../session-reregister.js';
 
 // mirai baseline [--level <name>]… [--force] | mirai baseline show [<commit>] (unit 17b): records
 // the test baseline of the integration branch's commit (src/baseline/record.js), or prints a
@@ -122,6 +123,13 @@ export default {
     const { baseline, reused } = recorded;
     io.stdout.write(report(baseline, { reused }));
     // Unit 51o (F129): the baseline ends with a Next line: the ticket in progress goes on.
+    // F275 (Jet's A): after a refresh's commit, MIRAI's server for your sessions is registered again
+    // here (only one MIRAI made, in your terminal); its failure never changes the baseline's result.
+    try {
+      (io.reRegister ?? reRegisterSessionServer)(io);
+    } catch (err) {
+      io.stderr.write(`note: MIRAI's server for your sessions wasn't checked (${err.message}); run: mirai session-server install\n`);
+    }
     const next = baselineNext({ cwd: io.cwd, env: io.env, complete: baseline.complete });
     if (next) io.stdout.write(next);
     return baseline.complete ? EXIT.OK : EXIT.NEEDS_HUMAN;

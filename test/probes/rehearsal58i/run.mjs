@@ -232,11 +232,14 @@ async function addQaCommand(work, env, meta) {
   const root = join(work, 'repo');
   const genv = { PATH: '/usr/bin:/bin', HOME: env.HOME, GIT_CONFIG_NOSYSTEM: '1' };
   const git = (...a) => spawnSync('/usr/bin/git', a, { cwd: root, env: genv, encoding: 'utf8' });
-  for (let i = 0; i < 40; i += 1) {
+  // Only while the run waits (or no run is going): a config file written while the run switches
+  // tickets stops it on dirty-tree (the 58i rehearsal, 2026-12-23).
+  for (let i = 0; i < 240; i += 1) {
     const head = git('symbolic-ref', '--short', 'HEAD').stdout.trim();
     const dirty = git('status', '--porcelain').stdout.trim();
-    if (head === meta.branch && !dirty) break;
-    if (i === 39) return { ok: false, why: `the work tree is on ${head || 'a detached HEAD'}${dirty ? ', with changes' : ''}: not committed` };
+    const runState = (await readWorld(work, env)).runState;
+    if (head === meta.branch && !dirty && runState !== 'running') break;
+    if (i === 239) return { ok: false, why: `the work tree is on ${head || 'a detached HEAD'}${dirty ? ', with changes' : ''}, the run ${runState ?? 'none'}: not committed` };
     await new Promise((r) => setTimeout(r, 15_000));
   }
   const cfg = join(root, '.mirai', 'config.toml');

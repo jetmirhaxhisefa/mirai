@@ -54,6 +54,21 @@ mirai which                  # names the copy committed on main
 
 To update, run the install command again with the new tag.
 
+**Moving a repo to the new version:**
+
+```bash
+mirai init --refresh         # on the integration branch
+git add -A && git commit -m "MIRAI refresh"
+mirai lint
+mirai baseline               # also registers your sessions' MIRAI server again, if you had one
+```
+
+`mirai baseline` brings MIRAI's server for your Claude Code sessions up to date when you had
+registered one (`mirai session-server install`). It works only from the committed refresh on the
+integration branch, only in the Claude Code configs it was registered in, and never registers a new
+one. It prints one line when it did; then restart your open Claude Code session. Until you do, the
+session refuses to start commands and names the fix (F275).
+
 ## Two snags
 
 **`EACCES` when installing.** Your Node's global folder belongs to someone else, such as a
