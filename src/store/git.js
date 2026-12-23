@@ -123,6 +123,13 @@ function statSignature(path) {
   }
 }
 
+// What every git call checks first (the guards, then the repo check), for a caller that answers
+// from what it kept instead of calling git (unit 58i: repoIdentity's memo).
+export function gitChecks(root, env) {
+  checkGuards(root);
+  checkRepo(root, env);
+}
+
 function git(root, args, env, opts) {
   // The guard first: a change during a run is reported as one (repo-changed).
   checkGuards(root);

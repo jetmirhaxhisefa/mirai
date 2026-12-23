@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, basename, join, sep } from 'node:path';
 
 import { ConfigError, StoreError } from '../cli/errors.js';
@@ -9,7 +9,7 @@ import { BRANCH } from '../config/config-schema.js';
 import { readConfigFile, PROJECT_CONFIG } from '../config/load.js';
 import { atomicWrite, checkPrivateDir, ensurePrivateDir, readPrivateFile } from './files.js';
 import { miraiHome } from './mirai-home.js';
-import { isShallow, lsTree, refExists, remotes, rootCommits, topLevel } from './git.js';
+import { currentGitBinary, gitChecks, isShallow, lsTree, refExists, remotes, rootCommits, topLevel } from './git.js';
 import { appendEvent, checkCounter } from './journal.js';
 import { EMPTY_REGISTRY } from './branches.js';
 
@@ -96,6 +96,45 @@ export function repoIdentity({ cwd, env }) {
   if (top === null) throw new StoreError('this folder is not inside a git repository', { code: 'not-git' });
   const checkout = realpathSync(top);
   const branch = integrationBranch(checkout);
+  // Unit 58i (CI time): the git answers below (shallow, remotes, the branch's root commits) are kept
+  // per checkout while every file they come from is unchanged (inode, size and times); the guards
+  // and the repo check still run on every call, as a git call would run them.
+  const key = `${currentGitBinary()}\0${env.HOME ?? ''}\0${checkout}\0${branch}`;
+  const kept = IDENTITIES.get(key);
+  if (kept && kept.sig === identitySignature(checkout, kept.paths)) {
+    gitChecks(checkout, env);
+    return { ...kept.id, roots: [...kept.id.roots] };
+  }
+  // Taken before git answers: a file that changes meanwhile means nothing is kept this time.
+  const before = identitySignature(checkout, identityPaths(branch, null));
+  const id = identityFromGit(checkout, branch, env);
+  // A reftable repo keeps its refs where a file's times don't follow them: nothing is kept for it.
+  if (!existsSync(join(checkout, '.git', 'reftable')) && identitySignature(checkout, identityPaths(branch, null)) === before) {
+    const paths = identityPaths(branch, id.remoteName);
+    if (IDENTITIES.size >= 16) IDENTITIES.delete(IDENTITIES.keys().next().value);
+    IDENTITIES.set(key, { id: { ...id.identity, roots: [...id.identity.roots] }, paths, sig: identitySignature(checkout, paths) });
+  }
+  return id.identity;
+}
+
+const IDENTITIES = new Map();
+// The files under .git/ that the identity's git answers come from: the config (remotes), the
+// shallow and graft files, the object alternates, and the branch's refs (loose or packed).
+function identityPaths(branch, remoteName) {
+  return ['config', 'shallow', 'info/grafts', 'objects/info/alternates', 'packed-refs', 'reftable', `refs/heads/${branch}`, ...(remoteName ? [`refs/remotes/${remoteName}/${branch}`] : [])];
+}
+function identitySignature(checkout, paths) {
+  return paths.map((rel) => {
+    try {
+      const s = lstatSync(join(checkout, '.git', rel));
+      return `${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+    } catch {
+      return '-';
+    }
+  }).join('|');
+}
+
+function identityFromGit(checkout, branch, env) {
   if (isShallow(checkout, env)) {
     throw new StoreError('this is a shallow clone, so its first commit is unknown', { code: 'shallow', hint: 'run: git fetch --unshallow' });
   }
@@ -115,7 +154,7 @@ export function repoIdentity({ cwd, env }) {
   if (roots === null) {
     throw new StoreError(`the integration branch ${branch} has no commits here`, { code: 'no-commits', hint: 'make the first commit first' });
   }
-  return { checkout, branch, roots, remote, repoId: repoIdOf({ roots, remote }) };
+  return { identity: { checkout, branch, roots, remote, repoId: repoIdOf({ roots, remote }) }, remoteName };
 }
 
 function storePaths(home, repoId) {
