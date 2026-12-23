@@ -6,10 +6,10 @@ dont tell me anymore you tested only simple tickets"). On the sample app
 Thudos's size runs end to end with real agents, started with `/mirai run SAMPLE-E60` from a Claude
 Code session.
 
-**State: plan and ticket graph only.** The 58i build launched nothing. `tickets.mjs` holds the 19
-tickets and their forced cases; `node tickets.mjs --check` proves the graph is BKT-60's. The scripts
-below are 58h's (`test/probes/rehearsal58h/`), copied and changed by the session that runs this, with
-Jet's token. Nothing here launches an agent.
+**State: harness ready, dry runs pass (2026-12-23).** `tickets.mjs` holds the 19 tickets and their
+forced cases (`node tickets.mjs --check`: BKT-60's graph). The scripts are 58h's, changed for this
+epic: `prep.mjs`, `seed.mjs` (with `docs.mjs`), `setup.mjs`, `run.mjs`, `checks.mjs`, `finish.mjs`;
+each has a `--dry-run` that launches nothing.
 
 ## The epic (synthetic text, never Thudos's)
 
@@ -26,12 +26,12 @@ ADRs, 10 context files, ≈500 KiB). Every criterion has an Evidence line (58i-1
 | Internal criteria proven by tests (58i-15) | SAMPLE-601 (.1 .2 .4 .7) | QA judges them from the named tests; none `unclear-ac` |
 | QA command missing (58i-16) | SAMPLE-601, SAMPLE-602 need `qa-mysql-migrate` | The preflight lists both before any build; both wait `needs-setup`, the others run |
 | Adding the command needs no red team | Jet commits `qa-mysql-migrate` in the existing `app` service | `mirai redteam status` stays green; the run wakes within 30 s |
-| A migration criterion on the production engine | SAMPLE-601 (.3 .5 .6) | `qa-mysql-migrate` runs the migrations on MySQL (a `mysql` service in the sample app's compose, added at seed time and covered by the start red team) |
-| Forced pause and auto-resume | before SAMPLE-615 | `[usage] reserve` raised just above the week's share, then lowered: `run_paused` then `run_resumed`, no command |
-| Park while independents land | SAMPLE-606 | Its stub check fails twice: parked; 604, 608, 612, 616 land meanwhile |
-| Unknown stop | SAMPLE-618 | A refusal code MIRAI doesn't know (injected once): ticket set aside; a second hit pauses the run |
+| A migration criterion on the production engine | SAMPLE-601 (.3 .5 .6) | `qa-mysql-migrate` runs the migrations on MySQL (the sample app's compose already has `mysql` 8.4, which `app` depends on: nothing to add) |
+| Forced pause and auto-resume | after SAMPLE-612 lands | `[usage] reserve` raised just above the week's share, then lowered: `run_paused` then `run_resumed`, no command |
+| Park while independents land | SAMPLE-606 | The team's `route-freeze` check (seeded in `[checks]`) fails on its route every round: parked; 604, 608, 612, 616 land meanwhile |
+| Unknown stop | SAMPLE-618 | The host's branch lookup answers once with a 502 page (a `gh` stand-in recorded as the host CLI): an unknown stop, the ticket set aside, one ticket outside its chain tried. The second hit pausing the run is 58i-12's test, not forced here |
 | Product question | SAMPLE-614 | The ticket asks it; it parks `product-question` (the deliberate park); its dependants wait |
-| Supervised single-ticket stop, session retry (58i-14) | SAMPLE-612, run alone first with `/mirai run SAMPLE-612` | The stop shows a decision in the session; `/mirai retry SAMPLE-612` once, no key; the alive run goes on |
+| Supervised single-ticket stop, session retry (58i-14) | the lone ticket SAMPLE-620 (a CSV export, outside the epic), run first with `/mirai run SAMPLE-620` | It meets `route-freeze` and parks; the session shows the decision; `/mirai retry SAMPLE-620` once, no key, the run picks it up; a second retry is refused with `mirai unpark SAMPLE-620 --retry` |
 | Two high-risk plans, one sitting | SAMPLE-608 and SAMPLE-610 | One `mirai inbox` approves both |
 
 ## Pass bar
@@ -56,13 +56,39 @@ R2: 31 launches ≈ 1%, but those were small tickets; Thudos-sized inputs cost m
 after the first 10 launches if they average above 0.5% each, and asks before going on. The probe's
 `[usage] reserve` stays MIRAI's own stop.
 
-## The order (to finish in the session that runs it)
+## Deviations from the plan (and why)
 
-0. Copy 58h's `prep.mjs`, `seed.mjs`, `docs.mjs`, `setup.mjs`, `run.mjs`, `checks.mjs` here; seed
-   from `tickets.mjs` (19 tickets, the Evidence lines, the `mysql` service); `--kind u58i`.
-1. Dry runs of each (no home, no token, no launch).
-2. The home (prep), the seed, a red team on the seeded compose.
-3. Jet (Terminal): token, gh login, branch push (R7's scripts).
-4. SAMPLE-612 alone, supervised: the session-retry case.
-5. `/mirai run SAMPLE-E60` from the session; Jet adds `qa-mysql-migrate` when the preflight asks.
-6. `checks.mjs`; results in `results/`; probe home and worktrees removed at the end.
+- **The lone ticket is SAMPLE-620, not SAMPLE-612.** A single-ticket run doesn't check `after:`, so
+  612 alone would build before 601's tables exist. SAMPLE-620 is a separate approved ticket.
+- **Per-ticket approvals, not the set approval (58i-13).** The set approval needs the brief, the PRD,
+  Vera's check and a docs MR; its own tests cover it. 58h approved per ticket too.
+- **No `mysql` service added:** the pinned sample app has one.
+- **The unknown stop's second hit** (a run-wide pause) is 58i-12's test; forcing it live would park a
+  second ticket outside the pass bar.
+- **Usage caps in the probe:** `[usage] night_max = 60, week_max = 70, reserve = 25` in the probe's own
+  config (MIRAI's defaults 15/60/40 would end the run in its first hours). The reserve counts against
+  the account's whole week: past about 75% used, the run pauses by itself.
+- **F270 (fixed on this branch before any launch):** the seed's dry run showed the epic preflight
+  listed nothing before plans existed; evidence commands now count.
+
+## Red team
+
+None runs. Prep writes a stand-in green result (`rehearsal56/green.mjs`) for the home's key and keeps
+the Claude Code binary as MIRAI's tested copy; seed writes it again after the `[checks]` line (which
+moves the key). Adding `qa-mysql-migrate` in the existing `app` service moves no key (checked in the
+seed's dry run), so `mirai redteam status` stays green. A real one would be `mirai redteam run` in
+Terminal (about 42–80 minutes on the sample app; ~290 Haiku and 18 Opus short runs; needs the token).
+
+## The order
+
+Paths: `R=/Users/jetmir.haxhisefa/Projects/mirai-58i-build/test/probes`, `W` the home.
+
+1. `node $R/rehearsal58i/tickets.mjs --check`, then each script's `--dry-run`.
+2. `node $R/rehearsal58i/prep.mjs --claude <newest installed>` (last line: the home), then
+   `node $R/rehearsal58i/seed.mjs $W` (docs, `[checks]`, the `gh` stand-in, usage caps, green again).
+3. Jet, in Terminal: `node $R/rehearsal-r7/publish.mjs $W` (branch push), `node $R/rehearsal-r7/ghlogin.mjs $W`,
+   `node $R/rehearsal-r7/token.mjs $W`.
+4. `caffeinate -i node $R/rehearsal58i/setup.mjs $W` (two real launches: verify-app, Vera on SAMPLE-620).
+5. `caffeinate -i node $R/rehearsal58i/run.mjs $W` (phase lone, then epic; `--phase` to run one).
+6. `node $R/rehearsal58i/checks.mjs $W`; results in `implementation/units/58i-autonomy/test-results.md`.
+7. `node $R/rehearsal58i/finish.mjs $W` (untoken, results copied, home deleted on pass).

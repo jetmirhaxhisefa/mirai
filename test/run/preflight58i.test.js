@@ -80,3 +80,51 @@ test('58i-16: the plan gate stops on a missing QA command (the always-wait list)
   assert.ok(!alwaysWait(text, { qaCommands: ['qa-mysql-migrate'] }).some((w) => w.code === 'qa-command-missing'));
   assert.ok(!alwaysWait(planFor('BKT-66'), { qaCommands: [] }).some((w) => w.code === 'qa-command-missing'), 'QA needs: none');
 });
+
+// F270 (58i rehearsal dry run, 2026-12-23): the preflight read plans only, so before any plan
+// existed (`mirai run <epic>` on a freshly approved epic) it listed nothing, though the tickets'
+// own criteria named the missing QA command (`- Evidence: command qa-mysql-migrate`, 58i-15). And a
+// plan that left the need out of its QA needs table built anyway, then parked at QA: BKT-61's shape.
+// The ticket's evidence lines count as its QA needs, in the preflight and in the build's wait.
+const evidenceTicket = (key) => `---\nid: ${key}\ntype: story\ntemplate: story@v4\nepic: BKT-60\nrisk: normal\nafter: [BKT-61]\n---\n# ${key}: the default roles, seeded\n\n## Acceptance criteria\n\n- AC-${key}.1: the seed runs twice on MySQL without duplicates\n  - Given the database seeded once\n  - When the seeders run again\n  - Then each team still has four default roles\n  - Evidence: command qa-mysql-migrate\n- AC-${key}.2: the roles have their permissions\n  - Given a new team\n  - When the seeder runs\n  - Then viewer has only tasks.view\n  - Evidence: test feature:DefaultRolesSeederTest\n`;
+
+async function evidenceFixture() {
+  const { approveTicket, KEYS, ticketPathOf } = await import('../helpers/bkt60.js');
+  const f = await bkt60({ approve: false });
+  writeFileSync(join(f.root, ticketPathOf('BKT-62')), evidenceTicket('BKT-62'));
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'BKT-62 names its QA command as evidence');
+  for (const k of KEYS) approveTicket(f.store, f.signer, k, ticketPathOf(k), readFileSync(join(f.root, ticketPathOf(k))));
+  return f;
+}
+
+test('F270: before any plan exists, the epic preflight lists a ticket whose evidence names a missing QA command', async () => {
+  const f = await evidenceFixture();
+  const p = epicPreflight({ cwd: f.root, env: f.env, names: ['BKT-60'] });
+  assert.deepEqual(p.qaMissing.map((x) => [x.ticket, x.ac, x.name]), [['BKT-62', 'AC-BKT-62.1', 'qa-mysql-migrate']]);
+  assert.match(epicPreflightText(p), /qa-mysql-migrate \(BKT-62\)\n {2}BKT-62 waits \(needs-setup\) until then; the others run/);
+  addCommand(f);
+  assert.deepEqual(epicPreflight({ cwd: f.root, env: f.env, names: ['BKT-60'] }).qaMissing, [], 'listed no more once the command exists');
+});
+
+test('F270: a ticket whose evidence names a missing QA command waits needs-setup, though its approved plan names no QA need', async () => {
+  const { nextStep } = await import('../../src/run/drive.js');
+  const { snapshot, trustedConfig } = await import('../../src/trust/snapshot.js');
+  const { branchKeys } = await import('../../src/sign/keys.js');
+  const f = await evidenceFixture();
+  writeFileSync(planPath(f.store, 'BKT-62'), planFor('BKT-62'));
+  const cur = readTicketStatus(f.store, 'BKT-62').status;
+  move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: 'BKT-62' });
+  writeTicketStatus(f.store, { ticket: 'BKT-62', state: 'in-progress' }, { expectSeq: cur.seq });
+  approvePlan(f, 'BKT-62');
+  const at = () => {
+    const trust = snapshot({ cwd: f.root, env: f.env });
+    return nextStep({ store: f.store, ticket: 'BKT-62', trust, config: trustedConfig(trust), keys: branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv) });
+  };
+  const n = at();
+  assert.equal(n.stop?.code, 'needs-setup', JSON.stringify(n));
+  assert.match(n.stop.why, /qa-mysql-migrate/);
+  assert.match(n.stop.why, /AC-BKT-62\.1/);
+  addCommand(f);
+  assert.deepEqual(at(), { step: 'build' });
+});

@@ -50,6 +50,17 @@ export function acEvidence(text) {
   return out;
 }
 
+// F270: the QA commands a ticket's criteria name as their evidence (`command <name>`, each name of a
+// list): [{ ac, name }]. They are the ticket's QA needs before any plan exists, and stay its needs
+// when a plan leaves one out (BKT-61's three migration criteria).
+export function evidenceCommands(text) {
+  const out = [];
+  for (const [ac, e] of Object.entries(acEvidence(text))) {
+    if (e.kind === 'command') for (const name of e.name.split(',')) out.push({ ac, name });
+  }
+  return out;
+}
+
 // The criteria with no (valid) evidence: [{ ac, line, words }].
 export function missingEvidence(text) {
   return criteria(text).filter((c) => c.evidence === null || !parseEvidence(c.evidence)).map((c) => ({ ac: c.ac, line: c.line, words: c.evidence }));

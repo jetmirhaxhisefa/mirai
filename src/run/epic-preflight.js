@@ -4,14 +4,15 @@ import { join } from 'node:path';
 import { alwaysWait, missingQaCommands } from '../agent/always-wait.js';
 import { planApproval, planPath } from '../agent/plan.js';
 import { openStore } from '../store/home.js';
-import { evidenceRequired, missingEvidence } from '../tickets/evidence.js';
+import { evidenceCommands, evidenceRequired, missingEvidence } from '../tickets/evidence.js';
 import { queueScope, readQueueWorld, resolveNames } from './queue-pick.js';
 
 // Unit 58i (58i-16, Jet's A 2026-12-22, after BKT-61's QA park): before `mirai run <epic>` builds
 // anything, every ticket not built yet is checked, without building: plan QA needs with no command,
 // criteria with no evidence, plans that would wait (the always-wait list). One list, grouped by
 // what you do. A ticket whose QA need is missing then waits `needs-setup` in the run (src/run/drive.js)
-// instead of building and parking at QA. A QA command in an existing compose service needs no red
+// instead of building and parking at QA. F270: a criterion's `Evidence: command <name>` line is a QA
+// need too, so the list is whole before any plan exists. A QA command in an existing compose service needs no red
 // team (the red-team key ignores a level's command: src/redteam/key.js).
 
 const NOT_BUILT = ['draft', 'ready-for-dev', 'in-progress'];
@@ -37,6 +38,14 @@ export function epicPreflight({ cwd, env, names = [], all = false }) {
       const missing = missingEvidence(text);
       if (missing.length) out.noEvidence.push({ ticket: t.ticket, acs: missing.map((m) => m.ac) });
     }
+    // F270: a criterion whose evidence is a QA command that doesn't exist, before any plan does.
+    const listed = new Set();
+    const need = (m) => {
+      if (listed.has(`${m.ac}\u0000${m.name}`)) return;
+      listed.add(`${m.ac}\u0000${m.name}`);
+      out.qaMissing.push({ ticket: t.ticket, ac: m.ac, name: m.name, needs: m.needs });
+    };
+    if (text !== null) for (const c of evidenceCommands(text)) if (!qaCommands.includes(c.name)) need({ ac: c.ac, name: c.name, needs: 'its evidence line' });
     let plan = null;
     try {
       plan = existsSync(planPath(store, t.ticket)) ? readFileSync(planPath(store, t.ticket), 'utf8') : null;
@@ -44,7 +53,7 @@ export function epicPreflight({ cwd, env, names = [], all = false }) {
       plan = null;
     }
     if (plan === null) continue;
-    for (const m of missingQaCommands(plan, qaCommands)) out.qaMissing.push({ ticket: t.ticket, ac: m.ac, name: m.name, needs: m.needs });
+    for (const m of missingQaCommands(plan, qaCommands)) need(m);
     let approved = false;
     try {
       approved = planApproval(store, t.ticket, world.keys).ok;

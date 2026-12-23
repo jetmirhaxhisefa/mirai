@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "source": "test/run/*.test.js",
-  "drive_hash": "916eb8d615136e05d0f42da9cb6e20f804af30787e9d2b4b1473d923b9280ee9",
-  "tests_exit": 0,
+  "drive_hash": "ccbf6f2dd062b9da4f8ad8a7a14c85525bb6215c43679313e55e132326f64b14",
+  "tests_exit": 1,
   "compares": 144,
   "moves": [
     {
