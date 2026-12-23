@@ -455,6 +455,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
             next = RETRY_LONE;
             continue;
           }
+          // Each park gets its retry once its decision was shown (the second one must be refused).
+          if (st?.state === 'blocked' && L.parks.length > retries && retries < 2) {
+            if (L.parks.length === 2) L.decisionReply2 = seen;
+            next = RETRY_LONE;
+            continue;
+          }
           if (h.notes.some((n) => n.text)) {
             next = h.notes.filter((n) => n.text).map((n) => n.text).join('\n\n');
             continue;

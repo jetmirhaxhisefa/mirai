@@ -122,6 +122,15 @@ function ticketEvidenceCommands({ store, trust, config, ticket }) {
 // What to do next for `ticket`, from the store and the checkout (the spec's table). Returns
 // { step } for a step to run, or { stop: { kind, why, next } } for a stop, or { done: { mr } }, or
 // { merged: { mr, mergeSha } } for a ticket merged into the integration branch (unit 51i).
+// F274: the ticket's status was written (moved back to in-progress) after its last step ended
+// blocked: someone retried it. Seconds: a status line keeps whole seconds.
+export function retriedAfterBlock(status, last) {
+  if (last?.outcome !== 'blocked') return false;
+  const moved = Date.parse(status?.written_at ?? '');
+  const ended = Date.parse(last.at ?? '');
+  return Number.isFinite(moved) && Number.isFinite(ended) && moved > Math.floor(ended / 1000) * 1000;
+}
+
 export function nextStep({ store, ticket, trust, config, keys }) {
   const status = readTicketStatus(store, ticket)?.status ?? null;
   if (!status) throw fail(`${ticket} has no status in MIRAI`, 'unknown-ticket', `approve the ticket first: mirai approve ${ticket} --file <path>`);
@@ -148,7 +157,9 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     if (recheckable(last)) return { step: 'recheck' };
     if (fixFrom(store, ticket, last)) return { step: 'fix' };
     // Unit 53 (53-33): a restart's clean branch is built next (the plan as approved).
-    if (CARRIED.includes(last.outcome) || last.outcome === 'restarted') return { step: 'build' };
+    // F274: a step that ended blocked, then retried (a status move after it: the session retry or
+    // mirai unpark --retry), is built again; the retry is the decision the stop asked for.
+    if (CARRIED.includes(last.outcome) || last.outcome === 'restarted' || retriedAfterBlock(status, last)) return { step: 'build' };
     return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}` } };
   }
   if (status.state === 'in-review') {

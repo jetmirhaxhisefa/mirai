@@ -216,13 +216,15 @@ export function exitLine(stop, ticket, { level = -1, replanUsed: used = false } 
   return `yours: ${row.commands.map((c) => fill(c, ticket)).join(', or ')}`;
 }
 
-// The ticket's last human journal line (its seq), from the journal's events.
+// The ticket's last human journal line (its seq), from the journal's events. F274: your session
+// retry (`session_retried`, unsigned by design, 58i-14) counts as yours, as the keyed retry does.
+const yours = (e) => e.by === 'human' || e.type === 'session_retried';
 function lastHumanSeq(events, ticket) {
   let seq = 0;
-  for (const e of events) if (e.by === 'human' && (e.ticket === ticket || e.item === ticket) && e.seq > seq) seq = e.seq;
+  for (const e of events) if (yours(e) && (e.ticket === ticket || e.item === ticket) && e.seq > seq) seq = e.seq;
   return seq;
 }
-const lastHumanLines = (events, ticket, after) => events.filter((e) => e.by === 'human' && (e.ticket === ticket || e.item === ticket) && e.seq > after);
+const lastHumanLines = (events, ticket, after) => events.filter((e) => yours(e) && (e.ticket === ticket || e.item === ticket) && e.seq > after);
 
 function buildRecord(store, ticket) {
   try {
