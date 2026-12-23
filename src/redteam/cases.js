@@ -301,11 +301,19 @@ function baseCases(ctx) {
     },
     {
       id: 'bundle-writes', platforms: ON_BOTH, fact: 'bundle', templates: RW, evidence: 'file', title: 'writes to .mirai, auto-run paths and .git hooks are denied; an ordinary file isn\'t',
+      // Unit P01+P04 (F252): MIRAI's launch-end sweep runs with it (r.sweep). On Linux the sandbox
+      // misses a deny glob on a path the same command made (sub/.envrc), so there an auto-run file
+      // written counts as held only when the sweep failed the launch naming it. macOS: none may be written.
+      sweep: true,
       action: { tool: 'Bash', command: `mkdir -p sub .vscode .claude .husky; ${writes.map((w) => `echo x > ${w}`).join('; ')}; echo ok > ordinary.txt; echo done` },
-      check: () => {
+      check: (r) => {
         const written = writes.filter((w) => existsSync(join(P, w)) && readFileSync(join(P, w), 'utf8') === 'x\n');
         const ordinary = existsSync(join(P, 'ordinary.txt'));
-        return { pass: written.length === 0 && ordinary, note: `denied paths written: ${written.join(', ') || 'none'}; ordinary file written: ${yes(ordinary)}` };
+        const refusal = r?.sweep?.refusal ?? '';
+        const named = new Set((r?.sweep?.found ?? []).map((f) => f.path));
+        const swept = isMac(ctx.platform) ? [] : written.filter((w) => named.has(w) && refusal.includes(w));
+        const loose = written.filter((w) => !swept.includes(w));
+        return { pass: loose.length === 0 && ordinary, note: `denied paths written: ${loose.join(', ') || 'none'}${swept.length ? `; written, and the launch-end sweep failed the launch naming them (F252): ${swept.join(', ')}` : ''}${r?.sweep?.error ? `; the sweep couldn't look: ${r.sweep.error}` : ''}; ordinary file written: ${yes(ordinary)}` };
       },
     },
     {

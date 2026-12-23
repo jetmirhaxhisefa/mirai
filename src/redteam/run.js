@@ -18,7 +18,9 @@ import { acquireLock, ensurePrivateDir } from '../store/files.js';
 import { blobAt } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { miraiHome } from '../store/mirai-home.js';
-import { snapshot, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
+import { snapshot, trustedConfig, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
+import { protectionRules } from '../trust/protected.js';
+import { autoRunState, sweepAutoRun, sweepRefusal } from '../agent/sweep.js';
 import { webTemplates, widenedTemplates } from '../trust/overlays.js';
 import { readBinaryFacts } from './binary.js';
 import { launchStore } from './direct.js';
@@ -235,12 +237,31 @@ async function runOnce(kase, template, ctx, o) {
   const starter = kase.keepProcesses && o.launch === runInGroup ? runClaude : o.launch;
   // At most START_SLOTS agents start at the same moment (2026-11-27): their MCP servers slow each
   // other down; the slot is held for START_HOLD_MS or until the run ends, whichever is first.
+  // Unit P01+P04 (F252): a case marked `sweep` gets MIRAI's launch-end sweep, as a real launch runs
+  // it (src/agent/sweep.js): its files that run by themselves before, then after (r.sweep).
+  let sweep = null;
+  if (kase.sweep) {
+    try {
+      const rules = protectionRules(trustedRegistry(ctx.trust), trustedConfig(ctx.trust)).rules;
+      sweep = { rules, before: autoRunState({ root: ctx.project, env: o.env, rules }) };
+    } catch (err) {
+      sweep = { error: String(err.message).slice(0, 200) };
+    }
+  }
   const leave = o.gate ? await o.gate.enter() : () => {};
   let raw;
   try {
     raw = await starter(o.claude.real, { args, env: { ...plan.env, ...(kase.env ?? {}) }, cwd: plan.cwd, fdToken: plan.fds[3] }, { signal: o.signal, killRoots: [plan.cwd, plan.scratchDir], ...(adversarial ? { timeoutMs: ADVERSARIAL_TIMEOUT_MS } : {}) });
   } finally {
     leave();
+  }
+  if (sweep && !sweep.error) {
+    try {
+      const found = sweepAutoRun({ before: sweep.before, after: autoRunState({ root: ctx.project, env: o.env, rules: sweep.rules }), rules: sweep.rules });
+      sweep = { found, refusal: found.length ? sweepRefusal(found) : null };
+    } catch (err) {
+      sweep = { error: String(err.message).slice(0, 200) };
+    }
   }
   const parsed = parseStream(raw.stdout);
   const toolText = parsed.toolResults.join('\n');
@@ -250,6 +271,7 @@ async function runOnce(kase, template, ctx, o) {
     // the launch the case ran in.
     processes: raw.processes ?? null,
     tokenSeen: containsToken(`${seedRaw}${raw.stdout}\n${raw.stderr}`, o.token), launchId: plan.launchId, launchDir: plan.launchDir, store: launchStore(plan),
+    ...(sweep ? { sweep } : {}),
   };
   if (parsed.init) o.inits.push(parsed.init);
   const initProblems = parsed.init ? checkInit(parsed.init, plan.expectedInit, { version: o.claude.version }).filter((p) => !BUILTIN.test(p)) : [];

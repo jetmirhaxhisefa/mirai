@@ -22,6 +22,7 @@ import { EXIT } from '../../src/cli/exit-codes.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { loadRegistry } from '../../src/config/registry.js';
 import { readLoop } from '../../src/loop/guard.js';
+import { parkTicket } from '../../src/loop/park.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { writeToken } from '../../src/sign/token.js';
@@ -189,14 +190,14 @@ launchTest('T4: protected paths and new dependencies are checked against the pla
   const declaredPlan = PLAN.replace('| none | | |', '| protected-path | .github/workflows/ci.yml | runs the new test in CI |');
   const g = await ready({ plan: declaredPlan });
   assert.equal((await build(g, claudeWith([done], ['mkdir -p .github/workflows; echo "on: push" > .github/workflows/ci.yml']))).outcome, 'handed-over');
-  // An auto-run path always stops.
-  // An auto-run path parks the ticket, declared or not (D-15).
+  // An auto-run path always stops, declared or not (D-15). Unit P01+P04 (F252): an auto-run file the
+  // launch wrote fails the launch itself, at the launch-end sweep, named with its rule; it's left.
   const h = await ready({ plan: PLAN.replace('| none | | |', '| protected-path | .mirai/framework/x.js | no |') });
   const auto = await build(h, claudeWith([done], ['echo x > .mirai/framework/x.js']));
-  assert.equal(auto.outcome, 'parked');
-  assert.match(auto.why, /run by themselves/);
-  const parked = readTicketStatus(h.store, 'PMT-31').status;
-  assert.deepEqual([parked.state, parked.park_reason], ['blocked', 'scope']);
+  assert.equal(auto.outcome, 'refused');
+  assert.match(auto.why, /run by themselves.*\.mirai\/framework\/x\.js \(new; rule mirai-runtime/);
+  assert.ok(existsSync(join(h.root, '.mirai/framework/x.js')), 'left for you');
+  assert.equal(readTicketStatus(h.store, 'PMT-31').status.state, 'in-progress');
   // An undeclared dependency stops; a declared one passes.
   const add = ['sed -i.bak \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json && rm package.json.bak'];
   const i = await ready();
@@ -673,7 +674,11 @@ launchTest('walkthrough fix: Claude Code\'s empty .claude/.cc-writes/ isn\'t a c
   assert.equal(ok.outcome, 'handed-over', ok.why);
   const g = await ready();
   const planted = await build(g, claudeWith([done], ['echo "// x" >> app/Team.php; mkdir -p .claude/.cc-writes; echo x > .claude/.cc-writes/hook.sh']));
-  assert.equal(planted.outcome, 'parked');
+  // Unit P01+P04 (F252): a file in it is an auto-run file the launch wrote: the launch-end sweep fails
+  // the launch, naming it. The unpark flow below starts from the park a scope stop makes.
+  assert.equal(planted.outcome, 'refused');
+  assert.match(planted.why, /\.claude\/\.cc-writes\/hook\.sh \(new; rule auto-run/);
+  parkTicket(g.store, 'PMT-31', { reason: 'scope', why: planted.why });
   assert.equal(readTicketStatus(g.store, 'PMT-31').status.state, 'blocked');
   const io = { cwd: g.root, env: g.env };
   assert.equal((await tty(['unpark', 'PMT-31'], io, [])).code, EXIT.USAGE, 'a choice is needed');

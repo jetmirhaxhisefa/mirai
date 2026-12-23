@@ -78,6 +78,8 @@ export const RUN_EVENTS = Object.freeze({
     tier_reason: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,300}$/, patternHint: 'one line' },
     model_used: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._:@/\[\]-]{0,127}$/, patternHint: 'a model id' },
     scope_violations: count,
+    // Unit P01+P04 (F252): the auto-run files the launch made or changed (the launch-end sweep).
+    auto_run_written: count,
     // A usage limit that stopped the run (unit 20): its window and when it resets, for unit 28.
     limit_window: { type: 'string', pattern: /^[a-z_]{1,32}$/, patternHint: 'a usage window' },
     resets_at: { type: 'string', pattern: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/, patternHint: 'a UTC time' },
@@ -291,7 +293,7 @@ const OPTIONAL = {
   phase_disagree: ['known'],
   agent_tools: ['truncated'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],
-  agent_run: ['inputs_left_out', 'over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
+  agent_run: ['inputs_left_out', 'over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'auto_run_written', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
 };
 // Rules across fields, per event.
 const CHECKS = {

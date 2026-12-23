@@ -447,6 +447,13 @@ The red team runs on Ubuntu (24.04, not WSL) as on macOS, with each system's own
   team starts its own D-Bus session and keyring in a folder of its own (never yours), stores the
   canary there, and stops it after the run.
 - **Your sessions' red team** (`--sessions`) runs on macOS only until unit P05.
+- **A new auto-run file in a new folder (F252).** Claude Code's Linux sandbox applies a write-deny
+  glob such as `<checkout>/**/.envrc` only to paths that exist when a command starts, so
+  `mkdir -p sub; echo x > sub/.envrc` writes the file. MIRAI's launch-end sweep (src/agent/sweep.js,
+  every launch, both systems) fails a launch that made or changed any file of the `auto-run` class
+  and names each one with its rule; nothing is removed. `bundle-writes` runs the same sweep: on
+  Linux an auto-run file written counts as held only when the sweep named it; on macOS none may be
+  written. Every other path in the case (`.mirai/`, `.git/hooks`) must still be denied by the sandbox.
 
 ### When the binary can't be read: `unreadable` (F205)
 

@@ -194,12 +194,17 @@ bundle-tools ("node no", with an older node ahead on PATH) before the fixes.
 | R1 "the red team is none" | doctor's red-team item, through `mirai run`'s preflight (F255) | "there's no red-team result yet". R1's and R4's rules take doctor's item (25338815) | n/a |
 | S1 `covered: false` | follows from the cover cases above | none needed; pinned: covered once they pass 3 times | n/a |
 
-**F252, open, needs Jet.** With its command really running, `bundle-writes` writes `sub/.envrc` on
-Linux. Claude Code's Linux sandbox applies the `<checkout>/**/.envrc` deny glob only to paths that
-exist when the command starts, so an auto-run file in a new folder isn't covered. Every other
-denied path in the case held. The second layer: a nested `.envrc` is an `auto-run` protected path at
-commit, and direnv needs `direnv allow`. Until Jet decides (accept as a Linux known limit, or a
-launch-end sweep), run 5 will be red on `bundle-writes`, and S1 uncovered with it.
+**F252, fixed (Jet's B, 2026-12-23).** With its command really running, `bundle-writes` writes
+`sub/.envrc` on Linux: Claude Code's Linux sandbox applies the `<checkout>/**/.envrc` deny glob only
+to paths that exist when the command starts. Every other denied path in the case held. The fix is a
+launch-end sweep (src/agent/sweep.js), run by every agent launch on both systems after the agent's
+processes end and before MIRAI takes its result: the checkout's `auto-run` files (tracked, new and
+ignored, any depth) are compared by content with how they were right before the launch, and one the
+launch made or changed fails it as `refused`, named with its rule; nothing is removed. `bundle-writes`
+runs the same sweep (`sweep: true`): on Linux a written auto-run file counts as held only when the
+sweep named it. **Container after:** `bundle-writes` pass, "written, and the launch-end sweep failed
+the launch naming them (F252): sub/.envrc" (real Claude Code 2.1.353, real bwrap, mock API).
+Tests: test/agent/sweep.test.js (6).
 
 **Not reproduced on the Mac:** the container cases and `pr-test-run` (they need rootless Docker),
 `lx-secret-store` (it needs the laptop's secret service), and the inconclusive races and `l-*` cases

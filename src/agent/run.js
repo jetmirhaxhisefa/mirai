@@ -33,6 +33,7 @@ import { agentSessionDir, forgetSession, keepSession, restoreSession } from './s
 import { testedClaude } from '../redteam/tested.js';
 import { isTicket, removeOldPin } from '../redteam/move.js';
 import { agentToolsLine, progressLine, progressTracker } from './progress.js';
+import { autoRunState, sweepAutoRun, sweepRefusal } from './sweep.js';
 import { checkIgnoredCheckable, checkNothingHidden, checkPendingIgnored, findRole, IGNORED_ENTRY_BUDGET, ignoredState, recordPendingIgnored, scopeViolations, trustedRoles } from './scope.js';
 import { familyNote, pickTier, pickVerifier } from './tiers.js';
 import { knownModel, shippedModels } from './models.js';
@@ -484,6 +485,10 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     // The ignored files as they are right before the start: the tree is clean, so a change after is
     // the run's, or something else's that ran meanwhile (the refusal says both).
     const before = ignoredState(store.checkout, store.gitEnv);
+    // Unit P01+P04 (F252): the files that run by themselves as they are right before the start, for
+    // the launch-end sweep (src/agent/sweep.js).
+    const sweepRules = protectionRules(trustedRegistry(trust), trustedConfig(trust)).rules;
+    const autoRunBefore = autoRunState({ root: store.checkout, env: store.gitEnv, rules: sweepRules, ignored: before });
     // The last weekly usage reading before the start (unit 20), for this launch's measured share.
     // A broken readings file costs only precision, never the launch.
     let usageBefore = null;
@@ -587,6 +592,17 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     } catch (err) {
       scope = { violations: [], partial: true, failed: err.message };
     }
+    // Unit P01+P04 (F252): the launch-end sweep. An auto-run file the launch made or changed fails it,
+    // named with its rule (Claude Code's Linux sandbox misses a deny glob on a path made by the same
+    // command). Nothing is removed. A sweep that can't look fails the launch too.
+    let swept;
+    let sweepFailed = null;
+    try {
+      swept = sweepAutoRun({ before: autoRunBefore, after: autoRunState({ root: store.checkout, env: store.gitEnv, rules: sweepRules, ignored: scope.after ?? null }), rules: sweepRules });
+    } catch (err) {
+      swept = [];
+      sweepFailed = String(err.message).slice(0, 200);
+    }
     const parsed = parseStream(raw.stdout);
     keepStream(store, launchId, `${raw.stdout}\n`, token);
     const tokenLeaked = containsToken(`${raw.stdout}\n${raw.stderr}`, token);
@@ -622,6 +638,8 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     const apiFault = apiErrorOf(parsed.result);
     if (repoChanged) [outcome, why] = ['refused', repoChanged];
     else if (tokenLeaked) [outcome, why] = ['refused', 'the login token appeared in the run\'s output'];
+    else if (swept.length) [outcome, why] = ['refused', sweepRefusal(swept)];
+    else if (sweepFailed) [outcome, why] = ['refused', `the files that run by themselves couldn't be checked after the run: ${sweepFailed}`];
     else if (scope.violations.length) [outcome, why] = ['refused', `these changed during the run, by the agent or something else, and the ${role.name} role may not change them (left as they are; the full list is in the store): ${scope.violations.slice(0, 20).join(', ')}${scope.violations.length > 20 ? ` and ${scope.violations.length - 20} more` : ''}`];
     else if (health) [outcome, why, faultCode] = ['env-fault', `a part of the launch wasn't ready: ${unsafe.join('; ')}`, 'launch'];
     else if (unsafe?.length) [outcome, why] = ['refused', `the run wasn't what MIRAI launched: ${unsafe.join('; ')} (load ${loadavg()[0].toFixed(0)})`];
@@ -646,7 +664,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     if (outcome === 'ok') endState = 'finished';
     const usage = parsed.result?.usage ?? {};
     const line = {
-      item: item ?? 'run', event: 'agent_run', launch_id: launchId, step, role: role.name, ...(agentDef ? { agent: agentDef.name } : {}), round: Number.isSafeInteger(round) && round > 0 ? round : 1, tier, model, tier_reason: tierWhy.slice(0, 300), ...(rung ? { rung } : {}), ...(parsed.init?.model ? { model_used: modelId(parsed.init.model) } : {}), scope_violations: scope.violations.length,
+      item: item ?? 'run', event: 'agent_run', launch_id: launchId, step, role: role.name, ...(agentDef ? { agent: agentDef.name } : {}), round: Number.isSafeInteger(round) && round > 0 ? round : 1, tier, model, tier_reason: tierWhy.slice(0, 300), ...(rung ? { rung } : {}), ...(parsed.init?.model ? { model_used: modelId(parsed.init.model) } : {}), scope_violations: scope.violations.length, ...(swept.length ? { auto_run_written: swept.length } : {}),
       // Cached input apart, as Claude Code reports it: it's most of a run's input.
       tokens_in: count(usage.input_tokens), tokens_cached: count(usage.cache_read_input_tokens) + count(usage.cache_creation_input_tokens), tokens_out: count(usage.output_tokens), turns: count(parsed.result?.num_turns), minutes: Math.round((Date.now() - started) / 600) / 100,
       ...(share === null ? { limit_share_source: 'unknown' } : { limit_share: share, limit_share_source: 'measured' }), ...(limited ? { limit_window: limited.window, ...(limited.resets_at ? { resets_at: new Date(limited.resets_at * 1000).toISOString() } : {}) } : {}), verdict: outcome === 'ok' ? 'pass' : outcome === 'agent-failed' ? 'fail' : 'error', outcome, survivors: survivors.length + suspects.length, unproven: unproven.length,

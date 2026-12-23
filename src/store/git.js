@@ -272,6 +272,14 @@ export function lsFiles(root, paths, env) {
   return [...new Set([...cached, ...untracked])];
 }
 
+// Every file git lists in the work tree, tracked and new (not ignored), at any depth, with no
+// nested-repo check (unit P01+P04, F252: the launch-end sweep of auto-run files, src/agent/sweep.js).
+export function checkoutFiles(root, env) {
+  const r = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], env, { raw: true, timeout: 60_000, maxBuffer: 256 * 1024 * 1024 });
+  if (!r.ok) throw new StoreError('git ls-files failed', { code: 'git-failed' });
+  return nulList(r.out);
+}
+
 // `ls-files --stage` output for `paths`, for the nested-repo check (a gitlink has mode 160000).
 function stageOf(root, paths, env) {
   const r = git(root, ['ls-files', '-z', '--stage', '--', ...paths], env, { raw: true, timeout: 60_000, maxBuffer: 256 * 1024 * 1024 });
