@@ -498,6 +498,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         let st = E.st ?? {};
         let next = E.started ? null : START_EPIC;
         let continued = E.continued ?? 0;
+        // A restarted harness starts its stall clock now, not at the last harness's last move.
+        E.lastMoved = Date.now();
+        E.lastLines = undefined;
         const tick = async () => {
           const w = await readWorld(work, env);
           const { actions, st: s2 } = jetTick(w, st, { maxShare });
