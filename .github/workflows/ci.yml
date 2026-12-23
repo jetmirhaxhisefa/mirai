@@ -55,7 +55,8 @@ jobs:
 
   # Unit 56d (56d-14): every test file new or changed since the merge base with origin/main, run 3
   # times (scripts/thrice.mjs). fetch-depth 0, so the merge base is there. A file that fails once
-  # in 3 is parked with a finding, and the hand-over waits for it.
+  # in 3 is parked with a finding, and the hand-over waits for it. Unit 58i: a file's 3 runs go
+  # side by side (the runner has 4 cores), so the job stays inside its 30 minutes.
   thrice:
     name: thrice (node ${{ matrix.node }})
     runs-on: ubuntu-latest
