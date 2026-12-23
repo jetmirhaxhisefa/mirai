@@ -6,10 +6,9 @@ import { realpathSync } from 'node:fs';
 import { cwdsUnder, endProcesses, lsofAnswer, processTable, Tracker } from '../../src/agent/process.js';
 import { leftBehindWord } from '../../src/redteam/cases-agent.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 51m (F115): the end-of-run cleanup under load.
-const psTest = needsTest('macos', 'reads processes the way macOS\'s ps reports them (P01)');
+const psTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const wait = (ms) => new Promise((d) => setTimeout(d, ms));
 const alive = async (pid) => (await processTable()).some((p) => p.pid === pid);
 const sleeper = (secs, cwd) => {
@@ -96,9 +95,10 @@ psTest('51m T5: a process from before the launch is never killed, even under an 
   await wait(300);
   // The old process shown as the orphan's child (a reused ppid): it started before the launch.
   const table = async () => (await processTable()).map((p) => (p.pid === orphan.pid ? { ...p, ppid: 1 } : p.pid === old.pid ? { ...p, ppid: orphan.pid } : p));
-  await endProcesses(new Tracker(999999, table), { killRoots: [scratch], since, table, graceMs: 0 });
+  const out = await endProcesses(new Tracker(999999, table), { killRoots: [scratch], since, table, graceMs: 0 });
   await wait(200);
-  assert.equal(await alive(orphan.pid), false);
+  const row = (await processTable()).find((p) => p.pid === orphan.pid);
+  assert.equal(await alive(orphan.pid), false, JSON.stringify({ out, row, since, now: Date.now() }));
   assert.equal(await alive(old.pid), true, 'what started before the launch is left alone');
   kill(old.pid);
   kill(orphan.pid);

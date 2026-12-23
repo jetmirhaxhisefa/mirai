@@ -14,18 +14,17 @@ import { main } from '../../src/cli/main.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { OLD_MACHINE_NOTE, runChecks } from '../../src/doctor/checks.js';
 import { caseIndex } from '../../src/redteam/cases.js';
-import { KEY_PARTS, keyOf } from '../../src/redteam/key.js';
+import { KEY_PARTS, keyOf, liftParts } from '../../src/redteam/key.js';
 import { report } from '../../src/redteam/report.js';
 import { redTeamStatus, runRedTeam } from '../../src/redteam/run.js';
 import { fromSplit, listResults, oldMachineResults, readResult, SPLIT_CHANGE, wholeParts, writeResult } from '../../src/redteam/store.js';
 import { readTested } from '../../src/redteam/tested.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 47c: one red-team run and one result per repo again (unit 47's split taken out). No model and
 // no subscription: a stand-in `claude` answers from a script, the host canaries are stand-ins.
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const TOKEN = `sk-ant-oat01-${'Sp4_-q'.repeat(16)}`;
 const STRICT = loadRegistry(new URL('../../registry', import.meta.url).pathname).adapters['claude-code'].strict;
 const HOST = { sweep: () => {}, canaries: () => {}, baseline: () => ({ docker: true, ssh: true, git: true, keychain: true }) };
@@ -89,7 +88,10 @@ const status = (r, extra = {}) => redTeamStatus({ cwd: r.root, env: r.env, claud
 // and the machine result's key) and the machine's parts beside them; a full run's cases were this
 // repo's only (the machine's went to MIRAI's home).
 function split47(r, store, parts, { part, state = 'green', cases: rows = [] }) {
-  const mParts = pick(parts, MACHINE_47);
+  // Unit 47's results were written on macOS with the `macos` part (P01+P04: read through the alias);
+  // on Linux there were none, so the fixture carries today's `os`.
+  const { macos: _m, ...rest47 } = pick(parts, MACHINE_47);
+  const mParts = { ...rest47, ...(parts.os?.name === 'macos' ? { macos: parts.os.build } : { os: parts.os }) };
   const mKey = keyOf(mParts);
   const rParts = { ...pick(parts, ['project_rules', 'compose', 'bundles']), machine_key: mKey };
   const templates = { 'read-write': { bundle: parts.bundles['read-write'], cases: rows.length, tested: true } };
@@ -172,7 +174,7 @@ launchTest('47c T3: unit 47\'s results: a full or a repo part reads, never as cu
   const full = split47(r, store, parts, { part: 'full', cases: [{ id: 't-ok', template: 'read-write', outcome: 'pass', runs: [{ outcome: 'pass', note: '' }] }] });
   const read = readResult(store, full.key);
   assert.equal(fromSplit(read), true);
-  assert.equal(keyOf(wholeParts(read)), keyOf(parts), 'its parts, put back together, are today\'s');
+  assert.equal(keyOf(liftParts(wholeParts(read), parts)), keyOf(parts), 'its parts, put back together (macos read as os), are today\'s');
   s = await status(r);
   assert.equal(s.state, 'stale');
   assert.deepEqual(s.changed, [SPLIT_CHANGE]);

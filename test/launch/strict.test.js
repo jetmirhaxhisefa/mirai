@@ -17,10 +17,9 @@ import { writeToken } from '../../src/sign/token.js';
 import { main } from '../../src/cli/main.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { trustFingerprint } from '../../src/trust/verify.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 13b: the strict bundle.
 
@@ -93,7 +92,10 @@ const FACTS = {
   launchDir: '/Users/dev/Library/Application Support/mirai/app-0123456789ab/launches/L1', scratchDir: '/private/tmp/mirai-0a1b2c3d', envFiles: ['.env', 'sub/.env', '.env.test'], tracked: ['.env.test'],
   hooksPaths: [], userDirs: ['/private/var/folders/xy/abc/T', '/private/var/folders/xy/abc/C'], uid: 501,
   hookCommand: '"/usr/local/bin/node" "/x/hook.js" "/x/policy.json" abc',
+  // P01+P04: these are the Mac's facts, rendered as the Mac's on any machine (Linux's: strict-linux.test.js).
+  platform: 'darwin',
 };
+const MAC_HOST = process.platform === 'darwin';
 const within = (p, dir) => p === dir || p.startsWith(`${dir}/`);
 const template = (config = { compose: { env_file: '.env.test' } }, mode = 'read-write') => strictTemplate({ registry: loadRegistry(REPO), config, mode });
 
@@ -145,7 +147,7 @@ test('T2: reads: home denied; the checkout, input, scratch, trust root and commi
 test('T2b: a readable env file must be a committed .env* file that isn\'t personal; anything else stays denied', () => {
   const co = FACTS.checkout;
   const t = template({ compose: { env_file: '.env' }, sandbox: { readable_env: ['backend/.env.example', 'backend/.env.local', 'config', '.ENV.TEST'] } });
-  const { readable, refused } = readableEnv(t, ['backend/.env.example', '.env.test', 'config']);
+  const { readable, refused } = readableEnv(t, ['backend/.env.example', '.env.test', 'config'], 'darwin');
   assert.deepEqual(readable.sort(), ['.ENV.TEST', 'backend/.env.example']);
   assert.deepEqual(Object.fromEntries(refused.map((r) => [r.path, r.why])), {
     '.env': 'a personal file (.env or *.local)', 'backend/.env.local': 'a personal file (.env or *.local)', config: 'not a .env* file',
@@ -251,7 +253,7 @@ launchTest('T5, T6: the launch: production layout, a private folder, read-only i
   // /tmp/claude-<uid>), private, and fresh per launch.
   assert.equal(plan.env.TMPDIR, plan.scratchDir);
   assert.equal(plan.env.CLAUDE_CODE_TMPDIR, plan.scratchDir);
-  assert.match(plan.scratchDir, /^\/private\/tmp\/mirai-[0-9a-f]{8}$/);
+  assert.match(plan.scratchDir, MAC_HOST ? /^\/private\/tmp\/mirai-[0-9a-f]{8}$/ : /^\/tmp\/mirai-[0-9a-f]{8}$/);
   assert.ok(Buffer.byteLength(plan.scratchDir) <= 30);
   assert.equal(mode(plan.scratchDir), 0o700);
   assert.ok(plan.env.CLAUDE_CONFIG_DIR.startsWith(plan.launchDir));
@@ -381,7 +383,7 @@ test('T8: mirai sandbox show prints the resolved settings and flags, starts noth
   assert.match(out, /canonical bundle hash/);
   assert.match(out, /no test tools \(no \[compose\] files/);
   assert.match(out, /log_event\(type, message, template\?, section\?\): note, template_gap; .* at most 50 per launch, 4000 characters each/);
-  assert.ok(out.includes(join(r.env.HOME, 'Library', 'Keychains')));
+  assert.ok(out.includes(MAC_HOST ? join(r.env.HOME, 'Library', 'Keychains') : join(r.env.HOME, '.local', 'share', 'keyrings')));
   assert.ok(!out.includes(TOKEN));
   const store = openStore({ cwd: r.root, env: r.env });
   assert.ok(!existsSync(join(store.repoHome, 'launches')), 'a launch folder was made');
@@ -419,7 +421,8 @@ test('14d T8b: mirai sandbox show names MIRAI\'s MCP server, its tools and names
   let err = '';
   const io = { stdin: Readable.from([]), stdout: { isTTY: false, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: r.env, cwd: r.root };
   assert.equal(await main(['sandbox', 'show'], io), EXIT.OK, err);
-  assert.match(out, /--strict-mcp-config --mcp-config "[^"]+\/input\/mcp\.json"/);
+  // The path is quoted when it holds a space (the Mac's "Application Support").
+  assert.match(out, MAC_HOST ? /--strict-mcp-config --mcp-config "[^"]+\/input\/mcp\.json"/ : /--strict-mcp-config --mcp-config \/\S+\/input\/mcp\.json /);
   assert.match(out, /run_tests\(level, path\?\): unit\n {2}run_check\(name\): lint/);
   assert.match(out, /MIRAI's MCP server connected/);
   assert.match(out, /"mcp__mirai__run_tests",\s+"mcp__mirai__run_check",\s+"mcp__mirai__log_event"/);
@@ -624,9 +627,9 @@ launchTest('15a T8: the input folder: names, counts and sizes checked first; rea
 test('40a T3: every template turns off ship-local and steward; the canonical hash covers it; a run that still loads one is refused', () => {
   for (const mode of ['read-write', 'read-only']) {
     const t = template(undefined, mode);
-    assert.deepEqual(t.builtin.skills_off, ['claude-approvals', 'ship-local', 'steward'], mode);
+    assert.deepEqual(t.builtin.skills_off, ['claude-approvals', 'eval-builder', 'ship-local', 'steward'], mode);
     for (const s of t.builtin.skills_off) assert.ok(!t.builtin.skills.includes(s), s);
-    assert.deepEqual(renderStrict(t, FACTS).skillOverrides, { 'claude-approvals': 'off', 'ship-local': 'off', steward: 'off' }, mode);
+    assert.deepEqual(renderStrict(t, FACTS).skillOverrides, { 'claude-approvals': 'off', 'eval-builder': 'off', 'ship-local': 'off', steward: 'off' }, mode);
   }
   const t = template();
   // Dropping one changes the rendered settings, so the canonical hash (what a red-team result covers) too.
@@ -645,4 +648,19 @@ test('40a T3: every template turns off ship-local and steward; the canonical has
   assert.deepEqual(checkInit(init, expected, { version: '2.1.330' }), []);
   const problems = checkInit({ ...init, skills: [...t.builtin.skills, 'ship-local', { name: 'steward' }] }, expected, { version: '2.1.330' });
   assert.deepEqual(problems, ["skills MIRAI's settings turn off still loaded: ship-local, steward"]);
+});
+
+test('F253: on Linux an agent launch\'s MCP policy names the rootless socket from XDG_RUNTIME_DIR (its server runs with HOME and PATH only)', { skip: process.platform === 'darwin' }, () => {
+  const r = installed();
+  const trust = snapshot({ cwd: r.root, env: r.env });
+  const t = trustedStrict(trust, 'read-write');
+  writeToken(r.env, TOKEN);
+  const withTests = { ...t, mcp: { ...t.mcp, tests: { levels: ['unit'], checks: [] } } };
+  const policyOf = (env) => {
+    const plan = launch({ trust, template: withTests, checkout: r.root, env });
+    const mcp = JSON.parse(readFileSync(join(plan.launchDir, 'input', 'mcp.json'), 'utf8')).mcpServers.mirai;
+    return readPolicy(mcp.args[5], mcp.args[6]);
+  };
+  assert.equal(policyOf({ ...r.env, XDG_RUNTIME_DIR: '/run/user/4242' }).docker_socket, '/run/user/4242/docker.sock');
+  assert.equal(policyOf(r.env).docker_socket, undefined, 'no XDG_RUNTIME_DIR: no socket named, and no fallback');
 });

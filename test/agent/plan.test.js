@@ -28,11 +28,10 @@ import { normalizePlan } from '../../src/lint/normalize.js';
 import { loadRegistry } from '../../src/config/registry.js';
 import { unparkCommand } from '../../src/run/drive.js';
 import { PARK_REASONS, TICKET as TICKET_MACHINE } from '../../src/status/machines.js';
-import { needsTest } from '../helpers/needs.js';
 import { veraBefore } from '../helpers/vera.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 21a: Kai's plan step and the plan gate, with a stand-in `claude` and no model.
 

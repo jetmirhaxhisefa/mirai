@@ -16,10 +16,9 @@ import { acquireRunLock } from '../../src/store/global.js';
 import { openStore } from '../../src/store/home.js';
 import { passed } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 29c: mirai doctor. A real store (a ticket planned, built and reviewed, so it has a branch
 // in the registry, run logs and a run state), the red team and the session server stood in.
@@ -27,10 +26,13 @@ const launchTest = needsTest('macos', 'an agent launch: its scratch folder is ma
 const LAUNCHER = fileURLToPath(new URL('../../bin/launch.js', import.meta.url));
 // Unit 47: the machine's own answers stood in too (claude auth status, Docker's disk, the host).
 const stubs = { redTeam: async () => ({ state: 'green', result: { created_at: '2026-11-14T10:00:00.000Z' }, parts: { claude_code: { version: '2.1.319' } } }), session: () => ({ state: 'current' }), images: async () => [], claudeAuth: () => ({ loggedIn: true }), dockerDisk: async () => ({ free: 50e9, used: 10e9, reclaimable: 0, limit: 60e9 }), hostOf: () => ({ visibility: () => 'private' }) };
+// Unit P01+P04: these tests are about the store's checks; the system line and Linux's machine checks
+// (which read the real host) are test/doctor/platform.test.js's. A fixed supported system here.
+const STORE_SYSTEM = Object.freeze({ platform: 'darwin', name: 'macos', version: '26.7', build: '25H1', supported: true, label: 'macOS 26.7 (25H1)' });
 const item = (items, id) => items.find((i) => i.id === id);
 const run = async (f, args = {}) => {
   let out = '';
-  const code = await doctorCmd.run({ positionals: [], values: args }, { cwd: f.root, env: f.env, stdout: { write: (s) => (out += s) }, doctor: stubs });
+  const code = await doctorCmd.run({ positionals: [], values: args }, { cwd: f.root, env: f.env, stdout: { write: (s) => (out += s) }, doctor: stubs, system: STORE_SYSTEM });
   return { code, out };
 };
 const deadPid = () => {
@@ -64,7 +66,7 @@ launchTest('29c: the checks on a healthy store; the yellows that are always ther
   assert.match(r.out, /^to do:$/m);
   assert.match(r.out, /^doctor: \d+ ok, \d+ yellow, 0 red$/m);
   const j = JSON.parse((await run(f, { json: true })).out);
-  assert.equal(j.items.length, 33); // unit 54: merge-method and keys; unit 55: notify
+  assert.equal(j.items.length, 34); // unit 54: merge-method and keys; unit 55: notify; P01+P04: the system line
   // On the session list, with its flags (decision 3).
   assert.deepEqual(COMMANDS.doctor.argv({ fix: true, json: true }), ['doctor', '--fix', '--json']);
   assert.equal(COMMANDS.doctor.quick, true);

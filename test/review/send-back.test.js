@@ -26,7 +26,6 @@ import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { commitOf } from '../../src/store/git.js';
 import { done, passing, qaStep } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 import { shipped, term } from './host-stand-in.js';
 
 // Unit 46 (T4): send back. A built ticket's MR goes back with your findings and the host comments
@@ -34,7 +33,7 @@ import { shipped, term } from './host-stand-in.js';
 // fix round, the reviewer, the proofs, the push and the MR updated. Stand-in hosts only (a stand-in
 // gh over a bare repo; glab through its call function): no network.
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const INIT = '{"type":"system","subtype":"init","permissionMode":"dontAsk"}';
 const green = async () => ({ state: 'green', blocker_seen: null, changed: [] });
 const noCheck = () => [];

@@ -9,9 +9,8 @@ import { stoppedRunView } from '../../src/run/drive.js';
 import { openStore } from '../../src/store/home.js';
 import { newRunId, startRun, writeRunState } from '../../src/store/run.js';
 import { approvedTicket, claudeWith, PLAN_TEXT, tty, watch } from '../proofs/fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 53 (F133): `mirai status` says what `mirai run` does with a stopped run, read only.
 

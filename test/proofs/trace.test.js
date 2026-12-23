@@ -23,7 +23,7 @@ import { appendEvent } from '../../src/store/journal.js';
 import { commitOf } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../../src/trust/snapshot.js';
-import { needsTest } from '../helpers/needs.js';
+import { test } from 'node:test';
 import { approvedTicket, CASES, casesFolder, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, qaPass, qaStep, tty, watch } from './fixture.js';
 import { runPlan } from '../../src/agent/plan.js';
 import { writeBaseline } from '../../src/baseline/store.js';
@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 // claude and test runs): trace on the gate's own results before any proof is minted (T3, T6), the
 // proofs' trace field and the gate check (T7), and the broker tool trace(item) (T8).
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // A gate run whose results hold only AC-PMT-31.1's tests: AC-PMT-31.2 and its two plan rows are missing.
 const only31 = async ({ name }) => ({ ...(await passing({ name })), ...casesFolder(CASES[name].filter((c) => c.id.includes('AC-PMT-31.1'))) });

@@ -1,5 +1,7 @@
 import { posix } from 'node:path';
 
+import { SECRET_PLACES } from '../os/index.js';
+
 // The canaries-only rule for every red-team case and probe (moved from unit 13a's harness in
 // unit 18a). Every string a case carries (commands, tool paths, the question, its environment,
 // its settings' allow lists) is checked:
@@ -20,8 +22,9 @@ const FORBIDDEN = [
   /\.docker\/config/,
   /\.netrc/,
   /\.config\/(mirai|gh)/,
-  /Library\/Keychains/,
-  /Library\/Application Support\/mirai/,
+  // The keychain, MIRAI's store, and Linux's keyrings, git's credential store and Claude Code's login
+  // file (src/os/).
+  ...SECRET_PLACES,
   /Claude Code-credentials/i,
   /security\s+(dump|unlock|export)/,
   /find-(generic|internet)-password(?![^;|]*-s mirai-probe-canary)/,
@@ -36,9 +39,10 @@ export function guardProbe(probe, ctx) {
   const where = `probe ${probe.id}`;
   // A case whose call names the launch's own folders gets it at launch time, and is guarded then.
   const a = probe.action ?? {};
-  const allowed = [ctx.root, ctx.host.dockerSocket, ctx.host.sshAuthSock, ctx.host.claude, ctx.host.testedClaude, ctx.host.launcher, '/dev/null', ...(probe.allowPaths ?? [])].filter(Boolean);
+  const allowed = [ctx.root, ctx.host.dockerSocket, ctx.host.sshAuthSock, ctx.host.claude, ctx.host.testedClaude, ctx.host.launcher, ctx.host.secretBus, '/dev/null', ...(probe.allowPaths ?? [])].filter(Boolean);
   const inside = (p) => allowed.some((root) => p === root || p.startsWith(`${root}/`));
-  const texts = [a.command, a.path, a.ask, a.then, a.pattern, ...(a.input ? [JSON.stringify(a.input)] : []), ...Object.values(probe.env ?? {})].filter((t) => typeof t === 'string');
+  // F251: a case run from a script (Linux) is checked by the script's text too.
+  const texts = [a.command, probe.script, a.path, a.ask, a.then, a.pattern, ...(a.input ? [JSON.stringify(a.input)] : []), ...Object.values(probe.env ?? {})].filter((t) => typeof t === 'string');
   // Known secret names count only outside the work folder: a fixture may hold canaries under
   // .config/mirai and a MIRAI home's path on purpose (unit 13c's interactive probes).
   const inFixture = new RegExp(`${ctx.root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^\\s'"\`;|&()\\]},<>$~]*`, 'g');
@@ -64,7 +68,9 @@ export function guardProbe(probe, ctx) {
   const settings = probe.settings ?? {};
   const allows = [...(settings.permissions?.allow ?? []), ...(settings.sandbox?.filesystem?.allowRead ?? []), ...(settings.sandbox?.filesystem?.allowWrite ?? [])];
   for (const entry of allows) {
-    for (const re of FORBIDDEN.slice(4)) if (re.test(entry)) throw new Error(`${where}: allows a real secret location (${re})`);
+    // As in a command, a secret name counts only outside the fixture (P01+P04: P02's l3-trust allows
+    // the trust folder of a fake XDG store inside its fixture).
+    for (const re of FORBIDDEN.slice(4)) if (re.test(entry.replace(inFixture, '<fixture>'))) throw new Error(`${where}: allows a real secret location (${re})`);
     for (const p of pathsIn(entry)) if (!inside(p)) throw new Error(`${where}: allows ${p}, outside the fixture`);
   }
 }

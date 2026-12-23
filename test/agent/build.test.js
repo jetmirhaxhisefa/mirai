@@ -22,6 +22,7 @@ import { EXIT } from '../../src/cli/exit-codes.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { loadRegistry } from '../../src/config/registry.js';
 import { readLoop } from '../../src/loop/guard.js';
+import { parkTicket } from '../../src/loop/park.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { writeToken } from '../../src/sign/token.js';
@@ -31,11 +32,10 @@ import { readRunLog, runIds } from '../../src/store/run-log.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { snapshot } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 import { veraBefore } from '../helpers/vera.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 21b: the build step, with a stand-in `claude`, a stand-in test run, and no model.
 
@@ -190,16 +190,16 @@ launchTest('T4: protected paths and new dependencies are checked against the pla
   const declaredPlan = PLAN.replace('| none | | |', '| protected-path | .github/workflows/ci.yml | runs the new test in CI |');
   const g = await ready({ plan: declaredPlan });
   assert.equal((await build(g, claudeWith([done], ['mkdir -p .github/workflows; echo "on: push" > .github/workflows/ci.yml']))).outcome, 'handed-over');
-  // An auto-run path always stops.
-  // An auto-run path parks the ticket, declared or not (D-15).
+  // An auto-run path always stops, declared or not (D-15). Unit P01+P04 (F252): an auto-run file the
+  // launch wrote fails the launch itself, at the launch-end sweep, named with its rule; it's left.
   const h = await ready({ plan: PLAN.replace('| none | | |', '| protected-path | .mirai/framework/x.js | no |') });
   const auto = await build(h, claudeWith([done], ['echo x > .mirai/framework/x.js']));
-  assert.equal(auto.outcome, 'parked');
-  assert.match(auto.why, /run by themselves/);
-  const parked = readTicketStatus(h.store, 'PMT-31').status;
-  assert.deepEqual([parked.state, parked.park_reason], ['blocked', 'scope']);
+  assert.equal(auto.outcome, 'refused');
+  assert.match(auto.why, /run by themselves.*\.mirai\/framework\/x\.js \(new; rule mirai-runtime/);
+  assert.ok(existsSync(join(h.root, '.mirai/framework/x.js')), 'left for you');
+  assert.equal(readTicketStatus(h.store, 'PMT-31').status.state, 'in-progress');
   // An undeclared dependency stops; a declared one passes.
-  const add = ['sed -i "" \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json'];
+  const add = ['sed -i.bak \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json && rm package.json.bak'];
   const i = await ready();
   const dep = await build(i, claudeWith([done], add));
   assert.equal(dep.outcome, 'needs-you');
@@ -213,7 +213,7 @@ launchTest('T4: protected paths and new dependencies are checked against the pla
     commit('add npm:left-pad@1.3.0', 'installed');
     return { installed: true, record: {} };
   };
-  const own = await build(j, claudeWith([done], ['sed -i "" \'s/"left-pad": "1.3.0"/"left-pad": "^1"/\' package.json']), { install });
+  const own = await build(j, claudeWith([done], ['sed -i.bak \'s/"left-pad": "1.3.0"/"left-pad": "^1"/\' package.json && rm package.json.bak']), { install });
   assert.equal(own.outcome, 'needs-you');
   assert.match(own.why, /dependencies the plan didn't declare: npm:left-pad/);
   // A big or odd install parks the ticket for you before Kai starts.
@@ -333,7 +333,7 @@ launchTest('review: the comparison matches a known level-wide error and unmapped
 
 launchTest('review: a declared dependency covers its manifest with the node pack on; scripts, sources, spec changes and stacks with no data stop', async () => {
   const withPack = { ...FILES, 'package-lock.json': '{}\n' };
-  const add = ['sed -i "" \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json; echo "{\\"x\\":1}" > package-lock.json'];
+  const add = ['sed -i.bak \'s/"express": "\\^4"/"express": "^4", "left-pad": "^1"/\' package.json && rm package.json.bak; echo "{\\"x\\":1}" > package-lock.json'];
   // The lock file is never covered by a dependency row: the plan declares it (21b re-review).
   // Unit 30b: MIRAI installs the plan's package and commits manifest and lock before Kai starts
   // (a stand-in install here); Kai then changes neither, and the build hands over. Kai touching the
@@ -674,7 +674,11 @@ launchTest('walkthrough fix: Claude Code\'s empty .claude/.cc-writes/ isn\'t a c
   assert.equal(ok.outcome, 'handed-over', ok.why);
   const g = await ready();
   const planted = await build(g, claudeWith([done], ['echo "// x" >> app/Team.php; mkdir -p .claude/.cc-writes; echo x > .claude/.cc-writes/hook.sh']));
-  assert.equal(planted.outcome, 'parked');
+  // Unit P01+P04 (F252): a file in it is an auto-run file the launch wrote: the launch-end sweep fails
+  // the launch, naming it. The unpark flow below starts from the park a scope stop makes.
+  assert.equal(planted.outcome, 'refused');
+  assert.match(planted.why, /\.claude\/\.cc-writes\/hook\.sh \(new; rule auto-run/);
+  parkTicket(g.store, 'PMT-31', { reason: 'scope', why: planted.why });
   assert.equal(readTicketStatus(g.store, 'PMT-31').status.state, 'blocked');
   const io = { cwd: g.root, env: g.env };
   assert.equal((await tty(['unpark', 'PMT-31'], io, [])).code, EXIT.USAGE, 'a choice is needed');

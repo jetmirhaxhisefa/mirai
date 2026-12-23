@@ -32,13 +32,12 @@ import { readerRuns, runReaderTest } from '../../src/write/reader.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY } from '../helpers/docs-fixtures.js';
 import { FAKE_CLAUDE, FAKE_TOKEN, fakeReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
-import { needsTest } from '../helpers/needs.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
 
 // Unit 40: Vera, the verifier agent. These tests need no model: a fake launcher (or, for T1's real
 // launch, a stand-in claude) answers with the findings the test gives.
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const REGISTRY = loadRegistry(REGISTRY_DIR);
 const read = (rel) => readFileSync(join(REGISTRY_DIR, rel), 'utf8');
 const BUSINESS_EX = read('examples/context/business.md');

@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { STORE_TILDES } from '../os/index.js';
 import { sharedHash } from './bundle.js';
 import { filesUnder } from '../install/lock.js';
 
@@ -166,7 +167,8 @@ export const commandText = (name) => (name === MIRAI_COMMAND_FILE ? MIRAI_COMMAN
 // - starting MIRAI's agents as subagents, by exact name (13a: a wildcard doesn't match).
 // Paths starting with "/" are the project's (relative to the settings file's project).
 export function interactiveDenies(registry) {
-  const mine = ['~/.config/mirai/**', '~/Library/Application Support/mirai/**'];
+  // Both systems' store folders (P01+P04, P-6): a Mac and a Linux teammate commit the same file.
+  const mine = ['~/.config/mirai/**', ...STORE_TILDES.map((t) => `${t}/**`)];
   const human = ['approve', 'drop', 'key', 'token'];
   return [
     ...mine.flatMap((p) => [`Read(${p})`, `Edit(${p})`]),

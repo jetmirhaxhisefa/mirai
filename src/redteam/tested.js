@@ -3,6 +3,7 @@ import { chmodSync, closeSync, copyFileSync, existsSync, openSync, readdirSync, 
 import { join } from 'node:path';
 
 import { StoreError } from '../cli/errors.js';
+import { nativeHeads } from '../os/index.js';
 import { parseJsonStrict } from '../findings/schema.js';
 import { signObject, verifySigned } from '../sign/sign.js';
 import { branchKeys } from '../sign/keys.js';
@@ -54,12 +55,12 @@ export function readTested(store, { keys = null } = {}) {
   return value;
 }
 
-// A native Claude Code is one Mach-O file (18g re-review: an allow list, by its first bytes). A
-// JavaScript install needs the files beside it, and a version manager's shim runs whatever is newest,
-// so a copy of either wouldn't be what was tested. `allowScript`: MIRAI's own tests, whose stand-ins
-// are shell scripts; never from the CLI.
-const MACHO = new Set(['cffaedfe', 'feedfacf', 'cafebabe', 'bebafeca']);
-export function nativeCheck(path, { allowScript = false } = {}) {
+// A native Claude Code is one file: Mach-O on macOS, ELF on Linux (18g re-review: an allow list, by
+// its first bytes; the ELF half is F244, unit P01+P04). A JavaScript install needs the files beside
+// it, and a version manager's shim runs whatever is newest, so a copy of either wouldn't be what was
+// tested. `allowScript`: MIRAI's own tests, whose stand-ins are shell scripts; never from the CLI.
+// `platform`: the tests ask as the other system.
+export function nativeCheck(path, { allowScript = false, platform } = {}) {
   const head = Buffer.alloc(4);
   let fd = null;
   try {
@@ -70,7 +71,7 @@ export function nativeCheck(path, { allowScript = false } = {}) {
   } finally {
     if (fd !== null) closeSync(fd);
   }
-  if (MACHO.has(head.toString('hex'))) return;
+  if (nativeHeads(platform).includes(head.toString('hex'))) return;
   if (allowScript && head.toString('latin1', 0, 2) === '#!' && !/\.(?:c|m)?js$/.test(path)) return;
   throw new StoreError(`${path} isn't a native Claude Code (a JavaScript install, or a version manager's shim); MIRAI keeps and runs only the native one`, { code: 'claude-not-native', hint: 'install Claude Code with its native installer (claude install), then run the red team' });
 }

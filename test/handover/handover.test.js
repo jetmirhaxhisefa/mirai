@@ -26,11 +26,10 @@ import { checkEvent, readJournal } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { claudeWith, done, passed, passing, watch } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 46, T5 and T6: `mirai handover` and `mirai handback`, through the real commands, real git,
 // a bare repo standing in for the host, and stand-in agents and test runs (no model, no Docker).
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const LAUNCHER = join(PACKAGE_ROOT, 'bin', 'launch.js');
 const AWS = `AKIA${'Q7'.repeat(8)}`;
 const gitEnv = (home) => ({ PATH: '/usr/bin:/bin', HOME: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' });

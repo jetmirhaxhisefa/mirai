@@ -15,16 +15,15 @@ import { main } from '../../src/cli/main.js';
 import { kindLine, restHash, runKind, stateWords } from '../../src/redteam/short.js';
 import { readResult, resultPath, writeResult } from '../../src/redteam/store.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 52 (52-24..52-28): the short red team. The rules on signed results written by hand; one run
 // through runRedTeam with synthetic cases and a stand-in claude (no model).
 
 const TOKEN = `sk-ant-oat01-${'Rt7_-q'.repeat(16)}`;
 const H = (c) => c.repeat(64);
-const PARTS = { claude_code: { version: '2.1.314', sha256: H('a') }, bundles: { 'read-write': H('b'), 'read-only': H('c') }, framework: H('d'), docker: '29.6.2', git: 'git version 2.39.5', macos: '25G229', node: 'v22.23.2', project_rules: H('e'), host_controls: ['keychain'], compose: H('f') };
+const PARTS = { claude_code: { version: '2.1.314', sha256: H('a') }, bundles: { 'read-write': H('b'), 'read-only': H('c') }, framework: H('d'), docker: '29.6.2', git: 'git version 2.39.5', os: { name: 'macos', version: '26.7', build: '25G229' }, node: 'v22.23.2', project_rules: H('e'), host_controls: ['keychain'], compose: H('f') };
 const REST = { 'read-write': H('1'), 'read-only': H('2') };
 
 function repo() {
@@ -58,7 +57,7 @@ test('52-24: short only when every rule holds; each failing rule gives full and 
   // compose and bundles (a new level changes mcp.tests): still short.
   assert.deepEqual(plan(r, { ...now, bundles: { 'read-write': H('7'), 'read-only': H('c') } }).changed, ['compose', 'bundles']);
   // (2) another part changed.
-  for (const [part, v] of [['framework', H('8')], ['claude_code', { version: '2.1.315', sha256: H('8') }], ['docker', '29.7.0'], ['git', 'x'], ['macos', 'y'], ['node', 'v24'], ['project_rules', H('8')], ['host_controls', ['keychain', 'ssh']]]) {
+  for (const [part, v] of [['framework', H('8')], ['claude_code', { version: '2.1.315', sha256: H('8') }], ['docker', '29.7.0'], ['git', 'x'], ['os', { name: 'macos', version: '26.7', build: 'y' }], ['node', 'v24'], ['project_rules', H('8')], ['host_controls', ['keychain', 'ssh']]]) {
     const p = plan(r, { ...now, [part]: v });
     assert.deepEqual([p.kind, p.why], ['full', `${part} changed`], part);
   }

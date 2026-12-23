@@ -160,5 +160,8 @@ export function scopeViolations({ root, env, role, before }) {
     ...tracked.filter((p) => p && !included(paths, p)),
     ...ignored.filter((p) => !included(ignoredOk, p)),
   ];
-  return { violations: [...new Set(violations)].sort(), ignored: ignored.sort(), ignoredViolations: ignored.filter((p) => !included(ignoredOk, p)).sort(), partial: before.over || after.over };
+  const out = { violations: [...new Set(violations)].sort(), ignored: ignored.sort(), ignoredViolations: ignored.filter((p) => !included(ignoredOk, p)).sort(), partial: before.over || after.over };
+  // The ignored files after the run, for the launch-end sweep (F252), not part of what's reported.
+  Object.defineProperty(out, 'after', { value: after, enumerable: false });
+  return out;
 }

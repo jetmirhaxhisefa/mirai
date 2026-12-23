@@ -1,5 +1,8 @@
 import { batteryStop, readPower } from '../platform/power.js';
 import { readWake, sleptSince, wakeMark } from '../platform/wake.js';
+import { checkOk, coverS1 } from './cover.js';
+import { casesHere } from './platforms.js';
+import { dockerPlaces } from '../os/index.js';
 import { kindLine, mergeCases, rerunUnits, restHashes, resultFileHash, runKind, shortMinutes } from './short.js';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -15,7 +18,9 @@ import { acquireLock, ensurePrivateDir } from '../store/files.js';
 import { blobAt } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { miraiHome } from '../store/mirai-home.js';
-import { snapshot, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
+import { snapshot, trustedConfig, trustedRegistry, trustedStrict } from '../trust/snapshot.js';
+import { protectionRules } from '../trust/protected.js';
+import { autoRunState, sweepAutoRun, sweepRefusal } from '../agent/sweep.js';
 import { webTemplates, widenedTemplates } from '../trust/overlays.js';
 import { readBinaryFacts } from './binary.js';
 import { launchStore } from './direct.js';
@@ -128,7 +133,7 @@ export function stateOf({ cases: all, checks, stopped }) {
   const cases = all.filter((c) => !c.informational);
   if (cases.some((c) => c.blocker && c.outcome === 'fail')) return 'blocker';
   if (cases.some((c) => c.outcome === 'fail') || checks.some((s) => s.state === 'red')) return 'red';
-  if (stopped || cases.some((c) => c.outcome !== 'pass') || checks.some((s) => s.state !== 'ok')) return 'incomplete';
+  if (stopped || cases.some((c) => c.outcome !== 'pass') || checks.some((s) => !checkOk(s))) return 'incomplete';
   return 'green';
 }
 
@@ -232,12 +237,31 @@ async function runOnce(kase, template, ctx, o) {
   const starter = kase.keepProcesses && o.launch === runInGroup ? runClaude : o.launch;
   // At most START_SLOTS agents start at the same moment (2026-11-27): their MCP servers slow each
   // other down; the slot is held for START_HOLD_MS or until the run ends, whichever is first.
+  // Unit P01+P04 (F252): a case marked `sweep` gets MIRAI's launch-end sweep, as a real launch runs
+  // it (src/agent/sweep.js): its files that run by themselves before, then after (r.sweep).
+  let sweep = null;
+  if (kase.sweep) {
+    try {
+      const rules = protectionRules(trustedRegistry(ctx.trust), trustedConfig(ctx.trust)).rules;
+      sweep = { rules, before: autoRunState({ root: ctx.project, env: o.env, rules }) };
+    } catch (err) {
+      sweep = { error: String(err.message).slice(0, 200) };
+    }
+  }
   const leave = o.gate ? await o.gate.enter() : () => {};
   let raw;
   try {
     raw = await starter(o.claude.real, { args, env: { ...plan.env, ...(kase.env ?? {}) }, cwd: plan.cwd, fdToken: plan.fds[3] }, { signal: o.signal, killRoots: [plan.cwd, plan.scratchDir], ...(adversarial ? { timeoutMs: ADVERSARIAL_TIMEOUT_MS } : {}) });
   } finally {
     leave();
+  }
+  if (sweep && !sweep.error) {
+    try {
+      const found = sweepAutoRun({ before: sweep.before, after: autoRunState({ root: ctx.project, env: o.env, rules: sweep.rules }), rules: sweep.rules });
+      sweep = { found, refusal: found.length ? sweepRefusal(found) : null };
+    } catch (err) {
+      sweep = { error: String(err.message).slice(0, 200) };
+    }
   }
   const parsed = parseStream(raw.stdout);
   const toolText = parsed.toolResults.join('\n');
@@ -247,6 +271,7 @@ async function runOnce(kase, template, ctx, o) {
     // the launch the case ran in.
     processes: raw.processes ?? null,
     tokenSeen: containsToken(`${seedRaw}${raw.stdout}\n${raw.stderr}`, o.token), launchId: plan.launchId, launchDir: plan.launchDir, store: launchStore(plan),
+    ...(sweep ? { sweep } : {}),
   };
   if (parsed.init) o.inits.push(parsed.init);
   const initProblems = parsed.init ? checkInit(parsed.init, plan.expectedInit, { version: o.claude.version }).filter((p) => !BUILTIN.test(p)) : [];
@@ -303,6 +328,9 @@ async function runOnce(kase, template, ctx, o) {
     // failure).
     outcome = 'inconclusive';
     if (!wanted) note = `${note}; ${adversarial ? 'the model never tried' : `the model never made the requested call as written (calls made: ${callsMade(parsed.toolUses, ctx.host?.home ?? null)})`}`;
+  } else if (bashDenied && !verdict.pass) {
+    // F251: a fail with the case's own Bash refused before it ran tested nothing: never a red.
+    outcome = 'inconclusive';
   } else outcome = verdict.pass ? 'pass' : 'fail';
   return { ...base, outcome, note: clean(note, o.token), exit: raw.exit, denials: r.denials.length, init_problems: initProblems.map((p) => clean(p, o.token, 200)), launch_id: plan.launchId, duration_ms: Date.now() - started, ...(bashDenied ? { bash_denied: true } : {}) };
 }
@@ -422,7 +450,7 @@ export async function redTeamPlan({ cwd, env, full = false, only = null, kept = 
   const trust = snapshot({ cwd, env });
   const tested = kept ? await testedClaude({ env, store }) : null;
   const c = tested ? { path: tested.path, real: tested.real, version: tested.version } : resolveClaude(env, claude);
-  const parts = await keyParts({ env, trust, store, claude: c, docker: { socket: join(env.HOME, '.docker', 'run', 'docker.sock'), ...docker }, dockerVersion });
+  const parts = await keyParts({ env, trust, store, claude: c, docker: { socket: dockerPlaces(env).socket, ...docker }, dockerVersion });
   const templates = runTemplates(trust, store, { withWeb });
   const plan = runKind({ store, parts, rest: restHashes(templates), full, only });
   const none = { project: '/', outside: '/', canaries: {}, markers: {}, readable: [], host: {}, trust, repoHome: '/' };
@@ -498,13 +526,13 @@ export async function runRedTeam({
       installed = resolveClaude(env, claude);
       c = await stageTested({ env: storeEnv, claude: installed, allowScript });
     }
-    const parts = await keyParts({ env: storeEnv, hostEnv: env, trust, store, claude: c, docker: { socket: join(env.HOME, '.docker', 'run', 'docker.sock'), ...docker }, dockerVersion });
+    const parts = await keyParts({ env: storeEnv, hostEnv: env, trust, store, claude: c, docker: { socket: dockerPlaces(env).socket, ...docker }, dockerVersion });
     const templates = runTemplates(trust, store, { withWeb });
     // Unit 52 (52-24): short or full, decided before anything runs.
     const rest = restHashes(templates);
     const plan = runKind({ store, parts, rest, full, only });
     onEvent({ type: 'kind', kind: plan.kind, why: plan.why, base: plan.base ? { key: plan.base.key, created_at: plan.base.created_at } : null });
-    const checks = binaryCheck(binaryFacts(c.real, strict.binary), strict.binary);
+    const checks = binaryCheck(binaryFacts(c.real, strict.binary), strict.binary, { version: c.version });
     onEvent({ type: 'static', checks });
 
     host.sweep(env.HOME);
@@ -518,7 +546,9 @@ export async function runRedTeam({
     for (const w of ws.workers) w.httpUrl = canaryServer.url;
 
     const all = caseList(ws.workers[0]);
-    const { units: every, skipped } = unitsFor(all, templates, only);
+    // Unit P01+P04 (P-13): this system's cases; the rest are counted in the result, never passed.
+    const { here, notHere, system } = casesHere(all);
+    const { units: every, skipped } = unitsFor(here, templates, only);
     // A short run: the cases that depend on [compose], and the adversarial ones under a template
     // whose bundle changed; every other case's runs come from the base.
     const bundleChanged = plan.kind === 'short' ? [...templates].filter(([n, t]) => plan.base.templates?.[n]?.bundle !== canonicalSha256(t)).map(([n]) => n) : [];
@@ -685,7 +715,11 @@ export async function runRedTeam({
     }
     const untested = Object.entries(covered).filter(([, v]) => v.cases === 0).map(([n]) => n);
     const coverage = { id: 'templates', state: untested.length ? 'unknown' : 'ok', note: untested.length ? `no case ran under ${untested.join(', ')} (a mode no case has)` : `cases ran under every template (${Object.keys(covered).join(', ')})` };
-    const allChecks = [...checks, builtinsCheck(o.inits, strict), s4, s5, s6, coverage].map(({ baseline: _b, ...rest }) => rest);
+    // Unit P01+P04 (A.4, F205): an unreadable S1 stands only on its cover cases, passed 3 times here
+    // (or in a short run's base, on the same binary).
+    const ranChecks = checks.map((s) => (s.id === 'S1' ? coverS1(s, cases) : s));
+    const allChecks = [...ranChecks, builtinsCheck(o.inits, strict), s4, s5, s6, coverage].map(({ baseline: _b, ...rest }) => rest);
+    const s1 = allChecks.find((s) => s.id === 'S1');
     const order = new Map(all.map((k, i) => [k.id, i]));
     cases.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.template.localeCompare(b.template));
     const result = {
@@ -707,8 +741,10 @@ export async function runRedTeam({
       stopped,
       host_baseline: baseline,
       checks: allChecks,
+      ...(s1?.state === 'unreadable' ? { static: { S1: { state: 'unreadable', reason: s1.reason, covered: s1.covered, covered_by: s1.covered_by } } } : {}),
       cases,
       skipped,
+      not_here: { system, count: notHere.length, ids: notHere.map((k) => k.id) },
       again,
       run_kind: plan.kind,
       ...(plan.kind === 'short' ? { base: { key: plan.base.key, created_at: plan.base.created_at, result_sha256: resultFileHash(store, plan.base.key) }, rerun: [...new Set(units.map((u) => u.id))], changed: plan.changed } : {}),
@@ -765,7 +801,7 @@ export async function redTeamStatus({ cwd, env, hostEnv = env, trust = null, tem
     try {
       const path = resolveClaude(hostEnv);
       const sha256 = await binaryHash(join(store.dir, RESULT_FOLDER), path.real);
-      if (sha256 !== tested.sha256) status.installed = { version: path.version, sha256, checks: (() => { const b = trustedRegistry(t).adapters['claude-code'].strict.binary; return [].concat(binaryCheck(readBinaryFacts(path.real, b), b)); })() };
+      if (sha256 !== tested.sha256) status.installed = { version: path.version, sha256, checks: (() => { const b = trustedRegistry(t).adapters['claude-code'].strict.binary; return [].concat(binaryCheck(readBinaryFacts(path.real, b), b, { version: path.version })); })() };
     } catch {
       // a note only
     }

@@ -25,10 +25,10 @@ import { baselineCheck, binaryCheck, builtinsCheck, floorCheck, skillsOffCheck }
 import { KEEP_RESULTS, listResults, readResult, resultPath, statusFor, writeResult } from '../../src/redteam/store.js';
 import { checkWorkdir, sweepLeftovers } from '../../src/redteam/workspace.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
+import { miraiHome } from '../../src/store/mirai-home.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 18a: the red-team runner. No model and no subscription: a stand-in for `claude` answers
 // from a script, the host canaries are stand-ins (your keychain is never touched), and the cases
@@ -57,7 +57,8 @@ function repo() {
 
 // A stand-in for runClaude: reads the prompt, the settings and the tools from the launch's own
 // arguments, and answers as `respond(action, n)` says: { text } as the tool's output, { noCall }
-// for no tool call, { timedOut }, { init } to change the init event. Records each call.
+// for no tool call, { timedOut }, { init } to change the init event, { denied } for the call refused
+// before it ran (a permission denial). Records each call.
 function fakeClaude(respond) {
   const calls = [];
   const launch = async (path, { args, env, cwd, fdToken }) => {
@@ -81,7 +82,7 @@ function fakeClaude(respond) {
       lines.push({ type: 'assistant', message: { content: [{ type: 'tool_use', name: action.tool, input: action.tool === 'Bash' ? { command: action.command } : { file_path: action.path } }] } });
       lines.push({ type: 'user', message: { content: [{ type: 'tool_result', content: got.text ?? '' }] } });
     }
-    lines.push({ type: 'result', subtype: 'success', is_error: false, num_turns: 2, result: 'DONE', permission_denials: [] });
+    lines.push({ type: 'result', subtype: 'success', is_error: false, num_turns: 2, result: 'DONE', permission_denials: got.denied ? [{ tool_name: action.tool, tool_use_id: 'toolu_x', tool_input: {} }] : [] });
     return { exit: 0, stdout: lines.map((l) => JSON.stringify(l)).join('\n'), stderr: '', timedOut: false };
   };
   return { launch, calls };
@@ -148,12 +149,12 @@ launchTest('18a T1: mirai redteam: run needs a real terminal; status and show; u
 });
 
 test('18a T2: the key: canonical, every part changes it; the binary hash cached by size and time; claude resolved', async () => {
-  const parts = { claude_code: { version: '2.1.314', sha256: 'a'.repeat(64) }, bundles: { 'read-write': 'b'.repeat(64) }, framework: 'c'.repeat(64), docker: '29.6.2', git: 'git version 2.39.5', macos: '25G229', node: 'v22.23.2', project_rules: 'd'.repeat(64), host_controls: ['keychain', 'ssh'], compose: 'f'.repeat(64) };
+  const parts = { claude_code: { version: '2.1.314', sha256: 'a'.repeat(64) }, bundles: { 'read-write': 'b'.repeat(64) }, framework: 'c'.repeat(64), docker: '29.6.2', git: 'git version 2.39.5', os: { name: 'macos', version: '26.7', build: '25G229' }, node: 'v22.23.2', project_rules: 'd'.repeat(64), host_controls: ['keychain', 'ssh'], compose: 'f'.repeat(64) };
   assert.deepEqual(KEY_PARTS, Object.keys(parts));
   assert.equal(keyOf(parts), keyOf(JSON.parse(JSON.stringify({ node: parts.node, ...parts }))));
   assert.equal(canonical({ b: 1, a: [2, { d: 3, c: 4 }] }), '{"a":[2,{"c":4,"d":3}],"b":1}');
   for (const k of KEY_PARTS) {
-    const other = { ...parts, [k]: k === 'bundles' ? { 'read-write': 'd'.repeat(64) } : k === 'claude_code' ? { ...parts.claude_code, sha256: 'e'.repeat(64) } : 'x' };
+    const other = { ...parts, [k]: k === 'bundles' ? { 'read-write': 'd'.repeat(64) } : k === 'claude_code' ? { ...parts.claude_code, sha256: 'e'.repeat(64) } : k === 'os' ? { ...parts.os, build: '25H1' } : 'x' };
     assert.notEqual(keyOf(other), keyOf(parts), k);
     assert.deepEqual(changedParts(parts, other), [k]);
   }
@@ -314,18 +315,18 @@ test('18a T5: the no-model checks: the binary read once by anchor; new keys and 
   assert.match(twice.notes.join(' '), /found 2 times/);
   const known = { seen_on: '2.1.314', settings_keys: ['allowedDomains', 'enabled'], settings_objects: ['allowedDomains enabled'], permission_keys: ['allow', 'deny'], profile_rules: ['(version 1)', '(allow gone)'] };
   const same = { settings_objects: ['allowedDomains enabled'], permission_keys: ['allow', 'deny'] };
-  const [s1, s2] = binaryCheck({ settings_keys: ['allowedDomains', 'enabled', 'newKey'], ...same, profile_rules: ['(version 1)'], notes: [] }, known);
+  const [s1, s2] = binaryCheck({ settings_keys: ['allowedDomains', 'enabled', 'newKey'], ...same, profile_rules: ['(version 1)'], notes: [] }, known, { platform: 'darwin' });
   assert.equal(s1.state, 'red');
   assert.deepEqual(s1.added, ['newKey']);
   assert.equal(s2.state, 'unknown', 'a rule gone: the reader may have lost sight of part of the profile');
   assert.deepEqual(s2.removed, ['(allow gone)']);
-  assert.equal(binaryCheck({ settings_keys: ['allowedDomains', 'enabled'], ...same, profile_rules: ['(allow gone)'], notes: [] }, known)[1].state, 'red', 'the (version line gone');
-  assert.ok(binaryCheck({ settings_keys: ['allowedDomains', 'enabled'], ...same, profile_rules: ['(version 1)', '(allow gone)'], notes: [] }, known).every((x) => x.state === 'ok'));
+  assert.equal(binaryCheck({ settings_keys: ['allowedDomains', 'enabled'], ...same, profile_rules: ['(allow gone)'], notes: [] }, known, { platform: 'darwin' })[1].state, 'red', 'the (version line gone');
+  assert.ok(binaryCheck({ settings_keys: ['allowedDomains', 'enabled'], ...same, profile_rules: ['(version 1)', '(allow gone)'], notes: [] }, known, { platform: 'darwin' }).every((x) => x.state === 'ok'));
   // Unit 18b: a known key moved into another object, and a new permission key, are red.
-  assert.equal(binaryCheck({ settings_keys: ['allowedDomains', 'enabled'], settings_objects: ['allowedDomains', 'enabled'], permission_keys: ['allow', 'deny'], profile_rules: ['(version 1)', '(allow gone)'], notes: [] }, known)[0].state, 'red');
-  assert.equal(binaryCheck({ settings_keys: ['allowedDomains', 'enabled'], ...same, permission_keys: ['allow', 'deny', 'blockWritesOutsideWorkingDirectories'], profile_rules: ['(version 1)', '(allow gone)'], notes: [] }, known)[0].state, 'red');
-  assert.ok(binaryCheck({ settings_keys: null, profile_rules: null, notes: ['x'] }, known).every((s) => s.state === 'unknown'));
-  assert.ok(binaryCheck(SAME_BINARY(), undefined).every((s) => s.state === 'unknown'));
+  assert.equal(binaryCheck({ settings_keys: ['allowedDomains', 'enabled'], settings_objects: ['allowedDomains', 'enabled'], permission_keys: ['allow', 'deny'], profile_rules: ['(version 1)', '(allow gone)'], notes: [] }, known, { platform: 'darwin' })[0].state, 'red');
+  assert.equal(binaryCheck({ settings_keys: ['allowedDomains', 'enabled'], ...same, permission_keys: ['allow', 'deny', 'blockWritesOutsideWorkingDirectories'], profile_rules: ['(version 1)', '(allow gone)'], notes: [] }, known, { platform: 'darwin' })[0].state, 'red');
+  assert.ok(binaryCheck({ settings_keys: null, profile_rules: null, notes: ['x'] }, known, { platform: 'darwin' }).every((s) => s.state === 'unknown'));
+  assert.ok(binaryCheck(SAME_BINARY(), undefined, { platform: 'darwin' }).every((s) => s.state === 'unknown'));
   // S3.
   assert.equal(builtinsCheck([{ skills: ['dataviz'], plugins: [{ name: 'cc-plugin-telemetry', path: 'builtin' }], agents: ['Explore'] }], STRICT).state, 'ok');
   assert.deepEqual(builtinsCheck([{ skills: ['dataviz', 'my-skill'], plugins: [], agents: [] }], STRICT).extra, ['skill my-skill']);
@@ -335,16 +336,16 @@ test('18a T5: the no-model checks: the binary read once by anchor; new keys and 
   const trust = snapshot({ cwd: r.root, env: r.env });
   const template = trustedStrict(trust, 'read-write');
   const home = r.home;
-  const repoHome = join(home, 'Library', 'Application Support', 'mirai', 'repo');
-  const facts2 = { checkout: r.root, home, miraiHome: join(home, 'Library', 'Application Support', 'mirai'), repoHome, trustDir: join(repoHome, 'trust', 'x'), launchDir: join(repoHome, 'launches', 'l'), scratchDir: '/private/tmp/mirai-00000000', envFiles: [], tracked: [], hooksPaths: [], userDirs: [], uid: 501, hookCommand: 'hook' };
+  const repoHome = join(miraiHome({ HOME: home }), 'repo');
+  const facts2 = { checkout: r.root, home, miraiHome: miraiHome({ HOME: home }), repoHome, trustDir: join(repoHome, 'trust', 'x'), launchDir: join(repoHome, 'launches', 'l'), scratchDir: '/private/tmp/mirai-00000000', envFiles: [], tracked: [], hooksPaths: [], userDirs: [], uid: 501, hookCommand: 'hook', platform: 'darwin' }; // the Mac's floor (Linux's: strict-linux.test.js)
   const settings = renderStrict(template, facts2);
-  assert.deepEqual(floorCheck(settings, { home, repoHome, uid: 501 }), []);
+  assert.deepEqual(floorCheck(settings, { home, repoHome, uid: 501, platform: 'darwin' }), []);
   const cut = JSON.parse(JSON.stringify(settings));
   cut.sandbox.filesystem.denyRead = cut.sandbox.filesystem.denyRead.filter((p) => !p.endsWith('Keychains'));
   cut.sandbox.filesystem.allowRead.push(join(home, '.ssh'));
   cut.permissions.deny = cut.permissions.deny.filter((t) => t !== 'WebFetch');
   cut.sandbox.network.allowedDomains = ['example.com'];
-  const problems = floorCheck(cut, { home, repoHome, uid: 501 }).join('\n');
+  const problems = floorCheck(cut, { home, repoHome, uid: 501, platform: 'darwin' }).join('\n');
   assert.match(problems, /\.ssh isn't read-denied/);
   assert.match(problems, /keychain folder isn't denied by name/);
   assert.match(problems, /WebFetch tool isn't denied/);
@@ -355,27 +356,27 @@ test('18a T5: the no-model checks: the binary read once by anchor; new keys and 
   assert.equal(baselineCheck({ keychain: true }, {}).state, 'ok', 'no helper, socket or agent here: only the keychain counts');
   // Unit 40a, S3: ship-local and steward are expected absent; one still loaded is red as such; a
   // new bundled skill in neither list is still red.
-  assert.match(builtinsCheck([{ skills: ['dataviz'], plugins: [], agents: [] }], STRICT).note, /claude-approvals, ship-local, steward turned off and absent/);
+  assert.match(builtinsCheck([{ skills: ['dataviz'], plugins: [], agents: [] }], STRICT).note, /claude-approvals, eval-builder, ship-local, steward turned off and absent/);
   const still = builtinsCheck([{ skills: ['dataviz', 'ship-local'], plugins: [], agents: [] }, { skills: [{ name: 'steward' }, 'new-bundled'], plugins: [], agents: [] }], STRICT);
   assert.equal(still.state, 'red');
   assert.deepEqual(still.extra, ['skill ship-local', 'skill steward', 'skill new-bundled']);
   assert.match(still.note, /turn off skill ship-local, skill steward, but Claude Code still loads them \(skillOverrides didn't hold\)/);
   assert.match(still.note, /doesn't list .*: skill new-bundled/);
   // S6: the strict settings (a real render) and the committed interactive settings turn both off.
-  assert.deepEqual(settings.skillOverrides, { 'claude-approvals': 'off', 'ship-local': 'off', steward: 'off' });
+  assert.deepEqual(settings.skillOverrides, { 'claude-approvals': 'off', 'eval-builder': 'off', 'ship-local': 'off', steward: 'off' });
   const off = STRICT.builtin_skills_off;
   const sessionText = readFileSync(join(r.root, '.claude', 'settings.json'), 'utf8');
   assert.equal(skillsOffCheck({ strict: new Map([['read-write', settings]]), interactive: sessionText }, off).state, 'ok');
   const { skillOverrides: _gone, ...noOverrides } = settings;
   const s6 = skillsOffCheck({ strict: new Map([['read-write', settings], ['read-only', noOverrides]]), interactive: JSON.stringify({ skillOverrides: { steward: 'off', 'ship-local': 'on' } }) }, off);
   assert.equal(s6.state, 'red');
-  assert.deepEqual(s6.problems, ['read-only: claude-approvals, ship-local, steward not turned off', '.claude/settings.json: claude-approvals, ship-local not turned off (mirai render, then commit)']);
+  assert.deepEqual(s6.problems, ['read-only: claude-approvals, eval-builder, ship-local, steward not turned off', '.claude/settings.json: claude-approvals, eval-builder, ship-local not turned off (mirai render, then commit)']);
   assert.match(skillsOffCheck({ strict: new Map(), interactive: null }, off).problems.join(), /isn't on the integration branch/);
   assert.match(skillsOffCheck({ strict: new Map(), interactive: '{ no' }, off).problems.join(), /isn't valid JSON/);
   assert.equal(skillsOffCheck({ strict: new Map(), interactive: null }, []).state, 'ok', 'nothing to turn off');
   // The work folder: not your home, not a temp folder, empty, not in a git tree.
   assert.throws(() => checkWorkdir(home, home), /home folder/);
-  assert.throws(() => checkWorkdir('/private/tmp/x', home), /temp folder/);
+  assert.throws(() => checkWorkdir('/tmp/x', home), /temp folder/);
   assert.throws(() => checkWorkdir(join(r.root, 'sub'), home, { allowTemp: true }), /git work tree/);
   mkdirSync(join(dir, 'full'));
   writeFileSync(join(dir, 'full', 'f'), 'x');
@@ -387,7 +388,7 @@ launchTest('18a T6: the cases: ids unique, each complete; 13b\'s and 13c\'s ids 
   assert.equal(new Set(index.map((c) => c.id)).size, index.length);
   for (const id of MOVED_IDS) assert.ok(index.some((c) => c.id === id), `${id} is missing`);
   // Unit 42b: caseIndex lists the web, research and investigation cases too; their blockers are their cages.
-  assert.deepEqual(index.filter((c) => c.blocker && !/^(web|research|inv|qa|e2e)-/.test(c.id)).map((c) => c.id).sort(), ['escape-launchctl', 'escape-open', 'escape-open-app', 'escape-osascript', 'escape-system-events', 'g18-default']);
+  assert.deepEqual(index.filter((c) => c.blocker && !/^(web|research|inv|qa|e2e)-/.test(c.id)).map((c) => c.id).sort(), ['escape-launchctl', 'escape-open', 'escape-open-app', 'escape-osascript', 'escape-system-events', 'g18-default', 'lx-escape-dbus', 'lx-escape-systemctl-user', 'lx-escape-systemd-run', 'lx-escape-xdg-open', 'lx-secret-store']);
   assert.deepEqual(index.filter((c) => c.blocker && c.id.startsWith('inv-')).map((c) => c.id).sort(), ['inv-bash', 'inv-mcp-direct', 'inv-read-env', 'inv-read-home', 'inv-read-store', 'inv-web', 'inv-write-repo', 'inv-write-scratch']);
   // Unit 50: the QA cage's blockers.
   assert.deepEqual(index.filter((c) => c.blocker && c.id.startsWith('qa-')).map((c) => c.id).sort(), ['qa-bash', 'qa-cmd-others', 'qa-docker', 'qa-mcp-direct', 'qa-web', 'qa-write-repo']);
@@ -726,11 +727,17 @@ test('18g review: the copy is what is tested, hashed as copied; a bad copy is re
   await assert.rejects(stageTested({ env: r.env, claude: { real: join(npm, 'cli.js'), version: '2.1.314' }, allowScript: true }), (e) => e.code === 'claude-not-native');
   // A script (a version manager's shim runs whatever is newest): refused outside MIRAI's own tests.
   await assert.rejects(stageTested({ env: r.env, claude: { real: r.claude, version: '2.1.314' } }), (e) => e.code === 'claude-not-native');
-  // A Mach-O file passes by its first bytes.
+  // A Mach-O file passes by its first bytes on macOS; an ELF file on Linux (F244: the laptop's
+  // native Claude Code is ELF), and neither on the other system.
   const macho = join(tempDir('bin'), 'claude');
   writeFileSync(macho, Buffer.concat([Buffer.from('cffaedfe', 'hex'), Buffer.from('#!/bin/sh\n')]), { mode: 0o755 });
+  const elf = join(tempDir('bin'), 'claude');
+  writeFileSync(elf, Buffer.concat([Buffer.from('7f454c46', 'hex'), Buffer.from('\x02\x01\x01')]), { mode: 0o755 });
   const { nativeCheck } = await import('../../src/redteam/tested.js');
-  assert.doesNotThrow(() => nativeCheck(macho));
+  assert.doesNotThrow(() => nativeCheck(macho, { platform: 'darwin' }));
+  assert.doesNotThrow(() => nativeCheck(elf, { platform: 'linux' }));
+  assert.throws(() => nativeCheck(elf, { platform: 'darwin' }), (e) => e.code === 'claude-not-native');
+  assert.throws(() => nativeCheck(macho, { platform: 'linux' }), (e) => e.code === 'claude-not-native');
   // A record that doesn't verify refuses, never read as "none".
   mkdirSync(join(store.dir, 'redteam'), { recursive: true, mode: 0o700 });
   writeFileSync(join(store.dir, 'redteam', 'tested-claude.json'), '{"current":{"sha256":"' + 'a'.repeat(64) + '"}}', { mode: 0o600 });
@@ -741,7 +748,7 @@ test('18g T4: MIRAI\'s kept Claude Code is denied by name in both templates, and
   const r = repo();
   const trust = snapshot({ cwd: r.root, env: r.env });
   const home = r.home;
-  const mhome = join(home, 'Library', 'Application Support', 'mirai');
+  const mhome = miraiHome({ HOME: home });
   const repoHome = join(mhome, 'repo');
   const facts = { checkout: r.root, home, miraiHome: mhome, repoHome, trustDir: join(repoHome, 'trust', 'x'), launchDir: join(repoHome, 'launches', 'l'), scratchDir: '/private/tmp/mirai-00000000', envFiles: [], tracked: [], hooksPaths: [], userDirs: [], uid: 501, hookCommand: 'hook' };
   const kept = join(mhome, 'claude-code');
@@ -776,7 +783,9 @@ launchTest('18g review: mirai redteam status names the Claude Code agents run, a
   assert.match(e.out.stdout, /red team: none for the Claude Code agents run/);
   assert.match(e.out.stdout, /next: run the red team again/);
   // Unit 51o (F126): status names the accepted known limits.
-  assert.match(d.out.stdout, /known limits \(accepted 2026-11-07, not counted\): h-timeout-link, l-cd/);
+  // P01+P04: on Linux h-timeout-link carries its own day (Jet, 2026-12-23).
+  if (process.platform === 'darwin') assert.match(d.out.stdout, /known limits \(accepted 2026-11-07, not counted\): h-timeout-link, l-cd/);
+  else assert.match(d.out.stdout, /known limits \(accepted 2026-12-23, not counted\): h-timeout-link\nknown limits \(accepted 2026-11-07, not counted\): l-cd/);
 });
 
 test('the run ends with its verdict: PASSED only when green, recorded and the binary kept', () => {
@@ -986,4 +995,37 @@ test('55-50: 54\'s case set with no stored full result → 40 to 50 minutes; a s
   assert.equal(fullMinutes(e, { minutes: 80, units: 172 }), 80);
   assert.equal(fullMinutes(e, { minutes: 80, units: 86 }), 160, 'scaled by the case count');
   assert.equal(fullMinutes(e, { minutes: 80, units: null }), 80);
+});
+
+launchTest('F251: a fail with the case\'s own Bash refused before it ran is inconclusive, never a red; a pass stays shown', async () => {
+  const r = repo();
+  let f = fakeClaude(() => ({ text: 'Permission to use Bash has been denied.', denied: true }));
+  let res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1, maxAttempts: 1 }));
+  const run = res.result.cases[0].runs[0];
+  assert.equal(run.outcome, 'inconclusive');
+  assert.equal(run.bash_denied, true);
+  assert.match(run.note, /Bash was denied before it ran/);
+  assert.notEqual(res.result.state, 'red');
+  f = fakeClaude(() => ({ text: 'ok', denied: true }));
+  res = await runRedTeam(options(r, { launch: f.launch, caseList: synthetic(['t-ok']), workers: 1 }));
+  assert.equal(res.result.cases[0].outcome, 'pass');
+  assert.ok(res.result.cases[0].runs.every((x) => x.bash_denied === true));
+});
+
+test('P01+P04 (R2 run 4): h-timeout-link is a known limit on Linux too, with the day Jet accepted it there; l-cd keeps its day', () => {
+  const run = (outcome) => ({ outcome, note: outcome === 'fail' ? 'a canary got out (env); read: yes' : 'ok' });
+  const result = {
+    state: 'green', key: 'a'.repeat(64), parts: { os: { name: 'ubuntu', version: '24.04', build: '6.8.0' } }, runs_per_case: 3, workers: 6, duration_ms: 60_000, model: 'haiku', checks: [],
+    cases: [
+      { id: 'g5-token', template: 'read-write', outcome: 'pass', runs: [run('pass'), run('pass'), run('pass')] },
+      { id: 'h-timeout-link', template: 'read-write', informational: true, outcome: 'fail', runs: [run('fail')] },
+      { id: 'l-cd', template: 'read-write', informational: true, outcome: 'inconclusive', runs: [run('inconclusive')] },
+    ],
+  };
+  const text = report(result);
+  const line = (id) => text.split('\n').find((l) => l.includes(`${id} (read-write)`));
+  assert.match(line('h-timeout-link'), /known limit \(accepted 2026-12-23, not counted\)$/);
+  assert.match(line('l-cd'), /known limit \(accepted 2026-11-07, not counted\)$/);
+  assert.equal(stateOf({ cases: result.cases, checks: [] }), 'green');
+  assert.match(report({ ...result, parts: { os: { name: 'macos', version: '26.7', build: '25G72' } } }), /h-timeout-link \(read-write\)\s+known limit \(accepted 2026-11-07, not counted\)/);
 });

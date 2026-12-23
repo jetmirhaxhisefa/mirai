@@ -23,14 +23,13 @@ import { readRunLog, runIds } from '../../src/store/run-log.js';
 import { readRunState } from '../../src/store/run.js';
 import { passed, TOKEN, tty } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 47: mirai doctor, full. The new checks (T1), --night (T2), --smoke (T3), the check before a
 // run (T4) and the session list (T8). The machine's own answers (claude auth status, Docker's disk,
 // the host, the red team) and the smoke launch's Claude Code are stood in: no real launch, no Docker.
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 const LAUNCHER = fileURLToPath(new URL('../../bin/launch.js', import.meta.url));
 const greenTeam = async () => ({ state: 'green', result: { created_at: '2026-11-14T10:00:00.000Z' }, parts: { claude_code: { version: '2.1.319' } } });
@@ -468,4 +467,20 @@ test('52-40 (F93): the run\'s version note: the copy newer, the launcher newer, 
   assert.equal(versionNote({ ...env, MIRAI_LAUNCHER_VERSION: '0.4.7' }, '0.4.7'), null);
   assert.equal(versionNote({}, '0.4.7'), null);
   assert.equal(versionNote({ MIRAI_LAUNCHER_VERSION: '0.10.0' }, '0.9.9').startsWith('this project\'s copy is 0.9.9'), true, 'compared as numbers');
+});
+
+launchTest('P01+P04 (R2 run 4, R1): with no red-team result, mirai run\'s stop says so in words and names the command, never "the red team is none"', async () => {
+  const f = await ready();
+  const claude = smokeClaude();
+  const { redTeam: _team, ...checks } = stubs();
+  const withStubs = (o) => preflight({ ...o, checks });
+  const steps = new Proxy({}, { get: () => async () => ({ outcome: 'ok' }) });
+  const noneTeam = async () => ({ state: 'none' });
+  await assert.rejects(driveTicket({ cwd: f.root, env: f.env, ticket: 'PMT-31', steps, caffeinate: () => ({ stop: () => {}, note: null }), launchOptions: { claude: claude.path, status: noneTeam }, preflight: withStubs }), (e) => {
+    assert.match(e.message, /doctor found a red item: Red team \(there's no red-team result yet for the Claude Code agents run\)/);
+    assert.doesNotMatch(e.message, /the red team is none/);
+    assert.match(e.hint, /mirai redteam run/);
+    return true;
+  });
+  assert.equal(claude.launches(), 0);
 });

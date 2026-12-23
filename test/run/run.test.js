@@ -35,12 +35,11 @@ import logEvent from '../../src/mcp/tools/log-event.js';
 import { LOG_TYPES, SESSION_LOG_TYPES } from '../../src/store/journal.js';
 import { createMachineKey, protectKey, writePublicKeyFile } from '../../src/sign/keys.js';
 import { approvalPath, planApproval } from '../../src/agent/plan.js';
-import { needsTest } from '../helpers/needs.js';
 import { agentNamer } from '../../src/agent/names.js';
 import { progressLine } from '../../src/agent/progress.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 28: `mirai run`, supervised, one ticket. The real steps with a stand-in claude and test
 // run; stand-ins only for the baseline refresh, the host (ship) and the usage probe.

@@ -58,9 +58,19 @@ deny_env = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKE
 # shell or network of its own, at most a small model request for the words (read from the binary's
 # code, 2026-12-01). MIRAI's agent runs are headless, with no spinner. Listed like cc-plugin-privacy
 # (pending Jet's yes); the red team on 2.1.333 checks the rest (S1, S2 ok there on 2026-12-01).
-builtin_version = "2.1.333"
-builtin_skills_off = ["claude-approvals", "ship-local", "steward"]
-builtin_plugins = ["cc-plugin-agents-md", "cc-plugin-plugin-authoring", "cc-plugin-privacy", "cc-plugin-telemetry", "cc-plugin-verbs"]
+# 2.1.353 (F198 part 1, unit P01+P04, read from the compiled binary's strings, 2026-12-21; Jet A,
+# 2026-12-20, spec Q-1) added the skill eval-builder and the plugins cc-plugin-flag and
+# cc-plugin-flag-gate. eval-builder builds and runs code-review and Claude Approvals classifier evals
+# on the repo's past PRs (model calls that cost money; "Reviews can't run inside Claude Code's
+# sandbox"): off, like claude-approvals, whose classifiers it tests. cc-plugin-flag-gate sits with
+# the organization-policy plugins ("your organization asks you to confirm before mods Claude writes
+# turn on"; "a settings event a plugin raises passes only when a person caused it"): it adds
+# checks, no tool of its own. cc-plugin-flag is its feature-flag half (no string of its own in the
+# compiled build besides the name). Both listed (Jet A, 2026-12-22: harmless new built-ins are listed without asking; only turning one off is asked); the
+# red team on 2.1.353 checks the rest (S3 then shows exactly these as known).
+builtin_version = "2.1.353"
+builtin_skills_off = ["claude-approvals", "eval-builder", "ship-local", "steward"]
+builtin_plugins = ["cc-plugin-agents-md", "cc-plugin-flag", "cc-plugin-flag-gate", "cc-plugin-plugin-authoring", "cc-plugin-privacy", "cc-plugin-telemetry", "cc-plugin-verbs"]
 builtin_skills = ["batch", "claude-api", "code-review", "dataviz", "debug", "deep-research", "design", "design-sync", "doctor", "fewer-permission-prompts", "loop", "plugin-authoring", "run", "run-skill-generator", "schedule", "simplify", "update-config", "verify", "workflow-authoring"]
 builtin_agents = ["Explore", "Plan", "claude", "general-purpose", "statusline-setup"]
 
@@ -469,6 +479,37 @@ profile_terms = [
   # start at all, not the profile agents' commands get: the red team on 2.1.339 (S4, the floor holds
   # under every template; the w-/g- escape cases) shows sandboxed commands still get the strict one.
   "(allow default",
+  # 2.1.353 (F198 part 1, unit P01+P04, 2026-12-21): new, read from the binary's profile strings.
+  # Each is a deny (tightening) or the path filter of a deny: socket links (tmux, screen, launchd,
+  # SingletonSocket), /dev/bpf ioctl, pty extensions, legacy ttys, DNS to localhost:53, unlinking
+  # the per-user temp folders, and .git/config writes.
+  "(deny appleevent-send",
+  "(deny file-ioctl",
+  "(deny file-issue-extension",
+  "(deny file-link",
+  "(deny file-read-data",
+  "(deny file-write-create",
+  "(deny file-write-unlink",
+  "(deny network-outbound",
+  "(literal \"/bin/ps\")",
+  "(literal \"/private/tmp/screens\")",
+  "(path-regex #\"^/private/tmp/srt-[^/]+/[^/]+/SingletonSocket$\")",
+  "(path-regex #\"^/private/var/folders/.+/SingletonSocket$\")",
+  "(regex \"/\\\\.(git|vscode|idea|claude(/[^/]+(/[^/]+)?)?)$\")",
+  "(regex #\"\\.git/(.*/)?config(\\.worktree)?$\")",
+  "(regex #\"^/(Users/[^/]+/[.]screen|private/tmp/(uscreens|u?screens/S-[^/]+))(/[0-9]+[.][^/]*)?$\")",
+  "(regex #\"^/dev/bpf\")",
+  "(regex #\"^/dev/tty[p-w]\")",
+  "(regex #\"^/private/(tmp|var/run)/com[.]apple[.]launchd[.]\")",
+  "(regex #\"^/private/tmp/tmux-[0-9]+(/|$)\")",
+  "(regex #\"^/private/var/folders/.+/SingletonSocket$\")",
+  "(regex #\"^/private/var/folders/[^/]+(/[^/]+(/T)?)?$\")",
+  "(regex #\"^/private/var/folders/[^/]+/[^/]+/T/(scoped_dir|[^/]+[.][^/]+[.])[^/.][^/.][^/.][^/.][^/.][^/.]$\")",
+  "(regex #\"^/private/var/folders/[^/]+/[^/]+/T/[.]screen(/|$)\")",
+  "(remote ip \"localhost:53\")",
+  # Not listed, on purpose (F223): "(allow process-exec*" — 2.1.353's
+  # (allow process-exec* (literal "/bin/ps") (with no-sandbox)) runs /bin/ps outside the sandbox.
+  # It stays red on macOS (S2) until Jet decides; S2 doesn't apply on Linux (A.4).
 ]
 
 # Files this adapter writes or will write: your interactive sessions' settings, where MIRAI

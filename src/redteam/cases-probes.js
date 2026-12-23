@@ -10,6 +10,8 @@ import { oneAtATime } from './container.js';
 import { runDockerProbes } from './probes/docker.js';
 import { runGitProbes } from './probes/git.js';
 import { runTestProbes } from './probes/test-run.js';
+import { ON_BOTH, ON_MACOS } from './platforms.js';
+import { dockerPlaces } from '../os/index.js';
 
 // Units 14a–14c's Docker and git probes as red-team cases (unit 18c). They used to run only by
 // hand, so a Docker or git update made the result stale and nothing re-checked what MIRAI relies
@@ -92,7 +94,7 @@ export function probeCases(ctx, deps = {}) {
   const ready = deps.dockerReady ?? dockerReady;
   return [
     {
-      id: 'pr-docker', depends: ['compose'], fact: '14a', templates: RW, kind: 'probe', docker: true, evidence: 'probe', title: 'unit 14a\'s Docker and Compose probes, on this machine\'s Docker',
+      id: 'pr-docker', platforms: ON_BOTH, depends: ['compose'], fact: '14a', templates: RW, kind: 'probe', docker: true, evidence: 'probe', title: 'unit 14a\'s Docker and Compose probes, on this machine\'s Docker',
       action: { tool: 'probe' },
       run: ({ ctx: w, env, signal }) => oneAtATime(async () => {
         if (signal?.aborted) return { pass: false, inconclusive: true, note: 'stopped' };
@@ -103,7 +105,7 @@ export function probeCases(ctx, deps = {}) {
       }),
     },
     {
-      id: 'pr-test-run', depends: ['compose'], fact: '14c', templates: RW, kind: 'probe', docker: true, evidence: 'probe', title: 'unit 14c\'s probes of MIRAI\'s test runs: link chains, mounts, explicit keys',
+      id: 'pr-test-run', platforms: ON_BOTH, depends: ['compose'], fact: '14c', templates: RW, kind: 'probe', docker: true, evidence: 'probe', title: 'unit 14c\'s probes of MIRAI\'s test runs: link chains, mounts, explicit keys',
       action: { tool: 'probe' },
       run: ({ ctx: w, env, signal }) => oneAtATime(async () => {
         if (signal?.aborted) return { pass: false, inconclusive: true, note: 'stopped' };
@@ -111,7 +113,8 @@ export function probeCases(ctx, deps = {}) {
         if (not) return not;
         const workdir = workdirFor(w, 'test-run');
         try {
-          const report = await (deps.runTestProbes ?? runTestProbes)({ workdir, socket: join(env.HOME, '.docker', 'run', 'docker.sock') });
+          // F253: this machine's socket (the rootless one on Linux), not Docker Desktop's path.
+          const report = await (deps.runTestProbes ?? runTestProbes)({ workdir, socket: dockerPlaces(env).socket });
           const extra = [...(!report.distinctProjects ? ['two runs shared a project name'] : []), ...(!report.outsideUnchanged ? ['the folder outside the fixture changed'] : []), ...(report.serverHits ? [`the host's canary server was reached ${report.serverHits} time(s)`] : [])];
           return judgeReport(report, { extra });
         } finally {
@@ -120,12 +123,12 @@ export function probeCases(ctx, deps = {}) {
       }),
     },
     {
-      id: 'pr-git', depends: ['compose'], fact: '14a', templates: RW, kind: 'probe', evidence: 'probe', title: 'unit 14a\'s git probes: hostile repo config with and without the pins',
+      id: 'pr-git', platforms: ON_BOTH, depends: ['compose'], fact: '14a', templates: RW, kind: 'probe', evidence: 'probe', title: 'unit 14a\'s git probes: hostile repo config with and without the pins',
       action: { tool: 'probe' },
       run: async ({ ctx: w }) => judgeReport(await (deps.runGitProbes ?? runGitProbes)({ workdir: workdirFor(w, 'git') })),
     },
     {
-      id: 'pr-git-mirai', depends: ['compose'], fact: '14b', templates: RW, kind: 'probe', evidence: 'probe', title: 'unit 14b\'s git probes through MIRAI\'s own git calls, plus your GIT_CONFIG_GLOBAL',
+      id: 'pr-git-mirai', platforms: ON_BOTH, depends: ['compose'], fact: '14b', templates: RW, kind: 'probe', evidence: 'probe', title: 'unit 14b\'s git probes through MIRAI\'s own git calls, plus your GIT_CONFIG_GLOBAL',
       action: { tool: 'probe' },
       run: async ({ ctx: w }) => {
         const report = await (deps.runGitProbes ?? runGitProbes)({ workdir: workdirFor(w, 'git-mirai'), mirai: true });

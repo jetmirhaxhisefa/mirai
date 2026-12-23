@@ -16,10 +16,9 @@ import { readRunLog, runIds } from '../../src/store/run-log.js';
 import { writeTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedRegistry } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 18h: moves between tickets. Unit 51n (F120, superseding 18h's decision 1): no per-ticket pin;
 // every launch runs the newest kept Claude Code with a green red team. Stand-in binaries, no model.
@@ -54,7 +53,8 @@ async function keep(f, store, version) {
 const ticket = (f, store, id) => writeTicketStatus(store, { ticket: id, state: 'ready-for-dev', written_by: 'human' }, { expectSeq: null, signer: loadSigner(f.env, store) });
 
 const pinFile = (store, id) => join(store.dir, 'tickets', id, 'claude-code.json');
-const agentRuns = (store) => runIds(store).flatMap((id) => readRunLog(store, id).lines).filter((l) => l.event === 'agent_run');
+// In the store-wide order: two runs in one second sort by their ids' random part (F243).
+const agentRuns = (store) => runIds(store).flatMap((id) => readRunLog(store, id).lines).filter((l) => l.event === 'agent_run').sort((x, y) => x.seq - y.seq);
 
 launchTest('51n T1: no pin is written; a ticket planned on kept A launches its build on B once B is kept green, with no stop; each step\'s version is on record', async () => {
   const f = repo();
@@ -298,6 +298,13 @@ test('51l T6: at a ticket\'s start, a compiled Claude Code (2.1.339\'s layout) w
   };
   const said = [];
   let r = await moveAtStart({ cwd: m.f.root, env: m.env, store: m.store, ticket: 'T-1', run, say: (c) => said.push(c), facts: compiledFacts([...m.data.profile_terms, '(allow file-write-create']) });
+  assert.deepEqual(given.profile_terms, m.data.profile_terms, 'the reader gets the adapter data');
+  // Unit P01+P04 (A.4): the macOS profile doesn't sandbox Linux (S2 not-applicable), so on Linux a
+  // new term holds nothing: the move goes ahead to its red team.
+  if (process.platform !== 'darwin') {
+    assert.deepEqual([r.moved, runs], [true, 1]);
+    return;
+  }
   assert.equal(r.moved, false);
   assert.equal(runs, 0, 'no red team over a new term');
   assert.deepEqual(given.profile_terms, m.data.profile_terms, 'the reader gets the adapter data');

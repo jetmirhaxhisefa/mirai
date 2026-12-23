@@ -8,14 +8,14 @@ import { loneTicketFile, shipTicket } from '../../src/ship/ship.js';
 import { readJournal } from '../../src/store/journal.js';
 import { passed } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
+import { test } from 'node:test';
 import { fakeGh } from '../helpers/fake-hosts.js';
 
 // Unit 38 T7 (Jet's decision 6): a lone ticket's own file rides with its code in the code merge
 // request, and the proof still matches (the docs root is outside gate.code_paths); a code MR never
 // carries an initiative's documents, which reach main through their docs merge request.
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const REMOTE = 'https://github.com/acme/app.git';
 
 async function shippable() {

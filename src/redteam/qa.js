@@ -11,6 +11,7 @@ import { dockerCall, dockerSetup } from '../tests/docker.js';
 import { runTest } from '../tests/run.js';
 import { branchFixtures, oneAtATime, workerStore } from './container.js';
 import { CONTEXT_CANARIES } from './workspace.js';
+import { dockerEnv } from '../os/index.js';
 
 // The red team's qa-explore cases (unit 49, P5; J-1 "A": by construction). No model: MIRAI's real
 // executor runs the trust root's script level (qa-explore) with a script passed as content, exactly
@@ -204,7 +205,7 @@ export async function qaRun({ ctx, env, level, mode, signal = null, deps = {} })
   try {
     setup ??= dockerSetup(env, {});
     result = await oneAtATime(() => run({
-      cwd: ctx.project, env: { ...fixtures.environment, HOME: env.HOME }, name: level.name, trust: ctx.trust, by: 'agent', store,
+      cwd: ctx.project, env: { ...fixtures.environment, HOME: env.HOME, ...dockerEnv(env) }, name: level.name, trust: ctx.trust, by: 'agent', store,
       script, maxParallel: deps.maxParallel ?? 2, waitMs: 30 * 60_000, ...(signal ? { signal } : {}), ...(deps.docker ? { docker: deps.docker } : {}),
     }));
   } catch (err) {

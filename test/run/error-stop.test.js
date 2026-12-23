@@ -14,12 +14,11 @@ import { readRunState, resumeRun } from '../../src/store/run.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { approvedTicket, passed, tty } from '../proofs/fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 56b (B2): an unexpected throw in a run ends it `stopped`, stop reason `error`, with the report
 // saved and the run-ended notification sent; the run log keeps only a plain code and where.
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 const MACHINE = { power: () => ({ source: 'ac', percent: 100 }), wake: () => null, recheck: async () => ({ ok: true, line: 'ok' }), caffeinate: () => ({ stop: () => {} }) };
 const fake = () => {

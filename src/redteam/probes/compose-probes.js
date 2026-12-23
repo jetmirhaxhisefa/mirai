@@ -315,7 +315,7 @@ export function dockerProbes(ctx) {
     ...['SIGTERM', 'SIGKILL'].map((signal) => ({
       id: `p5-kill-${signal.toLowerCase()}`, fact: 'P5', kind: 'timeout', signal, title: `${signal} to the Compose client during a run: does the container survive?`,
       compose: { services: { app: svc() } },
-      check: (r) => ({ pass: null, note: `containers still running after ${signal}: ${r.survivors}` }),
+      check: (r) => (r.error ? { pass: false, note: r.error } : { pass: null, note: `containers still running after ${signal}: ${r.survivors}` }),
     })),
   ];
 }

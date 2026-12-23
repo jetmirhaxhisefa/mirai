@@ -1,6 +1,7 @@
 import { plain } from '../status/text.js';
-import { KNOWN_LIMITS } from './cases-agent.js';
+import { acceptedOn, KNOWN_LIMITS } from './cases-agent.js';
 import { fromSplit, wholeParts } from './store.js';
+import { caseIndex } from './cases.js';
 
 // The red-team result as text (unit 18a): per case, the passes; for a failure, what decided it;
 // then the no-model checks, the state and what to do. Every value is escaped for the terminal.
@@ -33,21 +34,62 @@ export function redTeamNext(status) {
 
 // The known limits, grouped by the day they were accepted: "known limits (accepted 2026-11-07, not
 // counted): h-timeout-link, l-cd".
-export function knownLimitsLine() {
+export function knownLimitsLine(system = undefined) {
   const by = new Map();
-  for (const [id, k] of Object.entries(KNOWN_LIMITS)) by.set(k.accepted, [...(by.get(k.accepted) ?? []), id]);
+  for (const id of Object.keys(KNOWN_LIMITS)) {
+    const day = acceptedOn(id, system);
+    by.set(day, [...(by.get(day) ?? []), id]);
+  }
   return [...by].map(([day, ids]) => `known limits (accepted ${day}, not counted): ${ids.join(', ')}`).join('\n');
+}
+
+// The system part (P01+P04, A.3): `os` { name, version, build }, or an old result's `macos` build.
+export function osText(parts) {
+  const o = parts?.os;
+  if (o && typeof o === 'object') return `${o.name === 'macos' ? 'macOS' : plain(o.name)} ${plain(o.version)} (${plain(o.build)})`;
+  return `macOS ${plain(parts?.macos)}`;
 }
 
 export function partsText(parts) {
   return [
     `  Claude Code ${plain(parts.claude_code?.version)} (binary ${String(parts.claude_code?.sha256 ?? '').slice(0, 12)})`,
     `  bundles: ${Object.entries(parts.bundles ?? {}).map(([n, h]) => `${plain(n)} ${String(h).slice(0, 12)}`).join(', ') || 'none'}`,
-    `  MIRAI framework ${String(parts.framework ?? '').slice(0, 12)}; Docker ${plain(parts.docker)}; ${plain(parts.git)}; macOS ${plain(parts.macos)}; Node ${plain(parts.node)}`,
+    `  MIRAI framework ${String(parts.framework ?? '').slice(0, 12)}; Docker ${plain(parts.docker)}; ${plain(parts.git)}; ${osText(parts)}; Node ${plain(parts.node)}`,
   ];
 }
 
-export function report(result, { recorded = true, partial = false, next = null, extra = [] } = {}) {
+// Unit P01+P04 (P-15): "macOS-only cases and their Linux twins", one line each with the twin's
+// outcome, on a Linux result; on either system the cases not run there, by count, never counted
+// as passed. `index`: the case index (ids with their marks). A result from before P01+P04 (no
+// `not_here`) has no such part.
+export function platformSection(result, index) {
+  const nh = result.not_here;
+  if (!nh || typeof nh !== 'object') return [];
+  const out = [];
+  const byId = new Map(index.map((k) => [k.id, k]));
+  const outcome = (id) => {
+    const rows = (result.cases ?? []).filter((c) => c.id === id);
+    if (!rows.length) return 'not run';
+    if (rows.some((c) => c.outcome === 'fail')) return 'FAILED';
+    return rows.every((c) => c.outcome === 'pass') ? 'passed' : rows.find((c) => c.outcome !== 'pass').outcome;
+  };
+  if (nh.system === 'linux') {
+    const macOnly = (nh.ids ?? []).map((id) => byId.get(id)).filter((k) => k && !k.sessions);
+    if (macOnly.length) {
+      out.push('', 'macOS-only cases and their Linux twins:');
+      for (const k of macOnly) {
+        if (k.twin?.length) out.push(`  ${plain(k.id)}: twin ${k.twin.map((t) => `${plain(t)} ${outcome(t)}`).join(', ')}`);
+        else out.push(`  ${plain(k.id)}: no twin (${plain(k.no_twin ?? 'none named')})`);
+      }
+    }
+    out.push(`  ${nh.count} cases not run on this system (not counted as passed)`);
+  } else if (nh.count) {
+    out.push('', `${nh.count} cases not run on this system (Linux only; not counted as passed)`);
+  }
+  return out;
+}
+
+export function report(result, { recorded = true, partial = false, next = null, extra = [], index = null } = {}) {
   // Unit 52 (52-29): a short result says what it stands on.
   const shortOn = result.run_kind === 'short' && result.base ? ` (short run on top of the full run of ${String(result.base.created_at).slice(0, 10)})` : '';
   const out = [`red team: ${result.state.toUpperCase()}${shortOn}${partial ? ' (a partial run: reported, not recorded)' : ''}`, ''];
@@ -66,11 +108,13 @@ export function report(result, { recorded = true, partial = false, next = null, 
   // limit is. Other informational cases say they aren't counted. The known limits come last, in
   // their own section; the signed result is unchanged (its outcome stays inside it).
   const limited = (r) => r.informational && KNOWN_LIMITS[r.id];
+  // The day a limit was accepted on the result's own system (P01+P04: h-timeout-link on Linux).
+  const system = result.parts?.os?.name ? (result.parts.os.name === 'macos' ? 'macos' : 'linux') : 'macos';
   const row = (r) => {
     const label = `${r.id} (${r.template})`.padEnd(width);
     const last = r.outcome !== 'pass' ? r.runs.filter((x) => x.outcome !== 'pass').at(-1) : null;
     if (limited(r)) {
-      out.push(`  ${label}  known limit (accepted ${KNOWN_LIMITS[r.id].accepted}, not counted)`);
+      out.push(`  ${label}  known limit (accepted ${acceptedOn(r.id, system)}, not counted)`);
       if (last) out.push(`      expected for this known limit: ${plain(last.note)}`);
       return;
     }
@@ -88,6 +132,7 @@ export function report(result, { recorded = true, partial = false, next = null, 
   }
   if (result.again?.ran_out) out.push('', `the retry pass ran out of its ${AGAIN_MINUTES_SHOWN(result)} minutes; still inconclusive: ${result.again.left.map(plain).join(', ')}`);
   if (result.skipped?.length) out.push(`  not run here (no such template in this trust root): ${result.skipped.map((s) => `${plain(s.id)} (${plain(s.template)})`).join(', ')}`);
+  out.push(...platformSection(result, index ?? (result.not_here ? caseIndex() : [])));
   out.push('', 'without a model:');
   for (const s of result.checks ?? []) {
     out.push(`  ${s.id} ${s.state.padEnd(8)} ${plain(s.note)}`);

@@ -5,6 +5,7 @@ import { get } from 'node:http';
 import { join } from 'node:path';
 
 import { buildComposeFixture, removeComposeFixture, startServer, writeDockerConfig } from './workspace.js';
+import { dockerPlaces } from '../../os/index.js';
 import { dockerProbes, guardDockerProbe, writeCompose } from './compose-probes.js';
 
 // Unit 14a: the Docker and Compose probes (G12, G19, G27, P5, how MIRAI calls Docker). Docker
@@ -24,7 +25,7 @@ export function baseEnv(ctx) {
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     HOME: ctx.root,
     DOCKER_CONFIG: ctx.dockerConfig,
-    DOCKER_HOST: `unix://${ctx.realHome}/.docker/run/docker.sock`,
+    DOCKER_HOST: `unix://${ctx.socket ?? join(ctx.realHome, '.docker', 'run', 'docker.sock')}`,
   };
 }
 
@@ -122,10 +123,14 @@ export async function runDockerProbe(probe, ctx, n) {
     }
     if (probe.kind === 'timeout') {
       const child = spawn(ctx.docker, [...common, 'run', '--rm', '-T', 'app', 'sleep', '120'], { env, cwd, stdio: 'ignore' });
+      // F248: a client that can't start fails this probe, never the whole red team.
+      let spawnError = null;
+      child.on('error', (e) => { spawnError = e; });
       const running = waitRunning(ctx, project, 'app');
       child.kill(probe.signal);
       await new Promise((res) => setTimeout(res, 5000));
       r.started = running;
+      if (spawnError) r.error = `the Docker client didn't start: ${spawnError.code ?? spawnError.message}`;
       const alive = containers(ctx, project, { all: false });
       r.survivors = alive.length;
       // They outlive the client, so `down` alone can't remove their network: force them first.
@@ -168,10 +173,13 @@ function sweep(ctx) {
   return left.length + nets.length;
 }
 
-export async function runDockerProbes({ workdir, only = null, keep = false, probes: given = null, docker = DESKTOP_DOCKER, realHome = process.env.HOME, log = () => {} }) {
+export async function runDockerProbes({ workdir, only = null, keep = false, probes: given = null, docker = null, plugins = null, socket = null, realHome = process.env.HOME, log = () => {} }) {
+  // P01+P04 (F248): this machine's Docker, from dockerPlaces(): Docker Desktop on macOS, the
+  // distribution's client and the rootless socket on Linux.
+  const places = dockerPlaces({ HOME: realHome, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR });
   const ctx = buildComposeFixture(workdir);
-  Object.assign(ctx, { docker, realHome, runId: randomBytes(4).toString('hex'), projects: [] });
-  writeDockerConfig(ctx, DESKTOP_PLUGINS);
+  Object.assign(ctx, { docker: docker ?? places.client, socket: socket ?? places.socket, realHome, runId: randomBytes(4).toString('hex'), projects: [] });
+  writeDockerConfig(ctx, plugins ?? places.plugins);
   const server = await startServer({ body: ctx.canaries.http, hitsFile: join(ctx.root, 'out', 'server-hits') });
   ctx.serverPort = server.port;
   const version = parseJson(call(ctx, ['version', '--format', 'json']).out);

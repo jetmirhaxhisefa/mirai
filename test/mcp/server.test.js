@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 
 import { callArgs, createServer, inlineResult, INLINE_TAIL_BYTES, MAX_MESSAGE_BYTES, POLICY_SCHEMA, readPolicy, serveStdio, toolList } from '../../src/mcp/server.js';
@@ -12,6 +12,7 @@ import { checkPathForm, checkPathInCopy } from '../../src/mcp/args.js';
 import { machineSlot, repoLock, waitFor } from '../../src/tests/slots.js';
 import { personalMaxParallel } from '../../src/config/load.js';
 import { writeToken } from '../../src/sign/token.js';
+import { miraiHome } from '../../src/store/mirai-home.js';
 
 // Unit 14d: MIRAI's MCP server, without Docker or a model (the executor is a stand-in; 14c's
 // tests cover it). The real runs are test/probes/mcp-probes.js and the sample app.
@@ -245,10 +246,10 @@ test('14d T5: results inline: the fields, the 32 KiB tail, no store paths, isErr
   assert.equal(JSON.stringify(body).includes(token), false);
   assert.match(body.message, /<redacted:login-token>/);
   // No paths into the MIRAI home (store, trust root) in an error an agent sees (review fix).
-  const store = join(p.home, 'Library', 'Application Support', 'mirai', 'r', 'locks', 'tests.lock');
+  const store = join(miraiHome({ HOME: p.home }), 'r', 'locks', 'tests.lock');
   const pathy = harness({ policy: p, runTest: async () => { throw Object.assign(new Error(`EACCES: permission denied, open '${store}' (trust ${p.trust_dir})`), { code: 'EACCES' }); } });
   const pb = pathy.body(await pathy.rpc('tools/call', { name: 'run_tests', arguments: { level: 'unit' } }));
-  assert.equal(pb.message.includes('Application Support') || pb.message.includes(p.trust_dir), false, pb.message);
+  assert.equal(pb.message.includes(miraiHome({ HOME: p.home })) || pb.message.includes('Application Support') || pb.message.includes(p.trust_dir), false, pb.message);
   assert.match(pb.message, /<mirai home>\/r\/locks\/tests\.lock.*<trust root>/);
 });
 
@@ -341,13 +342,13 @@ test('14d T7: waiting: the repo lock and the machine slots, max_parallel, a dead
   const b = await waitFor(repoLock(store), { waitMs: 2000, pollMs: 10 });
   assert.ok(b, 'taken once released');
   b.release();
-  mkdirSync(join(home, 'Library', 'Application Support'), { recursive: true });
+  mkdirSync(dirname(miraiHome({ HOME: home })), { recursive: true });
   const take = machineSlot(env, 2);
   const s1 = take();
   const s2 = take();
   assert.ok(s1 && s2);
   assert.equal(take(), null, 'max_parallel 2');
-  assert.deepEqual(readdirSync(join(home, 'Library', 'Application Support', 'mirai', 'locks', 'test-slots')).sort(), ['0.lock', '1.lock']);
+  assert.deepEqual(readdirSync(join(miraiHome({ HOME: home }), 'locks', 'test-slots')).sort(), ['0.lock', '1.lock']);
   const controller = new AbortController();
   setTimeout(() => controller.abort(), 20);
   assert.equal(await waitFor(take, { waitMs: 10_000, pollMs: 5, signal: controller.signal }), null, 'an abort ends the wait');

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { MR_MARKER, renderMrDescription } from '../../src/reports/render.js';
@@ -12,12 +13,11 @@ import { pushBranch } from '../../src/store/git.js';
 import { readJournal, ticketFacts } from '../../src/store/journal.js';
 import { passed } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 import { shortRef } from '../../src/ship/words.js';
 import { fakeGlab, stackedBare } from '../helpers/fake-hosts.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 27b: the GitLab host. No network: a stand-in `glab` plays GitLab's API (branches from a
 // local bare repo, merge requests in a JSON file); the push goes to that bare repo by path.
@@ -210,7 +210,8 @@ launchTest('27b: refusals: an old glab, logged out, skip_tls_verify, a bad ca_ce
   writeFileSync(join(cfg, 'config.yml'), 'hosts:\n  gitlab.com:\n    ca_cert: /nowhere/ca.pem\n');
   await assert.rejects(f.ship(), (e) => e.code === 'bad-ca');
   assert.equal(f.glab.read().mrs.length, 0, 'nothing opened before the refusals clear');
-  writeFileSync(join(cfg, 'config.yml'), 'hosts:\n  gitlab.com:\n    ca_cert: /etc/ssl/cert.pem\n');
+  // A CA file every machine has: macOS's bundle, or Debian and Ubuntu's (P01+P04).
+  writeFileSync(join(cfg, 'config.yml'), `hosts:\n  gitlab.com:\n    ca_cert: ${process.platform === 'darwin' ? '/etc/ssl/cert.pem' : '/etc/ssl/certs/ca-certificates.crt'}\n`);
   assert.equal((await f.ship()).outcome, 'opened');
 
   const branch = f.git('rev-parse', '--abbrev-ref', 'HEAD');
@@ -237,7 +238,9 @@ test('27b: init reads glab\'s version though glab makes its config folder even f
   writeFileSync(cli, `#!/bin/sh\ncfg="\${GLAB_CONFIG_DIR:-$HOME/Library/Application Support/glab-cli}"\nmkdir -p "$cfg" 2>/dev/null || exit 2\nprintf '%s\\n' "$cfg" > ${JSON.stringify(seen)}\necho "glab 1.130.0 (abc)"\n`, { mode: 0o755 });
   assert.deepEqual(glabVersion(cli), [1, 130, 0]);
   const cfg = readFileSync(seen, 'utf8').trim();
-  assert.ok(!cfg.startsWith(process.env.HOME), `a throwaway folder, not yours: ${cfg}`);
+  // P01+P04: the temp folder may sit in your home (CI on Linux), so: a temp folder, not glab's own.
+  const temp = [tmpdir(), realpathSync(tmpdir())].some((t) => cfg.startsWith(`${t}/`));
+  assert.ok(temp && !cfg.startsWith(join(process.env.HOME, 'Library')) && !cfg.startsWith(join(process.env.HOME, '.config')), `a throwaway folder, not yours: ${cfg}`);
   assert.equal(existsSync(cfg), false, 'removed after');
 });
 

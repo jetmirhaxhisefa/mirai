@@ -10,11 +10,11 @@ import {
   refExists, remotes, rootCommits, setGitBinaryForTests, symbolicBranch, topLevel, treeId,
 } from '../../src/store/git.js';
 import { repoGuard, repoState } from '../../src/store/repo-state.js';
+import { checkShape } from '../../src/store/repo-check.js';
 import { classifyRepoKey, allowEntryProblem } from '../../src/config/git-repo-keys.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const gitPinTest = needsTest('macos', 'git\'s pinned settings point at /var/empty, a macOS folder (P01)');
+const gitPinTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 14b: pinned host git, the repo check and the integrity hash. Real git on temporary repos;
 // nothing touches your real home or repos.
@@ -130,7 +130,8 @@ gitPinTest('14b T2: the pins need no folder: /dev/null and /var/empty; MIRAI ref
     setGitBinaryForTests(before);
   }
   assert.equal(commitOf(r.root, 'HEAD', r.env).length, 40);
-  assert.ok(existsSync('/var/empty') && readdirSync('/var/empty').length === 0);
+  // macOS has an empty /var/empty; Ubuntu has none, and the pins work without it (F216).
+  if (process.platform === 'darwin') assert.ok(existsSync('/var/empty') && readdirSync('/var/empty').length === 0);
 });
 
 test('14b T3: the top folder is found by walking up, never by git; a .git file is refused; core.worktree moves nothing', () => {
@@ -396,7 +397,12 @@ gitPinTest('14b T11: while a guard is active, every git call checks it first', (
   writeFileSync(join(r.root, '.git', 'hooks', 'post-commit'), '#!/bin/sh\n');
   assert.throws(() => commitOf(r.root, 'HEAD', r.env), refusal('repo-changed', /hooks/));
   // Another spelling of the same checkout is the same checkout.
-  const other = r.root.replace(/^\/private\/var\//, '/var/');
+  // On macOS /var is /private/var; on Linux a link to the checkout is another spelling (P01+P04).
+  let other = r.root.replace(/^\/private\/var\//, '/var/');
+  if (other === r.root) {
+    other = join(mkdtempSync(join(tmpdir(), 'mirai-14b-link-')), 'co');
+    symlinkSync(r.root, other);
+  }
   assert.notEqual(other, r.root);
   assert.throws(() => commitOf(other, 'HEAD', r.env), refusal('repo-changed'));
   a.release();
@@ -436,4 +442,32 @@ test('14b T12: today\'s behaviour is kept: your global excludes still apply (unl
   assert.equal(configValue(h.root, 'core.hooksPath', h.env), '.husky/_');
   writeFileSync(join(h.root, '.git', 'config.worktree'), '[core]\n\thooksPath = githooks\n');
   assert.equal(configValue(h.root, 'core.hooksPath', h.env), 'githooks');
+});
+
+test('F247: the sandbox\'s empty mount points (an empty file or folder at config.worktree, in info or objects/info) are no change; content still is', () => {
+  const r = repo();
+  const g = join(r.root, '.git');
+  const before = repoState(r.root);
+  writeFileSync(join(g, 'config.worktree'), '');
+  writeFileSync(join(g, 'info', 'attributes'), '');
+  writeFileSync(join(g, 'objects', 'info', 'alternates'), '');
+  mkdirSync(join(g, 'objects', 'info', 'empty', 'deeper'), { recursive: true });
+  assert.equal(repoState(r.root).hash, before.hash);
+  writeFileSync(join(g, 'objects', 'info', 'alternates'), '/x\n');
+  assert.notEqual(repoState(r.root).parts['objects/info'], before.parts['objects/info']);
+  writeFileSync(join(g, 'config.worktree'), '[user]\n');
+  assert.notEqual(repoState(r.root).parts['config.worktree'], before.parts['config.worktree']);
+});
+
+test('F247: an empty alternates, http-alternates or grafts file is no shape problem; one with content, or any commondir, still is', () => {
+  for (const rel of ['objects/info/alternates', 'objects/info/http-alternates', 'info/grafts']) {
+    const r = repo();
+    writeFileSync(join(r.root, '.git', rel), '');
+    checkShape(r.root);
+    writeFileSync(join(r.root, '.git', rel), '/x\n');
+    assert.throws(() => checkShape(r.root), (err) => err.code === 'repo-shape', rel);
+  }
+  const r = repo();
+  writeFileSync(join(r.root, '.git', 'commondir'), '');
+  assert.throws(() => checkShape(r.root), (err) => err.code === 'repo-shape');
 });

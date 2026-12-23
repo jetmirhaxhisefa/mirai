@@ -16,7 +16,6 @@ import { IDLE_MINUTES, mrReviewTime, mrTimeline, reviewClock, reviewTimeOf, revi
 import { sentBacksOf } from '../../src/sendback/record.js';
 import { branchKeys } from '../../src/sign/keys.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
-import { needsTest } from '../helpers/needs.js';
 import { installed } from '../tests/run-fixture.js';
 import { shipped, term } from './host-stand-in.js';
 
@@ -24,7 +23,7 @@ import { shipped, term } from './host-stand-in.js';
 // (a, d, s) and the offer to send back the ones you agreed with; your review time per session. No
 // network, no model: unit 29d's stand-in gh, and a stand-in drive after the send-back's signed move.
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const MIN = 60_000;
 
 // ---- T4: the timer, from key times ----

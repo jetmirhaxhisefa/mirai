@@ -15,7 +15,7 @@ import { snapshot, trustedConfig, trustedFile, trustedRegistry } from '../trust/
 import { adapterRun, findAdapter, trustedAdapters } from './adapters.js';
 import { checkAllowlist, nestedBinds, prescan, startedServices, tighten } from './compose.js';
 import { copyTree, removeCopy } from './copy.js';
-import { checkDockerRunning, dockerCall, dockerSetup, TestRunError } from './docker.js';
+import { checkDockerRunning, dockerCall, dockerRootless, dockerSetup, TestRunError } from './docker.js';
 import { gateRecheck } from './gate.js';
 import { serviceMounts, toServicePath } from './paths.js';
 import { COVERAGE_LIMITS, readCoverage } from './coverage.js';
@@ -382,6 +382,7 @@ export async function runTest({ cwd, env, name, path = null, test = null, covera
 
   const setup = dockerSetup(env, docker);
   const dockerVersion = await checkDockerRunning(setup, call);
+  const rootless = await dockerRootless(setup, call);
   const testsDir = join(store.dir, 'tests');
   ensurePrivateDir(testsDir);
   const busy = () => new TestRunError('another test run is still running', { code: 'test-busy', exitCode: EXIT.NEEDS_HUMAN, hint: 'test runs of one project run one at a time, and only [tests] max_parallel at once on this machine; try again when it\'s done' });
@@ -402,7 +403,7 @@ export async function runTest({ cwd, env, name, path = null, test = null, covera
     onTurn();
     await sweepStale(setup, call, store.repoId, storeLabel(store.dir));
     pruneRuns(testsDir, KEEP_TEST_RUNS - 1);
-    const runOnce = (withCoverage) => runLocked({ store, trust, config, target, name, path: testPath, testName: testId?.name ?? null, adapter, coverage: withCoverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script });
+    const runOnce = (withCoverage) => runLocked({ store, trust, config, target, name, path: testPath, testName: testId?.name ?? null, adapter, coverage: withCoverage, now, setup, rootless, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script });
     if (!coverage) return await runOnce(false);
     // Unit 52 (F10, the run half): a runner that can't find its coverage package runs once more
     // without coverage; the level's result is that run, its coverage `missing-package`.
@@ -438,7 +439,7 @@ export const resultContext = (repoId) => `mirai/test-result/1:${repoId}`;
 // The red team's script, in the output folder (unit 18c).
 export const RED_TEAM_SCRIPT = '.mirai-redteam.sh';
 
-async function runLocked({ store, trust, config, target, name, path, testName, adapter, coverage, now, setup, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script = null }) {
+async function runLocked({ store, trust, config, target, name, path, testName, adapter, coverage, now, setup, rootless = false, call, minuteMs, composeFiles, envFile, dockerVersion, testsDir, env, by, signal, gate, launchId, redTeam, script = null }) {
   const id = testRunId(now());
   const dir = join(testsDir, id);
   ensurePrivateDir(dir);
@@ -498,7 +499,7 @@ async function runLocked({ store, trust, config, target, name, path, testName, a
       throw new TestRunError('docker compose config gave no readable JSON', { code: 'compose-config' });
     }
     const tightened = tighten(resolved, {
-      project, labels: { 'mirai.test-run': id, 'mirai.repo': store.repoId, 'mirai.store': storeLabel(store.dir) }, output: { service: target.service, source: outReal, target: config.compose.output ?? DEFAULT_OUTPUT },
+      project, labels: { 'mirai.test-run': id, 'mirai.repo': store.repoId, 'mirai.store': storeLabel(store.dir) }, output: { service: target.service, source: outReal, target: config.compose.output ?? DEFAULT_OUTPUT }, rootless,
     });
     if (!tightened.services?.[target.service]) throw new TestRunError(`${name} runs in ${target.service}, which the compose files don't have`, { code: 'no-service' });
     // Unit 30b: on a ticket's branch with installed packages, its own images replace the trust

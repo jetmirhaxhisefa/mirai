@@ -10,10 +10,9 @@ import { resultContext } from '../../src/tests/run.js';
 import { traceLines, traceTicketIn } from '../../src/trace/item.js';
 import { snapshot } from '../../src/trust/snapshot.js';
 import { CASES, passed } from '../proofs/fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // passed() runs MIRAI's gate in an agent launch: its scratch folder is macOS's /private/tmp.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 54 (54-40, F125): since 53 a ticket's head is the commit that adds its proofs (records
 // only); the gate ran on the code commit below it. `mirai trace` at such a head read "no gate run".

@@ -22,7 +22,8 @@ jobs:
   ubuntu:
     name: ubuntu (node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Unit P01+P04 (P-7): the 46 test files that were macOS-only now run here too (it took ~28 min before).
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +47,9 @@ jobs:
       - name: unit tests
         env:
           MIRAI_LEFT_OUT: ${{ runner.temp }}/left-out.jsonl
+          # Unit P01+P04: the tests' checkouts live in the temp folder; on Linux /tmp is the shared
+          # temp folder a checkout may not be inside (src/launch/strict.js), so they use the runner's.
+          TMPDIR: ${{ runner.temp }}
         run: npm test
       - name: left out, and why
         if: always()
@@ -59,7 +63,10 @@ jobs:
   thrice:
     name: thrice (node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Unit P01+P04: a unit that unskips many launch test files runs each 3 times here, one at a
+    # time: its 66 changed files reached 50 in 150 min with no failure (run 50855370080; the agent
+    # files alone take 1-2 h), so the whole set needs about 3.5 h. GitHub's cap is 360.
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +89,8 @@ jobs:
           git config --global maintenance.auto false
           git config --global gc.auto 0
       - name: new and changed test files, 3 times each
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: node scripts/thrice.mjs --base origin/main
 
   # Advisory, after a merge only: the build runner on Jet's Mac is the macOS gate (it also runs

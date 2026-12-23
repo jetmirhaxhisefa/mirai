@@ -11,10 +11,9 @@ import { blobAt, changedLines } from '../../src/store/git.js';
 import { combinedCoverage, gateChanges, lineRanges } from '../../src/tests/diff-coverage.js';
 import { parseDiff } from '../../src/tests/diff.js';
 import { COV_CONFIG, PASSED, coveringRun, passed, tty } from './fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 26b: the diff-coverage warning. The combining rules (no git), exact renames (real git),
 // and `gate record` signing `diff_coverage` into the gate proof, read back by `gate check`.

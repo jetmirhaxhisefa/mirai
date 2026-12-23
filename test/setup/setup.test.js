@@ -30,12 +30,11 @@ import { loadRegistry } from '../../src/config/registry.js';
 import { COMMANDS, checkCommand } from '../../src/mcp/tools/commands.js';
 import { MIRAI_COMMAND } from '../../src/adapters/claude-code.js';
 import { fakeDocker, installed, resolvedApp, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 39: the mirai-setup skill's record, the ledger, mirai custom add, the project's own items,
 // the pre-commit safety net, the checklist and the context review.
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 const TOKEN = `sk-ant-oat01-${'Ag3_-k'.repeat(16)}`;
 // The hooks run the launcher, which runs the integration branch's sealed copy (26a).
 const LAUNCHER = fileURLToPath(new URL('../../bin/launch.js', import.meta.url));

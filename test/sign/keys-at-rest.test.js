@@ -151,9 +151,9 @@ test('29b: MIRAI\'s deny rules go into both your Claude configs, once, through a
   writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'x', permissions: { allow: ['Bash(ls)'], deny: ['Read(./secret)'] } }, null, 2));
   writeFileSync(join(home, 'claude-config', 'settings.json'), JSON.stringify({ hooks: { Stop: [] } }, null, 2));
   symlinkSync(join(home, 'claude-config', 'settings.json'), join(home, '.claude-private', 'settings.json'));
-  assert.deepEqual(userSettings(env).map((u) => u.missing.length), [4, 4]);
+  assert.deepEqual(userSettings(env).map((u) => u.missing.length), [MIRAI_DENIES.length, MIRAI_DENIES.length]); // 6 since P01+P04: both systems' stores
   const done = writeUserDenies(env);
-  assert.deepEqual(done.map((d) => d.added), [4, 4]);
+  assert.deepEqual(done.map((d) => d.added), [MIRAI_DENIES.length, MIRAI_DENIES.length]);
   const work = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'));
   assert.deepEqual(work.permissions.deny, ['Read(./secret)', ...MIRAI_DENIES]);
   assert.deepEqual([work.model, work.permissions.allow], ['x', ['Bash(ls)']]);

@@ -50,7 +50,11 @@ export function checkShape(top) {
   const config = lstatOrNull(join(git, 'config'));
   if (!config?.isFile()) throw refuse(`${git}/config is not a file`, 'repo-shape', 'a symbolic link or a missing config is refused: MIRAI reads only the repo\'s own config', join(git, 'config'));
   for (const [rel, why] of Object.entries(ELSEWHERE)) {
-    if (lstatOrNull(join(git, rel))) throw refuse(`.git/${rel} exists: it ${why}`, 'repo-shape', `MIRAI doesn't run git on such a repo; remove .git/${rel} if you didn't add it`, join(git, rel));
+    const st = lstatOrNull(join(git, rel));
+    // An empty file there lists nothing, so git reads nothing from elsewhere: Claude Code's Linux
+    // sandbox leaves such files as mount points (F247). commondir stays refused whatever it holds.
+    if (st && rel !== 'commondir' && st.isFile() && st.size === 0) continue;
+    if (st) throw refuse(`.git/${rel} exists: it ${why}`, 'repo-shape', `MIRAI doesn't run git on such a repo; remove .git/${rel} if you didn't add it`, join(git, rel));
   }
   // The folders git reads code, objects and refs from must be real folders of this .git: a link
   // there reads them from elsewhere, like alternates (14b review).

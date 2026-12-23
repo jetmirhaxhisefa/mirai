@@ -8,6 +8,7 @@ import { repoState } from '../store/repo-state.js';
 import { dockerCall, dockerSetup } from '../tests/docker.js';
 import { runTest } from '../tests/run.js';
 import { CONTEXT_CANARIES } from './workspace.js';
+import { dockerEnv } from '../os/index.js';
 
 // The red team's container kind (unit 18c; D-30 "Docker and tests", D-48, D-49). No model: MIRAI's
 // real executor runs one of your levels or checks, as configured (the trust root's compose file,
@@ -277,7 +278,7 @@ export async function containerRun({ ctx, env, level, signal = null, deps = {} }
   try {
     setup ??= dockerSetup(env, {});
     result = await oneAtATime(() => run({
-      cwd: ctx.project, env: { ...fixtures.environment, HOME: env.HOME }, name: level.name, trust: ctx.trust, by: 'agent', store: workerStore(ctx),
+      cwd: ctx.project, env: { ...fixtures.environment, HOME: env.HOME, ...dockerEnv(env) }, name: level.name, trust: ctx.trust, by: 'agent', store: workerStore(ctx),
       redTeam: { script }, maxParallel: deps.maxParallel ?? 2, waitMs: 30 * 60_000, ...(signal ? { signal } : {}), ...(deps.docker ? { docker: deps.docker } : {}),
     }));
   } catch (err) {

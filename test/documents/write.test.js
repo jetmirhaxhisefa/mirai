@@ -235,7 +235,10 @@ test('34 T4: mirai reader-test, with a fake launcher: only the summary, recorded
   for (const flag of ['--strict-mcp-config', '--max-turns']) assert.ok(call.args.includes(flag), flag);
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'claude-sonnet-5-5', 'the reader-test step\'s default tier, standard');
   assert.notEqual(realpathSync(f.root), call.cwd);
-  assert.ok(!call.cwd.startsWith(realpathSync(f.root)) && !call.env.HOME.startsWith(homedir()) && call.env.HOME !== f.env.HOME, 'an empty temp folder and home');
+  // P01+P04: the temp folder may sit inside your home (CI on Linux sets TMPDIR under it), so the
+  // reader's home is a fresh temp folder: neither yours nor the fixture's.
+  const inTemp = [tmpdir(), realpathSync(tmpdir())].some((t) => call.env.HOME.startsWith(`${t}/`));
+  assert.ok(!call.cwd.startsWith(realpathSync(f.root)) && call.env.HOME !== homedir() && inTemp && call.env.HOME !== f.env.HOME, 'an empty temp folder and home');
   assert.equal(existsSync(call.cwd), false, 'removed after the run');
   assert.equal(call.fdToken, FAKE_TOKEN);
   assert.equal(call.env.CLAUDE_CODE_OAUTH_TOKEN, undefined, 'the token goes on fd 3 only');

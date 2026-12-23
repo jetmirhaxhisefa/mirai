@@ -15,6 +15,7 @@ import { buildBundle } from '../../src/adapters/bundle.js';
 import { AGENT_NOTE, hashOnDisk, renderAgent, writePluginDir } from '../../src/adapters/claude-code.js';
 import { readFrontmatter } from '../../src/lint/frontmatter.js';
 import { ConfigError } from '../../src/cli/errors.js';
+import { miraiHome } from '../../src/store/mirai-home.js';
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/registry-agents/', import.meta.url));
 const MODELS = { light: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', deep: 'claude-opus-5-5' };
@@ -284,7 +285,7 @@ test('T9: init --refresh gives an installed repo this MIRAI\'s copy, keeps your 
   init({ cwd: r.root, env: r.env, branch: 'main', packageRoot: fakePackage({ version: '0.0.9' }) });
   writeFileSync(join(r.root, '.mirai/context/agents-local.md'), 'Use pnpm.\n');
   writeFileSync(join(r.root, 'AGENTS.md'), `${read(r.root, 'AGENTS.md')}\n# Ours\n`);
-  const store = readdirSync(join(r.env.HOME, 'Library/Application Support/mirai'));
+  const store = readdirSync(miraiHome(r.env));
 
   // A refresh that fails (git ignores .claude/) leaves everything as it was.
   writeFileSync(join(r.root, '.gitignore'), '.claude/\n');
@@ -300,7 +301,7 @@ test('T9: init --refresh gives an installed repo this MIRAI\'s copy, keeps your 
   assert.equal(read(r.root, '.mirai/context/agents-local.md'), 'Use pnpm.\n');
   assert.match(blockOf(read(r.root, 'AGENTS.md')), /Use pnpm\.$/);
   assert.ok(read(r.root, 'AGENTS.md').endsWith('\n# Ours\n'));
-  assert.deepEqual(readdirSync(join(r.env.HOME, 'Library/Application Support/mirai')), store);
+  assert.deepEqual(readdirSync(miraiHome(r.env)), store);
   assert.deepEqual(checkLock(r.root), { changed: [], missing: [], added: [] });
   assert.ok(!readdirSync(join(r.root, '.mirai')).some((n) => n.startsWith('.init-')));
 
@@ -426,7 +427,7 @@ test('T11 (unit 13c): MIRAI\'s hard denies are merged into .claude/settings.json
   const s = settings();
   assert.equal(s.model, 'sonnet');
   assert.equal(s.permissions.deny[0], 'Bash(rm -rf *)');
-  for (const e of ['Read(~/.config/mirai/**)', 'Edit(~/.config/mirai/**)', 'Read(~/Library/Application Support/mirai/**)', 'Edit(/.git/**)', 'Edit(**/.git/**)',
+  for (const e of ['Read(~/.config/mirai/**)', 'Edit(~/.config/mirai/**)', 'Read(~/Library/Application Support/mirai/**)', 'Read(~/.local/share/mirai/**)', 'Edit(~/.local/share/mirai/**)', 'Edit(/.git/**)', 'Edit(**/.git/**)',
     'Edit(/.mirai/keys/**)', 'Edit(/.mirai/records/**)', 'Bash(mirai approve *)', 'Bash(mirai token)', 'Agent(mirai-fixture-reviewer)']) {
     assert.ok(s.permissions.deny.includes(e), e);
   }
@@ -466,7 +467,7 @@ test('40a T1: your sessions\' settings turn off ship-local and steward; yours st
   install(r);
   const settings = () => JSON.parse(read(r.root, '.claude/settings.json'));
   // Yours stays; MIRAI's "off" wins over your "on" for a skill it turns off.
-  assert.deepEqual(settings().skillOverrides, { legacy: 'name-only', steward: 'off', 'claude-approvals': 'off', 'ship-local': 'off' });
+  assert.deepEqual(settings().skillOverrides, { legacy: 'name-only', steward: 'off', 'claude-approvals': 'off', 'eval-builder': 'off', 'ship-local': 'off' });
   const entry = readLock(r.root).files.get('.claude/settings.json');
   assert.ok(entry.entries.includes('skill-off:ship-local') && entry.entries.includes('skill-off:steward'));
   assert.ok(render({ cwd: r.root, env: r.env }).files.every((f) => !f.changed));
@@ -492,18 +493,18 @@ test('40a T1: your sessions\' settings turn off ship-local and steward; yours st
   lock.files = lock.files.map((f) => (f.path === '.claude/settings.json' ? { ...f, entries: [...f.entries, 'skill-off:gone'] } : f));
   writeFileSync(join(r.root, LOCK_FILE), lockTextOf(lock));
   render({ cwd: r.root, env: r.env });
-  assert.deepEqual(settings().skillOverrides, { legacy: 'off', 'claude-approvals': 'off', 'ship-local': 'off', steward: 'off' });
+  assert.deepEqual(settings().skillOverrides, { legacy: 'off', 'claude-approvals': 'off', 'eval-builder': 'off', 'ship-local': 'off', steward: 'off' });
   assert.ok(!readLock(r.root).files.get('.claude/settings.json').entries.includes('skill-off:gone'));
 });
 
 test('40a T2: the adapter keeps ship-local and steward off, never in builtin_skills; a name in both is refused', () => {
   const strict = loadRegistry(join(PACKAGE_ROOT, 'registry')).adapters['claude-code'].strict;
-  assert.deepEqual([...strict.builtin_skills_off].sort(), ['claude-approvals', 'ship-local', 'steward']);
+  assert.deepEqual([...strict.builtin_skills_off].sort(), ['claude-approvals', 'eval-builder', 'ship-local', 'steward']);
   for (const s of strict.builtin_skills_off) assert.ok(!strict.builtin_skills.includes(s), s);
   const dir = tempDir('reg');
   cpSync(join(PACKAGE_ROOT, 'registry'), dir, { recursive: true });
   const toml = join(dir, 'adapters', 'claude-code.toml');
-  writeFileSync(toml, readFileSync(toml, 'utf8').replace('builtin_skills_off = ["claude-approvals", "ship-local", "steward"]', 'builtin_skills_off = ["claude-approvals", "ship-local", "steward", "dataviz"]'));
+  writeFileSync(toml, readFileSync(toml, 'utf8').replace('builtin_skills_off = ["claude-approvals", "eval-builder", "ship-local", "steward"]', 'builtin_skills_off = ["claude-approvals", "eval-builder", "ship-local", "steward", "dataviz"]'));
   assert.throws(() => loadRegistry(dir), (err) => err instanceof ConfigError && err.errors.some((e) => /dataviz is in builtin_skills too/.test(e.reason)));
 });
 

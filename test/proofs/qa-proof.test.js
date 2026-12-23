@@ -10,10 +10,9 @@ import { branchKeys } from '../../src/sign/keys.js';
 import { protectionRules } from '../../src/trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../../src/trust/snapshot.js';
 import { passed, qaPass } from './fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // These run an agent launch (or MIRAI's launch path): its scratch folder is macOS's /private/tmp.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 51, T7: the QA proof. Minted from a QA pass of the reviewed code; required for a branch whose
 // signed branch record is on or after QA_CUTOFF (given explicitly here: the one in force is set in

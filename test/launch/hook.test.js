@@ -11,10 +11,9 @@ import { loadRegistry } from '../../src/config/registry.js';
 import { writeToken } from '../../src/sign/token.js';
 import { init } from '../../src/install/init.js';
 import { snapshot } from '../../src/trust/snapshot.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const foldTest = needsTest('macos', 'paths fold case as on macOS\'s disk (src/launch/hook.js; P01)');
+const foldTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 13c: the hook.
 
@@ -109,7 +108,9 @@ foldTest('T1: the path check: roots, .git at any depth, .env*, .mirai, write-den
   no('Write', { file_path: join(co, '.husky', 'pre-commit'), content: 'x' }, /runs by itself/);
   no('Read', { file_path: join(w.root, 'outside', 'secret.txt') }, /outside the project/);
   no('Read', { file_path: join(co, '.git/config') }, /\.git/);
-  no('Read', { file_path: join(co, '.GIT/config') }, /\.git/);
+  // Unit P01+P04: macOS folds case, so .GIT is .git; on Linux it is another folder git never reads.
+  if (process.platform === 'darwin') no('Read', { file_path: join(co, '.GIT/config') }, /\.git/);
+  else ok('Read', { file_path: join(co, '.GIT/config') });
   no('Edit', { file_path: join(co, 'nested/.git/HEAD'), new_string: 'x' }, /\.git/);
   no('Write', { file_path: join(co, '.mirai/keys/k.pub'), content: 'x' }, /MIRAI's own/);
   // .envrc is refused twice over: it starts with .env (like the sandbox's **/.env* glob; it often

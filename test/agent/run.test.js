@@ -21,11 +21,10 @@ import { readRunLog } from '../../src/store/run-log.js';
 import { openStore } from '../../src/store/home.js';
 import { snapshot, trustedStrict } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
-const psTest = needsTest('macos', 'reads processes the way macOS\'s ps reports them (P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
+const psTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 // Unit 19a: the launch, with a stand-in `claude` and no model.
 
@@ -284,7 +283,7 @@ test('review: a blocker can\'t clear itself, and your decision is tied to it', (
   const f = repo();
   const store = openStore({ cwd: f.root, env: f.env });
   const signer = loadSigner(f.env, store);
-  const parts = { claude_code: { version: '1', sha256: 'a' }, bundles: {}, framework: 'f', docker: 'd', git: 'g', macos: 'm', node: 'n', project_rules: 'r', host_controls: {}, compose: {} };
+  const parts = { claude_code: { version: '1', sha256: 'a' }, bundles: {}, framework: 'f', docker: 'd', git: 'g', os: { name: 'macos', version: '1', build: 'm' }, node: 'n', project_rules: 'r', host_controls: {}, compose: {} };
   const result = (state, at) => ({ schema_version: RESULT_SCHEMA_VERSION, key: keyOf(parts), parts, state, created_at: at, cases: [] });
   writeResult(store, result('blocker', '2026-11-01T10:00:00.000Z'), signer);
   writeResult(store, result('green', '2026-11-01T11:00:00.000Z'), signer);

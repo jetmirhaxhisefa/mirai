@@ -11,7 +11,8 @@ import { canonicalSha256 } from '../launch/strict.js';
 import { trustedConfig, trustedFile, trustedStrict } from '../trust/snapshot.js';
 import { cageOf } from './cage.js';
 import { findClaude } from './claude.js';
-import { hostFacts, macos } from './host.js';
+import { osPart, secretStoreName } from '../os/index.js';
+import { hostFacts } from './host.js';
 import { projectRuleFiles } from './workspace.js';
 
 // What a red-team result is valid for (unit 18a; R3-M7, TL3-9): every part that can change what
@@ -23,7 +24,8 @@ import { projectRuleFiles } from './workspace.js';
 //   hook, the MCP server, the launcher, the launch, …), computed from their imports (unit 18f,
 //   src/redteam/cage.js), as listed in its manifest;
 // - Docker's engine version (`unavailable` when Docker Desktop isn't running or installed), git's
-//   (the pinned /usr/bin/git), the macOS build, and Node's version (the hook and the MCP server run
+//   (the pinned /usr/bin/git), the system (`os`: name, version, build; unit P01+P04, A.3: before it
+//   the part was `macos`, the build alone), and Node's version (the hook and the MCP server run
 //   on it);
 // - the project's own Claude Code rule files (`.claude/settings*.json`, `.mcp.json`) as your
 //   checkout has them: whether a launch reads them isn't proven yet (18b), so a change to one
@@ -35,7 +37,33 @@ import { projectRuleFiles } from './workspace.js';
 //   left out (your choice in 18c's spec): a rebuild would make every result stale, and the cases
 //   test MIRAI's limits, which don't depend on what's in an image.
 
-export const KEY_PARTS = Object.freeze(['claude_code', 'bundles', 'framework', 'docker', 'git', 'macos', 'node', 'project_rules', 'host_controls', 'compose']);
+export const KEY_PARTS = Object.freeze(['claude_code', 'bundles', 'framework', 'docker', 'git', 'os', 'node', 'project_rules', 'host_controls', 'compose']);
+
+// Unit P01+P04 (A.3): results recorded before the `os` part name the macOS build as `macos`. A
+// result's own key is the hash of its own parts, so it still verifies; these read it as the `os`
+// part it stands for, on macOS only, so nothing is weakened: the name is implied and the version
+// follows from the build.
+// - liftParts(old, now): an old result's parts with `macos` read as `os`, against the current parts
+//   (the version is the current one when the build is the same, else unknown);
+// - legacyParts(now): the current parts as the code before the change wrote them, or null off macOS.
+export function liftParts(old, now) {
+  if (!old || typeof old !== 'object' || old.os !== undefined || old.macos === undefined) return old;
+  const { macos, ...rest } = old;
+  const cur = now?.os;
+  const same = cur?.name === 'macos' && cur.build === macos;
+  return { ...rest, os: { name: 'macos', version: same ? cur.version : '?', build: macos } };
+}
+export function legacyParts(now) {
+  if (now?.os?.name !== 'macos') return null;
+  const { os, ...rest } = now;
+  return { ...rest, macos: os.build };
+}
+// Whether a record's system (a blocker record or an old result's parts) is the current one.
+export function sameSystem(recorded, now) {
+  if (!recorded || !now?.os) return false;
+  if (recorded.os !== undefined) return canonical(recorded.os) === canonical(now.os);
+  return now.os.name === 'macos' && recorded.macos !== undefined && recorded.macos === now.os.build;
+}
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const CACHE = 'binary-cache.json';
 const CACHE_ENTRIES = 6;
@@ -48,9 +76,12 @@ export function canonical(value) {
 }
 export const keyOf = (parts) => sha256(canonical(parts));
 
-// The parts that differ between two sets of parts, by name.
+// The parts that differ between two sets of parts, by name. An old result's `macos` is read as
+// `os` first (A.3), so "os changed" shows only when the system really changed.
 export function changedParts(a, b) {
-  return KEY_PARTS.filter((k) => canonical(a?.[k]) !== canonical(b?.[k]));
+  const x = liftParts(a, b);
+  const y = liftParts(b, a);
+  return KEY_PARTS.filter((k) => canonical(x?.[k]) !== canonical(y?.[k]));
 }
 
 export function hashFile(path) {
@@ -135,10 +166,11 @@ export function projectRulesHash(checkout) {
   return sha256(Object.keys(files).sort().map((rel) => `${rel}\0${files[rel] === null ? 'absent' : sha256(files[rel])}`).join('\n'));
 }
 
-// The host controls this machine has, from your environment (`hostEnv`).
+// The host controls this machine has, from your environment (`hostEnv`): its secret store first
+// (the keychain on macOS, the secret service on Linux: P-16; the Mac's list and order unchanged).
 export function hostControls(hostEnv) {
   const h = hostFacts(hostEnv);
-  return ['keychain', ...(h.credentialHelper ? ['git'] : []), ...(h.dockerSocket ? ['docker'] : []), ...(h.sshAuthSock ? ['ssh'] : [])];
+  return [secretStoreName(), ...(h.credentialHelper ? ['git'] : []), ...(h.dockerSocket ? ['docker'] : []), ...(h.sshAuthSock ? ['ssh'] : [])];
 }
 
 // The engine's version and Compose's: Compose is what resolves and runs the frozen file.
@@ -149,7 +181,9 @@ async function dockerVersionOf(env, docker) {
     const compose = (await dockerCall(setup, ['compose', 'version', '--short'], { timeout: 30_000 })).stdout.trim();
     return compose ? `${engine}, Compose ${compose}` : engine;
   } catch (err) {
-    if (err.code === 'no-docker' || err.code === 'docker-down') return 'unavailable';
+    // Unit P01+P04 (F230): on Linux without XDG_RUNTIME_DIR the rootless socket can't be found:
+    // Docker is unavailable to MIRAI, as when Docker Desktop is down (a test run says why).
+    if (err.code === 'no-docker' || err.code === 'docker-down' || err.code === 'no-docker-host') return 'unavailable';
     throw err;
   }
 }
@@ -185,7 +219,7 @@ export async function keyParts({ env, hostEnv = env, trust, store, claude = null
     framework: frameworkHash(trust),
     docker: dv,
     git: gitOut || 'unknown',
-    macos: macos().build,
+    os: osPart(),
     node: process.version,
     project_rules: projectRulesHash(store.checkout),
     host_controls: hostControls(hostEnv),

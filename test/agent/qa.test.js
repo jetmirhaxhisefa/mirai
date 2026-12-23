@@ -31,7 +31,6 @@ import { CONFIG, done, passed, passing, tty, watch } from '../proofs/fixture.js'
 import { realpathSync } from 'node:fs';
 import { tempDir } from '../tests/run-fixture.js';
 import { fakeDocker, installed, resolvedApp } from '../tests/run-fixture.js';
-import { needsTest } from '../helpers/needs.js';
 
 // Unit 50: Ivy's QA step. No model: Ivy's launches are a stand-in that leaves the test runs her
 // run_tests calls would (their result.json in the store, with her launch's id), then returns a
@@ -63,7 +62,7 @@ cat ${dir}/r$n.json
   return { path, args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), input: (n, name) => read(`${n}-${name}`), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
 }
 
-const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
+const launchTest = test; // P01+P04: runs on Linux too (was marked macOS-only)
 
 const QA_CONFIG = `${CONFIG}\n[[testing.levels]]\nname = "qa-explore"\ncommand = ["node"]\nservice = "app"\nrun = "oneoff"\nscript = true\n\n[[testing.levels]]\nname = "qa-schedule-run"\ncommand = ["php", "artisan", "schedule:run"]\nservice = "app"\nrun = "oneoff"\nqa_command = true\npurpose = "the scheduler, once"\n`;
 const png = (n) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(56, n)]);

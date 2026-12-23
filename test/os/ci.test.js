@@ -32,14 +32,14 @@ test('30a T2: the left-out list groups skipped tests by need; none prints "left 
 
 test('30a T3: the module gives today\'s macOS answers, and "not supported yet" elsewhere, never a guess', () => {
   assert.equal(appDataDir('/Users/x', 'darwin'), '/Users/x/Library/Application Support');
-  assert.equal(join(appDataDir('/Users/x', 'darwin'), 'mirai'), miraiHome({ HOME: '/Users/x' }));
+  if (systemOf().name === 'macos') assert.equal(join(appDataDir('/Users/x', 'darwin'), 'mirai'), miraiHome({ HOME: '/Users/x' }));
   assert.equal(appDataDirTilde('darwin'), '~/Library/Application Support');
   assert.equal(sandboxName('darwin'), 'sandbox-exec');
   assert.equal(pathFold('darwin')('/A/Café'.normalize('NFD')), '/a/café'.normalize('NFC'));
-  assert.deepEqual(systemOf('darwin'), { platform: 'darwin', supported: true });
-  assert.deepEqual(systemOf('linux'), { platform: 'linux', supported: false });
-  for (const ask of [() => appDataDir('/home/x', 'linux'), () => appDataDirTilde('linux'), () => sandboxName('linux'), () => pathFold('linux')]) {
-    assert.throws(ask, (e) => e instanceof UnsupportedSystem && /^not supported yet: linux \(/.test(e.message) && /P01/.test(e.hint));
+  assert.equal(systemOf('darwin').supported, true);
+  // Unit P01+P04: Linux has its answers now (test/os/os.test.js); any other system is refused.
+  for (const ask of [() => appDataDir('/x', 'win32'), () => appDataDirTilde('win32'), () => sandboxName('win32'), () => pathFold('win32')]) {
+    assert.throws(ask, (e) => e instanceof UnsupportedSystem && /^not supported yet: win32 \(/.test(e.message) && /P06/.test(e.hint));
   }
 });
 

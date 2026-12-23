@@ -14,8 +14,9 @@ import { tmp } from '../store/helpers.js';
 // of fake answers (no command runs); the macOS one-liner; the guard that platform.js asks src/os/
 // and spawns nothing itself.
 
-const LINUX = Object.freeze({ platform: 'linux', supported: false });
-const MAC = Object.freeze({ platform: 'darwin', supported: true });
+// Unit P01+P04: systemOf names the system; Linux is supported.
+const LINUX = Object.freeze({ platform: 'linux', name: 'ubuntu', version: '24.04', build: '6.8.0-149-generic', supported: true, label: 'Ubuntu 24.04 (Linux 6.8.0-149)' });
+const MAC = Object.freeze({ platform: 'darwin', name: 'macos', version: '26.7', build: '25H1', supported: true, label: 'macOS 26.7 (25H1)' });
 const ROOTLESS = '/run/user/1001/docker.sock';
 
 // A healthy Ubuntu 24.04 with rootless Docker, at the versions the research ran on

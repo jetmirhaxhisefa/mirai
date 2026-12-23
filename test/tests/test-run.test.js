@@ -17,6 +17,7 @@ import { COMMANDS } from '../../src/cli/commands/index.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { guardScenario, leftoverFilter, scenarios } from '../../src/redteam/probes/test-run.js';
 import { COMPOSE, CONFIG, fakeDocker, gitIn, installed, resolvedApp, tempDir } from './run-fixture.js';
+import { miraiHome } from '../../src/store/mirai-home.js';
 
 // Unit 14c: the test executor, without Docker (a fake docker records every call). The real
 // Docker runs are test/probes/test-run-probes.js and the sample app (test-results.md). The
@@ -109,6 +110,8 @@ test('14c T3: the prescan refuses keys that act on the host, tags, merge keys an
   prescan('# include: is fine in a comment\nservices:\n  a:\n    image: x\n    command: ["sh", "-c", "echo hi"]\n', 'c.yml');
 });
 
+const ROOTLESS_ASK = process.platform === 'darwin' ? [] : ['info --format'];
+
 test('14c T4: every Docker call: Desktop\'s client by path, four variables, the same flags; no COMPOSE_*; a unique project; "start Docker Desktop"', async () => {
   const r = installed();
   const f = fakeDocker({ resolved: resolvedApp() });
@@ -118,7 +121,7 @@ test('14c T4: every Docker call: Desktop\'s client by path, four variables, the 
   for (const c of calls) {
     assert.deepEqual(Object.keys(c.env).filter((k) => !['PWD', 'SHLVL', '_', 'OLDPWD'].includes(k)).sort(), ['DOCKER_CONFIG', 'DOCKER_HOST', 'HOME', 'PATH']);
     assert.equal(c.env.DOCKER_HOST, `unix://${f.docker.socket}`);
-    assert.ok(c.env.DOCKER_CONFIG.startsWith(join(r.home, 'Library', 'Application Support', 'mirai', 'docker')));
+    assert.ok(c.env.DOCKER_CONFIG.startsWith(join(miraiHome({ HOME: r.home }), 'docker')));
   }
   const config = JSON.parse(readFileSync(join(calls[0].env.DOCKER_CONFIG, 'config.json'), 'utf8'));
   assert.deepEqual(Object.keys(config), ['cliPluginsExtraDirs']);
@@ -134,7 +137,7 @@ test('14c T4: every Docker call: Desktop\'s client by path, four variables, the 
   assert.match(a.project, /^mirai-[a-z0-9]+-t-\d{8}-\d{6}-[0-9a-f]{6}$/);
   const down = fakeDocker({ resolved: resolvedApp() });
   rmSync(down.docker.socket);
-  await assert.rejects(runTest({ cwd: r.root, env: r.env, name: 'unit', docker: down.docker }), (e) => e.code === 'docker-down' && /start Docker Desktop/.test(e.hint));
+  await assert.rejects(runTest({ cwd: r.root, env: r.env, name: 'unit', docker: down.docker }), (e) => e.code === 'docker-down' && (process.platform === 'darwin' ? /start Docker Desktop/ : /systemctl --user start docker/).test(e.hint));
   await assert.rejects(runTest({ cwd: r.root, env: r.env, name: 'unit', docker: { ...down.docker, client: '/nonexistent/docker' } }), (e) => e.code === 'no-docker');
 });
 
@@ -200,7 +203,8 @@ test('14c T7: the run: frozen file, down before and after, exec vs oneoff, --pat
   assert.equal(res.outcome, 'pass');
   const verbs = f.calls().map((c) => (c.args[0] === 'compose' ? c.args.find((a) => ['config', 'up', 'exec', 'run', 'down'].includes(a)) : c.args.slice(0, 2).join(' ')));
   const clear = ['ps -aq', 'down', 'network ls', 'volume ls', 'ps -aq', 'network ls', 'volume ls'];
-  assert.deepEqual(verbs, ['version --format', 'ps -a', 'config', 'image inspect', ...clear, 'up', 'ps -aq', 'exec', ...clear]);
+  // On Linux the run also asks whether Docker is rootless (P01+P04, L15).
+  assert.deepEqual(verbs, ['version --format', ...ROOTLESS_ASK, 'ps -a', 'config', 'image inspect', ...clear, 'up', 'ps -aq', 'exec', ...clear]);
   const exec = f.calls().find((c) => c.args.includes('exec')).args;
   // Unit 16a: the path is the service's own for it (the copy is at /w in app).
   assert.deepEqual(exec.slice(exec.indexOf('exec')), ['exec', '-T', 'app', 'run-tests', '--', '/w/tests/A_Test.php']);
@@ -241,7 +245,7 @@ test('14c T7: the run: frozen file, down before and after, exec vs oneoff, --pat
   await assert.rejects(runTest({ cwd: r.root, env: r.env, name: 'unit', docker: f5.docker }), (e) => e.code === 'stack-down'
     && /exited \(1\)\n--- app ---\napp says: backend\/\.env is missing <redacted:github-token>/.test(e.message));
   // The copy is gone after every run, whatever happened.
-  const testsDir = join(r.home, 'Library', 'Application Support', 'mirai');
+  const testsDir = miraiHome({ HOME: r.home });
   const trees = execFileSync('/usr/bin/find', [testsDir, '-type', 'd', '-name', 'tree', '-path', '*/tests/*']).toString().trim();
   assert.equal(trees, '');
 });
@@ -571,7 +575,7 @@ test('14d review fixes: the gate is checked again after the copy and before sign
   // Waiting: one deadline for the repo's turn and a machine slot, and "waiting" said once.
   const held = acquireLock(join(store.dir, 'locks', 'tests.lock'), 'test');
   setTimeout(() => held.release(), 2500);
-  const slots = join(r.env.HOME, 'Library', 'Application Support', 'mirai', 'locks', 'test-slots');
+  const slots = join(miraiHome(r.env), 'locks', 'test-slots');
   mkdirSync(slots, { recursive: true });
   const slot = acquireLock(join(slots, '0.lock'), 'test');
   let told = 0;
