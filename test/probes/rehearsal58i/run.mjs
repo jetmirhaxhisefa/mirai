@@ -1,4 +1,6 @@
-// run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--continue "<message>"] | --dry-run
+// run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--restart] | --dry-run
+// --restart (epic): types the epic's /mirai run again first (after a refresh: a new run asks the
+// waiting one to step aside, 58i-9)
 //
 // The rehearsal itself (spec "Done when" 2b), after setup.mjs. A developer's Claude Code session in
 // the probe repo (R7's session.mjs: the probe's own Claude Code config with MIRAI's server, the token
@@ -309,6 +311,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const res = existsSync(resPath) ? JSON.parse(readFileSync(resPath, 'utf8')) : { turns: [], typed: [], terminal: [], needs_jet: [], lone: {}, epic: { actions: [] }, requests: [], stopped_for: null, done: null };
     res.needs_jet = [];
     res.stopped_for = null;
+    // --restart: the epic starts again, with fresh continuations; the earlier ends are kept.
+    if (args.includes('--restart')) {
+      res.restarts = [...(res.restarts ?? []), { at: new Date().toISOString(), done: res.done, continued: res.epic.continued ?? 0 }];
+      res.done = null;
+      res.epic.continued = 0;
+      res.epic.endAsked = false;
+    }
     const save = () => writeFileSync(resPath, `${JSON.stringify(res, null, 2)}\n`);
     const idFile = 'session-run';
     let turns = 0;
@@ -496,7 +505,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if ((phase === 'epic' || phase === 'all') && !res.needs_jet.length && !res.done) {
         const E = res.epic;
         let st = E.st ?? {};
-        let next = E.started ? null : START_EPIC;
+        let next = E.started && !args.includes('--restart') ? null : START_EPIC;
         let continued = E.continued ?? 0;
         // A restarted harness starts its stall clock now, not at the last harness's last move.
         E.lastMoved = Date.now();
