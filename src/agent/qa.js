@@ -354,10 +354,13 @@ export function settleInternal(verdict, evidence = {}, results = {}) {
     if (evidence[a.ac]?.kind !== 'test') return a;
     const runs = results[a.ac] ?? [];
     const { cause: _c, proposal: _p, claimed_cause: _cc, ...rest } = a;
-    const failed = runs.filter((x) => x.outcome !== 'pass');
-    if (runs.length && !failed.length) return { ...rest, result: 'pass', surface: 'internal', note: one(`proven by ${runs.map((x) => `${x.test} (run ${x.run ?? '?'})`).join(', ')}`, 300) };
+    // F276: a named test that didn't run (outcome error) proves nothing either way: inconclusive.
+    const failed = runs.filter((x) => x.outcome === 'fail');
+    const ran = runs.filter((x) => x.outcome !== 'error');
+    if (runs.length && ran.length === runs.length && !failed.length) return { ...rest, result: 'pass', surface: 'internal', note: one(`proven by ${runs.map((x) => `${x.test} (run ${x.run ?? '?'})`).join(', ')}`, 300) };
     if (failed.length) return { ...rest, result: 'fail', surface: 'internal', note: one(`${failed.map((x) => `${x.test} failed (run ${x.run ?? '?'})`).join(', ')}`, 300) };
-    return { ...rest, result: 'inconclusive', surface: 'internal', cause: 'needs-command', proposal: one(`the named test ${evidence[a.ac].name} didn't run: check its name and level in the ticket's Evidence line`, 300) };
+    const why = runs.find((x) => x.outcome === 'error')?.why;
+    return { ...rest, result: 'inconclusive', surface: 'internal', cause: 'needs-command', proposal: one(`the named test ${evidence[a.ac].name} didn't run${why ? ` (${why})` : ''}: check its name and level in the ticket's Evidence line`, 300) };
   }) };
 }
 
@@ -374,22 +377,63 @@ export function qaReportView(verdict, results = {}) {
   return JSON.stringify({ ...verdict, verdict: v, acs });
 }
 
-export async function proveInternal({ cwd, env, evidence, levels, testRun, signal = null }) {
+// F276 (58i rehearsal): the Evidence line names a test the way people and MIRAI's examples write it,
+// `test feature:RoleGrantsPermissionTest` or `test unit:RoleGrantsPermissionTest`: a test file's
+// name, with a level or a suite before the colon. A test ID (`<file>::<test name>`) runs as it is;
+// a name finds its file in the repo (one file whose name without its extension is the name), which
+// runs as the level's path. A prefix that isn't a level is the suite's word: the first test level.
+const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', 'storage', 'dist', 'build', 'coverage']);
+export function findTestFile(root, name, { max = 20000 } = {}) {
+  const hits = [];
+  let seen = 0;
+  const walk = (rel) => {
+    let entries = [];
+    try {
+      entries = readdirSync(join(root, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (++seen > max || hits.length > 1) return;
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(rel ? `${rel}/${e.name}` : e.name);
+      } else if (e.isFile() && e.name.replace(/\.[^.]+$/, '') === name) hits.push(rel ? `${rel}/${e.name}` : e.name);
+    }
+  };
+  walk('');
+  return hits;
+}
+export function namedTest(full, testLevels) {
+  const m = /^([A-Za-z0-9][A-Za-z0-9_-]{0,63}):(?!:)(.+)$/.exec(full);
+  const level = m && testLevels.includes(m[1]) ? m[1] : testLevels[0] ?? null;
+  const name = m ? m[2] : full;
+  return { level, name };
+}
+
+export async function proveInternal({ cwd, env, evidence, levels, testRun, signal = null, find = findTestFile }) {
   const out = {};
   const testLevels = (levels ?? []).filter((l) => l.script !== true && l.qa_command !== true).map((l) => l.name);
   for (const [ac, e] of Object.entries(evidence ?? {})) {
     if (e.kind !== 'test') continue;
     out[ac] = [];
     for (const full of String(e.name).split(',').slice(0, 5)) {
-      const m = /^([a-z0-9][a-z0-9_-]{0,63}):(.+)$/.exec(full);
-      const level = m && testLevels.includes(m[1]) ? m[1] : testLevels[0];
-      const test = m && testLevels.includes(m[1]) ? m[2] : full;
+      const { level, name } = namedTest(full.trim(), testLevels);
       if (!level) continue;
+      let target = null;
+      if (name.includes('::')) target = { test: name };
+      else {
+        const files = find(cwd, name);
+        if (files.length === 1) target = { path: files[0] };
+        else {
+          out[ac].push({ test: full, outcome: 'error', run: null, why: files.length ? `${name} names ${files.length} files` : `no test file named ${name}` });
+          continue;
+        }
+      }
       try {
-        const r = await testRun({ cwd, env, name: level, test, by: 'mirai', signal });
+        const r = await testRun({ cwd, env, name: level, ...target, by: 'mirai', signal });
         out[ac].push({ test: full, outcome: r?.outcome === 'pass' ? 'pass' : r?.outcome === 'fail' ? 'fail' : 'error', run: r?.id ?? null });
-      } catch {
-        out[ac].push({ test: full, outcome: 'error', run: null });
+      } catch (err) {
+        out[ac].push({ test: full, outcome: 'error', run: null, why: String(err?.message ?? err).slice(0, 200) });
       }
     }
   }

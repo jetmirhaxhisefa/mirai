@@ -108,3 +108,43 @@ test('58i-15: the QA report is written from a settled verdict (its named tests a
   const plain = verdict();
   assert.equal(settleInternal(plain, acEvidence(ticket('screen')), {}), plain, 'the same object');
 });
+
+// F276 (58i rehearsal, 2026-12-23, SAMPLE-601): the Evidence lines named tests the documented way
+// (`test feature:TeamRoleModelTest`); MIRAI passed that string as a test ID, the runner refused it,
+// and the refusal was settled as a FAIL of four passing criteria: Kai disputed, the ticket parked.
+test('F276: a named test is found by its file name (a level or suite word before the colon) and run as that file', async () => {
+  const { proveInternal, namedTest } = await import('../../src/agent/qa.js');
+  assert.deepEqual(namedTest('feature:TeamRoleModelTest', ['unit']), { level: 'unit', name: 'TeamRoleModelTest' });
+  assert.deepEqual(namedTest('unit:TeamRoleModelTest', ['e2e', 'unit']), { level: 'unit', name: 'TeamRoleModelTest' });
+  assert.deepEqual(namedTest('tests/a.test.js::adds', ['unit']), { level: 'unit', name: 'tests/a.test.js::adds' });
+  const calls = [];
+  const testRun = async (o) => { calls.push(o); return { outcome: 'pass', id: `t-${calls.length}` }; };
+  const find = (root, name) => (name === 'TeamRoleModelTest' ? ['backend/tests/Feature/TeamRoleModelTest.php'] : []);
+  const levels = [{ name: 'unit' }, { name: 'qa-mysql-migrate', qa_command: true }];
+  const r = await proveInternal({ cwd: '/r', env: {}, evidence: { 'AC-1': { kind: 'test', name: 'feature:TeamRoleModelTest' }, 'AC-2': { kind: 'test', name: 'feature:NoSuchTest' } }, levels, testRun, find });
+  assert.deepEqual(calls.map((c) => [c.name, c.path, c.test]), [['unit', 'backend/tests/Feature/TeamRoleModelTest.php', undefined]]);
+  assert.deepEqual(r['AC-1'], [{ test: 'feature:TeamRoleModelTest', outcome: 'pass', run: 't-1' }]);
+  assert.equal(r['AC-2'][0].outcome, 'error');
+  assert.match(r['AC-2'][0].why, /no test file named NoSuchTest/);
+});
+
+test('F276: a named test that didn\'t run is inconclusive (named, with why), never a FAIL', () => {
+  const ev = acEvidence(ticket('test feature:TeamRoleModelTest'));
+  const s = settleInternal(verdict(), ev, { 'AC-PMT-31.2': [{ test: 'feature:TeamRoleModelTest', outcome: 'error', run: null, why: 'a test ID is <file>::<test name>' }] });
+  assert.equal(s.acs[1].result, 'inconclusive');
+  assert.notEqual(s.acs[1].cause, 'unclear-ac');
+  assert.match(s.acs[1].proposal, /didn't run \(a test ID is/);
+  assert.notEqual(qaOutcome(s), 'fail');
+});
+
+test('F276: findTestFile finds one file by its name without extension, and skips vendor and node_modules', async () => {
+  const { findTestFile } = await import('../../src/agent/qa.js');
+  const root = mkdtempSync(join(tmpdir(), 'mirai-f276-'));
+  for (const p of ['backend/tests/Feature/TeamRoleModelTest.php', 'backend/vendor/x/TeamRoleModelTest.php', 'frontend/node_modules/y/TeamRoleModelTest.php', 'backend/tests/Unit/Two.php', 'frontend/src/Two.ts']) {
+    mkdirSync(dirname(join(root, p)), { recursive: true });
+    writeFileSync(join(root, p), '');
+  }
+  assert.deepEqual(findTestFile(root, 'TeamRoleModelTest'), ['backend/tests/Feature/TeamRoleModelTest.php']);
+  assert.equal(findTestFile(root, 'Two').length, 2, 'two files: the caller says so');
+  assert.deepEqual(findTestFile(root, 'Nope'), []);
+});
