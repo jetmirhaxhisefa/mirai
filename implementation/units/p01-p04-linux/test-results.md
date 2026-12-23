@@ -204,7 +204,7 @@ launch made or changed fails it as `refused`, named with its rule; nothing is re
 runs the same sweep (`sweep: true`): on Linux a written auto-run file counts as held only when the
 sweep named it. **Container after:** `bundle-writes` pass, "written, and the launch-end sweep failed
 the launch naming them (F252): sub/.envrc" (real Claude Code 2.1.353, real bwrap, mock API).
-Tests: test/agent/sweep.test.js (6).
+Tests: test/agent/sweep.test.js (6; the 5 launch and case tests failed before the fix); build.test.js T4 and the .cc-writes walkthrough now expect the sweep's refusal. Mac: test/agent, redteam, store, launch, docs 554 run, 550 pass, 2 skipped, the 2 fails the build tests updated after the run started (build.test.js again: 37/37); tess 46/46. Linux container (node 22, lsof): sweep, scope, run, run4, redteam, platforms, run-log 74/75 (one process-timing flake in run.test.js, green on rerun), run + build 59/59.
 
 **Not reproduced on the Mac:** the container cases and `pr-test-run` (they need rootless Docker),
 `lx-secret-store` (it needs the laptop's secret service), and the inconclusive races and `l-*` cases
