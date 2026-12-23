@@ -20,6 +20,7 @@ import { envFault } from './faults.js';
 import { prepareCheckout } from './checkout.js';
 import { epicFetch, machineKeyMissing } from '../epic/flow.js';
 import { machineReady } from '../sign/signer.js';
+import { withPersonalRun } from '../config/personal-models.js';
 import { checkStart, errorFields, errorStop, refusedFields, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
 import { envRecheck } from './recheck.js';
 import { logReportFailed } from '../reports/save.js';
@@ -210,7 +211,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   // Unit 58i (58i-9): a run waiting in this repo is asked to step aside first.
   if (!resume) await askWaitingRun(store, runId, env, sleep ? { sleep } : {});
   const { release } = acquireRunLock(store, runId, env);
-  const config0 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
+  // F277: your personal file's run settings on top of main's.
+  const config0 = withPersonalRun(configOverride ?? trustedConfig(snapshot({ cwd, env })), store);
   let auto0 = null;
   try {
     auto0 = autonomyOf({ store, env });

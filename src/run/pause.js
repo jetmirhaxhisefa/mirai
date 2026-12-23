@@ -1,3 +1,4 @@
+import { withPersonalRun } from '../config/personal-models.js';
 import { usageCheck } from '../loop/ledger.js';
 import { readRunState, writeHeartbeat, writeRunState } from '../store/run.js';
 
@@ -36,7 +37,9 @@ const span = (ms) => {
 export const PROBE_EVERY_MS = 30 * 60_000;
 
 // `deadline`: the run's end in ms (run.max_hours), or null.
-export async function waitForReset({ store, runId, ticket, step, line, config, signal = null, now = () => new Date(), sleep = defaultSleep, say = () => {}, env = null, probe = null, deadline = null }) {
+export async function waitForReset({ store, runId, ticket, step, line, config: given, signal = null, now = () => new Date(), sleep = defaultSleep, say = () => {}, env = null, probe = null, deadline = null }) {
+  // F277: your personal file's run settings (run.on_limit, run.max_wait_minutes) on top of main's.
+  const config = withPersonalRun(given, store);
   const window = line?.limit_window ?? null;
   const resetsAt = line?.resets_at ? Date.parse(line.resets_at) : NaN;
   const resume = 'continue: mirai resume';

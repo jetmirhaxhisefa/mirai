@@ -1,3 +1,4 @@
+import { withPersonalRun } from '../config/personal-models.js';
 import { missingQaCommands } from '../agent/always-wait.js';
 import { documentsAt } from '../agent/inputs.js';
 import { evidenceCommands } from '../tickets/evidence.js';
@@ -491,7 +492,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     if (took) notes.push(took);
     const trust0 = snapshot({ cwd, env });
     checkStart(store, ticket, trust0);
-    const config0 = configOverride ?? trustedConfig(trust0);
+    const config0 = withPersonalRun(configOverride ?? trustedConfig(trust0), store);
     if (resume) {
       // Your move (decision 6): after the takeover above, so a crashed run is stopped first; signed
       // from your terminal, or confirmed by your session's request (`resume.move`).
@@ -540,7 +541,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
         notes.push(`the usage check launch was refused: ${err.message}`);
       }
     }
-    const fx = faultContext({ store, runId, config: configOverride ?? trustedConfig(snapshot({ cwd, env })), say, now, sleep, signal: launchOptions.signal ?? null, recheck, power, wake, random, cwd, env });
+    const fx = faultContext({ store, runId, config: withPersonalRun(configOverride ?? trustedConfig(snapshot({ cwd, env })), store), say, now, sleep, signal: launchOptions.signal ?? null, recheck, power, wake, random, cwd, env });
     if (!stopped) {
       const t = await ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say, now, sleep, configOverride, done, notes, fx });
       ({ stopped, endState, mr, branch, merged, landed } = { stopped: t.stopped, endState: t.endState, mr: t.mr, branch: t.branch, merged: t.merged, landed: t.landed ?? null });

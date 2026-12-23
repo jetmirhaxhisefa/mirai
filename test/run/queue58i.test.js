@@ -194,3 +194,20 @@ test('58i-10: the session run end shows one sitting block for two waiting plans,
   assert.ok(commands.includes('mirai show BKT-72'), 'the park keeps its own');
   assert.match(end.sitting, /^2 plans wait for your approval, one sitting:/);
 });
+
+// F277 (58i rehearsal, 2026-12-23): `[run] idle_hours = 1` in the personal file (store/
+// config.user.toml, which docs/config.md lists for run.idle_hours) was never read: the probe's
+// waiting run waited 10 h instead of 1.
+test('F277: your personal file\'s run.idle_hours ends a waiting run at that time, not main\'s 24 h', { timeout: 120_000 }, async () => {
+  const { writeFileSync } = await import('node:fs');
+  const { personalFileOf, personalRun } = await import('../../src/config/personal-models.js');
+  const f = await bkt60();
+  writeFileSync(personalFileOf(f.store), 'schema_version = 1\n\n[run]\nidle_hours = 2\n', { mode: 0o600 });
+  assert.deepEqual(personalRun(f.store), { idle_hours: 2 });
+  const { r, clock, started } = await runBkt60(f, {});
+  assert.equal(r.stopReason, 'waiting');
+  const idle = clock() - started;
+  assert.ok(idle >= 2 * 3_600_000 && idle < 3 * 3_600_000, `your run.idle_hours (2) (${idle} ms)`);
+  writeFileSync(personalFileOf(f.store), 'schema_version = 1\n\n[run]\nidle_hours = 0\n', { mode: 0o600 });
+  assert.throws(() => personalRun(f.store), /run\.idle_hours = 0 is out of range/);
+});

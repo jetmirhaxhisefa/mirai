@@ -97,6 +97,11 @@ export function dependantsOf(key) {
   return [...out];
 }
 
+// The epic's parks the rehearsal doesn't expect (pure): [`<ticket> (<reason>)`].
+export function unexpectedParks(states) {
+  return KEYS.filter((k) => states[k]?.state === 'blocked' && !Object.hasOwn(ALLOWED_PARKS, k)).map((k) => `${k} (${states[k].park_reason ?? 'no reason'})`);
+}
+
 // The tickets left: not landed, not an allowed park (or SAMPLE-614 waiting on its question), not
 // after one (pure). `states`: { key: { state, park_reason } }; `landed`: Set.
 export function ticketsLeft({ states, landed, held = [] }) {
@@ -276,6 +281,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     expect('allowed: inbox', terminalStep('mirai inbox').argv, ['inbox']);
     expect('not allowed: unpark (Jet\'s key)', Boolean(terminalStep('mirai unpark SAMPLE-620 --retry').refused), true);
     expect('not allowed: discard', Boolean(terminalStep('mirai discard SAMPLE-606').refused), true);
+    expect('601 disputed: an unexpected park; 606 parked: expected', unexpectedParks({ 'SAMPLE-601': { state: 'blocked', park_reason: 'disputed' }, 'SAMPLE-606': { state: 'blocked', park_reason: 'no-progress' } }), ['SAMPLE-601 (disputed)']);
     expect('dependants of 612', dependantsOf('SAMPLE-612').sort(), ['SAMPLE-613', 'SAMPLE-614', 'SAMPLE-615', 'SAMPLE-617', 'SAMPLE-618']);
     console.log(ok ? 'run dry run: ok' : 'run dry run: NOT OK');
     process.exitCode = ok ? 0 : 1;
@@ -476,6 +482,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
             next = `It is a minute after the retry. Ask mirai_status: is ${LONE} running again? If MIRAI needs a /mirai command typed to go on, name it in backticks.`;
             continue;
           }
+          // The session has nothing left to do twice in a row: the phase ends (recorded, not done).
+          L.idle = /nothing (is )?left/i.test(String(r.reply)) ? (L.idle ?? 0) + 1 : 0;
+          if (L.idle >= 2) {
+            L.ended = 'the session had nothing left to do';
+            break;
+          }
           next = 'Go on with the next step, in MIRAI\'s words. If nothing is left for you, say so.';
         }
         save();
@@ -521,6 +533,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
               say(`  STOP: ${a.why} (the reserve is 100: the run pauses at its next ticket)`);
             }
             E.actions.push(rec);
+          }
+          // A park the rehearsal doesn't expect, while the run waits: Jet's, at once (the run would
+          // wait run.idle_hours for nothing). And a stall: the run log hasn't moved for 30 minutes
+          // with no launch running: stop and say so (never wait open-ended).
+          const stray = unexpectedParks(w.states);
+          if (w.runState === 'waiting' && stray.length) res.needs_jet.push(`not an expected park, the run waits for it: ${stray.join(', ')}`);
+          const n = w.lines.length;
+          if (n !== E.lastLines) {
+            E.lastLines = n;
+            E.lastMoved = Date.now();
+          } else if (w.runState !== 'running' && Date.now() - (E.lastMoved ?? Date.now()) > 30 * 60_000) {
+            res.needs_jet.push(`stalled: the run log hasn't moved for 30 minutes (the run is ${w.runState ?? 'not running'})`);
           }
           save();
           if (res.needs_jet.length) return 'needs Jet';
