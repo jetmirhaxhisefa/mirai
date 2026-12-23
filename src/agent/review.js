@@ -24,6 +24,7 @@ import { buildRecordPath, preflight } from './build.js';
 import { readUnlocks } from './unlock.js';
 import { baselineRevision } from './checkpoints.js';
 import { conventionLines, conventionNames, ticketAcs, withConventions } from './inputs.js';
+import { fitInputs, RANK } from './fit.js';
 import { ADR_RULES } from '../adr/context.js';
 import { noteDecisions } from './tech-note.js';
 import { lldItemIds } from '../lint/lld-items.js';
@@ -56,9 +57,10 @@ export const REVIEW_TIMEOUT_MS = 30 * 60_000;
 const DIFF_CONTEXT = 3;
 // The one pass of a normal review, and of a high-risk review from round 2 (24b).
 export const COMBINED = 'combined';
-// Room the plan inputs may take, so the diff fits beside them (the launch's input folder: 32 files,
-// 4 MiB). The diff gets what's left, less a margin for the round-2 files and the index.
-const PLAN_INPUT_LIMITS = Object.freeze({ files: INPUT_LIMITS.files - 5, bytes: Math.floor(INPUT_LIMITS.bytes / 4) });
+// Room the plan inputs may take, so the diff fits beside them (the launch's input folder: 4 MiB; unit
+// 58h: no file count). The diff gets what's left, less a margin for the round-2 files and the index.
+// Then the whole folder is fitted once more, all of it together (src/agent/fit.js).
+const PLAN_INPUT_LIMITS = Object.freeze({ bytes: Math.floor(INPUT_LIMITS.bytes / 4) });
 const MARGIN_BYTES = 64 * 1024;
 
 const fail = (message, code, exit = EXIT.BLOCKED, hint) => Object.assign(new MiraiError(message, exit), { code, hint });
@@ -407,10 +409,11 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // Unit 55 (55-29, 55-30): the changed files whole and the old tests of the changed code, after
     // the diff, in the room and the input files left.
     const addedBytes = Object.values(added).reduce((s, t) => s + Buffer.byteLength(t), 0);
-    const slots = INPUT_LIMITS.files - Object.keys({ ...given.inputs, ...added, 'index.json': '' }).length;
-    const whole = wholeChangeInputs({ root: store.checkout, env: store.gitEnv, head, files: diff.files, patch: diff.patch, bytes: room - addedBytes, slots, budgetBytes: INPUT_LIMITS.bytes });
-    const index = { ...given.index, files: [...(given.index?.files ?? []), ...Object.entries(added).map(([name, text]) => ({ name, from: 'MIRAI', why: ADDED_WHY[name], bytes: Buffer.byteLength(text) })), ...whole.entries], ...(whole.not_given.length ? { not_given: whole.not_given } : {}), ...(whole.deleted.length ? { deleted: whole.deleted } : {}) };
-    const inputs = { ...given.inputs, ...added, ...whole.inputs, 'index.json': `${JSON.stringify(index, null, 2)}\n` };
+    const whole = wholeChangeInputs({ root: store.checkout, env: store.gitEnv, head, files: diff.files, patch: diff.patch, bytes: room - addedBytes, budgetBytes: INPUT_LIMITS.bytes });
+    // Unit 58h (58h-1; F242): the plan inputs, the review's own files and the whole change, fitted as
+    // one folder: nothing is added on top of a folder already fitted. The review's own files never
+    // leave; a changed or related file that must leave is named in not_given, as one that didn't fit.
+    const inputs = fitReview({ given, added, addedWhy: ADDED_WHY, whole });
     const wholeFields = { changed_given: whole.changed_given, not_given: whole.not_given, related_tests: whole.related_tests };
     const depth = risk === 'high' ? 'high' : 'normal';
     const result = { ticket, outcome: null, why: null, review: n, round, risk, depth, blocking: [], followups: [], path: reviewPath(store, ticket, n), launch: null, launches: [], warn: usage.warn ?? null, tookOver };
@@ -496,14 +499,23 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       unread.forEach((path) => {
         const known = whole.entries.find((e) => e.path === path);
         const text = known ? inputs[known.name] : fileAt(store.checkout, head, path, store.gitEnv, { maxBytes: Math.max(1, left) });
-        if (typeof text !== 'string' || Buffer.byteLength(text) > left || entries.length >= INPUT_LIMITS.files - 5) return;
+        if (typeof text !== 'string' || Buffer.byteLength(text) > left) return;
         const name = `changed-${String(entries.length + 1).padStart(2, '0')}.txt`;
         files[name] = text;
         entries.push({ name, from: 'MIRAI', path, why: CHANGED_WHY, bytes: Buffer.byteLength(text) });
         left -= Buffer.byteLength(text);
       });
-      Object.assign(files, pick(inputs, ['plan.md', 'ticket.md']), { 'followup.diff': hunks });
-      files['index.json'] = `${JSON.stringify({ schema: 'mirai-inputs/1', followup: true, files: [...entries, { name: 'followup.diff', from: 'MIRAI', why: 'the change in these files' }, { name: 'plan.md' }, { name: 'ticket.md' }], ...(entries.length < unread.length ? { not_given: unread.filter((p) => !entries.some((e) => e.path === p)) } : {}) }, null, 2)}\n`;
+      // Unit 58h (58h-1): fitted as every launch is; the changed files leave first, by name.
+      const fu = fitInputs([
+        { name: 'followup.diff', from: 'MIRAI', why: 'the change in these files', text: hunks, required: true },
+        ...['plan.md', 'ticket.md'].filter((n) => typeof inputs[n] === 'string').map((n) => ({ name: n, text: inputs[n], required: true })),
+        ...entries.map((e) => ({ ...e, text: files[e.name], rank: RANK.changed })),
+      ], { index: { schema: 'mirai-inputs/1', followup: true } });
+      const givenPaths = new Set(fu.files.filter((e) => e.path).map((e) => e.path));
+      const notGiven = unread.filter((p) => !givenPaths.has(p));
+      for (const name of Object.keys(files)) delete files[name];
+      Object.assign(files, fu.inputs);
+      if (notGiven.length) files['index.json'] = `${JSON.stringify({ ...fu.index, not_given: notGiven }, null, 2)}\n`;
       const main = result.launch;
       const got = await once({ label: `${who(REVIEW_AGENT)} (follow-up)`, prompt: followupPrompt({ ticket, files: unread }), files, schema: REVIEW_SCHEMA, read: verdictFrom });
       const launchLine = result.launch;
@@ -523,8 +535,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         const lens = name !== COMBINED;
         const got = await once({
           label: lens ? `${who(REVIEW_AGENT)} (${name})` : who(REVIEW_AGENT),
-          prompt: lens ? withConventions(lensPrompt(name, { ticket }), lensInputs(name, inputs, { plan }), 'review') : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [], changed: whole.changed_given.length > 0, related: whole.related_tests.length > 0, notGiven: whole.not_given.length > 0, conventions: conventionNames(inputs), replaced: replacedFiles.length > 0 }),
-          files: lens ? lensInputs(name, inputs, { plan }) : inputs,
+          prompt: lens ? withConventions(lensPrompt(name, { ticket }), lensInputs(name, inputs, { plan, ranks: given.ranks }), 'review') : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [], changed: whole.changed_given.length > 0, related: whole.related_tests.length > 0, notGiven: whole.not_given.length > 0, conventions: conventionNames(inputs), replaced: replacedFiles.length > 0 }),
+          files: lens ? lensInputs(name, inputs, { plan, ranks: given.ranks }) : inputs,
           schema: REVIEW_SCHEMA,
           read: verdictFrom,
         });
@@ -562,7 +574,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
         const got = await once({
           label: `${who(REVIEW_AGENT)} (check)`,
           prompt: checkPrompt({ ticket, round }),
-          files: { ...pick(inputs, ['review.diff', 'review-files.json', 'plan.md', 'ticket.md']), 'findings-to-check.json': `${JSON.stringify(findingsToCheck(toCheck), null, 2)}\n`, 'index.json': `${JSON.stringify({ schema: 'mirai-inputs/1', check: true, files: ['findings-to-check.json', 'review.diff', 'review-files.json', 'plan.md', 'ticket.md'] }, null, 2)}\n` },
+          // Unit 58h (58h-1): fitted as every launch is (all of these are required).
+          files: fitInputs([{ name: 'findings-to-check.json', text: `${JSON.stringify(findingsToCheck(toCheck), null, 2)}\n` }, ...['review.diff', 'review-files.json', 'plan.md', 'ticket.md'].filter((n) => typeof inputs[n] === 'string').map((n) => ({ name: n, text: inputs[n] }))].map((f) => ({ ...f, required: true })), { index: { schema: 'mirai-inputs/1', check: true } }).inputs,
           schema: CHECK_SCHEMA,
           read: (structured) => checkFrom(structured, ids),
         });
@@ -614,6 +627,44 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
   });
 }
 
+// Unit 58h (58h-1): the review's whole input folder, fitted once: the plan inputs (their ranks), the
+// review's own files (required) and the changed and related files (they leave first, the largest
+// first). A file that leaves is named: a changed one in not_given, a related one with `file: null`.
+// `whole` is updated in place, so the record and the prompt say what was really given.
+function fitReview({ given, added, addedWhy, whole }) {
+  const ranks = given.ranks ?? {};
+  const base = (given.index?.files ?? []).filter((e) => typeof given.inputs?.[e.name] === 'string').map((e) => ({ ...e, text: given.inputs[e.name], rank: ranks[e.name] }));
+  const own = Object.entries(added).map(([name, text]) => ({ name, from: 'MIRAI', why: addedWhy[name], text, required: true }));
+  const fitOnce = () => {
+    const wholeFiles = whole.entries.filter((e) => typeof whole.inputs[e.name] === 'string').map((e) => ({ ...e, text: whole.inputs[e.name], rank: e.name === 'related-tests.json' || /^related-/.test(e.name) ? RANK.related : RANK.changed }));
+    const { files: _f, left_out: leftOut, ...rest } = given.index ?? {};
+    return fitInputs([...base, ...own, ...wholeFiles], { index: { ...rest, left_out: leftOut ?? [], ...(whole.not_given.length ? { not_given: whole.not_given } : {}), ...(whole.deleted.length ? { deleted: whole.deleted } : {}) } });
+  };
+  let fit = fitOnce();
+  const gone = fit.dropped.filter((n) => Object.hasOwn(whole.inputs, n));
+  if (gone.length) {
+    // The whole change's own lists, without what left; then the folder again with them.
+    for (const name of gone) {
+      const e = whole.entries.find((x) => x.name === name);
+      delete whole.inputs[name];
+      whole.entries = whole.entries.filter((x) => x.name !== name);
+      if (/^changed-/.test(name) && e?.path) {
+        whole.changed_given = whole.changed_given.filter((p) => p !== e.path);
+        whole.not_given.push({ path: e.path, why: `over the review's input budget (${Math.round((e.bytes ?? 0) / 1024)} KiB): read it in the checkout` });
+      }
+      if (/^related-\d+\.txt$/.test(name) && e?.path) whole.related_tests = whole.related_tests.map((r) => (r.path === e.path ? { ...r, given: false } : r));
+    }
+    if (Object.hasOwn(whole.inputs, 'related-tests.json')) {
+      const byPath = new Map(whole.entries.filter((e) => /^related-\d+\.txt$/.test(e.name)).map((e) => [e.path, e.name]));
+      const body = `${JSON.stringify({ related_tests: whole.related_tests.map((r) => ({ path: r.path, why: r.why, file: byPath.get(r.path) ?? null })) }, null, 2)}\n`;
+      whole.inputs['related-tests.json'] = body;
+      whole.entries = whole.entries.map((e) => (e.name === 'related-tests.json' ? { ...e, bytes: Buffer.byteLength(body) } : e));
+    }
+    fit = fitOnce();
+  }
+  return fit.inputs;
+}
+
 // The follow-up's findings added to the verdict (55-31): new ids, no `prior` link; a blocking one
 // makes the verdict `changes`.
 function withFollowup(verdict, findings) {
@@ -628,8 +679,6 @@ function withFollowup(verdict, findings) {
   const blocking = extra.some((f) => f.severity === 'blocking' && !isNeverBlocking(f.category));
   return { ...verdict, verdict: blocking ? 'changes' : verdict.verdict, findings: [...(verdict.findings ?? []), ...extra] };
 }
-
-const pick = (all, names) => Object.fromEntries(names.filter((x) => Object.hasOwn(all, x)).map((x) => [x, all[x]]));
 
 // The check's verdicts from the launch's structured output, against 09a's schema: one per finding
 // sent, none for another. { value } or { problem }.

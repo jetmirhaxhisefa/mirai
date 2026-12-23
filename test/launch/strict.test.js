@@ -571,9 +571,12 @@ launchTest('15a T8: the input folder: names, counts and sizes checked first; rea
   const before = count();
   const big = 'x'.repeat(INPUT_LIMITS.bytes / 2 + 1);
   for (const inputs of [{ 'Plan.md': 'x' }, { 'claude.md': 'x' }, { 'agents.md': 'x' }, { 'claude.local.md': 'x' }, { '../plan.md': 'x' }, { 'plan.sh': 'x' }, { '.plan.md': 'x' }, { 'a/plan.md': 'x' }, { 'plan.md': 42 },
-    Object.fromEntries(Array.from({ length: INPUT_LIMITS.files + 1 }, (_, i) => [`f${i}.md`, 'x'])), { 'a.md': big, 'b.md': big }, ['plan.md'], null]) {
+    ['plan.md'], null]) {
     assert.throws(() => prepareLaunch({ trust, template: t, checkout: r.root, env: r.env, inputs }), (err) => err.code === 'bad-inputs', JSON.stringify(inputs).slice(0, 60));
   }
+  // Unit 58h (58h-2): past the bytes is MIRAI's own bug, with its own code; there is no file count.
+  assert.throws(() => prepareLaunch({ trust, template: t, checkout: r.root, env: r.env, inputs: { 'a.md': big, 'b.md': big } }), (err) => err.code === 'inputs-over-budget' && /a MIRAI bug/.test(err.message));
+  assert.equal(Object.hasOwn(INPUT_LIMITS, 'files'), false, 'no file count');
   assert.equal(count(), before, 'a refused input left a launch folder');
   const plan = launch({ trust, template: t, checkout: r.root, env: r.env, inputs: { 'plan.md': '# Plan\nCANARY-PLAN\n', 'findings.json': '[]\n' } });
   const files = join(plan.launchDir, 'input', 'files');

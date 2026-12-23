@@ -45,6 +45,7 @@ import { effectiveRegistry } from '../trust/overlays.js';
 import { templateTextOf } from '../config/overlays.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { conventionLines, conventionNames, planInputs, ticketAcs } from './inputs.js';
+import { withStepFiles } from './fit.js';
 import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun } from './run.js';
 import { agentNamer } from './names.js';
@@ -439,7 +440,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
     const template = templateTextOf(registry, registry.documentTypes.plan);
     // Room left for the fix launch's last-plan.md. Sibling plans only when you approved them.
-    const limits = { files: INPUT_LIMITS.files - 2, bytes: INPUT_LIMITS.bytes - PLAN_MAX_BYTES };
+    const limits = { bytes: INPUT_LIMITS.bytes - PLAN_MAX_BYTES };
     // Unit 30c (F21): your rejection and unpark notes, for the plan and its fix launch.
     const record = ticketRecord(store, ticket, keys);
     const notesText = renderNotes(ticket, record.notes);
@@ -526,7 +527,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         try {
           r = await launch({
             ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1], agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, expectBase: trust.baseSha,
-            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace) }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? { ...given.inputs, 'last-plan.md': problems.text } : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
+            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace) }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? withStepFiles(given, [{ name: 'last-plan.md', text: problems.text, why: 'your last plan, with the problems MIRAI found in it' }]).inputs : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
           });
         } catch (err) {
           // A launch that threw: almost always refused before it started. Its numbers, if it ran,

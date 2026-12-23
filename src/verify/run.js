@@ -225,7 +225,8 @@ export function verifyInputs(subject, { previous = null } = {}) {
   }
   const count = Object.keys(files).length + 1;
   const bytes = Object.values(files).reduce((s, f) => s + Buffer.byteLength(f.text), 0);
-  if (count > INPUT_LIMITS.files || bytes > INPUT_LIMITS.bytes * 0.9) throw refuse(`${path} and what it's checked against are ${count} files (${Math.round(bytes / 1024)} KiB): more than one check takes (${INPUT_LIMITS.files} files)`, 'verify-too-large', 'split the epic, or check the document yourself');
+  // Unit 58h (58h-2): no file count; the bytes (with room for the index) only.
+  if (bytes > INPUT_LIMITS.bytes * 0.9) throw refuse(`${path} and what it's checked against are ${count} files (${Math.round(bytes / 1024)} KiB): more than one check takes (${Math.round((INPUT_LIMITS.bytes * 0.9) / 1024)} KiB)`, 'verify-too-large', 'split the epic, or check the document yourself');
   const inputs = Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.text]));
   const fixedNote = (files['document.md'].fixed ?? []).map((p) => ({ part: p.name, lines: `${p.start}-${Number.isFinite(p.end) ? p.end - 1 : 'end'}`, why: 'the template fixes this part word for word: never a finding' }));
   inputs['index.json'] = `${JSON.stringify({ schema: 'mirai-inputs/1', verify: { type: def.name, id: subject.id, path, ...(incremental ? { incremental: true, previous_round: previous.entry.round } : {}) }, files: index, ...(fixedNote.length ? { fixed_parts: fixedNote } : {}) }, null, 2)}\n`;

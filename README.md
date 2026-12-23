@@ -5,10 +5,12 @@ takes work from idea to deployment: brief → PRD → design → tickets → pla
 MR → release. Scripts decide and agents write. Every document and every merge needs your
 approval.
 
-**Status (2026-12-19):** Milestones A and B are built, and MIRAI runs on a real pilot project.
-Milestone C (unattended runs) and unit 57's measuring (Phase 1a) are built and released in
-v0.5.0 (units 52–57, with 56b, 56c and 56d). Next come 15 judged pilot tickets, then the cost
-review, before Milestone D. The roadmap was re-ordered after an external review
+**Status (2026-12-22):** Milestones A and B are built, and MIRAI runs on a real pilot project.
+Milestone C (unattended runs) and unit 57's measuring (Phase 1a) were released in v0.5.0.
+v0.5.1 adds unit 58h: review inputs are fitted by one ranked fitter (no file-count cap, the
+4 MiB budget stays), and a refused launch names its reason, rule and next step in the session
+and in `mirai report <run id>`. Next come the autonomy unit, then 15 judged pilot tickets, then
+the cost review, before Milestone D. The roadmap was re-ordered after an external review
 ([`design/21-external-review.md`](design/21-external-review.md), Jet's decisions of 2026-12-17).
 The build order is in [`design/07-implementation-roadmap.md`](design/07-implementation-roadmap.md)
 ("Build order after the external review"), and

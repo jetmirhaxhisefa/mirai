@@ -20,7 +20,7 @@ import { envFault } from './faults.js';
 import { prepareCheckout } from './checkout.js';
 import { epicFetch, machineKeyMissing } from '../epic/flow.js';
 import { machineReady } from '../sign/signer.js';
-import { checkStart, errorFields, errorStop, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
+import { checkStart, errorFields, errorStop, refusedFields, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
 import { envRecheck } from './recheck.js';
 import { logReportFailed } from '../reports/save.js';
 import { hostWords } from '../ship/words.js';
@@ -385,7 +385,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         share = 0;
       }
       const untouched0 = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...refusedFields(stop), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length } : {}) }));
     } finally {
       awake.stop();
       release();

@@ -43,6 +43,7 @@ import { installDependencies, releaseInstalls } from './install.js';
 import { keepLineEndings } from './line-endings.js';
 import { newDependencies } from './deps.js';
 import { conventionLines, conventionNames, planInputs } from './inputs.js';
+import { withStepFiles } from './fit.js';
 import { AGENT, declaredChanges, LAUNCH_OPTIONS, namerOf, planApproval, ticketRecord } from './plan.js';
 import { fullName } from './names.js';
 import { checkLaunchToken } from './requests.js';
@@ -689,7 +690,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
             token: attempt === 0 ? launchToken : nextToken(),
             prompt: attempt === 0 ? redPrompt({ ticket, branch, earlier: reds.map((r) => r.id).filter((id) => earlier.includes(id)), conventions: conventionNames(given.inputs) }) : redRoundPrompt({ ticket, round: attempt }),
             schema: RED_HANDOVER_SCHEMA,
-            inputs: attempt === 0 ? given.inputs : { ...given.inputs, 'red.json': `${JSON.stringify({ round: attempt, rows: problems }, null, 2)}\n` },
+            inputs: attempt === 0 ? given.inputs : withStepFiles(given, [{ name: 'red.json', text: `${JSON.stringify({ round: attempt, rows: problems }, null, 2)}\n`, why: 'the red rows MIRAI found wrong in your last round' }]).inputs,
             step: attempt === 0 ? 'build-red' : `build-red-${attempt}`, stage: 'red',
             what: attempt === 0 ? 'red: the tests and stubs, before the code' : `red round ${attempt}`,
           });

@@ -155,7 +155,11 @@ units**.
 | 2c | Confidence fixes before the 15 (Jet, 2026-12-18, the five-role review): the judging and time recording, the recovery map with escalation, the phase machine in shadow mode, the golden path and quick start, the fix rule, new tests run 3 times | 56d |
 | 3 | Unit 57 Phase 1a: measuring, per-launch numbers, the cost review, the quality harness with its seeds; plus F180 | 57 |
 | 4 | **One release** 52–57 (52–56, 56b, 56c, 56d, 57 Phase 1a), then the Thudos update: one full red team (Jet, 2026-12-18: one release instead of two) | — |
-| 5 | The 15 judged tickets (the 5 calibration tickets among them) | C checkpoint |
+| 4a | Autonomy (Jet, 2026-12-22, design/22 Unit 1 plus Unit 2's run mode): one stop record with reason, rule and next step; read-only context from the approved commit; stops by scope (run-wide reasons pause and resume by themselves, ticket reasons park that ticket, an unknown reason parks and tries one independent ticket); decision style A; `run <epic>` autonomous, staying alive through approvals and usage limits (F240, F241); approval sittings; two notification kinds. Comes after 58h (BKT-61 unblocked, released 0.5.1) | 58i |
+| 4b | **Release** of 58i, then the Thudos update: one full red team (58i changes the cage) | — |
+| 5 | The 15 judged tickets (the 5 calibration tickets among them): BKT-60's remaining 18 tickets, run with `/mirai run BKT-60` on 58i | C checkpoint |
+| 5a | The cost review of those tickets (57's cost review, on 58i's runs) | 57 |
+| 5b | The rest of design/22 Unit 2: plan-first batching (the epic's plans written first, the waiting ones approved in one batch), review lenses in parallel, the autonomy metrics (stops by reason and scope, hands-on minutes, human touches). After the cost review, before the multi-developer step | 58j |
 | 6 | Engineering quality | 58a |
 | 7 | Simplification | 58b |
 | 8 | Unit A: setup proves the agents can work | 58c |

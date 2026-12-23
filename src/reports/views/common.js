@@ -33,7 +33,11 @@ export const nextLine = (model) => `Next: ${clean(model.next.line)}`;
 export function restLines(model) {
   const r = model.rest;
   const out = [];
-  out.push(`${clean(r.stop.words)}${r.stop.step ? `: ${clean(r.stop.step)}` : ''}`);
+  // Unit 58h (58h-4; F242): a refused stop's why and the rule that refused it, then its way forward.
+  if (r.stop.why) {
+    out.push(`${clean(r.stop.words)}: ${clean(r.stop.why)}${r.stop.code ? ` (the rule: ${clean(r.stop.code)})` : ''}`);
+    if (r.stop.step) out.push(`  what to do: ${clean(r.stop.step)}`);
+  } else out.push(`${clean(r.stop.words)}${r.stop.step ? `: ${clean(r.stop.step)}` : ''}`);
   out.push(`preset ${model.run.preset === 'autonomous' ? 'autonomous (yours; the project allows it)' : 'supervised'}${model.run.auto_approved ? `; ${model.run.auto_approved} plan${model.run.auto_approved === 1 ? '' : 's'} approved automatically` : ''}`);
   if (r.setting) out.push(`the host's setting: ${clean(r.setting)}`);
   if (r.costliest.length) out.push(`costliest steps: ${r.costliest.map((s) => `${clean(s.key)} ${clean(s.step)} (${s.turns} turns, ${s.tokens} tokens, ${s.minutes} min)`).join('; ')}`);

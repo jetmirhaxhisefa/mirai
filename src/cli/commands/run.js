@@ -248,8 +248,14 @@ function mergeSettingWords(io, store) {
 // 56-9 (K14): a session-started queue's end report: its commands, its Next and the page's link
 // come from the report model (55's waits only when no model could be built).
 export function sessionQueueEnd(r, model, link) {
-  const you = model ? model.needs_you.filter((n) => n.command).slice(0, 5).map((n) => ({ say: 'in your terminal', command: n.command })) : r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` }));
-  return { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you, next: model ? `Next: ${model.next.line}` : '', ...(link ? { read: link } : {}) };
+  const needs = model ? model.needs_you.filter((n) => n.command).slice(0, 5).map((n) => ({ say: 'in your terminal', command: n.command })) : r.waits.slice(0, 5).map((w) => ({ say: 'in your terminal', command: w.kind === 'gate-plan' ? `mirai approve ${w.ticket} --plan` : `mirai show ${w.ticket}` }));
+  // Unit 58h (58h-4, 58h-6; F242): a refused stop says why and its rule, and its own way forward
+  // comes first (the report's Next), before what waited already.
+  const refused = r.stop?.kind === 'refused';
+  const why = refused && r.stop.why ? `: ${plain(r.stop.why).slice(0, 300)}${r.stop.code ? ` (the rule: ${plain(r.stop.code)})` : ''}` : '';
+  const first = refused && model?.next?.command && !needs.some((n) => n.command === model.next.command) ? [{ say: 'first', command: model.next.command }] : [];
+  const you = [...first, ...needs].slice(0, 5);
+  return { outcome: r.outcome === 'finished' ? (r.waits.length ? 'waiting' : 'done') : 'stopped', state: `run ${r.runId}: ${r.stopReason}${why}`, happened: `${Object.values(r.tickets).filter((x) => x.state === 'finished').length} finished, ${r.waits.length} waiting, ${r.skipped.length} skipped`, running: 'nothing', you, next: model ? `Next: ${model.next.line}` : '', ...(link ? { read: link } : {}) };
 }
 
 export default {

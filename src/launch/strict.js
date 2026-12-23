@@ -65,9 +65,11 @@ export const MCP_SERVER = 'mirai';
 export const MCP_TOOLS = Object.freeze({ run_tests: 'mcp__mirai__run_tests', run_check: 'mcp__mirai__run_check', log_event: 'mcp__mirai__log_event', lint: 'mcp__mirai__lint', trace: 'mcp__mirai__trace' });
 // log_event's caps per launch (unit 15a, open point 4); the server checks the same bounds.
 export const LOG_CAPS = Object.freeze({ max_events: 50, max_message: 4000 });
-// The input folder's files (unit 15a): what an agent is given to read, such as its plan.
+// The input folder's files (unit 15a): what an agent is given to read, such as its plan. Unit 58h
+// (58h-2, F231): no file count; the bytes stay, and MIRAI's one fitter (src/agent/fit.js) keeps every
+// launch under them, so the check below is a backstop: hit on size, it is a MIRAI bug.
 export const INPUT_NAME = /^[a-z0-9][a-z0-9._-]{0,63}\.(?:md|json|txt|diff)$/;
-export const INPUT_LIMITS = Object.freeze({ files: 32, bytes: 4 * 1024 * 1024 });
+export const INPUT_LIMITS = Object.freeze({ bytes: 4 * 1024 * 1024 });
 // Names an agent tool might read as instructions (on APFS, claude.md is CLAUDE.md): never input
 // files, though nothing loads them today (--restricted, and the environment allowlist has no
 // CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD).
@@ -1107,7 +1109,6 @@ export function mcpTools(template) {
 function checkInputs(inputs) {
   if (inputs === null || typeof inputs !== 'object' || Array.isArray(inputs)) throw new StrictError('the launch\'s inputs must be { name: text }', { code: 'bad-inputs' });
   const entries = Object.entries(inputs);
-  if (entries.length > INPUT_LIMITS.files) throw new StrictError(`a launch takes at most ${INPUT_LIMITS.files} input files`, { code: 'bad-inputs' });
   let bytes = 0;
   for (const [name, body] of entries) {
     if (!INPUT_NAME.test(name)) throw new StrictError(`${JSON.stringify(name).slice(0, 80)} isn't an input file name (lower-case, ending in .md, .json, .txt or .diff)`, { code: 'bad-inputs' });
@@ -1115,6 +1116,8 @@ function checkInputs(inputs) {
     if (typeof body !== 'string') throw new StrictError(`the input file ${name} must be text`, { code: 'bad-inputs' });
     bytes += Buffer.byteLength(body);
   }
-  if (bytes > INPUT_LIMITS.bytes) throw new StrictError(`a launch's input files hold at most ${INPUT_LIMITS.bytes / 1024 / 1024} MiB`, { code: 'bad-inputs' });
+  // Unit 58h (58h-2): the fitter keeps every launch under this; past it is MIRAI's own bug, with its
+  // own stop code, never a ticket that is too large.
+  if (bytes > INPUT_LIMITS.bytes) throw new StrictError(`a launch's input files hold at most ${INPUT_LIMITS.bytes / 1024 / 1024} MiB, and these hold ${Math.round((bytes / 1024 / 1024) * 10) / 10} MiB: a MIRAI bug (its input fitter should have kept them under)`, { code: 'inputs-over-budget', hint: 'report it with the run\'s id (mirai report <run id>); the step can run again once it is fixed' });
   return entries;
 }

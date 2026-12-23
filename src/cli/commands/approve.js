@@ -129,8 +129,10 @@ export default {
     // document: its finding, after Vera's check, signed; the ticket is then done.
     if (docType === 'investigation' && current.state === 'in-review') return approveFinding({ key: ticket, file, store, io, now, base });
     // A ticket already ready-for-dev may be approved again, as merged (unit 21a: a plan refuses a
-    // ticket that isn't the file you approved): a new signed line, no move.
-    const again = current.state === 'ready-for-dev';
+    // ticket that isn't the file you approved): a new signed line, no move. F249: so may a ticket
+    // already underway (in-progress, in-review), whose file changed on the integration branch:
+    // its next step refuses it as `ticket-changed` until you approve the file as it is now.
+    const again = ['ready-for-dev', 'in-progress', 'in-review'].includes(current.state);
     if (!again) move(TICKET, current.state, 'ready-for-dev', { by: 'human', item: ticket }); // refused unless draft
     const hash = contentHash(file.bytes);
     // Unit 42 (decision 2): a lone ticket written from its interview (/mirai ticket) is approved on
@@ -181,7 +183,7 @@ export default {
       });
       io.stdout.write(decision === 'rejected'
         ? `recorded: ${ticket} rejected (signed with ${signer.keyId}, seq ${seq}); it stays ${current.state}\n`
-        : again ? `approved again: ${ticket}, as ${file.path} is now (${decision}; signed with ${signer.keyId}, seq ${seq}); it stays ready-for-dev\n`
+        : again ? `approved again: ${ticket}, as ${file.path} is now (${decision}; signed with ${signer.keyId}, seq ${seq}); it stays ${current.state}\n`
           : `approved: ${ticket} is ready-for-dev (${decision}; signed with ${signer.keyId}, seq ${seq})\n`);
       // Unit 38 (decision 8): the last line is the file's full path, and its host link once pushed.
       io.stdout.write(`${documentLine({ store, config: docsConfig, conn, abs: join(base, file.path), rel: file.path, bytes: file.bytes })}\n`);

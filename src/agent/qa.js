@@ -28,6 +28,7 @@ import { trustedFile } from '../trust/snapshot.js';
 import { buildRecordPath, preflight } from './build.js';
 import { handedCommit, latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
 import { behaviourAcs, ticketAcs } from './inputs.js';
+import { withStepFiles } from './fit.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { checkLaunchToken } from './requests.js';
 import { acceptedFindings, reviewsOf } from './review.js';
@@ -61,7 +62,7 @@ export const QA_MAX_TURNS = 120;
 export const QA_TIMEOUT_MS = 45 * 60_000;
 // One fix launch of Ivy's own verdict when MIRAI refuses the first (as a review's agent-failed retry).
 export const QA_VERDICT_TRIES = 2;
-const PLAN_INPUT_LIMITS = Object.freeze({ files: INPUT_LIMITS.files - 6, bytes: Math.floor(INPUT_LIMITS.bytes / 2) });
+const PLAN_INPUT_LIMITS = Object.freeze({ bytes: Math.floor(INPUT_LIMITS.bytes / 2) });
 const MAX_FINDINGS = 30;
 
 const fail = (message, code, hint, exit = EXIT.BLOCKED) => Object.assign(new MiraiError(message, exit), { code, ...(hint ? { hint } : {}) });
@@ -506,8 +507,10 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         ...(skill ? { [`${skill.name}.md`]: skill.text } : {}),
       };
       const WHY = { 'qa.json': 'the criteria, your tools and the files the change touched', 'qa-tools.md': 'your test tools, in words', ...(skill ? { [`${skill.name}.md`]: 'how to check the app (start, log in, find your way, capture evidence)' } : {}) };
-      const index = { ...given.index, files: [...(given.index?.files ?? []), ...Object.entries(added).map(([name, text]) => ({ name, from: 'MIRAI', why: WHY[name], bytes: Buffer.byteLength(text) }))] };
-      const baseInputs = { ...given.inputs, ...added, 'index.json': `${JSON.stringify(index, null, 2)}\n` };
+      // Unit 58h (58h-1): the step's own files and the ticket's inputs, fitted as one folder.
+      const stepFiles = Object.entries(added).map(([name, text]) => ({ name, text, why: WHY[name] }));
+      const fitted = (more = []) => withStepFiles(given, [...stepFiles, ...more]).inputs;
+      const baseInputs = fitted();
 
       // 3. Ivy, and MIRAI's check of her verdict (one more launch when it's refused).
       let checked = null;
@@ -522,7 +525,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         // A QA launch isn't a round (unit 20): the fix round after a FAIL is.
         const guard = beforeLaunch(store, ticket, { round: false, risk: fm.risk === 'high' ? 'high' : 'normal' });
         if (!guard.go) return { ...result, outcome: 'parked', park_reason: guard.park.reason, why: guard.park.why ?? guard.park.reason };
-        const inputs = attempt > 1 ? { ...baseInputs, 'problems.json': `${JSON.stringify({ problems: problems.slice(0, 30), evidence_you_can_cite: Object.entries(evidence).map(([ref, e]) => ({ ref, kinds: e.kinds, from: e.run?.name ?? null, outcome: e.outcome })) }, null, 2)}\n` } : baseInputs;
+        const inputs = attempt > 1 ? fitted([{ name: 'problems.json', text: `${JSON.stringify({ problems: problems.slice(0, 30), evidence_you_can_cite: Object.entries(evidence).map(([ref, e]) => ({ ref, kinds: e.kinds, from: e.run?.name ?? null, outcome: e.outcome })) }, null, 2)}\n`, why: 'what MIRAI found wrong in your last verdict, and the evidence you can cite' }]) : baseInputs;
         let r;
         try {
           r = await launch({
