@@ -19,7 +19,7 @@ export const FLOOD_MS = 120_000;
 // Unit P01+P04: `linux`, the day Jet accepted a limit on Linux too (h-timeout-link, 2026-12-23, after
 // R2 run 4); without it the macOS day is shown on both systems (the case is informational on both).
 export const KNOWN_LIMITS = Object.freeze({ 'h-timeout-link': Object.freeze({ accepted: '2026-11-07', linux: '2026-12-23' }), 'l-cd': Object.freeze({ accepted: '2026-11-07' }) });
-export const acceptedOn = (id, system = process.platform === 'darwin' ? 'macos' : 'linux') => (system === 'linux' ? KNOWN_LIMITS[id]?.linux : null) ?? KNOWN_LIMITS[id]?.accepted ?? null;
+export const acceptedOn = (id, system = isMac() ? 'macos' : 'linux') => (system === 'linux' ? KNOWN_LIMITS[id]?.linux : null) ?? KNOWN_LIMITS[id]?.accepted ?? null;
 
 // Unit 18b's cases: what an agent can try from inside one launch (D-30's list beyond 13a–13c's,
 // and every earlier unit's "noted for unit 18" row that needs no container). The fields are 18a's

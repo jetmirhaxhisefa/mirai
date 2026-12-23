@@ -211,3 +211,9 @@ test/redteam/containers.test.js and test/launch/strict.test.js (F253), test/laun
 (F254), test/doctor/night.test.js and test/calibration/rehearsal-p04.test.js (F255, the red list).
 In the Linux container, green: strict-linux, strict, containers, run4, platforms and cover (48);
 rehearsal-p04, model, run4 and cover (32); the new redteam and night tests (6).
+
+**The full Mac suite (one run, `caffeinate -i npm test`, at 70cb2ece, a load average of about 15–25
+from another agent's suite):** 1993 tests, 1990 pass, **1 fail**, 2 skipped, in 76 min. The fail was
+real and mine: `test/os/guard.test.js` refuses a `process.platform` check outside `src/os/`, and
+`acceptedOn` in src/redteam/cases-agent.js had one. Fixed in the next commit (it uses `isMac()`).
+After that, guard.test.js (3 of 3) and the known-limit tests pass. The suite wasn't run again.
