@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import { reportModel } from '../../src/reports/model.js';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { withSeq } from '../../src/store/journal.js';
 
 import { readRunLog } from '../../src/store/run-log.js';
 import { readRunState, requestStepAside } from '../../src/store/run.js';
@@ -307,4 +310,58 @@ test('F288: answeredSince: plan and QA approvals after the wait, proofs by a new
   assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-proofs', head: 'a'.repeat(40) }, { headNow: 'a'.repeat(40) }), null, 'no proofs committed yet');
   assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-proofs', head: 'a'.repeat(40) }, { headNow: 'b'.repeat(40) }), `BKT-61:gate-proofs:${'b'.repeat(40)}`);
   assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-proofs', head: null }, { headNow: 'b'.repeat(40) }), null, 'no head known at the wait');
+});
+
+// F298 (58i rehearsal, SAMPLE-605, 08:58): one ticket's step left uncommitted changes, the next
+// ticket refused the dirty tree, and the whole epic stopped. The queue's net keeps what this
+// ticket's own launches wrote (their agent_tools lines) as its patch, puts those files back and goes
+// on; anything else (an edit from outside during the ticket's steps) is never touched.
+const launchWrote = (store, ticket, files) => withSeq(store, ({ take, runLine }) => runLine(readRunState(store).run_id, take(), { item: ticket, event: 'agent_tools', launch_id: `20261222200000-stub${ticket.slice(-2)}`, calls: files.map((target, i) => ({ i: i + 1, tool: i % 2 ? 'Edit' : 'Write', target })) }));
+
+test('F298: files a ticket\'s own launch wrote and left are kept as its patch, put back, and the run goes on', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const onBuild = (ticket, store) => {
+    if (ticket !== 'BKT-62') return;
+    writeFileSync(join(store.checkout, 'left-by-the-step.txt'), 'half-done work\n');
+    launchWrote(store, ticket, ['left-by-the-step.txt']);
+  };
+  const { r, seen } = await runBkt60(f, { onBuild, you: approveAll });
+  const i = seen.build.indexOf('BKT-62');
+  assert.ok(i >= 0 && seen.build.length > i + 1, 'the run went on past BKT-62');
+  assert.equal(existsSync(join(f.root, 'left-by-the-step.txt')), false, 'the file put back');
+  const cut = linesOf(f, r, 'cut_short').filter((l) => l.ticket === 'BKT-62');
+  assert.equal(cut.length, 1);
+  assert.equal(cut[0].cause, 'left-by-step');
+  assert.match(readFileSync(join(f.store.dir, cut[0].patch), 'utf8'), /half-done work/, 'the work is kept');
+  assert.ok(!linesOf(f, r, 'run_paused').some((l) => l.code === 'dirty-tree'), 'no dirty-tree stop');
+});
+
+// The side that must not break: an edit from outside during a ticket's steps (no launch of it wrote
+// the file) is never cleaned or moved; the run stops on dirty-tree as before. With a file the launch
+// did write beside it, only that one is kept.
+test('F298: an edit from outside during a ticket\'s steps is never touched; the run stops on dirty-tree', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const onBuild = (ticket, store) => {
+    if (ticket !== 'BKT-62') return;
+    writeFileSync(join(store.checkout, 'my-own-work.txt'), 'the developer\'s own edit\n');
+    writeFileSync(join(store.checkout, 'left-by-the-step.txt'), 'half-done work\n');
+    launchWrote(store, ticket, ['left-by-the-step.txt']);
+  };
+  const { r, seen } = await runBkt60(f, { onBuild, you: approveAll });
+  assert.equal(readFileSync(join(f.root, 'my-own-work.txt'), 'utf8'), 'the developer\'s own edit\n', 'never cleaned');
+  assert.equal(existsSync(join(f.root, 'left-by-the-step.txt')), false, 'the launch\'s own file is kept and put back');
+  const cut = linesOf(f, r, 'cut_short');
+  assert.equal(cut.length, 1);
+  assert.doesNotMatch(readFileSync(join(f.store.dir, cut[0].patch), 'utf8'), /own edit/, 'your edit isn\'t in MIRAI\'s patch');
+  assert.equal(seen.build.at(-1), 'BKT-62', 'nothing built after it on a tree that isn\'t clean');
+  assert.ok(linesOf(f, r, 'run_paused').some((l) => l.code === 'dirty-tree') || /dirty-tree|uncommitted/.test(JSON.stringify(r)), 'the run stops on dirty-tree');
+});
+
+test('F298: changes already in the tree before a ticket\'s steps stop the run and are never touched', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  writeFileSync(join(f.root, 'my-own-work.txt'), 'the developer\'s own edit\n');
+  const { r, seen } = await runBkt60(f, { you: approveAll });
+  assert.equal(readFileSync(join(f.root, 'my-own-work.txt'), 'utf8'), 'the developer\'s own edit\n', 'never cleaned');
+  assert.deepEqual(seen.build, [], 'nothing built on a tree that wasn\'t clean');
+  assert.equal(linesOf(f, r, 'cut_short').length, 0, 'nothing kept as MIRAI\'s');
 });

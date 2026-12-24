@@ -636,6 +636,38 @@ export function uncommittedPatch(root, env, { maxBytes = 64 * 1024 * 1024 } = {}
   }
 }
 
+// Unit 58i (F298, the queue's net): uncommittedPatch for `paths` only (literal repo paths), and
+// those paths put back as HEAD has them (tracked: restored; new: removed). Nothing else is read or
+// touched, so a change outside `paths` (yours) stays exactly as it is.
+const literal = (paths) => paths.map((p) => {
+  if (typeof p !== 'string' || !p || p.startsWith('/') || p.includes('\0')) throw new StoreError('the paths are repo paths', { code: 'bad-path' });
+  return `:(literal)${p}`;
+});
+export function pathsPatch(root, env, paths, { maxBytes = 64 * 1024 * 1024 } = {}) {
+  const specs = literal(paths);
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-cut-'));
+  const index = { GIT_INDEX_FILE: join(dir, 'index') };
+  try {
+    if (!git(root, ['read-tree', 'HEAD'], env, { identity: index }).ok) throw new StoreError('git couldn\'t read HEAD', { code: 'git-failed' });
+    if (!git(root, ['add', '--all', '--', ...specs], env, { identity: index, timeout: 120_000 }).ok) throw new StoreError('git couldn\'t list the changes', { code: 'git-failed' });
+    const d = git(root, ['diff', '--cached', '--binary', ...DIFF_FLAGS, '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', 'HEAD', '--', ...specs], env, { identity: index, raw: true, maxBuffer: maxBytes, timeout: 120_000 });
+    if (!d.ok) throw new StoreError('git couldn\'t write the patch', { code: 'git-failed' });
+    const u = git(root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...specs], env, { raw: true });
+    return { patch: d.out, untracked: u.ok ? nulList(u.out) : [] };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+export function restorePaths(root, env, paths) {
+  const tracked = paths.filter((p) => (lsTree(root, 'HEAD', p, env) ?? []).some((e) => e.path === p));
+  const added = paths.filter((p) => !tracked.includes(p));
+  if (tracked.length && !git(root, ['checkout', '--quiet', 'HEAD', '--', ...literal(tracked)], env, { timeout: 120_000 }).ok) throw new StoreError('git couldn\'t put the files back', { code: 'git-failed' });
+  if (added.length) {
+    git(root, ['rm', '--quiet', '--cached', '--ignore-unmatch', '--', ...literal(added)], env);
+    if (!git(root, ['clean', '--quiet', '--force', '--', ...literal(added)], env, { timeout: 120_000 }).ok) throw new StoreError('git couldn\'t remove the new files', { code: 'git-failed' });
+  }
+}
+
 // The commits on `to` and not on `from`: [{ sha, committerEmail, message }], newest first, at most `max`.
 export function commitsSince(root, from, to, env, { max = 500 } = {}) {
   const r = git(root, ['log', `--max-count=${max}`, '--no-show-signature', '--format=%H%x00%ce%x00%B%x01', `${from}..${to}`], env, { maxBuffer: 16 * MAX_OUTPUT });

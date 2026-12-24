@@ -39,7 +39,10 @@ import { branchKeys } from '../sign/keys.js';
 import { readQueueWorld } from './queue-pick.js';
 import { anyNeeds, HELD, judgeNeeds, markCycle, needsNow, recordNeeds, wakeTicket } from './needs.js';
 import { setAsideBuild } from './set-aside.js';
+import { keepStepLeftovers } from '../agent/cut-short.js';
 import { epicFlowFn } from '../epic/flow.js';
+
+const shellQuote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
 
 // Unit 52 (52-10, 52-11, 52-17): a run of several tickets, in order, under one run id and one
 // breaker. Row 55 puts a command on it (`mirai run` of a queue); 52 builds the part that decides.
@@ -828,8 +831,27 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         if (e?.type === 'step-done' && e.step === 'plan' && e.outcome === 'auto-approved') autoApproved += 1;
         say(e);
       };
+      // F298 (58i rehearsal): the tree before this ticket's steps, for the net after them.
+      let treeBefore = null;
+      try {
+        treeBefore = workTreeChanges(store.checkout, store.gitEnv);
+      } catch {
+        treeBefore = null;
+      }
       const t = await ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say: autoSay, now, sleep, configOverride, done: steps1, notes, fx });
       done.push(...steps1.map((x) => ({ ...x, ticket })));
+      // F298: files this ticket's own launches wrote and left uncommitted (the tree clean before its
+      // steps) are kept as its cut-short patch and put back, so one ticket never stops the epic on
+      // dirty-tree. Anything else is never touched: the next step stops on it, yours.
+      if (queued) {
+        try {
+          const kept = keepStepLeftovers({ store, ticket, runId, before: treeBefore, now });
+          if (kept?.patch) notes.push(`${ticket}: its step left ${kept.files.length} uncommitted file(s) (${kept.files.slice(0, 5).join(', ')}${kept.files.length > 5 ? ', …' : ''}); kept, the tree put back for the next ticket. To get them back: git apply ${shellQuote(kept.abs)}`);
+          if (kept?.others?.length) notes.push(`${ticket}: ${kept.others.length} uncommitted change(s) no launch of it wrote (${kept.others.slice(0, 5).join(', ')}): left as they are; the run stops on them (dirty-tree)`);
+        } catch (err) {
+          notes.push(`${ticket}: its step's uncommitted changes couldn't be kept (${String(err.message).slice(0, 160)}); the tree is as it left it`);
+        }
+      }
       // Back on the integration branch for the next ticket, when the tree is clean.
       try {
         const trust = snapshot({ cwd, env });
