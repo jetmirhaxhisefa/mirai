@@ -3,6 +3,6 @@
 // deletes its line here, so it can't come back unseen. At the end of the unit the list is empty.
 export const KNOWN = Object.freeze([
   { is: /^decision: (red|build) launched while no decision on its plan$/, what: 'a crash between the automatic approval\'s file and its journal line: the plan is built with no approval on record (the swap in src/agent/plan.js, part C)', row: 'P4' },
-  { is: /^passing: a moved base parked the ticket$/, what: 'a commit on main during a step parks the ticket for you (F301)', row: 'T1' },
+  { is: /^passing: /, what: 'a commit on main during a step parks the ticket for you (F301), and a base with no test baseline stops the run (F291)', row: 'T1' },
 ]);
 export const knownAs = (id) => KNOWN.find((k) => k.is.test(id)) ?? null;

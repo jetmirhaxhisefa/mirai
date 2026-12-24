@@ -150,7 +150,6 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       me.told = false;
       me.alone += 1;
       if (e.kind === 'plan' && e.outcome === 'ok') Object.assign(me, { plans: me.plans + 1, fixes: 0 });
-      if (e.kind === 'fix') me.fixes += 1;
       say(`  launch ${e.kind} ${e.ticket}: ${e.choice}`);
       // Rule 1: something new happened.
       me.asked = null;
@@ -181,6 +180,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       if (e.code === 'harness-crash') return;
       me.since.add(e.step);
       if (NOT_OURS.has(e.code)) breaks('not-ours', `${e.step} refused: ${e.code}`, { ...records(e.ticket), why: e.why });
+      if (e.code === 'no-baseline') breaks('passing', 'no test baseline: the step waits for you', records(e.ticket));
       if (e.code === null) breaks('threw', `${e.step}: ${e.why.replace(/[0-9a-f]{7,}|SEQ-\d|t-\d+-\S+/g, '…').slice(0, 90)}`, records(e.ticket));
       return;
     }
@@ -485,6 +485,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       const bad = plan === null ? 'no plan' : planHolds(ticket, contentHash(Buffer.from(plan)));
       if (bad) breaks('decision', `${kind} launched while ${bad}`, records(ticket));
     }
+    // Counted when it starts, as MIRAI counts it: one cut by a crash is a round too.
+    if (kind === 'fix') truth.get(ticket).fixes += 1;
     const choice = pick(`launch:${point}`, OUTCOMES[kind], 'ok', 1.6);
     const other = ALL[Math.floor(chance(seed, `other:${point}`) * ALL.length)];
     const during = pick(`during:${point}`, DURING, null, 0.8);

@@ -234,7 +234,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
     const { keys, plan, usage, trust, config, registry, given, fm } = preflight({ cwd, env, store, ticket, unattended });
-    const last = readBuild(store, ticket);
+    let last = readBuild(store, ticket);
     // Where rounds start: the last step that ended with failing tests MIRAI committed (`fix_from`,
     // carried across a round that stopped for another reason).
     // Only a stop that's no one's decision carries it: a usage limit, a fault, Ctrl-C, or your discard.

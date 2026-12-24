@@ -233,11 +233,6 @@ export function writeOwnerCommits({ store, env, config, keys, ticket, branch, ha
 // `--rex-only`: the reviewer reviews the branch as it is now, so the last green step is the record's
 // commit (review.js reads build.json).
 export function markForReview({ store, ticket, branch, commit, baseSha, creationSha, now = () => new Date() }) {
-  let last = {};
-  try {
-    last = readBuild(store, ticket);
-  } catch {
-    last = {};
-  }
+  const last = readBuild(store, ticket) ?? {};
   keepBuild(store, ticket, { ...last, branch, base: last.base ?? baseSha, creation_sha: last.creation_sha ?? creationSha, outcome: 'handed-over', why: null, commit, head: commit, step_base: commit, by_owner: true, at: now().toISOString() });
 }
