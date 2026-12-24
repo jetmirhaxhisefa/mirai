@@ -66,3 +66,16 @@ The check's own rules on the form of an answer rejected 57 of 62 answers: "does 
 | Set 2, good plans refused of 8 | 4 | 3 | 1 |
 
 All 7 wrong refusals come from the question about data. Without it: 8 of 8 found, none refused; the question about the whole names every fault. The form rules never stopped a bad answer: all 1,767 places cited exist. This is a finding about the design, not a pass: the version judged stays failed, and the changed one is judged on new sets.
+
+## The comparison: one plain question instead of the readiness check (24 December)
+
+Same sets, same isolation, all documents and the app's code, one open question ("You will build these tickets with nobody to ask. Where would you have to stop, ask or guess …"), no checklist, no MIRAI prompt.
+
+| Reader | Planted gaps found of 16 (run 1 / 2) | False alarms on set 2 (run 1 / 2) | About, per run |
+|---|---|---|---|
+| MIRAI's check, Sonnet 5.5 | 3 / 5 | 4 / 6 | $0.36 |
+| Plain, Sonnet 5.5 | 16 / 16 | 6 / 5 | $0.83 |
+| Plain, Sonnet 5.6 | 16 / 16 | 2 / 1 | $0.56 |
+| Plain, Opus 5.6 | 15 / 15 | 0 / 1 | $1.20 |
+
+The same model finds 3 to 5 with MIRAI's check and 16 with the plain question. So the check was in the way, not the model. All six readers also found a real gap in set 2 that its author had missed. The test is at its ceiling: round 2 needs harder sets. This comparison isn't a pass for anything built.
