@@ -346,7 +346,7 @@ launchTest('28: mirai show prints the ticket\'s page from the store and writes n
   assert.equal(d.reviews.length, 1);
   assert.equal(d.reviews[0].outcome, 'pass');
   const text = showText(d);
-  for (const re of [/^PMT-31: Renaming a team hides its members\s+in-review/m, /^Plan\s+round 1, approved by you/m, /^Build\s+handed-over/m, /^Review 1\s+PASS/m, /^Rounds\s+0 of 2 used · re-plans 0 of 1 · no parks$/m, /^Parked\s+—$/m, /^QA 1\s+PASS$/m]) assert.match(text, re);
+  for (const re of [/^PMT-31: Renaming a team hides its members\s+in-review/m, /^Plan\s+round 1, approved by you/m, /^Build\s+handed-over/m, /^Review 1\s+PASS/m, /^Rounds\s+0 of 2 used · new plans by MIRAI 0 of 2 · no parks$/m, /^Parked\s+—$/m, /^QA 1\s+PASS$/m]) assert.match(text, re);
   const j = await tty(['show', 'PMT-31', '--json'], f.io);
   assert.equal(j.code, EXIT.OK);
   const parsed = JSON.parse(j.out);
@@ -447,7 +447,7 @@ launchTest('29a: each run saves its report: the ticket\'s whole path (an earlier
     ['launch', "Kai's build", false], ['launch', "Rex's review", false], ['push', `proofs checked, pushed ${k.steps[5].text.slice(-7)}`, false], ['mr', 'MR !7 opened', false],
   ]);
   assert.ok(k.steps.filter((x) => x.kind === 'launch').every((x) => x.model && Number.isInteger(x.turns) && x.round === 1));
-  assert.deepEqual([k.rounds.of, k.rounds.replans_of, k.mr.state, k.mr.url], [2, 1, 'open', MR_URL]);
+  assert.deepEqual([k.rounds.of, k.rounds.replans_of, k.mr.state, k.mr.url], [2, 2, 'open', MR_URL]);
   assert.deepEqual(d.done, [{ ticket: 'PMT-31', title: k.title, mr: MR_URL }]);
   assert.deepEqual(d.usage.map((u) => u.ticket), ['PMT-31'], 'this run\'s launches only');
   assert.equal(d.red_team.state, 'green');

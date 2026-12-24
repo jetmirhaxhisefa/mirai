@@ -503,7 +503,7 @@ async function launch(w, kind, o, { asked, saw }) {
     }
     const testsSay = choice === 'tests-fail' ? `fail-${w.launches}` : choice === 'same-tests-fail' ? 'fail-the-same' : 'pass';
     edit('done', testsSay);
-    const replies = kind === 'fix' && o.jsonSchema?.properties?.replies ? findingsOf(o.inputs).map((id) => (choice === 'dispute' ? { id, outcome: 'disputed', reason: 'the plan asks for exactly this' } : { id, outcome: 'fixed' })) : null;
+    const replies = kind === 'fix' && o.jsonSchema?.properties?.replies ? findingsOf(o.inputs).map((id) => (choice === 'dispute' ? { id, outcome: 'disputed', reason: 'the plan asks for exactly this' } : choice === 'not-in-plan' ? { id, outcome: 'disputed', because: 'not-in-plan', reason: 'the plan names no permission for it' } : { id, outcome: 'fixed' })) : null;
     return ok({ status: 'done', summary: `Changed ${workFile(ticket)}.`, tests_run: ['unit: pass'], checks_run: [], ...(replies ? { replies } : {}) }, { state: testsSay === 'pass' ? 'done' : 'tests-fail', work: contentHash(Buffer.from(w.read(workFile(ticket)) ?? '')) });
   }
   const work = { work: contentHash(Buffer.from(w.read(workFile(ticket)) ?? '')), state: parseWork(w.read(workFile(ticket)))?.state ?? null, markers: /^<<<<<<<|^>>>>>>>/m.test(w.read(SHARED) ?? '') };

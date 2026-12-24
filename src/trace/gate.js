@@ -50,7 +50,7 @@ export function readTraceRecord(store, ticket) {
 export const traceSummary = (t) => `trace: ${t.missing.slice(0, 3).map((m) => m.what).join('; ')}${t.missing.length > 3 ? `; and ${t.missing.length - 3} more` : ''}`;
 
 // A failing trace's consequences: the record (what Kai's fix round reads), the loop guard's round,
-// and the ticket's move: back to in-progress for a fix, to ready-for-dev for its one re-plan (L4),
+// and the ticket's move: back to in-progress for a fix, to ready-for-dev for a new plan (L4),
 // or parked (L4/L5, or its rounds used). Returns { next: 'fix' | 'replan' | 'park', why, findings }.
 export function sendBack({ store, ticket, traced, head, config, now = () => new Date() }) {
   const prior = readTraceRecord(store, ticket);
@@ -72,7 +72,6 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
   atomicWrite(traceRecordPath(store, ticket), `${JSON.stringify({ schema: 1, ticket, commit: head, result: traced.result, round, open: traced.missing.length, missing: traced.missing, findings, at: now().toISOString() }, null, 2)}\n`);
   const summary = traceSummary(traced);
   const current = readTicketStatus(store, ticket).status;
-  const keepReplans = current.replans !== undefined ? { replans: current.replans } : {};
   const caps = { rounds: config.loop?.rounds, rounds_high_risk: config.loop?.rounds_high_risk };
   if (decision.next === 'fix') {
     const state = readLoop(store, ticket);
@@ -83,7 +82,7 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
       return { next: 'park', why, findings };
     }
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
+    writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
     return { next: 'fix', why: summary, findings };
   }
   if (decision.next === 'replan') {

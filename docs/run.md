@@ -223,6 +223,23 @@ One more try per step, cause and attempt of the ticket, each a `step_again` line
 A line of yours on the ticket (such as `mirai unpark --retry`) starts the count again. The second
 time, and for every other cause, the stop is yours at once.
 
+**A plan that turns out wrong is written again (unit 58j).** MIRAI plans a ticket again by itself, at
+most twice per ticket (`src/run/new-plan.js`), when:
+
+- the developer says he can't build the plan, or that an older test has to change for it;
+- the developer agrees with a finding and says the plan has no room for the fix, and the finding
+  rests on a criterion, an ADR or a convention;
+- QA couldn't check any open criterion because its data, its screen or a permission is out of reach;
+- a locked red test is wrong, the same problem came back, the fix rounds are used up or don't get
+  closer;
+- the branch no longer rebases cleanly after its one attempt.
+
+Each new plan is a new attempt: the old branch is kept as `<branch>-attempt-<n>`, the planner reads
+the reason, and the plan goes through the same gates (a high-risk one waits for you again).
+`mirai show` says how many of the two are used. After that the ticket is yours, as it is at once for
+"the finding is wrong", every safety stop, and a plan that failed its own check twice. Your own
+rejections, `mirai unpark --replan` and `mirai restart --replan` are never counted or refused.
+
 ## An epic's tickets: the epic branch and the land (unit 53)
 
 Which flow a ticket takes comes from its epic's `branches` field ([tickets.md](tickets.md), "Which branch a ticket's MR goes to"):
@@ -424,7 +441,7 @@ Continues your last run. It first says what was in progress, what's parked and w
 
 ```
 mirai restart SAMPLE-1             # the approved plan stands
-mirai restart SAMPLE-1 --replan    # the plan goes back too (the ticket's one re-plan)
+mirai restart SAMPLE-1 --replan    # the plan goes back too: a new one is written
 mirai restart SAMPLE-1 --note "the branch went the wrong way"
 ```
 
@@ -436,7 +453,7 @@ Yours: a real terminal and your typed key (`/mirai restart` answers with the com
 - one fresh round budget is granted and logged, as `mirai unpark --retry` does;
 - your signed `ticket_restarted` journal line records it, with your signed move where the state changes.
 
-Then `mirai run <ticket>`. Refused for a ticket landed in its epic branch (send it back instead: `mirai review-mr <ticket>`, then `s`), for one that's `done`, and for `--replan` once the re-plan is used.
+Then `mirai run <ticket>`. Refused for a ticket landed in its epic branch (send it back instead: `mirai review-mr <ticket>`, then `s`) and for one that's `done`.
 
 ## `mirai status`: every ticket, by initiative, and the next one (unit 51i)
 
@@ -500,7 +517,7 @@ Plan       round 1, approved by you 2026-11-12 10:41 (k-eea7…)
 Build      handed-over 2026-11-12 10:58 · tests: unit pass, feature pass
 Review 1   PASS · 1 follow-up
 MR         open https://…/pull/7
-Rounds     0 of 2 used · re-plans 0 of 1 · no parks
+Rounds     0 of 2 used · new plans by MIRAI 0 of 2 · no parks
 Usage      41 turns · 1.2 M tokens · 19 min
 Parked     —
 Feedback   —

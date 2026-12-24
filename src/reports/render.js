@@ -437,7 +437,7 @@ export function reviewTimeLine(r) {
   return `Your review time: ${reviewTimeText(r.seconds)} over ${plural(r.sessions, 'session')}${r.state === 'so-far' ? ', so far' : ', until the merge'}`;
 }
 function ticketBlock(k, { t, md, pct, words, who }) {
-  const head = `${t(k.ticket)}: ${t(k.title)}, ${t(k.state)}, ${k.risk ?? 'normal'} risk; rounds ${k.rounds.used} of ${k.rounds.of}, re-plans ${k.rounds.replans} of ${k.rounds.replans_of}${k.plan_launches ? `; plan launches ${k.plan_launches}` : ''}${k.parks?.length ? `; parks: ${k.parks.map((p) => `${t(p.reason)} ×${p.count}`).join(', ')}` : '; no parks'}`;
+  const head = `${t(k.ticket)}: ${t(k.title)}, ${t(k.state)}, ${k.risk ?? 'normal'} risk; rounds ${k.rounds.used} of ${k.rounds.of}, new plans by MIRAI ${k.rounds.replans} of ${k.rounds.replans_of}${k.plan_launches ? `; plan launches ${k.plan_launches}` : ''}${k.parks?.length ? `; parks: ${k.parks.map((p) => `${t(p.reason)} ×${p.count}`).join(', ')}` : '; no parks'}`;
   const lines = k.steps.map((s) => {
     const when = s.at ? `${localTime(s.at)} ` : '';
     const mark = s.earlier ? ' (earlier run)' : s.later ? ' (later run)' : '';

@@ -150,7 +150,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   const files = applied.conflicted.length ? applied.conflicted : (changedNames(root, oldParent, oldCode, genv) ?? []).slice(0, 30);
   const conflictHead = commitStep({ store, env, config, ticket, what: `the change on the latest ${flow.flow === 'epic' ? flow.branch : store.branch}, with conflicts to resolve`, body: `Conflicts in: ${files.join(', ')}` }) ?? creation;
   const status = readTicketStatus(store, ticket)?.status ?? null;
-  if (status && status.state !== 'in-progress') writeTicketStatus(store, { ticket, state: 'in-progress', ...(status.replans !== undefined ? { replans: status.replans } : {}) }, { expectSeq: status.seq });
+  if (status && status.state !== 'in-progress') writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: status.seq });
   const grant = appendEvent(store, { type: 'rebase_grant', by: 'script', ticket, round: n });
   grantRebaseRound(store, ticket, { seq: grant, now });
   const where = flow.flow === 'epic' ? flow.branch : store.branch;

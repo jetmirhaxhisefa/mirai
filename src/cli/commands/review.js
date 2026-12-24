@@ -52,7 +52,7 @@ export default {
       io.stdout.write(`  the findings: ${plain(r.path)}\n`);
       if (r.outcome === 'pass') io.stdout.write('  the ticket stays in-review, with MIRAI\'s commits on its branch\n');
       if (r.outcome === 'changes') io.stdout.write(`  the ticket is in-progress again: mirai fix ${ticket}\n`);
-      if (r.outcome === 'replan') io.stdout.write(`  the same finding came back: the ticket is ready-for-dev for its one re-plan: mirai plan ${ticket}\n`);
+      if (r.outcome === 'replan') io.stdout.write(`  the same finding came back: the ticket is ready-for-dev for a new plan: mirai plan ${ticket}\n`);
       if (r.outcome === 'agent-failed') io.stdout.write(`  nothing changed: run it again (mirai review ${ticket})\n`);
       return REVIEW_EXIT[r.outcome] ?? OUTCOME_EXIT[r.outcome] ?? EXIT.FAILURE;
     } finally {

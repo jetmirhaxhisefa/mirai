@@ -108,12 +108,11 @@ test('T4: unpark needs a note and a matching choice; parking needs a park reason
   }
 });
 
-test('T5: a bad plan gets one re-plan, then the ticket is parked', () => {
-  assert.equal(move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', reason: 'bad-plan', replans: 0 }).state, 'ready-for-dev');
-  refused(() => move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', reason: 'bad-plan', replans: 1 }), 'replan-limit');
-  refused(() => move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', reason: 'plan-rejected', replans: 5 }), 'replan-limit');
-  assert.equal(move(TICKET, 'in-progress', 'ready-for-dev', { by: 'human', reason: 'plan-rejected', replans: 1 }).state, 'ready-for-dev', 'you can always reject a plan');
+test('T5: a bad plan goes back to planning with a reason; how often is replanTicket\'s one count (58j-T4)', () => {
+  for (const by of ['script', 'human']) assert.equal(move(TICKET, 'in-progress', 'ready-for-dev', { by, reason: 'bad-plan' }).state, 'ready-for-dev');
   refused(() => move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script' }), 'missing');
+  assert.equal(move(TICKET, 'blocked', 'ready-for-dev', { by: 'script', choice: 'new-plan', note: 'why' }).state, 'ready-for-dev');
+  refused(() => move(TICKET, 'blocked', 'ready-for-dev', { by: 'script', choice: 're-plan', note: 'why' }), 'missing');
 });
 
 const status = (state, seq = 10, extra = {}) => ({ schema_version: 1, ticket: 'T-1', state, seq, written_at: '2026-10-23T20:00:00Z', written_by: 'script', ...extra });

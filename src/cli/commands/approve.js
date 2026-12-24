@@ -381,7 +381,7 @@ async function approvePlan(ticket, io, now) {
       ...(reason ? { reason } : {}), answered_after_s: answeredAfter,
       ...(decision === 'accepted' && flags.length ? { departures: [...new Set(flags.map((f) => f.d ?? 'none'))] } : {}),
     });
-    const back = { ticket, state: 'ready-for-dev', written_by: 'human', replans: Math.min(1, (current.status?.replans ?? 0) + 1) };
+    const back = { ticket, state: 'ready-for-dev', written_by: 'human' };
     const moveContext = { move: { reason: 'plan-rejected' } };
     keepPlan(store, ticket, { decision: 'rejected', by: 'you', note: reason ?? null, now });
     const seq = withSeq(store, (ctx) => {

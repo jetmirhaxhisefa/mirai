@@ -58,6 +58,7 @@ import { landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { takeAgain } from './again.js';
+import { takeNewPlan } from './new-plan.js';
 import { clearOldWork } from './set-aside.js';
 import { needsNext, readNeeds } from './needs.js';
 
@@ -271,13 +272,14 @@ export const recheckable = (last) => ((last?.outcome === 'env-fault' && Boolean(
 const lastLaunch = (r) => r?.launch ?? r?.launches?.at(-1) ?? r?.rounds?.at(-1)?.launch ?? null;
 
 // What a step's outcome means for the run: 'go' (decide again), or a stop.
+const kindOf = (r) => r.blocked_kind ?? r.handover?.blocked_kind ?? null;
 export function afterStep(step, r, ticket) {
   const o = r.outcome;
   const why = r.why ?? null;
   // Unit 56d (56d-7): each stop carries its code (`<step>-<outcome>`, a park's reason) for the map.
   // Unit 58i (58i-19, F282): the ticket of the same epic a blocked step says it needs (the queue checks it).
   const needs = typeof (r.needs_ticket ?? r.handover?.needs_ticket) === 'string' ? (r.needs_ticket ?? r.handover.needs_ticket) : null;
-  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next, ...(needs && kind === 'needs-you' ? { needs_ticket: needs } : {}), ...(r.unjudged === true ? { cause: 'unjudged' } : {}) } });
+  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next, ...(needs && kind === 'needs-you' ? { needs_ticket: needs } : {}), ...(typeof r.cause === 'string' ? { cause: r.cause } : {}), ...(kindOf(r) ? { blocked_kind: kindOf(r) } : {}) } });
   if (o === 'usage-limit') return { limit: true };
   // An environment fault runs the step again; the breaker (loop.breaker in a row) stops the run.
   if (o === 'env-fault') return { go: true };
@@ -958,7 +960,16 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     if (!stopped) break;
     // A stop that names the ticket it needs is the queue's (58i-19): a second try can't make it land.
     const again = stopped.needs_ticket ? null : takeAgain({ store, ticket, stop: stopped, queued: fx.queued === true });
-    if (!again) break;
+    if (!again) {
+      // Unit 58j (T4): a plan that turned out wrong is written again, twice at most (src/run/new-plan.js).
+      const plan = takeNewPlan({ store, ticket, stop: stopped, now });
+      if (!plan) break;
+      const line = `${ticket}: MIRAI plans it again (${plan.cause}; ${plan.n} of ${plan.of})${plan.kept_as ? `; the work before it is kept here as ${plan.kept_as}` : ''}`;
+      notes.push(line);
+      say({ type: 'paused', line: `note: ${line}` });
+      stopped = null;
+      continue;
+    }
     logLine(store, runId, { item: ticket, event: 'step_again', ticket, step: again.step, cause: again.cause });
     const line = `${ticket}: ${again.step} stopped for a passing reason (${again.cause}): MIRAI tries it once more`;
     notes.push(line);

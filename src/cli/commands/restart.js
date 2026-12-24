@@ -14,7 +14,7 @@ export default {
   usage: 'mirai restart <ticket> [--replan] [--note <text>]',
   positionals: { min: 1, max: 1 },
   options: {
-    replan: { type: 'boolean', description: 'the plan goes back too (the ticket\'s one re-plan)' },
+    replan: { type: 'boolean', description: 'the plan goes back too: a new one is written' },
     note: { type: 'string', description: 'why, in one line' },
   },
   async run(args, io) {

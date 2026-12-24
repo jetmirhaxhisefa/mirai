@@ -7,8 +7,7 @@ import { canonicalPath, failureSignature, findingFingerprint } from '../findings
 import { atomicWrite, ensurePrivateDir, withLock } from '../store/files.js';
 import { readJournal } from '../store/journal.js';
 import { RUN_ID } from '../store/run-log.js';
-import { attemptOf } from '../store/attempt.js';
-import { readTicketStatus } from '../store/tickets.js';
+import { attemptOf, MAX_NEW_PLANS, newPlansOf } from '../store/attempt.js';
 
 // The loop guard (unit 20; D-18, R-C7, design/01 §9): one library every fix loop uses. Fixed rules,
 // never an AI deciding whether to go on:
@@ -20,7 +19,7 @@ import { readTicketStatus } from '../store/tickets.js';
 //   delta changed (by file, not by line: a deviation from design/01, recorded in the spec); a
 //   finding seen before always counts, and is L4's;
 // - L4: the same finding (file + symbol + basis) or the same test failure in a later round is a
-//   plan problem: the ticket's one re-plan (its status file's count, unit 04), then park;
+//   plan problem: a new plan while MIRAI has one left (58j-T4: two per ticket), then park;
 // - L5: the open blocking count must strictly drop each round, and a file going back to an
 //   earlier version is churn: either parks. Disputed findings (L3, unit 24) are left out.
 // Counters live in the store, change under a lock, are written before each launch, and only you
@@ -58,7 +57,7 @@ export function readLoop(store, ticket) {
   try {
     text = readFileSync(pathOf(store, ticket), 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return fresh(ticket);
+    if (err.code === 'ENOENT') return { ...fresh(ticket), attempt: attemptOf(store, ticket), replans_used: newPlansOf(store, ticket) };
     throw err;
   }
   let v;
@@ -71,6 +70,7 @@ export function readLoop(store, ticket) {
   // Unit 58j (S3): a new attempt starts its fix rounds again (F306: a new plan had none left). The
   // launches, the budget, the reviews' numbers and what was found before are the ticket's totals.
   const attempt = attemptOf(store, ticket);
+  v.replans_used = newPlansOf(store, ticket);
   return (v.attempt ?? 1) === attempt ? v : { ...v, attempt, rounds_used: 0, granted: 0, pending: null, round_open: [], blobs: {}, parked: null };
 }
 
@@ -150,8 +150,6 @@ export function countingFindings(findings, { round, delta = [], seen = {} }) {
 export function afterRound(store, ticket, { findings = [], failures = [], blobs: given = {}, delta = [], disputed = [], root = null, round: claimed, previousOpen }) {
   return change(store, ticket, (state) => {
     if (state.parked) return { result: { next: 'park', ...state.parked, counted: [] } };
-    // One new plan by MIRAI per ticket (04): the status file's count (58j: the one count).
-    const replans = readTicketStatus(store, ticket)?.status?.replans ?? 0;
     const round = state.reviews + 1;
     if (claimed !== round) throw Object.assign(new MiraiError(`round ${claimed} was already recorded for ${ticket} (next is ${round})`, EXIT.BLOCKED), { code: 'round-replayed' });
     const blobs = Object.fromEntries(Object.entries(given).map(([k, v]) => [canonicalPath(k), v]));
@@ -174,15 +172,13 @@ export function afterRound(store, ticket, { findings = [], failures = [], blobs:
     let decision;
     if (open === 0) decision = { next: 'done' };
     else if (repeats.length) {
-      decision = replans < 1
+      decision = state.replans_used < MAX_NEW_PLANS
         ? { next: 'replan', reason: 'bad-plan', why: 'the same problem came back: a plan problem (L4)' }
-        : { next: 'park', reason: 'repeat', why: 'the same problem came back after a re-plan (L4)' };
+        : { next: 'park', reason: 'repeat', why: 'the same problem came back after MIRAI\'s new plans (L4)' };
     } else if (churn.length) decision = { next: 'park', reason: 'no-progress', why: `a file went back to an earlier version: ${churn.join(', ')} (L5, churn)` };
     else if (previous !== undefined && open >= previous) decision = { next: 'park', reason: 'no-progress', why: `the open blocking count didn't drop (${previous} → ${open}) (L5)` };
     else decision = { next: 'fix' };
     const evidence = decision.next === 'park' || decision.next === 'replan' ? evidenceOf(ticket) : [];
-    // A re-plan starts the progress count again: the new plan's first review isn't held to the old one.
-    if (decision.next === 'replan') Object.assign(next, { replans_used: state.replans_used + 1 });
     if (decision.next === 'park') next.parked = { reason: decision.reason, why: decision.why, evidence };
     return { next, result: { ...decision, evidence, counted, round } };
   });

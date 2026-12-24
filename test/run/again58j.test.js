@@ -39,7 +39,7 @@ function standInPlan({ cwd, env, ticket }) {
   const current = readTicketStatus(store, ticket).status;
   if (current.state === 'ready-for-dev') {
     move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+    writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
   }
   return { ticket, outcome: 'waiting', path: planPath(store, ticket), gate: { why: [] } };
 }
@@ -120,7 +120,7 @@ test('58j-T1: a second try that works goes on, with no stop', async () => {
 test('58j-T1: checks MIRAI couldn\'t judge run again on the same tree, with no launch', async () => {
   const f = await planned();
   const seen = [];
-  const inner = buildThat({ n: 0 }, [{ outcome: 'needs-you', unjudged: true, fingerprint: 'a'.repeat(64) }]);
+  const inner = buildThat({ n: 0 }, [{ outcome: 'needs-you', cause: 'unjudged', fingerprint: 'a'.repeat(64) }]);
   const r = await driveWith(f, { runBuild: async (o) => (seen.push(o.recheck === true ? 'checks' : 'launch'), await inner(o)) });
   assert.deepEqual(seen, ['launch', 'checks']);
   assert.equal(r.stop.kind, 'needs-you');

@@ -21,7 +21,7 @@ import { keepPlan, startAttempt } from './set-aside.js';
 // ticket in-progress, blocked, or built with its MR open (not landed): the old branch renamed
 // locally to `<branch>-attempt-<n>` (kept, never pushed); an open MR closed with a comment; a new
 // branch from the latest base (the epic tip, or the integration branch); the approved plan stands,
-// or --replan sends it back to ready-for-dev (the one re-plan); one fresh round budget granted.
+// or --replan sends it back to ready-for-dev; one fresh round budget granted.
 // Your signed `ticket_restarted` line, and the move where the state changes.
 
 const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, ...(hint ? { hint } : {}) });
@@ -37,7 +37,6 @@ export function restartCheck({ cwd, env, ticket, replan = false }) {
   if (state === 'integrated') throw fail(`${ticket} is landed in its epic branch: a restart would rewrite what landed`, 'landed', `send it back instead: mirai review-mr ${ticket}, then s`);
   if (state === 'done') throw fail(`${ticket} is done: a change now is a new ticket`, 'done');
   if (!RESTART_FROM.includes(state)) throw fail(`${ticket} is ${state}: a restart is for a ticket in-progress, blocked or built`, 'not-restartable', `mirai show ${ticket}`);
-  if (replan && (current?.status?.replans ?? 0) >= 1) throw fail(`${ticket} has had its one re-plan`, 'replan-used', `mirai restart ${ticket} (the plan stands), or mirai drop ${ticket}`);
   const last = readBuild(store, ticket);
   const branch = last?.branch;
   if (typeof branch !== 'string' || !commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv)) throw fail(`${ticket} has no branch MIRAI built here`, 'no-branch', `mirai show ${ticket}`);
@@ -62,7 +61,7 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
   const moves = state !== to;
   const { seq: moved, kept_as: kept = null } = startAttempt(store, {
     cause: 'restart',
-    status: { ticket, state: to, ...(moves ? { note: text, written_by: 'human' } : {}), ...(replan ? { replans: (current?.status?.replans ?? 0) + 1 } : {}) },
+    status: { ticket, state: to, ...(moves ? { note: text, written_by: 'human' } : {}) },
     options: { expectSeq: current?.status?.seq ?? null, ...(moves ? { signer, move } : {}) },
   });
   const seq = moves ? moved : null;

@@ -73,12 +73,11 @@ for (const from of ['in-progress', 'blocked', 'built']) {
   });
 }
 
-test('53-33: --replan sends it back to ready-for-dev (the one re-plan); no new branch yet', () => {
+test('53-33: --replan sends it back to ready-for-dev; no new branch yet', () => {
   const f = started();
   const r = f.restart({ replan: true });
   assert.equal(r.made, null);
   assert.equal(f.state(), 'ready-for-dev');
-  assert.equal(readTicketStatus(f.store, 'BKT-52').status.replans, 1);
 });
 
 test('53-33: refused for an integrated ticket (send back instead) and a done one', () => {

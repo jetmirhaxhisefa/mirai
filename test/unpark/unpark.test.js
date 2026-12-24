@@ -120,23 +120,19 @@ test('46 T1: the loop guard\'s parks unpark by retry with a grant: the normal ro
   assert.match(unparkCommand(T, 'cap'), /^mirai unpark SAMPLE-7 --retry \(grants/);
 });
 
-test('46 T1: re-plan for any park, once; a second one is refused with "drop or retry"; a loop park gets rounds for the new plan', async () => {
+test('46 T1, 58j-T4: a new plan is yours to ask for at any park, as often as you like; a loop park gets rounds for it', async () => {
   const f = repo();
   park(f, 'scope');
   const r = await tty(f, ['unpark', T, '--replan'], ['the plan missed the config file', T]);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /ready-for-dev again \(re-plan; .*\); next: mirai plan SAMPLE-7/);
-  assert.deepEqual([state(f).state, state(f).replans], ['ready-for-dev', 1]);
-  // The plan step moves it on; it parks again.
-  writeTicketStatus(f.store, { ticket: T, state: 'in-progress', replans: 1 }, { expectSeq: state(f).seq });
+  assert.equal(state(f).state, 'ready-for-dev');
+  // The plan step moves it on; it parks again. F293: MIRAI's count is said, and yours isn't in it.
+  writeTicketStatus(f.store, { ticket: T, state: 'in-progress' }, { expectSeq: state(f).seq });
   parkTicket(f.store, T, { reason: 'scope' });
   const again = await tty(f, ['unpark', T, '--replan'], ['again', T]);
-  assert.equal(again.code, EXIT.BLOCKED);
-  assert.match(again.err, /had its one re-plan: drop or retry/);
-  const typed = await tty(f, ['unpark', T], ['A']);
-  assert.equal(typed.code, EXIT.BLOCKED, 'typed in the interview too');
-  assert.match(typed.out, /A: re-plan \(used: drop or retry\)/);
-  // The loop guard's re-plan count counts too.
+  assert.equal(again.code, EXIT.OK, again.err);
+  assert.match(again.out, /new plans by MIRAI 0 of 2/);
   const g = repo();
   park(g, 'cap');
   const r2 = await tty(g, ['unpark', T, '--replan'], ['new plan', T]);
@@ -183,7 +179,6 @@ test('46 T2: sorting: a dispute, a scope finding and a plan question need you; a
 test('46 T2: the suggestion: re-plan when an answer changes scope, 1 round when all are clear, the normal rounds otherwise', () => {
   const q = [{}, {}];
   assert.deepEqual(suggest({ parkReason: 'cap', loopParked: true, questions: q, answered: [{ answer_type: 'answered', decision_type: 'scope' }, { answer_type: 'reviewer-wrong' }] }).choice, 'replan');
-  assert.deepEqual(suggest({ parkReason: 'cap', loopParked: true, questions: q, answered: [{ answer_type: 'answered', decision_type: 'scope' }], replansLeft: false }).choice, 'retry');
   assert.equal(suggest({ parkReason: 'cap', loopParked: true, questions: q, answered: [{ answer_type: 'not-a-decision', decision_type: 'other' }, { answer_type: 'reviewer-wrong' }] }).rounds, 1);
   assert.equal(suggest({ parkReason: 'cap', loopParked: true, normalRounds: 3, questions: q, answered: [{ answer_type: 'left-open' }, { answer_type: 'reviewer-wrong' }] }).rounds, 3);
   assert.equal(suggest({ parkReason: 'cap', loopParked: true, questions: [], answered: [] }).rounds, 2, 'nothing asked: the normal rounds');

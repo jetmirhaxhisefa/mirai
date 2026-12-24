@@ -24,6 +24,7 @@ const SCHEMA = {
     park_reason: { type: 'enum', values: PARK_REASONS },
     // Unit 58j (S2): the step a parked ticket goes on with after a retry or a wake.
     resume: { type: 'enum', values: Object.keys(RESUME) },
+    // In old files only: since 58j (T4) the journal's `attempt_started` lines are the one count.
     replans: { type: 'integer', min: 0, max: 1 },
     // Unit 58j (S3): the ticket's attempt; none written is the first (src/store/attempt.js).
     attempt: { type: 'integer', min: 1 },

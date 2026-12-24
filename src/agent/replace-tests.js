@@ -2,27 +2,25 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parkTicket } from '../loop/park.js';
-import { attemptOf } from '../store/attempt.js';
+import { attemptOf, MAX_NEW_PLANS, newPlansOf } from '../store/attempt.js';
 import { replanTicket } from '../run/set-aside.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { commitOf, fileAt } from '../store/git.js';
 import { appendEvent, readJournal } from '../store/journal.js';
-import { readTicketStatus } from '../store/tickets.js';
 
 // Unit 56c (56c-2..56c-5, F171; Jet's Q-1 = A): a green half or a fix round that says its own locked
 // red test is wrong (build.js's wrongRedTests: files under the confirmed red lock only) re-plans by
-// itself, once, as 55-53 does after your rejection:
+// itself (one of MIRAI's new plans, 58j-T4), as 55-53 does after your rejection:
 // - the step's work was kept as a cut-short patch (56c-6) and the tree is clean;
 // - the branch, with its locked test, is set aside as <branch>-replan-<n> (with its confirmed red
 //   rows), so the replaced test is never on the new branch;
 // - `replace-tests.json` keeps the files, Kai's reasons, the old test text and the plan you approved,
 //   for the plan launch (Kai), the plan check (`replace-tests`, src/lint/checks.js) and the review
 //   (Rex, replaced.json);
-// - in-progress → ready-for-dev, reason `red-test-wrong`, the ticket's one re-plan used;
+// - in-progress → ready-for-dev, reason `red-test-wrong`;
 // - a `test_replaced` journal line.
-// The re-plan already used (your rejection, Rex's or the trace's `bad-plan`, or a first wrong test)
-// parks `bad-plan` instead.
+// With no new plan left it parks `bad-plan` instead.
 
 export const replaceTestsRef = (ticket) => `tickets/${ticket}/replace-tests.json`;
 export const replaceTestsPath = (store, ticket) => join(store.dir, replaceTestsRef(ticket));
@@ -40,12 +38,6 @@ export function readReplaceTests(store, ticket) {
 // Kai's reason as the journal and the words keep it: one line, no URL, at most 300 characters.
 export const reasonLine = (s) => String(s ?? '').replace(/https?:\/\/\S+/g, '<link>').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) || 'no reason given';
 const reasonOf = (wrong) => reasonLine(wrong.map((w) => w.why).filter(Boolean).join('; '));
-
-// Whether the ticket's one re-plan is used: the status file's count or the loop counters' (the larger).
-export function replanUsed(store, ticket) {
-  const status = readTicketStatus(store, ticket)?.status ?? null;
-  return (status?.replans ?? 0) >= 1;
-}
 
 // The words every place names a replaced test with (56c-5): "test replaced on SAMPLE-62:
 // `<file>`, reason: …".
@@ -68,11 +60,8 @@ export function testsReplacedOf(store, ticket) {
 export function replaceWrongTests({ store, ticket, branch, wrong, now = () => new Date() }) {
   const files = wrong.map((w) => w.file);
   const reason = reasonOf(wrong);
-  const before = readReplaceTests(store, ticket);
-  if (before || replanUsed(store, ticket)) {
-    const why = before
-      ? `the red test is wrong again (${files.join(', ')}): ${reason}`
-      : `the red test is wrong (${files.join(', ')}): ${reason}; the ticket's one re-plan is used`;
+  if (newPlansOf(store, ticket) >= MAX_NEW_PLANS) {
+    const why = `the red test is wrong (${files.join(', ')}): ${reason}; MIRAI's ${MAX_NEW_PLANS} new plans are used`;
     parkTicket(store, ticket, { reason: 'bad-plan', why: why.slice(0, 480), evidence: [`tickets/${ticket}/build.json`] });
     return { outcome: 'parked', park_reason: 'bad-plan', why };
   }

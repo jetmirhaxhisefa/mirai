@@ -408,7 +408,7 @@ launchTest('24a: review → fix → review: Kai gets Rex\'s blocking findings, r
   assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 1);
 });
 
-launchTest('24a: L4 across reviews: a finding Rex raises again after a fix round is a plan problem (the one re-plan)', async () => {
+launchTest('24a: L4 across reviews: a finding Rex raises again after a fix round is a plan problem (a new plan)', async () => {
   // Round 1's findings: two. The fix's tests go green. Round 2 raises F2 again.
   const two = { verdict: 'changes', findings: [finding(), finding({ id: 'F2', symbol: 'redirect', basis: { kind: 'ac', ref: 'AC-PMT-31.2' } })] };
   const f = await built({
@@ -418,7 +418,7 @@ launchTest('24a: L4 across reviews: a finding Rex raises again after a fix round
   await review(f);
   assert.equal((await fixRound(f)).outcome, 'handed-over');
   const r2 = await review(f);
-  // F2 came back (the same file + symbol + basis): L4's repeat, so the ticket's one re-plan.
+  // F2 came back (the same file + symbol + basis): L4's repeat, so a new plan.
   assert.equal(r2.outcome, 'replan', r2.why);
   assert.equal(state(f), 'ready-for-dev');
 });

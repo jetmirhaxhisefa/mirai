@@ -9,6 +9,7 @@ import { latestWeekly, rateLimits, recordReadings, usageCheck, usageLimit } from
 import { findingFingerprint } from '../../src/findings/findings.js';
 import { appendUsage } from '../../src/store/global.js';
 import { openStore } from '../../src/store/home.js';
+import { replanTicket } from '../../src/run/set-aside.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
@@ -52,17 +53,22 @@ test('T1: rounds run out at 2, or 3 for high risk; a session launch uses none; a
   assert.equal(readLoop(s, 'T-8').rounds_used, 1);
 });
 
-test('T2: the same finding or failure in a later round routes to re-plan (the status\'s one), then parks', () => {
+test('T2: the same finding or failure in a later round routes to re-plan (two per ticket), then parks', () => {
   const { store: s } = store();
   writeTicketStatus(s, { ticket: 'T-3', state: 'in-progress' });
   const f1 = finding('src/a.js', 'save', 'AC-T-3.1');
   assert.equal(afterRound(s, 'T-3', { round: 1, findings: [f1] }).next, 'fix');
   assert.equal(afterRound(s, 'T-3', { round: 2, findings: [f1], delta: ['src/b.js'] }).next, 'replan', 'a repeat outside the delta still counts');
-  // The caller moves the ticket back to planning; its status keeps the count.
-  // A status write that drops the count can't give a second re-plan: the guard keeps its own.
-  writeTicketStatus(s, { ticket: 'T-3', state: 'in-review' }, { expectSeq: readTicketStatus(s, 'T-3').status.seq });
-  assert.equal(afterRound(s, 'T-3', { round: 3, findings: [f1] }).next, 'park');
+  // The caller plans it again (58j-T4: the journal's count, two per ticket), then the same comes back.
+  replanTicket(s, 'T-3', { cause: 'same-problem', note: 'one' });
+  assert.equal(readLoop(s, 'T-3').replans_used, 1);
+  assert.equal(afterRound(s, 'T-3', { round: 3, findings: [f1] }).next, 'replan');
+  writeTicketStatus(s, { ticket: 'T-3', state: 'in-progress' }, { expectSeq: readTicketStatus(s, 'T-3').status.seq });
+  replanTicket(s, 'T-3', { cause: 'same-problem', note: 'two' });
+  assert.equal(afterRound(s, 'T-3', { round: 4, findings: [f1] }).next, 'park');
   assert.equal(readLoop(s, 'T-3').parked.reason, 'repeat');
+  writeTicketStatus(s, { ticket: 'T-3', state: 'in-progress' }, { expectSeq: readTicketStatus(s, 'T-3').status.seq });
+  assert.throws(() => replanTicket(s, 'T-3', { cause: 'rounds-used', note: 'three' }), (e) => e.code === 'replan-limit');
   const fail = { test: 'a.test.js::x', message: 'expected 4, got 0 at 12:01:33' };
   assert.equal(afterRound(s, 'T-4', { round: 1, failures: [fail] }).next, 'fix');
   assert.equal(afterRound(s, 'T-4', { round: 2, failures: [{ ...fail, message: 'expected 4, got 0 at 12:09:01' }] }).next, 'replan', 'a time in the message doesn\'t hide a repeat');
@@ -166,18 +172,18 @@ test('T8, 52-5: the circuit breaker trips after N faults in a row (2 by default)
   assert.equal(recordFault(s, 'r-20261102-000000-ffff', { fault: true }).trip, true);
 });
 
-test('T9: parking notes name the reason and evidence, escape what they quote; parking keeps the re-plan count and can be retried', () => {
+test('T9: parking notes name the reason and evidence, escape what they quote; parking twice is one park', () => {
   const { store: s } = store();
   const note = parkingNote({ reason: 'scope', why: 'src/x.js\u001b[2J', evidence: ['agent-runs/2026.scope.json'] });
   assert.match(note, /changed files its role may not/);
   assert.match(note, /agent-runs\/2026\.scope\.json/);
   assert.doesNotMatch(note, /\u001b/);
-  writeTicketStatus(s, { ticket: 'T-9', state: 'in-progress', replans: 1 });
+  writeTicketStatus(s, { ticket: 'T-9', state: 'in-progress' });
   parkLoop(s, 'T-9', { reason: 'scope', why: 'x', evidence: ['e'] });
   parkTicket(s, 'T-9', readLoop(s, 'T-9').parked);
   parkTicket(s, 'T-9', readLoop(s, 'T-9').parked);
   const st = readTicketStatus(s, 'T-9').status;
-  assert.deepEqual([st.state, st.park_reason, st.replans], ['blocked', 'scope', 1]);
+  assert.deepEqual([st.state, st.park_reason], ['blocked', 'scope']);
 });
 
 launchTest('T10: a launch logs a measured share from its own stream, and a usage limit only on a run that didn\'t succeed', async () => {

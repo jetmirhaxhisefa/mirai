@@ -77,7 +77,7 @@ const handoverSchema = (statuses) => Object.freeze({
     // Unit 56 (56-36, F26): said in the MR under "Beyond the plan".
     beyond_plan: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 200 }, description: 'changes you made that the plan didn\'t list, one line each, plain text (at most 10 lines of 200 characters)' },
     // Unit 56c (56c-1, F171): a blocked green half or fix round whose own locked red test is wrong.
-    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'product-question', 'needs-ticket', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong; product-question when only the owner can answer what the ticket should do (list them in questions); needs-ticket when the work needs code that another ticket of the same epic builds and that ticket hasn\'t landed yet (name it in needs_ticket); else other' },
+    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'product-question', 'needs-ticket', 'old-test-changes', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong; product-question when only the owner can answer what the ticket should do (list them in questions); needs-ticket when the work needs code that another ticket of the same epic builds and that ticket hasn\'t landed yet (name it in needs_ticket); old-test-changes when a test from before this ticket has to change and the plan doesn\'t declare it; else other' },
     // Unit 58i (58i-19, F282): the ticket of the same epic this one needs (MIRAI checks it).
     needs_ticket: { type: 'string', maxLength: 40, description: 'with blocked_kind needs-ticket: the key of the ticket of the same epic whose code this one needs (for example SAMPLE-603)' },
     // Unit 58i (58i-7): kind 2, the choices Kai made; kind 3, the product questions he can't answer.
@@ -105,7 +105,7 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   // Unit 56 (56-36): optional; one line each (a line break becomes a space), kept only when given.
   const beyond = Array.isArray(s.beyond_plan) ? s.beyond_plan.filter((x) => typeof x === 'string').map((x) => text(x.replace(/[\r\n\t]+/g, ' '), 200).trim()).filter(Boolean).slice(0, 10) : [];
   // Unit 56c (56c-1): kept only with status blocked; a file is a repo path as Kai wrote it.
-  const kind = s.status === 'blocked' && ['red-test-wrong', 'product-question', 'needs-ticket', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  const kind = s.status === 'blocked' && ['red-test-wrong', 'product-question', 'needs-ticket', 'old-test-changes', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
   // Unit 58i (58i-19): kept only with needs-ticket, a plain key as written (the queue checks it).
   const needs = kind === 'needs-ticket' && typeof s.needs_ticket === 'string' && /^[A-Za-z][A-Za-z0-9]{0,9}-\d{1,9}$/.test(s.needs_ticket.trim()) ? s.needs_ticket.trim() : null;
   // Unit 58i (58i-7): at most 20 of each, one plain line per field.
@@ -393,7 +393,7 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
     const confirmed = new Set(readConfirmedRed(store, ticket).filter((r) => isAncestor(store.checkout, r.commit, 'HEAD', store.gitEnv)).map((r) => r.id));
     const check = await redCheck({ rows, run: testRun ?? runTest, cwd, env, store, trust, known, signal, onCheck, confirmed });
     const floor = guard(check.files);
-    if (floor.length) return { ...base, red_check: check, floor, outcome: 'needs-you', why: floor.map((f) => `${f.path}: ${f.why}`).join('; ') };
+    if (floor.length) return { ...base, red_check: check, floor, outcome: 'needs-you', ...floorCause(floor), why: floor.map((f) => `${f.path}: ${f.why}`).join('; ') };
     base.safe = true;
     if (check.verdict === 'ok') {
       // Unit 51g (pilot F86): a red test a named check rejects (format, lint) is fixed now: once
@@ -408,7 +408,7 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
       if (found.length) return { ...base, red_check: check, check_problems: found, outcome: 'red-failed', why: found.map((p) => `the ${p.check} check fails${p.files.length ? ` on ${p.files.join(', ')}` : ''}`).join('; ') };
       return { ...base, red_check: check, outcome: 'red-confirmed' };
     }
-    if (check.verdict === 'unknown') return { ...base, red_check: check, outcome: 'needs-you', unjudged: true, why: `the red check couldn't judge every row: ${redProblems(check).map((p) => `${p.test}: ${p.problem}`).join('; ')}` };
+    if (check.verdict === 'unknown') return { ...base, red_check: check, outcome: 'needs-you', cause: 'unjudged', why: `the red check couldn't judge every row: ${redProblems(check).map((p) => `${p.test}: ${p.problem}`).join('; ')}` };
     return { ...base, red_check: check, outcome: 'red-failed', why: redProblems(check).map((p) => `${p.test}: ${p.problem}`).join('; ') };
   }
   let t;
@@ -427,7 +427,7 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
     floor.push(...fewerTests(unlock, t));
     floor.push(...await plannedTestsKept({ rows: red?.rows, paths: unlockedChanged, run: testRun ?? runTest, cwd, env, store, trust, signal }));
   }
-  if (floor.length) return { ...base, tests: t, floor, outcome: 'needs-you', why: `${floor.map((f) => `${f.path}: ${f.why}`).join('; ')}${redLocked(floor) ? `; ${RED_LOCK_WAY(ticket)}` : ''}` };
+  if (floor.length) return { ...base, tests: t, floor, outcome: 'needs-you', ...floorCause(floor), why: `${floor.map((f) => `${f.path}: ${f.why}`).join('; ')}${redLocked(floor) ? `; ${RED_LOCK_WAY(ticket)}` : ''}` };
   // Past every safety check: what's left is the test run's word (unit 22 commits from here on).
   base.safe = true;
   const e2eRed = ticketE2e ? e2eOnlyRed(t, e2eLevelOf(config)?.name ?? null) : null;
@@ -437,7 +437,7 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
   // checks are run again on this same tree (a recheck, no launch, no round), never the agent.
   const cut = checksFault(t);
   if (cut) return { ...base, tests: t, outcome: 'env-fault', fault: cut, why: `${cut.level}: ${cut.why}` };
-  if (t.verdict === 'unknown') return { ...base, tests: t, outcome: 'needs-you', unjudged: true, why: [t.why, ...t.runs.filter((x) => x.verdict === 'unknown').map((x) => `${x.name}: ${x.why}`)].filter(Boolean).join('; ') };
+  if (t.verdict === 'unknown') return { ...base, tests: t, outcome: 'needs-you', cause: 'unjudged', why: [t.why, ...t.runs.filter((x) => x.verdict === 'unknown').map((x) => `${x.name}: ${x.why}`)].filter(Boolean).join('; ') };
   return { ...base, tests: t, outcome: 'handed-over' };
 }
 
@@ -473,6 +473,9 @@ export function e2eOnlyRed(t, level) {
   if (!failing.length || failing.some((x) => x.name !== level) || t.runs.some((x) => x.verdict === 'unknown')) return null;
   return { level, fresh: (failing[0].fresh ?? []).slice(0, 50), why: failing[0].why ?? null };
 }
+
+// Unit 58j (T4): an older test changed and nothing else: the plan didn't declare it, so a new one may.
+const floorCause = (floor) => (floor.every((f) => f.kind === 'old-test') ? { cause: 'old-test' } : {});
 
 // Whether MIRAI can judge a step against `base` (unit 21e): the project has test levels or checks,
 // and a complete baseline for that commit covers each of them. Refused before any launch.
@@ -547,7 +550,7 @@ function settleTicket(store, ticket, checked) {
   if (current?.state !== 'in-progress') return false;
   if (checked.outcome === 'handed-over') {
     move(TICKET, 'in-progress', 'in-review', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-review', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+    writeTicketStatus(store, { ticket, state: 'in-review' }, { expectSeq: current.seq });
   } else if (checked.park) parkTicket(store, ticket, { reason: 'scope', why: checked.why, evidence: [`tickets/${ticket}/build.json`] });
 }
 
@@ -602,7 +605,7 @@ export function withdrawRejected(store, ticket, keys) {
   if (current?.state === 'in-progress') {
     const last = readJournal(store, { keys }).events.filter((e) => e.type === 'approval' && e.kind === 'plan' && e.item === ticket).at(-1);
     if (last?.decision !== 'rejected' || last.seq < current.seq) return null;
-    const { kept_as: kept } = startAttempt(store, { cause: 'rejected', status: { ticket, state: 'ready-for-dev', replans: 1, note: 'your plan rejection: a re-plan with your note' }, options: { expectSeq: current.seq, move: { reason: 'plan-rejected' } } });
+    const { kept_as: kept } = startAttempt(store, { cause: 'rejected', status: { ticket, state: 'ready-for-dev', note: 'your plan rejection: a re-plan with your note' }, options: { expectSeq: current.seq, move: { reason: 'plan-rejected' } } });
     return { outcome: 'plan-withdrawn', why: `you rejected ${ticket}'s plan: the re-plan reads your note`, ...(kept ? { kept_as: kept } : {}) };
   }
   if (current?.state !== 'in-review' || !ticketRecord(store, ticket, keys).rejectedLast) return null;
@@ -610,9 +613,7 @@ export function withdrawRejected(store, ticket, keys) {
   move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
   writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
   const mid = readTicketStatus(store, ticket).status;
-  // No `move` check here: its one-re-plan limit (D-07, L4) counts MIRAI's own re-plans. This move is
-  // your rejection's own (mirai approve --plan wrote it, signed; the old build wrote over it, F295),
-  // already counted in `replans` when you rejected.
+  // This move is your rejection's own (mirai approve --plan wrote it, signed; the old build wrote over it, F295).
   const aside = startAttempt(store, { cause: 'rejected', status: { ticket, state: 'ready-for-dev', note: 'your plan rejection: the old work set aside, a re-plan with your note' }, options: { expectSeq: mid.seq, move: { reason: 'plan-rejected' } } });
   const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
   const mr = facts.mr === 'open' && facts.number ? `; its open change request on the host (${facts.url ?? facts.number}) is the old work: close it there` : '';
@@ -814,7 +815,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         if (!red) {
           const why = `the red check failed ${MAX_RED_ROUNDS + 1} times; the plan's tests may not fit the code or the project's checks: ${lastWhy}`;
           keepBuild(store, ticket, { ...readBuild(store, ticket), outcome: 'needs-you', why });
-          return { ...result, outcome: 'needs-you', why };
+          return { ...result, outcome: 'needs-you', cause: 'plan', why };
         }
       }
       const k = await kai({
@@ -829,7 +830,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       const nowState = readTicketStatus(store, ticket)?.status?.state ?? null;
       const goneAfter = nowState === 'blocked' ? null : planWithdrawn(store, ticket, keys, plan, k.after.outcome === 'handed-over' ? 'in-review' : 'in-progress');
       if (goneAfter) return withdraw(goneAfter);
-      // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI re-plans once.
+      // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI plans it again.
       if (k.after.red_test_wrong) {
         const rp = replaceWrongTests({ store, ticket, branch, wrong: k.after.red_test_wrong, now });
         endState = 'finished';
@@ -1003,7 +1004,7 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticket, keys, pla
   if (checked.tests && runId) writeChecks(store, runId, ticket, { fm, t: checked.tests });
   keepBuild(store, ticket, { ...last, rechecked_at: now().toISOString(), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, commit, fingerprint, head: commitOf(store.checkout, 'HEAD', store.gitEnv), protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
-  return { ticket, branch, outcome: checked.outcome, why: checked.why ?? null, ...(checked.unjudged ? { unjudged: true } : {}), ...(checked.fault ? { fault: checked.fault } : {}), handover: last.handover ?? null, commit, launch: null, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, warn: null, tookOver, rechecked: true };
+  return { ticket, branch, outcome: checked.outcome, why: checked.why ?? null, ...(checked.cause ? { cause: checked.cause } : {}), ...(checked.fault ? { fault: checked.fault } : {}), handover: last.handover ?? null, commit, launch: null, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, warn: null, tookOver, rechecked: true };
 }
 
 // The run log's checks line (05b): MIRAI's own run, one result per level and check.

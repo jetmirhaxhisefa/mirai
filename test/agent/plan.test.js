@@ -278,20 +278,19 @@ launchTest('T6: the gate: who approves, your signed approval, an edit caught, a 
   writeFileSync(planPath(f.store, 'PMT-31'), text.replace('**Problem:**', '**Problem (edited):**'));
   assert.deepEqual(planApproval(f.store, 'PMT-31'), { ok: false, reason: 'the plan changed after it was approved' });
 
-  // Rejected: back to ready-for-dev, its one re-plan counted; the next plan is round 2.
+  // Rejected: back to ready-for-dev; the next plan is round 2.
   const g = await repo();
   await plan(g, claudeAnswering([{ plan: PLAN }]));
   const no = await tty(['approve', 'PMT-31', '--plan'], { cwd: g.root, env: g.env }, ['r', 'the edge cases miss renames to a taken slug', 'PMT-31']);
   assert.equal(no.code, EXIT.OK, no.err);
   const status = readTicketStatus(g.store, 'PMT-31').status;
   assert.equal(status.state, 'ready-for-dev');
-  assert.equal(status.replans, 1);
   const again = claudeAnswering([{ plan: PLAN }]);
   const r2 = await plan(g, again);
   assert.equal(r2.outcome, 'waiting');
   assert.match(readPlan(g.store, 'PMT-31'), /^round: 2$/m);
   assert.equal(planApproval(g.store, 'PMT-31').ok, false, 'a new plan carries no approval');
-  // Rejected again: round 3, not 2 again (replans stays at its maximum of 1).
+  // Rejected again: round 3, not 2 again.
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], { cwd: g.root, env: g.env }, ['r', '', 'PMT-31'])).code, EXIT.OK);
   await plan(g, claudeAnswering([{ plan: PLAN }]));
   assert.match(readPlan(g.store, 'PMT-31'), /^round: 3$/m);

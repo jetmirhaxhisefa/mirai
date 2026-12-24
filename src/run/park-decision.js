@@ -44,14 +44,13 @@ export function parkDecision(store, ticket) {
   if (loop.parked) causes.push({ item: 'the loop guard', cause: one(loop.parked.reason, 300), proposal: null, by: 'MIRAI' });
   if (!causes.length) causes.push({ item: reason, cause: one(st.note, 300) || reason, proposal: null, by: 'MIRAI' });
 
-  const replansUsed = st.replans ?? 0;
   const used = sessionRetryUsed(store, ticket, reason);
   const keyedPark = ['deps-review', 'sign-proofs'].includes(reason);
   const options = [
     used || keyedPark
       ? { choice: 'retry', key: true, terminal: keyedRetry(ticket), why: used ? 'the second retry of this park needs your key' : 'this park needs your key' }
       : { choice: 'retry', key: false, session: `/mirai retry ${ticket}`, terminal: `mirai retry ${ticket}`, why: 'no key, once for this park' },
-    ...(replansUsed < 1 ? [{ choice: 're-plan', key: true, terminal: `mirai unpark ${ticket} --replan` }] : []),
+    { choice: 're-plan', key: true, terminal: `mirai unpark ${ticket} --replan` },
     { choice: 'drop', key: true, terminal: `mirai unpark ${ticket} --drop` },
   ];
   // F272: a product question is yours to answer (the unpark interview records the answer for the
@@ -59,7 +58,7 @@ export function parkDecision(store, ticket) {
   const question = reason === 'product-question';
   if (question) options.unshift({ choice: 'answer', key: true, terminal: `mirai unpark ${ticket}`, why: 'the interview asks each open question and records your answer' });
   if (reason === 'disputed' && causes.some((c) => c.item !== 'the loop guard')) options.splice(1, 0, { choice: 'accept', key: true, terminal: `mirai unpark ${ticket} --accept ${causes.filter((c) => c.item !== 'the loop guard').map((c) => c.item).join(',')}` });
-  const s = suggest({ parkReason: reason, loopParked: Boolean(loop.parked), replansLeft: replansUsed < 1 });
+  const s = suggest({ parkReason: reason, loopParked: Boolean(loop.parked) });
   const pick = s.choice === 'replan' ? 're-plan' : s.choice;
   const recommended = question ? { choice: 'answer', why: 'the developer asked a product question only you can answer; a retry runs with it still open' } : { choice: pick, why: s.why };
   return { ticket, reason, note: one(st.note, 300), causes, options, recommended };

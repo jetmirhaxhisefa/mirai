@@ -91,7 +91,7 @@ export function sendBackMove({ cwd, env, ticket, findings, note, signer, now = (
   }
   // The fix round runs on the ticket's branch.
   if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== branch) switchBranch(store.checkout, branch, null, store.gitEnv);
-  const seq = signHumanMove(store, signer, { ticket, state: 'in-progress', note, ...(status?.replans !== undefined ? { replans: status.replans } : {}) }, { expectSeq: status?.seq ?? null, move: { note } });
+  const seq = signHumanMove(store, signer, { ticket, state: 'in-progress', note }, { expectSeq: status?.seq ?? null, move: { note } });
   grantRounds(store, ticket, { rounds: 1, note, proof: seq, now });
   const round = (sentBacksOf(store, ticket).at(-1)?.n ?? 0) + 1;
   writeSentBack(store, ticket, round, { ticket, round, at: now().toISOString(), status_seq: seq, key_id: signer.keyId, branch, commit: head, launch: last.launch ?? null, mr: facts.number ?? null, note, findings: sent, ...(fix ? { fix_round: fix.n } : {}) });

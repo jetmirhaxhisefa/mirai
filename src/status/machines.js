@@ -63,14 +63,16 @@ export const RESUME = Object.freeze({ plan: 'ready-for-dev', build: 'in-progress
 // Unit 58j (S3): why a ticket's new attempt started: your rejection of its plan, a retry or restart from
 // the start, the ticket it needed landed, the same problem again or a wrong locked red test (a new
 // plan). A closed list: metrics count by it.
-export const ATTEMPT_CAUSES = Object.freeze(['rejected', 'retry', 'restart', 'wake', 'same-problem', 'red-test-wrong']);
+// MIRAI_PLANS (T4): the ones where MIRAI writes the plan again by itself, at most two per ticket.
+export const MIRAI_PLANS = Object.freeze(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved']);
+export const ATTEMPT_CAUSES = Object.freeze(['rejected', 'retry', 'restart', 'wake', ...MIRAI_PLANS]);
 
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated
-// (a bad plan). The orchestrator gets one re-plan per ticket, whatever the reason.
+// (a bad plan).
 // Unit 42b: `investigation-failed`, an investigation whose run failed (its finding still failed the
 // lint after its fix round, or a launch failed): back to ready-for-dev with the reason, to run again.
 // Unit 56c (56c-2, F171): `red-test-wrong`, MIRAI's own re-plan when the developer's locked red test is
-// itself wrong (only those test rows change; still the ticket's one re-plan).
+// itself wrong (only those test rows change).
 export const REPLAN_REASONS = Object.freeze(['plan-rejected', 'bad-plan', 'investigation-failed', 'red-test-wrong']);
 
 // `mirai unpark` choices and where each one leads (three, decided 2026-10-23).
@@ -89,7 +91,7 @@ export const TICKET = machine('ticket', {
   moves: [
     { from: 'draft', to: 'ready-for-dev', by: human, why: 'ticket set approved' },
     { from: 'ready-for-dev', to: 'in-progress', by: script, why: 'plan written' },
-    { from: 'in-progress', to: 'ready-for-dev', by: either, needs: ['reason'], why: 're-plan: plan rejected, or a bad plan (at most once)' },
+    { from: 'in-progress', to: 'ready-for-dev', by: either, needs: ['reason'], why: 're-plan: plan rejected, or a plan that turned out wrong' },
     { from: 'in-progress', to: 'in-review', by: script, why: 'handover, checks green' },
     { from: 'in-review', to: 'in-progress', by: script, why: 'blocking finding or QA fail (uses a round)' },
     { from: 'built', to: 'in-progress', by: human, needs: ['note'], why: 'comments on the host or red CI: you grant a new budget' },
@@ -112,6 +114,8 @@ export const TICKET = machine('ticket', {
     // checks the once per ticket and dependency).
     ...['in-progress', 'in-review'].map((to) => (
       { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'needs-landed', why: 'the ticket it needs landed' })),
+    // Unit 58j (T4): a park that a new plan answers (src/run/new-plan.js).
+    { from: 'blocked', to: 'ready-for-dev', by: script, needs: ['note', 'choice'], choice: 'new-plan', why: 'MIRAI plans it again' },
     { from: 'draft', to: 'dropped', by: human, why: 'you drop it' },
     { from: 'ready-for-dev', to: 'dropped', by: human, why: 'you drop it' },
     // Unit 51i (pilot F100): a ticket half built can be dropped too (its branch stays). A parked one

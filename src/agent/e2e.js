@@ -766,7 +766,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       // F295: only from in-review (never over a decision of yours made during the E2E step).
       if (current?.state === 'in-review') {
         move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-        writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+        writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
       }
       endState = 'finished';
       return { ...result, outcome: 'fail', why: w, findings: findings.map((f) => f.id) };

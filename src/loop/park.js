@@ -10,7 +10,7 @@ import { fullName } from '../agent/names.js';
 
 const SAYS = Object.freeze({
   cap: 'Its rounds are used up.',
-  repeat: 'The same problem came back after a re-plan.',
+  repeat: 'The same problem came back after MIRAI\'s new plans.',
   'no-progress': 'It isn\'t getting closer: the open problems didn\'t drop, or a file went back to an earlier version.',
   environment: 'Environment faults kept stopping it.',
   scope: 'A run changed files its role may not; they were left as they are.',
@@ -67,5 +67,5 @@ export function parkTicket(store, ticket, park) {
   const note = parkingNote(park);
   move(TICKET, current.state, 'blocked', { by: 'script', item: ticket, park_reason: park.reason, note });
   // The re-plan count goes with it (04: one per ticket, whatever happens).
-  return writeTicketStatus(store, { ticket, state: 'blocked', park_reason: park.reason, resume: PLAN_PARKS.includes(park.reason) ? 'plan' : park.resume ?? stepIn(current.state), note, ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+  return writeTicketStatus(store, { ticket, state: 'blocked', park_reason: park.reason, resume: PLAN_PARKS.includes(park.reason) ? 'plan' : park.resume ?? stepIn(current.state), note }, { expectSeq: current.seq });
 }

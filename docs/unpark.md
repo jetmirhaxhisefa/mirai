@@ -4,7 +4,7 @@ A ticket parks (`blocked`, with a reason) when MIRAI can't go on without you: it
 
 ## `mirai unpark <ticket>`
 
-1. **The park.** Its reason, the parking note, the rounds used and the re-plans used.
+1. **The park.** Its reason, the parking note, the rounds used and how many of its two new plans MIRAI has used.
 2. **What's open, sorted.** MIRAI lists the open items: the review's open findings (the ones the developer disputes, or the last review's blocking findings you haven't accepted), the failing checks of the last step, and the plan's `(open)` lines. A script sorts them, never a model:
    - **just fix it**: a failing test, a finding nobody disputed. They're listed; nothing is asked.
    - **needs you**: a disputed finding, a finding whose fix changes what the ticket or the plan says (its category is about scope, or it cites an ADR), a plan question.
@@ -17,11 +17,11 @@ A ticket parks (`blocked`, with a reason) when MIRAI can't go on without you: it
    A park with nothing to ask (budget, environment, a rebase conflict, a scope stop) goes straight to the choice.
 4. **The dispute cause,** for a `disputed`, `cap`, `repeat` or `bad-verdict` park with a review finding still open: MIRAI proposes one of `reviewer-wrong`, `valid-not-fixed`, `fix-broke-other`, `new-finding-untouched-code`, `spec-unclear`, `scope-or-style`, `other` from the findings' history; Enter accepts it, or type another. For each open finding you then say whether a test could have decided it (y/n) and name the document at fault, if one was (its path and section; Enter for none). Other parks ask nothing extra.
 5. **The choice,** with MIRAI's suggestion:
-   - **A: re-plan.** Back to `ready-for-dev`; the next plan reads your note and your answers. Once per ticket, whatever the reason (a rejected plan or the loop guard's re-plan count too): a second one is refused with "drop or retry". A loop-guard park gets the ticket's normal rounds for the new plan.
+   - **A: re-plan.** Back to `ready-for-dev`; the next plan reads your note and your answers. A loop-guard park gets the ticket's normal rounds for the new plan.
    - **B: retry.** Back to work. A park by the loop guard (`cap`, `repeat`, `no-progress`, `budget`) gets rounds: MIRAI suggests **1** when every question got a clear answer and none changes scope, else the ticket's normal rounds (2, or 3 for high risk, `[loop]`); you confirm with Enter or type 1 to 10. When every review finding you were asked about was dismissed, the ticket goes back to review instead. A `bad-plan` or `adr-conflict` park's retry is a new plan. A QA park of reviewed code (`qa-blocked`, or QA's own `environment` or `bad-verdict`, unit 50) goes back to `in-review`, where QA runs again, with no round used ([qa.md](qa.md)).
    - **C: drop.** `blocked → dropped`, your note kept.
 
-   MIRAI suggests re-plan when an answer changes an AC or the plan (and the re-plan isn't used), retry otherwise. You type the letter: there is no default, and no choice cancels with nothing written.
+   MIRAI suggests re-plan when an answer changes an AC or the plan, retry otherwise. You type the letter: there is no default, and no choice cancels with nothing written.
 6. **Your note,** one line, required; then, optionally, where a decision you were asked here belonged earlier (a document path, or `plan`).
 
 ## The flags, for scripts
@@ -30,7 +30,7 @@ A ticket parks (`blocked`, with a reason) when MIRAI can't go on without you: it
 |---|---|
 | `--retry` | Back to work as it is. A loop-guard park gets the ticket's normal rounds. A disputed park: every open dispute stands. |
 | `--rounds <n>` | With `--retry` on a loop-guard park: grant `n` rounds, 1 to 10. |
-| `--replan` | Back to `ready-for-dev` for a new plan; refused after the ticket's one re-plan. |
+| `--replan` | Back to `ready-for-dev` for a new plan; as often as you like (MIRAI's own count isn't touched). |
 | `--drop` | Drop the ticket. |
 | `--accept <finding-id>[,…]` | A disputed park: the reviewer is wrong about these findings; any other dispute stands. |
 | `--accept-deps` | A `deps-review` park: accept exactly the package change MIRAI showed (unit 30b). |

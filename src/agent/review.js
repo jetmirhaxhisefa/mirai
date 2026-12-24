@@ -714,16 +714,15 @@ function logFindings({ store, runId, ticket, round, findings, ref, sha256 }) {
 
 // What the review's outcome does to the ticket (04's machine): a pass and a protected-path stop leave
 // it in-review (the stop parks at night); blocking findings send it to in-progress; L4 sends it
-// back for its one re-plan; the loop guard's park parks it.
+// back for a new plan; the loop guard's park parks it.
 function settleReview(store, ticket, { outcome, decision, unattended, why, ref }) {
   const current = readTicketStatus(store, ticket).status;
   // F295: a decision of yours made during the review (a drop, a hand-over, a plan sent back) is never
   // written over: the review moves the ticket only from in-review.
   if (current?.state !== 'in-review') return;
-  const keepReplans = current.replans !== undefined ? { replans: current.replans } : {};
   if (outcome === 'changes') {
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
+    writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
   } else if (outcome === 'replan') {
     replanTicket(store, ticket, { cause: 'same-problem', note: decision.why });
   } else if (outcome === 'parked') {

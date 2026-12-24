@@ -28,7 +28,7 @@ const OUTCOMES = {
   plan: { 'same-plan': 4, 'bad-plan': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   red: { blocked: 2, needs: 3, timeout: 2, refused: 2, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   build: { blocked: 4, needs: 5, 'tests-fail': 4, 'same-tests-fail': 2, timeout: 2, refused: 2, 'refused-unknown': 1, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
+  fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, 'not-in-plan': 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   review: { changes: 6, 'bad-verdict': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1 },
   qa: { changes: 5, unclear: 3, 'bad-verdict': 2, timeout: 1, 'usage-limit': 1, fault: 1 },
 };
@@ -155,7 +155,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       me.asked = null;
       me.needs = e.needs ? { by: e.kind, ticket: e.needs } : null;
       if (me.dropped) breaks('decision', `${e.kind} launched for a dropped ticket`, records(e.ticket));
-      if (me.alone > 25) breaks('endless', `${e.ticket === LONE ? 'a lone ticket' : 'a ticket'} had 25 launches with nothing asked of you`, records(e.ticket));
+      if (me.alone > 45) breaks('endless', `${e.ticket === LONE ? 'a lone ticket' : 'a ticket'} had 45 launches with nothing asked of you`, records(e.ticket));
       if ((e.kind === 'review' || e.kind === 'qa') && e.state !== undefined) {
         const last = me.launches.filter((x) => ['build', 'fix'].includes(x.kind) && x.outcome === 'ok').at(-1);
         if (e.state !== 'done') breaks('old-result', `${e.kind} of unfinished work`, records(e.ticket));

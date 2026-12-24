@@ -3,8 +3,7 @@ import { PLAN_PARKS } from '../loop/park.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-import { MiraiError, UsageError } from '../cli/errors.js';
-import { EXIT } from '../cli/exit-codes.js';
+import { UsageError } from '../cli/errors.js';
 import { planPath } from '../agent/plan.js';
 import { acceptDispute, acceptedFindings, acceptFinding, addOwnerAnswers, judgedReview, openDisputes, readDisputes, reviewsOf } from '../agent/review.js';
 import { canonicalPath, findingFingerprint } from '../findings/findings.js';
@@ -192,11 +191,11 @@ export async function askQuestions(prompter, io, questions, who) {
 }
 
 // MIRAI's suggestion from your answers (decision 4): re-plan when an answer changes an AC or the
-// plan (and the ticket still has its re-plan); retry otherwise, with 1 round when every question
+// plan; retry otherwise, with 1 round when every question
 // got a clear answer, else the ticket's normal rounds. Rounds only for a loop-guard park.
-export function suggest({ parkReason, answered = [], questions = [], loopParked = false, normalRounds = 2, replansLeft = true }) {
+export function suggest({ parkReason, answered = [], questions = [], loopParked = false, normalRounds = 2 }) {
   const changes = answered.some((a) => a.answer_type === 'answered' && (a.source === 'plan' || a.decision_type === 'scope'));
-  if (changes && replansLeft && !PLAN_PARKS.includes(parkReason)) {
+  if (changes && !PLAN_PARKS.includes(parkReason)) {
     return { choice: 'replan', ...(loopParked ? { rounds: normalRounds } : {}), why: 'an answer changes an AC or the plan' };
   }
   if (PLAN_PARKS.includes(parkReason)) return { choice: 'retry', why: 'retry here is a new plan that reads your note' };
@@ -306,8 +305,4 @@ export function noneStand(items, answered) {
     const a = answered.find((y) => y.item.fingerprint === x.fingerprint);
     return a && (a.answer_type === 'reviewer-wrong' || a.answer_type === 'left-open');
   });
-}
-
-export function replanRefused(ticket) {
-  return Object.assign(new MiraiError(`${ticket} has had its one re-plan: drop or retry`, EXIT.BLOCKED), { code: 'replan-used', hint: `mirai unpark ${ticket} --retry, or --drop` });
 }

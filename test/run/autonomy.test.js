@@ -311,7 +311,7 @@ test('F295: in-review on a rejected plan: the review step acts on your rejection
     // The old build's hand-over wrote over your rejection (what F295's build fix now prevents).
     for (const to of ['in-progress', 'in-review']) {
       const c = readTicketStatus(store, 'PMT-31').status;
-      writeTicketStatus(store, { ticket: 'PMT-31', state: to, ...(c.replans !== undefined ? { replans: c.replans } : {}) }, { expectSeq: c.seq });
+      writeTicketStatus(store, { ticket: 'PMT-31', state: to }, { expectSeq: c.seq });
     }
     f.git('branch', 'feature/PMT-31-built');
     keepBuild(store, 'PMT-31', { branch: 'feature/PMT-31-built', head: f.git('rev-parse', 'HEAD'), outcome: 'handed-over', ...(hashed ? { plan_sha256: contentHash(Buffer.from(PLAN_TEXT)) } : {}) });

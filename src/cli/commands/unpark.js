@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 
-import { readBuild } from '../../store/attempt.js';
+import { MAX_NEW_PLANS, readBuild } from '../../store/attempt.js';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
 import { checkTicketArg, confirmByTyping, ticketNow } from '../human-move.js';
@@ -27,7 +27,7 @@ import { sameKey } from '../../lint/checks.js';
 import { contentHash } from '../../sign/sign.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import {
-  applyAnswers, askCause, askQuestions, DISPUTE_PARKS, disputeFindings, findingFields, noneStand, openItems, PLAN_PARKS, proposeCause, questionsOf, replanRefused, sortItems, suggest,
+  applyAnswers, askCause, askQuestions, DISPUTE_PARKS, disputeFindings, findingFields, noneStand, openItems, PLAN_PARKS, proposeCause, questionsOf, sortItems, suggest,
 } from '../../unpark/interview.js';
 
 // mirai unpark <ticket> (unit 46, decision 2; the minimal one was 2026-11-04): a parked ticket is
@@ -106,13 +106,11 @@ export default {
     const loop = readLoop(store, ticket);
     const loopPark = loop.parked;
     if (rounds !== null && !loopPark) throw Object.assign(new MiraiError(`${ticket} wasn't parked by the loop guard (${plain(parkReason ?? '?')}): there are no rounds to grant`, EXIT.BLOCKED), { hint: `mirai unpark ${ticket} --retry` });
-    const replansUsed = current.status?.replans ?? 0;
-    if (replan && replansUsed >= 1) throw replanRefused(ticket);
     const normalRounds = normalRoundsOf(io, store, ticket);
     const { events } = readJournal(store, { keys });
     const who = agentNamer();
 
-    io.stdout.write(`ticket: ${ticket} (parked: ${plain(parkReason ?? '?')})\nwhy:    ${plain(current.status?.note ?? '')}\nrounds: ${loop.rounds_used} used of ${normalRounds + loop.granted}; re-plans ${replansUsed} of 1${loopPark ? `; parked by the loop guard (${plain(loopPark.reason)})` : ''}\n`);
+    io.stdout.write(`ticket: ${ticket} (parked: ${plain(parkReason ?? '?')})\nwhy:    ${plain(current.status?.note ?? '')}\nrounds: ${loop.rounds_used} used of ${normalRounds + loop.granted}; new plans by MIRAI ${loop.replans_used} of ${MAX_NEW_PLANS}${loopPark ? `; parked by the loop guard (${plain(loopPark.reason)})` : ''}\n`);
     const items = openItems(store, ticket, { parkReason });
     const prompter = createPrompter(io);
     try {
@@ -145,15 +143,14 @@ export default {
         }
       }
 
-      const suggestion = suggest({ parkReason, answered, questions, loopParked: Boolean(loopPark), normalRounds, replansLeft: replansUsed < 1 });
+      const suggestion = suggest({ parkReason, answered, questions, loopParked: Boolean(loopPark), normalRounds });
       let choice;
       if (interactive) {
         const shown = `${suggestion.choice === 'replan' ? 're-plan' : suggestion.choice}${suggestion.rounds ? `, ${suggestion.rounds} round${suggestion.rounds === 1 ? '' : 's'}` : ''}`;
-        io.stdout.write(`\nwhat now:\n  A: re-plan${replansUsed >= 1 ? ' (used: drop or retry)' : ''}\n  B: retry${loopPark ? ' (rounds granted)' : ''}\n  C: drop\nMIRAI suggests: ${shown}, because ${suggestion.why}\n`);
+        io.stdout.write(`\nwhat now:\n  A: re-plan\n  B: retry${loopPark ? ' (rounds granted)' : ''}\n  C: drop\nMIRAI suggests: ${shown}, because ${suggestion.why}\n`);
         const typed = (await prompter.ask('choice (A, B or C): ')).toLowerCase();
         choice = CHOICE_WORDS[typed];
         if (!choice) throw new UsageError('say what to do: A (re-plan), B (retry) or C (drop); nothing was written', `or, from a script: mirai unpark ${ticket} --retry | --replan | --drop`);
-        if (choice === 'replan' && replansUsed >= 1) throw replanRefused(ticket);
       } else {
         choice = replan ? 'replan' : drop ? 'drop' : acceptIds ? 'accept' : 'retry';
       }
@@ -192,9 +189,8 @@ export default {
       const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
 
       // Your signed move first: it is the proof a grant of rounds names.
-      const replansField = to === 'ready-for-dev' && choice === 'replan' ? { replans: 1 } : current.status?.replans !== undefined ? { replans: current.status.replans } : {};
       // Unit 58j (S3): with nothing to go on from, or a new plan over old work, the move is a new attempt.
-      const status = { ticket, state: to, note, ...replansField, written_by: 'human' };
+      const status = { ticket, state: to, note, written_by: 'human' };
       const options = { expectSeq: current.seq, signer, move: { choice: statusChoice, note } };
       const anew = startsOver(store, ticket, to, parkReason);
       if (anew && to === 'ready-for-dev') keepPlan(store, ticket, { decision: choice === 'replan' ? 'sent back' : 'retried', by: 'you', note });
@@ -318,7 +314,7 @@ async function acceptInstall(io, store, ticket, current, givenNote) {
     if (!/\S/.test(note) || note.length > 500) throw new UsageError('the note is one line of at most 500 characters; nothing was written');
     const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
     writeAccepted(store, ticket, pending, signer);
-    const seq = signHumanMove(store, signer, { ticket, state: 'in-progress', note, ...(current.status?.replans !== undefined ? { replans: current.status.replans } : {}) }, { expectSeq: current.seq, move: { choice: 'retry', note } });
+    const seq = signHumanMove(store, signer, { ticket, state: 'in-progress', note }, { expectSeq: current.seq, move: { choice: 'retry', note } });
     appendEvent(store, { type: 'park_ruling', by: 'human', ticket, park_seq: current.seq, move_seq: seq, park_reason: 'deps-review', choice: 'retry', note, suggestion: 'retry', suggestion_taken: true }, { signer });
     io.stdout.write(`unparked: ${ticket} is in-progress again; the package change ${pending.hash.slice(0, 12)} is accepted (signed with ${signer.keyId}, seq ${seq})\n`);
     return EXIT.OK;

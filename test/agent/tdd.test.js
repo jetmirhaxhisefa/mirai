@@ -31,7 +31,8 @@ import { commitOf } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
 import { readRunLog, runIds } from '../../src/store/run-log.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
-import { readJournal } from '../../src/store/journal.js';
+import { newPlansOf } from '../../src/store/attempt.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { readReplaceTests } from '../../src/agent/replace-tests.js';
 import { showData, showText } from '../../src/run/show.js';
 import { snapshot } from '../../src/trust/snapshot.js';
@@ -526,7 +527,7 @@ launchTest('51g F86: a check that fails on a red test sends Kai a red round, bef
 // Unit 56c (56c-1..56c-6, F171, F172): Kai's locked red test is itself wrong.
 const WRONG = { status: 'blocked', summary: 'Stopped: the locked test is wrong.', blocked_reason: 'test_two_renames expects a redirect chain the criteria never ask for', blocked_kind: 'red-test-wrong', wrong_tests: [{ file: 'tests/Feature/TeamRenameTest.php', why: 'expects a redirect chain AC-PMT-31.2 never asks for' }] };
 
-launchTest('56c-2: a wrong locked red test: the work kept as a patch, the branch set aside, one re-plan of that test only (waits at your gate); a second one parks bad-plan', async () => {
+launchTest('56c-2: a wrong locked red test: the work kept as a patch, the branch set aside, one re-plan of that test only (waits at your gate); with no new plan left it parks bad-plan', async () => {
   const f = await ready();
   const integration = f.git('symbolic-ref', '--short', 'HEAD').trim();
   const claude = claudeSessions([RED, WRONG], [writeRedTests, 'echo "// half done" >> app/Team.php && echo helper > app/Helper.php']);
@@ -538,10 +539,10 @@ launchTest('56c-2: a wrong locked red test: the work kept as a patch, the branch
   assert.equal(f.git('symbolic-ref', '--short', 'HEAD').trim(), integration);
   const lines = runIds(f.store).flatMap((id) => readRunLog(f.store, id).lines);
   assert.equal(lines.find((l) => l.event === 'cut_short')?.cause, 'blocked');
-  // 56c-2: the branch, with its locked test, is set aside; the ticket goes back to its plan, its re-plan used.
+  // 56c-2: the branch, with its locked test, is set aside; the ticket goes back to its plan.
   assert.match(f.git('branch', '--format=%(refname:short)'), /-attempt-1/);
   const status = readTicketStatus(f.store, 'PMT-31').status;
-  assert.deepEqual([status.state, status.replans], ['ready-for-dev', 1]);
+  assert.deepEqual([status.state, newPlansOf(f.store, 'PMT-31')], ['ready-for-dev', 1]);
   const rec = readReplaceTests(f.store, 'PMT-31');
   assert.deepEqual(rec.files.map((x) => x.file), ['tests/Feature/TeamRenameTest.php']);
   assert.match(rec.files[0].text, /test_members_stay/);
@@ -564,13 +565,14 @@ launchTest('56c-2: a wrong locked red test: the work kept as a patch, the branch
   assert.ok(readReplaceTests(f.store, 'PMT-31').planned, 'the record is marked planned');
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], { cwd: f.root, env: f.env }, ['a', 'PMT-31'])).code, EXIT.OK);
 
-  // 56c-5: a second wrong test parks bad-plan.
+  // 56c-5, 58j-T4: with both of MIRAI's new plans used, a wrong test parks bad-plan.
+  appendEvent(f.store, { type: 'attempt_started', by: 'script', ticket: 'PMT-31', attempt: 9, cause: 'rounds-used' });
   const again = claudeSessions([RED, WRONG], [writeRedTests, ':']);
   const r2 = await build(f, again, runner());
   assert.equal(r2.outcome, 'parked', r2.why);
   const parked = readTicketStatus(f.store, 'PMT-31').status;
   assert.deepEqual([parked.state, parked.park_reason], ['blocked', 'bad-plan']);
-  assert.match(parked.note, /the red test is wrong again \(tests\/Feature\/TeamRenameTest\.php\)/);
+  assert.match(parked.note, /the red test is wrong \(tests\/Feature\/TeamRenameTest\.php\).*2 new plans are used/);
 });
 
 launchTest('56c-1, 56c-6: a red-test-wrong claim outside the lock is a plain blocked; its work is a patch and the tree is clean', async () => {

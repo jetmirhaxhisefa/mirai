@@ -1,7 +1,8 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { attemptOf, buildOnDisk } from '../store/attempt.js';
+import { StatusError } from '../cli/errors.js';
+import { attemptOf, buildOnDisk, MAX_NEW_PLANS, newPlansOf } from '../store/attempt.js';
 import { clearBranch, lookupBranch, ticketBranches } from '../store/branches.js';
 import { atomicWrite } from '../store/files.js';
 import { commitOf, deleteBranchRef, moveBranchRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
@@ -129,6 +130,10 @@ export function keepPlan(store, ticket, { decision, note = null, by = 'mirai', n
 const CAUSE_WORDS = Object.freeze({
   rejected: 'you rejected its plan', retry: 'you retried it with nothing to go on from', restart: 'you restarted it', wake: 'the ticket it needed landed',
   'same-problem': 'the same problem came back, so MIRAI plans it again', 'red-test-wrong': 'a locked red test was wrong, so MIRAI plans it again',
+  'missing-in-plan': 'the plan had no room for a true finding, so MIRAI plans it again', 'qa-unreachable': 'QA couldn\'t reach the data or a screen, so MIRAI plans it again',
+  'old-test-changes': 'an older test has to change, so MIRAI plans it again', 'blocked-by-plan': 'the developer couldn\'t build the plan, so MIRAI plans it again',
+  'rounds-used': 'the fix rounds didn\'t get there, so MIRAI plans it again', 'no-rebase': 'its branch no longer fits what landed, so MIRAI plans it again',
+  'epic-moved': 'what landed since changed the plan\'s ground, so MIRAI plans it again',
 });
 // One attempt in plain words, for `mirai show`, a run's notes and its report (F309).
 export const attemptWords = ({ attempt, cause, kept_as: kept }) => `attempt ${attempt}: ${CAUSE_WORDS[cause] ?? cause}${kept ? `; the work before it is kept here as ${kept}` : ''}`;
@@ -136,16 +141,20 @@ export const attemptWords = ({ attempt, cause, kept_as: kept }) => `attempt ${at
 // The ticket's attempts after its first, oldest first: [{ attempt, cause, kept_as }].
 export const attemptsOf = (events, ticket) => events.filter((e) => e.type === 'attempt_started' && e.ticket === ticket).map(({ attempt, cause, kept_as: kept = null }) => ({ attempt, cause, kept_as: kept }));
 
-// MIRAI's own new plan for a ticket (the same problem again, a wrong locked red test): through
-// in-progress where the machine asks for it, counted, as a new attempt on a clean branch.
+// MIRAI's own new plan for a ticket (MIRAI_PLANS), refused when none is left: through
+// in-progress where the machine asks for it, as a new attempt on a clean branch. `note` is why, for
+// the planner (src/agent/review-notes.js) and for you.
 export function replanTicket(store, ticket, { cause, reason = 'bad-plan', note, now }) {
+  if (newPlansOf(store, ticket) >= MAX_NEW_PLANS) throw new StatusError(`${ticket} had its ${MAX_NEW_PLANS} new plans by MIRAI`, { machine: 'ticket', item: ticket, from: null, to: 'ready-for-dev', code: 'replan-limit' });
   let current = readTicketStatus(store, ticket).status;
   if (current.state === 'in-review') {
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
     writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
     current = readTicketStatus(store, ticket).status;
   }
-  move(TICKET, current.state, 'ready-for-dev', { by: 'script', item: ticket, reason, replans: current.replans ?? 0 });
+  const words = String(note).slice(0, 480);
+  const context = current.state === 'blocked' ? { choice: 'new-plan', note: words } : { reason };
+  move(TICKET, current.state, 'ready-for-dev', { by: 'script', item: ticket, ...context });
   keepPlan(store, ticket, { decision: 'replaced', note, ...(now ? { now } : {}) });
-  return startAttempt(store, { cause, status: { ticket, state: 'ready-for-dev', replans: 1, note: String(note).slice(0, 480) }, options: { expectSeq: current.seq, move: { reason } } });
+  return startAttempt(store, { cause, status: { ticket, state: 'ready-for-dev', note: words }, options: { expectSeq: current.seq, move: context } });
 }

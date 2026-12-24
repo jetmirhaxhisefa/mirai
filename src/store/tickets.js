@@ -33,7 +33,7 @@ function checkCase(store, ticket) {
   }
 }
 
-// Writes a ticket's status: `{ ticket, state, park_reason?, replans?, note?, written_by? }`.
+// Writes a ticket's status: `{ ticket, state, park_reason?, note?, written_by? }`.
 // Before a number is taken, under the journal lock, it checks:
 // - `expectSeq` (when given): the seq of the status the caller read, or null for none. A
 //   different one means someone else wrote in between, and the write is refused (exit 4);
@@ -114,10 +114,9 @@ function checkMover(status, from, by, moveContext) {
 function writePrepared(store, prepared, { take, event }, options = {}) {
   checkPrepared(store, prepared, options);
   const { dir, by, event: ev, status } = prepared;
-  // Unit 58j (S3): the ticket's attempt and its count of new plans go on with every write that doesn't
-  // set them.
+  // Unit 58j (S3): the ticket's attempt goes on with every write that doesn't set it.
   const before = readTicketStatus(store, status.ticket)?.status ?? null;
-  const keep = Object.fromEntries(['attempt', 'replans'].filter((k) => before?.[k] !== undefined).map((k) => [k, before[k]]));
+  const keep = before?.attempt === undefined ? {} : { attempt: before.attempt };
   const seq = take();
   const text = serializeStatusFile({
     ...keep,

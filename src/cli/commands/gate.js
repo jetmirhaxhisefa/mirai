@@ -68,7 +68,7 @@ async function record(ticket, io) {
     if (r.trace && r.trace.result === 'fail') {
       for (const m of r.trace.missing.slice(0, 20)) io.stdout.write(`  missing: ${plain(m.what)} (${plain(m.where)})\n`);
       io.stdout.write(r.next === 'fix' ? `  nothing was written: each missing link went to the developer as a must-fix; next: mirai fix ${ticket} (or mirai run ${ticket})\n`
-        : r.next === 'replan' ? `  nothing was written: the same links went missing again, so the ticket goes back for its one re-plan: mirai plan ${ticket}\n`
+        : r.next === 'replan' ? `  nothing was written: the same links went missing again, so the ticket goes back for a new plan: mirai plan ${ticket}\n`
           : `  nothing was written: ${ticket} is parked; look at it: mirai show ${ticket}\n`);
     }
     if (r.outcome === 'gate-failed') io.stdout.write('  nothing was written: fix the failing tests (mirai fix), then review and record again\n');
