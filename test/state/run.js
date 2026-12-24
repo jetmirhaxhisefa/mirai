@@ -22,7 +22,7 @@ async function worker() {
   fast.usePids();
   fast.startClock();
   fast.keepWhatWeKnow();
-  const run = (seed, only, target = null) => play({ seed, target, ...(only ? { only: new Map(only) } : {}) });
+  const run = (seed, only, target = null) => play({ seed, target, log: (line) => process.stderr.write(`${line}\n`), ...(only ? { only: new Map(only) } : {}) });
   process.on('message', async ({ seed, only, shrink, target }) => {
     const t = performance.now();
     let r;
@@ -69,33 +69,51 @@ export async function runSeeds(seeds, { jobs = Math.min(4, Math.max(1, available
   const done = [];
   const met = new Set();
   const until = performance.now() + deadlineMs;
-  await Promise.all(Array.from({ length: Math.min(jobs, todo.length) }, () => new Promise((resolve, reject) => {
+  const one = () => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--no-warnings', ME, '--worker'], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { ...process.env, MIRAI_TEST_POWER: 'ac' }, ...(cwd ? { cwd } : {}) });
     let said = '';
     let now = null;
     let timer = null;
+    // A worker that was stopped is replaced, so the rest goes on as fast as before.
+    let again = false;
+    // What was found before it was made shorter, should that take too long.
+    let found = null;
+    let ready = false;
     child.stderr.on('data', (d) => (said = (said + d).slice(-4000)));
     const next = () => {
       clearTimeout(timer);
       now = performance.now() < until ? todo.shift() ?? null : null;
+      said = '';
       if (!now) return child.disconnect();
       // One sequence that hangs is a failure of its own, never the whole run's.
       timer = setTimeout(() => {
-        done.push({ ...now, broken: { rule: 'hangs', id: 'hangs: no end in 5 minutes', detail: 'no end in 5 minutes', records: {} }, picked: [], trace: [], launches: 0, ms: 300_000 });
+        done.push({ ...now, broken: { rule: 'hangs', id: 'hangs: no end in 5 minutes', detail: 'no end in 5 minutes', records: {} }, picked: [], trace: said.split('\n').slice(-40), launches: 0, ms: 300_000 });
         each(done.at(-1));
         now = null;
+        again = true;
         child.kill('SIGKILL');
       }, 300_000);
       return child.send(now);
     };
     child.on('message', (m) => {
-      if (m.ready) return next();
+      if (m.ready) {
+        ready = true;
+        return next();
+      }
+      if (!now) return null;
       const r = m;
       if (r.broken && !now.again && shrink === 'first' && !met.has(r.broken.id)) {
         met.add(r.broken.id);
+        found = r;
         now = { ...now, only: r.picked, shrink: true, again: true };
         clearTimeout(timer);
-        timer = setTimeout(() => child.kill('SIGKILL'), 900_000);
+        timer = setTimeout(() => {
+          done.push(found);
+          each(found);
+          now = null;
+          again = true;
+          child.kill('SIGKILL');
+        }, 300_000);
         return child.send(now);
       }
       done.push(r);
@@ -105,13 +123,16 @@ export async function runSeeds(seeds, { jobs = Math.min(4, Math.max(1, available
     child.on('error', reject);
     child.on('exit', (code) => {
       clearTimeout(timer);
+      if (!ready) return reject(new Error(`a worker ended before it began (${code}): ${said}`));
       if (now) {
         done.push({ ...now, broken: { rule: 'harness', id: `harness: a worker ended (${code})`, detail: said, records: {} }, picked: [], trace: [], launches: 0, ms: 0 });
         each(done.at(-1));
+        again = true;
       }
-      resolve();
+      return resolve(again && todo.length && performance.now() < until ? one() : undefined);
     });
-  })));
+  });
+  await Promise.all(Array.from({ length: Math.min(jobs, todo.length) }, one));
   return done;
 }
 

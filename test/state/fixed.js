@@ -42,5 +42,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       process.stdout.write(`${f.broken ? 'BROKEN' : 'fine'}: ${f.fault} (seed ${f.seed})${f.broken ? `: ${f.broken.id}\n${f.trace.map((l) => `    ${l}`).join('\n')}` : ''}\n`);
     }
   }
-  process.exit(bad ? 1 : 0);
+  process.exitCode = bad ? 1 : 0;
 }
