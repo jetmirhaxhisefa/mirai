@@ -147,6 +147,7 @@ function run() {
         child.stdout.on('data', (d) => send({ t: 'out', d: b64(d) }));
         child.stderr.on('data', (d) => send({ t: 'err', d: b64(d) }));
         child.on('error', (err) => finish({ code: -1, error: err.message }));
+        child.on('exit', () => send({ t: 'ended' }));
         child.on('exit', (code, sig) => setTimeout(() => finish({ code, sig }), 200));
         send({ t: 'started' });
       }));

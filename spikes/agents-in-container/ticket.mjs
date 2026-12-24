@@ -40,10 +40,15 @@ if (what === 'prep') {
   const token = what === 'dry' ? FAKE_TOKEN : readToken({ HOME: homedir() });
   if (!token) throw new Error('you have no MIRAI login token (mirai token set)');
   writeToken(env, token);
+  // run.py takes the environment from env.json. R56_DRY: the harness's own switch for a made-up token.
+  const envFile = join(work, 'env.json');
+  const saved = readFileSync(envFile, 'utf8');
+  if (what === 'dry') writeFileSync(envFile, JSON.stringify({ ...env, R56_DRY: '1' }));
   try {
     // --answer: the one confirmation `mirai run` may ask in a terminal.
     spawnSync('python3', [join(P, 'rehearsal56', 'run.py'), work, `${what}-${TICKET}`, '--answer', 'type (?:\\S+) to confirm: ?$=>yes', '--', 'run', TICKET], { stdio: 'inherit', env: { ...process.env, TAILN: '60' } });
   } finally {
+    writeFileSync(envFile, saved);
     clearToken(env);
     console.log(`the token's copy is ${existsSync(join(env.HOME, '.config', 'mirai', 'claude-token')) ? 'STILL THERE: delete it' : 'deleted'}`);
   }

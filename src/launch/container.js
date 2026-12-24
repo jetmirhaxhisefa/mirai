@@ -416,6 +416,7 @@ export async function runInContainer(image, { args, env, cwd, fdToken }, { plan,
           for (const l of parts) onLine(l, kill);
         } else if (f.t === 'err') stderr += Buffer.from(f.d, 'base64').toString('utf8');
         else if (f.t === 'started') timing.started = Date.now() - started;
+        else if (f.t === 'ended') timing.ended = Date.now() - started;
         else if (f.t === 'req') bodies.set(f.id, { method: f.method, path: f.path, headers: f.headers, parts: [] });
         else if (f.t === 'reqd') bodies.get(f.id)?.parts.push(Buffer.from(f.d, 'base64'));
         else if (f.t === 'reqx') cancels.get(f.id)?.();
