@@ -631,16 +631,26 @@ const signatureOf = (list) => list.map((f) => `${f.path} ${f.content_hash}`).sor
 // - standard (and quick): you read the PRD's summary, which covers both documents, and decide
 //   once; two signed approval lines are written, one per file's exact bytes (kind brief, kind
 //   prd), so a later change to either needs a new approval of that file only.
-// - full: the brief was approved at its own step (U4 is only for standard), so the PRD is refused
-//   unless the brief is approved as it is now.
+// - full (58j; Jet, 24 December 2026): the same. A brief you haven't signed as it is now is signed
+//   here with its PRD, when it is finished: lint clean, its reader test run, and nothing of Vera's open
+//   on exactly this text. One you signed before stays as it is, and only the PRD is signed.
 async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, config, project, base = store.checkout, conn = null }) {
   const def = registry.documentTypes.prd;
   const text = file.bytes.toString('utf8');
   const brief = linkedBrief(base, file.path, text, def);
   const briefId = typeof brief.value.id === 'string' ? brief.value.id : null;
   if (brief.value.type !== 'brief' || !briefId) throw Object.assign(new MiraiError(`${brief.file.path}, which ${file.path} links, is not a brief; nothing was written`, EXIT.BLOCKED), { hint: 'link the brief this PRD comes from' });
-  const pair = fm.value.track !== 'full';
+  const full = fm.value.track === 'full';
   const briefText = brief.file.bytes.toString('utf8');
+  // Unit 35: the brief's approval covers the interview it links, as it is now.
+  const bf = briefFiles(base, brief.file.path, brief.file.bytes);
+  let briefBefore = documentApproval(store, briefId, brief.file.bytes, bf);
+  // Unit 65: MIRAI's own early-pause questions in the interview don't make the brief's approval stale.
+  if (full && !briefBefore.approved) {
+    const asBound = documentApproval(store, briefId, brief.file.bytes, bf.map((x) => ({ ...x, bytes: interviewAsBound(x.bytes, readJournal(store).events, posix.basename(posix.dirname(brief.file.path))) })));
+    if (asBound.approved) briefBefore = asBound;
+  }
+  const pair = !full || !briefBefore.approved;
   // Unit 41: the brief waits for an open business.md proposal; the PRD is checked against the owner's
   // own list beside it (requirements.md), as `mirai lint` checks it.
   if (pair) refuseOpenProposal(store, base, brief.file.path);
@@ -651,25 +661,16 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   const interview = pair ? interviewOf(base, brief.file.path, briefText, registry) : { linked: {}, files: [] };
   if (pair) results.unshift({ path: brief.file.path, errors: lintText(briefText, { source: brief.file.path, registry, project, approving: true, linked: interview.linked }) });
   refuseOnLint(io, results);
-  // Unit 35: the brief's approval covers the interview it links, as it is now (on full, from the
-  // brief's own approval; on standard, the brief's line here binds it).
-  const bf = pair ? interview.files : briefFiles(base, brief.file.path, brief.file.bytes);
-  let briefBefore = documentApproval(store, briefId, brief.file.bytes, bf);
-  // Unit 65: MIRAI's own early-pause questions in the interview don't make the brief's approval stale.
-  if (!briefBefore.approved && !pair) {
-    const asBound = documentApproval(store, briefId, brief.file.bytes, bf.map((x) => ({ ...x, bytes: interviewAsBound(x.bytes, readJournal(store).events, posix.basename(posix.dirname(brief.file.path))) })));
-    if (asBound.approved) briefBefore = asBound;
-  }
   const briefBound = fileHashes(interview.files);
-  if (!pair && !briefBefore.approved) {
-    throw Object.assign(new MiraiError(`the brief ${briefId} isn't approved${briefBefore.stale ? ' as it is now (it or its interview changed since its approval)' : ''}; on the full track it's approved before its PRD; nothing was written`, EXIT.BLOCKED), { hint: `run: mirai approve ${briefId} --file ${brief.file.path}` });
-  }
   // Unit 40: Vera's result for each document this decision approves (on standard, the brief too),
   // before the reader test. Unit 34: the PRD's summary (on standard it covers the brief too) has its
   // reader-test result.
   // Unit 44: a finding you dismissed ("Vera is wrong") on this version no longer counts (gate.js).
   const briefVera = pair ? verifierFor({ store, config, def: registry.documentTypes.brief, id: briefId, path: brief.file.path, bytes: brief.file.bytes }) : null;
+  if (full && briefVera?.entry?.must_fix > 0) throw Object.assign(new MiraiError(`the brief ${briefId} isn't finished: ${briefVera.entry.must_fix} finding${briefVera.entry.must_fix === 1 ? '' : 's'} from ${fullName(VERIFY_AGENT)} open on it, so it can't be signed with its PRD; nothing was written`, EXIT.BLOCKED), { code: 'brief-open', hint: `have them fixed (mirai write ${posix.basename(posix.dirname(file.path))}), or read them and decide the brief by itself: mirai approve ${briefId} --file ${brief.file.path}` });
   const vera = verifierFor({ store, config, def, id, path: file.path, bytes: file.bytes });
+  const briefDef = registry.documentTypes.brief;
+  const briefReader = full && pair ? readerFor({ store, config, def: briefDef, value: brief.value, id: briefId, path: brief.file.path, text: briefText }) : null;
   const reader = readerFor({ store, config, def, value: fm.value, id, path: file.path, text });
   const prdHash = contentHash(file.bytes);
   const briefHash = contentHash(brief.file.bytes);
@@ -683,11 +684,14 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   io.stdout.write(`brief:  ${briefId}${pair ? state(briefBefore) : ' (approved, as it is now)'}\nfile:   ${brief.file.path}\nhash:   ${briefHash}\n`);
   for (const f of briefBound) io.stdout.write(`interview: ${plain(f.path)}   ${f.content_hash}, signed with the brief\n`);
   if (pair) io.stdout.write(`one decision approves both: the brief and its PRD (track ${fm.value.track})\n`);
+  // On full the brief's summary stands by itself: both, to decide from.
+  if (full && pair) for (const [name, t, d] of [[`the brief ${briefId}`, briefText, briefDef], [`the PRD ${id}`, text, def]]) io.stdout.write(`\n${name}:\n${(summaryText(t, d.renames) ?? "").split("\n").map(plain).join("\n")}\n`);
   const who = agentNamer();
   if (briefVera && !briefVera.off) io.stdout.write(`the brief ${briefId}:\n`);
   showVerifier(io, briefVera, who);
   if (briefVera && !briefVera.off) io.stdout.write(`the PRD ${id}:\n`);
   showVerifier(io, briefVera?.off ? null : vera, who);
+  if (!briefReader?.off) showReader(io, briefReader);
   showReader(io, reader);
   const prompter = createPrompter(io);
   let start = null;
@@ -709,7 +713,7 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
       if (contentHash(readApprovedFile(base, base, path).bytes) !== hash) throw new MiraiError(`${path} changed while you were answering; nothing was written`, EXIT.FAILURE);
     }
     const line = (item, kind, path, hash, extra = {}) => checkEvent({ type: 'approval', by: 'human', item, kind, path, content_hash: hash, decision, ...(reason ? { reason } : {}), answered_after_s: answeredAfter, ...extra });
-    const events = [...(pair ? [line(briefId, 'brief', brief.file.path, briefHash, { ...(briefBound.length ? { files: briefBound } : {}), ...verifierField(briefVera) })] : []), line(id, 'prd', file.path, prdHash, { ...readerField(reader), ...verifierField(vera) })];
+    const events = [...(pair ? [line(briefId, 'brief', brief.file.path, briefHash, { ...(briefBound.length ? { files: briefBound } : {}), ...readerField(briefReader), ...verifierField(briefVera) })] : []), line(id, 'prd', file.path, prdHash, { ...readerField(reader), ...verifierField(vera) })];
     const misses = decision === 'rejected' ? missesOf([...(pair ? [{ item: briefId, kind: 'brief', path: brief.file.path, vera: briefVera }] : []), { item: id, kind: 'prd', path: file.path, vera }], reason) : [];
     const seqs = withSeq(store, (ctx) => {
       const out = events.map((ev) => {

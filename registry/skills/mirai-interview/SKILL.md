@@ -34,7 +34,7 @@ interview, propose how much process the request needs:
    - `quick`: one ticket (a story, a bug, a technical change) that needs no PRD;
    - `standard`: a brief and a lite PRD, approved together ("standard: a new screen and a new
      rule; no new service");
-   - `full`: the brief approved first, then a full PRD.
+   - `full`: a brief and a full PRD, approved together.
 
    With the proposal, show in one line each what the owner will be asked to approve, so the
    choice is informed:
