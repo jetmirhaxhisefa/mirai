@@ -14,7 +14,7 @@ import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { ignoredFingerprint, protectionRules } from '../trust/protected.js';
 import { withConventions } from './inputs.js';
-import { RED_TEST_WRONG_LINE, afterLaunch, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter } from './build.js';
+import { RED_TEST_WRONG_LINE, afterLaunch, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter, takenBackBy } from './build.js';
 import { e2eRef, e2eStart, splitFindings } from './e2e.js';
 import { e2eLevelOf, e2ePathsOf } from '../config/e2e.js';
 import { addCheckpoint } from './checkpoints.js';
@@ -377,9 +377,10 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         });
         result.rounds.push(entry);
         // F295: a decision of yours while the round ran: its result moved nothing.
-        if (after.taken_back) {
+        const gone = takenBackBy(work, after);
+        if (gone) {
           endState = 'finished';
-          return { ...result, outcome: 'plan-withdrawn', why: after.taken_back };
+          return { ...result, outcome: 'plan-withdrawn', why: gone };
         }
         // Unit 56c (56c-2, F171): a fix round says its locked red test is wrong: MIRAI plans it again.
         if (after.red_test_wrong) {

@@ -795,7 +795,8 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         try {
           const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true, ticketText: given.ticket.text, documents: given.inputs, keepClean: Boolean(outerRun), work });
-          return { r, after };
+          const gone = takenBackBy(work, after);
+          return gone ? { withdrawn: gone } : { r, after };
         } finally {
           checking.stop();
         }
@@ -856,8 +857,6 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       if (k.withdrawn) return withdraw(k.withdrawn);
       if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
       if (k.after.checks_again) return { ...result, ...k.after, ...(red ? { red } : {}), outcome: 'plan-withdrawn' };
-      // F295: taken back during the green launch itself: its hand-over moved nothing.
-      if (k.after.taken_back) return withdraw(k.after.taken_back);
       // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI plans it again.
       if (k.after.red_test_wrong) {
         const rp = replaceWrongTests({ store, ticket, branch, wrong: k.after.red_test_wrong, now });
@@ -873,6 +872,14 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       if (!outer && run?.state === 'running' && run.run_id === runId) writeRunState(store, endState, { clear: true });
     }
   });
+}
+
+// F295, unit 58j (S3): whether you took the ticket back while a launch of it ran, whatever its result
+// is: a hand-over says so itself (it looked before it moved the ticket), and a park or a plan that waits
+// for you again is MIRAI's own move.
+export function takenBackBy(work, after) {
+  if (after.taken_back) return after.taken_back;
+  return ['handed-over', 'parked'].includes(after.outcome) || after.checks_again ? null : work.takenBack();
 }
 
 // After a build's or a fix round's launch (units 21b, 21c, 22): the handover, MIRAI's checks, its
@@ -923,7 +930,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     // decided without you: the plan was silent, so a new one says it (58j-T4).
     const asked = handover.blocked_kind === 'product-question' ? handover.questions ?? [] : [];
     const hard = asked.filter((q) => softQuestion(q, documents) === null);
-    if (hard.length) {
+    if (hard.length && work.mine()) {
       const parked = parkForQuestions(store, ticket, hard);
       return { outcome: 'parked', park_reason: 'product-question', why: parked, handover, questions: hard, ...(cut ? { cut_short: cut } : {}) };
     }
