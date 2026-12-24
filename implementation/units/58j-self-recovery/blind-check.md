@@ -35,3 +35,14 @@ The script rules raised 100 errors on set 1, 108 on set 2 (the good one), and re
 |---|---|
 | key.json | 06bcc6ccb16e354bdd08cd354edef46f02017a8e71a3f61e76a2f92ec877511a |
 | sets 1 and 2 (same method as above) | ce4f401422d3853ab28e05a8a76a1257e51314fa495e3ab88aedd11ca357de02 |
+
+## Round 1: the readiness check fails (24 December)
+
+Scored by an agent that built none of it.
+
+| | Run 1 | Run 2 | Bar |
+|---|---|---|---|
+| Set 1, planted gaps found of 16 | 3 | 5 | 14 (85%) |
+| Set 2, false alarms | 4 | 6 | 2 |
+
+Six gaps were found in at least one run, two in both. The script rules found none. The misses needed a statement to be questioned, compared with the app's code, or followed over time; the check mostly compares documents with each other. The three-model readers haven't run; Fable's one use is kept for round 2, which gets new sets and a new key.
