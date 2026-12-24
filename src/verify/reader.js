@@ -89,7 +89,7 @@ export function setInputs(subject) {
   for (const n of ['prd', 'hld', 'lld', 'tech-note', 'brief', 'interview', 'requirements']) {
     try {
       const d = readApprovedFile(base, base, posix.join(dir, `${n}.md`));
-      add(`${n}.md`, d.path, d.bytes.toString('utf8'), ['prd', 'hld', 'lld', 'brief'].includes(n));
+      add(`${n}.md`, d.path, d.bytes.toString('utf8'), ['prd', 'hld', 'lld', 'tech-note', 'brief'].includes(n));
     } catch {
       // this initiative has none
     }
