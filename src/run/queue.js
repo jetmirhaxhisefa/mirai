@@ -72,6 +72,8 @@ export const PAUSE_POLL_MS = 120_000;
 export const PROBE_POLL_MS = 30 * 60_000;
 export const WAIT_POLL_MS = 30_000;
 export const IDLE_HOURS_DEFAULT = 24;
+// Unit 58j: a ticket stopped by a passing host fault is taken again this often, then it is yours.
+export const HOST_TRIES = 2;
 // Unit 58i (58i-7): the always-wait codes of kind 4.
 export const HARD_TO_UNDO = Object.freeze(['protected-path', 'dependency', 'install-scripts']);
 
@@ -348,6 +350,9 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   const setupWaits = new Set();
   let woke = null;
   const sticky = new Set();
+  // Unit 58j (S1's first find): how often a pause's cause cleared and the same ticket stopped on it
+  // again with nothing else changed (ticket:code:status seq).
+  const cameBack = new Map();
   // F288: the re-asks made in this run (ticket:gate:approved text), each once.
   const reasked = new Set();
   const idleMs = Math.round((Number(config0.run?.idle_hours) > 0 ? Number(config0.run.idle_hours) : IDLE_HOURS_DEFAULT) * 3_600_000);
@@ -665,8 +670,14 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         skip(ticket, st.code ?? route.code, st.why ?? route.words);
         return { go: true };
       case 'pause': {
+        // MIRAI sees the network, not the host's own trouble: a host that fails the same ticket again
+        // right after the network answered parks it for you, so the others go on.
+        const key = `${ticket}:${route.code}:${statusSeq(store, ticket)}`;
+        if (route.cause === 'network' && (cameBack.get(key) ?? 0) >= HOST_TRIES && parkHere(ticket, 'refused', route.code, st.why ?? route.words, true)) return { go: true };
         const p = await pauseRun(st, route, ticket);
-        return p.stop ? { stop: p.stop } : { again: true };
+        if (p.stop) return { stop: p.stop };
+        cameBack.set(key, (cameBack.get(key) ?? 0) + 1);
+        return { again: true };
       }
       case 'end':
         return { stop: { ...st, ticket } };
@@ -928,6 +939,9 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
           results[ticket] = { state: 'stopped', stop };
           break;
         }
+        // The pause's cause cleared: the ticket is taken again. Left in `ran`, nothing picked it any
+        // more: the run waited, or ended as "nothing ready" with the whole epic behind it (58j).
+        if (s1.again) ran.delete(ticket);
         continue;
       }
       if (GOES_ON.includes(st.kind)) {
