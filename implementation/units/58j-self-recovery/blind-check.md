@@ -46,3 +46,14 @@ Scored by an agent that built none of it.
 | Set 2, false alarms | 4 | 6 | 2 |
 
 Six gaps were found in at least one run, two in both. The script rules found none. The misses needed a statement to be questioned, compared with the app's code, or followed over time; the check mostly compares documents with each other. The three-model readers haven't run; Fable's one use is kept for round 2, which gets new sets and a new key.
+
+## Round 1: the plan check can't be used as built (24 December)
+
+16 plans, twice each. The script part passed all 16.
+
+| | Refused | Passed | No usable answer |
+|---|---|---|---|
+| Set 1, a fault in every plan (run 1 / 2) | 2 / 2 | 0 / 0 | 6 / 6 |
+| Set 2, all good (run 1 / 2) | 0 / 0 | 0 / 1 | 8 / 7 |
+
+The check's own rules on the form of an answer rejected 57 of 62 answers: "does not apply" where they don't allow it (21), a place in an input file other than the plan (20), a path without a line (13), a folder name in front (3, perhaps the test's setup). In a real run every such plan would have waited for the owner.
