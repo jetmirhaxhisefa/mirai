@@ -5,6 +5,7 @@ import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { openStore } from '../home.js';
 import { readJournal } from '../journal.js';
 import { readTicketStatus } from '../tickets.js';
+import { refuseUnsignedContext } from './context-files.js';
 import { loneLanding, ticketApproval } from './lone.js';
 import { docsMerge, docsPublish } from './publish.js';
 
@@ -22,6 +23,8 @@ import { docsMerge, docsPublish } from './publish.js';
 export async function landLoneTicket({ cwd, env, ticket, resume = null, hostOf = null, publish = docsPublish, merge = docsMerge }) {
   if (resume) return [];
   const store = openStore({ cwd, env });
+  // 58j: a context file a docs merge left other than you signed it stops every ticket's start.
+  refuseUnsignedContext({ store, events: readJournal(store).events, tip: store.branch });
   if (readTicketStatus(store, ticket)?.status?.state !== 'ready-for-dev') return [];
   const { events } = readJournal(store);
   if (!ticketApproval(events, ticket)) return [];

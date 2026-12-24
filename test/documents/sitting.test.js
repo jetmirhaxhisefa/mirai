@@ -17,7 +17,12 @@ import { applyChoices, itemsProblem, listProblems, MAX_ITEMS, newList, readSitti
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
 import { passReader } from '../helpers/reader.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
-import { point } from '../helpers/plain-reader.js';
+import { mintLaunchToken } from '../../src/agent/requests.js';
+import { contentHash } from '../../src/sign/sign.js';
+import { loadSigner } from '../../src/sign/signer.js';
+import { appendEvent } from '../../src/store/journal.js';
+import { runTess } from '../../src/tess/run.js';
+import { openedAll, point } from '../helpers/plain-reader.js';
 import { findingsOfPoints } from '../../src/verify/reader.js';
 import { TOKEN } from '../proofs/fixture.js';
 import { installed } from '../tests/run-fixture.js';
@@ -59,8 +64,8 @@ test('58j-P2: choices are written by a script: the marks go, the recommendation 
 });
 
 // The example set, its PRD approved, her list in the store, on a feature branch.
-async function fixture(items) {
-  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': read('context/journeys.md'), [EPIC]: read('epic.md') };
+async function fixture(items, more = {}) {
+  const files = { ...more, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': read('context/journeys.md'), [EPIC]: read('epic.md') };
   for (const [p, t] of Object.entries(TICKETS)) files[`${D}/${p}`] = p.endsWith('52.md') ? t.replace(THEN, `${THEN} (open) Q-1`) : t;
   const f = installed({ config: '\n[tickets]\nkey_prefix = "SAMPLE"\n', files });
   const key = createKeyPair(f.env);
@@ -156,4 +161,37 @@ test('58j-P2: eleven items: nothing to sign; a finding of the last check is show
   assert.match(ok.out, /answered, no change: FR-6 says it\n/, 'what she settled alone is shown');
   assert.match(ok.out, /OPEN, no answer\n .*The import has no rule\./);
   assert.match(ok.out, /read by a fresh agent \(round \d+, model [^)]+\): 1 point, 1 of them sure\n.*\n.*\n\s+The summary misses the reason\./);
+});
+
+test('58j-P2: a fault the reader finds in the approved design: the planner puts it on your list, the change is shown as one, and the set\'s signature approves the design as it now is', async () => {
+  const HLD = `${D}/hld.md`;
+  const hld = read('hld.md');
+  const was = '- D-2: The overdue page filters in the database on an index, to stay within 2 seconds. (Arlo\'s call)';
+  const now = '- D-2: The overdue page filters in the database on an index and shows 100 tasks at a time, to stay within 2 seconds. (Arlo\'s call)';
+  assert.equal(hld.split(was).length, 2);
+  const code = Object.fromEntries([...hld.matchAll(/`((?:backend|frontend)\/[^`:]+)(?::[0-9-]+)?`/g)].map((m) => [m[1], '// a line\n'.repeat(200)]));
+  const f = await fixture([], { [HLD]: hld, 'docs/decisions/ADR-0001-reminder-queue.md': read('adr.md'), ...code });
+  const signHld = (text) => appendEvent(f.store, { type: 'approval', by: 'human', item: 'due-dates-hld', kind: 'hld', path: HLD, content_hash: contentHash(Buffer.from(text)), decision: 'accepted', answered_after_s: 1 }, { signer: loadSigner(f.env, f.store) });
+  signHld(hld);
+  const hldOk = () => documentApproval(f.store, 'due-dates-hld', readFileSync(join(f.root, HLD))).approved;
+  // Without the mark of the fixture's own list: her set is whole.
+  writeFileSync(join(f.root, D, 'tickets/SAMPLE-52.md'), TICKETS['tickets/SAMPLE-52.md']);
+  f.git('commit', '-qam', 'no mark');
+  const found = point({ file: 'hld.md', quote: was.slice(2), problem: 'A team can have more overdue tasks than one page can show.', consequence: 'The page misses its 2 seconds.' });
+  const item2 = { id: 'Q-1', question: 'How many overdue tasks does the page show at once?', recommended: 1, options: [{ label: '100 at a time', changes: [{ file: 'hld.md', find: was, replace: now }] }, { label: 'all; slow for big teams', changes: [] }] };
+  let reads = 0;
+  let launches = 0;
+  const run = await runTess({
+    cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(),
+    launch: async () => ({ outcome: 'ok', why: null, launchId: `2026112410000${(launches += 1)}-0123abcd`, structured: { outcome: 'written', summary: 'x', template_gaps: [], documents: [], items: [item2], answers: [{ point: 'P-1', answer: 'listed', reason: 'the design has to say it' }] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } }),
+    verifyLaunch: async (o) => ({ outcome: 'ok', why: null, launchId: `2026112411000${(reads += 1)}-0123abcd`, structured: { points: [found] }, opened: openedAll(o, f.root, Object.keys(code)[0]), line: { model: 'claude-sonnet-5-5', tier: 'standard' } }),
+  });
+  assert.equal(run.state, 'done', run.why);
+  assert.equal(readFileSync(join(f.root, HLD), 'utf8'), hld, 'she never edits the design herself');
+  const before = f.approvals().length;
+  const r = await f.approve(['', 'a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /changed since your approval \(seq [0-9]+\)[^]*- +[0-9]+ {2}- D-2: The overdue page filters in the database on an index, to stay[^]*\+ +[0-9]+ {2}- D-2: [^\n]*shows 100 tasks at a time/, 'shown as a change');
+  assert.deepEqual(f.approvals().slice(before, before + 2), ['hld due-dates-hld', 'epic SAMPLE-50']);
+  assert.ok(hldOk());
 });

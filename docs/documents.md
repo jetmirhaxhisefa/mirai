@@ -310,7 +310,7 @@ a track with its reason ("standard: a new screen and a new rule; no new service"
   never proposes `quick` for a request its intake found unclear, and a quick request that needs
   more is offered `standard`, never `/mirai-new` again;
 - `standard`: the interview, then Nora writes a brief and a lite PRD, approved in one decision;
-- `full`: the brief approved first, then a full PRD.
+- `full`: the brief and a full PRD, approved in one decision too (58j).
 
 The intake goes at the top of `interview.md` (`## Intake`: the `I-n` questions, `Track: <track>,
 because …` and `Track confirmed: yes (date)`), and the brief's "Appetite and track" says the same
@@ -598,8 +598,8 @@ docs/mirai/due-dates/brief.md:12: the interview interview.md has open questions:
 An `interview.md` beside a brief that doesn't link it fails the same way. A brief with no
 interview beside it (the request was clear) is linted as before.
 
-**Approval binds the interview.** When you approve a brief that links its interview (on `full`
-the brief alone, on `standard` with its PRD), the brief's signed line records the interview's path
+**Approval binds the interview.** When you approve a brief that links its interview (with its PRD,
+or by itself), the brief's signed line records the interview's path
 and hash, as an epic's line records its tickets. A change to the interview after that makes the
 brief's approval stale, even when the brief itself is unchanged: `mirai show` lists the brief as
 "changed since approval", and it needs a new approval. As with a changed brief, only the brief's
@@ -636,8 +636,9 @@ mirai approve <brief-id> --file docs/mirai/<initiative>/brief.md
 It refuses a brief that fails the lint, still has an open question, or has an interview beside it
 that isn't confirmed ("The interview", above). Your answer is signed on the file's exact bytes, so a brief changed after its approval needs a new approval.
 
-On the `standard` track, you approve the brief together with the PRD (unit 32). On `full`, it
-has its own approval.
+You approve the brief together with the PRD (unit 32; on `full` since 58j). On `full` the screen shows
+both summaries, and takes only a finished brief: lint clean, its reader test run, nothing of Vera's open.
+You may still approve a brief by itself first.
 
 ## The PRD
 
