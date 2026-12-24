@@ -1,0 +1,149 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+
+import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
+import { EXIT } from '../../src/cli/exit-codes.js';
+import { main } from '../../src/cli/main.js';
+import { documentApproval } from '../../src/documents/approval.js';
+import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { writeToken } from '../../src/sign/token.js';
+import { openStore } from '../../src/store/home.js';
+import { readJournal } from '../../src/store/journal.js';
+import { readTicketStatus } from '../../src/store/tickets.js';
+import { applyChoices, itemsProblem, listProblems, MAX_ITEMS, newList, readSitting, writeSitting, yourDocs } from '../../src/tickets/sitting.js';
+import { BRIEF_READY, EXAMPLE_CODE, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
+import { passReader } from '../helpers/reader.js';
+import { passVera, veraBefore } from '../helpers/vera.js';
+import { TOKEN } from '../proofs/fixture.js';
+import { installed } from '../tests/run-fixture.js';
+
+// Unit 58j (58j-P2): one list, one sitting, one signature.
+
+const D = 'docs/mirai/due-dates';
+const read = (rel) => readFileSync(join(REGISTRY_DIR, 'examples', rel), 'utf8');
+const TICKETS = Object.fromEntries(readdirSync(join(REGISTRY_DIR, 'examples', 'tickets')).map((f) => [`tickets/${f}`, read(`tickets/${f}`)]));
+const EPIC = `${D}/epic-due-dates.md`;
+const THEN = '  - Then the date is refused with "Due dates can\'t be in the past." and the old date stays';
+const TITLE = '# A due date in the past is refused';
+const NG = PRD_READY.split('\n').find((l) => /^- NG-\d+: /.test(l));
+// The second option changes the PRD and two tickets.
+const item = (id = 'Q-1') => ({ id, question: 'May a lead set a past date?', recommended: 1, options: [
+  { label: 'no; a lead asks support', changes: [] },
+  { label: 'yes, with a reason; costs one more field', changes: [
+    { file: 'prd.md', find: NG, replace: `${NG} A lead may still correct one.` },
+    { file: 'tickets/SAMPLE-52.md', find: `${THEN} (open) ${id}`, replace: `${THEN}, unless the lead gives a reason` },
+    { file: 'tickets/SAMPLE-51.md', find: '- Must not change: how tasks are created, assigned or sorted today.', replace: '- Must not change: how tasks are created, assigned, corrected or sorted today.' },
+  ] },
+] });
+
+test('58j-P2: choices are written by a script: the marks go, the recommendation stays as she wrote it, two choices on one line lose the second', () => {
+  const files = { 'prd.md': `a\n${NG}\n`, 'tickets/SAMPLE-52.md': `${TITLE}\n${THEN} (open) Q-1\n`, 'tickets/SAMPLE-51.md': '- Must not change: how tasks are created, assigned or sorted today.\n' };
+  assert.deepEqual(applyChoices([item()], { 'Q-1': 1 }, files), { files: { 'tickets/SAMPLE-52.md': `${TITLE}\n${THEN}\n` }, lost: [] });
+  const two = applyChoices([item()], { 'Q-1': 2 }, files);
+  assert.deepEqual(Object.keys(two.files), ['prd.md', 'tickets/SAMPLE-52.md', 'tickets/SAMPLE-51.md']);
+  assert.match(two.files['tickets/SAMPLE-52.md'], /unless the lead gives a reason\n/);
+  const clash = applyChoices([item(), { ...item('Q-2'), options: [item().options[0], { label: 'x', changes: [item().options[1].changes[1]] }] }], { 'Q-1': 2, 'Q-2': 2 }, files);
+  assert.deepEqual(clash.lost, ['Q-2']);
+  assert.deepEqual(listProblems([item()], files), []);
+  assert.equal(listProblems([], files).length, 1, 'a mark nobody asked about');
+  assert.equal(listProblems([item()], { ...files, 'prd.md': `${NG}\n${NG}\n` }).length, 1, 'there twice');
+  assert.equal(itemsProblem([item()]), null);
+  assert.match(itemsProblem([item(), item()]), /own Q-n/);
+  assert.match(itemsProblem([{ ...item(), options: [item().options[0]] }]), /two or three options/);
+  assert.match(itemsProblem([{ ...item(), options: [item().options[0], { label: 'x', changes: [{ file: '.mirai/config.toml', find: 'a', replace: 'b' }] }] }]), /exact changes/, 'only the set\'s own documents');
+});
+
+// The example set, its PRD approved, her list in the store, on a feature branch.
+async function fixture(items) {
+  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': read('context/journeys.md'), [EPIC]: read('epic.md') };
+  for (const [p, t] of Object.entries(TICKETS)) files[`${D}/${p}`] = p.endsWith('52.md') ? t.replace(THEN, `${THEN} (open) Q-1`) : t;
+  const f = installed({ config: '\n[tickets]\nkey_prefix = "SAMPLE"\n', files });
+  const key = createKeyPair(f.env);
+  writePublicKeyFile(f.root, key.keyId, key.publicPem);
+  mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true });
+  writeFileSync(join(f.home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "Test Author"\nauthor_email = "author@example.com"\n', { mode: 0o600 });
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'the set');
+  writeToken(f.env, TOKEN);
+  const io = { cwd: f.root, env: f.env };
+  const x = { ...f, io, store: openStore(io), checks: 0 };
+  // Vera's one check of the result, with no model.
+  x.runVerify = async () => {
+    x.checks += 1;
+    return { outcome: 'checked', entry: passVera(x, EPIC, { findings: x.findings ?? [] }) };
+  };
+  x.run = async (argv, answers) => {
+    let out = '';
+    let err = '';
+    const stdin = Readable.from([`${answers.join('\n')}\n`]);
+    stdin.isTTY = true;
+    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root, runVerify: x.runVerify });
+    return { code, out, err };
+  };
+  const prd = ['approve', 'due-dates-prd', '--file', `${D}/prd.md`];
+  await passReader(x, `${D}/prd.md`);
+  veraBefore(prd, io);
+  const ok = await x.run(prd, ['a', 'due-dates-prd', 'n']);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  seedApprovedNote(x);
+  await passReader(x, EPIC);
+  f.git('switch', '-q', '-c', 'tickets-due-dates');
+  newList(x.store, 'due-dates', items);
+  x.approve = (answers) => x.run(['approve', 'SAMPLE-50', '--file', EPIC], answers);
+  x.approvals = () => readJournal(x.store).events.filter((e) => e.type === 'approval' && e.kind !== 'plan').map((e) => `${e.kind} ${e.item}`);
+  x.prdOk = () => documentApproval(x.store, 'due-dates-prd', readFileSync(join(f.root, D, 'prd.md'))).approved;
+  return x;
+}
+
+test('58j-P2: a choice that changes the PRD and two tickets: written by MIRAI, checked once, and one signature approves the PRD, the epic and every ticket', async () => {
+  const f = await fixture([item()]);
+  const before = f.approvals().length;
+  const r = await f.approve(['2', 'a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /1 of 1 · Q-1: May a lead set a past date\?/);
+  assert.match(r.out, /1\. no; a lead asks support \(recommended\)/);
+  assert.match(r.out, /A lead may still correct one/, 'the changed lines are shown');
+  assert.equal(f.checks, 1);
+  assert.deepEqual(f.approvals().slice(before, before + 2), ['prd due-dates-prd', 'epic SAMPLE-50']);
+  assert.equal(f.approvals().slice(before).filter((a) => a.startsWith('ticket ')).length, 7);
+  assert.ok(f.prdOk());
+  assert.equal(readTicketStatus(f.store, 'SAMPLE-52').status.state, 'ready-for-dev');
+  const ticket = readFileSync(join(f.root, D, 'tickets/SAMPLE-52.md'), 'utf8');
+  assert.match(ticket, /unless the lead gives a reason/);
+  assert.doesNotMatch(ticket, /\(open\)/);
+  assert.equal(readSitting(f.store, 'due-dates'), null);
+  assert.deepEqual(readJournal(f.store).events.filter((e) => e.type === 'decision_answer').map((e) => e.question_id), ['Q-1']);
+});
+
+test('58j-P2: no key, no approval of anything; your choices are kept, and the next try goes on at the signature', async () => {
+  const f = await fixture([item()]);
+  const before = f.approvals();
+  const wrong = await f.approve(['2', 'a', 'SAMPLE-99']);
+  assert.notEqual(wrong.code, EXIT.OK);
+  assert.deepEqual(f.approvals(), before);
+  assert.equal(f.prdOk(), false);
+  assert.deepEqual(Object.values(yourDocs(f.store, 'due-dates')).map((d) => d.kind), ['prd']);
+  const again = await f.approve(['a', 'SAMPLE-50']);
+  assert.equal(again.code, EXIT.OK, again.err);
+  assert.doesNotMatch(again.out, /1 of 1/);
+  assert.ok(f.prdOk());
+});
+
+test('58j-P2: eleven items: nothing to sign; a finding of the last check is shown beside the signature, and you still decide', async () => {
+  const f = await fixture(Array.from({ length: MAX_ITEMS + 1 }, (_, i) => item(`Q-${i + 1}`)));
+  const before = f.approvals();
+  const r = await f.approve(['all', 'a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.BLOCKED);
+  assert.match(r.err, /11 open decisions; a sitting takes at most 10, so there is nothing to sign: the PRD needs another pass/);
+  assert.deepEqual(f.approvals(), before);
+  assert.equal(f.checks, 0);
+
+  writeSitting(f.store, 'due-dates', { items: [item()], carried: [], answered: null });
+  f.findings = [{ id: 'V-1', layer: 'checklist', kind: 'writing', kind_reason: 'x', decision_type: 'none', grade: 'must-fix', where: { file: 'document.md', line: 1, quote: 'SAMPLE-50' }, what: 'the summary misses the reason', fix: 'say it' }];
+  const ok = await f.approve(['all', 'a', 'SAMPLE-50']);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.match(ok.out, /the summary misses the reason/);
+});

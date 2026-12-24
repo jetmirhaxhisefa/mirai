@@ -82,7 +82,8 @@ Each finding is one of two kinds, with a one-line `kind_reason`:
   earlier version of the document to compare with (the workflows do, unit 44). On a check with no
   earlier version, a claim no source holds is a decision of its own type (`number`, `scope`, …).
 
-A decision the document already puts to the approver under "Decisions for you" (or its Open
+A ticket's line marked `(open) Q-n` is already in the owner's list of decisions: no finding, unless the
+line itself is wrong. A decision the document already puts to the approver under "Decisions for you" (or its Open
 questions) is no finding at all: it's already theirs.
 
 ## Grades (then this, by the list: not by how serious it feels)
