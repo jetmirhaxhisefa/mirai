@@ -21,7 +21,7 @@ import { appendEvent, readJournal } from '../journal.js';
 import { checkInitiative, readUnder } from './common.js';
 import { openDocsStore } from './index.js';
 import { approvalGaps, documentRows, signedWithSet } from './state.js';
-import { checkedContextPaths, CONTEXT_PATHS, contextFilesFor } from './context-files.js';
+import { checkedContextPaths, CONTEXT_PATHS, contextFilesFor, settleContext } from './context-files.js';
 import { LONE_KEY, approvedFiles, landCheckout, loneBranchOf, loneGaps, loneSet } from './lone.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { adrSettings, indexPathOf, initiativeAdrPaths, listAdrs, renderIndex, treeReader, workTreeReader } from '../../adr/adr.js';
@@ -195,7 +195,7 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   const { events } = readJournal(store);
   if (!set && files.some((f) => events.some((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.decision !== 'rejected' && e.path === f.path && e.content_hash === contentHash(f.bytes)))) {
     const gaps = approvalGaps({ store, docs: files.map((f) => ({ rel: f.path, bytes: f.bytes })), events, words: w }).filter((g) => g.set);
-    if (gaps.length) throw Object.assign(fail(`${gaps.length} file${gaps.length === 1 ? '' : 's'} of ${initiative} ${gaps.length === 1 ? 'isn\'t' : 'aren\'t'} as you signed the ticket set: ${gaps.slice(0, 5).map((g) => `${g.path} (${g.gap})`).join('; ')}; nothing was pushed`, 'set-changed', gaps[0].hint), { gaps });
+    if (gaps.length) throw Object.assign(fail(`${gaps.length} file${gaps.length === 1 ? '' : 's'} of ${initiative} ${gaps.length === 1 ? 'isn\'t' : 'aren\'t'} as you signed the ticket set: ${gaps.slice(0, 5).map((g) => `${g.path} (${g.gap})`).join('; ')}; nothing was pushed`, 'set-not-approved', gaps[0].hint), { gaps });
   }
   host.checkAuth();
 
@@ -333,7 +333,9 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
       if (sha(mr?.mergeSha)) appendEvent(store, { type: 'docs_merged', by: 'script', item: initiative, number: published.number, head: live.head, merge_sha: mr.mergeSha });
     }
     // Unit 51j: a lone ticket's merged request still brings your checkout up to it.
-    const notes = set ? landCheckout({ store, host, integration }) : [];
+    const last = readJournal(store).events;
+    const done = last.findLast((e) => e.type === 'docs_merged' && e.item === initiative && e.number === published.number);
+    const notes = set ? landCheckout({ store, host, integration }) : done ? settleContext({ store, events: last, host, integration, published, mergeSha: done.merge_sha }) : [];
     return { outcome: 'already-merged', mr: { number: published.number, url: published.url }, store, config, conn, remoteUrl: s.remoteUrl, files: [], words: w, notes, ...(set ? { lone: true, integration } : {}) };
   }
   if (live.state !== 'open') throw fail(`the docs ${w.long} ${published.url ?? w.ref(published.number)} is ${live.state}`, 'mr-closed', 'closing it was your decision: reopen it on the host, then run it again');
@@ -383,7 +385,7 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   }
   appendEvent(store, { type: 'docs_merged', by: 'script', item: initiative, number: published.number, head: live.head, merge_sha: merged.mergeSha });
   // Unit 51j: a lone ticket is built from the integration branch: your checkout goes there, as after mirai merge.
-  const notes = set ? landCheckout({ store, host, integration }) : [];
+  const notes = set ? landCheckout({ store, host, integration }) : settleContext({ store, events: readJournal(store).events, host, integration, published, mergeSha: merged.mergeSha });
   if (set) return { outcome: 'merged', mr: { number: published.number, url: published.url }, head: live.head, mergeSha: merged.mergeSha, files: files.map((f) => ({ path: f.rel, abs: join(conn.base, f.rel), bytes: f.bytes })), folder: join(conn.base, folder), store, config, conn, remoteUrl: s.remoteUrl, integration, words: w, notes, lone: true, key: set.key };
-  return { outcome: 'merged', mr: { number: published.number, url: published.url }, head: live.head, mergeSha: merged.mergeSha, files: files.map((f) => ({ path: f.rel, abs: join(conn.base, f.rel), bytes: f.bytes })), folder: conn.dir(initiative), store, config, conn, remoteUrl: s.remoteUrl, integration, words: w };
+  return { outcome: 'merged', mr: { number: published.number, url: published.url }, head: live.head, mergeSha: merged.mergeSha, files: files.map((f) => ({ path: f.rel, abs: join(conn.base, f.rel), bytes: f.bytes })), folder: conn.dir(initiative), store, config, conn, remoteUrl: s.remoteUrl, integration, words: w, notes };
 }

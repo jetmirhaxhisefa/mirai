@@ -16,6 +16,7 @@ import { loadSigner } from '../../src/sign/signer.js';
 import { openStore } from '../../src/store/home.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { docsMerge, docsPublish } from '../../src/store/connectors/publish.js';
+import { landLoneTicket } from '../../src/store/connectors/lone-land.js';
 import { gitIn, tempDir } from '../tests/run-fixture.js';
 import { passReader } from '../helpers/reader.js';
 import { fakeGh, fakeGlab } from '../helpers/fake-hosts.js';
@@ -213,11 +214,11 @@ test('38 T5 and T8 (GitHub): docs merge refuses each gap with nothing merged, wa
   const ticket = p.at('tickets/SAMPLE-55.md');
   writeFileSync(ticket, TICKETS['tickets/SAMPLE-55.md'].replace('size: S', 'size: M'));
   // F236: a file that isn't as you signed it doesn't leave this machine any more.
-  err = await refused(() => p.publish(), 'set-changed');
+  err = await refused(() => p.publish(), 'set-not-approved');
   assert.match(err.message, /SAMPLE-55\.md \(changed after its approval: it was signed with the epic SAMPLE-50, and isn't that file now\); nothing was pushed/);
   writeFileSync(ticket, TICKETS['tickets/SAMPLE-55.md']);
   writeFileSync(p.at('notes.md'), '# notes\n');
-  err = await refused(() => p.publish(), 'set-changed');
+  err = await refused(() => p.publish(), 'set-not-approved');
   assert.match(err.message, /notes\.md \(not signed: your approval of the ticket set doesn't cover it\)/);
   assert.equal(mergeSha(), main0);
   execFileSync('/bin/rm', [p.at('notes.md')]);
@@ -459,7 +460,7 @@ test('F236: a file changed after the signature and one added after it are refuse
   const host0 = p.bareGit('rev-parse', 'refs/heads/docs/due-dates');
   writeFileSync(p.at('research.md'), `${research}\n`);
   writeFileSync(p.at('later.md'), research);
-  const err = await refused(() => p.publish(), 'set-changed');
+  const err = await refused(() => p.publish(), 'set-not-approved');
   assert.deepEqual(err.gaps.map((g) => g.path).sort(), [`${D}/later.md`, `${D}/research.md`]);
   assert.equal(p.bareGit('rev-parse', 'refs/heads/docs/due-dates'), host0);
   // A new signature covers them as they are now.
@@ -538,7 +539,7 @@ test('58j: at publish: not signed, signed for another initiative, changed since,
   p.bareGit('update-ref', '-d', 'refs/heads/docs/due-dates');
   p.sign(J, 'journeys v2\n');
   const stops = async (why) => {
-    const err = await refused(() => p.publish(), 'context-file');
+    const err = await refused(() => p.publish(), 'context-not-approved');
     assert.match(err.message, why);
     await none();
   };
@@ -576,16 +577,16 @@ test('58j: at the merge, on the commit that gets merged: the same limits stand a
   };
   const unsigned = /no approval you signed names a document of this initiative as its source/;
   forced(p, J, 'journeys v2\n');
-  await stops('context-file', unsigned);
+  await stops('context-not-approved', unsigned);
   p.sign(J, 'journeys v2\n', 'docs/mirai/other/epic-other.md');
   forced(p, J, 'journeys v2\n');
-  await stops('context-file', unsigned);
+  await stops('context-not-approved', unsigned);
   p.sign(J, 'journeys v2\n');
   forced(p, J, 'journeys v3\n');
-  await stops('context-file', /the request doesn't hold the regular file you signed/);
+  await stops('context-not-approved', /the request doesn't hold the regular file you signed/);
   // A link whose text has the signed hash is still a link.
   forced(p, J, 'journeys v2\n', '120000');
-  await stops('context-file', /the request doesn't hold the regular file you signed/);
+  await stops('context-not-approved', /the request doesn't hold the regular file you signed/);
   for (const near of ['.mirai/context/JOURNEYS.md', '.mirai/context/feature-map.md', '.mirai/context/journeys.md.bak', '.mirai/config.toml']) {
     forced(p, J, 'journeys v2\n');
     forced(p, near, 'journeys v2\n');
@@ -595,7 +596,72 @@ test('58j: at the merge, on the commit that gets merged: the same limits stand a
   forced(p, J, 'journeys v2\n');
   const theirs = commitOnBranch(p, 'main', J, 'journeys by a teammate\n');
   p.git('push', '-q', p.bare, `${theirs}:refs/heads/main`);
-  const err = await refused(() => p.merge(), 'context-file');
+  const err = await refused(() => p.merge(), 'context-not-approved');
   assert.match(err.message, /the integration branch changed it meanwhile; nothing was overwritten/);
   assert.equal(p.onHost(J, 'main'), 'journeys by a teammate');
+});
+
+test('58j: after the merge: your checkout is clean and pulls; a file you touched meanwhile stays; one the host combined with another change stops the next start', async () => {
+  const text = (top, end) => `${top}\n${'a line\n'.repeat(12)}${end}\n`;
+  const make = async ({ fresh = false } = {}) => {
+    const p = withContext();
+    if (fresh) p.git('rm', '-q', J);
+    else p.put(J, text('top', 'end'));
+    p.git('add', '-A', '.mirai', 'docs');
+    p.git('commit', '-qm', 'journeys, and the documents as the writers commit them');
+    p.git('push', '-q', p.bare, 'main~0:refs/heads/main');
+    p.git('update-ref', 'refs/remotes/origin/main', 'main');
+    await p.approvePrd();
+    p.put(J, text('top', 'end, and J-3'));
+    p.sign(J, text('top', 'end, and J-3'));
+    return p;
+  };
+  const pull = (p) => p.git('pull', '-q', '--ff-only', p.bare, 'main');
+  for (const fresh of [false, true]) {
+    // On a branch of your own: the change goes back, and the next pull brings it.
+    const p = await make({ fresh });
+    p.git('switch', '-q', '-c', 'due-dates');
+    const ok = await p.approveEpic();
+    assert.match(ok.out, /^merged: https:/m, ok.out);
+    assert.match(ok.out, /^note: \.mirai\/context\/journeys\.md is on main as you signed it; your checkout has it with your next pull$/m);
+    assert.equal(p.git('status', '--porcelain'), '');
+    pull(p);
+    assert.equal(readFileSync(join(p.root, J), 'utf8'), text('top', 'end, and J-3'));
+  }
+  // On the integration branch: it goes forward by itself.
+  const m = await make();
+  await m.approveEpic();
+  assert.equal(m.git('status', '--porcelain'), '');
+  assert.equal(m.git('rev-parse', 'HEAD'), m.bareGit('rev-parse', 'main'));
+  // Touched between the approval and the merge: not MIRAI's to put back.
+  const t = await make();
+  t.git('switch', '-q', '-c', 'due-dates');
+  t.host.write((s) => { s.ci = [{ name: 'docs-ci', status: 'in_progress', conclusion: null }]; });
+  await t.approveEpic();
+  t.host.write((s) => { s.ci = []; });
+  t.put(J, 'mine\n');
+  const r = await t.run(['docs', 'merge', 'due-dates']);
+  assert.match(r.out, /note: \.mirai\/context\/journeys\.md in your checkout isn't as MIRAI wrote it any more, so it's left as it is/, r.err);
+  assert.equal(readFileSync(join(t.root, J), 'utf8'), 'mine\n');
+  // A change to another part of the file in the seconds between MIRAI's check and the host's merge.
+  const c = await make();
+  c.git('switch', '-q', '-c', 'due-dates');
+  const racing = (a) => {
+    const h = c.hostOf(a);
+    return Object.defineProperties({ ...h, mergeMr: (...x) => {
+      c.git('push', '-q', c.bare, `${commitOnBranch(c, 'main', J, text('top, by a teammate', 'end'))}:refs/heads/main`);
+      return h.mergeMr(...x);
+    } }, { ca: { get: () => h.ca } });
+  };
+  const raced = await c.approveEpic(racing);
+  assert.equal(c.onHost(J, 'main'), text('top, by a teammate', 'end, and J-3').trim(), 'the host combined them');
+  assert.match(raced.out, /^note: \.mirai\/context\/journeys\.md on the integration branch isn't the text you signed: it went in as [0-9a-f]{12}, and the merge [0-9a-f]{12} combined it with another change\. No run starts until that's settled/m);
+  c.git('fetch', '-q', c.bare, '+main:refs/heads/main');
+  const land = () => landLoneTicket({ cwd: c.root, env: c.env, ticket: 'SAMPLE-51' });
+  const err = await refused(land, 'context-not-approved');
+  assert.match(err.message, /; nothing was started$/);
+  assert.match(err.hint, /mirai approve --file \.mirai\/context\/journeys\.md/);
+  // Read and approved as it is: the runs go on.
+  c.sign(J, text('top, by a teammate', 'end, and J-3'), null);
+  assert.deepEqual(await land(), []);
 });

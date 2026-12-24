@@ -667,7 +667,7 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   // reader-test result.
   // Unit 44: a finding you dismissed ("Vera is wrong") on this version no longer counts (gate.js).
   const briefVera = pair ? verifierFor({ store, config, def: registry.documentTypes.brief, id: briefId, path: brief.file.path, bytes: brief.file.bytes }) : null;
-  if (full && briefVera?.entry?.must_fix > 0) throw Object.assign(new MiraiError(`the brief ${briefId} isn't finished: ${briefVera.entry.must_fix} finding${briefVera.entry.must_fix === 1 ? '' : 's'} from ${fullName(VERIFY_AGENT)} open on it, so it can't be signed with its PRD; nothing was written`, EXIT.BLOCKED), { code: 'brief-open', hint: `have them fixed (mirai write ${posix.basename(posix.dirname(file.path))}), or read them and decide the brief by itself: mirai approve ${briefId} --file ${brief.file.path}` });
+  if (full && briefVera?.entry?.must_fix > 0) throw Object.assign(new MiraiError(`the brief ${briefId} isn't finished: ${briefVera.entry.must_fix} finding${briefVera.entry.must_fix === 1 ? '' : 's'} from ${fullName(VERIFY_AGENT)} open on it, so it can't be signed with its PRD; nothing was written`, EXIT.BLOCKED), { code: 'brief-not-approved', hint: `have them fixed (mirai write ${posix.basename(posix.dirname(file.path))}), or read them and decide the brief by itself: mirai approve ${briefId} --file ${brief.file.path}` });
   const vera = verifierFor({ store, config, def, id, path: file.path, bytes: file.bytes });
   const briefDef = registry.documentTypes.brief;
   const briefReader = full && pair ? readerFor({ store, config, def: briefDef, value: brief.value, id: briefId, path: brief.file.path, text: briefText }) : null;
@@ -1109,7 +1109,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       if (sat && decision !== 'rejected') writeSitting(store, initiative, null);
       showMisses(io, misses);
       if (sat?.docs.length && decision !== 'rejected') io.stdout.write(`approved with the set: ${sat.docs.map((d) => plain(d.path)).join(', ')} (as your decisions changed ${sat.docs.length === 1 ? 'it' : 'them'})\n`);
-      if (journeyLine) io.stdout.write(`added to ${journeys.rel}: ${journeys.blocks.map((b) => b.id).join(', ')}, approved with the set (seq ${seq + 1}); ${conn?.kind === 'repo' ? 'MIRAI publishes and merges it with the documents; commit it here too' : 'commit it'}\n`);
+      if (journeyLine) io.stdout.write(`added to ${journeys.rel}: ${journeys.blocks.map((b) => b.id).join(', ')}, approved with the set (seq ${seq + 1}); ${conn?.kind === 'repo' ? 'MIRAI publishes and merges it with the documents' : 'commit it'}\n`);
       io.stdout.write(decision === 'rejected'
         ? `recorded: the epic ${id} and its ${n} tickets rejected (signed with ${signer.keyId}, seq ${seq})\n`
         : `approved: the epic ${id} and its ${n} tickets, as they are now (${decision}; signed with ${signer.keyId}, seq ${seq}); a change to any of them needs a new approval\nrelease: ${mode}, signed with the set${dropped.length ? `; dropped: ${dropped.map((d) => plain(d.ticket)).join(', ')}` : ''}\nready-for-dev: ${setLines.filter((s) => s.ready).map((s) => plain(s.ticket)).join(', ') || 'none new'} (approved with the set; a ticket edited from now on waits for its own approval)\n`);
@@ -1291,6 +1291,7 @@ async function publishAndMerge({ io, initiative }) {
     if (m.outcome === 'waiting') io.stdout.write(`merged: not yet: ${plain(m.waitingFor)}; the ${(m.words ?? pub.words).long} stays open, and MIRAI merges it when you run: mirai docs merge ${plain(initiative)}\n`);
     else if (m.outcome === 'already-merged') io.stdout.write(`merged: already (${plain(m.mr.url ?? '')})\n`);
     else io.stdout.write(`merged: ${plain(m.mr.url ?? '')} at ${m.head.slice(0, 12)} as ${m.mergeSha.slice(0, 12)} into ${plain(m.integration)} (documents only)\n`);
+    for (const n of m.notes ?? []) io.stdout.write(`note: ${plain(n)}\n`);
   } catch (err) {
     if (err instanceof MiraiError && err.gaps) for (const g of err.gaps) io.stderr.write(`${plain(g.path)}: ${plain(g.gap)}\n`);
     io.stdout.write(`merged: not yet: ${plain(String(err.message ?? err)).slice(0, 300)}; your approval stands. When that's fixed: mirai docs merge ${plain(initiative)}\n`);

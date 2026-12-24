@@ -55,6 +55,9 @@ GitHub or GitLab (the host `mirai ship` uses, [ship.md](ship.md)).
   `.mirai/context/business.md`, when your signed approval names a document of this initiative as the
   source and the file is the regular file you signed. Checked at publish and at the merge; when the
   integration branch changed the file meanwhile, MIRAI stops. Anything else under `.mirai/` is refused.
+  After the merge MIRAI puts its own change in your checkout back, so your next pull brings the merged
+  file; one you touched since stays. When the host combined it with somebody's change in the same moment,
+  no ticket starts until you approve the file as it is, or correct it.
 - **The description** names each document with its approval state.
 - **A branch someone else pushed to** is never overwritten: publish refuses, and you look at it
   on the host.
