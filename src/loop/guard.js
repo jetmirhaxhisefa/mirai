@@ -1,3 +1,4 @@
+import { parkTicket } from './park.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -96,7 +97,7 @@ const evidenceOf = (ticket) => [`loop/${ticket}.json`];
 // Before a launch, written before it starts: { go: true, launch } or { go: false, park }. `round`:
 // a fix launch after handover. The launch is pending until settleLaunch says how it ended.
 export function beforeLaunch(store, ticket, { round = false, risk = null, caps = {} } = {}) {
-  return change(store, ticket, (state) => {
+  const r = change(store, ticket, (state) => {
     if (state.parked) return { result: { go: false, park: state.parked } };
     if (round && state.rounds_used >= roundsAllowed(state, risk, caps)) {
       const park = { reason: 'cap', why: `its ${roundsAllowed(state, risk, caps)} rounds are used`, evidence: evidenceOf(ticket) };
@@ -105,6 +106,10 @@ export function beforeLaunch(store, ticket, { round = false, risk = null, caps =
     const launch = state.launches + 1;
     return { next: { ...state, launches: launch, rounds_used: state.rounds_used + (round ? 1 : 0), pending: { launch, round } }, result: { go: true, launch } };
   });
+  // Unit 58j (S3): the counters' park and the ticket's are two writes. A crash between them left a ticket
+  // that stops at every step and holds its epic, and that nobody is asked about: its park is made now.
+  if (!r.go && ['in-progress', 'in-review'].includes(readTicketStatus(store, ticket)?.status?.state)) parkTicket(store, ticket, r.park);
+  return r;
 }
 
 // After a launch: what it used, and how it ended. `refundable` (runAgent's): a fault decided before
