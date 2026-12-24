@@ -59,7 +59,7 @@ export function notRead({ opened, root, needed, code = null }) {
 
 // ---- A ticket set -------------------------------------------------------------------------------
 
-// Everything the builder of an epic's tickets gets: { inputs, docs: [{ name, path }], textOf }. `subject`:
+// Everything the builder of an epic's tickets gets: { inputs, docs: [{ name, path, needed }], textOf, code }. `subject`:
 // verifySubject's, of an epic.
 export function setInputs(subject) {
   const { store, base, path } = subject;
@@ -96,7 +96,9 @@ export function setInputs(subject) {
     const d = docs.find((x) => x.name === file || x.path === file) ?? docs.find((x) => file && (x.path.endsWith(`/${file}`) || file.endsWith(`/${x.name}`) || file.endsWith(`/${x.path}`)));
     return d ? texts[d.name] : repo.text(file);
   };
-  return { inputs, docs, textOf };
+  // A new project has no code to open yet.
+  const code = repo.sources(['.']).length ? (n) => !docs.some((d) => d.path === n) : null;
+  return { inputs, docs, textOf, code };
 }
 
 // The points as the verifier's record holds findings, so the approval, the rounds and the owner's answers
@@ -109,12 +111,12 @@ export const findingsOfPoints = (points, docs) => points.map((p, i) => ({
 // The job of a set's reading for runVerify's launch: what to ask with, and how the answer is judged.
 // `read(r)`: { findings, dropped } or { problem }.
 export function setReading(subject) {
-  const { inputs, docs, textOf } = setInputs(subject);
+  const { inputs, docs, textOf, code } = setInputs(subject);
   const root = subject.store.checkout;
   const read = (r) => {
     const got = pointsOf(r.structured, textOf);
     if (!got) return { problem: 'no list of points came back' };
-    const missing = notRead({ opened: r.opened ?? [], root, needed: docs.filter((d) => d.needed), code: (n) => !docs.some((d) => d.path === n) });
+    const missing = notRead({ opened: r.opened ?? [], root, needed: docs.filter((d) => d.needed), code });
     if (missing.length) return { problem: `it didn't open ${missing.slice(0, 6).join(', ')}${missing.length > 6 ? ` and ${missing.length - 6} more` : ''}` };
     return { findings: findingsOfPoints(got.points, docs), dropped: got.dropped };
   };
