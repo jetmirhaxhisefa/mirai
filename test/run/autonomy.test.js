@@ -10,6 +10,12 @@ import { loadSigner } from '../../src/sign/signer.js';
 import { autonomyOf, effectivePresetOf } from '../../src/run/autonomy.js';
 import { createMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
 import { openStore } from '../../src/store/home.js';
+import { planRejectedNow, retryTarget } from '../../src/cli/commands/unpark.js';
+import { parkTicket } from '../../src/loop/park.js';
+import { sessionRetry } from '../../src/run/session-retry.js';
+import { TICKET } from '../../src/status/machines.js';
+import { move } from '../../src/status/move.js';
+import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { approvedTicket, PLAN_TEXT as FIXTURE_PLAN, tty } from '../proofs/fixture.js';
 
@@ -193,4 +199,61 @@ test('55-18: a plan that already waited before this run opens its block with the
   const io = { ...f.io, stdout: { write: (s) => { out += s; } } };
   finishRun(io, { steps: [], stop: { kind: 'gate-plan', why: 'PMT-31\'s plan waits for your approval', next: 'mirai approve PMT-31 --plan' } }, 'PMT-31', { store: openStore(f.io), via: 'terminal' });
   assert.match(out, /\nUnder your autonomous preset this plan still waits for you because: nothing in this plan is seen failing first/);
+});
+
+// F292 (58i rehearsal, SAMPLE-606): a park of the re-plan after your rejection, retried, goes back
+// to ready-for-dev for its plan, never in-progress (where the gate asked you to approve the plan
+// you had rejected); and the rejected plan is never approved automatically under your opt-in.
+async function rejectedThenParked({ note }) {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  allow(f);
+  assert.equal((await optIn(f)).code, EXIT.OK);
+  machine(f);
+  const cur = readTicketStatus(store, 'PMT-31').status;
+  move(TICKET, cur.state, 'in-progress', { by: 'script', item: 'PMT-31' });
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: cur.seq });
+  writePlan(store);
+  const no = await tty(['approve', 'PMT-31', '--plan'], f.io, ['r', 'use the existing permission, not a new one', 'PMT-31']);
+  assert.equal(no.code, EXIT.OK, no.err + no.out);
+  assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'ready-for-dev');
+  parkTicket(store, 'PMT-31', { reason: 'needs-you', why: note });
+  return { f, store };
+}
+
+test('F292: a retry of a park after your plan rejection goes to ready-for-dev (keyed and session), and the rejected plan is never auto-approved', async () => {
+  for (const note of ['plan-refused: plan of PMT-31: refused: the repo\'s .git changed while MIRAI was working on it (refs)', 'epic-diverged: the local epic branch moved']) {
+    const { f, store } = await rejectedThenParked({ note });
+    assert.equal(planRejectedNow(store, 'PMT-31'), true);
+    assert.equal(retryTarget(store, 'PMT-31', 'needs-you'), 'ready-for-dev', note);
+    const keyed = await tty(['unpark', 'PMT-31', '--retry'], f.io, ['the refusal was ours', 'PMT-31']);
+    assert.equal(keyed.code, EXIT.OK, keyed.err + keyed.out);
+    assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'ready-for-dev', 'never in-progress with the rejected plan');
+    // The dangerous side: the rejected text can't be approved automatically, so no build runs it.
+    assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).code, 'always-wait');
+    assert.equal(planApproval(store, 'PMT-31').ok, false);
+  }
+  // The session retry goes the same way (the shared helper).
+  const { f, store } = await rejectedThenParked({ note: 'plan-refused: plan of PMT-31: refused: .git changed' });
+  assert.equal(sessionRetry(store, 'PMT-31', { env: f.env }).to, 'ready-for-dev');
+  assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'ready-for-dev');
+  assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).code, 'always-wait');
+});
+
+test('F292: a rejection of other text, with a park outside the plan step, keeps the retry target', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  const cur = readTicketStatus(store, 'PMT-31').status;
+  move(TICKET, cur.state, 'in-progress', { by: 'script', item: 'PMT-31' });
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: cur.seq });
+  writePlan(store);
+  assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['r', 'again', 'PMT-31'])).code, EXIT.OK);
+  // The re-plan wrote other text: the old rejection doesn't name it.
+  writePlan(store, 'PMT-31', PLAN_TEXT.replace('**Problem:**', '**Problem (round 2):**'));
+  assert.equal(planRejectedNow(store, 'PMT-31'), false);
+  const c2 = readTicketStatus(store, 'PMT-31').status;
+  move(TICKET, c2.state, 'in-progress', { by: 'script', item: 'PMT-31' });
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: c2.seq });
+  parkTicket(store, 'PMT-31', { reason: 'needs-you', why: 'build-blocked: build of PMT-31: blocked' });
+  assert.equal(retryTarget(store, 'PMT-31', 'needs-you'), 'in-progress');
 });

@@ -8,7 +8,7 @@ import { grantRounds, readLoop, ROUND_DEFAULTS } from '../../loop/guard.js';
 import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { appendEvent, readJournal } from '../../store/journal.js';
-import { signHumanMove } from '../../store/tickets.js';
+import { readTicketStatus, signHumanMove } from '../../store/tickets.js';
 import { setAsideBuild } from '../../run/set-aside.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
@@ -17,8 +17,11 @@ import { qaParked } from '../../agent/qa.js';
 import { e2eParked } from '../../agent/e2e.js';
 import { readPending, writeAccepted } from '../../agent/install.js';
 import { agentNamer } from '../../agent/names.js';
-import { planPath } from '../../agent/plan.js';
+import { planPath, readPlan } from '../../agent/plan.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
+import { approvalHash } from '../../lint/frozen.js';
+import { sameKey } from '../../lint/checks.js';
+import { contentHash } from '../../sign/sign.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import {
   applyAnswers, askCause, askQuestions, DISPUTE_PARKS, disputeFindings, findingFields, noneStand, openItems, PLAN_PARKS, proposeCause, questionsOf, replanRefused, sortItems, suggest,
@@ -223,9 +226,43 @@ export default {
 // The park reasons a queue run gives a ticket refused for itself or stopped in a way MIRAI doesn't know.
 const QUEUE_PARKS = Object.freeze(['refused', 'unknown']);
 
+// F292: your last decision on the plan's exact text (its approval hash) is a rejection: the
+// approval events (yours, accepted or rejected) and MIRAI's automatic approvals count.
+export function planRejectedNow(store, ticket, events = null) {
+  const text = readPlan(store, ticket);
+  if (text === null) return false;
+  const hash = approvalHash(text) ?? contentHash(Buffer.from(text));
+  let evs = events;
+  if (!evs) {
+    try {
+      evs = readJournal(store, { keys: branchKeys(store.checkout, store.branch, store.gitEnv) }).events;
+    } catch {
+      return false;
+    }
+  }
+  let last = null;
+  for (const e of evs) {
+    if (!sameKey(e.item ?? e.ticket, ticket)) continue;
+    if (e.type === 'approval' && e.kind === 'plan' && e.content_hash === hash) last = e.decision === 'rejected' ? 'rejected' : 'accepted';
+    else if (e.type === 'plan_auto_approved' && e.approval_hash === hash) last = 'accepted';
+  }
+  return last === 'rejected';
+}
+
+// F292: the park's note names a stop of the plan step (`plan-<outcome>: plan of <T>: …`, the
+// queue's parking note for drive's stop code).
+export function planStepPark(store, ticket) {
+  const note = readTicketStatus(store, ticket)?.status?.note ?? '';
+  return typeof note === 'string' && new RegExp(`^plan-[a-z-]+: plan of ${ticket.replace(/[^A-Za-z0-9-]/g, '')}:`, 'i').test(note);
+}
+
 // Where a retry takes a parked ticket (the keyed --retry and, unit 58i-14, the session's retry).
 export function retryTarget(store, ticket, parkReason, { items = [], answered = [] } = {}) {
   if (PLAN_PARKS.includes(parkReason)) return 'ready-for-dev';
+  // F292: the plan on file is one you rejected (no approval of its text since), or the park came
+  // from the plan step: back to ready-for-dev for the plan, never in-progress, where the gate
+  // would ask you to approve the very plan you sent back.
+  if (planRejectedNow(store, ticket) || planStepPark(store, ticket)) return 'ready-for-dev';
   // Unit 58i (58i-4, 58i-5): a queue run parked it (refused or unknown) before its plan was written:
   // back to ready-for-dev, for its plan (no re-plan is counted). Other parks keep their targets.
   if (QUEUE_PARKS.includes(parkReason) && !existsSync(planPath(store, ticket))) return 'ready-for-dev';
