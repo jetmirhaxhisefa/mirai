@@ -111,3 +111,12 @@ So the question helps a lot, and doesn't make an epic run by itself.
 - The bars stay: at least 14 of 16 gaps and at most two false alarms, each of two runs; at least 7 of 8 plan faults and at most 1 of 8 good plans refused, each of two runs. A finding on set 5 that is right by the documents or the code is no false alarm, whatever the key says.
 - What is judged: the joined version of 58j, through MIRAI's own code, on the models it will use.
 - Nobody ran set 4's code. A disputed gap that rests on how the framework behaves is tried in the app before it counts either way.
+
+## The changed first sentence (24 December)
+
+"You will build these tickets in this app with nobody to ask. A ticket may be started as soon as the tickets in its `after:` have landed, in any order." Sonnet 5.6, read by the main session:
+
+- Real epic, three runs: each names the missing dependency on 603, marked sure (before: none of four). One also names the two tickets that change the same screen with no order between them.
+- Set 2, two runs: 0 sure and 2 or 3 possible points (before: 3 and 1, 0 and 3). Set 1, one run: 16 sure, 2 possible (before 16 and 2, 16 and 4). Not scored point by point.
+
+This wording goes into MIRAI.
