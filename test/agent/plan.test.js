@@ -571,7 +571,7 @@ launchTest('45b T4: your personal file\'s step tier reaches a launch: the model 
   const r = await plan(f, claude);
   assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
   const args = claude.args(0);
-  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5');
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6');
   const { readdirSync: rd } = await import('node:fs');
   const lines = rd(join(f.store.dir, 'runs')).flatMap((n) => readFileSync(join(f.store.dir, 'runs', n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))).filter((e) => e.event === 'agent_run');
   assert.match(lines.at(-1).tier_reason, /plan: deep from your personal file/);

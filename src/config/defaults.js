@@ -58,7 +58,7 @@ export function frameworkDefaults() {
   return {
     preset: 'supervised',
     git: { branch_pattern: 'feature/{ticket}-{slug}', trailer: 'Mirai-Ticket' },
-    models: { light: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', deep: 'claude-opus-5-5' },
+    models: { light: 'claude-haiku-5-5', standard: 'claude-sonnet-5-6', deep: 'claude-opus-5-6' },
     testing: { tdd: 'auto', tests: 'required', e2e_budget_minutes: 15 },
     repos: [{ name: '.', path: '.' }],
     workspace: { e2e: 'none' },

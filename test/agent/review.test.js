@@ -264,7 +264,7 @@ launchTest('24b: a high-risk round 1 runs the five lenses one after another, eac
   LENS_ORDER.forEach((lens, i) => {
     const args = f.claude.args(i + 1);
     assert.ok(args.some((a) => a.includes(`yours is **${lens}**`)), `launch ${i + 1} is the ${lens} lens`);
-    assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5', `${lens} runs on deep`);
+    assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6', `${lens} runs on deep`);
     assert.match(f.claude.input(i + 1, 'review.diff'), /\+\/\/ renamed/);
   });
   // The blind hunter gets the diff alone; intent alignment gets the frozen block verbatim.
@@ -311,7 +311,7 @@ launchTest('24b: the lenses\' findings are merged; one check launch judges every
   assert.equal(f.claude.launches(), 9);
   const args = f.claude.args(8);
   assert.equal(args.some((a) => a.includes('yours is **')), false, 'no lens in round 2');
-  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5');
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6');
   assert.ok(f.claude.input(8, 'delta.diff'));
   assert.deepEqual(Object.keys(record(f, 2).passes), ['combined']);
 });
