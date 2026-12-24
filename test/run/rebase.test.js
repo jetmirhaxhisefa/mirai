@@ -254,3 +254,31 @@ test('F286: a rebase keeps a blocked build blocked, with its time', async () => 
   assert.equal(after.outcome, 'blocked');
   assert.equal(after.at, '2026-12-24T00:00:05.000Z');
 });
+
+// Unit 58i (F302): a build whose red half was confirmed and whose green launch was then refused
+// (the rehearsal's SAMPLE-609: `base-moved`, seq 1233) is MIRAI's to go on with. Retried (unpark
+// --retry, seq 1237), the queue rebased it onto the new epic tip, which rewrote the red-confirmed
+// record as handed-over; the next step read that back as "last step ended handed-over" and parked
+// it needs-you, whose Next (unpark --retry) leads back to the same park. The real record, the real
+// rebase path, then the next step: one build (its green half), and the record stays red-confirmed.
+test('F302: a red-confirmed build whose green launch was refused builds again after a retry; the rebase keeps it red-confirmed', async () => {
+  const f = moved({ docs: epicDocs() });
+  const { store } = f;
+  const keys = f.keys();
+  writeFileSync(planPath(store, 'BKT-52'), planFor('BKT-52'));
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'in-progress' });
+  const text = readPlan(store, 'BKT-52');
+  recordPlanAccepted(store, 'BKT-52', { current: readTicketStatus(store, 'BKT-52').status, text, hash: approvalHash(text), signer: loadSigner(f.env, store), answeredAfter: 1 });
+  const handover = { status: 'red', summary: 'the red tests fail by assertion', tests_run: [], checks_run: [], blocked_reason: null };
+  keepBuild(store, 'BKT-52', { branch: f.branch, head: f.code, commit: f.code, base: snapshot(f.io).baseSha, code_base: f.start, creation_sha: null, launch: '20261224000000-0000aaaa', plan_sha256: contentHash(Buffer.from(text)), at: '2026-12-24T00:00:05.000Z', outcome: 'red-confirmed', why: null, handover, red_check: { verdict: 'ok', rows: [] } });
+  // The green launch refused (no record change); parked `refused`; your retry.
+  const cur = readTicketStatus(store, 'BKT-52').status;
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'blocked', park_reason: 'refused', note: 'base-moved' }, { expectSeq: cur.seq });
+  const parked = readTicketStatus(store, 'BKT-52').status;
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'in-progress' }, { expectSeq: parked.seq });
+  if (baseMoved({ cwd: f.root, env: f.env, store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC })) assert.equal((await f.rebase()).outcome, 'rebased');
+  assert.equal(JSON.parse(readFileSync(buildRecordPath(store, 'BKT-52'), 'utf8')).outcome, 'red-confirmed', 'a rebase moves the commits, never the outcome');
+  const trust = snapshot(f.io);
+  const n = nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys });
+  assert.deepEqual(n, { step: 'build' }, `the green half is MIRAI's next step, not a stop for you: ${JSON.stringify(n)}`);
+});

@@ -162,7 +162,8 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // Unit 53 (53-33): a restart's clean branch is built next (the plan as approved).
     // F274: a step that ended blocked, then retried (a status move after it: the session retry or
     // mirai unpark --retry), is built again; the retry is the decision the stop asked for.
-    if (CARRIED.includes(last.outcome) || last.outcome === 'restarted' || retriedAfterBlock(status, last)) return { step: 'build' };
+    // F302: a red half confirmed whose green launch never ran (refused: a moved base, a pause) goes on.
+    if (CARRIED.includes(last.outcome) || ['restarted', 'red-confirmed'].includes(last.outcome) || retriedAfterBlock(status, last)) return { step: 'build' };
     const needs = typeof last.handover?.needs_ticket === 'string' ? last.handover.needs_ticket : null;
     return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}`, ...(needs ? { needs_ticket: needs, needs_launch: last.launch ?? null } : {}) } };
   }

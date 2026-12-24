@@ -234,7 +234,12 @@ export function markKai(store, ticket) {
 // base: it has a branch MIRAI built, it isn't merged, and the latest base isn't in its history.
 // F286: a rebase moves a build's commits, never its outcome: a blocked build stays blocked (with
 // its time, which a retry is compared with); else the rebased commits are handed over again.
-const stillBlocked = (last, now) => (endedBlocked(last) ? { outcome: 'blocked', why: last.why ?? null, at: last.at } : { outcome: 'handed-over', why: null, at: now().toISOString() });
+// F302: a confirmed red half whose green launch never ran stays red-confirmed (the green half is next).
+const stillBlocked = (last, now) => {
+  if (endedBlocked(last)) return { outcome: 'blocked', why: last.why ?? null, at: last.at };
+  if (last?.outcome === 'red-confirmed') return { outcome: 'red-confirmed', why: null, at: last.at };
+  return { outcome: 'handed-over', why: null, at: now().toISOString() };
+};
 
 export function baseMoved({ cwd, env, store, ticket, hostOf = hostFor, flowOf = ticketFlow }) {
   try {
