@@ -1,4 +1,4 @@
-// run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--restart] [--known <T,T>] | --dry-run
+// run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--restart] [--known <T,T>] [--read-plans] | --dry-run
 // --restart (epic): types the epic's /mirai run again first (after a refresh: a new run asks the
 // waiting one to step aside, 58i-9)
 //
@@ -119,7 +119,7 @@ export function ticketsLeft({ states, landed, held = [] }) {
 // [{ ticket, since, question }], runState, needsSetup: [ticket], landed: Set, paused: bool, resumed:
 // bool, launches: [share], share }, `st`: the loop's own memory. Returns { actions, st }.
 export const HELD_QUESTION = 'SAMPLE-614';
-export function jetTick(w, st, { now = Date.now(), maxShare = 60 } = {}) {
+export function jetTick(w, st, { now = Date.now(), maxShare = 60, readPlans = false } = {}) {
   const s = { ...st };
   const actions = [];
   // Only the deliberate product question (SAMPLE-614) is held. Another plan's open questions are
@@ -131,7 +131,15 @@ export function jetTick(w, st, { now = Date.now(), maxShare = 60 } = {}) {
     s.heldSeen = held;
     actions.push({ kind: 'note', note: `not approved (an open product question): ${held.join(', ')}` });
   }
-  if (plans.length >= 2) actions.push({ kind: 'inbox', tickets: plans.map((p) => p.ticket), ...(plans.some((p) => p.question) ? { questions: plans.filter((p) => p.question).map((p) => ({ ticket: p.ticket, asked: p.asked ?? [] })) } : {}) });
+  // --read-plans (coordinator, 2026-12-24 07:50 UTC, F287/F289): the loop approves no plan; the
+  // reader reads each one as a developer would and approves or rejects it through the normal gate.
+  if (readPlans) {
+    const fresh = plans.map((p) => p.ticket).filter((t) => !(s.readNoted ?? []).includes(t));
+    if (fresh.length) {
+      s.readNoted = [...(s.readNoted ?? []), ...fresh];
+      actions.push({ kind: 'note', note: `plans to read (not approved by the loop): ${fresh.join(', ')}` });
+    }
+  } else if (plans.length >= 2) actions.push({ kind: 'inbox', tickets: plans.map((p) => p.ticket), ...(plans.some((p) => p.question) ? { questions: plans.filter((p) => p.question).map((p) => ({ ticket: p.ticket, asked: p.asked ?? [] })) } : {}) });
   else if (plans.length === 1 && (w.runState === 'waiting' || now - plans[0].since >= 10 * 60_000)) actions.push({ kind: 'approve', ticket: plans[0].ticket });
   if (!s.qaAdded && w.needsSetup.includes(KEYS[0])) {
     s.qaAdded = true;
@@ -287,6 +295,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     expect('paused → lower it', kinds(jetTick({ ...base, landed: new Set(['SAMPLE-612']), paused: true }, { pauseRaised: true })), ['lower-reserve']);
     expect('10 launches at 0.3% → go on', kinds(jetTick({ ...base, launches: Array(10).fill(0.3) }, {})), []);
     expect('10 launches at 0.7% → stop and report', kinds(jetTick({ ...base, launches: Array(10).fill(0.7) }, {})), ['stop']);
+    expect('--read-plans: two plans → noted, never approved', jetTick({ ...base, runState: 'waiting', waitingPlans: [{ ticket: 'SAMPLE-611', since: t0 }, { ticket: 'SAMPLE-613', since: t0 }] }, {}, { now: t0 + 3600_000, readPlans: true }).actions, [{ kind: 'note', note: 'plans to read (not approved by the loop): SAMPLE-611, SAMPLE-613' }]);
+    expect('--read-plans: …and noted once', kinds(jetTick({ ...base, runState: 'waiting', waitingPlans: [{ ticket: 'SAMPLE-611', since: t0 }] }, { readNoted: ['SAMPLE-611'] }, { now: t0 + 3600_000, readPlans: true })), []);
     expect('past --max-share → stop', kinds(jetTick({ ...base, share: 61, launches: [] }, { guardDone: true }, { maxShare: 60 })), ['stop']);
     expect('tickets left: 606 parked excuses 607; 614 held excuses 617', ticketsLeft({ states: { 'SAMPLE-606': { state: 'blocked' } }, landed: new Set(KEYS.filter((k) => !['SAMPLE-606', 'SAMPLE-607', 'SAMPLE-614', 'SAMPLE-617', 'SAMPLE-619'].includes(k))), held: ['SAMPLE-614'] }), ['SAMPLE-619']);
     expect('the session asks for /mirai retry', sessionAsk('Type `/mirai retry SAMPLE-620` to retry it once.'), '/mirai retry SAMPLE-620');
@@ -528,7 +538,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         E.lastLines = undefined;
         const tick = async () => {
           const w = await readWorld(work, env);
-          const { actions, st: s2 } = jetTick(w, st, { maxShare });
+          const { actions, st: s2 } = jetTick(w, st, { maxShare, readPlans: args.includes('--read-plans') });
           st = s2;
           E.st = st;
           for (const a of actions) {
