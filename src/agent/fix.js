@@ -101,7 +101,7 @@ export function fixFindingsPrompt({ ticket, round, upheld = false, unlocked = []
     'plan.md is still your only source of truth: change nothing it doesn\'t name, add no dependency it doesn\'t declare, and never commit.',
     upheld
       ? 'In your handover, reply to each finding with outcome fixed.'
-      : 'In your handover, reply to each finding by its id: outcome fixed when you fixed it, or disputed with a one-sentence reason. Because finding-wrong: you\'re sure it\'s wrong (it goes to the human; Rex doesn\'t answer it). Because not-in-plan: the finding is right, and the fix needs something the plan doesn\'t name (MIRAI plans the ticket again with your reason).',
+      : 'In your handover, reply to each finding by its id: outcome fixed when you fixed it, or disputed with a one-sentence reason. Because finding-wrong: you\'re sure it\'s wrong (it goes to the human; the reviewer doesn\'t answer it). Because not-in-plan: the finding is right, and the fix needs something the plan doesn\'t name (MIRAI plans the ticket again with your reason).',
     ...wrongTestLines(redLocked),
     'Run the tests with mcp__mirai__run_tests, then the whole levels, then hand over with your structured output.',
   ].join('\n');
