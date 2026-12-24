@@ -125,6 +125,16 @@ export const isTestPath = (path) => TEST_PATH.test(String(path ?? '').replace(/^
 // support file for a test-only plan, and a ticket may allow only the one test file.
 export const TEST_ONLY_SHAPE = 'a ticket that changes only tests: every row Kind "after: test-only" on a real level, a test-change row for each existing test file whose lines change, each file once in the Code map; a shared helper may stay in the test file, or go in a support file when the ticket allows another file';
 
+// Unit 58j (P3): the files a plan's Code map names, with one of `changes`, in order.
+export function codeMapPaths(text, changes = CHANGES) {
+  const rows = tableIn({ scan: scanMarkdown(text) }, 'Code map')?.rows ?? [];
+  return [...new Set(rows.filter((r) => changes.includes(r.cells.change?.trim().toLowerCase())).flatMap((r) => cellPaths(r.raw.path, r.cells.path)))];
+}
+const cellPaths = (raw, cell) => {
+  const spans = [...String(raw ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
+  return (spans.length ? spans : [String(cell ?? '').trim()]).map((x) => x.replace(/^\.\//, '').split('::')[0].trim()).filter(Boolean);
+};
+
 const clip = (x, n = 80) => {
   const t = String(x ?? '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
@@ -313,10 +323,6 @@ export const CHECKS = Object.freeze({
     // Unit 51 (Decision 2): the project's E2E paths (setup fills them) and its E2E level.
     const e2ePaths = ctx.project?.e2ePaths ?? [];
     const e2eLevel = ctx.project?.e2eLevel ?? null;
-    const cellPaths = (raw, cell) => {
-      const spans = [...String(raw ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
-      return (spans.length ? spans : [String(cell ?? '').trim()]).map((x) => x.replace(/^\.\//, '').split('::')[0].trim()).filter(Boolean);
-    };
     for (const r of map?.rows ?? []) {
       // A Code map row is Kai's to write: never under the E2E paths (Ivy's, the rule `e2e`).
       const e2eHit = e2ePaths.length ? cellPaths(r.raw.path, r.cells.path).find((x) => isE2ePath(e2ePaths, x) || isE2ePath(e2ePaths, `${x.replace(/\/+$/, '')}/x`)) : null;
