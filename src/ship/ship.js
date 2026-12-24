@@ -11,7 +11,7 @@ import { renderMrDescription } from '../reports/render.js';
 import { branchKeys } from '../sign/keys.js';
 import { changedNames, commitOf, isAncestor, mergeBase, pushBranch, remotes } from '../store/git.js';
 import { openStore } from '../store/home.js';
-import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
+import { appendEvent, lastMiraiPush, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { gateCheck } from '../tests/gate.js';
 import { protectionRules } from '../trust/protected.js';
@@ -135,7 +135,8 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   // 6. The MR and the host's branch.
   const { events } = readJournal(store, { keys });
   const facts = ticketFacts(events, ticket);
-  const lastPushed = [...events].reverse().find((e) => e.type === 'pushed' && e.ticket === ticket && e.branch === branch)?.sha ?? null;
+  // F305: a rebased head the queue pushed counts as MIRAI's own too.
+  const lastPushed = lastMiraiPush(events, ticket, branch);
   const mr = host.findMr(branch);
   endedMr(store, ticket, mr, facts.mr, w);
   if (mr?.state === 'locked') throw fail(`${ticket}'s ${w.short} ${mr.url} is locked: GitLab is merging it`, 'mr-locked', 'run it again in a minute');

@@ -9,7 +9,7 @@ import { hostConfig, hostFor, remoteHost, repoPath, TOOLS_FILE } from '../../src
 import { beyondPlanOf, cutLine, describeTicket, section, ticketApprovedOn } from '../../src/ship/describe.js';
 import { shipTicket, ticketFileOf } from '../../src/ship/ship.js';
 import { pushBranch } from '../../src/store/git.js';
-import { readJournal, ticketFacts } from '../../src/store/journal.js';
+import { appendEvent, readJournal, ticketFacts } from '../../src/store/journal.js';
 import { passed, tty } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
@@ -207,6 +207,25 @@ launchTest('27a: a branch someone else moved, a closed MR, a merged one: refused
   });
   await assert.rejects(f.ship(), (e) => e.code === 'mr-merged');
   assert.equal(ticketFacts(readJournal(f.store).events, 'PMT-31').mr, 'merged');
+});
+
+// F305 (58i rehearsal, SAMPLE-609, 13:24 UTC): the queue's rebase (53-22) pushed the rebased head
+// to the host (journal `rebased`, new_head) but ship counted only `pushed` events as MIRAI's. After
+// `mirai restart`, the new branch (from the epic tip) didn't contain that head, so ship refused
+// remote-moved ("a commit MIRAI didn't push") a ticket whose QA had passed; its retry refused the
+// same. A head MIRAI pushed in a rebase is MIRAI's own: replaced with a lease. A commit nobody
+// recorded is still refused.
+launchTest('F305: a rebased head MIRAI pushed is its own: a later ship replaces it with a lease; an unrecorded commit is still refused', async () => {
+  const f = await shippable();
+  assert.equal((await f.ship()).outcome, 'opened');
+  const branch = f.git('rev-parse', '--abbrev-ref', 'HEAD');
+  const head = f.git('rev-parse', 'HEAD');
+  const rebased = f.git('commit-tree', '-p', `${head}^`, '-m', 'the rebased head', `${head}^{tree}`);
+  f.git('push', '-q', f.bare, `+${rebased}:refs/heads/${branch}`);
+  await assert.rejects(f.ship(), (e) => e.code === 'remote-moved', 'unrecorded: refused');
+  appendEvent(f.store, { type: 'rebased', by: 'script', ticket: 'PMT-31', from_parent: head, to_parent: head, old_head: head, new_head: rebased, clean: true, patch_same: true });
+  await f.ship();
+  assert.equal(f.bareGit('rev-parse', `refs/heads/${branch}`), head, 'MIRAI\'s own rebased head replaced');
 });
 
 launchTest('ship after your merge: on main, the gate finds nothing to prove, the merge is still recorded, once', async () => {

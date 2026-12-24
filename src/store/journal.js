@@ -1288,6 +1288,14 @@ export function checkCounter(store) {
 // - `url`: the MR's address, from `mr_opened` (unit 27a).
 // - `head`: the head MIRAI last shipped (the latest pushed sha or opened head), so unit 25 can
 //   hold `built` only while the MR's head equals it (D-06).
+// The last commit MIRAI pushed to `ticket`'s `branch`: a ship or handover push (`pushed`), or F305,
+// the queue's rebase (53-22), which pushes the rebased head (`rebased`, new_head).
+export function lastMiraiPush(events, ticket, branch) {
+  const e = [...events].reverse().find((x) => (x.type === 'pushed' && x.ticket === ticket && x.branch === branch) || (x.type === 'rebased' && x.ticket === ticket && typeof x.new_head === 'string'));
+  if (!e) return null;
+  return (e.type === 'rebased' ? e.new_head : e.sha) ?? null;
+}
+
 export function ticketFacts(events, ticket) {
   return allTicketFacts(events).get(ticket) ?? { mr: 'none' };
 }
