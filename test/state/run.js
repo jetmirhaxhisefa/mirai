@@ -141,4 +141,6 @@ else if (process.argv[1] === ME) {
     },
   });
   process.stdout.write(`\n${n} sequences in ${((performance.now() - started) / 60_000).toFixed(1)} min (${(n / ((performance.now() - started) / 60_000)).toFixed(1)} a minute); failures by kind:\n${[...kinds].sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `${String(v.n).padStart(5)}  ${k}  (seed ${v.best.seed})`).join('\n')}\n`);
+  const { knownAs } = await import('./known.js');
+  process.exitCode = [...kinds.keys()].some((k) => !knownAs(k)) ? 1 : 0;
 }

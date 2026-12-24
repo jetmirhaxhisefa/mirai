@@ -308,7 +308,8 @@ test('F295: in-review on a rejected plan: the review step acts on your rejection
     writePlan(store);
     const no = await tty(['approve', 'PMT-31', '--plan'], f.io, ['r', 'use the existing permission, not a new one', 'PMT-31']);
     assert.equal(no.code, EXIT.OK, no.err + no.out);
-    // The old build's hand-over wrote over your rejection (what F295's build fix now prevents).
+    // The old build's hand-over wrote over your rejection (what F295's build fix now prevents). 58j (S3):
+    // the rejection began attempt 2, so the branch is kept under that number.
     for (const to of ['in-progress', 'in-review']) {
       const c = readTicketStatus(store, 'PMT-31').status;
       writeTicketStatus(store, { ticket: 'PMT-31', state: to, ...(c.replans !== undefined ? { replans: c.replans } : {}) }, { expectSeq: c.seq });
@@ -322,12 +323,12 @@ test('F295: in-review on a rejected plan: the review step acts on your rejection
     let launched = 0;
     const r = await runReview({ cwd: f.root, env: f.env, ticket: 'PMT-31', nextToken: () => 'unused', launch: async () => { launched += 1; throw new Error('no launch'); } });
     assert.equal(r.outcome, 'plan-withdrawn', JSON.stringify(r));
-    assert.match(r.why, /you rejected PMT-31's plan after its build: the old work is set aside \(kept as feature\/PMT-31-built-attempt-1\) and the re-plan reads your note/);
+    assert.match(r.why, /you rejected PMT-31's plan after its build: the old work is set aside \(kept as feature\/PMT-31-built-attempt-2\) and the re-plan reads your note/);
     assert.equal(launched, 0);
     assert.deepEqual(afterStep('review', r, 'PMT-31'), { go: true });
     assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'ready-for-dev');
     assert.equal(existsSync(buildRecordPath(store, 'PMT-31')), false, 'the old record set aside');
-    assert.notEqual(f.git('rev-parse', '--verify', '-q', 'refs/heads/feature/PMT-31-built-attempt-1'), '');
+    assert.notEqual(f.git('rev-parse', '--verify', '-q', 'refs/heads/feature/PMT-31-built-attempt-2'), '');
     const t2 = snapshot(f.io);
     assert.deepEqual(nextStep({ store, ticket: 'PMT-31', trust: t2, config: trustedConfig(t2), keys }), { step: 'plan' });
     assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).code, 'always-wait');

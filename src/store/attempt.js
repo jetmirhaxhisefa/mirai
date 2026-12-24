@@ -26,5 +26,5 @@ export function buildOnDisk(store, ticket) {
 // The build record of the ticket's attempt now, or null: every reader's one door.
 export function readBuild(store, ticket) {
   const last = buildOnDisk(store, ticket);
-  return last?.attempt === attemptOf(store, ticket) ? last : null;
+  return last && last.attempt === attemptOf(store, ticket) ? last : null;
 }
