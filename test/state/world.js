@@ -375,6 +375,7 @@ function steps(w, { asked, saw }) {
     try {
       r = await fn(o);
     } catch (err) {
+      if (process.env.MIRAI_STATE_STACK && !err.code) process.stderr.write(`${err.stack}\n`);
       saw({ type: 'step-refused', step: name, ticket: o.ticket, code: err.code ?? null, why: String(err.message).slice(0, 200) });
       throw err;
     }

@@ -44,7 +44,7 @@ test('58j-P4: the plan step\'s needs-ticket stop names the ticket, as a build\'s
 
 test('58j-P4: a plan_check line says the result, the round, the cause and the questions answered no; needs only with its ticket', async () => {
   const f = await bkt60({ keys: ['BKT-61'] });
-  const line = { type: 'plan_check', by: 'script', item: 'BKT-61', ticket: 'BKT-61', round: 1, cause: 'plan', commit: 'a'.repeat(40), plan_sha256: 'b'.repeat(64) };
+  const line = { type: 'plan_check', by: 'script', item: 'BKT-61', ticket: 'BKT-61', round: 1, cause: 'plan', commit: 'a'.repeat(40), plan_sha256: `sha256:${'b'.repeat(64)}` };
   appendEvent(f.store, { ...line, result: 'no', no: ['reach', 'whole'] });
   appendEvent(f.store, { ...line, result: 'needs', cause: 'epic-moved', no: ['landed'], needs: 'BKT-62' });
   assert.throws(() => appendEvent(f.store, { ...line, result: 'needs', no: ['landed'] }), /needs/);

@@ -891,7 +891,7 @@ export const EVENT_TYPES = Object.freeze({
   plan_check: {
     privileged: true,
     fields: {
-      ticket: f.ticket, result: { type: 'enum', values: ['pass', 'no', 'needs', 'unusable'] }, round: { type: 'integer', min: 1 }, cause: { type: 'enum', values: ['plan', 'epic-moved'] }, commit: f.sha, plan_sha256: f.sha256,
+      ticket: f.ticket, result: { type: 'enum', values: ['pass', 'no', 'needs', 'unusable'] }, round: { type: 'integer', min: 1 }, cause: { type: 'enum', values: ['plan', 'epic-moved'] }, commit: f.sha, plan_sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
       no: { type: 'array', items: { type: 'enum', values: ['reach', 'data', 'tests', 'landed', 'whole'] } }, needs: f.ticket,
     },
     required: ['ticket', 'result', 'round', 'cause', 'commit', 'plan_sha256', 'no'],

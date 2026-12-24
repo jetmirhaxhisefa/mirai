@@ -79,7 +79,10 @@ export async function runSeeds(seeds, { jobs = Math.min(4, Math.max(1, available
     // What was found before it was made shorter, should that take too long.
     let found = null;
     let ready = false;
-    child.stderr.on('data', (d) => (said = (said + d).slice(-4000)));
+    child.stderr.on('data', (d) => {
+      if (process.env.MIRAI_STATE_STACK) process.stderr.write(d);
+      said = (said + d).slice(-4000);
+    });
     const next = () => {
       clearTimeout(timer);
       now = performance.now() < until ? todo.shift() ?? null : null;
