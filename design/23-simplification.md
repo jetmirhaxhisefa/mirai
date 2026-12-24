@@ -2,6 +2,8 @@
 
 For Jet, 24 December 2026. Eight agents on three models looked at MIRAI: six from different angles, one (Fable) brought it together, one argued against the result. I checked the claims the plan rests on, and changed the plan where the objections were right.
 
+**Decided by Jet, 24 December 2026: follow this plan.** Two conditions: the MVP isn't finished until 19 tickets were built very autonomously and with good quality, and the safety MIRAI has stays intact.
+
 ## The answer
 
 **Yes, in four places. Not in its core.** Don't rewrite it. Don't build 58j as approved. Remove what gets in the way of an epic first, prove it with your 19-ticket epic, then delete the rest.
@@ -57,6 +59,13 @@ Steps 6 to 8 come after the proof on purpose: they save time and maintenance, bu
 
 **What still waits for you:** high-risk plans; new packages and install scripts; anything that deletes data; changes to sign-in or secrets that the ticket doesn't name; a choice that is costly or hard to undo; a ticket out of attempts; the merge.
 
+## What stays safe
+
+- Part 1 changes no wall: no network or keys for agents, no commits or pushes by them, rules read only from the main branch, the secret scan, and your signatures on high-risk plans and the merge.
+- The full red team stays until the short check has noticed every wall we break on purpose, one by one, and a full run beside it found nothing more. If it misses one, the full run stays.
+- A stop that protects something is only removed when this report's list of stops names what covers it now.
+- Quality in the proof epic is checked, not assumed: an independent agent reads every landed ticket against its criteria, and QA runs in the real app. One wrong ticket landed fails the proof.
+
 ## What changes in 58j
 
 The goal and your three answers stay. 9 of its 17 parts stay as they are, 6 get simpler (above all: one question in the plan check instead of scripts for six web frameworks), and 2 go. Steps 1 and 2 above come in front of it. 58k is dropped.
@@ -66,6 +75,8 @@ The goal and your three answers stay. 9 of its 17 parts stay as they are, 6 get 
 1. Every unit says which number it improves: manual steps per epic, or minutes per ticket.
 2. One in, one out: a new stop, command, state or setting replaces an old one.
 3. Every check counts what it catches. Nothing real in two epics, and it goes.
+
+4. Work on team hand-over, GitLab, Cursor and Codex waits until BKT-60 is done. More than one developer on Thudos stays planned for after that.
 
 ## The strongest argument against this plan
 
