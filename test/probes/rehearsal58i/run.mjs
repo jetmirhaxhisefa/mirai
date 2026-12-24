@@ -1,4 +1,4 @@
-// run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--restart] | --dry-run
+// run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--restart] [--known <T,T>] | --dry-run
 // --restart (epic): types the epic's /mirai run again first (after a refresh: a new run asks the
 // waiting one to step aside, 58i-9)
 //
@@ -329,6 +329,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       res.epic.continued = 0;
       res.epic.endAsked = false;
     }
+    // --known <T,T>: parks already reported and decided (a restart after them); every other park
+    // still stops the harness at once.
+    const knownAt = args.indexOf('--known');
+    const known = new Set(knownAt >= 0 ? String(args[knownAt + 1] ?? '').split(',').filter(Boolean) : []);
+    if (known.size) res.known_parks = [...new Set([...(res.known_parks ?? []), ...known])];
     const save = () => writeFileSync(resPath, `${JSON.stringify(res, null, 2)}\n`);
     const idFile = 'session-run';
     let turns = 0;
@@ -560,7 +565,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           // A park the rehearsal doesn't expect, while the run waits: Jet's, at once (the run would
           // wait run.idle_hours for nothing). And a stall: the run log hasn't moved for 30 minutes
           // with no launch running: stop and say so (never wait open-ended).
-          const stray = unexpectedParks(w.states);
+          const stray = unexpectedParks(w.states).filter((x) => !known.has(x.split(' ')[0]));
           if (w.runState === 'waiting' && stray.length) res.needs_jet.push(`not an expected park, the run waits for it: ${stray.join(', ')}`);
           const n = w.lines.length;
           if (n !== E.lastLines) {
