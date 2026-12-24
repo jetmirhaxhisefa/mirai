@@ -177,13 +177,23 @@ start path changes their outcome:
 | 58i-3 | `driveQueue` with stub steps | a run-wide pause happens mid-run; at the start, the preflight refuses a red Docker or usage check before the run exists (says why, no pause) | not broken (the row is about a running run); seen live: usage pause and resume, 12-24 07:07 |
 | 58i-4, 58i-5 | `driveQueue` | none after the start | not broken; seen live: 609/610/612 refused parks, 618 unknown stop |
 | 58i-9 (wake within 30 s) | `driveQueue` | none after the start | not broken; seen live: queue_woke on approval, unpark and setup |
-| 58i-9 (step-aside) | `requestStepAside` | the preflight's `run-lock` check | **broken: F304**, and F307 behind it (the smoke launch in the queue's checks also took the lock before the ask; F304's own test called the doctor check alone); both fixed, F307's test through `driveQueue`; live proof at the next refresh |
+| 58i-9 (step-aside) | `requestStepAside` | the preflight's `run-lock` check | **broken: F304**, and F307 behind it (the smoke launch in the queue's checks also took the lock before the ask; F304's own test called the doctor check alone); both fixed, F307's test through `driveQueue`; **proven live** 12-24 14:28 UTC (below) |
 | 58i-10 | `driveQueue`, session text | none after the start | not broken; seen live: one inbox approved 602, 608, 610 |
 | 58i-12 | `driveQueue`, stub steps | the preflight once | not broken (the rehearsal is its live run) |
 | 58i-14 | `sessionRetry` | the session's MCP tool | 620's first retry seen live (F274 fixed); the second retry still to check |
 | 58i-16 | `epicPreflight`, `driveQueue` | runs inside the start | not broken; seen live before the first launch (after F270) |
 
 58i-8 already tests the command (`mirai run` forms), and 58i-18 the power reader the start uses.
+
+**58i-9 step-aside, live (after F304 + F307, probe refreshed to c3cb4b43).** Run
+r-20261224-130138-d7f6 held the lock in state `waiting` (queue_waiting seq 1582). The harness typed
+`/mirai run SAMPLE-E60` (request q-20261224142817-1dc918c9). The night checks passed; the start
+asked the waiting run to step aside: `run_set_aside` at 14:28:31.971 (seq 1586, `set_aside_by`
+r-20261224-142821-b326), the old run went `waiting` → `stopped` (seq 1587). The smoke launch then
+took the free lock under its own run (r-20261224-142834-60be, launch 20261224142835-0e5fa4d4;
+`doctor_night` seq 1594: go, smoke pass), and the new run started (`run_started` seq 1595,
+14:28:43). The earlier attempt at 14:00 (request q-20261224140044-339033ec, before F307) was refused
+at the smoke launch: the lock was still held.
 
 ### Findings logged during the rehearsal (F270–F307)
 
