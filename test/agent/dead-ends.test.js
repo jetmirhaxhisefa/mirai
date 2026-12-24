@@ -336,6 +336,33 @@ test('56c-2 (found in R3): a host branch whose tip this laptop set aside is its 
   assert.deepEqual(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), { ticket: 'PMT-31', branch });
 });
 
+test('F311 (58i): a host branch set aside here under any set-aside word is this laptop\'s own; an unknown word is refused', async () => {
+  const { ticketBusyElsewhere } = await import('../../src/epic/branch.js');
+  const setAside = await import('../../src/run/set-aside.js');
+  // The words MIRAI's callers set a build aside with (restart, re-plan; 58i's retry, wake, rejection).
+  const WORDS = ['restart', 'replan', 'retry', 'woke', 'rejected'];
+  assert.deepEqual([...(setAside.SET_ASIDE_WORDS ?? [])].sort(), [...WORDS].sort());
+  for (const word of WORDS) {
+    const { store, repo, env } = storeOf();
+    const genv = { ...env, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' };
+    const g = (cwd, ...a) => execFileSync('git', a, { cwd, env: genv, encoding: 'utf8' }).trim();
+    const bare = tempDir('host');
+    g(bare, 'init', '-q', '--bare');
+    g(repo, '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', 'base');
+    const branch = 'feature/PMT-31-team-rename';
+    g(repo, 'switch', '-qc', branch);
+    g(repo, '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', 'start');
+    g(repo, 'push', '-q', bare, `${branch}:refs/heads/${branch}`);
+    const host = { pushUrl: bare };
+    const config = { git: { branch_pattern: 'feature/{ticket}-{slug}' } };
+    g(repo, 'branch', '-m', branch, `${branch}-${word}-1`);
+    assert.equal(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), null, `kept as -${word}-1`);
+  }
+  const { store } = storeOf();
+  assert.throws(() => setAside.setAsideBranch({ store, ticket: 'PMT-31', branch: 'feature/PMT-31-x', word: 'parked' }), /not a set-aside word: parked/);
+  assert.throws(() => setAside.setAsideBuild(store, 'PMT-31', { word: 'later' }), /not a set-aside word: later/);
+});
+
 test('56c-5 (found in R1): the merge block names each replaced test, for an epic and a ticket', async () => {
   const { mergeGateBlock } = await import('../../src/run/gate-block.js');
   const t = { ticket: 'SAMPLE-62', files: ['frontend/src/App.rename.test.tsx'], reason: 'getByRole(\'textbox\') also matches the New task input' };

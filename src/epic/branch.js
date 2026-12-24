@@ -11,6 +11,7 @@ import { epicTickets, ticketFlow } from './flow.js';
 import { syncEpic } from './sync.js';
 import { appendEvent } from '../store/journal.js';
 import { epicChain, provenWith } from './chain.js';
+import { SET_ASIDE_WORDS } from '../run/set-aside.js';
 
 // Unit 53 (53-6, 53-7; Jet's decision 2): the epic's branch. Made when the epic's first ticket
 // starts (MIRAI 53's first ticket of it: tickets merged into the integration branch before 53 stay
@@ -181,11 +182,12 @@ export function ticketBusyElsewhere({ store, config, ticket, host }) {
 
 // Unit 56c (found in R3): a branch this laptop set aside (a re-plan or a restart, 55-53 and 56c-2)
 // leaves the registry, but the host still has its start, which this laptop pushed (55-35). Its tip
-// in the history of a kept `<branch>-replan-<n>` or `-restart-<n>` here is this laptop's own, not
-// another machine's: the ticket is rebuilt, and ship's lease replaces that start (its own commit).
-function ownSetAside(store, name, sha) {
+// in the history of a kept `<branch>-<word>-<n>` here (F311: every word of SET_ASIDE_WORDS, 58i's
+// retry, woke and rejected too) is this laptop's own, not another machine's: the ticket is rebuilt,
+// and ship's lease replaces that start (its own commit).
+export function ownSetAside(store, name, sha) {
   if (!sha || !commitOf(store.checkout, sha, store.gitEnv)) return false;
-  for (const word of ['replan', 'restart']) {
+  for (const word of SET_ASIDE_WORDS) {
     for (let n = 1; n <= 20; n++) {
       const kept = commitOf(store.checkout, `refs/heads/${name}-${word}-${n}`, store.gitEnv);
       if (!kept) break;
