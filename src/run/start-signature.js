@@ -36,7 +36,7 @@ function ticketsNow(store) {
   } catch {
     // the default folder
   }
-  return documentsAt(store.checkout, ref, root, store.gitEnv).filter((d) => ['story', 'bug'].includes(d.fm?.type) && typeof d.fm.id === 'string');
+  return documentsAt(store.checkout, integrationRef(store.checkout, store.branch, store.gitEnv), root, store.gitEnv).filter((d) => ['story', 'bug'].includes(d.fm?.type) && typeof d.fm.id === 'string');
 }
 
 // One ticket's file on the integration branch, or null.

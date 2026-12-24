@@ -113,7 +113,7 @@ test('58j-T1: a second try that works goes on, with no stop', async () => {
   const count = { n: 0 };
   const r = await driveWith(f, { runBuild: buildThat(count, [{ outcome: 'agent-failed' }, { outcome: 'blocked' }]) });
   assert.equal(count.n, 2, 'the agent ended with nothing usable: launched once more');
-  assert.equal(r.stop.code, 'build-blocked', 'a block is a cause of its own, never repeated');
+  assert.equal(r.stop.code, 'plan-waits', 'a block is a cause of its own, never repeated: a new plan (T4), which waits here');
   assert.deepEqual(againLogged(store, r), [['build', 'agent-failed']]);
 });
 
@@ -172,8 +172,10 @@ test('F274: a parked ticket whose build ended blocked, retried from the session,
   const f = await planned();
   const store = openStore(f.io);
   const count = { n: 0 };
-  const r1 = await drive(f, count);
-  assert.equal(r1.stop.code, 'build-blocked');
+  // The record says blocked; the stop is yours (58j-T4: a block the plan caused is a new plan instead).
+  const yours = { runBuild: async (o) => ({ ...(await blockedBuild(count)(o)), outcome: 'needs-you' }) };
+  const r1 = await driveWith(f, yours);
+  assert.equal(r1.stop.code, 'build-needs-you');
   assert.equal(count.n, 1);
   // Kai's product question parks it (as build.js does), a second later.
   const rec = JSON.parse(readFileSync(buildRecordPath(store, T), 'utf8'));
@@ -186,7 +188,7 @@ test('F274: a parked ticket whose build ended blocked, retried from the session,
   const io = { cwd: f.root, env: f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (s) => (out += s) }, stderr: { write: (s) => (out += s) } };
   assert.equal(await main(['retry', T], io), EXIT.OK, out);
   assert.equal(readTicketStatus(store, T).status.state, 'in-progress');
-  const r2 = await drive(f, count);
+  const r2 = await driveWith(f, yours);
   assert.equal(count.n, 2, `the retry builds again (${JSON.stringify(r2.stop)})`);
-  assert.equal(r2.stop.code, 'build-blocked', 'the stand-in blocks again');
+  assert.equal(r2.stop.code, 'build-needs-you', 'the stand-in stops again');
 });

@@ -56,7 +56,8 @@ const RULES = [
   // Unit 58j (P3): a ticket's inputs and the project's documents, for every step, the plan's too:
   // planInputs({ ..., commit: trust.baseSha }), documentsAt(checkout, trust.baseSha, ...).
   { name: 'planInputs', bad: (arg) => !/\bcommit: trust\.baseSha\b/.test(arg) },
-  { name: 'documentsAt', bad: (arg) => !/^[^,]+,\s*(trust\.baseSha|commit)\s*,/.test(arg) },
+  // Or the integration branch itself, by the one function that names it (58j-T2: no trust root there).
+  { name: 'documentsAt', bad: (arg) => !/^[^,]+,\s*(trust\.baseSha|commit|integrationRef\(store\.checkout, store\.branch, store\.gitEnv\))\s*,/.test(arg) },
 ];
 export function trustCallViolations(files) {
   const out = [];
