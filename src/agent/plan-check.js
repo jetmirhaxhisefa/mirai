@@ -6,7 +6,6 @@ import { codeMapPaths } from '../lint/checks.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite } from '../store/files.js';
-import { plain } from '../status/text.js';
 import { VERIFY_ROLE, VERIFY_STEP } from '../verify/gate.js';
 import { notRead, READER_AGENT, READER_TURNS, said, words } from '../verify/reader.js';
 import { planDecisionsPath, readPlanDecisions } from './decisions.js';

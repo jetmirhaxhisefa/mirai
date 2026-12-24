@@ -9,7 +9,7 @@ import { LAUNCH_OPTIONS, namerOf } from '../agent/plan.js';
 import { checkLaunchToken } from '../agent/requests.js';
 import { inRun, launchInRun } from '../agent/run.js';
 import { checklistTextOf } from '../config/overlays.js';
-import { INPUT_LIMITS, INPUT_NAME } from '../launch/strict.js';
+import { INPUT_NAME } from '../launch/strict.js';
 import { CONTEXT_DIR, contextKindOf, isContextFile } from '../lint/context.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { parseDocument } from '../lint/lint.js';
@@ -26,7 +26,7 @@ import { findingsFrom, mustFix, normal, quoteLine, suggestions } from './finding
 import { changedLines } from '../util/line-diff.js';
 import { isVeraType, runsOf, VERIFY_AGENT, VERIFY_ROLE, VERIFY_STEP, verifyOn } from './gate.js';
 import { VERIFY_SCHEMA } from './schema.js';
-import { setReading } from './reader.js';
+import { inputsFit, setReading } from './reader.js';
 import { adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
 
 // `mirai verify <file>` (unit 40, Scope 4): Vera checks one document and MIRAI records the result
@@ -223,11 +223,8 @@ export function verifyInputs(subject, { previous = null } = {}) {
     add('previous-findings.json', incremental.findings, { why: 'your findings on the version you checked last (its round): check whether each one is fixed' });
     add('changes.diff', incremental.diff, { why: 'the lines changed since that version (- old line, + new line, with the line numbers): check these, and the fixes; the rest of document.md stands as checked' });
   }
-  const count = Object.keys(files).length + 1;
-  const bytes = Object.values(files).reduce((s, f) => s + Buffer.byteLength(f.text), 0);
-  // Unit 58h (58h-2): no file count; the bytes (with room for the index) only.
-  if (bytes > INPUT_LIMITS.bytes * 0.9) throw refuse(`${path} and what it's checked against are ${count} files (${Math.round(bytes / 1024)} KiB): more than one check takes (${Math.round((INPUT_LIMITS.bytes * 0.9) / 1024)} KiB)`, 'verify-too-large', 'split the epic, or check the document yourself');
   const inputs = Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.text]));
+  inputsFit(path, inputs);
   const fixedNote = (files['document.md'].fixed ?? []).map((p) => ({ part: p.name, lines: `${p.start}-${Number.isFinite(p.end) ? p.end - 1 : 'end'}`, why: 'the template fixes this part word for word: never a finding' }));
   inputs['index.json'] = `${JSON.stringify({ schema: 'mirai-inputs/1', verify: { type: def.name, id: subject.id, path, ...(incremental ? { incremental: true, previous_round: previous.entry.round } : {}) }, files: index, ...(fixedNote.length ? { fixed_parts: fixedNote } : {}) }, null, 2)}\n`;
   return { inputs, files, incremental };

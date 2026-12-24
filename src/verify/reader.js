@@ -2,8 +2,11 @@ import { readdirSync } from 'node:fs';
 import { basename, isAbsolute, join, posix, relative } from 'node:path';
 
 import { adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
+import { MiraiError } from '../cli/errors.js';
+import { EXIT } from '../cli/exit-codes.js';
 import { readApprovedFile } from '../cli/human-move.js';
 import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
+import { INPUT_LIMITS } from '../launch/strict.js';
 import { repoReader } from '../lint/repo.js';
 import { plain } from '../status/text.js';
 import { quoteLine } from './findings.js';
@@ -61,6 +64,13 @@ export function notRead({ opened, root, needed, code = null }) {
 
 // ---- A ticket set -------------------------------------------------------------------------------
 
+// Unit 58h (58h-2): no file count; the bytes (with room for the index) only.
+export function inputsFit(path, texts) {
+  const bytes = Object.values(texts).reduce((n, t) => n + Buffer.byteLength(t), 0);
+  const max = INPUT_LIMITS.bytes * 0.9;
+  if (bytes > max) throw Object.assign(new MiraiError(`${path} and what it's checked against are ${Object.keys(texts).length + 1} files (${Math.round(bytes / 1024)} KiB): more than one check takes (${Math.round(max / 1024)} KiB)`, EXIT.BLOCKED), { code: 'verify-too-large', hint: 'split the epic, or check the document yourself' });
+}
+
 // Everything the builder of an epic's tickets gets: { inputs, docs: [{ name, path, needed }], textOf, code }. `subject`:
 // verifySubject's, of an epic.
 export function setInputs(subject) {
@@ -92,6 +102,7 @@ export function setInputs(subject) {
   }
   const repo = repoReader(store.checkout);
   for (const n of context) add(`context-${n}`, `${CONTEXT_DIR}/${n}`, repo.text(`${CONTEXT_DIR}/${n}`) ?? '', false);
+  inputsFit(path, texts);
   const inputs = { ...texts, 'index.json': `${JSON.stringify({ schema: 'mirai-inputs/1', files: docs.map(({ name, path: from }) => ({ name, path: from })) }, null, 2)}\n` };
   // However it is named: the input file, its path in the project, the end of that path, or a code file.
   const textOf = (file) => {

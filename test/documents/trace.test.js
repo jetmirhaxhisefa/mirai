@@ -13,6 +13,7 @@ import { overlap } from '../../src/lint/ids.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
+import { openedAll } from '../helpers/plain-reader.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runTess } from '../../src/tess/run.js';
 import { traceDocuments } from '../../src/trace/documents.js';
@@ -142,7 +143,7 @@ test('43 (re-check, Q1 "A"): the coverage check runs inside Tess\'s run with the
     calls.push(o);
     return { outcome: 'ok', why: null, launchId: `2026112510000${calls.length}-0123abcd`, structured: steps[calls.length - 1](o), line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
   };
-  const vera = async (o) => ({ outcome: 'ok', why: null, launchId: '20261125110001-0123abcd', structured: { findings: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' }, inputs: o.inputs });
+  const vera = async (o) => ({ outcome: 'ok', why: null, launchId: '20261125110001-0123abcd', structured: { points: [] }, opened: openedAll(o, o.store.checkout), line: { model: 'claude-sonnet-5-5', tier: 'standard' }, inputs: o.inputs });
   const events = [];
   const r = await runTess({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch, verifyLaunch: vera, onStep: (e) => events.push(e) });
   assert.equal(r.state, 'done', r.why);
