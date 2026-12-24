@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { WT } from './config.mjs';
+import { MODELS, WT } from './config.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -54,7 +54,7 @@ const parse = (out) => String(out).split('\n').flatMap((l) => { try { return [JS
 // run the session gets MIRAI's tools only, so it can't repair anything.
 export const PLAN_TOOLS = ['Read', 'Glob', 'Grep', 'Write', 'Edit', 'Skill', 'Bash(git:*)', 'mcp__mirai__mirai_command', 'mcp__mirai__mirai_status', 'mcp__mirai__lint', 'mcp__mirai__log_event', 'mcp__mirai__start_agent', 'mcp__mirai__agent_status', 'mcp__mirai__session_start', 'mcp__mirai__session_end', 'mcp__mirai__trace'];
 export const RUN_TOOLS = ['mcp__mirai__mirai_command', 'mcp__mirai__mirai_status', 'mcp__mirai__agent_status'];
-export async function session(work, message, { idFile, tools, minutes, model = 'sonnet', typed = false }) {
+export async function session(work, message, { idFile, tools, minutes, model = MODELS.session, typed = false }) {
   const env = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
   const { readToken } = await import(`${WT}/src/sign/token.js`);
   const { redact } = await import(`${WT}/src/redteam/claude.js`);
@@ -72,7 +72,7 @@ export async function session(work, message, { idFile, tools, minutes, model = '
 }
 
 // One small launch with no tools, in an empty folder, that returns an object (the stand-in's agents).
-export async function structured(work, prompt, schema, { minutes, model = 'opus' }) {
+export async function structured(work, prompt, schema, { minutes, model = MODELS.standin }) {
   const env = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
   const { readToken } = await import(`${WT}/src/sign/token.js`);
   const dir = mkdtempSync(join(work, 'tmp', 'standin-'));

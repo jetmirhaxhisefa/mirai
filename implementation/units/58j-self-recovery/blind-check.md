@@ -88,3 +88,45 @@ The same model finds 3 to 5 with MIRAI's check and 16 with the plain question. S
 | Plain, Opus 5.6 | 8 | 0 | 0 of 14 |
 
 Both refuse the same plan of set 2, and rightly: it leaves out something its ticket asks for, which its author had missed. So set 2 has 7 good plans, and the five-question check refused 3 and 2 of 7 (corrected from 4 and 3 of 8). One run per plan says nothing about how stable the verdicts are; round 2 runs twice.
+
+## The plain question on a real epic (24 December)
+
+58i's 19-ticket epic as it was before its first build; the problems were listed and their manual steps counted before the answers were opened.
+
+- 11 problems lay in the documents (two planted). Each of four readers (Sonnet 5.6, Opus 5.6, twice each) names 8 or 9; all together 9.
+- Both misses are about order: a ticket's `after:` left out one it needs. The question said "one after another", which hides that. A changed sentence is being tried.
+- Of 61 manual steps, 39 came from the documents, 22 from MIRAI or the set-up. Answered before planning, the points found would have saved about 15 steps with good confidence, up to 29 at best.
+- False alarms: one in 94 points; three more couldn't be told.
+
+So the question helps a lot, and doesn't make an epic run by itself.
+
+## Round 2's seal (24 December, before the version it judges exists)
+
+| What | sha256 |
+|---|---|
+| Key (16 gaps and 8 plan faults in set 4, none easy; 10 odd but correct things in set 5) | 568260ab83f71b9c8139e3a6b0ab3da1f51987270f1f0810f81b55b87dff2701 |
+| Sets 4 and 5, 65 files | e9b363e3cba789dc8d31defebe6af38335c5e64f963412f24cb56621450fa8fb |
+
+- Same author as round 1. It has seen the tool's error messages of round 1, and knows round 2 had to be harder; it doesn't know the new check.
+- The bars stay: at least 14 of 16 gaps and at most two false alarms, each of two runs; at least 7 of 8 plan faults and at most 1 of 8 good plans refused, each of two runs. A finding on set 5 that is right by the documents or the code is no false alarm, whatever the key says.
+- What is judged: the joined version of 58j, through MIRAI's own code, on the models it will use.
+- Nobody ran set 4's code. A disputed gap that rests on how the framework behaves is tried in the app before it counts either way.
+
+## The changed first sentence (24 December)
+
+"You will build these tickets in this app with nobody to ask. A ticket may be started as soon as the tickets in its `after:` have landed, in any order." Sonnet 5.6, read by the main session:
+
+- Real epic, three runs: each names the missing dependency on 603, marked sure (before: none of four). One also names the two tickets that change the same screen with no order between them.
+- Set 2, two runs: 0 sure and 2 or 3 possible points (before: 3 and 1, 0 and 3). Set 1, one run: 16 sure, 2 possible (before 16 and 2, 16 and 4). Not scored point by point.
+
+This wording goes into MIRAI.
+
+## Set 3: MIRAI's own authors, at the frozen version 747b9877 (24 December)
+
+From a sealed interview to 18 tickets, with nobody helping, in 82 minutes, 48 launches and about $21 (list price).
+
+- Nothing used up its rounds. After each author round the lint was clean, but for one error. Inside the launches the authors ran the lint 81 times and worked through 254 errors, mostly sentence length, IDs and numbering: that's where form costs time.
+- The documents are long: PRD 5,881 words, HLD 4,589, LLD 6,102, 652 in the median ticket (MIRAI's examples: 1,610, 1,230, 686, 322). Bar 4's word limits can't be called met.
+- The last signature was refused because the app has no journeys file; the operator simulated it. The full track still asked for four signatures; one sitting (P2) wasn't what this flow showed.
+- 5 of 9 questions got only "Decide yourself".
+- Files' sha256: 425f9ab7932192facd0b5b4637f1b91e1b8a4ada587f70cdcb6484807a65cbc7. Plain readers read it next, to see what gaps the authors leave.

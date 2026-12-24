@@ -18,7 +18,7 @@ export async function readSet(root, initiative = null) {
     const v = readFrontmatter(t).value;
     return { id: String(v.id), risk: v.risk, after: v.after ?? [], covers_fr: v.covers_fr ?? [], files: v.files_likely ?? [], order: v.order ?? null, title: /^# (.+)$/m.exec(t)?.[1] ?? '', path: `docs/mirai/${found[0].d}/tickets/${f}`, sha256: sha256(t), criteria: criteriaOf(t), text: t };
   });
-  return { initiative: found[0].d, epic: String(readFrontmatter(text).value.id), path: `docs/mirai/${found[0].d}/${found[0].f}`, sha256: sha256(text), text, tickets };
+  return { initiative: found[0].d, epic: String(readFrontmatter(text).value.id), path: `docs/mirai/${found[0].d}/${found[0].f}`, sha256: sha256(text), track: readFrontmatter(text).value.track ?? null, text, tickets };
 }
 
 export function criteriaOf(text) {
@@ -61,7 +61,8 @@ export function shapeProblems(s, SHAPE = mode().shape) {
 // The epic branch's last commit, from the journal: a landed ticket's merge, or a sync after it.
 export const epicTip = (journal, epic) => journal.filter((e) => e.epic === epic && (e.type === 'epic_synced' || (e.type === 'mr_merged' && e.target === 'epic'))).sort((a, b) => a.seq - b.seq).at(-1)?.merge_sha ?? null;
 
-// What the owner has to decide in the sitting, from the epic's summary (today's place for it).
+// What the owner has to decide with the tickets, as the epic's summary lists it. MIRAI's own list
+// (src/tickets/sitting.js) counts where it is there.
 export function sittingItems(epicText) {
   const part = /^### Decisions for you\s*$([\s\S]*?)^#{2,3} /m.exec(epicText)?.[1] ?? '';
   return part.split('\n').filter((l) => /^\d+\.\s/.test(l)).map((l) => l.trim());
@@ -87,18 +88,13 @@ export function pickSix(tickets) {
   return go([], 0)?.map((t) => t.id) ?? null;
 }
 
-// The page for the sitting: what the owner reads, short enough for 20 to 30 minutes.
-export function sittingPage({ set, shape, items, documents, command }) {
+// The ticket part of the last approval's page: the high-risk tickets whole, the others by title.
+export function ticketLines({ set, shape, items }) {
   const evidence = (t) => Object.entries(t.criteria.reduce((o, c) => { const k = (c.evidence ?? '?').split(' ')[0]; o[k] = (o[k] ?? 0) + 1; return o; }, {})).map(([k, n]) => `${n} ${k}`).join(', ');
   const high = set.tickets.filter((t) => t.risk === 'high');
   return [
-    `# The sitting: ${set.epic}`, '',
-    `${shape.tickets} tickets, ${shape.high} high-risk. You need 20 to 30 minutes. Your minutes are measured, so stay with it, or say when you break off.`, '',
-    `## 1. Your decisions (${items.length}, about 10 minutes)`, '', ...(items.length ? items : ['None.']), '',
-    '## 2. The high-risk tickets (about 8 minutes)', '', 'Read each one whole. You will read their plans later, too.', '', ...high.map((t) => `- ${t.id}: ${t.title} (${t.path})`), '',
-    '## 3. The others (about 5 minutes)', '', 'Read the titles. Is something missing, or here that you did not ask for?', '', '| Ticket | What exists when it is done | After | Proven by |', '|---|---|---|---|',
+    `${shape.tickets} tickets, ${shape.high} high-risk, ${items} decision(s) for you on MIRAI's screen.`, '', '### High risk: read them whole', '', ...(high.length ? high.map((t) => `- ${t.id}: ${t.title} (${t.path})`) : ['None.']), '',
+    '### The others', '', '| Ticket | What exists when it is done | After | Proven by |', '|---|---|---|---|',
     ...set.tickets.filter((t) => t.risk !== 'high').map((t) => `| ${t.id} | ${t.title} | ${t.after.join(', ') || '-'} | ${evidence(t)} |`), '',
-    '## 4. Sign or send back (about 2 minutes)', '', `In this terminal, the next screen is MIRAI's: \`${command}\`. "a" signs, "r" sends it back with one line.`, '',
-    '## If you want to look something up', '', ...documents.map((d) => `- ${d.path} (${d.words} words)`), '',
-  ].join('\n');
+  ];
 }

@@ -6,7 +6,7 @@
 //   set.json is { "epic": "...", "tickets": [{ "id": "...", "risk": "high" }] }.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BAR, CLAUDE, WT, needed, openHome } from './config.mjs';
+import { BAR, CLAUDE, MODELS, WT, needed, openHome } from './config.mjs';
 import { epicTip } from './shape.mjs';
 import { loadBefore, readLoad } from './machine.mjs';
 import { readRequests, touchesModel, touchesText } from '../../../src/metrics/touches.js';
@@ -66,14 +66,15 @@ export function count({ journal, runs, set, requests = [], foreign = [], actions
     causes: { pass: !unknown.length, words: unknown.length ? `lines MIRAI's counter can't explain: ${unknown.join(', ')}` : `${m.attempts.length} new attempt(s) and ${m.plan_checks.length} plan check(s), all explained` },
     lists: { pass: actions !== null && !outside.length, words: actions === null ? 'no harness list to compare' : `${outside.length} step(s) the harness didn't make${outside.map((s) => `; ${s.ticket} at journal line ${s.seq}`).join('')}` },
     claude: { pass: m.claude_code.length === 1 && m.claude_code[0] === CLAUDE, words: `Claude Code ${m.claude_code.join(', ') || 'not named'}` },
+    models: { pass: m.models.length > 0 && m.models.every((x) => MODELS.agents.includes(x)), words: `models: ${m.models.join(', ') || 'none named'}` },
   };
   // Bar 5 alone: the running part is proven, the planning isn't (A.5).
   const failed = Object.entries(bars).filter(([, b]) => !b.pass).map(([k]) => k);
   // A park after a busy quarter of an hour may be the machine's fault. It still counts; this says where to look.
   const parks = events.filter((e) => e.type === 'status_written' && e.state === 'blocked' && set.tickets.some((t) => t.id === e.ticket)).map((e) => ({ seq: e.seq, ts: e.ts, ticket: e.ticket, reason: e.park_reason ?? null, machine: loadBefore(load, e.ts) }));
-  return { tip: epicTip(events, set.epic), parks, pass: !failed.length, only_planning: failed.length === 1 && failed[0] === '5', bars, clean, gaps, outside, touches: m };
+  return { by_hand: (actions ?? []).filter((a) => a.why === 'by hand before the start').map((a) => a.command), tip: epicTip(events, set.epic), parks, pass: !failed.length, only_planning: failed.length === 1 && failed[0] === '5', bars, clean, gaps, outside, touches: m };
 }
-export const render = (c) => [`${c.pass ? 'PASS' : c.only_planning ? 'the running part passes, the planning doesn\'t' : 'FAIL'} (bar 3, wrong work, is finish.mjs verdict's)`, ...Object.entries(c.bars).map(([k, b]) => `  ${b.pass ? 'ok ' : 'NOT'} ${/^\d$/.test(k) ? `bar ${k}` : k}: ${b.words}`), ...c.parks.filter((p) => p.machine?.slow).map((p) => `  look: ${p.ticket} parked (${p.reason}) on a busy machine: load ${p.machine.per_core} per core${p.machine.others ? ', other work beside it' : ''}`), '', touchesText(c.touches)].join('\n');
+export const render = (c) => [`${c.pass ? 'PASS' : c.only_planning ? 'the running part passes, the planning doesn\'t' : 'FAIL'} (bar 3, wrong work, is finish.mjs verdict's)`, ...Object.entries(c.bars).map(([k, b]) => `  ${b.pass ? 'ok ' : 'NOT'} ${/^\d$/.test(k) ? `bar ${k}` : k}: ${b.words}`), ...c.by_hand.map((b) => `  BY HAND BEFORE THE START: ${b}`), ...c.parks.filter((p) => p.machine?.slow).map((p) => `  look: ${p.ticket} parked (${p.reason}) on a busy machine: load ${p.machine.per_core} per core${p.machine.others ? ', other work beside it' : ''}`), '', touchesText(c.touches)].join('\n');
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);

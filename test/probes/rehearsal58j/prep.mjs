@@ -50,6 +50,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const genv = { PATH: '/usr/bin:/bin', HOME: env.HOME, GIT_CONFIG_NOSYSTEM: '1' };
     const git = (...a) => { const x = spawnSync('/usr/bin/git', a, { cwd: join(work, 'repo'), env: genv, encoding: 'utf8' }); if (x.status !== 0) throw new Error(`git ${a.join(' ')}: ${x.stderr}`); };
     git('rm', '-rq', 'docs/mirai');
+    // The trial's project has no journeys.md, so the last approval has to make it (58j).
+    if (m.name === 'trial') git('rm', '-q', '.mirai/context/journeys.md');
     git('commit', '-qm', 'the documents of finished work taken out');
     const cfg = join(env.HOME, '.config', 'mirai', 'config.toml');
     writeFileSync(cfg, withUsage(readFileSync(cfg, 'utf8'), USAGE), { mode: 0o600 });

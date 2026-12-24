@@ -1,7 +1,7 @@
 // machine.mjs: prints how busy this Mac is, and exits 1 when something else heavy runs.
-// From the sitting to the end of the proof nothing else heavy may run here: in the 58i rehearsal a
+// From Jet's last approval to the end of the proof nothing else heavy may run here: in the 58i rehearsal a
 // ticket parked because one frontend test timed out while six other agents worked on this Mac. The
-// harness checks it before the baseline, before the sitting and before the start, and writes the load
+// harness checks it before that approval, before the start and before the suite, and writes the load
 // down each minute (results/load.jsonl), so a slow-machine failure can be told from a real one.
 // It only looks; it never stops anything.
 import { spawnSync } from 'node:child_process';

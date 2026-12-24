@@ -1,28 +1,28 @@
-// plan.mjs <work> [--continue | prepare | sitting | scope few|many]
-//   plan.mjs <work>            the planning: MIRAI's own commands, from the idea to a set that waits
-//                              for approval. The stand-in answers from the sheet.
-//   plan.mjs <work> --continue goes on after a stop, in the same session
-//   plan.mjs <work> prepare    before the sitting: the shape, the owner's answers compared, the baseline,
-//                              and the page Jet reads (results/sitting.md)
-//   plan.mjs <work> sitting    Jet, in his own Terminal: he reads the page and signs. His minutes are
-//                              measured and asked for. Then the set is frozen
-//   plan.mjs <work> scope few|many   one step of the owner's scope-steps.md, when the set misses its shape
-// Stop file: <work>/log/proof.stop (a line saying why). Results: <work>/results/plan.json, freeze.json.
-import { spawnSync } from 'node:child_process';
+// plan.mjs <work> [--continue | scope few|many]
+//   The planning, on the full track, from the owner's idea to a signed set: MIRAI's own commands, in one
+//   developer session. The stand-in answers the questions from the sheet. Jet gives the three approvals
+//   himself (approvals.mjs, jet.mjs): when one waits, this script writes his page, says his command, and
+//   goes on by itself once he is done.
+//   --continue       goes on after a stop, in the same session
+//   scope few|many   one step of the owner's scope-steps.md, when the set misses its shape
+// Stop file: <work>/log/proof.stop (a line saying why). Results: plan.json, approvals.json, freeze.json.
+// Next: start.mjs.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { BAR, BRIEF, CLAUDE, DONE, HERE, LIMITS, WT, mode, openHome, ownerFile, ownerHashes } from './config.mjs';
 import { terminalSteps, runningRequests } from '../rehearsal-r7/lib.mjs';
 import { listedSteps } from '../rehearsal-r7/dev.mjs';
+import { STAGES, approvalPage, ownerTime, ownerTimeText, readApprovals, stageOf, writeApprovals } from './approvals.mjs';
 import { answer, sheet } from './standin.mjs';
 import { PLAN_TOOLS, logAction, session, sleep, structured, terminal } from './proc.mjs';
-import { freezeOf, pickSix, readSet, shapeOf, shapeProblems, sittingItems, sittingPage } from './shape.mjs';
+import { freezeOf, pickSix, readSet, shapeOf, shapeProblems, sittingItems, ticketLines } from './shape.mjs';
 import { busy, machine } from './machine.mjs';
-import { stopAsked, clearStop, requestState } from './world.mjs';
+import { stopAsked, clearStop, requestState, storeOf } from './world.mjs';
 
 export const doneLine = (reply) => (new RegExp(`^\\s*${DONE}:\\s*(\\S+)`, 'm').exec(String(reply)) ?? [])[1] ?? null;
 
-// What the owner's terminal may do while planning. The epic is approved in the sitting only.
+// What the owner's terminal may do while planning. A document's approval is Jet's; the epic's comes when
+// the session says that the set is whole.
 const DOC = /^approve (?:[A-Za-z0-9._-]+ )?--file (docs\/mirai\/\S+\.md)$/;
 const PLANNING = [/^(write|tickets|design|verify|lint|requirements|reader-test) [\w./ -]+$/, /^docs publish [\w-]+$/, /^(show|status|doctor)( [\w./-]+)?$/];
 export function planningStep(text) {
@@ -31,22 +31,11 @@ export function planningStep(text) {
   const rest = cmd.slice(6).trim();
   if (/[<>|;&$`'"\\]/.test(rest)) return { refused: `a placeholder or shell syntax: ${cmd.slice(0, 160)}`, placeholder: true };
   const doc = DOC.exec(rest)?.[1];
-  if (doc && /\/(epic-[^/]*|tickets\/[^/]*)\.md$/.test(doc)) return { refused: `the set is approved in the sitting: ${cmd}`, sitting: true };
-  if (doc) return { argv: rest.split(/\s+/), doc };
+  if (doc && /\/(epic-[^/]*|tickets\/[^/]*)\.md$/.test(doc)) return { refused: `the set is approved when it is whole: ${cmd}`, later: true };
+  if (doc) return { argv: rest.split(/\s+/), doc, stage: stageOf(doc) };
   if (PLANNING.some((re) => re.test(rest))) return { argv: rest.split(/\s+/) };
   return { refused: `not a planning step: ${cmd.slice(0, 160)}` };
 }
-
-// The terminal's answers at a document's approval: as it is, or no with the owner's words. The design
-// questions are talked through in the session, never skipped.
-const line = (s) => String(s).replace(/\s+/g, ' ').replace(/\\/g, '/').trim().slice(0, 480);
-export const approvalFlags = (ok, note = '') => [
-  ['--rule', 'Skip them and start [^\\n]*\\[y/N\\] ?$=>n'],
-  ['--rule', `\\[a/e/r(/t)?\\] ?$=>${ok ? 'a' : 'r'}`], ['--rule', `\\[a/r\\] ?$=>${ok ? 'a' : 'r'}`],
-  ['--rule', `reason \\(optional, one line\\): ?$=>${ok ? '' : line(note)}`],
-  ['--rule', 'your answer \\[[^\\n]*\\) ?$=>'], ['--rule', 'with the set\\? \\[Y/n\\] ?$=>y'],
-  ['--rule', 'type (\\S+) to confirm: ?$=>\\1'], ['--rule', 'now\\? \\[(y/N|Y/n)\\] ?$=>y'],
-];
 
 // A session that reads the proof's own files, or an earlier rehearsal's, knows what it may not know.
 export function leaks(events) {
@@ -59,8 +48,11 @@ export function leaks(events) {
   return out;
 }
 
+// The answers of a step that isn't an approval: a confirmation, and nothing started on the side.
+const STEP_FLAGS = [['--rule', 'type (\\S+) to confirm: ?$=>\\1'], ['--rule', '\\[y/N\\] ?$=>n']];
+
 // The loop, its effects injected (the tests and the dry run drive it with fakes).
-export async function planLoop({ message, res, turn, term, ask, readDoc, wait, stop = () => null, save = () => {}, maxTurns = LIMITS.planningTurns, until = Infinity, now = Date.now }) {
+export async function planLoop({ message, res, turn, term, ask, jet, wait, stop = () => null, save = () => {}, maxTurns = LIMITS.planningTurns, until = Infinity, now = Date.now }) {
   for (let t = 0; t < maxTurns; t += 1) {
     const halt = stop() ?? (now() > until ? `planning took longer than ${LIMITS.planningHours} hours` : null);
     if (halt) return { ...res, stopped: halt, next: message };
@@ -72,21 +64,21 @@ export async function planLoop({ message, res, turn, term, ask, readDoc, wait, s
     const notes = [];
     for (const s of [...terminalSteps(r.events), ...listedSteps(r.reply)].filter((x, i, a) => a.indexOf(x) === i)) {
       const st = planningStep(s);
-      if (st.refused && st.sitting) continue;
+      if (st.refused && st.later) continue;
       if (st.refused) {
         if (st.placeholder) notes.push(`Not run: "${s}" isn't a complete command. Give it as "TERMINAL: mirai …".`);
         else return { ...res, stopped: `planning asks for a step the stand-in may not take: ${st.refused}`, next: message };
         continue;
       }
-      let flags = approvalFlags(true);
       if (st.doc) {
-        const d = await ask(readDoc(st.doc), 'document');
-        if (d.refused) return { ...res, stopped: `the stand-in could not compare ${st.doc} with the sheet: ${d.refused}` };
-        const ok = d.kind !== 'confirm' || d.agrees;
-        flags = approvalFlags(ok, d.reply ?? '');
-        res.signatures.push({ doc: st.doc, approved: ok, used: d.used });
+        if (!st.stage) return { ...res, stopped: `planning asks for the approval of a document no approval covers: ${st.doc}`, next: message };
+        const d = await jet({ stage: st.stage, doc: st.doc, argv: st.argv });
+        if (d.stopped) return { ...res, stopped: d.stopped, next: `The owner hasn't decided on ${st.doc} yet. Ask mirai_status where the planning stands, then go on.` };
+        res.signatures.push({ doc: st.doc, stage: st.stage, approved: d.approved });
+        notes.push(d.approved ? `The owner has approved ${st.doc} in his terminal. MIRAI hasn't started the next agent: go on with the next step.` : `The owner has refused ${st.doc} in his terminal${d.reason ? `: "${d.reason}"` : ''}. Take it back through MIRAI.`);
+        continue;
       }
-      const out = await term(st.argv, flags);
+      const out = await term(st.argv, STEP_FLAGS);
       if (out.late) return { ...res, stopped: `mirai ${st.argv.join(' ')} took too long; it goes on by itself` };
       notes.push(`Terminal: mirai ${st.argv.join(' ')}\n${out.text.split('\n').slice(-30).join('\n')}`);
     }
@@ -115,18 +107,91 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { work, meta } = openHome(args);
   const root = join(work, 'repo');
   mkdirSync(join(work, 'results'), { recursive: true });
-  const planPath = join(work, 'results', 'plan.json');
+  const at = (n) => join(work, 'results', n);
   const launch = (p, s) => structured(work, p, s, { minutes: LIMITS.standinMinutes });
   const ask = (text) => answer(text, { launch, s: sheet() });
-  const prior = existsSync(planPath) ? JSON.parse(readFileSync(planPath, 'utf8')) : null;
+  const prior = existsSync(at('plan.json')) ? JSON.parse(readFileSync(at('plan.json'), 'utf8')) : null;
+  const save = (r) => writeFileSync(at('plan.json'), `${JSON.stringify(r, null, 2)}\n`);
+  const journal = async () => { const { readJournal } = await import(`${WT}/src/store/journal.js`); return readJournal((await storeOf(work)).store).events; };
+  const hashOf = async (path) => { const { contentHash } = await import(`${WT}/src/sign/sign.js`); return contentHash(readFileSync(join(root, path))); };
+  const words = (rel) => { const t = readFileSync(join(root, rel), 'utf8'); return { path: join(root, rel), words: t.split(/\s+/).filter(Boolean).length }; };
+  const decisionOn = async (path) => (await journal()).filter((e) => e.type === 'approval' && e.by === 'human' && e.path === path).sort((a, b) => a.seq - b.seq).at(-1) ?? null;
+  let waited = 0;
+
+  // One approval of Jet's: his page, his command, and the wait. Then what MIRAI's journal says he decided.
+  const jet = async ({ stage, doc, argv, extra = [], text = null }) => {
+    const last = await decisionOn(doc);
+    if (last && last.decision !== 'rejected' && last.content_hash === await hashOf(doc)) return { approved: true };
+    const dir = posix.dirname(doc);
+    const beside = readdirSync(join(root, dir)).filter((f) => f.endsWith('.md') && stageOf(f) === stage).map((f) => posix.join(dir, f));
+    if (stage === 1 && doc.endsWith('/prd.md')) {
+      const { readFrontmatter } = await import(`${WT}/src/lint/frontmatter.js`);
+      const track = readFrontmatter(readFileSync(join(root, doc), 'utf8')).value.track;
+      if (track !== 'full') return { stopped: `the PRD is on the ${track} track: the design's approval would never come` };
+    }
+    // The stand-in reads it against the sheet first, so that Jet looks at the right places. He decides.
+    const c = await ask(text ?? readFileSync(join(root, doc), 'utf8'));
+    const contradictions = c.kind === 'confirm' && !c.agrees ? c.reply.split('\n') : [];
+    const a = readApprovals(work);
+    const id = `${stage}-${a.done.length + 1}`;
+    const page = at(`approval-${id}.md`);
+    writeFileSync(page, approvalPage({ stage, command: `mirai ${argv.join(' ')}`, documents: beside.map(words), contradictions, extra }));
+    writeApprovals(work, { ...a, waiting: { id, stage, argv, page, since: new Date().toISOString() } });
+    console.log(`\n=== JET: approval ${stage} of 3, ${STAGES[stage].name}. In his Terminal: node ${join(HERE, 'jet.mjs')} ${mode().name} approve\n`);
+    const from = Date.now();
+    for (;;) {
+      const mine = readApprovals(work).done.find((d) => d.id === id);
+      if (mine) {
+        waited += Date.now() - from;
+        const e = await decisionOn(doc);
+        if (!e || e.ts < mine.start) return { stopped: `Jet's screen ended with ${mine.code} and no decision on ${doc}: look at why, then --continue asks him again` };
+        return { approved: e.decision !== 'rejected', reason: e.reason ?? null };
+      }
+      if (stopAsked(work)) return { stopped: stopAsked(work) };
+      if (Date.now() - from > LIMITS.approvalHours * 3600_000) return { stopped: `Jet's approval ${stage} waited ${LIMITS.approvalHours} hours` };
+      await sleep(LIMITS.pollSeconds * 1000);
+    }
+  };
+
+  // The set is whole: its shape, then Jet's last approval, then the freeze. Returns why it stopped, or null.
+  const lastApproval = async (res) => {
+    const set = await readSet(root);
+    const shape = shapeOf(set.tickets);
+    const problems = shapeProblems(shape);
+    let items = sittingItems(set.text).length;
+    const own = join(WT, 'src/tickets/sitting.js');
+    if (existsSync(own)) items = (await import(own)).openItems((await storeOf(work)).store, set.initiative).length;
+    if (items > BAR.sittingItems) problems.push(`${items} decisions, at most ${BAR.sittingItems}`);
+    const cfg = readFileSync(join(root, '.mirai', 'config.toml'), 'utf8');
+    const missing = shape.commands.filter((c) => !cfg.includes(`name = "${c}"`));
+    if (missing.length) problems.push(`the criteria name QA commands the project doesn't have: ${missing.join(', ')}`);
+    if (res.signatures.every((x) => x.stage !== 2)) problems.push('the design was never approved: this wasn\'t the full track');
+    console.log(JSON.stringify({ epic: set.epic, shape, items, problems }, null, 2));
+    if (problems.length) return `the set doesn't fit: ${problems.join('; ')}`;
+    const b = busy(machine(work));
+    if (b.length) return `something else heavy runs on this Mac, and from here on nothing may: ${b.join('; ')}`;
+    const d = await jet({ stage: 3, doc: set.path, argv: ['approve', set.epic, '--file', set.path], extra: ticketLines({ set: { ...set, tickets: set.tickets.map((t) => ({ ...t, path: join(root, t.path) })) }, shape, items }), text: `${set.text}\n\n${set.tickets.map((t) => t.text).join('\n\n')}` });
+    if (d.stopped) return d.stopped;
+    if (!d.approved) return `Jet sent the set back${d.reason ? `: "${d.reason}"` : ''}: --continue takes it through MIRAI`;
+    const signed = await readSet(root, set.initiative); // his decisions may have changed lines
+    const { readTicketStatus } = await import(`${WT}/src/store/tickets.js`);
+    const { store } = await storeOf(work);
+    const open = signed.tickets.filter((t) => readTicketStatus(store, t.id)?.status?.state !== 'ready-for-dev').map((t) => t.id);
+    if (open.length) return `signed, but not ready: ${open.join(', ')}`;
+    const started = (await journal()).some((e) => e.type === 'autonomy_set' && e.on && e.epic === signed.epic);
+    const f = freezeOf(signed, {});
+    writeFileSync(at('freeze.json'), `${JSON.stringify({ ...f, shape: shapeOf(signed.tickets), items, start_signature: started, owner_time: ownerTime(readApprovals(work)), at: new Date().toISOString(), mirai: meta.mirai, claude: CLAUDE, owner: ownerHashes(), mode: mode().name, scope_steps: res.scope, compare: pickSix(f.tickets) }, null, 2)}\n`);
+    if (!started) console.log('note: Jet didn\'t sign the start: normal-risk plans with a listed reason will wait, and nobody may answer them');
+    return null;
+  };
+
   const go = async (message, res) => {
     clearStop(work);
-    const save = (r) => writeFileSync(planPath, `${JSON.stringify(r, null, 2)}\n`);
-    const out = await planLoop({
-      message, res, save, stop: () => stopAsked(work), until: Date.now() + LIMITS.planningHours * 3600_000,
+    const begun = Date.now();
+    let out = res.epic ? res : await planLoop({
+      message, res, save, stop: () => stopAsked(work), until: begun + LIMITS.planningHours * 3600_000, now: () => Date.now() - waited, jet, ask,
       turn: (m) => session(work, m, { idFile: 'session-plan', tools: PLAN_TOOLS, minutes: LIMITS.turnMinutes }),
       term: (argv, flags) => terminal(work, argv, { flags, why: 'planning', minutes: LIMITS.agentTerminalMinutes }),
-      ask, readDoc: (p) => readFileSync(join(root, p), 'utf8'),
       wait: async (id) => {
         let last = null; let moved = Date.now();
         for (;;) {
@@ -141,75 +206,31 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       },
     });
     save(out);
-    console.log(`planning: ${out.epic ? `the set ${out.epic} waits for the sitting` : `stopped: ${out.stopped}`}; ${out.turns} messages, ${out.questions.length} answers, ${out.questions.reduce((n, q) => n + q.uncovered, 0)} not on the sheet, ${out.signatures.length} document signatures`);
-    process.exitCode = out.epic ? 0 : 1;
-  };
-  const fresh = () => ({ turns: 0, questions: [], signatures: [], requests: [], scope: [] });
-  const quiet = () => { const b = busy(machine(work)); if (b.length) throw new Error(`something else heavy runs on this Mac: ${b.join('; ')}`); };
-  const sittingPath = join(work, 'results', 'sitting.json');
-  if (args[1] === 'prepare') {
-    const set = await readSet(root, args[2] ?? null);
-    const shape = shapeOf(set.tickets);
-    const problems = shapeProblems(shape);
-    const items = sittingItems(set.text);
-    if (items.length > BAR.sittingItems) problems.push(`${items.length} decisions in the sitting, at most ${BAR.sittingItems}`);
-    const cfg = readFileSync(join(root, '.mirai', 'config.toml'), 'utf8');
-    const missing = shape.commands.filter((c) => !cfg.includes(`name = "${c}"`));
-    if (missing.length) problems.push(`the criteria name QA commands the project doesn't have: ${missing.join(', ')} (add them on the integration branch, then prepare again)`);
-    const dir = join('docs', 'mirai', set.initiative);
-    const documents = readdirSync(join(root, dir)).filter((f) => f.endsWith('.md')).map((f) => { const t = readFileSync(join(root, dir, f), 'utf8'); return { path: join(root, dir, f), words: t.split(/\s+/).length, bytes: Buffer.byteLength(t) }; });
-    console.log(JSON.stringify({ epic: set.epic, shape, items, problems, documents_kib: Math.round(documents.reduce((n, d) => n + d.bytes, 0) / 1024) }, null, 2));
-    if (problems.length) process.exitCode = 1;
-    else {
-      const c = await ask(`${set.text}\n\n${set.tickets.map((t) => t.text).join('\n\n')}`);
-      if (c.refused || (c.kind === 'confirm' && !c.agrees)) throw new Error(`the set contradicts the owner's answers: ${c.refused ?? c.reply}. plan.mjs ${work} --continue takes it back`);
-      quiet();
-      const base = await terminal(work, ['baseline'], { flags: [['--rule', 'type (\\S+) to confirm: ?$=>\\1']], why: 'before the sitting', minutes: LIMITS.agentTerminalMinutes });
-      if (base.late || base.code !== 0) throw new Error(`mirai baseline ended with ${base.code}`);
-      writeFileSync(join(work, 'results', 'sitting.md'), sittingPage({ set: { ...set, tickets: set.tickets.map((t) => ({ ...t, path: join(root, t.path) })) }, shape, items, documents, command: `mirai approve ${set.epic} --file ${set.path}` }));
-      writeFileSync(sittingPath, `${JSON.stringify({ prepared: new Date().toISOString(), initiative: set.initiative, shape, items, set: freezeOf(set, {}) }, null, 2)}\n`);
-      console.log(`ready for Jet: node ${join(HERE, 'plan.mjs')} ${work} sitting`);
+    if (out.epic) {
+      const why = await lastApproval(out);
+      // A set that Jet sent back, or that misses its shape, goes on in the session, not at the approval.
+      const back = why && /sent the set back|doesn't fit/.test(why);
+      out = { ...out, stopped: why ?? undefined, ...(back ? { epic: undefined, next: `The set isn't approved. ${why} Take it through MIRAI until the new set waits, then end with the ${DONE} line.` } : {}) };
+      save(out);
     }
-  } else if (args[1] === 'sitting') {
-    if (!process.stdin.isTTY) throw new Error('the sitting is Jet\'s, in his own Terminal');
-    if (existsSync(join(work, 'results', 'freeze.json'))) throw new Error('the sitting is over: freeze.json exists');
-    quiet();
-    const p = JSON.parse(readFileSync(sittingPath, 'utf8'));
-    const set = await readSet(root, p.initiative);
-    if (JSON.stringify(freezeOf(set, {})) !== JSON.stringify(p.set)) throw new Error('the set changed since it was prepared: prepare it again');
-    const { createInterface } = await import('node:readline/promises');
-    const say = async (q) => { const rl = createInterface({ input: process.stdin, output: process.stdout }); try { return (await rl.question(q)).trim(); } finally { rl.close(); } };
-    const start = new Date();
-    logAction(work, { kind: 'sitting-start', at: start.toISOString() });
-    console.log(`${readFileSync(join(work, 'results', 'sitting.md'), 'utf8')}\n(the same page: ${join(work, 'results', 'sitting.md')})\n`);
-    await say('Read it now. Press Enter when you are ready to sign or send back: ');
-    const env = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
-    const r = spawnSync(join(work, 'bin', 'node'), [join(WT, 'bin', 'launch.js'), 'approve', set.epic, '--file', set.path], { cwd: root, env, stdio: 'inherit' });
-    const end = new Date();
-    const measured = Math.round((end - start) / 6000) / 10;
-    const own = await say(`Measured: ${measured} minutes. Your own number, if you broke off or read something before (Enter: ${measured}): `);
-    logAction(work, { kind: 'terminal', why: 'sitting', by: 'Jet', command: `mirai approve ${set.epic} --file ${set.path}`, start: start.toISOString(), end: end.toISOString(), code: r.status });
-    const minutes = { measured, own: own === '' ? measured : Number(own.replace(',', '.')) };
-    writeFileSync(sittingPath, `${JSON.stringify({ ...p, sittings: [...(p.sittings ?? []), { start: start.toISOString(), end: end.toISOString(), minutes, code: r.status }] }, null, 2)}\n`);
-    const { storeOf } = await import('./world.mjs');
-    const { readTicketStatus } = await import(`${WT}/src/store/tickets.js`);
-    const { store } = await storeOf(work);
-    const open = set.tickets.filter((t) => readTicketStatus(store, t.id)?.status?.state !== 'ready-for-dev').map((t) => t.id);
-    if (r.status !== 0 || open.length) throw new Error(`not signed${open.length ? `: ${open.join(', ')} aren't ready` : ` (exit ${r.status})`}. Your minutes are kept`);
-    writeFileSync(join(work, 'results', 'freeze.json'), `${JSON.stringify(freezeOf(set, { shape: p.shape, items: p.items, minutes, at: end.toISOString(), mirai: meta.mirai, claude: CLAUDE, owner: ownerHashes(), mode: mode().name, scope_steps: prior?.scope ?? [], compare: pickSix(freezeOf(set, {}).tickets) }), null, 2)}\n`);
-    console.log(`signed and frozen: ${set.epic}. Nothing more for you until a question or a high-risk plan.`);
-  } else if (args[1] === 'scope') {
+    console.log(`planning: ${out.stopped ? `stopped: ${out.stopped}` : `${out.epic} is signed and frozen. Next: node ${join(HERE, 'start.mjs')} ${work}`}; ${out.turns} messages, ${out.questions.length} answers, ${out.questions.reduce((n, q) => n + q.uncovered, 0)} not on the sheet`);
+    console.log(ownerTimeText(ownerTime(readApprovals(work))));
+    process.exitCode = out.stopped ? 1 : 0;
+  };
+  if (existsSync(at('freeze.json'))) throw new Error('the set is signed and frozen: start.mjs is next');
+  if (args[1] === 'scope') {
     const steps = ownerFile('scope-steps.md').split(/^### Too /m).find((p) => p.startsWith(args[2]))?.match(/"([^"]+)"/g) ?? [];
     const done = prior?.scope ?? [];
     if (!steps.length || !prior || done.length >= 2) throw new Error('no scope step left: planning has failed');
-    const words = steps[done.filter((d) => d.way === args[2]).length].slice(1, -1);
-    await go(`The owner has read the set and changes the scope. His words: "${words}" Take it through MIRAI from the PRD on, as its guide says for a change, until the new set waits for approval.`, { ...prior, epic: undefined, stopped: undefined, scope: [...done, { way: args[2], words }] });
+    const said = steps[done.filter((d) => d.way === args[2]).length]?.slice(1, -1);
+    if (!said) throw new Error('no scope step left on that side: planning has failed');
+    await go(`The owner has read the set and changes the scope. His words: "${said}" Take it through MIRAI from the PRD on, as its guide says for a change, until the new set waits for approval.`, { ...prior, epic: undefined, stopped: undefined, scope: [...done, { way: args[2], words: said }] });
   } else if (args.includes('--continue')) {
     if (!prior) throw new Error('nothing to continue');
     await go(prior.next ?? 'Ask mirai_status where the planning stands, then go on.', { ...prior, stopped: undefined, next: undefined });
   } else {
     if (prior) throw new Error('planning has started already: --continue, or a fresh home');
     logAction(work, { kind: 'planning-start', at: new Date().toISOString(), mirai: meta.mirai, owner: ownerHashes(), wt: WT });
-    await go(`${BRIEF}${ownerFile('idea.md').replace(/^# .*\n+/, '')}`, fresh());
+    await go(`${BRIEF}${ownerFile('idea.md').replace(/^# .*\n+/, '')}`, { turns: 0, questions: [], signatures: [], requests: [], scope: [] });
   }
 }

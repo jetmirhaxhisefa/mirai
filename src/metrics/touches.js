@@ -9,7 +9,8 @@ import { plain } from '../status/text.js';
 
 // Unit 58j (58j-M1): `mirai metrics --touches <EPIC>`, every step a person took in an epic's run, from
 // the journal, the run logs, the session's requests and git. Read-only. The rules are 58j's A.5:
-//   allowed   the sitting and one run command; signing a high-risk plan, or refusing it once; the
+//   allowed   your three approvals before the run (the brief and PRD; the design; the tickets with the
+//             start) and one run command; signing a high-risk plan, or refusing it once; the
 //             answer to a question; the review and merge at the end. Shown, not counted.
 //   manual    everything else: on its ticket, or on the run (a second run or resume command, a stop, an
 //             update of MIRAI, a commit MIRAI didn't make).
@@ -71,6 +72,26 @@ export function runMinutes(lines) {
     add(end);
   }
   return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, round1(v)]));
+}
+
+// Your approvals of an epic before its run (three are meant: Jet, 24 December 2026). One screen signs its
+// lines together, so lines a few seconds apart are one. `more`: screens beyond one for each of the three:
+// a refusal, or two documents asked one after the other.
+export const APPROVALS = Object.freeze({ 1: 'the brief and the PRD', 2: 'the design', 3: 'the tickets with the start' });
+const STAGE_OF = { brief: 1, prd: 1, 'business-change': 1, hld: 2, lld: 2, adr: 2, 'tech-note': 2, epic: 3 };
+export function approvalsBefore({ events, epic, start }) {
+  const all = events.filter((e) => e.type === 'approval' && e.by === 'human' && (start === null || e.ts <= start)).sort(bySeq);
+  const set = all.filter((e) => e.kind === 'epic' && e.item === epic).at(-1);
+  const folder = set?.path?.replace(/\/[^/]*$/, '') ?? null;
+  const screens = [];
+  for (const e of all.filter((x) => STAGE_OF[x.kind] && (x.kind === 'adr' || (folder && x.path?.startsWith(`${folder}/`))))) {
+    const last = screens.at(-1);
+    if (last && ms(e) - last.end < 5000) { last.kinds.push(e.kind); last.end = ms(e); last.stage = Math.max(last.stage, STAGE_OF[e.kind]); }
+    else screens.push({ stage: STAGE_OF[e.kind], kinds: [e.kind], seq: e.seq, ts: e.ts, decision: e.decision, end: ms(e) });
+  }
+  const by = { 1: 0, 2: 0, 3: 0 };
+  for (const x of screens) by[x.stage] += 1;
+  return { screens: screens.map(({ end: _e, ...x }) => x), by_approval: by, more: Object.values(by).reduce((n, x) => n + Math.max(0, x - 1), 0) };
 }
 
 // Pure. `tickets`: [{ id, risk }]; `events`: the journal; `lines`: the run logs; `requests`: [{ id, at,
@@ -188,10 +209,12 @@ export function touchesModel({ epic, tickets, events, lines, requests = [], fore
     not_landed: tickets.filter((t) => !landed.includes(t.id)).map((t) => ({ ticket: t.id, state: status(t.id)?.state ?? null, why: status(t.id)?.park_reason ?? null })),
     steps, manual: { tickets: manual.filter((s) => s.ticket).length, run: manual.filter((s) => !s.ticket).length, causes: tally(manual, (s) => s.why.split(':')[0]) },
     questions: questions.map((e) => ({ seq: e.seq, ticket: e.item, type: e.decision_type })), decided: asked.length - questions.length,
+    before: approvalsBefore({ events: J, epic, start }),
     gaps, attempts, plan_checks: checks, runs: starts.length,
     launches: { all: launches.length, epic: own.length, landed: forLanded, per_landed: landed.length ? round1(forLanded / landed.length) : null, by_ticket: tally(own, (l) => l.item), by_step: tally(launches, (l) => l.step) },
     minutes: runMinutes(R),
     usage: { tokens_in: sum('tokens_in'), tokens_out: sum('tokens_out'), tokens_cached: sum('tokens_cached'), limit_share: round1(sum('limit_share')) },
+    models: [...new Set(launches.filter((l) => after(l) && (l.model_used ?? l.model)).map((l) => l.model_used ?? l.model))].sort(),
     claude_code: [...new Set(launches.filter((l) => l.claude_code && after(l)).map((l) => l.claude_code))].sort(),
     signed: { plans_approved: human('approval', (e) => e.kind === 'plan' && e.decision === 'accepted'), plans_rejected: human('approval', (e) => e.kind === 'plan' && e.decision === 'rejected'), rulings: human('park_ruling'), parks: human('status_written', (e) => e.state === 'blocked') },
   };
@@ -236,6 +259,7 @@ export function collectTouches({ store, trust, config, events, lines, epic, keys
 export function touchesText(m) {
   const out = [`${m.epic}: ${m.landed.length} of ${m.tickets.length} tickets landed, ${m.clean.length} with no manual step`];
   if (!m.started) return `${out[0]}\nno run of this epic yet\n`;
+  out.push(`your approvals before the run: ${m.before.screens.length} (${[1, 2, 3].map((n) => `${APPROVALS[n]} ${m.before.by_approval[n]}`).join(', ')})${m.before.more ? `; ${m.before.more} more than the three` : ''}`);
   out.push(`manual steps: ${m.manual.tickets} on tickets, ${m.manual.run} on the run${Object.keys(m.manual.causes).length ? ` (${Object.entries(m.manual.causes).map(([k, n]) => `${k} ${n}`).join(', ')})` : ''}`);
   out.push(`questions that reached you: ${m.questions.length}; choices the agents made and listed: ${m.decided}`);
   out.push(`tickets with a planning gap: ${Object.keys(m.gaps).length}${Object.entries(m.gaps).map(([t, g]) => `\n  ${t}: ${[...new Set(g)].join(', ')}`).join('')}`);
