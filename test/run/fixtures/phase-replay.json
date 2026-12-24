@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "source": "test/run/*.test.js",
-  "drive_hash": "a5cff562d562038a04a2e97396152b56531ed2cd13c8400f204ddbc968494185",
+  "drive_hash": "de61e089443ca6142960a92c69496198a5d5a3b2348192d288f0461b7cb5bca4",
   "tests_exit": 0,
-  "compares": 188,
+  "compares": 211,
   "moves": [
     {
       "from": "build",
@@ -15,7 +15,7 @@
       "from": "build",
       "outcome": "handed-over",
       "derived": "merged",
-      "count": 134
+      "count": 157
     },
     {
       "from": "build",
