@@ -228,6 +228,33 @@ launchTest('F305: a rebased head MIRAI pushed is its own: a later ship replaces 
   assert.equal(f.bareGit('rev-parse', `refs/heads/${branch}`), head, 'MIRAI\'s own rebased head replaced');
 });
 
+// F308 (58i rehearsal, SAMPLE-609, 14:33 UTC, after F305): the queue rebased 609 again (journal
+// `rebased` seq 1618) but didn't push (the host's branch, MIRAI's 11:05 rebase push, wasn't in the
+// restarted branch's history), and F305 took the latest `rebased` line as MIRAI's last push, so the
+// push the host still had was a stranger's again: remote-moved, a fourth park. Every recorded push
+// counts; a rebase line that didn't push (or a conflict attempt) never does.
+launchTest('F308: a later rebase that didn\'t push doesn\'t hide MIRAI\'s push the host has; a head only a non-pushing rebase names is refused', async () => {
+  const f = await shippable();
+  assert.equal((await f.ship()).outcome, 'opened');
+  const branch = f.git('rev-parse', '--abbrev-ref', 'HEAD');
+  const head = f.git('rev-parse', 'HEAD');
+  const commit = (m) => f.git('commit-tree', '-p', `${head}^`, '-m', m, `${head}^{tree}`);
+  const pushedByRebase = commit('the rebased head MIRAI pushed');
+  const notPushed = commit('a rebased head that stayed local');
+  const attempt = commit('a conflict attempt');
+  f.git('push', '-q', f.bare, `+${pushedByRebase}:refs/heads/${branch}`);
+  appendEvent(f.store, { type: 'rebased', by: 'script', ticket: 'PMT-31', from_parent: head, to_parent: head, old_head: head, new_head: pushedByRebase, clean: true, patch_same: true, pushed: true });
+  appendEvent(f.store, { type: 'rebased', by: 'script', ticket: 'PMT-31', from_parent: head, to_parent: head, old_head: head, new_head: notPushed, clean: true, patch_same: true, pushed: false });
+  appendEvent(f.store, { type: 'rebased', by: 'script', ticket: 'PMT-31', from_parent: head, to_parent: head, old_head: head, new_head: attempt, clean: false, patch_same: false });
+  await f.ship();
+  assert.equal(f.bareGit('rev-parse', `refs/heads/${branch}`), head, 'MIRAI\'s pushed rebase head replaced');
+  // A head only a non-pushing rebase (or an attempt) names isn't MIRAI's push.
+  for (const other of [notPushed, attempt]) {
+    f.git('push', '-q', f.bare, `+${other}:refs/heads/${branch}`);
+    await assert.rejects(f.ship(), (e) => e.code === 'remote-moved', other);
+  }
+});
+
 launchTest('ship after your merge: on main, the gate finds nothing to prove, the merge is still recorded, once', async () => {
   const f = await shippable();
   assert.equal((await f.ship()).outcome, 'opened');

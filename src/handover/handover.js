@@ -16,7 +16,7 @@ import { clearBranch, lookupBranch, registerBranch, ticketBranches } from '../st
 import { changedNames, commitOf, fetchBranch, isAncestor, pushBranch, remotes, workTreeChanges } from '../store/git.js';
 import { runLockHolder } from '../store/global.js';
 import { MAX_ACCEPTED_PROTECTED, REPO_PATH, handoverAt, handoverPath, ownerCommitsAt, ownerCommitsPath, ownerRange, recordText, signHandover, signOwnerCommits } from '../store/handover-record.js';
-import { appendEvent, lastMiraiPush } from '../store/journal.js';
+import { appendEvent, miraiPushes } from '../store/journal.js';
 import { readRunState } from '../store/run.js';
 import { gateCheck } from '../tests/gate.js';
 import { runTest } from '../tests/run.js';
@@ -111,10 +111,10 @@ export function pushHandover({ cwd, env, store, config, ticket, branch, head, ev
   let lease = null;
   if (remoteSha) {
     const forward = commitOf(store.checkout, remoteSha, store.gitEnv) && isAncestor(store.checkout, remoteSha, head, store.gitEnv);
-    // F305: a rebased head the queue pushed counts as MIRAI's own too.
-    const lastPushed = lastMiraiPush(events, ticket, branch);
+    // F305, F308: every commit MIRAI pushed to the branch, a rebase's push included.
+    const ours = miraiPushes(events, ticket, branch);
     if (!forward) {
-      if (remoteSha !== lastPushed) throw refuse(`${branch} on the host is at ${remoteSha.slice(0, 12)}, a commit MIRAI didn't push`, 'remote-moved', 'look at the branch on the host; MIRAI never overwrites it');
+      if (!ours.has(remoteSha)) throw refuse(`${branch} on the host is at ${remoteSha.slice(0, 12)}, a commit MIRAI didn't push`, 'remote-moved', 'look at the branch on the host; MIRAI never overwrites it');
       lease = remoteSha;
     }
   }

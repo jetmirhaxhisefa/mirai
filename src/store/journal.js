@@ -874,7 +874,7 @@ export const EVENT_TYPES = Object.freeze({
   epic_checked: { privileged: true, machine: true, fields: { epic: f.ticket, tip: f.sha, verdict: { type: 'enum', values: ['pass', 'fail', 'unknown'] } }, required: ['epic', 'tip', 'verdict'] },
   epic_branch_made: { privileged: true, fields: { epic: f.ticket, branch: f.branch, base_sha: f.sha, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['epic', 'branch', 'base_sha', 'flow'] },
   // 53-20, 53-21: MIRAI's rebase of a ticket onto a moved base, and the one conflict attempt's round.
-  rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
+  rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' }, pushed: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
   // Unit 58i (58i-14): a retry from your session, with no key, once per park: the park (its status
   // seq and reason), the move it made, and the run that stays alive, if one does.
   session_retried: { privileged: true, fields: { ticket: f.ticket, park_seq: { type: 'integer', min: 1 }, move_seq: { type: 'integer', min: 1 }, park_reason: f.park_reason, run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' } }, required: ['ticket', 'park_seq', 'move_seq', 'park_reason'] },
@@ -1288,12 +1288,19 @@ export function checkCounter(store) {
 // - `url`: the MR's address, from `mr_opened` (unit 27a).
 // - `head`: the head MIRAI last shipped (the latest pushed sha or opened head), so unit 25 can
 //   hold `built` only while the MR's head equals it (D-06).
-// The last commit MIRAI pushed to `ticket`'s `branch`: a ship or handover push (`pushed`), or F305,
-// the queue's rebase (53-22), which pushes the rebased head (`rebased`, new_head).
-export function lastMiraiPush(events, ticket, branch) {
-  const e = [...events].reverse().find((x) => (x.type === 'pushed' && x.ticket === ticket && x.branch === branch) || (x.type === 'rebased' && x.ticket === ticket && typeof x.new_head === 'string'));
-  if (!e) return null;
-  return (e.type === 'rebased' ? e.new_head : e.sha) ?? null;
+// Every commit MIRAI pushed to `ticket`'s `branch`: a ship or handover push (`pushed`), or F305, a
+// queue rebase's push (53-22: `rebased`, new_head). F308: only a rebase that pushed: a conflict
+// attempt never does (`clean: false`), and a clean one only over MIRAI's own push (`pushed: false`
+// when it left the host alone, as after `mirai restart`); a line from before F308 has no `pushed`
+// and counts, as it did. A set, not the latest: a rebase that didn't push must not hide the push
+// the host still has.
+export function miraiPushes(events, ticket, branch) {
+  const out = new Set();
+  for (const x of events) {
+    if (x.type === 'pushed' && x.ticket === ticket && x.branch === branch && typeof x.sha === 'string') out.add(x.sha);
+    else if (x.type === 'rebased' && x.ticket === ticket && x.clean === true && x.pushed !== false && typeof x.new_head === 'string') out.add(x.new_head);
+  }
+  return out;
 }
 
 export function ticketFacts(events, ticket) {

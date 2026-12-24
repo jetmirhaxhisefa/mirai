@@ -91,6 +91,8 @@ test('53-20: a moved tip with no overlap → rebased by MIRAI: the record made a
   assert.equal(r.patchSame, true);
   assert.equal(r.lease, before, 'the lease names the head MIRAI pushed before');
   assert.equal(f.hostTip(f.branch), r.head, 'pushed');
+  // F308: the line says it pushed (ship and handover count only a push).
+  assert.equal(readJournal(f.store).events.filter((e) => e.type === 'rebased').at(-1).pushed, true);
   const v = verifyBranchAt({ root: f.store.checkout, env: f.store.gitEnv, branch: f.branch, keys: f.keys(), repoId: f.store.repoId });
   assert.equal(v.ok, true, v.reason);
   assert.equal(v.record.parent.sha, f.newTip);
@@ -172,6 +174,19 @@ test('53-22: a base that moved only in MIRAI\'s own files or the docs (a key, a 
 // Unit 56b (F160): the conflict attempt's commit, with its markers, is never pushed. The host keeps
 // MIRAI's push from before; the resolved head goes out once, under the lease rule handover and ship
 // already have (the host at MIRAI's last push); a failed attempt leaves the host as it was.
+// F308: a host branch outside the old head's history (after `mirai restart`) is left alone, and
+// the `rebased` line says it didn't push, so ship never takes the local head for MIRAI's push.
+test('F308: a clean rebase that leaves the host alone records pushed: false', async () => {
+  const f = moved();
+  const stranger = f.git('commit-tree', '-m', 'not in the old head\'s history', `${f.newTip}^{tree}`);
+  f.git('push', '-q', f.bare, `+${stranger}:refs/heads/${f.branch}`);
+  const r = await f.rebase();
+  assert.equal(r.outcome, 'rebased', JSON.stringify(r));
+  assert.equal(r.lease, null);
+  assert.equal(f.hostTip(f.branch), stranger, 'the host left alone');
+  assert.equal(readJournal(f.store).events.filter((e) => e.type === 'rebased').at(-1).pushed, false);
+});
+
 test('56b-6 (F160): a conflict attempt leaves the host\'s branch unchanged, with no markers; the resolved head is pushed once under the lease; a failed attempt parks with the host unchanged', async () => {
   for (const ending of ['resolved', 'failed']) {
     const f = moved({ same: true });

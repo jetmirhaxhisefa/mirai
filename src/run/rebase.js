@@ -143,8 +143,9 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
     if (patchSame) copyReview(store, ticket, last, newHead, now);
     keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, ...keptOutcome(last, now) });
-    appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame });
+    // F308: the push first, so the line says whether it pushed (ship and handover count only a push).
     const lease = pushRebased({ store, env, config, branch, oldHead: head, newHead, hostOf });
+    appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame, pushed: lease !== null });
     return { ticket, outcome: 'rebased', patchSame, head: newHead, from: head, onto, lease };
   }
   // The conflict attempt (53-21): the ticket's whole patch, three-way, on the record's commit.

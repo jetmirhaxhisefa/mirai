@@ -195,11 +195,11 @@ took the free lock under its own run (r-20261224-142834-60be, launch 20261224142
 14:28:43). The earlier attempt at 14:00 (request q-20261224140044-339033ec, before F307) was refused
 at the smoke launch: the lock was still held.
 
-### Findings logged during the rehearsal (F270–F307)
+### Findings logged during the rehearsal (F270–F308)
 
 | Finding | Status |
 |---|---|
-| F270, F272, F273, F274, F275, F276, F277, F279, F282, F284, F286, F288, F292, F295, F298, F302, F303, F304, F305, F307 | **Fixed in 58i** (each with a test that failed before) |
+| F270, F272, F273, F274, F275, F276, F277, F279, F282, F284, F286, F288, F292, F295, F298, F302, F303, F304, F305, F307, F308 | **Fixed in 58i** (each with a test that failed before) |
 | F290 | Hint fixed in 58i; the rest yours (a foreign commit on the epic branch) |
 | F271 | Open, 58a |
 | F278, F280, F281, F283, F285, F287, F289, F291, F293, F294, F296, F297, F299, F300, F301, F306 | Open, 58j (each with a proposed fix) |
