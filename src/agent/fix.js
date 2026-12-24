@@ -131,8 +131,8 @@ export function fixPrompt({ ticket, round, unlocked = [], redLocked = false }) {
 // Where a fix round starts from the ticket's last build record (`last`), or null (unit 28's run asks
 // the same question): the failing step MIRAI committed (`fix_from`), carried across a stop that's no
 // one's decision, or Rex's blocking findings / the disputes you said stand (24a).
-// Unit 56d (56d-9): `escalated`, the recovery ladder's fresh try (src/run/exits.js): the same step again.
-export const CARRIED = Object.freeze(['usage-limit', 'env-fault', 'killed', 'discarded', 'escalated']);
+// Unit 58j (T1): `again`, the same step once more after a passing problem (src/run/again.js).
+export const CARRIED = Object.freeze(['usage-limit', 'env-fault', 'killed', 'discarded', 'again']);
 export function fixFrom(store, ticket, last) {
   const carried = CARRIED.includes(last?.outcome);
   let from = null;
@@ -404,7 +404,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         }
         // Only a round whose tests ran is judged by the loop guard; any other end is a stop.
         // F310: a round that stops needs-ticket names the ticket, so the queue parks it after-missing.
-        if (!['handed-over', 'checks-failed'].includes(after.outcome)) return { ...result, outcome: after.outcome, why: after.why, ...(typeof after.needs_ticket === 'string' ? { needs_ticket: after.needs_ticket } : {}) };
+        if (!['handed-over', 'checks-failed'].includes(after.outcome)) return { ...result, outcome: after.outcome, why: after.why, ...(after.unjudged ? { unjudged: true } : {}), ...(typeof after.needs_ticket === 'string' ? { needs_ticket: after.needs_ticket } : {}) };
         failures = newFailures(after.tests);
         failedRuns = after.tests;
         const commit = after.commit ?? stepBase;

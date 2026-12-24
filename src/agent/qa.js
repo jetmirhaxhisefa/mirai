@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants as fsc, closeSync, copyFileSync, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { againLeft } from '../run/again.js';
 import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
@@ -554,7 +555,10 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         launches: result.launches.length, ...(launchId ? { launch: launchId } : {}), ...(result.launches.some((l) => l.id) ? { launch_ids: result.launches.map((l) => l.id).filter(Boolean) } : {}), ...(reason ? { reason } : {}), ...(why ? { why: one(why, 500) } : {}), ...(noScreen ? { no_screen_evidence: true } : {}),
       }));
     };
-    const park = (reason, why, extra = {}) => {
+    // Unit 58j (T1): in a run, an app that wouldn't start or a verdict with no use gets one more try
+    // before it parks (`again`: the outcome the run's list of passing causes names).
+    const park = (reason, why, extra = {}, again = null) => {
+      if (outerRun && again && againLeft(store, ticket, 'qa', again)) return { ...result, ...extra, outcome: again, why };
       parkTicket(store, ticket, { reason, why, evidence: [qaRef(ticket, n)] });
       return { ...result, ...extra, outcome: 'parked', park_reason: reason, why };
     };
@@ -564,7 +568,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       if (!started.ok && started.config) {
         keep({ outcome: 'app-down', why: started.why, app_start: { run: null, ok: false } });
         journal({ verdict: 'app-down', reason: 'environment', why: started.why });
-        return park('environment', started.why);
+        return park('environment', started.why, {}, 'app-down');
       }
       if (!started.ok) {
         // Unit 52 (52-7): an app that won't start is an environment fault (stack-down, or Docker's
@@ -650,7 +654,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         const why = `the QA verdict didn't pass MIRAI's check twice: ${problems.slice(0, 3).map((p) => `${p.path} ${p.reason}`).join('; ')}`;
         keep({ outcome: 'bad-verdict', launch: launchId, why, problems: problems.slice(0, 30) });
         journal({ verdict: 'bad-verdict', reason: 'bad-verdict', why, launchId });
-        return park('bad-verdict', why);
+        return park('bad-verdict', why, {}, 'bad-verdict');
       }
 
       // 4. The record, the evidence, the report, the line.

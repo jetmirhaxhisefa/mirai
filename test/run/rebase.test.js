@@ -308,7 +308,7 @@ function outcomesInSource() {
     }
   };
   walk(join(dirname(new URL(import.meta.url).pathname), '..', '..', 'src'));
-  for (const o of ['usage-limit', 'env-fault', 'killed', 'discarded', 'escalated', 'restarted', 'red-confirmed', 'checks-failed', 'blocked']) found.add(o);
+  for (const o of ['usage-limit', 'env-fault', 'killed', 'discarded', 'again', 'restarted', 'red-confirmed', 'checks-failed', 'blocked']) found.add(o);
   return [...found].sort();
 }
 

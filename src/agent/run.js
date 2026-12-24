@@ -623,7 +623,8 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     else if (scope.partial) [outcome, why, faultCode] = ['env-fault', `there are more than ${IGNORED_ENTRY_BUDGET} ignored files, so not every change could be checked`, 'machine'];
     else if (raw.killedBy === 'interrupted') [outcome, why] = ['killed', 'stopped by you'];
     else if (raw.killedBy === 'no-init') [outcome, why, faultCode] = ['env-fault', 'Claude Code said nothing to check in time', 'launch'];
-    else if (raw.timedOut) [outcome, why] = ['killed', 'it ran past its time limit'];
+    // Unit 58j (T1): no usable output, not a stop of yours (it ended the whole run as one).
+    else if (raw.timedOut) [outcome, why] = ['agent-failed', 'it ran past its time limit'];
     else if (needsRenewal) [outcome, why, faultCode] = ['env-fault', 'the login token was refused: renew it (claude setup-token, then mirai token set)', 'login'];
     else if (!parsed.init || unsafe === null) [outcome, why, faultCode] = ['env-fault', `Claude Code never gave an init event to check (exit ${raw.exit})`, 'launch'];
     // A limit that stopped the run is a pause for the run, not the agent's failure; one reported on a

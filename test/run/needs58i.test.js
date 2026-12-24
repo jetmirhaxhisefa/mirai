@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readRunLog } from '../../src/store/run-log.js';
@@ -137,15 +137,11 @@ test('58i-19: a ticket a run before this rule left in progress on a stop for you
   // tickets alone, where it held nothing).
   await runBkt60(f, { you: approveAll, items: [{ kind: 'ticket', key: 'BKT-61' }, { kind: 'ticket', key: 'BKT-62' }], blocks: (ticket) => (ticket === 'BKT-62' ? { why: 'needs another ticket\'s service' } : null) });
   assert.equal(state(f, 'BKT-62').state, 'in-progress');
-  // The next epic run picks it up (MIRAI's ladder may try it again first): it stops for you again and
+  // The next epic run picks it up it still waits for you, so it
   // parks, so it no longer holds the epic.
   const t = tracking((ticket) => (ticket === 'BKT-62' ? { why: 'needs another ticket\'s service' } : null));
   await runBkt60(f, { epicFlow: true, you: approveAll, blocks: t.fn });
   assert.equal(state(f, 'BKT-62').state, 'blocked');
-  // The ladder's re-plan sets the old build record aside though it has no branch (a build that
-  // stopped before one): the re-plan's build isn't read as the old blocked one (the replay's
-  // plan/auto-approved/needs-you).
-  assert.ok(existsSync(join(f.store.dir, 'tickets', 'BKT-62', 'build.attempt-1.json')), 'the old build record was set aside at the re-plan');
   assert.deepEqual(T5.filter((k) => k !== 'BKT-61' && !t.landed.includes(k)), ['BKT-62', 'BKT-63']);
 });
 
@@ -157,7 +153,7 @@ test('58i-19: a ticket a run before this rule left in progress on a stop for you
 const SRC = (p) => readFileSync(new URL(`../../src/${p}`, import.meta.url), 'utf8');
 const RAISES = {
   // Kai's handover (HANDOVER_SCHEMA, RED_HANDOVER_SCHEMA): afterLaunch returns needs_ticket,
-  // and both halves spread it into the step's result. Ladder rebuilds and re-plans go
+  // and both halves spread it into the step's result. Rebuilds and re-plans go
   // back through this step.
   build: { module: 'agent/build.js', carries: 'needs_ticket: handover.needs_ticket' },
   // Kai's fix round (the rebase's conflict attempt too, which is a fix round): F310.

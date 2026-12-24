@@ -1,36 +1,16 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
-import { readBuild } from '../store/attempt.js';
-import { keepBuild } from '../agent/build.js';
-import { planPath } from '../agent/plan.js';
-import { replanUsed } from '../agent/replace-tests.js';
-import { agentSessionDir, forgetSession } from '../agent/session.js';
-import { parkTicket } from '../loop/park.js';
-import { contentHash } from '../sign/sign.js';
 import { PARK_REASONS } from '../status/machines.js';
-import { commitOf, workTreeChanges } from '../store/git.js';
-import { atomicWrite } from '../store/files.js';
-import { readJournal } from '../store/journal.js';
-import { readTicketStatus } from '../store/tickets.js';
-import { replanTicket, startAttempt } from './set-aside.js';
 import { routeOf } from './scope.js';
 
-// Unit 56d (56d-7..56d-9): the recovery map. One table names, for every way a run can stop, who
-// clears it (`you` or `mirai`), the commands that change state, and for MIRAI's own stops the
-// escalation ladder. A stop line prints "yours: <command>" or "MIRAI's: it tries <level>". The fix
-// rule (56d-13): a new stop is a row here plus a test, never a new branch in drive.js.
+// Unit 56d (56d-7, 56d-8): the recovery map. One table names, for every way a run can stop, the
+// commands that change state. The stop line prints "yours: <command>". The fix rule (56d-13): a new
+// stop is a row here plus a test, never a new branch in drive.js. What MIRAI tries again by itself
+// first is a closed list of its own (58j-T1, src/run/again.js).
 //
-// A row: { match: { kind, code }, owner, commands, ladder }. `code` is exact, a step prefix ending
-// in `-*` (a step's stop with any outcome), or absent (any stop of that kind). `<T>` is the ticket.
-// Borrowed from bmad-loop (~/Projects/mirai-sources/bmad-loop, f580868): a re-drive that doesn't
-// converge escalates instead of quietly deferring (escalation.py:756-772); no retry into the same
-// wall (escalation.py:605); `resolve` = fix, re-arm, resume (cli.py:12077), each exit's shape.
+// A row: { match: { kind, code }, commands, scope }. `code` is exact, a step prefix ending in `-*` (a
+// step's stop with any outcome), or absent (any stop of that kind). `<T>` is the ticket.
+// Borrowed from bmad-loop (~/Projects/mirai-sources/bmad-loop, f580868): no retry into the same wall
+// (escalation.py:605); `resolve` = fix, re-arm, resume (cli.py:12077), each exit's shape.
 
-export const OWNER = Object.freeze(['you', 'mirai']);
-export const LEVELS = Object.freeze(['fresh', 'clean-rebuild', 'replan-clean', 'park']);
-const FULL = LEVELS;
-const LIGHT = Object.freeze(['fresh', 'park']);
 // The commands that only look: a row whose only command is one of these is no exit (56d-8).
 export const LOOKS = Object.freeze(['show', 'status', 'log']);
 
@@ -39,8 +19,7 @@ const scopeOfMatch = (kind, code) => {
   const c = typeof code === 'string' && code.endsWith('-*') ? `${code.slice(0, -1)}x` : code;
   return routeOf({ kind, ...(c ? { code: c } : {}), ...(kind === 'parked' && c ? { park_reason: c } : {}), ...(['breaker', 'fault'].includes(kind) ? { fault_code: 'docker-down' } : {}) }).scope;
 };
-const you = (kind, code, commands) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'you', commands, scope: scopeOfMatch(kind, code) });
-const mirai = (kind, code, commands, ladder) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'mirai', commands, ladder, scope: scopeOfMatch(kind, code) });
+const you = (kind, code, commands) => ({ match: { kind, ...(code ? { code } : {}) }, commands, scope: scopeOfMatch(kind, code) });
 
 // Each park reason's exit (unit 30c, F23: no dead ends; unit 46: the loop guard's parks grant rounds).
 const PARK_EXITS = Object.freeze({
@@ -62,32 +41,25 @@ const PARK_EXITS = Object.freeze({
 });
 
 export const EXITS = Object.freeze([
-  // Parks: every reason waits for you (A.4: never escalated). `repeat` is the ladder's last level.
+  // Parks: every reason waits for you.
   ...PARK_REASONS.map((r) => you('parked', r, PARK_EXITS[r] ?? ['mirai unpark <T> --retry', 'mirai unpark <T> --drop'])),
   you('parked', 'no-reason', ['mirai unpark <T> --retry']),
   // Gates: yours.
   you('gate-plan', null, ['mirai approve <T> --plan', 'mirai run <T>']),
   you('gate-qa', null, ['mirai approve <T> --qa', 'mirai run <T>']),
   you('gate-proofs', null, ['mirai gate record <T>', 'mirai run <T>']),
-  // A step's stop, any outcome: MIRAI's, with the ladder. A build or fix round works on the branch
-  // (in-progress), so all four levels; a step after the hand-over has a fresh try, then the park.
-  mirai('needs-you', 'build-*', ['mirai run <T>', 'mirai discard <T>'], FULL),
-  // The build's own checks stopping (a floor, an unknown verdict, a changed baseline): a fresh try,
-  // then the park; a clean rebuild or a re-plan wouldn't change MIRAI's check.
-  mirai('needs-you', 'build-needs-you', ['mirai run <T>', 'mirai discard <T>'], LIGHT),
-  mirai('needs-you', 'fix-*', ['mirai run <T>', 'mirai discard <T>'], FULL),
-  mirai('needs-you', 'recheck-*', ['mirai run <T>', 'mirai build <T> --recheck'], ['park']),
-  mirai('needs-you', 'plan-*', ['mirai run <T>'], LIGHT),
-  mirai('needs-you', 'review-*', ['mirai run <T>'], LIGHT),
-  mirai('needs-you', 'qa-*', ['mirai run <T>'], LIGHT),
-  // Unit 57 (57-55, F191): QA never opened a screen (every screen criterion inconclusive, no
-  // screenshot). Its first sighting takes the fresh try at once: one new QA launch told to open each
-  // screen criterion's screen. The same result again is QA's own park, qa-blocked, naming the re-run.
-  { ...mirai('needs-you', 'qa-no-screen-evidence', ['mirai run <T>'], LIGHT), atOnce: true },
-  mirai('needs-you', 'e2e-*', ['mirai run <T>'], LIGHT),
-  mirai('needs-you', 'proofs-*', ['mirai run <T>'], LIGHT),
-  mirai('needs-you', 'rebase-*', ['mirai run <T>'], LIGHT),
-  mirai('needs-you', 'max-steps', ['mirai run <T>'], ['park']),
+  // A step's stop, any outcome. A build or a fix round is started again by name: `mirai run` would
+  // only read the same stop from its record.
+  you('needs-you', 'build-*', ['mirai build <T>', 'mirai restart <T>']),
+  you('needs-you', 'fix-*', ['mirai fix <T>', 'mirai restart <T>']),
+  you('needs-you', 'recheck-*', ['mirai build <T> --recheck', 'mirai restart <T>']),
+  you('needs-you', 'plan-*', ['mirai run <T>']),
+  you('needs-you', 'review-*', ['mirai run <T>']),
+  you('needs-you', 'qa-*', ['mirai run <T>']),
+  you('needs-you', 'e2e-*', ['mirai run <T>']),
+  you('needs-you', 'proofs-*', ['mirai run <T>']),
+  you('needs-you', 'rebase-*', ['mirai run <T>']),
+  you('needs-you', 'max-steps', ['mirai run <T>']),
   // The host's side of a step: yours (a merge setting, the host's CI, its login).
   you('needs-you', 'ship-*', ['mirai run <T>']),
   you('needs-you', 'land-*', ['mirai run <T>']),
@@ -199,164 +171,10 @@ export function exitOf(stop) {
 
 export const fill = (command, ticket) => (ticket ? command.split('<T>').join(ticket) : command);
 
-const LEVEL_WORDS = Object.freeze({
-  fresh: 'a fresh try (the same step with a new session)',
-  'clean-rebuild': 'a clean rebuild (the branch set aside, rebuilt from the approved plan)',
-  'replan-clean': 'a re-plan on a clean branch (the ticket\'s one re-plan; the plan goes through its gate)',
-  park: 'a park (reason repeat; yours then: mirai unpark <T> --retry)',
-});
-
-// The level the ladder tries next for this stop, or null: after `level` (-1: none yet), skipping a
-// re-plan the ticket used already.
-export function nextLevel(ladder, level, { replanUsed: used = false } = {}) {
-  for (let i = level + 1; i < (ladder ?? []).length; i++) {
-    if (ladder[i] === 'replan-clean' && used) continue;
-    return i;
-  }
-  return null;
-}
-
-// The stop's line: "yours: <command>" or "MIRAI's: it tries <level>".
-export function exitLine(stop, ticket, { level = -1, replanUsed: used = false } = {}) {
+// The stop's line: "yours: <command>, or <command>". A stop that ends a run is always yours: what
+// MIRAI can settle by itself it settles before (src/run/again.js, and a new plan).
+export function exitLine(stop, ticket) {
   const row = exitOf(stop);
   if (!row) return stop?.next ? `yours: ${stop.next}` : null;
-  if (row.owner === 'mirai') {
-    const i = nextLevel(row.ladder, level, { replanUsed: used });
-    const words = i === null ? LEVEL_WORDS.park : LEVEL_WORDS[row.ladder[i]];
-    return `MIRAI's: it tries ${fill(words, ticket)} if this same stop comes back: ${fill(row.commands[0], ticket)}${row.commands[1] ? ` (yours instead: ${row.commands.slice(1).map((c) => fill(c, ticket)).join(', ')})` : ''}`;
-  }
   return `yours: ${row.commands.map((c) => fill(c, ticket)).join(', or ')}`;
-}
-
-// The ticket's last human journal line (its seq), from the journal's events. F274: your session
-// retry (`session_retried`, unsigned by design, 58i-14) counts as yours, as the keyed retry does.
-const yours = (e) => e.by === 'human' || e.type === 'session_retried';
-function lastHumanSeq(events, ticket) {
-  let seq = 0;
-  for (const e of events) if (yours(e) && (e.ticket === ticket || e.item === ticket) && e.seq > seq) seq = e.seq;
-  return seq;
-}
-const lastHumanLines = (events, ticket, after) => events.filter((e) => yours(e) && (e.ticket === ticket || e.item === ticket) && e.seq > after);
-
-
-// The fingerprint (A.4): ticket, phase, stop kind and code, ticket state, branch head, plan hash and
-// the seq of the ticket's last human journal line. Anything you do in between changes it.
-export function fingerprint({ store, ticket, stop, events }) {
-  const status = readTicketStatus(store, ticket)?.status ?? null;
-  const last = readBuild(store, ticket);
-  const head = typeof last?.branch === 'string' ? commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) : null;
-  let plan = null;
-  try {
-    plan = existsSync(planPath(store, ticket)) ? contentHash(readFileSync(planPath(store, ticket))) : null;
-  } catch {
-    plan = null;
-  }
-  const human = lastHumanSeq(events, ticket);
-  const phase = stop.step ?? stop.kind;
-  return { hash: contentHash(Buffer.from(JSON.stringify([ticket, phase, stop.kind, stopCode(stop), status?.state ?? null, head, plan, human]))), human };
-}
-
-// The levels (A.4). Each returns { go: true } to run on, or { stop } when it can't run.
-const LEVEL_ACTS = Object.freeze({
-  // The same step again with a new session.
-  fresh({ store, ticket }) {
-    forgetSession(agentSessionDir(store, ticket));
-    const last = readBuild(store, ticket);
-    const state = readTicketStatus(store, ticket)?.status?.state ?? null;
-    // A build record that ended in a stop is carried, so nextStep reads the step again.
-    if (state === 'in-progress' && last && !['handed-over', 'checks-failed'].includes(last.outcome)) keepBuild(store, ticket, { ...last, outcome: 'escalated', why: 'the ladder\'s fresh try' });
-    return { go: true };
-  },
-  // The branch set aside, then rebuilt from the approved plan (53-33's restart, by MIRAI, with no
-  // rounds granted: that is yours; 56c-6 keeps the tree clean).
-  'clean-rebuild'({ store, ticket }) {
-    const state = readTicketStatus(store, ticket)?.status?.state ?? null;
-    const last = readBuild(store, ticket);
-    if (state !== 'in-progress' || typeof last?.branch !== 'string') return { skip: true };
-    if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
-    const { kept_as: kept } = startAttempt(store, { cause: 'retry', status: { ticket, state: 'in-progress' }, options: { expectSeq: readTicketStatus(store, ticket).status.seq } });
-    return { go: true, kept };
-  },
-  // The re-plan on a clean branch (55-53), reason bad-plan: the ticket's one re-plan.
-  'replan-clean'({ store, ticket, code }) {
-    const current = readTicketStatus(store, ticket)?.status ?? null;
-    if (current?.state !== 'in-progress' || replanUsed(store, ticket)) return { skip: true };
-    if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
-    replanTicket(store, ticket, { cause: 'same-problem', note: `re-plan: the same failure repeated (${code})` });
-    return { go: true };
-  },
-  park({ store, ticket, code, tried }) {
-    const why = `the same stop came back with nothing changed: ${code}; tried: ${tried.length ? tried.join(', ') : 'nothing yet'}`;
-    // Unit 57 (57-53, F184): one sentence, never joined to the loop guard's `repeat` sentence.
-    parkTicket(store, ticket, { reason: 'repeat', own: `The same stop came back with nothing changed: ${code}; tried: ${tried.length ? tried.join(', ') : 'nothing yet'}.`, evidence: [`tickets/${ticket}/last-stop.json`] });
-    return { stop: { kind: 'parked', code: 'repeat', park_reason: 'repeat', why: `${ticket} is parked (repeat): ${why}`, next: `mirai unpark ${ticket} --retry` } };
-  },
-});
-
-// The ticket's last stop and the ladder's place on it. The ticket's, not an attempt's: a clean rebuild
-// is a new attempt, and the ladder goes on from its place after it.
-const stopPath = (store, ticket) => join(store.dir, 'tickets', ticket, 'last-stop.json');
-export function readStop(store, ticket) {
-  try {
-    return JSON.parse(readFileSync(stopPath(store, ticket), 'utf8'));
-  } catch {
-    return null;
-  }
-}
-const writeStop = (store, ticket, stop) => atomicWrite(stopPath(store, ticket), `${JSON.stringify(stop, null, 2)}\n`);
-
-// Unit 56d (56d-9): a run's stop, settled (drive.js's one call site). Every stop gets its exit line
-// (`exit`: { owner, line }). A stop whose owner is MIRAI and whose fingerprint equals the ticket's
-// last stop goes one level up instead of stopping; it never does a human-only act, each level runs
-// once, and the last is a park. Returns { stop } (the stop to end on) or { go: true, level } (run on).
-// `log(line)` writes the run-log line. A ticket another laptop holds (55-35) is never escalated
-// here: its stop is the `ticket-busy` refusal, which is yours.
-export function settleStop({ store, ticket, stop, log = () => {} }) {
-  try {
-    if (!ticket || !stop) return { stop };
-    const row = exitOf(stop);
-    const code = stopCode(stop);
-    const events = readJournal(store).events;
-    const stored = readStop(store, ticket);
-    const used = replanUsed(store, ticket);
-    const decorate = (s, level) => ({ ...s, recovery: { owner: exitOf(s)?.owner ?? 'you', line: exitLine(s, ticket, { level, replanUsed: used }) } });
-    const finish = (s, level) => ({ stop: decorate(s, level) });
-    // Your stops never escalate (and keep the ladder's place: the gate of its own re-plan is one).
-    if (!row || row.owner !== 'mirai') return finish(stop, -1);
-    const fp = fingerprint({ store, ticket, stop, events });
-    // The ladder's place: kept for the same stop code until a human line of yours comes in between
-    // (the plan approval of the ladder's own re-plan doesn't count: it is the re-plan's gate).
-    let level = stored && stored.code === code ? stored.level ?? -1 : -1;
-    let tried = stored && stored.code === code ? stored.tried ?? [] : [];
-    if (stored && stored.code === code && stored.human !== fp.human) {
-      const between = lastHumanLines(events, ticket, stored.human ?? 0);
-      const ownGate = row.ladder[level] === 'replan-clean' && between.every((e) => e.type === 'approval' && e.kind === 'plan');
-      if (!ownGate) {
-        level = -1;
-        tried = [];
-      }
-    }
-    // Unit 57 (57-55): a row taken at once climbs on its first sighting too.
-    const repeat = (stored && stored.code === code && stored.fingerprint === fp.hash) || (row.atOnce === true && level < 0);
-    if (!repeat) {
-      writeStop(store, ticket, { code, fingerprint: fp.hash, human: fp.human, level, tried, ladder: row.ladder });
-      return finish(stop, level);
-    }
-    // The same stop, nothing changed: one level up (a level that can't run here is skipped).
-    for (let i = nextLevel(row.ladder, level, { replanUsed: used }); i !== null; i = nextLevel(row.ladder, i, { replanUsed: used })) {
-      const name = row.ladder[i];
-      const r = LEVEL_ACTS[name]({ store, ticket, code, tried });
-      if (r.skip) continue;
-      const to = r.stop ? 'parked' : name === 'replan-clean' ? 'plan' : stop.step ?? 'build';
-      log({ item: ticket, event: 'stop_escalated', ticket, phase: stop.step ?? stop.kind, code: String(code ?? stop.kind).slice(0, 64), level: name, to });
-      const after = fingerprint({ store, ticket, stop, events: readJournal(store).events });
-      writeStop(store, ticket, { code, fingerprint: after.hash, human: after.human, level: i, tried: [...tried, name], ladder: row.ladder });
-      if (r.stop) return { ...finish(r.stop, i), escalated: name };
-      return { go: true, level: name };
-    }
-    return finish(stop, level);
-  } catch {
-    // The map never stops a run on its own: the stop stands as it was.
-    return { stop };
-  }
 }

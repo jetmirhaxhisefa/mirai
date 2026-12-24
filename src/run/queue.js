@@ -308,7 +308,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   }
   awake = caffeinate();
   if (awake.note) notes.push(awake.note);
-  const fx = faultContext({ store, runId, config: config0, say, now, sleep, signal: launchOptions.signal ?? null, recheck, power, wake, random, cwd, env });
+  const fx = { ...faultContext({ store, runId, config: config0, say, now, sleep, signal: launchOptions.signal ?? null, recheck, power, wake, random, cwd, env }), queued };
   const results = queued ? {} : Object.fromEntries(tickets.map((t) => [t, { state: 'untouched' }]));
   const order = [];
   const done = [];

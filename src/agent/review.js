@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { againLeft } from '../run/again.js';
 import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
@@ -467,6 +468,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // a kill) is returned as it is, as in 24a.
     const incomplete = (x) => {
       keep({ launch: x.launchId ?? null, outcome: x.outcome, why: x.why ?? null, incomplete: true });
+      // Unit 58j (T1): one more try in a run first.
+      if (x.bad && outerRun && againLeft(store, ticket, 'review', 'agent-failed')) return { ...result, outcome: x.outcome, why: x.why };
       if (x.bad && unattended) {
         parkTicket(store, ticket, { reason: 'bad-verdict', why: x.why, evidence: [reviewRef(ticket, n)] });
         return { ...result, outcome: 'parked', why: x.why };

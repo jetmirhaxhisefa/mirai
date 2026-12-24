@@ -5,7 +5,7 @@ import { join, relative } from 'node:path';
 
 import { COMMANDS } from '../../src/cli/commands/index.js';
 import { afterStep } from '../../src/run/drive.js';
-import { EXITS, exitLine, exitOf, LEVELS, LOOKS, NOT_A_STOP, notAStop, nextLevel, stopCode } from '../../src/run/exits.js';
+import { EXITS, exitLine, exitOf, LOOKS, NOT_A_STOP, notAStop, stopCode } from '../../src/run/exits.js';
 import { stopReasonOf } from '../../src/run/queue.js';
 import { STOP_EXIT } from '../../src/cli/commands/run.js';
 import { PARK_REASONS } from '../../src/status/machines.js';
@@ -25,10 +25,9 @@ function parseCommand(text) {
   return { name: words[1], flags: words.filter((w) => w.startsWith('--')).map((w) => w.slice(2)) };
 }
 
-test('56d-8: every row has an owner, real commands (not only looks) and, for MIRAI\'s, a ladder ending in a park', () => {
+test('56d-8: every row has real commands, not only looks', () => {
   for (const row of EXITS) {
     const label = JSON.stringify(row.match);
-    assert.ok(['you', 'mirai'].includes(row.owner), label);
     assert.ok(row.commands.length > 0, `${label}: no command`);
     const parsed = row.commands.map(parseCommand);
     assert.ok(parsed.some((p) => p === null || !LOOKS.includes(p.name)), `${label}: only looks (${row.commands.join(', ')})`);
@@ -38,19 +37,13 @@ test('56d-8: every row has an owner, real commands (not only looks) and, for MIR
       assert.ok(cmd, `${label}: no command "mirai ${p.name}"`);
       for (const flag of p.flags) assert.ok(Object.hasOwn(cmd.options ?? {}, flag), `${label}: mirai ${p.name} has no --${flag} (${row.commands[i]})`);
     }
-    if (row.owner === 'mirai') {
-      assert.ok(Array.isArray(row.ladder) && row.ladder.length > 0, label);
-      for (const l of row.ladder) assert.ok(LEVELS.includes(l), `${label}: ${l}`);
-      assert.equal(row.ladder.at(-1), 'park', `${label}: the last level is a park`);
-    } else assert.equal(row.ladder, undefined, `${label}: your stops never escalate`);
   }
 });
 
-test('56d-8: every park reason has its row, yours', () => {
+test('56d-8: every park reason has its row', () => {
   for (const reason of PARK_REASONS) {
     const row = exitOf({ kind: 'parked', park_reason: reason });
     assert.ok(row, reason);
-    assert.equal(row.owner, 'you', reason);
     assert.equal(row.match.code, reason);
   }
 });
@@ -133,41 +126,10 @@ test('56d-8: every code thrown on the run path is in the map or on the reasoned 
   for (const f of NOT_A_STOP) assert.ok(f.reason.length > 20, 'each family says why');
 });
 
-test('56d-7: the stop line says whose it is and the exact command; MIRAI\'s names the level', () => {
-  const mine = exitLine({ kind: 'needs-you', code: 'build-blocked' }, 'SAMPLE-1');
-  assert.match(mine, /^MIRAI's: it tries a fresh try/);
-  assert.match(mine, /mirai run SAMPLE-1/);
-  assert.match(exitLine({ kind: 'needs-you', code: 'build-blocked' }, 'SAMPLE-1', { level: 0 }), /clean rebuild/);
-  assert.match(exitLine({ kind: 'needs-you', code: 'build-blocked' }, 'SAMPLE-1', { level: 1, replanUsed: true }), /a park/, 'a used re-plan is skipped');
+test('56d-7: the stop line is the exact command; a build is started again by name, never by mirai run', () => {
+  assert.equal(exitLine({ kind: 'needs-you', code: 'build-blocked' }, 'SAMPLE-1'), 'yours: mirai build SAMPLE-1, or mirai restart SAMPLE-1');
   assert.equal(exitLine({ kind: 'parked', park_reason: 'qa-blocked' }, 'SAMPLE-1'), 'yours: mirai unpark SAMPLE-1 --retry, or mirai unpark SAMPLE-1 --drop');
   assert.equal(exitLine({ kind: 'refused', code: 'dirty-tree' }, 'SAMPLE-1'), 'yours: mirai discard SAMPLE-1');
   // A refusal with no row of its own: its own hint.
   assert.equal(exitLine({ kind: 'refused', code: 'bad-path', next: 'fix the path' }, 'S-1'), 'yours: fix the path');
-  assert.equal(nextLevel(['fresh', 'clean-rebuild', 'replan-clean', 'park'], 1, { replanUsed: true }), 3);
-  assert.equal(nextLevel(['fresh', 'park'], 1), null);
-});
-
-test('56d-7: A.4\'s never-escalated stops are yours', () => {
-  for (const stop of [{ kind: 'gate-plan' }, { kind: 'gate-qa' }, { kind: 'parked', park_reason: 'cap' }, { kind: 'limit', code: 'usage-week' }, { kind: 'redteam-stale', code: 'redteam-stale' }, { kind: 'refused', code: 'gh-auth' }, { kind: 'refused', code: 'dirty-tree' }, { kind: 'refused', code: 'remote-moved' }]) {
-    assert.equal(exitOf(stop).owner, 'you', JSON.stringify(stop));
-  }
-  assert.equal(relative(ROOT, join(ROOT, 'src/run/exits.js')), 'src/run/exits.js');
-});
-
-// Unit 57 (57-55, F191): QA that never opened a screen.
-test('57-55: qa-no-screen-evidence: MIRAI\'s, fresh then park, taken at once on its first sighting', async () => {
-  const { exitOf, settleStop } = await import('../../src/run/exits.js');
-  const { openStore } = await import('../../src/store/home.js');
-  const { approvedTicket } = await import('../proofs/fixture.js');
-  const stop = { kind: 'needs-you', code: 'qa-no-screen-evidence', step: 'qa', why: 'qa of PMT-31: no-screen-evidence', next: 'x' };
-  const row = exitOf(stop);
-  assert.equal(row.owner, 'mirai');
-  assert.deepEqual([...row.ladder], ['fresh', 'park']);
-  assert.equal(row.atOnce, true);
-  assert.equal(exitOf({ ...stop, code: 'qa-other' }).atOnce, undefined, 'the other QA stops wait for a repeat');
-  const f = await approvedTicket();
-  const logs = [];
-  const r = settleStop({ store: openStore(f.io), ticket: 'PMT-31', stop, log: (l) => logs.push(l) });
-  assert.deepEqual(r, { go: true, level: 'fresh' });
-  assert.deepEqual(logs.map((l) => [l.event, l.code, l.level, l.to]), [['stop_escalated', 'qa-no-screen-evidence', 'fresh', 'qa']]);
 });

@@ -198,45 +198,30 @@ A run that is waiting picks the retried ticket up within 30 seconds, with no sec
 
 ### Whose stop it is, and the same stop twice (unit 56d)
 
-Every stop ends with one line saying who clears it and the exact command. The line comes from one
-table, the recovery map (`src/run/exits.js`):
+Every stop ends with one line naming the exact command that clears it, from one table, the
+recovery map (`src/run/exits.js`):
 
 ```
   yours: mirai unpark SAMPLE-70 --retry, or mirai unpark SAMPLE-70 --drop
-  MIRAI's: it tries a fresh try (the same step with a new session) if this same stop comes back: mirai run SAMPLE-70 (yours instead: mirai discard SAMPLE-70)
 ```
 
-- **Yours:** gates, parks, usage limits, a stale red team, the host's login, a dirty tree, a branch
-  someone else pushed to (`remote-moved`, F168), and every refusal. A refusal with no row of its own
-  shows its own hint.
-- **MIRAI's:** a step that stopped (the build said blocked, a launch failed, a check MIRAI couldn't
-  judge). A plain `mirai show` is never the way out: it only looks.
+A refusal with no row of its own shows its own hint. A plain `mirai show` is never the way out: it
+only looks.
 
-**The same stop twice, with nothing changed, goes one level up by itself.** "Nothing changed" is a
-fingerprint of the ticket, its phase, the stop, the ticket's state, the branch head, the plan and
-your last signed line on the ticket. The levels:
+**Passing problems are MIRAI's (unit 58j).** Before a step stops for you, MIRAI runs it once more by
+itself when the cause is on this closed list (`src/run/again.js`):
 
-1. **fresh:** the same step again with a new session.
-2. **clean-rebuild:** the branch is set aside as `<branch>-attempt-<n>` (kept, never pushed) and
-   rebuilt from the approved plan. Only for a ticket in progress.
-3. **replan-clean:** the ticket's one re-plan, reason `bad-plan` ("the same failure repeated"), on
-   a clean branch. Skipped when the re-plan is used already (56c's automatic one counts). The new plan
-   goes through its gate and 55's always-wait list as any plan.
-4. **park:** reason `repeat`, with a one-sentence note (unit 57, F184): "The same stop came back
-   with nothing changed: <code>; tried: <levels>." The loop guard's own `repeat` (after a re-plan)
-   keeps its own sentence; the two are never joined. Your exit:
-   `mirai unpark <ticket> --retry`.
+- the base or a ref moved, or the repo's refs changed during a launch;
+- a fetch, push or host call failed in a passing way, or something was busy or locked (MIRAI waits a
+  minute first);
+- the app didn't start, or QA's login failed;
+- an agent ended with nothing usable (an error, its time limit, a verdict that doesn't pass the check);
+- MIRAI's checks couldn't be judged: the checks run again on the same tree, with no launch;
+- the integration branch's commit has no test baseline: MIRAI records it and goes on.
 
-A step after the hand-over (review, QA, Ivy's step, the proofs, a rebase) and the build's own checks
-have two levels only: a fresh try, then the park. Each level runs once, and each is a
-`stop_escalated` line in the run log. Anything you do in between (a signed line of yours on the
-ticket, such as `mirai unpark --retry`) starts the ladder again; the approval of the ladder's own
-re-plan doesn't. The ladder never does a human-only act: it grants no rounds and signs nothing of
-yours.
-
-`mirai show <ticket> --full` ends with one line about the phase machine (in shadow until 58b): the
-phase MIRAI stored for the ticket, whether it agreed with the run's own reading after each step, and
-the last stop's level.
+One more try per step, cause and attempt of the ticket, each a `step_again` line in the run log.
+A line of yours on the ticket (such as `mirai unpark --retry`) starts the count again. The second
+time, and for every other cause, the stop is yours at once.
 
 ## An epic's tickets: the epic branch and the land (unit 53)
 

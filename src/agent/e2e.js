@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { againLeft } from '../run/again.js';
 import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
@@ -564,7 +565,9 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         launches: result.launches.length, ...(launchId ? { launch: launchId } : {}), ...(result.launches.some((l) => l.id) ? { launch_ids: result.launches.map((l) => l.id).filter(Boolean) } : {}), ...(reason ? { reason } : {}), ...(note ? { note: one(note, 500) } : {}),
       }));
     };
-    const park = (reason, why2, extra = {}, cause = null) => {
+    // Unit 58j (T1): as QA's: one more try in a run before the park.
+    const park = (reason, why2, extra = {}, cause = null, again = null) => {
+      if (outerRun && again && againLeft(store, ticket, 'e2e', again)) return { ...result, ...extra, outcome: again, why: why2 };
       parkTicket(store, ticket, { reason, why: why2, evidence: [e2eRef(ticket, n)], ...(cause ? { cause } : {}) });
       return { ...result, ...extra, outcome: 'parked', park_reason: reason, why: why2 };
     };
@@ -581,7 +584,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       if (!started.ok && started.config) {
         keep({ result: 'app-down', why_text: started.why, app_start: { run: null, ok: false } });
         journal({ res: 'app-down', reason: 'environment', note: started.why });
-        return park('environment', started.why);
+        return park('environment', started.why, {}, null, 'app-down');
       }
       if (!started.ok) {
         // Unit 52 (52-7): an environment fault (stack-down), never a park: the run checks again.
@@ -705,7 +708,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         if (changed.length) resetTo(store.checkout, head, store.gitEnv);
         keep({ result: 'bad-result', launch: launchId, why_text: w, problems: problems.slice(0, 30), changed: changed.slice(0, 100) });
         journal({ res: 'bad-result', reason: 'bad-verdict', note: w, launchId, files: changed });
-        return park('bad-verdict', w);
+        return park('bad-verdict', w, {}, null, 'bad-verdict');
       }
       const proposals = checked.journey_proposals ?? [];
       if (checked.result === 'blocked') {

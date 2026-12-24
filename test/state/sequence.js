@@ -65,7 +65,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
   };
 
   // ---- What really happened, as the harness saw it ----------------------------------------
-  const truth = new Map(ALL.map((t) => [t, { launches: [], asked: null, since: new Set(), from: null, dropped: false, fixes: 0, alone: 0, plans: 0, merged: false }]));
+  const truth = new Map(ALL.map((t) => [t, { launches: [], asked: null, since: new Set(), from: null, dropped: false, fixes: 0, refused: new Map(), alone: 0, plans: 0, merged: false }]));
   let broken = null;
   let w = null;
   const breaks = (rule, detail, records = {}) => {
@@ -180,7 +180,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       if (e.code === 'harness-crash') return;
       me.since.add(e.step);
       if (NOT_OURS.has(e.code)) breaks('not-ours', `${e.step} refused: ${e.code}`, { ...records(e.ticket), why: e.why });
-      if (e.code === 'no-baseline') breaks('passing', 'no test baseline: the step waits for you', records(e.ticket));
+      me.refused.set(e.code, (me.refused.get(e.code) ?? 0) + 1);
       if (e.code === null) breaks('threw', `${e.step}: ${e.why.replace(/[0-9a-f]{7,}|SEQ-\d|t-\d+-\S+/g, '…').slice(0, 90)}`, records(e.ticket));
       return;
     }
@@ -373,8 +373,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       me.asked = null;
       if (asked.before && asked.before.code === code) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
     }
-    // F301: it passes by itself, and you are asked.
-    if (code === 'base-moved') return breaks('passing', 'a moved base parked the ticket', records(t));
+    // F301, F291: it passes by itself, and you are asked before MIRAI tried once more.
+    if (['base-moved', 'no-baseline'].includes(code) && me.refused.get(code) === 1) return breaks('passing', `${code} parked the ticket at once`, records(t));
     // F306: out of rounds without one round on this plan.
     if (stop.reason === 'cap' && me.fixes === 0) return breaks('no-tries', 'a new plan had no fix round', records(t));
     return null;

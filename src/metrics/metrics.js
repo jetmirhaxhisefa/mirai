@@ -181,10 +181,10 @@ export function ticketRow({ ticket, events, lines, info = {}, m1Row = null, stor
     e2e: info.e2e ?? null,
     judged,
     // Unit 57 (57-12): 56c's automatic re-plans out of a wrong locked test (`test_replaced`), the
-    // ladder's climbs (56d, `stop_escalated`: code and level) and F191's QA re-runs.
+    // steps MIRAI ran once more for a passing cause (58j-T1, `step_again`) and F191's QA re-runs.
     recoveries: {
       red_test_wrong: events.filter((e) => e.type === 'test_replaced' && mine(e)).length,
-      escalations: lines.filter((l) => l.event === 'stop_escalated' && (l.ticket === ticket || l.item === ticket)).map((l) => ({ code: l.code ?? null, level: l.level ?? null })),
+      again: lines.filter((l) => l.event === 'step_again' && (l.ticket === ticket || l.item === ticket)).map((l) => ({ step: l.step ?? null, cause: l.cause ?? null })),
       qa_screen_reruns: events.filter((e) => e.type === 'qa_run' && mine(e) && e.no_screen_evidence === true).length,
     },
   };

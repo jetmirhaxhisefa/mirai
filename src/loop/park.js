@@ -44,10 +44,8 @@ const CAUSE_SAYS = Object.freeze({
   }),
 });
 
-// Unit 57 (57-53, F184): `own`, a park with a sentence of its own in place of the reason's (the
-// escalation ladder's `repeat`); the two are never joined.
-export function parkingNote({ reason, why = null, evidence = [], cause = null, own = null }) {
-  const lines = own ? [plain(String(own)).slice(0, 400)] : [(cause && CAUSE_SAYS[reason]?.[cause]) || SAYS[reason] || 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];
+export function parkingNote({ reason, why = null, evidence = [], cause = null }) {
+  const lines = [(cause && CAUSE_SAYS[reason]?.[cause]) || SAYS[reason] || 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];
   if (evidence.length) lines.push(`Evidence: ${evidence.slice(0, 5).map((p) => plain(String(p))).join(', ')}`);
   // One line, as the status file's note takes it (at most 500 characters).
   return [...lines.join(' ')].slice(0, 500).join('');

@@ -1,0 +1,192 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
+import { approvalPath, planPath } from '../../src/agent/plan.js';
+import { EXIT } from '../../src/cli/exit-codes.js';
+import { driveTicket, STEPS } from '../../src/run/drive.js';
+import { againCause } from '../../src/run/again.js';
+import { contentHash } from '../../src/sign/sign.js';
+import { loadSigner } from '../../src/sign/signer.js';
+import { branchKeys } from '../../src/sign/keys.js';
+import { TICKET } from '../../src/status/machines.js';
+import { move } from '../../src/status/move.js';
+import { openStore } from '../../src/store/home.js';
+import { appendEvent } from '../../src/store/journal.js';
+import { readRunLog } from '../../src/store/run-log.js';
+import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
+import { approvedTicket, PLAN_TEXT, tty } from '../proofs/fixture.js';
+
+// Unit 58j (T1): a step that stops for a passing cause is run once more by MIRAI, through the real run
+// with stand-in steps (no agent is launched). Before 58j a ladder repeated any stop, but only once
+// the same stop had come twice, and in an epic the queue parked the ticket first.
+
+const T = 'PMT-31';
+const MACHINE = { recheck: async () => ({ ok: true, line: 'ok' }), power: () => ({ source: 'ac', percent: 100 }), wake: () => null };
+const awake = () => ({ stop: () => {}, note: null });
+
+// The plan as the plan step writes it (MIRAI's front matter: the ticket's tdd: auto).
+const PLAN = PLAN_TEXT.replace('tdd: first', 'tdd: auto');
+// The plan as the plan step leaves it: written, the ticket in-progress, waiting at your gate.
+function standInPlan({ cwd, env, ticket }) {
+  const store = openStore({ cwd, env });
+  mkdirSync(join(store.dir, 'tickets', ticket), { recursive: true, mode: 0o700 });
+  writeFileSync(planPath(store, ticket), PLAN, { mode: 0o600 });
+  // A new plan's old approval goes, as the real plan step removes it (src/agent/plan.js).
+  rmSync(approvalPath(store, ticket), { force: true });
+  const current = readTicketStatus(store, ticket).status;
+  if (current.state === 'ready-for-dev') {
+    move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
+    writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+  }
+  return { ticket, outcome: 'waiting', path: planPath(store, ticket), gate: { why: [] } };
+}
+
+// A build that stops the same way every time: Kai says blocked; nothing is committed.
+function blockedBuild(count) {
+  return async ({ cwd, env, ticket }) => {
+    count.n++;
+    const store = openStore({ cwd, env });
+    keepBuild(store, ticket, { branch: `feature/${ticket}-team`, head: null, commit: null, plan_sha256: contentHash(readFileSync(planPath(store, ticket))), launch: null, outcome: 'blocked', why: 'the same wall', at: new Date().toISOString() });
+    return { ticket, outcome: 'blocked', why: 'the same wall' };
+  };
+}
+
+function steps(count) {
+  return {
+    ...STEPS,
+    probeUsage: async () => ({ outcome: 'ok' }),
+    recordBaseline: async () => ({ baseline: { complete: true }, reused: true }),
+    runPlan: async (o) => standInPlan(o),
+    runBuild: blockedBuild(count),
+    writeRunReport: null,
+  };
+}
+
+const drive = (f, count) => driveTicket({ cwd: f.root, env: f.env, ticket: T, caffeinate: awake, steps: steps(count), preflight: null, ...MACHINE });
+
+async function planned() {
+  const f = await approvedTicket();
+  standInPlan({ cwd: f.root, env: f.env, ticket: T });
+  assert.equal((await tty(['approve', T, '--plan'], f.io, ['a', T])).code, EXIT.OK);
+  return f;
+}
+
+const againLogged = (store, r) => readRunLog(store, r.runId).lines.filter((l) => l.event === 'step_again').map((l) => [l.step, l.cause]);
+// A build that ends as `ends` says, in order (the last one again and again): an outcome, or a throw.
+const buildThat = (count, ends) => async ({ cwd, env, ticket }) => {
+  const end = ends[Math.min(count.n, ends.length - 1)];
+  count.n++;
+  if (end instanceof Error) throw end;
+  const store = openStore({ cwd, env });
+  keepBuild(store, ticket, { branch: `feature/${ticket}-team`, head: null, commit: null, plan_sha256: contentHash(readFileSync(planPath(store, ticket))), launch: null, why: 'w', at: new Date().toISOString(), ...end });
+  return { ticket, why: 'w', ...end };
+};
+const refusal = (code, message = code) => Object.assign(new Error(message), { code, exitCode: EXIT.BLOCKED, hint: 'x' });
+const driveWith = (f, over) => driveTicket({ cwd: f.root, env: f.env, ticket: T, caffeinate: awake, steps: { ...steps({ n: 0 }), ...over }, preflight: null, sleep: async () => {}, ...MACHINE });
+
+test('58j-T1 (F301): the base moved before a launch: MIRAI runs the step once more, then it is yours; your retry starts the count again', async () => {
+  const f = await planned();
+  const store = openStore(f.io);
+  const count = { n: 0 };
+  const moved = { runBuild: buildThat(count, [refusal('base-moved')]) };
+  const r1 = await driveWith(f, moved);
+  assert.equal(count.n, 2);
+  assert.deepEqual([r1.stop.kind, r1.stop.code], ['refused', 'base-moved']);
+  assert.deepEqual(againLogged(store, r1), [['build', 'base-moved']]);
+  // Used up for this attempt: the next run stops at once.
+  const r2 = await driveWith(f, moved);
+  assert.equal(count.n, 3);
+  assert.deepEqual(againLogged(store, r2), []);
+  // A signed line of yours on the ticket, as a restart would write.
+  const signer = { ...loadSigner(f.env, store), keys: branchKeys(store.checkout, store.branch, store.gitEnv) };
+  appendEvent(store, { type: 'ticket_restarted', by: 'human', ticket: T, old_branch: `feature/${T}-team`, new_branch: `feature/${T}-team`, replan: false }, { signer });
+  await driveWith(f, moved);
+  assert.equal(count.n, 5, 'a line of yours: one more try again');
+});
+
+test('58j-T1: a second try that works goes on, with no stop', async () => {
+  const f = await planned();
+  const store = openStore(f.io);
+  const count = { n: 0 };
+  const r = await driveWith(f, { runBuild: buildThat(count, [{ outcome: 'agent-failed' }, { outcome: 'blocked' }]) });
+  assert.equal(count.n, 2, 'the agent ended with nothing usable: launched once more');
+  assert.equal(r.stop.code, 'build-blocked', 'a block is a cause of its own, never repeated');
+  assert.deepEqual(againLogged(store, r), [['build', 'agent-failed']]);
+});
+
+test('58j-T1: checks MIRAI couldn\'t judge run again on the same tree, with no launch', async () => {
+  const f = await planned();
+  const seen = [];
+  const inner = buildThat({ n: 0 }, [{ outcome: 'needs-you', unjudged: true, fingerprint: 'a'.repeat(64) }]);
+  const r = await driveWith(f, { runBuild: async (o) => (seen.push(o.recheck === true ? 'checks' : 'launch'), await inner(o)) });
+  assert.deepEqual(seen, ['launch', 'checks']);
+  assert.equal(r.stop.kind, 'needs-you');
+});
+
+test('58j-T1: a stop with any other cause is yours at once', async () => {
+  for (const end of [{ outcome: 'blocked' }, { outcome: 'needs-you' }, refusal('remote-moved'), refusal('inputs-too-large')]) {
+    const f = await planned();
+    const count = { n: 0 };
+    const r = await driveWith(f, { runBuild: buildThat(count, [end]) });
+    assert.equal(count.n, 1, JSON.stringify(r.stop));
+  }
+});
+
+test('58j-T1 (F291): no baseline for the commit: MIRAI records it and the step goes on', async () => {
+  const f = await planned();
+  const seen = [];
+  const inner = buildThat({ n: 0 }, [refusal('no-baseline'), { outcome: 'blocked' }]);
+  await driveWith(f, {
+    recordBaseline: async (o) => (seen.push(`baseline ${o.refuseGrowth}`), { baseline: { complete: true }, reused: true }),
+    runBuild: async (o) => (seen.push('build'), await inner(o)),
+  });
+  assert.deepEqual(seen, ['baseline true', 'build', 'baseline true', 'baseline true', 'build']);
+});
+
+test('58j-T1: the causes are a closed list; the ladder\'s stops, safety stops and your gates are not on it', () => {
+  const cause = (s, o) => againCause(s, o)?.cause ?? null;
+  const step = (name, outcome, x = {}) => ({ kind: 'needs-you', step: name, code: `${name}-${outcome}`, ...x });
+  assert.equal(cause({ kind: 'refused', code: 'qa-login', step: 'qa' }), 'qa-login');
+  assert.equal(cause(step('qa', 'bad-verdict')), 'bad-verdict');
+  assert.equal(cause(step('qa', 'app-down')), 'app-down');
+  assert.equal(cause(step('qa', 'no-screen-evidence')), 'no-screen-evidence', 'F191, as before');
+  assert.equal(cause(step('land', 'refused', { land: { condition: 'ci-pending' } })), 'ci-pending');
+  assert.equal(cause({ kind: 'error', code: 'unexpected-error', error_code: 'trust-busy' }), 'trust-busy');
+  // The refs only: any other part of .git that changed during a launch is a safety stop.
+  const changed = (parts) => step('plan', 'refused', { why: `plan of T-1: refused: the repo's .git changed while MIRAI was working on it (${parts})` });
+  assert.equal(cause(changed('refs')), 'refs-moved');
+  for (const parts of ['hooks', 'config, refs', 'refs, HEAD']) assert.equal(cause(changed(parts)), null, parts);
+  // A queue run pauses for the host and checks the network; a lone run waits a minute.
+  assert.equal(cause({ kind: 'refused', code: 'host-transient' }), 'host-transient');
+  assert.equal(cause({ kind: 'refused', code: 'host-transient' }, { queued: true }), null);
+  for (const s of [step('build', 'blocked'), step('build', 'needs-you'), step('build', 'error'), step('proofs', 'gate-failed'), step('ship', 'refused'), { kind: 'gate-plan', code: 'plan-waits' }, { kind: 'parked', code: 'cap', park_reason: 'cap' }, { kind: 'refused', code: 'epic-branch-not-mirai' }, { kind: 'refused', code: 'dirty-tree' }, { kind: 'error', code: 'unexpected-error' }]) assert.equal(cause(s), null, JSON.stringify(s));
+});
+
+// F274 (58i rehearsal, 2026-12-23): SAMPLE-620's build ended blocked with a product question and
+// parked; `/mirai retry` moved it back to in-progress, and the next run stopped "the last step ended
+// blocked" without building: the retry was the decision, and nothing was retried.
+test('F274: a parked ticket whose build ended blocked, retried from the session, is built again by the next run', async () => {
+  const f = await planned();
+  const store = openStore(f.io);
+  const count = { n: 0 };
+  const r1 = await drive(f, count);
+  assert.equal(r1.stop.code, 'build-blocked');
+  assert.equal(count.n, 1);
+  // Kai's product question parks it (as build.js does), a second later.
+  const rec = JSON.parse(readFileSync(buildRecordPath(store, T), 'utf8'));
+  writeFileSync(buildRecordPath(store, T), JSON.stringify({ ...rec, at: new Date(Date.now() - 5000).toISOString() }));
+  const cur = readTicketStatus(store, T).status;
+  move(TICKET, cur.state, 'blocked', { by: 'script', item: T, park_reason: 'product-question' });
+  writeTicketStatus(store, { ticket: T, state: 'blocked', park_reason: 'product-question', note: 'Q-1: may this route be added now?' }, { expectSeq: cur.seq });
+  const { main } = await import('../../src/cli/main.js');
+  let out = '';
+  const io = { cwd: f.root, env: f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (s) => (out += s) }, stderr: { write: (s) => (out += s) } };
+  assert.equal(await main(['retry', T], io), EXIT.OK, out);
+  assert.equal(readTicketStatus(store, T).status.state, 'in-progress');
+  const r2 = await drive(f, count);
+  assert.equal(count.n, 2, `the retry builds again (${JSON.stringify(r2.stop)})`);
+  assert.equal(r2.stop.code, 'build-blocked', 'the stand-in blocks again');
+});
