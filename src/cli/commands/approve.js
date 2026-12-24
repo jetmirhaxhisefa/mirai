@@ -50,7 +50,8 @@ import { applyChanges, changesOf } from '../../lint/requirements.js';
 import { addJourneys, firstJourneys, newJourneys } from '../../tickets/journeys.js';
 import { traceDocuments } from '../../trace/documents.js';
 import { approvedText, changedLines } from '../../util/line-diff.js';
-import { docsMerge, docsPublish } from '../../store/connectors/publish.js';
+import { docsMerge, docsPublish, setFiles } from '../../store/connectors/publish.js';
+import { approvedAlone } from '../../store/connectors/state.js';
 import { coverageOf, dependsOnDropped, notesText, releaseOf, roundOf, rowLine, ticketRows } from '../../tickets/set-screen.js';
 import { renderEpicFile } from '../../tess/render.js';
 import { render } from '../../install/render.js';
@@ -984,7 +985,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
     });
     for (;;) {
       const g = epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped: dropped.length > 0, before, sat });
-      const { text, input, hash, files, rows, vera, reader, journeys } = g;
+      const { text, input, hash, files, others, rows, vera, reader, journeys } = g;
       const n = files.length;
       const release = releaseOf(text);
       const mode = releaseChoice?.mode ?? release.mode;
@@ -1047,11 +1048,12 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       const signature = (list) => list.map((f) => `${f.path} ${f.content_hash}`).join('\n');
       const nowBytes = readApprovedFile(base, base, file.path).bytes;
       const again = epicInputs(base, file.path, nowBytes.toString('utf8'), registry);
+      if (signature(setFiles(conn, initiative)) !== signature(others)) throw new MiraiError(`a file in ${dir} changed, came or went while you were answering; nothing was written`, EXIT.FAILURE);
       if (contentHash(nowBytes) !== hash || signature(again.tickets.map((t) => ({ path: t.path, content_hash: contentHash(t.bytes) }))) !== signature(files)) {
         throw new MiraiError(`${file.path} or one of its tickets changed while you were answering; nothing was written`, EXIT.FAILURE);
       }
       const approval = checkEvent({
-        type: 'approval', by: 'human', item: id, kind: 'epic', path: file.path, content_hash: hash, files, decision, ...(reason ? { reason } : {}), answered_after_s: answeredAfter, ...readerField(reader), ...verifierField(vera),
+        type: 'approval', by: 'human', item: id, kind: 'epic', path: file.path, content_hash: hash, files: [...files, ...others], decision, ...(reason ? { reason } : {}), answered_after_s: answeredAfter, ...readerField(reader), ...verifierField(vera),
         ...(decision !== 'rejected' ? { release_mode: mode, ...(releaseChoice ? { release_reason: releaseChoice.reason } : {}) } : {}),
         ...(dropped.length ? { dropped: dropped.map((d) => d.ticket) } : {}),
       });
@@ -1195,7 +1197,11 @@ function epicState({ id, file, store, io, now, registry, config, project, base, 
   const journeys = journeysChange({ io, store, text, registry, project, prd: input.prd.path, now });
   showVerifier(io, vera);
   showReader(io, reader);
-  return { bytes, text, input, hash, files, rows, vera, reader, journeys };
+  // F236: this signature covers the folder's other documents too, and says which nobody approved alone.
+  const others = setFiles(conn, posix.basename(posix.dirname(file.path)));
+  const { events } = readJournal(store);
+  if (others.length) io.stdout.write(`signed with the set too:\n${others.map((f) => `  ${plain(f.path)}${approvedAlone(events, f) ? '' : '   nobody has approved this one on its own'}`).join('\n')}\n`);
+  return { bytes, text, input, hash, files, others, rows, vera, reader, journeys };
 }
 
 // The per-ticket pass (Scope 3): keep (Enter), drop (a reason) or change (merge, split or fix, and
@@ -1366,7 +1372,8 @@ export function epicApproval(store, id, bytes, tickets) {
   const last = readJournal(store).events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.item === id).at(-1);
   if (!last || last.decision === 'rejected') return { approved: false, stale: false, seq: last?.seq ?? null };
   const now = tickets.map((t) => `${t.path} ${contentHash(t.bytes)}`).sort().join('\n');
-  const then = (last.files ?? []).map((f) => `${f.path} ${f.content_hash}`).sort().join('\n');
+  // Its other files (F236) are the docs merge's to check: a changed research.md stops no ticket.
+  const then = (last.files ?? []).filter((f) => posix.dirname(f.path) === `${posix.dirname(last.path)}/tickets`).map((f) => `${f.path} ${f.content_hash}`).sort().join('\n');
   const same = last.content_hash === contentHash(bytes) && now === then;
   return { approved: same, stale: !same, seq: last.seq };
 }

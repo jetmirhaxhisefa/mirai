@@ -20,7 +20,7 @@ import { openStore } from '../home.js';
 import { appendEvent, readJournal } from '../journal.js';
 import { checkInitiative, readUnder } from './common.js';
 import { openDocsStore } from './index.js';
-import { approvalGaps, documentRows } from './state.js';
+import { approvalGaps, documentRows, signedWithSet } from './state.js';
 import { LONE_KEY, approvedFiles, landCheckout, loneBranchOf, loneGaps, loneSet } from './lone.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { adrSettings, indexPathOf, initiativeAdrPaths, listAdrs, renderIndex, treeReader, workTreeReader } from '../../adr/adr.js';
@@ -104,6 +104,8 @@ function folderFiles(conn, initiative) {
   walk(dir);
   return out;
 }
+// The initiative's files your approval of its ticket set signs too, [] on the local store (F236).
+export const setFiles = (conn, initiative) => (conn?.kind === 'repo' ? signedWithSet(folderFiles(conn, initiative)) : []);
 const readdirSorted = (d) => readdirSync(d).filter((n) => !n.startsWith('.')).sort();
 
 // The docs-only rule (the roadmap's done-when): every path the docs branch changes against its
@@ -186,6 +188,14 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   const files = set ? got.files.filter((f) => f.path === set.ticket) : folderFiles(conn, initiative);
   if (!set) loneInterviewFolder({ store, conn, initiative, files });
   if (!files.some((f) => /\.md$/i.test(f.path))) throw fail(`${folder}/ has no documents to publish`, 'nothing-to-publish', 'write the initiative\'s documents first (mirai-write)');
+  // F236: once you signed the ticket set (the epic is as you signed it), a file of it that changed, or one
+  // that came in since, doesn't leave this machine. Before that, and for a document with an approval of
+  // its own, a publish carries drafts, and the merge refuses them.
+  const { events } = readJournal(store);
+  if (!set && files.some((f) => events.some((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.decision !== 'rejected' && e.path === f.path && e.content_hash === contentHash(f.bytes)))) {
+    const gaps = approvalGaps({ store, docs: files.map((f) => ({ rel: f.path, bytes: f.bytes })), events, words: w }).filter((g) => g.set);
+    if (gaps.length) throw Object.assign(fail(`${gaps.length} file${gaps.length === 1 ? '' : 's'} of ${initiative} ${gaps.length === 1 ? 'isn\'t' : 'aren\'t'} as you signed the ticket set: ${gaps.slice(0, 5).map((g) => `${g.path} (${g.gap})`).join('; ')}; nothing was pushed`, 'set-changed', gaps[0].hint), { gaps });
+  }
   host.checkAuth();
 
   // The base: the host's integration branch, which this clone must have.
@@ -205,7 +215,7 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   const message = set ? `Docs: ticket ${initiative}\n\nThe lone ticket ${initiative} and its interview, as you approved them, published by MIRAI (mirai docs publish).\n` : `Docs: ${initiative}\n\nThe documents of ${initiative}, published by MIRAI (mirai docs publish).\n`;
   // A lone ticket: its file joins the tickets folder (the others stay), its interview its own folder.
   const interview = set ? got.files.find((f) => f.path !== set.ticket) ?? null : null;
-  const adr = set ? { folder: interview ? dirname(interview.path) : null, files: interview ? [interview] : [] } : adrFilesFor({ store, config, initiative, tip, events: readJournal(store).events });
+  const adr = set ? { folder: interview ? dirname(interview.path) : null, files: interview ? [interview] : [] } : adrFilesFor({ store, config, initiative, tip, events });
   const made = docsCommit(store.checkout, store.gitEnv, { parent, folder, files, message, ...who, ...(adr.files.length ? { extra: adr } : {}), ...(set ? { keep: true } : {}) });
   const head = made.sha;
 
@@ -283,17 +293,19 @@ function pathsAt(store, head, paths) {
 // The lint, as `mirai lint` runs it, on the files at the head: they are written to a private
 // temporary folder and linted there with the project's approved overlays (unit 37), any skipped
 // overlay reported. Returns { errors: [{ file, line, reason }], skipped: [lines] }.
-function lintAt({ cwd, env, store, config, conn, files }) {
+// `beside`: files the documents link to or are rendered from, copied and not linted (the ADRs, F236).
+function lintAt({ cwd, env, store, config, conn, files, beside = [] }) {
   const own = projectOverlays({ cwd, env, registry: loadRegistry(REGISTRY_DIR), checkout: store.checkout });
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'mirai-docs-lint-')));
   try {
-    for (const f of files) {
+    for (const f of [...beside, ...files]) {
       mkdirSync(join(tmp, dirname(f.rel)), { recursive: true });
       writeFileSync(join(tmp, f.rel), f.bytes);
     }
     // The documents' cited code (a technical note's, an HLD's) is checked in your checkout: the copy holds the docs only.
     const r = lintPaths({ root: tmp, paths: [join(tmp, conn.docsRoot)], files: null, registry: own.registry, docsRoot: conn.docsRoot, project: projectOf(config), repo: store.checkout });
-    return { errors: r.problems.filter((p) => p.severity === 'error'), skipped: [...(own.note ? [own.note] : []), ...own.skipped.map((x) => x.line)] };
+    const linted = new Set(files.map((f) => f.rel));
+    return { errors: r.problems.filter((p) => p.severity === 'error' && linted.has(p.file)), skipped: [...(own.note ? [own.note] : []), ...own.skipped.map((x) => x.line)] };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -345,7 +357,9 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
     const index = adrAt.reader.read(adrAt.index);
     if (!index || index.toString('utf8') !== renderIndex(listAdrs(adrAt.reader, adrAt.s))) gaps.push({ path: adrAt.index, gap: 'the ADR index isn\'t the index of the ADRs at the head', hint: `mirai docs publish ${initiative} renders it again` });
   }
-  const lint = lintAt({ cwd, env, store, config, conn, files });
+  const adrs = adrSettings(config);
+  const atHead = adrAt?.reader ?? treeReader({ lsTree, catBlobs }, store.checkout, live.head, store.gitEnv);
+  const lint = lintAt({ cwd, env, store, config, conn, files, beside: listAdrs(atHead, adrs).map((a) => ({ rel: a.path, bytes: a.bytes })) });
   for (const line of lint.skipped) log(line);
   for (const p of lint.errors.slice(0, 20)) gaps.push({ path: `${p.file}:${p.line}`, gap: `a lint error: ${p.reason}`, hint: 'fix it, run mirai lint, approve again if it changed an approved file, then publish again' });
   if (gaps.length) {

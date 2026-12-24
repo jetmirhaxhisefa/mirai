@@ -11,8 +11,10 @@ import { main } from '../../src/cli/main.js';
 import { init } from '../../src/install/init.js';
 import { hostFor, TOOLS_FILE } from '../../src/ship/host.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { contentHash } from '../../src/sign/sign.js';
+import { loadSigner } from '../../src/sign/signer.js';
 import { openStore } from '../../src/store/home.js';
-import { readJournal } from '../../src/store/journal.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { docsMerge, docsPublish } from '../../src/store/connectors/publish.js';
 import { gitIn, tempDir } from '../tests/run-fixture.js';
 import { passReader } from '../helpers/reader.js';
@@ -69,12 +71,12 @@ function project(hostName, { env: extraEnv = {} } = {}) {
   }
   const bareGit = (...a) => execFileSync('/usr/bin/git', ['--git-dir', bare, ...a]).toString().trim();
   const io = { cwd: root, env };
-  const run = async (argv, answers = []) => {
+  const run = async (argv, answers = [], h = hostOf) => {
     let out = '';
     let err = '';
     const stdin = Readable.from([`${answers.join('\n')}\n`]);
     stdin.isTTY = true;
-    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env, cwd: root, hostOf });
+    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env, cwd: root, hostOf: h });
     return { code, out, err };
   };
   const publish = () => docsPublish({ cwd: root, env, initiative: 'due-dates', hostOf });
@@ -88,9 +90,9 @@ function project(hostName, { env: extraEnv = {} } = {}) {
     assert.equal(r.code, EXIT.OK, r.err);
     return r;
   };
-  const approveEpic = async () => {
+  const approveEpic = async (h = hostOf) => {
     await passReader({ root, env }, `${D}/epic-due-dates.md`);
-    const r = await run(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], ['a', 'SAMPLE-50']);
+    const r = await run(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], ['a', 'SAMPLE-50'], h);
     assert.equal(r.code, EXIT.OK, r.err);
     return r;
   };
@@ -210,17 +212,13 @@ test('38 T5 and T8 (GitHub): docs merge refuses each gap with nothing merged, wa
   p.host.write((s) => { s.ci = []; });
   const ticket = p.at('tickets/SAMPLE-55.md');
   writeFileSync(ticket, TICKETS['tickets/SAMPLE-55.md'].replace('size: S', 'size: M'));
-  await p.publish();
-  err = await refused(() => p.merge(), 'docs-gaps');
-  assert.match(err.gaps.map((g) => `${g.path}: ${g.gap}`).join('\n'), /changed after its approval: it was signed with the epic SAMPLE-50, and isn't that file now/);
-  assert.equal(mergeSha(), main0);
+  // F236: a file that isn't as you signed it doesn't leave this machine any more.
+  err = await refused(() => p.publish(), 'set-changed');
+  assert.match(err.message, /SAMPLE-55\.md \(changed after its approval: it was signed with the epic SAMPLE-50, and isn't that file now\); nothing was pushed/);
   writeFileSync(ticket, TICKETS['tickets/SAMPLE-55.md']);
-
-  // A lint error: a stray file with no frontmatter in the folder.
   writeFileSync(p.at('notes.md'), '# notes\n');
-  await p.publish();
-  err = await refused(() => p.merge(), 'docs-gaps');
-  assert.match(err.gaps.map((g) => `${g.path}: ${g.gap}`).join('\n'), /notes\.md:1: a lint error: /);
+  err = await refused(() => p.publish(), 'set-changed');
+  assert.match(err.message, /notes\.md \(not signed: your approval of the ticket set doesn't cover it\)/);
   assert.equal(mergeSha(), main0);
   execFileSync('/bin/rm', [p.at('notes.md')]);
   const clean = await p.publish();
@@ -395,4 +393,88 @@ test('61 (45\'s re-check, Jet\'s "A"): an initiative\'s ADRs ride in its docs MR
   assert.equal(done.outcome, 'merged');
   assert.match(p.bareGit('show', `main:${A1}`), /^status: accepted$/m);
   assert.equal(p.bareGit('ls-tree', '--name-only', 'main', 'docs/decisions/').split('\n').sort().join(','), 'docs/decisions/ADR-0001-reminder-queue.md,docs/decisions/README.md');
+});
+
+// F236: a full-track set with every document MIRAI writes into the folder: the design, its ADR, the design
+// questions and picks, the research, a change to business.md.
+async function fullSet() {
+  const p = project('github');
+  const A1 = 'docs/decisions/ADR-0001-reminder-queue.md';
+  mkdirSync(join(p.root, 'docs/decisions'), { recursive: true });
+  writeFileSync(join(p.root, A1), read('examples/adr.md'));
+  const own = { 'hld.md': 'hld', 'lld.md': 'lld', 'business-change.md': 'business-change' };
+  // The code the HLD cites.
+  for (const [, file] of read('examples/hld.md').matchAll(/`((?:backend|frontend)\/[^`:]+)(?::[0-9-]+)?`/g)) {
+    mkdirSync(join(p.root, file, '..'), { recursive: true });
+    writeFileSync(join(p.root, file), '// a line\n'.repeat(200));
+  }
+  for (const n of ['hld.md', 'lld.md', 'design-decisions.md', 'research-questions.md', 'research.md']) writeFileSync(p.at(n), read(`examples/${n}`));
+  writeFileSync(p.at('business-change.md'), '---\nid: due-dates-business-change\ntype: business-change\ntemplate: business-change@v1\nowner: mirai-product-manager\ncreated: "2026-11-20"\n---\n# Business change: tasks get due dates\n\n## Changes\n\n### C-1: Due dates are in\n\nReplace:\n\n> Tasks have no due dates. (S-1)\n\nWith:\n\n> Tasks have due dates. (S-1)\n\nSource: you said, 2026-11-20 (interview.md Q-1)\n\nWhy: the owner asked for them.\n');
+  const t = p.at('tickets/SAMPLE-53.md');
+  writeFileSync(t, readFileSync(t, 'utf8').replace('governed_by: []', 'governed_by: [ADR-0001]\nuses: [C-1, C-2, S-1]'));
+  const rendered = await p.run(['epic', 'render', p.at('epic-due-dates.md')]);
+  assert.equal(rendered.code, EXIT.OK, rendered.err);
+  // The proposal, the HLD and the LLD: your own signed lines.
+  for (const [n, kind] of Object.entries(own)) appendEvent(p.store, { type: 'approval', by: 'human', item: `due-dates-${kind}`, kind, path: `${D}/${n}`, content_hash: contentHash(readFileSync(p.at(n))), ...(kind === 'business-change' ? { files: [] } : {}), decision: 'accepted', answered_after_s: 1 }, { signer: loadSigner(p.env, p.store) });
+  await p.approvePrd();
+  veraBefore(['approve', 'ADR-0001', '--file', A1], { root: p.root, env: p.env });
+  const adr = await p.run(['approve', 'ADR-0001', '--file', A1], ['a', 'ADR-0001']);
+  assert.equal(adr.code, EXIT.OK, adr.err);
+  return p;
+}
+
+test('F236: a full-track set with every kind of document goes through publish and merge: one signature covers what has no approval of its own, and the screen names it', async () => {
+  const p = await fullSet();
+  const ok = await p.approveEpic();
+  for (const n of ['design-decisions', 'research-questions', 'research']) assert.match(ok.out, new RegExp(`^  ${D}/${n}\\.md   nobody has approved this one on its own$`, 'm'));
+  assert.doesNotMatch(ok.out, /(?:hld|business-change)\.md {3}nobody/);
+  assert.match(ok.out, /^merged: https:\/\/github\.com\/acme\/app\/pull\/1 at /m, `${ok.out}\n${ok.err}`);
+  assert.match(p.bareGit('show', `main:${D}/research.md`), /^type: research$/m);
+  const line = readJournal(p.store).events.filter((e) => e.type === 'approval' && e.kind === 'epic').at(-1);
+  assert.deepEqual(line.files.map((f) => f.path).filter((f) => !f.includes('/tickets/')), ['business-change', 'design-decisions', 'research-questions', 'research'].map((n) => `${D}/${n}.md`));
+  // The set still reads as approved, its tickets too: a later change to the research stops neither.
+  writeFileSync(p.at('research.md'), `${read('examples/research.md')}\n`);
+  const show = (await p.run(['show', 'due-dates'])).out;
+  assert.match(show, /^ {2}epic-due-dates\.md +epic \(7 tickets\) +SAMPLE-50 +approved/m);
+  assert.match(show, /^ {2}design-decisions\.md .* approved /m, 'signed with the set');
+  assert.match(show, /^ {2}research\.md .* not approved /m, 'changed since');
+});
+
+test('F236: a file changed after the signature and one added after it are refused, at publish and at merge; so is a file outside the folder', async () => {
+  const p = await fullSet();
+  const main0 = p.bareGit('rev-parse', 'refs/heads/main');
+  // What the host holds isn't what you sign: published before, put right in the work tree, then signed while the host is away.
+  const research = read('examples/research.md');
+  writeFileSync(p.at('research.md'), research.replace(/^# .*$/m, (l) => `${l}, changed`));
+  writeFileSync(p.at('later.md'), research.replace('id: ', 'id: later-'));
+  await p.publish();
+  writeFileSync(p.at('research.md'), research);
+  execFileSync('/bin/rm', [p.at('later.md')]);
+  const signed = await p.approveEpic(() => { throw new Error('the host is away'); });
+  assert.match(signed.out, /^published: not yet: the host is away; your approval stands/m);
+  let gaps = (await refused(() => p.merge(), 'docs-gaps')).gaps.map((g) => `${g.path}: ${g.gap}`);
+  assert.ok(gaps.includes(`${D}/research.md: changed after you signed it with the ticket set`), gaps.join('\n'));
+  assert.ok(gaps.includes(`${D}/later.md: not signed: your approval of the ticket set doesn't cover it`), gaps.join('\n'));
+  // The same two at publish: nothing leaves.
+  const host0 = p.bareGit('rev-parse', 'refs/heads/docs/due-dates');
+  writeFileSync(p.at('research.md'), `${research}\n`);
+  writeFileSync(p.at('later.md'), research);
+  const err = await refused(() => p.publish(), 'set-changed');
+  assert.deepEqual(err.gaps.map((g) => g.path).sort(), [`${D}/later.md`, `${D}/research.md`]);
+  assert.equal(p.bareGit('rev-parse', 'refs/heads/docs/due-dates'), host0);
+  // A new signature covers them as they are now.
+  execFileSync('/bin/rm', [p.at('later.md')]);
+  p.host.write((s) => { s.ci = [{ name: 'docs-ci', status: 'in_progress', conclusion: null }]; });
+  const again = await p.approveEpic();
+  assert.match(again.out, /^merged: not yet: its checks are still running/m, `${again.out}\n${again.err}`);
+  // Outside the folder: refused at publish, and at the merge of a head MIRAI's own record names.
+  const kept = p.git('rev-parse', 'refs/heads/docs/due-dates');
+  const sneaked = commitOnBranch(p, 'docs/due-dates', '.mirai/context/journeys.md', 'x\n');
+  assert.match((await refused(() => p.publish(), 'not-docs-only')).message, /outside docs\/mirai\/due-dates\/: \.mirai\/context\/journeys\.md/);
+  p.git('push', '-q', p.bare, `${sneaked}:refs/heads/docs/due-dates`);
+  const last = readJournal(p.store).events.filter((e) => e.type === 'docs_published').at(-1);
+  appendEvent(p.store, { type: 'docs_published', by: 'script', item: 'due-dates', branch: last.branch, head: sneaked, number: last.number, files: last.files });
+  assert.match((await refused(() => p.merge(), 'not-docs-only')).message, /\.mirai\/context\/journeys\.md; nothing was merged/);
+  p.git('update-ref', 'refs/heads/docs/due-dates', kept);
+  assert.equal(p.bareGit('rev-parse', 'refs/heads/main'), main0);
 });

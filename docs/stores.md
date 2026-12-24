@@ -80,6 +80,10 @@ MIRAI merges the docs merge request, with a merge commit pinned to the head it c
 - the epic's signed approval covers the ticket set (decision 1: your ticket-set approval is the
   gate).
 
+Approving the set also signs the initiative's other documents (the research, the design questions and
+picks) as they are then; the screen lists them, and says which nobody approved on their own. A file that
+changed or came in after that is refused, at publish and at merge: approve the set again.
+
 There is no second "merge?" question: your signed approvals are the decision. So `/mirai docs
 merge` runs from your session too.
 
