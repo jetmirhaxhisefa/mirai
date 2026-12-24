@@ -136,7 +136,7 @@ only.
 | a second refusal of a plan, any other plan or QA approval, a retry, unpark, accept, drop, restart or hand-over | a manual step on that ticket |
 | a second run or resume command, a stop, an update of MIRAI, a commit MIRAI didn't make | a manual step on the run |
 
-It also shows the tickets with a planning gap (a question, a plan the check refused, a new plan by
+It also shows the plan checks with their results, and the tickets with a planning gap (a question, a plan the check refused, a new plan by
 MIRAI), the launches, the minutes and the usage. Each new attempt is listed with its cause: yours
 (`rejected`, `retry`, `restart`), MIRAI's new plan (a gap), or a ticket that woke up because its `after` was incomplete (`wake`, one gap
 per ticket). A plan written again because another ticket landed in its files (`epic-moved`) is no gap and

@@ -56,13 +56,14 @@ export function count({ journal, runs, set, requests = [], foreign = [], actions
   const clean = m.clean.filter((t) => !outside.some((s) => s.ticket === t));
   const why = reasonsFor({ tickets: set.tickets, landed: m.landed, parked: Object.fromEntries(m.not_landed.filter((t) => t.state === 'blocked' && t.why).map((t) => [t.ticket, t.why])), report });
   const need = needed(set.tickets.length);
+  const unknown = [...m.attempts.filter((a) => a.by === 'unknown').map((a) => `${a.ticket}: new attempt (${a.cause ?? 'no cause'})`), ...m.plan_checks.filter((c) => !c.known).map((c) => `${c.ticket}: plan check at line ${c.seq}`)];
   const bars = {
     1: { pass: clean.length >= need, words: `${clean.length} of ${set.tickets.length} landed with no manual step (needed: ${need})` },
     2: { pass: m.runs === 1 && m.manual.run === 0 && !again.length, words: `${m.runs} run(s) of the epic, ${m.manual.run + again.length} manual step(s) on the run` },
     4: { pass: m.questions.length <= BAR.questions, words: `${m.questions.length} question(s) reached the owner (at most ${BAR.questions})` },
     5: { pass: reader !== null && Object.keys(gaps).length <= BAR.gaps, words: `${Object.keys(gaps).length} ticket(s) with a planning gap (at most ${BAR.gaps})${reader === null ? '; the reader\'s list is missing' : ''}` },
     6: { pass: m.not_landed.every((t) => why[t.ticket]), words: m.not_landed.length ? m.not_landed.map((t) => (why[t.ticket] ? `${t.ticket}: ${why[t.ticket].why}; next: ${why[t.ticket].next}` : `${t.ticket}: no reason in the journal or the run's report`)).join(' | ') : 'every ticket landed' },
-    causes: { pass: !m.attempts.some((a) => a.by === 'unknown'), words: m.attempts.some((a) => a.by === 'unknown') ? `new attempts nobody can explain: ${m.attempts.filter((a) => a.by === 'unknown').map((a) => `${a.ticket} (${a.cause ?? 'no cause'})`).join(', ')}` : `${m.attempts.length} new attempt(s), each with a known cause` },
+    causes: { pass: !unknown.length, words: unknown.length ? `lines MIRAI's counter can't explain: ${unknown.join(', ')}` : `${m.attempts.length} new attempt(s) and ${m.plan_checks.length} plan check(s), all explained` },
     lists: { pass: actions !== null && !outside.length, words: actions === null ? 'no harness list to compare' : `${outside.length} step(s) the harness didn't make${outside.map((s) => `; ${s.ticket} at journal line ${s.seq}`).join('')}` },
     claude: { pass: m.claude_code.length === 1 && m.claude_code[0] === CLAUDE, words: `Claude Code ${m.claude_code.join(', ') || 'not named'}` },
   };

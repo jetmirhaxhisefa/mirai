@@ -89,6 +89,10 @@ Decided on 24 December 2026, before any proof run, so nobody picks a reading to 
 2. **`wake` is a planning gap,** once per ticket. The ticket waited for one that its `after` didn't name, and planning
    should have found that. It counts in bar 5.
 
+`plan_check` follows the same two readings: `needs` is the incomplete `after` again (one gap with the wake that
+follows it), and a `no` with cause `epic-moved` isn't a gap. A `no` with cause `plan` is one. `unusable` is shown,
+but it isn't a gap: it says something about the check, not about the plan.
+
 ## What must change when 58j's code is in
 
 | Row | Here |
@@ -99,6 +103,6 @@ Decided on 24 December 2026, before any proof run, so nobody picks a reading to 
 | T2, T3 | The reasons a plan waits are read from the run's printed lines (`waitReasons`). New words need a new test line |
 | T3 | `decision_question` with `choice`: the agent decided. Without it: a question that reached the owner |
 | T4, S3 | Done: the final causes are in `ATTEMPT_CAUSES` (src/metrics/touches.js). A cause added later shows as unknown and fails the verdict until it is listed there |
-| P4 | `plan_check` in the run log: `verdict: fail` or an answer `no` is read as a gap. Check the final field names |
+| P4 | Done: `plan_check`'s final values are in `PLAN_CHECK` (src/metrics/touches.js); a value outside them shows as unknown and fails the verdict |
 | T5 | `run_stop_asked` counts as a stop; the harness never uses it |
 | S2, S3, T1 | None: the harness reads states and parks through MIRAI's own functions |
