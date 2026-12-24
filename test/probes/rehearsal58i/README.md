@@ -90,5 +90,9 @@ Paths: `R=/Users/jetmir.haxhisefa/Projects/mirai-58i-build/test/probes`, `W` the
    `node $R/rehearsal-r7/token.mjs $W`.
 4. `caffeinate -i node $R/rehearsal58i/setup.mjs $W` (two real launches: verify-app, Vera on SAMPLE-620).
 5. `caffeinate -i node $R/rehearsal58i/run.mjs $W` (phase lone, then epic; `--phase` to run one).
+   `--read-plans`: the stand-in for Jet approves no plan (you read each one and decide through the
+   normal gate). `--restart` types the epic's run again; `--attach` waits on the running request and
+   types nothing. To stop the harness: `echo "<why>" > $W/log/harness.stop` (read at every poll; it
+   types nothing more and exits; a run already going is left to MIRAI).
 6. `node $R/rehearsal58i/checks.mjs $W`; results in `implementation/units/58i-autonomy/test-results.md`.
 7. `node $R/rehearsal58i/finish.mjs $W` (untoken, results copied, home deleted on pass).

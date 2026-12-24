@@ -1,4 +1,5 @@
 // run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--restart | --attach] [--known <T,T>] [--read-plans] | --dry-run
+// Stop it: write a line into <work>/log/harness.stop (read at every poll; it types nothing more).
 // --restart (epic): types the epic's /mirai run again first (after a refresh: a new run asks the
 // waiting one to step aside, 58i-9)
 //
@@ -38,7 +39,7 @@
 // Writes <work>/results/run.json (and run-lines.txt, the request lines kept); logs in <work>/log.
 // --dry-run: the jetTick rules on stand-in store states, and the helpers on stand-in texts; no home.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ALLOWED_PARKS, BRIEF, EPIC, INITIATIVE, KIND, LONE, PAUSE_AFTER, QA_COMMAND, SAMPLE_SSH, SHARE_GUARD, TICKETS, USAGE, WT, doneLine } from './config.mjs';
 import { runningRequests, terminalSteps } from '../rehearsal-r7/lib.mjs';
@@ -362,6 +363,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const known = new Set(knownAt >= 0 ? String(args[knownAt + 1] ?? '').split(',').filter(Boolean) : []);
     if (known.size) res.known_parks = [...new Set([...(res.known_parks ?? []), ...known])];
     const save = () => writeFileSync(resPath, `${JSON.stringify(res, null, 2)}\n`);
+    // The stop file (coordinator, 2026-12-24): <probe>/log/harness.stop, read at every poll and
+    // before every typed command. Present: the harness types nothing more, records why (the
+    // file's first line) and exits; a run already going is left to MIRAI. Removed at the start.
+    const stopPath = join(work, 'log', 'harness.stop');
+    rmSync(stopPath, { force: true });
+    const stopAsked = () => {
+      if (!existsSync(stopPath)) return null;
+      const why = String(readFileSync(stopPath, 'utf8')).split('\n')[0].trim() || 'no reason given';
+      res.stopped_for = `harness.stop: ${why}`;
+      save();
+      return res.stopped_for;
+    };
     const idFile = 'session-run';
     let turns = 0;
     const turn = async (message, label) => {
@@ -433,6 +446,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       for (const id of ids) {
         res.requests.push({ id, started_seen: new Date().toISOString() });
         for (;;) {
+          const halt = stopAsked();
+          if (halt) return { stopped: halt, out };
           const s = await keepLines(id);
           if (s && ['done', 'lost'].includes(s.state)) {
             out[id] = { state: s.state, outcome: s.outcome ?? null, why: s.why ?? null };
@@ -474,6 +489,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         let next = L.next ?? START_LONE;
         let retries = L.retries ?? 0;
         for (let guard = 0; guard < 25 && !L.done; guard += 1) {
+          if (stopAsked()) break;
           L.next = next;
           save();
           const r = next.startsWith('/mirai') ? await type(next, 'lone') : await turn(next, 'lone');
@@ -557,7 +573,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         save();
       }
       // ---- Phase epic ----
-      if ((phase === 'epic' || phase === 'all') && !res.needs_jet.length && !res.done) {
+      if ((phase === 'epic' || phase === 'all') && !res.needs_jet.length && !res.done && !stopAsked()) {
         const E = res.epic;
         let st = E.st ?? {};
         let next = E.started && !args.includes('--restart') ? null : START_EPIC;
@@ -619,6 +635,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           return res.stopped_for;
         };
         for (let g = 0; g < 30; g += 1) {
+          if (stopAsked()) break;
           if (next) {
             const r = next.startsWith('/mirai') ? await type(next, 'epic') : await turn(next, 'epic');
             if (next === START_EPIC) E.started = new Date().toISOString();
