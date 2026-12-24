@@ -580,6 +580,14 @@ export function commitAll(root, env, { message, author, committer }) {
   return sha;
 }
 
+// The refs under a refs/mirai/ prefix, loose or packed (F302: a count of the files missed packed ones).
+export function miraiRefsUnder(root, prefix, env) {
+  if (!/^refs\/mirai\/[A-Za-z0-9._/-]{1,200}\/$/.test(prefix) || prefix.includes('..')) throw new StoreError('not a MIRAI ref prefix', { code: 'bad-ref' });
+  const r = git(root, ['for-each-ref', '--format=%(refname)', prefix], env);
+  if (!r.ok) throw new StoreError('git for-each-ref failed', { code: 'git-failed' });
+  return r.out.split('\n').filter(Boolean);
+}
+
 // Sets `ref` (under refs/mirai/) to commit `sha`; with `create`, only if it doesn't exist yet.
 export function setRef(root, ref, sha, env, { create = false } = {}) {
   if (!/^refs\/mirai\/[A-Za-z0-9._/-]{1,200}$/.test(ref) || ref.includes('..')) throw new StoreError('not a MIRAI ref', { code: 'bad-ref' });

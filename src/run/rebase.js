@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MiraiError } from '../cli/errors.js';
@@ -16,7 +16,7 @@ import { loadRecordSigner } from '../sign/signer.js';
 import { branchKeys } from '../sign/keys.js';
 import { branchRecordText, recordPath, signBranchRecord, ticketStart, verifyBranchAt } from '../store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
-import { applyThreeWay, pushBranch, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { applyThreeWay, pushBranch, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
@@ -66,12 +66,10 @@ function ownCommits(root, creationSha, head, env) {
 }
 
 // The pre-rebase refs kept for the ticket so far.
+// F302: counted from git (loose or packed refs), not from .git's files: once git packed them, the
+// next rebase asked for a number that existed and failed (git-failed).
 function preRebaseCount(store, ticket) {
-  try {
-    return readdirSync(join(store.checkout, '.git', 'refs', 'mirai', 'pre-rebase', ticket)).length;
-  } catch {
-    return 0;
-  }
+  return miraiRefsUnder(store.checkout, `refs/mirai/pre-rebase/${ticket}/`, store.gitEnv).length;
 }
 
 // The latest base a ticket should sit on: the host's epic tip, or the integration commit.

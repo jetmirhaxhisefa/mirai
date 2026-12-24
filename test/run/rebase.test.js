@@ -310,6 +310,8 @@ test('F302: the rebase keeps every outcome but a finished one: none becomes hand
   for (const outcome of outcomes) {
     // Back to the moved state: the branch at its old head (here and on the host), the record as built.
     f.git('checkout', '-q', 'main');
+    // Refs packed (git's gc, a host's git): the pre-rebase refs are counted from git, not from files.
+    f.git('pack-refs', '--all');
     f.git('branch', '-f', f.branch, oldHead);
     f.git('push', '-qf', f.bare, `${oldHead}:refs/heads/${f.branch}`);
     keepBuild(f.store, 'BKT-52', { ...original, outcome, why: `why ${outcome}`, at: '2026-12-24T00:00:05.000Z', handover: { status: outcome === 'handed-over' ? 'done' : 'partial' } });
