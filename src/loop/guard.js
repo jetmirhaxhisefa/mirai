@@ -9,6 +9,7 @@ import { atomicWrite, ensurePrivateDir, withLock } from '../store/files.js';
 import { readJournal } from '../store/journal.js';
 import { RUN_ID } from '../store/run-log.js';
 import { attemptOf, MAX_NEW_PLANS, newPlansOf } from '../store/attempt.js';
+import { readTicketStatus } from '../store/tickets.js';
 
 // The loop guard (unit 20; D-18, R-C7, design/01 §9): one library every fix loop uses. Fixed rules,
 // never an AI deciding whether to go on:
