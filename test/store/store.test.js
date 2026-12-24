@@ -498,7 +498,7 @@ test('T17: mirai config check reads store/config.user.toml once the store exists
   const { env, repo } = setup({ config: 'sample' });
   let r = await cli(['config', 'check'], { cwd: repo, env });
   assert.equal(r.code, EXIT.OK, r.err);
-  assert.match(r.out, /deep = claude-opus-5-5 \(default\)/);
+  assert.match(r.out, /deep = claude-opus-5-6 \(default\)/);
 
   const store = unchanged(repo, () => createStore({ cwd: repo, env }));
   atomicWrite(join(store.dir, 'config.user.toml'), '[models]\ndeep = "claude-sonnet-5-5"\n');
