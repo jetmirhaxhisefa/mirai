@@ -4,8 +4,8 @@ import { subjectHash, verifyResultFor } from '../../store/verify-results.js';
 import { workTreeChanges } from '../../store/git.js';
 import { sitting, writeSitting } from '../../tickets/sitting.js';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, posix } from 'node:path';
 import { adrPathFor } from '../../adr/adr.js';
 import { lastDesignRun } from '../../design/run.js';
 import { interviewAsBound } from '../../design/hard.js';
@@ -51,7 +51,7 @@ import { baseForArg, docsStoreFor } from '../../store/connectors/index.js';
 import { documentLine } from '../../store/connectors/links.js';
 import { agentNamer, fullName } from '../../agent/names.js';
 import { applyChanges, changesOf } from '../../lint/requirements.js';
-import { addJourneys, newJourneys } from '../../tickets/journeys.js';
+import { addJourneys, firstJourneys, newJourneys } from '../../tickets/journeys.js';
 import { traceDocuments } from '../../trace/documents.js';
 import { approvedText, changedLines } from '../../util/line-diff.js';
 import { docsMerge, docsPublish } from '../../store/connectors/publish.js';
@@ -1015,7 +1015,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       },
     });
     for (;;) {
-      const g = epicState({ id, file, store, io, registry, config, project, base, conn, dropped: dropped.length > 0, before, sat });
+      const g = epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped: dropped.length > 0, before, sat });
       const { text, input, hash, files, rows, vera, reader, journeys } = g;
       const n = files.length;
       const release = releaseOf(text);
@@ -1055,7 +1055,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         // Drops only: the epic rendered again, the lint and trace as at approval, then the screen again.
         renderEpicFile({ abs: join(base, file.path), root: base, registry, config });
         try {
-          epicState({ id, file, store, io, registry, config, project, base, conn, dropped: true, before, sat });
+          epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped: true, before, sat });
         } catch (err) {
           undo();
           io.stderr.write(`the drop was undone: ${plain(drops.map((d) => d.ticket).join(', '))} ${drops.length === 1 ? 'is' : 'are'} back, and the epic as it was\n`);
@@ -1090,10 +1090,6 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       });
       const misses = decision === 'rejected' ? missesOf([{ item: id, kind: 'epic', path: file.path, vera }], reason) : [];
       const journeyLine = decision === 'rejected' || !journeys ? null : checkEvent({ type: 'approval', by: 'human', item: journeys.id, kind: 'context', file_type: 'journeys', path: journeys.rel, content_hash: contentHash(journeys.after), proposal: file.path, decision, answered_after_s: answeredAfter });
-      if (journeyLine) {
-        if (contentHash(readApprovedFile(store.checkout, store.checkout, journeys.rel).bytes) !== contentHash(journeys.before)) throw new MiraiError(`${journeys.rel} changed while you were answering; nothing was written`, EXIT.FAILURE);
-        writeFileSync(journeys.abs, journeys.after, { mode: statSync(journeys.abs).mode & 0o777 });
-      }
       // Unit 58i (58i-13, F239; Q-1 A): the set's approval readies its tickets. Each ticket gets its
       // own approval line (`set`: this epic), with the hash you saw, and a ticket MIRAI has no status
       // for yet moves to ready-for-dev; one signature step, one key unlock. A ticket edited after
@@ -1110,6 +1106,11 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         ready: !readTicketStatus(store, t.id)?.status,
       }));
       for (const s of setLines) if (s.ready) checkTicketStatusWrite(store, { ticket: s.ticket, state: 'ready-for-dev', written_by: 'human' }, { expectSeq: null, signer });
+      if (journeyLine) {
+        if (journeys.before ? contentHash(readApprovedFile(store.checkout, store.checkout, journeys.rel).bytes) !== contentHash(journeys.before) : existsSync(journeys.abs)) throw new MiraiError(`${journeys.rel} changed while you were answering; nothing was written`, EXIT.FAILURE);
+        mkdirSync(join(store.checkout, CONTEXT_DIR), { recursive: true });
+        writeFileSync(journeys.abs, journeys.after, journeys.before ? { mode: statSync(journeys.abs).mode & 0o777 } : { flag: 'wx' });
+      }
       let seq;
       try {
         // All of it or nothing (58j, P2): one signature step, one write.
@@ -1128,8 +1129,9 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
           return k;
         }));
       } catch (err) {
-        // Nothing signed: journeys.md goes back to what it was.
-        if (journeyLine) writeFileSync(journeys.abs, journeys.before);
+        // Nothing signed: journeys.md goes back to what it was, or away when it is new.
+        if (journeyLine && journeys.before) writeFileSync(journeys.abs, journeys.before);
+        else if (journeyLine) rmSync(journeys.abs, { force: true });
         throw err;
       }
       prompter.close();
@@ -1160,7 +1162,7 @@ const who = (id) => agentNamer()(id);
 // the PRD must be approved as it is now; then the header lines, the journeys change and Vera's and
 // the reader test's results are shown. After a drop on this screen, Vera's earlier result stands
 // unless the drop changed the set's coverage (Scope 3).
-function epicState({ id, file, store, io, registry, config, project, base, conn, dropped, before, sat = null }) {
+function epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped, before, sat = null }) {
   const bytes = readApprovedFile(base, base, file.path).bytes;
   const text = bytes.toString('utf8');
   const input = epicInputs(base, file.path, text, registry);
@@ -1226,7 +1228,7 @@ function epicState({ id, file, store, io, registry, config, project, base, conn,
   for (const f of files) io.stdout.write(`  ${plain(f.path)}   ${f.content_hash}\n`);
   io.stdout.write(`${plain(join(base, file.path))}\n`);
   // Unit 42 (Scope 7): a new critical journey in the epic is added to journeys.md by this approval.
-  const journeys = journeysChange({ io, store, text, registry, project });
+  const journeys = journeysChange({ io, store, text, registry, project, prd: input.prd.path, now });
   showVerifier(io, vera);
   showReader(io, reader);
   return { bytes, text, input, hash, files, rows, vera, reader, journeys };
@@ -1371,16 +1373,14 @@ function showChangedSince(io, store, conn, id, file, kind = 'prd') {
 // The epic's new critical journeys and journeys.md as approving the set makes it (unit 42, Scope
 // 7): null when the epic proposes none, else { blocks, rel, abs, id, before, after }, shown here.
 // journeys.md as it would be is linted with its own rules first; a J-n already there is refused.
-function journeysChange({ io, store, text, registry, project }) {
+function journeysChange({ io, store, text, registry, project, prd, now }) {
   const blocks = newJourneys(text);
   if (!blocks.length) return null;
   const rel = `${CONTEXT_DIR}/journeys.md`;
-  let read;
-  try {
-    read = readApprovedFile(store.checkout, store.checkout, rel);
-  } catch {
-    throw Object.assign(new MiraiError(`the epic proposes ${blocks.map((b) => b.id).join(', ')}, but there is no ${rel} to add ${blocks.length === 1 ? 'it' : 'them'} to; nothing was written`, EXIT.BLOCKED), { code: 'no-journeys', hint: 'write and approve journeys.md first (mirai setup, the context stage), then approve the set again' });
-  }
+  // Unit 58j: a project with no journeys.md gets one here, with the PRD as its first source. One that is
+  // there and can't be read is refused, never written over.
+  const fresh = !existsSync(join(store.checkout, rel));
+  const read = { bytes: fresh ? Buffer.from(firstJourneys({ project: basename(store.checkout), prd, date: now().toISOString().slice(0, 10) })) : readApprovedFile(store.checkout, store.checkout, rel).bytes };
   const added = addJourneys(read.bytes.toString('utf8'), blocks);
   if (added.problem) throw Object.assign(new MiraiError(`${added.problem}; nothing was written`, EXIT.BLOCKED), { code: 'journey-numbering' });
   let linked = {};
@@ -1390,10 +1390,10 @@ function journeysChange({ io, store, text, registry, project }) {
     linked = {};
   }
   refuseOnLint(io, [{ path: `${rel} (as the set's approval would make it)`, errors: lintText(added.text, { source: rel, registry, project, approving: true, linked, repo: store.checkout }) }]);
-  io.stdout.write(`new critical journeys: ${blocks.map((b) => `${b.id} (${plain(b.title)})`).join(', ')}; approving the set adds ${blocks.length === 1 ? 'it' : 'them'} to ${rel}, and approves journeys.md as it then is\n`);
+  io.stdout.write(`new critical journeys: ${blocks.map((b) => `${b.id} (${plain(b.title)})`).join(', ')}; approving the set ${fresh ? `makes ${rel}, which isn't there yet, with ${blocks.length === 1 ? 'it' : 'them'}` : `adds ${blocks.length === 1 ? 'it' : 'them'} to ${rel}`}, and approves journeys.md as it then is\n`);
   for (const b of blocks) for (const l of b.text.split('\n')) io.stdout.write(`  + ${plain(l)}\n`);
   const id = readFrontmatter(read.bytes)?.value?.id;
-  return { blocks, rel, abs: join(store.checkout, rel), id: typeof id === 'string' ? id : 'journeys', before: read.bytes, after: Buffer.from(added.text, 'utf8') };
+  return { blocks, rel, abs: join(store.checkout, rel), id: typeof id === 'string' ? id : 'journeys', before: fresh ? null : read.bytes, after: Buffer.from(added.text, 'utf8') };
 }
 
 // Whether the epic `id` and its tickets ([{ path, bytes }]) are as you last approved them:

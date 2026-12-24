@@ -111,6 +111,7 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   "## New critical journeys" as `### J-<next number>: <name>`, in `journeys.md`'s own form (Steps,
   "Why critical:" with its source, "E2E test: none yet"), and list it under "Decisions for you"
   with the ticket key that builds it. Approving the set adds it to `journeys.md`.
+  With no `journeys.md`, start at J-1 and cite S-1, the PRD: the approval makes the file.
 - **`tdd` and `tests`** only where a ticket differs from the project's setting, as a proposal
   under "Decisions for you": only the owner sets them.
 - **`priority`** on every ticket: `normal`, unless it's urgent (an urgent bug, a deadline the PRD
