@@ -123,6 +123,8 @@ export const EXITS = Object.freeze([
   you('refused', 'baseline-grew', ['mirai baseline --force']),
   you('refused', 'interrupted', ['mirai resume']),
   you('refused', 'git-interrupted', ['mirai resume']),
+  // Unit 58j (T4): MIRAI's two new plans are used; yours are unlimited.
+  you('refused', 'replan-limit', ['mirai restart <T> --replan']),
   // Unit 58h (58h-2): the launch's size check, hit: a MIRAI bug (its fitter should have kept the folder
   // under); once fixed, the run goes on from the same step.
   you('refused', 'inputs-over-budget', ['mirai resume']),
