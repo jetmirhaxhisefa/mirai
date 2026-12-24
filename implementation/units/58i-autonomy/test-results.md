@@ -85,3 +85,96 @@ test/probes/harness.test.js "T13b"); test/scripts/thrice.test.js and test/run/ph
 test` now preloads test/helpers/no-real-battery.js (`MIRAI_TEST_POWER=ac`), and scripts/thrice.mjs
 and scripts/phase-replay.mjs set the same, so no test reads the real battery. CI runs the full suite
 on the push.
+
+## Done when 2b: the real-agent rehearsal (draft, in progress, 2026-12-24 12:30 UTC)
+
+Harness `test/probes/rehearsal58i/` (README), probe home `~/.mirai-probes-u58i-zwQryl` (kept with its
+logs until Jet approves 58i). Epic SAMPLE-E60 (SAMPLE-601..619) plus the lone SAMPLE-620, real agents,
+started with `/mirai run SAMPLE-E60` from a headless session (run.mjs). 28 runs so far, 215 agent
+launches. **Paused 12:10 UTC: the Mac is on battery (18%); MIRAI's own power floor (20%) refused the
+baseline after the probe refresh to cbf564c4. It continues on AC.**
+
+### Landed: 11 of a target of 14
+
+| Ticket | Landed (UTC) | Notes |
+|---|---|---|
+| SAMPLE-601 | 12-23 19:49 | high risk; migrations judged on MySQL by `qa-mysql-migrate`; internal criteria from named tests (after F276) |
+| SAMPLE-616 | 12-23 21:16 | |
+| SAMPLE-602 | 12-23 22:08 | |
+| SAMPLE-603 | 12-24 02:14 | woke 608 and 610 (dependency) |
+| SAMPLE-604 | 12-24 05:28 | |
+| SAMPLE-608 | 12-24 05:37 | high risk |
+| SAMPLE-610 | 12-24 06:04 | high risk |
+| SAMPLE-612 | 12-24 06:37 | |
+| SAMPLE-613 | 12-24 08:52 | |
+| SAMPLE-605 | 12-24 09:57 | the F295 live proof (a rejection during the build, end to end) |
+| SAMPLE-615 | 12-24 11:05 | high risk; review round 1 changes, fixed in round 2 by itself |
+
+Not landed yet: 606 (forced park), 607, 617 (ready-for-dev, after their dependencies), 609 (needs
+`mirai build` after F302), 611 (round 4 read and passed; approval held until the refresh), 614 (the
+product question, held at the plan gate by design), 618 (forced unknown stop; its retry looped, F303),
+619 (disputed: the plan named its own gap, F287, known). 620 (lone): see the forced cases.
+
+### Forced cases
+
+| Case | Result |
+|---|---|
+| Internal criteria proven by tests (58i-15), SAMPLE-601 | **Pass after F276.** QA first failed them because MIRAI never ran the named tests (F276, fixed); since then no internal criterion is inconclusive |
+| QA command missing (58i-16), 601 and 602 | **Pass after F270.** The preflight listed both before any build (F270 fixed first: it listed nothing before plans existed); both waited `needs-setup`; adding `qa-mysql-migrate` woke 601 (queue_woke `setup`, 12-23 09:36) |
+| No red team after adding the command | **Pass.** `redteam status` stayed green; no red team ran |
+| Migration criterion on MySQL, 601 (.3 .5 .6) | **Pass.** Judged by `qa-mysql-migrate` on the compose's MySQL 8.4 |
+| Forced pause and auto-resume | **Pass.** `run_paused usage-reserve` 12-24 07:07, `run_resumed` by MIRAI (30 min), no command |
+| Park while independents land, 606 | **Pass.** 606 parked (route-freeze, build-blocked 07:17); 604, 608, 612 landed meanwhile (616 earlier) |
+| Unknown stop, 618 | **Pass for the stop** (502 page at ship 11:33: parked `unknown`, the run went on with 611 at once). **Fail for the retry:** it went to in-progress and looped (F303, fixed in 58i; live after the refresh) |
+| Product question, 614 | Held: the plan carries the question and waits at the plan gate (not approved, by design); its dependants wait |
+| Supervised stop and session retry (58i-14), 620 | **Partly.** The stop parked `product-question` (F272: its decision now offers the answer) and `/mirai retry` moved it back (F274: it then built again instead of reading the old stop). Pending: the second retry refused with `mirai unpark SAMPLE-620 --retry` |
+| Two high-risk plans, one sitting | **Pass.** One `mirai inbox` approved 602, 608 and 610 (inbox_batch seq 345) |
+
+### Pass bar (so far)
+
+1. No park other than 614 and the forced cases: **not yet.** MIRAI-bug parks so far: F282, F286, F298, F302, F303 (all fixed in 58i); harness or test-data parks: F290, F301, 611's seed gap.
+2. Preflight before the first launch; 601/602 not built before the command: **pass** (after F270).
+3. No red team between adding the command and the build: **pass.**
+4. Every stop shows reason, rule and next step: **pass so far** for the stops met (58i-1 rows added for plan-rejected, plan-not-approved, no-build-record during the run).
+5. No internal criterion inconclusive: **pass after F276.**
+
+### Manual steps per landed ticket, by cause
+
+Counted from the journal's human events (park rulings, plan rejections and the approvals they made
+necessary); first plan approvals, the ticket approvals and the inbox batches are the normal gates and
+not counted.
+
+| Ticket | MIRAI bug | Harness | Test data | Product decision |
+|---|---|---|---|---|
+| 601 | 1 (F276: dispute accepted) | | | |
+| 616 | 1 (F276/F275) | | | |
+| 602 | 1 (F275) | | | |
+| 603 | | | | |
+| 604 | 2 (F279: retry + rejection) | | 1 (QA retry after the demo-team seed, F289) | |
+| 608 | 1 (F286) | | 1 (QA retry after the seed) | |
+| 610 | 1 (F286) | 4 (F290/F291: two refused parks after the foreign seed merge, each a retry) | | |
+| 612 | 2 (F279) | 2 (F290 refused retries) | | 1 (QA-1 stands, F293) |
+| 613 | 2 (F294 bad verdict; F299 hold) | | | 1 (re-plan: its own route) |
+| 605 | 4 (F299 hold; F298 retry + discard; F297 re-plan) | | | 1 (rejection: not reachable) |
+| 615 | 3 (F299 hold ×2; F300) | | | 1 (rejection: not reachable) |
+
+Open tickets so far: 606 (F279 ×2, F292, F288; product: 2 rejections), 609 (1 harness: F301; 1 MIRAI:
+F302; 1 product: rejection), 611 (product: 3 rejections incl. 1 reading miss; MIRAI: F299 holds ×3),
+618 (forced: 1; MIRAI: 1, F303). Blind versus read plan approvals: `results/plan-reads.md` (every plan
+read since 12-24 07:45; before that, plans were approved blind in inbox batches).
+
+### Findings logged during the rehearsal (F270–F303)
+
+| Finding | Status |
+|---|---|
+| F270, F272, F273, F274, F275, F276, F277, F279, F282, F284, F286, F288, F292, F295, F298, F302, F303 | **Fixed in 58i** (each with a test that failed before) |
+| F290 | Hint fixed in 58i; the rest yours (a foreign commit on the epic branch) |
+| F271 | Open, 58a |
+| F278, F280, F281, F283, F285, F287, F289, F291, F293, F294, F296, F297, F299, F300, F301 | Open, 58j (each with a proposed fix) |
+
+### Usage
+
+Week share (account-wide, includes other sessions): 42% at the start (12-23 08:33), 46% at 8 landed
+(12-24 06:37); the window reset at 08:00; 1% at 9 landed (08:49), 2% at 10:31 with 11 landed. About
+4–5 points of a week for 8 tickets before the reset, under the 40–60% estimate for the whole epic.
+The launch-share guard (first 10 launches above 0.5% each) did not trigger.
