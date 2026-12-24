@@ -65,6 +65,7 @@ export const TICKET_CODES = Object.freeze({
   'epic-busy': ticket('skip', 'its epic is busy on another machine'),
   'epic-blocked': ticket('skip', 'its epic is blocked'),
   // 58j (S3): the drive reads the ticket again, so this never ends a step's ticket.
+  'replan-limit': ticket('park', 'MIRAI\'s two new plans for it are used'),
   'taken-back': ticket('skip', 'you decided about it while a step ran'),
   'ticket-busy': ticket('skip', 'it is in progress on another machine'),
   'landed-elsewhere': ticket('skip', 'it was built on another machine'),
