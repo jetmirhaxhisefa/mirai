@@ -137,7 +137,10 @@ only.
 | a second run or resume command, a stop, an update of MIRAI, a commit MIRAI didn't make | a manual step on the run |
 
 It also shows the tickets with a planning gap (a question, a plan the check refused, a new plan by
-MIRAI), the launches, the minutes and the usage. Three limits: an edit that leaves no line in these
+MIRAI), the launches, the minutes and the usage. Each new attempt is listed with its cause: yours
+(`rejected`, `retry`, `restart`), MIRAI's new plan, or a ticket that woke up (`wake`, no gap). A cause
+MIRAI's counter doesn't know, or one of yours with no step of yours in the journal, is shown as
+unknown and counted as a gap. Three limits: an edit that leaves no line in these
 places isn't seen; a normal-risk plan that waited only for a question counts as manual, because the
 journal doesn't hold a plan's reasons; and MIRAI keeps the session's last 50 requests.
 

@@ -89,7 +89,7 @@ himself when they disagree.
 | P2, T2 | "What counts as the start": today the first run of the epic. The start signature (`autonomy_set` with the epic) comes before it, so nothing changes unless it is signed later |
 | T2, T3 | The reasons a plan waits are read from the run's printed lines (`waitReasons`). New words need a new test line |
 | T3 | `decision_question` with `choice`: the agent decided. Without it: a question that reached the owner |
-| T4, S3 | `attempt_started` with `cause`. Causes that mean a person (`PERSON` in src/metrics/touches.js) are matched by word: compare them with the final list |
+| T4, S3 | Done: the final causes are in `ATTEMPT_CAUSES` (src/metrics/touches.js). A cause added later shows as unknown and fails the verdict until it is listed there |
 | P4 | `plan_check` in the run log: `verdict: fail` or an answer `no` is read as a gap. Check the final field names |
 | T5 | `run_stop_asked` counts as a stop; the harness never uses it |
 | S2, S3, T1 | None: the harness reads states and parks through MIRAI's own functions |

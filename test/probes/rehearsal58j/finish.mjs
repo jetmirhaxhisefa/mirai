@@ -37,7 +37,7 @@ export function verdictOf({ tip, count, quality, suite, choices = [], seen = nul
   ];
   const three = { state: wrong.length ? 'fail' : open.length ? 'open' : s.pass && q.pass ? 'pass' : 'fail', words: wrong.length ? wrong.join(' | ') : open.length ? open.join(' | ') : 'the suite, every named test, every reading and the end check passed; no choice was overturned' };
   const from = (k) => (c ? { state: c.bars[k].pass ? 'pass' : 'fail', words: c.bars[k].words } : { state: 'open', words: 'count.mjs hasn\'t run on the last commit' });
-  const bars = { 1: from(1), 2: from(2), 3: three, 4: from(4), 5: from(5), 6: from(6), lists: from('lists'), claude: from('claude') };
+  const bars = { 1: from(1), 2: from(2), 3: three, 4: from(4), 5: from(5), 6: from(6), causes: from('causes'), lists: from('lists'), claude: from('claude') };
   const states = Object.values(bars).map((b) => b.state);
   const failed = Object.keys(bars).filter((k) => bars[k].state === 'fail');
   return { state: failed.length ? 'fail' : states.includes('open') ? 'open' : 'pass', only_planning: failed.length === 1 && failed[0] === '5' && !states.includes('open'), bars };

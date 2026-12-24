@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { EXIT } from '../../src/cli/exit-codes.js';
-import { touchesModel, touchesText } from '../../src/metrics/touches.js';
+import { ATTEMPT_CAUSES, touchesModel, touchesText } from '../../src/metrics/touches.js';
 import { bkt60, approvePlan, planFor } from '../helpers/bkt60.js';
 import { planPath } from '../../src/agent/plan.js';
 import { appendEvent, withSeq } from '../../src/store/journal.js';
@@ -97,11 +97,43 @@ test('58j-M1: the run: a second start, a resume, a stop, a moved integration bra
 test('58j-M1: a question without a choice reached you; with one the agent decided. Gaps: a question, a failed plan check, MIRAI\'s new plan; not your own rejection', () => {
   const m = run([
     { type: 'decision_question', by: 'script', item: 'A-2', decision_type: 'scope' }, { type: 'decision_question', by: 'script', item: 'A-3', decision_type: 'scope', choice: 'the narrower one' },
-    { type: 'attempt_started', by: 'script', ticket: 'A-3', cause: 'qa-unreachable' }, { type: 'attempt_started', by: 'script', ticket: 'A-1', cause: 'plan-rejected' },
+    { type: 'attempt_started', by: 'script', ticket: 'A-3', attempt: 2, cause: 'qa-unreachable' }, plan('A-1', 'rejected'), { type: 'attempt_started', by: 'script', ticket: 'A-1', attempt: 2, cause: 'rejected' },
   ], { lines: [{ seq: 201, ts: at(100), run_id: 'r1', event: 'plan_check', item: 'A-2', verdict: 'fail' }] });
   assert.deepEqual([m.questions.length, m.decided], [1, 1]);
   assert.deepEqual(m.gaps, { 'A-2': ['question', 'plan check'], 'A-3': ['new plan: qa-unreachable'] });
 });
+
+const started = (cause, ticket = 'A-2') => ({ type: 'attempt_started', by: 'script', ticket, attempt: 2, ...(cause === undefined ? {} : { cause }), kept_as: 'b-attempt-1' });
+const STEP_OF = { rejected: plan('A-2', 'rejected'), retry: { type: 'park_ruling', ticket: 'A-2', choice: 'retry', park_reason: 'disputed' }, restart: { type: 'ticket_restarted', ticket: 'A-2' } };
+// The state track's list (58j-S3), written out here, so a cause added or dropped on one side shows.
+const LIST = { rejected: 'person', retry: 'person', restart: 'person', wake: 'mirai', 'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan', 'epic-moved': 'replan' };
+test('58j-M1: the counter knows exactly the state track\'s 13 causes', () => assert.deepEqual({ ...ATTEMPT_CAUSES }, LIST));
+for (const [cause, by] of Object.entries(LIST)) {
+  test(`58j-M1: a new attempt, cause ${cause}: ${{ person: 'a person\'s step, counted once, no gap; without that step unknown', mirai: 'MIRAI\'s own, no gap, no manual step', replan: 'MIRAI\'s new plan, a gap, no manual step' }[by]}`, () => {
+    if (by === 'person') {
+      const m = run([STEP_OF[cause], started(cause)]);
+      assert.deepEqual([m.manual.tickets, m.gaps, m.attempts[0].by], [1, {}, 'person']);
+      const alone = run([started(cause)]);
+      assert.equal(alone.attempts[0].by, 'unknown');
+      assert.match(alone.gaps['A-2'][0], /nobody's step is in the journal/);
+      const second = run([STEP_OF[cause], started(cause), started(cause)]);
+      assert.deepEqual(second.attempts.map((a) => a.by), ['person', 'unknown'], 'one step explains one attempt');
+      return;
+    }
+    const m = run([started(cause)]);
+    assert.deepEqual([m.manual.tickets, m.attempts[0].by, m.gaps], [0, by, by === 'replan' ? { 'A-2': [`new plan: ${cause}`] } : {}]);
+  });
+}
+test('58j-M1: an unknown cause, or none, shows as unknown and is a gap, never zero', () => {
+  for (const cause of ['brand-new', 'constructor', undefined]) {
+    const m = run([started(cause)]);
+    assert.equal(m.attempts[0].by, 'unknown', String(cause));
+    assert.match(m.gaps['A-2'][0], /^unknown: /);
+    assert.match(touchesText(m), /new attempts: 1 \(UNKNOWN /);
+  }
+  assert.match(touchesText(run([])), /new attempts: 0\n/);
+});
+test('58j-M1: a retry without a key, typed in the session, is a person\'s too', () => assert.equal(run([{ type: 'session_retried', by: 'script', ticket: 'A-2', park_reason: 'cap' }, started('retry')]).attempts[0].by, 'person'));
 
 test('58j-M1: `mirai metrics --touches BKT-60` from a real store; read-only; the epic\'s key is checked', async () => {
   const f = await bkt60({ keys: ['BKT-61', 'BKT-62'] });

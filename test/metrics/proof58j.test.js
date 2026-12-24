@@ -314,7 +314,7 @@ test('58j proof, bar 3: the probe\'s checkout goes to the epic\'s last commit an
 });
 
 test('58j proof: the verdict: every bar decided from results that hold for the epic\'s last commit; an overturned choice is wrong work', () => {
-  const bars = Object.fromEntries([1, 2, 4, 5, 6, 'lists', 'claude'].map((k) => [k, { pass: true, words: '' }]));
+  const bars = Object.fromEntries([1, 2, 4, 5, 6, 'causes', 'lists', 'claude'].map((k) => [k, { pass: true, words: '' }]));
   const full = { tip: 'a', count: { tip: 'a', bars }, suite: { tip: 'a', pass: true, wrong: [], open: [] }, quality: { tip: 'a', pass: true, tickets: { 'A-1': { wrong: [], open: [] } }, end: { wrong: [], open: [] } } };
   assert.equal(verdictOf(full).state, 'pass');
   for (const part of ['count', 'suite', 'quality']) {

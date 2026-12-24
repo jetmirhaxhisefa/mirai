@@ -26,7 +26,7 @@ export function covered({ actions = [], plan = null, sitting = null, run = null,
     'the suite and the named tests': Boolean(suite),
     'the readers\' packets': packets,
     'the readers\' verdicts and the end check': Boolean(quality?.end && Object.keys(quality.tickets).length),
-    'the verdict on all six bars': Boolean(verdict && Object.keys(verdict.bars).length === 8),
+    'the verdict on all six bars': Boolean(verdict && [1, 2, 3, 4, 5, 6].every((k) => verdict.bars[k])),
     'Jet\'s look at the choices': Boolean(choices?.length),
     'the merge': term((a) => a.why === 'merge' && a.code === 0),
   };
