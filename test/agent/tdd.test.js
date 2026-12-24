@@ -14,6 +14,7 @@ import { renderMrDescription } from '../../src/reports/render.js';
 import { describeTicket } from '../../src/ship/describe.js';
 import { gateFor, planPath, runPlan } from '../../src/agent/plan.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
+import { withRun } from '../../src/agent/run.js';
 import { floorGuard, rowVerdict, testRows, redRows, tddOf, markersOf } from '../../src/agent/tdd.js';
 import { writeBaseline } from '../../src/baseline/store.js';
 import { main } from '../../src/cli/main.js';
@@ -322,6 +323,23 @@ launchTest('23: an existing test weakened in the build stops it; declared, it pa
   const r2 = await build(g, claudeSessions([DONE], [`${writeCode} && ${weaken}`]), runner());
   assert.equal(r2.outcome, 'handed-over', r2.why);
   assert.ok(planPath);
+});
+
+// F298 (58i rehearsal, SAMPLE-605, 08:58): a safety stop inside a run (an existing test changed)
+// left its edits in the tree; the next ticket's step refused the dirty tree and the whole epic
+// stopped. In a run the work is kept as a cut-short patch and the tree is left clean.
+launchTest('F298: a safety stop inside a run keeps its work as a patch and leaves the tree clean', async () => {
+  const weaken = 'sed -i.bak "s/assertSame(\\"a\\", \\"a\\")/assertTrue(true)/" tests/Unit/RenameTeamTest.php && rm tests/Unit/RenameTeamTest.php.bak';
+  const plan = PLAN.replace(/\| (characterization|red) \|$/gm, '| after: not about red |');
+  const f = await ready({ plan });
+  const claude = claudeSessions([DONE], [`${writeCode} && ${weaken}`]);
+  const r = await withRun({ cwd: f.root, env: f.env }, (x) => runBuild({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions: watch(claude), testRun: runner(), run: { store: x.store, runId: x.runId } }));
+  assert.equal(r.outcome, 'needs-you');
+  assert.match(r.why, /tests\/Unit\/RenameTeamTest\.php: an existing test changed/);
+  assert.equal(f.git('status', '--porcelain'), '', 'the tree is clean for the next ticket');
+  const rec = JSON.parse(readFileSync(buildRecordPath(f.store, 'PMT-31'), 'utf8'));
+  assert.match(rec.cut_short ?? '', /^tickets\/PMT-31\/cut-short\/.+\.patch$/);
+  assert.match(readFileSync(join(f.store.dir, rec.cut_short), 'utf8'), /assertTrue\(true\)/, 'the work is kept');
 });
 
 // ---- Unit 51f (pilot findings F61, F63): the ways out of the red lock ----

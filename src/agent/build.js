@@ -746,7 +746,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         const record = (extra) => keepBuild(store, ticket, { branch, head: commitOf(store.checkout, 'HEAD', store.gitEnv), base: branchBase, ...(codeBase !== branchBase ? { code_base: codeBase } : {}), step_base: base, creation_sha: prep.creationSha, launch: r.launchId, plan_sha256: planHash, at: now().toISOString(), ignored_before: ignoredBefore, tdd: { rows: rowCounts(testRows(plan)), red }, red, ...extra });
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         try {
-          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true });
+          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true, keepClean: Boolean(outerRun) });
           return { r, after };
         } finally {
           checking.stop();
@@ -831,7 +831,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
 // After a build's or a fix round's launch (units 21b, 21c, 22): the handover, MIRAI's checks, its
 // commit when the safety checks pass, the run log's checks line, the record, and the ticket's state.
 // Returns the result's fields: { outcome, why, handover, commit, protectedPaths, dependencies, tests }.
-export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, round = null, now = () => new Date() }) {
+export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, round = null, keepClean = false, now = () => new Date() }) {
   if (r.outcome !== 'ok') {
     // Unit 52 (52-14): a launch cut short by an environment fault leaves a clean tree: its edits are
     // kept as a patch in the store, so the step's retry starts from its checkpoint.
@@ -912,6 +912,18 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     record({ outcome: 'error', why: String(err.message).slice(0, 500), handover, fingerprint });
     throw err;
   }
+  // F298 (58i rehearsal, SAMPLE-605, 08:58): a safety stop isn't committed (yours to look at), but
+  // inside a run its edits left the tree dirty, and the next ticket's step refused it: the whole
+  // epic stopped (dirty-tree) for one ticket's park. In a run its work is kept as a cut-short patch
+  // (52-14, as a blocked step's is, 56c-6) and the tree is left clean; `mirai show` names the patch.
+  let unsafeCut = null;
+  if (keepClean && !checked.safe) {
+    try {
+      unsafeCut = saveCutShort({ store, ticket, launchId: r.launchId, runId, cause: checked.outcome === 'parked' ? 'parked' : 'needs-you' });
+    } catch (err) {
+      unsafeCut = { error: String(err.message).slice(0, 200) };
+    }
+  }
   if (checked.tests) writeChecks(store, runId, ticket, { fm, t: checked.tests, red });
   // Unit 51f: what the round changed of the locked tests it was allowed to: recorded, and, once the
   // checks are green, locked again from this commit.
@@ -926,9 +938,9 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       relock = { red: { ...red, relocked } };
     }
   }
-  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
+  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null, ...(unsafeCut?.patch ? { cut_short: unsafeCut.patch } : {}) });
   settleTicket(store, ticket, checked);
-  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined };
+  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined, ...(unsafeCut ? { cut_short: unsafeCut } : {}) };
 }
 
 // The run log's line for a red check (unit 23).
