@@ -18,7 +18,9 @@ export const READER_AGENT = 'mirai-reader';
 export const READER_TURNS = 60;
 export const READER_TIMEOUT_MS = 30 * 60_000;
 
-export const SET_QUESTION = 'You will build these tickets, one after another, in this app, with nobody to ask. Read all the documents and the code they touch. Where would you have to stop, ask or guess, or where would you build something that turns out wrong or incomplete? List only points that matter for the result, not wording, format or style. For each: file, line, an exact quote, what is missing or wrong, what would go wrong in the product, and whether you\'re sure or it\'s only possible. If something looks odd but the documents or the code explain it, leave it out.';
+// Compared on real documents before it was fixed, like PLAN_QUESTION (src/agent/plan-check.js): neither
+// changes by a word without a new comparison run.
+export const SET_QUESTION = 'You will build these tickets in this app with nobody to ask. A ticket may be started as soon as the tickets in its `after:` have landed, in any order. Read all the documents and the code they touch. Where would you have to stop, ask or guess, or where would you build something that turns out wrong or incomplete? List only points that matter for the result, not wording, format or style. For each: file, line, an exact quote, what is missing or wrong, what would go wrong in the product, and whether you\'re sure or it\'s only possible. If something looks odd but the documents or the code explain it, leave it out.';
 
 export const said = (description) => ({ type: 'string', description });
 export const POINT_SCHEMA = Object.freeze({
