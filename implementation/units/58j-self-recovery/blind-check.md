@@ -120,3 +120,13 @@ So the question helps a lot, and doesn't make an epic run by itself.
 - Set 2, two runs: 0 sure and 2 or 3 possible points (before: 3 and 1, 0 and 3). Set 1, one run: 16 sure, 2 possible (before 16 and 2, 16 and 4). Not scored point by point.
 
 This wording goes into MIRAI.
+
+## Set 3: MIRAI's own authors, at the frozen version 747b9877 (24 December)
+
+From a sealed interview to 18 tickets, with nobody helping, in 82 minutes, 48 launches and about $21 (list price).
+
+- Nothing used up its rounds. After each author round the lint was clean, but for one error. Inside the launches the authors ran the lint 81 times and worked through 254 errors, mostly sentence length, IDs and numbering: that's where form costs time.
+- The documents are long: PRD 5,881 words, HLD 4,589, LLD 6,102, 652 in the median ticket (MIRAI's examples: 1,610, 1,230, 686, 322). Bar 4's word limits can't be called met.
+- The last signature was refused because the app has no journeys file; the operator simulated it. The full track still asked for four signatures; one sitting (P2) wasn't what this flow showed.
+- 5 of 9 questions got only "Decide yourself".
+- Files' sha256: 425f9ab7932192facd0b5b4637f1b91e1b8a4ada587f70cdcb6484807a65cbc7. Plain readers read it next, to see what gaps the authors leave.
