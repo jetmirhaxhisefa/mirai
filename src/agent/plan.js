@@ -55,6 +55,7 @@ import { investigationRefusal } from '../tickets/types.js';
 import { setAsideBranch, setAsideConfirmedRed } from '../run/set-aside.js';
 import { readReplaceTests, replaceTestsInput, replaceTestsPath } from './replace-tests.js';
 import { replaceTestsProblems } from '../lint/checks.js';
+import { workOn } from './work.js';
 
 // The plan step (unit 21a; design/01 §6, D-15, R2-C1, R2-M11). Kai, on the planner role (it may
 // change nothing), reads the ticket's inputs and returns the plan as its run's structured output;
@@ -249,10 +250,12 @@ export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.ch
   const fields = { kind: 'plan', ticket, approval_hash: hash, by: 'auto', on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES };
   const approval = signObject(fields, { privateKey: machine.privateKey, keyId: machine.keyId }, { context: planContext(store), now });
   const signer = { privateKey: machine.privateKey, keyId: machine.keyId, keys, kind: 'machine' };
+  // The journal line first (58j): a crash before the file leaves a plan that waits; the other way round
+  // it would leave one that is built with no approval on record.
+  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...(typeof runId === 'string' && /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(runId) ? { run_id: runId } : {}) }, { signer });
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(approvalPath(store, ticket), `${JSON.stringify(approval, null, 2)}\n`);
-  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...(typeof runId === 'string' && /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(runId) ? { run_id: runId } : {}) }, { signer });
   return { ok: true, approval, optIn: a.optIn };
 }
 
@@ -551,6 +554,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
       move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
       writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
     };
+    const work = workOn({ store, ticket, keys, trust, state: readTicketStatus(store, ticket)?.status?.state ?? null, plan: null });
     let started = false;
     let endState = 'stopped';
     try {
@@ -568,7 +572,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1], agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1], agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, still: work.still,
             prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace) }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? withStepFiles(given, [{ name: 'last-plan.md', text: problems.text, why: 'your last plan, with the problems MIRAI found in it' }]).inputs : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
           });
         } catch (err) {

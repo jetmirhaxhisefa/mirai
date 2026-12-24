@@ -18,13 +18,10 @@ import { renderQaReport } from '../reports/render.js';
 import { headlessVerifySkill } from '../setup/verify-headless.js';
 import { MAP_FILE, scriptLevel } from '../setup/verify-skill.js';
 import { contentHash } from '../sign/sign.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { changedNames, commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { findTarget, runTest } from '../tests/run.js';
 import { trustedFile } from '../trust/snapshot.js';
 import { preflight } from './build.js';
@@ -506,13 +503,14 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
-    const { plan, usage, trust, config, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
+    const { plan, usage, trust, config, given, fm, work } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
     const last = readBuild(store, ticket);
     const head = handedCommit(last);
     if (!head) throw fail(`${ticket} has no green step MIRAI committed; QA starts after a review passed`, 'not-qa-ready', `mirai review ${ticket}`);
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');
     if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', 'commit or stash them first, or mirai discard');
+    work.at(head);
     const review = reviewsOf(store, ticket).at(-1) ?? null;
     if (!review || review.record.outcome !== 'pass' || review.record.complete !== true || review.record.commit !== head) throw fail(`${ticket}'s latest review isn't a complete pass of its head: QA comes after ${who('mirai-reviewer')}'s pass`, 'not-qa-ready', `mirai review ${ticket}`);
     const past = qaRecords(store, ticket);
@@ -619,7 +617,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: QA_AGENT, progressLabel: who(QA_AGENT), role: QA_ROLE, step: QA_STEP, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: QA_AGENT, progressLabel: who(QA_AGENT), role: QA_ROLE, step: QA_STEP, still: work.still,
             ...(last.launch ? { verifies: last.launch } : {}),
             prompt: qaPrompt({ ticket, round: n, rerun: rerun > 0, retry: attempt > 1, screens: Boolean(screenRerun) }), item: ticket, round: n, maxTurns: QA_MAX_TURNS, timeoutMs: watch.timeoutMs ?? QA_TIMEOUT_MS, inputs, jsonSchema: QA_SCHEMA, now,
           });
@@ -703,12 +701,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       }
       if (outcome === 'fail') {
         // Back to the developer, through in-progress (04's machine: "blocking finding or QA fail").
-        const current = readTicketStatus(store, ticket).status;
-        // F295: only from in-review (never over a decision of yours made during QA).
-        if (current?.state === 'in-review') {
-          move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-          writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
-        }
+        work.handOn('in-progress');
         endState = 'finished';
         return { ...result, outcome: 'fail', why, findings: findings.map((f) => f.id), report: qaReportPath(store, ticket) };
       }

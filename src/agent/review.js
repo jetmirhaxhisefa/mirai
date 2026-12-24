@@ -14,14 +14,11 @@ import { usageCheck, usageStop } from '../loop/ledger.js';
 import { parkTicket } from '../loop/park.js';
 import { ReviewDiffError, reviewDiff } from '../review/diff.js';
 import { CHECK_SCHEMA, checkPrompt, findingsToCheck, LENSES, lensesFor, lensInputs, lensPrompt, mergeLenses, riskPathsTouched } from '../review/lenses.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { preflight, withdrawRejected } from './build.js';
 import { branchKeys } from '../sign/keys.js';
 import { readUnlocks } from './unlock.js';
@@ -333,7 +330,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // (the old work set aside, back to ready-for-dev for the re-plan with your note). No launch.
     const withdrawn = withdrawRejected(store, ticket, branchKeys(store.checkout, store.branch, store.gitEnv));
     if (withdrawn) return { ticket, ...withdrawn, launch: null, launches: [] };
-    const { plan, usage, trust, config, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
+    const { plan, usage, trust, config, given, fm, work } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
     const last = readBuild(store, ticket);
     // What's reviewed is exactly MIRAI's commit of the last green step (unit 22), on the ticket's branch:
     // the step's own, or, when it changed nothing (a round that only disputed), the one it started on.
@@ -342,6 +339,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', EXIT.BLOCKED, `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');
     if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', EXIT.BLOCKED, 'commit or stash them first, or mirai discard');
+    work.at(head);
     const planHash = contentHash(Buffer.from(plan));
     if (last.plan_sha256 !== planHash) throw fail(`${ticket}'s last green step was built from another plan`, 'plan-changed', EXIT.BLOCKED, `mirai build ${ticket}`);
     const past = reviewsOf(store, ticket);
@@ -446,7 +444,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       let r;
       try {
         r = await launch({
-          ...watch, cwd, env, store, runId, startRun: !outer && launched === 1, ownsRun: false, launchToken: token(), agent: REVIEW_AGENT, progressLabel: label, role: REVIEW_ROLE, step: REVIEW_STEP, risk, expectBase: trust.baseSha,
+          ...watch, cwd, env, store, runId, startRun: !outer && launched === 1, ownsRun: false, launchToken: token(), agent: REVIEW_AGENT, progressLabel: label, role: REVIEW_ROLE, step: REVIEW_STEP, risk, still: work.still,
           // The verifier ladder (unit 19): Rex's model is chosen against the author's.
           ...(last.launch ? { verifies: last.launch } : {}),
           prompt, item: ticket, round, maxTurns: REVIEW_MAX_TURNS, timeoutMs: watch.timeoutMs ?? REVIEW_TIMEOUT_MS, inputs: files, docs, jsonSchema: schema, now,
@@ -622,7 +620,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
           for (const c of falses) runLine(runId, take(), { item: ticket, event: 'finding_outcome', id: c.id, outcome: 'false' });
         });
       }
-      settleReview(store, ticket, { outcome, decision, unattended, why, ref: reviewRef(ticket, n) });
+      settleReview(store, ticket, work, { outcome, decision, unattended, why, ref: reviewRef(ticket, n) });
       if (outcome === 'needs-you' && unattended) outcome = 'parked';
       if (['pass', 'changes', 'needs-you'].includes(outcome)) endState = 'finished';
       return { ...result, outcome, why };
@@ -715,15 +713,11 @@ function logFindings({ store, runId, ticket, round, findings, ref, sha256 }) {
 // What the review's outcome does to the ticket (04's machine): a pass and a protected-path stop leave
 // it in-review (the stop parks at night); blocking findings send it to in-progress; L4 sends it
 // back for its one re-plan; the loop guard's park parks it.
-function settleReview(store, ticket, { outcome, decision, unattended, why, ref }) {
-  const current = readTicketStatus(store, ticket).status;
-  // F295: a decision of yours made during the review (a drop, a hand-over, a plan sent back) is never
-  // written over: the review moves the ticket only from in-review.
-  if (current?.state !== 'in-review') return;
-  const keepReplans = current.replans !== undefined ? { replans: current.replans } : {};
+function settleReview(store, ticket, work, { outcome, decision, unattended, why, ref }) {
+  // F295: a decision of yours made during the review is never written over (workOn).
+  if (!work.mine()) return;
   if (outcome === 'changes') {
-    move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
+    work.handOn('in-progress');
   } else if (outcome === 'replan') {
     replanTicket(store, ticket, { cause: 'same-problem', note: decision.why });
   } else if (outcome === 'parked') {

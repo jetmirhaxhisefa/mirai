@@ -291,7 +291,7 @@ export function scopeRole(role, template) {
 
 // One launch inside a run whose lock the caller holds (unit 19c, for unit 28's `mirai run`):
 // every check, then the launch. With `startRun`, it starts the run state itself, as runAgent does.
-export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, docs: withDocs = true, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
+export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, still = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, docs: withDocs = true, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
   const stopped = () => {
     if (signal?.aborted) throw Object.assign(new MiraiError('stopped by you before it started', EXIT.INTERRUPTED), { code: 'interrupted' });
   };
@@ -311,6 +311,9 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   // A caller that read inputs from one commit launches on that same commit (21a review): the
   // integration branch may have moved in between.
   if (expectBase !== null && trust.baseSha !== expectBase) throw refuse(`the integration branch moved (${expectBase.slice(0, 12)} → ${trust.baseSha.slice(0, 12)}) since this launch's inputs were read`, 'base-moved', 'run it again');
+  // 58j (S3): still the launch the step planned (src/agent/work.js): that base, the ticket's state and
+  // attempt, its approved plan, the commit it judges.
+  still?.({ base: trust.baseSha });
   const role = findRole(trustedRoles(trust), roleName);
   const mode = role.mode;
   const modeTemplate = trustedStrict(trust, mode);
