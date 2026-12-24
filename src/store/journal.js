@@ -43,12 +43,19 @@ const f = {
   pid: { type: 'integer', min: 1 },
 };
 
+// What a push is for (58j, S4; src/store/push.js).
+const PUSH_FOR = Object.freeze(['start', 'ship', 'hand-over', 'rebase', 'epic-branch', 'epic-sync', 'epic-accept', 'epic-reattest', 'docs', 'ci-setup']);
+
 // The journal event types, fixed in code (a test pins the list). `privileged` types are
 // written only by MIRAI itself; `mirai log` (05b) may write the others.
 export const EVENT_TYPES = Object.freeze({
   // `note` is in the line, so a signed move's note is signed too (unit 06).
   status_written: { privileged: true, human: true, fields: { ticket: f.ticket, state: f.state, park_reason: f.park_reason, note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' } }, required: ['ticket', 'state'] },
-  pushed: { privileged: true, fields: { ticket: f.ticket, branch: f.branch, sha: f.sha, proofs: { type: 'enum', values: ['pass'] } }, required: ['ticket', 'branch', 'sha'] },
+  // `for` (58j, S4): the line written before each push, with what it is for (src/store/push.js); one
+  // without it is ship's or a hand-over's, once the push is through, with its proofs.
+  pushed: { privileged: true, fields: { ticket: f.ticket, branch: f.branch, sha: f.sha, proofs: { type: 'enum', values: ['pass'] }, for: { type: 'enum', values: PUSH_FOR } }, required: ['branch', 'sha'], check(e, report) {
+    if (e.ticket === undefined && e.for === undefined) report('ticket', 'a push names its ticket, or what it is for');
+  } },
   // Unit 53 (53-29): an epic's MR names the epic in `item` and no ticket (and `draft` while it is one).
   mr_opened: {
     privileged: true,
@@ -1290,8 +1297,9 @@ export function checkCounter(store) {
 // - `url`: the MR's address, from `mr_opened` (unit 27a).
 // - `head`: the head MIRAI last shipped (the latest pushed sha or opened head), so unit 25 can
 //   hold `built` only while the MR's head equals it (D-06).
-// Every commit MIRAI pushed to `ticket`'s `branch`: a ship or handover push (`pushed`), or F305, a
-// queue rebase's push (53-22: `rebased`, new_head). F308: only a rebase that pushed: a conflict
+// Every commit MIRAI pushed to `ticket`'s `branch`: the `pushed` line of each push (58j, S4). A store
+// from before has a line only for ship and hand-over; there a queue rebase's push is F305's
+// (53-22: `rebased`, new_head). F308: only a rebase that pushed: a conflict
 // attempt never does (`clean: false`), and a clean one only over MIRAI's own push (`pushed: false`
 // when it left the host alone, as after `mirai restart`); a line from before F308 has no `pushed`
 // and counts, as it did. A set, not the latest: a rebase that didn't push must not hide the push
@@ -1320,7 +1328,7 @@ export function allTicketFacts(events) {
     const t = seen.get(e.ticket);
     if (e.type === 'mr_merged' && (t.merged === null || e.target === 'integration')) t.merged = e;
     if (e.type === 'mr_opened' || e.type === 'mr_closed') t.latestMr = e;
-    if (e.type === 'pushed') [t.pushSeq, t.head, t.proofs, t.lastPush] = [e.seq, e.sha, e.proofs === 'pass', e.sha];
+    if (e.type === 'pushed' && e.for === undefined) [t.pushSeq, t.head, t.proofs, t.lastPush] = [e.seq, e.sha, e.proofs === 'pass', e.sha];
     if (e.type === 'mr_opened') {
       // Unit 53 (53-27): a fix round's MR after a land into the epic branch: the ticket is open again.
       if (t.merged?.target === 'epic') t.merged = null;

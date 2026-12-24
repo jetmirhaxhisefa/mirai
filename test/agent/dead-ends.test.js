@@ -309,57 +309,31 @@ test('56c-7: resetTo with a list cleans only those new files', async () => {
   assert.ok(existsSync(join(root, 'kept.txt')));
 });
 
-test('56c-2 (found in R3): a host branch whose tip this laptop set aside is its own, not another machine\'s', async () => {
+test('58j-S4 (F311): a host branch this laptop pushed is its own, whatever its branch here is called now; a commit nobody here pushed is another machine\'s', async () => {
   const { ticketBusyElsewhere } = await import('../../src/epic/branch.js');
+  const { push } = await import('../../src/store/push.js');
   const { store, repo, env } = storeOf();
   const genv = { ...env, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' };
   const g = (cwd, ...a) => execFileSync('git', a, { cwd, env: genv, encoding: 'utf8' }).trim();
   const bare = tempDir('host');
   g(bare, 'init', '-q', '--bare');
-  const commit = (msg) => g(repo, '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', msg) || g(repo, 'rev-parse', 'HEAD');
+  const commit = (m) => g(repo, '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', m);
   commit('base');
   const branch = 'feature/PMT-31-team-rename';
   g(repo, 'switch', '-qc', branch);
   commit('start');
-  g(repo, 'push', '-q', bare, `${branch}:refs/heads/${branch}`);
   const host = { pushUrl: bare };
-  const config = { git: { branch_pattern: 'feature/{ticket}-{slug}' } };
-  // Not in the registry, no set-aside branch: another machine's.
-  assert.deepEqual(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), { ticket: 'PMT-31', branch });
-  // Set aside here (renamed to -replan-1): its own.
-  g(repo, 'branch', '-m', branch, `${branch}-replan-1`);
-  assert.equal(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), null);
-  // A tip it doesn't have in a set-aside branch: another machine's again.
-  g(repo, 'switch', '-qc', 'other', 'HEAD~1');
+  const busy = () => ticketBusyElsewhere({ store, config: { git: { branch_pattern: 'feature/{ticket}-{slug}' } }, ticket: 'PMT-31', host });
+  assert.equal(push({ store, host, branch, sha: g(repo, 'rev-parse', 'HEAD'), what: 'start', ticket: 'PMT-31' }).ok, true);
+  g(repo, 'branch', '-m', branch, `${branch}-attempt-1`);
+  assert.equal(busy(), null);
   commit('elsewhere');
-  g(repo, 'push', '-q', '-f', bare, `other:refs/heads/${branch}`);
-  assert.deepEqual(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), { ticket: 'PMT-31', branch });
-});
-
-test('F311 (58i): a host branch set aside here under any set-aside word is this laptop\'s own; an unknown word is refused', async () => {
-  const { ticketBusyElsewhere } = await import('../../src/epic/branch.js');
-  const setAside = await import('../../src/run/set-aside.js');
-  // The words MIRAI's callers set a build aside with (restart, re-plan; 58i's retry, wake, rejection).
-  const WORDS = ['attempt', 'restart', 'replan', 'retry', 'woke', 'rejected'];
-  assert.deepEqual([...(setAside.SET_ASIDE_WORDS ?? [])].sort(), [...WORDS].sort());
-  for (const word of WORDS) {
-    const { store, repo, env } = storeOf();
-    const genv = { ...env, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' };
-    const g = (cwd, ...a) => execFileSync('git', a, { cwd, env: genv, encoding: 'utf8' }).trim();
-    const bare = tempDir('host');
-    g(bare, 'init', '-q', '--bare');
-    g(repo, '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', 'base');
-    const branch = 'feature/PMT-31-team-rename';
-    g(repo, 'switch', '-qc', branch);
-    g(repo, '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '--allow-empty', '-m', 'start');
-    g(repo, 'push', '-q', bare, `${branch}:refs/heads/${branch}`);
-    const host = { pushUrl: bare };
-    const config = { git: { branch_pattern: 'feature/{ticket}-{slug}' } };
-    g(repo, 'branch', '-m', branch, `${branch}-${word}-1`);
-    assert.equal(ticketBusyElsewhere({ store, config, ticket: 'PMT-31', host }), null, `kept as -${word}-1`);
-  }
-  const { store } = storeOf();
-  assert.throws(() => setAside.setAsideBranch({ store, ticket: 'PMT-31', branch: 'feature/PMT-31-x', word: 'parked' }), /not a set-aside word: parked/);
+  g(repo, 'push', '-q', '-f', bare, `HEAD:refs/heads/${branch}`);
+  assert.deepEqual(busy(), { ticket: 'PMT-31', branch });
+  // The line is written before the push: a push that fails leaves the commit ours all the same.
+  const { readJournal } = await import('../../src/store/journal.js');
+  assert.equal(push({ store, host: { pushUrl: join(bare, 'nowhere') }, branch, sha: g(repo, 'rev-parse', 'HEAD'), what: 'start', ticket: 'PMT-31' }).ok, false);
+  assert.deepEqual(readJournal(store).events.filter((e) => e.type === 'pushed').map((e) => e.for), ['start', 'start']);
 });
 
 test('56c-5 (found in R1): the merge block names each replaced test, for an epic and a ticket', async () => {

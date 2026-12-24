@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { push } from '../store/push.js';
 import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
@@ -14,7 +15,7 @@ import { readToken } from '../sign/token.js';
 import { plain } from '../status/text.js';
 import { verifyBranchAt } from '../store/branch-record.js';
 import { clearBranch, lookupBranch, registerBranch, ticketBranches } from '../store/branches.js';
-import { changedNames, commitOf, fetchBranch, isAncestor, pushBranch, remotes, workTreeChanges } from '../store/git.js';
+import { changedNames, commitOf, fetchBranch, isAncestor, remotes, workTreeChanges } from '../store/git.js';
 import { runLockHolder } from '../store/global.js';
 import { MAX_ACCEPTED_PROTECTED, REPO_PATH, handoverAt, handoverPath, ownerCommitsAt, ownerCommitsPath, ownerRange, recordText, signHandover, signOwnerCommits } from '../store/handover-record.js';
 import { appendEvent, miraiPushes } from '../store/journal.js';
@@ -119,7 +120,7 @@ export function pushHandover({ cwd, env, store, config, ticket, branch, head, ev
       lease = remoteSha;
     }
   }
-  const p = pushBranch(store.checkout, host.pushUrl, branch, head, store.gitEnv, { helper: host.helper, lease, ca: host.ca ?? null });
+  const p = push({ store, host, branch, sha: head, what: 'hand-over', ticket, lease });
   if (!p.ok) throw refuse(`the push of ${branch} was refused: ${p.why}`, 'push-refused', 'look at the branch on the host, then run mirai handover again: it goes on from the commit');
   appendEvent(store, { type: 'pushed', by: 'script', ticket, branch, sha: head });
   return { pushed: true };

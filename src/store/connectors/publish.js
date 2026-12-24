@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { push } from '../push.js';
 import { MiraiError } from '../../cli/errors.js';
 import { REGISTRY_DIR } from '../../cli/commands/lint.js';
 import { EXIT } from '../../cli/exit-codes.js';
@@ -15,7 +16,7 @@ import { contentHash } from '../../sign/sign.js';
 import { plain } from '../../status/text.js';
 import { projectOverlays } from '../../trust/overlays.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
-import { catBlobs, changedNames, commitOf, docsCommit, isAncestor, lsTree, mergeBase, pushBranch, remotes, setDocsBranch } from '../git.js';
+import { catBlobs, changedNames, commitOf, docsCommit, isAncestor, lsTree, mergeBase, remotes, setDocsBranch } from '../git.js';
 import { openStore } from '../home.js';
 import { appendEvent, readJournal } from '../journal.js';
 import { checkInitiative, readUnder } from './common.js';
@@ -231,7 +232,7 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
 
   let pushed = false;
   if (remote !== head) {
-    const p = pushBranch(store.checkout, host.pushUrl, branch, head, store.gitEnv, { helper: host.helper, ca: host.ca ?? null });
+    const p = push({ store, host, branch, sha: head, what: 'docs', item: initiative });
     if (!p.ok) throw fail(`the push of ${branch} was refused: ${p.why}`, 'push-refused', 'look at the branch on the host, then run it again');
     pushed = true;
   }

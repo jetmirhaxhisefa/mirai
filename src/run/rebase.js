@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { push } from '../store/push.js';
 import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
@@ -17,7 +18,7 @@ import { loadRecordSigner } from '../sign/signer.js';
 import { branchKeys } from '../sign/keys.js';
 import { branchRecordText, recordPath, signBranchRecord, ticketStart, verifyBranchAt } from '../store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
-import { applyThreeWay, pushBranch, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { applyThreeWay, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
@@ -139,7 +140,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     if (patchSame) copyReview(store, ticket, last, newHead, now);
     keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, ...keptOutcome(last, now) });
     // F308: the push first, so the line says whether it pushed (ship and handover count only a push).
-    const lease = pushRebased({ store, env, config, branch, oldHead: head, newHead, hostOf });
+    const lease = pushRebased({ store, env, config, ticket, branch, oldHead: head, newHead, hostOf });
     appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame, pushed: lease !== null });
     return { ticket, outcome: 'rebased', patchSame, head: newHead, from: head, onto, lease };
   }
@@ -194,7 +195,7 @@ export const attemptOpen = (store, ticket) => existsSync(attemptPath(store, tick
 // The rebased branch on the host (53-20): only over MIRAI's own last push (a commit in the old
 // head's history), with --force-with-lease naming it; a branch someone else moved is left alone,
 // and ship says so. Returns the lease, or null when nothing was pushed.
-function pushRebased({ store, env, config, branch, oldHead, newHead, hostOf }) {
+function pushRebased({ store, env, config, ticket, branch, oldHead, newHead, hostOf }) {
   const host = epicHost({ store, env, config, hostOf });
   if (!host) return null;
   let there = null;
@@ -204,7 +205,7 @@ function pushRebased({ store, env, config, branch, oldHead, newHead, hostOf }) {
     return null;
   }
   if (!there || !commitOf(store.checkout, there, store.gitEnv) || !isAncestor(store.checkout, there, oldHead, store.gitEnv)) return null;
-  const p = pushBranch(store.checkout, host.pushUrl, branch, newHead, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null, lease: there });
+  const p = push({ store, host, branch, sha: newHead, what: 'rebase', ticket, lease: there });
   return p.ok ? there : null;
 }
 

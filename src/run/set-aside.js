@@ -19,9 +19,9 @@ import { readTicketStatus, writeTicketStatus, writeTicketStatusIn } from '../sto
 // the old work away: at once when the work tree is clean, and again before the ticket's next step.
 // It replaces setAsideBuild and its five words (53-33, 55-53, 56c-2, F286, F295).
 
-// The words older MIRAIs kept a branch under (`<branch>-<word>-<n>`); now it is `attempt`, with the
-// attempt's own number (F311: ownSetAside in src/epic/branch.js reads them).
-export const SET_ASIDE_WORDS = Object.freeze(['attempt', 'restart', 'replan', 'retry', 'woke', 'rejected']);
+// What a kept branch is called: `<branch>-attempt-<n>`, the attempt's own number; `replan` is the plan
+// step's own call (src/agent/plan.js). Nothing reads the names: whose a commit is, the pushes say (S4).
+const WORDS = Object.freeze(['attempt', 'replan']);
 
 const dirOf = (store, ticket) => join(store.dir, 'tickets', ticket);
 const branchesOf = (store, ticket) => [...new Set([buildOnDisk(store, ticket)?.branch, ...ticketBranches(store, ticket)])].filter((b) => typeof b === 'string' && commitOf(store.checkout, `refs/heads/${b}`, store.gitEnv));
@@ -40,7 +40,7 @@ function workAttempt(store, ticket) {
 // registry entries for the ticket cleared, so the next build makes a clean branch from the ticket's
 // parent (the latest base). Returns the kept name, or null when the branch doesn't exist here.
 export function setAsideBranch({ store, ticket, branch, word = 'attempt', n: from = 1 }) {
-  if (!SET_ASIDE_WORDS.includes(word)) throw new TypeError(`not a set-aside word: ${word}`);
+  if (!WORDS.includes(word)) throw new TypeError(`not a set-aside word: ${word}`);
   const root = store.checkout;
   const genv = store.gitEnv;
   const oldHead = commitOf(root, `refs/heads/${branch}`, genv);

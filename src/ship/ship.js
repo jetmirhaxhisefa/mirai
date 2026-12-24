@@ -1,3 +1,4 @@
+import { push } from '../store/push.js';
 import { readBuild } from '../store/attempt.js';
 import { ticketFlow } from '../epic/flow.js';
 import { isStartCommit, ticketStart } from '../store/branch-record.js';
@@ -8,7 +9,7 @@ import { prePushCheck } from '../hooks/pre-push.js';
 import { checkProofs, proofsMessage } from '../proofs/check.js';
 import { renderMrDescription } from '../reports/render.js';
 import { branchKeys } from '../sign/keys.js';
-import { changedNames, commitOf, isAncestor, mergeBase, pushBranch, remotes } from '../store/git.js';
+import { changedNames, commitOf, isAncestor, mergeBase, remotes } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, miraiPushes, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
@@ -146,7 +147,7 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   // 7. Push, then the MR.
   let pushed = false;
   if (remoteSha !== head) {
-    const p = pushBranch(store.checkout, host.pushUrl, branch, head, store.gitEnv, { helper: host.helper, lease, ca: host.ca ?? null });
+    const p = push({ store, host, branch, sha: head, what: 'ship', ticket, lease });
     if (!p.ok) throw fail(`the push of ${branch} was refused: ${p.why}`, 'push-refused', 'look at the branch on the host, then run it again');
     pushed = true;
   }

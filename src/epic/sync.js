@@ -1,8 +1,9 @@
+import { push } from '../store/push.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { identity } from '../agent/commit.js';
 import { loadRecordSigner } from '../sign/signer.js';
-import { commitOf, commitTreeOf, docsCommit, fetchBranch, isAncestor, mergeTreeOf, moveBranchRef, pushBranch, symbolicBranch, resetTo, workTreeChanges, fetchHostIntegration } from '../store/git.js';
+import { commitOf, commitTreeOf, docsCommit, fetchBranch, isAncestor, mergeTreeOf, moveBranchRef, symbolicBranch, resetTo, workTreeChanges, fetchHostIntegration } from '../store/git.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { branchKeys } from '../sign/keys.js';
 import { epicChain, provenWith } from './chain.js';
@@ -74,7 +75,7 @@ export function syncEpic({ store, env, trust, config, epic, branch, host, proven
   const signer = loadRecordSigner(env, store);
   if (signer.kind !== 'machine') throw refuse(`syncing ${branch} needs the machine key`, 'needs-machine-key', 'mirai key new --machine, then publish it: mirai key publish (it proposes the key to the integration branch for review)');
   appendEvent(store, { type: 'epic_synced', by: 'machine', epic, from: tip, integration_sha: intTip, merge_sha: mergeSha, clean: true }, { signer });
-  const p = pushBranch(root, host.pushUrl, branch, mergeSha, genv, { helper: host.helper ?? null, ca: host.ca ?? null, lease: tip });
+  const p = push({ store, host, branch, sha: mergeSha, what: 'epic-sync', item: epic, lease: tip });
   if (!p.ok) throw refuse(`the push of the synced ${branch} was refused: ${p.why}`, 'epic-not-pushed', 'another machine may have moved it: run it again');
   const local = commitOf(root, `refs/heads/${branch}`, genv);
   if (symbolicBranch(root, 'HEAD', genv) === branch) resetTo(root, mergeSha, genv);
@@ -110,7 +111,7 @@ export function acceptSync({ store, env, trust, config = trustedConfig(trust), e
   const who = identity(env, config);
   const path = acceptPath(epic, n);
   const made = docsCommit(root, genv, { parent: tip, folder: acceptDir(epic), files: [{ path, bytes: Buffer.from(`${JSON.stringify(record, null, 2)}\n`) }], message: `${epic}: sync merge ${tip.slice(0, 7)} accepted\n\nMirai-Epic: ${epic}\nMirai-Accept: ${tip}\n`, author: who.author, committer: who.committer, keep: true });
-  const p = pushBranch(root, host.pushUrl, branch, made.sha, genv, { helper: host.helper ?? null, ca: host.ca ?? null, lease: tip });
+  const p = push({ store, host, branch, sha: made.sha, what: 'epic-accept', item: epic, lease: tip });
   if (!p.ok) throw refuse(`the push of your accept record to ${branch} was refused: ${p.why}`, 'epic-not-pushed', 'someone moved it meanwhile: run it again');
   appendEvent(store, { type: 'epic_unblocked', by: 'human', epic, merge_sha: tip, record_sha: made.sha, record_path: path }, { signer });
   const local = commitOf(root, `refs/heads/${branch}`, genv);

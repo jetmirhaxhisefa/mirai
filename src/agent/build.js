@@ -698,7 +698,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
     const codeBase = prep.codeBase ?? prep.base;
     // 53-41: the start is on the host at once, so another machine sees the ticket in flight.
     // Unit 55 (55-35): a lone or direct ticket's too (a plain push, never forced).
-    if (prep.created) pushStart({ store, host: epic ? epic.host : loneHost, branch, sha: prep.head });
+    if (prep.created) pushStart({ store, host: epic ? epic.host : loneHost, branch, sha: prep.head, ticket });
     // Unit 30b: the plan's approved packages, installed and committed by MIRAI before Kai starts,
     // with the ticket's own image for its test runs. A big or odd install parks for you.
     if (install === installDependencies) await releaseInstalls({ store, env, readKeys: () => keys }).catch(() => []);
