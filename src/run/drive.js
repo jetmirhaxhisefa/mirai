@@ -289,7 +289,7 @@ async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
     case 'proofs': return await steps.recordProofs({ cwd, env, ticket, signal: launchOptions.signal ?? null, onCheck: launchOptions.onCheck ?? null });
     case 'ship': return await steps.shipTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
     // Unit 53: MIRAI's own land and rebase (no agent; the rebase's one conflict attempt launches Kai).
-    case 'land': return await steps.landTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}), ...(launchOptions.sleep ? { sleep: launchOptions.sleep } : {}), ...(launchOptions.now ? { now: launchOptions.now } : {}), ...(Number.isFinite(run.deadline) ? { deadline: run.deadline } : {}) });
+    case 'land': return await steps.landTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}), ...(run.sleep ? { sleep: run.sleep, signal: run.signal } : {}), ...(launchOptions.now ? { now: launchOptions.now } : {}), ...(Number.isFinite(run.deadline) ? { deadline: run.deadline } : {}) });
     case 'rebase': return await steps.rebaseTicket({ cwd, env, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
     default: throw new TypeError(`no step ${step}`);
   }
@@ -897,7 +897,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       const mark = wakeMark({ now: () => fx.now().getTime() });
       let r;
       try {
-        r = await runStep(n.step, { cwd, env, ticket, run: { store, runId, deadline: fx.deadline }, launchOptions, steps });
+        r = await runStep(n.step, { cwd, env, ticket, run: { store, runId, deadline: fx.deadline, sleep: fx.sleep, signal: fx.signal }, launchOptions, steps });
       } catch (err) {
         // Unit 52: a store write that hit a full disk is an environment fault, not a refusal.
         const full = envFault(err);

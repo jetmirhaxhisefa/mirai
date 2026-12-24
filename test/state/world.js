@@ -396,13 +396,13 @@ function steps(w, { asked, saw }) {
     runQa: wrap('qa', (o) => runQa({ ...o, launch: launchFor('qa'), testRun })),
     recordProofs: wrap('proofs', (o) => recordProofs({ ...o, run: gateRun(w, testRun, asked) })),
     shipTicket: wrap('ship', STEPS.shipTicket),
-    // Its wait for a pending CI is on the harness's clock too: real minutes otherwise.
+    // An older MIRAI waits for a pending CI on the real clock.
     landTicket: wrap('land', (o) => STEPS.landTicket({
-      ...o,
       sleep: async (ms) => {
         fast.advance(ms);
         await new Promise((r) => setImmediate(r));
       },
+      ...o,
     })),
     rebaseTicket: wrap('rebase', STEPS.rebaseTicket),
   };

@@ -1,3 +1,4 @@
+import { defaultSleep } from './pause.js';
 import { readBuild } from '../store/attempt.js';
 import { localVerify } from '../ci/gate.js';
 
@@ -102,7 +103,7 @@ export function landConditions({ store, trust, config, keys, ticket, head, epicT
 // Returns { ticket, outcome: 'landed' | 'refused' | 'moved' | 'needs-you', condition?, why?,
 // mergeSha?, epic }.
 // `flowOf`, `conditions`, `chainOf`: the flow, the conditions and the chain (stand-ins in tests).
-export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => new Date(), onWait = () => {}, flowOf = ticketFlow, conditions = landConditions, chainOf = epicChain, deadline = null }) {
+export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = defaultSleep, now = () => new Date(), onWait = () => {}, flowOf = ticketFlow, conditions = landConditions, chainOf = epicChain, deadline = null, signal = null }) {
   const store = openStore({ cwd, env });
   const root = store.checkout;
   const genv = store.gitEnv;
@@ -151,7 +152,9 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
     // Unit 55 (55-48): the wait ends at the run's deadline (run.max_hours) too.
     if (Number.isFinite(deadline) && now().getTime() >= deadline) break;
     onWait({ ticket, why: c.failed.why });
-    await sleep(Number.isFinite(deadline) ? Math.max(0, Math.min(CI_POLL_MS, deadline - now().getTime())) : CI_POLL_MS);
+    await sleep(Number.isFinite(deadline) ? Math.max(0, Math.min(CI_POLL_MS, deadline - now().getTime())) : CI_POLL_MS, signal);
+    // Your stop (Ctrl-C, mirai stop) ends the wait; the ticket lands when the run goes on.
+    if (signal?.aborted) return { ticket, outcome: 'killed', why: 'stopped by you while its CI ran', epic: flow.branch };
   }
   const waited = Math.round((now().getTime() - started) / 1000);
   if (!c.ok) {
