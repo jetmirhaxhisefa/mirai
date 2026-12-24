@@ -18,6 +18,8 @@ import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { epicDocs, epicRepo } from '../helpers/epic.js';
 import { planFor } from '../helpers/bkt60.js';
 import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
+import { fixFrom } from '../../src/agent/fix.js';
+import { readBuild } from '../../src/store/attempt.js';
 import { planPath, readPlan } from '../../src/agent/plan.js';
 import { recordPlanAccepted } from '../../src/cli/commands/approve.js';
 import { approvalHash } from '../../src/lint/frozen.js';
@@ -278,6 +280,28 @@ test('F286: a rebase keeps a blocked build blocked, with its time', async () => 
   const after = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
   assert.equal(after.outcome, 'blocked');
   assert.equal(after.at, '2026-12-24T00:00:05.000Z');
+});
+
+// 58j-S1 (seed 402): a fix round cut short (a usage limit, a failed agent), the epic moved, the run went on.
+// The rebase moved the branch, and where the round starts stayed at the old commit: every fix after it was
+// refused as build-moved, and no retry got past that.
+test('58j-S3: a cut-short fix round starts from where the rebase put the branch, clean or with conflicts', async () => {
+  for (const same of [false, true]) {
+    for (const [outcome, at] of [['usage-limit', 'review_from'], ['checks-failed', 'fix_from']]) {
+      const f = moved({ same });
+      const last = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+      const from = { commit: f.code, branch: f.branch, launch: 'L-1', tests: null, review: 1, findings: [{ id: 'R-1', claim: 'x' }] };
+      keepBuild(f.store, 'BKT-52', { ...last, outcome, step: 'fix' });
+      atomicWrite(buildRecordPath(f.store, 'BKT-52'), JSON.stringify({ ...JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8')), [at]: from }));
+      writeTicketStatus(f.store, { ticket: 'BKT-52', state: 'in-progress' }, { expectSeq: readTicketStatus(f.store, 'BKT-52').status.seq });
+      const r = await f.rebase();
+      assert.equal(r.outcome, same ? 'attempted' : 'rebased');
+      const next = fixFrom(f.store, 'BKT-52', readBuild(f.store, 'BKT-52'));
+      assert.equal(next?.commit, r.head, `${outcome}, ${r.outcome}`);
+      assert.equal(Boolean(next.conflict), same);
+      if (outcome === 'usage-limit') assert.equal(next.findings.some((x) => x.id === 'R-1'), !same, 'the round it was in, or the conflict first');
+    }
+  }
 });
 
 // Unit 58i (F302): a build whose red half was confirmed and whose green launch was then refused

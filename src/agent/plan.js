@@ -57,7 +57,7 @@ import { agentNamer } from './names.js';
 import { investigationRefusal } from '../tickets/types.js';
 import { startFor, ticketDocNow } from '../run/start-signature.js';
 import { acEvidence } from '../tickets/evidence.js';
-import { setAsideBranch, setAsideConfirmedRed } from '../run/set-aside.js';
+import { clearOldWork } from '../run/set-aside.js';
 import { readReplaceTests, replaceTestsInput, replaceTestsPath } from './replace-tests.js';
 import { replaceTestsProblems } from '../lint/checks.js';
 import { workOn } from './work.js';
@@ -465,16 +465,6 @@ export function ticketRecord(store, ticket, keys) {
   return { approved, rejectedLast: lastPlan?.decision === 'rejected', rejections: mine.filter((e) => e.kind === 'plan' && e.decision === 'rejected').length, notes: reviewNotes(events, ticket) };
 }
 
-// The branch the ticket's last build record names, or null.
-function buildBranchOf(store, ticket) {
-  try {
-    const b = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8')).branch;
-    return typeof b === 'string' ? b : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null, unattended = false, launchOptions = {}, launch = launchInRun, run: outerRun = null, now = () => new Date() }) {
   // Checked here, spent by each launch: no plan runs without them.
   if (!Array.isArray(launchTokens) || launchTokens.length !== 2) checkLaunchToken(null);
@@ -545,17 +535,10 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
     // Unit 51f (F62, F63): a re-plan on a branch that already has a build. The files it holds count
     // for the lint, and the developer is told which they are and which tests were confirmed red.
     const branch = branchName(config.git?.branch_pattern ?? 'feature/{ticket}-{slug}', ticket, ticketSlug(given.ticket.text));
-    // Unit 55 (55-53, F139): a re-plan after your rejection starts from a clean branch at the
-    // ticket's parent, as `mirai restart --replan` does: the rejected round's branch (its committed
-    // red tests among them) is kept aside as <branch>-replan-<n>, so no test of it is read as
-    // "already on the branch, unchanged". The rejected plan stays in the store.
-    if (record.rejectedLast) {
-      const kept = setAsideBranch({ store, ticket, branch: buildBranchOf(store, ticket) ?? branch, word: 'replan' });
-      if (kept) {
-        setAsideConfirmedRed(store, ticket, kept);
-        result.replanFrom = kept;
-      }
-    }
+    // Unit 55 (55-53, F139), 58j (S3): a new attempt's plan starts from a clean branch at the ticket's
+    // parent. The work before it (its committed red tests among it) goes aside, so no test of it is
+    // read as "already on the branch, unchanged".
+    clearOldWork(store, ticket);
     // Unit 56c (56c-2, F171): MIRAI's own re-plan of a wrong red test, until a plan of it passes.
     const replace = (() => {
       const r = readReplaceTests(store, ticket);

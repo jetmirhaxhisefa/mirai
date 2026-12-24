@@ -723,8 +723,7 @@ launchTest('55-53: reject a plan whose round committed a red test → the re-pla
   const again = claudeAnswering([{ plan: PLAN }]);
   const r = await plan(g, again);
   assert.equal(r.outcome, 'waiting', r.why);
-  assert.equal(r.replanFrom, `${branch}-replan-1`);
-  assert.equal(g.git('rev-parse', `refs/heads/${branch}-replan-1`).trim(), red, 'the rejected round kept aside');
+  assert.equal(g.git('rev-parse', `refs/heads/${branch}-attempt-1`).trim(), red, 'the rejected round kept aside');
   assert.throws(() => g.git('rev-parse', '--verify', '-q', `refs/heads/${branch}`), 'no branch with the rejected round\'s commit');
   assert.ok(!again.args(0).some((a) => /branch-files\.json/.test(a)), 'the inputs don\'t list the earlier branch\'s files');
   assert.ok(!existsSync(join(g.store.dir, 'tickets', 'PMT-31', 'red-confirmed.json')));

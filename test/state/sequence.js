@@ -476,8 +476,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
         if (how === 'later') continue;
         let r = await acts[how](t);
         did = true;
-        // A crash before the park of a plan that failed its lint: it waits, and MIRAI says to reject it.
-        if (!r.ok && !r.died && /fails the lint .*answer r to reject it/.test(r.err)) r = await acts.reject(t);
+        // A crash before the park of a plan that failed its lint, or its check twice: it waits, and MIRAI
+        // says to reject it.
+        if (!r.ok && !r.died && /answer r to reject it/.test(r.err)) r = await acts.reject(t);
         if (!r.ok && !r.died && how === 'approve') breaks('dead-end', 'a waiting plan that can\'t be approved', { ...records(t), said: r.err.slice(0, 400) });
       } else if (n.stop.code === 'plan-not-approved') {
         await acts.approve(t);

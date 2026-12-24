@@ -12,7 +12,7 @@ import { epicHost } from '../epic/branch.js';
 import { ticketFlow } from '../epic/flow.js';
 import { grantRebaseRound } from '../loop/guard.js';
 import { parkTicket } from '../loop/park.js';
-import { writeSentBack, sentBacksOf } from '../sendback/record.js';
+import { sentBackStart, writeSentBack, sentBacksOf } from '../sendback/record.js';
 import { hostFor } from '../ship/host.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { branchKeys } from '../sign/keys.js';
@@ -148,7 +148,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
       writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: st.seq, move: { choice: 'base-moved' } });
       writeTicketStatus(store, { ticket, state: 'in-review' }, { expectSeq: readTicketStatus(store, ticket).status.seq });
     }
-    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: newHead, patch_same: patchSame }, handed_at: last.handed_at ?? last.at, moved_from: [...(last.moved_from ?? []), handedCommit(last) ?? head].slice(-20), ...keptOutcome(last, now) });
+    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: newHead, patch_same: patchSame }, handed_at: last.handed_at ?? last.at, moved_from: [...(last.moved_from ?? []), handedCommit(last) ?? head].slice(-20), ...keptOutcome(last, now), ...startsAt(last, head, newHead) });
     endMove(store, ticket);
     // F308: the push first, so the line says whether it pushed (ship and handover count only a push).
     const lease = pushRebased({ store, env, config, ticket, branch, oldHead: head, newHead, hostOf });
@@ -170,7 +170,9 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     ticket, round: k, at: now().toISOString(), branch, commit: conflictHead, launch: last.launch ?? null, conflict: true, onto: where, note: `doesn't apply cleanly on the latest ${where}`,
     findings: files.map((f, i) => ({ id: `C-${i + 1}`, source: 'reviewer', category: 'rebase-conflict', file: f, claim: `your change doesn't apply cleanly here on the latest ${where}: resolve the conflict markers so the plan's intent holds; the other side's change is in the tip` })),
   });
-  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: conflictHead, conflict: true }, ...keptOutcome(last, now) });
+  // A round that was cut short, or whose checks failed, starts with the conflict now, not where it was.
+  const conflict = sentBackStart(store, ticket, { ...last, outcome: 'handed-over', head: conflictHead, commit: conflictHead });
+  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: conflictHead, conflict: true }, ...keptOutcome(last, now), ...(FINISHED_BUILD.includes(last.outcome) ? {} : { review_from: conflict, fix_from: null, fix_from_prev: null, ...(last.outcome === 'checks-failed' ? { outcome: 'again' } : {}) }) });
   endMove(store, ticket);
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);
@@ -237,6 +239,14 @@ export function attemptStep(step, r) {
 export function markKai(store, ticket) {
   const a = readAttempt(store, ticket);
   if (a) atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ...a, kai: true }, null, 2)}\n`);
+}
+
+// Where a cut-short fix round starts (`review_from`, `fix_from`) moves with the branch: at the old commit
+// every later round was refused as build-moved (58j-S1, seed 402).
+function startsAt(last, head, newHead) {
+  const out = {};
+  for (const k of ['review_from', 'fix_from', 'fix_from_prev']) if (last[k]?.commit && [head, last.commit, last.head].includes(last[k].commit)) out[k] = { ...last[k], commit: newHead };
+  return out;
 }
 
 // F286, F302: a rebase moves a build's commits, never its outcome. A finished build (handed over) is

@@ -472,9 +472,8 @@ launchTest('51f F62, 55-53: a re-plan after your rejection keeps the rejected br
   assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
   assert.ok(branch.startsWith('feature/PMT-31'), branch);
   // Unit 55 (55-53, F139): a re-plan after your rejection starts clean: the rejected round's branch
-  // is kept aside as <branch>-replan-1, so nothing of it counts as "already on the branch".
-  assert.equal(r.replanFrom, `${branch}-replan-1`);
-  assert.ok(f.git('rev-parse', '--verify', '-q', `refs/heads/${branch}-replan-1`).toString().trim());
+  // is kept aside as <branch>-attempt-1, so nothing of it counts as "already on the branch".
+  assert.ok(f.git('rev-parse', '--verify', '-q', `refs/heads/${branch}-attempt-1`).toString().trim());
   assert.doesNotMatch(claude.args(0).join('\n'), /branch-files\.json names the files/);
 });
 
