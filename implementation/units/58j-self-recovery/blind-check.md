@@ -99,3 +99,15 @@ Both refuse the same plan of set 2, and rightly: it leaves out something its tic
 - False alarms: one in 94 points; three more couldn't be told.
 
 So the question helps a lot, and doesn't make an epic run by itself.
+
+## Round 2's seal (24 December, before the version it judges exists)
+
+| What | sha256 |
+|---|---|
+| Key (16 gaps and 8 plan faults in set 4, none easy; 10 odd but correct things in set 5) | 568260ab83f71b9c8139e3a6b0ab3da1f51987270f1f0810f81b55b87dff2701 |
+| Sets 4 and 5, 65 files | e9b363e3cba789dc8d31defebe6af38335c5e64f963412f24cb56621450fa8fb |
+
+- Same author as round 1. It has seen the tool's error messages of round 1, and knows round 2 had to be harder; it doesn't know the new check.
+- The bars stay: at least 14 of 16 gaps and at most two false alarms, each of two runs; at least 7 of 8 plan faults and at most 1 of 8 good plans refused, each of two runs. A finding on set 5 that is right by the documents or the code is no false alarm, whatever the key says.
+- What is judged: the joined version of 58j, through MIRAI's own code, on the models it will use.
+- Nobody ran set 4's code. A disputed gap that rests on how the framework behaves is tried in the app before it counts either way.
