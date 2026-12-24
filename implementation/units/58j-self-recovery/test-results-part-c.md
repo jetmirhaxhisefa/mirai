@@ -1,7 +1,7 @@
 # Unit 58j, part C (good plans): test results
 
 Branch `unit/58j-plan`, PR #274, against `unit/58i-build`. Stand-in agents only: no real launch, no
-tokens. Lines and paths are from 7416a2de.
+tokens. Lines and paths are from 623043d0.
 
 ## Per row
 
@@ -29,7 +29,7 @@ and the runtime report of 24 December; not every finding was read in full.
 
 | # | What | Where | Lines | Caught | Covered elsewhere | Why it stayed |
 |---|---|---|---|---|---|---|
-| 1 | The document trace at the set's approval | src/cli/commands/approve.js:1157, 1288, 1304; src/trace/documents.js | about 25, and 153 shared with row 6 | nothing found | coverage: `graph-coverage` | only it refuses when the brief changed after the PRD's approval |
+| 1 | The document trace at the set's approval | src/cli/commands/approve.js:1159, 1290, 1306; src/trace/documents.js | about 25, and 153 shared with row 6 | nothing found | coverage: `graph-coverage` | only it refuses when the brief changed after the PRD's approval |
 | 2 | The trace of test names before the proofs | src/trace/ticket.js, src/trace/gate.js, src/proofs/record.js:254 | about 420 | one name on 611, for 7 minutes of rework; no product defect | the plan's test list, the review | its result is part of the signed proofs |
 | 3 | The LLD's test map | src/lint/lld.js:106 and 117 | about 20 | nothing found | the plan's test list | the plan's instructions use its rows |
 | 4 | The PRD's sentence shapes | src/lint/prd.js:30 and 131 | about 8 | nothing found | nothing | a warning only; "Who may do what" uses one of the shapes |
