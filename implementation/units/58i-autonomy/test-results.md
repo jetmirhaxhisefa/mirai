@@ -173,16 +173,17 @@ MIRAI itself in 58j (row T1), so no fix in 58i.
 inputs, started, parks, notBuiltEarly, internal, migration, pause, park, supervised, sitting,
 shareGuard. Fail, with what the store shows:
 
-| Check | The check says | The store |
-|---|---|---|
-| finished | 15 of 19; left 614 (in-progress), 617 | 614's plan waits with its open product question; the check misses it because run.mjs recorded only the first held plan (602), F314 |
-| preflight | listed 09:35:01, first launch 09:32:20 | true: the first run (12-23), before F270's fix |
-| noRedTeam | status not "green" | the status text has no "green" word; it was the same before and after, no red team ran, 601 woke in 24 s (F314) |
-| stops | 23 run ends without why/rule/next | true for the run log (F313) |
-| unknown | 618 in-review, not parked unknown | 618's stop was parked `unknown` live; it later landed after F303 (F314: the check reads the end state) |
-| question | 614 in-progress | as for `finished` (F314) |
+| Check | Kind | The check says | The store |
+|---|---|---|---|
+| finished | harness fault (F314) | 15 of 19; left 614 (in-progress), 617 | 614's plan waits with its open product question; the check misses it because run.mjs recorded only the first held plan (602), F314 |
+| preflight | early run before a fix (F270, fixed in 58i) | listed 09:35:01, first launch 09:32:20 | true: the first run (12-23), before F270's fix |
+| noRedTeam | harness fault (F314) | status not "green" | the status text has no "green" word; it was the same before and after, no red team ran, 601 woke in 24 s (F314) |
+| stops | MIRAI fault (F313, open, 58j) | 23 run ends without why/rule/next | true for the run log (F313) |
+| unknown | harness fault (F314) | 618 in-review, not parked unknown | 618's stop was parked `unknown` live; it later landed after F303 (F314: the check reads the end state) |
+| question | harness fault (F314) | 614 in-progress | as for `finished` (F314) |
 
-The checks weren't changed after the run.
+In short, one MIRAI fault (stops, F313), one early run before its fix (preflight, F270), and four
+harness faults (finished, question, noRedTeam, unknown: F314). The checks weren't changed after the run.
 
 ### Manual steps per ticket (the store's figures)
 
