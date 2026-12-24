@@ -455,7 +455,10 @@ async function launch(w, kind, o, { asked, saw }) {
   spendLaunchToken(o.launchToken);
   if (o.signal?.aborted) throw Object.assign(new MiraiError('stopped by you before it started', EXIT.INTERRUPTED), { code: 'interrupted' });
   const { cwd, env } = o;
-  o.still({ base: snapshot({ cwd, env }).baseSha });
+  const base = snapshot({ cwd, env }).baseSha;
+  // An older MIRAI (test/state/fixed.js --before) checks only the base.
+  if (!o.still && o.expectBase && base !== o.expectBase) throw Object.assign(new MiraiError(`the integration branch moved (${o.expectBase.slice(0, 12)} → ${base.slice(0, 12)}) since this launch's inputs were read`, EXIT.BLOCKED), { code: 'base-moved', hint: 'run it again' });
+  o.still?.({ base });
   const ticket = o.item;
   const red = o.jsonSchema?.properties?.status?.enum?.includes?.('red') === true;
   w.launches += 1;
@@ -510,7 +513,8 @@ async function launch(w, kind, o, { asked, saw }) {
         writeFileSync(path, text);
       };
       // One ticket changes a file every plan's Code map names: its land overtakes the plans that wait.
-      if (!red && ticket === 'SEQ-2') put(join(cwd, 'app/Queries/TeamMembers.php'), `<?php\n// ${ticket}\n`);
+      // Outside the count of writes, so a crash in an older sequence still falls where it did.
+      if (!red && ticket === 'SEQ-2') fast.outside(() => put(join(cwd, 'app/Queries/TeamMembers.php'), `<?php\n// ${ticket}\n`));
       if (red) put(join(cwd, `tests/Feature/S${num(ticket)}Test.php`), `<?php\n// ${ticket}: the red tests\n`);
       else put(at, workText({ ticket, plan: planSha, launch: launchId, state, tests: testsSay }));
       const shared = readOr(join(cwd, SHARED)) ?? '';
