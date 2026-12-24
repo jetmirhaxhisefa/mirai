@@ -5,7 +5,7 @@
 // with its count in test/run/fixtures/phase-replay.json, with the hash of nextStep and afterStep
 // as they were. test/run/phases.test.js checks every move against the table, and refuses a fixture
 // older than drive.js's nextStep/afterStep (run this script again then).
-//   node scripts/phase-replay.mjs            (about 10 minutes; under caffeinate -i)
+//   node scripts/phase-replay.mjs            (under caffeinate -i; two files at a time, alone on the Mac)
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,7 +18,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'mirai-phase-replay-'));
 const file = join(dir, 'replay.jsonl');
 const files = readdirSync(join(ROOT, 'test', 'run')).filter((f) => f.endsWith('.test.js') && f !== 'phases.test.js').map((f) => join('test', 'run', f));
-const r = spawnSync(process.execPath, ['--test', ...files], { cwd: ROOT, env: { MIRAI_TEST_POWER: 'ac', ...process.env, MIRAI_PHASE_REPLAY: file }, stdio: ['ignore', 'inherit', 'inherit'] });
+// Two test files at a time (MIRAI_REPLAY_CONCURRENCY to change it): started all at once, the
+// queue runs' 120 s limits were crossed by the load alone (58i, 2026-12-24), and a red run's
+// moves may be missing.
+const concurrency = Number.parseInt(process.env.MIRAI_REPLAY_CONCURRENCY ?? '2', 10) || 2;
+const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...files], { cwd: ROOT, env: { MIRAI_TEST_POWER: 'ac', ...process.env, MIRAI_PHASE_REPLAY: file }, stdio: ['ignore', 'inherit', 'inherit'] });
 let lines = [];
 try {
   lines = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -34,6 +38,11 @@ for (const l of lines) {
   moves.set(key, m);
 }
 const out = { schema: 1, source: 'test/run/*.test.js', drive_hash: driveHash(), tests_exit: r.status, compares: lines.length, moves: [...moves.values()].sort((a, b) => `${a.from}${a.outcome}${a.derived}`.localeCompare(`${b.from}${b.outcome}${b.derived}`)) };
+// A red run is never recorded: the fixture stays as it was.
+if (r.status !== 0) {
+  process.stdout.write(`phase replay: run tests exit ${r.status}; the fixture is not written (${lines.length} compares seen)\n`);
+  process.exit(1);
+}
 writeFileSync(join(ROOT, 'test', 'run', 'fixtures', 'phase-replay.json'), `${JSON.stringify(out, null, 2)}\n`);
 process.stdout.write(`phase replay: ${lines.length} compares, ${moves.size} distinct moves, run tests exit ${r.status}\n`);
 process.exit(r.status === 0 ? 0 : 1);

@@ -286,14 +286,16 @@ const LEVEL_ACTS = Object.freeze({
     if (current?.state !== 'in-progress' || replanUsed(store, ticket)) return { skip: true };
     if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
     const last = buildRecord(store, ticket);
+    let kept = null;
     if (typeof last?.branch === 'string') {
-      const kept = setAsideBranch({ store, ticket, branch: last.branch, word: 'replan' });
+      kept = setAsideBranch({ store, ticket, branch: last.branch, word: 'replan' });
       if (kept) setAsideConfirmedRed(store, ticket, kept);
-      // The set-aside branch's build record goes with it, as the clean rebuild's does: else nextStep
-      // reads the old blocked build against a re-plan with the same text (the shadow's
-      // plan/waiting/needs-you, found by the replay of escalate.test.js).
-      renameSync(buildRecordPath(store, ticket), join(store.dir, 'tickets', ticket, `build.${(kept ?? 'set-aside-replan').split('/').join('_')}.json`));
     }
+    // The old build record goes aside too, as the clean rebuild's does: else nextStep reads the old
+    // blocked build against a re-plan with the same text (the shadow's plan/waiting/needs-you, found
+    // by the replay of escalate.test.js). 58i-19's replay: also a record with no branch of its own
+    // (a build that stopped before its branch), seen as plan/auto-approved/needs-you.
+    if (last) renameSync(buildRecordPath(store, ticket), join(store.dir, 'tickets', ticket, `build.${(kept ?? 'set-aside-replan').split('/').join('_')}.json`));
     toIntegration(store);
     const note = `re-plan: the same failure repeated (${code})`.slice(0, 480);
     move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: current.replans ?? 0 });

@@ -2,14 +2,14 @@
   "schema": 1,
   "source": "test/run/*.test.js",
   "drive_hash": "bf239f3a29e9e17af6d4fdea605e320114c36b4108977e7b670c701708eb9633",
-  "tests_exit": 1,
-  "compares": 179,
+  "tests_exit": 0,
+  "compares": 178,
   "moves": [
     {
       "from": "build",
       "outcome": "blocked",
       "derived": "needs-you",
-      "count": 19
+      "count": 18
     },
     {
       "from": "build",
@@ -27,7 +27,13 @@
       "from": "plan",
       "outcome": "auto-approved",
       "derived": "build",
-      "count": 2
+      "count": 1
+    },
+    {
+      "from": "plan",
+      "outcome": "auto-approved",
+      "derived": "needs-you",
+      "count": 1
     },
     {
       "from": "plan",

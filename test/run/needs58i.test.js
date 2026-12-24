@@ -119,6 +119,10 @@ test('58i-19: a generic stop for you (no ticket named) parks its ticket and free
   assert.equal(state(f, 'BKT-63').state, 'ready-for-dev', 'its after: chain waits');
   assert.deepEqual(T5.filter((k) => !t.landed.includes(k)), ['BKT-62', 'BKT-63']);
   assert.deepEqual(linesOf(f, r, 'queue_park').map((l) => [l.ticket, l.reason, l.code]), [['BKT-62', 'needs-you', 'build-blocked']]);
+  // The ladder's re-plan sets the old build record aside though it has no branch (a build that
+  // stopped before one): the re-plan's build isn't read as the old blocked one (the replay's
+  // plan/auto-approved/needs-you).
+  assert.deepEqual(linesOf(f, r, 'phase_disagree').filter((l) => !l.known).map((l) => [l.ticket, l.step, l.outcome, l.derived]), []);
 });
 
 test('58i-19: a named ticket outside the epic, unknown or already landed: an ordinary park with the reason', { timeout: 180_000 }, async () => {
