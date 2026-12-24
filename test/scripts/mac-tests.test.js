@@ -6,6 +6,9 @@ import { join, resolve } from 'node:path';
 
 import { macTests, reaches } from '../../scripts/mac-tests.mjs';
 
+// Put together here, or this file would count as one of them.
+const MARK = ['needs', 'Test'].join('');
+
 test('58j: the Mac-only test files are found by their mark, and the code each one reaches by its imports', () => {
   const root = mkdtempSync(join(tmpdir(), 'mirai-mac-'));
   try {
@@ -13,9 +16,9 @@ test('58j: the Mac-only test files are found by their mark, and the code each on
       mkdirSync(join(root, p, '..'), { recursive: true });
       writeFileSync(join(root, p), text);
     };
-    put('test/a.test.js', "import { x } from '../src/x.js';\nconst t = needsTest('macos', 'why');\n");
-    put('test/b.test.js', "import { x } from '../src/x.js';\nconst t = needsTest('docker', 'why');\n");
-    put('test/sub/c.test.js', "const { y } = await import('../../src/y.js');\nconst t = needsTest('cage', 'why');\n");
+    put('test/a.test.js', `import { x } from '../src/x.js';\nconst t = ${MARK}('macos', 'why');\n`);
+    put('test/b.test.js', `import { x } from '../src/x.js';\nconst t = ${MARK}('docker', 'why');\n`);
+    put('test/sub/c.test.js', `const { y } = await import('../../src/y.js');\nconst t = ${MARK}('cage', 'why');\n`);
     put('src/x.js', "export { z } from './deep/z.js';\n");
     put('src/y.js', "import './x.js';\n");
     put('src/deep/z.js', "import { x } from '../x.js';\nexport const z = 1;\n");
