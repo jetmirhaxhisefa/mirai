@@ -75,8 +75,6 @@ export const WAIT_POLL_MS = 30_000;
 export const IDLE_HOURS_DEFAULT = 24;
 // Unit 58j: a ticket stopped by a passing host fault is taken again this often, then it is yours.
 export const HOST_TRIES = 2;
-// Unit 58i (58i-7): the always-wait codes of kind 4.
-export const HARD_TO_UNDO = Object.freeze(['protected-path', 'dependency', 'install-scripts']);
 
 const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, hint });
 
@@ -627,11 +625,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   };
   // Unit 58i: settles a queue run's stop by its scope. Returns { go: true } (the next ticket),
   // { again: true } (a pause cleared: pick again), or { stop } (the run ends).
-  const settle = async (ticket, st0, pick) => {
-    // Unit 58i (58i-7): kind 4, a plan that is hard to undo or protected (protected paths, new
-    // dependencies, install scripts), parks its ticket in a run; the rest go on.
-    const hard = st0.kind === 'gate-plan' ? (st0.reasons ?? []).filter((c) => HARD_TO_UNDO.includes(c)) : [];
-    const st = hard.length ? { kind: 'refused', code: 'hard-to-undo', why: `its plan waits for you: ${hard.join(', ')} (hard to undo or protected); approve it after mirai unpark ${ticket} --retry`, next: `mirai show ${ticket}` } : st0;
+  const settle = async (ticket, st, pick) => {
     // 56b-3/56b-4: an unexpected error (a throw in MIRAI's own code, a config that no longer parses)
     // stops the run, saved and notified; it is never a ticket's park.
     if (st.kind === 'error') return { stop: { ...st, ticket } };

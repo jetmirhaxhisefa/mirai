@@ -82,7 +82,7 @@ test('58i-7: a plan touching a migration waits under autonomy; checkpoint: plan 
   assert.ok(!alwaysWait(PLAN_TEXT).some((w) => ['sensitive-path', 'checkpoint', 'product-question'].includes(w.code)), 'the plain plan has none of them');
 });
 
-test('58i-7: kind 4 (new dependencies) parks the ticket in a run (hard-to-undo); the run goes on', async () => {
+test('58j-T2 (F299): a plan with a protected path, new dependencies or install scripts waits at its gate in a run, with no park on top: one approval clears it', async () => {
   const f = await approvedTicket();
   const store = openStore(f.io);
   const steps = { ...STEPS, probeUsage: null, writeRunReport: null, runPlan: async ({ ticket }) => {
@@ -93,7 +93,8 @@ test('58i-7: kind 4 (new dependencies) parks the ticket in a run (hard-to-undo);
   const next = ({ exclude }) => (exclude.has('PMT-31') || readTicketStatus(store, 'PMT-31').status.state !== 'ready-for-dev' ? null : { ticket: 'PMT-31', why: 'named' });
   const r = await driveQueue({ cwd: f.root, env: f.env, next, queue: { names: ['PMT-31'] }, steps, preflight: null, usage: () => ({ go: true }), power: () => ({ source: 'ac', percent: 100 }), wake: () => null, recheck: async () => ({ ok: true }), caffeinate: () => ({ stop: () => {} }), now: () => new Date(clock), sleep: async (ms) => { clock += ms; } });
   const st = readTicketStatus(store, 'PMT-31').status;
-  assert.deepEqual([st.state, st.park_reason], ['blocked', 'hard-to-undo']);
-  assert.deepEqual(readRunLog(store, r.runId).lines.filter((l) => l.event === 'queue_park').map((l) => [l.reason, l.code]), [['hard-to-undo', 'hard-to-undo']]);
+  assert.deepEqual([st.state, st.park_reason], ['in-progress', undefined]);
+  assert.deepEqual(readRunLog(store, r.runId).lines.filter((l) => l.event === 'queue_park'), []);
+  assert.deepEqual(r.waits.map((w) => [w.ticket, w.kind, w.reasons]), [['PMT-31', 'gate-plan', ['dependency']]]);
   assert.equal(r.stopReason, 'nothing-ready');
 });

@@ -49,7 +49,8 @@ export const DOCUMENT = machine('document', {
 // criterion too vague, test data the app can't reach): yours to settle; no round is used.
 export const PARK_REASONS = Object.freeze(['cap', 'repeat', 'no-progress', 'environment', 'rebase-conflict', 'bad-plan', 'scope', 'disputed', 'high-risk-review', 'bad-verdict', 'sign-proofs', 'deps-review', 'adr-conflict', 'qa-blocked',
   // Unit 58i (58i-4, 58i-5, 58i-7): a ticket-scoped refusal (its code kept in the note and the park
-  // line), an unknown stop, a product question for you, and a plan that is hard to undo or protected.
+  // line), an unknown stop, a product question for you. `hard-to-undo` is in
+  // old stores only (58j-T2, F299: such a plan just waits at its gate, and one approval clears it).
   'refused', 'unknown', 'product-question', 'hard-to-undo',
   // Unit 58i (58i-19, F282): a step of an epic ticket that stopped for you (it no longer holds the
   // epic), and a ticket that needs another ticket of its epic that hasn't landed (it wakes when it does).

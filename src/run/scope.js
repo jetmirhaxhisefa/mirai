@@ -91,7 +91,6 @@ export const TICKET_CODES = Object.freeze({
   // Inside a ticket's step: its own change may have broken the stack (A.1).
   'stack-down-step': ticket('park', 'the app\'s containers won\'t start with its change', { park: 'environment' }),
   'product-question': ticket('park', 'it has a product question for you', { park: 'product-question' }),
-  'hard-to-undo': ticket('park', 'its plan is hard to undo or protected', { park: 'hard-to-undo' }),
   // Unit 58i (58i-19, F282): an epic ticket's step that stopped for you parks it (the epic goes on);
   // a ticket that needs an unlanded ticket of its epic parks until that one lands.
   'after-missing': ticket('park', 'it needs a ticket of its epic that hasn\'t landed', { park: 'after-missing' }),

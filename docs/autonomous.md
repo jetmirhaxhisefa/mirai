@@ -62,9 +62,8 @@ Whatever the preset, a plan waits for you when:
 | an open product question | the plan lists a question only you can answer (unit 58i) |
 | a QA command it needs doesn't exist yet | its QA needs row names a command that isn't in `.mirai/config.toml` (unit 58i, after BKT-61) |
 
-**In an autonomous run, some of these park the ticket** (unit 58i): protected paths, new
-dependencies and install scripts are hard to undo, so the ticket parks (`hard-to-undo`) and the run
-goes on. `mirai unpark <T> --retry`, then approve its plan.
+**A plan that waits just waits** (unit 58j): one `mirai approve <T> --plan` clears it, whatever the
+reason. The run goes on with the other tickets meanwhile.
 
 **Decisions and questions (unit 58i, decision style A).** Where the documents answer, the agent
 follows them. A reversible engineering choice they leave open: the agent decides it and lists it in

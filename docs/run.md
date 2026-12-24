@@ -62,7 +62,7 @@ A queue run (an epic, several tickets, `--all`) settles each stop by its scope:
 |---|---|---|
 | **run** | The run **pauses**. No ticket parks; the ticket keeps its step. MIRAI checks the cause and goes on by itself. | Docker down, battery, the host's login, the network (checked every 2 min); a usage window (checked at its reset, else every 30 min) |
 | **run, manual** | The run pauses and ends `paused-out` with the command. Nothing parks. | a stale red team (`mirai redteam run --kept`), a baseline that grew, no machine key |
-| **ticket** | The ticket **parks** with its own code. Its `after:` chain waits; the other tickets go on. | inputs too large, a bad plan, a refusal about the ticket, a product question, a plan that is hard to undo |
+| **ticket** | The ticket **parks** with its own code. Its `after:` chain waits; the other tickets go on. | inputs too large, a bad plan, a refusal about the ticket, a product question |
 | **gate** | The ticket **waits** for you; the run goes on. | a plan approval, QA, the proofs |
 | **unknown** | The ticket parks (`unknown`, the code kept). MIRAI tries one ticket outside its `after:` chain. The same code again: that ticket keeps its state and the run pauses for you. Anything else: the run goes on. | a code no table knows |
 
@@ -368,8 +368,8 @@ Every pilot park is a test: `test/run/park-replay.test.js`. When a new one happe
 1. Write its finding in `implementation/units/30-pilot/findings.md`.
 2. Add a case at the same shape (the 19-ticket fixture in `test/helpers/bkt60.js`, stub agents).
    Name the finding in the case's title.
-3. The case must show one of three ends: no park; a stop with a product-question or hard-to-undo
-   reason; or a stop before the build (the epic preflight).
+3. The case must show one of three ends: no park; a stop with a product question or an
+   always-wait reason at the plan gate; or a stop before the build (the epic preflight).
 4. If no stub can reach it (the app's own environment), list it in the file's header with why.
 
 ## Usage limits
