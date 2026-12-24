@@ -975,7 +975,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         share = 0;
       }
       const untouched0 = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...refusedFields(stop), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length, ...scopeFields(stop) } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...(queued ? {} : refusedFields(stop)), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length, ...endFields(stop, { waits, skipped }) } : {}) }));
     } finally {
       awake.stop();
       release();
@@ -1013,21 +1013,28 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   return { runId, outcome: stop ? 'stopped' : 'finished', stop, stopReason: reason, preset: effective, tickets: results, order, untouched, steps: done, notes, waits, skipped, autoApproved, ...(report ? { report } : {}) };
 }
 
-// Unit 58i (58i-1): run_finished's stop_scope and stop_rule, and the way forward of a stop that
-// isn't a refusal (a refusal's is 58h's stop_next).
-export function scopeFields(stop) {
-  if (!stop) return {};
+// How a queue run ended, for its run_finished line and its report: why, the scope and the rule of the
+// scope table that ended it, and the way forward (58h-4, 58i-1). Unit 58j (F313): every end says all
+// of it, one that found nothing ready too.
+const oneLine = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+export function endFields(stop, { waits = [], skipped = [] } = {}) {
+  if (!stop) {
+    const left = [...waits.map((w) => `${w.ticket} (${w.kind === 'parked' ? 'parked' : w.kind})`), ...skipped.map((x) => `${x.ticket} (${x.code})`)];
+    const why = left.length ? `nothing more is ready; not finished: ${left.slice(0, 8).join(', ')}${left.length > 8 ? ` and ${left.length - 8} more` : ''}` : 'nothing more is ready: every ticket of the queue ended';
+    return { stop_why: oneLine(why, 500), stop_scope: 'end', stop_rule: 'end: nothing-ready', stop_next: waits.length ? 'mirai inbox' : 'mirai status' };
+  }
+  const why = oneLine(stop.why, 500);
   let rec = null;
   try {
     rec = stopRecord({ stop, ticket: stop.ticket ?? null });
   } catch {
-    return {};
+    return why ? { stop_why: why } : {};
   }
   const r = routeOf(stop);
   const scope = stop.scope ?? r.scope;
   const rule = /^[a-z]{1,10}(: [a-z0-9_ ()-]{1,80})?$/.test(r.rule) ? r.rule : null;
-  const next = String(rec.next ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 300);
-  return { stop_scope: ['run', 'ticket', 'end', 'unknown'].includes(scope) ? scope : 'unknown', ...(rule ? { stop_rule: rule } : {}), ...(stop.kind !== 'refused' && next ? { stop_next: next } : {}) };
+  const next = oneLine(stop.next ?? rec.next, 300);
+  return { ...(why ? { stop_why: why } : {}), stop_scope: ['run', 'ticket', 'end', 'unknown'].includes(scope) ? scope : 'unknown', ...(rule ? { stop_rule: rule } : {}), ...(next ? { stop_next: next } : {}) };
 }
 
 // A stop's breaker count back to 0 (mirai resume of a queue, for row 55).

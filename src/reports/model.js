@@ -463,7 +463,8 @@ export function buildModel(f, { now = new Date() } = {}) {
   const refusedStep = stopped && sk === 'refused' ? refusedNext(f.run, where) : null;
   const stop = {
     reason: reason ?? null, ...(f.run.fault_code ? { fault_code: f.run.fault_code } : {}), words: f.run.partial ? 'the run is still going' : stopWords(reason, f.run.fault_code),
-    ...(stopped && sk === 'refused' && f.run.stop_why ? { why: safeLine(f.run.stop_why, where) } : {}), ...(stopped && sk === 'refused' && f.run.stop_code && /^[a-z][a-z0-9_-]{0,63}$/.test(f.run.stop_code) ? { code: f.run.stop_code } : {}),
+    // Unit 58j (F313): so does an end by you, one that waited, and one with nothing ready.
+    ...(!f.run.partial && ['refused', 'interrupted', 'waiting', 'nothing-ready'].includes(sk) && f.run.stop_why ? { why: safeLine(f.run.stop_why, where) } : {}), ...(stopped && sk === 'refused' && f.run.stop_code && /^[a-z][a-z0-9_-]{0,63}$/.test(f.run.stop_code) ? { code: f.run.stop_code } : {}),
     ...(stopped && (refusedStep?.line ?? errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk]) ? { step: refusedStep?.line ?? errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk] } : {}),
     // Unit 58i (58i-1): the stop record, as the run logged it (scope, rule; resumes by its step).
     ...(stopped && f.run.stop_scope ? { scope: f.run.stop_scope } : {}), ...(stopped && f.run.stop_rule ? { rule: safeLine(f.run.stop_rule, where) } : {}),
