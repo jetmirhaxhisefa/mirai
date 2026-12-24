@@ -7,7 +7,7 @@ import { mintLaunchToken } from '../../src/agent/requests.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { writeToken } from '../../src/sign/token.js';
 import { verifierLines } from '../../src/verify/gate.js';
-import { notRead, pointsOf, SET_QUESTION, setInputs } from '../../src/verify/reader.js';
+import { notRead, pointsOf, SET_QUESTION, setInputs, setReading } from '../../src/verify/reader.js';
 import { runVerify, verifySubject } from '../../src/verify/run.js';
 import { epicRepo } from '../helpers/epic.js';
 import { needsTest } from '../helpers/needs.js';
@@ -42,7 +42,7 @@ test('58j: a point counts however it is written; only a quote that isn\'t in its
   assert.deepEqual(pointsOf({ points: [] }, textOf), { points: [], dropped: [] });
 });
 
-test('58j: whether it read: every document of the set and some code, in the input folder or the project; what it said doesn\'t matter', () => {
+test('58j: whether it read: the tickets, the epic, the PRD, the design, the brief and some code, in the input folder or the project; what it said doesn\'t matter', () => {
   const needed = [{ name: 'prd.md', path: `${D}/prd.md` }, { name: 'epic.md', path: `${D}/epic-due-dates.md` }];
   const code = (n) => n.startsWith('app/');
   const missing = (opened) => notRead({ opened, root: '/p', needed, code });
@@ -50,6 +50,16 @@ test('58j: whether it read: every document of the set and some code, in the inpu
   assert.deepEqual(missing([`/p/${D}/prd.md`, `${D}/epic-due-dates.md`, 'app/x.php']), []);
   assert.deepEqual(missing(['/l/input/prd.md', '/p/app/x.php']), ['epic.md']);
   assert.deepEqual(missing(['/l/input/prd.md', '/l/input/epic.md']), ['any of the code']);
+  // An ADR, the interview, a technical note or a context file may stay closed; the PRD, the design, the brief,
+  // the epic and every ticket may not.
+  const f = epicRepo({ docs: { ...DOCS, [`${D}/hld.md`]: read('hld.md'), [`${D}/lld.md`]: read('lld.md'), 'docs/decisions/ADR-0001-reminder-queue.md': read('adr.md'), '.mirai/context/business.md': read('context/business.md') } });
+  const subject = verifySubject({ cwd: f.root, env: f.env, file: join(f.root, D, 'epic-due-dates.md') });
+  const { inputs } = setInputs(subject);
+  const closed = (...names) => setReading(subject).read({ structured: { points: [] }, opened: [...Object.keys(inputs).filter((n) => !names.includes(n)).map((n) => `/l/input/${n}`), join(f.root, 'app/Http/Controllers/TaskController.php')] });
+  const free = ['adr-0001.md', 'context-business.md', 'interview.md', 'tech-note.md'];
+  for (const n of free) assert.ok(inputs[n], `${n} is given`);
+  assert.deepEqual(closed(...free), { findings: [], dropped: [] });
+  for (const n of ['prd.md', 'hld.md', 'lld.md', 'brief.md', 'epic.md', 'ticket-sample-57.md']) assert.equal(closed(n).problem, `it didn't open ${n}`);
   // A new project has no code yet: nothing to open, so nothing is missing.
   const codeOf = (docs) => setInputs(verifySubject({ ...(({ root, env }) => ({ cwd: root, env, file: join(root, D, 'epic-due-dates.md') }))(epicRepo({ docs })) })).code;
   assert.equal(codeOf(Object.fromEntries(Object.entries(DOCS).filter(([p]) => !p.startsWith('app/')))), null);

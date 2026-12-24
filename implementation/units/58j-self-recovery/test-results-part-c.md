@@ -17,6 +17,9 @@ a plain reader does both checks.
 | P2 | test/documents/sitting.test.js (4), test/documents/tess.test.js (3 new) | no: new behaviour |
 | P4 | test/agent/plan-check.test.js (one through the real launcher) | no: new behaviour |
 | the order of the automatic approval | test/run/autonomy.test.js, "58j: a crash between …" | yes: it fails with the file written before the journal line |
+| F236: a full-track set reaches the integration branch | test/store/docs-publish.test.js, 2 tests named F236 | no: written with the fix. A set with every document type goes through publish and merge; a changed file, an added one and one outside the folder are refused at both |
+| Three approvals per epic (Jet, 24 December) | test/documents/prd.test.js, 32 T7; test/documents/sitting.test.js, the fault found in the design | no: new behaviour |
+| journeys.md and business.md go along (Jet, 24 December) | test/store/docs-publish.test.js, 4 tests named 58j; test/documents/tess.test.js, a missing journeys.md | no: new behaviour. Without its clean-up the test of the missing file goes red |
 
 CI's results are on PR #274.
 
