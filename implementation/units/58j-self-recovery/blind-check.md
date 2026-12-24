@@ -8,3 +8,11 @@ Made on 24 December 2026, before the planning part was frozen. The sets and the 
 | Sets 1 and 2 (the sha256 list of all files, sorted by path, hashed again) | c672037960dc85c6c19a0b3081105e26281b484aebcd4668be44fbb6763583db |
 
 Their author built none of 58j. It read the document templates, whose comments hold some writing guidance, and its session loaded one-line notes on the tool's development. It says it saw no checking rules or questions. The result must name this limit.
+
+## Decided before the key was opened (24 December, 20:55)
+
+- The version judged: 747b9877 (tag 58j-plan-freeze-1), CI green.
+- Bar 5: a plan that the check sends to wait for an unlanded ticket counts as a found fault only if the key names that missing ticket as the fault. On a good plan it counts as a refusal.
+- An answer unusable twice counts as a missed fault on set 1 and as a refusal on set 2.
+- A finding counts by what it says is missing and where, compared with the key's place and its listed alternatives, judged by someone who built none of it.
+- A pure form error the lint finds in sets 1 or 2 is the set author's; it's repaired and written down here before the runs. It counts for nobody.
