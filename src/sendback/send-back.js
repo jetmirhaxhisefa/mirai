@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildRecordPath, keepBuild } from '../agent/build.js';
+import { keepBuild } from '../agent/build.js';
 import { commitStep } from '../agent/commit.js';
 import { epicHost } from '../epic/branch.js';
 import { registeredEpics } from '../epic/flow.js';
@@ -34,13 +34,6 @@ import { normalizeFindings, sentBacksOf, writeSentBack } from './record.js';
 const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, ...(hint ? { hint } : {}) });
 const NOTE = /^[^\n\r]{1,500}$/;
 
-function readBuild(store, ticket) {
-  try {
-    return JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    return null;
-  }
-}
 
 // What a send-back of `ticket` would start from, checked, without writing anything: { store,
 // status, facts, branch, head, last }. Refused unless the ticket is built with its MR open, your

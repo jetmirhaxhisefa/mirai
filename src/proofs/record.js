@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { knownFailures, readBaseline, baselinePath } from '../baseline/store.js';
-import { buildRecordPath, checkJudgeable, testsAfter } from '../agent/build.js';
+import { checkJudgeable, testsAfter } from '../agent/build.js';
 import { checksFault } from '../run/faults.js';
 import { commitStep } from '../agent/commit.js';
 import { reviewsOf } from '../agent/review.js';
@@ -149,12 +150,7 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
     parkTicket(store, ticket, { reason: 'sign-proofs' });
     return { ticket, outcome: 'parked', why: 'proofs are signed from your terminal only' };
   }
-  let last;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   const branch = last?.branch;
   if (typeof branch !== 'string') throw fail(`${ticket} has no branch MIRAI built`, 'no-branch', EXIT.BLOCKED, `mirai build ${ticket}`);
   let gate;

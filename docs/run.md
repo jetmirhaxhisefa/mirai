@@ -217,7 +217,7 @@ fingerprint of the ticket, its phase, the stop, the ticket's state, the branch h
 your last signed line on the ticket. The levels:
 
 1. **fresh:** the same step again with a new session.
-2. **clean-rebuild:** the branch is set aside as `<branch>-restart-<n>` (kept, never pushed) and
+2. **clean-rebuild:** the branch is set aside as `<branch>-attempt-<n>` (kept, never pushed) and
    rebuilt from the approved plan. Only for a ticket in progress.
 3. **replan-clean:** the ticket's one re-plan, reason `bad-plan` ("the same failure repeated"), on
    a clean branch. Skipped when the re-plan is used already (56c's automatic one counts). The new plan
@@ -445,7 +445,7 @@ mirai restart SAMPLE-1 --note "the branch went the wrong way"
 
 Yours: a real terminal and your typed key (`/mirai restart` answers with the command). For a ticket `in-progress`, `blocked` or `built` (MR open, not landed):
 
-- the old branch is renamed locally to `<branch>-restart-<n>`, kept and never pushed;
+- the old branch is renamed locally to `<branch>-attempt-<n>`, kept and never pushed;
 - an open MR is closed with a comment: "restarted from a clean branch; the next MR replaces this one";
 - without `--replan`, a new branch is made at once from the latest base (the epic tip, or the integration branch), and the approved plan stands; with `--replan`, the ticket goes back to `ready-for-dev` under the one re-plan rule;
 - one fresh round budget is granted and logged, as `mirai unpark --retry` does;

@@ -7,7 +7,7 @@ import { plain } from '../../status/text.js';
 
 // mirai restart <ticket> [--replan] (unit 53, 53-33): a ticket in-progress, blocked or built (MR
 // open, not landed) starts again from a clean branch; the old one is kept locally as
-// <branch>-restart-<n>. Yours: a real terminal and your typed key.
+// <branch>-attempt-<n>. Yours: a real terminal and your typed key.
 export default {
   name: 'restart',
   summary: 'Start a ticket again from a clean branch (the old one kept); --replan writes the plan again (yours: a real terminal)',
@@ -23,7 +23,7 @@ export default {
     requireTty(io, 'mirai restart');
     const replan = args.values.replan === true;
     const c = restartCheck({ cwd: io.cwd, env: io.env, ticket, replan });
-    io.stdout.write(`restart ${ticket} (${c.state}) from a clean branch: ${c.branch} is kept as ${c.branch}-restart-<n>${c.facts.mr === 'open' ? `, its MR #${c.facts.number} closed` : ''}${replan ? ', and the plan written again' : ', the plan as approved'}\n`);
+    io.stdout.write(`restart ${ticket} (${c.state}) from a clean branch: ${c.branch} is kept as ${c.branch}-attempt-<n>${c.facts.mr === 'open' ? `, its MR #${c.facts.number} closed` : ''}${replan ? ', and the plan written again' : ', the plan as approved'}\n`);
     const prompter = createPrompter(io);
     let signer;
     try {

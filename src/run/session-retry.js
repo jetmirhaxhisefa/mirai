@@ -1,14 +1,14 @@
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { normalRoundsOf, retryTarget } from '../cli/commands/unpark.js';
+import { normalRoundsOf, retryTarget, startsOver } from '../cli/commands/unpark.js';
 import { openItems } from '../unpark/interview.js';
 import { upholdDisputes } from '../agent/review.js';
 import { grantRounds, readLoop } from '../loop/guard.js';
 import { branchKeys } from '../sign/keys.js';
-import { appendEvent, readJournal } from '../store/journal.js';
+import { appendEvent, readJournal, withSeq } from '../store/journal.js';
 import { readRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { setAsideBuild } from './set-aside.js';
+import { clearOldWork, keepPlan, startAttemptIn } from './set-aside.js';
 
 // Unit 58i (58i-14, Jet's A 2026-12-22, after BKT-61's QA park): `retry` from your session, with no
 // key, once per park. It does what `mirai unpark <T> --retry` does with no interview (the same
@@ -51,7 +51,12 @@ export function sessionRetry(store, ticket, { env = process.env } = {}) {
   if (sessionRetryUsed(store, ticket, parkReason, events)) throw fail(`the second retry of this park needs your key: ${keyedRetry(ticket)}`, 'session-retry-used', `in your terminal: ${keyedRetry(ticket)}`);
   const to = retryTarget(store, ticket, { items: openItems(store, ticket, { parkReason }), answered: [] });
   const note = 'session retry: no key, once for this park';
-  const moveSeq = writeTicketStatus(store, { ticket, state: to, note, ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq, move: { choice: 'session-retry', note } });
+  // Unit 58j (S3): the same new attempt as the keyed retry's, in the same cases.
+  const status = { ticket, state: to, note };
+  const options = { expectSeq: current.seq, move: { choice: 'session-retry', note } };
+  const anew = startsOver(store, ticket, to, parkReason);
+  if (anew && to === 'ready-for-dev') keepPlan(store, ticket, { decision: 'retried', by: 'you', note });
+  const moveSeq = anew ? withSeq(store, (ctx) => startAttemptIn(ctx, store, { cause: 'retry', status, options })).seq : writeTicketStatus(store, status, options);
   let runId = null;
   try {
     const rs = readRunState(store);
@@ -67,7 +72,6 @@ export function sessionRetry(store, ticket, { env = process.env } = {}) {
     grantRounds(store, ticket, { rounds, note, proof: seq });
   }
   if (parkReason === 'disputed') upholdDisputes(store, ticket);
-  // F286: as the keyed retry, a blocked build goes aside (the shared helper).
-  if (to === 'in-progress') setAsideBuild(store, ticket, { word: 'retry', onlyBlocked: true });
+  if (anew) clearOldWork(store, ticket);
   return { ticket, to, park_seq: current.seq, seq, rounds, ...(runId ? { run_id: runId } : {}) };
 }

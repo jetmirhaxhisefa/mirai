@@ -539,7 +539,7 @@ launchTest('56c-2: a wrong locked red test: the work kept as a patch, the branch
   const lines = runIds(f.store).flatMap((id) => readRunLog(f.store, id).lines);
   assert.equal(lines.find((l) => l.event === 'cut_short')?.cause, 'blocked');
   // 56c-2: the branch, with its locked test, is set aside; the ticket goes back to its plan, its re-plan used.
-  assert.match(f.git('branch', '--format=%(refname:short)'), /-replan-1/);
+  assert.match(f.git('branch', '--format=%(refname:short)'), /-attempt-1/);
   const status = readTicketStatus(f.store, 'PMT-31').status;
   assert.deepEqual([status.state, status.replans], ['ready-for-dev', 1]);
   const rec = readReplaceTests(f.store, 'PMT-31');

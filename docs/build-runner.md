@@ -116,6 +116,4 @@ new branch in `src/run/drive.js`**:
   and an error code on the run path that is neither in the map nor on its reasoned "not a stop" list;
 - `test/run/fix-rule.test.js` pins the number of `if` statements in `nextStep` and `afterStep`.
   Fewer is allowed (move the pin down in the same change); more fails;
-- a change to `nextStep` or `afterStep` needs the phase replay again (`node scripts/phase-replay.mjs`,
-  about 10 minutes): `test/run/phases.test.js` refuses a replay older than the code;
 - every spec's checklist asks for this.

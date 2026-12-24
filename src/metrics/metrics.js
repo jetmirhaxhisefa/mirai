@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildRecordPath } from '../agent/build.js';
+import { readBuild } from '../store/attempt.js';
 import { planPath } from '../agent/plan.js';
 import { reviewsOf } from '../agent/review.js';
 import { familyNote } from '../agent/tiers.js';
@@ -420,7 +420,7 @@ export function ticketInfo({ store, ticket, events, lines, config = {}, trustBas
   let head = land?.head ?? null;
   if (!head) {
     try {
-      const b = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+      const b = readBuild(store, ticket);
       head = b?.branch ? commitOf(store.checkout, `refs/heads/${b.branch}`, store.gitEnv) : null;
     } catch {
       head = null;

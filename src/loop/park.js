@@ -10,7 +10,6 @@ import { fullName } from '../agent/names.js';
 
 const SAYS = Object.freeze({
   cap: 'Its rounds are used up.',
-  budget: 'A budget would be crossed.',
   repeat: 'The same problem came back after a re-plan.',
   'no-progress': 'It isn\'t getting closer: the open problems didn\'t drop, or a file went back to an earlier version.',
   environment: 'Environment faults kept stopping it.',
@@ -56,7 +55,7 @@ export function parkingNote({ reason, why = null, evidence = [], cause = null, o
 
 // Unit 58j (S2): the parks whose way on is a new plan, whatever state they were parked from.
 export const PLAN_PARKS = Object.freeze(['bad-plan', 'adr-conflict']);
-// The step a ticket in `state` goes on with. `waiting` (never written since 53) builds.
+// The step a ticket in `state` goes on with.
 const stepIn = (state) => Object.keys(RESUME).find((k) => RESUME[k] === state) ?? 'build';
 
 // Parks the ticket: `blocked`, with the reason, the note and the step it goes on with (`park.resume`

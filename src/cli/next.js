@@ -1,7 +1,7 @@
+import { readBuild } from '../store/attempt.js';
 import { epicFlowFn } from '../epic/flow.js';
 import { readFileSync } from 'node:fs';
 
-import { buildRecordPath } from '../agent/build.js';
 import { lintPlan, planApproval, planPath, readPlan } from '../agent/plan.js';
 import { approvalHash } from '../lint/frozen.js';
 import { trustedOverlays } from '../trust/overlays.js';
@@ -95,12 +95,7 @@ export function ticketNext({ cwd, env, ticket }) {
     if (n.stop.kind === 'gate-qa') return { command: `mirai approve ${ticket} --qa`, then: `mirai run ${ticket}` };
     // A step that stopped for you: throw away what it left uncommitted, else build again.
     if (status.state === 'in-progress') {
-      let last = null;
-      try {
-        last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-      } catch {
-        last = null;
-      }
+      const last = readBuild(store, ticket);
       const branch = last?.branch ?? null;
       const dirty = Boolean(branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === branch && workTreeChanges(store.checkout, store.gitEnv).length);
       // Unit 51i (F99, F100): stopped by the red lock, the same plan stops the same way: re-plan.
@@ -135,7 +130,7 @@ export function planLintCount({ cwd, env, store = null, trust = null, config = n
 // approved plan is still the one that build used.
 export function discardedRedLock(store, ticket) {
   try {
-    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    const last = readBuild(store, ticket);
     if (last?.outcome !== 'discarded' || !redLocked(last.floor)) return false;
     const plan = readFileSync(planPath(store, ticket));
     return !last.plan_sha256 || last.plan_sha256 === contentHash(plan);

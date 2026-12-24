@@ -53,11 +53,11 @@ function started({ state = 'in-progress' } = {}) {
 }
 
 for (const from of ['in-progress', 'blocked', 'built']) {
-  test(`53-33: restart from ${from}: the old branch kept as -restart-1, a new branch from the latest epic tip, your signed line, rounds granted`, () => {
+  test(`53-33: restart from ${from}: the old branch kept as -attempt-1, a new branch from the latest epic tip, your signed line, rounds granted`, () => {
     const f = started({ state: from });
     assert.equal(f.state(), from);
     const r = f.restart();
-    assert.equal(r.kept, `${f.p.branch}-restart-1`);
+    assert.equal(r.kept, `${f.p.branch}-attempt-1`);
     assert.equal(f.git('rev-parse', r.kept), f.code, 'the old work kept');
     assert.equal(r.made.codeBase, f.hostTip('epic/BKT-50'), 'from the latest epic tip');
     const v = verifyBranchAt({ root: f.root, env: f.store.gitEnv, branch: f.p.branch, keys: f.keys(), repoId: f.store.repoId });

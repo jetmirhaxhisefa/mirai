@@ -1,17 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { markReplan, readLoop } from '../loop/guard.js';
 import { parkTicket } from '../loop/park.js';
-import { setAsideBranch, setAsideConfirmedRed } from '../run/set-aside.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
+import { attemptOf } from '../store/attempt.js';
+import { replanTicket } from '../run/set-aside.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
-import { commitOf, fileAt, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, fileAt } from '../store/git.js';
 import { appendEvent, readJournal } from '../store/journal.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { agentSessionDir, forgetSession } from './session.js';
+import { readTicketStatus } from '../store/tickets.js';
 
 // Unit 56c (56c-2..56c-5, F171; Jet's Q-1 = A): a green half or a fix round that says its own locked
 // red test is wrong (build.js's wrongRedTests: files under the confirmed red lock only) re-plans by
@@ -47,7 +44,7 @@ const reasonOf = (wrong) => reasonLine(wrong.map((w) => w.why).filter(Boolean).j
 // Whether the ticket's one re-plan is used: the status file's count or the loop counters' (the larger).
 export function replanUsed(store, ticket) {
   const status = readTicketStatus(store, ticket)?.status ?? null;
-  return Math.max(status?.replans ?? 0, readLoop(store, ticket).replans_used ?? 0) >= 1;
+  return (status?.replans ?? 0) >= 1;
 }
 
 // The words every place names a replaced test with (56c-5): "test replaced on SAMPLE-62:
@@ -92,28 +89,17 @@ export function replaceWrongTests({ store, ticket, branch, wrong, now = () => ne
   } catch {
     plan = null;
   }
-  const kept = setAsideBranch({ store, ticket, branch, word: 'replan' });
-  if (kept) setAsideConfirmedRed(store, ticket, kept);
-  // Back on the integration branch: the new plan's build makes a clean branch from there.
-  try {
-    if (!workTreeChanges(root, genv).length && symbolicBranch(root, 'HEAD', genv) !== store.branch) switchBranch(root, store.branch, null, genv);
-  } catch {
-    // the run's own switch says it
-  }
+  const kept = `${branch}-attempt-${attemptOf(store, ticket)}`;
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(replaceTestsPath(store, ticket), `${JSON.stringify({
-    schema: 1, ticket, at: now().toISOString(), reason, kept_as: kept ?? branch, red_head: head,
+    schema: 1, ticket, at: now().toISOString(), reason, kept_as: kept, red_head: head,
     files: tests, approved_plan: plan, approved_plan_sha256: plan === null ? null : contentHash(Buffer.from(plan)),
   }, null, 2)}\n`);
   const note = `re-plan: the red test is wrong (${files.join(', ')}): ${reason}`.slice(0, 480);
-  const current = readTicketStatus(store, ticket).status;
-  move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'red-test-wrong', replans: current.replans ?? 0 });
-  writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note }, { expectSeq: current.seq, move: { reason: 'red-test-wrong' } });
-  markReplan(store, ticket);
-  // The new plan gets a new build and a new session.
-  forgetSession(agentSessionDir(store, ticket));
-  appendEvent(store, { type: 'test_replaced', by: 'script', item: ticket, ticket, files, kept_as: kept ?? branch, reason });
+  // A new attempt: a clean branch and a new session for the new plan.
+  replanTicket(store, ticket, { cause: 'red-test-wrong', reason: 'red-test-wrong', note, now });
+  appendEvent(store, { type: 'test_replaced', by: 'script', item: ticket, ticket, files, kept_as: kept, reason });
   return { outcome: 'replan', why: note, kept_as: kept };
 }
 

@@ -13,7 +13,7 @@ export const STATUS_FILE_MAX_BYTES = 16 * 1024;
 export const TICKET_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const WRITABLE = TICKET.states.filter((s) => !TICKET.derived.includes(s));
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
-const KEY_ORDER = ['schema_version', 'ticket', 'state', 'park_reason', 'resume', 'replans', 'seq', 'written_at', 'written_by', 'note'];
+const KEY_ORDER = ['schema_version', 'ticket', 'state', 'park_reason', 'resume', 'replans', 'attempt', 'seq', 'written_at', 'written_by', 'note'];
 
 const SCHEMA = {
   type: 'table',
@@ -25,6 +25,8 @@ const SCHEMA = {
     // Unit 58j (S2): the step a parked ticket goes on with after a retry or a wake.
     resume: { type: 'enum', values: Object.keys(RESUME) },
     replans: { type: 'integer', min: 0, max: 1 },
+    // Unit 58j (S3): the ticket's attempt; none written is the first (src/store/attempt.js).
+    attempt: { type: 'integer', min: 1 },
     seq: { type: 'integer', min: 0 },
     written_at: {
       type: 'string',

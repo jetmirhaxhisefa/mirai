@@ -124,7 +124,7 @@ export function epicFor({ store, env, trust, config, keys, signer, ticket, unatt
   return { ...f, tip, notes: e.notes, host };
 }
 
-const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'waiting', 'taken-over']);
+const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'taken-over']);
 
 // Whether `name` is a branch the ticket pattern gives `ticket` (any slug).
 export function ticketBranchOf(pattern, ticket, name) {

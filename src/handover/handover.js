@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { commitStep } from '../agent/commit.js';
-import { buildRecordPath, keepBuild, testsAfter } from '../agent/build.js';
+import { keepBuild, testsAfter } from '../agent/build.js';
 import { documentsAt, ticketAcs } from '../agent/inputs.js';
 import { prePushCheck } from '../hooks/pre-push.js';
 import { scanPush } from '../hooks/secrets.js';
@@ -31,7 +32,7 @@ const refuse = (message, code, hint, exitCode = EXIT.BLOCKED) => Object.assign(n
 // The ticket's branch: the one its last build named, else the newest registered one.
 export function branchOfTicket(store, ticket) {
   try {
-    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    const last = readBuild(store, ticket);
     if (typeof last?.branch === 'string') return last.branch;
   } catch {
     // no build yet
@@ -233,7 +234,7 @@ export function writeOwnerCommits({ store, env, config, keys, ticket, branch, ha
 export function markForReview({ store, ticket, branch, commit, baseSha, creationSha, now = () => new Date() }) {
   let last = {};
   try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    last = readBuild(store, ticket);
   } catch {
     last = {};
   }

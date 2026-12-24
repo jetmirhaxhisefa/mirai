@@ -1,3 +1,4 @@
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { versionNote } from '../doctor/preflight.js';
 import { VERSION } from '../cli/commands/version.js';
@@ -14,6 +15,7 @@ import { readRunLog } from '../store/run-log.js';
 import { deadlineFrom, newRunId, readRunState, recordProgress, setRunDeadline, startRun, writeRunState } from '../store/run.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { usageCheck } from '../loop/ledger.js';
+import { attemptWords } from './set-aside.js';
 import { autonomyOf } from './autonomy.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { envFault } from './faults.js';
@@ -38,7 +40,6 @@ import { nextStep } from './drive.js';
 import { branchKeys } from '../sign/keys.js';
 import { readQueueWorld } from './queue-pick.js';
 import { anyNeeds, HELD, judgeNeeds, markCycle, needsNow, recordNeeds, wakeTicket } from './needs.js';
-import { setAsideBuild } from './set-aside.js';
 import { keepStepLeftovers } from '../agent/cut-short.js';
 import { epicFlowFn } from '../epic/flow.js';
 
@@ -137,7 +138,7 @@ export function answeredSince(w, { events = [], headNow = null } = {}) {
 // The ticket's branch head (its build record's branch), or null.
 const branchHead = (store, ticket) => {
   try {
-    const last = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8'));
+    const last = readBuild(store, ticket);
     return typeof last?.branch === 'string' ? commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) : null;
   } catch {
     return null;
@@ -322,6 +323,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       autoApproved = 0;
     }
   }
+  const startedAt = seqNow(store);
   let stop = null;
   // The ticket the loop is on, for the net's stop (56b).
   let current = null;
@@ -586,24 +588,13 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   })();
   const parkForEpic = (ticket, st) => {
     const from = readTicketStatus(store, ticket)?.status?.state ?? null;
-    if (!['in-progress', 'in-review', 'waiting', 'ready-for-dev'].includes(from)) return null;
+    if (!['in-progress', 'in-review', 'ready-for-dev'].includes(from)) return null;
     let j = null;
     if (typeof st.needs_ticket === 'string') {
       try {
-        j = judgeNeeds({ store, world: readQueueWorld({ store, cwd, env }), ticket, needs: st.needs_ticket, launch: st.needs_launch ?? null });
+        j = judgeNeeds({ store, world: readQueueWorld({ store, cwd, env }), ticket, needs: st.needs_ticket });
       } catch {
         j = null;
-      }
-    }
-    // F286: a stop read back from before the wake: MIRAI sets the old build aside, the ticket builds.
-    if (j?.kind === 'stale') {
-      try {
-        if (setAsideBuild(store, ticket, { word: 'woke' })) {
-          say({ type: 'resumed', line: `${ticket}: an old stop for ${j.needs} from before its wake set aside; it builds again` });
-          return { go: true };
-        }
-      } catch {
-        // parked for you below
       }
     }
     if (j?.kind === 'after-missing') {
@@ -620,7 +611,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       const other = j.cycle.find((t) => t !== ticket);
       if (!parkHere(ticket, 'needs-you', 'needs-cycle', j.why, true)) return null;
       const os = readTicketStatus(store, other)?.status ?? null;
-      if (['in-progress', 'in-review', 'waiting', 'ready-for-dev'].includes(os?.state)) parkHere(other, 'needs-you', 'needs-cycle', j.why, true);
+      if (['in-progress', 'in-review', 'ready-for-dev'].includes(os?.state)) parkHere(other, 'needs-you', 'needs-cycle', j.why, true);
       else if (os?.state === 'blocked' && os.park_reason === 'after-missing') {
         try {
           markCycle(store, other, j.cycle);
@@ -993,6 +984,12 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       awake.stop();
       release();
     }
+  }
+  // Unit 58j (S3, F309): each ticket that started over in this run, why, and where its old work is.
+  try {
+    for (const e of readJournal(store).events) if (e.type === 'attempt_started' && e.seq > (startedAt ?? Infinity)) notes.push(`${e.ticket}, ${attemptWords(e)}`);
+  } catch {
+    // a note only
   }
   const untouched = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
   if (stop && untouched.length) notes.push(`not started, as they were: ${untouched.join(', ')}`);

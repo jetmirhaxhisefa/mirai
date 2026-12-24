@@ -1,20 +1,19 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { buildRecordPath, keepBuild } from '../agent/build.js';
+import { readBuild } from '../store/attempt.js';
+import { keepBuild } from '../agent/build.js';
 import { planPath } from '../agent/plan.js';
 import { replanUsed } from '../agent/replace-tests.js';
 import { agentSessionDir, forgetSession } from '../agent/session.js';
-import { markReplan } from '../loop/guard.js';
 import { parkTicket } from '../loop/park.js';
 import { contentHash } from '../sign/sign.js';
-import { PARK_REASONS, TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
+import { PARK_REASONS } from '../status/machines.js';
 import { commitOf, workTreeChanges } from '../store/git.js';
+import { atomicWrite } from '../store/files.js';
 import { readJournal } from '../store/journal.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { phaseOf, readPhase, writePhase } from './phases.js';
-import { setAsideBuild } from './set-aside.js';
+import { readTicketStatus } from '../store/tickets.js';
+import { replanTicket, startAttempt } from './set-aside.js';
 import { routeOf } from './scope.js';
 
 // Unit 56d (56d-7..56d-9): the recovery map. One table names, for every way a run can stop, who
@@ -239,19 +238,12 @@ function lastHumanSeq(events, ticket) {
 }
 const lastHumanLines = (events, ticket, after) => events.filter((e) => yours(e) && (e.ticket === ticket || e.item === ticket) && e.seq > after);
 
-function buildRecord(store, ticket) {
-  try {
-    return JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    return null;
-  }
-}
 
 // The fingerprint (A.4): ticket, phase, stop kind and code, ticket state, branch head, plan hash and
 // the seq of the ticket's last human journal line. Anything you do in between changes it.
 export function fingerprint({ store, ticket, stop, events }) {
   const status = readTicketStatus(store, ticket)?.status ?? null;
-  const last = buildRecord(store, ticket);
+  const last = readBuild(store, ticket);
   const head = typeof last?.branch === 'string' ? commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) : null;
   let plan = null;
   try {
@@ -269,7 +261,7 @@ const LEVEL_ACTS = Object.freeze({
   // The same step again with a new session.
   fresh({ store, ticket }) {
     forgetSession(agentSessionDir(store, ticket));
-    const last = buildRecord(store, ticket);
+    const last = readBuild(store, ticket);
     const state = readTicketStatus(store, ticket)?.status?.state ?? null;
     // A build record that ended in a stop is carried, so nextStep reads the step again.
     if (state === 'in-progress' && last && !['handed-over', 'checks-failed'].includes(last.outcome)) keepBuild(store, ticket, { ...last, outcome: 'escalated', why: 'the ladder\'s fresh try' });
@@ -279,38 +271,39 @@ const LEVEL_ACTS = Object.freeze({
   // rounds granted: that is yours; 56c-6 keeps the tree clean).
   'clean-rebuild'({ store, ticket }) {
     const state = readTicketStatus(store, ticket)?.status?.state ?? null;
-    const last = buildRecord(store, ticket);
+    const last = readBuild(store, ticket);
     if (state !== 'in-progress' || typeof last?.branch !== 'string') return { skip: true };
     if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
-    const aside = setAsideBuild(store, ticket, { word: 'restart' });
-    if (!aside) return { skip: true };
-    return { go: true, kept: aside.kept };
+    const { kept_as: kept } = startAttempt(store, { cause: 'retry', status: { ticket, state: 'in-progress' }, options: { expectSeq: readTicketStatus(store, ticket).status.seq } });
+    return { go: true, kept };
   },
   // The re-plan on a clean branch (55-53), reason bad-plan: the ticket's one re-plan.
   'replan-clean'({ store, ticket, code }) {
     const current = readTicketStatus(store, ticket)?.status ?? null;
     if (current?.state !== 'in-progress' || replanUsed(store, ticket)) return { skip: true };
     if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
-    // The old build record goes aside too, as the clean rebuild's does: else nextStep reads the old
-    // blocked build against a re-plan with the same text (the shadow's plan/waiting/needs-you, found
-    // by the replay of escalate.test.js). 58i-19's replay: also a record with no branch of its own
-    // (a build that stopped before its branch), seen as plan/auto-approved/needs-you (F284). F286:
-    // one helper for this, the clean rebuild, the wake and the retry.
-    if (!setAsideBuild(store, ticket, { word: 'replan' })) return { skip: true };
-    const note = `re-plan: the same failure repeated (${code})`.slice(0, 480);
-    move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: current.replans ?? 0 });
-    writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note }, { expectSeq: current.seq, move: { reason: 'bad-plan' } });
-    markReplan(store, ticket);
-    forgetSession(agentSessionDir(store, ticket));
+    replanTicket(store, ticket, { cause: 'same-problem', note: `re-plan: the same failure repeated (${code})` });
     return { go: true };
   },
   park({ store, ticket, code, tried }) {
     const why = `the same stop came back with nothing changed: ${code}; tried: ${tried.length ? tried.join(', ') : 'nothing yet'}`;
     // Unit 57 (57-53, F184): one sentence, never joined to the loop guard's `repeat` sentence.
-    parkTicket(store, ticket, { reason: 'repeat', own: `The same stop came back with nothing changed: ${code}; tried: ${tried.length ? tried.join(', ') : 'nothing yet'}.`, evidence: [`phases/${ticket}.json`] });
+    parkTicket(store, ticket, { reason: 'repeat', own: `The same stop came back with nothing changed: ${code}; tried: ${tried.length ? tried.join(', ') : 'nothing yet'}.`, evidence: [`tickets/${ticket}/last-stop.json`] });
     return { stop: { kind: 'parked', code: 'repeat', park_reason: 'repeat', why: `${ticket} is parked (repeat): ${why}`, next: `mirai unpark ${ticket} --retry` } };
   },
 });
+
+// The ticket's last stop and the ladder's place on it. The ticket's, not an attempt's: a clean rebuild
+// is a new attempt, and the ladder goes on from its place after it.
+const stopPath = (store, ticket) => join(store.dir, 'tickets', ticket, 'last-stop.json');
+export function readStop(store, ticket) {
+  try {
+    return JSON.parse(readFileSync(stopPath(store, ticket), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+const writeStop = (store, ticket, stop) => atomicWrite(stopPath(store, ticket), `${JSON.stringify(stop, null, 2)}\n`);
 
 // Unit 56d (56d-9): a run's stop, settled (drive.js's one call site). Every stop gets its exit line
 // (`exit`: { owner, line }). A stop whose owner is MIRAI and whose fingerprint equals the ticket's
@@ -324,14 +317,10 @@ export function settleStop({ store, ticket, stop, log = () => {} }) {
     const row = exitOf(stop);
     const code = stopCode(stop);
     const events = readJournal(store).events;
-    const stored = readPhase(store, ticket)?.stop ?? null;
+    const stored = readStop(store, ticket);
     const used = replanUsed(store, ticket);
     const decorate = (s, level) => ({ ...s, recovery: { owner: exitOf(s)?.owner ?? 'you', line: exitLine(s, ticket, { level, replanUsed: used }) } });
-    // The stop's wait is the ticket's phase now (56d-10's shadow moves on from it).
-    const finish = (s, level) => {
-      writePhase(store, ticket, { phase: phaseOf({ stop: s }) });
-      return { stop: decorate(s, level) };
-    };
+    const finish = (s, level) => ({ stop: decorate(s, level) });
     // Your stops never escalate (and keep the ladder's place: the gate of its own re-plan is one).
     if (!row || row.owner !== 'mirai') return finish(stop, -1);
     const fp = fingerprint({ store, ticket, stop, events });
@@ -350,7 +339,7 @@ export function settleStop({ store, ticket, stop, log = () => {} }) {
     // Unit 57 (57-55): a row taken at once climbs on its first sighting too.
     const repeat = (stored && stored.code === code && stored.fingerprint === fp.hash) || (row.atOnce === true && level < 0);
     if (!repeat) {
-      writePhase(store, ticket, { stop: { code, fingerprint: fp.hash, human: fp.human, level, tried, ladder: row.ladder } });
+      writeStop(store, ticket, { code, fingerprint: fp.hash, human: fp.human, level, tried, ladder: row.ladder });
       return finish(stop, level);
     }
     // The same stop, nothing changed: one level up (a level that can't run here is skipped).
@@ -361,7 +350,7 @@ export function settleStop({ store, ticket, stop, log = () => {} }) {
       const to = r.stop ? 'parked' : name === 'replan-clean' ? 'plan' : stop.step ?? 'build';
       log({ item: ticket, event: 'stop_escalated', ticket, phase: stop.step ?? stop.kind, code: String(code ?? stop.kind).slice(0, 64), level: name, to });
       const after = fingerprint({ store, ticket, stop, events: readJournal(store).events });
-      writePhase(store, ticket, { stop: { code, fingerprint: after.hash, human: after.human, level: i, tried: [...tried, name], ladder: row.ladder } });
+      writeStop(store, ticket, { code, fingerprint: after.hash, human: after.human, level: i, tried: [...tried, name], ladder: row.ladder });
       if (r.stop) return { ...finish(r.stop, i), escalated: name };
       return { go: true, level: name };
     }

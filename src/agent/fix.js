@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { findingFingerprint } from '../findings/findings.js';
@@ -16,7 +16,7 @@ import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { ignoredFingerprint, protectionRules } from '../trust/protected.js';
 import { withConventions } from './inputs.js';
-import { RED_TEST_WRONG_LINE, afterLaunch, planWithdrawn, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, buildRecordPath, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter } from './build.js';
+import { RED_TEST_WRONG_LINE, afterLaunch, planWithdrawn, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter } from './build.js';
 import { e2eRef, e2eStart, splitFindings } from './e2e.js';
 import { e2eLevelOf, e2ePathsOf } from '../config/e2e.js';
 import { addCheckpoint } from './checkpoints.js';
@@ -28,7 +28,7 @@ import { qaRef, qaStart } from './qa.js';
 import { inRun, launchInRun } from './run.js';
 import { traceStart } from '../trace/gate.js';
 import { sentBackStart } from '../sendback/record.js';
-import { agentSessionDir, forgetSession } from './session.js';
+import { replanTicket } from '../run/set-aside.js';
 import { unlockFor } from './unlock.js';
 import { replaceWrongTests } from './replace-tests.js';
 import { withStepFiles } from './fit.js';
@@ -234,12 +234,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
     const { keys, plan, usage, trust, config, registry, given, fm } = preflight({ cwd, env, store, ticket, unattended });
-    let last;
-    try {
-      last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-    } catch {
-      last = null;
-    }
+    const last = readBuild(store, ticket);
     // Where rounds start: the last step that ended with failing tests MIRAI committed (`fix_from`,
     // carried across a round that stopped for another reason).
     // Only a stop that's no one's decision carries it: a usage limit, a fault, Ctrl-C, or your discard.
@@ -396,10 +391,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         if (after.red_test_wrong) {
           const rp = replaceWrongTests({ store, ticket, branch: from.branch, wrong: after.red_test_wrong, now });
           entry.outcome = rp.outcome;
-          if (rp.outcome === 'replan') {
-            keepBuild(store, ticket, { ...JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8')), outcome: 'replan', why: rp.why, replan: { kept_as: rp.kept_as ?? null, red_commit: last.red?.commit ?? null }, red: null, tdd: null });
-            endState = 'finished';
-          }
+          if (rp.outcome === 'replan') endState = 'finished';
           return { ...result, outcome: rp.outcome, why: rp.why, ...(rp.park_reason ? { park_reason: rp.park_reason } : {}) };
         }
         // Unit 51 (J-1, recommendation A): on a ticket that isn't e2e: true, a round from MIRAI's failing
@@ -412,7 +404,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         }
         // Only a round whose tests ran is judged by the loop guard; any other end is a stop.
         // F310: a round that stops needs-ticket names the ticket, so the queue parks it after-missing.
-        if (!['handed-over', 'checks-failed'].includes(after.outcome)) return { ...result, outcome: after.outcome, why: after.why, ...(typeof after.needs_ticket === 'string' ? { needs_ticket: after.needs_ticket, needs_launch: after.needs_launch ?? r.launchId } : {}) };
+        if (!['handed-over', 'checks-failed'].includes(after.outcome)) return { ...result, outcome: after.outcome, why: after.why, ...(typeof after.needs_ticket === 'string' ? { needs_ticket: after.needs_ticket } : {}) };
         failures = newFailures(after.tests);
         failedRuns = after.tests;
         const commit = after.commit ?? stepBase;
@@ -438,11 +430,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         // failure); if it ever does, it's yours to look at, never a handover.
         if (decision.next === 'done') return { ...result, outcome: 'needs-you', why: 'the loop guard saw no failure in a run MIRAI marked failing' };
         if (decision.next === 'replan') {
-          const current = readTicketStatus(store, ticket).status;
-          move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: current.replans ?? 0 });
-          writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note: decision.why }, { expectSeq: current.seq, move: { reason: 'bad-plan' } });
-          // The new plan gets a new build and a new session.
-          forgetSession(agentSessionDir(store, ticket));
+          replanTicket(store, ticket, { cause: 'same-problem', note: decision.why, now });
           return { ...result, outcome: 'replan', why: decision.why };
         }
         if (decision.next === 'park') {
@@ -450,7 +438,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           return { ...result, outcome: 'parked', why: decision.why };
         }
         // `fix`: the next round, from this round's commit and record.
-        last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+        last = readBuild(store, ticket);
         from = last.fix_from;
       }
       return { ...result, outcome: 'needs-you', why: `${MAX_ROUNDS_HERE} rounds in one command; run it again to go on` };

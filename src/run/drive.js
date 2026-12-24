@@ -1,3 +1,4 @@
+import { readBuild } from '../store/attempt.js';
 import { withPersonalRun } from '../config/personal-models.js';
 import { missingQaCommands } from '../agent/always-wait.js';
 import { documentsAt } from '../agent/inputs.js';
@@ -12,7 +13,7 @@ import { gapNote } from '../redteam/move.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { recordBaseline } from '../baseline/record.js';
-import { runBuild, buildRecordPath, builtPlanHolds } from '../agent/build.js';
+import { applyHandOver, builtPlanHolds, runBuild, unapplied, withdrawRejected } from '../agent/build.js';
 import { fixFrom, CARRIED, runFix } from '../agent/fix.js';
 import { planApproval, planPath, runPlan } from '../agent/plan.js';
 import { proveLogin } from '../setup/login-proof.js';
@@ -57,7 +58,7 @@ import { landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { LEVELS, settleStop } from './exits.js';
-import { shadowStep } from './phases.js';
+import { clearOldWork } from './set-aside.js';
 import { needsNext, readNeeds } from './needs.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
@@ -124,14 +125,8 @@ function ticketEvidenceCommands({ store, trust, config, ticket }) {
 // What to do next for `ticket`, from the store and the checkout (the spec's table). Returns
 // { step } for a step to run, or { stop: { kind, why, next } } for a stop, or { done: { mr } }, or
 // { merged: { mr, mergeSha } } for a ticket merged into the integration branch (unit 51i).
-// F274: the ticket's status was written (moved back to in-progress) after its last step ended
-// blocked: someone retried it. Seconds: a status line keeps whole seconds.
-export function retriedAfterBlock(status, last) {
-  if (last?.outcome !== 'blocked') return false;
-  const moved = Date.parse(status?.written_at ?? '');
-  const ended = Date.parse(last.at ?? '');
-  return Number.isFinite(moved) && Number.isFinite(ended) && moved > Math.floor(ended / 1000) * 1000;
-}
+// Unit 58j (S3): `last` is the build record of the ticket's attempt now (readBuild): a retry from
+// the start, a new plan, a rejection, a restart and a wake begin a new one, so none of theirs is here.
 
 export function nextStep({ store, ticket, trust, config, keys }) {
   const status = readTicketStatus(store, ticket)?.status ?? null;
@@ -144,12 +139,7 @@ export function nextStep({ store, ticket, trust, config, keys }) {
   // Unit 58i (58i-19 (7)): an `after-missing` park's Next says what it waits for, not a command.
   if (status.state === 'blocked') return { stop: { kind: 'parked', code: status.park_reason ?? 'no-reason', why: `${ticket} is parked (${status.park_reason ?? 'no reason'})${status.note ? `: ${status.note}` : ''}`, next: status.park_reason === 'after-missing' ? needsNext(ticket, readNeeds(store, ticket)?.needs) : `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, status.park_reason)}` } };
   if (status.state === 'ready-for-dev') return { step: 'plan' };
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   if (status.state === 'in-progress') {
     if (!existsSync(planPath(store, ticket))) return { stop: { kind: 'needs-you', code: 'no-plan', why: `${ticket} is in-progress with no plan`, next: `nothing to build from: mirai drop ${ticket} (or approve it again: mirai approve ${ticket} --file <path>)` } };
     const plan = readFileSync(planPath(store, ticket));
@@ -160,12 +150,12 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     if (recheckable(last)) return { step: 'recheck' };
     if (fixFrom(store, ticket, last)) return { step: 'fix' };
     // Unit 53 (53-33): a restart's clean branch is built next (the plan as approved).
-    // F274: a step that ended blocked, then retried (a status move after it: the session retry or
-    // mirai unpark --retry), is built again; the retry is the decision the stop asked for.
     // F302: a red half confirmed whose green launch never ran (refused: a moved base, a pause) goes on.
-    if (CARRIED.includes(last.outcome) || ['restarted', 'red-confirmed'].includes(last.outcome) || retriedAfterBlock(status, last)) return { step: 'build' };
+    if (CARRIED.includes(last.outcome) || ['restarted', 'red-confirmed'].includes(last.outcome)) return { step: 'build' };
+    // A crash between a green hand-over's record and the ticket's move: the move is made now.
+    if (unapplied(last)) return { step: 'hand-over' };
     const needs = typeof last.handover?.needs_ticket === 'string' ? last.handover.needs_ticket : null;
-    return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}`, ...(needs ? { needs_ticket: needs, needs_launch: last.launch ?? null } : {}) } };
+    return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, or from a clean branch: mirai restart ${ticket}`, ...(needs ? { needs_ticket: needs } : {}) } };
   }
   if (status.state === 'in-review') {
     // F295: no branch, a plan rejected or changed since the build: reviewGate says what's next.
@@ -256,6 +246,8 @@ async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
   switch (step) {
     case 'plan': return await steps.runPlan({ ...common, launchTokens: [mintLaunchToken(), mintLaunchToken()] });
     case 'build': return await steps.runBuild({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
+    // Unit 58j (S3): MIRAI's own step, no agent.
+    case 'hand-over': return applyHandOver(run.store, ticket);
     // Unit 52 (52-8): MIRAI's checks again on the tree the launch left; no launch, no round.
     case 'recheck': return await steps.runBuild({ ...common, recheck: true });
     case 'fix': return await steps.runFix({ ...common, nextToken: mintLaunchToken });
@@ -284,7 +276,7 @@ export function afterStep(step, r, ticket) {
   // Unit 56d (56d-7): each stop carries its code (`<step>-<outcome>`, a park's reason) for the map.
   // Unit 58i (58i-19, F282): the ticket of the same epic a blocked step says it needs (the queue checks it).
   const needs = typeof (r.needs_ticket ?? r.handover?.needs_ticket) === 'string' ? (r.needs_ticket ?? r.handover.needs_ticket) : null;
-  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next, ...(needs && kind === 'needs-you' ? { needs_ticket: needs, needs_launch: r.needs_launch ?? r.launch?.id ?? null } : {}) } });
+  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next, ...(needs && kind === 'needs-you' ? { needs_ticket: needs } : {}) } });
   if (o === 'usage-limit') return { limit: true };
   // An environment fault runs the step again; the breaker (loop.breaker in a row) stops the run.
   if (o === 'env-fault') return { go: true };
@@ -303,6 +295,7 @@ export function afterStep(step, r, ticket) {
       return s;
     }
     case 'build':
+    case 'hand-over':
     // Unit 56c (56c-2): `replan`, a wrong locked red test sent the ticket back to its plan.
     case 'recheck': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'fix': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
@@ -331,12 +324,7 @@ export function afterStep(step, r, ticket) {
 // Where the run may start: the integration branch with a clean tree, or the ticket's own branch
 // (its build record's, or one registered to it: a build killed before its record leaves only that).
 export function checkStart(store, ticket, trust) {
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   const own = new Set([...(last?.branch ? [last.branch] : []), ...ticketBranches(store, ticket)]);
   if (workTreeChanges(store.checkout, store.gitEnv).length) {
     // A step cut short (a crash, a kill) leaves its work uncommitted: throwing it away is yours.
@@ -754,9 +742,13 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       let config;
       let n;
       try {
+        // Unit 58j (S3): what an earlier attempt left (its branch, its records) goes first; a tree with
+        // changes is said by the step's own check.
+        clearOldWork(store, ticket);
         trust = snapshot({ cwd, env });
         config = configOverride ?? trustedConfig(trust);
         const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+        if (readTicketStatus(store, ticket)?.status?.state === 'in-progress') withdrawRejected(store, ticket, keys);
         n = nextStep({ store, ticket, trust, config, keys });
       } catch (err) {
         stopped = errorStop(err, 'next-step', ticket, say);
@@ -922,8 +914,6 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         break;
       }
       const a = afterStep(n.step, r, ticket);
-    // Unit 56d (56d-10): the phase machine in shadow: the table's phase against nextStep's, logged.
-    shadowStep({ store, runId, ticket, step: n.step, outcome: r.outcome, derive: () => nextStep({ store, ticket, trust: snapshot({ cwd, env }), config: config1, keys: branchKeys(store.checkout, store.branch, store.gitEnv) }), log: (line) => logLine(store, runId, line) });
       if (a.limit) {
         const line = lastLaunch(r)?.line ?? null;
         const w = await waitForReset({ store, runId, ticket, step: n.step, line, config: config1, signal: launchOptions.signal ?? null, now, sleep, say, env, probe: steps.probeUsage ? () => steps.probeUsage({ cwd, env, store, runId, launchOptions }) : null, deadline: fx.deadline });

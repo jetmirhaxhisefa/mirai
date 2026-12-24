@@ -11,7 +11,8 @@ import { readFrontmatter } from '../lint/frontmatter.js';
 import { tableIn } from '../lint/checks.js';
 import { scanMarkdown } from '../lint/markdown.js';
 import { parkTicket } from '../loop/park.js';
-import { setAsideBuild } from '../run/set-aside.js';
+import { attemptsOf, clearOldWork, startAttempt } from '../run/set-aside.js';
+import { attemptOf, buildRecordPath, readBuild } from '../store/attempt.js';
 import { isWriteStaging } from './staging.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { checksFault, envFault } from '../run/faults.js';
@@ -22,7 +23,7 @@ import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
 import { branchKeys } from '../sign/keys.js';
 import { contentHash } from '../sign/sign.js';
-import { atomicWrite, ensurePrivateDir, readPrivateFile } from '../store/files.js';
+import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { commitOf, lsTree, symbolicBranch, isAncestor, changedNames } from '../store/git.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
 import { ownerWorkInputs } from '../handover/inputs.js';
@@ -517,7 +518,7 @@ export function checkBeat({ store, runId, ticket, step, onCheck = null }) {
 
 // The build's record beside the plan, on every outcome after the launch: what happened, MIRAI's
 // checks, the tree's fingerprint (what --recheck verifies), and the test runs by id.
-export const buildRecordPath = (store, ticket) => join(store.dir, 'tickets', ticket, 'build.json');
+export { buildRecordPath };
 // A step that ended checks-failed is where fix rounds start (21c): its commit, its tests and its
 // plan, kept as `fix_from` and carried by a fix round's later records, so a round that stops for
 // another reason (a usage limit, a fault, Ctrl-C) doesn't lose the way back (21c review).
@@ -526,19 +527,15 @@ export function keepBuild(store, ticket, given) {
   const from = { commit: given.head, branch: given.branch, tests: given.tests ?? null, plan_sha256: given.plan_sha256 ?? null, launch: given.launch ?? null, ...(given.unlock ? { unlock: given.unlock } : {}) };
   const record = given.outcome === 'checks-failed' && given.head
     ? { ...given, fix_from: from, fix_from_prev: given.fix_from && given.fix_from.commit !== from.commit ? given.fix_from : given.fix_from_prev ?? null }
-    : given;
+    : { ...given };
+  // Unit 58j (S3): a step's record is of the attempt the step began in; one that spreads the last
+  // record keeps its number, so a result that comes back after a newer attempt started stays old.
+  record.attempt ??= attemptOf(store, ticket);
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(buildRecordPath(store, ticket), `${JSON.stringify(record, null, 2)}\n`);
 }
 
-const readLast = (store, ticket) => {
-  try {
-    return JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    return null;
-  }
-};
 
 // What the build's outcome does to the ticket: green moves it to in-review; an auto-run path parks
 // it (scope); anything else leaves it in-progress for you or 21c's fix round.
@@ -552,6 +549,17 @@ function settleTicket(store, ticket, checked) {
     move(TICKET, 'in-progress', 'in-review', { by: 'script', item: ticket });
     writeTicketStatus(store, { ticket, state: 'in-review', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
   } else if (checked.park) parkTicket(store, ticket, { reason: 'scope', why: checked.why, evidence: [`tickets/${ticket}/build.json`] });
+}
+
+// Unit 58j (S3): a result is applied once. A green hand-over of this attempt with the ticket still in
+// progress is a crash between the record and the move to review: the move is made now (before, it read
+// as a stop of its own, `build-handed-over`). Null when there is nothing to apply.
+export const unapplied = (last) => last?.outcome === 'handed-over' && last.handover?.status === 'done' && last.rebased?.conflict !== true;
+export function applyHandOver(store, ticket) {
+  const last = readBuild(store, ticket);
+  if (!unapplied(last)) throw fail(`${ticket} has no finished hand-over to go on from`, 'no-build');
+  settleTicket(store, ticket, { outcome: 'handed-over' });
+  return { ticket, branch: last.branch, outcome: 'handed-over' };
 }
 
 // F295 (58i rehearsal, SAMPLE-605): the plan a step started from still holds: the ticket is still
@@ -589,20 +597,26 @@ export function builtPlanHolds(store, ticket, keys, last) {
 // won't switch away from).
 export function withdrawRejected(store, ticket, keys) {
   const current = readTicketStatus(store, ticket)?.status ?? null;
+  // Unit 58j (S3): your rejection is on record and its move isn't: the command died between the two.
+  // The move is made, as the command would have.
+  if (current?.state === 'in-progress') {
+    const last = readJournal(store, { keys }).events.filter((e) => e.type === 'approval' && e.kind === 'plan' && e.item === ticket).at(-1);
+    if (last?.decision !== 'rejected' || last.seq < current.seq) return null;
+    const { kept_as: kept } = startAttempt(store, { cause: 'rejected', status: { ticket, state: 'ready-for-dev', replans: 1, note: 'your plan rejection: a re-plan with your note' }, options: { expectSeq: current.seq, move: { reason: 'plan-rejected' } } });
+    return { outcome: 'plan-withdrawn', why: `you rejected ${ticket}'s plan: the re-plan reads your note`, ...(kept ? { kept_as: kept } : {}) };
+  }
   if (current?.state !== 'in-review' || !ticketRecord(store, ticket, keys).rejectedLast) return null;
-  const aside = setAsideBuild(store, ticket, { word: 'rejected' });
-  if (!aside) return { outcome: 'needs-you', why: `you rejected ${ticket}'s plan after its build, and the work tree has changes MIRAI won't switch away from: commit or stash them, then run it again` };
-  const keep = current.replans !== undefined ? { replans: current.replans } : {};
+  if (workTreeChanges(store.checkout, store.gitEnv).length) return { outcome: 'needs-you', why: `you rejected ${ticket}'s plan after its build, and the work tree has changes MIRAI won't switch away from: commit or stash them, then run it again` };
   move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-  writeTicketStatus(store, { ticket, state: 'in-progress', ...keep }, { expectSeq: current.seq });
+  writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
   const mid = readTicketStatus(store, ticket).status;
   // No `move` check here: its one-re-plan limit (D-07, L4) counts MIRAI's own re-plans. This move is
   // your rejection's own (mirai approve --plan wrote it, signed; the old build wrote over it, F295),
   // already counted in `replans` when you rejected.
-  writeTicketStatus(store, { ticket, state: 'ready-for-dev', ...keep, note: 'your plan rejection: the old work set aside, a re-plan with your note' }, { expectSeq: mid.seq, move: { reason: 'plan-rejected' } });
+  const aside = startAttempt(store, { cause: 'rejected', status: { ticket, state: 'ready-for-dev', note: 'your plan rejection: the old work set aside, a re-plan with your note' }, options: { expectSeq: mid.seq, move: { reason: 'plan-rejected' } } });
   const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
   const mr = facts.mr === 'open' && facts.number ? `; its open change request on the host (${facts.url ?? facts.number}) is the old work: close it there` : '';
-  return { outcome: 'plan-withdrawn', why: `you rejected ${ticket}'s plan after its build: the old work is set aside${aside.kept ? ` (kept as ${aside.kept})` : ''} and the re-plan reads your note${mr}`, ...(aside.kept ? { kept_as: aside.kept } : {}) };
+  return { outcome: 'plan-withdrawn', why: `you rejected ${ticket}'s plan after its build: the old work is set aside${aside.kept_as ? ` (kept as ${aside.kept_as})` : ''} and the re-plan reads your note${mr}`, ...(aside.kept_as ? { kept_as: aside.kept_as } : {}) };
 }
 
 // The checks that hold before any build work, for a build and a recheck alike, and (unit 24a) a
@@ -650,6 +664,10 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
     const { keys, plan, usage, trust, config, registry, given, fm } = preflight({ cwd, env, store, ticket, unattended });
+    // Unit 58j (S3): an earlier attempt's branch and records are put away first; this step's records
+    // carry the attempt it began in.
+    if (!clearOldWork(store, ticket)) throw fail('the work tree has uncommitted changes, and an earlier attempt\'s branch has to be put away', 'dirty-tree', EXIT.BLOCKED, 'commit or stash them first');
+    const attempt = attemptOf(store, ticket);
     const rules = protectionRules(registry, config);
     if (recheck) return await recheckBuild({ cwd, env, store, runId, fm, ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver });
     const risk = fm.risk === 'high' ? 'high' : 'normal';
@@ -714,7 +732,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       const planHash = contentHash(Buffer.from(plan));
       // Unit 51f: rows confirmed red earlier on this ticket (a re-plan), and, for a build record from
       // before this unit, the last build's.
-      const earlierRecord = readLast(store, ticket);
+      const earlierRecord = readBuild(store, ticket);
       if (earlierRecord?.red?.commit) addConfirmedRed(store, ticket, { commit: earlierRecord.red.commit, rows: earlierRecord.red.rows });
       const earlier = readConfirmedRed(store, ticket).filter((r) => isAncestor(store.checkout, r.commit, 'HEAD', store.gitEnv)).map((r) => r.id);
       let base = stepBase;
@@ -743,7 +761,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
         addCheckpoint(store, ticket, { step, sha: base, creationSha: prep.creationSha, now });
         result.launch = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line, ...(r.fault_code ? { fault_code: r.fault_code } : {}), ...(r.api_status ? { api_status: r.api_status } : {}) };
-        const record = (extra) => keepBuild(store, ticket, { branch, head: commitOf(store.checkout, 'HEAD', store.gitEnv), base: branchBase, ...(codeBase !== branchBase ? { code_base: codeBase } : {}), step_base: base, creation_sha: prep.creationSha, launch: r.launchId, plan_sha256: planHash, at: now().toISOString(), ignored_before: ignoredBefore, tdd: { rows: rowCounts(testRows(plan)), red }, red, ...extra });
+        const record = (extra) => keepBuild(store, ticket, { attempt, branch, head: commitOf(store.checkout, 'HEAD', store.gitEnv), base: branchBase, ...(codeBase !== branchBase ? { code_base: codeBase } : {}), step_base: base, creation_sha: prep.creationSha, launch: r.launchId, plan_sha256: planHash, at: now().toISOString(), ignored_before: ignoredBefore, tdd: { rows: rowCounts(testRows(plan)), red }, red, ...extra });
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         try {
           const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true, keepClean: Boolean(outerRun) });
@@ -755,14 +773,15 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       // F295: the plan was rejected (or changed) while the step ran: the work is set aside, the
       // ticket keeps your state (ready-for-dev: the re-plan reads your note).
       const withdraw = (why) => {
-        let aside = null;
         try {
-          aside = setAsideBuild(store, ticket, { word: 'rejected' });
+          // Your rejection started the next attempt; its old work goes now (or before the next step).
+          clearOldWork(store, ticket);
         } catch {
-          aside = null;
+          // the next step does it, and says why it can't
         }
         endState = 'finished';
-        return { ...result, outcome: 'plan-withdrawn', why, ...(aside?.kept ? { kept_as: aside.kept } : {}) };
+        const kept = attemptsOf(readJournal(store).events, ticket).at(-1)?.kept_as ?? null;
+        return { ...result, outcome: 'plan-withdrawn', why, ...(kept ? { kept_as: kept } : {}) };
       };
       if (reds.length) {
         let problems = [];
@@ -794,7 +813,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         }
         if (!red) {
           const why = `the red check failed ${MAX_RED_ROUNDS + 1} times; the plan's tests may not fit the code or the project's checks: ${lastWhy}`;
-          keepBuild(store, ticket, { ...JSON.parse(String(readPrivateFile(buildRecordPath(store, ticket), { maxBytes: 4 * 1024 * 1024 }))), outcome: 'needs-you', why });
+          keepBuild(store, ticket, { ...readBuild(store, ticket), outcome: 'needs-you', why });
           return { ...result, outcome: 'needs-you', why };
         }
       }
@@ -813,7 +832,6 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI re-plans once.
       if (k.after.red_test_wrong) {
         const rp = replaceWrongTests({ store, ticket, branch, wrong: k.after.red_test_wrong, now });
-        if (rp.outcome === 'replan') keepBuild(store, ticket, { ...readLast(store, ticket), outcome: 'replan', why: rp.why, replan: { kept_as: rp.kept_as ?? null, red_commit: red?.commit ?? null }, red: null, tdd: null });
         endState = 'finished';
         const { red_test_wrong: _w, ...rest } = k.after;
         return { ...result, ...rest, ...(red ? { red } : {}), outcome: rp.outcome, why: rp.why, ...(rp.park_reason ? { park_reason: rp.park_reason } : {}), ...(rp.kept_as ? { kept_as: rp.kept_as } : {}) };
@@ -874,7 +892,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       const parked = parkForQuestions(store, ticket, handover.questions);
       return { outcome: 'parked', park_reason: 'product-question', why: parked, handover, questions: handover.questions, ...(cut ? { cut_short: cut } : {}) };
     }
-    return { outcome: 'blocked', why, handover, ...(handover.needs_ticket ? { needs_ticket: handover.needs_ticket, needs_launch: r.launchId } : {}), ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
+    return { outcome: 'blocked', why, handover, ...(handover.needs_ticket ? { needs_ticket: handover.needs_ticket } : {}), ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
   }
   let checked;
   try {
@@ -953,12 +971,7 @@ function writeRedCheck(store, runId, ticket, round, check) {
 // the same branch, HEAD (the step's commit, unit 22, when it was committed) and fingerprint, so
 // nothing but Kai's work is judged.
 async function recheckBuild({ cwd, env, store, runId, fm = {}, ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver }) {
-  let last;
-  try {
-    last = JSON.parse(String(readPrivateFile(buildRecordPath(store, ticket), { maxBytes: 4 * 1024 * 1024 })));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   if (!last?.fingerprint) throw fail(`${ticket} has no build whose checks can run again`, 'no-build', EXIT.BLOCKED, `mirai build ${ticket}`);
   const branch = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
   if (branch !== last.branch || commitOf(store.checkout, 'HEAD', store.gitEnv) !== last.head) throw fail(`the checkout isn't where ${ticket}'s build left it (${last.branch} at ${String(last.head).slice(0, 12)})`, 'build-moved', EXIT.BLOCKED, `git switch ${last.branch}`);

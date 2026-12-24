@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { parkTicket } from '../loop/park.js';
 import { plain } from '../status/text.js';
 import { appendEvent } from '../store/journal.js';
@@ -76,7 +77,7 @@ export function decisionsOf(store, ticket) {
   const p = readPlanDecisions(store, ticket);
   if (p) out.push(...p.decisions.map((d) => ({ ...d, step: 'plan' })));
   try {
-    const b = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8'));
+    const b = readBuild(store, ticket);
     out.push(...decisionsFrom(b.decisions ?? b.handover?.decisions).map((d) => ({ ...d, step: 'build' })));
   } catch {
     // no build yet

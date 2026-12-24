@@ -340,7 +340,7 @@ test('F311 (58i): a host branch set aside here under any set-aside word is this 
   const { ticketBusyElsewhere } = await import('../../src/epic/branch.js');
   const setAside = await import('../../src/run/set-aside.js');
   // The words MIRAI's callers set a build aside with (restart, re-plan; 58i's retry, wake, rejection).
-  const WORDS = ['restart', 'replan', 'retry', 'woke', 'rejected'];
+  const WORDS = ['attempt', 'restart', 'replan', 'retry', 'woke', 'rejected'];
   assert.deepEqual([...(setAside.SET_ASIDE_WORDS ?? [])].sort(), [...WORDS].sort());
   for (const word of WORDS) {
     const { store, repo, env } = storeOf();
@@ -360,7 +360,6 @@ test('F311 (58i): a host branch set aside here under any set-aside word is this 
   }
   const { store } = storeOf();
   assert.throws(() => setAside.setAsideBranch({ store, ticket: 'PMT-31', branch: 'feature/PMT-31-x', word: 'parked' }), /not a set-aside word: parked/);
-  assert.throws(() => setAside.setAsideBuild(store, 'PMT-31', { word: 'later' }), /not a set-aside word: later/);
 });
 
 test('56c-5 (found in R1): the merge block names each replaced test, for an epic and a ticket', async () => {

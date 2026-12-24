@@ -15,6 +15,7 @@ import { TICKET } from '../../status/machines.js';
 import { move } from '../../status/move.js';
 import { openStore } from '../../store/home.js';
 import { checkEvent, readJournal, withSeq } from '../../store/journal.js';
+import { keepPlan, startAttemptIn } from '../../run/set-aside.js';
 import { checkTicketStatusWrite, readTicketStatus, writeTicketStatusIn } from '../../store/tickets.js';
 import { contentHash, signObject } from '../../sign/sign.js';
 import { effectivePresetOf } from '../../run/autonomy.js';
@@ -382,13 +383,17 @@ async function approvePlan(ticket, io, now) {
     });
     const back = { ticket, state: 'ready-for-dev', written_by: 'human', replans: Math.min(1, (current.status?.replans ?? 0) + 1) };
     const moveContext = { move: { reason: 'plan-rejected' } };
+    keepPlan(store, ticket, { decision: 'rejected', by: 'you', note: reason ?? null, now });
     const seq = withSeq(store, (ctx) => {
       if (decision === 'rejected') checkTicketStatusWrite(store, back, { expectSeq: current.seq, signer, ...moveContext });
+      // Unit 58j (S3): a rejected plan's approval goes first, so a crash from here on leaves nothing that
+      // could be built from it; then your decision, then your move, which starts the next attempt:
+      // whatever is still being built from this plan is an old attempt's.
+      if (decision === 'rejected') rmSync(approvalPath(store, ticket), { force: true });
       const n = ctx.take();
       ctx.event(n, approval, { signer });
       if (decision === 'rejected') {
-        writeTicketStatusIn(ctx, store, back, { expectSeq: current.seq, signer, ...moveContext });
-        rmSync(approvalPath(store, ticket), { force: true });
+        startAttemptIn(ctx, store, { cause: 'rejected', status: back, options: { expectSeq: current.seq, signer, ...moveContext } });
       }
       else atomicWrite(approvalPath(store, ticket), `${JSON.stringify(signObject({ kind: 'plan', ticket, approval_hash: hash }, signer, { context: planContext(store), now }), null, 2)}\n`);
       return n;

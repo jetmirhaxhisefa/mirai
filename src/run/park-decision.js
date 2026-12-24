@@ -44,7 +44,7 @@ export function parkDecision(store, ticket) {
   if (loop.parked) causes.push({ item: 'the loop guard', cause: one(loop.parked.reason, 300), proposal: null, by: 'MIRAI' });
   if (!causes.length) causes.push({ item: reason, cause: one(st.note, 300) || reason, proposal: null, by: 'MIRAI' });
 
-  const replansUsed = Math.max(st.replans ?? 0, loop.replans_used ?? 0);
+  const replansUsed = st.replans ?? 0;
   const used = sessionRetryUsed(store, ticket, reason);
   const keyedPark = ['deps-review', 'sign-proofs'].includes(reason);
   const options = [

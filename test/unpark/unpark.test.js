@@ -44,9 +44,9 @@ async function tty(f, argv, answers = []) {
   return { code, out, err };
 }
 
-// A park as the step that found it writes it: the loop guard's (cap, repeat, no-progress, budget)
+// A park as the step that found it writes it: the loop guard's (cap, repeat, no-progress)
 // parks the counters too.
-function park(f, reason, { ticket = T, loop = ['cap', 'repeat', 'no-progress', 'budget'].includes(reason) } = {}) {
+function park(f, reason, { ticket = T, loop = ['cap', 'repeat', 'no-progress'].includes(reason) } = {}) {
   if (!readTicketStatus(f.store, ticket)) writeTicketStatus(f.store, { ticket, state: 'in-progress' });
   if (loop) parkLoop(f.store, ticket, { reason, why: 'the guard says so' });
   parkTicket(f.store, ticket, { reason, why: 'test' });
@@ -98,7 +98,7 @@ test('46 T1: drop: blocked → dropped, signed, the note kept; the ruling logged
 });
 
 test('46 T1: the loop guard\'s parks unpark by retry with a grant: the normal rounds, --rounds n, the proof is your move', async () => {
-  for (const reason of ['cap', 'repeat', 'no-progress', 'budget']) {
+  for (const reason of ['cap', 'repeat', 'no-progress']) {
     const f = repo();
     park(f, reason);
     const r = await tty(f, ['unpark', T, '--retry', '--note', 'one more go'], [T]);
@@ -192,7 +192,7 @@ test('46 T2: the suggestion: re-plan when an answer changes scope, 1 round when 
 
 test('46 T2: a park with nothing to ask goes straight to the choice; the interview\'s retry grants the rounds you confirm', async () => {
   const f = repo();
-  park(f, 'budget');
+  park(f, 'cap');
   const r = await tty(f, ['unpark', T], ['B', '', 'budget raised', '', T]);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.doesNotMatch(r.out, /need(s)? you/);

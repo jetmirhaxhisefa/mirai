@@ -1,10 +1,10 @@
+import { readBuild } from '../store/attempt.js';
 import { PLAN_PARKS } from '../loop/park.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath } from '../agent/build.js';
 import { planPath } from '../agent/plan.js';
 import { acceptDispute, acceptedFindings, acceptFinding, addOwnerAnswers, judgedReview, openDisputes, readDisputes, reviewsOf } from '../agent/review.js';
 import { canonicalPath, findingFingerprint } from '../findings/findings.js';
@@ -31,7 +31,7 @@ import { DECISION_TYPES } from '../verify/findings.js';
 export const ANSWER_TYPES = Object.freeze(['answered', 'reviewer-wrong', 'not-a-decision', 'left-open']);
 // The parks whose open items include the last review's findings: the loop guard's, where a review
 // may be what used the rounds up.
-const FINDING_PARKS = Object.freeze(['cap', 'repeat', 'no-progress', 'bad-verdict', 'budget']);
+const FINDING_PARKS = Object.freeze(['cap', 'repeat', 'no-progress', 'bad-verdict']);
 // J-3 (design/13 §2): the parks that record a dispute cause, when a review finding is still open.
 export const DISPUTE_PARKS = Object.freeze(['disputed', 'cap', 'repeat', 'bad-verdict']);
 export const DISPUTE_CAUSES = Object.freeze(['reviewer-wrong', 'valid-not-fixed', 'fix-broke-other', 'new-finding-untouched-code', 'spec-unclear', 'scope-or-style', 'other']);
@@ -73,7 +73,7 @@ export function openItems(store, ticket, { parkReason }) {
     }
   }
   // The last step's failing checks, when it ended on them (MIRAI's own run, never the agent's word).
-  const build = readJson(buildRecordPath(store, ticket));
+  const build = readBuild(store, ticket);
   if (build?.outcome === 'checks-failed') {
     for (const run of build.tests?.runs ?? []) {
       if (run.verdict !== 'fail') continue;
@@ -214,7 +214,7 @@ export function disputeFindings(store, ticket, items, answered = []) {
   if (!review.length) return [];
   const reviews = reviewsOf(store, ticket);
   const first = reviews[0]?.record?.commit ?? null;
-  const build = readJson(buildRecordPath(store, ticket));
+  const build = readBuild(store, ticket);
   const head = build?.head ?? build?.commit ?? reviews.at(-1)?.record?.commit ?? null;
   let files = null;
   if (first && head && first !== head) {

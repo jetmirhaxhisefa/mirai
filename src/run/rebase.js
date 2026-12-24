@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath, keepBuild } from '../agent/build.js';
+import { keepBuild } from '../agent/build.js';
 import { commitStep, identity } from '../agent/commit.js';
 import { reviewPath, reviewsOf } from '../agent/review.js';
 import { epicHost } from '../epic/branch.js';
@@ -21,7 +22,6 @@ import { openStore } from '../store/home.js';
 import { appendEvent } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
-import { endedBlocked } from './set-aside.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Unit 53 (53-19 to 53-22; F79): a ticket whose base moved (the epic tip, after a land, a sync or a
@@ -95,12 +95,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const keys = branchKeys(root, store.branch, genv);
-  let last;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   const branch = last?.branch;
   if (typeof branch !== 'string') throw refuse(`${ticket} has no branch MIRAI built`, 'no-branch');
   const head = commitOf(root, `refs/heads/${branch}`, genv);
@@ -234,10 +229,7 @@ export function markKai(store, ticket) {
 // one added later) keeps its outcome, why and time as they are, so unfinished work never reads as
 // finished (a hand-over goes on to review and land). Only an outcome named here counts as finished.
 export const FINISHED_BUILD = Object.freeze(['handed-over']);
-export const keptOutcome = (last, now) => {
-  if (endedBlocked(last)) return { outcome: 'blocked', why: last.why ?? null, at: last.at ?? null };
-  return FINISHED_BUILD.includes(last?.outcome) ? { outcome: last.outcome, why: null, at: now().toISOString() } : { outcome: last?.outcome ?? null, why: last?.why ?? null, at: last?.at ?? null };
-};
+export const keptOutcome = (last, now) => (FINISHED_BUILD.includes(last?.outcome) ? { outcome: last.outcome, why: null, at: now().toISOString() } : { outcome: last?.outcome ?? null, why: last?.why ?? null, at: last?.at ?? null });
 
 // 53-22 (F79): whether a ticket picked up again (a resume, a new run, an unpark) sits on an old
 // base: it has a branch MIRAI built, it isn't merged, and the latest base isn't in its history.
@@ -245,7 +237,7 @@ export function baseMoved({ cwd, env, store, ticket, hostOf = hostFor, flowOf = 
   try {
     const state = readTicketStatus(store, ticket)?.status?.state ?? null;
     if (!['in-progress', 'in-review'].includes(state)) return false;
-    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    const last = readBuild(store, ticket);
     const head = typeof last?.branch === 'string' ? commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) : null;
     if (!head) return false;
     const trust = snapshot({ cwd, env });

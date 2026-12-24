@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { e2eLevelOf, e2ePathsOf, e2eRoots, isE2ePath } from '../config/e2e.js';
@@ -26,7 +27,7 @@ import { runTest } from '../tests/run.js';
 import { journeysOf, namedIds } from '../trace/ticket.js';
 import { changeOf, classify, ignoredFingerprint, protectionRules } from '../trust/protected.js';
 import { trustedFile } from '../trust/snapshot.js';
-import { buildRecordPath, keepBuild, preflight } from './build.js';
+import { keepBuild, preflight } from './build.js';
 import { commitStep } from './commit.js';
 import { e2ePath, e2eRecords, e2eRef, latestE2e } from './e2e-records.js';
 import { behaviourAcs, documentsAt, ticketAcs } from './inputs.js';
@@ -516,12 +517,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
     const { plan, usage, trust, config, registry, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
-    let last;
-    try {
-      last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-    } catch {
-      last = null;
-    }
+    const last = readBuild(store, ticket);
     const head = handedCommit(last);
     if (!head) throw fail(`${ticket} has no green step MIRAI committed; the E2E step comes after the checks`, 'not-e2e-ready', `mirai build ${ticket}`);
     if (!ticketIsE2e(given.ticket.fm)) throw fail(`${ticket} isn't e2e: true: it has no E2E step`, 'not-e2e');

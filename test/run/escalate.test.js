@@ -9,7 +9,6 @@ import { EXIT } from '../../src/cli/exit-codes.js';
 import { exitOf as runExit, runSummary } from '../../src/cli/commands/run.js';
 import { driveTicket, STEPS } from '../../src/run/drive.js';
 import { settleStop } from '../../src/run/exits.js';
-import { readPhase } from '../../src/run/phases.js';
 import { contentHash } from '../../src/sign/sign.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { branchKeys } from '../../src/sign/keys.js';
@@ -105,7 +104,7 @@ test('56d-9: a repeat climbs one level each time: fresh, clean rebuild, re-plan 
   assert.deepEqual(levelsLogged(store, runs), ['fresh', 'clean-rebuild', 'replan-clean']);
   assert.equal(readTicketStatus(store, T).status.replans, 1, 'the ticket\'s one re-plan is used');
   assert.ok(readJournal(store).events.some((e) => e.type === 'status_written' && e.ticket === T && e.state === 'ready-for-dev' && /the same failure repeated \(build-blocked\)/.test(e.note ?? '')), 'the re-plan\'s move names the stop');
-  assert.ok(existsSync(join(store.dir, 'tickets', T, 'build.feature_PMT-31-team-restart-1.json')) || existsSync(join(store.dir, 'tickets', T, 'build.set-aside.json')), 'the old build record set aside');
+  assert.ok(existsSync(join(store.dir, 'tickets', T, 'build.attempt-1.json')), 'the old build record set aside');
   // Your gate: approve the re-plan (its own gate keeps the ladder's place).
   assert.equal((await tty(['approve', T, '--plan'], f.io, ['a', T])).code, EXIT.OK);
   const r3 = await drive(f, count);
@@ -176,15 +175,14 @@ test('56d-9: a used re-plan is skipped: fresh, clean rebuild, then the park', as
   assert.equal(r2.stop.kind, 'parked', JSON.stringify(r2.stop));
   assert.deepEqual(levelsLogged(store, runs), ['fresh', 'clean-rebuild', 'park']);
   assert.match(readTicketStatus(store, T).status.note, /tried: fresh, clean-rebuild/);
-  assert.equal(readPhase(store, T).phase, 'parked');
   assert.equal(existsSync(buildRecordPath(store, T)), true);
 });
 
 test('57-53 (F184): the loop guard\'s repeat park keeps its own sentence; the ladder\'s is one sentence of its own', async () => {
   const { parkingNote } = await import('../../src/loop/park.js');
   assert.match(parkingNote({ reason: 'repeat', why: 'x' }), /^The same problem came back after a re-plan\. x/);
-  const own = parkingNote({ reason: 'repeat', own: 'The same stop came back with nothing changed: build-blocked; tried: fresh.', evidence: ['phases/T-1.json'] });
-  assert.equal(own, 'The same stop came back with nothing changed: build-blocked; tried: fresh. Evidence: phases/T-1.json');
+  const own = parkingNote({ reason: 'repeat', own: 'The same stop came back with nothing changed: build-blocked; tried: fresh.', evidence: ['tickets/T-1/last-stop.json'] });
+  assert.equal(own, 'The same stop came back with nothing changed: build-blocked; tried: fresh. Evidence: tickets/T-1/last-stop.json');
 });
 
 // F274 (58i rehearsal, 2026-12-23): SAMPLE-620's build ended blocked with a product question and

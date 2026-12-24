@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { changeWords } from '../cli/commands/discard.js';
-import { buildRecordPath } from '../agent/build.js';
 import { hostFor } from '../ship/host.js';
 import { ticketBranches } from '../store/branches.js';
 import { commitOf, commitsBetween, fetchBranch, isAncestor, remotes, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
@@ -32,12 +31,7 @@ export function changesLine(records) {
 }
 
 function ownBranches(store, ticket) {
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   let registered = [];
   try {
     registered = ticketBranches(store, ticket);
@@ -47,7 +41,7 @@ function ownBranches(store, ticket) {
   return [...new Set([...registered, ...(last?.branch ? [last.branch] : [])])];
 }
 
-const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'waiting', 'taken-over']);
+const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'taken-over']);
 
 // Returns { switched, from, to, behind, offline, notes } (or { skipped } while another run holds
 // the run lock: that run's refusal comes from the lock). `extra`: more branches to fetch beside the

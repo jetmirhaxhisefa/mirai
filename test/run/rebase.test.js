@@ -226,7 +226,7 @@ test('56b-6 (F160): a conflict attempt leaves the host\'s branch unchanged, with
 // woke when SAMPLE-603 landed, was rebased onto the new epic tip (53-22), and parked needs-again
 // with no launch: the rebase marked its old blocked record handed-over and new, so the next step
 // read the old stop back. The real record, the real rebase path, then the next step.
-test('F286: a woken ticket builds again: its old blocked build set aside (one helper), no stale rebase, the next step is one new build; a needs stop from a launch after the wake is needs-again, an old one read back is stale', async () => {
+test('F286: a woken ticket builds again: its old blocked build set aside (one helper), no stale rebase, the next step is one new build; a needs stop after the wake is needs-again', async () => {
   const f = moved({ docs: epicDocs() });
   const { store } = f;
   const keys = f.keys();
@@ -236,8 +236,7 @@ test('F286: a woken ticket builds again: its old blocked build set aside (one he
   const text = readPlan(store, 'BKT-52');
   recordPlanAccepted(store, 'BKT-52', { current: readTicketStatus(store, 'BKT-52').status, text, hash: approvalHash(text), signer: loadSigner(f.env, store), answeredAfter: 1 });
   const handover = { status: 'blocked', summary: 'stopped', tests_run: [], checks_run: [], blocked_reason: 'needs BKT-51', blocked_kind: 'needs-ticket', needs_ticket: 'BKT-51' };
-  const old = '20261224000000-0000aaaa';
-  keepBuild(store, 'BKT-52', { branch: f.branch, head: f.code, commit: f.code, base: snapshot(f.io).baseSha, code_base: f.start, creation_sha: null, launch: old, plan_sha256: contentHash(Buffer.from(text)), at: '2026-12-24T00:00:05.000Z', outcome: 'blocked', why: 'needs BKT-51', blocked_kind: 'needs-ticket', handover });
+  keepBuild(store, 'BKT-52', { branch: f.branch, head: f.code, commit: f.code, base: snapshot(f.io).baseSha, code_base: f.start, creation_sha: null, launch: '20261224000000-0000aaaa', plan_sha256: contentHash(Buffer.from(text)), at: '2026-12-24T00:00:05.000Z', outcome: 'blocked', why: 'needs BKT-51', blocked_kind: 'needs-ticket', handover });
   // Parked after-missing; BKT-51 has landed on the epic branch (moved() merged it).
   const cur = readTicketStatus(store, 'BKT-52').status;
   writeTicketStatus(store, { ticket: 'BKT-52', state: 'blocked', park_reason: 'after-missing', note: 'needs BKT-51' }, { expectSeq: cur.seq });
@@ -249,12 +248,10 @@ test('F286: a woken ticket builds again: its old blocked build set aside (one he
   const trust = snapshot(f.io);
   const n = nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys });
   assert.deepEqual(n, { step: 'build' }, `exactly one new build after the wake, not the old stop: ${JSON.stringify(n)}`);
-  // That launch (after the wake) stops for BKT-51 again: needs-again, yours. The old launch's stop
-  // read back is never "again": MIRAI's own, stale.
+  // That launch stops for BKT-51 again: needs-again, yours (58j: a stop from before the wake is
+  // another attempt's, so it never gets here).
   const world = readQueueWorld({ store, cwd: f.root, env: f.env });
-  const fresh = new Date(Date.now() + 2000).toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51', launch: `${fresh}-0000bbbb` }).code, 'needs-again');
-  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51', launch: old }).kind, 'stale');
+  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51' }).code, 'needs-again');
 });
 
 // F286: a rebase moves a blocked build's commits, never its outcome (it was marked handed-over).

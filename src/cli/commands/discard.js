@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 
+import { buildRecordPath, readBuild } from '../../store/attempt.js';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError } from '../errors.js';
 import { checkTicketArg, confirmByTyping } from '../human-move.js';
 import { createPrompter, requireTty } from '../tty.js';
-import { buildRecordPath } from '../../agent/build.js';
 import { lastCheckpoint } from '../../agent/checkpoints.js';
 import { agentSessionDir, forgetSession } from '../../agent/session.js';
 import { plain } from '../../status/text.js';
@@ -101,12 +101,7 @@ export function discardList({ commitFiles, words, untracked, named, also }) {
 async function discard(ticket, io, store, { also = [] } = {}) {
   const state = readTicketStatus(store, ticket)?.status?.state ?? null;
   if (state !== 'in-progress') throw new MiraiError(`${ticket} is ${state ?? 'not started'}; only an in-progress ticket's step can be discarded`, EXIT.BLOCKED);
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   // Uncommitted work goes first: with changes in the tree, the discard goes back to HEAD only, so
   // a committed step is never thrown away with them (a launch cut short adds no checkpoint: unit 22
   // re-review). A clean tree goes back to the last checkpoint.

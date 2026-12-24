@@ -1,9 +1,9 @@
+import { readBuild } from '../store/attempt.js';
 import { localVerify } from '../ci/gate.js';
-import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath, builtPlanHolds } from '../agent/build.js';
+import { builtPlanHolds } from '../agent/build.js';
 import { epicHost } from '../epic/branch.js';
 import { epicChain, provenWith } from '../epic/chain.js';
 import { ticketFlow } from '../epic/flow.js';
@@ -113,12 +113,7 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   const keys = branchKeys(root, store.branch, genv);
   const flow = flowOf({ store, trust, config, ticket });
   if (flow.flow !== 'epic') throw refuse(`${ticket} isn't in an epic-flow epic: you merge it yourself`, 'not-epic', `mirai review-mr ${ticket}`);
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   // F295: the last and hardest gate, before anything else about the branch: your latest plan
   // decision a rejection, record or no record, never lands; nor a build from a plan that isn't the
   // approved one now; nor a record that names no plan (the one legitimate record without a plan

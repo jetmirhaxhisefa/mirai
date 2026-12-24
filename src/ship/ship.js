@@ -1,10 +1,9 @@
+import { readBuild } from '../store/attempt.js';
 import { ticketFlow } from '../epic/flow.js';
 import { isStartCommit, ticketStart } from '../store/branch-record.js';
-import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath } from '../agent/build.js';
 import { prePushCheck } from '../hooks/pre-push.js';
 import { checkProofs, proofsMessage } from '../proofs/check.js';
 import { renderMrDescription } from '../reports/render.js';
@@ -59,12 +58,7 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   const status = readTicketStatus(store, ticket)?.status ?? null;
   if (!status) throw fail(`${ticket} has no status in MIRAI`, 'unknown-ticket', null, EXIT.USAGE);
   if (status.state !== 'in-review') throw fail(`${ticket} is ${status.state}, not in-review: MIRAI ships a ticket after its review passed and its proofs are minted`, 'not-reviewed', `mirai review ${ticket}, then mirai gate record ${ticket}`);
-  let last;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   const branch = last?.branch;
   if (typeof branch !== 'string') throw fail(`${ticket} has no branch MIRAI built`, 'no-branch', `mirai build ${ticket}`);
 

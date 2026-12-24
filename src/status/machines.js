@@ -1,4 +1,4 @@
-// The four state machines (unit 04; D-07, design/02 view (h)). Hard-coded in Milestone A;
+// The three state machines (unit 04; D-07, design/02 view (h)). Hard-coded in Milestone A;
 // unit 37 can move them into registry definitions (D-37).
 //
 // A move: { from, to, by: ['human'] | ['script'] | both, needs: [...], why }
@@ -47,7 +47,7 @@ export const DOCUMENT = machine('document', {
 // `sign-proofs`: proofs are signed from your terminal only until row 29b's machine key.
 // Unit 50: `qa-blocked`, a QA run with a criterion it couldn't check (a QA command missing, a
 // criterion too vague, test data the app can't reach): yours to settle; no round is used.
-export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progress', 'environment', 'rebase-conflict', 'bad-plan', 'scope', 'disputed', 'high-risk-review', 'bad-verdict', 'sign-proofs', 'deps-review', 'adr-conflict', 'qa-blocked',
+export const PARK_REASONS = Object.freeze(['cap', 'repeat', 'no-progress', 'environment', 'rebase-conflict', 'bad-plan', 'scope', 'disputed', 'high-risk-review', 'bad-verdict', 'sign-proofs', 'deps-review', 'adr-conflict', 'qa-blocked',
   // Unit 58i (58i-4, 58i-5, 58i-7): a ticket-scoped refusal (its code kept in the note and the park
   // line), an unknown stop, a product question for you, and a plan that is hard to undo or protected.
   'refused', 'unknown', 'product-question', 'hard-to-undo',
@@ -59,6 +59,11 @@ export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progre
 // the hand-over (review, E2E, QA, proofs, ship, land). Stored at the park, so a retry or a wake
 // goes back to that state and nothing has to be guessed from the park's note.
 export const RESUME = Object.freeze({ plan: 'ready-for-dev', build: 'in-progress', check: 'in-review' });
+
+// Unit 58j (S3): why a ticket's new attempt started: your rejection of its plan, a retry or restart from
+// the start, the ticket it needed landed, the same problem again or a wrong locked red test (a new
+// plan). A closed list: metrics count by it.
+export const ATTEMPT_CAUSES = Object.freeze(['rejected', 'retry', 'restart', 'wake', 'same-problem', 'red-test-wrong']);
 
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated
 // (a bad plan). The orchestrator gets one re-plan per ticket, whatever the reason.
@@ -77,7 +82,7 @@ export const UNPARK_CHOICES = Object.freeze({ 're-plan': 'ready-for-dev', retry:
 export const TAKE_OVER_FROM = Object.freeze(['in-progress', 'in-review', 'blocked', 'built']);
 
 export const TICKET = machine('ticket', {
-  states: ['draft', 'ready-for-dev', 'in-progress', 'in-review', 'built', 'waiting', 'integrated', 'done', 'blocked', 'dropped', 'taken-over'],
+  states: ['draft', 'ready-for-dev', 'in-progress', 'in-review', 'built', 'integrated', 'done', 'blocked', 'dropped', 'taken-over'],
   initial: 'draft',
   derived: ['built', 'integrated', 'done'],
   final: ['done', 'dropped'],
@@ -90,12 +95,10 @@ export const TICKET = machine('ticket', {
     { from: 'built', to: 'in-progress', by: human, needs: ['note'], why: 'comments on the host or red CI: you grant a new budget' },
     // Unit 53 (53-27): your send-back of a ticket MIRAI landed in its epic branch: a fix round on top.
     { from: 'integrated', to: 'in-progress', by: human, needs: ['note'], why: 'you send a landed ticket back: a fix round on the latest epic tip' },
-    { from: 'built', to: 'waiting', by: script, why: 'a stacked parent got change requests' },
     { from: 'built', to: 'ready-for-dev', by: human, needs: ['note'], why: 'closed on the host, you send it back' },
     { from: 'built', to: 'dropped', by: human, why: 'closed on the host, you drop it' },
     { from: 'in-progress', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked' },
     { from: 'in-review', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked' },
-    { from: 'waiting', to: 'blocked', by: script, needs: ['park_reason'], why: 'rebase conflict' },
     // Unit 58i (58i-4): a queue run parks a ticket refused before its plan was written (its unpark
     // --retry goes back to ready-for-dev: there is no plan to build).
     { from: 'ready-for-dev', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked by a queue run before its plan' },
@@ -147,18 +150,4 @@ export const RUN = machine('run', {
   ],
 });
 
-export const EPIC = machine('epic', {
-  states: ['open', 'integrating', 'final-e2e', 'final-e2e-failed', 'ready-to-merge', 'done'],
-  initial: 'open',
-  final: ['done'],
-  moves: [
-    { from: 'open', to: 'integrating', by: script, why: 'first ticket integrated' },
-    { from: 'integrating', to: 'final-e2e', by: script, why: 'all tickets integrated' },
-    { from: 'final-e2e', to: 'ready-to-merge', by: script, why: 'final E2E passes' },
-    { from: 'final-e2e', to: 'final-e2e-failed', by: script, why: 'final E2E fails' },
-    { from: 'final-e2e-failed', to: 'integrating', by: human, why: 'you pick the bug ticket for the fix' },
-    { from: 'ready-to-merge', to: 'done', by: human, why: 'you merge feature/<epic> into the integration branch' },
-  ],
-});
-
-export const MACHINES = Object.freeze({ document: DOCUMENT, ticket: TICKET, run: RUN, epic: EPIC });
+export const MACHINES = Object.freeze({ document: DOCUMENT, ticket: TICKET, run: RUN });

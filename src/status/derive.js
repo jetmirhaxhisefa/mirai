@@ -12,7 +12,7 @@ import { hostWords } from '../ship/words.js';
 // The written states that may take over from `built` while the MR is open, when written after
 // the latest push: a fix round (in-progress, in-review), a stacked wait, a parked ticket, and (unit
 // 46) a ticket handed over to you (`taken-over`): you finish it on the host.
-const TAKES_OVER_OPEN_MR = new Set(['in-progress', 'in-review', 'waiting', 'blocked', 'taken-over']);
+const TAKES_OVER_OPEN_MR = new Set(['in-progress', 'in-review', 'blocked', 'taken-over']);
 
 // Unit 46 (Scope 5): a ticket you finished by hand and merged on the host is done, without MIRAI's
 // proofs for what you added; `mirai status` and the report say so.

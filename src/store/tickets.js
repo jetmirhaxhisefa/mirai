@@ -114,8 +114,13 @@ function checkMover(status, from, by, moveContext) {
 function writePrepared(store, prepared, { take, event }, options = {}) {
   checkPrepared(store, prepared, options);
   const { dir, by, event: ev, status } = prepared;
+  // Unit 58j (S3): the ticket's attempt and its count of new plans go on with every write that doesn't
+  // set them.
+  const before = readTicketStatus(store, status.ticket)?.status ?? null;
+  const keep = Object.fromEntries(['attempt', 'replans'].filter((k) => before?.[k] !== undefined).map((k) => [k, before[k]]));
   const seq = take();
   const text = serializeStatusFile({
+    ...keep,
     ...status,
     schema_version: STATUS_SCHEMA_VERSION,
     written_by: by,

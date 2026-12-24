@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { readBaseline } from '../baseline/store.js';
@@ -11,7 +12,6 @@ import { atomicWrite, checkPrivateDir, ensurePrivateDir, readPrivateFile } from 
 import { openStore } from '../store/home.js';
 import { allTicketFacts, readJournal } from '../store/journal.js';
 import { readRunLog, runIds } from '../store/run-log.js';
-import { buildRecordPath } from '../agent/build.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { classifyTicket } from './m1.js';
 import { renderRunReport } from './render.js';
@@ -146,7 +146,7 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     // Unit 23's facts from the build record, when the build had them.
     let tdd = null;
     try {
-      const b = JSON.parse(String(readPrivateFile(buildRecordPath(store, ticket), { maxBytes: 4 * 1024 * 1024, optional: true }) ?? 'null'));
+      const b = readBuild(store, ticket);
       const rows = b?.tdd?.rows;
       if (rows) tdd = { red: rows.red ?? 0, after: rows.after ?? 0, characterization: rows.characterization ?? 0, no_test: rows.no_test ?? 0, confirmed: Boolean(b.red?.commit), ...(b.red ? { rounds: Math.min(10, b.red.rounds ?? 0) } : {}) };
     } catch {

@@ -27,7 +27,7 @@ const rank = (p) => {
 // epic-flow epic the tickets run one at a time: one is ready only when no sibling is in flight (a
 // parked sibling holds nobody, F112), and an `after` sibling counts once it's integrated into the
 // same epic branch. Without `flowOf`, the rule before 53.
-export const IN_FLIGHT = Object.freeze(['in-progress', 'in-review', 'built', 'waiting', 'taken-over', 'changes-requested', 'approved']);
+export const IN_FLIGHT = Object.freeze(['in-progress', 'in-review', 'built', 'taken-over', 'changes-requested', 'approved']);
 // Unit 55 (Q-1 B, C4): `holds(t)` → false for an in-flight ticket that holds nothing (a ticket
 // waiting at the plan gate with no branch yet: here as on other laptops, 53-41). Default: every
 // in-flight ticket holds its epic.

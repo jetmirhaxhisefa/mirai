@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { basisForLog, dropUnnecessaryBesideTestScope, findingFingerprint, isNeverBlocking, triage } from '../findings/findings.js';
@@ -20,7 +21,7 @@ import { commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { buildRecordPath, preflight, withdrawRejected } from './build.js';
+import { preflight, withdrawRejected } from './build.js';
 import { branchKeys } from '../sign/keys.js';
 import { readUnlocks } from './unlock.js';
 import { baselineRevision } from './checkpoints.js';
@@ -34,7 +35,7 @@ import { checkLaunchToken } from './requests.js';
 import { handedCommit } from './qa-records.js';
 import { readReplaceTests } from './replace-tests.js';
 import { inRun, launchInRun, REVIEW_AGENT } from './run.js';
-import { agentSessionDir, forgetSession } from './session.js';
+import { replanTicket } from '../run/set-aside.js';
 import { fullName } from './names.js';
 import { e2ePathsOf, isE2ePath } from '../config/e2e.js';
 import { launchDepth } from '../review/packet.js';
@@ -224,7 +225,7 @@ export function reviewStart(store, ticket, last) {
     }
   }
   const j = judgedReview(reviewsOf(store, ticket));
-  if (j?.record.outcome !== 'changes' || j.record.commit !== head) return null;
+  if (!['changes', 'parked'].includes(j?.record.outcome) || j.record.commit !== head) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const answers = ownerAnswers(store, ticket);
   const findings = j.record.findings.filter((f) => f.severity === 'blocking' && !dropped.includes(f.fingerprint)).map((f) => withAnswer(f, f.fingerprint, answers));
@@ -332,12 +333,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     const withdrawn = withdrawRejected(store, ticket, branchKeys(store.checkout, store.branch, store.gitEnv));
     if (withdrawn) return { ticket, ...withdrawn, launch: null, launches: [] };
     const { plan, usage, trust, config, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
-    let last;
-    try {
-      last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-    } catch {
-      last = null;
-    }
+    const last = readBuild(store, ticket);
     // What's reviewed is exactly MIRAI's commit of the last green step (unit 22), on the ticket's branch:
     // the step's own, or, when it changed nothing (a round that only disputed), the one it started on.
     const head = handedCommit(last);
@@ -726,14 +722,7 @@ function settleReview(store, ticket, { outcome, decision, unattended, why, ref }
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
     writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
   } else if (outcome === 'replan') {
-    // Through in-progress (04's machine), then back for the ticket's one re-plan, as fix rounds do.
-    move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
-    const mid = readTicketStatus(store, ticket).status;
-    move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: mid.replans ?? 0 });
-    writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note: decision.why }, { expectSeq: mid.seq, move: { reason: 'bad-plan' } });
-    // The new plan gets a new build and a new session (21c).
-    forgetSession(agentSessionDir(store, ticket));
+    replanTicket(store, ticket, { cause: 'same-problem', note: decision.why });
   } else if (outcome === 'parked') {
     parkTicket(store, ticket, { reason: decision.reason, resume: 'build', why: decision.why, evidence: [ref] });
   } else if (outcome === 'needs-you' && unattended) {

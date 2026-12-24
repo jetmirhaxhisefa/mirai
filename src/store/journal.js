@@ -4,7 +4,7 @@ import { StoreError } from '../cli/errors.js';
 import { BRANCH } from '../config/config-schema.js';
 import { validate } from '../config/schema.js';
 import { NEVER_BLOCKING } from '../findings/findings.js';
-import { TICKET, PARK_REASONS } from '../status/machines.js';
+import { ATTEMPT_CAUSES, TICKET, PARK_REASONS } from '../status/machines.js';
 import { TICKET_ID } from '../status/ticket-file.js';
 import { appendLine, atomicWrite, jsonLine, lastJsonLine, readJsonLines, readPrivateFile, withLock } from './files.js';
 import { appendRunLineRaw, newestRunLogSeq } from './run-log.js';
@@ -877,6 +877,8 @@ export const EVENT_TYPES = Object.freeze({
   rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' }, pushed: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
   // Unit 58i (58i-14): a retry from your session, with no key, once per park: the park (its status
   // seq and reason), the move it made, and the run that stays alive, if one does.
+  // Unit 58j (S3): a ticket's new attempt: why, and the name its old branch is kept under (F309).
+  attempt_started: { privileged: true, fields: { ticket: f.ticket, attempt: { type: 'integer', min: 2 }, cause: { type: 'enum', values: ATTEMPT_CAUSES }, kept_as: f.branch }, required: ['ticket', 'attempt', 'cause'] },
   session_retried: { privileged: true, fields: { ticket: f.ticket, park_seq: { type: 'integer', min: 1 }, move_seq: { type: 'integer', min: 1 }, park_reason: f.park_reason, run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' } }, required: ['ticket', 'park_seq', 'move_seq', 'park_reason'] },
   rebase_grant: { privileged: true, fields: { ticket: f.ticket, round: { type: 'integer', min: 1 } }, required: ['ticket', 'round'] },
   // 53-26: your ok on a landed ticket; 53-33: your restart of a ticket from a clean branch.

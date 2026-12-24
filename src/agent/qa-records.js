@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { isAncestor } from '../store/git.js';
@@ -51,7 +52,7 @@ export function qaPassOf(store, ticket, head) {
   let last = null;
   try {
     q = latestQa(store, ticket);
-    last = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8'));
+    last = readBuild(store, ticket);
   } catch {
     return null;
   }

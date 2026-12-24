@@ -6,7 +6,6 @@ import { join, relative } from 'node:path';
 import { COMMANDS } from '../../src/cli/commands/index.js';
 import { afterStep } from '../../src/run/drive.js';
 import { EXITS, exitLine, exitOf, LEVELS, LOOKS, NOT_A_STOP, notAStop, nextLevel, stopCode } from '../../src/run/exits.js';
-import { STEP_PHASES } from '../../src/run/phases.js';
 import { stopReasonOf } from '../../src/run/queue.js';
 import { STOP_EXIT } from '../../src/cli/commands/run.js';
 import { PARK_REASONS } from '../../src/status/machines.js';
@@ -96,7 +95,7 @@ test('56d-8: every run stop reason has a kind with a row', () => {
 
 test('56d-8: every step outcome afterStep turns into a stop has a row (a step prefix row, or the park reason)', () => {
   const outcomes = ['blocked', 'agent-failed', 'refused', 'needs-you', 'error', 'red-failed', 'incomplete', 'app-down', 'bad-verdict', 'cant-tell', 'gate-failed', 'failed', 'something-new'];
-  for (const step of STEP_PHASES) {
+  for (const step of ['plan', 'build', 'recheck', 'fix', 'e2e', 'review', 'qa', 'proofs', 'ship', 'rebase', 'land']) {
     for (const o of outcomes) {
       const a = afterStep(step, { outcome: o, why: 'w' }, 'T-1');
       if (!a.stop) continue;

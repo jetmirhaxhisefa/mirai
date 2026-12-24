@@ -138,7 +138,7 @@ export function stubSteps(f, seen, { forced = {}, plans = {}, blocks = null, onB
         // A launch id as a real launch's (its UTC time first: F286's "after the wake" reads it).
         const launch = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-stub${String(seen.build.length).padStart(4, '0')}`;
         writeFileSync(buildRecordPath(store, ticket), JSON.stringify({ outcome: 'blocked', why: handover.blocked_reason, at: new Date().toISOString(), launch, plan_sha256: contentHash(readFileSync(planPath(store, ticket))), handover }));
-        return { outcome: 'blocked', why: handover.blocked_reason, handover, ...(b.needs ? { needs_ticket: b.needs, needs_launch: launch } : {}) };
+        return { outcome: 'blocked', why: handover.blocked_reason, handover, ...(b.needs ? { needs_ticket: b.needs } : {}) };
       }
       // Landed: merged, so its `after` tickets are free.
       appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'integration' });

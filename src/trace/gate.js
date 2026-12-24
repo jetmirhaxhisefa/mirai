@@ -10,7 +10,7 @@ import { move } from '../status/move.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { blobAt, commitOf } from '../store/git.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { agentSessionDir, forgetSession } from '../agent/session.js';
+import { replanTicket } from '../run/set-aside.js';
 import { gateCases, traceFindings, traceTicket } from './ticket.js';
 import { qaPassOf } from '../agent/qa-records.js';
 import { e2eWrittenAt } from '../agent/e2e-records.js';
@@ -87,12 +87,7 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
     return { next: 'fix', why: summary, findings };
   }
   if (decision.next === 'replan') {
-    move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
-    const mid = readTicketStatus(store, ticket).status;
-    move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: mid.replans ?? 0 });
-    writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note: `${decision.why}; ${summary}`.slice(0, 500) }, { expectSeq: mid.seq, move: { reason: 'bad-plan' } });
-    forgetSession(agentSessionDir(store, ticket));
+    replanTicket(store, ticket, { cause: 'same-problem', note: `${decision.why}; ${summary}`, now });
     return { next: 'replan', why: `${decision.why}; ${summary}`, findings };
   }
   const why = `${decision.why ?? 'parked'}; ${summary}`;

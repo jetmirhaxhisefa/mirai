@@ -1,9 +1,9 @@
+import { readBuild } from '../store/attempt.js';
 import { wordsOfHost } from '../ship/words.js';
-import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath, keepBuild } from '../agent/build.js';
+import { keepBuild } from '../agent/build.js';
 import { prepareBranch } from '../agent/branch.js';
 import { epicHost } from '../epic/branch.js';
 import { registeredEpics, ticketFlow } from '../epic/flow.js';
@@ -13,13 +13,13 @@ import { deriveTicketState } from '../status/derive.js';
 import { commitOf, fetchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
-import { readTicketStatus, signHumanMove } from '../store/tickets.js';
+import { readTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
-import { setAsideBranch } from './set-aside.js';
+import { keepPlan, startAttempt } from './set-aside.js';
 
 // Unit 53 (53-33): `mirai restart <T> [--replan]`, yours (a real terminal, your typed key). For a
 // ticket in-progress, blocked, or built with its MR open (not landed): the old branch renamed
-// locally to `<branch>-restart-<n>` (kept, never pushed); an open MR closed with a comment; a new
+// locally to `<branch>-attempt-<n>` (kept, never pushed); an open MR closed with a comment; a new
 // branch from the latest base (the epic tip, or the integration branch); the approved plan stands,
 // or --replan sends it back to ready-for-dev (the one re-plan); one fresh round budget granted.
 // Your signed `ticket_restarted` line, and the move where the state changes.
@@ -38,12 +38,7 @@ export function restartCheck({ cwd, env, ticket, replan = false }) {
   if (state === 'done') throw fail(`${ticket} is done: a change now is a new ticket`, 'done');
   if (!RESTART_FROM.includes(state)) throw fail(`${ticket} is ${state}: a restart is for a ticket in-progress, blocked or built`, 'not-restartable', `mirai show ${ticket}`);
   if (replan && (current?.status?.replans ?? 0) >= 1) throw fail(`${ticket} has had its one re-plan`, 'replan-used', `mirai restart ${ticket} (the plan stands), or mirai drop ${ticket}`);
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   const branch = last?.branch;
   if (typeof branch !== 'string' || !commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv)) throw fail(`${ticket} has no branch MIRAI built here`, 'no-branch', `mirai show ${ticket}`);
   if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', 'commit or stash them first');
@@ -59,8 +54,18 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const text = note ?? `restarted from a clean branch${replan ? ', with a new plan' : ''}`;
-  // The old branch, renamed locally and kept.
-  const kept = setAsideBranch({ store, ticket, branch, word: 'restart' });
+  // The new attempt first (58j, S3): your signed move where the state changes, else the number alone.
+  // The old branch is kept under its attempt's number, and nothing of it counts any more.
+  const to = replan ? 'ready-for-dev' : 'in-progress';
+  if (replan) keepPlan(store, ticket, { decision: 'sent back', by: 'you', note: text, now });
+  const move = state === 'blocked' ? { choice: replan ? 're-plan' : 'retry', note: text } : state === 'in-progress' ? { reason: 'plan-rejected' } : { note: text };
+  const moves = state !== to;
+  const { seq: moved, kept_as: kept = null } = startAttempt(store, {
+    cause: 'restart',
+    status: { ticket, state: to, ...(moves ? { note: text, written_by: 'human' } : {}), ...(replan ? { replans: (current?.status?.replans ?? 0) + 1 } : {}) },
+    options: { expectSeq: current?.status?.seq ?? null, ...(moves ? { signer, move } : {}) },
+  });
+  const seq = moves ? moved : null;
   // The open MR, closed with a comment.
   const notes = [];
   const host = epicHost({ store, env, config, ...(hostOf ? { hostOf } : {}) });
@@ -73,14 +78,6 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
     } catch (err) {
       notes.push(`${host ? wordsOfHost(host).long : 'it'} ${host ? wordsOfHost(host).ref(facts.number) : facts.number} wasn't closed (${String(err.message).slice(0, 160)}): close it on the host`);
     }
-  }
-  // The move, signed, where the state changes; the restart line; the rounds.
-  const replans = (current?.status?.replans ?? 0) + (replan ? 1 : 0);
-  const to = replan ? 'ready-for-dev' : 'in-progress';
-  let seq = null;
-  if (state !== to) {
-    const move = state === 'blocked' ? { choice: replan ? 're-plan' : 'retry', note: text } : state === 'in-progress' ? { reason: 'plan-rejected' } : { note: text };
-    seq = signHumanMove(store, signer, { ticket, state: to, note: text, ...(replans || current?.status?.replans !== undefined ? { replans } : {}) }, { expectSeq: current?.status?.seq ?? null, move });
   }
   const line = appendEvent(store, { type: 'ticket_restarted', by: 'human', ticket, old_branch: branch, new_branch: branch, replan }, { signer });
   const rounds = config.loop?.rounds ?? ROUND_DEFAULTS.rounds;
