@@ -38,7 +38,7 @@
 // Writes <work>/results/run.json (and run-lines.txt, the request lines kept); logs in <work>/log.
 // --dry-run: the jetTick rules on stand-in store states, and the helpers on stand-in texts; no home.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ALLOWED_PARKS, BRIEF, EPIC, INITIATIVE, KIND, LONE, PAUSE_AFTER, QA_COMMAND, SAMPLE_SSH, SHARE_GUARD, TICKETS, USAGE, WT, doneLine } from './config.mjs';
 import { runningRequests, terminalSteps } from '../rehearsal-r7/lib.mjs';
@@ -118,6 +118,20 @@ export function ticketsLeft({ states, landed, held = [] }) {
 // One tick of Jet's side (pure): from what the store shows, what to do now. `w`: { waitingPlans:
 // [{ ticket, since, question }], runState, needsSetup: [ticket], landed: Set, paused: bool, resumed:
 // bool, launches: [share], share }, `st`: the loop's own memory. Returns { actions, st }.
+// The request ids among an agent-requests listing whose status isn't ended (pure; `status(id)` reads one).
+export function runningIn(names, status) {
+  const ids = [...new Set(names.map((n) => /^(q-[0-9]{14}-[0-9a-f]{8})\./.exec(n)?.[1]).filter(Boolean))];
+  return ids.filter((id) => {
+    let s = null;
+    try {
+      s = status(id);
+    } catch {
+      s = null;
+    }
+    return Boolean(s) && !['done', 'lost'].includes(s.state);
+  });
+}
+
 export const HELD_QUESTION = 'SAMPLE-614';
 export function jetTick(w, st, { now = Date.now(), maxShare = 60, readPlans = false } = {}) {
   const s = { ...st };
@@ -297,6 +311,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     expect('10 launches at 0.7% → stop and report', kinds(jetTick({ ...base, launches: Array(10).fill(0.7) }, {})), ['stop']);
     expect('--read-plans: two plans → noted, never approved', jetTick({ ...base, runState: 'waiting', waitingPlans: [{ ticket: 'SAMPLE-611', since: t0 }, { ticket: 'SAMPLE-613', since: t0 }] }, {}, { now: t0 + 3600_000, readPlans: true }).actions, [{ kind: 'note', note: 'plans to read (not approved by the loop): SAMPLE-611, SAMPLE-613' }]);
     expect('--read-plans: …and noted once', kinds(jetTick({ ...base, runState: 'waiting', waitingPlans: [{ ticket: 'SAMPLE-611', since: t0 }] }, { readNoted: ['SAMPLE-611'] }, { now: t0 + 3600_000, readPlans: true })), []);
+    expect('re-attach: only the request still running', runningIn(['q-20261224052514-11eb6763.claimed', 'q-20261224052514-11eb6763.status', 'q-20261223084918-8904a76c.status', 'notes.txt'], (id) => ({ state: id.endsWith('6763') ? 'running' : 'done' })), ['q-20261224052514-11eb6763']);
     expect('past --max-share → stop', kinds(jetTick({ ...base, share: 61, launches: [] }, { guardDone: true }, { maxShare: 60 })), ['stop']);
     expect('tickets left: 606 parked excuses 607; 614 held excuses 617', ticketsLeft({ states: { 'SAMPLE-606': { state: 'blocked' } }, landed: new Set(KEYS.filter((k) => !['SAMPLE-606', 'SAMPLE-607', 'SAMPLE-614', 'SAMPLE-617', 'SAMPLE-619'].includes(k))), held: ['SAMPLE-614'] }), ['SAMPLE-619']);
     expect('the session asks for /mirai retry', sessionAsk('Type `/mirai retry SAMPLE-620` to retry it once.'), '/mirai retry SAMPLE-620');
@@ -431,6 +446,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       return { out };
     };
 
+    // The session's requests MIRAI still shows as not ended (a harness started again attaches to them).
+    const runningRequestIds = async () => {
+      const { openStore } = await import(`${WT}/src/store/home.js`);
+      const { readStatus } = await import(`${WT}/src/agent/requests.js`);
+      try {
+        const store = openStore({ cwd: join(work, 'repo'), env });
+        return runningIn(readdirSync(join(store.dir, 'agent-requests')), (id) => readStatus(store, id));
+      } catch {
+        return [];
+      }
+    };
+
     let message = null;
     try {
       if (!existsSync(join(work, idFile))) {
@@ -533,6 +560,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         let st = E.st ?? {};
         let next = E.started && !args.includes('--restart') ? null : START_EPIC;
         let continued = E.continued ?? 0;
+        let attachedDone = false;
         // A restarted harness starts its stall clock now, not at the last harness's last move.
         E.lastMoved = Date.now();
         E.lastLines = undefined;
@@ -611,6 +639,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
             } else if (E.endAsked && E.endReply) break;
             else if (!E.endAsked) next = null;
             else break;
+          }
+          // A harness started again without --restart (2026-12-24, the re-attach bug: it read the
+          // running request as ended and typed into the session): it waits on the request still
+          // running first, typing nothing.
+          if (!next && !attachedDone) {
+            attachedDone = true;
+            const ids = await runningRequestIds();
+            if (ids.length) {
+              say(`  attached: waiting on ${ids.join(', ')} (no command typed)`);
+              const d = await waitDone(ids, tick);
+              if (d.stopped) break;
+              E.ended = [...(E.ended ?? []), { at: new Date().toISOString(), ...Object.values(d.out)[0] }];
+            }
           }
           // The request ended: what's left?
           const w = await readWorld(work, env);

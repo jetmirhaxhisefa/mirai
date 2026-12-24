@@ -548,3 +548,23 @@ launchTest('56c-1, 56c-6: a red-test-wrong claim outside the lock is a plain blo
   assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'in-progress');
   assert.equal(readReplaceTests(f.store, 'PMT-31'), null);
 });
+
+// F295 (58i rehearsal, SAMPLE-605, 2026-12-24): your plan rejection lands while the build's red half
+// runs; the red check passes. What starts next must never build, review or land the rejected plan,
+// and your rejection (ready-for-dev) must stand.
+launchTest('F295: a plan rejected while its red half runs: no green launch, the rejection stands', async () => {
+  const f = await ready();
+  const claude = claudeSessions([RED, DONE], [writeRedTests, writeCode]);
+  const run = runner();
+  let rejected = null;
+  const rejecting = Object.assign(async (o) => {
+    if (!rejected) rejected = await tty(['approve', 'PMT-31', '--plan'], { cwd: f.root, env: f.env }, ['r', 'the screen is unreachable', 'PMT-31']);
+    return run(o);
+  }, { calls: run.calls });
+  const r = await build(f, claude, rejecting);
+  assert.equal(rejected.code, EXIT.OK, rejected.err + rejected.out);
+  console.log('F295 observed:', JSON.stringify({ outcome: r.outcome, why: r.why, launches: claude.launches(), state: readTicketStatus(f.store, 'PMT-31').status.state }));
+  assert.equal(claude.launches(), 1, 'no green launch from a rejected plan');
+  assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'ready-for-dev', 'your rejection stands');
+  assert.notEqual(r.outcome, 'handed-over');
+});
