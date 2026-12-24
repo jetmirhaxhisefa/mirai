@@ -79,3 +79,12 @@ Same sets, same isolation, all documents and the app's code, one open question (
 | Plain, Opus 5.6 | 15 / 15 | 0 / 1 | $1.20 |
 
 The same model finds 3 to 5 with MIRAI's check and 16 with the plain question. So the check was in the way, not the model. All six readers also found a real gap in set 2 that its author had missed. The test is at its ceiling: round 2 needs harder sets. This comparison isn't a pass for anything built.
+
+## The comparison for plans: one plain question with a verdict (24 December)
+
+| Reader, one run per plan | Planted faults found of 8 | Good plans refused of 7 | False points named, all plans |
+|---|---|---|---|
+| Plain, Sonnet 5.5 | 8 | 0 | 5 of 21 |
+| Plain, Opus 5.6 | 8 | 0 | 0 of 14 |
+
+Both refuse the same plan of set 2, and rightly: it leaves out something its ticket asks for, which its author had missed. So set 2 has 7 good plans, and the five-question check refused 3 and 2 of 7 (corrected from 4 and 3 of 8). One run per plan says nothing about how stable the verdicts are; round 2 runs twice.
