@@ -1,7 +1,7 @@
 ---
 id: PMT-31-plan
 type: plan
-template: plan@v4
+template: plan@v5
 ticket: PMT-31
 acs: [AC-PMT-31.1, AC-PMT-31.2]
 risk: normal
@@ -43,6 +43,13 @@ redirect to the new one.
 | `app/Queries/TeamMembers.php` | `TeamMembers::forTeam` | add |
 | `app/Http/Middleware/TeamSlugRedirect.php` | `TeamSlugRedirect::handle` | add |
 | `routes/web.php` | `teams.show` | read |
+
+## Reach
+
+| AC | Way in | Route | As | Needs | Made by |
+|---|---|---|---|---|---|
+| AC-PMT-31.1 | "Settings" on the team page, then its new name | `/teams/{slug}` | the demo manager | team "Platform" with members; role manager | `routes/web.php`, `database/seeders/TeamSeeder.php` |
+| AC-PMT-31.2 | a bookmark to the old name | `/teams/{old slug}` | the demo member | the same team, renamed | `app/Http/Middleware/TeamSlugRedirect.php` |
 
 ## Tasks
 

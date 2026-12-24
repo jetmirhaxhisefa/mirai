@@ -1,3 +1,4 @@
+import { planCheckLines, planCheckOf } from '../../agent/plan-check.js';
 import { verifyOn } from '../../verify/gate.js';
 import { workTreeChanges } from '../../store/git.js';
 import { mintLaunchToken } from '../../agent/requests.js';
@@ -225,7 +226,7 @@ export function planForApproval(store, ticket, io, { quiet = false } = {}) {
   // can always be rejected, so the ticket never sticks at in-progress (21a review).
   const problems = lintPlan(text, { registry: withOverlays(trust, store, io, ['plan']), config, ticket }).filter((p) => p.severity === 'error');
   const hash = approvalHash(text);
-  const unapprovable = problems.length ? `it fails the lint (${problems.length} problem(s), such as line ${problems[0].line}: ${problems[0].reason})` : hash === null ? 'it has no readable frozen block' : null;
+  const unapprovable = planCheckOf(store, ticket, text)?.result === 'refused' ? 'it failed its check by a fresh agent twice, so it is never built; a reject orders another plan' : problems.length ? `it fails the lint (${problems.length} problem(s), such as line ${problems[0].line}: ${problems[0].reason})` : hash === null ? 'it has no readable frozen block' : null;
   if (unapprovable && !quiet) io.stdout.write(`note: ${ticket}'s plan can't be approved: ${plain(unapprovable)}; you can reject it\n`);
   // Unit 62b (Scope 6): the plan against the approved technical note of the ticket's initiative.
   const ticketPath = ticketRecord(store, ticket, keys).approved?.path ?? null;
@@ -236,6 +237,9 @@ export function planForApproval(store, ticket, io, { quiet = false } = {}) {
   // Unit 55 (55-14, 55-17): your effective preset and the always-wait list's reasons.
   const gate = gateFor({ preset: effectivePresetOf({ store, env: io.env, keys }), text, quick: isQuickTicket(readJournal(store).events, ticket, config.docs?.root ?? 'docs/mirai'), flags, ctx: alwaysWaitContext({ store, ticket, keys, trust, flags }) });
   const declared = declaredChanges(text).filter((r) => r.kind !== 'none');
+  // Unit 58j (P4): the five answers of the fresh agent that checked it.
+  const checked = planCheckLines(store, ticket, text);
+  if (!quiet) io.stdout.write(checked.length ? `checked by a fresh agent (${fullName(VERIFY_AGENT)}):\n${checked.map((l) => `  ${plain(l)}`).join('\n')}\n` : 'no fresh agent has checked this plan\n');
   return { keys, current, text, already, problems, hash, unapprovable, note, flags, gate, declared };
 }
 

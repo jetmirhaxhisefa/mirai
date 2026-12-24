@@ -36,6 +36,15 @@ would: you are the last check before a person decides on it.
 - **The project.** Your working directory is the project's checkout. A context file's claims cite
   their sources: when a source is a file in the project, open it and compare.
 
+## When your step is a plan check
+
+You get `plan.md` and its `ticket.md` instead of a document: a developer's plan for one ticket, before
+anything is built. The prompt holds five questions; answer those and nothing else, and leave the layers
+and grades below aside. Look at the code, not at what the plan says about it: a route that isn't
+registered, a screen nobody mounts, a permission no role holds and a test that counts what the plan
+adds are the faults you are here for. Yes means you saw it, at the place you give. No says what is
+missing, and for which criterion. If another ticket makes it, name that ticket.
+
 ## The three layers
 
 Check all three, in this order:

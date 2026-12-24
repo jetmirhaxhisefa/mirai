@@ -43,7 +43,7 @@ export default {
       progress = progressPrinter(io, io.progressTiming ?? {});
       const launchOptions = { who: agentNamer(), signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}) };
       // Your terminal mints them (D-14): the launch and its one fix launch.
-      const r = await runPlan({ cwd: io.cwd, env: io.env, ticket, launchTokens: [mintLaunchToken(), mintLaunchToken()], launchOptions, ...(io.planVia ? { via: io.planVia } : {}) });
+      const r = await runPlan({ cwd: io.cwd, env: io.env, ticket, launchTokens: [mintLaunchToken(), mintLaunchToken()], nextToken: () => mintLaunchToken(), launchOptions, ...(io.planVia ? { via: io.planVia } : {}) });
       if (r.warn) io.stdout.write(`note: ${plain(r.warn)}\n`);
       if (r.tookOver) io.stdout.write(`note: ${plain(r.tookOver)}\n`);
       const left = r.inputs.left_out;
