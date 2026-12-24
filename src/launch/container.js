@@ -188,7 +188,7 @@ export function containerInput(plan) {
     hostPolicy, hostMcp, trustDir: trust.dir,
     replace: {
       'settings.json': `${JSON.stringify(settings, null, 2)}\n`, 'hook-policy.json': policyText,
-      ...(hostMcp ? { 'mcp.json': `${JSON.stringify({ mcpServers: { mirai: { type: 'stdio', command: NODE, args: [INSIDE, 'mcp'], env: {} } } }, null, 2)}\n` } : {}),
+      ...(hostMcp ? { 'mcp.json': `${JSON.stringify({ mcpServers: { mirai: { type: 'stdio', command: NODE, args: ['--disable-sigusr1', INSIDE, 'mcp'], env: {} } } }, null, 2)}\n` } : {}),
     },
   };
 }
@@ -278,6 +278,7 @@ export function containerFlags({ name, volumes, checkout, plan, trustDir, weaken
     ...vol(volumes.ro, trustDir, 'trust', !weaken.input),
     ...(weaken.bindWork ? ['-v', `${checkout}:${checkout}`] : vol(volumes.work, checkout, 'work', false)),
     ...(weaken.mounts ?? []).flatMap((m) => ['-v', m]),
+    ...(weaken.debugger ? ['--entrypoint', NODE] : []),
   ];
 }
 
@@ -330,7 +331,7 @@ export async function runInContainer(image, { args, env, cwd, fdToken }, { plan,
     timing.seed = Date.now() - started - timing.pack;
 
     const childEnv = { ...env, PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp/home', ANTHROPIC_BASE_URL: 'http://127.0.0.1:8377', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
-    const child = spawn(d.client, [...containerFlags({ name, volumes, checkout, plan, trustDir, weaken }), image, 'run'], { env: d.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    const child = spawn(d.client, [...containerFlags({ name, volumes, checkout, plan, trustDir, weaken }), image, ...(weaken.debugger ? [INSIDE] : []), 'run'], { env: d.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     child.stdin.on('error', () => {});
     const send = (f) => child.stdin.write(`${JSON.stringify(f)}\n`);
     const files = [];

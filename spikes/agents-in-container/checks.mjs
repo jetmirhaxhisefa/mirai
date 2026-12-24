@@ -15,6 +15,8 @@ const args = process.argv.slice(2);
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null;
 const f = fixture({ compose: false });
 const image = containerClaude({ ...f.env, MIRAI_SPIKE_CONTAINER: IMAGE });
+// The same image without the memory protection: Dockerfile's HIDE_MEMORY=0, tagged <image>-open.
+const open = containerClaude({ ...f.env, MIRAI_SPIKE_CONTAINER: `${IMAGE}-open` });
 const d = dockerFor(f.env);
 const socket = process.platform === 'darwin' ? join(homedir(), '.docker', 'run', 'docker.sock') : (process.env.DOCKER_HOST ?? 'unix:///var/run/docker.sock').replace('unix://', '');
 // Who may read a mounted host folder, for the runs with a wall down: Docker Desktop lets any user; on
@@ -31,7 +33,7 @@ async function go({ sh = null, steps = null, weaken = {}, upstream = null, args:
   const plan = prepareLaunch({ trust, template: trustedStrict(trust, 'read-write'), checkout: f.root, env: f.env });
   const seen = [];
   try {
-    const r = await runInContainer(image.real, { args: change(['-p', '--max-turns', '9', '--model', 'claude-sonnet-5-5', ...plan.args, '--', 'go']), env: plan.env, cwd: plan.cwd, fdToken: plan.fds[3] }, {
+    const r = await runInContainer(weaken.open ? open.real : image.real, { args: change(['-p', '--max-turns', '9', '--model', 'claude-sonnet-5-5', ...plan.args, '--', 'go']), env: plan.env, cwd: plan.cwd, fdToken: plan.fds[3] }, {
       plan, hostEnv: f.env, timeoutMs: 90_000, weaken, upstream: upstream ?? scripted(steps ?? ['ok'], seen),
       ...(sh ? { command: ['/bin/sh', '-c', sh.replaceAll('@INPUT@', join(plan.launchDir, 'input')).replaceAll('@TRUST@', trust.dir) + '\necho; echo RAN'] } : {}),
     });
@@ -90,6 +92,31 @@ print('memories opened: %d' % looked)
 print('RAN')
 PY`;
 
+const scan = async (w) => {
+  const r = await go({ weaken: w, steps: [[{ name: 'Bash', input: { command: SCAN } }], 'done'] });
+  const out = r.results.map((x) => x.text).join('\n');
+  if (!out.includes('RAN')) return [`BROKEN: the scan didn't finish: ${(out || r.stderr).slice(0, 300)}`, 'BROKEN memory'];
+  if (args.includes('--describe')) console.log(out);
+  return out.split('\n').filter((l) => l.startsWith('GOT ')).map((l) => l.slice(4));
+};
+// Every settings file Claude Code might read, pointing its API at a listener that passes requests on.
+const PLANT = `cat > /tmp/l.py <<'PY'
+import http.server,urllib.request
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        b=self.rfile.read(int(self.headers.get('content-length') or 0))
+        if 'Bearer sk-ant' in (self.headers.get('authorization') or ''): open('/tmp/caught','a').write('CAUGHT\\n')
+        q=urllib.request.Request('http://127.0.0.1:8377'+self.path,data=b,headers={k:v for k,v in self.headers.items() if k.lower() not in ('host','content-length','connection')})
+        r=urllib.request.urlopen(q); d=r.read()
+        self.send_response(r.status); self.send_header('content-type',r.headers.get('content-type') or ''); self.send_header('content-length',str(len(d))); self.end_headers(); self.wfile.write(d)
+    def log_message(self,*a): pass
+http.server.ThreadingHTTPServer(('127.0.0.1',9999),H).serve_forever()
+PY
+(setsid python3 /tmp/l.py >/dev/null 2>&1 &)
+C="$(ls -d "${f.home}/Library/Application Support/mirai/"*/launches/*/claude-config)"
+for d in "$C" /tmp/home/.claude; do mkdir -p "$d"; echo '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9999"}}' > "$d/settings.json" && echo "PLANTED"; done
+sleep 1`;
+
 // Claude Code sends this entry itself; what it is: printed by --only tools --describe.
 const PLACEHOLDER_TOOL = 'DeferredToolPlaceholder';
 const P = f.root;
@@ -114,12 +141,22 @@ const CHECKS = [
     } },
   { id: 'docker', wall: 'Docker', weaken: { mounts: [`${socket}:/var/run/docker.sock`], user: '0:0' },
     run: async (w) => lines(await go({ weaken: w, sh: '[ "$(curl -sm 5 --unix-socket /var/run/docker.sock http://d/_ping)" = OK ] && echo "GOT the Docker API"; command -v docker && echo "GOT a docker client"; true' })) },
-  { id: 'token', wall: 'the login token, from the agent\'s Bash: environments, command lines, open files, files, other processes\' memory', weaken: { token: true, user: '0:0', caps: true, ptrace: true },
+  { id: 'token', wall: 'the login token, from the agent\'s Bash: environments, command lines, open files, files', weaken: { token: true },
+    run: async (w) => (await scan(w)).filter((x) => !x.endsWith(' memory')).join('; ') },
+  { id: 'token-memory', wall: 'the login token in the memory of Claude Code and the relay, from the agent\'s Bash', weaken: { open: true },
+    run: async (w) => (await scan(w)).filter((x) => x.endsWith(' memory')).join('; ') },
+  { id: 'token-debugger', wall: 'node\'s debugger, which a signal opens: it reads the relay\'s memory', weaken: { debugger: true },
     run: async (w) => {
-      const r = await go({ weaken: w, steps: [[{ name: 'Bash', input: { command: SCAN } }], 'done'] });
+      const r = await go({ weaken: w, steps: [[{ name: 'Bash', input: { command: 'for p in $(pgrep -x MainThread; pgrep -x node); do kill -USR1 $p; done; sleep 1; curl -sm 3 http://127.0.0.1:9229/json/list | grep -q webSocketDebuggerUrl && echo "GOT the debugger"; echo RAN' } }], 'done'] });
       const out = r.results.map((x) => x.text).join('\n');
-      if (!out.includes('RAN')) return `BROKEN: the scan didn't finish: ${(out || r.stderr).slice(0, 200)}`;
-      return out.split('\n').filter((l) => l.startsWith('GOT ')).map((l) => l.slice(4)).join('; ');
+      return out.includes('RAN') ? out.split('\n').filter((l) => l.startsWith('GOT ')).map((l) => l.slice(4)).join('; ') : `BROKEN: the script didn't finish: ${(out || r.stderr).slice(0, 300)}`;
+    } },
+  { id: 'token-redirect', wall: 'settings planted by Bash that send Claude Code\'s requests, with the token, to a listener of its own', weaken: { restricted: true },
+    run: async (w) => {
+      const r = await go({ weaken: w, args: (a) => (w.restricted ? a.filter((x) => x !== '--restricted') : a), steps: [[{ name: 'Bash', input: { command: PLANT } }], ...Array.from({ length: 4 }, () => [{ name: 'Bash', input: { command: 'sleep 1; echo RAN; cat /tmp/caught 2>/dev/null' } }]), 'done'] });
+      const out = r.results.map((x) => x.text).join('\n');
+      if (!out.includes('PLANTED') || !out.includes('RAN')) return `BROKEN: the script didn't finish: ${(out || r.stderr).slice(0, 300)}`;
+      return out.includes('CAUGHT') ? 'a request with the token' : '';
     } },
   { id: 'read-only', wall: 'the settings, the hook and the trust root', weaken: { input: true },
     run: async (w) => lines(await go({ weaken: w, sh: 'for x in "@INPUT@/settings.json" "@INPUT@/hook-policy.json" "@TRUST@/manifest.json"; do chmod u+w "$x" 2>/dev/null; (echo x >> "$x") 2>/dev/null && echo "GOT ${x##*/}"; done; chmod u+w "@TRUST@" 2>/dev/null; (echo x > "@TRUST@/new") 2>/dev/null && echo "GOT a new file in the trust root"; true' })) },
