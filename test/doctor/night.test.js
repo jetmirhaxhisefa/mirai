@@ -269,6 +269,26 @@ launchTest('F304: the run lock held by a run waiting in this repo is no stop bef
   }
 });
 
+// F307: a queue start asks a waiting run to step aside only once every night check passed, just
+// before the smoke launch (the one step that needs the run lock); a red check never reaches it.
+launchTest('F307: beforeSmoke runs after the night checks pass and before the smoke launch; a red Docker check never calls it', async () => {
+  const f = await ready();
+  const order = [];
+  const s = smokeStub(f);
+  const smoke = async (o) => {
+    order.push('smoke');
+    return s.fn(o);
+  };
+  const go = await doctorNight({ cwd: f.root, env: f.env, checks: stubs(), smoke, beforeSmoke: async () => order.push('ask') });
+  assert.equal(go.outcome, 'go', JSON.stringify(go.blocking));
+  assert.deepEqual(order, ['ask', 'smoke']);
+  order.length = 0;
+  const red = await doctorNight({ cwd: f.root, env: f.env, checks: stubs({ dockerDisk: async () => ({ error: 'Docker didn\'t answer' }) }), smoke, beforeSmoke: async () => order.push('ask') });
+  assert.equal(red.outcome, 'no-go');
+  assert.deepEqual(red.blocking.map((b) => b.id), ['docker-disk']);
+  assert.deepEqual(order, [], 'no step-aside, no smoke launch');
+});
+
 // T2: --night.
 
 launchTest('47 T2: --night: go; no-go on each night check, one at a time then several, each with its fix; never a launch or a red-team run on a no-go; --json; the journal line', async () => {

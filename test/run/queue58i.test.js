@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { withSeq } from '../../src/store/journal.js';
 
 import { readRunLog } from '../../src/store/run-log.js';
-import { readRunState, requestStepAside } from '../../src/store/run.js';
+import { readRunState, requestStepAside, startRun, takeStepAside, writeRunState } from '../../src/store/run.js';
+import { acquireRunLock, runLockHolder } from '../../src/store/global.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { PreflightError } from '../../src/doctor/preflight.js';
 import { approveAll, approvePlan, bkt60, dockerDown, planWaits, runBkt60 } from '../helpers/bkt60.js';
@@ -154,6 +155,88 @@ test('58i-9: with nothing ready and only waits left, the run ends `waiting` at r
   });
   assert.equal(s.r.stopReason, 'waiting');
   assert.deepEqual(linesOf(g, s.r, 'run_set_aside').map((l) => l.set_aside_by), ['r-20261222-210000-abcd']);
+});
+
+// F307 (58i rehearsal, 2026-12-24 14:00): the start's own checks (the unattended preflight and its
+// smoke launch, which takes the run lock) ran before the waiting run was asked to step aside, so
+// the smoke launch found the lock held and the start was refused. The ask now comes once the night
+// checks pass, just before the smoke launch (doctorNight's beforeSmoke).
+const waitingRun = (f) => {
+  const old = 'r-20261224-130138-d7f6';
+  startRun(f.store, { runId: old, preset: 'autonomous', queue: { names: ['BKT-60'] } });
+  writeRunState(f.store, 'waiting');
+  return { old, held: acquireRunLock(f.store, old, f.env) };
+};
+// The waiting run: it takes the request at its next poll and lets go of the lock.
+const yields = (f, held) => () => {
+  if (takeStepAside(f.store)) held.release();
+};
+
+test('F307: a run waiting in this repo is asked to step aside before the smoke launch, so the lock is free for it', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const { held } = waitingRun(f);
+  let atSmoke = 'not reached';
+  const stop = new Error('stop after the smoke launch');
+  try {
+    await assert.rejects(runBkt60(f, {
+      you: yields(f, held),
+      extra: {
+        check: async ({ beforeSmoke }) => {
+          await beforeSmoke();
+          atSmoke = runLockHolder(f.env)?.run_id ?? 'free';
+          throw stop;
+        },
+      },
+    }), (e) => e === stop);
+  } finally {
+    held.release();
+  }
+  assert.equal(atSmoke, 'free', 'the lock was free when the smoke launch ran');
+});
+
+test('F307: a start refused after the waiting run stepped aside says so (nothing runs now) and the one command to start again, in the refusal and a notification', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const { old, held } = waitingRun(f);
+  const sent = [];
+  try {
+    await assert.rejects(runBkt60(f, {
+      you: yields(f, held),
+      extra: {
+        notify: (e) => sent.push(e),
+        check: async ({ beforeSmoke }) => {
+          await beforeSmoke();
+          throw Object.assign(new Error('the unattended run didn\'t start: Smoke launch: the smoke launch failed: it timed out'), { code: 'unattended-preflight', hint: 'mirai doctor --smoke' });
+        },
+      },
+    }), (e) => {
+      assert.match(e.message, new RegExp(`the run ${old} that waited was set aside for this start, so nothing runs now`));
+      assert.match(e.message, /start again: mirai run BKT-60/);
+      assert.equal(e.hint, 'mirai run BKT-60');
+      return true;
+    });
+  } finally {
+    held.release();
+  }
+  const n = sent.filter((e) => e.event === 'start-refused');
+  assert.equal(n.length, 1);
+  assert.match(n[0].line, /set aside.*nothing runs now.*mirai run BKT-60/);
+});
+
+test('F307: a red Docker check refuses the start and leaves the waiting run alone (not asked, still holds the lock)', { timeout: 120_000 }, async () => {
+  const f = await bkt60();
+  const { old, held } = waitingRun(f);
+  const docker = Object.assign(new Error('the unattended run didn\'t start: Docker disk: Docker didn\'t answer'), { code: 'unattended-preflight', hint: 'start Docker Desktop' });
+  try {
+    await assert.rejects(runBkt60(f, {
+      you: yields(f, held),
+      // doctorNight returns no-go before beforeSmoke on a red check (night.test "F307").
+      extra: { check: async () => { throw docker; } },
+    }), (e) => e === docker && !/set aside/.test(e.message));
+    assert.equal(runLockHolder(f.env)?.run_id, old, 'the waiting run still holds the lock');
+    assert.equal(takeStepAside(f.store), null, 'it was never asked');
+  } finally {
+    held.release();
+  }
 });
 
 test('58i-10: BKT-68 and BKT-70 wait together: one block, one command; after the batch the run goes on', { timeout: 120_000 }, async () => {

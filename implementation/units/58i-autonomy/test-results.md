@@ -177,7 +177,7 @@ start path changes their outcome:
 | 58i-3 | `driveQueue` with stub steps | a run-wide pause happens mid-run; at the start, the preflight refuses a red Docker or usage check before the run exists (says why, no pause) | not broken (the row is about a running run); seen live: usage pause and resume, 12-24 07:07 |
 | 58i-4, 58i-5 | `driveQueue` | none after the start | not broken; seen live: 609/610/612 refused parks, 618 unknown stop |
 | 58i-9 (wake within 30 s) | `driveQueue` | none after the start | not broken; seen live: queue_woke on approval, unpark and setup |
-| 58i-9 (step-aside) | `requestStepAside` | the preflight's `run-lock` check | **broken: F304**, fixed; to prove live at the next refresh |
+| 58i-9 (step-aside) | `requestStepAside` | the preflight's `run-lock` check | **broken: F304**, and F307 behind it (the smoke launch in the queue's checks also took the lock before the ask; F304's own test called the doctor check alone); both fixed, F307's test through `driveQueue`; live proof at the next refresh |
 | 58i-10 | `driveQueue`, session text | none after the start | not broken; seen live: one inbox approved 602, 608, 610 |
 | 58i-12 | `driveQueue`, stub steps | the preflight once | not broken (the rehearsal is its live run) |
 | 58i-14 | `sessionRetry` | the session's MCP tool | 620's first retry seen live (F274 fixed); the second retry still to check |
@@ -185,14 +185,14 @@ start path changes their outcome:
 
 58i-8 already tests the command (`mirai run` forms), and 58i-18 the power reader the start uses.
 
-### Findings logged during the rehearsal (F270–F304)
+### Findings logged during the rehearsal (F270–F307)
 
 | Finding | Status |
 |---|---|
-| F270, F272, F273, F274, F275, F276, F277, F279, F282, F284, F286, F288, F292, F295, F298, F302, F303, F304 | **Fixed in 58i** (each with a test that failed before) |
+| F270, F272, F273, F274, F275, F276, F277, F279, F282, F284, F286, F288, F292, F295, F298, F302, F303, F304, F305, F307 | **Fixed in 58i** (each with a test that failed before) |
 | F290 | Hint fixed in 58i; the rest yours (a foreign commit on the epic branch) |
 | F271 | Open, 58a |
-| F278, F280, F281, F283, F285, F287, F289, F291, F293, F294, F296, F297, F299, F300, F301 | Open, 58j (each with a proposed fix) |
+| F278, F280, F281, F283, F285, F287, F289, F291, F293, F294, F296, F297, F299, F300, F301, F306 | Open, 58j (each with a proposed fix) |
 
 ### Usage
 

@@ -77,6 +77,23 @@ export const HARD_TO_UNDO = Object.freeze(['protected-path', 'dependency', 'inst
 
 const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, hint });
 
+// F307: a start refused after the run that waited stepped aside for it. Nothing runs now: the
+// refusal and a notification say so, with the one command to start again (its queue was kept).
+function setAsideRefusal(err, earlier, queue, notify) {
+  const what = queue?.all ? '--all' : (queue?.names ?? []).join(' ');
+  const again = `mirai run ${what}`.trim();
+  const words = `the run ${earlier} that waited was set aside for this start, so nothing runs now; fix the above, then start again: ${again} (in your session: /mirai run ${what})`;
+  err.message = `${err.message}; ${words}`;
+  err.hint = again;
+  err.setAside = earlier;
+  try {
+    notify?.({ event: 'start-refused', line: `MIRAI: the run didn't start, and ${words}` });
+  } catch {
+    // a notification only
+  }
+  return err;
+}
+
 // The fault of a preflight's refusal: every red item an environment fault, else null (a red that
 // isn't one, such as a stale red team, is a refusal, not a fault).
 const dockerOnlyStale = (item) => {
@@ -243,11 +260,25 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   if (warn) notes.push(warn);
   const vnote = versionNote(env, VERSION);
   if (vnote) notes.push(vnote);
-  // 55-6, 55-9: the whole queue's checks and the unattended preflight, before the run lock.
-  if (check) notes.push(...((await check({ store, cwd, env })) ?? []));
   const runId = resume?.runId ?? newRunId(now());
-  // Unit 58i (58i-9): a run waiting in this repo is asked to step aside first.
-  if (!resume) await askWaitingRun(store, runId, env, sleep ? { sleep } : {});
+  // Unit 58i (58i-9): a run waiting in this repo is asked to step aside. F307: after the checks
+  // that need no lock (doctor's night checks) and before the smoke launch, which takes the run
+  // lock (a waiting run's lock refused the start); with no such hook, before the run lock.
+  let setAside = null;
+  const askOnce = async () => {
+    if (resume || setAside !== null) return;
+    setAside = await askWaitingRun(store, runId, env, sleep ? { sleep } : {});
+  };
+  // 55-6, 55-9: the whole queue's checks and the unattended preflight, before the run lock.
+  if (check) {
+    try {
+      notes.push(...((await check({ store, cwd, env, beforeSmoke: askOnce })) ?? []));
+    } catch (err) {
+      if (setAside) throw setAsideRefusal(err, setAside, queue, notify);
+      throw err;
+    }
+  }
+  await askOnce();
   const { release } = acquireRunLock(store, runId, env);
   // F277: your personal file's run settings on top of main's.
   const config0 = withPersonalRun(configOverride ?? trustedConfig(snapshot({ cwd, env })), store);

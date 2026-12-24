@@ -11,7 +11,7 @@ const POLL_MS = 5_000;
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Returns true when a waiting run was asked and let go of the lock in time.
+// Returns the run id of a waiting run that was asked and let go of the lock in time, else false.
 export async function askWaitingRun(store, runId, env, { sleep = defaultSleep, holder = runLockHolder } = {}) {
   let h = null;
   try {
@@ -25,7 +25,7 @@ export async function askWaitingRun(store, runId, env, { sleep = defaultSleep, h
   for (let waited = 0; waited < STEP_ASIDE_WAIT_MS; waited += POLL_MS) {
     await sleep(POLL_MS);
     try {
-      if (!holder(env)) return true;
+      if (!holder(env)) return h.run_id;
     } catch {
       return false;
     }

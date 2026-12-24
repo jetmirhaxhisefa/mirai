@@ -13,6 +13,8 @@ export function queueNotifier({ store, env, send = sendNotification }) {
     // Unit 58i (58i-11): a run paused, a ticket parked.
     else if (e.event === 'paused') line = pausedLine(e);
     else if (e.event === 'parked') line = parkedLine(e);
+    // F307: a start refused after a waiting run stepped aside for it.
+    else if (e.event === 'start-refused' && typeof e.line === 'string') line = e.line.slice(0, 300);
     else return null;
     // Unit 56 (56-46, K2): the report page's file:// link, never part of the shown text.
     const open = typeof e.open === 'string' && e.open.startsWith('file:///') ? e.open : null;
