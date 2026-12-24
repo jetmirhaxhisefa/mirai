@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-56
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -38,6 +38,13 @@ who can see it. Marking it done removes the mark.
   - Evidence: screen
 
 These deliver AC-FR-5.1 and AC-FR-5.2 from the PRD.
+
+## Needs
+
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-SAMPLE-56.1 | "Tasks" in the main menu | none | task "Past its date" | the role "member" | way in: `resources/js/components/Menu.tsx` › "Tasks"; data: `database/seeders/DemoSeeder.php` › "Past its date"; permission: `app/Policies/TaskPolicy.php` › "member" |
+| AC-SAMPLE-56.2 | "Tasks" in the main menu | none | task "Past its date" | the role "member" | way in: `resources/js/components/Menu.tsx` › "Tasks"; data: `database/seeders/DemoSeeder.php` › "Past its date"; permission: `app/Policies/TaskPolicy.php` › "member" |
 
 ## Boundaries
 

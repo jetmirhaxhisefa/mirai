@@ -13,12 +13,14 @@ kind = "document-type"
 schema_version = 1
 name = "hld"
 template = "templates/hld.md"
-template_version = 1
+template_version = 2
 checklist = "templates/hld-checklist.md"
 status = "forbidden"
 required_sections = ["Summary for approval", "Goals and quality goals", "Context and scope", "Current state", "Solution strategy", "Building blocks", "Key flows", "Data", "Cross-cutting rules and conventions", "Decisions", "Trace table", "Risks and rollout"]
-optional_sections = ["Deployment", "Observability", "Failure modes", "Test strategy", "Constraints", "Glossary"]
-section_order = ["Summary for approval", "Goals and quality goals", "Context and scope", "Current state", "Solution strategy", "Building blocks", "Key flows", "Data", "Cross-cutting rules and conventions", "Decisions", "Trace table", "Risks and rollout", "Deployment", "Observability", "Failure modes", "Test strategy", "Constraints", "Glossary"]
+optional_sections = ["Screens", "Deployment", "Observability", "Failure modes", "Test strategy", "Constraints", "Glossary"]
+# Unit 58j (P1): hld@v2 has "Screens"; the HLD lint asks for it from v2 on.
+may_be_absent = ["Screens"]
+section_order = ["Summary for approval", "Goals and quality goals", "Context and scope", "Current state", "Solution strategy", "Building blocks", "Screens", "Key flows", "Data", "Cross-cutting rules and conventions", "Decisions", "Trace table", "Risks and rollout", "Deployment", "Observability", "Failure modes", "Test strategy", "Constraints", "Glossary"]
 summary_words = 600
 uncounted_sections = ["Trace table", "Glossary"]
 lint_checks = ["summary", "writing", "hld"]

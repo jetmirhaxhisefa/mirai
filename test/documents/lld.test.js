@@ -23,7 +23,7 @@ import { planPrompt } from '../../src/agent/plan.js';
 import { reviewPrompt } from '../../src/agent/review.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { veraBefore } from '../helpers/vera.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { installed } from '../tests/run-fixture.js';
 
 // Unit 63: the LLD. No model runs (Vera's and the reader's results are seeded, helpers/).
@@ -105,7 +105,7 @@ test('63 T3: the HLD\'s lld line: required with no LLD keeps Tess waiting; not-r
 
 const CITED = ['backend/app/Http/Controllers/TaskController.php', 'backend/app/Policies/TaskPolicy.php', 'backend/database/migrations/2026_10_23_100000_create_tasks_table.php', 'frontend/src/components/TaskList.tsx'];
 function fixture({ hld = HLD } = {}) {
-  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, [HLD_PATH]: hld, [LLD_PATH]: LLD, [ADR_PATH]: ADR };
+  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, [HLD_PATH]: hld, [LLD_PATH]: LLD, [ADR_PATH]: ADR };
   for (const p of CITED) files[p] = readFileSync(join(SAMPLE, p), 'utf8');
   const f = installed({ config: '\n[tickets]\nkey_prefix = "SAMPLE"\n', files });
   const key = createKeyPair(f.env);
@@ -150,7 +150,7 @@ test('63 T4: approval: refused while the HLD isn\'t approved or says not-require
   assert.equal(lines.length, 1);
   assert.equal(lines[0].content_hash, contentHash(Buffer.from(LLD)));
   // A hand-set status is refused at commit.
-  writeFileSync(join(f.root, LLD_PATH), LLD.replace('template: lld@v1', 'template: lld@v1\nstatus: approved'));
+  writeFileSync(join(f.root, LLD_PATH), LLD.replace('template: lld@v2', 'template: lld@v2\nstatus: approved'));
   f.git('add', LLD_PATH);
   assert.match(documentsPreCommit({ root: f.root, env: f.env, store: f.store }).refused[0].why, /a lld keeps no status in its frontmatter/);
 });

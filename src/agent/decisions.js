@@ -60,12 +60,13 @@ export function parkForQuestions(store, ticket, questions, { path = null } = {})
   return `parked: product-question (${questions.length} question${questions.length === 1 ? '' : 's'}: ${words})`;
 }
 
-// The plan's decisions and questions, beside the plan (plan-decisions.json; the plan's own hash).
+// The plan's decisions and questions, beside the plan (plan-decisions.json; the plan's own hash),
+// and the commit whose code it was written on (58j-P3).
 export const planDecisionsPath = (store, ticket) => join(store.dir, 'tickets', ticket, 'plan-decisions.json');
 export function readPlanDecisions(store, ticket) {
   try {
     const v = JSON.parse(readFileSync(planDecisionsPath(store, ticket), 'utf8'));
-    return { plan_sha256: typeof v.plan_sha256 === 'string' ? v.plan_sha256 : null, decisions: decisionsFrom(v.decisions), questions: questionsFrom(v.questions) };
+    return { plan_sha256: typeof v.plan_sha256 === 'string' ? v.plan_sha256 : null, decisions: decisionsFrom(v.decisions), questions: questionsFrom(v.questions), planned_on: /^[0-9a-f]{40,64}$/.test(v.planned_on ?? '') ? v.planned_on : null };
   } catch {
     return null;
   }

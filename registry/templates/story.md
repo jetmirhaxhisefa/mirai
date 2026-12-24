@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -51,6 +51,13 @@ What the user can do when this ships, end to end.
   - Then what a person or a test can observe
   - Evidence: screen
 
+## Needs
+
+<!-- done when: one row per criterion with Evidence screen or endpoint; each part is named in quotes or backticks, or is none. Data: only what no screen of the app makes. Made by: per part, the criterion whose Then delivers it (of this ticket or its after chain), or the file that has it: path › name. No such criterion: one line, Not applicable — <the reason> -->
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-PMT-1.1 | link "Things" in the main menu | none | none | none | way in: `src/menu.js` › "Things" |
+
 ## Boundaries
 
 <!-- done when: names the nearby behaviour a valid change could break, as behaviour, not files; and each limit on the change itself (the files it may touch, a search that must find nothing) as one line `Limit: …` -->
@@ -63,5 +70,5 @@ Not applicable — replace this line with links, or say why there are none.
 
 ## Notes
 
-<!-- done when: holds only what isn't in the repo or the sources: decisions with a date, assumptions to confirm, open questions this ticket waits on -->
+<!-- done when: holds only what isn't in the repo or the sources: decisions with a date, assumptions to confirm; no open question: a builder has nobody to ask -->
 Not applicable — replace this line with notes, or say why there are none.

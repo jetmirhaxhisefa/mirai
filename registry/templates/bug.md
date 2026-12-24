@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: bug
-template: bug@v3
+template: bug@v4
 ticket_type: Bug
 repo: "."
 risk: normal
@@ -63,6 +63,13 @@ Not applicable — replace this line with a hypothesis, or say why there is none
   - When the same action
   - Then the behaviour there is right too
   - Evidence: test unit:RelatedCaseTest
+
+## Needs
+
+<!-- done when: as in the story template -->
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-PMT-1.1 | link "Things" in the main menu | none | none | none | way in: `src/menu.js` › "Things" |
 
 ## References
 

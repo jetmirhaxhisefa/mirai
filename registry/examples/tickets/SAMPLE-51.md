@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-51
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -45,6 +45,14 @@ tasks exactly as they are today.
   - Evidence: screen
 
 These deliver AC-FR-1.1, AC-FR-1.2, AC-FR-1.3 and AC-FR-9.1 from the PRD.
+
+## Needs
+
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-SAMPLE-51.1 | "Tasks" in the main menu | `PATCH /api/tasks/{task}` | user "Ana" | the creator, or the role "lead" | way in: `resources/js/components/Menu.tsx` › "Tasks"; calls: `routes/api.php` › "/tasks/{task}"; data: `database/seeders/DemoSeeder.php` › "Ana"; permission: `app/Policies/TaskPolicy.php` › "lead" |
+| AC-SAMPLE-51.2 | "Tasks" in the main menu | `PATCH /api/tasks/{task}` | user "Ben" | the role "member" to see it | way in: `resources/js/components/Menu.tsx` › "Tasks"; calls: `routes/api.php` › "/tasks/{task}"; data: `database/seeders/DemoSeeder.php` › "Ben"; permission: `app/Policies/TaskPolicy.php` › "member" |
+| AC-SAMPLE-51.3 | "Tasks" in the main menu | none | none | none | way in: `resources/js/components/Menu.tsx` › "Tasks" |
 
 ## Boundaries
 

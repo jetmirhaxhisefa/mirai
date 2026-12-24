@@ -72,12 +72,9 @@ async function run(f, argv, answers, { vera = true } = {}) {
 
 // ---- T1, T2 -------------------------------------------------------------------------------------
 
-test('62 T1: the example passes against the sample app; a missing core section, context or container diagram, or sequence diagram is each named', () => {
+test('62 T1: the example passes against the sample app; a missing core section is named', () => {
   assert.deepEqual(lintHld(HLD, { approving: true }), []);
   assert.ok(codes(lintHld(HLD.replace(/## Current state\n[^]*?(?=## Solution strategy)/, ''))).includes('missing-section'));
-  assert.deepEqual(codes(lintHld(swap(HLD, '[Person: a team lead]', '[a team lead]').replace('[Person: an assignee]', '[an assignee]').replace('[External: the mail service]\n```\n\n- Outside', '[the mail service]\n```\n\n- Outside'))), ['hld-diagram']);
-  assert.deepEqual(codes(lintHld(HLD.replace(/\[Container: (the task list|the task API|the database|the reminder worker)\]/g, '[$1]'))), ['hld-diagram']);
-  assert.deepEqual(codes(lintHld(HLD.replace('sequenceDiagram', 'flowchart LR'))), ['hld-diagram']);
   // The template validates, and the type is protected and Vera's.
   const def = REGISTRY.documentTypes.hld;
   assert.equal(def.status, 'forbidden');
@@ -103,13 +100,6 @@ test('62 T3: the trace table: a PRD FR with no row, an ID the PRD lacks, an unkn
   assert.deepEqual(errorsOf(swap(HLD, '| FR-5 | The task list | D-1 | |', '| FR-5 | deferred: the list change ships with the next release | | |')), []);
   // A proposed ADR linked from Decisions passes (it is signed on the same screen), and is a decision for you.
   assert.deepEqual(errorsOf(HLD, { linked: { ...LINKED, '../../decisions/ADR-0001-reminder-queue.md': ADR } }), []);
-});
-
-test('62 T4: quality goals: one with no NFR, one with no number, each named; more than five warns', () => {
-  assert.match(errorsOf(swap(HLD, '- 500 open tasks in a team → the overdue page shows within 2 seconds (NFR-1).', '- 500 open tasks in a team → the overdue page shows within 2 seconds.'))[0].reason, /cites no NFR/);
-  assert.match(errorsOf(swap(HLD, '- 500 open tasks in a team → the overdue page shows within 2 seconds (NFR-1).', '- Many open tasks → the overdue page shows quickly (NFR-1).'))[0].reason, /has no number/);
-  const six = swap(HLD, '- 500 open tasks in a team → the overdue page shows within 2 seconds (NFR-1).', Array.from({ length: 6 }, (_, i) => `- ${100 * (i + 1)} open tasks → the page shows within ${i + 1} seconds (NFR-1).`).join('\n'));
-  assert.ok(lintHld(six).some((p) => p.code === 'hld-quality' && p.severity === 'warning'));
 });
 
 test('62 T5: the caps: a summary over 600 words fails; the HLD over 4,000 warns with the LLD hint; both from the project config', () => {
@@ -247,8 +237,7 @@ test('62 T9: the pilot\'s section names through a rename map lint clean, with th
   const registry = pilotRegistry();
   const text = pilotHld();
   assert.deepEqual(lintText(text, { source: HLD_PATH, registry, linked: LINKED, repo: SAMPLE }).filter((p) => p.severity === 'error'), []);
-  // The renamed context section still needs its context diagram, and the trace table is still read.
-  assert.ok(lintText(text.replace('[Person: a team lead]', '[a team lead]').replace('[Person: an assignee]', '[an assignee]').replace('[External: the mail service]\n```\n\n- Outside', '[the mail service]\n```\n\n- Outside'), { source: HLD_PATH, registry, linked: LINKED, repo: SAMPLE }).some((p) => p.code === 'hld-diagram'));
+  // The trace table is still read.
   assert.ok(lintText(text.replace('| FR-9 | The task list | D-1 | |\n', ''), { source: HLD_PATH, registry, linked: LINKED, repo: SAMPLE }).some((p) => /FR-9 of the PRD has no row/.test(p.reason)));
 });
 

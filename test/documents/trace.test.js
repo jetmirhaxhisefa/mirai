@@ -20,7 +20,7 @@ import { QA_NEEDED, namedIds, proofTrace, traceTicket } from '../../src/trace/ti
 import { traceLines } from '../../src/trace/item.js';
 import { checkCommand, COMMANDS } from '../../src/mcp/tools/commands.js';
 import { MIRAI_COMMAND } from '../../src/adapters/claude-code.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, tty, seedApprovedNote } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, tty, seedApprovedNote, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { installed } from '../tests/run-fixture.js';
 import { P2_SAMPLE, P3_TICKET, REMOVED, p3Auto, setHome, setTrace, shipVerdict, takeOutUnder, twoAcs, withoutAc } from '../probes/trace-probes.js';
@@ -53,7 +53,7 @@ const BRIEF_BR4 = swap(BRIEF_READY, '- BR-3: A lead can see every overdue task o
 const NO_45 = { ...TICKETS, 'tickets/SAMPLE-53.md': swap(TICKETS['tickets/SAMPLE-53.md'], 'AC-FR-4.4, AC-FR-4.5,', 'AC-FR-4.4,') };
 
 async function fixture({ files = {}, approve = true } = {}) {
-  const f = installed({ config: PREFIX, files: { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
+  const f = installed({ config: PREFIX, files: { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true });
@@ -129,7 +129,7 @@ test('43 T1: mirai approve <epic-id> refuses while the documents\' trace fails, 
 
 // ---- The re-check against 42 (2026-11-25) --------------------------------------------------------
 
-test('43 (re-check, Q1 "A"): trace runs inside Tess\'s run with the lint: a missing link goes to her next launch in lint.json, and the fixed set is done', async () => {
+test('43 (re-check, Q1 "A"): the coverage check runs inside Tess\'s run with the lint: a missing link goes to her next launch in lint.json, and the fixed set is done', async () => {
   const f = await fixture();
   const calls = [];
   const write = (tickets) => {
@@ -148,10 +148,9 @@ test('43 (re-check, Q1 "A"): trace runs inside Tess\'s run with the lint: a miss
   assert.equal(r.state, 'done', r.why);
   assert.equal(calls.length, 2);
   const lint = JSON.parse(calls[1].inputs['lint.json']);
-  // The epic's graph lint also finds it; trace's entry stands for it, with where to fix it.
-  assert.deepEqual(lint.problems.map((p) => [p.code, p.file]), [['trace-coverage', `${D}/tickets/ (add it to the covers_ac of the ticket that builds it)`]]);
-  assert.match(lint.problems[0].reason, /AC-FR-4\.5 isn't covered by any ticket/);
-  assert.deepEqual(events.filter((e) => e.kind === 'lint').map((e) => [e.errors, e.trace, e.missing]), [[1, 'fail', 1], [0, 'pass', 0]]);
+  assert.deepEqual(lint.problems.map((p) => p.code), ['graph-coverage']);
+  assert.match(lint.problems[0].reason, /AC-FR-4\.5 .*isn't covered by any ticket/);
+  assert.deepEqual(events.filter((e) => e.kind === 'lint').map((e) => e.errors), [1, 0]);
 });
 
 test('43 (re-check): NFRs reach tickets through covers_fr; trace keys on covers_fr and covers_ac, as the coverage check does', () => {
@@ -330,7 +329,7 @@ test('43 (37 re-check): trace reads the plan\'s test list; story and bug protect
   assert.deepEqual(plan.read_by, ['lint', 'gate', 'trace']);
   for (const type of ['story', 'bug']) {
     const def = REGISTRY.documentTypes[type];
-    assert.equal(def.template_version, type === 'story' ? 4 : 3); // unit 51n: story v3; unit 58i (58i-15): story v4, bug v3 (Evidence lines)
+    assert.equal(def.template_version, type === 'story' ? 5 : 4); // unit 58i (58i-15): Evidence lines; unit 58j (58j-P1): Needs
     for (const name of ['e2e', 'tests', 'tdd']) assert.deepEqual(def.protected_fields.find((f) => f.name === name)?.read_by, ['trace', 'gate'], `${type}.${name}`);
   }
 });

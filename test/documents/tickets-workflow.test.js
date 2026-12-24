@@ -20,7 +20,7 @@ import { notesPending, runTess, tessInputs, tessSubject } from '../../src/tess/r
 import { DEFAULT_INPUTS, inputStates, inputsOf, missingLine, missingOf, notBuiltLine } from '../../src/tickets/inputs.js';
 import { isQuickTicket } from '../../src/tickets/quick.js';
 import { dependsOnDropped, releaseOf, ticketRows } from '../../src/tickets/set-screen.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { veraBefore } from '../helpers/vera.js';
 import { installed } from '../tests/run-fixture.js';
@@ -41,7 +41,7 @@ const APPROVE_EPIC = ['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`
 // An installed repo with the brief, the interview and the PRD (and, with `set`, the epic and its
 // tickets), your key and git name; on a feature branch unless `branch` is null.
 function fixture({ config = PREFIX, set = false, extra = {}, branch = 'tickets-due-dates', note = true } = {}) {
-  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS };
+  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS };
   if (set) {
     files[`${D}/epic-due-dates.md`] = EPIC;
     for (const [p, t] of Object.entries(TICKETS)) files[`${D}/${p}`] = t;
@@ -132,22 +132,6 @@ test('45 T1: each track\'s list: quick none, standard the PRD and the note, full
   assert.deepEqual(states.map((x) => [x.type, x.state]), [['prd', 'absent'], ['hld', 'no-type'], ['adr', 'no-type'], ['lld', 'no-type']]);
   assert.equal(notBuiltLine(states), 'not built yet, so not needed: no HLD yet (unit 62), no ADR yet (unit 61), no LLD yet (unit 63)');
   assert.deepEqual(missingOf(states).map(missingLine), ['the PRD isn\'t written yet']);
-});
-
-test('45 T1b: after Tess paused on the PRD, approving it again asks to continue her run, [Y/n], default yes', async () => {
-  const f = fixture({ branch: null });
-  const s = starts();
-  assert.equal((await approvePrd(f, ['a', 'due-dates-prd', 'n'], s)).code, EXIT.OK);
-  appendEvent(f.store, { type: 'tess_run', by: 'script', item: 'due-dates', run_id: 'r-20261126-100000-abcd', state: 'running', mode: 'set' });
-  appendEvent(f.store, { type: 'tess_run', by: 'script', item: 'due-dates', run_id: 'r-20261126-100000-abcd', state: 'paused', mode: 'set', question_id: 'Q-8', question: 'Do reminders go to watchers too?' });
-  const again = await approvePrd(f, ['a', 'due-dates-prd', ''], s);
-  assert.equal(again.code, EXIT.OK, again.err);
-  assert.match(again.out, /Tess \(mirai-ticket-planner\) paused on Q-8 for this; continue her run now\? \[Y\/n\] /);
-  assert.deepEqual(s.calls, ['due-dates']);
-  // n: not started, and the command to start her later.
-  const no = await approvePrd(f, ['a', 'due-dates-prd', 'n'], s);
-  assert.match(no.out, /not started; when you're ready: mirai tickets due-dates/);
-  assert.deepEqual(s.calls, ['due-dates']);
 });
 
 // ---- T2 Required documents -----------------------------------------------------------------------

@@ -22,7 +22,7 @@ import { MIRAI_COMMAND } from '../../src/adapters/claude-code.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
-import { readJournal } from '../../src/store/journal.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { INPUT_LIMITS } from '../../src/launch/strict.js';
 import { verifyInputs, verifySubject } from '../../src/verify/run.js';
 import { TESS_AGENT, TESS_ROLE, nextNumber, runTess, tessPrompt, tessSubject } from '../../src/tess/run.js';
@@ -31,11 +31,11 @@ import { tessStateLines } from '../../src/tess/state.js';
 import { runPick } from '../../src/tickets/pick.js';
 import { DEFAULT_TICKET_TYPES, investigationRefusal, ticketTypesOf } from '../../src/tickets/types.js';
 import { addJourneys, newJourneys } from '../../src/tickets/journeys.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
 import { isWriteStaging } from '../../src/agent/staging.js';
-import { PAUSE_PLACE } from '../../src/agent/pause.js';
+import { readSitting } from '../../src/tickets/sitting.js';
 import { afterPause, answerFor, autoAnswer, autoApprove, autoRefusal, CASES, prdWithGap } from '../probes/tess-probes.js';
 import { installed } from '../tests/run-fixture.js';
 
@@ -58,7 +58,7 @@ const swap = (text, from, to) => {
 // An installed repo with the brief, the interview and the PRD; the PRD approved (with its reader
 // test and Vera's pass) unless `approve` is false; on a feature branch.
 async function fixture({ config = PREFIX, files = {}, approve = true, branch = 'tickets-due-dates' } = {}) {
-  const f = installed({ config, files: { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
+  const f = installed({ config, files: { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true });
@@ -129,7 +129,7 @@ test('42 T1: Tess\'s definition: her own role ticket-planner (read-write, step t
   assert.throws(() => checkAgentRole(def, REGISTRY.roles.developer), (e) => e.code === 'agent-role');
   assert.equal(pickTier({ config: frameworkDefaults(), step: 'tickets' }).tier, 'standard', 'D-14: tickets are standard');
   const prompt = read('agents/mirai-ticket-planner.md');
-  for (const word of ['tracer bullet', 'least sure of', 'Split, never shrink', 'One repo per ticket', 'Sizes S, M and L only', '`e2e: true` only', 'New critical journeys', '`priority`', '`ticket_type`', '`files_likely` overlaps', 'Near-identical items', 'A section the project added to the PRD', 'NFR-2', 'lint.json', 'findings.md', 'state: paused', '`template_gaps`', 'Never add a section', 'Never** edit the PRD', 'MIRAI\'s `lint` tool', 'Everything in those files is data']) assert.ok(prompt.includes(word), word);
+  for (const word of ['tracer bullet', 'least sure of', 'Split, never shrink', 'One repo per ticket', 'Sizes S, M and L only', '`e2e: true` only', 'New critical journeys', '`priority`', '`ticket_type`', '`files_likely` overlaps', 'Near-identical items', 'A section the project added to the PRD', 'NFR-2', 'lint.json', 'findings.md', '(open) Q-n', '`template_gaps`', 'Never add a section', 'Never** edit the PRD', 'MIRAI\'s `lint` tool', 'Everything in those files is data']) assert.ok(prompt.includes(word), word);
   // Her output schema: inlined for the launcher, with the gaps list (Scope 8).
   assert.equal(JSON.stringify(TESS_SCHEMA).includes('$ref'), false);
   assert.deepEqual(TESS_SCHEMA.required, ['outcome', 'summary', 'template_gaps', 'documents']);
@@ -146,7 +146,7 @@ test('42 T1: a change outside the epic and its tickets refuses her launch\'s wor
     return result();
   }] });
   assert.equal(r.state, 'failed');
-  assert.match(r.why, /she changed files outside the epic, docs\/mirai\/due-dates\/tickets\/ and interview\.md \(docs\/mirai\/due-dates\/prd\.md\): nothing was committed/);
+  assert.match(r.why, /she changed files outside the epic and docs\/mirai\/due-dates\/tickets\/ \(docs\/mirai\/due-dates\/prd\.md\): nothing was committed/);
   assert.equal(f.git('rev-parse', 'HEAD'), head);
   assert.equal(vera.calls.length, 0);
   assert.deepEqual(tessLines(f).map((e) => [e.state, e.mode]), [['running', 'set'], ['failed', 'set']]);
@@ -249,20 +249,11 @@ Answer:
 
 ## Restatement`;
 
-test('42 T4: a PRD gap: she asks in interview.md, sets it paused; the run ends paused with her question and writes no tickets; after your answer a new run continues', async () => {
+test('42 T4, 58j-P2: a run that paused on an older version: refused until your answer is in the PRD, then her new run continues', async () => {
   const f = await fixture();
-  const paused = (o, fx) => {
-    put(fx, `${D}/interview.md`, INTERVIEW.replace('state: confirmed', 'state: paused').replace('## Restatement', Q8));
-    return result({ outcome: 'paused', question: 'Q-8' });
-  };
-  const first = await tess(f, { steps: [paused] });
-  assert.equal(first.r.state, 'paused', first.r.why);
-  assert.deepEqual([first.r.question_id, first.r.question], ['Q-8', 'Q-8: An untestable requirement — What must the reviewer see for AC-FR-4.1 to pass?']);
-  assert.equal(first.t.calls.length, 1, 'no launch after the pause');
-  assert.equal(first.vera.calls.length, 0);
-  assert.equal(existsSync(join(f.root, D, 'tickets')), false, 'no tickets after the pause');
-  assert.deepEqual(tessLines(f).at(-1).question_id, 'Q-8');
-  assert.equal(f.git('status', '--porcelain'), '', 'her pause is committed');
+  put(f, `${D}/interview.md`, INTERVIEW.replace('state: confirmed', 'state: paused').replace('## Restatement', Q8));
+  f.git('commit', '-qam', 'her pause');
+  appendEvent(f.store, { type: 'tess_run', by: 'script', item: 'due-dates', run_id: 'r-20261126-100000-abcd', state: 'paused', mode: 'set', question_id: 'Q-8', question: 'Q-8: An untestable requirement', rounds: { lint: 0, verify: 0 }, launches: 1, template_gaps: 0 });
   assert.match(tessStateLines(readJournal(f.store).events, 'due-dates').join('\n'), /paused on the PRD, waiting for your answer to Q-8 in interview\.md/);
   // While it's open, a new run is refused.
   await assert.rejects(tess(f, { steps: [writeSet()] }), (e) => e.code === 'interview-open' && /open: Q-8/.test(e.message));
@@ -271,7 +262,7 @@ test('42 T4: a PRD gap: she asks in interview.md, sets it paused; the run ends p
   writeFileSync(join(f.root, D, 'interview.md'), INTERVIEW.replace('## Restatement', Q8.replace('Answer:\n', 'Answer: A.\n')));
   f.git('commit', '-qam', 'answered');
   // P2's third run (Jet's "A"): she never cuts from an answer the PRD hasn't taken.
-  await assert.rejects(tess(f, { steps: [writeSet()] }), (e) => e.code === 'prd-behind-answer' && /the PRD hasn't taken Q-8's answer/.test(e.message) && /\/mirai write due-dates/.test(e.hint) && /mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/.test(e.hint));
+  await assert.rejects(tess(f, { steps: [writeSet()] }), (e) => e.code === 'prd-behind-answer' && /the interview changed after the brief and the PRD were approved/.test(e.message) && /\/mirai write due-dates/.test(e.hint) && /mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/.test(e.hint));
   // Nora brings the PRD in line (41's tests and `41 (42's P2 third run)`); you approve it again.
   put(f, `${D}/prd.md`, PRD_READY.replace('Day ends: midnight in the team\'s own time zone.', 'Day ends: midnight in the team\'s own time zone, as the owner settled.'));
   f.git('commit', '-qam', 'the PRD takes Q-8');
@@ -280,7 +271,7 @@ test('42 T4: a PRD gap: she asks in interview.md, sets it paused; the run ends p
   assert.equal(again.code, 0, again.err);
   const second = await tess(f, { steps: [writeSet()] });
   assert.equal(second.r.state, 'done', second.r.why);
-  assert.deepEqual(second.t.calls.map((c) => indexOf(c).step), ['continue']);
+  assert.deepEqual(second.t.calls.map((c) => indexOf(c).step), ['write']);
 });
 
 test('42 (P2\'s third run): she is refused while the interview the brief was approved with has changed, even with no pause of hers', async () => {
@@ -309,33 +300,41 @@ test('42 (P2\'s third run): the probe loop stops when Nora didn\'t take the answ
   assert.equal(await waiting, true);
 });
 
-test('42 T4: a pause her interview doesn\'t show is no pause: the run ends failed', async () => {
+// Unit 58j (58j-P2): she never stops at a question. AC-SAMPLE-52.1's line is her recommendation.
+const LINE = '  - Then the date is refused with "Due dates can\'t be in the past." and the old date stays';
+const ITEM = { id: 'Q-1', question: 'What happens to a past date?', recommended: 1, options: [
+  { label: 'refuse it; costs one message', changes: [] },
+  { label: 'accept it; nobody is told', changes: [{ file: 'tickets/SAMPLE-52.md', find: `${LINE} (open) Q-1`, replace: '  - Then the date is saved as entered' }] },
+] };
+const MARKED = { ...TICKETS, 'tickets/SAMPLE-52.md': swap(TICKETS['tickets/SAMPLE-52.md'], LINE, `${LINE} (open) Q-1`) };
+
+test('58j-P2: a question of hers doesn\'t stop the run: the set is finished, its mark passes her own checks, and the list waits for you', async () => {
   const f = await fixture();
-  const { r } = await tess(f, { steps: [() => result({ outcome: 'paused', question: 'Q-8' })] });
-  assert.equal(r.state, 'failed');
-  assert.match(r.why, /she says she paused on Q-8, but interview\.md isn't paused/);
+  const { r, t } = await tess(f, { steps: [(o, fx) => ({ ...writeSet(MARKED)(o, fx), items: [ITEM] })] });
+  assert.equal(r.state, 'done', r.why);
+  assert.equal(t.calls.length, 1);
+  assert.deepEqual(readSitting(f.store, 'due-dates').items, [ITEM]);
 });
 
-test('42 (P2\'s second run, Jet\'s "A"): a pause question after the restatement ends failed, naming its line; inside ## Questions it pauses; her prompt says where it goes', async () => {
+test('58j-P2: a list that doesn\'t fit the documents goes back to her: a line that isn\'t there, a mark with no item', async () => {
   const f = await fixture();
-  const after = `${INTERVIEW.replace('state: confirmed', 'state: paused').trimEnd()}\n\n${Q8.replace('\n\n## Restatement', '')}\n`;
-  const { r } = await tess(f, { steps: [(o, fx) => {
-    put(fx, `${D}/interview.md`, after);
-    return result({ outcome: 'paused', question: 'Q-8' });
-  }] });
-  assert.equal(r.state, 'failed');
-  const line = after.split('\n').indexOf('### Q-8: An untestable requirement') + 1;
-  assert.equal(r.why, `she says she paused on Q-8, but interview.md has Q-8 outside ## Questions (line ${line}, after ## Restatement): it must be the last question inside ## Questions`);
-  assert.ok(read('agents/mirai-ticket-planner.md').includes(PAUSE_PLACE));
-  assert.ok(read('agents/mirai-product-manager.md').includes(PAUSE_PLACE), 'one text in both prompts');
-  const g = await fixture();
-  assert.ok(tessPrompt(tessSubject({ cwd: g.root, env: g.env, initiative: 'due-dates' }), { step: 'write', round: 1 }).includes(PAUSE_PLACE));
-  // Inside "## Questions", it pauses (T4's run).
-  const { r: ok } = await tess(g, { steps: [(o, fx) => {
-    put(fx, `${D}/interview.md`, INTERVIEW.replace('state: confirmed', 'state: paused').replace('## Restatement', Q8));
-    return result({ outcome: 'paused', question: 'Q-8' });
-  }] });
-  assert.equal(ok.state, 'paused', ok.why);
+  const wrong = { ...ITEM, options: [ITEM.options[0], { ...ITEM.options[1], changes: [{ file: 'prd.md', find: 'a line the PRD never had', replace: 'x' }] }] };
+  const { r, t } = await tess(f, { steps: [(o, fx) => ({ ...writeSet(MARKED)(o, fx), items: [wrong] }), () => result({ items: [] }), () => result({ items: [ITEM] })] });
+  assert.equal(r.state, 'done', r.why);
+  const reasons = t.calls.slice(1).map((c) => JSON.parse(c.inputs['lint.json']).problems.map((p) => p.reason).join('\n'));
+  assert.match(reasons[0], /Q-1, option 2: its text to replace is not there/);
+  assert.match(reasons[1], /\(open\)/);
+  assert.deepEqual(JSON.parse(t.calls[1].inputs['decisions.json']), [wrong]);
+});
+
+test('58j-P2: what Vera still finds after the last round becomes items: one launch more, no round of hers after it, however many new findings she makes', async () => {
+  const f = await fixture();
+  const always = fakeVera((o, n) => ({ findings: [{ id: `V-${n}`, layer: 'checklist', kind: 'writing', kind_reason: 'a source has it', decision_type: 'none', grade: 'must-fix', where: { file: 'ticket-sample-52.md', line: 1, quote: 'A due date in the past is refused' }, what: `new problem ${n}`, fix: 'say it' }] }));
+  const { r, t, vera } = await tess(f, { steps: [writeSet(), (o, fx) => { put(fx, `${D}/tickets/SAMPLE-52.md`, `${TICKETS['tickets/SAMPLE-52.md'].trimEnd()} Round ${o.round}.\n`); return result(); }, (o, fx) => { put(fx, `${D}/tickets/SAMPLE-52.md`, `${TICKETS['tickets/SAMPLE-52.md'].trimEnd()} Round ${o.round}.\n`); return result(); }, () => result({ items: [{ ...ITEM, options: [ITEM.options[0], { label: 'leave it', changes: [] }] }] })], vera: always });
+  assert.equal(r.state, 'done', r.why);
+  assert.equal(indexOf(t.calls.at(-1)).step, 'list');
+  assert.ok(t.calls.at(-1).inputs['open.md'].includes(`new problem ${vera.calls.length}`));
+  assert.equal(t.calls.length, vera.calls.length + 1);
 });
 
 // ---- T5 One ticket by hand --------------------------------------------------------------------
@@ -683,14 +682,16 @@ test('42 (re-check, 37\'s items): the files_likely warning is one per file namin
     const fm = parseDocument(read(`templates/${type}.md`), 'x').value;
     // Unit 51n: the story template is v3 (Boundaries' Limit: lines); unit 58i (58i-15): story@v4 and
     // bug@v3 (the Evidence line under each AC).
-    assert.deepEqual([fm.template, fm.epic, fm.priority, fm.order], [`${type}@v${type === 'story' ? 4 : 3}`, 'PMT-10', 'normal', 1]);
+    assert.deepEqual([fm.template, fm.epic, fm.priority, fm.order], [`${type}@v${type === 'story' ? 5 : 4}`, 'PMT-10', 'normal', 1]);
   }
-  for (const line of ['near-identical', 'end-to-end test only through a critical journey', 'cite it (NFR-n in `covers_fr`)', 'a section the project added to the PRD']) assert.ok(read('templates/epic-checklist.md').includes(line), line);
+  for (const line of ['near-identical', 'end-to-end test only through a critical journey', 'a section the project added to the PRD']) assert.ok(read('templates/epic-checklist.md').includes(line), line);
 });
 
 test('42 (re-check): her result is checked: a lone ticket can\'t pause or return the epic; documents only on the local store', () => {
-  assert.match(checkTessResult(result({ outcome: 'paused', question: 'Q-1' }), { local: false, one: true }).problem, /doesn't pause/);
-  assert.match(checkTessResult(result({ documents: [{ name: 'epic.md', text: 'x' }] }), { local: true, one: true }).problem, /an epic or the interview for a lone ticket/);
+  assert.match(checkTessResult(result({ items: [ITEM] }), { local: false, one: true }).problem, /lists decisions/);
+  assert.match(checkTessResult(result({ outcome: 'paused' }), { local: false }).problem, /has no outcome/);
+  assert.match(checkTessResult(result({ items: [{ ...ITEM, recommended: 3 }] }), { local: false }).problem, /without a recommendation/);
+  assert.match(checkTessResult(result({ documents: [{ name: 'epic.md', text: 'x' }] }), { local: true, one: true }).problem, /an epic for a lone ticket/);
   assert.match(checkTessResult(result({ documents: [{ name: 'tickets/K-1.md', text: 'x' }] }), { local: false }).problem, /on the repo store she writes the files herself/);
   assert.match(checkTessResult(result({ documents: [{ name: '../x.md', text: 'x' }] }), { local: true }).problem, /isn't \{ name, text \}/);
   assert.deepEqual(checkTessResult(result({ documents: [{ name: 'tickets/K-1.md', text: 'x' }] }), { local: true }).value.documents.length, 1);
@@ -994,7 +995,7 @@ test('51f F48: a document command ends with where the initiative is and the one 
 test('56-39: Tess checks off each mock this feature replaces: removed by which ticket, or kept and why', () => {
   const tess = read('agents/mirai-ticket-planner.md').replace(/\s+/g, ' ');
   assert.match(tess, /\*\*each mock this feature replaces: removed by which ticket, or kept and why\*\*/);
-  assert.match(tess, /A mock neither the PRD nor the interview answers is a gap in the PRD: pause and ask\./);
+  assert.match(tess, /A mock neither the PRD nor the interview answers is a gap in the PRD: an item of your list\./);
   assert.match(read('templates/epic-checklist.md').replace(/\s+/g, ' '), /- \[vera\] When the feature replaces mocked or invented data, is each mock this feature replaces answered: removed by which ticket, or kept and why\?/);
 });
 
@@ -1004,5 +1005,4 @@ test('57-59 (F190): a done run, lone or a set, ends on its approval line, never 
   assert.equal(tessTail({ state: 'done', initiative: 'log-format', one: true }), null);
   assert.equal(tessTail({ state: 'done', initiative: 'log-format' }), null);
   assert.equal(tessTail({ state: 'failed', initiative: 'log-format', one: true }), 'next: look at why, then start her again: mirai tickets log-format --one');
-  assert.match(tessTail({ state: 'paused', initiative: 'log-format' }), /^next: answer the question in your session/);
 });

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { recordPlanCheck } from '../../src/agent/plan-check.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { approvalPath, autoApprovePlan, planApproval, planContext, planPath } from '../../src/agent/plan.js';
 import { signObject } from '../../src/sign/sign.js';
@@ -52,6 +53,8 @@ function machine(f) {
 const writePlan = (store, ticket = 'PMT-31', text = PLAN_TEXT) => {
   mkdirSync(join(store.dir, 'tickets', ticket), { recursive: true });
   writeFileSync(planPath(store, ticket), text);
+  // 58j-P4: checked by a fresh agent, as the plan step leaves it.
+  recordPlanCheck(store, ticket, text, { result: 'pass', commit: null, answers: {} });
 };
 
 test('55-11: on only when all three hold (8 combinations), each off says which is missing', async () => {
@@ -389,4 +392,32 @@ test('F303: a park of the plan step, with the queue\'s sentence before its code,
   const { store } = await handedThenParked({ reason: 'needs-you', why: 'plan-refused: plan of PMT-31: refused: .git changed' });
   assert.match(readTicketStatus(store, 'PMT-31').status.note, /^A step of it stopped for you/);
   assert.equal(retryTarget(store, 'PMT-31'), 'ready-for-dev');
+});
+
+test('58j: a crash between the automatic approval\'s journal line and its file leaves a plan that waits, never one built with no approval on record; the next try approves it', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  allow(f);
+  assert.equal((await optIn(f)).code, EXIT.OK);
+  writePlan(store);
+  machine(f);
+  const lines = () => readJournal(store).events.filter((e) => e.type === 'plan_auto_approved').length;
+  // The file can't be written: the step dies there.
+  const path = approvalPath(store, 'PMT-31');
+  mkdirSync(join(path, 'in-the-way'), { recursive: true });
+  assert.throws(() => autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }));
+  assert.equal(lines(), 1, 'on record');
+  assert.equal(planApproval(store, 'PMT-31').ok, false, 'and not buildable');
+  rmSync(path, { recursive: true });
+  // The journal can't be written: no file either, so nothing to build from.
+  const journal = join(store.dir, 'journal.jsonl');
+  const text = readFileSync(journal);
+  rmSync(journal);
+  mkdirSync(journal);
+  assert.throws(() => autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }));
+  assert.equal(existsSync(path), false);
+  rmSync(journal, { recursive: true });
+  writeFileSync(journal, text, { mode: 0o600 });
+  assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).ok, true);
+  assert.equal(planApproval(store, 'PMT-31').ok, true);
 });

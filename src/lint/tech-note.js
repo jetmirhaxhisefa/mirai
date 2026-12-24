@@ -1,3 +1,4 @@
+import { filledTable, SCREEN_COLUMNS, sectionFrom } from './needs.js';
 import { posix } from 'node:path';
 
 import { tableIn } from './checks.js';
@@ -70,6 +71,9 @@ export function checkTechNote(doc, def, ctx, add) {
     }
   }
 
+  // Unit 58j (P1): how each screen is reached.
+  if (sectionFrom(doc, def, 2, 'Screens', 'a row per screen the feature adds or changes, or one line: Not applicable — <the reason>', add, 'tech-note-screens')) filledTable(doc, 'Screens', SCREEN_COLUMNS, add, { code: 'tech-note-screens', line: NOT_APPLICABLE });
+
   checkDecisionLines(doc, ctx, add, 'tech-note-decision');
 
   // Components and data changes cite files that exist.
@@ -83,8 +87,7 @@ export function checkTechNote(doc, def, ctx, add) {
       const span = /^[-*+][ \t]+`([^`]+)`/.exec(t);
       const path = span ? repoPath(span[1].replace(/:[0-9]+(?:-[0-9]+)?$/, '')) : null;
       if (!path) add({ code: 'tech-note-cite', line: l.line, column: 1, reason: `"${clip(t.replace(/^[-*+][ \t]+/, ''))}" cites no file`, hint: 'start the bullet with the path in backticks, from the repo\'s top folder; a file to be created ends with (new)' });
-      else if (/\(new\)/i.test(t)) add({ code: 'tech-note-new-file', severity: 'warning', line: l.line, column: 1, reason: `${clip(path)} is to be created`, hint: 'check it is new, not a path mistyped' });
-      else if (ctx.repo && !ctx.repo.exists(path)) add({ code: 'tech-note-cite', line: l.line, column: 1, reason: `${clip(path)} doesn't exist in the repo`, hint: 'correct the path, from the repo\'s top folder, or mark a file to be created with (new)' });
+      else if (!/\(new\)/i.test(t) && ctx.repo && !ctx.repo.exists(path)) add({ code: 'tech-note-cite', line: l.line, column: 1, reason: `${clip(path)} doesn't exist in the repo`, hint: 'correct the path, from the repo\'s top folder, or mark a file to be created with (new)' });
       if (reversible && !/\b(?:not reversible|reversible)\b/i.test(t)) add({ code: 'tech-note-reversible', line: l.line, column: 1, reason: `the data change at ${clip(path ?? t)} doesn't say whether it can be undone`, hint: 'end it with "reversible: <how>" or "not reversible: <why>"' });
     }
   };

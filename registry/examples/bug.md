@@ -1,7 +1,7 @@
 ---
 id: PMT-31
 type: bug
-template: bug@v3
+template: bug@v4
 repo: "."
 risk: normal
 size: S
@@ -45,9 +45,16 @@ updating the cached slug on the members' records.
   - Evidence: screen
 - AC-PMT-31.2: Links to the old name still work
   - Given a bookmark to the team's page under its old name
-  - When a member opens it after the rename
+  - When a member opens it, `GET /teams/{slug}`, after the rename
   - Then they land on the team page under the new name
   - Evidence: endpoint
+
+## Needs
+
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-PMT-31.1 | "Settings" on the team page | none | team "Platform" | role "manager" | way in: `resources/js/pages/TeamPage.tsx` › "Settings"; data: `database/seeders/TeamSeeder.php` › "Platform"; permission: `app/Policies/TeamPolicy.php` › "manager" |
+| AC-PMT-31.2 | none | `GET /teams/{slug}` | team "Platform" | none | calls: AC-PMT-31.2; data: `database/seeders/TeamSeeder.php` › "Platform" |
 
 ## References
 
