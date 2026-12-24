@@ -4,11 +4,18 @@ import { join } from 'node:path';
 import { clearBranch, lookupBranch } from '../store/branches.js';
 import { commitOf, deleteBranchRef, moveBranchRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 
+// The words a set-aside branch is kept under (`<branch>-<word>-<n>`), one list (F311): a restart
+// (53-33) and a re-plan (55-53, 56c-2), and 58i's retry of a blocked build, the wake of an
+// after-missing park and your plan rejection during a build (F286, F295). ownSetAside
+// (src/epic/branch.js) reads it to know this laptop's own kept branches; an unknown word is refused.
+export const SET_ASIDE_WORDS = Object.freeze(['restart', 'replan', 'retry', 'woke', 'rejected']);
+
 // A ticket's branch set aside (unit 53's restart, 53-33; unit 55's re-plan after your rejection,
 // 55-53, F139): renamed locally to `<branch>-<word>-<n>` (kept, never pushed), its registry entries
 // for the ticket cleared, so the next build makes a clean branch from the ticket's parent (the
 // latest base). Returns the kept name, or null when the branch doesn't exist here.
 export function setAsideBranch({ store, ticket, branch, word = 'restart' }) {
+  if (!SET_ASIDE_WORDS.includes(word)) throw new TypeError(`not a set-aside word: ${word}`);
   const root = store.checkout;
   const genv = store.gitEnv;
   const oldHead = commitOf(root, `refs/heads/${branch}`, genv);
@@ -46,6 +53,7 @@ export function setAsideConfirmedRed(store, ticket, kept) {
 export const endedBlocked = (last) => last?.outcome === 'blocked' || last?.handover?.status === 'blocked';
 
 export function setAsideBuild(store, ticket, { word, onlyBlocked = false }) {
+  if (!SET_ASIDE_WORDS.includes(word)) throw new TypeError(`not a set-aside word: ${word}`);
   const dir = join(store.dir, 'tickets', ticket);
   const path = join(dir, 'build.json');
   let last = null;
