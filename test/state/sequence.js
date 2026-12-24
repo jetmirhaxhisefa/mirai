@@ -105,8 +105,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
   };
   const record = (t) => {
     try {
-      const { outcome, why, plan_sha256: plan, launch, branch, at, step } = JSON.parse(fast.raw.readFileSync(join(w.store.dir, 'tickets', t, 'build.json'), 'utf8'));
-      return { outcome, why, plan, launch, branch, at, step };
+      const { outcome, why, plan_sha256: plan, launch, branch, at, step, attempt, head, commit, fix_from: from } = JSON.parse(fast.raw.readFileSync(join(w.store.dir, 'tickets', t, 'build.json'), 'utf8'));
+      const tip = git('log', '--format=%h %s', '-6', branch).split('\n');
+      return { outcome, why, plan, launch, branch, at, step, attempt, head, commit, from: from?.commit ?? null, tip };
     } catch {
       return null;
     }
@@ -460,7 +461,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       } else if (n.stop.kind === 'gate-plan') {
         // F292: the plan you sent back, asked again.
         const d = decided(t);
-        if (d?.decision === 'rejected' && d.seq < run.startedAt && approvalHash(planNow(t) ?? '') === d.hash) {
+        if (d?.decision === 'rejected' && d.seq < run.startedAt && !/ is still (running|waiting|paused)/.test(run.said ?? '') && approvalHash(planNow(t) ?? '') === d.hash) {
           breaks('old-result', 'a plan you rejected waits for your approval', records(t));
           if (broken) return did;
         }
@@ -591,6 +592,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
     const startedAt = seqNow();
     run.startedAt = startedAt;
     r = await command(w.io, argv, { extra: extra() });
+    run.said = r.err;
     const died = fast.isDead();
     const at = fast.diedAt();
     fast.disarm();
@@ -641,7 +643,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
     how = stuck % 2 ? (how === 'run' ? 'resume' : 'run') : pick(`again:${round}`, { run: 1, resume: 1 }, plainly, 2);
   }
   if (!broken && !(names.includes(EPIC) ? ALL : [LONE]).every((t) => finished(t) || (t === LONE && !names.includes(LONE)))) {
-    breaks('never-ends', `after ${rounds} rounds, the last with everyone helpful`, { all: Object.fromEntries(ALL.map((x) => [x, [statusOf(x)?.state, statusOf(x)?.park_reason, truth.get(x).stop?.code, next(x).stop?.code ?? next(x).step]])) });
+    breaks('never-ends', `after ${rounds} rounds, the last with everyone helpful`, { ...Object.fromEntries(ALL.filter((x) => !finished(x)).map((x) => [x, records(x)])), all: Object.fromEntries(ALL.map((x) => [x, [statusOf(x)?.state, statusOf(x)?.park_reason, truth.get(x).stop?.code, next(x).stop?.code ?? next(x).step]])) });
   }
   process.removeAllListeners('SIGINT');
   return { seed, heat, broken, picked, trace, launches: [...truth.values()].reduce((s, x) => s + x.launches.length, 0), rounds: round };
