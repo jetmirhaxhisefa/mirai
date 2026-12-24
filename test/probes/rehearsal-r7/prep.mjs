@@ -35,8 +35,8 @@ export function parseArgs(argv) {
   // Unit 57: `u57` (test/probes/rehearsal57's R2), on U57_BRANCH with its own branch names.
   // Unit 58h: `u58h` (test/probes/rehearsal58h), on U58H_BRANCH with its own branch names.
   // Unit 58i: `u58i` (test/probes/rehearsal58i), on U58I_BRANCH with its own branch names.
-  if (!['r7', 'before', 'u56c', 'u56d', 'u57', 'u58h', 'u58i'].includes(kind)) throw new Error(`--kind is r7 or before (or u56c, u56d, u57, u58h, u58i), not ${kind}`);
-  const host = get('--host', kind === 'before' ? 'standin' : 'github');
+  if (!['r7', 'before', 'u56c', 'u56d', 'u57', 'u58h', 'u58i', 'box'].includes(kind)) throw new Error(`--kind is r7 or before (or u56c, u56d, u57, u58h, u58i), not ${kind}`);
+  const host = get('--host', ['before', 'box'].includes(kind) ? 'standin' : 'github');
   if (!['github', 'standin'].includes(host)) throw new Error(`--host is github or standin, not ${host}`);
   const source = get('--source', host === 'github' ? SAMPLE_SSH : join(REAL, 'Projects', 'mirai-sample-app'));
   return { kind, host, source, claude: get('--claude', CLAUDE_VERSION), branch: host === 'github' ? ({ u56c: U56C_BRANCH, u56d: U56D_BRANCH, u57: U57_BRANCH, u58h: U58H_BRANCH, u58i: U58I_BRANCH }[kind] ?? R7_BRANCH) : 'main' };
@@ -152,7 +152,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   edit('backend/database/seeders/DatabaseSeeder.php', "            $user->tasks()->create(['title' => 'Try the task list'])->markDone();\n        }\n", "            $user->tasks()->create(['title' => 'Try the task list'])->markDone();\n        }\n\n        // A second user with four open tasks, and an account with none (for checks of the app).\n        $second = User::updateOrCreate(['email' => 'second@example.test'], ['name' => 'Second User', 'password' => $password]);\n        if ($second->tasks()->doesntExist()) {\n            foreach (range(1, 4) as $n) {\n                $second->tasks()->create(['title' => \"Second task {$n}\"]);\n            }\n        }\n        User::updateOrCreate(['email' => 'empty@example.test'], ['name' => 'Empty User', 'password' => $password]);\n");
   edit('docker-compose.yml', '      E2E_PASSWORD: demo-password\n', '      E2E_PASSWORD: demo-password\n      E2E_SECOND_EMAIL: second@example.test\n      E2E_SECOND_PASSWORD: demo-password\n      E2E_EMPTY_EMAIL: empty@example.test\n      E2E_EMPTY_PASSWORD: demo-password\n');
   git('add', '-A');
-  git('commit', '-qm', `rehearsal prep (${{ r7: 'R7', before: '57 before arm', u56c: '56c', u56d: '56d', u57: '57 R2', u58h: '58h', u58i: '58i' }[o.kind]}): MIRAI at ${execFileSync('/usr/bin/git', ['-C', WT, 'rev-parse', '--short', 'HEAD']).toString().trim()}, probe key, machine key, context and conventions (B1), e2e_paths, ticket prefix, autonomous_allowed`);
+  git('commit', '-qm', `rehearsal prep (${{ r7: 'R7', before: '57 before arm', u56c: '56c', u56d: '56d', u57: '57 R2', u58h: '58h', u58i: '58i', box: 'agents in a container' }[o.kind]}): MIRAI at ${execFileSync('/usr/bin/git', ['-C', WT, 'rev-parse', '--short', 'HEAD']).toString().trim()}, probe key, machine key, context and conventions (B1), e2e_paths, ticket prefix, autonomous_allowed`);
   if (o.host === 'standin') {
     git('push', '-q', join(work, 'host.git'), 'HEAD:main');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');

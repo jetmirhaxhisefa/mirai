@@ -31,6 +31,7 @@ import { cwdsUnder, processTable, runInGroup } from './process.js';
 import { checkLaunchToken, spendLaunchToken } from './requests.js';
 import { agentSessionDir, forgetSession, keepSession, restoreSession } from './session.js';
 import { testedClaude } from '../redteam/tested.js';
+import { containerClaude, containerStatus, IMAGE_PLUGINS, runInContainer, SWITCH } from '../launch/container.js';
 import { isTicket, removeOldPin } from '../redteam/move.js';
 import { agentToolsLine, progressLine, progressTracker } from './progress.js';
 import { checkIgnoredCheckable, checkNothingHidden, checkPendingIgnored, findRole, IGNORED_ENTRY_BUDGET, ignoredState, recordPendingIgnored, scopeViolations, trustedRoles } from './scope.js';
@@ -287,6 +288,9 @@ export async function preGate({ cwd, env, store, trust, role: roleName, ticket =
   const template = trustedStrict(trust, role.mode);
   // Unit 51n (F120): the newest kept Claude Code with a green red team, for every launch (no pin).
   void ticket;
+  // SPIKE: in a container, the gate is the container's checks for this image.
+  const box = claude ? null : containerClaude(env);
+  if (box) return checkRedTeam(await containerStatus({ env }), store);
   const tested = claude ? null : await testedClaude({ env, store });
   const c = tested ? { path: tested.path, real: tested.real } : resolveClaude(env, claude);
   checkRedTeam(await status({ cwd, env, trust, template, claude: c.real }), store);
@@ -309,6 +313,13 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   };
   spendLaunchToken(launchToken);
   const store = given ?? openStore({ cwd, env });
+  // SPIKE: the switch. The image takes the place of the Claude Code binary, the container of the
+  // process group, the container's checks of the red team's result.
+  const box = claude ? null : containerClaude(env);
+  if (box) {
+    if (launch === runInGroup) launch = runInContainer;
+    if (status === redTeamStatus) status = containerStatus;
+  }
   // The caller holds the run lock for this run: a launch never runs beside another.
   // The first sign of life (unit 21e): MIRAI's own checks before a launch take seconds.
   try {
@@ -337,8 +348,8 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   // while no tested one is kept (18g review: it had taken the test override's place).
   // Unit 51n (F120, superseding 18h's decision 1): every launch runs the newest kept Claude Code with
   // a green red team, chosen once here, before its checks, and never changed inside the launch.
-  const tested = claude ? null : await testedClaude({ env, store });
-  const c = tested ? { path: tested.path, real: tested.real, version: tested.version, sha256: tested.sha256 } : resolveClaude(env, claude ?? fallbackClaude);
+  const tested = claude || box ? null : await testedClaude({ env, store });
+  const c = box ?? (tested ? { path: tested.path, real: tested.real, version: tested.version, sha256: tested.sha256 } : resolveClaude(env, claude ?? fallbackClaude));
   const picked = pickTier({ config, step: step ?? role.step, risk, size, asked: tier });
   checkReviewAgent({ agent, role, step: picked.step, registry: trustedRegistry(trust) });
   let model = config.models?.[picked.tier];
@@ -420,6 +431,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     leftOut = leftOutOf(inputs);
     launched = prepareLaunch({ trust, template, checkout: store.checkout, env, item, inputs, fingerprint, docs: docs.files, ...(webSeed ? { webSeed } : {}), ...(agentDef ? { agentsJson: agentDef.json, agent: agentDef.name } : {}) });
     launched.expectedInit.model = model;
+    if (env[SWITCH]) launched.expectedInit.builtin = { ...launched.expectedInit.builtin, plugins: [...launched.expectedInit.builtin.plugins, ...IMAGE_PLUGINS] };
     if (jsonSchema) launched.expectedInit.tools = launchTools(template, { structured: true });
     if (createHash('sha256').update(readFileSync(join(launched.launchDir, 'input', 'settings.json'))).digest('hex') !== launched.settingsSha256) throw refuse('the launch\'s settings changed before it started', 'settings-changed');
     // Progress (unit 21e): from the stream, filtered (src/agent/progress.js); to the caller, and as
@@ -540,7 +552,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     // A structured result (unit 21a): Claude Code checks the answer against the schema.
     const args = ['-p', '--max-turns', String(maxTurns), '--model', model, '--append-system-prompt', LONG_OUTPUTS, ...(resumed ? ['--resume', resumed] : []), ...(jsonSchema ? ['--json-schema', JSON.stringify(jsonSchema)] : []), ...launched.args, '--', prompt];
     const raw = await launch(c.real, { args, env: { ...launched.env, DISABLE_AUTOUPDATER: '1' }, cwd: launched.cwd, fdToken: launched.fds[3] }, {
-      signal, hardAbort: hardSignal, onLine, timeoutMs, killRoots: [launched.scratchDir], reportRoots: [launched.cwd],
+      signal, hardAbort: hardSignal, onLine, timeoutMs, killRoots: [launched.scratchDir], reportRoots: [launched.cwd], plan: launched, hostEnv: env,
       onStart: (pid, kill) => {
         spawned = true;
         recordAgent(store, launched, pid);

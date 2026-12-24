@@ -11,6 +11,8 @@ const BASE = { type: 'story', template: 'story@v3', repo: '"."', size: 'S', cove
 // A scenario's tickets: [id, title, what, { epic, risk, variant }]. variant: 'red' (default, one red
 // row), 'after' (F104: only an after row), 'scripts' (F14: a package.json scripts change).
 export const SCENARIOS = {
+  // The spike spike/agents-in-container: one lone ticket, every launch real, in a container.
+  box: { epics: {}, tickets: [['SAMPLE-181', 'The task list says how many are open', 'The list answer carries the open count.', {}]] },
   r1: {
     epics: { 'SAMPLE-E1': 'Task list counts' },
     tickets: [
