@@ -20,14 +20,14 @@ Any model may go on any tier (D-58). `mirai config check` shows which model each
 
 ```
 step              agent                         tier      model              tool         from
-prd               Nora (mirai-product-manager)  deep      claude-opus-5-5    Claude Code  default (must stay deep)
-tickets           Tess (mirai-ticket-planner)   standard  claude-sonnet-5-5  Claude Code  default
-verify            Vera (mirai-verifier)         deep      claude-opus-5-5    Claude Code  .mirai/config.toml:14
+prd               Nora (mirai-product-manager)  deep      claude-opus-5-6    Claude Code  default (must stay deep)
+tickets           Tess (mirai-ticket-planner)   standard  claude-sonnet-5-6  Claude Code  default
+verify            Vera (mirai-verifier)         deep      claude-opus-5-6    Claude Code  .mirai/config.toml:14
 …
 tier      model                 from
 light     claude-haiku-5-5      default
-standard  claude-sonnet-5-5     your personal file
-deep      claude-opus-5-5       default
+standard  claude-sonnet-5-6     your personal file
+deep      claude-opus-5-6       default
 
 one tier up for high risk or size L (not for steps that are already deep)
 ```
@@ -43,12 +43,14 @@ set`) does it:
 | `mirai models set <tier> <model>` | the tier's model (`models.<tier>`) | the model is of the tier's family (`light` a Haiku, `standard` a Sonnet, `deep` an Opus or Fable), and one MIRAI knows |
 | either, with `--mine` | your personal file (`config.user.toml` in this repo's store, private), for **your own launches** only | the same rules; the project config is untouched |
 
-**Known models.** `set` takes pinned full IDs only, such as `claude-sonnet-5-5`. For Claude Code,
+**Known models.** `set` takes pinned full IDs only, such as `claude-sonnet-5-6`. For Claude Code,
 MIRAI ships the list (`registry/models.toml`, updated with MIRAI's releases): Claude Code has no
 command that lists full IDs. An alias (`sonnet`, `opus`, `best` …) is refused, naming the full ID to
 use: it moves to the newest model of its kind, and every launch checks that Claude Code runs exactly
-the model it asked for, so a run's line always names the model that did the work, and a new model
-release never changes your agents until you `set` it. A full ID on no list is refused, unless
+the model it asked for, so a run's line always names the model that did the work. A new model
+release changes nothing by itself. MIRAI's own defaults move only with a MIRAI update: a tier you
+never set follows them, and a model written in `[models]` or in your personal file stays. `set` with
+the default model removes the project's key, so that tier follows the default too. A full ID on no list is refused, unless
 `--check` proves it with one tiny real call: the tool answers with it, or `set` refuses with the
 tool's own error. Cursor and Codex bring their own lists (units 71 and 73); `--tool` takes
 `claude-code` only today.

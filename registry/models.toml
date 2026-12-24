@@ -7,7 +7,9 @@ schema_version = 1
 
 [claude-code]
 # Full IDs, pinned: what MIRAI's defaults, probes and red-team results are measured on.
-models = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2", "claude-fable-5-1"]
+# The newest of a kind comes first: the refusal of an alias names it. Older ones stay, so a project
+# that names one keeps it.
+models = ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2", "claude-fable-5-1"]
 # Claude Code's aliases, which `mirai models set` refuses (Jet's answer, 2026-11-26, "A"): an alias
 # moves to the newest model of its kind, and every launch checks that the model Claude Code runs is
 # exactly the one asked for (src/launch/strict.js), so an alias could be set but never launched.

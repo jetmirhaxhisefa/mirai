@@ -17,7 +17,7 @@ import { readFrontmatter } from '../../src/lint/frontmatter.js';
 import { ConfigError } from '../../src/cli/errors.js';
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/registry-agents/', import.meta.url));
-const MODELS = { light: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', deep: 'claude-opus-5-5' };
+const MODELS = { light: 'claude-haiku-5-5', standard: 'claude-sonnet-5-6', deep: 'claude-opus-5-6' };
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
 
 const temps = [];
@@ -110,7 +110,7 @@ test('T3: init renders CLAUDE.md, the skills and the agents, all rendered in the
     name: 'mirai-fixture-reviewer',
     description: `Reviews one ticket's change for the adapter tests. ${AGENT_NOTE}`,
     tools: 'Read, Grep, Glob',
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-5-6',
   });
   assert.equal(agent.body, '# Fixture reviewer\n\nRead the diff and report findings.\n');
   assert.ok(out.wrote.includes('CLAUDE.md') && out.wrote.includes('.claude/agents/mirai-fixture-reviewer.md'));

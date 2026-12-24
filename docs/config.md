@@ -59,8 +59,8 @@ A whole list (an array) is replaced, never merged.
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
 | `models.light` | project, personal repo | `"claude-haiku-5-5"` | The model the `light` tier runs: rewording with all facts given, such as commit messages, MR descriptions and summaries. |
-| `models.standard` | project, personal repo | `"claude-sonnet-5-5"` | The model the `standard` tier runs: building, plans, reviews, tickets, verification and QA. |
-| `models.deep` | project, personal repo | `"claude-opus-5-5"` | The model the `deep` tier runs: PRDs, designs, high-risk reviews and re-planning. |
+| `models.standard` | project, personal repo | `"claude-sonnet-5-6"` | The model the `standard` tier runs: building, plans, reviews, tickets, verification and QA. |
+| `models.deep` | project, personal repo | `"claude-opus-5-6"` | The model the `deep` tier runs: PRDs, designs, high-risk reviews and re-planning. |
 | `models.alternates.light` | project | none | A different `light` model a verifier uses first, so a check isn't run by the author's own model. |
 | `models.alternates.standard` | project | none | A different `standard` model a verifier uses first, so a check isn't run by the author's own model. |
 | `models.alternates.deep` | project | none | A different `deep` model a verifier uses first, so a check isn't run by the author's own model. |
