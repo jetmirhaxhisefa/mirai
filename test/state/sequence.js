@@ -35,7 +35,7 @@ const OUTCOMES = {
 };
 const GATE = { flaky: 4, docker: 1 };
 const HOST = { open: { hiccup: 1 }, merge: { hiccup: 1 }, ci: { failed: 1, pending: 2 } };
-const DURING = { reject: 4, 'reject-other': 2, 'approve-other': 3, drop: 1, 'main-moves': 3, 'main-conflicts': 2, 'main-commit': 2, stop: 2, die: 2 };
+const DURING = { reject: 4, 'reject-other': 2, 'approve-other': 3, drop: 1, 'main-moves': 3, 'main-conflicts': 2, 'main-commit': 2, stop: 2, 'stop-command': 2, die: 2 };
 const AT_PARK = { session: 5, replan: 2, restart: 3, drop: 1, later: 3 };
 const AT_PLAN = { reject: 4, later: 4, drop: 1, restart: 1 };
 const NUDGE = { restart: 2, reject: 3, 'main-moves': 3, 'main-conflicts': 2, drop: 1 };
@@ -267,6 +267,12 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     drop: async (t) => {
       const r = await you(statusOf(t)?.state === 'blocked' ? ['unpark', t, '--drop', '--note', 'not needed'] : ['drop', t, '--note', 'not needed'], [t, 'y'], { about: t });
       if (r.ok) truth.get(t).dropped = true;
+      return r;
+    },
+    // mirai stop from another terminal: the step ends, nothing after it starts (58j, T5).
+    'stop-command': async () => {
+      const r = await you(['stop']);
+      if (!r.ok && !r.died) breaks('dead-end', 'a run that mirai stop doesn\'t stop', { said: r.err.slice(0, 400) });
       return r;
     },
     'main-moves': async () => {
