@@ -13,6 +13,7 @@ import { gapNote } from '../redteam/move.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { recordBaseline } from '../baseline/record.js';
+import { baselinePath } from '../baseline/store.js';
 import { applyHandOver, builtPlanHolds, runBuild, unapplied, withdrawRejected } from '../agent/build.js';
 import { fixFrom, CARRIED, runFix } from '../agent/fix.js';
 import { planApproval, planPath, runPlan } from '../agent/plan.js';
@@ -313,6 +314,8 @@ export function afterStep(step, r, ticket) {
   if (o === 'usage-limit') return { limit: true };
   // An environment fault runs the step again; the breaker (loop.breaker in a row) stops the run.
   if (o === 'env-fault') return { go: true };
+  // F295, 58j (S3): a decision of yours while the step ran: the ticket is read again.
+  if (o === 'plan-withdrawn') return { go: true };
   if (o === 'killed') return stop('interrupted', `continue: mirai resume (or mirai run ${ticket})`, why, 'killed');
   if (o === 'parked' || o === 'bad-plan') return stop('parked', `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, o === 'bad-plan' ? 'bad-plan' : r.park_reason ?? null)}`, why, o === 'bad-plan' ? 'bad-plan' : r.park_reason ?? 'no-reason');
   switch (step) {
@@ -331,10 +334,9 @@ export function afterStep(step, r, ticket) {
     case 'hand-over':
     case 'back-to-fix':
     // Unit 56c (56c-2): `replan`, a wrong locked red test sent the ticket back to its plan.
-    case 'recheck': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn', 'sent-back'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
-    case 'fix': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
-    // F295: `plan-withdrawn`, your rejection acted on: the ticket goes to its re-plan.
-    case 'review': return ['pass', 'changes', 'replan', 'plan-withdrawn'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    case 'recheck': return ['handed-over', 'checks-failed', 'replan', 'sent-back'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    case 'fix': return ['handed-over', 'checks-failed', 'replan'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    case 'review': return ['pass', 'changes', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 50: a QA pass goes on to the proofs; a FAIL to the developer's fix round.
     case 'qa': return ['pass', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 51: Ivy's test written goes on to the review; an app bug or a missing selector to Kai's round.
@@ -873,9 +875,10 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       }
       // The baseline before a build from the integration branch (decision 4a): reused when this
       // commit has one; never allowed to grow without you.
-      if (n.step === 'build' && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch) {
-        say({ type: 'step', step: 'baseline', ticket });
-        const bad = await baselineStop({ cwd, env, steps, say, branch: trust.branch });
+      // On the ticket's own branch too while nothing is built yet and this commit has none: the
+      // integration branch moved, and the build starts again from it (58j-S1, seed 2067).
+      if (n.step === 'build' && (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch || (!readBuild(store, ticket) && !existsSync(baselinePath(store, trust.baseSha))))) {
+        const bad = await freshBaseline({ cwd, env, store, steps, say, ticket });
         if (bad) {
           stopped = bad;
           break;
@@ -899,6 +902,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         // Unit 52: a store write that hit a full disk is an environment fault, not a refusal.
         const full = envFault(err);
         if (full) r = { outcome: 'env-fault', why: err.message, fault: full };
+        else if (err?.code === 'taken-back') r = { outcome: 'plan-withdrawn', why: err.message };
         // Unit 54 (54-66, F140): Ctrl-C during a step stops git's child too; that is your stop, not a
         // fault or a refusal (the words of 'killed' in afterStep).
         else if (err?.code === 'git-interrupted' || launchOptions.signal?.aborted) {
@@ -960,7 +964,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         api = { key: null, tries: 0 };
       }
       // Unit 53 (53-21): a failed step of the conflict attempt parks the ticket, naming the step.
-      if (attempt && !['usage-limit', 'killed', 'env-fault'].includes(r.outcome)) {
+      if (attempt && !['usage-limit', 'killed', 'env-fault', 'plan-withdrawn'].includes(r.outcome)) {
         if (n.step === 'fix') markKai(store, ticket);
         // A passing cause gets its one more try here too (T1), before the attempt counts as failed.
         const passes = againCause(afterStep(n.step, r, ticket).stop);

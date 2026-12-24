@@ -298,7 +298,7 @@ export function scopeRole(role, template) {
 
 // One launch inside a run whose lock the caller holds (unit 19c, for unit 28's `mirai run`):
 // every check, then the launch. With `startRun`, it starts the run state itself, as runAgent does.
-export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, docs: withDocs = true, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
+export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, still = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, docs: withDocs = true, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
   const stopped = () => {
     if (signal?.aborted) throw Object.assign(new MiraiError('stopped by you before it started', EXIT.INTERRUPTED), { code: 'interrupted' });
   };
@@ -315,9 +315,9 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   if (!holder || holder.run_id !== runId || holder.pid !== process.pid || holder.repo_id !== store.repoId) throw refuse('a launch needs the run lock for its run, held by this process', 'no-run-lock');
   stopped();
   const trust = snapshot({ cwd, env });
-  // A caller that read inputs from one commit launches on that same commit (21a review): the
-  // integration branch may have moved in between.
-  if (expectBase !== null && trust.baseSha !== expectBase) throw refuse(`the integration branch moved (${expectBase.slice(0, 12)} → ${trust.baseSha.slice(0, 12)}) since this launch's inputs were read`, 'base-moved', 'run it again');
+  // 58j (S3): still the launch the step planned (src/agent/work.js): the base its inputs
+  // were read from, the ticket's state and attempt, its approved plan, the commit it judges.
+  still?.({ base: trust.baseSha });
   const role = findRole(trustedRoles(trust), roleName);
   const mode = role.mode;
   const modeTemplate = trustedStrict(trust, mode);
@@ -382,10 +382,10 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   void now;
   if (begin) startRun(store, { runId, preset: config.preset, plan, now });
   const levels = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).map((l) => l.name)];
-  return await launchAndLog({ store, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, withDocs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
+  return await launchAndLog({ store, keepDays: config.retention?.days, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, withDocs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
 }
 
-async function launchAndLog({ store, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, withDocs = true, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
+async function launchAndLog({ store, keepDays, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, withDocs = true, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
   let launched = null;
   let finished = false;
   let endState = 'stopped';
@@ -589,7 +589,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       scope = { violations: [], partial: true, failed: err.message };
     }
     const parsed = parseStream(raw.stdout);
-    keepStream(store, launchId, redact(`${raw.stdout}\n`, token), { days: config.retention?.days });
+    keepStream(store, launchId, redact(`${raw.stdout}\n`, token), { days: keepDays });
     const tokenLeaked = containsToken(`${raw.stdout}\n${raw.stderr}`, token);
     const text = redact(String(parsed.result?.result ?? ''), token);
     // Your usage, as Claude Code reported it in this stream (unit 20): kept globally, and a usage

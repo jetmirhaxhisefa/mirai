@@ -356,6 +356,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       try {
         s = readTicketStatus(w.store, t, { events })?.status ?? null;
       } catch (err) {
+        // Two crashes in a row, the second while a dead lock was being broken: the next command says
+        // mirai doctor --fix, and you run it (below).
+        if (err.code === 'stale-breaker') return null;
         return breaks('unreadable', `a ticket's status: ${err.code ?? err.message}`, { ticket: t, why: err.message });
       }
       if (me.dropped && s?.state !== 'dropped') return breaks('decision', 'a dropped ticket came back', records(t));
@@ -424,8 +427,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   const settle = async (where) => {
     let did = false;
     if (epicStuck()) {
-      w.mergeMain(`epic/${EPIC}`);
-      say(`you: main merged into epic/${EPIC} by hand, and pushed`);
+      if (w.mergeMain(`epic/${EPIC}`)) say(`you: main merged into epic/${EPIC} by hand, and pushed`);
       const r = await you(['epic', 'sync', EPIC, '--accept'], [EPIC]);
       if (r.died) return true;
       if (!r.ok) breaks('dead-end', 'an epic blocked by main that your merge doesn\'t free', { said: r.err.slice(0, 400) });
@@ -471,8 +473,10 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
         }
         const how = pick(`plan:${t}:${k}`, AT_PLAN, 'approve', 2);
         if (how === 'later') continue;
-        const r = await acts[how](t);
+        let r = await acts[how](t);
         did = true;
+        // A crash before the park of a plan that failed its lint: it waits, and MIRAI says to reject it.
+        if (!r.ok && !r.died && /fails the lint .*answer r to reject it/.test(r.err)) r = await acts.reject(t);
         if (!r.ok && !r.died && how === 'approve') breaks('dead-end', 'a waiting plan that can\'t be approved', { ...records(t), said: r.err.slice(0, 400) });
       } else if (n.stop.code === 'plan-not-approved') {
         await acts.approve(t);

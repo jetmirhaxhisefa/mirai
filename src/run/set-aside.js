@@ -70,7 +70,9 @@ export function startAttemptIn(ctx, store, { cause, status, options = {} }) {
   const { ticket } = status;
   const old = attemptOf(store, ticket);
   const branch = branchesOf(store, ticket).at(-1) ?? null;
-  const kept = branch ? { kept_as: `${branch}-attempt-${old}` } : {};
+  // The name clearOldWork gives it: the attempt the work on the disk is of, which can be an earlier one
+  // when two attempts start before it was put away (a rejection, then another).
+  const kept = branch ? { kept_as: `${branch}-attempt-${workAttempt(store, ticket)}` } : {};
   const seq = writeTicketStatusIn(ctx, store, { ...status, attempt: old + 1 }, options);
   ctx.event(ctx.take(), { type: 'attempt_started', by: 'script', ticket, attempt: old + 1, cause, ...kept });
   return { seq, attempt: old + 1, ...kept };

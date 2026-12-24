@@ -226,8 +226,11 @@ export async function world({ asked, saw }) {
   // Your own merge of main into a blocked epic branch, its conflict resolved, pushed by hand.
   w.mergeMain = (branch) => fast.outside(() => {
     const g = (...a) => execFileSync(GIT, ['--git-dir', bare, ...ID, ...a], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+    // Merged already (the accept died after your push): the accept again is all there is to do.
+    if (g('rev-list', '--count', `${branch}..main`) === '0') return false;
     const tree = g('merge-tree', '--write-tree', '-X', 'ours', branch, 'main').split('\n')[0];
     g('update-ref', `refs/heads/${branch}`, g('commit-tree', tree, '-p', g('rev-parse', branch), '-p', g('rev-parse', 'main'), '-m', `main into ${branch}, resolved`));
+    return true;
   });
   w.hostFile = (ref, path) => showAt(bare, ref, path);
   return w;
@@ -393,7 +396,14 @@ function steps(w, { asked, saw }) {
     runQa: wrap('qa', (o) => runQa({ ...o, launch: launchFor('qa'), testRun })),
     recordProofs: wrap('proofs', (o) => recordProofs({ ...o, run: gateRun(w, testRun, asked) })),
     shipTicket: wrap('ship', STEPS.shipTicket),
-    landTicket: wrap('land', STEPS.landTicket),
+    // Its wait for a pending CI is on the harness's clock too: real minutes otherwise.
+    landTicket: wrap('land', (o) => STEPS.landTicket({
+      ...o,
+      sleep: async (ms) => {
+        fast.advance(ms);
+        await new Promise((r) => setImmediate(r));
+      },
+    })),
     rebaseTicket: wrap('rebase', STEPS.rebaseTicket),
   };
 }
@@ -443,10 +453,7 @@ async function launch(w, kind, o, { asked, saw }) {
   spendLaunchToken(o.launchToken);
   if (o.signal?.aborted) throw Object.assign(new MiraiError('stopped by you before it started', EXIT.INTERRUPTED), { code: 'interrupted' });
   const { cwd, env } = o;
-  if (o.expectBase) {
-    const now = snapshot({ cwd, env }).baseSha;
-    if (now !== o.expectBase) throw Object.assign(new MiraiError(`the integration branch moved (${o.expectBase.slice(0, 12)} → ${now.slice(0, 12)}) since this launch's inputs were read`, EXIT.BLOCKED), { code: 'base-moved', hint: 'run it again' });
-  }
+  o.still({ base: snapshot({ cwd, env }).baseSha });
   const ticket = o.item;
   const red = o.jsonSchema?.properties?.status?.enum?.includes?.('red') === true;
   w.launches += 1;

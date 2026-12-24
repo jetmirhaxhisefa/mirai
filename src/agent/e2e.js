@@ -17,13 +17,10 @@ import { parkTicket } from '../loop/park.js';
 import { MAP_FILE } from '../setup/verify-skill.js';
 import { headlessVerifySkill } from '../setup/verify-headless.js';
 import { contentHash } from '../sign/sign.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { commitOf, lsTree, resetTo, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { runTest } from '../tests/run.js';
 import { journeysOf, namedIds } from '../trace/ticket.js';
 import { changeOf, classify, ignoredFingerprint, protectionRules } from '../trust/protected.js';
@@ -517,7 +514,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
-    const { plan, usage, trust, config, registry, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
+    const { plan, usage, trust, config, registry, given, fm, work } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
     const last = readBuild(store, ticket);
     const head = handedCommit(last);
     if (!head) throw fail(`${ticket} has no green step MIRAI committed; the E2E step comes after the checks`, 'not-e2e-ready', `mirai build ${ticket}`);
@@ -525,6 +522,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');
     if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', 'commit or stash them first, or mirai discard');
+    work.at(head);
     const planHash = contentHash(Buffer.from(plan));
     if (last.plan_sha256 !== planHash) throw fail(`${ticket}'s last green step was built from another plan`, 'plan-changed', `mirai build ${ticket}`);
     const past = e2eRecords(store, ticket);
@@ -653,7 +651,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: E2E_AGENT, progressLabel: who(E2E_AGENT), role: E2E_ROLE, step: E2E_STEP, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: E2E_AGENT, progressLabel: who(E2E_AGENT), role: E2E_ROLE, step: E2E_STEP, still: work.still,
             ...(last.launch ? { verifies: last.launch } : {}),
             prompt: e2ePrompt({ ticket, round: n, why, retry: attempt > 1, findings: sent.length > 0 }), item: ticket, round: n, maxTurns: E2E_MAX_TURNS, timeoutMs: watch.timeoutMs ?? E2E_TIMEOUT_MS, inputs, jsonSchema: E2E_SCHEMA, now,
           });
@@ -762,12 +760,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       // app-fail, missing-selector: back to the developer, through in-progress (his round).
       const w = `${findings.length} E2E finding${findings.length === 1 ? '' : 's'} (${checked.result}): ${findings.slice(0, 3).map((f) => f.symbol).join(', ')}`;
       journal({ res: checked.result, files: full.files, tests: 0, launchId, proposals: proposals.length, note: w });
-      const current = readTicketStatus(store, ticket).status;
-      // F295: only from in-review (never over a decision of yours made during the E2E step).
-      if (current?.state === 'in-review') {
-        move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-        writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
-      }
+      work.handOn('in-progress');
       endState = 'finished';
       return { ...result, outcome: 'fail', why: w, findings: findings.map((f) => f.id) };
     } finally {

@@ -54,6 +54,7 @@ import { newDependencies } from './deps.js';
 import { conventionLines, conventionNames, planInputs } from './inputs.js';
 import { withStepFiles } from './fit.js';
 import { AGENT, approvalPath, declaredChanges, filesAt, LAUNCH_OPTIONS, namerOf, planApproval, ticketRecord } from './plan.js';
+import { workOn } from './work.js';
 import { fullName } from './names.js';
 import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun, preGate } from './run.js';
@@ -557,38 +558,22 @@ export function keepBuild(store, ticket, given) {
 
 // What the build's outcome does to the ticket: green moves it to in-review; an auto-run path parks
 // it (scope); anything else leaves it in-progress for you or 21c's fix round.
-function settleTicket(store, ticket, checked) {
-  const current = readTicketStatus(store, ticket).status;
-  // F295: only from the state this step started in. A decision of yours during the launch (a plan
-  // rejected: ready-for-dev; a drop; a hand-over) is never written over; the compare-and-write is
-  // writeTicketStatus's expectSeq, under the store's lock.
-  if (current?.state !== 'in-progress') return false;
-  if (checked.outcome === 'handed-over') {
-    move(TICKET, 'in-progress', 'in-review', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-review' }, { expectSeq: current.seq });
-  } else if (checked.park) parkTicket(store, ticket, { reason: 'scope', why: checked.why, evidence: [`tickets/${ticket}/build.json`] });
+// Unit 58j (S3): only for the ticket the step began on (workOn): a decision of yours meanwhile (a plan
+// rejected, a drop, a hand-over) is never written over (F295).
+function settleTicket(store, ticket, checked, work) {
+  if (checked.outcome === 'handed-over') work.handOn('in-review');
+  else if (checked.park && work.mine()) parkTicket(store, ticket, { reason: 'scope', why: checked.why, evidence: [`tickets/${ticket}/build.json`] });
 }
 
 // Unit 58j (S3): a result is applied once. A green hand-over of this attempt with the ticket still in
 // progress is a crash between the record and the move to review: the move is made now (before, it read
 // as a stop of its own, `build-handed-over`). Null when there is nothing to apply.
-export const unapplied = (last) => last?.outcome === 'handed-over' && last.handover?.status === 'done' && last.rebased?.conflict !== true;
+export const unapplied = (last) => last?.outcome === 'handed-over' && last.handover?.status === 'done' && !(last.rebased?.conflict === true && [undefined, last.commit].includes(last.rebased.to));
 export function applyHandOver(store, ticket) {
   const last = readBuild(store, ticket);
   if (!unapplied(last)) throw fail(`${ticket} has no finished hand-over to go on from`, 'no-build');
-  settleTicket(store, ticket, { outcome: 'handed-over' });
+  workOn({ store, ticket, state: 'in-progress', plan: null }).handOn('in-review');
   return { ticket, branch: last.branch, outcome: 'handed-over' };
-}
-
-// F295 (58i rehearsal, SAMPLE-605): the plan a step started from still holds: the ticket is still
-// `state`, and its plan as it is now is approved and is exactly the text the step began with (so a
-// newer approved plan never covers an old build). Null when it holds, else the words why.
-export function planWithdrawn(store, ticket, keys, planText, state = 'in-progress') {
-  const st = readTicketStatus(store, ticket)?.status ?? null;
-  const a = planApproval(store, ticket, keys);
-  if (st?.state === state && a.ok && a.text === planText) return null;
-  if (st?.state === 'ready-for-dev' && ticketRecord(store, ticket, keys).rejectedLast) return `you rejected ${ticket}'s plan while it was being built: no further launch; the work is set aside and the re-plan reads your note`;
-  return `${ticket}'s plan isn't the approved one this step started from any more (${st?.state ?? 'no status'}${a.ok ? '' : `; ${a.reason}`}): no further launch`;
 }
 
 // F295: whether the work a build record names may go on (review, QA, E2E, proofs, ship, land).
@@ -677,7 +662,7 @@ export function preflight({ cwd, env, store, ticket, unattended, state = 'in-pro
   } catch {
     fm = {};
   }
-  return { keys, plan: approved.text, usage, trust, config, registry, given, fm };
+  return { keys, plan: approved.text, usage, trust, config, registry, given, fm, work: workOn({ store, ticket, keys, trust, state, plan: approved.text }) };
 }
 
 // `mirai build <ticket>`: { outcome, ticket, branch, handover, launch, protectedPaths, dependencies,
@@ -696,13 +681,13 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
-    const { keys, plan, usage, trust, config, registry, given, fm } = preflight({ cwd, env, store, ticket, unattended });
+    const { keys, plan, usage, trust, config, registry, given, fm, work } = preflight({ cwd, env, store, ticket, unattended });
     // Unit 58j (S3): an earlier attempt's branch and records are put away first; this step's records
     // carry the attempt it began in.
     if (!clearOldWork(store, ticket)) throw fail('the work tree has uncommitted changes, and an earlier attempt\'s branch has to be put away', 'dirty-tree', EXIT.BLOCKED, 'commit or stash them first');
     const attempt = attemptOf(store, ticket);
     const rules = protectionRules(registry, config);
-    if (recheck) return await recheckBuild({ cwd, env, store, runId, fm, ticketText: given.ticket.text, ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver });
+    if (recheck) return await recheckBuild({ cwd, env, store, runId, fm, ticketText: given.ticket.text, ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver, work });
     const risk = fm.risk === 'high' ? 'high' : 'normal';
     const size = given.ticket.fm.size === 'L' ? 'L' : null;
     // Before anything is made (unit 21e, from 21d's checkpoint): a build MIRAI can't judge isn't
@@ -735,7 +720,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         run: (o) => {
           const begin = !outer && !started;
           started = true;
-          return launch({ ...watch, cwd, env, store, runId, startRun: begin, ownsRun: false, progressLabel: who(o.agent), risk, expectBase: trust.baseSha, item: ticket, now, ...o });
+          return launch({ ...watch, cwd, env, store, runId, startRun: begin, ownsRun: false, progressLabel: who(o.agent), risk, still: work.still, item: ticket, now, ...o });
         },
       });
       const ended = overtaken({ store, ticket, c, inRun: Boolean(outerRun), now });
@@ -792,21 +777,20 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       // One launch of Kai's, a build session (not a round, unit 20), resuming the last one when
       // there is one; its checkpoint, record and MIRAI's checks after it.
       const kai = async ({ token, prompt, schema, inputs, step, stage, what }) => {
-        // F295: your plan decision is read again before every launch of the step.
-        const gone = planWithdrawn(store, ticket, keys, plan);
-        if (gone) return { withdrawn: gone };
         const guard = beforeLaunch(store, ticket, { round: false, risk });
         if (!guard.go) return { parked: guard.park.why ?? guard.park.reason };
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && !started && resumeFrom === null && base === stepBase, ownsRun: false, launchToken: token, agent: AGENT, progressLabel: who(AGENT), role: BUILD_ROLE, step: 'build', risk, size, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && !started && resumeFrom === null && base === stepBase, ownsRun: false, launchToken: token, agent: AGENT, progressLabel: who(AGENT), role: BUILD_ROLE, step: 'build', risk, size, still: work.still,
             prompt, item: ticket, maxTurns: BUILD_MAX_TURNS, timeoutMs: watch.timeoutMs ?? BUILD_TIMEOUT_MS, inputs, jsonSchema: schema, now,
             // Kept for the next half or a fix round to resume (units 21c, 23); a new build starts a new session.
             session: { keep: true, ...(resumeFrom ? { resumeFrom } : {}) },
           });
         } catch (err) {
           settleLaunch(store, ticket, { launch: guard.launch, outcome: 'refused', refundable: true });
+          // F295: a decision of yours before this launch (workOn): the work is set aside.
+          if (err?.code === 'taken-back') return { withdrawn: err.message };
           throw err;
         }
         settleLaunch(store, ticket, { launch: guard.launch, outcome: r.outcome, refundable: r.refundable, line: r.line });
@@ -815,7 +799,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         const record = (extra) => keepBuild(store, ticket, { attempt, branch, head: commitOf(store.checkout, 'HEAD', store.gitEnv), base: branchBase, ...(codeBase !== branchBase ? { code_base: codeBase } : {}), step_base: base, creation_sha: prep.creationSha, launch: r.launchId, plan_sha256: planHash, at: now().toISOString(), ignored_before: ignoredBefore, tdd: { rows: rowCounts(testRows(plan)), red }, red, ...extra });
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         try {
-          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true, ticketText: given.ticket.text, documents: given.inputs, keepClean: Boolean(outerRun) });
+          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true, ticketText: given.ticket.text, documents: given.inputs, keepClean: Boolean(outerRun), work });
           return { r, after };
         } finally {
           checking.stop();
@@ -877,10 +861,8 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       if (k.withdrawn) return withdraw(k.withdrawn);
       if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
       if (k.after.checks_again) return { ...result, ...k.after, ...(red ? { red } : {}), outcome: 'plan-withdrawn' };
-      // F295: rejected during the green launch itself: its hand-over moved nothing (settleTicket).
-      const nowState = readTicketStatus(store, ticket)?.status?.state ?? null;
-      const goneAfter = nowState === 'blocked' ? null : planWithdrawn(store, ticket, keys, plan, k.after.outcome === 'handed-over' ? 'in-review' : 'in-progress');
-      if (goneAfter) return withdraw(goneAfter);
+      // F295: taken back during the green launch itself: its hand-over moved nothing.
+      if (k.after.taken_back) return withdraw(k.after.taken_back);
       // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI plans it again.
       if (k.after.red_test_wrong) {
         const rp = replaceWrongTests({ store, ticket, branch, wrong: k.after.red_test_wrong, now });
@@ -901,7 +883,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
 // After a build's or a fix round's launch (units 21b, 21c, 22): the handover, MIRAI's checks, its
 // commit when the safety checks pass, the run log's checks line, the record, and the ticket's state.
 // Returns the result's fields: { outcome, why, handover, commit, protectedPaths, dependencies, tests }.
-export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, ticketText = '', documents = {}, unlock = null, round = null, keepClean = false, now = () => new Date() }) {
+export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, ticketText = '', documents = {}, unlock = null, round = null, keepClean = false, work, now = () => new Date() }) {
   const cutShort = (cause) => {
     try {
       return saveCutShort({ store, ticket, launchId: r.launchId, runId, cause });
@@ -1020,8 +1002,9 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
   checked = holdMigration({ store, ticket, plan, base: codeBase ?? branchBase, checked });
   record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, ...(checked.checks_again ? { checks_again: true } : {}), fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null, ...(unsafeCut?.patch ? { cut_short: unsafeCut.patch } : {}) });
   endMove(store, ticket);
-  settleTicket(store, ticket, checked);
-  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined, ...(unsafeCut ? { cut_short: unsafeCut } : {}) };
+  const gone = work.takenBack();
+  if (!gone) settleTicket(store, ticket, checked, work);
+  return { ...checked, handover, ...(gone ? { taken_back: gone } : {}), park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined, ...(unsafeCut ? { cut_short: unsafeCut } : {}) };
 }
 
 // The run log's line for a red check (unit 23).
@@ -1055,7 +1038,7 @@ function holdMigration({ store, ticket, plan, base, checked }) {
 // `mirai build <ticket> --recheck`: no agent. The tree must be exactly what the last build left:
 // the same branch, HEAD (the step's commit, unit 22, when it was committed) and fingerprint, so
 // nothing but Kai's work is judged.
-async function recheckBuild({ cwd, env, store, runId, fm = {}, ticketText = '', ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver }) {
+async function recheckBuild({ cwd, env, store, runId, fm = {}, ticketText = '', ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver, work }) {
   const last = readBuild(store, ticket);
   if (!last?.fingerprint) throw fail(`${ticket} has no build whose checks can run again`, 'no-build', EXIT.BLOCKED, `mirai build ${ticket}`);
   const branch = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
@@ -1086,7 +1069,7 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticketText = '', 
   // first run's).
   if (checked.tests && runId) writeChecks(store, runId, ticket, { fm, t: checked.tests });
   keepBuild(store, ticket, { ...last, rechecked_at: now().toISOString(), outcome: checked.outcome, why: checked.why ?? null, checks_again: checked.checks_again === true, fault: checked.fault ?? null, commit, fingerprint, head: commitOf(store.checkout, 'HEAD', store.gitEnv), protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, e2e_red: checked.e2e_red ?? null });
-  settleTicket(store, ticket, checked);
+  settleTicket(store, ticket, checked, work);
   return { ticket, branch, outcome: checked.checks_again ? 'plan-withdrawn' : checked.outcome, why: checked.why ?? null, ...(checked.cause ? { cause: checked.cause } : {}), ...(checked.fault ? { fault: checked.fault } : {}), handover: last.handover ?? null, commit, launch: null, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, warn: null, tookOver, rechecked: true };
 }
 

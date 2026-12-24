@@ -109,6 +109,19 @@ test('53-20: a moved tip with no overlap → rebased by MIRAI: the record made a
   assert.equal((await f.rebase()).outcome, 'unchanged');
 });
 
+// 58j-S1 (seeds 1105, 2218): the pass was of the code before the fix; the run ended between the fix and
+// its review, and the base moved. The rebase copied the old pass, and the fix shipped with no review.
+test('58j-S3: a clean rebase carries over only a review of the work handed over, never one from before a fix', async () => {
+  const f = moved();
+  const file = reviewPath(f.store, 'BKT-52', 1);
+  atomicWrite(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), commit: f.start })}\n`);
+  const r = await f.rebase();
+  assert.equal(r.patchSame, true);
+  assert.equal(reviewsOf(f.store, 'BKT-52').length, 1, 'no copy');
+  const trust = snapshot(f.io);
+  assert.equal(nextStep({ store: f.store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys: f.keys() }).step, 'review');
+});
+
 test('54-62: the rebased record keeps its first created_at; its signature is dated at the rebase; a key retired in between → the rebased record refused', async () => {
   const f = moved();
   const first = verifyBranchAt({ root: f.store.checkout, env: f.store.gitEnv, branch: f.branch, keys: f.keys(), repoId: f.store.repoId });

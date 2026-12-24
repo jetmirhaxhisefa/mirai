@@ -20,9 +20,9 @@ import { branchRecordText, recordPath, signBranchRecord, ticketStart, verifyBran
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { applyThreeWay, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { endMove, startMove } from '../store/moving.js';
-import { handedCommit } from '../agent/qa-records.js';
+import { handedCommit, isHanded } from '../agent/qa-records.js';
 import { openStore } from '../store/home.js';
-import { appendEvent } from '../store/journal.js';
+import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -141,6 +141,13 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     const before = patchIdOf(root, oldParent, oldCode, genv);
     const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
     if (patchSame) copyReview(store, ticket, last, newHead, now);
+    // A shipped ticket is worked on again: until its new head is shipped it isn't `built`, or a QA
+    // finding on it could move nothing (58j-S1, seed 106).
+    const st = readTicketStatus(store, ticket)?.status ?? null;
+    if (st?.state === 'in-review' && ticketFacts(readJournal(store).events, ticket).mr === 'open') {
+      writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: st.seq, move: { choice: 'base-moved' } });
+      writeTicketStatus(store, { ticket, state: 'in-review' }, { expectSeq: readTicketStatus(store, ticket).status.seq });
+    }
     keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: newHead, patch_same: patchSame }, handed_at: last.handed_at ?? last.at, moved_from: [...(last.moved_from ?? []), handedCommit(last) ?? head].slice(-20), ...keptOutcome(last, now) });
     endMove(store, ticket);
     // F308: the push first, so the line says whether it pushed (ship and handover count only a push).
@@ -163,7 +170,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     ticket, round: k, at: now().toISOString(), branch, commit: conflictHead, launch: last.launch ?? null, conflict: true, onto: where, note: `doesn't apply cleanly on the latest ${where}`,
     findings: files.map((f, i) => ({ id: `C-${i + 1}`, source: 'reviewer', category: 'rebase-conflict', file: f, claim: `your change doesn't apply cleanly here on the latest ${where}: resolve the conflict markers so the plan's intent holds; the other side's change is in the tip` })),
   });
-  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, ...keptOutcome(last, now) });
+  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: conflictHead, conflict: true }, ...keptOutcome(last, now) });
   endMove(store, ticket);
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);
@@ -179,6 +186,8 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
 function copyReview(store, ticket, last, newHead, now) {
   const latest = reviewsOf(store, ticket).at(-1);
   if (!latest || latest.record.outcome !== 'pass' || latest.record.complete !== true) return;
+  // A pass from before a fix round says nothing about the fix: it goes to review.
+  if (!isHanded(last, latest.record.commit)) return;
   const n = latest.n + 1;
   atomicWrite(reviewPath(store, ticket, n), `${JSON.stringify({ ...latest.record, commit: newHead, rebased_from: { review: latest.n, commit: latest.record.commit }, at: now().toISOString() }, null, 2)}\n`);
 }

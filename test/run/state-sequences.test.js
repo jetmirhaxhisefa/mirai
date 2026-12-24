@@ -9,7 +9,7 @@ import { KNOWN, knownAs } from '../state/known.js';
 // (test/state/). After every step: a retry leads to something new; no old result is read as the
 // current one; a rejected plan never lands; what could run, runs; MIRAI's own work is never someone
 // else's; your decision stands; the way on that MIRAI names is taken; the epic comes to an end.
-// 15 fixed seeds here, about two minutes; 3,000 run beside the suite (.github/workflows/sequences.yml).
+// 15 fixed seeds here, about two minutes; 2,000 run beside the suite (.github/workflows/sequences.yml).
 // MIRAI_STATE_SEEDS=5000 for the long run, or node test/state/run.js 1 5000.
 const SEEDS = Number(process.env.MIRAI_STATE_SEEDS ?? 15);
 

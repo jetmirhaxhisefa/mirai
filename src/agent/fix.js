@@ -8,15 +8,13 @@ import { withSeq } from '../store/journal.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { afterRound, beforeLaunch, readLoop, settleLaunch } from '../loop/guard.js';
 import { parkTicket } from '../loop/park.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
 import { contentHash } from '../sign/sign.js';
 import { changedNames, commitOf, lsTree, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { readRunState, writeRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
+import { readTicketStatus } from '../store/tickets.js';
 import { ignoredFingerprint, protectionRules } from '../trust/protected.js';
 import { withConventions } from './inputs.js';
-import { RED_TEST_WRONG_LINE, afterLaunch, planWithdrawn, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter } from './build.js';
+import { RED_TEST_WRONG_LINE, afterLaunch, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter } from './build.js';
 import { e2eRef, e2eStart, splitFindings } from './e2e.js';
 import { e2eLevelOf, e2ePathsOf } from '../config/e2e.js';
 import { addCheckpoint } from './checkpoints.js';
@@ -233,7 +231,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
-    const { keys, plan, usage, trust, config, registry, given, fm } = preflight({ cwd, env, store, ticket, unattended });
+    const { keys, plan, usage, trust, config, registry, given, fm, work } = preflight({ cwd, env, store, ticket, unattended });
     let last = readBuild(store, ticket);
     // Where rounds start: the last step that ended with failing tests MIRAI committed (`fix_from`,
     // carried across a round that stopped for another reason).
@@ -270,12 +268,6 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           const u = usageCheck({ env, unattended, store, ticket });
           if (!u.go) throw usageStop(u, ticket);
         }
-        // F295: your plan decision is read again before every round (a plan rejected meanwhile: no launch).
-        const gone = planWithdrawn(store, ticket, keys, plan);
-        if (gone) {
-          endState = 'finished';
-          return { ...result, outcome: 'plan-withdrawn', why: gone };
-        }
         // The loop guard first: a fix launch is a round (unit 20). Rounds used up park the ticket.
         const guard = beforeLaunch(store, ticket, { round: true, risk, caps });
         if (!guard.go) {
@@ -307,12 +299,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           const round = readLoop(store, ticket).reviews + 1;
           afterRound(store, ticket, { failures: [], round, previousOpen: null });
           keepBuild(store, ticket, { ...last, step: 'fix', round, outcome: 'handed-over', why: null, commit: from.commit, head: from.commit, review_from: from, e2e_red: null, e2e_findings: { review: from.review, round, findings: ivyFindings, kai: false }, at: now().toISOString() });
-          const current = readTicketStatus(store, ticket).status;
-          // F295: never over a decision of yours made meanwhile (only from in-progress).
-          if (current?.state === 'in-progress') {
-            move(TICKET, 'in-progress', 'in-review', { by: 'script', item: ticket });
-            writeTicketStatus(store, { ticket, state: 'in-review' }, { expectSeq: current.seq });
-          }
+          work.handOn('in-review');
           result.rounds.push({ round, launch: null, outcome: 'handed-over', why: null, to: 'e2e', from_review: from.review, ivy: ivyFindings.map((f) => f.id) });
           endState = 'finished';
           return { ...result, outcome: 'handed-over' };
@@ -337,7 +324,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: nextToken(), agent: AGENT, progressLabel: who(AGENT), role: BUILD_ROLE, step: 'build', risk, size, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: nextToken(), agent: AGENT, progressLabel: who(AGENT), role: BUILD_ROLE, step: 'build', risk, size, still: work.still,
             // Unit 56b (B1): every fix round's prompt names the project's merged conventions.
             prompt: withConventions(fromReview ? (from.conflict ? fixConflictPrompt({ ticket, round, onto: from.onto }) : from.sent_back ? fixSentBackPrompt({ ticket, round, unlocked }) : from.e2e && !from.upheld ? fixE2ePrompt({ ticket, round }) : from.qa && !from.upheld ? fixQaPrompt({ ticket, round, unlocked, redLocked }) : fixFindingsPrompt({ ticket, round, upheld: Boolean(from.upheld), unlocked, redLocked })) : fromTrace ? fixTracePrompt({ ticket, round }) : fixPrompt({ ticket, round, unlocked, redLocked }), inputs, 'fix'), item: ticket, round, maxTurns: BUILD_MAX_TURNS, timeoutMs: watch.timeoutMs ?? BUILD_TIMEOUT_MS, inputs, jsonSchema: fromReview ? FIX_REVIEW_SCHEMA : HANDOVER_SCHEMA, now,
             session: { keep: true, resumeFrom },
@@ -346,6 +333,11 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           // Refused before Claude Code started (the red team, the token, the trust root, Ctrl-C): the
           // round is given back. Anything else that threw keeps it.
           settleLaunch(store, ticket, { launch: guard.launch, outcome: 'refused', refundable: err instanceof MiraiError && !err.launched });
+          // F295: a decision of yours before this round (workOn).
+          if (err?.code === 'taken-back') {
+            endState = 'finished';
+            return { ...result, outcome: 'plan-withdrawn', why: err.message };
+          }
           throw err;
         }
         started = true;
@@ -374,7 +366,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         let after;
         try {
-          after = await afterLaunch({ r: launched, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase: last.base, codeBase: last.code_base ?? null, stepBase, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what: `fix round ${round}`, red: last.red ?? null, ticketE2e: given.ticket.fm?.e2e === true, ticketText: given.ticket.text, documents: given.inputs, unlock, round, keepClean: Boolean(outerRun), now });
+          after = await afterLaunch({ r: launched, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase: last.base, codeBase: last.code_base ?? null, stepBase, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what: `fix round ${round}`, red: last.red ?? null, ticketE2e: given.ticket.fm?.e2e === true, ticketText: given.ticket.text, documents: given.inputs, unlock, round, keepClean: Boolean(outerRun), work, now });
         } finally {
           checking.stop();
         }
@@ -387,6 +379,11 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           return { id: x.id, fingerprint: finding.fingerprint ?? findingFingerprint(finding), reason: x.reason, ...(x.because ? { because: x.because } : {}), finding };
         });
         result.rounds.push(entry);
+        // F295: a decision of yours while the round ran: its result moved nothing.
+        if (after.taken_back) {
+          endState = 'finished';
+          return { ...result, outcome: 'plan-withdrawn', why: after.taken_back };
+        }
         // Unit 56c (56c-2, F171): a fix round says its locked red test is wrong: MIRAI plans it again.
         if (after.red_test_wrong) {
           const rp = replaceWrongTests({ store, ticket, branch: from.branch, wrong: after.red_test_wrong, now });
@@ -438,13 +435,8 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           return { ...result, outcome: 'parked', why: decision.why };
         }
         // `fix`: the next round, from this round's commit and record.
-        // None left: your decision on the plan started another attempt while the round ran (F295).
         last = readBuild(store, ticket);
-        if (!last) {
-          endState = 'finished';
-          return { ...result, outcome: 'plan-withdrawn', why: planWithdrawn(store, ticket, keys, plan) ?? 'its plan was taken back while the round ran' };
-        }
-        from = last.fix_from;
+        from = last?.fix_from ?? from;
       }
       return { ...result, outcome: 'needs-you', why: `${MAX_ROUNDS_HERE} rounds in one command; run it again to go on` };
     } finally {

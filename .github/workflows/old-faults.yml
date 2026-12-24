@@ -1,11 +1,13 @@
 # Unit 58j (S1): the random sequences find each fault that was already fixed, on the code before its fix
-# (test/state/old-faults.js). Only when a pull request changes the harness. It leaves with the unit
+# (test/state/old-faults.js). By hand only (11 jobs): workflow_dispatch, or, while this
+# file isn't on main yet, a push of the commit to the branch run/old-faults. It leaves with the unit
 # unless Jet keeps it.
 name: old-faults
 
 on:
-  pull_request:
-    paths: ['test/state/**', '.github/workflows/old-faults.yml']
+  workflow_dispatch:
+  push:
+    branches: ['run/old-faults']
 
 permissions:
   contents: read

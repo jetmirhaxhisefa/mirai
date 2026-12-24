@@ -60,6 +60,7 @@ import { acEvidence } from '../tickets/evidence.js';
 import { setAsideBranch, setAsideConfirmedRed } from '../run/set-aside.js';
 import { readReplaceTests, replaceTestsInput, replaceTestsPath } from './replace-tests.js';
 import { replaceTestsProblems } from '../lint/checks.js';
+import { workOn } from './work.js';
 
 // The plan step (unit 21a; design/01 §6, D-15, R2-C1, R2-M11). Kai, on the planner role (it may
 // change nothing), reads the ticket's inputs and returns the plan as its run's structured output;
@@ -576,6 +577,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
       move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
       writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
     };
+    const work = workOn({ store, ticket, keys, trust, state: readTicketStatus(store, ticket)?.status?.state ?? null, plan: null });
     let started = false;
     let endState = 'stopped';
     let at = null;
@@ -599,7 +601,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
         try {
           at?.check();
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1] ?? nextToken(), agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1] ?? nextToken(), agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, still: work.still,
             prompt: planPrompt({ ticket, fields, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace), epic }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? withStepFiles(given, [{ name: 'last-plan.md', text: problems.text, why: 'your last plan, with the problems MIRAI found in it' }]).inputs : given.inputs, jsonSchema: PLAN_SCHEMA, now,
           });
         } catch (err) {
@@ -668,7 +670,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
         // Unit 58j (P4): a plan the lint passes is checked by a fresh agent, on the same code.
         if (!problems && nextToken) {
           const c = await checkPlan({ store, ticket, plan: text, given, commit: codeSha, files: baseFiles ?? new Set(), others: now0?.tickets ?? [], risk: fields.risk, round: checkFails + 1, nextToken,
-            run: (o) => launch({ ...watch, cwd, env, store, runId, startRun: false, ownsRun: false, progressLabel: who(o.agent), risk: fields.risk, expectBase: trust.baseSha, item: ticket, now, ...o }) });
+            run: (o) => launch({ ...watch, cwd, env, store, runId, startRun: false, ownsRun: false, progressLabel: who(o.agent), risk: fields.risk, still: work.still, item: ticket, now, ...o }) });
           at?.check();
           try {
             watch.onCheck?.({ kind: 'check', name: 'plan-check', state: c.kind === 'pass' ? 'pass' : c.kind === 'no' ? `no (${c.problems.length} of 5)${checkFails === 0 ? ': written once more' : ''}` : c.kind });
