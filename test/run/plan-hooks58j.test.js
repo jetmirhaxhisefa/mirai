@@ -42,13 +42,13 @@ test('58j-P4: the plan step\'s needs-ticket stop names the ticket, as a build\'s
   assert.deepEqual([stop.kind, stop.code, stop.step, stop.needs_ticket], ['needs-you', 'plan-needs-ticket', 'plan', 'BKT-62']);
 });
 
-test('58j-P4: a plan_check line says the result, the round, the cause and the questions answered no; needs only with its ticket', async () => {
+test('58j-P4: a plan_check line says the result, the round, the cause and how many faults; needs only with its ticket', async () => {
   const f = await bkt60({ keys: ['BKT-61'] });
   const line = { type: 'plan_check', by: 'script', item: 'BKT-61', ticket: 'BKT-61', round: 1, cause: 'plan', commit: 'a'.repeat(40), plan_sha256: `sha256:${'b'.repeat(64)}` };
-  appendEvent(f.store, { ...line, result: 'no', no: ['reach', 'whole'] });
-  appendEvent(f.store, { ...line, result: 'needs', cause: 'epic-moved', no: ['landed'], needs: 'BKT-62' });
-  assert.throws(() => appendEvent(f.store, { ...line, result: 'needs', no: ['landed'] }), /needs/);
-  assert.throws(() => appendEvent(f.store, { ...line, result: 'no', no: ['taste'] }), /no/);
+  appendEvent(f.store, { ...line, result: 'no', faults: 2 });
+  appendEvent(f.store, { ...line, result: 'needs', cause: 'epic-moved', faults: 1, needs: 'BKT-62' });
+  assert.throws(() => appendEvent(f.store, { ...line, result: 'needs', faults: 1 }), /needs/);
+  assert.throws(() => appendEvent(f.store, { ...line, result: 'no' }), /faults/);
   assert.equal(readJournal(f.store).events.filter((e) => e.type === 'plan_check').length, 2);
 });
 

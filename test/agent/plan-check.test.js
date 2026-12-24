@@ -176,9 +176,9 @@ test('58j-P4: the journal line of a check: what it said, which round, why it was
   const answers = answersFrom(no('data', 'none'), { files: new Set(['routes/web.php']), plan: PLAN }).answers;
   const { plan_sha256, ...e } = planCheckEvent(base, { kind: 'no', answers });
   assert.match(plan_sha256, /^sha256:/);
-  assert.deepEqual(e, { type: 'plan_check', by: 'script', item: 'BKT-52', ticket: 'BKT-52', result: 'no', round: 2, cause: 'plan', commit: 'a'.repeat(40), no: ['data'] });
+  assert.deepEqual(e, { type: 'plan_check', by: 'script', item: 'BKT-52', ticket: 'BKT-52', result: 'no', round: 2, cause: 'plan', commit: 'a'.repeat(40), faults: 1 });
   assert.equal(planCheckEvent({ ...base, cause: 'epic-moved' }, { kind: 'needs', needs: 'BKT-53', answers }).needs, 'BKT-53');
-  assert.deepEqual(planCheckEvent(base, { kind: 'unusable', why: 'x' }).no, []);
+  assert.deepEqual(planCheckEvent(base, { kind: 'unusable', why: 'x' }).faults, 0);
 });
 
 test('58j-P3, P4 (F297): an approved plan right before its build: checked again only when a land touched its files, on the code the build starts from', async () => {

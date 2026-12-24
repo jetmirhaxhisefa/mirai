@@ -166,7 +166,7 @@ export async function checkPlan(options) {
 // `cause`: `plan` (right after it was written) or `epic-moved` (F297); `no`: the questions answered no.
 export function planCheckEvent({ ticket, plan, commit, round = 1, cause = 'plan' }, c) {
   const no = c.answers ? IDS.filter((q) => c.answers[q].answer === 'no') : [];
-  return { type: 'plan_check', by: 'script', item: ticket, ticket, result: c.kind, round, cause, commit, plan_sha256: contentHash(plan), no, ...(c.kind === 'needs' ? { needs: c.needs } : {}) };
+  return { type: 'plan_check', by: 'script', item: ticket, ticket, result: c.kind, round, cause, commit, plan_sha256: contentHash(plan), faults: no.length, ...(c.kind === 'needs' ? { needs: c.needs } : {}) };
 }
 
 async function ask({ store, ticket, plan, given, commit, files, others = [], risk, nextToken, run }) {

@@ -886,15 +886,15 @@ export const EVENT_TYPES = Object.freeze({
   rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' }, pushed: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
   // Unit 58i (58i-14): a retry from your session, with no key, once per park: the park (its status
   // seq and reason), the move it made, and the run that stays alive, if one does.
-  // Unit 58j (P4): what the fresh agent's check of one plan said: the questions answered no, the ticket
+  // Unit 58j (P4): what the fresh agent's check of one plan said: how many faults it has, the ticket
   // it waits for, and why it ran (right after the plan, or because the epic moved under it).
   plan_check: {
     privileged: true,
     fields: {
       ticket: f.ticket, result: { type: 'enum', values: ['pass', 'no', 'needs', 'unusable'] }, round: { type: 'integer', min: 1 }, cause: { type: 'enum', values: ['plan', 'epic-moved'] }, commit: f.sha, plan_sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
-      no: { type: 'array', items: { type: 'enum', values: ['reach', 'data', 'tests', 'landed', 'whole'] } }, needs: f.ticket,
+      faults: { type: 'integer', min: 0 }, needs: f.ticket,
     },
-    required: ['ticket', 'result', 'round', 'cause', 'commit', 'plan_sha256', 'no'],
+    required: ['ticket', 'result', 'round', 'cause', 'commit', 'plan_sha256', 'faults'],
     check(e, report) {
       if ((e.result === 'needs') !== (e.needs !== undefined)) report('needs', 'the ticket it waits for goes with the result "needs", and only with it');
     },
