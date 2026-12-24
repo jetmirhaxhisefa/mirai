@@ -8,7 +8,7 @@ import { appendEvent, readJournal } from '../store/journal.js';
 import { branchKeys } from '../sign/keys.js';
 import { epicChain, provenWith } from './chain.js';
 import { trustedConfig } from '../trust/snapshot.js';
-import { acceptDir, acceptPath, makeAcceptRecord, nextAcceptN, verifyAcceptRecord } from './accept.js';
+import { acceptCommit, acceptDir, acceptPath, makeAcceptRecord, nextAcceptN, verifyAcceptRecord } from './accept.js';
 
 // Unit 53 (53-23, 53-24; Jet asked me to decide): the integration branch moved, so the epic branch
 // takes its new commits: MIRAI merges them in before each ticket of the epic starts, and when
@@ -97,6 +97,13 @@ export function acceptSync({ store, env, trust, config = trustedConfig(trust), e
   const intTip = commitOf(root, `refs/remotes/origin/${trust.branch}`, genv);
   followIntegration(root, trust.branch, genv);
   const parents = [commitOf(root, `${tip}^1`, genv), commitOf(root, `${tip}^2`, genv)];
+  // Your accept record is on the branch already, and the line that ends the wait isn't: the command died
+  // between the two (58j-S1). The line is written now; accepting again would have found no merge.
+  const pushed = parents[0] && !parents[1] ? acceptCommit({ root, env: genv, c: { sha: tip, parents: [parents[0]] }, epic, keys: signer.keys ?? branchKeys(root, store.branch, genv), repoId: store.repoId }) : null;
+  if (pushed) {
+    appendEvent(store, { type: 'epic_unblocked', by: 'human', epic, merge_sha: parents[0], record_sha: tip, record_path: pushed.path }, { signer });
+    return { mergeSha: parents[0], recordSha: tip, recordPath: pushed.path };
+  }
   const before = [...events].reverse().find((e) => (e.type === 'landed' || e.type === 'epic_synced') && e.epic === epic);
   const oldTip = before ? (before.type === 'landed' ? null : before.merge_sha) : null;
   const fromIntegration = parents[1] && intTip && isAncestor(root, parents[1], intTip, genv);
