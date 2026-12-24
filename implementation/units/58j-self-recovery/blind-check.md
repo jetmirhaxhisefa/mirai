@@ -21,3 +21,17 @@ Their author built none of 58j. It read the document templates, whose comments h
 
 - interview.md: 1aa17dd3f1108432a33b97bc5ab586c66fa03fdad37ae28ba758375f78df7fe0
 - answers.md: c24a597be4be882f41beaee7ffb658b80944c02ff5d006a9b4a6c6c6161122cf
+
+## Form repairs before any agent ran (24 December)
+
+The script rules raised 100 errors on set 1, 108 on set 2 (the good one), and refused all 16 plans. The operator repaired 40 places of form; the sets' author repaired the rest, knowing the key. The first output and the originals are kept.
+
+- Script errors caused by one of set 1's 16 planted gaps: none. So the script rules alone found none of them.
+- The author disputes 85 of set 2's errors: the documents said it, in a form the rules don't read.
+- One error per set stays: the ADR index, which only the tool can make. It counts for nobody.
+- The author saw the tool's error messages while repairing, not its source.
+
+| Now | sha256 |
+|---|---|
+| key.json | 06bcc6ccb16e354bdd08cd354edef46f02017a8e71a3f61e76a2f92ec877511a |
+| sets 1 and 2 (same method as above) | ce4f401422d3853ab28e05a8a76a1257e51314fa495e3ab88aedd11ca357de02 |
