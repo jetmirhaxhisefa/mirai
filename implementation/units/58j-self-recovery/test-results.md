@@ -69,6 +69,7 @@ Tests whose expectation changed, and why:
 | 631da6d6 | 1,841 | 18 | 9.8 | your merge of main, not accepted yet, read as someone else's commit (14) |
 | 5ca4c69f | 2,000 | 0 | 0 | |
 | 50d57bda (the first join) | 1,997 | 8 | 4.0 | no end in 5 minutes (5): one ticket picked again and again |
+| f586ff1f (the join) | 2,000 | 0 | 0 | |
 
 ## The 22 manual steps on MIRAI's side in 58i's rehearsal, and what takes each away
 
