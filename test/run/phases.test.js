@@ -60,6 +60,12 @@ test('56d-10: advance refuses a move the table doesn\'t have; phaseOf reads next
   assert.equal(phaseOf({ merged: {} }), 'merged');
 });
 
+// F295 (58i rehearsal, SAMPLE-605 live, 08:41:22: phase_disagree expected review|needs-you|parked,
+// derived plan): your plan rejection acted on goes to the re-plan, from every step that acts on it.
+test('F295: plan-withdrawn goes to the plan from build, recheck, fix and review', () => {
+  for (const step of ['build', 'recheck', 'fix', 'review']) assert.deepEqual(advance(step, 'plan-withdrawn'), ['plan'], step);
+});
+
 test('56d-10: the compare seeds a ticket with no phase, logs a disagreement once there is one, and never throws', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mirai-phases-'));
   try {
