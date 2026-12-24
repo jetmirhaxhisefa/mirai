@@ -8,6 +8,7 @@ import { keepBuild } from '../../src/agent/build.js';
 import { startMove, undoHalfMove } from '../../src/store/moving.js';
 import { readJournal } from '../../src/store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
+import { needsNow, needsPath } from '../../src/run/needs.js';
 import { bkt60 } from '../helpers/bkt60.js';
 
 // Unit 58j (S3): what the random sequences found where a crash falls between two writes that belong
@@ -73,4 +74,16 @@ test('58j-S3: findings on a commit MIRAI rebased cleanly still stand on the new 
   assert.equal(isHanded(last, 'other'), false);
   assert.equal(isHanded({ ...last, commit: 'fixed' }, 'old'), false, 'a fix round handed over since');
   assert.equal(isHanded({ ...last, outcome: 'checks-failed' }, 'new'), false);
+});
+
+// 58j-S1 (seed 16): two tickets that named each other; you let one go first, and it landed.
+test('58j-S3: a ticket parked in a cycle wakes once the other one has landed', async () => {
+  const f = await bkt60({ keys: [T] });
+  const cur = readTicketStatus(f.store, T).status;
+  writeTicketStatus(f.store, { ticket: T, state: 'in-progress' }, { expectSeq: cur.seq });
+  writeTicketStatus(f.store, { ticket: T, state: 'blocked', park_reason: 'after-missing' }, { expectSeq: readTicketStatus(f.store, T).status.seq });
+  writeFileSync(needsPath(f.store, T), JSON.stringify({ schema_version: 1, ticket: T, needs: 'BKT-62', at: '2026-12-24T08:00:00.000Z', woken: [], cycle: [T, 'BKT-62'] }), { mode: 0o600 });
+  const action = (state) => needsNow({ store: f.store, world: { states: new Map([[T, 'blocked'], ['BKT-62', state]]) } }).map((x) => x.action);
+  assert.deepEqual(action('in-progress'), ['held']);
+  assert.deepEqual(action('integrated'), ['wake']);
 });

@@ -94,7 +94,8 @@ export function judgeNeeds({ store, world, ticket, needs }) {
 }
 
 // The parked `after-missing` tickets and what each one's dependency is now: [{ ticket, needs,
-// to, action: 'wake' | 'held' | 'wait', held? }]. A cycle never wakes by itself.
+// to, action: 'wake' | 'held' | 'wait', held? }]. A cycle wakes only once the
+// other ticket landed after all.
 export function needsNow({ store, world }) {
   const out = [];
   for (const [key, state] of world.states) {
@@ -106,8 +107,9 @@ export function needsNow({ store, world }) {
     const depState = world.states.get(r.needs) ?? 'unknown';
     // The wake is a new attempt, so it builds again (only a build or a fix round names a ticket).
     const to = RESUME[status.resume ?? 'build'];
-    if (r.cycle) out.push({ ticket: key, needs: r.needs, to, action: 'held', held: `a cycle with ${r.cycle.filter((t) => t !== key).join(', ')}` });
-    else if (LANDED.includes(depState) && !(r.woken ?? []).includes(r.needs)) out.push({ ticket: key, needs: r.needs, to, action: 'wake' });
+    // A cycle is over once the other one landed (you let it go first).
+    if (LANDED.includes(depState) && !(r.woken ?? []).includes(r.needs)) out.push({ ticket: key, needs: r.needs, to, action: 'wake' });
+    else if (r.cycle) out.push({ ticket: key, needs: r.needs, to, action: 'held', held: `a cycle with ${r.cycle.filter((t) => t !== key).join(', ')}` });
     else if (Object.hasOwn(HELD, depState)) out.push({ ticket: key, needs: r.needs, to, action: 'held', held: `${r.needs} is ${HELD[depState]}` });
     else out.push({ ticket: key, needs: r.needs, to, action: 'wait', depState });
   }

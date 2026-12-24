@@ -22,7 +22,7 @@ import { applyThreeWay, remoteHeads, changedNames, cherryPick, codePatch, commit
 import { endMove, startMove } from '../store/moving.js';
 import { handedCommit, isHanded } from '../agent/qa-records.js';
 import { openStore } from '../store/home.js';
-import { appendEvent } from '../store/journal.js';
+import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -141,6 +141,13 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     const before = patchIdOf(root, oldParent, oldCode, genv);
     const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
     if (patchSame) copyReview(store, ticket, last, newHead, now);
+    // A shipped ticket is worked on again: until its new head is shipped it isn't `built`, or a QA
+    // finding on it could move nothing (58j-S1, seed 106).
+    const st = readTicketStatus(store, ticket)?.status ?? null;
+    if (st?.state === 'in-review' && ticketFacts(readJournal(store).events, ticket).mr === 'open') {
+      writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: st.seq, move: { choice: 'base-moved' } });
+      writeTicketStatus(store, { ticket, state: 'in-review' }, { expectSeq: readTicketStatus(store, ticket).status.seq });
+    }
     keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: newHead, patch_same: patchSame }, handed_at: last.handed_at ?? last.at, moved_from: [...(last.moved_from ?? []), handedCommit(last) ?? head].slice(-20), ...keptOutcome(last, now) });
     endMove(store, ticket);
     // F308: the push first, so the line says whether it pushed (ship and handover count only a push).

@@ -60,7 +60,8 @@ export function prepareCheckout({ store, cwd, env, ticket, extra = [], hostOf = 
   const integration = store.branch;
   const here = symbolicBranch(root, 'HEAD', genv);
   const state = readTicketStatus(store, ticket)?.status?.state ?? null;
-  const own = ownBranches(store, ticket);
+  // Only a branch that is still here: a plan taken back leaves the ticket's old one under another name.
+  const own = ownBranches(store, ticket).filter((b) => commitOf(root, `refs/heads/${b}`, genv));
   const changes = workTreeChanges(root, genv);
   // A ticket in flight goes to its own branch.
   if (own.length && IN_FLIGHT.has(state)) {
@@ -68,7 +69,6 @@ export function prepareCheckout({ store, cwd, env, ticket, extra = [], hostOf = 
     // after a crashed run is taken over, so the takeover happens first.
     if (own.includes(here)) return { switched: false, from: here, to: here, notes };
     const target = own.at(-1);
-    if (!commitOf(root, `refs/heads/${target}`, genv)) return { switched: false, from: here, to: here, notes };
     if (changes.length) throw fail(`${changesLine(changes)}: commit or stash them, then run it again`, 'dirty-tree', 'commit or stash them, then run it again');
     switchBranch(root, target, null, genv);
     notes.push(`switched from ${here ?? 'a detached HEAD'} to ${target}, ${ticket}'s own branch`);
