@@ -26,7 +26,8 @@ const node = (args, o = {}) => {
 const [what, arg] = process.argv.slice(2);
 
 if (what === 'prep') {
-  const work = node([join(P, 'rehearsal-r7', 'prep.mjs'), '--kind', 'box', '--claude', '2.1.353']).trim().split('\n').at(-1);
+  // A helper prints a test summary last, so the path is found by its shape. `prep <home>` goes on with one.
+  const work = arg ?? /^\/.*\/\.mirai-probes-box-[A-Za-z0-9]{6}$/m.exec(node([join(P, 'rehearsal-r7', 'prep.mjs'), '--kind', 'box', '--claude', '2.1.353']))[0];
   const file = join(work, 'env.json');
   const env = { ...JSON.parse(readFileSync(file, 'utf8')), MIRAI_SPIKE_CONTAINER: IMAGE };
   writeFileSync(file, JSON.stringify(env));
@@ -39,6 +40,8 @@ if (what === 'prep') {
   const env = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
   const token = what === 'dry' ? FAKE_TOKEN : readToken({ HOME: homedir() });
   if (!token) throw new Error('you have no MIRAI login token (mirai token set)');
+  // Ctrl-C or a closed window ends the run, not this script: the copy below is always deleted.
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {});
   writeToken(env, token);
   // run.py takes the environment from env.json. R56_DRY: the harness's own switch for a made-up token.
   const envFile = join(work, 'env.json');
