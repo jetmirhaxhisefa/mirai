@@ -20,7 +20,7 @@ import { branchRecordText, recordPath, signBranchRecord, ticketStart, verifyBran
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { applyThreeWay, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { endMove, startMove } from '../store/moving.js';
-import { handedCommit } from '../agent/qa-records.js';
+import { handedCommit, isHanded } from '../agent/qa-records.js';
 import { openStore } from '../store/home.js';
 import { appendEvent } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
@@ -179,6 +179,8 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
 function copyReview(store, ticket, last, newHead, now) {
   const latest = reviewsOf(store, ticket).at(-1);
   if (!latest || latest.record.outcome !== 'pass' || latest.record.complete !== true) return;
+  // A pass from before a fix round says nothing about the fix: it goes to review.
+  if (!isHanded(last, latest.record.commit)) return;
   const n = latest.n + 1;
   atomicWrite(reviewPath(store, ticket, n), `${JSON.stringify({ ...latest.record, commit: newHead, rebased_from: { review: latest.n, commit: latest.record.commit }, at: now().toISOString() }, null, 2)}\n`);
 }
