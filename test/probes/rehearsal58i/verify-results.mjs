@@ -70,6 +70,9 @@ for (const file of files) {
     for (const n of [m[1], m[2]].filter(Boolean).map(Number)) { checked.seqs++; if (!seqs.has(n)) problems.push(`seq ${n}: not in the journal or a run log`); }
   }
   for (const m of text.matchAll(/\bPR #(\d+)/g)) { checked.prs++; if (!prExists(Number(m[1]))) problems.push(`PR #${m[1]}: not a sample-app PR`); }
+  // No code linter exists in this repo (no `lint` script; CI has none), so a claim that a lint
+  // passed, other than MIRAI's own plan or ticket lint, is wrong.
+  for (const m of text.matchAll(/\b(?<!(?:plan|ticket|context|interview|testability|docs) )lint(?:s|ed)? (?:passed|passes|green|ok|clean)\b|[+,] ?lint\b(?! (?:problem|error|rule|check))/gi)) problems.push(`a lint claim "${m[0]}": no lint exists in this repo`);
   bad += problems.length;
   console.log(`${file.replace(`${WT}/`, '')}: ${JSON.stringify(checked)}, ${problems.length ? `${problems.length} problem(s)` : 'all found'}`);
   for (const p of [...new Set(problems)]) console.log(`  ${p}`);

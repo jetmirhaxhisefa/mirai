@@ -59,6 +59,8 @@ testability lint no longer reads an Evidence line as the criterion's outcome.
 
 `caffeinate -i npm test`, on AC power (no `power` code seen).
 
+No code lint: this repo has none (package.json has no `lint` script, and CI has no lint step). The checks before each push were the tests that import the changed files, test/run/*58i*, and `node --check` on the changed files. Earlier pushes in this unit also ran `npm run -s lint`. That command exits 1 because the script is missing, and the `tail` it was piped through hid the exit code, so it checked nothing. verify-results.mjs flags any claim that a code lint passed.
+
 | Run | Head | Tests | Pass | Fail | Time |
 |---|---|---|---|---|---|
 | 1 | d00fdb6c | 1977 | 1962 | 15 | 64 min |
