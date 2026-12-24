@@ -851,6 +851,9 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
             stop = s1.stop;
             break;
           }
+          // Unit 58j: not started, and perhaps not parked either (the store takes no writes): asked again only
+          // once its status moves, never at once and for ever (seed 1215).
+          if (!s1.again) ran.set(ticket, statusSeq(store, ticket));
           continue;
         }
         stop = { kind: 'refused', why: err.message, next: err.hint ?? null, code: err.code, ticket };

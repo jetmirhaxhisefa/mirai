@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import { chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
 import { endFields } from '../../src/run/queue.js';
@@ -36,4 +38,23 @@ test('58j (F313): the tickets an ended run leaves are named, a queue\'s end line
   const g = await bkt60({ keys: ['BKT-68'] });
   const end = await runBkt60(g, { idleWait: false });
   assert.match(readRunLog(g.store, end.r.runId).lines.find((l) => l.event === 'run_finished').stop_why, /not finished: BKT-68 \(after BKT-61\)/);
+});
+
+// 58j-S1 (seed 1215): git couldn't switch to the integration branch, and the store took no writes, so the
+// ticket stayed ready and was picked again at once, for ever, at full speed.
+test('58j-S1: a ready ticket that can neither start nor be parked is picked once, and the run ends', { timeout: 60_000 }, async () => {
+  const f = await bkt60({ keys: ['BKT-62'].concat('BKT-61') });
+  f.git('switch', '-qc', 'side');
+  const lock = join(f.root, '.git', 'index.lock');
+  const dir = join(f.store.dir, 'tickets', 'BKT-61');
+  writeFileSync(lock, '');
+  chmodSync(dir, 0o500);
+  try {
+    const { r, seen } = await runBkt60(f, { idleWait: false });
+    assert.equal(readRunLog(f.store, r.runId).lines.filter((l) => l.event === 'queue_pick' && l.ticket === 'BKT-61').length, 1);
+    assert.deepEqual(seen.plan, []);
+  } finally {
+    chmodSync(dir, 0o700);
+    rmSync(lock);
+  }
 });
