@@ -313,9 +313,8 @@ export function afterStep(step, r, ticket) {
   const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next, ...(needs && kind === 'needs-you' ? { needs_ticket: needs } : {}), ...(typeof r.cause === 'string' ? { cause: r.cause } : {}), ...(kindOf(r) ? { blocked_kind: kindOf(r) } : {}) } });
   if (o === 'usage-limit') return { limit: true };
   // An environment fault runs the step again; the breaker (loop.breaker in a row) stops the run.
-  if (o === 'env-fault') return { go: true };
-  // F295, 58j (S3): a decision of yours while the step ran: the ticket is read again.
-  if (o === 'plan-withdrawn') return { go: true };
+  // F295, 58j (S3): after a decision of yours while the step ran, the ticket is read again.
+  if (o === 'env-fault' || o === 'plan-withdrawn') return { go: true };
   if (o === 'killed') return stop('interrupted', `continue: mirai resume (or mirai run ${ticket})`, why, 'killed');
   if (o === 'parked' || o === 'bad-plan') return stop('parked', `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, o === 'bad-plan' ? 'bad-plan' : r.park_reason ?? null)}`, why, o === 'bad-plan' ? 'bad-plan' : r.park_reason ?? 'no-reason');
   switch (step) {

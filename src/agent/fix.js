@@ -270,10 +270,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         }
         // The loop guard first: a fix launch is a round (unit 20). Rounds used up park the ticket.
         const guard = beforeLaunch(store, ticket, { round: true, risk, caps });
-        if (!guard.go) {
-          if (readTicketStatus(store, ticket)?.status?.state === 'in-progress') parkTicket(store, ticket, guard.park);
-          return { ...result, outcome: 'parked', why: guard.park.why ?? guard.park.reason };
-        }
+        if (!guard.go) return { ...result, outcome: 'parked', why: guard.park.why ?? guard.park.reason };
         const stepBase = commitOf(store.checkout, 'HEAD', store.gitEnv);
         const ignoredBefore = ignoredFingerprint({ root: store.checkout, env: store.gitEnv, rules });
         // Resume the session of the failing step this round starts from (the run checks it's that

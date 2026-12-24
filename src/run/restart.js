@@ -61,8 +61,9 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
     try {
       if (!host) throw new Error('the host can\'t be reached from here');
       host.comment(facts.number, `restarted from a clean branch; the next ${wordsOfHost(host).long} replaces this one`);
+      // The line first: a crash after the close would read as a close of yours, and no retry gets past that.
+      appendEvent(store, { type: 'mr_closed', by: 'script', ticket, restart: true });
       host.closeMr(facts.number);
-      appendEvent(store, { type: 'mr_closed', by: 'script', ticket });
     } catch (err) {
       notes.push(`${host ? wordsOfHost(host).long : 'it'} ${host ? wordsOfHost(host).ref(facts.number) : facts.number} wasn't closed (${String(err.message).slice(0, 160)}): close it on the host`);
     }

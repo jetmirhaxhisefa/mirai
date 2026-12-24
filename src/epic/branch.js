@@ -9,7 +9,7 @@ import { appendEvent, miraiPushes, readJournal, ticketFacts } from '../store/jou
 import { readTicketStatus } from '../store/tickets.js';
 import { hostFor } from '../ship/host.js';
 import { epicTickets, ticketFlow } from './flow.js';
-import { syncEpic } from './sync.js';
+import { epicBlocked, syncEpic } from './sync.js';
 import { epicChain, provenWith } from './chain.js';
 
 // Unit 53 (53-6, 53-7; Jet's decision 2): the epic's branch. Made when the epic's first ticket
@@ -60,6 +60,11 @@ export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic
     else if (registered.at(-1).creation_sha !== v.creationSha) throw refuse(`${branch}'s record isn't the one registered for it`, 'epic-branch-not-mirai');
     fetchHostIntegration(root, host, trust.branch, genv);
     const chain = epicChain({ store, epic, branch, keys, ref: local, integration: trust.baseSha, proven: proven ?? provenWith({ store, trust, config, keys }) });
+    // The epic waits for your merge of the integration branch, and it is there: only your accept is
+    // missing (58j-S1: the accept died, and the run called your merge someone else's commit).
+    if (!chain.ok && chain.foreign.length === 1 && chain.foreign[0].sync && chain.foreign[0].sha === local && epicBlocked(readJournal(store).events, epic)) {
+      throw refuse(`${epic} waits for you: your merge of ${trust.branch} (${local.slice(0, 12)}) is on ${branch}, and you haven't accepted it yet`, 'epic-blocked', `mirai epic sync ${epic} --accept`);
+    }
     if (!chain.ok) throw refuse(`${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, 'epic-branch-not-mirai', foreignHint(branch, epic, trust.branch));
     // Made here, never pushed (a push that failed): pushed now.
     if (host && local && (!remote || (remote !== local && isAncestor(root, remote, local, genv)))) {

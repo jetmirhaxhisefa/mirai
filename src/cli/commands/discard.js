@@ -5,10 +5,12 @@ import { EXIT } from '../exit-codes.js';
 import { MiraiError } from '../errors.js';
 import { checkTicketArg, confirmByTyping } from '../human-move.js';
 import { createPrompter, requireTty } from '../tty.js';
+import { handedCommit } from '../../agent/qa-records.js';
 import { lastCheckpoint } from '../../agent/checkpoints.js';
 import { agentSessionDir, forgetSession } from '../../agent/session.js';
 import { plain } from '../../status/text.js';
 import { atomicWrite } from '../../store/files.js';
+import { undoHalfMove } from '../../store/moving.js';
 import { changedNames, commitOf, commitsSince, isAncestor, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../../store/git.js';
 import { declaredChanges, planPath } from '../../agent/plan.js';
 import { testRows } from '../../agent/tdd.js';
@@ -101,6 +103,14 @@ export function discardList({ commitFiles, words, untracked, named, also }) {
 async function discard(ticket, io, store, { also = [] } = {}) {
   const state = readTicketStatus(store, ticket)?.status?.state ?? null;
   if (state !== 'in-progress') throw new MiraiError(`${ticket} is ${state ?? 'not started'}; only an in-progress ticket's step can be discarded`, EXIT.BLOCKED);
+  // Unit 58j (S3): a step a crash cut after MIRAI's commit and before its record: that commit alone is
+  // the step's work. Taken back (and kept), never a whole checkpoint with the finished step before it.
+  const undone = undoHalfMove(store, ticket);
+  if (undone) {
+    forgetSession(agentSessionDir(store, ticket));
+    io.stdout.write(`discarded: the step a crash had cut is taken back (kept as ${undone}); ${ticket} stays in-progress\n`);
+    return EXIT.OK;
+  }
   const last = readBuild(store, ticket);
   // Uncommitted work goes first: with changes in the tree, the discard goes back to HEAD only, so
   // a committed step is never thrown away with them (a launch cut short adds no checkpoint: unit 22
@@ -165,7 +175,10 @@ async function discard(ticket, io, store, { also = [] } = {}) {
   // Where fix rounds start again (21c re-review): the failing step the reset went back to, if it's one;
   // else none, and the next step is a build.
   const fixFrom = [last?.fix_from, last?.fix_from_prev].find((x) => x?.commit === cp.sha) ?? null;
-  atomicWrite(buildRecordPath(store, ticket), `${JSON.stringify({ ...(last ?? { branch }), outcome: 'discarded', discarded_to: cp.sha, commit: null, fingerprint: null, checked_fingerprint: null, head: commitOf(store.checkout, 'HEAD', store.gitEnv), fix_from: fixFrom, fix_from_prev: null }, null, 2)}\n`);
+  // Unit 58j (S3): only uncommitted work went, and the last step's finished commit is where the branch
+  // is: its record stands, with the review and QA findings on it (seed 1678).
+  const stands = dirty && handedCommit(last) === head;
+  if (!stands) atomicWrite(buildRecordPath(store, ticket), `${JSON.stringify({ ...(last ?? { branch }), outcome: 'discarded', discarded_to: cp.sha, commit: null, fingerprint: null, checked_fingerprint: null, head: commitOf(store.checkout, 'HEAD', store.gitEnv), fix_from: fixFrom, fix_from_prev: null }, null, 2)}\n`);
   appendEvent(store, { type: 'note', by: 'script', item: ticket, message: `discarded the last step: ${branch} back to checkpoint ${cp.n} (${cp.sha.slice(0, 12)}); ${commitFiles.length} file(s) in commits, ${words.length - untracked.length} uncommitted change(s), ${list.removed.length} new file(s) removed, ${list.kept.length} kept` });
   io.stdout.write(`discarded: ${branch} is back at checkpoint ${cp.n}; ${ticket} stays in-progress\n`);
   if (list.kept.length) io.stdout.write(`  kept, not named by the plan: ${list.kept.slice(0, 20).map(plain).join(', ')}${list.kept.length > 20 ? ` and ${list.kept.length - 20} more` : ''}\n`);

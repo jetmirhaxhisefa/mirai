@@ -81,7 +81,8 @@ export const EVENT_TYPES = Object.freeze({
       // Unit 53 (53-30): the epic merge writes one line per landed ticket, target integration, with its epic.
     },
   },
-  mr_closed: { privileged: true, fields: { ticket: f.ticket }, required: ['ticket'] },
+  // `restart` (58j): closed by MIRAI at your restart, so the ticket's next change request replaces it.
+  mr_closed: { privileged: true, fields: { ticket: f.ticket, restart: { type: 'boolean' } }, required: ['ticket'] },
   epic_merged: { privileged: true, fields: { epic: f.ticket }, required: ['epic'] },
   // Unit 53: an epic's branch (`kind: 'epic'`, the epic in `ticket`) with the flow its record fixed.
   branch_registered: { privileged: true, fields: { branch: f.branch, creation_sha: f.sha, ticket: f.ticket, kind: { type: 'enum', values: ['epic'] }, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['branch', 'creation_sha', 'ticket'] },

@@ -136,8 +136,8 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   const ours = miraiPushes(events, ticket, branch);
   let mr = host.findMr(branch);
   // Unit 58j: closed by your own restart (`mirai restart` closes it, and the next one replaces it).
-  const closedAt = events.filter((e) => e.type === 'mr_closed' && e.ticket === ticket).at(-1)?.seq ?? null;
-  if (mr?.state === 'closed' && closedAt !== null && events.some((e) => e.type === 'ticket_restarted' && e.ticket === ticket && e.seq > closedAt)) mr = null;
+  const closed = events.filter((e) => e.type === 'mr_closed' && e.ticket === ticket).at(-1) ?? null;
+  if (mr?.state === 'closed' && closed && (closed.restart === true || events.some((e) => e.type === 'ticket_restarted' && e.ticket === ticket && e.seq > closed.seq))) mr = null;
   endedMr(store, ticket, mr, facts.mr, w);
   if (mr?.state === 'locked') throw fail(`${ticket}'s ${w.short} ${mr.url} is locked: GitLab is merging it`, 'mr-locked', 'run it again in a minute');
   let lease = null;
