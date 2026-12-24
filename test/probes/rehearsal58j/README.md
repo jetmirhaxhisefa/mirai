@@ -80,6 +80,15 @@ One wrong ticket fails the proof. A ticket that lands later with Jet's help gets
 A verdict that isn't "done" gets a second fresh reader who isn't told of the first. The coordinator looks
 himself when they disagree.
 
+## How A.5 is read
+
+Decided on 24 December 2026, before any proof run, so nobody picks a reading to fit a result:
+
+1. **`epic-moved` isn't a planning gap.** The plan was right when it was written; another ticket landed in its files
+   afterwards. It is counted and shown on its own line, outside bar 5.
+2. **`wake` is a planning gap,** once per ticket. The ticket waited for one that its `after` didn't name, and planning
+   should have found that. It counts in bar 5.
+
 ## What must change when 58j's code is in
 
 | Row | Here |

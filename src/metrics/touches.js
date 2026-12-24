@@ -25,13 +25,17 @@ const END = new Set(['ticket_reviewed', 'finding_mark', 'finding_verdict', 'revi
 //   person   the step itself has its own signed or typed line, which is counted; without such a line
 //            nobody knows who did it, so the attempt is shown as unknown
 //   replan   MIRAI wrote a new plan (58j-T4, P3): a planning gap (A.5, bar 5)
-//   mirai    MIRAI went on by itself with the same plan: shown, no gap
+//   wake     the ticket waited for one its `after` didn't name: a planning gap, once per ticket
+//   moved    another ticket landed in the plan's files: a new plan, but the old one was right when it
+//            was written, so no gap; shown on its own line
 // A cause that isn't here is unknown: shown as that and counted as a gap, never left out.
 export const ATTEMPT_CAUSES = Object.freeze({
   rejected: 'person', retry: 'person', restart: 'person',
-  wake: 'mirai',
-  'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan', 'epic-moved': 'replan',
+  wake: 'wake',
+  'epic-moved': 'moved',
+  'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan',
 });
+const WOKE = 'its after was incomplete (wake)';
 const sentBack = (e) => ['park_ruling', 'session_retried', 'ticket_restarted'].includes(e.type) || (e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected');
 const ms = (v) => Date.parse(v?.ts ?? v);
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -153,6 +157,7 @@ export function touchesModel({ epic, tickets, events, lines, requests = [], fore
   });
   for (const a of attempts) {
     if (a.by === 'replan') gap(a.ticket, `new plan: ${a.cause}`);
+    if (a.by === 'wake' && !(gaps[a.ticket] ?? []).includes(WOKE)) gap(a.ticket, WOKE);
     if (a.by === 'unknown') gap(a.ticket, `unknown: ${a.cause === null ? 'a new attempt with no cause' : Object.hasOwn(ATTEMPT_CAUSES, a.cause) ? `${a.cause}, but nobody's step is in the journal` : `a new attempt, cause "${plain(String(a.cause)).slice(0, 60)}"`}`);
   }
 
@@ -221,6 +226,8 @@ export function touchesText(m) {
   out.push(`tickets with a planning gap: ${Object.keys(m.gaps).length}${Object.entries(m.gaps).map(([t, g]) => `\n  ${t}: ${[...new Set(g)].join(', ')}`).join('')}`);
   const why = Object.entries(tally(m.attempts, (a) => `${a.by === 'unknown' ? 'UNKNOWN ' : ''}${a.cause ?? 'no cause'}`));
   out.push(`new attempts: ${m.attempts.length}${why.length ? ` (${why.map(([k, n]) => `${plain(k).slice(0, 80)} ${n}`).join(', ')})` : ''}`);
+  const moved = m.attempts.filter((a) => a.by === 'moved');
+  out.push(`new plans because the epic moved (no planning gap): ${moved.length}${moved.length ? ` (${moved.map((a) => a.ticket).join(', ')})` : ''}`);
   out.push(`launches: ${m.launches.all} (${m.launches.per_landed ?? '-'} per landed ticket); minutes: ${m.minutes.active} active, ${m.minutes.agents} of them agents, ${m.minutes.waiting} waiting, ${m.minutes.paused} paused`);
   out.push(`usage: ${m.usage.limit_share}% of a week as measured; tokens ${m.usage.tokens_in} in, ${m.usage.tokens_out} out, ${m.usage.tokens_cached} cached`);
   for (const t of m.not_landed) out.push(`not landed: ${t.ticket} (${[t.state, t.why].filter(Boolean).join(', ') || 'no state'}): mirai show ${t.ticket}`);

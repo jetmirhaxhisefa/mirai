@@ -106,10 +106,10 @@ test('58j-M1: a question without a choice reached you; with one the agent decide
 const started = (cause, ticket = 'A-2') => ({ type: 'attempt_started', by: 'script', ticket, attempt: 2, ...(cause === undefined ? {} : { cause }), kept_as: 'b-attempt-1' });
 const STEP_OF = { rejected: plan('A-2', 'rejected'), retry: { type: 'park_ruling', ticket: 'A-2', choice: 'retry', park_reason: 'disputed' }, restart: { type: 'ticket_restarted', ticket: 'A-2' } };
 // The state track's list (58j-S3), written out here, so a cause added or dropped on one side shows.
-const LIST = { rejected: 'person', retry: 'person', restart: 'person', wake: 'mirai', 'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan', 'epic-moved': 'replan' };
+const LIST = { rejected: 'person', retry: 'person', restart: 'person', wake: 'wake', 'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan', 'epic-moved': 'moved' };
 test('58j-M1: the counter knows exactly the state track\'s 13 causes', () => assert.deepEqual({ ...ATTEMPT_CAUSES }, LIST));
 for (const [cause, by] of Object.entries(LIST)) {
-  test(`58j-M1: a new attempt, cause ${cause}: ${{ person: 'a person\'s step, counted once, no gap; without that step unknown', mirai: 'MIRAI\'s own, no gap, no manual step', replan: 'MIRAI\'s new plan, a gap, no manual step' }[by]}`, () => {
+  test(`58j-M1: a new attempt, cause ${cause}: ${{ person: 'a person\'s step, counted once, no gap; without that step unknown', wake: 'a gap once per ticket, no manual step', moved: 'no gap, no manual step, on its own line', replan: 'MIRAI\'s new plan, a gap, no manual step' }[by]}`, () => {
     if (by === 'person') {
       const m = run([STEP_OF[cause], started(cause)]);
       assert.deepEqual([m.manual.tickets, m.gaps, m.attempts[0].by], [1, {}, 'person']);
@@ -121,7 +121,11 @@ for (const [cause, by] of Object.entries(LIST)) {
       return;
     }
     const m = run([started(cause)]);
-    assert.deepEqual([m.manual.tickets, m.attempts[0].by, m.gaps], [0, by, by === 'replan' ? { 'A-2': [`new plan: ${cause}`] } : {}]);
+    assert.deepEqual([m.manual.tickets, m.attempts[0].by, m.gaps], [0, by, by === 'replan' ? { 'A-2': [`new plan: ${cause}`] } : by === 'wake' ? { 'A-2': ['its after was incomplete (wake)'] } : {}]);
+    const twice = run([started(cause), started(cause)]);
+    assert.equal(twice.attempts.length, 2);
+    if (by === 'wake') assert.equal(twice.gaps['A-2'].length, 1);
+    if (by === 'moved') assert.match(touchesText(twice), /because the epic moved \(no planning gap\): 2 \(A-2, A-2\)/);
   });
 }
 test('58j-M1: an unknown cause, or none, shows as unknown and is a gap, never zero', () => {

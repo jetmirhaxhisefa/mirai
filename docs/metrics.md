@@ -138,7 +138,9 @@ only.
 
 It also shows the tickets with a planning gap (a question, a plan the check refused, a new plan by
 MIRAI), the launches, the minutes and the usage. Each new attempt is listed with its cause: yours
-(`rejected`, `retry`, `restart`), MIRAI's new plan, or a ticket that woke up (`wake`, no gap). A cause
+(`rejected`, `retry`, `restart`), MIRAI's new plan (a gap), or a ticket that woke up because its `after` was incomplete (`wake`, one gap
+per ticket). A plan written again because another ticket landed in its files (`epic-moved`) is no gap and
+has its own line. A cause
 MIRAI's counter doesn't know, or one of yours with no step of yours in the journal, is shown as
 unknown and counted as a gap. Three limits: an edit that leaves no line in these
 places isn't seen; a normal-risk plan that waited only for a question counts as manual, because the
