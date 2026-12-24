@@ -150,7 +150,7 @@ test('63 T4: approval: refused while the HLD isn\'t approved or says not-require
   assert.equal(lines.length, 1);
   assert.equal(lines[0].content_hash, contentHash(Buffer.from(LLD)));
   // A hand-set status is refused at commit.
-  writeFileSync(join(f.root, LLD_PATH), LLD.replace('template: lld@v1', 'template: lld@v1\nstatus: approved'));
+  writeFileSync(join(f.root, LLD_PATH), LLD.replace('template: lld@v2', 'template: lld@v2\nstatus: approved'));
   f.git('add', LLD_PATH);
   assert.match(documentsPreCommit({ root: f.root, env: f.env, store: f.store }).refused[0].why, /a lld keeps no status in its frontmatter/);
 });

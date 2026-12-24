@@ -42,9 +42,12 @@ export function filledTable(doc, section, columns, add, { code, line = null }) {
   return t;
 }
 
-// A section that every document from `type`@v<from> on has: a problem when it's gone.
-export function sectionFrom(doc, type, from, name, hint, add, code) {
-  if (!templateFrom(doc.value, type, from)) return false;
+// Whether the type, as this project's templates have it, has the section: a project's own template may
+// have been approved before MIRAI's asked for it, and is never made unusable by an update.
+const inType = (def, name) => [...(def.required_sections ?? []), ...(def.optional_sections ?? [])].includes(name);
+// A section that every document of the type has from template v<from> on: a problem when it's gone.
+export function sectionFrom(doc, def, from, name, hint, add, code) {
+  if (!templateFrom(doc.value, def.name, from) || !inType(def, name)) return false;
   const has = doc.scan.headings.some((h) => h.level === 2 && h.text === name);
   if (!has) add({ code, line: doc.scan.headings.find((h) => h.level === 1)?.line ?? 1, column: 1, reason: `it has no "## ${name}"`, hint });
   return has;
@@ -114,8 +117,8 @@ export function promises(criterion, part) {
 
 // ---- One ticket (rule 1) -----------------------------------------------------------------------
 
-export function checkNeeds(doc, add) {
-  if (!hasNeeds(doc.value)) return;
+export function checkNeeds(doc, def, add) {
+  if (!hasNeeds(doc.value) || !inType(def, 'Needs')) return;
   const text = doc.scan.lines.map((l) => l.text ?? '').join('\n');
   const kinds = new Map(parseCriteria(text).map((c) => [c.ac.toLowerCase(), { ac: c.ac, kind: c.evidence === null ? null : parseEvidence(c.evidence)?.kind ?? null }]));
   if (!kinds.size) return; // no criterion at all: the ID rule says so
@@ -199,6 +202,7 @@ export function needsProblems({ tickets, all, prd = null, repo = null, adrTitle 
     else fail('graph-needs-after', `${a} ${why}, which ${b} makes, but ${b} isn't in its after`, `add ${b} to ${t.path}'s after (its own after chain counts)`);
   };
   const limited = limitedFrs(prd);
+  const gone = new Map(); // a cited file that isn't there → the rows citing it: said once
   const mine = tickets.filter((t) => hasNeeds(t.value));
   for (const t of mine) {
     const key = String(t.value.id);
@@ -227,7 +231,7 @@ export function needsProblems({ tickets, all, prd = null, repo = null, adrTitle 
           } else if (repo) {
             const text = repo.text(c.path);
             const about = names.filter((n) => holdsName(n, c.name) || same(n).includes(same(c.name)) || same(c.name).includes(same(n)));
-            if (text === null) fail('graph-needs-cite', `${r.ac}: its ${part} is made by ${c.path}, which isn't in the project`, 'a file a ticket will add isn\'t there yet: cite that ticket\'s criterion');
+            if (text === null) gone.set(c.path, [...(gone.get(c.path) ?? []), r.ac]);
             else if (!text.includes(c.name)) fail('graph-needs-cite', `${r.ac}: ${c.path} doesn't contain "${c.name}"`, 'name it exactly as the file has it');
             about.forEach((n) => found.add(n));
           } else names.forEach((n) => found.add(n));
@@ -261,5 +265,6 @@ export function needsProblems({ tickets, all, prd = null, repo = null, adrTitle 
     const open = [...openMarks(t.doc).map((m) => m.line), ...t.doc.scan.lines.filter((l) => l.kind === 'text' && /^\W*Open:/i.test(l.text)).map((l) => l.line)];
     if (open.length) fail('graph-open', `${key} still has an open point (${t.path}, line ${[...new Set(open)].join(', ')})`, 'settle it from the documents, or put it to the owner as a decision; a builder has nobody to ask');
   }
+  for (const [path, acs] of gone) fail('graph-needs-cite', `${[...new Set(acs)].join(', ')}: made by ${path}, which isn't in the project`, 'a file a ticket will add isn\'t there yet: cite that ticket\'s criterion');
   return out;
 }

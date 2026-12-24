@@ -262,7 +262,7 @@ test('42 T4, 58j-P2: a run that paused on an older version: refused until your a
   writeFileSync(join(f.root, D, 'interview.md'), INTERVIEW.replace('## Restatement', Q8.replace('Answer:\n', 'Answer: A.\n')));
   f.git('commit', '-qam', 'answered');
   // P2's third run (Jet's "A"): she never cuts from an answer the PRD hasn't taken.
-  await assert.rejects(tess(f, { steps: [writeSet()] }), (e) => e.code === 'prd-behind-answer' && /the PRD hasn't taken Q-8's answer/.test(e.message) && /\/mirai write due-dates/.test(e.hint) && /mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/.test(e.hint));
+  await assert.rejects(tess(f, { steps: [writeSet()] }), (e) => e.code === 'prd-behind-answer' && /the interview changed after the brief and the PRD were approved/.test(e.message) && /\/mirai write due-dates/.test(e.hint) && /mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/.test(e.hint));
   // Nora brings the PRD in line (41's tests and `41 (42's P2 third run)`); you approve it again.
   put(f, `${D}/prd.md`, PRD_READY.replace('Day ends: midnight in the team\'s own time zone.', 'Day ends: midnight in the team\'s own time zone, as the owner settled.'));
   f.git('commit', '-qam', 'the PRD takes Q-8');
@@ -271,7 +271,7 @@ test('42 T4, 58j-P2: a run that paused on an older version: refused until your a
   assert.equal(again.code, 0, again.err);
   const second = await tess(f, { steps: [writeSet()] });
   assert.equal(second.r.state, 'done', second.r.why);
-  assert.deepEqual(second.t.calls.map((c) => indexOf(c).step), ['continue']);
+  assert.deepEqual(second.t.calls.map((c) => indexOf(c).step), ['write']);
 });
 
 test('42 (P2\'s third run): she is refused while the interview the brief was approved with has changed, even with no pause of hers', async () => {
@@ -682,9 +682,9 @@ test('42 (re-check, 37\'s items): the files_likely warning is one per file namin
     const fm = parseDocument(read(`templates/${type}.md`), 'x').value;
     // Unit 51n: the story template is v3 (Boundaries' Limit: lines); unit 58i (58i-15): story@v4 and
     // bug@v3 (the Evidence line under each AC).
-    assert.deepEqual([fm.template, fm.epic, fm.priority, fm.order], [`${type}@v${type === 'story' ? 4 : 3}`, 'PMT-10', 'normal', 1]);
+    assert.deepEqual([fm.template, fm.epic, fm.priority, fm.order], [`${type}@v${type === 'story' ? 5 : 4}`, 'PMT-10', 'normal', 1]);
   }
-  for (const line of ['near-identical', 'end-to-end test only through a critical journey', 'cite it (NFR-n in `covers_fr`)', 'a section the project added to the PRD']) assert.ok(read('templates/epic-checklist.md').includes(line), line);
+  for (const line of ['near-identical', 'end-to-end test only through a critical journey', 'a section the project added to the PRD']) assert.ok(read('templates/epic-checklist.md').includes(line), line);
 });
 
 test('42 (re-check): her result is checked: a lone ticket can\'t pause or return the epic; documents only on the local store', () => {
@@ -1005,5 +1005,4 @@ test('57-59 (F190): a done run, lone or a set, ends on its approval line, never 
   assert.equal(tessTail({ state: 'done', initiative: 'log-format', one: true }), null);
   assert.equal(tessTail({ state: 'done', initiative: 'log-format' }), null);
   assert.equal(tessTail({ state: 'failed', initiative: 'log-format', one: true }), 'next: look at why, then start her again: mirai tickets log-format --one');
-  assert.match(tessTail({ state: 'paused', initiative: 'log-format' }), /^next: answer the question in your session/);
 });

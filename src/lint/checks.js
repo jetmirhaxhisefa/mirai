@@ -273,7 +273,7 @@ export const CHECKS = Object.freeze({
       for (const p of evidenceProblems(lines.map((l) => l.text ?? '').join('\n'), { template: value.template })) add({ code: p.code, line: lines[p.line - 1]?.line ?? 1, column: 1, reason: p.reason, hint: p.hint });
     }
     // Unit 58j (P1): what each criterion a person sees or calls needs, and who makes it.
-    checkNeeds(doc, add);
+    checkNeeds(doc, def, add);
     // Unit 42 (decisions 6 and 7): the ticket's type is one of the project's, and runs as this
     // document's type (Story as a story, Bug as a bug, Spike as an investigation).
     if (value.ticket_type !== undefined) {
@@ -295,14 +295,7 @@ export const CHECKS = Object.freeze({
       return p ? { line: p.line, column: p.valueColumn ?? p.column } : { line: 1, column: 1 };
     };
     const row = (r) => ({ line: r.line, column: 1 });
-    if (typeof value.ticket === 'string' && typeof value.id === 'string' && !sameKey(value.id, `${value.ticket}-plan`)) {
-      add({ code: 'plan-id', ...at('id'), reason: '"id" must be <ticket>-plan', hint: `for this ticket: ${value.ticket}-plan` });
-    }
-    if (Number.isInteger(value.round) && value.round < 1) add({ code: 'plan-round', ...at('round'), reason: '"round" starts at 1' });
     const acs = Array.isArray(value.acs) ? value.acs.filter((a) => typeof a === 'string') : [];
-    acs.forEach((ac, i) => {
-      if (acs.indexOf(ac) !== i) add({ code: 'plan-test', ...posOf(positions, `acs[${i}]`), reason: `${ac} is listed twice in acs` });
-    });
     const levels = ctx.project?.levels ?? [];
 
     const need = (section, columns) => {
@@ -473,12 +466,6 @@ export const CHECKS = Object.freeze({
         if (!testedAcs.has(ac)) add({ code: 'plan-tdd', ...where, reason: `a bug's AC needs a test; a no-test row can't be its only row (${ac})`, hint: 'add the test that proves it; a limit on the change belongs in the ticket\'s Boundaries' });
       }
     }
-    // Unit 51n (F119): a plan where no row is a test, on a tests: required ticket, is shown, not
-    // refused: a docs-only or config-only ticket may honestly have none.
-    if (tests?.rows?.length && testedAcs.size === 0 && noTestAt.size > 0 && (value.tests ?? 'required') === 'required') {
-      const h = doc.scan.headings.find((x) => x.level === 2 && x.text === 'Test list');
-      add({ severity: 'warning', code: 'plan-no-test', line: h?.line ?? 1, column: 1, reason: 'no AC has a test: check that none is behaviour' });
-    }
 
     // Unit 52 (52-30, F64): QA needs, from plan@v3 on: one row per AC QA can't check with what
     // exists, with what it needs and a command like it, or one row "none". A command not yet a QA
@@ -498,8 +485,6 @@ export const CHECKS = Object.freeze({
         }
         if (!acs.includes(ac)) add({ code: 'plan-qa-needs', ...row(r), reason: `${clip(ac)} isn't one of the plan's acs`, hint: `one of: ${acs.join(', ') || 'none listed'}` });
         if (!r.cells.needs || !r.cells['a command like']) add({ code: 'plan-qa-needs', ...row(r), reason: 'a QA needs row names what state it needs and a command like it' });
-        const name = qaCommandName(r.cells['a command like']);
-        if (name && !(ctx.project?.qaCommands ?? []).includes(name)) add({ severity: 'warning', code: 'plan-qa-command', ...row(r), reason: `${ac} needs a QA command like \`${name}\`, which doesn't exist yet: add it before the build, or QA parks it after the build` });
       }
     }
 

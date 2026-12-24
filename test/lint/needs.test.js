@@ -203,6 +203,9 @@ test('58j-P1: the PRD, HLD, LLD and note ask for it from their new version on, a
     assert.deepEqual(errors(drop(text, section).replace(`${doc}@v2`, `${doc}@v1`)), [], `${doc}@v1`);
   }
   for (const doc of ['story', 'bug']) assert.deepEqual(errors(read(doc)), [], doc);
+  // A project's own templates, approved before this: the section isn't in them, so nothing asks for it.
+  const theirs = { ...registry, documentTypes: Object.fromEntries(Object.entries(registry.documentTypes).map(([n, d]) => [n, { ...d, optional_sections: (d.optional_sections ?? []).filter((x) => !['Needs', 'Screens'].includes(x)), required_sections: d.required_sections.filter((x) => x !== 'Who may do what') }])) };
+  for (const [doc, section] of [['prd', 'Who may do what'], ['hld', 'Screens'], ['tech-note', 'Screens'], ['story', 'Needs'], ['bug', 'Needs']]) assert.deepEqual(lintText(drop(read(doc), section), { registry: theirs }).filter((p) => p.severity === 'error'), [], `${doc}, their template`);
   const prd = read('prd');
   assert.deepEqual(errors(prd.replace(/^\| See the team's overdue.*\n/m, '')), ['prd-who']);
   assert.deepEqual(errors(prd.replace(/^- First due date.*\n/m, '')), ['prd-who']);

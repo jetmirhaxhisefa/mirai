@@ -141,14 +141,14 @@ test('37 T2: a section overlay: added, reordered and renamed sections reach the 
 
   // A MIRAI template version bump (a new section in MIRAI's PRD) reaches the project, overlay applied.
   const bumped = loadRegistry(registryCopy((d) => {
-    edit(join(d, 'document-types/prd.toml'), 'template_version = 1', 'template_version = 2');
+    edit(join(d, 'document-types/prd.toml'), 'template_version = 2', 'template_version = 3');
     edit(join(d, 'document-types/prd.toml'), 'optional_sections = ["Key flows", "Risks", "Dependencies", "Rollout"]', 'optional_sections = ["Key flows", "Risks", "Dependencies", "Rollout", "Rollback"]');
     edit(join(d, 'document-types/prd.toml'), '"Rollout", "Assumptions"', '"Rollout", "Rollback", "Assumptions"');
     edit(join(d, 'templates/prd.md'), '## Assumptions', '## Rollback\n\nHow the change is undone if it goes wrong.\n\n## Assumptions');
   }));
   const after = applyOverlays(bumped, prd, approveAll(prd, bumped)).registry.documentTypes.prd;
   for (const h of ['## Executive summary', '### Out of scope', '## Data privacy', '## Rollback', '## Security sign-off']) assert.ok(after.template_text.includes(`${h}\n`), h);
-  assert.equal(after.template_version, 2);
+  assert.equal(after.template_version, 3);
   assert.ok(after.section_order.includes('Rollback') && after.section_order.includes('Data privacy'));
 
   // Approval of a renamed PRD through the CLI: the reader test and the PRD's approval read the
@@ -215,17 +215,17 @@ test('37 T4: a replacement template with every protected part passes; without "N
   const noTrack = readOverlays(files({ 'document-types/prd.toml': REPLACE, 'templates/prd.md': COMPANY_TEMPLATE(/\ntrack: [^\n]*/.exec(COMPANY_TEMPLATE())[0]) }), REGISTRY)[0];
   assert.ok(noTrack.problems.some((p) => /frontmatter has no "track"/.test(p)));
 
-  // MIRAI's PRD template moves to version 2: doctor warns, naming both versions.
-  const bumped = loadRegistry(registryCopy((d) => edit(join(d, 'document-types/prd.toml'), 'template_version = 1', 'template_version = 2')));
+  // MIRAI's PRD template moves to version 3: doctor warns, naming both versions.
+  const bumped = loadRegistry(registryCopy((d) => edit(join(d, 'document-types/prd.toml'), 'template_version = 2', 'template_version = 3')));
   const f = fixture({}, { 'document-types/prd.toml': REPLACE, 'templates/prd.md': COMPANY_TEMPLATE() });
   const store = openStore(f.io);
   const trust = snapshot(f.io);
-  const line = { ...approvedLine(o), template_version: 1, template_hash: o.result.coreTemplate.hash };
+  const line = { ...approvedLine(o), template_version: 2, template_hash: o.result.coreTemplate.hash };
   const fresh = overlaysCheck({ store, trust, events: [line] });
   assert.doesNotMatch(fresh.detail, /template is at version/);
   const warned = overlaysCheck({ store, trust, events: [line], registry: bumped });
   assert.equal(warned.state, 'yellow');
-  assert.match(warned.detail, /MIRAI's prd template is at version 2; your replacement \.mirai\/custom\/document-types\/prd\.toml was approved against version 1/);
+  assert.match(warned.detail, /MIRAI's prd template is at version 3; your replacement \.mirai\/custom\/document-types\/prd\.toml was approved against version 2/);
   assert.match(warned.hint, /mirai approve --file \.mirai\/custom\/document-types\/prd\.toml/);
 });
 

@@ -134,22 +134,6 @@ test('45 T1: each track\'s list: quick none, standard the PRD and the note, full
   assert.deepEqual(missingOf(states).map(missingLine), ['the PRD isn\'t written yet']);
 });
 
-test('45 T1b: after Tess paused on the PRD, approving it again asks to continue her run, [Y/n], default yes', async () => {
-  const f = fixture({ branch: null });
-  const s = starts();
-  assert.equal((await approvePrd(f, ['a', 'due-dates-prd', 'n'], s)).code, EXIT.OK);
-  appendEvent(f.store, { type: 'tess_run', by: 'script', item: 'due-dates', run_id: 'r-20261126-100000-abcd', state: 'running', mode: 'set' });
-  appendEvent(f.store, { type: 'tess_run', by: 'script', item: 'due-dates', run_id: 'r-20261126-100000-abcd', state: 'paused', mode: 'set', question_id: 'Q-8', question: 'Do reminders go to watchers too?' });
-  const again = await approvePrd(f, ['a', 'due-dates-prd', ''], s);
-  assert.equal(again.code, EXIT.OK, again.err);
-  assert.match(again.out, /Tess \(mirai-ticket-planner\) paused on Q-8 for this; continue her run now\? \[Y\/n\] /);
-  assert.deepEqual(s.calls, ['due-dates']);
-  // n: not started, and the command to start her later.
-  const no = await approvePrd(f, ['a', 'due-dates-prd', 'n'], s);
-  assert.match(no.out, /not started; when you're ready: mirai tickets due-dates/);
-  assert.deepEqual(s.calls, ['due-dates']);
-});
-
 // ---- T2 Required documents -----------------------------------------------------------------------
 
 test('45 T2: a required document of an existing type that isn\'t approved as it is now refuses her run, naming it and its approval command; approved, it starts and is her input', async () => {

@@ -31,7 +31,6 @@ import { fileURLToPath } from 'node:url';
 import { branchKeys } from '../sign/keys.js';
 import { branchName, ticketSlug } from './branch.js';
 import { readConfirmedRed } from './unlock.js';
-import { noTestRows, testRows } from './tdd.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { isQuickTicket } from '../tickets/quick.js';
@@ -70,7 +69,7 @@ export const AGENT = 'mirai-developer';
 export const PLAN_ROLE = 'planner';
 export const PLAN_MAX_BYTES = 256 * 1024;
 export const PLAN_MAX_TURNS = 60;
-// How the plan comes back: Claude Code's --json-schema (R1), or a fenced block in the reply.
+// How the plan comes back: Claude Code's --json-schema (R1).
 export const PLAN_SCHEMA = Object.freeze({
   type: 'object',
   // Unit 58i (58i-7): beside the plan, the choices the developer made (kind 2) and the product
@@ -286,22 +285,14 @@ function storePlan(store, ticket, text) {
   atomicWrite(planPath(store, ticket), text);
 }
 
-// The plan's text from a launch's result: the structured output's `plan` (schema), or the one
-// fenced markdown block of the reply (fenced). { text } or { problem }. A file the agent wrote is
+// The plan's text from a launch's result: the structured output's `plan`. { text } or
+// { problem }. A file the agent wrote is
 // never looked at.
-export function planFrom(result, { via = 'schema' } = {}) {
-  let text;
-  let extra = { decisions: [], questions: [] };
-  if (via === 'schema') {
-    const s = result.structured;
-    if (s === null || typeof s !== 'object' || Array.isArray(s) || typeof s.plan !== 'string' || Object.keys(s).some((k) => !['plan', 'decisions', 'questions'].includes(k))) return { problem: 'the run\'s structured output has no plan' };
-    text = s.plan;
-    extra = { decisions: decisionsFrom(s.decisions), questions: questionsFrom(s.questions) };
-  } else {
-    const blocks = [...String(result.text ?? '').matchAll(/^```(?:markdown|md)[ \t]*\n([^]*?)\n```[ \t]*$/gm)];
-    if (blocks.length !== 1) return { problem: `the reply has ${blocks.length} fenced markdown blocks; the plan is exactly one` };
-    text = blocks[0][1];
-  }
+export function planFrom(result) {
+  const s = result.structured;
+  if (s === null || typeof s !== 'object' || Array.isArray(s) || typeof s.plan !== 'string' || Object.keys(s).some((k) => !['plan', 'decisions', 'questions'].includes(k))) return { problem: 'the run\'s structured output has no plan' };
+  let text = s.plan;
+  const extra = { decisions: decisionsFrom(s.decisions), questions: questionsFrom(s.questions) };
   text = text.replace(/\r\n/g, '\n');
   // Unit 61 (decision 5): no plan, because it would go against an accepted ADR.
   const conflict = ADR_CONFLICT.exec(text.trim());
@@ -366,10 +357,8 @@ export function gateFor({ preset, text, quick = false, flags = [], ctx = {} }) {
 // accepted ADR (unit 61): one line, the ADR's id and why.
 export const ADR_CONFLICT = /^ADR-CONFLICT:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]{0,63}):[ \t]*(\S[^\n]*)$/;
 
-export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [], replaceTests = false, epic = null }) {
-  const out = via === 'schema'
-    ? 'Return the whole plan, frontmatter first, as your structured output\'s `plan`. Where the documents answer, follow them. A reversible engineering choice they leave open: decide it and list it in `decisions` (choice, why, reversible). A product or intent question only the owner can answer: list it in `questions`; the plan then waits for the owner.'
-    : 'Return the whole plan, frontmatter first, as the only fenced ```markdown block in your final reply.';
+export function planPrompt({ ticket, fields, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [], replaceTests = false, epic = null }) {
+  const out = 'Return the whole plan, frontmatter first, as your structured output\'s `plan`. Where the documents answer, follow them. A reversible engineering choice they leave open: decide it and list it in `decisions` (choice, why, reversible). A product or intent question only the owner can answer: list it in `questions`; the plan then waits for the owner.';
   const lines = [
     `Your step: plan. The ticket: ${ticket}.`,
     'The input folder holds ticket.md, plan-template.md and index.json; read index.json first.',
@@ -393,7 +382,7 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
     ...(techNote ? ['tech-note.md (standard) or hld.md (full) is the approved design: build as it says. Add "## Technical note" to the plan with "Relies on: D-n, …" (the decisions you build on) and, for each decision you can\'t follow, "Departs from D-n: <why>"; the owner accepts or sends the plan back at the gate. A decision another ticket of the epic builds, or one this ticket does not touch, is NOT a departure: leave it out, or say it in Design notes. "Departs from" is only for code this ticket writes that goes against the decision.'] : []),
     // Unit 63: the LLD's shapes are exact.
     ...(lld ? ['lld.md is the approved LLD: build the contracts (C-n) and schema changes (S-n) the ticket\'s `uses` names exactly as it gives them (names, types, failure codes, the retry rule, migration and rollback), and its test map\'s rows for them as tests.'] : []),
-    `To stop on an ADR, return instead of the plan exactly one line: ADR-CONFLICT: <the ADR's id>: <why the ticket can't be planned within it>${via === 'schema' ? ' (as your structured output\'s `plan`)' : ' (as the only fenced ```markdown block)'}.`,
+    `To stop on an ADR, return instead of the plan exactly one line: ADR-CONFLICT: <the ADR's id>: <why the ticket can't be planned within it> (as your structured output's \`plan\`).`,
   ];
   if (notes > 0) {
     lines.push('', `Your reviewer rejected or sent back earlier plans for ${ticket}: review-notes.md in the input folder holds ${notes === 1 ? 'the note' : `all ${notes} notes`}, oldest first. Each still holds unless a later note says otherwise. A note on how to plan (the tests' shape and kinds, which file holds what) is an instruction you follow, unless it would change a file the approved ticket doesn't allow (its criteria or Boundaries): then the ticket wins; and a note that contradicts the approved ticket's criteria or values yields to the ticket. Say so in Design notes either way.`);
@@ -464,7 +453,7 @@ function buildBranchOf(store, ticket) {
   }
 }
 
-export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null, via = 'schema', unattended = false, launchOptions = {}, launch = launchInRun, run: outerRun = null, now = () => new Date() }) {
+export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null, unattended = false, launchOptions = {}, launch = launchInRun, run: outerRun = null, now = () => new Date() }) {
   // Checked here, spent by each launch: no plan runs without them.
   if (!Array.isArray(launchTokens) || launchTokens.length !== 2) checkLaunchToken(null);
   for (const t of launchTokens) checkLaunchToken(t);
@@ -591,7 +580,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           at?.check();
           r = await launch({
             ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1] ?? nextToken(), agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, expectBase: trust.baseSha,
-            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace), epic }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? withStepFiles(given, [{ name: 'last-plan.md', text: problems.text, why: 'your last plan, with the problems MIRAI found in it' }]).inputs : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
+            prompt: planPrompt({ ticket, fields, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace), epic }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? withStepFiles(given, [{ name: 'last-plan.md', text: problems.text, why: 'your last plan, with the problems MIRAI found in it' }]).inputs : given.inputs, jsonSchema: PLAN_SCHEMA, now,
           });
         } catch (err) {
           // A launch that threw: almost always refused before it started. Its numbers, if it ran,
@@ -608,7 +597,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           return result;
         }
         at?.check();
-        const got = planFrom(r, { via });
+        const got = planFrom(r);
         // Unit 61: a conflict with an accepted ADR parks the ticket for you (decision_type adr-conflict).
         if (got.conflict) {
           toInProgress();
@@ -632,7 +621,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           rmSync(approvalPath(store, ticket), { force: true });
           storePlan(store, ticket, text);
           stored = true;
-          const found = [...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace ? [] : reachProblems(text, { ticketText: given.ticket.text, files: baseFiles })), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
+          const found = [...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace || !registry.documentTypes.plan.optional_sections?.includes('Reach') ? [] : reachProblems(text, { ticketText: given.ticket.text, files: baseFiles })), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
           problems = found.length ? Object.assign(found, { text }) : null;
           // The plan step's stages (unit 21e): its lint, and whether the one fix launch follows.
           try {

@@ -825,15 +825,14 @@ export async function tessOffer({ io, prompter, store, conn, registry, config, i
   const warn = notBuiltLine(states);
   if (warn) io.stdout.write(`tickets: ${warn}\n`);
   const last = lastTessRun(readJournal(store).events, initiative);
-  const paused = last?.state === 'paused' && last.mode === 'set';
   let answer;
   try {
-    answer = (await prompter.ask(paused ? `${who(TESS_PLANNER)} paused on ${plain(last.question_id ?? 'a question')} for this; continue her run now? [Y/n] ` : `Start ${tess} on the ticket set now? [y/N] `)).toLowerCase();
+    answer = (await prompter.ask(`Start ${tess} on the ticket set now? [y/N] `)).toLowerCase();
   } catch (err) {
     if (err instanceof MiraiError && err.exitCode === EXIT.INTERRUPTED) answer = 'n';
     else throw err;
   }
-  const yes = paused ? answer === '' || answer === 'y' || answer === 'yes' : answer === 'y' || answer === 'yes';
+  const yes = answer === 'y' || answer === 'yes';
   if (!yes) {
     io.stdout.write(`\nnot started; when you're ready: ${later}\n`);
     return null;
@@ -922,8 +921,7 @@ export { documentApproval };
 // ---- The epic (unit 33, Scope 6) -----------------------------------------------------------
 
 // The epic's inputs, read from the repo as `mirai approve` reads any file (in the repo, a regular
-// file): its PRD (the "PRD:" line), its design links (the "Design:" line, which must resolve), and
-// every ticket in tickets/ beside it, the epic's own marked by their `epic` field.
+// file): its PRD (the "PRD:" line), and every ticket in tickets/ beside it, the epic's own marked by their `epic` field.
 export function epicInputs(checkout, epicPath, text, registry) {
   const def = registry.documentTypes.epic;
   const doc = parseDocument(text, epicPath);
@@ -935,13 +933,6 @@ export function epicInputs(checkout, epicPath, text, registry) {
   if (!prdLine) throw Object.assign(new MiraiError(`${epicPath} doesn't link its PRD in the line under its title; nothing was written`, EXIT.BLOCKED), { hint: 'add "PRD: [<its title>](prd.md)" under the # title, then approve again' });
   const prd = readApprovedFile(checkout, checkout, inRepo(prdLine.targets[0]));
   const prdValue = readFrontmatter(prd.bytes)?.value ?? {};
-  for (const target of lines.filter((l) => l.link.label === 'Design').flatMap((l) => l.targets)) {
-    try {
-      readApprovedFile(checkout, checkout, inRepo(target.split('#')[0]));
-    } catch {
-      throw Object.assign(new MiraiError(`${epicPath}'s "Design:" line links ${plain(target)}, which isn't a file in the repo; nothing was written`, EXIT.BLOCKED), { hint: 'correct the link, then approve again' });
-    }
-  }
   const folder = readTicketFolder(join(checkout, dir), { root: checkout });
   const tickets = ticketsOf(folder.all, id).map((t) => ({ ...readApprovedFile(checkout, checkout, inRepo(t.path)), id: String(t.value.id) }));
   return { id, doc, prdLink: prdLine.targets[0], prd, prdValue, tickets, folder: Object.fromEntries(folder.all.map((t) => [t.path, t.doc.text])) };

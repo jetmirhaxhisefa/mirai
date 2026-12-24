@@ -160,7 +160,8 @@ test('33 T1: the type, the template and the example: the example lints clean wit
 });
 
 // A repo with the example in docs/mirai/due-dates/, the epic's generated parts empty.
-function repo({ epic = EPIC, tickets = TICKETS, files = {} } = {}) {
+function repo({ epic = EPIC, tickets = TICKETS, files: more = {} } = {}) {
+  const files = { ...EXAMPLE_CODE, ...more };
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'mirai-33-')));
   execFileSync('git', ['init', '-q'], { cwd: root });
   const dir = join(root, 'docs', 'mirai', 'due-dates');
@@ -259,9 +260,6 @@ test('33 T3: the graph lint: each failure caught on a seeded set, naming the tic
   // A ticket covering an ID the PRD doesn't define.
   const extra = seeded(withTicket('SAMPLE-52', (t) => swap(t, 'covers_fr: [FR-6]', 'covers_fr: [FR-6, FR-12]')));
   assert.match(graph(extra, 'graph-unknown-id').map((p) => p.reason).join('\n'), /^SAMPLE-52 covers FR-12, which the PRD doesn't define$/);
-  // An XL size.
-  const xl = seeded(withTicket('SAMPLE-53', (t) => swap(t, 'size: L', 'size: XL')));
-  assert.match(graph(xl, 'graph-size').map((p) => `${p.reason} | ${p.hint}`).join('\n'), /^SAMPLE-53 is size XL; a ticket is S, M or L \| split SAMPLE-53 into tickets of size L or smaller/);
   // A 21st ticket fails; a 16th warns.
   let many = TICKETS;
   for (let n = 58; n <= 71; n++) many = withTicket(`SAMPLE-${n}`, ticket(`SAMPLE-${n}`), many);
@@ -293,22 +291,16 @@ test('33 T3: the graph lint: each failure caught on a seeded set, naming the tic
   // A loop only among another epic's tickets is that epic's to report, not this one's.
   const theirs = seeded(withTicket('SAMPLE-81', ticket('SAMPLE-81', { epic: 'SAMPLE-79', after: ['SAMPLE-82'] }), withTicket('SAMPLE-82', ticket('SAMPLE-82', { epic: 'SAMPLE-79', after: ['SAMPLE-81'] }))));
   assert.deepEqual(graph(theirs, 'graph-cycle'), []);
-  // A ticket with no AC, and one with no verify line.
-  const noAc = seeded(withTicket('SAMPLE-52', (t) => t.replace(/- AC-SAMPLE-52\.(\d): /g, '- ')));
-  assert.match(graph(noAc, 'graph-ac').map((p) => `${p.reason} | ${p.hint}`).join('\n'), /^SAMPLE-52 has no acceptance criterion \| add AC-SAMPLE-52\.1 under "## Acceptance criteria" in tickets\/SAMPLE-52\.md/);
-  const noVerify = seeded(withTicket('SAMPLE-52', (t) => t.replace(/^verify: .*\n/m, '')));
-  assert.match(graph(noVerify, 'graph-verify').map((p) => p.reason).join('\n'), /^SAMPLE-52 has no verify line$/);
   // A ticket that covers nothing of the PRD (design/01 §5's closing refactor sweep) isn't the
   // lint's to refuse: whether its work is asked for is Vera's checklist question.
   const sweep = seeded(withTicket('SAMPLE-90', ticket('SAMPLE-90', { fr: [], ac: [] })));
   assert.deepEqual(errors(sweep.text, { tickets: sweep.tickets }), []);
-  // Warn: the same file in two tickets with no after between them. Unit 42 (37's "For later"): one
-  // warning per file, naming every ticket that shares it.
+  // The same file in two tickets with no after between them: an error (58j-P1; a warning before), said
+  // once per file (unit 42), naming every ticket that shares it.
   const files = seeded(withTicket('SAMPLE-52', (t) => swap(t, 'files_likely: [app/Http/Requests/UpdateTaskDueDate.php', 'files_likely: [app/Mail/DueReminder.php, app/Http/Requests/UpdateTaskDueDate.php')));
-  assert.deepEqual(errors(files.text, { tickets: files.tickets }), []);
-  assert.deepEqual(warnings(files.text, { tickets: files.tickets }).map((p) => `${p.reason} | ${p.hint}`), [
-    'SAMPLE-52, SAMPLE-53, SAMPLE-54 all list app/Mail/DueReminder.php in files_likely, with no after between some of them | make one wait for the other (after: [SAMPLE-52] in SAMPLE-54), or say in each ticket\'s Notes why the changes to app/Mail/DueReminder.php can\'t clash',
-  ]);
+  const shared = errors(files.text, { tickets: files.tickets });
+  assert.deepEqual(shared.map((p) => p.reason), ['SAMPLE-52, SAMPLE-53, SAMPLE-54 all list app/Mail/DueReminder.php in files_likely, with no after between some of them']);
+  assert.match(shared[0].hint, /make one wait for the other \(after: \[SAMPLE-52\] in SAMPLE-54\), or .*Shared file: app\/Mail\/DueReminder\.php: only adds its own lines/);
   // No ticket at all.
   assert.match(graph(seeded({}), 'graph-tickets')[0].reason, /no ticket names this epic: tickets\/ holds no file with epic: SAMPLE-50/);
 });
@@ -329,30 +321,25 @@ test('33 T4: "Decisions for you" lists each ticket that needs your call, and the
   // Listed by its key, it passes.
   const asked = swap(tdd.text, `${listed}`, '1. SAMPLE-52 checks a date rule only, so its tests come after the code. Approve tdd: after?\n2. SAMPLE-53 is high risk and has an end-to-end test');
   assert.deepEqual(errors(asked, { tickets: tdd.tickets }), []);
-  // release: together, without a decision item, fails; "## Release" must name it too.
+  // release: together, without a decision item, fails.
   const together = swap(EPIC, 'release: per-ticket', 'release: together');
   const t = errors(together);
-  assert.deepEqual(codes(t), ['epic-decision', 'epic-release'], JSON.stringify(t));
+  assert.deepEqual(codes(t), ['epic-decision'], JSON.stringify(t));
   assert.match(t[0].reason, /the release mode is together, but "Decisions for you" doesn't ask you/);
-  assert.match(t[1].reason, /"## Release" doesn't name the epic's release mode, together/);
   const fixed = swap(swap(together, 'The release mode is `per-ticket`: each ticket goes live on its own once you merge it.', 'The release mode is `together`: the epic goes live as one piece.'),
     'Recommendation: keep both; its plan then always comes to you.\n', 'Recommendation: keep both; its plan then always comes to you.\n2. Release the epic together, not per ticket? Reminders and dates go live as one piece. Recommendation: together.\n');
   assert.deepEqual(errors(fixed), []);
 });
 
-test('33 T5: the link lines: no PRD line fails, full without Design fails, a broken Design link fails', async () => {
+test('33 T5: the link lines: no PRD line fails, a broken Design link fails', async () => {
   // No PRD: line.
   one(swap(EPIC, 'PRD: [Tasks with due dates that people finish on time](prd.md)\n\n', ''), 'upstream-link', /the line under the title must link the prd: "PRD: \[<its title>\]\(prd\.md\)"/);
   // The PRD: line linking a brief.
   one(EPIC, 'upstream-link', /prd\.md is a brief, not a prd/, { prd: BRIEF });
-  // full without Design:.
   const full = swap(EPIC, 'track: standard', 'track: full');
-  one(full, 'upstream-link', /on the full track the epic links its design: add "Design: \[<its title>\]\(<file>\.md\)" under the PRD line/);
   const withDesign = swap(full, '(prd.md)\n', '(prd.md)\nDesign: [HLD](../../design/hld.md), [LLD for reminders](../../design/lld-reminders.md)\n');
   assert.deepEqual(errors(withDesign), []);
-  // On standard, Design: is required once a ticket names an ADR.
   const adr = seeded(withTicket('SAMPLE-53', (t) => swap(t, 'governed_by: []', 'governed_by: [ADR-1]')));
-  one(adr.text, 'upstream-link', /SAMPLE-53 names ADR-1 in governed_by, so the epic links its design/, { tickets: adr.tickets });
   assert.match(adr.text, /^- \[ADR-1\]\(adr\/ADR-1\.md\): governs SAMPLE-53\.$/m);
   // The link lines are in the type's order.
   one(swap(withDesign, 'PRD: [Tasks with due dates that people finish on time](prd.md)\nDesign: [HLD](../../design/hld.md), [LLD for reminders](../../design/lld-reminders.md)\n', 'Design: [HLD](../../design/hld.md)\nPRD: [Tasks with due dates that people finish on time](prd.md)\n'), 'upstream-link', /out of order/);

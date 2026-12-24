@@ -6,9 +6,8 @@ import { retiredIds } from './retired.js';
 // that the set is complete and can be built:
 // - fail: a cycle in `after`; an `after` naming a ticket that doesn't exist (one of another epic
 //   is fine: this one waits until it's done); a PRD FR, NFR or AC (Failures and Unchanged
-//   behaviour included) that no ticket covers; a ticket covering an ID the PRD doesn't define; a
-//   size other than S, M or L; more tickets or L tickets than the caps; a ticket with no AC or no
-//   `verify`;
+//   behaviour included) that no ticket covers; a ticket covering an ID the PRD doesn't define; more
+//   tickets or L tickets than the caps (each ticket's own lint holds its size, ACs and verify);
 // - fail (58j-P1; a warning for tickets from an older template): two tickets listing the same file in
 //   `files_likely` with no `after` between them, unless both say "Shared file: <path>: only adds its
 //   own lines", which the build holds them to;
@@ -87,20 +86,11 @@ export function graphProblems({ epicId, track, tickets, all, items, caps = CAPS 
 
   // ---- Sizes and caps ------------------------------------------------------------------------
   if (tickets.length === 0) fail('graph-tickets', `no ticket names this epic: tickets/ holds no file with epic: ${epicId}`, `write the tickets in tickets/<key>.md, each with epic: ${epicId}, then run mirai epic render`);
-  for (const t of tickets) {
-    if (!SIZES.includes(t.value.size)) fail('graph-size', `${keyOf(t)} is size ${typeof t.value.size === 'string' ? t.value.size : 'unset'}; a ticket is S, M or L`, `split ${keyOf(t)} into tickets of size L or smaller, each a vertical slice (design/01 §5)`);
-  }
   const split = track === 'full' ? 'split the epic in two (on full, one approval covers several epics)' : 'split the PRD into two, or move the work to the full track with several epics';
   if (tickets.length > caps.tickets) fail('graph-cap', `the epic has ${tickets.length} tickets; the cap is ${caps.tickets}`, `${split}; never merge tickets to fit the cap`);
   else if (tickets.length >= Math.ceil(caps.tickets * 0.8)) warn('graph-cap', `the epic has ${tickets.length} tickets, close to the cap of ${caps.tickets}`, `if it grows, ${split}`);
   const large = tickets.filter((t) => t.value.size === 'L');
   if (large.length > caps.l) fail('graph-cap', `the epic has ${large.length} L tickets (${large.map(keyOf).join(', ')}); the cap is ${caps.l}`, `split L tickets into smaller vertical slices, or ${split}; never merge tickets to fit`);
-
-  // ---- Each ticket: its ACs and its verify line ------------------------------------------------
-  for (const t of tickets) {
-    if (!t.ownAcs) fail('graph-ac', `${keyOf(t)} has no acceptance criterion`, `add AC-${keyOf(t)}.1 under "## Acceptance criteria" in ${t.path}: Given …, when …, then …`);
-    if (typeof t.value.verify !== 'string' || t.value.verify.trim() === '') fail('graph-verify', `${keyOf(t)} has no verify line`, `add verify: "<one sentence: how a person or a test checks it works>" to ${t.path}`);
-  }
 
   // ---- after: known tickets, no cycle ----------------------------------------------------------
   const edges = new Map(); // key → keys it waits for, inside the epic

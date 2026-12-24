@@ -32,7 +32,6 @@ import { effectiveRegistry } from '../trust/overlays.js';
 import { handoffText, resultState, verifyOn } from '../verify/gate.js';
 import { runVerify } from '../verify/run.js';
 import { DOC_OF_RUNS_AS, ticketTypesOf } from '../tickets/types.js';
-import { traceDocuments, traceProblems } from '../trace/documents.js';
 import { renderEpicFile } from './render.js';
 import { inputStates, missingLine, missingOf, notBuiltLine, readInput, wordsOf } from '../tickets/inputs.js';
 import { adrPathFor, adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
@@ -62,7 +61,7 @@ import { interviewAsBound } from '../design/hard.js';
 //
 // She never stops at a question (58j-P2): what only you can decide goes in her list, with her
 // recommendation written in the tickets under the mark "(open) Q-n"; you settle the list at the set's
-// approval. A run that paused on an older version still continues from your answer.
+// approval.
 // Each run writes a `tess_run` line when it starts and when it ends, with its record (Scope 9), and
 // a `template_gap` line for each gap she reports (Scope 8). No reader test on the set (re-check).
 
@@ -180,16 +179,11 @@ export function tessSubject({ cwd, env, initiative, one = false, fix = null, ans
   return s;
 }
 
-// 42's P2 third run (Jet's "A", 2026-11-25): her pause's answer changes the PRD first (decision 3),
-// so she never cuts from an answer the PRD hasn't taken. Refused while her last run paused on Q-n
-// and the PRD hasn't been approved since that pause, or while the interview the brief was approved
+// She never cuts from an answer the PRD hasn't taken: refused while the interview the brief was approved
 // with has changed since.
 function prdBehind(s, prdId, prd) {
   const events = readJournal(s.store).events;
-  const pause = events.filter((e) => e.type === 'tess_run' && e.item === s.initiative && e.state !== 'running').at(-1);
-  const approval = events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'prd' && e.item === prdId && e.decision !== 'rejected').at(-1);
   const hint = `run /mirai write ${s.initiative} (mirai write ${s.initiative}), then approve the PRD again: mirai approve ${prdId} --file ${prd.shown}`;
-  if (pause?.state === 'paused' && (!approval || approval.seq < pause.seq)) throw refuse(`the PRD hasn't taken ${pause.question_id}'s answer: ${who()} paused on it, and the PRD hasn't been approved since`, 'prd-behind-answer', hint);
   const interview = s.interview;
   const briefApproval = events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'brief' && e.decision !== 'rejected').filter((e) => (e.files ?? []).some((f) => interview && f.path === s.conn.relOf(interview.abs))).at(-1);
   const bound = briefApproval?.files?.find((f) => interview && f.path === s.conn.relOf(interview.abs));
@@ -473,7 +467,7 @@ export function tessPrompt(s, { step, round }) {
       : `fix the ticket ${s.fix} from what MIRAI's checks found (findings.md, the verifier's; lint.json, the lint's): change only what they name, never the ticket's scope or intent`)
     : s.one
     ? { write: s.finding ? `write one ${s.finding.ticketType} ticket from the investigation ${s.finding.key}'s finding (finding.md)` : `write one ${'ticket'} from the owner's short interview`, fix: 'fix the ticket from what MIRAI\'s checks found', continue: 'continue the ticket' }[step]
-    : { write: 'cut the approved PRD into the epic and every ticket', continue: `continue the set from the owner's new answers in interview.md and the PRD as it is now`, fix: 'fix the set from what MIRAI\'s checks found', list: 'turn each finding in open.md into an item of your list of decisions, with its options and exact changes, and change nothing else', change: 'change the tickets design-change.md names as the approved design now says (its changed decisions, ADRs and LLD items), keeping every FR, NFR and AC covered, and nothing else', notes: 'change the set as the owner\'s notes in ticket-notes.md say (merge, split or fix the tickets they name, and nothing else), keeping every FR, NFR and AC covered; a merged or split ticket gets a new key from next_number, and a key that was dropped or merged away is never used again' }[step];
+    : { write: 'cut the approved PRD into the epic and every ticket', fix: 'fix the set from what MIRAI\'s checks found', list: 'turn each finding in open.md into an item of your list of decisions, with its options and exact changes, and change nothing else', change: 'change the tickets design-change.md names as the approved design now says (its changed decisions, ADRs and LLD items), keeping every FR, NFR and AC covered, and nothing else', notes: 'change the set as the owner\'s notes in ticket-notes.md say (merge, split or fix the tickets they name, and nothing else), keeping every FR, NFR and AC covered; a merged or split ticket gets a new key from next_number, and a key that was dropped or merged away is never used again' }[step];
   return [
     `Your step: ${what}, for ${s.initiative} (round ${round}).`,
     'The input folder holds the documents, the context files, the templates, the checklists and the mirai-write skill, with index.json listing each; read index.json first.',
@@ -589,16 +583,6 @@ function checkedFile(s) {
   return s.one ? s.ticket : s.conn.pathOf('epic', s.initiative);
 }
 
-// Unit 43 (Jet's answer A to the re-check's question 1, 2026-11-25): trace's documents scope on the
-// set as it is now, between her launches, with the lint. Its coverage links are 33's graph-lint
-// coverage, so the lint's own coverage problems give way to trace's (one entry per missing link,
-// with where to fix it); every other missing link joins them. Set only: a lone ticket has no PRD.
-export function traceSet(s) {
-  const { epic, tickets } = currentSet(s);
-  const doc = (d) => (d ? { path: d.shown, text: d.text } : null);
-  return traceDocuments({ initiative: s.initiative, registry: s.registry, track: s.track, brief: doc(readDoc(s, 'brief')), prd: doc(s.prd), epic: doc(epic), interview: doc(s.interview), tickets: tickets.map(doc) });
-}
-
 // The documents her list may change, by the names it uses.
 function setTexts(s) {
   const { epic, tickets } = currentSet(s);
@@ -614,10 +598,8 @@ function setTexts(s) {
 // MIRAI's checks on the set: { stage: 'done' | 'lint' | 'vera' | 'error', … }.
 async function checks(ctx, { vera: ask = true } = {}) {
   const { s } = ctx;
-  let errors = [...lintSet(s, ctx.items), ...(s.one ? [] : listProblems(ctx.items, setTexts(s)))];
-  const t = s.one ? null : traceSet(s);
-  if (t?.result === 'fail') errors = [...errors.filter((p) => p.code !== 'graph-coverage'), ...traceProblems(t)];
-  ctx.onStep({ kind: 'lint', errors: errors.length, ...(t ? { trace: t.result, missing: t.missing.length } : {}) });
+  const errors = [...lintSet(s, ctx.items), ...(s.one ? [] : listProblems(ctx.items, setTexts(s)))];
+  ctx.onStep({ kind: 'lint', errors: errors.length });
   if (errors.length) return { stage: 'lint', problems: errors };
   let vera = null;
   if (ask && verifyOn(s.config)) {
@@ -655,8 +637,6 @@ async function setLoop(ctx) {
   let next;
   // `mirai tickets fix`: her first launch gets Vera's findings on the ticket as it is now.
   if (s.fix) next = { step: 'fix', extra: { ...(s.answer ? { 'answer.md': answerText(s.answer, s.fix) } : {}), ...(s.veraEntry ? { 'findings.md': `${handoffText(s.veraEntry, { file: s.conn.relOf(s.ticket) ?? s.ticket })}\n` } : {}) } };
-  // A run after her pause continues from your answers and the documents as they are.
-  else if (ctx.paused) next = { step: 'continue' };
   else if (!exists) next = { step: 'write' };
   // Unit 45 (decision 4): your change notes from the set's approval, not yet taken by a run of hers.
   else if (notesPending(s)) next = { step: 'notes' };
@@ -762,7 +742,6 @@ export async function runTess({ cwd, env, initiative = null, one = false, fix = 
       s, cwd, env, runId, nextToken, launch, verify, verifyLaunch, watch, who: namerOf(watch), now, onStep,
       started: false, launches: 0, round: 0, lastLaunch: null, line: null, gaps: 0, commits: [], open: null, items: one || fix ? [] : openItems(store, initiative),
       cycle: interviewCycle(s), rounds: { lint: 0, verify: 0 },
-      paused: before?.state === 'paused',
     };
     appendEvent(store, { type: 'tess_run', by: 'script', item: initiative, run_id: runId, state: 'running', mode });
     let end = null;

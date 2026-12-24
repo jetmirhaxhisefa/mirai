@@ -83,7 +83,7 @@ export function checkPrd(doc, def, ctx, add) {
   }
 
   // ---- Who may do what (58j-P1) ---------------------------------------------------------
-  if (sectionFrom(doc, 'prd', 2, 'Who may do what', 'a row per capability: | Action | Who may | Others get |', add, 'prd-who')) {
+  if (sectionFrom(doc, def, 2, 'Who may do what', 'a row per capability: | Action | Who may | Others get |', add, 'prd-who')) {
     const who = filledTable(doc, 'Who may do what', ['action', 'who may', 'others get'], add, { code: 'prd-who' });
     const sec = sectionOf('Who may do what');
     const at = { code: 'prd-who', line: sec.h.line, column: 1 };

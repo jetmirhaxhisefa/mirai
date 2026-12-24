@@ -84,19 +84,18 @@ const events = (f) => readJournal(f.store).events;
 
 test('62b T1: the type, its template, checklist and example; the example lints clean against the sample app; its protected parts name their readers', () => {
   const def = REGISTRY.documentTypes['tech-note'];
-  assert.deepEqual(def.section_order, ['Approach', 'Components touched', 'Data changes', 'API and contracts', 'Decisions', 'Coverage', 'Risks and rollout']);
+  assert.deepEqual(def.section_order, ['Approach', 'Components touched', 'Screens', 'Data changes', 'API and contracts', 'Decisions', 'Coverage', 'Risks and rollout']);
   assert.equal(def.status, 'forbidden');
   assert.equal(def.verifier, true);
   assert.equal(def.document_words, 800);
   for (const n of ['Components touched', 'Data changes', 'Decisions', 'Coverage']) assert.ok(def.protected_sections.some((p) => p.name === n && p.read_by.length), n);
   assert.ok(def.protected_fields.some((p) => p.link === 'PRD'));
   assert.deepEqual(lintNote(NOTE, { approving: true }).filter((p) => p.severity === 'error'), []);
-  // The four files it marks (new) warn, so you see them.
-  assert.deepEqual(lintNote(NOTE).filter((p) => p.severity === 'warning').map((p) => p.code), ['tech-note-new-file', 'tech-note-new-file', 'tech-note-new-file', 'tech-note-new-file']);
+  assert.deepEqual(lintNote(NOTE), []);
   assert.match(read('templates/tech-note-checklist.md'), /\[vera\] Does any D-n line pass the ADR test/);
   // The plan template gains its "Technical note" section (v2), protected, read by the gate; unit 52's
-  // v3 adds "QA needs"; unit 55's v4 the Code map's install-script note (55-19).
-  assert.equal(REGISTRY.documentTypes.plan.template_version, 4);
+  // v3 adds "QA needs"; unit 55's v4 the Code map's install-script note (55-19); 58j's v5 "Reach".
+  assert.equal(REGISTRY.documentTypes.plan.template_version, 5);
   assert.ok(REGISTRY.documentTypes.plan.protected_sections.some((p) => p.name === 'Technical note' && p.read_by.includes('gate')));
   assert.match(read('templates/plan.md'), /^## Technical note$/m);
 });
