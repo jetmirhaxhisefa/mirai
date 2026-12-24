@@ -9,7 +9,7 @@ import { LAUNCH_OPTIONS, namerOf } from '../agent/plan.js';
 import { checkLaunchToken } from '../agent/requests.js';
 import { inRun, launchInRun } from '../agent/run.js';
 import { checklistTextOf } from '../config/overlays.js';
-import { INPUT_LIMITS, INPUT_NAME } from '../launch/strict.js';
+import { INPUT_NAME } from '../launch/strict.js';
 import { CONTEXT_DIR, contextKindOf, isContextFile } from '../lint/context.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { parseDocument } from '../lint/lint.js';
@@ -26,6 +26,7 @@ import { findingsFrom, mustFix, normal, quoteLine, suggestions } from './finding
 import { changedLines } from '../util/line-diff.js';
 import { isVeraType, runsOf, VERIFY_AGENT, VERIFY_ROLE, VERIFY_STEP, verifyOn } from './gate.js';
 import { VERIFY_SCHEMA } from './schema.js';
+import { inputsFit, setReading } from './reader.js';
 import { adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
 
 // `mirai verify <file>` (unit 40, Scope 4): Vera checks one document and MIRAI records the result
@@ -85,7 +86,7 @@ export function verifySubject({ cwd, env, file, store = openStore({ cwd, env }) 
 // `files` for the quote check ({ name: { text, path, checked } }). `checked`: a file Vera checks
 // (the document, an epic's tickets); the others are data she checks it against.
 export function verifyInputs(subject, { previous = null } = {}) {
-  const { store, base, path, text, def, registry, files: tickets } = subject;
+  const { store, base, path, text, def, registry } = subject;
   const files = {};
   const index = [];
   const add = (name, body, { path: from = null, checked = false, why, extra = {} }) => {
@@ -96,7 +97,6 @@ export function verifyInputs(subject, { previous = null } = {}) {
     index.push({ name: n, ...(from ? { path: from } : {}), why, ...extra });
   };
   add('document.md', text, { path, checked: true, why: `the ${def.name} you check, as it is in the project, with the same line numbers` });
-  for (const t of tickets) add(`ticket-${String(t.id).toLowerCase()}.md`, t.bytes.toString('utf8'), { path: t.path, checked: true, why: 'one of the epic\'s tickets, which you check with it' });
   add('checklist.md', checklistTextOf(registry, def), { why: `the ${def.name}'s checklist as the project uses it: only the lines marked [vera] are yours` });
   // The upstream documents: each link in the line under the title (a PRD's brief, an epic's PRD,
   // a brief's interview), read as approval reads them.
@@ -223,11 +223,8 @@ export function verifyInputs(subject, { previous = null } = {}) {
     add('previous-findings.json', incremental.findings, { why: 'your findings on the version you checked last (its round): check whether each one is fixed' });
     add('changes.diff', incremental.diff, { why: 'the lines changed since that version (- old line, + new line, with the line numbers): check these, and the fixes; the rest of document.md stands as checked' });
   }
-  const count = Object.keys(files).length + 1;
-  const bytes = Object.values(files).reduce((s, f) => s + Buffer.byteLength(f.text), 0);
-  // Unit 58h (58h-2): no file count; the bytes (with room for the index) only.
-  if (bytes > INPUT_LIMITS.bytes * 0.9) throw refuse(`${path} and what it's checked against are ${count} files (${Math.round(bytes / 1024)} KiB): more than one check takes (${Math.round((INPUT_LIMITS.bytes * 0.9) / 1024)} KiB)`, 'verify-too-large', 'split the epic, or check the document yourself');
   const inputs = Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.text]));
+  inputsFit(path, inputs);
   const fixedNote = (files['document.md'].fixed ?? []).map((p) => ({ part: p.name, lines: `${p.start}-${Number.isFinite(p.end) ? p.end - 1 : 'end'}`, why: 'the template fixes this part word for word: never a finding' }));
   inputs['index.json'] = `${JSON.stringify({ schema: 'mirai-inputs/1', verify: { type: def.name, id: subject.id, path, ...(incremental ? { incremental: true, previous_round: previous.entry.round } : {}) }, files: index, ...(fixedNote.length ? { fixed_parts: fixedNote } : {}) }, null, 2)}\n`;
   return { inputs, files, incremental };
@@ -273,13 +270,26 @@ export function verifyPrompt({ type, id, path, round, runs, incremental = false 
   ].join('\n');
 }
 
+// Vera's check of one document, as the job runVerify launches.
+function documentCheck(subject, { previous, round, runs }) {
+  const { inputs, files, incremental } = verifyInputs(subject, { previous });
+  const read = (r) => {
+    const raw = findingsFrom(r.structured, files);
+    return incremental && !raw.problem ? incrementalDrops(raw, incremental, subject.text) : raw;
+  };
+  return { agent: VERIFY_AGENT, prompt: verifyPrompt({ type: subject.def.name, id: subject.id, path: subject.path, round, runs, incremental: Boolean(incremental) }), inputs, schema: VERIFY_SCHEMA, turns: VERIFY_MAX_TURNS, timeoutMs: VERIFY_TIMEOUT_MS, read };
+}
+
 // One check of `file`: { outcome, entry, reused, subject, launch }. `outcome` is `checked` (a new
 // result recorded), `reused` (this version was checked before: its result, no run), or a launch's
 // own (refused, env-fault, usage-limit, killed, agent-failed), with nothing recorded. A reply that
 // isn't the schema records nothing either (`unreadable`), and uses no round.
+// An epic with its tickets isn't checked by a checklist: a fresh agent reads the whole set and the code
+// (58j, src/verify/reader.js). One that didn't read it all, or gave no list, is replaced once by another
+// (`nextToken` mints its token); after that nothing is recorded, and the set isn't checked.
 // `authorLaunch`: the launch that wrote the document, when MIRAI ran it (41's Nora): the verifier
 // ladder then picks her model against the author's (D-14), and the run log has the rung.
-export async function runVerify({ cwd, env, file, launchToken = null, launchOptions = {}, launch = launchInRun, run: outerRun = null, authorLaunch = null, cycle = undefined, previous = null, now = () => new Date() }) {
+export async function runVerify({ cwd, env, file, launchToken = null, nextToken = null, launchOptions = {}, launch = launchInRun, run: outerRun = null, authorLaunch = null, cycle = undefined, previous = null, now = () => new Date() }) {
   const subject = verifySubject({ cwd, env, file });
   const { store, config, path, id, def } = subject;
   if (!verifyOn(config)) throw refuse(`the verifier is off for this project ([docs] verify = false); nothing was run`, 'verify-off', 'turn it on in .mirai/config.toml, or approve without her check');
@@ -287,29 +297,33 @@ export async function runVerify({ cwd, env, file, launchToken = null, launchOpti
   const before = verifyResultFor(store, id, subject_hash);
   if (before) return { outcome: 'reused', entry: before, reused: true, subject };
   checkLaunchToken(launchToken);
-  const { inputs, files, incremental } = verifyInputs(subject, { previous });
   const runs = runsOf(config, 'verify');
   const thisCycle = cycleOf(readVerifyResults(store, id), cycle);
   const round = nextVerifyRound(store, id, thisCycle);
+  const job = def.name === 'epic' ? setReading(subject) : documentCheck(subject, { previous, round, runs });
   const watch = Object.fromEntries(Object.entries(launchOptions).filter(([k]) => LAUNCH_OPTIONS.includes(k)));
   const who = namerOf(watch);
   return await inRun({ cwd, env, run: outerRun }, async ({ store: runStore, runId, outer }) => {
-    const r = await launch({
-      ...watch, cwd, env, store: runStore, runId, startRun: !outer, ownsRun: !outer, launchToken, agent: VERIFY_AGENT, progressLabel: who(VERIFY_AGENT), role: VERIFY_ROLE, step: VERIFY_STEP,
+    const ask = (token) => launch({
+      ...watch, cwd, env, store: runStore, runId, startRun: !outer, ownsRun: !outer, launchToken: token, agent: job.agent, progressLabel: who(job.agent), role: VERIFY_ROLE, step: VERIFY_STEP,
       // Unit 41 (Jet's "B"): on the verify step's own tier, whatever the author's; the rung is logged.
       ...(authorLaunch ? { verifies: authorLaunch, ownTier: true } : {}),
-      prompt: verifyPrompt({ type: def.name, id, path, round, runs, incremental: Boolean(incremental) }), item: id, round, maxTurns: VERIFY_MAX_TURNS, timeoutMs: watch.timeoutMs ?? VERIFY_TIMEOUT_MS, inputs, jsonSchema: VERIFY_SCHEMA, now,
+      prompt: job.prompt, item: id, round, maxTurns: job.turns, timeoutMs: watch.timeoutMs ?? job.timeoutMs, inputs: job.inputs, jsonSchema: job.schema, now, ...(def.name === 'epic' ? { docs: false } : {}),
     });
+    let r = await ask(launchToken);
+    let got = r.outcome === 'ok' ? job.read(r) : null;
+    if (got?.problem && def.name === 'epic' && nextToken) {
+      r = await ask(nextToken());
+      got = r.outcome === 'ok' ? job.read(r) : null;
+    }
     const launched = { id: r.launchId, outcome: r.outcome, why: r.why, line: r.line };
     if (r.outcome !== 'ok') return { outcome: r.outcome, why: r.why, entry: null, reused: false, subject, launch: launched };
-    const raw = findingsFrom(r.structured, files);
-    const got = incremental && !raw.problem ? incrementalDrops(raw, incremental, subject.text) : raw;
     if (got.problem) return { outcome: 'unreadable', why: `${got.problem}; nothing was recorded (no round was used)`, entry: null, reused: false, subject, launch: launched };
     const line = r.line ?? {};
     const entry = recordVerifyResult(store, id, {
       subject_hash, ...(thisCycle ? { cycle: thisCycle } : {}), content_hash: contentHash(subject.bytes), files: subject.files.map((f) => ({ path: f.path, content_hash: contentHash(f.bytes) })),
       round, result: mustFix(got.findings).length ? 'open' : 'pass', must_fix: mustFix(got.findings).length, suggestions: suggestions(got.findings).length,
-      findings: got.findings, dropped: got.dropped, type: def.name, path,
+      findings: got.findings, dropped: got.dropped, type: def.name, path, ...(def.name === 'epic' ? { reader: true } : {}),
       model: typeof line.model_used === 'string' ? line.model_used : typeof line.model === 'string' ? line.model : 'unknown', tier: typeof line.tier === 'string' ? line.tier : 'unknown',
       ...(Number.isInteger(line.rung) ? { rung: line.rung } : {}), launch_id: r.launchId, at: now().toISOString(),
     });

@@ -1,7 +1,7 @@
 ---
 id: PMT-31
 type: bug
-template: bug@v3
+template: bug@v4
 repo: "."
 risk: normal
 size: S
@@ -45,9 +45,14 @@ updating the cached slug on the members' records.
   - Evidence: screen
 - AC-PMT-31.2: Links to the old name still work
   - Given a bookmark to the team's page under its old name
-  - When a member opens it after the rename
+  - When a member opens it, `GET /teams/{slug}`, after the rename
   - Then they land on the team page under the new name
   - Evidence: endpoint
+
+## Needs
+
+The team page and its settings are there today. It needs a team with members and a manager, which
+`TeamSeeder` has.
 
 ## References
 

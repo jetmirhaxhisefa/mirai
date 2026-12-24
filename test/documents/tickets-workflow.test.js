@@ -22,6 +22,7 @@ import { isQuickTicket } from '../../src/tickets/quick.js';
 import { dependsOnDropped, releaseOf, ticketRows } from '../../src/tickets/set-screen.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
+import { openedAll } from '../helpers/plain-reader.js';
 import { veraBefore } from '../helpers/vera.js';
 import { installed } from '../tests/run-fixture.js';
 
@@ -132,22 +133,6 @@ test('45 T1: each track\'s list: quick none, standard the PRD and the note, full
   assert.deepEqual(states.map((x) => [x.type, x.state]), [['prd', 'absent'], ['hld', 'no-type'], ['adr', 'no-type'], ['lld', 'no-type']]);
   assert.equal(notBuiltLine(states), 'not built yet, so not needed: no HLD yet (unit 62), no ADR yet (unit 61), no LLD yet (unit 63)');
   assert.deepEqual(missingOf(states).map(missingLine), ['the PRD isn\'t written yet']);
-});
-
-test('45 T1b: after Tess paused on the PRD, approving it again asks to continue her run, [Y/n], default yes', async () => {
-  const f = fixture({ branch: null });
-  const s = starts();
-  assert.equal((await approvePrd(f, ['a', 'due-dates-prd', 'n'], s)).code, EXIT.OK);
-  appendEvent(f.store, { type: 'tess_run', by: 'script', item: 'due-dates', run_id: 'r-20261126-100000-abcd', state: 'running', mode: 'set' });
-  appendEvent(f.store, { type: 'tess_run', by: 'script', item: 'due-dates', run_id: 'r-20261126-100000-abcd', state: 'paused', mode: 'set', question_id: 'Q-8', question: 'Do reminders go to watchers too?' });
-  const again = await approvePrd(f, ['a', 'due-dates-prd', ''], s);
-  assert.equal(again.code, EXIT.OK, again.err);
-  assert.match(again.out, /Tess \(mirai-ticket-planner\) paused on Q-8 for this; continue her run now\? \[Y\/n\] /);
-  assert.deepEqual(s.calls, ['due-dates']);
-  // n: not started, and the command to start her later.
-  const no = await approvePrd(f, ['a', 'due-dates-prd', 'n'], s);
-  assert.match(no.out, /not started; when you're ready: mirai tickets due-dates/);
-  assert.deepEqual(s.calls, ['due-dates']);
 });
 
 // ---- T2 Required documents -----------------------------------------------------------------------
@@ -272,7 +257,7 @@ test('45 T4: a split note writes ticket-notes.md, signs no set, logs ticket_deci
     calls.push(o);
     return { outcome: 'ok', why: null, launchId: `2026112610000${calls.length}-0123abcd`, structured: { outcome: 'written', summary: 'Split SAMPLE-51.', template_gaps: [], documents: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
   };
-  const vera = async () => ({ outcome: 'ok', why: null, launchId: '20261126110001-0123abcd', structured: { findings: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } });
+  const vera = async (o) => ({ outcome: 'ok', why: null, launchId: '20261126110001-0123abcd', structured: { points: [] }, opened: openedAll(o, f.root), line: { model: 'claude-sonnet-5-5', tier: 'standard' } });
   await runTess({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch, verifyLaunch: vera });
   assert.ok(calls.length >= 1);
   const ix = JSON.parse(calls[0].inputs['index.json']);
@@ -336,7 +321,8 @@ test('45 probes: P1\'s flow runs end to end with stand-in agents: the offer, her
   const home = { ...(await tessHome({ workdir, key: 'p1', c: { initiative: 'due-dates' }, claude: null, token: FAKE_TOKEN })), workdir, home: join(workdir, 'home') };
   // Unit 64: standard's ticket planner waits for an approved technical note.
   const { execFileSync } = await import('node:child_process');
-  seedApprovedNote({ root: home.root, env: home.env, git: (...a) => execFileSync('/usr/bin/git', ['-c', 'user.email=p@example.invalid', '-c', 'user.name=p', ...a], { cwd: home.root, env: { PATH: '/usr/bin:/bin', HOME: home.home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } }) });
+  const git = (...a) => execFileSync('/usr/bin/git', ['-c', 'user.email=p@example.invalid', '-c', 'user.name=p', ...a], { cwd: home.root, env: { PATH: '/usr/bin:/bin', HOME: home.home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+  seedApprovedNote({ root: home.root, env: home.env, git });
   const t52 = TICKETS['tickets/SAMPLE-52.md'];
   const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^# .*$/m, '# A due date in the past is refused, again');
   const steps = [];
@@ -354,7 +340,7 @@ test('45 probes: P1\'s flow runs end to end with stand-in agents: the offer, her
     }
     return { outcome: 'ok', why: null, launchId: `2026112612000${steps.length}-0123abcd`, structured: { outcome: 'written', summary: 'The set.', template_gaps: [], documents: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
   };
-  const verifyLaunch = async () => ({ outcome: 'ok', why: null, launchId: '20261126130001-0123abcd', structured: { findings: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } });
+  const verifyLaunch = async (o) => ({ outcome: 'ok', why: null, launchId: '20261126130001-0123abcd', structured: { points: [] }, opened: openedAll(o, o.store.checkout), line: { model: 'claude-sonnet-5-5', tier: 'standard' } });
   const lines = [];
   const r = await p1(home, (l) => lines.push(l), { launch, verifyLaunch, readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE });
   assert.equal(r.why, null, lines.join('\n'));

@@ -14,6 +14,7 @@ import { openStore } from '../../store/home.js';
 import { subjectHash, verifyResultFor } from '../../store/verify-results.js';
 import { findingLines, mustFix, suggestions } from '../../verify/findings.js';
 import { handoffText, resultState, runsOf, VERIFY_AGENT } from '../../verify/gate.js';
+import { READER_AGENT } from '../../verify/reader.js';
 import { runVerify, verifySubject } from '../../verify/run.js';
 
 // mirai verify <file> (unit 40, Scope 4): the verifier checks one document (a brief, a PRD, an epic
@@ -55,10 +56,10 @@ export function createVerifyCommand({ launch = null } = {}) {
       try {
         progress = progressPrinter(io, io.progressTiming ?? {});
         const launchOptions = { who, signal: abort.signal, hardSignal: hard.signal, onProgress: progress.onProgress, onCheck: progress.onCheck, ...(io.claude ? { claude: io.claude } : {}), ...(io.redTeamStatus ? { status: io.redTeamStatus } : {}) };
-        const r = await runVerify({ cwd: io.cwd, env: io.env, file, launchToken: mintLaunchToken(), launchOptions, ...(launch ? { launch } : {}), now });
+        const r = await runVerify({ cwd: io.cwd, env: io.env, file, launchToken: mintLaunchToken(), nextToken: () => mintLaunchToken(), launchOptions, ...(launch ? { launch } : {}), now });
         progress.stop();
         const s = r.subject;
-        const name = who(VERIFY_AGENT);
+        const name = who(s.type === 'epic' ? READER_AGENT : VERIFY_AGENT);
         if (!r.entry) {
           io.stdout.write(`${name}: ${plain(s.path)} (${s.type} ${plain(s.id)}): ${r.outcome}${r.why ? `: ${plain(r.why).slice(0, 400)}` : ''}\n`);
           io.stdout.write(`nothing was recorded: run it again (mirai verify ${plain(s.path)})\n`);

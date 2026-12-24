@@ -452,7 +452,8 @@ test('40 T7: every Vera-checked type\'s checklist has [vera] items; one without 
   const checked = Object.values(REGISTRY.documentTypes).filter(isVeraType).map((d) => d.name).sort();
   // Unit 42 (decision 2): a lone story or bug too. Unit 61: the ADR. Unit 42b: an investigation (choice 1).
   assert.deepEqual(checked, ['adr', 'brief', 'bug', 'business', 'conventions', 'epic', 'hld', 'investigation', 'journeys', 'lld', 'prd', 'story', 'tech-note'], 'decision 6');
-  for (const name of checked) assert.match(checklistTextOf(REGISTRY, REGISTRY.documentTypes[name]), VERA_LINE, name);
+  // An epic is read by the plain reader (58j): its list is its author's.
+  for (const name of checked.filter((n) => n !== 'epic')) assert.match(checklistTextOf(REGISTRY, REGISTRY.documentTypes[name]), VERA_LINE, name);
   // Lines left for you on business.md: what only the owner knows.
   assert.match(read('templates/business-checklist.md'), /^- Is each "you said" really something the owner said/m);
   const load = registryWith({ 'templates/prd-checklist.md': (t) => t.replace(/- \[vera\] /g, '- ') });

@@ -29,12 +29,10 @@ test('52-30: a v3 plan without QA needs is refused; "none" passes; a row naming 
   assert.ok(errors(without).some((p) => p.code === 'plan-qa-needs'), 'v3 without the section');
   assert.ok(errors(section(PLAN, rows('| AC-PMT-99.1 | a state | `qa-x` |'))).some((p) => p.code === 'plan-qa-needs' && /isn't one of the plan's acs/.test(p.reason)));
   assert.ok(errors(section(PLAN, rows('| none | | |', HOLIDAY))).some((p) => /"none" must be the only row/.test(p.reason)));
-  const v2 = without.replace('template: plan@v4', 'template: plan@v2');
+  const v2 = without.replace('template: plan@v5', 'template: plan@v2');
   assert.deepEqual(errors(v2), [], 'a plan@v2 plan stays valid without it');
-  // A command that doesn't exist yet is a note (a warning), never an error.
-  const missing = lint(section(PLAN, rows(HOLIDAY)));
-  assert.ok(missing.some((p) => p.code === 'plan-qa-command' && p.severity === 'warning' && /qa-holiday-dates/.test(p.reason)));
-  assert.deepEqual(missing.filter((p) => p.severity !== 'warning'), []);
+  // A command that doesn't exist yet is the always-wait list's (qa-command-missing), not the lint's.
+  assert.deepEqual(lint(section(PLAN, rows(HOLIDAY))), []);
 });
 
 test('52-31: the gate warns for a missing command, says "checks with" for an existing one, nothing for none', () => {

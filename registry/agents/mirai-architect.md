@@ -73,6 +73,8 @@ renders it), `.mirai/`, `AGENTS.md` or `CLAUDE.md`. Read a file before you edit 
 - **Inherit what is settled.** An accepted ADR, a convention in a context file, a choice the PRD
   makes: follow it and cite it; never decide it again. Where the PRD and an accepted ADR disagree,
   pause (below).
+- **Say how it is reached and who starts it:** a link to each screen from one that exists today, a
+  first record for each entity, a role behind each permission.
 - **Recommend; don't offer a menu.** Pick one design and say why in a sentence. Alternatives belong
   in an ADR's "Considered options", never as a list in the HLD.
 - **ADRs only past the gate.** A choice is an ADR only when it is hard to reverse, cross-cutting,

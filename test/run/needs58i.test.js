@@ -162,9 +162,10 @@ const RAISES = {
   build: { module: 'agent/build.js', carries: 'needs_ticket: handover.needs_ticket, needs_launch' },
   // Kai's fix round (the rebase's conflict attempt too, which is a fix round): F310.
   fix: { module: 'agent/fix.js', carries: 'needs_ticket: after.needs_ticket, needs_launch' },
+  // The plan's check (58j-P4): the plan builds on a ticket that hasn't landed.
+  plan: { module: 'agent/plan.js', carries: 'needs_ticket: c.needs, needs_launch' },
 };
 const CANNOT = {
-  plan: { why: 'the planner\'s handover has no blocked_kind or needs_ticket', module: 'agent/plan.js' },
   recheck: { why: 'no launch: MIRAI\'s checks again on the tree the last build left' },
   review: { why: 'Rex\'s findings have no blocked_kind or needs_ticket', module: 'agent/review.js' },
   qa: { why: 'Ivy\'s QA result has no blocked_kind or needs_ticket', module: 'agent/qa.js' },

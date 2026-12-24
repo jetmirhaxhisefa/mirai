@@ -1,7 +1,7 @@
 ---
 id: due-dates-prd
 type: prd
-template: prd@v1
+template: prd@v2
 track: standard
 variant: lite
 owner: mirai-product-manager
@@ -93,6 +93,16 @@ The journeys this feature changes:
 
 - FR-9: Where a task has no due date, the task list must show and sort it exactly as it does today. (BR-1)
   - AC-FR-9.1: Given tasks with no due date, when the list opens after this change, then their order is unchanged.
+
+## Who may do what
+
+| Action | Who may | Others get |
+|---|---|---|
+| Set, change or remove a due date (FR-1) | the team lead, or the creator while in the team | the date, with no way to change it |
+| See the team's overdue tasks (FR-2) | the team lead | no overdue page in their menu |
+| Turn reminder emails off or on (FR-3) | everyone, for their own emails | nothing of anyone else's |
+
+- First due date: a person, on the task's own page (FR-1).
 
 ## Non-functional requirements
 

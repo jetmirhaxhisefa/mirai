@@ -15,12 +15,13 @@ import { contentHash } from '../../sign/sign.js';
 import { plain } from '../../status/text.js';
 import { projectOverlays } from '../../trust/overlays.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
-import { catBlobs, changedNames, commitOf, docsCommit, isAncestor, lsTree, mergeBase, pushBranch, remotes, setDocsBranch } from '../git.js';
+import { catBlobs, changedNames, commitOf, docsCommit, filesCommit, isAncestor, lsTree, mergeBase, pushBranch, remotes, setDocsBranch } from '../git.js';
 import { openStore } from '../home.js';
 import { appendEvent, readJournal } from '../journal.js';
 import { checkInitiative, readUnder } from './common.js';
 import { openDocsStore } from './index.js';
-import { approvalGaps, documentRows } from './state.js';
+import { approvalGaps, documentRows, signedWithSet } from './state.js';
+import { checkedContextPaths, CONTEXT_PATHS, contextFilesFor, settleContext } from './context-files.js';
 import { LONE_KEY, approvedFiles, landCheckout, loneBranchOf, loneGaps, loneSet } from './lone.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { adrSettings, indexPathOf, initiativeAdrPaths, listAdrs, renderIndex, treeReader, workTreeReader } from '../../adr/adr.js';
@@ -32,7 +33,7 @@ import { adrSettings, indexPathOf, initiativeAdrPaths, listAdrs, renderIndex, tr
 //   (GitHub or GitLab, 27a/27b). A later publish updates the same branch and merge request. Its
 //   description names each document with its approval state.
 // - Documents only: a diff that touches anything outside the initiative's folder is refused before
-//   the push, listing the paths.
+//   the push, listing the paths. Two exact files may go along, under Jet's permission: context-files.js.
 // - `mirai docs merge <initiative>` merges it, pinned to its head, once every document in it has
 //   your signed approval matching its file at that head, the lint is clean, and the epic's signed
 //   approval covers the ticket set. Your signed approvals are the gate; there is no second question.
@@ -104,6 +105,8 @@ function folderFiles(conn, initiative) {
   walk(dir);
   return out;
 }
+// The initiative's files your approval of its ticket set signs too, [] on the local store (F236).
+export const setFiles = (conn, initiative) => (conn?.kind === 'repo' ? signedWithSet(folderFiles(conn, initiative)) : []);
 const readdirSorted = (d) => readdirSync(d).filter((n) => !n.startsWith('.')).sort();
 
 // The docs-only rule (the roadmap's done-when): every path the docs branch changes against its
@@ -143,7 +146,7 @@ function describe({ store, conn, initiative, files }) {
   const byRel = new Map(rows.map((r) => [r.rel, r]));
   const lines = [`Documents of the initiative **${initiative}**, published by MIRAI (unit 38). Documents only: no code.`, '', '| Document | Type | Id | State |', '| --- | --- | --- | --- |'];
   for (const f of files) {
-    const r = byRel.get(f.path) ?? (f.path.includes('/tickets/') ? { type: 'ticket', id: null, state: 'with its epic' } : { type: '—', id: null, state: '—' });
+    const r = byRel.get(f.path) ?? (f.path.includes('/tickets/') ? { type: 'ticket', id: null, state: 'with its epic' } : CONTEXT_PATHS.includes(f.path) ? { type: 'context', id: null, state: 'approved' } : { type: '—', id: null, state: '—' });
     lines.push(`| \`${f.path.replace(/[|`]/g, '')}\` | ${String(r.type ?? '—').replace(/[|`]/g, '')} | ${String(r.id ?? '—').replace(/[|`]/g, '')} | ${r.state} |`);
   }
   lines.push('', 'MIRAI merges this after your signed approvals: every document as it is here, and the epic approved with its tickets (`mirai docs merge`). Please don\'t push to this branch.');
@@ -186,6 +189,14 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   const files = set ? got.files.filter((f) => f.path === set.ticket) : folderFiles(conn, initiative);
   if (!set) loneInterviewFolder({ store, conn, initiative, files });
   if (!files.some((f) => /\.md$/i.test(f.path))) throw fail(`${folder}/ has no documents to publish`, 'nothing-to-publish', 'write the initiative\'s documents first (mirai-write)');
+  // F236: once you signed the ticket set (the epic is as you signed it), a file of it that changed, or one
+  // that came in since, doesn't leave this machine. Before that, and for a document with an approval of
+  // its own, a publish carries drafts, and the merge refuses them.
+  const { events } = readJournal(store);
+  if (!set && files.some((f) => events.some((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.decision !== 'rejected' && e.path === f.path && e.content_hash === contentHash(f.bytes)))) {
+    const gaps = approvalGaps({ store, docs: files.map((f) => ({ rel: f.path, bytes: f.bytes })), events, words: w }).filter((g) => g.set);
+    if (gaps.length) throw Object.assign(fail(`${gaps.length} file${gaps.length === 1 ? '' : 's'} of ${initiative} ${gaps.length === 1 ? 'isn\'t' : 'aren\'t'} as you signed the ticket set: ${gaps.slice(0, 5).map((g) => `${g.path} (${g.gap})`).join('; ')}; nothing was pushed`, 'set-not-approved', gaps[0].hint), { gaps });
+  }
   host.checkAuth();
 
   // The base: the host's integration branch, which this clone must have.
@@ -205,14 +216,16 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   const message = set ? `Docs: ticket ${initiative}\n\nThe lone ticket ${initiative} and its interview, as you approved them, published by MIRAI (mirai docs publish).\n` : `Docs: ${initiative}\n\nThe documents of ${initiative}, published by MIRAI (mirai docs publish).\n`;
   // A lone ticket: its file joins the tickets folder (the others stay), its interview its own folder.
   const interview = set ? got.files.find((f) => f.path !== set.ticket) ?? null : null;
-  const adr = set ? { folder: interview ? dirname(interview.path) : null, files: interview ? [interview] : [] } : adrFilesFor({ store, config, initiative, tip, events: readJournal(store).events });
+  const adr = set ? { folder: interview ? dirname(interview.path) : null, files: interview ? [interview] : [] } : adrFilesFor({ store, config, initiative, tip, events });
   const made = docsCommit(store.checkout, store.gitEnv, { parent, folder, files, message, ...who, ...(adr.files.length ? { extra: adr } : {}), ...(set ? { keep: true } : {}) });
-  const head = made.sha;
+  // 58j: journeys.md and business.md, when you signed them with this initiative (context-files.js).
+  const context = set ? [] : contextFilesFor({ store, events, folder, tip });
+  const head = context.length ? filesCommit(store.checkout, store.gitEnv, { parent: made.sha, files: context, message: `Context: ${initiative}\n\n${context.map((f) => f.path).join(' and ')}, as you approved with ${initiative}, published by MIRAI (mirai docs publish).\n`, ...who }).sha : made.sha;
 
   // Documents only, checked on the commit about to be pushed: nothing has left the machine yet.
   const base = mergeBase(store.checkout, tip, head, store.gitEnv);
   const names = base ? changedNames(store.checkout, base, head, store.gitEnv) : [];
-  const outside = set ? names.filter((n) => n !== set.ticket && !adr.files.some((f) => f.path === n)) : outsideFolder(names, folder, adr.files.map((f) => f.path));
+  const outside = set ? names.filter((n) => n !== set.ticket && !adr.files.some((f) => f.path === n)) : outsideFolder(names, folder, [...adr.files.map((f) => f.path), ...(base ? checkedContextPaths({ store, events, folder, names, head, base, tip }) : [])]);
   if (!base || outside.length) {
     throw Object.assign(fail(`a docs ${w.long} carries documents only, and ${branch} changes ${outside.length ? `${outside.length} path${outside.length === 1 ? '' : 's'} outside ${folder}/: ${outside.slice(0, 20).join(', ')}` : `no history shared with ${integration}`}; nothing was pushed`, 'not-docs-only', `take those changes off ${branch} (they belong on a code branch), then publish again`), { paths: outside });
   }
@@ -227,7 +240,7 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   // A first publish whose documents are on the integration branch already (nothing new: the docs
   // commit is the tip itself) still makes the local docs branch, so the next publish knows the head
   // it pushed (45's P1 dry run: otherwise it refused its own push as "a commit MIRAI didn't push").
-  if (!made.same || local !== head) setDocsBranch(store.checkout, branch, head, local, store.gitEnv);
+  if (head !== parent || local !== head) setDocsBranch(store.checkout, branch, head, local, store.gitEnv);
 
   let pushed = false;
   if (remote !== head) {
@@ -237,7 +250,7 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   }
 
   const title = cleanTitle(set ? `Docs: ticket ${initiative}` : `Docs: ${initiative}`);
-  const body = set ? describeLone({ set, files: [...files, ...adr.files], source: got.source }) : describe({ store, conn, initiative, files: [...files, ...adr.files] });
+  const body = set ? describeLone({ set, files: [...files, ...adr.files], source: got.source }) : describe({ store, conn, initiative, files: [...files, ...adr.files, ...context] });
   const mr = host.findMr(branch);
   if (mr?.state === 'closed') throw fail(`the docs ${w.long} for ${initiative} (${mr.url}) is closed`, 'mr-closed', 'closing it was your decision, and MIRAI never reopens it: reopen it on the host, then publish again');
   if (mr?.state === 'locked') throw fail(`the docs ${w.long} ${mr.url} is locked: GitLab is merging it`, 'mr-locked', 'run it again in a minute');
@@ -255,7 +268,7 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
     if (edited) host.updateMr(number, { title, body });
     outcome = pushed || edited ? 'updated' : 'unchanged';
   }
-  const fileHashes = [...files, ...adr.files].map((f) => ({ path: f.path, content_hash: contentHash(f.bytes) }));
+  const fileHashes = [...files, ...adr.files, ...context].map((f) => ({ path: f.path, content_hash: contentHash(f.bytes) }));
   appendEvent(store, { type: 'docs_published', by: 'script', item: initiative, branch, head, number, ...(url ? { url } : {}), files: fileHashes });
   if (set) return { outcome, branch, head, pushed, mr: { number, url }, files: [...files, ...adr.files].map((f) => ({ path: f.path, abs: join(conn.base, f.path), state: f.path === set.ticket ? 'approved' : set.bound ? 'bound by its approval' : 'not bound yet' })), folder: join(conn.base, folder), config, store, remoteUrl: s.remoteUrl, words: w, source: got.source, lone: true };
   const rows = new Map(documentRows({ store, conn, initiative }).map((r) => [r.rel, r.state]));
@@ -283,17 +296,19 @@ function pathsAt(store, head, paths) {
 // The lint, as `mirai lint` runs it, on the files at the head: they are written to a private
 // temporary folder and linted there with the project's approved overlays (unit 37), any skipped
 // overlay reported. Returns { errors: [{ file, line, reason }], skipped: [lines] }.
-function lintAt({ cwd, env, store, config, conn, files }) {
+// `beside`: files the documents link to or are rendered from, copied and not linted (the ADRs, F236).
+function lintAt({ cwd, env, store, config, conn, files, beside = [] }) {
   const own = projectOverlays({ cwd, env, registry: loadRegistry(REGISTRY_DIR), checkout: store.checkout });
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'mirai-docs-lint-')));
   try {
-    for (const f of files) {
+    for (const f of [...beside, ...files]) {
       mkdirSync(join(tmp, dirname(f.rel)), { recursive: true });
       writeFileSync(join(tmp, f.rel), f.bytes);
     }
     // The documents' cited code (a technical note's, an HLD's) is checked in your checkout: the copy holds the docs only.
     const r = lintPaths({ root: tmp, paths: [join(tmp, conn.docsRoot)], files: null, registry: own.registry, docsRoot: conn.docsRoot, project: projectOf(config), repo: store.checkout });
-    return { errors: r.problems.filter((p) => p.severity === 'error'), skipped: [...(own.note ? [own.note] : []), ...own.skipped.map((x) => x.line)] };
+    const linted = new Set(files.map((f) => f.rel));
+    return { errors: r.problems.filter((p) => p.severity === 'error' && linted.has(p.file)), skipped: [...(own.note ? [own.note] : []), ...own.skipped.map((x) => x.line)] };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -318,7 +333,9 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
       if (sha(mr?.mergeSha)) appendEvent(store, { type: 'docs_merged', by: 'script', item: initiative, number: published.number, head: live.head, merge_sha: mr.mergeSha });
     }
     // Unit 51j: a lone ticket's merged request still brings your checkout up to it.
-    const notes = set ? landCheckout({ store, host, integration }) : [];
+    const last = readJournal(store).events;
+    const done = last.findLast((e) => e.type === 'docs_merged' && e.item === initiative && e.number === published.number);
+    const notes = set ? landCheckout({ store, host, integration }) : done ? settleContext({ store, events: last, host, integration, published, mergeSha: done.merge_sha }) : [];
     return { outcome: 'already-merged', mr: { number: published.number, url: published.url }, store, config, conn, remoteUrl: s.remoteUrl, files: [], words: w, notes, ...(set ? { lone: true, integration } : {}) };
   }
   if (live.state !== 'open') throw fail(`the docs ${w.long} ${published.url ?? w.ref(published.number)} is ${live.state}`, 'mr-closed', 'closing it was your decision: reopen it on the host, then run it again');
@@ -333,7 +350,7 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   // Unit 51j: a lone ticket's request may change only what MIRAI published for it.
   const publishedPaths = (published.files ?? []).map((f) => f.path);
   const changed = base ? changedNames(store.checkout, base, live.head, store.gitEnv) : null;
-  const outside = !changed ? ['(no shared history)'] : set ? changed.filter((n) => !publishedPaths.includes(n)) : outsideFolder(changed, folder, adrAt.paths);
+  const outside = !changed ? ['(no shared history)'] : set ? changed.filter((n) => !publishedPaths.includes(n)) : outsideFolder(changed, folder, [...adrAt.paths, ...checkedContextPaths({ store, events, folder, names: changed, head: live.head, base, tip })]);
   if (outside.length) throw fail(`the docs ${w.long} changes ${outside.length} path${outside.length === 1 ? '' : 's'} outside ${folder}/: ${outside.slice(0, 20).join(', ')}; nothing was merged`, 'not-docs-only', `a docs ${w.long} carries documents only`);
 
   // Your signed approvals against the files at the head, and the lint.
@@ -345,7 +362,9 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
     const index = adrAt.reader.read(adrAt.index);
     if (!index || index.toString('utf8') !== renderIndex(listAdrs(adrAt.reader, adrAt.s))) gaps.push({ path: adrAt.index, gap: 'the ADR index isn\'t the index of the ADRs at the head', hint: `mirai docs publish ${initiative} renders it again` });
   }
-  const lint = lintAt({ cwd, env, store, config, conn, files });
+  const adrs = adrSettings(config);
+  const atHead = adrAt?.reader ?? treeReader({ lsTree, catBlobs }, store.checkout, live.head, store.gitEnv);
+  const lint = lintAt({ cwd, env, store, config, conn, files, beside: listAdrs(atHead, adrs).map((a) => ({ rel: a.path, bytes: a.bytes })) });
   for (const line of lint.skipped) log(line);
   for (const p of lint.errors.slice(0, 20)) gaps.push({ path: `${p.file}:${p.line}`, gap: `a lint error: ${p.reason}`, hint: 'fix it, run mirai lint, approve again if it changed an approved file, then publish again' });
   if (gaps.length) {
@@ -366,7 +385,7 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   }
   appendEvent(store, { type: 'docs_merged', by: 'script', item: initiative, number: published.number, head: live.head, merge_sha: merged.mergeSha });
   // Unit 51j: a lone ticket is built from the integration branch: your checkout goes there, as after mirai merge.
-  const notes = set ? landCheckout({ store, host, integration }) : [];
+  const notes = set ? landCheckout({ store, host, integration }) : settleContext({ store, events: readJournal(store).events, host, integration, published, mergeSha: merged.mergeSha });
   if (set) return { outcome: 'merged', mr: { number: published.number, url: published.url }, head: live.head, mergeSha: merged.mergeSha, files: files.map((f) => ({ path: f.rel, abs: join(conn.base, f.rel), bytes: f.bytes })), folder: join(conn.base, folder), store, config, conn, remoteUrl: s.remoteUrl, integration, words: w, notes, lone: true, key: set.key };
-  return { outcome: 'merged', mr: { number: published.number, url: published.url }, head: live.head, mergeSha: merged.mergeSha, files: files.map((f) => ({ path: f.rel, abs: join(conn.base, f.rel), bytes: f.bytes })), folder: conn.dir(initiative), store, config, conn, remoteUrl: s.remoteUrl, integration, words: w };
+  return { outcome: 'merged', mr: { number: published.number, url: published.url }, head: live.head, mergeSha: merged.mergeSha, files: files.map((f) => ({ path: f.rel, abs: join(conn.base, f.rel), bytes: f.bytes })), folder: conn.dir(initiative), store, config, conn, remoteUrl: s.remoteUrl, integration, words: w, notes };
 }

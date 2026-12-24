@@ -1,7 +1,7 @@
 ---
 id: PMT-1-plan
 type: plan
-template: plan@v4
+template: plan@v5
 ticket: PMT-1
 acs: [AC-PMT-1.1]
 risk: normal
@@ -55,6 +55,11 @@ it in the store. mirai lint flags any line left word for word from this template
 | Path | Symbols | Change |
 |---|---|---|
 | `src/example.js` | `exampleFunction` | change |
+
+## Reach
+
+<!-- done when: a line per criterion a person sees or calls: the way in from a screen that exists, its route, and the files that make them; QA and the list of screens take the route from here. With no such criterion, delete this section -->
+- AC-PMT-1.1: the link "Things" in the main menu, `/things`, from `src/menu.js` and `src/routes.js`.
 
 ## Tasks
 

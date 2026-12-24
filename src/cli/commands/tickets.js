@@ -21,7 +21,7 @@ import { ticketApprovalBlock } from '../../run/gate-block.js';
 // "A", 2026-11-24): the ticket planner cuts the initiative's approved PRD into an epic and its
 // tickets (or, with --one, writes the one ticket its short interview asks for), in the background,
 // and MIRAI renders the epic and runs the lint and Vera between her launches until the set is
-// ready for your approval, she asks you something (paused), or the rounds run out. It signs
+// ready for your approval, or the rounds run out. It signs
 // nothing, so it runs from your session too (/mirai tickets <initiative>, and /mirai ticket "<one
 // line>" after its short interview). The output ends with her state, as `mirai show <initiative>`
 // prints it, and each document's full path and link.
@@ -30,7 +30,6 @@ import { ticketApprovalBlock } from '../../run/gate-block.js';
 // F190): a done lone ticket used to end on "look at why" too (the else hung off the set's block).
 export function tessTail({ state, initiative, one = false }) {
   if (state === 'done') return null;
-  if (state === 'paused') return `next: answer the question in your session (it resumes the interview); your answer changes the PRD, so /mirai write ${plain(initiative)} brings it in line and you approve the PRD again; then start her again: /mirai tickets ${plain(initiative)}`;
   return `next: look at why, then start her again: mirai tickets ${plain(initiative)}${one ? ' --one' : ''}`;
 }
 
@@ -151,7 +150,7 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         const tail = tessTail({ state: r.state, initiative, one });
         if (tail) out.push(tail);
         io.stdout.write(`${out.join('\n')}\n`);
-        return r.state === 'done' ? EXIT.OK : r.state === 'paused' ? EXIT.NEEDS_HUMAN : EXIT.FAILURE;
+        return r.state === 'done' ? EXIT.OK : EXIT.FAILURE;
       } finally {
         progress?.stop();
         for (const sig of SIGNALS) process.removeListener(sig, onInt);

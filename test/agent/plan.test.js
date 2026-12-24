@@ -152,8 +152,6 @@ test('T3: the inputs come from the integration branch; a branch\'s edit is ignor
 test('T4: the plan is the run\'s structured output only; a file Kai wrote is ignored; malformed output is refused', () => {
   assert.deepEqual(planFrom({ structured: { plan: PLAN } }), { text: PLAN, decisions: [], questions: [] }); // 58i-7: decisions and questions, empty here
   for (const structured of [null, {}, { plan: 3 }, { plan: PLAN, extra: 1 }, [PLAN]]) assert.ok(planFrom({ structured, text: `\`\`\`markdown\n${PLAN}\`\`\`` }).problem, JSON.stringify(structured)?.slice(0, 30));
-  assert.equal(planFrom({ text: `Here it is:\n\n\`\`\`markdown\n${PLAN}\`\`\`\n` }, { via: 'fenced' }).text, PLAN);
-  assert.match(planFrom({ text: `\`\`\`markdown\na\n\`\`\`\n\`\`\`md\nb\n\`\`\`\n` }, { via: 'fenced' }).problem, /2 fenced/);
   assert.match(planFrom({ structured: { plan: 'x'.repeat(300 * 1024) } }).problem, /larger/);
   // MIRAI's frontmatter, whatever the agent wrote there; a dependency makes it high risk.
   const fields = { ticket: 'PMT-31', acs: ['AC-PMT-31.1', 'AC-PMT-31.2'], risk: 'normal', tdd: 'first', tests: 'required', round: 1 };

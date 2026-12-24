@@ -74,9 +74,15 @@ Start Tess (mirai-ticket-planner) on the ticket set now? [y/N]
 **The offer.** When an approval completes the track's list (on `standard`, the PRD's, or the
 note's when there is one), it ends with a question, never a start on its own.
 
-`y` starts her run in that terminal; `N` (the default) prints `mirai tickets <initiative>`. When
-she paused on the PRD and you approved it again, it asks `Tess paused on Q-8 for this; continue her
-run now? [Y/n]`, yes by default, since you started her already.
+`y` starts her run in that terminal; `N` (the default) prints `mirai tickets <initiative>`.
+
+**Your decisions first** (unit 58j). When only you can settle something, Tess finishes the set anyway
+and lists it: the question, two or three options, one recommended, and the exact lines each option
+changes. `mirai approve <epic-id>` asks the list before the set's screen (Enter takes the
+recommendation, `all` takes it for the rest). MIRAI writes the lines, the lint runs and a
+fresh agent reads the result once, which can take half an hour, and one signature then covers the changed documents, the epic
+and its tickets. If you leave in between, your choices are kept and the same command goes on. More than
+10 decisions, and there is nothing to sign: the PRD needs another pass.
 
 **The set's screen.** `mirai approve <epic-id> --file …/epic-<slug>.md` shows the epic, Vera's and
 the reader test's results, the release mode with Tess's reason, and one line per ticket:
@@ -319,7 +325,8 @@ An investigation's `done` comes from your approval, not from a merge: it has no 
 When a feature creates a critical journey, Tess writes it under the epic's "New critical
 journeys", in `journeys.md`'s own form, and lists it under "Decisions for you" with the ticket that
 builds it. Approving the set adds it to `.mirai/context/journeys.md` and approves `journeys.md` as
-it then is, in the same step: a second signed line. Commit it with the set.
+it then is, in the same step: a second signed line. With no `journeys.md` yet, the approval makes
+it, with the PRD as its first source (unit 58j). MIRAI publishes and merges it with the set's documents.
 
 ## Finishing a ticket by hand: `taken-over`
 

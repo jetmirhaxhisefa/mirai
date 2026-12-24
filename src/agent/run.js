@@ -26,6 +26,7 @@ import { snapshot, trustedConfig, trustedRegistry, trustedStrict } from '../trus
 import { protectionRules } from '../trust/protected.js';
 import { agentsJson as renderAgentsJson } from '../adapters/claude-code.js';
 import { fullNameIn } from './persona.js';
+import { dropPlanBranches } from './plan-checkout.js';
 import { trustFingerprint, verifyTrustRoot } from '../trust/verify.js';
 import { cwdsUnder, processTable, runInGroup } from './process.js';
 import { checkLaunchToken, spendLaunchToken } from './requests.js';
@@ -158,6 +159,12 @@ export async function takeOver(store) {
     // Only a launch folder of this repo's: the path comes from a file.
     if (typeof was.launchDir === 'string' && dirname(was.launchDir) === realpathSync(join(store.repoHome, 'launches'))) removeLaunch(was.launchDir, was.scratchDir);
     rmSync(file, { force: true });
+  }
+  // 58j-P3: a plan's private branch it left (kept, with HEAD on it, while the tree has changes).
+  try {
+    if (dropPlanBranches(store)) notes.push('its plan branch is removed');
+  } catch (err) {
+    notes.push(`its plan branch couldn't be removed: ${err.message}`);
   }
   // The ticket stays on record (the step doesn't): `mirai resume` continues it after a refusal
   // here, such as the dirty tree the crash left (unit 28's R2).
@@ -724,7 +731,9 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     sessionClean = outcome === 'ok' && !scope.violations.length;
     progressEnd(outcome === 'ok' ? 'handed over' : outcome);
     if (kept?.kept && !sessionClean) kept = { kept: false, why: `the launch ended ${outcome}` };
-    return { outcome, why, launchId, text, structured, resumed, kept, processes: raw.processes, line, tookOver, scope, refundable, family: familyNote(tier, parsed.init?.model ?? model), collected, ...(faultCode ? { fault_code: faultCode } : {}), ...(apiStatus ? { api_status: apiStatus } : {}) };
+    // Unit 58j: the files its Read calls opened, as it named them (one that failed isn't one).
+    const opened = parsed.toolUses.filter((u) => u.name === 'Read' && typeof u.input?.file_path === 'string' && !parsed.resultsById[u.id]?.isError).map((u) => u.input.file_path);
+    return { outcome, why, launchId, text, structured, opened, resumed, kept, processes: raw.processes, line, tookOver, scope, refundable, family: familyNote(tier, parsed.init?.model ?? model), collected, ...(faultCode ? { fault_code: faultCode } : {}), ...(apiStatus ? { api_status: apiStatus } : {}) };
   } catch (err) {
     // Thrown after Claude Code started: the agent ran, so a caller never gives its round back (21c
     // re-review).

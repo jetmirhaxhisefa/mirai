@@ -89,7 +89,7 @@ export function projectDefaults() {
 
 // What the checks need from a checked config.
 export function projectOf(config) {
-  return { repos: (config.repos ?? []).map((r) => r.name), levels: (config.testing?.levels ?? []).map((l) => l.name), adapters: Object.fromEntries((config.testing?.levels ?? []).map((l) => [l.name, l.adapter ?? null])), limits: { ...(config.docs?.limits ?? {}) }, ticketTypes: Array.isArray(config.tickets?.types) ? config.tickets.types : null, checks: Object.fromEntries(Object.entries(config.checks ?? {}).map(([name, c]) => [name, [...((Array.isArray(c) ? c : c?.command) ?? [])]])), adr: { ...(config.adr ?? {}) }, e2ePaths: [...(config.testing?.e2e_paths ?? [])], e2eLevel: e2eLevelOf(config)?.name ?? null, qaCommands: (config.testing?.levels ?? []).filter((l) => l.qa_command === true).map((l) => l.name), gate: { packs: [...(config.gate?.packs ?? [])], protected: [...(config.gate?.protected ?? [])] } };
+  return { repos: (config.repos ?? []).map((r) => r.name), levels: (config.testing?.levels ?? []).map((l) => l.name), adapters: Object.fromEntries((config.testing?.levels ?? []).map((l) => [l.name, l.adapter ?? null])), limits: { ...(config.docs?.limits ?? {}) }, ticketTypes: Array.isArray(config.tickets?.types) ? config.tickets.types : null, checks: Object.fromEntries(Object.entries(config.checks ?? {}).map(([name, c]) => [name, [...((Array.isArray(c) ? c : c?.command) ?? [])]])), adr: { ...(config.adr ?? {}) }, e2ePaths: [...(config.testing?.e2e_paths ?? [])], e2eLevel: e2eLevelOf(config)?.name ?? null, gate: { packs: [...(config.gate?.packs ?? [])], protected: [...(config.gate?.protected ?? [])] } };
 }
 
 const toPosix = (p) => p.split(sep).join('/');
