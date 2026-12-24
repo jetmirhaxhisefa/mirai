@@ -1,8 +1,8 @@
 ---
 unit: "58j"
 name: self-recovery
-status: "Spec draft for review; not built, not merged. Jet's (2026-12-24): the goal, the route, Q-1 = A, Q-2 = A, Q-3 = A, and his requirement that planning answers the questions, so that implementation rarely asks. The planning part and the split into 58j and 58k are my proposal for that requirement. Every technical choice is mine (A.6), except the exact-file limits of the start signature (the coordinator's, told to Jet). Revised after two independent reviews. No open questions."
-roadmap: "changes design/07 rows 4b and 5b: 58j comes before the release, not after the cost review, and its content changes from 'the rest of design/22 Unit 2' to what the 58i rehearsal showed. New unit 58k for what can follow the proof run (A.13). One release and one red team for 58i and 58j. Plan-first batching and parallel lenses leave 58j (A.7)"
+status: "Spec approved by Jet (2026-12-24); not built. The build starts after 58i is merged. Jet's (2026-12-24): the goal, the route, Q-1 = A, Q-2 = A, Q-3 = A, and his requirement that planning answers the questions, so that implementation rarely asks. The planning part and the split into 58j and 58k are my proposal for that requirement. Every technical choice is mine (A.6), except the exact-file limits of the start signature (the coordinator's, told to Jet). Revised after two independent reviews. No open questions."
+roadmap: "changed design/07 rows 4b to 5b (done with this PR): 58j comes before the release, not after the cost review, and its content changes from 'the rest of design/22 Unit 2' to what the 58i rehearsal showed. New unit 58k for what can follow the proof run (A.13). One release and one red team for 58i and 58j. Plan-first batching and parallel lenses leave 58j (A.7)"
 depends_on: ["58i"]
 evidence: "the 58i rehearsal as it stood 2026-12-24 09:02 UTC (stopped, 9 of 19 landed); findings to F298; file:line references are to unit/58i-build at 6123f15f"
 ---
