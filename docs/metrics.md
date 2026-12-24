@@ -122,6 +122,30 @@ app's median, each a **P54 proposal** you approve (nothing reads them before P54
 loops ("9 run-edit cycles on frontend/e2e/x.spec.ts"). Keys, numbers and reason codes only; the one
 path is a cycle's file.
 
+## `--touches <EPIC>`: what a person had to do in an epic's run (unit 58j)
+
+`mirai metrics --touches BKT-60` (with `--json` for scripts) lists every step a person took after the
+epic's first `mirai run`, from the journal, the run logs, the session's requests and git. It reads
+only.
+
+| Step | Counts as |
+|---|---|
+| signing a high-risk plan, or refusing it once | allowed, shown |
+| the answer to a question | allowed; each question that reached you is counted |
+| the review and merge at the end | allowed, shown |
+| a second refusal of a plan, any other plan or QA approval, a retry, unpark, accept, drop, restart or hand-over | a manual step on that ticket |
+| a second run or resume command, a stop, an update of MIRAI, a commit MIRAI didn't make | a manual step on the run |
+
+It also shows the plan checks with their results, and the tickets with a planning gap (a question, a plan the check refused, a new plan by
+MIRAI), the launches, the minutes and the usage. Each new attempt is listed with its cause: yours
+(`rejected`, `retry`, `restart`), MIRAI's new plan (a gap), or a ticket that woke up because its `after` was incomplete (`wake`, one gap
+per ticket). A plan written again because another ticket landed in its files (`epic-moved`) is no gap and
+has its own line. A cause
+MIRAI's counter doesn't know, or one of yours with no step of yours in the journal, is shown as
+unknown and counted as a gap. Three limits: an edit that leaves no line in these
+places isn't seen; a normal-risk plan that waited only for a question counts as manual, because the
+journal doesn't hold a plan's reasons; and MIRAI keeps the session's last 50 requests.
+
 ## `--tools`: each agent tool call
 
 Every launch writes one run-log line, `agent_tools`, with its tool calls in the order they were

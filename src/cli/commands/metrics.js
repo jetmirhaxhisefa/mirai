@@ -35,6 +35,7 @@ import { REPORTS } from '../../reports/run-report.js';
 import { atomicWrite, ensurePrivateDir } from '../../store/files.js';
 import { readRunLines } from '../../metrics/runs.js';
 import { weekWindow } from '../../metrics/week.js';
+import { collectTouches, touchesText } from '../../metrics/touches.js';
 
 // mirai metrics [--week | --since <YYYY-MM-DD> | --all] [--json] [--m1] [--qa] [--tools <launch-id|ticket>]
 // (unit 56, 56-16..56-26; design/13 §2, design/00 M1–M9): the metrics over a window, everything by
@@ -50,7 +51,7 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 export default {
   name: 'metrics',
   summary: 'Print MIRAI\'s metrics M1–M9 and the raw fields behind them (read-only)',
-  usage: 'mirai metrics [--week | --since <YYYY-MM-DD> | --all] [--json] | mirai metrics --m1 [--json] | mirai metrics --qa [--json] | mirai metrics --tools <launch-id|ticket> | mirai metrics --judged [--json | --md] | mirai metrics --cost-review [--set <marks.toml>] [--from <metrics.json>]',
+  usage: 'mirai metrics [--week | --since <YYYY-MM-DD> | --all] [--json] | mirai metrics --m1 [--json] | mirai metrics --qa [--json] | mirai metrics --tools <launch-id|ticket> | mirai metrics --judged [--json | --md] | mirai metrics --cost-review [--set <marks.toml>] [--from <metrics.json>] | mirai metrics --touches <EPIC> [--json]',
   positionals: { min: 0, max: 0 },
   options: {
     week: { type: 'boolean', description: 'this subscription week (the usage ledger\'s window, else the last 168 hours)' },
@@ -65,15 +66,20 @@ export default {
     'cost-review': { type: 'boolean', description: 'unit 57: the cost review of the judged tickets, written to the store\'s reports/ folder (its path is printed)' },
     set: { type: 'string', description: 'with --cost-review: the marks file (measurement-set.toml): exclusions, calibration rows, sources' },
     from: { type: 'string', description: 'with --cost-review: a metrics/1 export (mirai metrics --json) in place of the store' },
+    touches: { type: 'string', description: 'unit 58j: every step a person took in an epic\'s run, allowed or manual, with its cause; the questions, the planning gaps, launches and minutes' },
   },
   async run(args, io) {
     const v = args.values;
     const windows = ['week', 'since', 'all'].filter((k) => v[k] !== undefined && v[k] !== false);
     if (windows.length > 1) throw new UsageError(`--${windows.join(' and --')} pick different windows`, 'give one of --week, --since <YYYY-MM-DD>, --all');
-    const views = ['m1', 'qa', 'tools', 'judged', 'cost-review'].filter((k) => v[k] !== undefined && v[k] !== false);
+    const views = ['m1', 'qa', 'tools', 'judged', 'cost-review', 'touches'].filter((k) => v[k] !== undefined && v[k] !== false);
     if (views.length > 1) throw new UsageError(`--${views.join(' and --')} are different views`, 'give one at a time');
     if (v.md && !v.judged) throw new UsageError('--md goes with --judged', 'mirai metrics --judged --md');
     if ((v.set !== undefined || v.from !== undefined) && !v['cost-review']) throw new UsageError('--set and --from go with --cost-review', 'mirai metrics --cost-review [--set <marks.toml>] [--from <metrics.json>]');
+    if (v.touches !== undefined) {
+      if (windows.length) throw new UsageError('--touches covers an epic\'s whole run: it takes no window', 'mirai metrics --touches <EPIC>');
+      return metricsTouches(args, io);
+    }
     if (v['cost-review']) {
       if (windows.length || v.json) throw new UsageError('--cost-review covers the judged tickets and writes a document: it takes no window and no --json', 'mirai metrics --cost-review');
       return metricsCostReview(args, io);
@@ -132,6 +138,20 @@ export async function metricsQa(args, io) {
   const store = openStore({ cwd: io.cwd, env: io.env });
   const s = qaSummary({ events: readJournal(store).events, store });
   io.stdout.write(args.values.json ? `${JSON.stringify(s, null, 2)}\n` : qaSummaryText(s));
+  return EXIT.OK;
+}
+
+// Unit 58j (58j-M1): `mirai metrics --touches <EPIC> [--json]`, the manual steps of an epic's run
+// (src/metrics/touches.js).
+export async function metricsTouches(args, io) {
+  const epic = String(args.values.touches ?? '').toUpperCase();
+  if (!/^[A-Z][A-Z0-9]*-[A-Z]?\d+$/.test(epic)) throw new UsageError(`${plain(String(args.values.touches)).slice(0, 40)} isn't an epic's key`, 'mirai metrics --touches <EPIC>');
+  const store = openStore({ cwd: io.cwd, env: io.env });
+  const trust = snapshot({ cwd: io.cwd, env: io.env });
+  const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+  const model = collectTouches({ store, trust, config: trustedConfig(trust), events: readJournal(store, { keys }).events, lines: readRunLines(store), epic, keys });
+  if (!model) throw new UsageError(`no ticket on ${store.branch} belongs to ${epic}`, 'mirai status names the epics and their tickets');
+  io.stdout.write(args.values.json ? `${JSON.stringify(model, null, 2)}\n` : touchesText(model));
   return EXIT.OK;
 }
 
