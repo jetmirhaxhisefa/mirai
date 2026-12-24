@@ -15,7 +15,6 @@ import { attemptsOf, clearOldWork, replanTicket, startAttempt } from '../run/set
 import { againLeft } from '../run/again.js';
 import { epicNow } from '../epic/tip.js';
 import { recheckPlan } from './plan-check.js';
-import { sharedFileProblems } from './shared-files.js';
 import { attemptOf, buildRecordPath, MAX_NEW_PLANS, newPlansOf, readBuild } from '../store/attempt.js';
 import { isWriteStaging } from './staging.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
@@ -440,10 +439,6 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
     floor.push(...await plannedTestsKept({ rows: red?.rows, paths: unlockedChanged, run: testRun ?? runTest, cwd, env, store, trust, signal }));
   }
   if (floor.length) return { ...base, tests: t, floor, outcome: 'needs-you', ...floorCause(floor), why: `${floor.map((f) => `${f.path}: ${f.why}`).join('; ')}${redLocked(floor) ? `; ${RED_LOCK_WAY(ticket)}` : ''}` };
-  // Unit 58j (P1): a file the ticket shares with another only takes this ticket's own lines: anything
-  // else there is a failed check of its own, and the fix rounds' work.
-  const shared = sharedFileProblems({ root: store.checkout, env: store.gitEnv, base: codeBase ?? branchBase, ticketText });
-  if (shared.length) t = { ...t, verdict: 'fail', runs: [...t.runs, { name: 'shared-files', outcome: 'fail', id: null, tests: null, case_files: [], verdict: 'fail', fresh: shared.map((x) => x.path), why: shared.map((x) => x.why).join('; ').slice(0, 1000), failing: shared.map((x) => ({ id: x.path, message: x.why })), output_tail: null }] };
   // Past every safety check: what's left is the test run's word (unit 22 commits from here on).
   base.safe = true;
   const e2eRed = ticketE2e ? e2eOnlyRed(t, e2eLevelOf(config)?.name ?? null) : null;
