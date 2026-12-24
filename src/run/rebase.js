@@ -21,6 +21,7 @@ import { openStore } from '../store/home.js';
 import { appendEvent } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
+import { endedBlocked } from './set-aside.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Unit 53 (53-19 to 53-22; F79): a ticket whose base moved (the epic tip, after a land, a sync or a
@@ -143,7 +144,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     const before = patchIdOf(root, oldParent, oldCode, genv);
     const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
     if (patchSame) copyReview(store, ticket, last, newHead, now);
-    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, outcome: 'handed-over', why: null, at: now().toISOString() });
+    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, ...stillBlocked(last, now) });
     appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame });
     const lease = pushRebased({ store, env, config, branch, oldHead: head, newHead, hostOf });
     return { ticket, outcome: 'rebased', patchSame, head: newHead, from: head, onto, lease };
@@ -163,7 +164,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     ticket, round: k, at: now().toISOString(), branch, commit: conflictHead, launch: last.launch ?? null, conflict: true, onto: where, note: `doesn't apply cleanly on the latest ${where}`,
     findings: files.map((f, i) => ({ id: `C-${i + 1}`, source: 'reviewer', category: 'rebase-conflict', file: f, claim: `your change doesn't apply cleanly here on the latest ${where}: resolve the conflict markers so the plan's intent holds; the other side's change is in the tip` })),
   });
-  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, outcome: 'handed-over', why: null, at: now().toISOString() });
+  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, ...stillBlocked(last, now) });
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);
   appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: conflictHead, clean: false, patch_same: false });
@@ -231,6 +232,10 @@ export function markKai(store, ticket) {
 
 // 53-22 (F79): whether a ticket picked up again (a resume, a new run, an unpark) sits on an old
 // base: it has a branch MIRAI built, it isn't merged, and the latest base isn't in its history.
+// F286: a rebase moves a build's commits, never its outcome: a blocked build stays blocked (with
+// its time, which a retry is compared with); else the rebased commits are handed over again.
+const stillBlocked = (last, now) => (endedBlocked(last) ? { outcome: 'blocked', why: last.why ?? null, at: last.at } : { outcome: 'handed-over', why: null, at: now().toISOString() });
+
 export function baseMoved({ cwd, env, store, ticket, hostOf = hostFor, flowOf = ticketFlow }) {
   try {
     const state = readTicketStatus(store, ticket)?.status?.state ?? null;

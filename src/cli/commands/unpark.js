@@ -9,6 +9,7 @@ import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { appendEvent, readJournal } from '../../store/journal.js';
 import { signHumanMove } from '../../store/tickets.js';
+import { setAsideBuild } from '../../run/set-aside.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
 import { acceptDispute, openDisputes, readDisputes, upholdDisputes } from '../../agent/review.js';
@@ -206,6 +207,10 @@ export default {
         upholdDisputes(store, ticket);
       }
       if (grant !== null) grantRounds(store, ticket, { rounds: grant, note, proof: seq });
+      // F286: a retry of a blocked build builds again from the plan, on a clean branch from the
+      // latest base (the shared helper; the wake and the session retry do the same).
+      const aside = choice === 'retry' && to === 'in-progress' ? setAsideBuild(store, ticket, { word: 'retry', onlyBlocked: true }) : null;
+      if (aside?.kept) io.stdout.write(`its blocked build set aside (kept as ${aside.kept}); the next build starts from the latest base\n`);
       if (to === 'dropped') io.stdout.write(`dropped: ${ticket} (signed with ${signer.keyId}, seq ${seq})\n`);
       else io.stdout.write(`unparked: ${ticket} is ${to} again (${statusChoice}; signed with ${signer.keyId}, seq ${seq})${grant !== null ? `; ${grant} round${grant === 1 ? '' : 's'} granted` : ''}${to === 'ready-for-dev' ? `; next: mirai plan ${ticket}` : ''}\n`);
       return EXIT.OK;

@@ -8,6 +8,7 @@ import { branchKeys } from '../sign/keys.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { readRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
+import { setAsideBuild } from './set-aside.js';
 
 // Unit 58i (58i-14, Jet's A 2026-12-22, after BKT-61's QA park): `retry` from your session, with no
 // key, once per park. It does what `mirai unpark <T> --retry` does with no interview (the same
@@ -66,5 +67,7 @@ export function sessionRetry(store, ticket, { env = process.env } = {}) {
     grantRounds(store, ticket, { rounds, note, proof: seq });
   }
   if (parkReason === 'disputed') upholdDisputes(store, ticket);
+  // F286: as the keyed retry, a blocked build goes aside (the shared helper).
+  if (to === 'in-progress') setAsideBuild(store, ticket, { word: 'retry', onlyBlocked: true });
   return { ticket, to, park_seq: current.seq, seq, rounds, ...(runId ? { run_id: runId } : {}) };
 }

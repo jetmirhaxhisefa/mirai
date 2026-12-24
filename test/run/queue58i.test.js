@@ -6,7 +6,7 @@ import { readRunLog } from '../../src/store/run-log.js';
 import { readRunState, requestStepAside } from '../../src/store/run.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { PreflightError } from '../../src/doctor/preflight.js';
-import { approveAll, bkt60, dockerDown, planWaits, runBkt60 } from '../helpers/bkt60.js';
+import { approveAll, approvePlan, bkt60, dockerDown, planWaits, runBkt60 } from '../helpers/bkt60.js';
 
 // Unit 58i (58i-3, 58i-4, 58i-5, 58i-9, 58i-10, 58i-11): the queue run by scope, on BKT-60's shape
 // (test/helpers/bkt60.js: 19 tickets in a real store, stub steps, no tokens).
@@ -210,4 +210,46 @@ test('F277: your personal file\'s run.idle_hours ends a waiting run at that time
   assert.ok(idle >= 2 * 3_600_000 && idle < 3 * 3_600_000, `your run.idle_hours (2) (${idle} ms)`);
   writeFileSync(personalFileOf(f.store), 'schema_version = 1\n\n[run]\nidle_hours = 0\n', { mode: 0o600 });
   assert.throws(() => personalRun(f.store), /run\.idle_hours = 0 is out of range/);
+});
+
+// F288 (the 58i rehearsal, 2026-12-24): SAMPLE-604, 606 and 612's plans were approved while the run
+// built SAMPLE-619; an approval keeps the status seq, so the run kept them as "ran" and, with other
+// waits left, waited for a change that had already come. The run never built them.
+test('F288: a plan approved while the run builds another ticket is built in the same run, with no second command', { timeout: 120_000 }, async () => {
+  const f = await bkt60({ keys: ['BKT-61', 'BKT-68', 'BKT-69', 'BKT-72'] });
+  let whileBusy = null;
+  const { seen } = await runBkt60(f, {
+    you: ({ store, marks, state, approve }) => {
+      if (state === 'waiting' && planWaits(store, 'BKT-61', marks)) approve('BKT-61');
+    },
+    onBuild: (ticket, store) => {
+      if (ticket !== 'BKT-68' && planWaits(store, 'BKT-68', {}) && !whileBusy) {
+        approvePlan(f, 'BKT-68');
+        whileBusy = ticket;
+      }
+    },
+  });
+  assert.ok(whileBusy, `BKT-68's plan was approved while ${whileBusy ?? 'another ticket'} built (plans: ${seen.plan.join(', ')}; builds: ${seen.build.join(', ')})`);
+  assert.ok(seen.build.includes('BKT-68'), `BKT-68 built after its approval: builds ${seen.build.join(', ')}`);
+  assert.ok(seen.build.includes('BKT-69'), `and BKT-69 after it: builds ${seen.build.join(', ')}`);
+});
+
+// F288's second case: the only thing left is that approved plan (no other wait): the run builds it
+// rather than ending (before the fix, pendingWaits saw no wait and the run ended).
+test('F288: when the only wait left is a plan approved while the run was busy, the run builds it instead of ending', { timeout: 120_000 }, async () => {
+  const f = await bkt60({ keys: ['BKT-61', 'BKT-68', 'BKT-72'] });
+  let whileBusy = null;
+  const { seen } = await runBkt60(f, {
+    you: ({ store, marks, state, approve }) => {
+      if (state === 'waiting' && planWaits(store, 'BKT-61', marks)) approve('BKT-61');
+    },
+    onBuild: (ticket, store) => {
+      if (ticket !== 'BKT-68' && planWaits(store, 'BKT-68', {}) && !whileBusy) {
+        approvePlan(f, 'BKT-68');
+        whileBusy = ticket;
+      }
+    },
+  });
+  assert.ok(whileBusy, `BKT-68's plan was approved during another build (plans: ${seen.plan.join(', ')}; builds: ${seen.build.join(', ')})`);
+  assert.deepEqual([...seen.build].sort(), ['BKT-61', 'BKT-68', 'BKT-72'], 'all three built in the one run');
 });

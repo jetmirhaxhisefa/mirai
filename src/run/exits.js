@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { buildRecordPath, keepBuild } from '../agent/build.js';
@@ -10,11 +10,11 @@ import { parkTicket } from '../loop/park.js';
 import { contentHash } from '../sign/sign.js';
 import { PARK_REASONS, TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
-import { commitOf, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, workTreeChanges } from '../store/git.js';
 import { readJournal } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { phaseOf, readPhase, writePhase } from './phases.js';
-import { setAsideBranch, setAsideConfirmedRed } from './set-aside.js';
+import { setAsideBuild } from './set-aside.js';
 import { routeOf } from './scope.js';
 
 // Unit 56d (56d-7..56d-9): the recovery map. One table names, for every way a run can stop, who
@@ -273,30 +273,21 @@ const LEVEL_ACTS = Object.freeze({
     const last = buildRecord(store, ticket);
     if (state !== 'in-progress' || typeof last?.branch !== 'string') return { skip: true };
     if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
-    const kept = setAsideBranch({ store, ticket, branch: last.branch, word: 'restart' });
-    if (kept) setAsideConfirmedRed(store, ticket, kept);
-    renameSync(buildRecordPath(store, ticket), join(store.dir, 'tickets', ticket, `build.${(kept ?? 'set-aside').split('/').join('_')}.json`));
-    forgetSession(agentSessionDir(store, ticket));
-    toIntegration(store);
-    return { go: true, kept };
+    const aside = setAsideBuild(store, ticket, { word: 'restart' });
+    if (!aside) return { skip: true };
+    return { go: true, kept: aside.kept };
   },
   // The re-plan on a clean branch (55-53), reason bad-plan: the ticket's one re-plan.
   'replan-clean'({ store, ticket, code }) {
     const current = readTicketStatus(store, ticket)?.status ?? null;
     if (current?.state !== 'in-progress' || replanUsed(store, ticket)) return { skip: true };
     if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
-    const last = buildRecord(store, ticket);
-    let kept = null;
-    if (typeof last?.branch === 'string') {
-      kept = setAsideBranch({ store, ticket, branch: last.branch, word: 'replan' });
-      if (kept) setAsideConfirmedRed(store, ticket, kept);
-    }
     // The old build record goes aside too, as the clean rebuild's does: else nextStep reads the old
     // blocked build against a re-plan with the same text (the shadow's plan/waiting/needs-you, found
     // by the replay of escalate.test.js). 58i-19's replay: also a record with no branch of its own
-    // (a build that stopped before its branch), seen as plan/auto-approved/needs-you.
-    if (last) renameSync(buildRecordPath(store, ticket), join(store.dir, 'tickets', ticket, `build.${(kept ?? 'set-aside-replan').split('/').join('_')}.json`));
-    toIntegration(store);
+    // (a build that stopped before its branch), seen as plan/auto-approved/needs-you (F284). F286:
+    // one helper for this, the clean rebuild, the wake and the retry.
+    if (!setAsideBuild(store, ticket, { word: 'replan' })) return { skip: true };
     const note = `re-plan: the same failure repeated (${code})`.slice(0, 480);
     move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: current.replans ?? 0 });
     writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note }, { expectSeq: current.seq, move: { reason: 'bad-plan' } });
@@ -311,14 +302,6 @@ const LEVEL_ACTS = Object.freeze({
     return { stop: { kind: 'parked', code: 'repeat', park_reason: 'repeat', why: `${ticket} is parked (repeat): ${why}`, next: `mirai unpark ${ticket} --retry` } };
   },
 });
-
-function toIntegration(store) {
-  try {
-    if (!workTreeChanges(store.checkout, store.gitEnv).length && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== store.branch) switchBranch(store.checkout, store.branch, null, store.gitEnv);
-  } catch {
-    // the run's own switch says it
-  }
-}
 
 // Unit 56d (56d-9): a run's stop, settled (drive.js's one call site). Every stop gets its exit line
 // (`exit`: { owner, line }). A stop whose owner is MIRAI and whose fingerprint equals the ticket's

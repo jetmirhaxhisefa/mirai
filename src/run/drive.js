@@ -164,7 +164,7 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // mirai unpark --retry), is built again; the retry is the decision the stop asked for.
     if (CARRIED.includes(last.outcome) || last.outcome === 'restarted' || retriedAfterBlock(status, last)) return { step: 'build' };
     const needs = typeof last.handover?.needs_ticket === 'string' ? last.handover.needs_ticket : null;
-    return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}`, ...(needs ? { needs_ticket: needs } : {}) } };
+    return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}`, ...(needs ? { needs_ticket: needs, needs_launch: last.launch ?? null } : {}) } };
   }
   if (status.state === 'in-review') {
     const branch = last?.branch;
@@ -267,7 +267,7 @@ export function afterStep(step, r, ticket) {
   // Unit 56d (56d-7): each stop carries its code (`<step>-<outcome>`, a park's reason) for the map.
   // Unit 58i (58i-19, F282): the ticket of the same epic a blocked step says it needs (the queue checks it).
   const needs = typeof (r.needs_ticket ?? r.handover?.needs_ticket) === 'string' ? (r.needs_ticket ?? r.handover.needs_ticket) : null;
-  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next, ...(needs && kind === 'needs-you' ? { needs_ticket: needs } : {}) } });
+  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next, ...(needs && kind === 'needs-you' ? { needs_ticket: needs, needs_launch: r.needs_launch ?? r.launch?.id ?? null } : {}) } });
   if (o === 'usage-limit') return { limit: true };
   // An environment fault runs the step again; the breaker (loop.breaker in a row) stops the run.
   if (o === 'env-fault') return { go: true };

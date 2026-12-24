@@ -797,7 +797,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       const parked = parkForQuestions(store, ticket, handover.questions);
       return { outcome: 'parked', park_reason: 'product-question', why: parked, handover, questions: handover.questions, ...(cut ? { cut_short: cut } : {}) };
     }
-    return { outcome: 'blocked', why, handover, ...(handover.needs_ticket ? { needs_ticket: handover.needs_ticket } : {}), ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
+    return { outcome: 'blocked', why, handover, ...(handover.needs_ticket ? { needs_ticket: handover.needs_ticket, needs_launch: r.launchId } : {}), ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
   }
   let checked;
   try {

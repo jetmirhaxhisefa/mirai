@@ -101,7 +101,8 @@ export function approvePlan(f, ticket) {
 // `plans`: { ticket: plan text } in place of planFor (58i-16: a plan with QA needs).
 // `blocks`: (ticket, n) → { needs } | { why } | null (n: the builds before this one): the build
 // hands over blocked (58i-19), naming the ticket it needs, or none; its build record says so.
-export function stubSteps(f, seen, { forced = {}, plans = {}, blocks = null } = {}) {
+// `onBuild(ticket, store)`: what you do while that build runs (F288: approve another plan).
+export function stubSteps(f, seen, { forced = {}, plans = {}, blocks = null, onBuild = null } = {}) {
   const toInProgress = (store, ticket) => {
     const current = readTicketStatus(store, ticket).status;
     move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
@@ -129,12 +130,15 @@ export function stubSteps(f, seen, { forced = {}, plans = {}, blocks = null } = 
       const store = openStore({ cwd, env });
       realInputs({ cwd, env, ticket, plan: readPlan(store, ticket) });
       seen.build.push(ticket);
+      if (onBuild) onBuild(ticket, store);
       const b = blocks ? blocks(ticket, seen.build.length - 1) : null;
       if (b) {
         const handover = { status: 'blocked', summary: 'stopped', tests_run: [], checks_run: [], blocked_reason: b.why ?? `needs ${b.needs}`, ...(b.needs ? { blocked_kind: 'needs-ticket', needs_ticket: b.needs } : { blocked_kind: 'other' }) };
         mkdirSync(dirname(buildRecordPath(store, ticket)), { recursive: true });
-        writeFileSync(buildRecordPath(store, ticket), JSON.stringify({ outcome: 'blocked', why: handover.blocked_reason, at: new Date().toISOString(), plan_sha256: contentHash(readFileSync(planPath(store, ticket))), handover }));
-        return { outcome: 'blocked', why: handover.blocked_reason, handover, ...(b.needs ? { needs_ticket: b.needs } : {}) };
+        // A launch id as a real launch's (its UTC time first: F286's "after the wake" reads it).
+        const launch = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-stub${String(seen.build.length).padStart(4, '0')}`;
+        writeFileSync(buildRecordPath(store, ticket), JSON.stringify({ outcome: 'blocked', why: handover.blocked_reason, at: new Date().toISOString(), launch, plan_sha256: contentHash(readFileSync(planPath(store, ticket))), handover }));
+        return { outcome: 'blocked', why: handover.blocked_reason, handover, ...(b.needs ? { needs_ticket: b.needs, needs_launch: launch } : {}) };
       }
       // Landed: merged, so its `after` tickets are free.
       appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'integration' });
@@ -155,7 +159,7 @@ export const planWaits = (store, ticket, marks) => readTicketStatus(store, ticke
 // run log line's `ts` is the wall clock and never compares with it.
 // `epicFlow`: BKT-60's tickets go one at a time, as an epic-flow epic's (the pick's and the queue's
 // flow; the steps stay stubs, so nothing is fetched or landed on a host).
-export async function runBkt60(f, { forced = {}, plans = {}, blocks = null, epicFlow = false, items = [{ kind: 'epic', key: 'BKT-60' }], you = null, preflight = null, recheck = null, idleWait = true, extra = {} } = {}) {
+export async function runBkt60(f, { forced = {}, plans = {}, blocks = null, onBuild = null, epicFlow = false, items = [{ kind: 'epic', key: 'BKT-60' }], you = null, preflight = null, recheck = null, idleWait = true, extra = {} } = {}) {
   const store = f.store;
   const seen = { plan: [], build: [] };
   let clock = new Date('2026-12-22T20:00:00Z').getTime();
@@ -181,7 +185,7 @@ export async function runBkt60(f, { forced = {}, plans = {}, blocks = null, epic
   };
   const r = await driveQueue({
     cwd: f.root, env: f.env, next: queueSource({ store, cwd: f.root, env: f.env, items, ...(epicFlow ? { readWorld: (o) => ({ ...readQueueWorld(o), flowOf: () => 'epic' }) } : {}) }).next, queue: { names: items.map((i) => i.key) },
-    steps: stubSteps(f, seen, { forced, plans, blocks }), idleWait, usage: () => ({ go: true }), ...(epicFlow ? { flowOf: () => 'epic' } : {}),
+    steps: stubSteps(f, seen, { forced, plans, blocks, onBuild }), idleWait, usage: () => ({ go: true }), ...(epicFlow ? { flowOf: () => 'epic' } : {}),
     preflight: preflight ?? (async () => {}),
     recheck: recheck ?? (async () => ({ ok: true, line: 'Docker answers' })),
     power: () => ({ source: 'ac', percent: 100 }), wake: () => null, caffeinate: () => ({ stop: () => {}, note: null }),

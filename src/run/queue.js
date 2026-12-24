@@ -38,6 +38,7 @@ import { nextStep } from './drive.js';
 import { branchKeys } from '../sign/keys.js';
 import { readQueueWorld } from './queue-pick.js';
 import { anyNeeds, HELD, judgeNeeds, markCycle, needsNow, recordNeeds, wakeTicket } from './needs.js';
+import { setAsideBuild } from './set-aside.js';
 import { epicFlowFn } from '../epic/flow.js';
 
 // Unit 52 (52-10, 52-11, 52-17): a run of several tickets, in order, under one run id and one
@@ -98,6 +99,8 @@ export function preflightFault(err) {
 export const SKIP_CODES = Object.freeze(['epic-busy', 'epic-blocked', 'ticket-busy', 'landed-elsewhere', 'merge-method']);
 // Unit 55 (55-24): the stops that wait for a person, each one notification.
 export const WAITS = Object.freeze(['gate-plan', 'gate-qa', 'needs-you', 'parked']);
+// Your gates: a wait that an approval answers without a status move (F288).
+const GATES = Object.freeze(['gate-plan', 'gate-qa', 'gate-proofs']);
 
 // Unit 55 (55-10): the red team's refusal words, from a refusal's hint ("changed: claude_code, …").
 const changedOf = (text) => /changed: ([a-z_]+(?:, [a-z_]+)*)/.exec(String(text ?? ''))?.[1] ?? null;
@@ -317,6 +320,15 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   const pickNext = () => {
     if (!queued) return list.length ? { ticket: list.shift(), why: 'named' } : null;
     wakeNeeds();
+    // F288: a gate of yours answered while the run was on another ticket (an approval keeps the
+    // status seq, so `ran` alone held the ticket, and the wait waited for a change that had come):
+    // the ticket is asked again, once per wait.
+    for (const w of waits) {
+      if (w.answered || !GATES.includes(w.kind) || !ran.has(w.ticket) || sticky.has(w.ticket)) continue;
+      if (waitsNow(w.ticket) !== null) continue;
+      w.answered = true;
+      ran.delete(w.ticket);
+    }
     for (let guard = 0; guard < 500; guard++) {
       // Unit 58i: a ticket this run parked isn't offered again while it is still parked (a park moves
       // its status seq, so `ran` alone let a stand-in source offer it forever: the 56b-4 loop).
@@ -498,9 +510,20 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     let j = null;
     if (typeof st.needs_ticket === 'string') {
       try {
-        j = judgeNeeds({ store, world: readQueueWorld({ store, cwd, env }), ticket, needs: st.needs_ticket });
+        j = judgeNeeds({ store, world: readQueueWorld({ store, cwd, env }), ticket, needs: st.needs_ticket, launch: st.needs_launch ?? null });
       } catch {
         j = null;
+      }
+    }
+    // F286: a stop read back from before the wake: MIRAI sets the old build aside, the ticket builds.
+    if (j?.kind === 'stale') {
+      try {
+        if (setAsideBuild(store, ticket, { word: 'woke' })) {
+          say({ type: 'resumed', line: `${ticket}: an old stop for ${j.needs} from before its wake set aside; it builds again` });
+          return { go: true };
+        }
+      } catch {
+        // parked for you below
       }
     }
     if (j?.kind === 'after-missing') {

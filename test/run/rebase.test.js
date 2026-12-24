@@ -1,22 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { prepareBranch } from '../../src/agent/branch.js';
-import { keepBuild } from '../../src/agent/build.js';
 import { commitStep } from '../../src/agent/commit.js';
 import { reviewPath, reviewsOf } from '../../src/agent/review.js';
 import { attemptFailed, attemptPath, attemptStep, baseMoved, readAttempt, rebaseTicket } from '../../src/run/rebase.js';
 import { sentBacksOf } from '../../src/sendback/record.js';
-import { loadRecordSigner } from '../../src/sign/signer.js';
+import { loadRecordSigner, loadSigner } from '../../src/sign/signer.js';
 import { verifyBranchAt, verifyBranchRecord } from '../../src/store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../../src/store/files.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { isAncestor, pushBranch } from '../../src/store/git.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
-import { epicRepo } from '../helpers/epic.js';
+import { epicDocs, epicRepo } from '../helpers/epic.js';
+import { planFor } from '../helpers/bkt60.js';
+import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
+import { planPath, readPlan } from '../../src/agent/plan.js';
+import { recordPlanAccepted } from '../../src/cli/commands/approve.js';
+import { approvalHash } from '../../src/lint/frozen.js';
+import { nextStep } from '../../src/run/drive.js';
+import { judgeNeeds, recordNeeds, wakeTicket } from '../../src/run/needs.js';
+import { readQueueWorld } from '../../src/run/queue-pick.js';
+import { contentHash } from '../../src/sign/sign.js';
+import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 
 // Unit 53 (53-19 to 53-22): a moved base, rebased by MIRAI; a conflict, one attempt.
 const EPIC = () => ({ flow: 'epic', epic: 'BKT-50', branch: 'epic/BKT-50', release: 'per-ticket' });
@@ -24,8 +33,16 @@ const EPIC = () => ({ flow: 'epic', epic: 'BKT-50', branch: 'epic/BKT-50', relea
 // BKT-52 built on the epic's first tip (record, one code commit by MIRAI), reviewed (a pass),
 // pushed; then BKT-51 lands, so the host's epic tip moves on. `same`: whether BKT-51 changes the
 // file BKT-52 changes (a conflict).
-function moved({ same = false, file = null } = {}) {
-  const f = epicRepo();
+function moved({ same = false, file = null, docs = null } = {}) {
+  const f = epicRepo(docs ? { docs } : {});
+  // F286's case: your key on main too (a plan approval to sign).
+  if (docs) {
+    const key = createKeyPair(f.env);
+    writePublicKeyFile(f.root, key.keyId, key.publicPem);
+    f.git('add', '-A');
+    f.git('commit', '-qm', 'your key');
+    f.git('push', '-q', f.bare, 'main');
+  }
   f.make();
   const tip = f.hostTip('epic/BKT-50');
   const trust = snapshot(f.io);
@@ -188,4 +205,52 @@ test('56b-6 (F160): a conflict attempt leaves the host\'s branch unchanged, with
     assert.equal(f.hostTip(f.branch), resolved, 'the resolved head, over MIRAI\'s last push');
     assert.doesNotMatch(f.git('show', `${resolved}:shared.txt`), /<<<<<<</);
   }
+});
+
+// Unit 58i (F286): the wake of an `after-missing` park builds again. On the rehearsal, SAMPLE-608
+// woke when SAMPLE-603 landed, was rebased onto the new epic tip (53-22), and parked needs-again
+// with no launch: the rebase marked its old blocked record handed-over and new, so the next step
+// read the old stop back. The real record, the real rebase path, then the next step.
+test('F286: a woken ticket builds again: its old blocked build set aside (one helper), no stale rebase, the next step is one new build; a needs stop from a launch after the wake is needs-again, an old one read back is stale', async () => {
+  const f = moved({ docs: epicDocs() });
+  const { store } = f;
+  const keys = f.keys();
+  // BKT-52's plan, approved; its build stopped blocked for BKT-51 (a launch before the wake).
+  writeFileSync(planPath(store, 'BKT-52'), planFor('BKT-52'));
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'in-progress' });
+  const text = readPlan(store, 'BKT-52');
+  recordPlanAccepted(store, 'BKT-52', { current: readTicketStatus(store, 'BKT-52').status, text, hash: approvalHash(text), signer: loadSigner(f.env, store), answeredAfter: 1 });
+  const handover = { status: 'blocked', summary: 'stopped', tests_run: [], checks_run: [], blocked_reason: 'needs BKT-51', blocked_kind: 'needs-ticket', needs_ticket: 'BKT-51' };
+  const old = '20261224000000-0000aaaa';
+  keepBuild(store, 'BKT-52', { branch: f.branch, head: f.code, commit: f.code, base: snapshot(f.io).baseSha, code_base: f.start, creation_sha: null, launch: old, plan_sha256: contentHash(Buffer.from(text)), at: '2026-12-24T00:00:05.000Z', outcome: 'blocked', why: 'needs BKT-51', blocked_kind: 'needs-ticket', handover });
+  // Parked after-missing; BKT-51 has landed on the epic branch (moved() merged it).
+  const cur = readTicketStatus(store, 'BKT-52').status;
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'blocked', park_reason: 'after-missing', note: 'needs BKT-51' }, { expectSeq: cur.seq });
+  recordNeeds(store, 'BKT-52', { needs: 'BKT-51', from: 'in-progress', at: '2026-12-24T00:00:06.000Z' });
+  assert.ok(wakeTicket(store, { ticket: 'BKT-52', needs: 'BKT-51', to: 'in-progress' }), 'woken');
+  assert.equal(existsSync(buildRecordPath(store, 'BKT-52')), false, 'the old blocked record is set aside');
+  // The queue's own order (ticketSteps): a moved base is rebased first, then the next step.
+  if (baseMoved({ cwd: f.root, env: f.env, store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC })) await f.rebase();
+  const trust = snapshot(f.io);
+  const n = nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys });
+  assert.deepEqual(n, { step: 'build' }, `exactly one new build after the wake, not the old stop: ${JSON.stringify(n)}`);
+  // That launch (after the wake) stops for BKT-51 again: needs-again, yours. The old launch's stop
+  // read back is never "again": MIRAI's own, stale.
+  const world = readQueueWorld({ store, cwd: f.root, env: f.env });
+  const fresh = new Date(Date.now() + 2000).toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51', launch: `${fresh}-0000bbbb` }).code, 'needs-again');
+  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51', launch: old }).kind, 'stale');
+});
+
+// F286: a rebase moves a blocked build's commits, never its outcome (it was marked handed-over).
+test('F286: a rebase keeps a blocked build blocked, with its time', async () => {
+  const f = moved();
+  const last = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+  keepBuild(f.store, 'BKT-52', { ...last, outcome: 'blocked', why: 'needs BKT-51', at: '2026-12-24T00:00:05.000Z', handover: { status: 'blocked' } });
+  writeTicketStatus(f.store, { ticket: 'BKT-52', state: 'in-progress' });
+  const r = await f.rebase();
+  assert.equal(r.outcome, 'rebased', JSON.stringify(r));
+  const after = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+  assert.equal(after.outcome, 'blocked');
+  assert.equal(after.at, '2026-12-24T00:00:05.000Z');
 });

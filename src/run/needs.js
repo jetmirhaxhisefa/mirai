@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { atomicWrite } from '../store/files.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
+import { setAsideBuild } from './set-aside.js';
 
 // Unit 58i (58i-19, F282; the main session's A plus B's safety net, within row 58i-4): a ticket of an epic whose step stopped because it needs
 // another ticket of the same epic that hasn't landed (its `after:` didn't name it: the rehearsal's
@@ -64,10 +65,19 @@ const ticketsOf = (world) => {
 };
 const findKey = (all, name) => [...all.keys()].find((k) => k.toLowerCase() === String(name).toLowerCase()) ?? null;
 
+// A launch id (`20261224015357-597a6b06`, UTC) made after `iso`. A wake recorded before F286 (no
+// time) counts every launch as after it, as before.
+export function launchedAfter(launch, iso) {
+  if (!iso) return true;
+  const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})-/.exec(String(launch ?? ''));
+  if (!m) return false;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) >= Math.floor(Date.parse(iso) / 1000) * 1000;
+}
+
 // What a `needs_ticket` stop of `ticket` becomes: { kind: 'after-missing', needs } (park, wake on
 // land), or { kind: 'park', code, why } (an ordinary park for you, with the reason), and for a cycle
 // `cycle: [ticket, other]` (both park for you).
-export function judgeNeeds({ store, world, ticket, needs }) {
+export function judgeNeeds({ store, world, ticket, needs, launch = null }) {
   const all = ticketsOf(world);
   const me = all.get(ticket);
   const name = typeof needs === 'string' ? needs.trim() : '';
@@ -79,7 +89,9 @@ export function judgeNeeds({ store, world, ticket, needs }) {
   const dep = all.get(key);
   if (!me?.epic || dep.epic !== me.epic) return park('needs-foreign', `its step stopped for ${key}, which isn't a ticket of its epic: MIRAI only waits for a ticket of the same epic`);
   const old = readNeeds(store, ticket);
-  if ((old?.woken ?? []).includes(key)) return park('needs-again', `its step stopped for ${key} again, after it woke when ${key} landed: it needs you now`);
+  // F286: "again" only from a launch made after the wake (a launch id starts with its UTC time);
+  // an older stop read back is MIRAI's, never the agent's: { kind: 'stale' } (set it aside, build).
+  if ((old?.woken ?? []).includes(key)) return launchedAfter(launch, old.woken_at?.[key]) ? park('needs-again', `its step stopped for ${key} again, after it woke when ${key} landed: it needs you now`) : { kind: 'stale', needs: key };
   if (LANDED.includes(dep.state)) return park('needs-landed', `its step stopped for ${key}, which has already landed: the stop is about something else`);
   // A needs B, and B needs A (by its after: or a needs record of its own).
   const back = readNeeds(store, key);
@@ -116,8 +128,11 @@ export function wakeTicket(store, { ticket, needs, to }) {
   if (current?.state !== 'blocked' || current.park_reason !== 'after-missing') return null;
   const r = readNeeds(store, ticket);
   if (!r || r.needs !== needs || (r.woken ?? []).includes(needs)) return null;
-  // The once is written first: a crash between the two never wakes it twice.
-  writeNeeds(store, ticket, { ...r, woken: [...(r.woken ?? []), needs] });
+  // F286: its blocked build goes aside first (the shared helper), so the next build is a new launch
+  // on a clean branch from the epic tip that now holds `needs`; a tree with changes wakes it later.
+  if (!setAsideBuild(store, ticket, { word: 'woke' })) return null;
+  // The once is written next: a crash after it never wakes it twice.
+  writeNeeds(store, ticket, { ...r, woken: [...(r.woken ?? []), needs], woken_at: { ...(r.woken_at ?? {}), [needs]: new Date().toISOString() } });
   const note = `woke: ${needs} landed in the epic branch`;
   return writeTicketStatus(store, { ticket, state: to, note, ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq, move: { choice: 'needs-landed', note } });
 }
