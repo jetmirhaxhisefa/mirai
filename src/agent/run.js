@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { wentOverReserve } from '../loop/over-reserve.js';
 import { loadavg } from 'node:os';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { MiraiError, UsageError } from '../cli/errors.js';
@@ -34,6 +34,7 @@ import { testedClaude } from '../redteam/tested.js';
 import { isTicket, removeOldPin } from '../redteam/move.js';
 import { agentToolsLine, progressLine, progressTracker } from './progress.js';
 import { checkIgnoredCheckable, checkNothingHidden, checkPendingIgnored, findRole, IGNORED_ENTRY_BUDGET, ignoredState, recordPendingIgnored, scopeViolations, trustedRoles } from './scope.js';
+import { keepStream } from './streams.js';
 import { familyNote, pickTier, pickVerifier } from './tiers.js';
 import { knownModel, shippedModels } from './models.js';
 import { personalWhy, withPersonalModels } from '../config/personal-models.js';
@@ -48,7 +49,6 @@ export const OUTCOME_EXIT = Object.freeze({ ok: EXIT.OK, 'agent-failed': EXIT.FA
 export const DEFAULT_MAX_TURNS = 40;
 export const INIT_DEADLINE_MS = 120_000;
 const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
-const KEEP_STREAMS = 50;
 // How old the reading before a launch may be to count as its baseline (unit 20).
 const BASELINE_MS = 30 * 60_000;
 // The same weekly window, allowing for a reset time reported a minute apart.
@@ -75,18 +75,6 @@ export function checkRedTeam(status, store, readBlockerDecision = readDecision) 
   const what = (changed) => [...new Set(changed.map((c) => (c === 'claude_code' ? 'a newer Claude Code is kept' : c === 'macos' ? 'macOS changed' : KEY_PART_NAMES.has(c) ? 'MIRAI\'s agent settings changed since the last green run' : c)))].join('; ');
   if (status.state !== 'green') throw Object.assign(refuse(`the red team isn't green for this launch: ${status.state}`, `redteam-${status.state}`, status.state === 'stale' ? `changed: ${status.changed.join(', ')} (${what(status.changed)}). ${hint}` : hint), { next: command });
   if (status.blocker_seen && !readBlockerDecision(store, status.blocker_seen.id)) throw refuse(`a red-team run on this Claude Code and macOS found a blocker (${status.blocker_seen.created_at})`, 'redteam-blocker-seen', `read it (mirai redteam show ${status.blocker_seen.id}); to go on anyway: mirai redteam accept-blocker ${status.blocker_seen.id} --note <why>`);
-}
-
-function keepStream(store, launchId, text, token) {
-  const dir = join(store.dir, 'agent-runs');
-  ensurePrivateDir(dir);
-  atomicWrite(join(dir, `${launchId}.jsonl`), redact(text, token));
-  // Streams only, each with its evidence: the markers are kept.
-  const all = readdirSync(dir).filter((n) => n.endsWith('.jsonl')).map((n) => ({ n, t: statSync(join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t);
-  for (const old of all.slice(KEEP_STREAMS)) {
-    rmSync(join(dir, old.n), { force: true });
-    rmSync(join(dir, old.n.replace(/\.jsonl$/, '.scope.json')), { force: true });
-  }
 }
 
 // The author launch's model and tier (the verifier ladder needs them), newest logs first; an
@@ -594,7 +582,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       scope = { violations: [], partial: true, failed: err.message };
     }
     const parsed = parseStream(raw.stdout);
-    keepStream(store, launchId, `${raw.stdout}\n`, token);
+    keepStream(store, launchId, redact(`${raw.stdout}\n`, token), { days: config.retention?.days });
     const tokenLeaked = containsToken(`${raw.stdout}\n${raw.stderr}`, token);
     const text = redact(String(parsed.result?.result ?? ''), token);
     // Your usage, as Claude Code reported it in this stream (unit 20): kept globally, and a usage

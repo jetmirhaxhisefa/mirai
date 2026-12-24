@@ -304,7 +304,7 @@ drafts both from an ADR folder the project already has.
 
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
-| `retention.days` | project | `90` | Days a merged ticket's bulky work files are kept before cleanup may delete them; nothing reads it yet (`mirai clean` comes later). |
+| `retention.days` | project | `90` | Days an agent's transcript is kept in the store (`agent-runs/`), counted from its launch. A ticket's transcripts stay until it is done or dropped, however old, and the whole folder is held to 1 GB, the oldest finished ones going first. |
 | `retention.auto` | project | `false` | `true` would let cleanup delete old files without asking you; nothing reads it yet. |
 
 ## [run]
