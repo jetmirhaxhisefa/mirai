@@ -88,3 +88,14 @@ The same model finds 3 to 5 with MIRAI's check and 16 with the plain question. S
 | Plain, Opus 5.6 | 8 | 0 | 0 of 14 |
 
 Both refuse the same plan of set 2, and rightly: it leaves out something its ticket asks for, which its author had missed. So set 2 has 7 good plans, and the five-question check refused 3 and 2 of 7 (corrected from 4 and 3 of 8). One run per plan says nothing about how stable the verdicts are; round 2 runs twice.
+
+## The plain question on a real epic (24 December)
+
+58i's 19-ticket epic as it was before its first build; the problems were listed and their manual steps counted before the answers were opened.
+
+- 11 problems lay in the documents (two planted). Each of four readers (Sonnet 5.6, Opus 5.6, twice each) names 8 or 9; all together 9.
+- Both misses are about order: a ticket's `after:` left out one it needs. The question said "one after another", which hides that. A changed sentence is being tried.
+- Of 61 manual steps, 39 came from the documents, 22 from MIRAI or the set-up. Answered before planning, the points found would have saved about 15 steps with good confidence, up to 29 at best.
+- False alarms: one in 94 points; three more couldn't be told.
+
+So the question helps a lot, and doesn't make an epic run by itself.
