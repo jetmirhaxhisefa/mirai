@@ -1,0 +1,127 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import { EXIT } from '../../src/cli/exit-codes.js';
+import { touchesModel, touchesText } from '../../src/metrics/touches.js';
+import { bkt60, approvePlan, planFor } from '../helpers/bkt60.js';
+import { planPath } from '../../src/agent/plan.js';
+import { appendEvent, withSeq } from '../../src/store/journal.js';
+import { tty } from '../proofs/fixture.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+// Unit 58j (58j-M1): `mirai metrics --touches <EPIC>`. First on the 58i rehearsal's real lines, where
+// the numbers are known (r58i-log.json: only the fields the counter reads), then rule by rule.
+
+const LOG = JSON.parse(readFileSync(new URL('./r58i-log.json', import.meta.url), 'utf8'));
+const HIGH = new Set(['SAMPLE-601', 'SAMPLE-608', 'SAMPLE-610', 'SAMPLE-615']);
+const E60 = [...Array.from({ length: 19 }, (_, i) => `SAMPLE-${601 + i}`), 'SAMPLE-621', 'SAMPLE-622'].map((id) => ({ id, risk: HIGH.has(id) ? 'high' : 'normal' }));
+const until = (ts) => ({ events: LOG.journal.filter((e) => e.ts <= ts), lines: LOG.runs.filter((e) => e.ts <= ts) });
+const model = (ts) => touchesModel({ epic: 'SAMPLE-E60', tickets: E60, ...until(ts) });
+
+test('58j-M1: the 58i rehearsal at 16:49 UTC: 17 landed, 44 parks, 38 rulings, 23 plans signed and 15 refused', () => {
+  const m = model('2026-12-24T16:49:59.999Z');
+  assert.equal(m.landed.length, 17);
+  assert.deepEqual(m.signed, { plans_approved: 23, plans_rejected: 15, rulings: 38, parks: 44 });
+  assert.equal(m.steps.filter((s) => s.what.startsWith('a park settled')).length, 38, 'each ruling is one manual step');
+  assert.equal(m.runs, 23);
+  assert.deepEqual(m.not_landed.map((t) => t.ticket), ['SAMPLE-606', 'SAMPLE-607', 'SAMPLE-614', 'SAMPLE-617']);
+});
+
+test('58j-M1: the 58i rehearsal at 16:43 UTC (report 1\'s reading): 277 launches, 235 for the 17 landed, 13.8 each; 696 active minutes, 872 waiting, 30 paused', () => {
+  const m = model('2026-12-24T16:43:59.999Z');
+  assert.deepEqual([m.launches.all, m.launches.landed, m.launches.per_landed], [277, 235, 13.8]);
+  assert.deepEqual([m.launches.by_ticket['SAMPLE-611'], m.launches.by_ticket['SAMPLE-608'], m.launches.by_ticket['SAMPLE-621']], [22, 21, 6]);
+  assert.deepEqual([m.minutes.active, Math.round(m.minutes.waiting), Math.round(m.minutes.paused)], [696, 872, 30]);
+  assert.deepEqual(m.claude_code, ['2.1.339']);
+});
+
+test('58j-M1: 15 of the 17 needed somebody; the other two are 603 and 621 (621 was approved during the run, which the proof forbids)', () => {
+  const m = model('2026-12-24T16:49:59.999Z');
+  const needed = new Set(m.steps.filter((s) => s.kind === 'manual' && s.what !== 'an approval of kind ticket').map((s) => s.ticket));
+  assert.deepEqual(m.landed.filter((t) => !needed.has(t)).sort(), ['SAMPLE-603', 'SAMPLE-621']);
+  assert.deepEqual(m.clean, ['SAMPLE-603']);
+});
+
+test('58j-M1: the questions as of 09:02 UTC are on the nine tickets the 58j spec listed', () => {
+  assert.deepEqual([...new Set(model('2026-12-24T09:02:00.000Z').questions.map((q) => q.ticket))].sort(), [602, 604, 605, 606, 608, 609, 610, 613, 615].map((n) => `SAMPLE-${n}`));
+});
+
+// ---- the rules, one by one, on made-up lines ----
+const T = [{ id: 'A-1', risk: 'high' }, { id: 'A-2', risk: 'normal' }, { id: 'A-3', risk: 'normal' }];
+const at = (n) => new Date(Date.parse('2027-01-01T00:00:00Z') + n * 60_000).toISOString();
+function run(events, { lines = [], ...more } = {}) {
+  let seq = 100;
+  const E = events.map((e, i) => ({ seq: (seq += 10), ts: at(i + 10), by: 'human', ...e }));
+  return touchesModel({ epic: 'A-9', tickets: T, events: E, lines: [{ seq: 1, ts: at(0), run_id: 'r1', event: 'queue_started', names: ['A-9'] }, ...lines], ...more });
+}
+const kinds = (m) => m.steps.map((s) => [s.kind, s.ticket]);
+const plan = (item, decision) => ({ type: 'approval', kind: 'plan', item, decision });
+
+test('58j-M1: a high-risk plan: signed is allowed, refused once is allowed, refused twice is a manual step', () => {
+  assert.deepEqual(kinds(run([plan('A-1', 'accepted')])), [['allowed', 'A-1']]);
+  assert.deepEqual(kinds(run([plan('A-1', 'rejected'), plan('A-1', 'accepted')])), [['allowed', 'A-1'], ['allowed', 'A-1']]);
+  assert.deepEqual(kinds(run([plan('A-1', 'rejected'), plan('A-1', 'rejected')])), [['allowed', 'A-1'], ['manual', 'A-1']]);
+});
+
+test('58j-M1: a normal-risk plan is a manual step, unless its one reason was a question', () => {
+  assert.deepEqual(kinds(run([plan('A-2', 'accepted')])), [['manual', 'A-2']]);
+  assert.deepEqual(kinds(run([plan('A-2', 'accepted')], { questionOnly: new Set(['A-2:110']) })), [['allowed', 'A-2']]);
+});
+
+test('58j-M1: rulings, retries, restarts, drops, QA approvals and unknown signed lines are manual; what was signed before the run isn\'t counted', () => {
+  const m = run([
+    { type: 'park_ruling', ticket: 'A-2', choice: 'retry', park_reason: 'disputed', move_seq: 119 }, { type: 'session_retried', by: 'script', ticket: 'A-2', park_reason: 'cap' },
+    { type: 'ticket_restarted', ticket: 'A-3' }, { type: 'status_written', ticket: 'A-3', state: 'dropped' }, { type: 'approval', kind: 'qa', item: 'A-3', decision: 'accepted' }, { type: 'something_new', ticket: 'A-3' },
+  ]);
+  assert.equal(m.manual.tickets, 6);
+  assert.equal(run([{ type: 'approval', kind: 'epic', item: 'A-9', ts: at(-5) }]).steps.length, 0);
+  assert.deepEqual(kinds(run([{ type: 'park_ruling', ticket: 'A-2', choice: 'retry', park_reason: 'product-question' }])), [['allowed', 'A-2']], 'the answer to a question');
+  assert.deepEqual(kinds(run([{ type: 'approval', kind: 'epic-merge', item: 'A-9', decision: 'accepted' }, { type: 'ticket_reviewed', ticket: 'A-1' }])), [['allowed', null], ['allowed', 'A-1']], 'the end');
+});
+
+test('58j-M1: the run: a second start, a resume, a stop, a moved integration branch, a foreign commit and a command that started nothing are manual; MIRAI resuming itself isn\'t', () => {
+  const l = (n, x) => ({ seq: 200 + n, ts: at(100 + n), run_id: 'r1', ...x });
+  assert.equal(run([], { lines: [l(1, { event: 'run_resumed', who: 'mirai' })] }).manual.run, 0);
+  for (const x of [{ event: 'queue_started', names: ['A-9'] }, { event: 'run_resumed', who: 'you' }, { event: 'run_state', from: 'stopped', to: 'running' }, { event: 'run_stop_asked' }]) assert.equal(run([], { lines: [l(1, x)] }).manual.run, 1, JSON.stringify(x));
+  assert.equal(run([{ type: 'epic_synced', by: 'machine', epic: 'A-9' }]).manual.run, 1);
+  assert.equal(run([], { foreign: [{ sha: 'a'.repeat(40), why: 'not MIRAI\'s' }] }).manual.run, 1);
+  const first = { id: 'q-1', at: at(-1), command: 'run' };
+  assert.equal(run([], { requests: [first] }).manual.run, 0, 'the one command');
+  assert.equal(run([], { requests: [first, { id: 'q-2', at: at(30), command: 'run' }] }).manual.run, 1);
+  assert.equal(run([], { requests: [first, { id: 'q-2', at: at(30), command: 'status' }] }).manual.run, 0, 'looking is free');
+  assert.equal(run([], { requests: [first, { id: 'q-2', at: at(100), command: 'run' }], lines: [l(1, { event: 'queue_started', names: ['A-9'] })] }).manual.run, 1, 'a command and the run it started are one step');
+});
+
+test('58j-M1: a question without a choice reached you; with one the agent decided. Gaps: a question, a failed plan check, MIRAI\'s new plan; not your own rejection', () => {
+  const m = run([
+    { type: 'decision_question', by: 'script', item: 'A-2', decision_type: 'scope' }, { type: 'decision_question', by: 'script', item: 'A-3', decision_type: 'scope', choice: 'the narrower one' },
+    { type: 'attempt_started', by: 'script', ticket: 'A-3', cause: 'qa-unreachable' }, { type: 'attempt_started', by: 'script', ticket: 'A-1', cause: 'plan-rejected' },
+  ], { lines: [{ seq: 201, ts: at(100), run_id: 'r1', event: 'plan_check', item: 'A-2', verdict: 'fail' }] });
+  assert.deepEqual([m.questions.length, m.decided], [1, 1]);
+  assert.deepEqual(m.gaps, { 'A-2': ['question', 'plan check'], 'A-3': ['new plan: qa-unreachable'] });
+});
+
+test('58j-M1: `mirai metrics --touches BKT-60` from a real store; read-only; the epic\'s key is checked', async () => {
+  const f = await bkt60({ keys: ['BKT-61', 'BKT-62'] });
+  const before = await tty(['metrics', '--touches', 'BKT-60'], f.io);
+  assert.equal(before.code, EXIT.OK, before.err);
+  assert.match(before.out, /no run of this epic yet/);
+  withSeq(f.store, ({ take, runLine }) => runLine('r-20261224-100000-abcd', take(), { item: 'run', event: 'queue_started', names: ['BKT-60'], preset: 'autonomous', autonomy: 'on' }));
+  for (const t of ['BKT-61', 'BKT-62']) {
+    mkdirSync(dirname(planPath(f.store, t)), { recursive: true });
+    writeFileSync(planPath(f.store, t), planFor(t));
+    approvePlan(f, t);
+  }
+  appendEvent(f.store, { type: 'decision_question', by: 'script', item: 'BKT-62', initiative: 'roles', version: 1, question_id: 'Q-1', decision_type: 'scope', source: 'mirai' });
+  const r = await tty(['metrics', '--touches', 'bkt-60', '--json'], f.io);
+  assert.equal(r.code, EXIT.OK, r.err);
+  const m = JSON.parse(r.out);
+  assert.deepEqual(m.tickets, [{ id: 'BKT-61', risk: 'high' }, { id: 'BKT-62', risk: 'normal' }]);
+  assert.deepEqual(m.steps.map((s) => [s.kind, s.ticket, s.what]), [['allowed', 'BKT-61', 'a high-risk plan signed'], ['manual', 'BKT-62', 'a normal-risk plan signed']]);
+  assert.equal(m.questions.length, 1);
+  assert.match(touchesText(m), /not landed: BKT-62/);
+  assert.equal((await tty(['metrics', '--touches', 'NOPE-1'], f.io)).code, EXIT.USAGE);
+  assert.equal((await tty(['metrics', '--touches', 'BKT-60', '--week'], f.io)).code, EXIT.USAGE);
+});

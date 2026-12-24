@@ -1,0 +1,277 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { CLAUDE, HERE, OWNER_FILES, needed, ownerDir, ownerHashes, parseSums, sha256 } from '../probes/rehearsal58j/config.mjs';
+import { count } from '../probes/rehearsal58j/count.mjs';
+import { verdict } from '../probes/rehearsal58j/finish.mjs';
+import { doneLine, leaks, planLoop, planningStep } from '../probes/rehearsal58j/plan.mjs';
+import { busy, loadBefore, machine, otherClaude } from '../probes/rehearsal58j/machine.mjs';
+import { bounded } from '../probes/rehearsal58j/proc.mjs';
+import { judge, judgeEnd, walksOf } from '../probes/rehearsal58j/quality.mjs';
+import { act, look } from '../probes/rehearsal58j/run.mjs';
+import { chainOf, criteriaOf, pickSix, shapeOf, shapeProblems, sittingItems, sittingPage } from '../probes/rehearsal58j/shape.mjs';
+import { answer, parseSheet, readDecision, replyFrom } from '../probes/rehearsal58j/standin.mjs';
+import { onlyQuestion, readWorld, waitReasons } from '../probes/rehearsal58j/world.mjs';
+import { approvePlan, bkt60, planWaits, runBkt60 } from '../helpers/bkt60.js';
+import { readTicketStatus } from '../../src/store/tickets.js';
+
+// The 58j proof's harness (test/probes/rehearsal58j), with stand-ins: no agent, no token, no network.
+// The owner's own files stay outside the repo; the sheet here is a made-up one.
+
+const SHEET = parseSheet(`### S-1: Colour
+Covers: the colour
+You decide: no
+Answer: Blue, on every page.
+
+### S-2: Limit
+Covers: how many
+You decide: no
+Answer: At most five.
+
+### S-3: Look
+Covers: the layout
+You decide: yes
+Answer: You decide.
+
+## Not on the sheet
+
+You decide. Take your own recommendation and write it down as an assumption.
+`);
+const pick = (o) => ({ quote: '', entries: [], option: null, conflicts: false, ...o });
+
+test('58j proof: the owner\'s files are the ones written down (where they are present)', () => {
+  const sums = parseSums(readFileSync(join(HERE, 'owner.sha256'), 'utf8'));
+  assert.deepEqual(Object.keys(sums).sort(), [...OWNER_FILES].sort());
+  if (existsSync(ownerDir())) assert.deepEqual(ownerHashes(), sums);
+  const dir = mkdtempSync(join(tmpdir(), 'owner-'));
+  for (const f of OWNER_FILES) writeFileSync(join(dir, f), f);
+  const own = Object.fromEntries(OWNER_FILES.map((f) => [f, sha256(f)]));
+  assert.deepEqual(ownerHashes({ dir, sums: own }), own);
+  writeFileSync(join(dir, 'idea.md'), 'changed');
+  assert.throws(() => ownerHashes({ dir, sums: own }), /idea\.md/);
+});
+
+test('58j proof: the stand-in answers in the sheet\'s words only', async () => {
+  const q = 'Which colour?\n- A: blue\n- B: red';
+  const ok = replyFrom(q, { kind: 'question', picks: [pick({ quote: 'Which colour?', entries: ['S-1'], option: 'A' })] }, SHEET);
+  assert.equal(ok.reply, 'A. Blue, on every page.');
+  const none = replyFrom('And the font?', { kind: 'question', picks: [pick({ quote: 'And the font?' })] }, SHEET);
+  assert.deepEqual([none.reply, none.uncovered], [SHEET.fallback, 1]);
+  assert.ok(replyFrom(q, { kind: 'question', picks: [pick({ quote: 'Which size?', entries: ['S-1'] })] }, SHEET).refused, 'a quote that isn\'t there');
+  assert.ok(replyFrom(q, { kind: 'question', picks: [pick({ quote: 'Which colour?', entries: ['S-9'] })] }, SHEET).refused, 'an entry that isn\'t there');
+  assert.ok(replyFrom(q, { kind: 'question', picks: [pick({ quote: 'Which colour?', entries: ['S-1'], option: 'C' })] }, SHEET).refused, 'an option that isn\'t there');
+  assert.equal(replyFrom('Blue everywhere. Yes?', { kind: 'confirm', picks: [] }, SHEET).reply, 'Yes.');
+  assert.equal(replyFrom('A-1: red pages', { kind: 'confirm', picks: [pick({ quote: 'red pages', item: 'A-1', entries: ['S-1'], conflicts: true })] }, SHEET).reply, 'A-1: No. Blue, on every page.');
+  let n = 0;
+  assert.ok((await answer(q, { s: SHEET, launch: async () => { n += 1; return null; } })).refused);
+  assert.equal(n, 2, 'asked once more, then it stops');
+});
+
+test('58j proof: planning steps: documents yes; the epic, a run, an unpark no', () => {
+  assert.ok(planningStep('mirai approve x-prd --file docs/mirai/x/prd.md').doc);
+  assert.ok(planningStep('mirai tickets x').argv);
+  assert.ok(planningStep('mirai approve SAMPLE-1 --file docs/mirai/x/epic-x.md').sitting);
+  for (const s of ['mirai run SAMPLE-1', 'mirai unpark SAMPLE-2 --retry', 'mirai approve SAMPLE-2 --plan', 'mirai merge SAMPLE-1', 'rm -rf x']) assert.ok(planningStep(s).refused, s);
+  assert.equal(doneLine('all set\nPLANNING-DONE: SAMPLE-1'), 'SAMPLE-1');
+});
+
+test('58j proof: the planning loop from an idea to a set, with a stand-in session: questions, a contradicting document, a background run, a leak', async () => {
+  const say = (reply, events = []) => ({ reply, events, late: false });
+  const script = [
+    say('Which colour?\n- A: blue\n- B: red'),
+    say('TERMINAL: mirai approve x-prd --file docs/mirai/x/prd.md'),
+    say('TERMINAL: mirai approve x-prd --file docs/mirai/x/prd.md'),
+    say('PLANNING-DONE: SAMPLE-1'),
+  ];
+  const docs = ['red pages', 'blue pages'];
+  const sent = []; const typed = [];
+  const fresh = () => ({ turns: 0, questions: [], signatures: [], requests: [], scope: [] });
+  const ask = async (text) => (text.startsWith('Which') ? { kind: 'question', reply: 'A. Blue, on every page.', used: ['S-1'], uncovered: 0 } : text === 'red pages' ? { kind: 'confirm', agrees: false, reply: 'No. Blue, on every page.', used: ['S-1'], uncovered: 0 } : { kind: 'confirm', agrees: true, reply: 'Yes.', used: [], uncovered: 0 });
+  const r = await planLoop({ message: 'the idea', res: fresh(), turn: async (m) => { sent.push(m); return script[sent.length - 1]; }, term: async (argv, flags) => { typed.push([argv.join(' '), flags.some((x) => x[1].endsWith('[a/e/r(/t)?\\] ?$=>r'.slice(-5)))]); return { late: false, text: 'recorded' }; }, ask, readDoc: () => docs.shift(), wait: async () => ({ state: 'done' }) });
+  assert.equal(r.epic, 'SAMPLE-1');
+  assert.deepEqual(r.signatures.map((s) => s.approved), [false, true], 'the document that says red was refused with the owner\'s words');
+  assert.equal(sent[1], 'A. Blue, on every page.');
+  assert.equal(typed.length, 2);
+  const peek = [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/x/.mirai-58j-owner/answers.md' } }] } }];
+  assert.equal(leaks(peek).length, 1);
+  const bad = await planLoop({ message: 'x', res: fresh(), turn: async () => say('hm', peek), term: null, ask, readDoc: null, wait: null });
+  assert.ok(bad.void && /void/.test(bad.stopped));
+  const stop = await planLoop({ message: 'x', res: fresh(), stop: () => 'stop file: enough', turn: null });
+  assert.equal(stop.stopped, 'stop file: enough');
+});
+
+const world = (o) => ({ plans: [], parks: [], landed: new Set(), runState: 'running', request: { state: 'running' }, selfPause: false, progress: 1, share: 0, ...o });
+const P = (o) => ({ ticket: 'A-1', risk: 'normal', id: 'x', reasons: [], questions: [], text: '', ...o });
+test('58j proof: what the harness does at each look, and when it ends by itself', () => {
+  const t0 = 1_000_000;
+  const kinds = (w, st = {}) => look(w, st, { now: t0, total: 19 }).actions.map((a) => a.kind);
+  assert.deepEqual(kinds(world({ plans: [P({ risk: 'high' })] })), ['read-plan']);
+  assert.deepEqual(kinds(world({ plans: [P({ questions: ['q'], reasons: ['an open product question (1): only you can answer it'] })] })), ['answer-plan']);
+  assert.deepEqual(kinds(world({ plans: [P({ questions: ['q'], reasons: ['an open product question', 'a no-test row'] })] })), ['left']);
+  assert.deepEqual(kinds(world({ parks: [{ ticket: 'A-2', reason: 'product-question', seq: 1 }, { ticket: 'A-3', reason: 'disputed', seq: 2 }] })), ['answer-park', 'left']);
+  const first = look(world({ plans: [P({ risk: 'high' })] }), {}, { now: t0, total: 19 });
+  assert.deepEqual(look(world({ plans: [P({ risk: 'high' })] }), first.st, { now: t0 + 1, total: 19 }).actions, [], 'once');
+  assert.match(look(world({ parks: [1, 2, 3].map((n) => ({ ticket: `A-${n}`, reason: 'cap', seq: n })) }), {}, { now: t0, total: 19 }).end, /can't be met/);
+  const MIN = 60_000;
+  const quiet = (m, o = {}) => look(world(o), { progress: 1, movedAt: t0, startedAt: t0 }, { now: t0 + m * MIN, total: 19 }).end;
+  assert.equal(quiet(29), null);
+  assert.match(quiet(31), /no progress for 31 minutes/);
+  assert.equal(quiet(31, { selfPause: true }), null, 'a pause MIRAI ends itself');
+  assert.match(quiet(6 * 60 + 1, { selfPause: true }), /no progress/);
+  assert.equal(quiet(31, { progress: 2 }), null, 'it moved');
+  assert.match(quiet(1, { request: { state: 'done', outcome: 'finished' } }), /run ended: finished/);
+  assert.match(quiet(1, { share: 31 }), /31% of the week/);
+});
+
+const GOOD = { reach: { ok: true, why: '', quote: '' }, unmet: { ok: true, why: '', quote: '' }, against_owner: [], decision: 'approve' };
+test('58j proof: a high-risk plan is refused once with a reason from the plan; a second refusal is never made', async () => {
+  const plan = 'The page is red. No menu leads to it.';
+  const no = { ...GOOD, reach: { ok: false, why: 'no menu leads to the page', quote: 'No menu leads to it.' }, decision: 'reject' };
+  assert.equal(readDecision(plan, GOOD, SHEET).decision, 'approve');
+  assert.match(readDecision(plan, no, SHEET).note, /can't reach it: no menu/);
+  assert.ok(readDecision(plan, { ...no, decision: 'approve' }, SHEET).refused, 'an objection and an approval');
+  assert.ok(readDecision(plan, { ...no, reach: { ok: false, why: 'x', quote: 'not there' } }, SHEET).refused);
+  const typed = [];
+  const st = { refusals: {} };
+  // act() reads the real sheet only when it asks; the owner's folder may be absent, so a stand-in one.
+  const dir = mkdtempSync(join(tmpdir(), 'owner-'));
+  writeFileSync(join(dir, 'answers.md'), '### S-1: Colour\nCovers: the colour\nYou decide: no\nAnswer: Blue.\n\n## Not on the sheet\n\nYou decide.\n');
+  const old = process.env.MIRAI_PROOF_OWNER;
+  process.env.MIRAI_PROOF_OWNER = dir;
+  try {
+    const go = (out) => act({ kind: 'read-plan', ticket: 'A-1' }, { plan: P({ text: plan }), ticket: 't', st, launch: async () => out, term: async (argv, flags, why) => { typed.push([argv.join(' '), why]); return { code: 0 }; } });
+    assert.equal((await go(no)).decision, 'reject');
+    assert.match((await go(no)).left, /second refusal/);
+    assert.equal((await go(GOOD)).decision, 'approve');
+    assert.deepEqual(typed, [['approve A-1 --plan', 'high-risk-plan'], ['approve A-1 --plan', 'high-risk-plan']]);
+    const park = await act({ kind: 'answer-park', ticket: 'A-2' }, { park: { note: 'Which colour?' }, st, launch: async () => ({ kind: 'question', picks: [pick({ quote: 'Which colour?', entries: ['S-1'] })] }), term: async (argv) => { typed.push(argv); return { code: 0 }; } });
+    assert.deepEqual([park.used, typed.at(-1)], [['S-1'], ['unpark', 'A-2', '--retry', '--note', 'Blue.']]);
+  } finally {
+    if (old === undefined) delete process.env.MIRAI_PROOF_OWNER; else process.env.MIRAI_PROOF_OWNER = old;
+  }
+});
+
+test('58j proof: MIRAI\'s own words for a waiting plan, as the rehearsal printed them', () => {
+  const r = waitReasons([
+    'SAMPLE-602 (risk normal): a no-test row, an open product question; declares nothing',
+    'SAMPLE-613 waits for your plan approval: an open product question (1): only you can answer it',
+  ]);
+  assert.deepEqual(r['SAMPLE-602'], ['a no-test row', 'an open product question']);
+  assert.equal(onlyQuestion(r['SAMPLE-602']), false);
+  assert.equal(onlyQuestion(r['SAMPLE-613']), true);
+  assert.equal(onlyQuestion([]), false);
+});
+
+test('58j proof: a child that takes too long is left alone, never stopped', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'late-'));
+  const r = await bounded(process.execPath, ['-e', `setTimeout(() => require("fs").writeFileSync(${JSON.stringify(join(dir, 'done'))}, "x"), 1500)`], { cwd: dir, env: process.env, out: join(dir, 'out'), minutes: 0.005 });
+  assert.equal(r.late, true);
+  for (let i = 0; i < 100 && !existsSync(join(dir, 'done')); i += 1) await new Promise((x) => setTimeout(x, 100));
+  assert.ok(existsSync(join(dir, 'done')), 'it finished by itself');
+  for (const f of readdirSync(HERE).filter((n) => n.endsWith('.mjs'))) assert.doesNotMatch(readFileSync(join(HERE, f), 'utf8'), /\.kill\(|SIG(INT|TERM|KILL)|pkill|timeout:/, `${f} sends no signal`);
+});
+
+const ticket = (n, o = {}) => ({ id: `A-${n}`, title: `T${n}`, path: `t/${n}`, risk: 'normal', order: n, after: n === 1 ? [] : ['A-1'], files: n === 1 ? ['backend/database/migrations/'] : [], criteria: [{ id: `AC-A-${n}.1`, evidence: n % 2 ? 'endpoint' : 'screen' }, { id: `AC-A-${n}.2`, evidence: n === 1 ? 'test unit:X' : 'screen' }], ...o });
+test('58j proof: the shape, the six tickets, the sitting\'s page', () => {
+  const set = Array.from({ length: 19 }, (_, i) => ticket(i + 1, { risk: [1, 5, 9, 13].includes(i + 1) ? 'high' : 'normal' }));
+  set[2].after = ['A-2']; set[3].after = ['A-3'];
+  set[0].criteria.push({ id: 'AC-A-1.3', evidence: 'command qa-x' });
+  const s = shapeOf(set);
+  assert.deepEqual([s.tickets, s.high, s.first, s.chain, s.database, s.commands], [19, 4, 1, 4, 2, ['qa-x']]);
+  assert.equal(chainOf(set), 4);
+  assert.deepEqual(shapeProblems(s), []);
+  assert.match(shapeProblems(shapeOf(set.slice(0, 15))).join(), /too few/);
+  assert.deepEqual([needed(18), needed(19), needed(20)], [16, 17, 18]);
+  const six = pickSix(set.map((t) => ({ ...t, evidence: t.criteria.map((c) => c.evidence) })));
+  assert.equal(six.length, 6);
+  assert.equal(six[0], 'A-1');
+  assert.equal(pickSix([ticket(1)]), null);
+  assert.deepEqual(sittingItems('### Decisions for you\n\n1. One? Options.\n2. Two?\n\n### Not in this\n'), ['1. One? Options.', '2. Two?']);
+  assert.match(sittingPage({ set: { epic: 'A-0', tickets: set }, shape: s, items: [], documents: [], command: 'mirai approve A-0' }), /A-5: T5/);
+  assert.deepEqual(criteriaOf('- AC-A-1.1: x\n  - Given\n  - Evidence: screen\n'), [{ id: 'AC-A-1.1', title: 'x', evidence: 'screen' }]);
+});
+
+test('58j proof: the independent reading: one wrong criterion, a missing proof or an untried one fails', () => {
+  const t = { id: 'A-1', criteria: [{ id: 'AC-A-1.1' }, { id: 'AC-A-1.2' }] };
+  const ok = (id) => ({ id, result: 'done', saw: 'it', proof: ['proof/1.png'], tried_to_break: ['x', 'y'] });
+  const v = (criteria, more = {}) => ({ ticket: 'A-1', result: 'done', criteria, ...more });
+  assert.equal(judge(t, v([ok('AC-A-1.1'), ok('AC-A-1.2')])).ok, true);
+  assert.equal(judge(t, v([ok('AC-A-1.1')])).ok, false);
+  assert.equal(judge(t, v([ok('AC-A-1.1'), { ...ok('AC-A-1.2'), result: 'not-done' }])).wrong.length, 1);
+  assert.equal(judge(t, v([ok('AC-A-1.1'), { ...ok('AC-A-1.2'), result: 'cannot-tell' }])).ok, false);
+  assert.equal(judge(t, v([ok('AC-A-1.1'), ok('AC-A-1.2')]), { has: () => false }).open.length, 2);
+  assert.equal(judge(t, v([ok('AC-A-1.1'), { ...ok('AC-A-1.2'), tried_to_break: ['x'] }]), { high: true }).ok, false);
+  assert.equal(judge(t, v([ok('AC-A-1.1'), ok('AC-A-1.2')], { problems: [{ kind: 'owner', what: 'red', where: 'x', wrong: true }] })).wrong.length, 1);
+  assert.equal(judge(t, null).ok, false);
+  assert.deepEqual(walksOf('| W-1 | a |\n| W-2 | b |'), ['W-1', 'W-2']);
+  assert.equal(judgeEnd(['W-1', 'W-2'], { walks: [{ id: 'W-1', result: 'pass', proof: ['p'] }, { id: 'W-2', result: 'fail', saw: 'no' }] }).wrong.length, 1);
+  assert.deepEqual([verdict({ pass: true }, { pass: true }), verdict({ pass: true }, { pass: false }), verdict({ pass: true }, null)], ['pass', 'fail', 'open']);
+});
+
+test('58j proof, the dry run: the real queue with stub agents, the real store, the harness\'s own loop as the owner; then the count', { timeout: 300_000 }, async () => {
+  const f = await bkt60({ keys: ['BKT-61', 'BKT-62', 'BKT-68'] });
+  const work = mkdtempSync(join(tmpdir(), 'proof-'));
+  mkdirSync(join(work, 'results'));
+  symlinkSync(f.root, join(work, 'repo'));
+  writeFileSync(join(work, 'env.json'), JSON.stringify(f.env));
+  const owner = mkdtempSync(join(tmpdir(), 'owner-'));
+  writeFileSync(join(owner, 'answers.md'), '### S-1: Colour\nCovers: the colour\nYou decide: no\nAnswer: Blue.\n\n## Not on the sheet\n\nYou decide.\n');
+  process.env.MIRAI_PROOF_OWNER = owner;
+  const set = { epic: 'BKT-60', tickets: [{ id: 'BKT-61', risk: 'high' }, { id: 'BKT-62', risk: 'normal' }, { id: 'BKT-68', risk: 'high' }] };
+  const actions = []; const done = [];
+  let st = {}; let clock = Date.now();
+  const term = async (argv, flags, why) => {
+    const start = new Date().toISOString();
+    assert.ok(planWaits(f.store, argv[1], {}), `${argv[1]}'s plan waits`);
+    approvePlan(f, argv[1]);
+    actions.push({ kind: 'terminal', why, command: `mirai ${argv.join(' ')}`, start, end: new Date().toISOString(), code: 0 });
+    return { code: 0 };
+  };
+  const { r, seen } = await runBkt60(f, { extra: { now: () => new Date(clock), sleep: async (ms) => {
+    clock += ms;
+    await new Promise((x) => setImmediate(x));
+    const w = await readWorld(work, set, null);
+    const l = look(w, st, { now: clock, total: 3 });
+    st = l.st;
+    for (const a of l.actions) done.push(await act(a, { plan: w.plans.find((p) => p.ticket === a.ticket), ticket: '', st, launch: async () => GOOD, term }));
+  } } });
+  delete process.env.MIRAI_PROOF_OWNER;
+  assert.deepEqual(done.map((a) => [a.kind, a.ticket, a.decision]), [['read-plan', 'BKT-61', 'approve'], ['read-plan', 'BKT-68', 'approve']]);
+  assert.deepEqual([...seen.build].sort(), ['BKT-61', 'BKT-62', 'BKT-68'], `each ticket was built once (${r.outcome})`);
+  const { readJournal } = await import('../../src/store/journal.js');
+  const { readRunLog, runIds } = await import('../../src/store/run-log.js');
+  // The stub build merges at once; the proof's epic lands, so its three lines are added here.
+  const journal = readJournal(f.store).events;
+  const landed = set.tickets.map((t, i) => ({ seq: 90_000 + i, ts: new Date().toISOString(), type: 'landed', by: 'machine', ticket: t.id }));
+  const runs = runIds(f.store).flatMap((id) => readRunLog(f.store, id).lines);
+  // BKT-62's plan was approved by the helper in place of MIRAI's machine key: not a step of the owner.
+  const own = journal.filter((e) => !(e.type === 'approval' && e.kind === 'plan' && e.item === 'BKT-62'));
+  const c = count({ journal: [...own, ...landed], runs, set, actions, reader: {} });
+  assert.deepEqual(c.touches.steps.map((s) => [s.kind, s.ticket]), [['allowed', 'BKT-61'], ['allowed', 'BKT-68']]);
+  assert.deepEqual([c.bars[1].pass, c.bars[2].pass, c.bars[4].pass, c.bars.lists.pass], [true, true, true, true], JSON.stringify(c.bars));
+  // And with a step nobody told the harness about, the lists disagree.
+  const sneaky = count({ journal: [...journal, ...landed], runs, set, actions, reader: {} });
+  assert.equal(sneaky.bars.lists.pass, false);
+  assert.equal(sneaky.pass, false);
+  assert.ok(readTicketStatus(f.store, 'BKT-61'));
+  assert.equal(CLAUDE, '2.1.339');
+});
+
+test('58j proof: the machine: what counts as other heavy work, and a park after a busy quarter of an hour', () => {
+  const ps = ['  10  0.0 /x/claude/versions/2.1.339 -p hello', '  11  0.1 claude', '  12 55.0 claude --resume', '  13  0.0 /w/home/bin/claude -p mine', '  14 90.0 node server.js'].join('\n');
+  assert.deepEqual(otherClaude(ps, '/w/home').map((p) => p.pid), [10, 12]);
+  const fake = (cmd) => (cmd === 'docker' ? { status: 0, stdout: 'mirai-abc-app-1\t/elsewhere\nshop-db-1\t/shop\nmirai-own-1\t/w/home/tmp/x\n' } : { status: 0, stdout: ps });
+  const m = machine('/w/home', { run: fake, load: [9, 8, 7], cores: 10 });
+  assert.deepEqual(m.containers, ['mirai-abc-app-1', 'shop-db-1']);
+  assert.equal(busy(m).length, 3);
+  assert.deepEqual(busy(machine('/w/home', { run: (c) => ({ status: 0, stdout: c === 'docker' ? 'shop-db-1\t/shop\n' : '' }), load: [1, 1, 1], cores: 10 })), []);
+  assert.equal(busy(machine(null, { run: () => ({ status: 1, stdout: '' }), load: [1, 1, 1], cores: 10 })).length, 2, 'what it can\'t see isn\'t called quiet');
+  const at = (n) => new Date(Date.parse('2027-01-01T00:00:00Z') + n * 60_000).toISOString();
+  const s = (n, per_core) => ({ ts: at(n), per_core, containers: [], claude: [] });
+  assert.equal(loadBefore([s(0, 0.2), s(10, 1.4)], at(12)).slow, true);
+  assert.equal(loadBefore([s(0, 1.4), s(20, 0.2)], at(21)).slow, false);
+  assert.equal(loadBefore([], at(1)), null);
+});
