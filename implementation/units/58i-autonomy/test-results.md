@@ -65,6 +65,20 @@ No code lint: this repo has none (package.json has no `lint` script, and CI has 
 |---|---|---|---|---|---|
 | 1 | d00fdb6c | 1977 | 1962 | 15 | 64 min |
 | 2 | e8929369 | 1978 | 1978 | 0 | 93 min (another worktree's suite ran beside it part of the time) |
+| 3 | 286a5da9 | 2044 | 2040 | 0 | 53 min (18:21:27–19:14:34 UTC, alone, on AC; 4 cancelled, below) |
+
+Run 3 (after the rehearsal, with F307, F308, F310 and F311): no test failed. Four were cancelled at
+the 120 s per-test timeout, all in test/run/queue58i.test.js: 58i-4 (123 s), 58i-5 (207 s), 58i-9
+(139 s) and 58i-10 (132 s). The file run alone right after (20:14 local, load
+averages 3.65 / 7.32 / 10.28 at its start, falling from the suite): 20 of 20 pass, those four in
+40.1 s (58i-4), 53.3 s (58i-5), 41.4 s (58i-9) and 40.2 s (58i-10), a third to under half of the
+limit. So they're slow but not close to the limit alone. They belong on the list for 58j's step 6
+(repeat fewer tests), not under a higher limit. These four driveQueue tests are slow enough that a full parallel suite pushes them past the
+timeout. The same two (58i-4, 58i-5) timed out earlier under load and passed alone. The coordinator's
+CI commits on top, c00a0d5a (the repeat job compares with the PR's own base and gets 60 minutes) and
+e7c4437e (its test's expected list sorted), touch only .github/workflows/ci.yml, scripts/thrice.mjs
+and test/scripts/thrice.test.js. That test, run once after the pull: 4 of 4. Run 3 counts for
+everything else.
 
 Run 1's 15 failures and their fixes (6b28f740, e8929369):
 
@@ -173,16 +187,17 @@ MIRAI itself in 58j (row T1), so no fix in 58i.
 inputs, started, parks, notBuiltEarly, internal, migration, pause, park, supervised, sitting,
 shareGuard. Fail, with what the store shows:
 
-| Check | The check says | The store |
-|---|---|---|
-| finished | 15 of 19; left 614 (in-progress), 617 | 614's plan waits with its open product question; the check misses it because run.mjs recorded only the first held plan (602), F314 |
-| preflight | listed 09:35:01, first launch 09:32:20 | true: the first run (12-23), before F270's fix |
-| noRedTeam | status not "green" | the status text has no "green" word; it was the same before and after, no red team ran, 601 woke in 24 s (F314) |
-| stops | 23 run ends without why/rule/next | true for the run log (F313) |
-| unknown | 618 in-review, not parked unknown | 618's stop was parked `unknown` live; it later landed after F303 (F314: the check reads the end state) |
-| question | 614 in-progress | as for `finished` (F314) |
+| Check | Kind | The check says | The store |
+|---|---|---|---|
+| finished | harness fault (F314) | 15 of 19; left 614 (in-progress), 617 | 614's plan waits with its open product question; the check misses it because run.mjs recorded only the first held plan (602), F314 |
+| preflight | early run before a fix (F270, fixed in 58i) | listed 09:35:01, first launch 09:32:20 | true: the first run (12-23), before F270's fix |
+| noRedTeam | harness fault (F314) | status not "green" | the status text has no "green" word; it was the same before and after, no red team ran, 601 woke in 24 s (F314) |
+| stops | MIRAI fault (F313, open, 58j) | 23 run ends without why/rule/next | true for the run log (F313) |
+| unknown | harness fault (F314) | 618 in-review, not parked unknown | 618's stop was parked `unknown` live; it later landed after F303 (F314: the check reads the end state) |
+| question | harness fault (F314) | 614 in-progress | as for `finished` (F314) |
 
-The checks weren't changed after the run.
+In short, one MIRAI fault (stops, F313), one early run before its fix (preflight, F270), and four
+harness faults (finished, question, noRedTeam, unknown: F314). The checks weren't changed after the run.
 
 ### Manual steps per ticket (the store's figures)
 
