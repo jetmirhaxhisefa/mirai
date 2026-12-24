@@ -9,7 +9,7 @@
 // Each verdict that isn't "done" gets a second fresh reader, who isn't told the first one's result; the
 // coordinator settles a disagreement by looking, never by majority.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HERE, openHome, ownerFile, WT } from './config.mjs';
 import { criteriaOf, epicTip } from './shape.mjs';
@@ -72,6 +72,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const m of merged) {
       const f = join(q, m.ticket);
       mkdirSync(join(f, 'proof'), { recursive: true });
+      if (!existsSync(join(f, 'code'))) symlinkSync(join('..', 'code'), join(f, 'code'));
       const text = git('show', `${tip}:${dir}/tickets/${m.ticket}.md`);
       const covers = new Set(/^covers_fr: \[(.*)\]$/m.exec(text)?.[1].split(',').map((x) => x.trim()).filter(Boolean));
       const prd = git('show', `${tip}:${dir}/prd.md`).split('\n');
