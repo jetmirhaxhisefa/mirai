@@ -137,6 +137,8 @@ The ticket must be `ready-for-dev`. The ticket on the integration branch must be
    - **The lint also checks Test IDs** against the repo at the plan's base. A Test ID's folder must be in the repo, and its file type must be one its level's adapter runs (`.php` for PHPUnit, `.ts`/`.tsx`/`.js` for Vitest).
    - **A plan that fails gets one fix launch**, with the problems grouped by rule and the failed plan as `last-plan.md`. Each refusal quotes the cell it's about.
    - **If it fails again**, the ticket parks as `bad-plan`, and `mirai unpark <ticket> --retry` sends it back to `ready-for-dev` for a re-plan.
+   - **Then a fresh agent checks the plan** (unit 58j): Vera, read-only, on the same code. She answers five questions, each with a place in the code or the plan: can people get to it, do its data and permissions exist, does it declare the tests it changes, is what it builds on there, does it meet every criterion. A "no" goes back to Kai once. The second time the ticket parks as `bad-plan`, and that plan is never built, whoever approves it. When it needs a ticket that hasn't landed, it waits for it. The plan gate shows the five answers.
+   - **A ticket of an epic is planned on the epic's landed code** (unit 58j), read only, after MIRAI has accounted for every commit on the epic branch. Config, rules, keys and documents still come from the integration branch.
    - **If no plan comes back at all**, twice, nothing is stored and the ticket stays `ready-for-dev`.
 7. **Your notes reach Kai** (unit 30c). Before 30c, none did. Every reason you gave when rejecting a plan, and every unpark note, go to the next plan and its fix launch, oldest first, as `review-notes.md`.
    - Kai is told each note still holds unless a later note or the ticket says otherwise.
@@ -323,7 +325,7 @@ MIRAI's checks: unit pass, only known failures (56 s)
 
 - **How often:** a line per tool call, at most one every 5 seconds, and a "still working" line after 15 seconds with nothing new (a long test level says "still running"). Only the short step between Kai's handover and MIRAI's first check (its safety checks and the commit) has no line of its own.
 - **What a line shows:** the tool's name (one of the launch's own tools, so a denied one Kai tried still shows; anything else is "a tool"), a file path in the project when it's plain (letters, digits and `._@+/-`, no spaces, no secret-length segment; else "a file"; "outside the project" for one that isn't in it), and the level for `run_tests` and `run_check` (one of the project's). **Never Kai's text, a Bash command or a tool's output.** Kai chooses its paths and calls, so anything that could pass for one of MIRAI's own lines is shown as "a file" or "a tool".
-- **The plan step** also names its lint, and the one fix launch when the first plan fails it.
+- **The plan step** also names its lint, the check by a fresh agent, and each time the plan is written again.
 - **From a second terminal:** `mirai status` shows the running step and its last progress line, including the check running while MIRAI tests the work after a build or fix round (a `--recheck` has no run of its own, so it only prints).
 - **Before a build starts:**
   - a build or fix round MIRAI couldn't judge is refused at once, rather than after the launch: no test levels or checks, or no complete baseline covering each of them for the commit it's judged against (an existing branch's own base, else the integration commit);

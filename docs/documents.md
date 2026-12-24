@@ -386,15 +386,14 @@ write it; until then the PRD), Tess (`mirai-ticket-planner`) cuts it into an epi
 run is Nora's, for the set:
 
 1. her first launch writes the epic and every ticket, on the `tickets` step's tier (standard);
-2. MIRAI refuses any change outside the epic, `tickets/` and `interview.md`, renders the epic's
+2. MIRAI refuses any change outside the epic and `tickets/`, renders the epic's
    generated sections (`mirai epic render`'s work), and commits on your branch;
 3. the lint (each ticket with the testability lint, the epic with the graph lint), then Vera on the
    epic with its tickets; what they find goes to her next launch, which resumes her kept session;
-4. **she pauses** on a gap in the PRD (an AC nobody could test, a case it doesn't cover, a set over
-   a cap): her question goes in `interview.md`. Your answer changes the PRD, so `/mirai write`
-   brings it in line, you approve the PRD again (approval shows only the lines that changed since
-   your last approval, with the whole file's path), then `/mirai tickets` again. She never edits
-   the PRD, and never fixes a gap only in a ticket;
+4. **what only you can answer doesn't stop her** (unit 58j): a gap in the PRD, two documents that
+   disagree, a set over a cap. She writes her recommendation in the ticket, marked `(open) Q-n`, and
+   puts the question on a list you settle when you approve the set ([tickets.md](tickets.md)). What
+   Vera still finds after the last round goes on that list too. She never edits the PRD;
 5. **she's done:** the epic and its tickets wait for your one approval of the set.
 
 The types, priority, order and the run's pick are in [tickets.md](tickets.md).
@@ -408,7 +407,7 @@ question; when three can't settle the request, the session says so before asking
 `/mirai-new` or a sharper line, and never writes a ticket interview from a guess. Then Tess writes
 **one** story or bug (`mirai tickets <name> --one`) at
 `docs/mirai/tickets/<KEY>.md`: no epic, an `Interview:` line under its title, and anything still
-open in its Notes (she doesn't pause). MIRAI lints it and Vera checks it against its interview and
+open in its Notes (it has no list of decisions). MIRAI lints it and Vera checks it against its interview and
 the context files. You approve it on its own (`mirai approve <KEY> --file
 docs/mirai/tickets/<KEY>.md`: the lint and Vera's result first, as for a document). Your signed
 line binds the interview the ticket links too (unit 51j), so both reach the integration branch as
@@ -863,9 +862,8 @@ PRD: [Tasks with due dates that people finish on time](prd.md)
 Design: [HLD](hld.md), [LLD for reminders](lld-reminders.md)
 ```
 
-`PRD:` is always required. `Design:` is required on `full`, and on `standard` once a ticket names
-an ADR in `governed_by`. The lint checks that its links resolve; their types are checked once
-the HLD and LLD types exist (unit 62).
+`PRD:` is always required. `Design:` is optional: Vera gets the initiative's HLD, LLD and technical note
+with or without it. The lint checks that its links resolve.
 
 On `full`, with an approved LLD ([lld.md](lld.md)), a story or bug names the LLD items it builds
 in `uses` (`uses: [C-1, S-1]`): the ticket lint refuses an ID the initiative's `lld.md` doesn't
@@ -893,8 +891,7 @@ You should know what gets built, in what order and what to decide, without openi
 Approving the set also runs `mirai trace <initiative>` (unit 43, [trace.md](trace.md)): every BR
 of the brief cited by an FR or NFR, every PRD FR, NFR and AC covered by a ticket (`covers_fr`,
 `covers_ac`), and every NFR saying how it's verified. A missing link refuses the approval, named
-with where to fix it. Tess's run already ran it between her launches, so a set she hands over has
-every link; `mirai show <initiative>` shows the result as the documents are now.
+with where to fix it. Tess's run checks the coverage between her launches with the graph lint; `mirai show <initiative>` shows the result as the documents are now.
 
 **How tests are named.** Each ticket AC is proved by a test whose name starts with its ID and a
 colon: `AC-SAMPLE-53.2: a day is sent once` (`AC-SAMPLE-53.2, AC-SAMPLE-53.3: …` proves both). An
@@ -932,19 +929,20 @@ It writes the repo's docs only, so `/mirai epic render <file>` in your session h
 ### The graph lint
 
 The lint checks the set is complete and can be built. Each message names the ticket and the fix.
+A ticket's own lint holds its size, its criteria and its `verify` line.
 An `after` may name another epic's ticket: this one waits until it's done. How long an `after`
 chain is isn't checked: stacking (at most 2 levels, inside one epic; design/01 §6) is a limit the
 scheduler keeps at run time, and a ticket deeper in a chain waits until its parents are merged.
 
 | Fails | Warns |
 |---|---|
-| a cycle in `after`, checked over every epic's tickets in `tickets/` | two tickets list the same file in `files_likely`, with no `after` between them |
-| an `after` naming a ticket that doesn't exist | 16 tickets or more |
+| a cycle in `after`, checked over every epic's tickets in `tickets/` | 16 tickets or more |
+| an `after` naming a ticket that doesn't exist | |
+| two tickets list the same file in `files_likely`, with no `after` between them, unless both say `Shared file: <path>: only adds its own lines` (a warning before `story@v5`) | |
+| a `## Needs` row whose "Made by" doesn't deliver what the row names, a ticket that needs another one and doesn't wait for it, a limited requirement with no permission, a point left open (from `story@v5` and `bug@v4`, unit 58j) | |
 | a PRD FR, NFR or AC no ticket covers (Failures and Unchanged behaviour included) | |
 | a ticket covering an ID the PRD doesn't define | |
-| a size other than S, M or L | |
 | more tickets, or more L tickets, than the caps | |
-| a ticket with no AC or no `verify` line | |
 | a generated section that doesn't match | |
 | a "Decisions for you" item missing | |
 
