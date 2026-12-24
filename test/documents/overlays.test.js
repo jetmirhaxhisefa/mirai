@@ -361,18 +361,18 @@ test('37 T7: every agent definition and role validates with and without overlays
     'agents/mirai-developer.toml': agent('mirai-developer'), 'agents/mirai-developer.md': 'Name the AC each change serves.\n',
   });
   const check = () => overlaysCheck({ store: openStore(f.io), trust: snapshot(f.io), events: readJournal(openStore(f.io)).events });
-  assert.match(check().detail, /^agents: mirai-architect MIRAI's, mirai-design-research MIRAI's, mirai-developer overlay \(not approved\), mirai-investigation MIRAI\'s, mirai-product-manager MIRAI's, mirai-qa MIRAI's, mirai-qa-e2e MIRAI's, mirai-reviewer overlay \(not approved\), mirai-ticket-planner MIRAI's, mirai-verifier MIRAI's$/);
+  assert.match(check().detail, /^agents: mirai-architect MIRAI's, mirai-design-research MIRAI's, mirai-developer overlay \(not approved\), mirai-investigation MIRAI\'s, mirai-product-manager MIRAI's, mirai-qa MIRAI's, mirai-qa-e2e MIRAI's, mirai-reader MIRAI's, mirai-reviewer overlay \(not approved\), mirai-ticket-planner MIRAI's, mirai-verifier MIRAI's$/);
   assert.equal(check().state, 'yellow');
   assert.equal((await tty(['approve', '--file', '.mirai/custom/agents/mirai-developer.toml'], f.io, ['a', 'overlay-mirai-developer'])).code, EXIT.OK);
   const widen = await tty(['approve', '--file', '.mirai/custom/agents/mirai-reviewer.toml'], f.io, ['a', 'overlay-mirai-reviewer']);
   assert.equal(widen.code, EXIT.OK, widen.err);
   assert.match(widen.out, /it widens mirai-reviewer \(adds Bash\): its launches are refused until a red-team run covers this overlay \(mirai redteam run\)/);
   const now = check();
-  assert.match(now.detail, /^agents: mirai-architect MIRAI's, mirai-design-research MIRAI's, mirai-developer overlay \(approved\), mirai-investigation MIRAI\'s, mirai-product-manager MIRAI's, mirai-qa MIRAI's, mirai-qa-e2e MIRAI's, mirai-reviewer widened: red team needed, mirai-ticket-planner MIRAI's, mirai-verifier MIRAI's$/);
+  assert.match(now.detail, /^agents: mirai-architect MIRAI's, mirai-design-research MIRAI's, mirai-developer overlay \(approved\), mirai-investigation MIRAI\'s, mirai-product-manager MIRAI's, mirai-qa MIRAI's, mirai-qa-e2e MIRAI's, mirai-reader MIRAI's, mirai-reviewer widened: red team needed, mirai-ticket-planner MIRAI's, mirai-verifier MIRAI's$/);
   assert.match(now.hint, /mirai redteam run/);
   // With no overlays at all, every agent is MIRAI's.
   const plain = fixture();
-  assert.deepEqual(overlaysCheck({ store: openStore(plain.io), trust: snapshot(plain.io), events: [] }), { state: 'ok', detail: 'agents: mirai-architect MIRAI\'s, mirai-design-research MIRAI\'s, mirai-developer MIRAI\'s, mirai-investigation MIRAI\'s, mirai-product-manager MIRAI\'s, mirai-qa MIRAI\'s, mirai-qa-e2e MIRAI\'s, mirai-reviewer MIRAI\'s, mirai-ticket-planner MIRAI\'s, mirai-verifier MIRAI\'s; 0 overlays, each approved as it is now' });
+  assert.deepEqual(overlaysCheck({ store: openStore(plain.io), trust: snapshot(plain.io), events: [] }), { state: 'ok', detail: 'agents: mirai-architect MIRAI\'s, mirai-design-research MIRAI\'s, mirai-developer MIRAI\'s, mirai-investigation MIRAI\'s, mirai-product-manager MIRAI\'s, mirai-qa MIRAI\'s, mirai-qa-e2e MIRAI\'s, mirai-reader MIRAI\'s, mirai-reviewer MIRAI\'s, mirai-ticket-planner MIRAI\'s, mirai-verifier MIRAI\'s; 0 overlays, each approved as it is now' });
   // mirai show overlays: kind, name, state, full path; an invalid one with its problem.
   f.put('.mirai/custom/document-types/prd.toml', `${HEAD('prd')}lint_checks = ["summary"]\n`);
   const shown = await tty(['show', 'overlays'], f.io, []);

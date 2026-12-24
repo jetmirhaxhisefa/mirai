@@ -192,7 +192,7 @@ test('58j-P3, P4 (F297): an approved plan right before its build: checked again 
   const heads = [];
   const again = async (answers) => {
     const start = f.git('rev-parse', 'epic/BKT-50');
-    return recheckPlan({ store: f.store, ticket: 'BKT-52', plan: text, start, files: new Set(f.git('ls-tree', '-r', '--name-only', start).split('\n')), given: { inputs: { 'index.json': '{}', 'ticket.md': TICKET }, index: { files: [{ name: 'ticket.md' }] } }, risk: 'normal', nextToken: () => mintLaunchToken(),
+    return recheckPlan({ store: f.store, ticket: 'BKT-52', plan: text, start, files: new Set(f.git('ls-tree', '-r', '--name-only', start).split('\n')), given: { inputs: { 'index.json': '{}', 'ticket.md': '# the ticket' }, index: { files: [{ name: 'ticket.md' }] } }, risk: 'normal', nextToken: () => mintLaunchToken(),
       run: async () => {
         heads.push(f.git('rev-parse', 'HEAD'));
         return { outcome: 'ok', line: { turns: 1 }, refundable: false, structured: answers, opened: ['/l/input/ticket.md', '/l/input/plan.md', join(f.root, 'app/Queries/TeamMembers.php')] };

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -24,13 +24,14 @@ import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { INPUT_LIMITS } from '../../src/launch/strict.js';
-import { verifyInputs, verifySubject } from '../../src/verify/run.js';
+import { verifySubject } from '../../src/verify/run.js';
 import { TESS_AGENT, TESS_ROLE, nextNumber, runTess, tessPrompt, tessSubject } from '../../src/tess/run.js';
 import { TESS_SCHEMA, checkTessResult } from '../../src/tess/schema.js';
 import { tessStateLines } from '../../src/tess/state.js';
 import { runPick } from '../../src/tickets/pick.js';
 import { DEFAULT_TICKET_TYPES, investigationRefusal, ticketTypesOf } from '../../src/tickets/types.js';
 import { addJourneys, newJourneys } from '../../src/tickets/journeys.js';
+import { setInputs } from '../../src/verify/reader.js';
 import { openedAll, point } from '../helpers/plain-reader.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
@@ -683,21 +684,21 @@ test('42 T10: a Tech Debt ticket lints with its own template (37\'s replacement 
 
 // ---- New build items (the re-check) -----------------------------------------------------------
 
-test('42 (re-check), 58h-2: Vera\'s input cap is bytes only: 20 tickets fit, and 35 (no file count, F231); past the bytes, the refusal names the split', async () => {
+test('42 (re-check), 58h-2: the reader\'s input cap is bytes only: 20 tickets fit, and 35 (no file count, F231); past the bytes, the refusal names the split', async () => {
   const tickets = {};
   const keys = Array.from({ length: 20 }, (_, i) => `SAMPLE-${101 + i}`);
   for (const k of keys) tickets[`${D}/tickets/${k}.md`] = TICKETS['tickets/SAMPLE-52.md'].replace(/SAMPLE-52/g, k);
   const f = await fixture({ approve: false, files: { [`${D}/epic-due-dates.md`]: EPIC, ...tickets, '.mirai/context/business.md': read('examples/context/business.md'), '.mirai/context/conventions-backend.md': read('examples/context/conventions-backend.md'), '.mirai/context/conventions-frontend.md': read('examples/context/conventions-frontend.md') } });
   const s = verifySubject({ cwd: f.root, env: f.env, file: `${D}/epic-due-dates.md` });
   assert.equal(s.files.length, 20);
-  const { inputs } = verifyInputs(s);
+  const { inputs } = setInputs(s);
   assert.ok(Object.values(inputs).reduce((n, t) => n + Buffer.byteLength(t), 0) <= INPUT_LIMITS.bytes);
   for (let i = 0; i < 15; i++) put(f, `${D}/tickets/SAMPLE-${201 + i}.md`, TICKETS['tickets/SAMPLE-52.md'].replace(/SAMPLE-52/g, `SAMPLE-${201 + i}`));
-  const more = verifyInputs(verifySubject({ cwd: f.root, env: f.env, file: `${D}/epic-due-dates.md` }));
+  const more = setInputs(verifySubject({ cwd: f.root, env: f.env, file: `${D}/epic-due-dates.md` }));
   assert.ok(Object.keys(more.inputs).length > 32, `${Object.keys(more.inputs).length} files: past the old 32-file count`);
   const big = `\n${'A long line of the ticket that stands for a very large body of text.\n'.repeat(13000)}`;
   for (let i = 0; i < 5; i++) put(f, `${D}/tickets/SAMPLE-${201 + i}.md`, `${TICKETS['tickets/SAMPLE-52.md'].replace(/SAMPLE-52/g, `SAMPLE-${201 + i}`)}${big}`);
-  assert.throws(() => verifyInputs(verifySubject({ cwd: f.root, env: f.env, file: `${D}/epic-due-dates.md` })), (e) => e.code === 'verify-too-large' && /split the epic/.test(e.hint));
+  assert.throws(() => setInputs(verifySubject({ cwd: f.root, env: f.env, file: `${D}/epic-due-dates.md` })), (e) => e.code === 'verify-too-large' && /split the epic/.test(e.hint));
 });
 
 test('42 (re-check): approving the PRD again shows only what changed since your approval, with the whole file\'s path', async () => {

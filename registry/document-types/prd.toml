@@ -15,7 +15,7 @@ checklist = "templates/prd-checklist.md"
 status = "forbidden"
 required_sections = ["Summary for approval", "User journeys", "Functional requirements", "Who may do what", "Non-functional requirements", "Non-goals", "Assumptions", "Open questions", "Glossary"]
 optional_sections = ["Key flows", "Risks", "Dependencies", "Rollout"]
-# Unit 58j : prd@v2 has "Who may do what"; no lint on it.
+# Unit 58j: prd@v2 has "Who may do what"; no lint on it.
 may_be_absent = ["Who may do what"]
 section_order = ["Summary for approval", "User journeys", "Functional requirements", "Who may do what", "Non-functional requirements", "Key flows", "Non-goals", "Risks", "Dependencies", "Rollout", "Assumptions", "Open questions", "Glossary"]
 may_be_empty = ["Open questions"]

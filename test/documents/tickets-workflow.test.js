@@ -340,7 +340,7 @@ test('45 probes: P1\'s flow runs end to end with stand-in agents: the offer, her
     }
     return { outcome: 'ok', why: null, launchId: `2026112612000${steps.length}-0123abcd`, structured: { outcome: 'written', summary: 'The set.', template_gaps: [], documents: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
   };
-  const verifyLaunch = async () => ({ outcome: 'ok', why: null, launchId: '20261126130001-0123abcd', structured: { findings: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } });
+  const verifyLaunch = async (o) => ({ outcome: 'ok', why: null, launchId: '20261126130001-0123abcd', structured: { points: [] }, opened: openedAll(o, o.store.checkout), line: { model: 'claude-sonnet-5-5', tier: 'standard' } });
   const lines = [];
   const r = await p1(home, (l) => lines.push(l), { launch, verifyLaunch, readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE });
   assert.equal(r.why, null, lines.join('\n'));

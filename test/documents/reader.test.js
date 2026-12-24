@@ -50,6 +50,10 @@ test('58j: whether it read: every document of the set and some code, in the inpu
   assert.deepEqual(missing([`/p/${D}/prd.md`, `${D}/epic-due-dates.md`, 'app/x.php']), []);
   assert.deepEqual(missing(['/l/input/prd.md', '/p/app/x.php']), ['epic.md']);
   assert.deepEqual(missing(['/l/input/prd.md', '/l/input/epic.md']), ['any of the code']);
+  // A new project has no code yet: nothing to open, so nothing is missing.
+  const codeOf = (docs) => setInputs(verifySubject({ ...(({ root, env }) => ({ cwd: root, env, file: join(root, D, 'epic-due-dates.md') }))(epicRepo({ docs })) })).code;
+  assert.equal(codeOf(Object.fromEntries(Object.entries(DOCS).filter(([p]) => !p.startsWith('app/')))), null);
+  assert.equal(typeof codeOf(DOCS), 'function');
 });
 
 launchTest('58j: a set through MIRAI\'s real launcher: the question word for word, every document in the input folder, a neutral agent; one that skipped the PRD is replaced; no point found is a result', async () => {
@@ -69,7 +73,7 @@ launchTest('58j: a set through MIRAI\'s real launcher: the question word for wor
   const args = readFileSync(join(claude.dir, 'seen', 'args0'), 'utf8');
   assert.match(args, /^mirai-reader$/m);
   assert.doesNotMatch(args, /You are Vera|\[vera\]/);
-  assert.ok(SET_QUESTION.startsWith('You will build these tickets, one after another, in this app, with nobody to ask.'));
+  assert.ok(args.includes(SET_QUESTION), 'the question reaches the agent word for word');
   const lines = (e) => verifierLines({ state: 'pass', entry: e }).join('\n');
   assert.match(lines(r.entry), /2 points, 1 of them sure[^]*in the product: The builder picks one/);
   assert.match(lines({ ...r.entry, findings: [], must_fix: 0 }), /read by a fresh agent, no point found/);

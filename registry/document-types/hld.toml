@@ -18,7 +18,7 @@ checklist = "templates/hld-checklist.md"
 status = "forbidden"
 required_sections = ["Summary for approval", "Goals and quality goals", "Context and scope", "Current state", "Solution strategy", "Building blocks", "Key flows", "Data", "Cross-cutting rules and conventions", "Decisions", "Trace table", "Risks and rollout"]
 optional_sections = ["Screens", "Deployment", "Observability", "Failure modes", "Test strategy", "Constraints", "Glossary"]
-# Unit 58j : hld@v2 has "Screens"; no lint on it.
+# Unit 58j: hld@v2 has "Screens"; no lint on it.
 may_be_absent = ["Screens"]
 section_order = ["Summary for approval", "Goals and quality goals", "Context and scope", "Current state", "Solution strategy", "Building blocks", "Screens", "Key flows", "Data", "Cross-cutting rules and conventions", "Decisions", "Trace table", "Risks and rollout", "Deployment", "Observability", "Failure modes", "Test strategy", "Constraints", "Glossary"]
 summary_words = 600

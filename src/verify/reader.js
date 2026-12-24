@@ -2,8 +2,11 @@ import { readdirSync } from 'node:fs';
 import { basename, isAbsolute, join, posix, relative } from 'node:path';
 
 import { adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
+import { MiraiError } from '../cli/errors.js';
+import { EXIT } from '../cli/exit-codes.js';
 import { readApprovedFile } from '../cli/human-move.js';
 import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
+import { INPUT_LIMITS } from '../launch/strict.js';
 import { repoReader } from '../lint/repo.js';
 import { plain } from '../status/text.js';
 import { quoteLine } from './findings.js';
@@ -18,7 +21,9 @@ export const READER_AGENT = 'mirai-reader';
 export const READER_TURNS = 60;
 export const READER_TIMEOUT_MS = 30 * 60_000;
 
-export const SET_QUESTION = 'You will build these tickets, one after another, in this app, with nobody to ask. Read all the documents and the code they touch. Where would you have to stop, ask or guess, or where would you build something that turns out wrong or incomplete? List only points that matter for the result, not wording, format or style. For each: file, line, an exact quote, what is missing or wrong, what would go wrong in the product, and whether you\'re sure or it\'s only possible. If something looks odd but the documents or the code explain it, leave it out.';
+// Compared on real documents before it was fixed, like PLAN_QUESTION (src/agent/plan-check.js): neither
+// changes by a word without a new comparison run.
+export const SET_QUESTION = 'You will build these tickets in this app with nobody to ask. A ticket may be started as soon as the tickets in its `after:` have landed, in any order. Read all the documents and the code they touch. Where would you have to stop, ask or guess, or where would you build something that turns out wrong or incomplete? List only points that matter for the result, not wording, format or style. For each: file, line, an exact quote, what is missing or wrong, what would go wrong in the product, and whether you\'re sure or it\'s only possible. If something looks odd but the documents or the code explain it, leave it out.';
 
 export const said = (description) => ({ type: 'string', description });
 export const POINT_SCHEMA = Object.freeze({
@@ -59,7 +64,14 @@ export function notRead({ opened, root, needed, code = null }) {
 
 // ---- A ticket set -------------------------------------------------------------------------------
 
-// Everything the builder of an epic's tickets gets: { inputs, docs: [{ name, path }], textOf }. `subject`:
+// Unit 58h (58h-2): no file count; the bytes (with room for the index) only.
+export function inputsFit(path, texts) {
+  const bytes = Object.values(texts).reduce((n, t) => n + Buffer.byteLength(t), 0);
+  const max = INPUT_LIMITS.bytes * 0.9;
+  if (bytes > max) throw Object.assign(new MiraiError(`${path} and what it's checked against are ${Object.keys(texts).length + 1} files (${Math.round(bytes / 1024)} KiB): more than one check takes (${Math.round(max / 1024)} KiB)`, EXIT.BLOCKED), { code: 'verify-too-large', hint: 'split the epic, or check the document yourself' });
+}
+
+// Everything the builder of an epic's tickets gets: { inputs, docs: [{ name, path, needed }], textOf, code }. `subject`:
 // verifySubject's, of an epic.
 export function setInputs(subject) {
   const { store, base, path } = subject;
@@ -90,13 +102,16 @@ export function setInputs(subject) {
   }
   const repo = repoReader(store.checkout);
   for (const n of context) add(`context-${n}`, `${CONTEXT_DIR}/${n}`, repo.text(`${CONTEXT_DIR}/${n}`) ?? '', false);
+  inputsFit(path, texts);
   const inputs = { ...texts, 'index.json': `${JSON.stringify({ schema: 'mirai-inputs/1', files: docs.map(({ name, path: from }) => ({ name, path: from })) }, null, 2)}\n` };
   // However it is named: the input file, its path in the project, the end of that path, or a code file.
   const textOf = (file) => {
     const d = docs.find((x) => x.name === file || x.path === file) ?? docs.find((x) => file && (x.path.endsWith(`/${file}`) || file.endsWith(`/${x.name}`) || file.endsWith(`/${x.path}`)));
     return d ? texts[d.name] : repo.text(file);
   };
-  return { inputs, docs, textOf };
+  // A new project has no code to open yet.
+  const code = repo.sources(['.']).length ? (n) => !docs.some((d) => d.path === n) : null;
+  return { inputs, docs, textOf, code };
 }
 
 // The points as the verifier's record holds findings, so the approval, the rounds and the owner's answers
@@ -109,12 +124,12 @@ export const findingsOfPoints = (points, docs) => points.map((p, i) => ({
 // The job of a set's reading for runVerify's launch: what to ask with, and how the answer is judged.
 // `read(r)`: { findings, dropped } or { problem }.
 export function setReading(subject) {
-  const { inputs, docs, textOf } = setInputs(subject);
+  const { inputs, docs, textOf, code } = setInputs(subject);
   const root = subject.store.checkout;
   const read = (r) => {
     const got = pointsOf(r.structured, textOf);
     if (!got) return { problem: 'no list of points came back' };
-    const missing = notRead({ opened: r.opened ?? [], root, needed: docs.filter((d) => d.needed), code: (n) => !docs.some((d) => d.path === n) });
+    const missing = notRead({ opened: r.opened ?? [], root, needed: docs.filter((d) => d.needed), code });
     if (missing.length) return { problem: `it didn't open ${missing.slice(0, 6).join(', ')}${missing.length > 6 ? ` and ${missing.length - 6} more` : ''}` };
     return { findings: findingsOfPoints(got.points, docs), dropped: got.dropped };
   };
