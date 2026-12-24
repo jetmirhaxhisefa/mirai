@@ -250,7 +250,7 @@ launchTest('47 T1: every check on a store: the new ones green, the night marks, 
 // left) is asked to step aside by the next run (58i-9), but the unattended preflight read its lock
 // first and refused the start (red: "one run at a time"), so the step-aside was never asked. A
 // waiting run of this repo isn't red before a run; a running one, or one in another repo, still is.
-test('F304: the run lock held by a run waiting in this repo is no stop before a run (it is asked to step aside); a running one is', async () => {
+launchTest('F304: the run lock held by a run waiting in this repo is no stop before a run (it is asked to step aside); a running one is', async () => {
   const f = await passed();
   const store = openStore(f.io);
   const id = 'r-20261224-092941-61e2';
