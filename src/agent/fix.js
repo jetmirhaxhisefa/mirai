@@ -411,7 +411,8 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           return { ...result, outcome: 'parked', park_reason: 'qa-blocked', cause: 'e2e-flag', why };
         }
         // Only a round whose tests ran is judged by the loop guard; any other end is a stop.
-        if (!['handed-over', 'checks-failed'].includes(after.outcome)) return { ...result, outcome: after.outcome, why: after.why };
+        // F310: a round that stops needs-ticket names the ticket, so the queue parks it after-missing.
+        if (!['handed-over', 'checks-failed'].includes(after.outcome)) return { ...result, outcome: after.outcome, why: after.why, ...(typeof after.needs_ticket === 'string' ? { needs_ticket: after.needs_ticket, needs_launch: after.needs_launch ?? r.launchId } : {}) };
         failures = newFailures(after.tests);
         failedRuns = after.tests;
         const commit = after.commit ?? stepBase;

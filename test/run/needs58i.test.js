@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { readNeeds } from '../../src/run/needs.js';
-import { nextStep } from '../../src/run/drive.js';
+import { afterStep, nextStep } from '../../src/run/drive.js';
 import { showData } from '../../src/run/show.js';
 import { branchKeys } from '../../src/sign/keys.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
@@ -148,3 +148,51 @@ test('58i-19: a ticket a run before this rule left in progress on a stop for you
   assert.ok(existsSync(join(f.store.dir, 'tickets', 'BKT-62', 'build.set-aside-replan.json')), 'the old build record was set aside at the re-plan');
   assert.deepEqual(T5.filter((k) => k !== 'BKT-61' && !t.landed.includes(k)), ['BKT-62', 'BKT-63']);
 });
+
+// F310 (58i rehearsal, SAMPLE-622): a needs-ticket stop from a fix round lost the ticket it needs on
+// the way to the queue, so it parked needs-you instead of after-missing. Every step runStep runs is
+// classified here: those whose agent can hand over needs-ticket must carry needs_ticket and
+// needs_launch into afterStep's stop (the queue's parkForEpic then hands them to judgeNeeds); the
+// others say why they can't raise it. A step added to runStep fails this test until it's classified.
+const SRC = (p) => readFileSync(new URL(`../../src/${p}`, import.meta.url), 'utf8');
+const RAISES = {
+  // Kai's handover (HANDOVER_SCHEMA, RED_HANDOVER_SCHEMA): afterLaunch returns needs_ticket and
+  // needs_launch, and both halves spread it into the step's result. Ladder rebuilds and re-plans go
+  // back through this step.
+  build: { module: 'agent/build.js', carries: 'needs_ticket: handover.needs_ticket, needs_launch' },
+  // Kai's fix round (the rebase's conflict attempt too, which is a fix round): F310.
+  fix: { module: 'agent/fix.js', carries: 'needs_ticket: after.needs_ticket, needs_launch' },
+};
+const CANNOT = {
+  plan: { why: 'the planner\'s handover has no blocked_kind or needs_ticket', module: 'agent/plan.js' },
+  recheck: { why: 'no launch: MIRAI\'s checks again on the tree the last build left' },
+  review: { why: 'Rex\'s findings have no blocked_kind or needs_ticket', module: 'agent/review.js' },
+  qa: { why: 'Ivy\'s QA result has no blocked_kind or needs_ticket', module: 'agent/qa.js' },
+  e2e: { why: 'Ivy\'s E2E result has no blocked_kind or needs_ticket', module: 'agent/e2e.js' },
+  proofs: { why: 'MIRAI\'s own step, no agent' },
+  ship: { why: 'MIRAI\'s own step, no agent' },
+  land: { why: 'MIRAI\'s own step, no agent' },
+  rebase: { why: 'MIRAI\'s own step; its one conflict attempt is a fix round (classified under fix)' },
+};
+
+test('F310: every step runStep runs is classified, and each that can raise needs-ticket carries the ticket and its launch to the queue', () => {
+  const drive = SRC('run/drive.js');
+  const body = drive.slice(drive.indexOf('async function runStep('), drive.indexOf('default: throw new TypeError(`no step'));
+  const steps = [...body.matchAll(/case '([a-z0-9-]+)':/g)].map((m) => m[1]);
+  assert.ok(steps.length >= 10, `runStep's steps read: ${steps.join(', ')}`);
+  assert.deepEqual([...steps].sort(), [...Object.keys(RAISES), ...Object.keys(CANNOT)].sort(), 'a new step must be classified here');
+  for (const [step, c] of Object.entries(RAISES)) {
+    assert.ok(SRC(c.module).includes(c.carries), `${step}: ${c.module} passes on needs_ticket and needs_launch`);
+    for (const r of [
+      { outcome: 'blocked', why: 'needs T-2', needs_ticket: 'T-2', needs_launch: '20261224160904-2f5cf19b' },
+      { outcome: 'blocked', why: 'needs T-2', handover: { status: 'blocked', blocked_kind: 'needs-ticket', needs_ticket: 'T-2' }, needs_launch: '20261224160904-2f5cf19b' },
+    ]) {
+      const s = afterStep(step, r, 'T-1');
+      assert.equal(s.stop?.kind, 'needs-you', step);
+      assert.equal(s.stop?.needs_ticket, 'T-2', `${step}: the stop names the ticket`);
+      assert.equal(s.stop?.needs_launch, '20261224160904-2f5cf19b', `${step}: and the launch that said it`);
+    }
+  }
+  for (const [step, c] of Object.entries(CANNOT)) if (c.module) assert.doesNotMatch(SRC(c.module), /needs_ticket|blocked_kind/, `${step}: ${c.why}`);
+});
+

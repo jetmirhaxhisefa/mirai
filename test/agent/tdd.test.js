@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 
 import { buildRecordPath, namesFile, runBuild } from '../../src/agent/build.js';
 import { runFix } from '../../src/agent/fix.js';
+import { afterStep } from '../../src/run/drive.js';
 import { runReview } from '../../src/agent/review.js';
 import { readConfirmedRed, readUnlocks, unlockFor } from '../../src/agent/unlock.js';
 import { packetData, packetText } from '../../src/review/packet.js';
@@ -351,9 +352,9 @@ const weakFinding = (file) => ({ verdict: 'changes', findings: [{ id: 'F1', seve
 const FIXED = { status: 'done', summary: 'Strengthened the test.', replies: [{ id: 'F1', outcome: 'fixed' }] };
 const strengthen = `sed -i.bak 's/assertSame(2, 0)/assertSame(2, count_members())/' ${TEST_FILE} && rm ${TEST_FILE}.bak`;
 
-async function reviewed(file, { fixBefore = strengthen, more = [], moreBefore = [] } = {}) {
+async function reviewed(file, { fixBefore = strengthen, more = [], moreBefore = [], fixed = FIXED } = {}) {
   const f = await ready();
-  const claude = claudeSessions([RED, DONE, weakFinding(file), FIXED, ...more], [writeRedTests, writeCode, ':', fixBefore, ...moreBefore]);
+  const claude = claudeSessions([RED, DONE, weakFinding(file), fixed, ...more], [writeRedTests, writeCode, ':', fixBefore, ...moreBefore]);
   assert.equal((await build(f, claude, runner())).outcome, 'handed-over');
   const rex = () => runReview({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions: watch(claude) });
   const rv = await rex();
@@ -386,6 +387,21 @@ launchTest('51f F63: no finding names the file, and the locked test stays locked
   assert.equal(r.outcome, 'needs-you');
   assert.match(r.why, /tests are locked/);
   assert.deepEqual(readUnlocks(f.store, 'PMT-31'), []);
+});
+
+// F310 (58i rehearsal, SAMPLE-622, 16:09 UTC): QA failed (the count its plan reads comes from
+// SAMPLE-621, not landed), and Kai's fix round stopped blocked, needs-ticket SAMPLE-621. The fix
+// step returned only outcome and why, so the queue never saw the ticket it needs and parked it
+// needs-you instead of after-missing (58i-19: it wakes by itself once that ticket lands).
+launchTest('F310: a fix round that stops needs-ticket says which ticket, so the queue can park it after-missing', async () => {
+  const blocked = { status: 'blocked', summary: 'No change: the count comes from PMT-40.', blocked_reason: 'member_count comes from PMT-40, which has not landed', blocked_kind: 'needs-ticket', needs_ticket: 'PMT-40' };
+  const f = await reviewed('app/Team.php', { fixed: blocked, fixBefore: ':' });
+  const r = await f.fix(runner());
+  assert.equal(r.outcome, 'blocked', r.rounds?.at(-1)?.why ?? r.why);
+  assert.equal(r.needs_ticket, 'PMT-40');
+  const s = afterStep('fix', r, 'PMT-31');
+  assert.equal(s.stop?.kind, 'needs-you');
+  assert.equal(s.stop?.needs_ticket, 'PMT-40', 'the stop names the ticket for the queue');
 });
 
 launchTest('51f F63: an unlocked round still can\'t run fewer tests or lose a planned test', async () => {
