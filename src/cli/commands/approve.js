@@ -23,7 +23,10 @@ import { checkEvent, readJournal, withSeq } from '../../store/journal.js';
 import { keepPlan, startAttemptIn } from '../../run/set-aside.js';
 import { checkTicketStatusWrite, readTicketStatus, writeTicketStatusIn } from '../../store/tickets.js';
 import { contentHash, signObject } from '../../sign/sign.js';
-import { effectivePresetOf } from '../../run/autonomy.js';
+import { effectivePresetOf, projectAutonomy } from '../../run/autonomy.js';
+import { START_REASONS, startOffer } from '../../run/start-signature.js';
+import { sensitivePath } from '../../agent/always-wait.js';
+import { parseDependency } from '../../agent/dependency-rows.js';
 import { alwaysWaitContext, approvalPath, declaredChanges, gateFor, lintPlan, planApproval, planContext, planPath, readPlan, ticketRecord } from '../../agent/plan.js';
 import { approvalHash } from '../../lint/frozen.js';
 import { REJECT_ONLY_HOW, suggestedPlanNote } from '../../run/gate-block.js';
@@ -943,6 +946,30 @@ export function epicInputs(checkout, epicPath, text, registry) {
   return { id, doc, prdLink: prdLine.targets[0], prd, prdValue, tickets, folder: Object.fromEntries(folder.all.map((t) => [t.path, t.doc.text])) };
 }
 
+// Unit 58j (T2, Jet's Q-1 A and Q-2 A): the start signature, offered with the set where the project
+// allows autonomy: what the tickets' own files would make wait, and the packages you list. Null: no.
+async function askStart({ io, store, prompter, epic, base, dir }) {
+  if (!projectAutonomy(store).allowed) return null;
+  const tickets = ticketsOf(readTicketFolder(join(base, dir), { root: base }).all, epic).map((t) => ({ id: String(t.value.id), risk: t.value.risk, likely: (Array.isArray(t.value.files_likely) ? t.value.files_likely : []).map(String) }));
+  if (!tickets.some((t) => t.risk !== 'high')) return null;
+  const offer = startOffer(tickets, sensitivePath);
+  io.stdout.write(`the start signature (optional): once autonomy is on, MIRAI goes on without asking you again for the normal-risk tickets' plans that change
+  - the auth, permission, migration or secret files their files_likely name${offer.length ? `:\n${offer.map((l) => `      ${plain(l)}`).join('\n')}` : ' (none here)'}
+    (a migration that drops, renames or rewrites something still waits for you, once it is built)
+  - a test this epic's own tickets added
+  - the packages you list next
+High-risk tickets, protected paths, install scripts and everything else still wait.\n`);
+  const yes = (await prompter.ask('sign it with the set? [y/N] ')).trim().toLowerCase();
+  if (!['y', 'yes'].includes(yes)) return null;
+  const typed = (await prompter.ask('packages to allow, each <ecosystem>:<name>@<exact version> (space between; Enter for none): ')).trim();
+  const packages = [...new Set(typed.split(/\s+/).filter(Boolean))];
+  for (const p of packages) {
+    const d = parseDependency(p);
+    if (d.problem) throw new UsageError(`${d.problem}; nothing was written`, 'run it again');
+  }
+  return { reasons: START_REASONS.filter((r) => r !== 'dependency' || packages.length), packages };
+}
+
 // mirai approve <epic-id> --file <epic.md> (unit 33, Scope 6; Jet's decision 1). The `tickets`
 // gate, always yours (D6): the epic is linted with its PRD and every ticket, the graph included,
 // and each ticket on its own, all as at approval; the PRD must be approved as it is now (as a full
@@ -1044,6 +1071,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
         if (reason === '') reason = undefined;
       }
+      const start = decision === 'rejected' ? null : await askStart({ io, store, prompter, epic: id, base, dir });
       const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
       // What you approved is what was shown: no file may have changed while you answered, and no
       // ticket may have joined or left the epic.
@@ -1088,6 +1116,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
           for (const l of satLines) ctx.event(ctx.take(), l, l.by === 'human' ? { signer } : {});
           const k = ctx.take();
           ctx.event(k, approval, { signer });
+          if (start) ctx.event(ctx.take(), checkEvent({ type: 'autonomy_set', by: 'human', on: true, repo_id: store.repoId, key_id: signer.keyId, epic: id, tickets: setLines.map((s) => ({ ticket: s.ticket, content_hash: s.line.content_hash })), reasons: start.reasons, packages: start.packages }), { signer });
           for (const s of setLines) {
             ctx.event(ctx.take(), s.line, { signer });
             if (s.ready) writeTicketStatusIn(ctx, store, { ticket: s.ticket, state: 'ready-for-dev', written_by: 'human' }, { expectSeq: null, signer });
@@ -1104,6 +1133,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       prompter.close();
       if (sat && decision !== 'rejected') writeSitting(store, initiative, null);
       showMisses(io, misses);
+      if (start) io.stdout.write(`start signature: ${id}'s normal-risk tickets go on without asking you for ${start.reasons.join(', ')}, within the limits above; it ends when you merge the epic, or: mirai autonomous off ${id}\n`);
       if (sat?.docs.length && decision !== 'rejected') io.stdout.write(`approved with the set: ${sat.docs.map((d) => plain(d.path)).join(', ')} (as your decisions changed ${sat.docs.length === 1 ? 'it' : 'them'})\n`);
       if (journeyLine) io.stdout.write(`added to ${journeys.rel}: ${journeys.blocks.map((b) => b.id).join(', ')}, approved with the set (seq ${seq + 1}); commit it\n`);
       io.stdout.write(decision === 'rejected'

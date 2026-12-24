@@ -68,8 +68,8 @@ test('58i-7: one with decisions lists them at review-mr (the epic packet) and in
   assert.match(text, /^decisions the agents made \(2\):\n {2}PMT-31 \(build\): paginate by 50/m);
 });
 
-test('58i-7: a plan touching a migration waits under autonomy; checkpoint: plan and an open product question wait too; the rules are version 2', () => {
-  assert.equal(ALWAYS_WAIT_RULES, 2);
+test('58i-7: a plan touching a migration waits under autonomy; checkpoint: plan and an open product question wait too; the rules are version 3', () => {
+  assert.equal(ALWAYS_WAIT_RULES, 3);
   const migration = PLAN_TEXT.replace('| `app/Actions/RenameTeam.php` |', '| `database/migrations/2026_12_22_add_roles.php` |');
   assert.notEqual(migration, PLAN_TEXT, 'the fixture plan has a Code map row to rewrite');
   const codes = alwaysWait(migration).map((w) => w.code);

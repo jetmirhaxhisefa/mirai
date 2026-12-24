@@ -73,7 +73,7 @@ export const COMMANDS = Object.freeze({
   'run plan': { quick: true, takes: ['ticket', 'names'], flags: ['all'], argv: (a) => ['run', '--plan', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
   // Unit 55 (55-12): your autonomy's state, and turning it off (no key: it only takes autonomy away).
   autonomous: { quick: true, argv: () => ['autonomous'] },
-  'autonomous off': { quick: true, argv: () => ['autonomous', 'off'] },
+  'autonomous off': { quick: true, takes: ['ticket'], argv: (a) => ['autonomous', 'off', ...(a.ticket ? [a.ticket] : [])] },
   // Unit 51o (F127): `over_reserve`, only after a reserve stop and the person's yes in this session
   // (the /mirai command file asks); the CLI refuses it from anywhere else.
   resume: { flags: ['abandon', 'over_reserve'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : []), ...(a.over_reserve ? ['--over-reserve'] : [])] },

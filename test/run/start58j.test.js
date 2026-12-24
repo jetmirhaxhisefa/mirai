@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import { alwaysWait, missingQaCommands } from '../../src/agent/always-wait.js';
+import { migrationProblem } from '../../src/agent/migrations.js';
+import { EXIT } from '../../src/cli/exit-codes.js';
+import { main } from '../../src/cli/main.js';
+import { latestOptIn } from '../../src/run/autonomy.js';
+import { startCovers, startFor } from '../../src/run/start-signature.js';
+import { branchKeys } from '../../src/sign/keys.js';
+import { contentHash } from '../../src/sign/sign.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
+import { bkt60, ticketPathOf } from '../helpers/bkt60.js';
+
+// Unit 58j (T2): the start signature: what it covers, and one case per limit that keeps waiting.
+
+const doc = (key, { risk = 'normal', likely = ['app/Policies/TeamPolicy.php', 'database/migrations/'] } = {}) => `---\nid: ${key}\ntype: story\nepic: BKT-60\nrisk: ${risk}\nfiles_likely: [${likely.join(', ')}]\n---\n# ${key}: a slice\n\n## Acceptance criteria\n\n- AC-${key}.1: the slice works\n`;
+const KEYS = ['BKT-62', 'BKT-64', 'BKT-68'];
+async function signed({ reasons = ['sensitive-path', 'test-change', 'dependency'], packages = ['npm:left-pad@1.3.0'] } = {}) {
+  const f = await bkt60({ keys: KEYS, extraFiles: { 'app/Policies/TeamPolicy.php': '<?php\n', 'database/migrations/2020_01_01_teams.php': '<?php\n' } });
+  for (const k of KEYS) writeFileSync(join(f.root, ticketPathOf(k)), doc(k, { risk: k === 'BKT-68' ? 'high' : 'normal' }));
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'the tickets as signed');
+  const signer = { ...f.signer, keys: branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv) };
+  const tickets = KEYS.map((ticket) => ({ ticket, content_hash: contentHash(readFileSync(join(f.root, ticketPathOf(ticket)))) }));
+  appendEvent(f.store, { type: 'autonomy_set', by: 'human', on: true, repo_id: f.store.repoId, key_id: signer.keyId, epic: 'BKT-60', tickets, reasons, packages }, { signer });
+  const planned = f.git('rev-parse', 'HEAD').toString().trim();
+  const start = (ticket = 'BKT-62') => startFor({ store: f.store, keys: signer.keys, events: readJournal(f.store).events, ticket, plannedOn: planned });
+  return { ...f, signer, start };
+}
+const path = (p, change = 'change') => ({ code: 'sensitive-path', items: [{ path: p, change }] });
+
+test('58j-T2: sensitive paths: a file the ticket names exactly; under a folder only a new file; nothing else', async () => {
+  const f = await signed();
+  const s = f.start();
+  assert.equal(startCovers(s, path('app/Policies/TeamPolicy.php')), true);
+  assert.equal(startCovers(s, path('database/migrations/2026_12_24_roles.php', 'add')), true);
+  assert.equal(startCovers(s, path('database/migrations/2020_01_01_teams.php')), false, 'a folder never covers a file that is changed');
+  assert.equal(startCovers(s, path('database/migrations/2020_01_01_teams.php', 'add')), false, 'nor one that was there, whatever the plan calls it');
+  assert.equal(startCovers(s, path('app/Policies/UserPolicy.php', 'add')), false, 'not named');
+  assert.equal(startCovers(s, { code: 'sensitive-path', items: [...path('app/Policies/TeamPolicy.php').items, ...path('config/auth.php').items] }), false, 'all of them, or none');
+  assert.equal(startCovers(s, { code: 'sensitive-path' }), false, 'a reason that names no file (a built migration)');
+});
+
+test('58j-T2: packages: exactly the name and version listed; a changed test: only one that a landed normal-risk ticket of this epic added', async () => {
+  const f = await signed();
+  assert.equal(startCovers(f.start(), { code: 'dependency', items: ['npm:left-pad@1.3.0'] }), true);
+  for (const p of ['npm:left-pad@1.3.1', 'npm:right-pad@1.3.0']) assert.equal(startCovers(f.start(), { code: 'dependency', items: ['npm:left-pad@1.3.0', p] }), false, p);
+  // Two landed tickets add a test each: a normal one, and a high-risk one.
+  for (const [ticket, file] of [['BKT-64', 'tests/New64Test.php'], ['BKT-68', 'tests/New68Test.php']]) {
+    f.git('switch', '-qc', `t-${ticket}`);
+    mkdirSync(dirname(join(f.root, file)), { recursive: true });
+    writeFileSync(join(f.root, file), '<?php\n');
+    f.git('add', '-A');
+    f.git('commit', '-qm', `${ticket}'s test`);
+    f.git('switch', '-q', f.store.branch);
+    f.git('merge', '-q', '--no-ff', '-m', `land ${ticket}`, `t-${ticket}`);
+    appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket, target: 'epic', epic: 'BKT-60', merge_sha: f.git('rev-parse', 'HEAD').toString().trim() });
+  }
+  const covers = (...items) => startCovers(f.start(), { code: 'test-change', items });
+  assert.equal(covers('tests/New64Test.php'), true);
+  assert.equal(covers('tests/New68Test.php'), false, 'a high-risk ticket\'s test');
+  assert.equal(covers('tests/New64Test.php', 'tests/OldTest.php'), false, 'a test from before the epic');
+});
+
+test('58j-T2: it ends: a high-risk ticket never has it, an edited ticket loses it, withdrawing and merging end it; the standing opt-in is another line', async () => {
+  const f = await signed();
+  assert.equal(f.start('BKT-68'), null, 'high risk');
+  assert.ok(f.start('BKT-64'));
+  assert.equal(latestOptIn(readJournal(f.store).events), null, 'a start signature is never the standing opt-in');
+  writeFileSync(join(f.root, ticketPathOf('BKT-64')), doc('BKT-64', { likely: ['app/Policies/TeamPolicy.php', 'app/Policies/UserPolicy.php'] }));
+  f.git('commit', '-qam', 'one more file');
+  assert.equal(f.start('BKT-64'), null, 'edited after the signature');
+  assert.ok(f.start('BKT-62'), 'the others keep it');
+  let out = '';
+  const io = { ...f.io, stdin: { isTTY: true }, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (out += s) } };
+  assert.equal(await main(['autonomous', 'off', 'BKT-60'], io), EXIT.OK, out);
+  assert.equal(f.start('BKT-62'), null, 'withdrawn');
+  const g = await signed();
+  appendEvent(g.store, { type: 'epic_merged', by: 'script', epic: 'BKT-60' });
+  assert.equal(g.start('BKT-62'), null, 'merged');
+});
+
+test('58j-T2: a forged start line (no key of yours) gives nothing', async () => {
+  const f = await signed();
+  assert.throws(() => appendEvent(f.store, { type: 'autonomy_set', by: 'script', on: true, repo_id: f.store.repoId, epic: 'BKT-60', tickets: [{ ticket: 'BKT-62', content_hash: `sha256:${'a'.repeat(64)}` }], reasons: ['sensitive-path'] }), /signed with your key/);
+});
+
+test('58j-T2: in the always-wait list the covered reasons go, a dependency\'s high risk with it, and every other stays', () => {
+  const plan = `---\nid: X-1-plan\ntype: plan\nticket: X-1\nrisk: high\ntdd: first\n---\n# Plan\n\n## Code map\n\n| Path | Symbols | Change |\n|---|---|---|\n| \`app/Policies/TeamPolicy.php\` | \`view\` | change |\n\n## Declared changes\n\n| Kind | Item | Why |\n|---|---|---|\n| dependency | npm:left-pad@1.3.0 | w |\n`;
+  const start = { reasons: ['sensitive-path', 'dependency'], packages: ['npm:left-pad@1.3.0'], likely: ['app/Policies/TeamPolicy.php'], addedTests: () => new Set(), existed: () => true };
+  const codes = (ctx) => alwaysWait(plan, ctx).map((w) => w.code);
+  const before = codes({});
+  for (const c of ['high-risk', 'dependency', 'sensitive-path']) assert.ok(before.includes(c), c);
+  const after = codes({ start });
+  assert.deepEqual(before.filter((c) => !after.includes(c)).sort(), ['dependency', 'high-risk', 'sensitive-path']);
+  assert.ok(codes({ start: { ...start, packages: [] } }).includes('high-risk'), 'the package isn\'t listed');
+  assert.ok(codes({ start, migration: 'db/migrations/1.sql:3: drop …' }).includes('sensitive-path'), 'a built migration that needs your eyes');
+});
+
+test('58j-T2: a built migration: one that only adds goes on; one that drops, renames, rewrites or can\'t be read waits; down() is exempt', () => {
+  const php = (up, down = 'Schema::dropIfExists(\'roles\');') => `<?php\nreturn new class extends Migration {\n    public function up(): void\n    {\n        ${up}\n    }\n\n    public function down(): void\n    {\n        if (true) { ${down} }\n    }\n};\n`;
+  const p = 'database/migrations/2026_12_24_roles.php';
+  for (const ok of ['Schema::create(\'roles\', function (Blueprint $t) { $t->id(); $t->softDeletes(); $t->foreignId(\'team_id\')->constrained()->cascadeOnDelete(); });', '// drop() is in a comment\n        Schema::table(\'teams\', fn ($t) => $t->string(\'slug\')->nullable()->onDelete(\'set null\'));']) assert.equal(migrationProblem(p, php(ok)), null, ok);
+  for (const bad of ['Schema::drop(\'teams\');', '$t->dropColumn(\'slug\');', '$t->renameColumn(\'a\', \'b\');', '$t->string(\'slug\', 500)->change();', 'DB::table(\'teams\')->update([\'a\' => 1]);', 'Team::query()->delete();', 'DB::statement(\'ALTER TABLE teams ADD x int\');']) assert.match(migrationProblem(p, php(bad)) ?? '', /^database\/migrations\/2026_12_24_roles\.php:5: /, bad);
+  const sql = 'db/migrations/0003.sql';
+  assert.equal(migrationProblem(sql, 'CREATE TABLE roles (id int, team int REFERENCES teams ON DELETE CASCADE); -- drop nothing\n'), null);
+  for (const bad of ['DROP TABLE teams;', 'UPDATE teams SET a = 1;', 'alter table teams alter column a type text;', 'ALTER TABLE t RENAME TO u;', 'TRUNCATE teams;']) assert.ok(migrationProblem(sql, bad), bad);
+  assert.match(migrationProblem('db/migrations/0004.py', 'x'), /can't read/);
+});
+
+test('58j-T2 (F300): a criterion proven by a test, or by a command that exists, needs no other QA command', () => {
+  const plan = '## QA needs\n\n| AC | Needs | A command like |\n|---|---|---|\n| AC-X-1.1 | rows | `seed-rows` |\n| AC-X-1.2 | rows | `seed-rows` |\n| AC-X-1.3 | rows | `seed-rows` |\n';
+  const evidence = { 'AC-X-1.1': { kind: 'test', name: 'unit:ATest' }, 'AC-X-1.2': { kind: 'command', name: 'counts' }, 'AC-X-1.3': { kind: 'screen' } };
+  assert.deepEqual(missingQaCommands(plan, ['counts'], evidence).map((m) => m.ac), ['AC-X-1.3']);
+  assert.equal(missingQaCommands(plan, ['counts']).length, 3);
+});

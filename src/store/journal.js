@@ -915,9 +915,17 @@ export const EVENT_TYPES = Object.freeze({
     privileged: true,
     human: true,
     session: true,
-    fields: { on: { type: 'boolean' }, repo_id: { type: 'string', pattern: /^[A-Za-z0-9._-]{1,128}$/, patternHint: 'a repo id' }, key_id: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' } },
+    fields: { on: { type: 'boolean' }, repo_id: { type: 'string', pattern: /^[A-Za-z0-9._-]{1,128}$/, patternHint: 'a repo id' }, key_id: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' },
+      // Unit 58j (T2): the start signature: the epic, its tickets as they were, the always-wait reasons it
+      // covers and the packages listed. Withdrawn by a line with the epic and on: false.
+      epic: f.ticket, tickets: { type: 'array', items: { type: 'table', fields: { ticket: f.ticket, content_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['ticket', 'content_hash'] }, minItems: 1 },
+      reasons: { type: 'array', items: { type: 'enum', values: ['sensitive-path', 'test-change', 'dependency'] }, minItems: 1 },
+      packages: { type: 'array', items: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,31}:[^\s@][^\s]{0,200}@[0-9][0-9A-Za-z.+-]{0,60}$/, patternHint: '<ecosystem>:<name>@<version>' } },
+    },
     required: ['on', 'repo_id'],
     check(e, report) {
+      if (e.on === true && e.epic !== undefined && (e.tickets === undefined || e.reasons === undefined)) report('tickets', 'a start signature names its tickets and the reasons it covers');
+      if (e.epic === undefined && (e.tickets !== undefined || e.reasons !== undefined || e.packages !== undefined)) report('epic', 'tickets, reasons and packages go with an epic');
       if (e.on === true && e.by !== 'human') report('on', 'an opt-in is your decision, signed with your key (by human)');
       if (e.on === true && e.key_id === undefined) report('key_id', 'an opt-in names the key that signed it');
     },
@@ -949,6 +957,9 @@ export const EVENT_TYPES = Object.freeze({
       on_behalf_of: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' },
       opt_in: { type: 'table', fields: { seq: { type: 'integer', min: 1 }, sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['seq', 'sha256'] },
       rules: { type: 'integer', min: 1 },
+      // Unit 58j (T2): the start signature's line, and the reasons to wait that it covered.
+      start: { type: 'table', fields: { seq: { type: 'integer', min: 1 }, sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['seq', 'sha256'] },
+      covered: { type: 'array', items: { type: 'enum', values: ['sensitive-path', 'test-change', 'dependency', 'high-risk'] } },
       // Unit 58i (58i-8): the run whose mode made the approval automatic.
       run_id: { type: 'string', pattern: /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/, patternHint: 'a run id' },
     },

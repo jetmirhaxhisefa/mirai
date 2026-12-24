@@ -35,7 +35,8 @@ import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { isQuickTicket } from '../tickets/quick.js';
 import { contentHash } from '../sign/sign.js';
-import { sameKey, tableIn } from '../lint/checks.js';
+import { codeMapPaths, sameKey, tableIn } from '../lint/checks.js';
+import { MAP_FILE } from '../setup/verify-skill.js';
 import { renderNotes, reviewNotes } from './review-notes.js';
 import { normalizePlan } from '../lint/normalize.js';
 import { readRunState, writeRunState } from '../store/run.js';
@@ -54,6 +55,8 @@ import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun } from './run.js';
 import { agentNamer } from './names.js';
 import { investigationRefusal } from '../tickets/types.js';
+import { startFor, ticketDocNow } from '../run/start-signature.js';
+import { acEvidence } from '../tickets/evidence.js';
 import { setAsideBranch, setAsideConfirmedRed } from '../run/set-aside.js';
 import { readReplaceTests, replaceTestsInput, replaceTestsPath } from './replace-tests.js';
 import { replaceTestsProblems } from '../lint/checks.js';
@@ -168,9 +171,14 @@ export function alwaysWaitContext({ store, ticket, keys, trust = null, flags = u
   } catch {
     // no config to read: the rule is skipped
   }
+  // Unit 58j (T2): how the ticket proves each criterion (for its QA needs), the built migration that needs your eyes, and
+  // the start signature that covers this ticket.
+  if (extra.qaCommands) extra.evidence = acEvidence(ticketDocNow(store, ticket)?.text ?? '');
+  if (text !== null && pd?.plan_sha256 === contentHash(text) && pd.migration) extra.migration = pd.migration;
   let rejected = false;
   try {
     const evs = events ?? readJournal(store, { keys }).events;
+    extra.start = startFor({ store, keys, events: evs, ticket, plannedOn: pd?.planned_on ?? null });
     rejected = evs.some((e) => e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected' && sameKey(e.item, ticket));
   } catch {
     rejected = false;
@@ -246,7 +254,8 @@ export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.ch
   const events = readJournal(store, { keys }).events;
   const a = autonomyOf({ store, env, keys, events });
   if (!a.on || !a.optIn) return { ok: false, code: 'autonomy-off', why: a.why };
-  const waits = alwaysWait(text, alwaysWaitContext({ store, ticket, keys, trust, flags, events }));
+  const ctx = alwaysWaitContext({ store, ticket, keys, trust, flags, events });
+  const waits = alwaysWait(text, ctx);
   if (waits.length) return { ok: false, code: 'always-wait', why: waits.map((w) => w.why).join('; '), waits };
   // Unit 58j (P4): an unchecked plan is never approved automatically.
   if (planCheckOf(store, ticket, text)?.result !== 'pass') return { ok: false, code: 'plan-check', why: 'no fresh agent has checked this plan' };
@@ -254,12 +263,15 @@ export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.ch
   const machine = loadMachineKey(env);
   const hash = approvalHash(text);
   if (!machine || hash === null) return { ok: false, code: 'no-machine-key', why: NO_MACHINE_KEY_WORDS };
-  const fields = { kind: 'plan', ticket, approval_hash: hash, by: 'auto', on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES };
+  // Unit 58j (T2): what would have waited without the start signature, on the approval and its line.
+  const covered = ctx.start ? [...new Set(alwaysWait(text, { ...ctx, start: null }).map((w) => w.code))] : [];
+  const start = covered.length ? { start: { seq: ctx.start.seq, sha256: ctx.start.sha256 }, covered } : {};
+  const fields = { kind: 'plan', ticket, approval_hash: hash, by: 'auto', on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...start };
   const approval = signObject(fields, { privateKey: machine.privateKey, keyId: machine.keyId }, { context: planContext(store), now });
   const signer = { privateKey: machine.privateKey, keyId: machine.keyId, keys, kind: 'machine' };
   // The journal line first (58j): a crash before the file leaves a plan that waits; the other way round
   // it would leave one that is built with no approval on record.
-  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...(typeof runId === 'string' && /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(runId) ? { run_id: runId } : {}) }, { signer });
+  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...start, ...(typeof runId === 'string' && /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(runId) ? { run_id: runId } : {}) }, { signer });
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(approvalPath(store, ticket), `${JSON.stringify(approval, null, 2)}\n`);
@@ -403,6 +415,13 @@ export function planPrompt({ ticket, fields, problems = null, notes = 0, techNot
   return lines.join('\n');
 }
 
+// Unit 58j (T2): the feature map is no ticket's to change: QA takes a new screen's way in from the plan's
+// Reach table, and `mirai setup verify-app` refreshes the map once the epic is merged.
+function mapRows(text) {
+  const named = [...declaredChanges(text).map((r) => r.item), ...codeMapPaths(text, ['add', 'change', 'remove'])].map((p) => String(p).replace(/[`]/g, '').replace(/^\.\//, '').trim());
+  return named.includes(MAP_FILE) ? [{ severity: 'error', line: 1, code: 'plan-map', reason: `it changes the feature map (${MAP_FILE}), which stays protected`, hint: 'take the row out; put the new screen\'s route and way in in the Reach table, where QA reads it' }] : [];
+}
+const BACK_ONCE = Object.freeze(['no-red', 'no-test', 'qa-command-missing']);
 export const REPLACE_TESTS_LINE = 'This is MIRAI\'s re-plan: the developer reported locked red tests as wrong. replace-tests.json names each file, why, and its old test, and holds the plan the human approved (approved_plan). Return that plan with only those files\' test rows replaced by tests that check the criteria correctly (a new file or test name is fine; keep each row\'s ACs, or add some, and its kind). Copy everything else exactly: the frozen block, the Code map, the declared changes and every other test row. MIRAI refuses any other change.';
 
 // The plan lint (08b) with the trust root's registry and the project's levels.
@@ -622,7 +641,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           rmSync(approvalPath(store, ticket), { force: true });
           storePlan(store, ticket, text);
           stored = true;
-          const found = [...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace || !registry.documentTypes.plan.optional_sections?.includes('Reach') ? [] : reachProblems(text, { ticketText: given.ticket.text, files: baseFiles })), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
+          const found = [...mapRows(text), ...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace || !registry.documentTypes.plan.optional_sections?.includes('Reach') ? [] : reachProblems(text, { ticketText: given.ticket.text, files: baseFiles })), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
           problems = found.length ? Object.assign(found, { text }) : null;
           // The plan step's stages (unit 21e): its lint, and whether the one fix launch follows.
           try {
@@ -635,10 +654,15 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
         // that comes again waits for you, as a plan does. Not a failed lint.
         let sentBack = false;
         if (!problems && !returned && attempt < (nextToken ? 3 : 2)) {
-          const back = (got.questions ?? []).map((q) => ({ q, why: softQuestion(q, given.inputs) })).filter((x) => x.why);
+          // T2: so do the reasons to wait that aren't your decision: nothing seen failing first, a criterion
+          // with no test, a QA command that doesn't exist.
+          const back = [
+            ...(got.questions ?? []).map((q) => ({ q, why: softQuestion(q, given.inputs) })).filter((x) => x.why).map(({ q, why }) => ({ line: 1, code: 'open-question', reason: `"${q.question}": ${why}`, hint: 'decide it, and list the choice in decisions' })),
+            ...(replace ? [] : alwaysWait(text, { ...alwaysWaitContext({ store, ticket, keys, trust }), start: null }).filter((w) => BACK_ONCE.includes(w.code) && !(w.code === 'no-red' && fields.tdd === 'after')).map((w) => ({ line: 1, code: w.code, reason: w.why, hint: 'change it if the plan can; if it really can\'t be otherwise, keep it and say why in Design notes: the plan then waits for the owner' }))),
+          ];
           if (back.length) {
             returned = sentBack = true;
-            problems = Object.assign(back.map(({ q, why }) => ({ line: 1, code: 'open-question', reason: `"${q.question}": ${why}`, hint: 'decide it, and list the choice in decisions' })), { text });
+            problems = Object.assign(back, { text });
           }
         }
         // Unit 58j (P4): a plan the lint passes is checked by a fresh agent, on the same code.

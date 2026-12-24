@@ -78,7 +78,38 @@ plan wait for you at plan time, and parks the ticket (`product-question`) at bui
 question goes back: at plan time once to the planner, at build time into a new plan
 ([run.md](run.md), "A plan that turns out wrong").
 
-The list is one function, versioned (`rules` in each automatic approval; 2 since unit 58i). The plan gate's block
+**Three reasons go back to the planner once** (58j): nothing seen failing first, a criterion with no
+test, and a QA command that doesn't exist. They aren't your decision. A reason that is still there on
+the second plan waits for you. A criterion the ticket proves with a `test`, or with a command that
+exists, needs no other QA command.
+
+## The start signature (unit 58j)
+
+In the sitting, when you approve an epic's set, MIRAI offers one more signature: for this epic's
+**normal-risk** tickets it then goes on without asking you again, within limits a script checks.
+
+| Reason to wait | Covered when |
+|---|---|
+| auth, permission, migration or secret paths | the ticket's `files_likely` names the file exactly; a folder there covers only files the plan adds and that weren't there |
+| changed tests | the test file was added by a landed normal-risk ticket of this same epic |
+| new dependencies | exactly the packages, with their versions, that you list in the sitting |
+
+A covered **migration is read again once it is built**, before review: one that drops, renames,
+truncates, updates or deletes, or changes a column's type, waits at your plan gate with the file and
+line, and so does one in a language MIRAI has no words for (it reads PHP and SQL). `down()` is exempt.
+After your approval the checks run again and the ticket goes on.
+
+It is an `autonomy_set` line with the epic, signed with your key, holding each ticket's content hash.
+Your standing opt-in and the project's `autonomous_allowed` are still needed. It ends when you merge
+the epic, for a ticket edited later, and when you withdraw it: `mirai autonomous off <EPIC>` (no key).
+`mirai autonomous` lists the ones that still count. The approval it lets through names its line and the
+reasons it covered (`start`, `covered` in `plan_auto_approved`).
+
+The feature map (`.mirai/context/feature-map.md`) is never a ticket's to change: a plan that names it
+goes back. A new screen's way in goes in the plan's Reach table, where QA reads it; `mirai setup
+verify-app` refreshes the map after the epic's merge (the inbox says when).
+
+The list is one function, versioned (`rules` in each automatic approval; 3 since unit 58j). The plan gate's block
 starts with "Under your autonomous preset this plan still waits for you because: …".
 
 Without a machine key on this laptop (and on the integration branch), nothing is approved

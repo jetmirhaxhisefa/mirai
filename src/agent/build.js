@@ -28,7 +28,8 @@ import { move } from '../status/move.js';
 import { branchKeys } from '../sign/keys.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
-import { commitOf, lsTree, symbolicBranch, isAncestor, changedNames } from '../store/git.js';
+import { commitOf, fileAt, lsTree, symbolicBranch, isAncestor, changedNames } from '../store/git.js';
+import { isMigration, migrationProblem } from './migrations.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
 import { ownerWorkInputs } from '../handover/inputs.js';
 import { readRunState, writeRunState } from '../store/run.js';
@@ -43,7 +44,7 @@ import { verifyBranchAt } from '../store/branch-record.js';
 import { epicFor, epicHost, pushStart, ticketBusyElsewhere, ticketBusyRefusal, landedElsewhere, landedElsewhereRefusal } from '../epic/branch.js';
 import { writeHeartbeat } from '../store/run.js';
 import { addCheckpoint } from './checkpoints.js';
-import { decisionsFrom, DECISIONS_SCHEMA, parkForQuestions, questionsFrom, QUESTIONS_SCHEMA, recordDecisions, softQuestion } from './decisions.js';
+import { decisionsFrom, DECISIONS_SCHEMA, parkForQuestions, planDecisionsPath, questionsFrom, QUESTIONS_SCHEMA, recordDecisions, softQuestion } from './decisions.js';
 import { commitStep } from './commit.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { installDependencies, releaseInstalls } from './install.js';
@@ -51,7 +52,7 @@ import { keepLineEndings } from './line-endings.js';
 import { newDependencies } from './deps.js';
 import { conventionLines, conventionNames, planInputs } from './inputs.js';
 import { withStepFiles } from './fit.js';
-import { AGENT, declaredChanges, filesAt, LAUNCH_OPTIONS, namerOf, planApproval, ticketRecord } from './plan.js';
+import { AGENT, approvalPath, declaredChanges, filesAt, LAUNCH_OPTIONS, namerOf, planApproval, ticketRecord } from './plan.js';
 import { fullName } from './names.js';
 import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun, preGate } from './run.js';
@@ -874,6 +875,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       });
       if (k.withdrawn) return withdraw(k.withdrawn);
       if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
+      if (k.after.checks_again) return { ...result, ...k.after, ...(red ? { red } : {}), outcome: 'plan-withdrawn' };
       // F295: rejected during the green launch itself: its hand-over moved nothing (settleTicket).
       const nowState = readTicketStatus(store, ticket)?.status?.state ?? null;
       const goneAfter = nowState === 'blocked' ? null : planWithdrawn(store, ticket, keys, plan, k.after.outcome === 'handed-over' ? 'in-review' : 'in-progress');
@@ -1012,7 +1014,8 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       relock = { red: { ...red, relocked } };
     }
   }
-  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null, ...(unsafeCut?.patch ? { cut_short: unsafeCut.patch } : {}) });
+  checked = holdMigration({ store, ticket, plan, base: codeBase ?? branchBase, checked });
+  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, ...(checked.checks_again ? { checks_again: true } : {}), fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null, ...(unsafeCut?.patch ? { cut_short: unsafeCut.patch } : {}) });
   settleTicket(store, ticket, checked);
   return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined, ...(unsafeCut ? { cut_short: unsafeCut } : {}) };
 }
@@ -1021,6 +1024,28 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
 function writeRedCheck(store, runId, ticket, round, check) {
   if (!runId || !check) return;
   withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: ticket, event: 'red_check', round, verdict: check.verdict, rows: check.rows.map((x) => ({ test: x.id, kind: x.kind, verdict: x.verdict })) }));
+}
+
+// Unit 58j (T2): a green step whose plan a start signature let through with a migration in it: the
+// migration as it was built is read again (src/agent/migrations.js). One that needs your eyes goes on the
+// plan's record, so its automatic approval no longer holds and the plan waits at your gate; after your
+// approval the checks run again on this same tree and the ticket goes on.
+function holdMigration({ store, ticket, plan, base, checked }) {
+  if (checked.outcome !== 'handed-over' || !checked.commit && !commitOf(store.checkout, 'HEAD', store.gitEnv)) return checked;
+  let approval = null;
+  try {
+    approval = JSON.parse(readFileSync(approvalPath(store, ticket), 'utf8'));
+  } catch {
+    return checked;
+  }
+  if (approval?.by !== 'auto' || !approval.start) return checked;
+  const files = (changedNames(store.checkout, base, 'HEAD', store.gitEnv) ?? []).filter(isMigration);
+  const there = (p) => (lsTree(store.checkout, base, p, store.gitEnv) ?? []).some((e) => e.path === p);
+  const problem = files.map((p) => (there(p) ? `${p}: it changes a migration that was there before` : migrationProblem(p, fileAt(store.checkout, 'HEAD', p, store.gitEnv) ?? ''))).find(Boolean);
+  if (!problem) return checked;
+  const kept = JSON.parse(readFileSync(planDecisionsPath(store, ticket), 'utf8'));
+  atomicWrite(planDecisionsPath(store, ticket), `${JSON.stringify({ ...kept, plan_sha256: contentHash(Buffer.from(plan)), migration: problem }, null, 2)}\n`);
+  return { ...checked, outcome: 'again', checks_again: true, why: `its migration needs your eyes: ${problem}` };
 }
 
 // `mirai build <ticket> --recheck`: no agent. The tree must be exactly what the last build left:
@@ -1037,7 +1062,7 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticketText = '', 
   const seen = observe({ store, base: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null });
   if (seen.fingerprint !== last.fingerprint) throw fail(`the tree changed since ${ticket}'s build; only ${fullName(AGENT)}'s work is checked again`, 'tree-changed', EXIT.BLOCKED, 'put it back as the build left it, or start the ticket again');
   // A recheck runs no launch and no run state, so no heartbeat is shown for it: its checks print only.
-  const checked = await checkAfter({ onCheck: watch.onCheck ?? null, cwd, env, store, trust, config, registry, keys, plan, branchBase: last.base, codeBase: last.code_base ?? null, stepBase: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null, tests, testRun, signal: watch.signal ?? null, seen, ticketE2e: fm.e2e === true, ticket, ticketText });
+  let checked = await checkAfter({ onCheck: watch.onCheck ?? null, cwd, env, store, trust, config, registry, keys, plan, branchBase: last.base, codeBase: last.code_base ?? null, stepBase: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null, tests, testRun, signal: watch.signal ?? null, seen, ticketE2e: fm.e2e === true, ticket, ticketText });
   // A tree that wasn't committed (stopped before the safety checks passed, under older rules) and
   // passes them now is committed here, so the next step starts from a clean tree.
   let commit = last.commit ?? null;
@@ -1052,12 +1077,13 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticketText = '', 
     });
     fingerprint = observe({ store, base: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null }).fingerprint;
   }
+  checked = holdMigration({ store, ticket, plan, base: last.code_base ?? last.base, checked });
   // The recheck's own results in the run log (unit 21e, from 21d's checkpoint: a report showed the
   // first run's).
   if (checked.tests && runId) writeChecks(store, runId, ticket, { fm, t: checked.tests });
-  keepBuild(store, ticket, { ...last, rechecked_at: now().toISOString(), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, commit, fingerprint, head: commitOf(store.checkout, 'HEAD', store.gitEnv), protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, e2e_red: checked.e2e_red ?? null });
+  keepBuild(store, ticket, { ...last, rechecked_at: now().toISOString(), outcome: checked.outcome, why: checked.why ?? null, checks_again: checked.checks_again === true, fault: checked.fault ?? null, commit, fingerprint, head: commitOf(store.checkout, 'HEAD', store.gitEnv), protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, e2e_red: checked.e2e_red ?? null });
   settleTicket(store, ticket, checked);
-  return { ticket, branch, outcome: checked.outcome, why: checked.why ?? null, ...(checked.cause ? { cause: checked.cause } : {}), ...(checked.fault ? { fault: checked.fault } : {}), handover: last.handover ?? null, commit, launch: null, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, warn: null, tookOver, rechecked: true };
+  return { ticket, branch, outcome: checked.checks_again ? 'plan-withdrawn' : checked.outcome, why: checked.why ?? null, ...(checked.cause ? { cause: checked.cause } : {}), ...(checked.fault ? { fault: checked.fault } : {}), handover: last.handover ?? null, commit, launch: null, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, warn: null, tookOver, rechecked: true };
 }
 
 // The run log's checks line (05b): MIRAI's own run, one result per level and check.

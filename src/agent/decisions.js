@@ -103,7 +103,7 @@ export const planDecisionsPath = (store, ticket) => join(store.dir, 'tickets', t
 export function readPlanDecisions(store, ticket) {
   try {
     const v = JSON.parse(readFileSync(planDecisionsPath(store, ticket), 'utf8'));
-    return { plan_sha256: typeof v.plan_sha256 === 'string' ? v.plan_sha256 : null, decisions: decisionsFrom(v.decisions), questions: questionsFrom(v.questions), planned_on: /^[0-9a-f]{40,64}$/.test(v.planned_on ?? '') ? v.planned_on : null };
+    return { plan_sha256: typeof v.plan_sha256 === 'string' ? v.plan_sha256 : null, decisions: decisionsFrom(v.decisions), questions: questionsFrom(v.questions), planned_on: /^[0-9a-f]{40,64}$/.test(v.planned_on ?? '') ? v.planned_on : null, ...(typeof v.migration === 'string' ? { migration: v.migration.slice(0, 300) } : {}) };
   } catch {
     return null;
   }

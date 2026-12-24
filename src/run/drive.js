@@ -2,7 +2,7 @@ import { readBuild } from '../store/attempt.js';
 import { withPersonalRun } from '../config/personal-models.js';
 import { missingQaCommands } from '../agent/always-wait.js';
 import { documentsAt } from '../agent/inputs.js';
-import { evidenceCommands } from '../tickets/evidence.js';
+import { acEvidence, evidenceCommands } from '../tickets/evidence.js';
 import { spawn } from 'node:child_process';
 import { stayAwake } from '../platform/awake.js';
 import { versionNote } from '../doctor/preflight.js';
@@ -105,7 +105,7 @@ export function unparkCommand(ticket, reason) {
 // so a plan that leaves one out doesn't build and park at QA (BKT-61's shape).
 function setupStop({ store, trust, ticket, plan, config }) {
   const commands = (config?.testing?.levels ?? []).filter((l) => l.qa_command === true).map((l) => l.name);
-  const fromPlan = missingQaCommands(plan.toString('utf8'), commands);
+  const fromPlan = missingQaCommands(plan.toString('utf8'), commands, acEvidence(ticketTextAt({ store, trust, config, ticket }) ?? ''));
   const missing = [...fromPlan, ...ticketEvidenceCommands({ store, trust, config, ticket }).filter((c) => !commands.includes(c.name) && !fromPlan.some((m) => m.ac === c.ac && m.name === c.name))];
   if (!missing.length) return null;
   const names = [...new Set(missing.map((m) => m.name))];
@@ -114,13 +114,16 @@ function setupStop({ store, trust, ticket, plan, config }) {
 
 // The QA commands the ticket's criteria name as evidence, from its file at the run's base; [] when it
 // can't be read (the plan's own QA needs still count).
-function ticketEvidenceCommands({ store, trust, config, ticket }) {
+function ticketEvidenceCommands(o) {
+  return evidenceCommands(ticketTextAt(o) ?? '');
+}
+function ticketTextAt({ store, trust, config, ticket }) {
   try {
     const docs = documentsAt(store.checkout, trust.baseSha, config?.docs?.root ?? 'docs/mirai', store.gitEnv);
     const hits = docs.filter((d) => typeof d.fm?.id === 'string' && d.fm.id.toLowerCase() === String(ticket).toLowerCase() && ['story', 'bug'].includes(d.fm.type));
-    return hits.length === 1 ? evidenceCommands(hits[0].text) : [];
+    return hits.length === 1 ? hits[0].text : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
