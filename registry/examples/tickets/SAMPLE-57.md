@@ -46,11 +46,8 @@ These deliver AC-FR-2.1 and AC-FR-2.2, and NFR-1, from the PRD.
 
 ## Needs
 
-| AC | Way in | Calls | Data | Permission | Made by |
-|---|---|---|---|---|---|
-| AC-SAMPLE-57.1 | "Overdue" in the lead's menu | `GET /api/tasks/overdue` | task "Past its date" | the role "lead" | way in: AC-SAMPLE-57.1; calls: AC-SAMPLE-57.1; data: `database/seeders/DemoSeeder.php` › "Past its date"; permission: `app/Policies/TaskPolicy.php` › "lead" |
-| AC-SAMPLE-57.2 | "Overdue" in the lead's menu | `GET /api/tasks/overdue` | team "Quiet" | the role "lead" | way in: AC-SAMPLE-57.1; calls: AC-SAMPLE-57.1; data: `database/seeders/DemoSeeder.php` › "Quiet"; permission: `app/Policies/TaskPolicy.php` › "lead" |
-| AC-SAMPLE-57.3 | "Overdue" in the lead's menu | `GET /api/tasks/overdue` | "500" open tasks | the role "lead" | way in: AC-SAMPLE-57.1; calls: AC-SAMPLE-57.1; data: `database/seeders/DemoSeeder.php` › "500"; permission: `app/Policies/TaskPolicy.php` › "lead" |
+The lead's menu gets a link "Overdue" here, for leads only; nobody else has a way in. The overdue rule
+comes from SAMPLE-56. The 500 open tasks for the speed check come from a test seeder, made here.
 
 ## Boundaries
 

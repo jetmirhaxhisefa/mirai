@@ -31,7 +31,8 @@ import { tessStateLines } from '../../src/tess/state.js';
 import { runPick } from '../../src/tickets/pick.js';
 import { DEFAULT_TICKET_TYPES, investigationRefusal, ticketTypesOf } from '../../src/tickets/types.js';
 import { addJourneys, newJourneys } from '../../src/tickets/journeys.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
+import { openedAll, point } from '../helpers/plain-reader.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
 import { isWriteStaging } from '../../src/agent/staging.js';
@@ -58,7 +59,7 @@ const swap = (text, from, to) => {
 // An installed repo with the brief, the interview and the PRD; the PRD approved (with its reader
 // test and Vera's pass) unless `approve` is false; on a feature branch.
 async function fixture({ config = PREFIX, files = {}, approve = true, branch = 'tickets-due-dates' } = {}) {
-  const f = installed({ config, files: { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
+  const f = installed({ config, files: { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true });
@@ -104,7 +105,10 @@ function fakeVera(answer = () => ({ findings: [] })) {
   const calls = [];
   const launch = async (o) => {
     calls.push(o);
-    return { outcome: 'ok', why: null, launchId: `2026112411000${calls.length}-0123abcd`, structured: answer(o, calls.length), line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
+    // A set goes to the plain reader (58j), a lone ticket to Vera.
+    const said = answer(o, calls.length);
+    const structured = o.agent === 'mirai-reader' ? { points: said.points ?? [] } : said;
+    return { outcome: 'ok', why: null, launchId: `2026112411000${calls.length}-0123abcd`, structured, opened: openedAll(o, o.store.checkout), line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
   };
   return { launch, calls };
 }
@@ -173,7 +177,7 @@ test('42 T2: one run: her one launch writes the whole set; MIRAI renders the epi
   assert.equal(readFileSync(join(f.root, D, 'epic-due-dates.md'), 'utf8'), EPIC);
   assert.deepEqual(events.map((e) => e.kind), ['launch', 'render', 'lint', 'verify']);
   // Vera checked the epic with its tickets, her launch as the author's, on her own tier.
-  assert.deepEqual(vera.calls.map((v) => [v.agent, v.item, v.verifies, v.ownTier]), [['mirai-verifier', 'SAMPLE-50', '20261124100001-0123abcd', true]]);
+  assert.deepEqual(vera.calls.map((v) => [v.agent, v.item, v.verifies, v.ownTier]), [['mirai-reader', 'SAMPLE-50', '20261124100001-0123abcd', true]]);
   assert.ok(vera.calls[0].inputs['ticket-sample-53.md'], 'with its tickets');
   assert.match(f.git('log', '-1', '--format=%an|%cn|%s'), /^Test Author\|MIRAI\|due-dates: the tickets, round 1$/);
   assert.equal(f.git('status', '--porcelain'), '');
@@ -327,14 +331,54 @@ test('58j-P2: a list that doesn\'t fit the documents goes back to her: a line th
   assert.deepEqual(JSON.parse(t.calls[1].inputs['decisions.json']), [wrong]);
 });
 
-test('58j-P2: what Vera still finds after the last round becomes items: one launch more, no round of hers after it, however many new findings she makes', async () => {
+test('58j: every point of the reader goes to her, sure or possible; she changes or answers it; one more reading, and what is still open goes on your list with her answers', async () => {
   const f = await fixture();
-  const always = fakeVera((o, n) => ({ findings: [{ id: `V-${n}`, layer: 'checklist', kind: 'writing', kind_reason: 'a source has it', decision_type: 'none', grade: 'must-fix', where: { file: 'ticket-sample-52.md', line: 1, quote: 'A due date in the past is refused' }, what: `new problem ${n}`, fix: 'say it' }] }));
-  const { r, t, vera } = await tess(f, { steps: [writeSet(), (o, fx) => { put(fx, `${D}/tickets/SAMPLE-52.md`, `${TICKETS['tickets/SAMPLE-52.md'].trimEnd()} Round ${o.round}.\n`); return result(); }, (o, fx) => { put(fx, `${D}/tickets/SAMPLE-52.md`, `${TICKETS['tickets/SAMPLE-52.md'].trimEnd()} Round ${o.round}.\n`); return result(); }, () => result({ items: [{ ...ITEM, options: [ITEM.options[0], { label: 'leave it', changes: [] }] }] })], vera: always });
+  const readings = fakeVera((o, n) => ({ points: n === 1 ? [point(), point({ certainty: 'possible', line: '21-22', problem: 'The message has no translation.' })] : [point({ problem: 'Still nothing on dates before today.' }), point({ problem: 'The import has no rule.' }), point({ quote: 'words nobody wrote' })] }));
+  const { r, t, vera } = await tess(f, { vera: readings, steps: [
+    writeSet(),
+    (o, fx) => {
+      put(fx, `${D}/tickets/SAMPLE-52.md`, `${TICKETS['tickets/SAMPLE-52.md'].trimEnd()} A date before today stays.\n`);
+      return result({ answers: [{ point: 'P-1', answer: 'changed', reason: 'said in the Notes' }, { point: 'P-2', answer: 'no-change', reason: 'the PRD has one language' }] });
+    },
+    () => result({ answers: [{ point: 'P-1', answer: 'no-change', reason: 'the Notes say it since the last change' }] }),
+  ] });
   assert.equal(r.state, 'done', r.why);
-  assert.equal(indexOf(t.calls.at(-1)).step, 'list');
-  assert.ok(t.calls.at(-1).inputs['open.md'].includes(`new problem ${vera.calls.length}`));
-  assert.equal(t.calls.length, vera.calls.length + 1);
+  assert.deepEqual(t.calls.map((c) => indexOf(c).step), ['write', 'fix', 'list']);
+  assert.equal(vera.calls.length, 2, 'one more reading, no third');
+  const first = JSON.parse(t.calls[1].inputs['points.json']).points;
+  assert.deepEqual(first.map((p) => [p.id, p.certainty, p.file]), [['P-1', 'sure', 'tickets/SAMPLE-52.md'], ['P-2', 'possible', 'tickets/SAMPLE-52.md']]);
+  const left = readSitting(f.store, 'due-dates').points;
+  assert.deepEqual(left.map((p) => [p.problem, p.answer]), [['Still nothing on dates before today.', 'no-change'], ['The import has no rule.', 'open']], 'the invented quote is dropped, alone');
+});
+
+test('58j: a point she answers without a change isn\'t read a third time; a reading with no point ends the run at once', async () => {
+  const f = await fixture();
+  const { r, t, vera } = await tess(f, { vera: fakeVera(() => ({ points: [point()] })), steps: [writeSet(), () => result({ answers: [{ point: 'P-1', answer: 'no-change', reason: 'FR-6 says it' }] })] });
+  assert.equal(r.state, 'done', r.why);
+  assert.deepEqual([t.calls.length, vera.calls.length], [2, 1], 'nothing changed: the same text isn\'t read again');
+  assert.equal(readSitting(f.store, 'due-dates').points[0].reason, 'FR-6 says it');
+  const g = await fixture();
+  const clean = await tess(g, { steps: [writeSet()] });
+  assert.deepEqual([clean.r.state, clean.vera.calls.length, readSitting(g.store, 'due-dates')], ['done', 1, null]);
+});
+
+test('58j: a reader that skipped documents is replaced once; two that did, or no list twice, never count as a reading', async () => {
+  const lazy = (times, structured = { points: [] }) => {
+    const calls = [];
+    return { calls, launch: async (o) => {
+      calls.push(o);
+      const opened = openedAll(o, o.store.checkout);
+      return { outcome: 'ok', why: null, launchId: `2026112411000${calls.length}-0123abcd`, structured, opened: calls.length <= times ? opened.filter((p) => !p.endsWith('/prd.md')) : opened, line: { model: 'm', tier: 'standard' } };
+    } };
+  };
+  const once = await tess(await fixture(), { vera: lazy(1), steps: [writeSet()] });
+  assert.deepEqual([once.r.state, once.vera.calls.length], ['done', 2]);
+  const twice = await tess(await fixture(), { vera: lazy(9), steps: [writeSet()] });
+  assert.equal(twice.r.state, 'failed');
+  assert.match(twice.r.why, /the reading of .* ended unreadable: it didn't open prd\.md/);
+  const none = await tess(await fixture(), { vera: lazy(0, {}), steps: [writeSet()] });
+  assert.match(none.r.why, /no list of points came back/);
+  assert.equal(none.vera.calls.length, 2);
 });
 
 // ---- T5 One ticket by hand --------------------------------------------------------------------
@@ -476,16 +520,16 @@ test('42 T6: only the journey-changing ticket has e2e: true; a second one not un
   assert.equal(lines[1].proposal, `${D}/epic-due-dates.md`);
 });
 
-test('42 T6: Vera\'s must-fix on the set (a second e2e ticket) goes to her next launch as findings.md; she fixes it, the checks run again', async () => {
+test('42 T6, 58j: a point on the set (a second e2e ticket) goes to her next launch in points.json; she fixes it, and the set is read again', async () => {
   const f = await fixture();
-  const quote = 'e2e: true';
-  const vera = fakeVera((o, n) => (n === 1 ? { findings: [{ id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'writing', kind_reason: 'A ticket field.', decision_type: 'none', where: { file: 'ticket-sample-52.md', line: 19, quote }, what: 'SAMPLE-52 changes no critical journey but has e2e: true.', fix: 'Set e2e: false.' }] } : { findings: [] }));
+  const vera = fakeVera((o, n) => ({ points: n === 1 ? [point({ quote: 'e2e: true', problem: 'SAMPLE-52 changes no critical journey but has e2e: true.' })] : [] }));
   const second = { ...TICKETS, 'tickets/SAMPLE-52.md': swap(TICKETS['tickets/SAMPLE-52.md'], 'e2e: false', 'e2e: true') };
   const epic2 = swap(EPIC, /### Decisions for you\n\n/.exec(EPIC)[0], '### Decisions for you\n\n1. SAMPLE-52 gets an end-to-end test: the past-date message.\n');
   const { r, t } = await tess(f, { vera, steps: [writeSet(second, epic2), writeSet()] });
   assert.equal(r.state, 'done', r.why);
   assert.equal(t.calls.length, 2);
-  assert.match(t.calls[1].inputs['findings.md'], /SAMPLE-52 changes no critical journey but has e2e: true/);
+  assert.match(t.calls[1].inputs['points.json'], /SAMPLE-52 changes no critical journey but has e2e: true/);
+  assert.equal(readSitting(f.store, 'due-dates'), null, 'the second reading found nothing: nothing is left for you');
   assert.deepEqual(t.calls[1].session, { keep: true, resumeFrom: '20261124100001-0123abcd' }, 'a fix launch resumes her kept session');
   assert.equal(indexOf(t.calls[1]).step, 'fix');
 });
@@ -690,7 +734,7 @@ test('42 (re-check, 37\'s items): the files_likely warning is one per file namin
 test('42 (re-check): her result is checked: a lone ticket can\'t pause or return the epic; documents only on the local store', () => {
   assert.match(checkTessResult(result({ items: [ITEM] }), { local: false, one: true }).problem, /lists decisions/);
   assert.match(checkTessResult(result({ outcome: 'paused' }), { local: false }).problem, /has no outcome/);
-  assert.match(checkTessResult(result({ items: [{ ...ITEM, recommended: 3 }] }), { local: false }).problem, /without a recommendation/);
+  assert.match(checkTessResult(result({ items: [{ ...ITEM, recommended: 3 }] }), { local: false }).problem, /and a recommendation/);
   assert.match(checkTessResult(result({ documents: [{ name: 'epic.md', text: 'x' }] }), { local: true, one: true }).problem, /an epic for a lone ticket/);
   assert.match(checkTessResult(result({ documents: [{ name: 'tickets/K-1.md', text: 'x' }] }), { local: false }).problem, /on the repo store she writes the files herself/);
   assert.match(checkTessResult(result({ documents: [{ name: '../x.md', text: 'x' }] }), { local: true }).problem, /isn't \{ name, text \}/);
@@ -996,7 +1040,7 @@ test('56-39: Tess checks off each mock this feature replaces: removed by which t
   const tess = read('agents/mirai-ticket-planner.md').replace(/\s+/g, ' ');
   assert.match(tess, /\*\*each mock this feature replaces: removed by which ticket, or kept and why\*\*/);
   assert.match(tess, /A mock neither the PRD nor the interview answers is a gap in the PRD: an item of your list\./);
-  assert.match(read('templates/epic-checklist.md').replace(/\s+/g, ' '), /- \[vera\] When the feature replaces mocked or invented data, is each mock this feature replaces answered: removed by which ticket, or kept and why\?/);
+  assert.match(read('templates/epic-checklist.md').replace(/\s+/g, ' '), /- When the feature replaces mocked or invented data, is each mock this feature replaces answered: removed by which ticket, or kept and why\?/);
 });
 
 // Unit 57 (57-59 (3), F190): Tess's last line agrees with her result.

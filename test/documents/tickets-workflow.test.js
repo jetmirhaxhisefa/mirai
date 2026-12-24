@@ -20,8 +20,9 @@ import { notesPending, runTess, tessInputs, tessSubject } from '../../src/tess/r
 import { DEFAULT_INPUTS, inputStates, inputsOf, missingLine, missingOf, notBuiltLine } from '../../src/tickets/inputs.js';
 import { isQuickTicket } from '../../src/tickets/quick.js';
 import { dependsOnDropped, releaseOf, ticketRows } from '../../src/tickets/set-screen.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
+import { openedAll } from '../helpers/plain-reader.js';
 import { veraBefore } from '../helpers/vera.js';
 import { installed } from '../tests/run-fixture.js';
 
@@ -41,7 +42,7 @@ const APPROVE_EPIC = ['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`
 // An installed repo with the brief, the interview and the PRD (and, with `set`, the epic and its
 // tickets), your key and git name; on a feature branch unless `branch` is null.
 function fixture({ config = PREFIX, set = false, extra = {}, branch = 'tickets-due-dates', note = true } = {}) {
-  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS };
+  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS };
   if (set) {
     files[`${D}/epic-due-dates.md`] = EPIC;
     for (const [p, t] of Object.entries(TICKETS)) files[`${D}/${p}`] = t;
@@ -165,7 +166,7 @@ test('45 T2: a required document of an existing type that isn\'t approved as it 
 // it was; the epic rendered for eight tickets.
 function eightTickets() {
   const t52 = TICKETS['tickets/SAMPLE-52.md'];
-  const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^files_likely: .*$/m, 'files_likely: []').replace(/^# .*$/m, '# A due date in the past is refused, again');
+  const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^# .*$/m, '# A due date in the past is refused, again');
   const f = fixture({ set: true, extra: { 'tickets/SAMPLE-58.md': t58 }, branch: null });
   const r = renderEpicFile({ abs: f.at('epic-due-dates.md'), root: f.root, registry: REGISTRY });
   assert.ok(!r.problem, r.problem);
@@ -256,7 +257,7 @@ test('45 T4: a split note writes ticket-notes.md, signs no set, logs ticket_deci
     calls.push(o);
     return { outcome: 'ok', why: null, launchId: `2026112610000${calls.length}-0123abcd`, structured: { outcome: 'written', summary: 'Split SAMPLE-51.', template_gaps: [], documents: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
   };
-  const vera = async () => ({ outcome: 'ok', why: null, launchId: '20261126110001-0123abcd', structured: { findings: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } });
+  const vera = async (o) => ({ outcome: 'ok', why: null, launchId: '20261126110001-0123abcd', structured: { points: [] }, opened: openedAll(o, f.root), line: { model: 'claude-sonnet-5-5', tier: 'standard' } });
   await runTess({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch, verifyLaunch: vera });
   assert.ok(calls.length >= 1);
   const ix = JSON.parse(calls[0].inputs['index.json']);
@@ -321,15 +322,9 @@ test('45 probes: P1\'s flow runs end to end with stand-in agents: the offer, her
   // Unit 64: standard's ticket planner waits for an approved technical note.
   const { execFileSync } = await import('node:child_process');
   const git = (...a) => execFileSync('/usr/bin/git', ['-c', 'user.email=p@example.invalid', '-c', 'user.name=p', ...a], { cwd: home.root, env: { PATH: '/usr/bin:/bin', HOME: home.home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
-  for (const [p, text] of Object.entries(EXAMPLE_CODE)) {
-    mkdirSync(join(home.root, p, '..'), { recursive: true });
-    writeFileSync(join(home.root, p), text);
-  }
-  git('add', '-A');
-  git('commit', '-qm', 'the code the tickets cite');
   seedApprovedNote({ root: home.root, env: home.env, git });
   const t52 = TICKETS['tickets/SAMPLE-52.md'];
-  const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^files_likely: .*$/m, 'files_likely: []').replace(/^# .*$/m, '# A due date in the past is refused, again');
+  const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^# .*$/m, '# A due date in the past is refused, again');
   const steps = [];
   const launch = async (o) => {
     const step = JSON.parse(o.inputs['index.json']).tess.step;

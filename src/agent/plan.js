@@ -44,7 +44,7 @@ import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { epicNow, epicTipFor } from '../epic/tip.js';
 import { checkoutAt, dropPlanBranches } from './plan-checkout.js';
-import { checkPlan, planCheckOf, reachProblems, recordPlanCheck } from './plan-check.js';
+import { checkPlan, planCheckOf, recordPlanCheck } from './plan-check.js';
 import { templateTextOf } from '../config/overlays.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { conventionLines, conventionNames, documentsAt, planInputs, ticketAcs } from './inputs.js';
@@ -395,7 +395,9 @@ export function planPrompt({ ticket, fields, problems = null, notes = 0, techNot
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(p);
     }
-    lines.push('', `Your last plan failed MIRAI\'s ${problems.some((p) => p.code === 'plan-check') ? 'check: a fresh agent read it against the code' : 'lint'}; it is last-plan.md in the input folder. Fix exactly these problems, every row each rule names, and return the whole plan again:`);
+    lines.push('', problems.some((p) => p.code === 'plan-check')
+      ? 'A colleague read your last plan (last-plan.md in the input folder) with the code, and would not build it yet. Fix what is true. For a point that is already covered, add no scope: say so in one line in Design notes, with where; the next reader sees it. Return the whole plan again:'
+      : 'Your last plan failed MIRAI\'s lint; it is last-plan.md in the input folder. Fix exactly these problems, every row each rule names, and return the whole plan again:');
     for (const [key, list] of groups) {
       lines.push(`${key} (${list.length}):`, ...list.map((p) => `- line ${p.line}: ${p.reason}${p.hint ? ` (${p.hint})` : ''}`));
     }
@@ -621,7 +623,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           rmSync(approvalPath(store, ticket), { force: true });
           storePlan(store, ticket, text);
           stored = true;
-          const found = [...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace || !registry.documentTypes.plan.optional_sections?.includes('Reach') ? [] : reachProblems(text, { ticketText: given.ticket.text, files: baseFiles })), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
+          const found = [...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
           problems = found.length ? Object.assign(found, { text }) : null;
           // The plan step's stages (unit 21e): its lint, and whether the one fix launch follows.
           try {
@@ -636,7 +638,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
             run: (o) => launch({ ...watch, cwd, env, store, runId, startRun: false, ownsRun: false, progressLabel: who(o.agent), risk: fields.risk, expectBase: trust.baseSha, item: ticket, now, ...o }) });
           at?.check();
           try {
-            watch.onCheck?.({ kind: 'check', name: 'plan-check', state: c.kind === 'pass' ? 'pass' : c.kind === 'no' ? `no (${c.problems.length} of 5)${checkFails === 0 ? ': written once more' : ''}` : c.kind });
+            watch.onCheck?.({ kind: 'check', name: 'plan-check', state: c.kind === 'pass' ? 'pass' : c.kind === 'no' ? `don't build (${c.problems.length} fault${c.problems.length === 1 ? '' : 's'})${checkFails === 0 ? ': written once more' : ''}` : c.kind });
           } catch {
             // a display only
           }
@@ -648,13 +650,13 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           if (c.kind === 'needs') {
             // The plan is written after that ticket lands: nothing is built, and nothing is his fault.
             Object.assign(result, { outcome: 'needs-ticket', needs_ticket: c.needs, needs_launch: c.launch });
-            result.why = `${ticket} builds on ${c.needs}, which hasn't landed: ${c.answers.landed.why}`;
+            result.why = `${ticket} builds on ${c.needs}, which hasn't landed${c.faults[0] ? `: ${c.faults[0].problem}` : ''}`;
             endState = 'finished';
             return result;
           }
           if (c.kind === 'unusable') {
             toInProgress();
-            parkTicket(store, ticket, { reason: 'bad-verdict', why: `its plan's check gave no usable answer twice (${c.why})`, evidence: [`tickets/${ticket}/plan.md`] });
+            parkTicket(store, ticket, { reason: 'bad-verdict', why: `two readers of its plan gave no usable answer (${c.why})`, evidence: [`tickets/${ticket}/plan.md`] });
             result.outcome = 'parked';
             result.why = `parked: bad-verdict (the plan's check: ${c.why})`;
             return result;
@@ -663,8 +665,8 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
             checkFails += 1;
             problems = Object.assign(c.problems, { text });
           }
-          recordPlanCheck(store, ticket, text, { result: c.kind === 'pass' ? 'pass' : checkFails > 1 ? 'refused' : 'failed', commit: codeSha, answers: c.answers });
-          result.check = c.answers;
+          recordPlanCheck(store, ticket, text, { result: c.kind === 'pass' ? 'pass' : checkFails > 1 ? 'refused' : 'failed', commit: codeSha, faults: c.faults });
+          result.check = c.faults;
         } else if (problems) lintFails += 1;
         if (!problems) {
           // 56c-2: the re-plan's plan is through; its record stays for the review (56c-4).

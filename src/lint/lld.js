@@ -1,4 +1,3 @@
-import { checkCell, templateFrom } from './needs.js';
 import { checkOpenMarks } from './open.js';
 import { tableIn } from './checks.js';
 
@@ -61,14 +60,6 @@ export function checkLld(doc, def, ctx, add) {
     const failures = tables.filter((t) => t.columns.includes('failure') && t.columns.some((c) => /retry/.test(c)));
     if (!failures.length || !failures.some((t) => t.rows.length)) add({ code: 'lld-failures', line: contracts.heading.line, column: 1, reason: 'Contracts has no failure rows', hint: 'per operation, | Failure | Status | Code | Retryable |: "a contract listing only success fails"' });
     const ops = tables.filter((t) => t.columns[0] === 'id').flatMap((t) => t.rows.filter((r) => /^C-[0-9]+$/.test(r.cells.id)));
-    // Unit 58j (P1): who may call each; a permission there (`roles.manage`) is a row of Names.
-    if (templateFrom(doc.value, 'lld', 2)) {
-      const known = new Set((tableIn(doc, 'Names')?.rows ?? []).map((r) => Object.values(r.cells)[0]?.trim()));
-      for (const r of ops) {
-        checkCell(r, 'who may call', r.cells.id, add, 'lld-who');
-        for (const p of (r.cells['who may call'] ?? '').match(/\b[a-z][a-z_-]*(?:\.[a-z][a-z_-]*)+\b/g) ?? []) if (!known.has(p)) add({ code: 'lld-who', line: r.line, column: 1, reason: `${r.cells.id} needs ${p}, which Names doesn't have`, hint: 'a row in Names: the role that holds it, and the seed or migration that grants it' });
-      }
-    }
     const writes = ops.filter((r) => /\b(POST|PUT|PATCH|DELETE)\b|\bwrite\b/i.test(Object.values(r.cells).join(' ')));
     const retries = contracts.text.filter((l) => /^Retry:\s*\S/.test((l.visible ?? l.text).trim())).length;
     if (writes.length > retries) add({ code: 'lld-retry', line: (writes[retries] ?? writes[0]).line, column: 1, reason: `${writes.length} write${writes.length === 1 ? '' : 's'} and ${retries} "Retry:" line${retries === 1 ? '' : 's'}: ${writes.slice(retries).map((w) => w.cells.id).join(', ')} doesn't say how a retried call stays safe`, hint: 'after each write\'s table, "Retry: <the idempotency key, or why a repeat is harmless>"' });

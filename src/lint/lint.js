@@ -257,13 +257,12 @@ export function lintFile(file, ctx) {
   const template = inside || type === 'adr' ? templateOf(type, own, ctx) : null;
   // Unit 36: a context file is checked against the repo's code.
   // Unit 62b: a technical note's cited paths are checked against the repo too.
-  const repo = isContextFile(file) || type === 'tech-note' || type === 'hld' || type === 'epic' ? (ctx.repo ??= repoReader(ctx.root)) : null;
+  const repo = isContextFile(file) || type === 'tech-note' || type === 'hld' ? (ctx.repo ??= repoReader(ctx.root)) : null;
   // Unit 61: an ADR is checked against the other ADRs of its folder (supersedes).
   const adr = type === 'adr' ? adrContext(ctx.project, dirname(file).split(sep).join('/'), workTreeReader(ctx.root)) : {};
   // Unit 63 (P2): an epic's Design decisions link each ADR at its file in the ADR folder.
   const adrPath = type === 'epic' ? adrPathFor({ repo: ctx.root, fromDir: dirname(abs), config: { adr: ctx.project?.adr } }) : null;
-  const adrTitle = type === 'epic' ? adrTitles(ctx.project, ctx.root) : null;
-  for (const p of checkDocument(doc, own, { linkTarget, readDocument, readTickets, file, project: ctx.project, ...(adrTitle ? { adrTitle } : {}), template, registry: ctx.registry, repo, adrPath, ...adr, ...(ctx.epicFlow ? { epicFlow: ctx.epicFlow } : {}) })) problems.push({ file, ...p });
+  for (const p of checkDocument(doc, own, { linkTarget, readDocument, readTickets, file, project: ctx.project, template, registry: ctx.registry, repo, adrPath, ...adr, ...(ctx.epicFlow ? { epicFlow: ctx.epicFlow } : {}) })) problems.push({ file, ...p });
   return { linted: true, problems };
 }
 
@@ -494,17 +493,10 @@ export function lintText(text, { source = '<text>', registry, project = projectD
     return { status: 'ok', all };
   };
   const code = repo ? repoReader(repo) : null;
-  const adrTitle = repo && type === 'epic' ? adrTitles(project, repo) : null;
   // Unit 61: an ADR, with the other ADRs of its folder when `adrRoot` (the repo) is given.
   const adr = type === 'adr' && adrRoot ? adrContext(project, dirname(source), workTreeReader(adrRoot)) : {};
-  for (const p of checkDocument(doc, own, { linkTarget, readDocument, readTickets, file: source, project, template, registry, files, approving, repo: code, ...(adrTitle ? { adrTitle } : {}), previous, adrPath, ...adr, ...(research ? { research } : {}), ...(epicFlow ? { epicFlow } : {}) })) problems.push({ file: source, ...p });
+  for (const p of checkDocument(doc, own, { linkTarget, readDocument, readTickets, file: source, project, template, registry, files, approving, repo: code, previous, adrPath, ...adr, ...(research ? { research } : {}), ...(epicFlow ? { epicFlow } : {}) })) problems.push({ file: source, ...p });
   return problems.sort((a, b) => a.line - b.line || a.column - b.column);
-}
-
-// An ADR's title by its id, for the set's checks (58j-P1: a part an ADR names).
-function adrTitles(project, root) {
-  const titles = new Map(listAdrs(workTreeReader(root), adrSettings({ adr: project?.adr })).map((a) => [String(a.id).toUpperCase(), a.title]));
-  return (id) => titles.get(String(id).toUpperCase()) ?? '';
 }
 
 // The ADR folder's settings and its ADRs, for an ADR's checks (unit 61): the project's [adr]

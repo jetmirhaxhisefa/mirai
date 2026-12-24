@@ -41,10 +41,7 @@ These deliver AC-FR-5.1 and AC-FR-5.2 from the PRD.
 
 ## Needs
 
-| AC | Way in | Calls | Data | Permission | Made by |
-|---|---|---|---|---|---|
-| AC-SAMPLE-56.1 | "Tasks" in the main menu | none | task "Past its date" | the role "member" | way in: `resources/js/components/Menu.tsx` › "Tasks"; data: `database/seeders/DemoSeeder.php` › "Past its date"; permission: `app/Policies/TaskPolicy.php` › "member" |
-| AC-SAMPLE-56.2 | "Tasks" in the main menu | none | task "Past its date" | the role "member" | way in: `resources/js/components/Menu.tsx` › "Tasks"; data: `database/seeders/DemoSeeder.php` › "Past its date"; permission: `app/Policies/TaskPolicy.php` › "member" |
+The date comes from SAMPLE-51. It needs an open task past its date; the demo data gets one here.
 
 ## Boundaries
 

@@ -58,10 +58,8 @@ it in the store. mirai lint flags any line left word for word from this template
 
 ## Reach
 
-<!-- done when: one row per criterion with Evidence screen or endpoint: the way in from a screen that exists, the route, the user, the data and permission it takes, and in backticks each file that makes these, there already or added by the Code map; with no such criterion, delete this section -->
-| AC | Way in | Route | As | Needs | Made by |
-|---|---|---|---|---|---|
-| AC-PMT-1.1 | link "Things" in the main menu | `/things` | the demo user | none | `src/menu.js`, `src/routes.js` |
+<!-- done when: a line per criterion a person sees or calls: the way in from a screen that exists, its route, and the files that make them; QA and the list of screens take the route from here. With no such criterion, delete this section -->
+- AC-PMT-1.1: the link "Things" in the main menu, `/things`, from `src/menu.js` and `src/routes.js`.
 
 ## Tasks
 

@@ -66,10 +66,8 @@ Not applicable — replace this line with a hypothesis, or say why there is none
 
 ## Needs
 
-<!-- done when: as in the story template -->
-| AC | Way in | Calls | Data | Permission | Made by |
-|---|---|---|---|---|---|
-| AC-PMT-1.1 | link "Things" in the main menu | none | none | none | way in: `src/menu.js` › "Things" |
+<!-- done when: two or three plain sentences for the builder: how a person gets there, the data, permission or endpoint it relies on, and who makes each (this ticket, another one, or the code: say which); or one line: Not applicable — <the reason> -->
+The page is there today; it needs a thing with the state from the reproduction, which the test makes.
 
 ## References
 

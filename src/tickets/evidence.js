@@ -20,9 +20,8 @@ export function parseEvidence(words) {
   return { kind: m[1].toLowerCase(), name: names.join(',') };
 }
 
-// The criteria under "## Acceptance criteria": [{ ac, line, evidence: string|null, head, body }]:
-// `head` the words after its id, `body` the lines under it but its evidence (58j-P1).
-export function parseCriteria(text) {
+// The criteria under "## Acceptance criteria": [{ ac, line, evidence: string|null }].
+function criteria(text) {
   const lines = String(text ?? '').split('\n');
   const start = lines.findIndex((l) => /^##[ \t]+Acceptance criteria[ \t]*$/i.test(l));
   if (start === -1) return [];
@@ -32,12 +31,11 @@ export function parseCriteria(text) {
     if (/^#{1,2}[ \t]/.test(l)) break;
     const m = AC.exec(l);
     if (m) {
-      out.push({ ac: m[1], line: i + 1, evidence: null, head: l.slice(m[0].length).replace(/^[:\s]+/, ''), body: [] });
+      out.push({ ac: m[1], line: i + 1, evidence: null });
       continue;
     }
     const e = LINE.exec(l);
     if (e && out.length) out.at(-1).evidence = e[1];
-    else if (out.length && /^\s+\S/.test(l)) out.at(-1).body.push(l);
   }
   return out;
 }
@@ -45,7 +43,7 @@ export function parseCriteria(text) {
 // { ac: { kind, name? } } for each criterion with a valid evidence line.
 export function acEvidence(text) {
   const out = {};
-  for (const c of parseCriteria(text)) {
+  for (const c of criteria(text)) {
     const e = c.evidence === null ? null : parseEvidence(c.evidence);
     if (e) out[c.ac] = e;
   }
@@ -65,7 +63,7 @@ export function evidenceCommands(text) {
 
 // The criteria with no (valid) evidence: [{ ac, line, words }].
 export function missingEvidence(text) {
-  return parseCriteria(text).filter((c) => c.evidence === null || !parseEvidence(c.evidence)).map((c) => ({ ac: c.ac, line: c.line, words: c.evidence }));
+  return criteria(text).filter((c) => c.evidence === null || !parseEvidence(c.evidence)).map((c) => ({ ac: c.ac, line: c.line, words: c.evidence }));
 }
 
 // Whether a ticket's template asks for evidence (story@v4, bug@v3 or later).

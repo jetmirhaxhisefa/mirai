@@ -17,7 +17,7 @@ checklist = "templates/tech-note-checklist.md"
 status = "forbidden"
 required_sections = ["Approach", "Components touched", "Data changes", "API and contracts", "Decisions", "Coverage", "Risks and rollout"]
 optional_sections = ["Screens"]
-# Unit 58j (P1): tech-note@v2 has "Screens"; the note's lint asks for it from v2 on.
+# Unit 58j : tech-note@v2 has "Screens"; no lint on it.
 may_be_absent = ["Screens"]
 section_order = ["Approach", "Components touched", "Screens", "Data changes", "API and contracts", "Decisions", "Coverage", "Risks and rollout"]
 document_words = 800

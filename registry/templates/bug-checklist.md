@@ -19,4 +19,3 @@ context files before it reaches you; a bug of an epic is checked with its epic.
 - [vera] Does every statement in it agree with the interview it was written from and the context
   files?
 - [vera] Is anything left from the template: a guidance line, "replace this line", the sample `verify`?
-- [vera] Is each Needs row true: does the cited criterion or file really deliver what the row says?

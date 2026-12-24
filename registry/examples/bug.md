@@ -51,10 +51,8 @@ updating the cached slug on the members' records.
 
 ## Needs
 
-| AC | Way in | Calls | Data | Permission | Made by |
-|---|---|---|---|---|---|
-| AC-PMT-31.1 | "Settings" on the team page | none | team "Platform" | role "manager" | way in: `resources/js/pages/TeamPage.tsx` › "Settings"; data: `database/seeders/TeamSeeder.php` › "Platform"; permission: `app/Policies/TeamPolicy.php` › "manager" |
-| AC-PMT-31.2 | none | `GET /teams/{slug}` | team "Platform" | none | calls: AC-PMT-31.2; data: `database/seeders/TeamSeeder.php` › "Platform" |
+The team page and its settings are there today. It needs a team with members and a manager, which
+`TeamSeeder` has.
 
 ## References
 

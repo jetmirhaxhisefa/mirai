@@ -8,6 +8,7 @@
 
 import { ITEMS_SCHEMA, itemsProblem } from '../tickets/sitting.js';
 
+export const ANSWERS = Object.freeze(['changed', 'no-change', 'listed']);
 export const GAP_TYPES = Object.freeze(['epic', 'story', 'bug', 'investigation']);
 // epic.md or tickets/<KEY>.md.
 export const DOC_NAME = /^(?:epic\.md|tickets\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.md)$/;
@@ -52,6 +53,10 @@ export const TESS_SCHEMA = Object.freeze({
       },
     },
     items: ITEMS_SCHEMA,
+    answers: {
+      type: 'array', maxItems: 100, description: 'with points.json: what you did with every point in it; else []',
+      items: { type: 'object', additionalProperties: false, required: ['point', 'answer', 'reason'], properties: { point: { type: 'string', maxLength: 20, description: 'its id' }, answer: { type: 'string', enum: [...ANSWERS], description: 'changed: the documents say it now; no-change: they or the code answer it; listed: it is an item of your list' }, reason: { type: 'string', maxLength: 300, description: 'one line: what you changed, or where it is answered' } } },
+    },
   },
 });
 
@@ -80,5 +85,6 @@ export function checkTessResult(v, { local, one = false }) {
   if (one && v.items?.length) return no('lists decisions, but a ticket asked for by hand has none (its open points go in its Notes)');
   const bad = itemsProblem(v.items ?? []);
   if (bad) return no(bad);
-  return { value: { ...v, items: v.items ?? [] } };
+  const answers = (Array.isArray(v.answers) ? v.answers : []).filter((a) => typeof a?.point === 'string' && ANSWERS.includes(a.answer)).map((a) => ({ point: a.point, answer: a.answer, reason: String(a.reason ?? '').replace(/\s+/g, ' ').slice(0, 300) }));
+  return { value: { ...v, items: v.items ?? [], answers } };
 }

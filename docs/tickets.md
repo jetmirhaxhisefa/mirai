@@ -79,8 +79,8 @@ note's when there is one), it ends with a question, never a start on its own.
 **Your decisions first** (unit 58j). When only you can settle something, Tess finishes the set anyway
 and lists it: the question, two or three options, one recommended, and the exact lines each option
 changes. `mirai approve <epic-id>` asks the list before the set's screen (Enter takes the
-recommendation, `all` takes it for the rest). MIRAI writes the lines, the lint and Vera check the
-result once, which takes some minutes, and one signature then covers the changed documents, the epic
+recommendation, `all` takes it for the rest). MIRAI writes the lines, the lint runs and a
+fresh agent reads the result once, which can take half an hour, and one signature then covers the changed documents, the epic
 and its tickets. If you leave in between, your choices are kept and the same command goes on. More than
 10 decisions, and there is nothing to sign: the PRD needs another pass.
 

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { readFrontmatter } from './frontmatter.js';
 import { scanMarkdown, fixedParts } from './markdown.js';
 import { summaryOf, clip } from './summary.js';
-import { filledTable, sectionFrom } from './needs.js';
 import { checkPrdRequirements } from './requirements.js';
 import { prdTestabilityProblems } from './testable.js';
 import { isRetired, RETIRED_HINT } from './retired.js';
@@ -80,18 +79,6 @@ export function checkPrd(doc, def, ctx, add) {
         if (d.m !== i + 1) add({ code: 'prd-numbering', line: d.line, column: 1, reason: `${d.id} should be AC-${p}.${i + 1}: a requirement's ACs run .1, .2, .3 …`, hint: `renumber the ACs under this requirement; or, when the missing ID was in a version you approved, keep its line: "AC-${p}.${i + 1}: Retired — <why>"` });
       });
     }
-  }
-
-  // ---- Who may do what (58j-P1) ---------------------------------------------------------
-  if (sectionFrom(doc, def, 2, 'Who may do what', 'a row per capability: | Action | Who may | Others get |', add, 'prd-who')) {
-    const who = filledTable(doc, 'Who may do what', ['action', 'who may', 'others get'], add, { code: 'prd-who' });
-    const sec = sectionOf('Who may do what');
-    const at = { code: 'prd-who', line: sec.h.line, column: 1 };
-    const named = new Set((who?.rows ?? []).flatMap((r) => r.cells.action.match(/\bFR-[0-9]+\b/g) ?? []));
-    const capabilities = requirementItems(doc).filter((x) => x.prefix === 'FR' && !isRetired(x.statement) && SHAPES.Capabilities.test(x.statement)).map((x) => x.id);
-    const without = capabilities.filter((id) => !named.has(id));
-    if (who && without.length) add({ ...at, reason: `${without.join(', ')} ${without.length === 1 ? 'is' : 'are'} in no row of "Who may do what"`, hint: 'name the FR in its action: "Create a role (FR-8)"; "everyone" where nobody is refused' });
-    if (!sec.lines.some((l) => l.kind === 'text' && /^(?:[-*+] First \S.*: *\S|None — \S)/.test(l.text.trim()))) add({ ...at, reason: '"Who may do what" doesn\'t say who makes the first of each new thing', hint: 'a line each under the table: "- First team: a signed-in person, on the Teams page (FR-1)"; or: None — <why nothing new is made>' });
   }
 
   // ---- Functional requirements ----------------------------------------------------------

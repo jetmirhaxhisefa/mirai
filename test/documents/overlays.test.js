@@ -327,7 +327,7 @@ test('37 T6: approval and the trust root: unapproved and changed overlays are sk
 test('37 T7: every agent definition and role validates with and without overlays; doctor and mirai show overlays list each state', async () => {
   // Without overlays: MIRAI's registry loads (Kai, Rex, Vera (unit 40) and every role pass the schema).
   // Unit 41: Nora, under her own role.
-  assert.deepEqual(Object.keys(REGISTRY.agents).sort(), ['mirai-architect', 'mirai-design-research', 'mirai-developer', 'mirai-investigation', 'mirai-product-manager', 'mirai-qa', 'mirai-qa-e2e', 'mirai-reviewer', 'mirai-ticket-planner', 'mirai-verifier']);
+  assert.deepEqual(Object.keys(REGISTRY.agents).sort(), ['mirai-architect', 'mirai-design-research', 'mirai-developer', 'mirai-investigation', 'mirai-product-manager', 'mirai-qa', 'mirai-qa-e2e', 'mirai-reader', 'mirai-reviewer', 'mirai-ticket-planner', 'mirai-verifier']);
   assert.deepEqual(Object.keys(REGISTRY.roles).sort(), ['architect', 'design-research', 'developer', 'investigation', 'planner', 'product-manager', 'qa', 'reviewer', 'ticket-planner', 'verifier']);
   // With: an instruction-only, a narrowing and a widening overlay on each agent validate.
   const agent = (name, extra = '') => `kind = "agent-overlay"\nschema_version = 1\nname = "${name}"\n${extra}`;

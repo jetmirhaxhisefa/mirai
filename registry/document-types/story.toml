@@ -9,7 +9,7 @@ status = "forbidden"
 id_pattern = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 required_sections = ["Description", "Acceptance criteria"]
 optional_sections = ["Needs", "Boundaries", "References", "Notes"]
-# Unit 58j (P1): story@v5 has "Needs"; the ticket lint asks for it from v5 on.
+# Unit 58j: story@v5 has "Needs", prose for the builder; no lint on it.
 may_be_absent = ["Needs"]
 lint_checks = ["ticket", "id-stability"]
 # Unit 42 (decision 2): a lone ticket, asked for by hand, is checked by Vera against its interview and
@@ -115,10 +115,6 @@ section = "Acceptance criteria"
 [[protected_sections]]
 name = "Acceptance criteria"
 read_by = ["lint", "trace", "epic-coverage", "gate"]
-
-[[protected_sections]]
-name = "Needs"
-read_by = ["lint"]
 
 [[protected_fields]]
 name = "covers_fr"

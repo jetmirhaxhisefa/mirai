@@ -388,12 +388,14 @@ run is Nora's, for the set:
 1. her first launch writes the epic and every ticket, on the `tickets` step's tier (standard);
 2. MIRAI refuses any change outside the epic and `tickets/`, renders the epic's
    generated sections (`mirai epic render`'s work), and commits on your branch;
-3. the lint (each ticket with the testability lint, the epic with the graph lint), then Vera on the
-   epic with its tickets; what they find goes to her next launch, which resumes her kept session;
+3. the lint (each ticket with the testability lint, the epic with the graph lint), then a
+   fresh agent reads the whole set and the code, as its builder will, and lists where it would stop,
+   guess or build something wrong (unit 58j). Each point goes to her next launch, which resumes her kept
+   session: she changes the documents or answers it in one line. The set is read once more;
 4. **what only you can answer doesn't stop her** (unit 58j): a gap in the PRD, two documents that
    disagree, a set over a cap. She writes her recommendation in the ticket, marked `(open) Q-n`, and
    puts the question on a list you settle when you approve the set ([tickets.md](tickets.md)). What
-   Vera still finds after the last round goes on that list too. She never edits the PRD;
+   the second reading still finds goes on that list too, with her answers. She never edits the PRD;
 5. **she's done:** the epic and its tickets wait for your one approval of the set.
 
 The types, priority, order and the run's pick are in [tickets.md](tickets.md).
@@ -845,8 +847,8 @@ session with the `mirai-write` skill.
 After the PRD, the work is split into tickets, and you approve the set before any of it is built
 (the `tickets` gate is always yours). The epic is the one page you approve it from. Its template
 is `registry/templates/epic.md`, and a filled example is `registry/examples/epic.md`: the
-due-dates epic, with its seven tickets in `registry/examples/tickets/`. Vera's checklist is
-`registry/templates/epic-checklist.md`.
+due-dates epic, with its seven tickets in `registry/examples/tickets/`. The checklist for whoever
+writes one is `registry/templates/epic-checklist.md`; `mirai verify` on it starts the fresh reader.
 
 It sits beside the PRD, at `docs/mirai/<initiative>/epic-<slug>.md`. Its tickets are
 `docs/mirai/<initiative>/tickets/<key>.md`, each with `epic: <the epic's id>`. On `standard`
@@ -862,7 +864,7 @@ PRD: [Tasks with due dates that people finish on time](prd.md)
 Design: [HLD](hld.md), [LLD for reminders](lld-reminders.md)
 ```
 
-`PRD:` is always required. `Design:` is optional: Vera gets the initiative's HLD, LLD and technical note
+`PRD:` is always required. `Design:` is optional: the reader gets the initiative's HLD, LLD and technical note
 with or without it. The lint checks that its links resolve.
 
 On `full`, with an approved LLD ([lld.md](lld.md)), a story or bug names the LLD items it builds
@@ -936,10 +938,9 @@ scheduler keeps at run time, and a ticket deeper in a chain waits until its pare
 
 | Fails | Warns |
 |---|---|
-| a cycle in `after`, checked over every epic's tickets in `tickets/` | 16 tickets or more |
-| an `after` naming a ticket that doesn't exist | |
-| two tickets list the same file in `files_likely`, with no `after` between them, unless both say `Shared file: <path>: only adds its own lines` (a warning before `story@v5`) | |
-| a `## Needs` row whose "Made by" doesn't deliver what the row names, a ticket that needs another one and doesn't wait for it, a limited requirement with no permission, a point left open (from `story@v5` and `bug@v4`, unit 58j) | |
+| a cycle in `after`, checked over every epic's tickets in `tickets/` | two tickets list the same file in `files_likely`, with no `after` between them |
+| an `after` naming a ticket that doesn't exist | 16 tickets or more |
+| a decision still marked `(open) Q-n` in a ticket (unit 58j) | |
 | a PRD FR, NFR or AC no ticket covers (Failures and Unchanged behaviour included) | |
 | a ticket covering an ID the PRD doesn't define | |
 | more tickets, or more L tickets, than the caps | |

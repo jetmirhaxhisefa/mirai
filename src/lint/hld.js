@@ -1,4 +1,3 @@
-import { filledTable, SCREEN_COLUMNS, sectionFrom } from './needs.js';
 import { tableIn } from './checks.js';
 import { checkOpenMarks } from './open.js';
 import { documentWords } from './prd.js';
@@ -56,12 +55,6 @@ export function checkHld(doc, def, ctx, add) {
       const reason = first.replace(/^Omitted:\s*/i, '');
       if (reason.split(/\s+/).filter(Boolean).length < 3 || sec.text.length > 1 || sec.fences.length) add({ code: 'hld-omitted', line: sec.text[0].line, column: 1, reason: `"${name}" is omitted without a reason of its own line`, hint: 'write it as the section\'s only line: Omitted: <the reason, in a few words>' });
     }
-  }
-
-  // Unit 58j (P1): how each screen is reached, and who makes the first of each record.
-  if (sectionFrom(doc, def, 2, 'Screens', 'a row per screen the feature adds or changes, or one line: Omitted: <the reason>', add, 'hld-screens')) {
-    filledTable(doc, 'Screens', SCREEN_COLUMNS, add, { code: 'hld-screens', line: /^Omitted:/i });
-    if (tableIn(doc, 'Data')) filledTable(doc, 'Data', ['entity', 'first one made by'], add, { code: 'hld-data' });
   }
 
 

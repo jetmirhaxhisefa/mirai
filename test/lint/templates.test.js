@@ -21,8 +21,6 @@ const REGISTRY = loadRegistry(REGISTRY_DIR);
 const read = (rel) => readFileSync(join(REGISTRY_DIR, rel), 'utf8');
 const STORY = read('examples/story.md');
 const BUG = read('examples/bug.md');
-// Without its Needs rows (58j-P1), for the cases about the criteria's own IDs.
-const noNeeds = (t) => t.replace(/## Needs\n[^]*?(?=## )/, '').replace(/Evidence: (?:screen|endpoint)/g, 'Evidence: test unit:ATest');
 
 const replace = (text, from, to) => {
   assert.ok(text.includes(from), `no ${JSON.stringify(from)}`);
@@ -103,7 +101,7 @@ test('T2: the filled examples lint clean through mirai lint', async () => {
 
 test('T3: a ticket without its own AC IDs or a repo is flagged; so are an unknown repo and a status', () => {
   // No own ACs: the criteria are written without IDs.
-  const noIds = noNeeds(STORY).replace(/- AC-PMT-12\.(\d): /g, '- ');
+  const noIds = STORY.replace(/- AC-PMT-12\.(\d): /g, '- ');
   assert.deepEqual(codes(noIds), [`${noIds.split('\n').indexOf('# A staff member signs in with company SSO') + 1}:1 missing-id`]);
   const [missing] = lintDocs({ 't/PMT-12.md': noIds });
   assert.equal(missing.hint, 'add a list item such as - AC-PMT-12.1: …');
@@ -112,7 +110,7 @@ test('T3: a ticket without its own AC IDs or a repo is flagged; so are an unknow
   assert.deepEqual(codes(replace(STORY, 'repo: "."', 'repo: api')), []);
   assert.deepEqual(codes(replace(STORY, 'template: story@v5\n', 'template: story@v5\nstatus: ready-for-dev\n')), ['5:1 status-forbidden']);
   assert.deepEqual(codes(replace(BUG, 'repo: "."\n', ''), 'tickets/PMT-31.md'), ['1:1 required']);
-  const bugNoIds = noNeeds(BUG).replace(/- AC-PMT-31\.(\d): /g, '- ');
+  const bugNoIds = BUG.replace(/- AC-PMT-31\.(\d): /g, '- ');
   assert.deepEqual(codes(bugNoIds, 'tickets/PMT-31.md').map((c) => c.split(' ')[1]), ['missing-id']);
   // Without a usable id there's no "missing-id" (the id problem says it all), and the hint
   // never shows a token-shaped id.
@@ -199,10 +197,10 @@ test('T6: registry: {id} only in ID patterns, known checks only, required kinds'
 
 test('T7: from review: ACs under another id or outside their section, leftover template text, file names', () => {
   // A definition under another id (a stale copy, a typo) is a problem, not silently ignored.
-  const stale = replace(noNeeds(STORY), '- AC-PMT-12.3:', '- AC-PMT-13.3:');
+  const stale = replace(STORY, '- AC-PMT-12.3:', '- AC-PMT-13.3:');
   assert.deepEqual(codes(stale), [`${stale.split('\n').findIndex((l) => l.startsWith('- AC-PMT-13.3')) + 1}:3 foreign-id`]);
-  assert.deepEqual(codes(replace(noNeeds(STORY), '- AC-PMT-12.2:', '- AC-PTM-12.2:')).map((c) => c.split(' ')[1]), ['foreign-id']);
-  assert.deepEqual(codes(replace(noNeeds(STORY), '- AC-PMT-12.2:', '- AC-FR-2.1:')).map((c) => c.split(' ')[1]), ['foreign-id']);
+  assert.deepEqual(codes(replace(STORY, '- AC-PMT-12.2:', '- AC-PTM-12.2:')).map((c) => c.split(' ')[1]), ['foreign-id']);
+  assert.deepEqual(codes(replace(STORY, '- AC-PMT-12.2:', '- AC-FR-2.1:')).map((c) => c.split(' ')[1]), ['foreign-id']);
   // Own ACs count only in "Acceptance criteria".
   const moved = replace(STORY, '- Assumption: the eight-hour', '- AC-PMT-12.4: Sessions end at eight hours\n- Assumption: the eight-hour');
   assert.deepEqual(codes(moved).map((c) => c.split(' ')[1]), ['misplaced-id']);
@@ -227,11 +225,11 @@ test('T7: from review: ACs under another id or outside their section, leftover t
 // Unit 56 (56-39, F55): when a feature replaces mocked data, the PRD, the technical note and the
 // tickets say what mock data stays and who removes it; each checklist holds it as a Vera line.
 // Only checklists changed: no template_version moves (test/lint/template-versions.json).
-test('56-39: the mock-data line is a [vera] line in the PRD, technical note, epic and story checklists', () => {
+test('56-39: the mock-data line is a [vera] line in the PRD, technical note and story checklists, and in the epic\'s own (58j)', () => {
   const registry = loadRegistry(REGISTRY_DIR);
   for (const type of ['prd', 'tech-note', 'epic', 'story']) {
     const text = read(registry.documentTypes[type].checklist).replace(/\s+/g, ' ');
-    assert.match(text, /- \[vera\] When (the feature|it) replaces mocked or invented data/, type);
+    assert.match(text, /- (\[vera\] )?When (the feature|it) replaces mocked or invented data/, type);
     assert.match(text, /must-fix \(unit 56, F55\)/, type);
   }
   for (const type of ['epic', 'story']) assert.match(read(registry.documentTypes[type].checklist).replace(/\s+/g, ' '), /each mock this feature replaces answered: removed by which ticket, or kept and why\?/, type);

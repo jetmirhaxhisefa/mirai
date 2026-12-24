@@ -1,24 +1,30 @@
 # Unit 58j, part C (good plans): test results
 
-Branch `unit/58j-plan`, PR #274, against `unit/58i-build`. Stand-in agents only: no real launch, no
-tokens. Lines and paths are from 623043d0.
+Branch `unit/58j-plan`, PR #274, against `main`. Stand-in agents only: no real launch, no tokens.
+The line numbers in the last table are from 623043d0.
+
+**Second version.** The blind check's first round failed the first one: its script rules found 0 of 16
+planted gaps, and the checklist and narrow inputs hid from the reader what one plain question found.
+The Needs rules, the epic's checklist check and the plan check's five questions and answer rules are gone;
+a plain reader does both checks.
 
 ## Per row
 
 | Row | Test file | Checked red first? |
 |---|---|---|
 | P3 | test/agent/plan-epic-tip.test.js (9 tests), test/trust/epic-trust.test.js (the guard also covers `planInputs` and `documentsAt`) | 8 of the 9 were red on ab897ded. The ninth, on branches a crash left, came later and wasn't run on the old code |
-| P1 | test/lint/needs.test.js (12) | no: the module they test didn't exist. On 58i's rehearsal set, raised to story@v5, the rules name the gaps its lint had passed |
+| P1 | test/documents/reader.test.js (3; one through the real launcher), test/documents/tess.test.js (4 on the reader's points) | no: new behaviour. The stand-ins answer as the real agents did: no line number, a path into the ticket, a verdict with a long reason |
 | P2 | test/documents/sitting.test.js (4), test/documents/tess.test.js (3 new) | no: new behaviour |
-| P4 | test/agent/plan-check.test.js (9) | no: new behaviour |
+| P4 | test/agent/plan-check.test.js (one through the real launcher) | no: new behaviour |
 | the order of the automatic approval | test/run/autonomy.test.js, "58j: a crash between …" | yes: it fails with the file written before the journal line |
 
 CI's results are on PR #274.
 
 ## Not proven here
 
-- **No model has answered the plan check or written a list of decisions.** The blind check (A.4) and the proof (A.5) measure that.
-- `recheckPlan`, `sharedFileProblems` and `needs-ticket` work only once parts A and B call them; their tests call them directly. The journal line `plan_check` is built but not yet written.
+- **No model has run through MIRAI's own launches of these readers, or written a list of decisions.** The two questions were measured outside MIRAI; the next blind round and the proof (A.5) measure the rest.
+- The tests that go through the real launcher run on macOS only; CI skips them.
+- `recheckPlan` and `needs-ticket` work only once parts A and B call them; their tests call them directly. The journal line `plan_check` is built but not yet written.
 - P2's "a failed store write leaves nothing approved" holds for a wrong key (tested). For a disk that fills up in the middle it needs the store's batch write.
 
 ## Doubtful, to decide after the proof

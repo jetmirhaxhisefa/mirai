@@ -14,9 +14,11 @@ import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { applyChoices, itemsProblem, listProblems, MAX_ITEMS, newList, readSitting, writeSitting, yourDocs } from '../../src/tickets/sitting.js';
-import { BRIEF_READY, EXAMPLE_CODE, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
 import { passReader } from '../helpers/reader.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
+import { point } from '../helpers/plain-reader.js';
+import { findingsOfPoints } from '../../src/verify/reader.js';
 import { TOKEN } from '../proofs/fixture.js';
 import { installed } from '../tests/run-fixture.js';
 
@@ -51,14 +53,14 @@ test('58j-P2: choices are written by a script: the marks go, the recommendation 
   assert.equal(listProblems([], files).length, 1, 'a mark nobody asked about');
   assert.equal(listProblems([item()], { ...files, 'prd.md': `${NG}\n${NG}\n` }).length, 1, 'there twice');
   assert.equal(itemsProblem([item()]), null);
-  assert.match(itemsProblem([item(), item()]), /own Q-n/);
-  assert.match(itemsProblem([{ ...item(), options: [item().options[0]] }]), /two or three options/);
-  assert.match(itemsProblem([{ ...item(), options: [item().options[0], { label: 'x', changes: [{ file: '.mirai/config.toml', find: 'a', replace: 'b' }] }] }]), /exact changes/, 'only the set\'s own documents');
+  assert.match(itemsProblem([item(), item()]), /an item \(Q-1\)/);
+  assert.match(itemsProblem([{ ...item(), options: [item().options[0]] }]), /an item \(Q-1\)/);
+  assert.match(itemsProblem([{ ...item(), options: [item().options[0], { label: 'x', changes: [{ file: '.mirai/config.toml', find: 'a', replace: 'b' }] }] }]), /an item \(Q-1\)/, 'only the set\'s own documents');
 });
 
 // The example set, its PRD approved, her list in the store, on a feature branch.
 async function fixture(items) {
-  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': read('context/journeys.md'), [EPIC]: read('epic.md') };
+  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': read('context/journeys.md'), [EPIC]: read('epic.md') };
   for (const [p, t] of Object.entries(TICKETS)) files[`${D}/${p}`] = p.endsWith('52.md') ? t.replace(THEN, `${THEN} (open) Q-1`) : t;
   const f = installed({ config: '\n[tickets]\nkey_prefix = "SAMPLE"\n', files });
   const key = createKeyPair(f.env);
@@ -147,9 +149,11 @@ test('58j-P2: eleven items: nothing to sign; a finding of the last check is show
   assert.deepEqual(f.approvals(), before);
   assert.equal(f.checks, 0);
 
-  writeSitting(f.store, 'due-dates', { items: [item()], carried: [], answered: null });
-  f.findings = [{ id: 'V-1', layer: 'checklist', kind: 'writing', kind_reason: 'x', decision_type: 'none', grade: 'must-fix', where: { file: 'document.md', line: 1, quote: 'SAMPLE-50' }, what: 'the summary misses the reason', fix: 'say it' }];
+  writeSitting(f.store, 'due-dates', { items: [item()], points: [{ ...point(), line: 21, answer: 'no-change', reason: 'FR-6 says it' }, { ...point({ problem: 'The import has no rule.' }), line: 3, answer: 'open', reason: '' }], carried: [], answered: null });
+  f.findings = findingsOfPoints([{ ...point({ file: 'epic.md', quote: 'SAMPLE-50', certainty: 'sure', problem: 'The summary misses the reason.' }), line: 2 }], []);
   const ok = await f.approve(['all', 'a', 'SAMPLE-50']);
   assert.equal(ok.code, EXIT.OK, ok.err);
-  assert.match(ok.out, /the summary misses the reason/);
+  assert.match(ok.out, /answered, no change: FR-6 says it\n/, 'what she settled alone is shown');
+  assert.match(ok.out, /OPEN, no answer\n .*The import has no rule\./);
+  assert.match(ok.out, /read by a fresh agent \(round \d+, model [^)]+\): 1 point, 1 of them sure\n.*\n.*\n\s+The summary misses the reason\./);
 });

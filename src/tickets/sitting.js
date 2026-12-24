@@ -21,46 +21,25 @@ export const MAX_ITEMS = 10;
 const FILE = /^(?:(?:prd|hld|lld|tech-note)\.md|tickets\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.md|epic\.md)$/;
 const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, ...(hint ? { hint } : {}) });
 
-const text = (max) => ({ type: 'string', minLength: 1, maxLength: max });
-export const ITEMS_SCHEMA = Object.freeze({
-  type: 'array', maxItems: 40,
-  description: 'on set: every question only the owner can answer, the whole list each time ([] when there is none)',
-  items: {
-    type: 'object', additionalProperties: false, required: ['id', 'question', 'options', 'recommended'],
-    properties: {
-      id: { type: 'string', pattern: '^Q-[0-9]{1,4}$' },
-      question: { ...text(400), description: 'one question, in the owner\'s words, with what depends on it' },
-      options: {
-        type: 'array', minItems: 2, maxItems: 3,
-        items: {
-          type: 'object', additionalProperties: false, required: ['label', 'changes'],
-          properties: {
-            label: { ...text(300), description: 'the choice and its main cost' },
-            changes: {
-              type: 'array', maxItems: 12, description: 'the exact edits this choice makes; [] when the documents already say it',
-              items: { type: 'object', additionalProperties: false, required: ['file', 'find', 'replace'], properties: { file: { type: 'string', pattern: FILE.source, description: 'prd.md, hld.md, lld.md, tech-note.md, epic.md or tickets/<KEY>.md' }, find: { ...text(2000), description: 'the text it replaces, copied exactly, once in the file' }, replace: text(2000) } },
-            },
-          },
-        },
-      },
-      recommended: { type: 'integer', minimum: 1, maximum: 3, description: 'the option you recommend, counted from 1' },
-    },
-  },
-});
+const say = (max, description) => ({ type: 'string', minLength: 1, maxLength: max, description });
+const list = (minItems, maxItems, item, description) => ({ type: 'array', minItems, maxItems, description, items: { type: 'object', additionalProperties: false, required: Object.keys(item), properties: item } });
+const CHANGE = { file: { type: 'string', pattern: FILE.source, description: 'prd.md, hld.md, lld.md, tech-note.md, epic.md or tickets/<KEY>.md' }, find: say(2000, 'the text it replaces, copied exactly, once in the file'), replace: { type: 'string', maxLength: 2000 } };
+export const ITEMS_SCHEMA = Object.freeze(list(0, 40, {
+  id: { type: 'string', pattern: '^Q-[0-9]{1,4}$' },
+  question: say(400, 'one question, in the owner\'s words, with what depends on it'),
+  options: list(2, 3, { label: say(300, 'the choice and its main cost'), changes: list(0, 12, CHANGE, 'the exact edits this choice makes; [] when the documents already say it') }, 'the choices'),
+  recommended: { type: 'integer', minimum: 1, maximum: 3, description: 'the option you recommend, counted from 1' },
+}, 'on set: every question only the owner can answer, the whole list each time ([] when there is none)'));
 
-const isText = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <= max;
-// Her list, checked again here: null when it holds, else what is wrong.
+// Her list, checked again here (a script writes files from it): null when it holds, else what is wrong.
 export function itemsProblem(items) {
-  if (!Array.isArray(items) || items.length > 40) return 'has no items list';
-  const seen = new Set();
-  for (const i of items) {
-    if (!i || !/^Q-[0-9]{1,4}$/.test(i.id ?? '') || seen.has(i.id)) return 'has an item without its own Q-n';
-    seen.add(i.id);
-    if (!isText(i.question, 400) || !Array.isArray(i.options) || i.options.length < 2 || i.options.length > 3) return `has ${i.id} without a question and two or three options`;
-    if (!Number.isInteger(i.recommended) || i.recommended < 1 || i.recommended > i.options.length) return `has ${i.id} without a recommendation`;
-    for (const o of i.options) if (!isText(o?.label, 300) || !Array.isArray(o.changes) || o.changes.length > 12 || !o.changes.every((c) => FILE.test(c?.file ?? '') && isText(c.find, 2000) && typeof c.replace === 'string' && c.replace.length <= 2000)) return `has an option of ${i.id} that isn't a label and its exact changes`;
-  }
-  return null;
+  if (!Array.isArray(items)) return 'has no items list';
+  const text = (v, max) => typeof v === 'string' && v.length <= max;
+  const change = (c) => FILE.test(c?.file ?? '') && text(c.find, 2000) && c.find.trim() !== '' && text(c.replace, 2000);
+  const bad = items.find((i, n) => !/^Q-[0-9]{1,4}$/.test(i?.id ?? '') || items.findIndex((x) => x?.id === i.id) !== n || !text(i.question, 400)
+    || !Array.isArray(i.options) || i.options.length < 2 || i.options.length > 3 || !i.options[i.recommended - 1]
+    || !i.options.every((o) => text(o?.label, 300) && Array.isArray(o.changes) && o.changes.every(change)));
+  return bad ? `has an item (${plain(String(bad?.id ?? 'no id')).slice(0, 20)}) that isn't its own Q-n, a question, two or three options with exact changes in the set's documents, and a recommendation` : null;
 }
 
 // The marks of `ids` taken out: "(open) Q-3" on a line she wrote for that item.
@@ -110,7 +89,7 @@ export function readSitting(store, initiative) {
   if (!existsSync(path)) return null;
   const r = JSON.parse(readFileSync(path, 'utf8'));
   if (itemsProblem(r?.items) !== null) throw refuse(`the list of decisions for ${initiative} doesn't read`, 'store-unreadable', `run the ticket planner again: mirai tickets ${initiative}`);
-  return { answered: null, carried: [], ...r };
+  return { answered: null, carried: [], points: [], ...r };
 }
 // The documents your choices changed that no signature covers yet, newest per path: { path: { item,
 // kind, path, hash } }. They are yours: the set goes on from them.
@@ -125,9 +104,10 @@ export function openItems(store, initiative) {
   return r && !r.answered ? r.items : [];
 }
 // The list of a finished run of the ticket planner, in place of the last one.
-export const newList = (store, initiative, items) => writeSitting(store, initiative, { items, carried: Object.values(yourDocs(store, initiative)), answered: null });
+// `points`: the last reading's, each with the ticket planner's answer.
+export const newList = (store, initiative, items, points = []) => writeSitting(store, initiative, { items, points, carried: Object.values(yourDocs(store, initiative)), answered: null });
 export function writeSitting(store, initiative, record) {
-  if (!record || (!record.items.length && !record.carried?.length)) {
+  if (!record || !(record.items.length || record.carried?.length || record.points?.length)) {
     rmSync(sittingPath(store, initiative), { force: true });
     return;
   }
@@ -173,8 +153,8 @@ export async function askItems({ io, prompter, items }) {
 // The whole step before the approval screen. null when nothing waits; else { choices, docs: [{ item,
 // kind, path, before, hash }] (the PRD, HLD, LLD or note your choices changed), items }.
 // `check(paths)`: renders the epic and lints the files this approval will sign, and throws when they
-// can't stand (the files go back). `commit()`: on the repo store, before Vera's launch needs a clean tree. `verify()`: her one
-// check of the result.
+// can't stand (the files go back). `commit()`: on the repo store, before the reader's launch needs a clean tree. `verify()`: one
+// reading of the result; the same text isn't read again.
 export async function sitting({ store, io, prompter, initiative, base, epicPath, tickets, check, commit, verify, now }) {
   const rec = readSitting(store, initiative);
   if (!rec) return null;
@@ -213,6 +193,10 @@ export async function sitting({ store, io, prompter, initiative, base, epicPath,
     await commit();
     io.stdout.write(`\nwritten: ${Object.keys(r.files).map((n) => plain(n)).join(', ') || 'nothing had to change'}\n`);
   }
+  // What the last reader still saw, and what the ticket planner said to it: nothing she settled alone is
+  // hidden from you.
+  const shown = rec.points.filter((p) => p.answer !== 'listed');
+  if (shown.length) io.stdout.write(`\npoints of the last reading, and what the ticket planner did with them:\n${shown.map((p) => `  ${p.answer === 'open' ? 'OPEN, no answer' : p.answer === 'changed' ? 'changed' : 'answered, no change'}${p.reason ? `: ${plain(p.reason)}` : ''}\n    ${plain(p.file)}:${p.line} (${p.certainty}) ${plain(p.problem)}`).join('\n')}\n`);
   // A document changed by hand after your choices isn't what you chose.
   const docs = Object.values(yourDocs(store, initiative));
   for (const d of docs) if (contentHash(readFileSync(join(base, d.path))) !== d.hash) throw refuse(`${d.path} changed after your choices were written`, 'set-not-whole', `run the ticket planner again: mirai tickets ${initiative}`);
