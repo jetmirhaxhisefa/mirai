@@ -1,5 +1,6 @@
 import cp from 'node:child_process';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import * as mod from 'node:module';
 import { tmpdir } from 'node:os';
@@ -511,6 +512,9 @@ if (canHook) {
     },
   });
 }
+
+// A paused run asks whether the network answers: always, here, and nothing leaves the machine.
+dns.lookup = async () => ({ address: '127.0.0.1', family: 4 });
 
 // The process itself. `start()` is called once the template is built; `stop()` puts it back.
 process.kill = (p, sig) => {
