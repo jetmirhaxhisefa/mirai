@@ -447,7 +447,8 @@ async function launch(w, kind, o, { asked, saw }) {
   const launchId = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${String(w.launches).padStart(8, '0')}`;
   const plan = readOr(planPath(w.store, ticket));
   const planSha = plan === null ? null : contentHash(Buffer.from(plan));
-  const label = red ? 'red' : kind;
+  // Vera's check of a plan (58j, P4), at the plan step or before an overtaken plan's build.
+  const label = red ? 'red' : o.step === 'verify' ? 'check' : kind;
   const say = (choice, more = {}) => saw({ type: 'launch', kind: label, ticket, launchId, plan: planSha, choice, ...more });
   const answer = await asked({ kind: label, ticket, launchId, signal: o.signal ?? null });
   const { choice } = answer;
@@ -473,6 +474,14 @@ async function launch(w, kind, o, { asked, saw }) {
     case 'usage-limit': return end('usage-limit', 'the five-hour limit', { line: { ...line, limit_window: 'five_hour', resets_at: new Date(fast.nowMs() + 40 * 60_000).toISOString() } });
     case 'nothing': return ok(null);
     default:
+  }
+  if (label === 'check') {
+    const said = { no: 'no', needs: 'no', unsure: 'cannot-tell' }[choice] ?? 'yes';
+    const about = choice === 'needs' ? 'landed' : 'whole';
+    return ok({ answers: ['reach', 'data', 'tests', 'landed', 'whole'].map((question) => {
+      const says = question === about ? said : 'yes';
+      return { question, answer: says, why: 'seen there', places: says === 'cannot-tell' ? [] : ['plan.md:1'], ...(choice === 'needs' && question === about ? { ticket: answer.needs } : {}) };
+    }) }, choice === 'needs' ? { needs: answer.needs } : {});
   }
   if (kind === 'plan') {
     if (choice === 'bad-plan') return ok({ plan: '# no plan at all\n' });

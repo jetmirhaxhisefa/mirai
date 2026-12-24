@@ -113,7 +113,7 @@ export const TICKET = machine('ticket', {
       { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'session-retry', why: 'session retry: no key, once per park' })),
     // Unit 58i (58i-19, F282): an `after-missing` park wakes when the ticket it needs lands (src/run/needs.js
     // checks the once per ticket and dependency).
-    ...['in-progress', 'in-review'].map((to) => (
+    ...['in-progress', 'in-review', 'ready-for-dev'].map((to) => (
       { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'needs-landed', why: 'the ticket it needs landed' })),
     // Unit 58j (T4): a park that a new plan answers (src/run/new-plan.js).
     { from: 'blocked', to: 'ready-for-dev', by: script, needs: ['note', 'choice'], choice: 'new-plan', why: 'MIRAI plans it again' },

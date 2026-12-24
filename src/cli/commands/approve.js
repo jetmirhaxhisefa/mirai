@@ -1082,7 +1082,8 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       for (const s of setLines) if (s.ready) checkTicketStatusWrite(store, { ticket: s.ticket, state: 'ready-for-dev', written_by: 'human' }, { expectSeq: null, signer });
       let seq;
       try {
-        seq = withSeq(store, (ctx) => {
+        // All of it or nothing (58j, P2): one signature step, one write.
+        seq = withSeq(store, (ctx) => ctx.batch(() => {
           for (const d of dropped) ctx.event(ctx.take(), decisionEvent({ initiative, epic: id, round, d }), { signer });
           for (const l of satLines) ctx.event(ctx.take(), l, l.by === 'human' ? { signer } : {});
           const k = ctx.take();
@@ -1094,7 +1095,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
           if (journeyLine) ctx.event(ctx.take(), journeyLine, { signer });
           for (const m of misses) ctx.event(ctx.take(), m);
           return k;
-        });
+        }));
       } catch (err) {
         // Nothing signed: journeys.md goes back to what it was.
         if (journeyLine) writeFileSync(journeys.abs, journeys.before);

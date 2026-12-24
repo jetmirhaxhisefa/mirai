@@ -6,7 +6,7 @@ import { validate } from '../config/schema.js';
 import { NEVER_BLOCKING } from '../findings/findings.js';
 import { ATTEMPT_CAUSES, TICKET, PARK_REASONS } from '../status/machines.js';
 import { TICKET_ID } from '../status/ticket-file.js';
-import { appendLine, atomicWrite, jsonLine, lastJsonLine, readJsonLines, readPrivateFile, withLock } from './files.js';
+import { appendLine, appendLines, atomicWrite, jsonLine, lastJsonLine, readJsonLines, readPrivateFile, withLock } from './files.js';
 import { appendRunLineRaw, newestRunLogSeq } from './run-log.js';
 import { branchKeys } from '../sign/keys.js';
 import { signObject, verifySigned } from '../sign/sign.js';
@@ -884,6 +884,19 @@ export const EVENT_TYPES = Object.freeze({
   rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' }, pushed: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
   // Unit 58i (58i-14): a retry from your session, with no key, once per park: the park (its status
   // seq and reason), the move it made, and the run that stays alive, if one does.
+  // Unit 58j (P4): what the fresh agent's check of one plan said: the questions answered no, the ticket
+  // it waits for, and why it ran (right after the plan, or because the epic moved under it).
+  plan_check: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket, result: { type: 'enum', values: ['pass', 'no', 'needs', 'unusable'] }, round: { type: 'integer', min: 1 }, cause: { type: 'enum', values: ['plan', 'epic-moved'] }, commit: f.sha, plan_sha256: f.sha256,
+      no: { type: 'array', items: { type: 'enum', values: ['reach', 'data', 'tests', 'landed', 'whole'] } }, needs: f.ticket,
+    },
+    required: ['ticket', 'result', 'round', 'cause', 'commit', 'plan_sha256', 'no'],
+    check(e, report) {
+      if ((e.result === 'needs') !== (e.needs !== undefined)) report('needs', 'the ticket it waits for goes with the result "needs", and only with it');
+    },
+  },
   // Unit 58j (S3): a ticket's new attempt: why, and the name its old branch is kept under (F309).
   attempt_started: { privileged: true, fields: { ticket: f.ticket, attempt: { type: 'integer', min: 2 }, cause: { type: 'enum', values: ATTEMPT_CAUSES }, kept_as: f.branch }, required: ['ticket', 'attempt', 'cause'] },
   session_retried: { privileged: true, fields: { ticket: f.ticket, park_seq: { type: 'integer', min: 1 }, move_seq: { type: 'integer', min: 1 }, park_reason: f.park_reason, run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' } }, required: ['ticket', 'park_seq', 'move_seq', 'park_reason'] },
@@ -1163,14 +1176,36 @@ export function withSeq(store, fn, { lock } = {}) {
     };
     // `signer` ({ privateKey, keyId, keys }) is needed for a human line: it's signed here, after
     // its number is taken, and verified against the integration branch's keys before writing.
+    // Unit 58j (P2): inside `batch(fn)` every line is signed and checked first, and they are appended
+    // in one write, all or none; what `after` is given (a ticket's status file) runs once they are in.
+    let held = null;
     const event = (n, ev, { signer } = {}) => {
       use('journal', n);
-      appendRaw(p, n, ev, signer, journalContext(store));
+      const line = rawLine(n, ev, signer, journalContext(store));
+      if (held) held.lines.push(line);
+      else appendLine(p.journal, line);
     };
+    const batch = (work) => {
+      held = { lines: [], after: [] };
+      try {
+        const result = work();
+        const { lines, after } = held;
+        held = null;
+        if (lines.length) appendLines(p.journal, lines);
+        for (const f of after) f();
+        return result;
+      } finally {
+        held = null;
+      }
+    };
+    // Whether `f` waits for the batch's lines (true), or is the caller's to run now.
+    const later = (f) => Boolean(held?.after.push(f));
     if (broken) event(take(), { type: 'lock_broken', by: 'script', lock: 'journal', pid: broken.pid });
     return fn({
       take,
       event,
+      batch,
+      later,
       runLine: (runId, n, line) => {
         use(`run:${runId}`, n);
         appendRunLineRaw(store, runId, n, line);
@@ -1191,7 +1226,8 @@ export function checkEvent(event) {
   return rest;
 }
 
-function appendRaw(p, seq, event, signer, context) {
+// One event as its signed, checked journal line.
+function rawLine(seq, event, signer, context) {
   let line = { schema_version: JOURNAL_SCHEMA_VERSION, seq, ts: new Date().toISOString(), ...event };
   if (line.by === 'human') {
     if (!signer) throw new TypeError(`journal event ${event.type}: a human line needs your signing key`);
@@ -1207,7 +1243,7 @@ function appendRaw(p, seq, event, signer, context) {
   }
   const problems = eventProblems(line);
   if (problems.length > 0) throw new TypeError(`journal event ${event.type}: ${problems.join('; ')}`);
-  appendLine(p.journal, jsonLine(line));
+  return jsonLine(line);
 }
 
 // Appends one event: `{ type, by, item?, ...fields }`. `before(seq)` runs first, under the same

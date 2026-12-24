@@ -246,7 +246,7 @@ export const STEPS = Object.freeze({ runPlan, runBuild, runFix, runReview, runE2
 async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
   const common = { cwd, env, ticket, run, launchOptions };
   switch (step) {
-    case 'plan': return await steps.runPlan({ ...common, launchTokens: [mintLaunchToken(), mintLaunchToken()] });
+    case 'plan': return await steps.runPlan({ ...common, launchTokens: [mintLaunchToken(), mintLaunchToken()], nextToken: mintLaunchToken });
     case 'build': return await steps.runBuild({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     // Unit 58j (S3): MIRAI's own step, no agent.
     case 'hand-over': return applyHandOver(run.store, ticket);

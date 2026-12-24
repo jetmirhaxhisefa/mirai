@@ -11,8 +11,12 @@ import { readFrontmatter } from '../lint/frontmatter.js';
 import { tableIn } from '../lint/checks.js';
 import { scanMarkdown } from '../lint/markdown.js';
 import { parkTicket } from '../loop/park.js';
-import { attemptsOf, clearOldWork, startAttempt } from '../run/set-aside.js';
-import { attemptOf, buildRecordPath, readBuild } from '../store/attempt.js';
+import { attemptsOf, clearOldWork, replanTicket, startAttempt } from '../run/set-aside.js';
+import { againLeft } from '../run/again.js';
+import { epicNow } from '../epic/tip.js';
+import { recheckPlan } from './plan-check.js';
+import { sharedFileProblems } from './shared-files.js';
+import { attemptOf, buildRecordPath, MAX_NEW_PLANS, newPlansOf, readBuild } from '../store/attempt.js';
 import { isWriteStaging } from './staging.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { checksFault, envFault } from '../run/faults.js';
@@ -47,7 +51,7 @@ import { keepLineEndings } from './line-endings.js';
 import { newDependencies } from './deps.js';
 import { conventionLines, conventionNames, planInputs } from './inputs.js';
 import { withStepFiles } from './fit.js';
-import { AGENT, declaredChanges, LAUNCH_OPTIONS, namerOf, planApproval, ticketRecord } from './plan.js';
+import { AGENT, declaredChanges, filesAt, LAUNCH_OPTIONS, namerOf, planApproval, ticketRecord } from './plan.js';
 import { fullName } from './names.js';
 import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun, preGate } from './run.js';
@@ -323,7 +327,7 @@ export function observe({ store, base, rules, ignoredBefore }) {
 // `e2e: true`. On such a ticket the journey changes on purpose, so failures in the E2E level alone
 // don't stop the handover: they're recorded (`e2e_red`) and Ivy's E2E step takes them (it updates the
 // test, or FAILs the app back). Every other level must still be green. See e2eOnlyRed.
-async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, seen = null, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, ticket = null }) {
+async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, seen = null, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, ticket = null, ticketText = '' }) {
   const declared = declaredChanges(plan);
   // Unit 30c (F25): a CRLF file the agent wrote back as LF gets its CRLF again, before anything is
   // looked at, so the checks, the commit and the MR see only the real change.
@@ -428,6 +432,10 @@ async function checkAfter({ cwd, env, store, trust, config, registry, keys, plan
     floor.push(...await plannedTestsKept({ rows: red?.rows, paths: unlockedChanged, run: testRun ?? runTest, cwd, env, store, trust, signal }));
   }
   if (floor.length) return { ...base, tests: t, floor, outcome: 'needs-you', ...floorCause(floor), why: `${floor.map((f) => `${f.path}: ${f.why}`).join('; ')}${redLocked(floor) ? `; ${RED_LOCK_WAY(ticket)}` : ''}` };
+  // Unit 58j (P1): a file the ticket shares with another only takes this ticket's own lines: anything
+  // else there is a failed check of its own, and the fix rounds' work.
+  const shared = sharedFileProblems({ root: store.checkout, env: store.gitEnv, base: codeBase ?? branchBase, ticketText });
+  if (shared.length) t = { ...t, verdict: 'fail', runs: [...t.runs, { name: 'shared-files', outcome: 'fail', id: null, tests: null, case_files: [], verdict: 'fail', fresh: shared.map((x) => x.path), why: shared.map((x) => x.why).join('; ').slice(0, 1000), failing: shared.map((x) => ({ id: x.path, message: x.why })), output_tail: null }] };
   // Past every safety check: what's left is the test run's word (unit 22 commits from here on).
   base.safe = true;
   const e2eRed = ticketE2e ? e2eOnlyRed(t, e2eLevelOf(config)?.name ?? null) : null;
@@ -620,6 +628,23 @@ export function withdrawRejected(store, ticket, keys) {
   return { outcome: 'plan-withdrawn', why: `you rejected ${ticket}'s plan after its build: the old work is set aside${aside.kept_as ? ` (kept as ${aside.kept_as})` : ''} and the re-plan reads your note${mr}`, ...(aside.kept_as ? { kept_as: aside.kept_as } : {}) };
 }
 
+// Unit 58j (P3): what the check of an overtaken plan means for its build: null (build it), or the step's
+// result. A new plan is one of MIRAI's two; with none left it is yours.
+function overtaken({ store, ticket, c, inRun, now }) {
+  if (c.kind === 'ok') return null;
+  if (c.kind === 'launch') return { outcome: c.r.outcome, why: c.r.why, ...(c.r.fault_code ? { fault_code: c.r.fault_code } : {}) };
+  if (c.kind === 'needs') return { outcome: 'blocked', needs_ticket: c.needs, why: `${ticket}'s plan builds on ${c.needs}, which hasn't landed: ${c.why}` };
+  if (c.kind === 'replan') {
+    if (newPlansOf(store, ticket) >= MAX_NEW_PLANS) return { outcome: 'needs-you', why: `${c.why}; MIRAI's ${MAX_NEW_PLANS} new plans are used` };
+    const { kept_as: kept = null } = replanTicket(store, ticket, { cause: 'epic-moved', note: c.why, now });
+    return { outcome: 'replan', why: c.why, ...(kept ? { kept_as: kept } : {}) };
+  }
+  // No answer anyone could use: once more in a run (58j-T1), then yours; or the loop guard's park.
+  if (c.reason && inRun && againLeft(store, ticket, 'build', c.reason)) return { outcome: c.reason, why: c.why };
+  if (c.reason) parkTicket(store, ticket, { reason: c.reason, why: c.why, evidence: [`tickets/${ticket}/plan.md`] });
+  return { outcome: 'parked', ...(c.reason ? { park_reason: c.reason } : {}), why: c.why };
+}
+
 // The checks that hold before any build work, for a build and a recheck alike, and (unit 24a) a
 // review: `state` is where the step starts, `limits` the room its plan inputs may take.
 export function preflight({ cwd, env, store, ticket, unattended, state = 'in-progress', limits = INPUT_LIMITS }) {
@@ -670,7 +695,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
     if (!clearOldWork(store, ticket)) throw fail('the work tree has uncommitted changes, and an earlier attempt\'s branch has to be put away', 'dirty-tree', EXIT.BLOCKED, 'commit or stash them first');
     const attempt = attemptOf(store, ticket);
     const rules = protectionRules(registry, config);
-    if (recheck) return await recheckBuild({ cwd, env, store, runId, fm, ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver });
+    if (recheck) return await recheckBuild({ cwd, env, store, runId, fm, ticketText: given.ticket.text, ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver });
     const risk = fm.risk === 'high' ? 'high' : 'normal';
     const size = given.ticket.fm.size === 'L' ? 'L' : null;
     // Before anything is made (unit 21e, from 21d's checkpoint): a build MIRAI can't judge isn't
@@ -692,6 +717,24 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
     // R4 (2026-12-13): a ticket another machine already built and landed isn't built again.
     const landed = landedElsewhere({ store, ticket, refs: [...(epic?.tip ? [{ ref: epic.tip, name: epic.branch }] : []), { ref: trust.baseSha, name: trust.branch }] });
     if (landed) throw landedElsewhereRefusal(landed);
+    // Unit 58j (P3, F297): what landed since may have changed the plan's ground: its first build checks it
+    // again on the epic's tip, before a branch is made.
+    let started = false;
+    if (epic?.tip && !existing && typeof nextToken === 'function') {
+      const now0 = epicNow({ store, trust, config, ticket, epic: epic.epic, branch: epic.branch, tip: epic.tip });
+      const c = await recheckPlan({
+        store, ticket, plan, start: epic.tip, files: filesAt(store, epic.tip) ?? new Set(), others: now0.tickets, risk, nextToken,
+        given: { ...given, ...withStepFiles(given, [{ name: 'epic-now.json', text: `${JSON.stringify(now0, null, 2)}\n`, why: 'the epic\'s other tickets, and which have landed' }]) },
+        run: (o) => {
+          const begin = !outer && !started;
+          started = true;
+          return launch({ ...watch, cwd, env, store, runId, startRun: begin, ownsRun: false, progressLabel: who(o.agent), risk, expectBase: trust.baseSha, item: ticket, now, ...o });
+        },
+      });
+      const ended = overtaken({ store, ticket, c, inRun: Boolean(outerRun), now });
+      if (ended && started && !outer && readRunState(store)?.state === 'running') writeRunState(store, 'stopped', { clear: true });
+      if (ended) return { ticket, branch: null, handover: null, launch: c.r ? { id: c.r.launchId, outcome: c.r.outcome, why: c.r.why, line: c.r.line } : null, protectedPaths: null, dependencies: null, tests: null, warn: usage.warn ?? null, tookOver, ...ended };
+    }
     const prep = prepareBranch({ store, env, trust, config, keys, signer: () => loadRecordSigner(env, store), unattended, ticket, ticketText: given.ticket.text, epic, now });
     const { branch } = prep;
     const branchBase = prep.base;
@@ -750,7 +793,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && resumeFrom === null && base === stepBase, ownsRun: false, launchToken: token, agent: AGENT, progressLabel: who(AGENT), role: BUILD_ROLE, step: 'build', risk, size, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && !started && resumeFrom === null && base === stepBase, ownsRun: false, launchToken: token, agent: AGENT, progressLabel: who(AGENT), role: BUILD_ROLE, step: 'build', risk, size, expectBase: trust.baseSha,
             prompt, item: ticket, maxTurns: BUILD_MAX_TURNS, timeoutMs: watch.timeoutMs ?? BUILD_TIMEOUT_MS, inputs, jsonSchema: schema, now,
             // Kept for the next half or a fix round to resume (units 21c, 23); a new build starts a new session.
             session: { keep: true, ...(resumeFrom ? { resumeFrom } : {}) },
@@ -765,7 +808,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         const record = (extra) => keepBuild(store, ticket, { attempt, branch, head: commitOf(store.checkout, 'HEAD', store.gitEnv), base: branchBase, ...(codeBase !== branchBase ? { code_base: codeBase } : {}), step_base: base, creation_sha: prep.creationSha, launch: r.launchId, plan_sha256: planHash, at: now().toISOString(), ignored_before: ignoredBefore, tdd: { rows: rowCounts(testRows(plan)), red }, red, ...extra });
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         try {
-          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true, keepClean: Boolean(outerRun) });
+          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true, ticketText: given.ticket.text, keepClean: Boolean(outerRun) });
           return { r, after };
         } finally {
           checking.stop();
@@ -850,7 +893,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
 // After a build's or a fix round's launch (units 21b, 21c, 22): the handover, MIRAI's checks, its
 // commit when the safety checks pass, the run log's checks line, the record, and the ticket's state.
 // Returns the result's fields: { outcome, why, handover, commit, protectedPaths, dependencies, tests }.
-export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, round = null, keepClean = false, now = () => new Date() }) {
+export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, ticketText = '', unlock = null, round = null, keepClean = false, now = () => new Date() }) {
   const cutShort = (cause) => {
     try {
       return saveCutShort({ store, ticket, launchId: r.launchId, runId, cause });
@@ -899,7 +942,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
   }
   let checked;
   try {
-    checked = await checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, codeBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck, stage, rows, red, ticketE2e, unlock, ticket });
+    checked = await checkAfter({ cwd, env, store, trust, config, registry, keys, plan, branchBase, codeBase, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck, stage, rows, red, ticketE2e, unlock, ticket, ticketText });
     // Past the safety checks, whatever the tests said: MIRAI commits what Kai produced, so the
     // next step starts from a clean tree (unit 22, open point 3). A safety stop never is.
     if (checked.safe) {
@@ -973,7 +1016,7 @@ function writeRedCheck(store, runId, ticket, round, check) {
 // `mirai build <ticket> --recheck`: no agent. The tree must be exactly what the last build left:
 // the same branch, HEAD (the step's commit, unit 22, when it was committed) and fingerprint, so
 // nothing but Kai's work is judged.
-async function recheckBuild({ cwd, env, store, runId, fm = {}, ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver }) {
+async function recheckBuild({ cwd, env, store, runId, fm = {}, ticketText = '', ticket, keys, plan, trust, config, registry, rules, tests, testRun, watch, now, tookOver }) {
   const last = readBuild(store, ticket);
   if (!last?.fingerprint) throw fail(`${ticket} has no build whose checks can run again`, 'no-build', EXIT.BLOCKED, `mirai build ${ticket}`);
   const branch = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
@@ -984,7 +1027,7 @@ async function recheckBuild({ cwd, env, store, runId, fm = {}, ticket, keys, pla
   const seen = observe({ store, base: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null });
   if (seen.fingerprint !== last.fingerprint) throw fail(`the tree changed since ${ticket}'s build; only ${fullName(AGENT)}'s work is checked again`, 'tree-changed', EXIT.BLOCKED, 'put it back as the build left it, or start the ticket again');
   // A recheck runs no launch and no run state, so no heartbeat is shown for it: its checks print only.
-  const checked = await checkAfter({ onCheck: watch.onCheck ?? null, cwd, env, store, trust, config, registry, keys, plan, branchBase: last.base, codeBase: last.code_base ?? null, stepBase: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null, tests, testRun, signal: watch.signal ?? null, seen, ticketE2e: fm.e2e === true, ticket });
+  const checked = await checkAfter({ onCheck: watch.onCheck ?? null, cwd, env, store, trust, config, registry, keys, plan, branchBase: last.base, codeBase: last.code_base ?? null, stepBase: last.step_base ?? last.base, rules, ignoredBefore: last.ignored_before ?? null, tests, testRun, signal: watch.signal ?? null, seen, ticketE2e: fm.e2e === true, ticket, ticketText });
   // A tree that wasn't committed (stopped before the safety checks passed, under older rules) and
   // passes them now is committed here, so the next step starts from a clean tree.
   let commit = last.commit ?? null;

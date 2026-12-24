@@ -555,7 +555,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
       const current = readTicketStatus(store, ticket)?.status;
       if (current?.state !== 'ready-for-dev') return;
       move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
-      writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+      writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
     };
     let started = false;
     let endState = 'stopped';

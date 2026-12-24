@@ -199,13 +199,23 @@ function findLongString(value, path = '') {
 // never finished, and its number is a gap. So a crash costs that line, never the next one too
 // (bmad-loop's concern; it heals with a newline, but here a broken line in the middle fails
 // closed, so the fragment must not stay).
-export function appendLine(path, text) {
-  if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) throw new RangeError('one line, ending with a newline');
+export const appendLine = (path, text) => appendLines(path, [text]);
+
+// Several lines as one append (unit 58j, P2): all of them or none. A write that fails part way (a full
+// disk) is taken back to where the file ended before.
+export function appendLines(path, lines, { write = writeAll } = {}) {
+  for (const text of lines) if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) throw new RangeError('one line, ending with a newline');
   const { fd, info } = openPrivate(path, O_RDWR | O_APPEND | O_CREAT);
   try {
     if (info.size > 0) cutTornTail(path, fd, info.size);
-    writeAll(fd, Buffer.from(text, 'utf8'));
-    fsyncSync(fd);
+    const { size } = fstatSync(fd);
+    try {
+      write(fd, Buffer.from(lines.join(''), 'utf8'));
+      fsyncSync(fd);
+    } catch (err) {
+      ftruncateSync(fd, size);
+      throw err;
+    }
   } finally {
     closeSync(fd);
   }

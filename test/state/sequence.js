@@ -26,6 +26,7 @@ const chance = (seed, point) => createHash('sha256').update(`${seed}\0${point}`)
 // What an agent's launch can come back with, by weight.
 const OUTCOMES = {
   plan: { 'same-plan': 4, 'bad-plan': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
+  check: { no: 4, needs: 3, unsure: 2, timeout: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   red: { blocked: 2, needs: 3, timeout: 2, refused: 2, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   build: { blocked: 4, needs: 5, 'tests-fail': 4, 'same-tests-fail': 2, timeout: 2, refused: 2, 'refused-unknown': 1, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, 'not-in-plan': 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
@@ -43,7 +44,7 @@ const STEP_CODE = /^(plan|build|recheck|fix|review|qa|proofs|rebase)-(.+)$/;
 // Nobody but this MIRAI works here: it must never take its own work for someone else's.
 const NOT_OURS = new Set(['ticket-busy', 'epic-busy', 'landed-elsewhere', 'remote-moved', 'epic-branch-not-mirai', 'branch-not-mirai', 'epic-diverged', 'base-not-pushed', 'push-refused', 'mr-head-moved', 'branch-handed-over']);
 
-export async function play({ seed, only = null, rate = null, maxLaunches = 45, rounds = 40, log = null, target = null } = {}) {
+export async function play({ seed, only = null, rate = null, maxLaunches = 60, rounds = 40, log = null, target = null } = {}) {
   const heat = rate ?? [0.06, 0.12, 0.22][Math.floor(chance(seed, 'heat') * 3)];
   const picked = []; // the points that weren't answered plainly, in order
   const trace = [];
@@ -368,7 +369,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
     if (me.needs && TICKETS.includes(t) && /^(build|fix)-blocked$/.test(code)) return breaks('lost', `the ticket a ${me.needs.by} said it needs: parked as ${code}`, records(t));
     // F286: "again" is only true of a launch after the wake.
     const step = code === 'needs-again' ? 'build' : m?.[1] === 'recheck' ? 'build' : m?.[1];
-    if (step && me.from && !me.since.has(step) && !(step === 'build' && me.since.has('fix'))) return breaks('old-result', `after ${me.from}: ${code}, with no ${step}`, records(t));
+    if (step && me.from && !me.since.has(step) && !(step === 'build' && me.since.has('fix')) && !(code === 'needs-again' && me.since.has('plan'))) return breaks('old-result', `after ${me.from}: ${code}, with no ${step}`, records(t));
     if (asked) {
       me.asked = null;
       if (asked.before && asked.before.code === code) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
@@ -481,7 +482,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
     if (Object.values(counts).length && [...truth.values()].reduce((s, x) => s + x.launches.length, 0) >= maxLaunches) calm = true;
     check(`${kind} of ${ticket}`);
     const plan = planNow(ticket);
-    if (kind !== 'plan' && !broken) {
+    if (!['plan', 'check'].includes(kind) && !broken) {
       const bad = plan === null ? 'no plan' : planHolds(ticket, contentHash(Buffer.from(plan)));
       if (bad) breaks('decision', `${kind} launched while ${bad}`, records(ticket));
     }

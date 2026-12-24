@@ -9,6 +9,7 @@ import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite } from '../store/files.js';
 import { fileAt } from '../store/git.js';
+import { appendEvent } from '../store/journal.js';
 import { plain } from '../status/text.js';
 import { acEvidence } from '../tickets/evidence.js';
 import { VERIFY_AGENT, VERIFY_ROLE, VERIFY_STEP } from '../verify/gate.js';
@@ -152,10 +153,13 @@ const prompt = ({ ticket, commit, why }) => [
 // { kind: 'no', answers, problems } | { kind: 'needs', needs, answers } | { kind: 'unusable', why } |
 // { kind: 'launch', r }. An answer nobody can use is asked for once more. `others`: the epic's other
 // tickets ([{ ticket, state }], epicNow's). `run(options)`: the caller's launch.
-// Each result but `launch` and `parked` carries `event`, its journal line (planCheckEvent).
+// Each result but `launch` and `parked` writes and carries `event`, its journal line (planCheckEvent).
 export async function checkPlan(options) {
   const c = await ask(options);
-  return ['launch', 'parked'].includes(c.kind) ? c : { ...c, event: planCheckEvent(options, c) };
+  if (['launch', 'parked'].includes(c.kind)) return c;
+  const event = planCheckEvent(options, c);
+  appendEvent(options.store, event);
+  return { ...c, event };
 }
 
 // The `plan_check` line: what the check of one plan said. `round`: the check's number in this plan step;

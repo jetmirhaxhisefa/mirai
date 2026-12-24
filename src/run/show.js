@@ -1,4 +1,5 @@
 import { MAX_NEW_PLANS, readBuild } from '../store/attempt.js';
+import { planCheckLines } from '../agent/plan-check.js';
 import { attemptsOf, attemptWords } from './set-aside.js';
 import { autoApprovalOf, autoApprovalWords } from './autonomy.js';
 import { testReplacedWords, testsReplaced } from '../agent/replace-tests.js';
@@ -145,6 +146,8 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
     // Unit 56c (56c-5, F171): the locked red tests MIRAI's re-plan replaced.
     tests_replaced: testsReplaced(events, ticket),
     plan: planText === null ? null : { round: planFm?.round ?? 1, approved: planApproval(store, ticket, keys).ok, auto: autoApprovalWords(autoApprovalOf(readJournal(store).events, ticket)), decision: lastApproval?.decision ?? null, at: lastApproval?.ts ?? null, key_id: lastApproval?.signature?.key_id ?? null, text: planText },
+    // Unit 58j (P4): the fresh agent's check of this plan, one line per question.
+    plan_check: planCheckLines(store, ticket, planText),
     build: build ? { outcome: build.outcome ?? null, why: build.why ?? null, at: build.at ?? null, launch: build.launch ?? null, tests: (build.tests?.runs ?? []).map((t) => ({ name: t.name, verdict: t.verdict })) } : null,
     e2e,
     reviews,
@@ -179,6 +182,7 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
   for (const p of (d.cut_short ?? []).slice(-3)) out.push(`  cut short: ${plain(p)} (the work a launch cut short by an environment fault, or a step that ended blocked, left; git apply puts it back)`);
   if ((d.cut_short ?? []).length) out.push('');
   row('Plan', d.plan ? `round ${d.plan.round}, ${d.plan.approved && d.plan.auto ? plain(d.plan.auto) : d.plan.approved ? `approved by you ${ago(d.plan.at)}${d.plan.key_id ? ` (${d.plan.key_id.slice(0, 6)}…)` : ''}` : d.plan.decision === 'rejected' ? 'rejected by you' : 'waits for your approval'}` : 'not yet');
+  for (const l of d.plan_check ?? []) out.push(`  check: ${plain(l).slice(0, full ? 400 : 160)}`);
   row('Build', d.build ? `${d.build.outcome}${d.build.at ? ` ${ago(d.build.at)}` : ''}${d.build.tests.length ? ` · tests: ${d.build.tests.map((t) => `${plain(t.name)} ${t.verdict}`).join(', ')}` : ''}${d.build.why ? ` · ${plain(d.build.why).slice(0, 200)}` : ''}` : 'not yet');
   for (const r of d.tests_replaced ?? []) out.push(`  ${plain(testReplacedWords(d.ticket, r.files, r.reason))}${r.kept_as ? ` (the old test is on ${plain(r.kept_as)})` : ''}`);
   for (const x of d.e2e ?? []) {

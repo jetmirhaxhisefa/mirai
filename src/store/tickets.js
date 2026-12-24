@@ -111,7 +111,7 @@ function checkMover(status, from, by, moveContext) {
   }
 }
 
-function writePrepared(store, prepared, { take, event }, options = {}) {
+function writePrepared(store, prepared, { take, event, later }, options = {}) {
   checkPrepared(store, prepared, options);
   const { dir, by, event: ev, status } = prepared;
   // Unit 58j (S3): the ticket's attempt goes on with every write that doesn't set it.
@@ -126,8 +126,12 @@ function writePrepared(store, prepared, { take, event }, options = {}) {
     seq,
     written_at: (options.now ?? (() => new Date()))().toISOString().replace(/\.\d{3}Z$/, 'Z'),
   });
-  ensurePrivateDir(dir);
-  atomicWrite(join(dir, 'status.json'), text);
+  const write = () => {
+    ensurePrivateDir(dir);
+    atomicWrite(join(dir, 'status.json'), text);
+  };
+  // In a batch (58j, P2) the file follows the journal's lines; else it is written first (05a).
+  if (!later?.(write)) write();
   event(seq, ev, { signer: options.signer });
   return seq;
 }
