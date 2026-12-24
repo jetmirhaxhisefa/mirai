@@ -10,6 +10,8 @@ import { openStore } from '../../store/home.js';
 import { appendEvent, readJournal } from '../../store/journal.js';
 import { readTicketStatus, signHumanMove } from '../../store/tickets.js';
 import { setAsideBuild } from '../../run/set-aside.js';
+import { FINISHED_BUILD } from '../../run/rebase.js';
+import { buildRecordPath } from '../../agent/build.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
 import { acceptDispute, openDisputes, readDisputes, upholdDisputes } from '../../agent/review.js';
@@ -249,11 +251,42 @@ export function planRejectedNow(store, ticket, events = null) {
   return last === 'rejected';
 }
 
+// The stop a queue park's note names (`<code>: <step> of <T>: …`, after the park's own sentence,
+// src/loop/park.js), or null. F303: read anywhere in the note, not only at its start.
+export function parkStep(store, ticket) {
+  const note = readTicketStatus(store, ticket)?.status?.note ?? '';
+  if (typeof note !== 'string') return null;
+  const m = new RegExp(`(?:^|[.;]\\s+)([a-z][a-z0-9-]*): ([a-z][a-z0-9-]*) of ${ticket.replace(/[^A-Za-z0-9-]/g, '')}:`, 'i').exec(note);
+  return m ? { code: m[1].toLowerCase(), step: m[2].toLowerCase() } : null;
+}
+
 // F292: the park's note names a stop of the plan step (`plan-<outcome>: plan of <T>: …`, the
 // queue's parking note for drive's stop code).
 export function planStepPark(store, ticket) {
-  const note = readTicketStatus(store, ticket)?.status?.note ?? '';
-  return typeof note === 'string' && new RegExp(`^plan-[a-z-]+: plan of ${ticket.replace(/[^A-Za-z0-9-]/g, '')}:`, 'i').test(note);
+  const s = parkStep(store, ticket);
+  return s !== null && s.step === 'plan' && s.code.startsWith('plan-');
+}
+
+// F303: the steps after the hand-over, which run from in-review.
+const AFTER_HANDOVER = Object.freeze(['review', 'e2e', 'qa', 'proofs', 'ship', 'land', 'rebase']);
+// A queue park of a step after the hand-over, with the build handed over: its retry runs that step
+// again. So does the park such a retry left before this rule (in-progress, a finished green hand-over
+// read back as "build-handed-over"): the code was handed over, so review, QA and the proofs judge it.
+function handedStepPark(store, ticket, parkReason) {
+  let last = null;
+  try {
+    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+  } catch {
+    return false;
+  }
+  if (!FINISHED_BUILD.includes(last?.outcome)) return false;
+  if (parkReason === 'needs-you') {
+    const note = readTicketStatus(store, ticket)?.status?.note ?? '';
+    return last.handover?.status === 'done' && typeof note === 'string' && /(?:^|[.;]\s+)build-handed-over: /.test(note);
+  }
+  if (!QUEUE_PARKS.includes(parkReason)) return false;
+  const s = parkStep(store, ticket);
+  return s !== null && AFTER_HANDOVER.includes(s.step);
 }
 
 // Where a retry takes a parked ticket (the keyed --retry and, unit 58i-14, the session's retry).
@@ -272,6 +305,8 @@ export function retryTarget(store, ticket, parkReason, { items = [], answered = 
   // Unit 51: the same for a park of Ivy's E2E step at the handed code (no E2E level, the app down,
   // her bad result): back to in-review, where the step runs again.
   if (e2eParked(store, ticket, parkReason)) return 'in-review';
+  // F303: a queue park after the hand-over (the ship step's unknown stop): back to in-review.
+  if (handedStepPark(store, ticket, parkReason)) return 'in-review';
   return noneStand(items, answered) ? 'in-review' : 'in-progress';
 }
 
