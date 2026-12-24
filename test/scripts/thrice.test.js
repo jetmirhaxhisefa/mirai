@@ -58,7 +58,7 @@ test('56d-14: new, changed, staged and untracked test files since the merge base
     git('commit', '-qm', 'stacked');
     rmSync(join(root, 'test/untracked.test.js'));
     assert.ok(changedTests({ cwd: root }).files.length > 2);
-    assert.deepEqual(changedTests({ cwd: root, base: 'origin/feature' }).files, ['test/staged.test.js', 'test/stacked.test.js']);
+    assert.deepEqual(changedTests({ cwd: root, base: 'origin/feature' }).files, ['test/stacked.test.js', 'test/staged.test.js']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
