@@ -118,16 +118,20 @@ export function ticketsLeft({ states, landed, held = [] }) {
 // One tick of Jet's side (pure): from what the store shows, what to do now. `w`: { waitingPlans:
 // [{ ticket, since, question }], runState, needsSetup: [ticket], landed: Set, paused: bool, resumed:
 // bool, launches: [share], share }, `st`: the loop's own memory. Returns { actions, st }.
+export const HELD_QUESTION = 'SAMPLE-614';
 export function jetTick(w, st, { now = Date.now(), maxShare = 60 } = {}) {
   const s = { ...st };
   const actions = [];
-  const plans = w.waitingPlans.filter((p) => !p.question);
-  const held = w.waitingPlans.filter((p) => p.question).map((p) => p.ticket);
+  // Only the deliberate product question (SAMPLE-614) is held. Another plan's open questions are
+  // Jet's to answer: he approves the plan as the planner proposed it, recorded as a Jet decision
+  // (2026-12-24: 604 and 606 asked; holding them hid three plans from Jet for 20 minutes).
+  const plans = w.waitingPlans.filter((p) => !(p.question && p.ticket === HELD_QUESTION));
+  const held = w.waitingPlans.filter((p) => p.question && p.ticket === HELD_QUESTION).map((p) => p.ticket);
   if (held.length && !s.heldSeen) {
     s.heldSeen = held;
     actions.push({ kind: 'note', note: `not approved (an open product question): ${held.join(', ')}` });
   }
-  if (plans.length >= 2) actions.push({ kind: 'inbox', tickets: plans.map((p) => p.ticket) });
+  if (plans.length >= 2) actions.push({ kind: 'inbox', tickets: plans.map((p) => p.ticket), ...(plans.some((p) => p.question) ? { questions: plans.filter((p) => p.question).map((p) => ({ ticket: p.ticket, asked: p.asked ?? [] })) } : {}) });
   else if (plans.length === 1 && (w.runState === 'waiting' || now - plans[0].since >= 10 * 60_000)) actions.push({ kind: 'approve', ticket: plans[0].ticket });
   if (!s.qaAdded && w.needsSetup.includes(KEYS[0])) {
     s.qaAdded = true;
@@ -194,7 +198,9 @@ async function readWorld(work, env) {
       }
       if (!ok) {
         const d = readPlanDecisions(store, k);
-        waitingPlans.push({ ticket: k, since: Date.parse(s.at ?? s.ts ?? '') || Date.now(), question: Boolean(d?.questions?.length) });
+        // The status line's own time (written_at): `at`/`ts` aren't fields of it, so the 10-minute rule
+        // never fired (2026-12-24: 612's plan waited unseen).
+        waitingPlans.push({ ticket: k, since: Date.parse(s.written_at ?? '') || Date.now(), question: Boolean(d?.questions?.length), ...(d?.questions?.length ? { asked: d.questions.map((q) => String(q.question ?? '').slice(0, 300)) } : {}) });
       }
     }
   }
@@ -274,6 +280,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     expect('one plan, the run waiting → approve it', jetTick({ ...base, runState: 'waiting', waitingPlans: [{ ticket: 'SAMPLE-608', since: t0 }] }, {}, { now: t0 + 60_000 }).actions, [{ kind: 'approve', ticket: 'SAMPLE-608' }]);
     expect('one plan, 10 minutes → approve it', kinds(jetTick({ ...base, waitingPlans: [{ ticket: 'SAMPLE-608', since: t0 }] }, {}, { now: t0 + 600_000 })), ['approve']);
     expect('608 and 610 → one inbox sitting', jetTick({ ...base, waitingPlans: [{ ticket: 'SAMPLE-608', since: t0 }, { ticket: 'SAMPLE-610', since: t0 }] }, {}, { now: t0 }).actions, [{ kind: 'inbox', tickets: ['SAMPLE-608', 'SAMPLE-610'] }]);
+    expect('604 with a question → approved like any plan (a Jet decision)', kinds(jetTick({ ...base, runState: 'waiting', waitingPlans: [{ ticket: 'SAMPLE-604', since: t0, question: true }] }, {}, { now: t0 + 60_000 })), ['approve']);
+    expect('two plans, one with a question, the run busy → one inbox sitting', kinds(jetTick({ ...base, waitingPlans: [{ ticket: 'SAMPLE-604', since: t0, question: true }, { ticket: 'SAMPLE-612', since: t0 }] }, {}, { now: t0 })), ['inbox']);
     expect('614 with a question → never approved, noted once', kinds(jetTick({ ...base, runState: 'waiting', waitingPlans: [{ ticket: 'SAMPLE-614', since: t0, question: true }] }, {}, { now: t0 + 3600_000 })), ['note']);
     expect('612 landed → raise the reserve', kinds(jetTick({ ...base, landed: new Set(['SAMPLE-612']) }, {})), ['raise-reserve']);
     expect('paused → lower it', kinds(jetTick({ ...base, landed: new Set(['SAMPLE-612']), paused: true }, { pauseRaised: true })), ['lower-reserve']);
