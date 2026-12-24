@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -51,9 +51,16 @@ What the user can do when this ships, end to end.
   - Then what a person or a test can observe
   - Evidence: screen
 
+## Needs
+
+<!-- done when: one row per criterion with Evidence screen or endpoint, and each part in it is named in quotes or backticks, or is none. Way in: how a person gets there. Calls: the endpoint it uses. Data: what has to exist and no screen of the app makes. Permission: who may. Made by: per part, the criterion that delivers it (its Then says so; of this ticket or one in its after chain), or the file that has it already: path › name. With no such criterion, one line: Not applicable — <the reason> -->
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-PMT-1.1 | link "Things" in the main menu | none | none | none | way in: `src/menu.js` › "Things" |
+
 ## Boundaries
 
-<!-- done when: names the nearby behaviour a valid change could break, as behaviour, not files; and each limit on the change itself (the files it may touch, a search that must find nothing) as one line `Limit: …` -->
+<!-- done when: names the nearby behaviour a valid change could break, as behaviour, not files; and each limit on the change itself (the files it may touch, a search that must find nothing) as one line `Limit: …`; a file another ticket changes too, with neither waiting: "Shared file: <path>: only adds its own lines" in both, which the build checks -->
 Not applicable — replace this line with the behaviour that must not change, or say why there is none.
 
 ## References
@@ -63,5 +70,5 @@ Not applicable — replace this line with links, or say why there are none.
 
 ## Notes
 
-<!-- done when: holds only what isn't in the repo or the sources: decisions with a date, assumptions to confirm, open questions this ticket waits on -->
+<!-- done when: holds only what isn't in the repo or the sources: decisions with a date, assumptions to confirm; no open question: a builder has nobody to ask -->
 Not applicable — replace this line with notes, or say why there are none.

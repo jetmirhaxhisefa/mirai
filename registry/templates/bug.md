@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: bug
-template: bug@v3
+template: bug@v4
 ticket_type: Bug
 repo: "."
 risk: normal
@@ -63,6 +63,13 @@ Not applicable — replace this line with a hypothesis, or say why there is none
   - When the same action
   - Then the behaviour there is right too
   - Evidence: test unit:RelatedCaseTest
+
+## Needs
+
+<!-- done when: one row per criterion with Evidence screen or endpoint, and each part in it is named in quotes or backticks, or is none. Way in: how a person gets there. Calls: the endpoint it uses. Data: what has to exist and no screen of the app makes. Permission: who may. Made by: per part, the criterion that delivers it (its Then says so; of this ticket or one in its after chain), or the file that has it already: path › name. With no such criterion, one line: Not applicable — <the reason> -->
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-PMT-1.1 | link "Things" in the main menu | none | none | none | way in: `src/menu.js` › "Things" |
 
 ## References
 

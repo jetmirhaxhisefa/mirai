@@ -375,7 +375,7 @@ export function lintSet(s) {
       // Unit 63: the LLD beside the epic (every item used), and the ADRs at their files (the render's links).
       const lld = readDoc(s, 'lld');
       const epicAbs = s.conn.pathOf('epic', s.initiative);
-      out.push(...errs(epic.text, epic.shown, { linked: { 'prd.md': s.prd.text, ...(readDoc(s, 'brief') ? { 'brief.md': readDoc(s, 'brief').text } : {}), ...(lld ? { 'lld.md': lld.text } : {}) }, tickets: folder, adrPath: adrPathFor({ repo: s.store.checkout, fromDir: dirname(epicAbs), config: s.config }) }));
+      out.push(...errs(epic.text, epic.shown, { linked: { 'prd.md': s.prd.text, ...(readDoc(s, 'brief') ? { 'brief.md': readDoc(s, 'brief').text } : {}), ...(lld ? { 'lld.md': lld.text } : {}) }, tickets: folder, repo: s.store.checkout, adrPath: adrPathFor({ repo: s.store.checkout, fromDir: dirname(epicAbs), config: s.config }) }));
     }
   } else if (!tickets.length) out.push({ severity: 'error', file: 'tickets/', line: 1, column: 1, code: 'missing', reason: 'the ticket isn\'t there' });
   const lldText = s.one ? null : readDoc(s, 'lld')?.text ?? null;
@@ -630,7 +630,7 @@ async function checks(ctx) {
     if (!v.entry) return { stage: 'error', why: `the verifier's check of ${s.conn.relOf(file) ?? file} ended ${v.outcome}${v.why ? `: ${oneLine(v.why, 300)}` : ''}` };
     if (!v.reused) ctx.rounds.verify += 1;
     vera = v.entry;
-    if (text !== null) ctx.veraLast = { text, entry: vera };
+    if (text !== null) ctx.veraLast = { text, entry: vera, ...(v.given ? { files: v.given } : {}) };
     ctx.onStep({ kind: 'verify', round: vera.round, must_fix: vera.must_fix, reused: Boolean(v.reused) });
     const earlier = v.reused && (vera.cycle ?? null) !== ctx.cycle && (vera.must_fix ?? 0) > 0;
     if (earlier || resultState(vera, s.config) === 'open') return { stage: 'vera', entry: vera, shown: s.conn.relOf(file) ?? file };

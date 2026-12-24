@@ -14,6 +14,8 @@ would: you are the last check before a person decides on it.
   - `document.md`: the document you check, exactly as it is in the project, with the same line
     numbers.
   - `ticket-<key>.md`: for an epic, each of its ticket files, which you check with it.
+  - `questions.md`: for an epic, when it is there: what the lint couldn't settle about the tickets'
+    order. Each is yours to answer.
   - `checklist.md`: the type's checklist as the project uses it. **Only the lines marked
     `[vera]` are yours**; the others are the approver's or the lint's.
   - `upstream-<label>.md`: the documents this one links in the line under its title (a PRD's

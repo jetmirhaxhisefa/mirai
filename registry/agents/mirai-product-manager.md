@@ -66,6 +66,11 @@ under the brief's sources.
 Write it from the template, from the brief and the interview. The line under its title links the
 brief: `Brief: [<the brief's title>](brief.md)`. On the standard track it's a lite PRD.
 
+**Who may do what, and the first of each thing.** Read the code and the feature map for the roles and
+screens the product has. Fill the table for every capability: who may, and what the others get. For
+each new kind of thing, say who or what makes the first one: a team nobody can create is a feature
+nobody can use. A guess here is an assumption or a question, never a quiet row.
+
 **The owner's own list** (`requirements.md`): every line `REQ-n` is carried. Each FR, NFR or AC
 that comes from a line cites it after its BR: `(BR-2) (REQ-23)`. Keep the line's meaning and its
 numbers: "1 day before" stays "1 day before". A line the interview left out on purpose goes under

@@ -1,7 +1,7 @@
 ---
 id: due-dates-hld
 type: hld
-template: hld@v1
+template: hld@v2
 track: full
 lld: required
 lld_triggers: [entity, contract]
@@ -86,6 +86,15 @@ flowchart LR
 | The task list | Shows the date and the overdue mark | The app team | `frontend/src/components/TaskList.tsx` |
 | The reminder worker | Sends one email per assignee, retried an hour later | The app team | (new) `backend/app/Jobs/SendDueReminder.php` |
 
+## Screens
+
+| Screen | Route | Reached from | Shows | FR |
+|---|---|---|---|---|
+| Task page | `/tasks/:id` | the task list, by the task's name | the due date, and the field to change it | FR-1, FR-6 |
+| Task list | `/tasks` | the main menu, as today | the due date and the overdue mark | FR-5, FR-9 |
+| Overdue tasks | `/tasks/overdue` | the main menu, "Overdue", for a team lead | the team's overdue tasks, oldest first | FR-2 |
+| Profile | `/me` | the user menu, as today | the switch for reminder emails | FR-3 |
+
 ## Key flows
 
 ```mermaid
@@ -102,10 +111,10 @@ sequenceDiagram
 
 ## Data
 
-| Entity | Owner | Change | Migration | Reversible |
-|---|---|---|---|---|
-| A task | The task API | A nullable due date, with an index | A new migration adds the column and the index | Yes: the down migration drops both |
-| A user | The task API | A reminders-off flag | A new migration adds the flag, off for no one | Yes: the down migration drops it |
+| Entity | Owner | Change | Migration | Reversible | First one made by |
+|---|---|---|---|---|---|
+| A task | The task API | A nullable due date, with an index | A new migration adds the column and the index | Yes: the down migration drops both | exists today; the first date by a person on the task page |
+| A user | The task API | A reminders-off flag | A new migration adds the flag, off for no one | Yes: the down migration drops it | exists today |
 
 ## Cross-cutting rules and conventions
 

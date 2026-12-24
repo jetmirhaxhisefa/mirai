@@ -1,7 +1,7 @@
 ---
 id: PMT-12
 type: story
-template: story@v4
+template: story@v5
 repo: "."
 risk: normal
 size: M
@@ -44,6 +44,13 @@ This is the first slice of the sign-in epic: it replaces the password form for s
   - Evidence: test feature:SsoOutageIsNotAFailedSignInTest
 
 These deliver AC-FR-2.1 and AC-FR-2.2 from the PRD.
+
+## Needs
+
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-PMT-12.1 | "Sign in" in the page header | none | staff account "Ana" | none | way in: `resources/js/components/Header.tsx` › "Sign in"; data: `database/seeders/StaffSeeder.php` › "Ana" |
+| AC-PMT-12.2 | "Sign in" in the page header | none | disabled account "Ben" | none | way in: `resources/js/components/Header.tsx` › "Sign in"; data: `database/seeders/StaffSeeder.php` › "Ben" |
 
 ## Boundaries
 

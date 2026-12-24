@@ -1,7 +1,7 @@
 ---
 id: initiative-prd
 type: prd
-template: prd@v1
+template: prd@v2
 track: standard
 variant: lite
 owner: mirai-product-manager
@@ -31,8 +31,8 @@ PRD keeps exactly as it is.
 - Leave the builder nothing to ask about WHAT happens (P3, unit 32). In particular:
   - what the feature builds on: say what exists today and what is new (a notification area, a
     role, a search page); a new part gets its own FRs, an existing one is named in the glossary;
-  - who can do what: every role and every state the requirements rely on ("can see a task",
-    "closed") is defined in the glossary, and the states each action is allowed in are named;
+  - who can do what: the "Who may do what" table; every role and state it and the requirements
+    rely on ("can see a task", "closed") is defined in the glossary;
   - boundaries: every limit says how it's counted and what happens exactly at it; every date or
     time says its format and time zone; an order says how ties are broken;
   - when others see a change: at once, or on their next reload;
@@ -122,6 +122,15 @@ Who has the problem and what it costs them, in a sentence that points to the bri
 <!-- shape: "Where [an existing case], [the thing] must [stay as it is today]." What a user of today's product would notice if it broke. Or one line: None — <why nothing existing is touched>. -->
 - FR-4: Where an existing case applies, the product must behave exactly as it does today. (BR-1)
   - AC-FR-4.1: Given an existing case, when a person uses it, then it behaves as it did before.
+
+## Who may do what
+
+<!-- done when: every FR under Capabilities is in a row, with the states it is allowed in; "everyone" where nobody is refused; then one line per new kind of thing, "First <thing>: <who or what makes the first one, and where>", or: None — <why nothing new is made> -->
+| Action | Who may | Others get |
+|---|---|---|
+| Do the one thing (FR-1) | a named role | a refusal, and nothing changes |
+
+- First thing of its kind: the person who does FR-1, on the screen where it is done.
 
 ## Non-functional requirements
 

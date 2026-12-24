@@ -1,7 +1,7 @@
 ---
 id: due-dates-lld
 type: lld
-template: lld@v1
+template: lld@v2
 owner: mirai-architect
 created: "2026-11-27"
 upstream: [due-dates-hld]
@@ -24,9 +24,9 @@ These are the shapes the due-date tickets share: setting a date (FR-1, FR-6) and
 
 ## Contracts
 
-| ID | Operation | Request | Response |
-|---|---|---|---|
-| C-1 | `PATCH /api/tasks/{id}` | `due_date`: string `YYYY-MM-DD` or null, optional; absent keeps it, null clears it | 200, the task with `due_date` |
+| ID | Operation | Who may call | Request | Response |
+|---|---|---|---|---|
+| C-1 | `PATCH /api/tasks/{id}` | the team lead, or the creator while in the team | `due_date`: string `YYYY-MM-DD` or null, optional; absent keeps it, null clears it | 200, the task with `due_date` |
 
 | Failure | Status | Code | Retryable |
 |---|---|---|---|
@@ -36,9 +36,9 @@ These are the shapes the due-date tickets share: setting a date (FR-1, FR-6) and
 
 Retry: the same request twice sets the same date, so a repeat is harmless.
 
-| ID | Operation | Request | Response |
-|---|---|---|---|
-| C-2 | `GET /api/tasks/overdue` | none | 200, a list of `{ id, title, due_date, days_overdue }`, most overdue first |
+| ID | Operation | Who may call | Request | Response |
+|---|---|---|---|---|
+| C-2 | `GET /api/tasks/overdue` | the team lead | none | 200, a list of `{ id, title, due_date, days_overdue }`, most overdue first |
 
 | Failure | Status | Code | Retryable |
 |---|---|---|---|

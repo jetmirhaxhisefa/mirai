@@ -13,6 +13,8 @@ Lines marked `[vera]` are Vera's: she checks them before the LLD reaches you (un
   Name each such question; if there is none, say so.
 - [vera] Do the names, contracts and schema changes match the HLD's components, data ownership and
   flows? Name a shape no component owns, or a component's interface missing here.
+- [vera] Does "Who may call" agree with the PRD's "Who may do what", and is every permission held by a
+  role and granted by a named seed or migration?
 - [vera] Is every field typed precisely enough ("integer, minor units, >0", not "a number"), and is
   one error shape used everywhere?
 

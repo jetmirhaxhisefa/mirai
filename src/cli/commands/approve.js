@@ -1104,7 +1104,7 @@ function epicState({ id, file, store, io, registry, config, project, base, conn,
   } catch {
     lldText = null;
   }
-  const results = [{ path: file.path, errors: lintText(text, { source: file.path, registry, project, approving: true, linked: { [input.prdLink]: input.prd.bytes.toString('utf8'), ...(lldText ? { 'lld.md': lldText } : {}) }, tickets: input.folder, adrPath: adrPathFor({ repo: store.checkout, fromDir: join(base, posix.dirname(file.path)), config }) }) }];
+  const results = [{ path: file.path, errors: lintText(text, { source: file.path, registry, project, approving: true, linked: { [input.prdLink]: input.prd.bytes.toString('utf8'), ...(lldText ? { 'lld.md': lldText } : {}) }, tickets: input.folder, repo: store.checkout, adrPath: adrPathFor({ repo: store.checkout, fromDir: join(base, posix.dirname(file.path)), config }) }) }];
   // Unit 43 (Scope 8): each ticket's IDs against the version the set's last approval signed.
   const lastSet = readJournal(store).events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.item === id && e.decision !== 'rejected').at(-1);
   const repoStore = !conn || conn.kind === 'repo';

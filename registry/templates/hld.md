@@ -1,7 +1,7 @@
 ---
 id: initiative-hld
 type: hld
-template: hld@v1
+template: hld@v2
 track: full
 lld: not-required
 lld_reason: the reason no LLD is needed, in a few words
@@ -102,6 +102,13 @@ flowchart LR
 |---|---|---|---|
 | The API | What it is responsible for | The team | `src/the/module.ext` |
 
+## Screens
+
+<!-- done when: one row per screen the feature adds or changes: its route, the screen and link a person reaches it from (following it ends at a screen that exists today), what it shows, and its FRs; with none, one line: Omitted: <the reason> -->
+| Screen | Route | Reached from | Shows | FR |
+|---|---|---|---|---|
+| The thing's page | `/things/:id` | the list, by its name | the thing and what may be done to it | FR-1 |
+
 ## Key flows
 
 <!-- done when: one sequenceDiagram per key flow, each with its error path -->
@@ -115,10 +122,10 @@ sequenceDiagram
 
 ## Data
 
-<!-- done when: one row per entity: who owns it, what changes, the migration, and whether it can be undone -->
-| Entity | Owner | Change | Migration | Reversible |
-|---|---|---|---|---|
-| The entity | The API | The column it gains | The migration that adds it | Yes: the down migration drops it |
+<!-- done when: one row per entity: who owns it, what changes, the migration, whether it can be undone, and who or what makes the first one (a person on which screen, a seeder, a job) -->
+| Entity | Owner | Change | Migration | Reversible | First one made by |
+|---|---|---|---|---|---|
+| The entity | The API | The column it gains | The migration that adds it | Yes: the down migration drops it | a person, on the thing's page |
 
 ## Cross-cutting rules and conventions
 

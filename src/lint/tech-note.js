@@ -1,3 +1,4 @@
+import { filledTable, SCREEN_COLUMNS, sectionFrom } from './needs.js';
 import { posix } from 'node:path';
 
 import { tableIn } from './checks.js';
@@ -69,6 +70,9 @@ export function checkTechNote(doc, def, ctx, add) {
       }
     }
   }
+
+  // Unit 58j (P1): how each screen is reached.
+  if (sectionFrom(doc, 'tech-note', 2, 'Screens', 'a row per screen the feature adds or changes, or one line: Not applicable — <the reason>', add, 'tech-note-screens')) filledTable(doc, 'Screens', SCREEN_COLUMNS, add, { code: 'tech-note-screens', line: NOT_APPLICABLE });
 
   checkDecisionLines(doc, ctx, add, 'tech-note-decision');
 

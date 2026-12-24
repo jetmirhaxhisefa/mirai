@@ -52,6 +52,8 @@ reaches you (unit 40).
   whether a notice is sent at all to someone who can't see what it's about?
 - [vera] Does it say where else the new data shows up in today's product (search, exports, notices), and
   who sees it there?
+- [vera] Does "Who may do what" agree with the requirements, and does it say truly who makes the first
+  of each new kind of thing?
 - [vera] Does it say what happens to the new data when its author's account is removed or deactivated?
 - [vera] When the feature replaces mocked or invented data (sample entries, a dev mock, a hard-coded
   list), does it say what mock data stays and who removes it: each mock removed by this feature,

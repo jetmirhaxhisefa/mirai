@@ -90,6 +90,11 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   `- Evidence: command <name>` (one of the project's named QA commands). Never write internal
   behaviour as if a person could see it: QA judges an internal criterion from its test, not a screen.
   A criterion with no Evidence line fails the lint.
+- **Each ticket says what it needs** (its Needs table). Read the project's code first: what is there
+  is cited as `path › name`. What isn't there, some criterion has to deliver: cite it, and where none
+  does, add that criterion to the ticket that should. Take the way in, the endpoint and the
+  permission from the design's Screens, Contracts and Names. Then write `after` from the table: a
+  ticket waits for whoever makes what it needs. A cell nobody can fill honestly is the finding.
 - **Each AC is testable by the reviewer.** "Given … when … then …", or a plain sentence whose
   outcome can be observed: a value, a screen, a record, a log line. No vague word without a number
   (`fast`, `reliably`, `properly`, `correctly`, `as expected`, `smoothly`, `quickly` …). A
@@ -132,7 +137,8 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   `Interview: [<the interview's title>](../<initiative>/interview.md)`, and its frontmatter names
   it: `upstream: [<the interview's id>]`.
 - **`files_likely` overlaps.** When two tickets list the same file, either one waits for the other
-  (`after`), or the ticket's Notes say why the two changes can't clash.
+  (`after`), or, when neither changes a line that is there, both tickets' Boundaries (a bug: Notes)
+  say `Shared file: <path>: only adds its own lines`, and the build holds them to it.
 - **"Decisions for you"** names every ticket that needs the owner's call (`risk: high`,
   `priority: high`, `e2e: true`, a `tdd` or `tests` proposal, a new journey). Near-identical items
   merge into one that names every ticket they cover.

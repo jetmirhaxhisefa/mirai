@@ -1,3 +1,4 @@
+import { needsProblems } from './needs.js';
 import { summaryOf } from './summary.js';
 import { checkIds, linkLinesOf } from './rules.js';
 import { blocksCount, byKey, capsOf, coverage, graphProblems, prdItems, ticketsOf } from './graph.js';
@@ -131,6 +132,7 @@ export function checkEpic(doc, def, ctx, add) {
   if (!tickets) return; // linted alone: the graph and the generated parts need the tickets
   const items = up ? prdItems(up) : null;
   for (const p of graphProblems({ epicId: String(value.id), track: value.track, tickets, all: set.all, items, caps: capsOf(ctx.project?.limits) })) add({ ...p, ...ticketsAt });
+  for (const p of needsProblems({ tickets, all: set.all, prd: up?.doc ?? null, repo: ctx.repo ?? null, adrTitle: ctx.adrTitle })) add({ ...p, ...ticketsAt });
 
   // ---- The generated sections (decision 2) -----------------------------------------------------
   if (!up) return; // the coverage needs the PRD

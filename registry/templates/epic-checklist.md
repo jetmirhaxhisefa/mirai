@@ -20,7 +20,12 @@ reaches you (unit 40).
 - [vera] Is each ticket a vertical slice: does it touch each layer it needs, with one runnable check?
 - [vera] Can one agent session plan and finish each ticket, with a diff reviewed in about 15 minutes?
 - [vera] Is the first ticket a tracer bullet, and does the ticket the team is least sure of come next?
-- [vera] Is every `after` entry a real prerequisite, and nothing more?
+- [vera] Is every `after` entry a real prerequisite, and is any missing? questions.md, when it is there,
+  names the ones the lint couldn't settle.
+- [vera] Is each Needs row true: does the cited criterion or file really deliver what the row says, to
+  this person, in this state?
+- [vera] Is any criterion marked `test` something a person sees or calls? Then it needs `screen` or
+  `endpoint`, and a Needs row.
 - [vera] Where two lanes would touch the same boundary, is the interface and its stub its own early
   ticket?
 
@@ -62,8 +67,6 @@ reaches you (unit 40).
   that delivers it names a unit, an integration or a load test in its `verify`.
 - [vera] Does each ticket that delivers an NFR cite it (NFR-n in `covers_fr`), so the coverage counts
   it?
-- [vera] Where two tickets list the same file in `files_likely` with no `after` between them, is one
-  made to wait, or is there a stated reason the two changes can't clash?
 - [vera] Does each line in a section the project added to the PRD (Data privacy, a security
   sign-off) become an AC on the ticket that does the work, or, when nobody could test it, an item
   under "Decisions for you"?

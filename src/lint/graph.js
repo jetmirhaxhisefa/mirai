@@ -1,3 +1,4 @@
+import { hasNeeds, sharedFiles } from './needs.js';
 import { retiredIds } from './retired.js';
 
 // The ticket graph lint (unit 33; design/01 §5, §5a, §6; D-09). It runs on an epic, with its
@@ -8,8 +9,10 @@ import { retiredIds } from './retired.js';
 //   behaviour included) that no ticket covers; a ticket covering an ID the PRD doesn't define; a
 //   size other than S, M or L; more tickets or L tickets than the caps; a ticket with no AC or no
 //   `verify`;
-// - warn: two tickets listing the same file in `files_likely` with no `after` between them; the
-//   ticket count close to the cap.
+// - fail (58j-P1; a warning for tickets from an older template): two tickets listing the same file in
+//   `files_likely` with no `after` between them, unless both say "Shared file: <path>: only adds its
+//   own lines", which the build holds them to;
+// - warn: the ticket count close to the cap.
 // Stacking (at most 2 levels, inside one epic; §6) is a runtime limit the scheduler keeps, not a
 // rule on how long an `after` chain may be, so it isn't linted (corrected 2026-11-20).
 // Every message names the ticket and the fix. The caps come from `[docs.limits]` (project layer
@@ -149,7 +152,7 @@ export function graphProblems({ epicId, track, tickets, all, items, caps = CAPS 
     }
   }
 
-  // ---- Warn: the same file in two tickets with no after between them --------------------------
+  // ---- The same file in two tickets with no after between them --------------------------
   const reach = (from, to) => {
     const seen = new Set();
     const stack = [from];
@@ -169,15 +172,19 @@ export function graphProblems({ epicId, track, tickets, all, items, caps = CAPS 
   for (const [file, sharing] of [...byFile].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     if (sharing.length < 2) continue;
     const loose = new Set();
+    let strict = false;
+    const onlyAdds = (t) => sharedFiles(t.doc?.text).includes(file.replace(/^\.\//, ''));
     for (let i = 0; i < sharing.length; i++) {
       for (let j = i + 1; j < sharing.length; j++) {
         const [a, b] = [keyOf(sharing[i]), keyOf(sharing[j])];
-        if (!reach(a, b) && !reach(b, a)) loose.add(a).add(b);
+        if (reach(a, b) || reach(b, a) || (onlyAdds(sharing[i]) && onlyAdds(sharing[j]))) continue;
+        loose.add(a).add(b);
+        strict ||= hasNeeds(sharing[i].value) && hasNeeds(sharing[j].value);
       }
     }
     if (!loose.size) continue;
     const keys = [...loose].sort(byKey);
-    warn('graph-files', `${keys.join(', ')} all list ${file} in files_likely, with no after between ${keys.length === 2 ? 'them' : 'some of them'}`, `make one wait for the other (after: [${keys[0]}] in ${keys.at(-1)}), or say in each ticket's Notes why the changes to ${file} can't clash`);
+    (strict ? fail : warn)('graph-files', `${keys.join(', ')} all list ${file} in files_likely, with no after between ${keys.length === 2 ? 'them' : 'some of them'}`, `make one wait for the other (after: [${keys[0]}] in ${keys.at(-1)}), or, when neither changes a line that is there, put in both tickets' Boundaries: Shared file: ${file}: only adds its own lines`);
   }
   return out;
 }
