@@ -4,18 +4,43 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export { SAMPLE_SSH, U58J_BRANCH, U58J_BRANCHES } from '../rehearsal-r7/config.mjs';
+import { SAMPLE_SSH, U58J_BRANCH, U58T_BRANCH } from '../rehearsal-r7/config.mjs';
+import { probeHomes } from '../rehearsal-r7/token.mjs';
+
+export { SAMPLE_SSH };
 export const WT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '');
 export const HERE = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
-export const KIND = 'u58j';
 // The Claude Code the pilot's agents run (58j spec A.5): checked in every launch line.
 export const CLAUDE = '2.1.339';
 
 // The bar and the shape: 58j spec A.5, with the coordinator's answers of 2026-12-24 (18 to 20 tickets,
 // 3 to 5 high-risk; at most 2 missing, whatever the number; the documents' size is only reported).
 export const BAR = Object.freeze({ missing: 2, questions: 1, gaps: 5, sittingItems: 10 });
-export const SHAPE = Object.freeze({ tickets: [18, 20], high: [3, 5], first: 1, chain: 4, screens: 6, endpoints: 6, database: 2 });
-export const needed = (n) => n - BAR.missing;
+export const needed = (n) => n - mode().missing;
+
+// The two ways to run this folder. `proof`: the contract. `trial`: a small, open idea (trial/) through
+// the same scripts with real agents, to find what breaks before the proof. It proves nothing about
+// MIRAI: its set may have 2 to 6 tickets, and it goes on when a ticket is stuck. A home's kind says
+// which one it is, so a trial can't be taken for the proof.
+export const MODES = Object.freeze({
+  u58j: { name: 'proof', kind: 'u58j', branch: U58J_BRANCH, refs: 'r58j', missing: 2, endWhenLost: true, secret: true, shape: { tickets: [18, 20], high: [3, 5], first: 1, chain: 4, screens: 6, endpoints: 6, database: 2 } },
+  u58t: { name: 'trial', kind: 'u58t', branch: U58T_BRANCH, refs: 'r58t', missing: 0, endWhenLost: false, secret: false, shape: { tickets: [2, 6], high: [0, 6], first: null, chain: 1, screens: 1, endpoints: 1, database: 0 } },
+});
+let current = MODES.u58j;
+export const mode = () => current;
+export function useMode(kind) {
+  if (!MODES[kind]) throw new Error(`${kind} is neither the proof (u58j) nor its trial (u58t)`);
+  current = MODES[kind];
+  return current;
+}
+// A script's home, from its first argument: checked, its mode set, its temp folder in use.
+export function openHome(args) {
+  const [work] = probeHomes(args.slice(0, 1));
+  const meta = JSON.parse(readFileSync(join(work, 'r7.json'), 'utf8'));
+  useMode(meta.kind);
+  process.env.TMPDIR = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8')).TMPDIR;
+  return { work, meta };
+}
 
 export const LIMITS = Object.freeze({
   pollSeconds: 20,
@@ -35,14 +60,14 @@ export const LIMITS = Object.freeze({
 // words that name the subject. They stay outside the repo until the run starts, so nobody who builds
 // MIRAI reads them; owner.sha256 holds their checksums, so nobody changes them unnoticed.
 export const OWNER_FILES = Object.freeze(['idea.md', 'answers.md', 'scope-steps.md', 'end-check.md', 'subject.txt']);
-export const ownerDir = () => process.env.MIRAI_PROOF_OWNER ?? join(homedir(), '.mirai-58j-owner');
+export const ownerDir = () => process.env.MIRAI_PROOF_OWNER ?? (mode().secret ? join(homedir(), '.mirai-58j-owner') : join(HERE, 'trial'));
 export const ownerFile = (name, dir = ownerDir()) => readFileSync(join(dir, name), 'utf8');
 export const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 export const parseSums = (text) => Object.fromEntries(text.split('\n').filter(Boolean).map((l) => l.split(/\s+/).reverse()));
 // The checksums, checked: throws when a file changed since they were written down.
-export function ownerHashes({ dir = ownerDir(), sums = parseSums(readFileSync(join(HERE, 'owner.sha256'), 'utf8')) } = {}) {
+export function ownerHashes({ dir = ownerDir(), sums = mode().secret ? parseSums(readFileSync(join(HERE, 'owner.sha256'), 'utf8')) : null } = {}) {
   const now = Object.fromEntries(OWNER_FILES.map((f) => [f, sha256(ownerFile(f, dir))]));
-  const changed = OWNER_FILES.filter((f) => now[f] !== sums[f]);
+  const changed = OWNER_FILES.filter((f) => sums && now[f] !== sums[f]);
   if (changed.length) throw new Error(`changed since it was written down: ${changed.join(', ')} (${dir})`);
   return now;
 }

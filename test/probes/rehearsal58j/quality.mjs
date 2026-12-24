@@ -1,7 +1,7 @@
 // quality.mjs <work> packets | app up|down | check
 //   packets   one folder per landed ticket (results/quality/<ticket>/) for the independent reader, with
 //             quality/reader.md as its prompt, and results/quality/end-check/ for the whole feature
-//   app up    the app at the epic's last commit, its own copy and compose project, on 127.0.0.1:8180
+//   app up    the app at the epic's last commit, its own copy and compose project, on localhost:8180
 //   app down  removes that copy's containers and data
 //   check     the readers' verdicts and the end check: complete, with their proof files, and all done.
 //             One wrong ticket fails the proof.
@@ -11,8 +11,8 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HERE, KIND, ownerFile } from './config.mjs';
-import { criteriaOf } from './shape.mjs';
+import { HERE, openHome, ownerFile, WT } from './config.mjs';
+import { criteriaOf, epicTip } from './shape.mjs';
 
 // Pure: one ticket's verdict against its ticket. Returns { ok, wrong, open }.
 export function judge(ticket, v, { high = false, has = () => true } = {}) {
@@ -45,10 +45,8 @@ export function judgeEnd(walks, v, { has = () => true } = {}) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { probeHomes } = await import('../rehearsal-r7/token.mjs');
   const args = process.argv.slice(2);
-  const [work] = probeHomes(args.slice(0, 1));
-  if (JSON.parse(readFileSync(join(work, 'r7.json'), 'utf8')).kind !== KIND) throw new Error(`${work} isn't a 58j home`);
+  const { work } = openHome(args);
   const root = join(work, 'repo');
   const q = join(work, 'results', 'quality');
   const read = (p) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : null);
@@ -57,8 +55,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const git = (...a) => { const r = spawnSync('/usr/bin/git', a, { cwd: root, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }); if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`); return r.stdout; };
   const { storeOf } = await import('./world.mjs');
   const { readLogs } = await import('./count.mjs');
-  const merged = readLogs((await storeOf(work)).store.dir).journal.filter((e) => e.type === 'mr_merged' && e.target === 'epic' && e.epic === freeze.epic);
-  const tip = merged.at(-1)?.merge_sha;
+  const { journal } = readLogs((await storeOf(work)).store.dir);
+  const merged = journal.filter((e) => e.type === 'mr_merged' && e.target === 'epic' && e.epic === freeze.epic);
+  const tip = epicTip(journal, freeze.epic);
   const code = join(q, 'code');
   const compose = (...a) => { const r = spawnSync('docker', ['compose', '-p', 'mirai-58j-quality', ...a], { cwd: code, stdio: 'inherit', env: { ...env, HOME: process.env.HOME } }); if (r.status !== 0) throw new Error(`docker compose ${a[0]} failed`); };
   if (args[1] === 'packets') {
@@ -67,9 +66,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     git('archive', '-o', join(q, 'code.tar'), tip);
     if (spawnSync('/usr/bin/tar', ['-xf', join(q, 'code.tar'), '-C', code]).status !== 0) throw new Error('tar failed');
     const dir = join(freeze.epic_path, '..');
-    const { decisionLines } = await import(`${(await import('./config.mjs')).WT}/src/agent/decisions.js`);
+    const { decisionLines } = await import(`${WT}/src/agent/decisions.js`);
     const { store } = await storeOf(work);
-    const app = { address: 'http://127.0.0.1:8180', logins: ['demo@example.test', 'second@example.test', 'empty@example.test'], password: 'demo-password', note: 'These are public test logins. A request needs the XSRF cookie: GET /sanctum/csrf-cookie first, as the app does.' };
+    const app = { address: 'http://localhost:8180', logins: ['demo@example.test', 'second@example.test', 'empty@example.test'], password: 'demo-password', note: 'These are public test logins. A request needs the XSRF cookie: GET /sanctum/csrf-cookie first, as the app does.' };
     for (const m of merged) {
       const f = join(q, m.ticket);
       mkdirSync(join(f, 'proof'), { recursive: true });
@@ -99,7 +98,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
   } else if (args[1] === 'check') {
     const has = (dir) => (p) => /^proof\/[\w. -]+$/.test(p) && existsSync(join(dir, p)) && statSync(join(dir, p)).size > 0;
-    const out = { tickets: {}, end: null };
+    const out = { tip, tickets: {}, end: null };
     for (const m of merged) {
       const dir = join(q, m.ticket);
       out.tickets[m.ticket] = judge({ id: m.ticket, criteria: criteriaOf(readFileSync(join(dir, 'ticket.md'), 'utf8')) }, read(join(dir, 'verdict.json')), { high: freeze.tickets.find((t) => t.id === m.ticket)?.risk === 'high', has: has(dir) });

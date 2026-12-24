@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { HERE, KIND, LIMITS, RUN_BRIEF, WT, ownerHashes, needed } from './config.mjs';
+import { HERE, LIMITS, RUN_BRIEF, WT, mode, needed, openHome, ownerHashes } from './config.mjs';
 import { runningRequests } from '../rehearsal-r7/lib.mjs';
 import { answer, readPlan, sheet } from './standin.mjs';
 import { RUN_TOOLS, session, sleep, structured, terminal } from './proc.mjs';
@@ -45,7 +45,7 @@ export function look(w, st, { now = Date.now(), total }) {
   if (!end && w.share > LIMITS.weekShare) end = `it has used ${Math.round(w.share)}% of the week (the limit is ${LIMITS.weekShare}%)`;
   const stuck = new Set([...w.parks.map((p) => p.ticket), ...w.plans.filter((p) => p.risk !== 'high' && !onlyQuestion(p.reasons)).map((p) => p.ticket)]);
   // A.5: three tickets that can't land without a manual step end the proof. The run is left to the owner.
-  if (!end && stuck.size > total - needed(total)) end = `the bar can't be met without a manual step: ${[...stuck].join(', ')}`;
+  if (!end && mode().endWhenLost && stuck.size > total - needed(total)) end = `the bar can't be met without a manual step: ${[...stuck].join(', ')}`;
   return { actions: end ? actions.filter((a) => a.kind === 'left') : actions, st: s, end };
 }
 
@@ -80,11 +80,9 @@ export async function act(a, { plan, park, ticket, st, launch, term }) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { probeHomes } = await import('../rehearsal-r7/token.mjs');
   const args = process.argv.slice(2);
   const attach = args.includes('--attach');
-  const [work] = probeHomes(args.slice(0, 1));
-  if (JSON.parse(readFileSync(join(work, 'r7.json'), 'utf8')).kind !== KIND) throw new Error(`${work} isn't a 58j home`);
+  const { work } = openHome(args);
   const freeze = JSON.parse(readFileSync(join(work, 'results', 'freeze.json'), 'utf8'));
   ownerHashes();
   if (freeze.mirai !== git(['rev-parse', 'HEAD']) || git(['status', '--porcelain', '--', 'src', 'registry', 'bin'])) throw new Error(`MIRAI isn't the frozen one (${freeze.mirai})`);

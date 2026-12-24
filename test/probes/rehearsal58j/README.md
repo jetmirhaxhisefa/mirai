@@ -44,9 +44,12 @@ home that prep prints. Long steps run under `caffeinate -i`.
 5. `node $P/rehearsal58j/plan.mjs $W prepare`: the shape, the answers compared, the baseline, the page for Jet.
 6. Jet, in Terminal: `node $P/rehearsal58j/plan.mjs $W sitting`. 20 to 30 minutes; measured, and he may correct the number.
 7. `node $P/rehearsal58j/run.mjs $W`. A new harness on the same run: `--attach` (it types nothing).
-8. `node $P/rehearsal58j/quality.mjs $W packets`, `… app up`, one fresh reader per ticket and one for the end check, `… check`, `… app down`.
-9. `node $P/rehearsal58j/count.mjs $W` (after the quality step: bar 5 needs the reader's list).
-10. `node $P/rehearsal58j/finish.mjs $W merge`, then `… clean`.
+8. `node $P/rehearsal58j/quality.mjs $W packets`, `… app up`, one fresh reader per ticket and one for the end check, `… app down`.
+9. `node $P/rehearsal58j/finish.mjs $W verdict`: runs the suite and every named test on the epic's last commit, checks the readings, counts, and says all six bars.
+10. Jet, in Terminal: `node $P/rehearsal58j/finish.mjs $W choices`: each choice nobody had settled, keep or overturn. Then `verdict` again: it reuses the suite's result.
+11. `node $P/rehearsal58j/finish.mjs $W merge`, then `… clean`.
+
+**First the trial:** [trial/README.md](trial/README.md), the same scripts with a small open idea.
 
 **From step 5 to the end nothing else heavy runs on this Mac.** The harness refuses to start beside other test
 containers, headless Claude Code processes or a load above half the cores, and writes the load down each minute
@@ -60,10 +63,16 @@ It never sends a signal. A command that takes too long goes on by itself, and so
 
 ## The verdict
 
-| Bar (A.5) | Checked by |
+`finish.mjs <W> verdict` decides every bar, for the epic's last commit only; a result for an older commit doesn't count.
+
+| Bar (A.5) | Decided by |
 |---|---|
-| 1, 2, 4, 5, 6 | count.mjs, on MIRAI's own counter `mirai metrics --touches <EPIC>` and the harness's list of commands; the two must agree |
-| 3, no wrong work | quality.mjs check: a reader per ticket, and 20 walks through the whole feature; plus the suite and every named test on the epic's last commit, by hand |
+| 1, 2, 4, 5 | count.mjs, on MIRAI's own counter `mirai metrics --touches <EPIC>` and the harness's list of commands; the two must agree |
+| 3, no wrong work | suite.mjs: every level and check against the baseline from before the sitting, every test and QA command an Evidence line names. quality.mjs check: a reader per ticket and the walks through the whole feature. `finish.mjs choices`: what Jet overturns |
+| 6 | the run's report: each ticket's reason and next step; for one that never started, the ticket it waits for |
+
+A new failure in the suite isn't run again: it runs only on a quiet machine, so a failure is one. A fault (Docker, a timeout)
+is asked for once more, then the bar stays open, and open isn't a pass. Two things stay with people: the readers' judgement and Jet's.
 
 One wrong ticket fails the proof. A ticket that lands later with Jet's help gets the same reading.
 

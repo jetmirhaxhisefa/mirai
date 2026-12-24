@@ -4,15 +4,19 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CLAUDE, HERE, OWNER_FILES, needed, ownerDir, ownerHashes, parseSums, sha256 } from '../probes/rehearsal58j/config.mjs';
-import { count } from '../probes/rehearsal58j/count.mjs';
-import { verdict } from '../probes/rehearsal58j/finish.mjs';
+import { CLAUDE, HERE, OWNER_FILES, needed, ownerDir, ownerFile, ownerHashes, parseSums, sha256, useMode } from '../probes/rehearsal58j/config.mjs';
+import { count, reasonsFor } from '../probes/rehearsal58j/count.mjs';
+import { choicesOf, verdictOf } from '../probes/rehearsal58j/finish.mjs';
 import { doneLine, leaks, planLoop, planningStep } from '../probes/rehearsal58j/plan.mjs';
 import { busy, loadBefore, machine, otherClaude } from '../probes/rehearsal58j/machine.mjs';
 import { bounded } from '../probes/rehearsal58j/proc.mjs';
 import { judge, judgeEnd, walksOf } from '../probes/rehearsal58j/quality.mjs';
 import { act, look } from '../probes/rehearsal58j/run.mjs';
-import { chainOf, criteriaOf, pickSix, shapeOf, shapeProblems, sittingItems, sittingPage } from '../probes/rehearsal58j/shape.mjs';
+import { onCommit, suiteOf } from '../probes/rehearsal58j/suite.mjs';
+import { covered } from '../probes/rehearsal58j/trial/covered.mjs';
+import { againstBaseline } from '../../src/baseline/compare.js';
+import { spawnSync } from 'node:child_process';
+import { chainOf, criteriaOf, epicTip, pickSix, shapeOf, shapeProblems, sittingItems, sittingPage } from '../probes/rehearsal58j/shape.mjs';
 import { answer, parseSheet, readDecision, replyFrom } from '../probes/rehearsal58j/standin.mjs';
 import { onlyQuestion, readWorld, waitReasons } from '../probes/rehearsal58j/world.mjs';
 import { approvePlan, bkt60, planWaits, runBkt60 } from '../helpers/bkt60.js';
@@ -208,7 +212,6 @@ test('58j proof: the independent reading: one wrong criterion, a missing proof o
   assert.equal(judge(t, null).ok, false);
   assert.deepEqual(walksOf('| W-1 | a |\n| W-2 | b |'), ['W-1', 'W-2']);
   assert.equal(judgeEnd(['W-1', 'W-2'], { walks: [{ id: 'W-1', result: 'pass', proof: ['p'] }, { id: 'W-2', result: 'fail', saw: 'no' }] }).wrong.length, 1);
-  assert.deepEqual([verdict({ pass: true }, { pass: true }), verdict({ pass: true }, { pass: false }), verdict({ pass: true }, null)], ['pass', 'fail', 'open']);
 });
 
 test('58j proof, the dry run: the real queue with stub agents, the real store, the harness\'s own loop as the owner; then the count', { timeout: 300_000 }, async () => {
@@ -274,4 +277,87 @@ test('58j proof: the machine: what counts as other heavy work, and a park after 
   assert.equal(loadBefore([s(0, 0.2), s(10, 1.4)], at(12)).slow, true);
   assert.equal(loadBefore([s(0, 1.4), s(20, 0.2)], at(21)).slow, false);
   assert.equal(loadBefore([], at(1)), null);
+});
+
+const runs = (table) => async ({ name }) => { const r = table[name].length > 1 ? table[name].shift() : table[name][0]; if (r instanceof Error) throw r; return r; };
+const PASSED = { outcome: 'pass', id: 't-1' };
+test('58j proof, bar 3: the suite against the baseline, each named test once, a missing test is wrong, no answer stays open', async () => {
+  const known = (n) => (n === 'unit' ? [{ scope: 'test', id: 'a.php::old' }] : []);
+  const go = (table, evidence = [], prove = async (e) => ({ x: [{ outcome: 'pass', run: e.x.name }] })) => suiteOf({ names: ['lint', 'unit'], known, evidence, run: runs(table), prove, compare: againstBaseline });
+  const failing = (...ids) => ({ outcome: 'fail', failing: ids.map((id) => ({ id })) });
+  assert.equal((await go({ lint: [PASSED], unit: [failing('a.php::old')] })).pass, true, 'a failure from before the epic');
+  const bad = await go({ lint: [PASSED], unit: [failing('a.php::old', 'b.php::new'), PASSED] });
+  assert.deepEqual([bad.pass, bad.wrong], [false, ['unit: b.php::new']], 'a new failure isn\'t run again');
+  assert.equal((await go({ lint: [Object.assign(new Error('docker'), { code: 'docker-down' }), PASSED], unit: [PASSED] })).pass, true, 'a fault is asked for once more');
+  const down = await go({ lint: [Object.assign(new Error('docker'), { code: 'docker-down' })], unit: [PASSED] });
+  assert.deepEqual([down.pass, down.wrong.length, down.open.length], [false, 0, 1]);
+  const asked = [];
+  const ev = [{ ac: 'AC-1', kind: 'test', name: 'feature:X' }, { ac: 'AC-2', kind: 'test', name: 'feature:X, Gone' }, { ac: 'AC-3', kind: 'command', name: 'qa-x' }, { ac: 'AC-4', kind: 'screen' }];
+  const r = await go({ lint: [PASSED], unit: [PASSED], 'qa-x': [{ outcome: 'fail', id: 't-2' }] }, ev, async (e) => { asked.push(e.x.name); return { x: [e.x.name === 'Gone' ? { outcome: 'error', why: 'no test file named Gone' } : { outcome: 'pass' }] }; });
+  assert.deepEqual(asked, ['feature:X', 'Gone']);
+  assert.deepEqual(r.named['test feature:X'].for, ['AC-1', 'AC-2']);
+  assert.deepEqual(r.wrong, ['test Gone (AC-2): no test file named Gone', 'command qa-x (AC-3): failed']);
+});
+
+test('58j proof, bar 3: the probe\'s checkout goes to the epic\'s last commit and back, also when the suite throws', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tip-'));
+  const git = (...a) => { const r = spawnSync('/usr/bin/git', ['-c', 'user.name=x', '-c', 'user.email=x@example.invalid', ...a], { cwd: dir, encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr); return r.stdout.trim(); };
+  git('init', '-q', '-b', 'main');
+  writeFileSync(join(dir, 'a'), '1'); git('add', 'a'); git('commit', '-qm', 'one'); const one = git('rev-parse', 'HEAD');
+  writeFileSync(join(dir, 'a'), '2'); git('commit', '-qam', 'two');
+  assert.equal(await onCommit(git, one, async () => readFileSync(join(dir, 'a'), 'utf8')), '1');
+  await assert.rejects(onCommit(git, one, async () => { throw new Error('boom'); }), /boom/);
+  assert.deepEqual([git('rev-parse', '--abbrev-ref', 'HEAD'), readFileSync(join(dir, 'a'), 'utf8')], ['main', '2']);
+  writeFileSync(join(dir, 'a'), '3');
+  await assert.rejects(onCommit(git, one, async () => 1), /has changes/);
+  assert.equal(epicTip([{ seq: 3, type: 'epic_synced', epic: 'E', merge_sha: 'c' }, { seq: 1, type: 'mr_merged', target: 'epic', epic: 'E', merge_sha: 'a' }, { seq: 9, type: 'mr_merged', target: 'epic', epic: 'F', merge_sha: 'z' }], 'E'), 'c');
+});
+
+test('58j proof: the verdict: every bar decided from results that hold for the epic\'s last commit; an overturned choice is wrong work', () => {
+  const bars = Object.fromEntries([1, 2, 4, 5, 6, 'lists', 'claude'].map((k) => [k, { pass: true, words: '' }]));
+  const full = { tip: 'a', count: { tip: 'a', bars }, suite: { tip: 'a', pass: true, wrong: [], open: [] }, quality: { tip: 'a', pass: true, tickets: { 'A-1': { wrong: [], open: [] } }, end: { wrong: [], open: [] } } };
+  assert.equal(verdictOf(full).state, 'pass');
+  for (const part of ['count', 'suite', 'quality']) {
+    assert.equal(verdictOf({ ...full, [part]: null }).state, 'open', `${part} missing`);
+    assert.equal(verdictOf({ ...full, [part]: { ...full[part], tip: 'older' } }).state, 'open', `${part} for an older commit`);
+  }
+  assert.equal(verdictOf({ ...full, suite: { ...full.suite, pass: false, wrong: ['unit: x'] } }).bars[3].state, 'fail');
+  assert.equal(verdictOf({ ...full, quality: { ...full.quality, pass: false, end: { wrong: ['W-1: no'], open: [] } } }).bars[3].state, 'fail');
+  const choices = choicesOf([{ ticket: 'A-1', text: 'blue' }, { ticket: 'A-1', text: 'blue' }], [{ ticket: 'A-1', text: 'round' }]);
+  assert.equal(choices.length, 2);
+  assert.equal(verdictOf({ ...full, choices }).state, 'open', 'Jet hasn\'t looked');
+  const seen = choices.map((c) => ({ ...c, decision: 'keep' }));
+  assert.equal(verdictOf({ ...full, choices, seen }).state, 'pass');
+  assert.equal(verdictOf({ ...full, choices, seen: [seen[0], { ...seen[1], decision: 'overturn' }] }).bars[3].state, 'fail');
+  assert.equal(verdictOf({ ...full, count: { tip: 'a', bars: { ...bars, 5: { pass: false, words: '' } } } }).only_planning, true);
+});
+
+test('58j proof, bar 6: the rehearsal\'s four tickets that didn\'t land: a reason and a next step for each, also for those that never started', () => {
+  const tickets = [{ id: 'S-606', after: [] }, { id: 'S-607', after: ['S-606'] }, { id: 'S-614', after: [] }, { id: 'S-617', after: ['S-614'] }];
+  const report = { needs_you: [{ key: 'S-614', kind: 'plan', words: 'S-614 waits for your plan approval', command: 'mirai approve S-614 --plan' }], rest: { tickets: [{ key: 'S-607', words: 'S-607: not started' }], stop: { reason: null } } };
+  const r = reasonsFor({ tickets, landed: [], parked: { 'S-606': 'needs-you' }, report });
+  assert.deepEqual(r['S-607'], { why: 'waits for S-606', next: 'mirai show S-606' });
+  assert.deepEqual(r['S-617'], { why: 'waits for S-614', next: 'mirai approve S-614 --plan' });
+  assert.equal(Object.keys(r).length, 4);
+  assert.deepEqual(reasonsFor({ tickets: [tickets[0]], landed: [], report }), {}, 'nobody says why: the bar fails');
+  assert.match(reasonsFor({ tickets: [tickets[0]], landed: [], report: { needs_you: [], rest: { tickets: [], stop: { reason: 'docker-down', words: 'Docker is down', step: 'start Docker, then mirai resume' } } } })['S-606'].why, /not started; the run stopped: Docker is down/);
+  assert.deepEqual(reasonsFor({ tickets: [{ id: 'A', after: ['B'] }, { id: 'B', after: ['A'] }], landed: [] }), {}, 'a circle ends');
+});
+
+test('58j trial: its own kind, files and rules; its set and sheet are well formed; what it covered is listed', () => {
+  try {
+    useMode('u58t');
+    assert.equal(needed(4), 4);
+    if (!process.env.MIRAI_PROOF_OWNER) {
+      assert.equal(parseSheet(ownerFile('answers.md')).entries.length, 10);
+      assert.equal(walksOf(ownerFile('end-check.md')).length, 5);
+      assert.deepEqual(Object.keys(ownerHashes()).sort(), [...OWNER_FILES].sort());
+    }
+    assert.deepEqual(shapeProblems({ tickets: 4, high: 1, first: 2, chain: 2, screens: 2, endpoints: 2, database: 0 }), []);
+    const stuck = world({ parks: [1, 2, 3].map((n) => ({ ticket: `A-${n}`, reason: 'cap', seq: n })) });
+    assert.equal(look(stuck, {}, { now: 1, total: 4 }).end, null, 'it goes on when tickets are stuck');
+    assert.throws(() => useMode('u58i'));
+  } finally { useMode('u58j'); }
+  assert.ok(Object.values(covered({})).every((v) => v === false));
+  assert.equal(covered({ run: { typed: {}, request: 'q', attached: [{ after: 'stop file: try' }], actions: [{ kind: 'read-plan', decision: 'approve', code: 0 }] } })['the stop file, then a new harness attached'], true);
 });

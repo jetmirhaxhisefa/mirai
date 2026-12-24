@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { KIND, LIMITS, WT } from './config.mjs';
+import { LIMITS, WT, openHome } from './config.mjs';
 import { ANSWERS } from '../rehearsal-r7/lib.mjs';
 import { terminal } from './proc.mjs';
 
@@ -28,12 +28,10 @@ export async function realRedteam(work) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const dry = process.argv.includes('--dry-run');
-  const { probeHomes } = await import('../rehearsal-r7/token.mjs');
-  const work = dry ? '<work>' : probeHomes(process.argv.slice(2, 3))[0];
+  const { work, meta } = dry ? { work: '<work>' } : openHome(process.argv.slice(2));
   if (dry) for (const [i, s] of STEPS(work).entries()) console.log(`${i + 1}. ${s.argv ? `mirai ${s.argv.join(' ')}` : `node ${s.script.join(' ')}`}`);
   else {
-    const meta = JSON.parse(readFileSync(join(work, 'r7.json'), 'utf8'));
-    if (meta.kind !== KIND || typeof meta.published !== 'string') throw new Error('a 58j home, published first');
+    if (typeof meta.published !== 'string') throw new Error('publish.mjs first');
     const p = join(work, 'results', 'setup.json');
     const done = existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : {};
     for (const s of STEPS(work)) {

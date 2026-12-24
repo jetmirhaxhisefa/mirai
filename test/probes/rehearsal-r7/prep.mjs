@@ -20,7 +20,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { CLAUDE_VERSION, CONVENTIONS, HOME_PREFIX, LOCAL_PIN, PIN, PIN_TREE, R7_BRANCH, SAMPLE_HTTPS, SAMPLE_SSH, U56C_BRANCH, U56D_BRANCH, U56D_BRANCHES, U57_BRANCH, U57_BRANCHES, U58H_BRANCH, U58H_BRANCHES, U58I_BRANCH, U58I_BRANCHES, U58J_BRANCH, U58J_BRANCHES } from './config.mjs';
+import { CLAUDE_VERSION, CONVENTIONS, HOME_PREFIX, LOCAL_PIN, PIN, PIN_TREE, R7_BRANCH, SAMPLE_HTTPS, SAMPLE_SSH, U56C_BRANCH, U56D_BRANCH, U56D_BRANCHES, U57_BRANCH, U57_BRANCHES, U58H_BRANCH, U58H_BRANCHES, U58I_BRANCH, U58I_BRANCHES, U58J_BRANCH, U58J_BRANCHES, U58T_BRANCH, U58T_BRANCHES } from './config.mjs';
 import { newProbeHome } from '../home.mjs';
 
 const WT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '');
@@ -35,12 +35,13 @@ export function parseArgs(argv) {
   // Unit 57: `u57` (test/probes/rehearsal57's R2), on U57_BRANCH with its own branch names.
   // Unit 58h: `u58h` (test/probes/rehearsal58h), on U58H_BRANCH with its own branch names.
   // Unit 58i: `u58i` (test/probes/rehearsal58i), on U58I_BRANCH with its own branch names.
-  // The 58j proof: `u58j` (test/probes/rehearsal58j), on U58J_BRANCH with its own branch names.
-  if (!['r7', 'before', 'u56c', 'u56d', 'u57', 'u58h', 'u58i', 'u58j'].includes(kind)) throw new Error(`--kind is r7 or before (or u56c, u56d, u57, u58h, u58i, u58j), not ${kind}`);
+  // The 58j proof: `u58j` (test/probes/rehearsal58j), on U58J_BRANCH with its own branch names;
+  // its short trial: `u58t`, on U58T_BRANCH.
+  if (!['r7', 'before', 'u56c', 'u56d', 'u57', 'u58h', 'u58i', 'u58j', 'u58t'].includes(kind)) throw new Error(`--kind is r7 or before (or u56c, u56d, u57, u58h, u58i, u58j, u58t), not ${kind}`);
   const host = get('--host', kind === 'before' ? 'standin' : 'github');
   if (!['github', 'standin'].includes(host)) throw new Error(`--host is github or standin, not ${host}`);
   const source = get('--source', host === 'github' ? SAMPLE_SSH : join(REAL, 'Projects', 'mirai-sample-app'));
-  return { kind, host, source, claude: get('--claude', CLAUDE_VERSION), branch: host === 'github' ? ({ u56c: U56C_BRANCH, u56d: U56D_BRANCH, u57: U57_BRANCH, u58h: U58H_BRANCH, u58i: U58I_BRANCH, u58j: U58J_BRANCH }[kind] ?? R7_BRANCH) : 'main' };
+  return { kind, host, source, claude: get('--claude', CLAUDE_VERSION), branch: host === 'github' ? ({ u56c: U56C_BRANCH, u56d: U56D_BRANCH, u57: U57_BRANCH, u58h: U58H_BRANCH, u58i: U58I_BRANCH, u58j: U58J_BRANCH, u58t: U58T_BRANCH }[kind] ?? R7_BRANCH) : 'main' };
 }
 
 // The project config's edits, as text (pure; tested): the integration branch, the host, the ticket
@@ -140,7 +141,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   for (const f of CONVENTIONS) writeFileSync(join(ctx, f), fitConventions(readFileSync(join(WT, 'registry', 'examples', 'context', f), 'utf8'), checkNames));
   const w = e2ePathsText(cfg, parseToml(Buffer.from(cfg)));
   if (w.text) cfg = w.text;
-  writeFileSync(cfgPath, editConfig(cfg, { branch: o.branch, branches: { u56d: U56D_BRANCHES, u57: U57_BRANCHES, u58h: U58H_BRANCHES, u58i: U58I_BRANCHES, u58j: U58J_BRANCHES }[o.kind] ?? null }));
+  writeFileSync(cfgPath, editConfig(cfg, { branch: o.branch, branches: { u56d: U56D_BRANCHES, u57: U57_BRANCHES, u58h: U58H_BRANCHES, u58i: U58I_BRANCHES, u58j: U58J_BRANCHES, u58t: U58T_BRANCHES }[o.kind] ?? null }));
   // The owner's setup answer (verify-app, "more test accounts"), as in 55's and 56's rehearsals: a
   // second user and an empty account in the seed, their logins in the script container. Ivy uses
   // the second user to try another user's task (seed s2's planted bug).
@@ -153,7 +154,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   edit('backend/database/seeders/DatabaseSeeder.php', "            $user->tasks()->create(['title' => 'Try the task list'])->markDone();\n        }\n", "            $user->tasks()->create(['title' => 'Try the task list'])->markDone();\n        }\n\n        // A second user with four open tasks, and an account with none (for checks of the app).\n        $second = User::updateOrCreate(['email' => 'second@example.test'], ['name' => 'Second User', 'password' => $password]);\n        if ($second->tasks()->doesntExist()) {\n            foreach (range(1, 4) as $n) {\n                $second->tasks()->create(['title' => \"Second task {$n}\"]);\n            }\n        }\n        User::updateOrCreate(['email' => 'empty@example.test'], ['name' => 'Empty User', 'password' => $password]);\n");
   edit('docker-compose.yml', '      E2E_PASSWORD: demo-password\n', '      E2E_PASSWORD: demo-password\n      E2E_SECOND_EMAIL: second@example.test\n      E2E_SECOND_PASSWORD: demo-password\n      E2E_EMPTY_EMAIL: empty@example.test\n      E2E_EMPTY_PASSWORD: demo-password\n');
   git('add', '-A');
-  git('commit', '-qm', `rehearsal prep (${{ r7: 'R7', before: '57 before arm', u56c: '56c', u56d: '56d', u57: '57 R2', u58h: '58h', u58i: '58i', u58j: '58j proof' }[o.kind]}): MIRAI at ${execFileSync('/usr/bin/git', ['-C', WT, 'rev-parse', '--short', 'HEAD']).toString().trim()}, probe key, machine key, context and conventions (B1), e2e_paths, ticket prefix, autonomous_allowed`);
+  git('commit', '-qm', `rehearsal prep (${{ r7: 'R7', before: '57 before arm', u56c: '56c', u56d: '56d', u57: '57 R2', u58h: '58h', u58i: '58i', u58j: '58j proof', u58t: '58j trial' }[o.kind]}): MIRAI at ${execFileSync('/usr/bin/git', ['-C', WT, 'rev-parse', '--short', 'HEAD']).toString().trim()}, probe key, machine key, context and conventions (B1), e2e_paths, ticket prefix, autonomous_allowed`);
   if (o.host === 'standin') {
     git('push', '-q', join(work, 'host.git'), 'HEAD:main');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');

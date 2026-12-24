@@ -11,7 +11,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BAR, BRIEF, CLAUDE, DONE, HERE, KIND, LIMITS, WT, ownerFile, ownerHashes } from './config.mjs';
+import { BAR, BRIEF, CLAUDE, DONE, HERE, LIMITS, WT, mode, openHome, ownerFile, ownerHashes } from './config.mjs';
 import { terminalSteps, runningRequests } from '../rehearsal-r7/lib.mjs';
 import { listedSteps } from '../rehearsal-r7/dev.mjs';
 import { answer, sheet } from './standin.mjs';
@@ -111,11 +111,8 @@ export async function planLoop({ message, res, turn, term, ask, readDoc, wait, s
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { probeHomes } = await import('../rehearsal-r7/token.mjs');
   const args = process.argv.slice(2);
-  const [work] = probeHomes(args.slice(0, 1));
-  const meta = JSON.parse(readFileSync(join(work, 'r7.json'), 'utf8'));
-  if (meta.kind !== KIND) throw new Error(`${work} isn't a 58j home`);
+  const { work, meta } = openHome(args);
   const root = join(work, 'repo');
   mkdirSync(join(work, 'results'), { recursive: true });
   const planPath = join(work, 'results', 'plan.json');
@@ -199,7 +196,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const { store } = await storeOf(work);
     const open = set.tickets.filter((t) => readTicketStatus(store, t.id)?.status?.state !== 'ready-for-dev').map((t) => t.id);
     if (r.status !== 0 || open.length) throw new Error(`not signed${open.length ? `: ${open.join(', ')} aren't ready` : ` (exit ${r.status})`}. Your minutes are kept`);
-    writeFileSync(join(work, 'results', 'freeze.json'), `${JSON.stringify(freezeOf(set, { shape: p.shape, items: p.items, minutes, at: end.toISOString(), mirai: meta.mirai, claude: CLAUDE, owner: ownerHashes(), scope_steps: prior?.scope ?? [], compare: pickSix(freezeOf(set, {}).tickets) }), null, 2)}\n`);
+    writeFileSync(join(work, 'results', 'freeze.json'), `${JSON.stringify(freezeOf(set, { shape: p.shape, items: p.items, minutes, at: end.toISOString(), mirai: meta.mirai, claude: CLAUDE, owner: ownerHashes(), mode: mode().name, scope_steps: prior?.scope ?? [], compare: pickSix(freezeOf(set, {}).tickets) }), null, 2)}\n`);
     console.log(`signed and frozen: ${set.epic}. Nothing more for you until a question or a high-risk plan.`);
   } else if (args[1] === 'scope') {
     const steps = ownerFile('scope-steps.md').split(/^### Too /m).find((p) => p.startsWith(args[2]))?.match(/"([^"]+)"/g) ?? [];

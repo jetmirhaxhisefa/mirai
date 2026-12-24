@@ -2,7 +2,7 @@
 // but for readSet.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SHAPE, WT, sha256 } from './config.mjs';
+import { WT, mode, sha256 } from './config.mjs';
 
 export async function readSet(root, initiative = null) {
   const { readFrontmatter } = await import(`${WT}/src/lint/frontmatter.js`);
@@ -48,15 +48,18 @@ export function shapeOf(tickets) {
     database: tickets.filter((t) => (t.files ?? []).some((f) => /migrations/.test(f))).flatMap((t) => t.criteria).filter((c) => /^(test|command)/.test(c.evidence ?? '')).length,
   };
 }
-export function shapeProblems(s) {
+export function shapeProblems(s, SHAPE = mode().shape) {
   const out = [];
   if (s.tickets < SHAPE.tickets[0]) out.push(`too few tickets (${s.tickets})`);
   if (s.tickets > SHAPE.tickets[1]) out.push(`too many tickets (${s.tickets})`);
   if (s.high < SHAPE.high[0] || s.high > SHAPE.high[1]) out.push(`${s.high} high-risk tickets`);
-  if (s.first !== SHAPE.first) out.push(`${s.first} tickets wait for none, wanted ${SHAPE.first}`);
+  if (SHAPE.first !== null && s.first !== SHAPE.first) out.push(`${s.first} tickets wait for none, wanted ${SHAPE.first}`);
   for (const k of ['screens', 'endpoints', 'chain', 'database']) if (s[k] < SHAPE[k]) out.push(`${k}: ${s[k]}, wanted at least ${SHAPE[k]}`);
   return out;
 }
+
+// The epic branch's last commit, from the journal: a landed ticket's merge, or a sync after it.
+export const epicTip = (journal, epic) => journal.filter((e) => e.epic === epic && (e.type === 'epic_synced' || (e.type === 'mr_merged' && e.target === 'epic'))).sort((a, b) => a.seq - b.seq).at(-1)?.merge_sha ?? null;
 
 // What the owner has to decide in the sitting, from the epic's summary (today's place for it).
 export function sittingItems(epicText) {
