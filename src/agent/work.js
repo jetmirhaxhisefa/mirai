@@ -34,7 +34,7 @@ export function workOn({ store, ticket, keys, trust, state, plan }) {
       const a = plan === null ? { ok: true, text: null } : planApproval(store, ticket, keys);
       if (mine() && a.ok && a.text === plan) return null;
       const st = now()?.state ?? 'no status';
-      if (st === 'ready-for-dev' && ticketRecord(store, ticket, keys).rejectedLast) return `you rejected ${ticket}'s plan while it was being worked on: no further launch; the work is set aside and the re-plan reads your note`;
+      if (st === 'ready-for-dev' && ticketRecord(store, ticket, keys).rejectedLast) return `you rejected ${ticket}'s plan while it was being built: no further launch; the work is set aside and the re-plan reads your note`;
       return `${ticket} isn't what this step started from any more (${st}${a.ok ? '' : `; ${a.reason}`}): no further launch`;
     },
     still: ({ base }) => {
