@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { prepareBranch } from '../../src/agent/branch.js';
 import { commitStep } from '../../src/agent/commit.js';
 import { reviewPath, reviewsOf } from '../../src/agent/review.js';
-import { attemptFailed, attemptPath, attemptStep, baseMoved, readAttempt, rebaseTicket } from '../../src/run/rebase.js';
+import { attemptFailed, attemptPath, attemptStep, baseMoved, FINISHED_BUILD, readAttempt, rebaseTicket } from '../../src/run/rebase.js';
 import { sentBacksOf } from '../../src/sendback/record.js';
 import { loadRecordSigner, loadSigner } from '../../src/sign/signer.js';
 import { verifyBranchAt, verifyBranchRecord } from '../../src/store/branch-record.js';
@@ -281,4 +281,46 @@ test('F302: a red-confirmed build whose green launch was refused builds again af
   const trust = snapshot(f.io);
   const n = nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys });
   assert.deepEqual(n, { step: 'build' }, `the green half is MIRAI's next step, not a stop for you: ${JSON.stringify(n)}`);
+});
+
+// F302 (coordinator, 2026-12-24): the rebase keeps every outcome it doesn't name as finished. Every
+// `outcome` the source writes or compares (a new one too: read from src, not listed here), set on
+// the build record, rebased by the real path: none becomes handed-over unless it was finished before.
+function outcomesInSource() {
+  const found = new Set();
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (p.endsWith('.js')) for (const m of readFileSync(p, 'utf8').matchAll(/outcome(?:\s*:\s*|\s*[!=]==\s*)'([a-z][a-z0-9-]*)'/g)) found.add(m[1]);
+    }
+  };
+  walk(join(dirname(new URL(import.meta.url).pathname), '..', '..', 'src'));
+  for (const o of ['usage-limit', 'env-fault', 'killed', 'discarded', 'escalated', 'restarted', 'red-confirmed', 'checks-failed', 'blocked']) found.add(o);
+  return [...found].sort();
+}
+
+test('F302: the rebase keeps every outcome but a finished one: none becomes handed-over unless it was', async () => {
+  const f = moved();
+  const original = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+  const oldHead = f.hostTip(f.branch);
+  const outcomes = outcomesInSource();
+  assert.ok(outcomes.length > 20, `the source's outcomes were read: ${outcomes.join(', ')}`);
+  const wrong = [];
+  for (const outcome of outcomes) {
+    // Back to the moved state: the branch at its old head (here and on the host), the record as built.
+    f.git('checkout', '-q', 'main');
+    f.git('branch', '-f', f.branch, oldHead);
+    f.git('push', '-qf', f.bare, `${oldHead}:refs/heads/${f.branch}`);
+    keepBuild(f.store, 'BKT-52', { ...original, outcome, why: `why ${outcome}`, at: '2026-12-24T00:00:05.000Z', handover: { status: outcome === 'handed-over' ? 'done' : 'partial' } });
+    const r = await f.rebase();
+    assert.equal(r.outcome, 'rebased', `${outcome}: ${JSON.stringify(r)}`);
+    const after = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+    if (FINISHED_BUILD.includes(outcome)) {
+      if (after.outcome !== outcome) wrong.push(`${outcome} → ${after.outcome}`);
+    } else if (after.outcome !== (outcome === 'blocked' ? 'blocked' : outcome) || after.why !== `why ${outcome}` || after.at !== '2026-12-24T00:00:05.000Z') {
+      wrong.push(`${outcome} → ${after.outcome} (${after.why}, ${after.at})`);
+    }
+  }
+  assert.deepEqual(wrong, [], `outcomes the rebase changed: ${wrong.join('; ')}`);
 });
