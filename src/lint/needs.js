@@ -238,10 +238,10 @@ export function needsProblems({ tickets, all, prd = null, repo = null, adrTitle 
     }
     // Rule 3: a limited requirement names its permission. When only some of the ticket's
     // requirements are limited, one row that names one is enough: which row it is, is Vera's.
-    const frs = [...(t.value.covers_fr ?? []), ...(t.value.covers_ac ?? []).map((a) => /^AC-(FR-[0-9]+)\./.exec(a)?.[1])].filter((x) => limited.has(x));
-    const strict = [...new Set(frs)].filter((x) => limited.get(x));
+    const frs = new Set([...(t.value.covers_fr ?? []), ...(t.value.covers_ac ?? []).map((a) => /^AC-(FR-[0-9]+)\./.exec(a)?.[1])].filter((x) => /^FR-/.test(x ?? '')));
+    const strict = [...frs].filter((x) => limited.get(x));
     const none = rows.filter((r) => NONE.test(plain(r.raw.permission)));
-    if (strict.length && none.length && (strict.length === new Set(frs).size || none.length === rows.length)) fail('graph-needs-permission', `${none.map((r) => r.ac).join(', ')} need${none.length === 1 ? 's' : ''} no permission, but the PRD limits ${strict.join(', ')} ("Who may do what")`, 'name the permission or the role that allows it, and who gives it to the person');
+    if (strict.length && none.length && (strict.length === frs.size || none.length === rows.length)) fail('graph-needs-permission', `${none.map((r) => r.ac).join(', ')} need${none.length === 1 ? 's' : ''} no permission, but the PRD limits ${strict.join(', ')} ("Who may do what")`, 'name the permission or the role that allows it, and who gives it to the person');
     // Rule 4: a part this ticket (or an ADR it follows) names, that isn't in the code and that
     // another ticket makes.
     if (repo) {

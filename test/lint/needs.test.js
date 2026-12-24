@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { sharedFileProblems } from '../../src/agent/shared-files.js';
@@ -10,6 +10,7 @@ import { lintText, parseDocument } from '../../src/lint/lint.js';
 import { citations, holdsName, needsProblems } from '../../src/lint/needs.js';
 import { graphProblems } from '../../src/lint/graph.js';
 import { incrementalInputs } from '../../src/verify/run.js';
+import { EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { gitIn, tempDir } from '../tests/run-fixture.js';
 
 // Unit 58j (58j-P1): tickets say what they need and who makes it; the documents above them ask for
@@ -217,4 +218,19 @@ test('58j-P1: Vera\'s second round has a diff of every file that changed, a new 
   assert.match(i.diff, /=== ticket-inv-3\.md\n- .*data: AC-INV-2\.2.*\n\+ .*data: AC-INV-3\.1/);
   assert.match(i.diff, /=== upstream-hld\.md\n- 2: b\n\+ 2: c/);
   assert.doesNotMatch(i.diff, /ticket-inv-2|checklist/);
+});
+
+test('58j-P1: the example set agents copy from has true Needs rows, on the newest template', () => {
+  const read = (n) => readFileSync(join(REGISTRY_DIR, 'examples', n), 'utf8');
+  const tickets = Object.fromEntries(readdirSync(join(REGISTRY_DIR, 'examples', 'tickets')).map((f) => [`tickets/${f}`, read(`tickets/${f}`)]));
+  const root = tempDir('example');
+  for (const [p, body] of Object.entries(EXAMPLE_CODE)) {
+    mkdirSync(dirname(join(root, p)), { recursive: true });
+    writeFileSync(join(root, p), body);
+  }
+  for (const [source, text] of Object.entries(tickets)) assert.deepEqual(lintText(text, { source, registry }), [], source);
+  const set = (o = {}) => lintText(read('epic.md'), { registry, linked: { 'prd.md': read('prd.md'), 'brief.md': read('brief.md') }, tickets, repo: root, ...o });
+  assert.deepEqual(set(), []);
+  writeFileSync(join(root, 'app/Policies/TaskPolicy.php'), '<?php');
+  assert.ok(set().some((p) => p.code === 'graph-needs-cite' && /TaskPolicy\.php doesn't contain "lead"/.test(p.reason)));
 });

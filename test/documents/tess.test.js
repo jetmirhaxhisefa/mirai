@@ -31,7 +31,7 @@ import { tessStateLines } from '../../src/tess/state.js';
 import { runPick } from '../../src/tickets/pick.js';
 import { DEFAULT_TICKET_TYPES, investigationRefusal, ticketTypesOf } from '../../src/tickets/types.js';
 import { addJourneys, newJourneys } from '../../src/tickets/journeys.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
 import { isWriteStaging } from '../../src/agent/staging.js';
@@ -58,7 +58,7 @@ const swap = (text, from, to) => {
 // An installed repo with the brief, the interview and the PRD; the PRD approved (with its reader
 // test and Vera's pass) unless `approve` is false; on a feature branch.
 async function fixture({ config = PREFIX, files = {}, approve = true, branch = 'tickets-due-dates' } = {}) {
-  const f = installed({ config, files: { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
+  const f = installed({ config, files: { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true });

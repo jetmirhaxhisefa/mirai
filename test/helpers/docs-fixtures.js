@@ -33,6 +33,14 @@ export const PRD_READY = swap(swap(read('examples/prd.md'),
 export const INTERVIEW = read('examples/interview.md');
 
 // Unit 40: these approvals aren't about the verifier: her pass first (`vera: false` leaves it out).
+// The code the example tickets' Needs rows cite (58j-P1), for a repo that approves or lints them.
+export const EXAMPLE_CODE = Object.freeze({
+  'resources/js/components/Menu.tsx': 'export const items = ["Tasks"];\n',
+  'routes/api.php': "<?php Route::patch('/tasks/{task}', [TaskController::class, 'update']);\n",
+  'database/seeders/DemoSeeder.php': "<?php // users Ana and Ben, team Quiet, task Past its date, and 500 open tasks\n",
+  'app/Policies/TaskPolicy.php': "<?php // the roles lead and member\n",
+});
+
 export async function tty(argv, { cwd, env }, answers = [], { vera = true } = {}) {
   if (vera) veraBefore(argv, { cwd, env });
   let out = '';

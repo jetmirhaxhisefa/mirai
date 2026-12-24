@@ -20,7 +20,7 @@ import { QA_NEEDED, namedIds, proofTrace, traceTicket } from '../../src/trace/ti
 import { traceLines } from '../../src/trace/item.js';
 import { checkCommand, COMMANDS } from '../../src/mcp/tools/commands.js';
 import { MIRAI_COMMAND } from '../../src/adapters/claude-code.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, tty, seedApprovedNote } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, tty, seedApprovedNote, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { installed } from '../tests/run-fixture.js';
 import { P2_SAMPLE, P3_TICKET, REMOVED, p3Auto, setHome, setTrace, shipVerdict, takeOutUnder, twoAcs, withoutAc } from '../probes/trace-probes.js';
@@ -53,7 +53,7 @@ const BRIEF_BR4 = swap(BRIEF_READY, '- BR-3: A lead can see every overdue task o
 const NO_45 = { ...TICKETS, 'tickets/SAMPLE-53.md': swap(TICKETS['tickets/SAMPLE-53.md'], 'AC-FR-4.4, AC-FR-4.5,', 'AC-FR-4.4,') };
 
 async function fixture({ files = {}, approve = true } = {}) {
-  const f = installed({ config: PREFIX, files: { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
+  const f = installed({ config: PREFIX, files: { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS, ...files } });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true });

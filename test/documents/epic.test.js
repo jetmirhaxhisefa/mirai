@@ -27,6 +27,7 @@ import { readTicketStatus } from '../../src/store/tickets.js';
 import { ticketRecord } from '../../src/agent/plan.js';
 import { routeOf } from '../../src/run/scope.js';
 import { installed } from '../tests/run-fixture.js';
+import { EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { passReader } from '../helpers/reader.js';
 import { veraBefore } from '../helpers/vera.js';
 
@@ -434,7 +435,7 @@ async function tty(argv, { cwd, env }, answers, { vera = true } = {}) {
 
 const D = 'docs/mirai/due-dates';
 function setFixture() {
-  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, [`${D}/epic-due-dates.md`]: EPIC };
+  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, [`${D}/epic-due-dates.md`]: EPIC };
   for (const [path, text] of Object.entries(TICKETS)) files[`${D}/${path}`] = text;
   const f = installed({ files });
   const key = createKeyPair(f.env);

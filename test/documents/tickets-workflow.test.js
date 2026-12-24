@@ -20,7 +20,7 @@ import { notesPending, runTess, tessInputs, tessSubject } from '../../src/tess/r
 import { DEFAULT_INPUTS, inputStates, inputsOf, missingLine, missingOf, notBuiltLine } from '../../src/tickets/inputs.js';
 import { isQuickTicket } from '../../src/tickets/quick.js';
 import { dependsOnDropped, releaseOf, ticketRows } from '../../src/tickets/set-screen.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { veraBefore } from '../helpers/vera.js';
 import { installed } from '../tests/run-fixture.js';
@@ -41,7 +41,7 @@ const APPROVE_EPIC = ['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`
 // An installed repo with the brief, the interview and the PRD (and, with `set`, the epic and its
 // tickets), your key and git name; on a feature branch unless `branch` is null.
 function fixture({ config = PREFIX, set = false, extra = {}, branch = 'tickets-due-dates', note = true } = {}) {
-  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS };
+  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': JOURNEYS };
   if (set) {
     files[`${D}/epic-due-dates.md`] = EPIC;
     for (const [p, t] of Object.entries(TICKETS)) files[`${D}/${p}`] = t;

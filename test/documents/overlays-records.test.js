@@ -21,6 +21,7 @@ import { snapshot } from '../../src/trust/snapshot.js';
 import { overlaysCheck } from '../../src/doctor/checks.js';
 import { createServer } from '../../src/mcp/server.js';
 import { sessionServer } from '../../src/mcp/session.js';
+import { EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
 
 // Unit 37's fixing round (Jet's answers, 2026-11-21): the approval as a signed record committed
@@ -55,7 +56,7 @@ async function run(argv, { cwd, env }, answers = []) {
 
 // A repo with MIRAI installed, a committed key, `docs` and the overlay files `custom` committed.
 function fixture(docs = {}, custom = {}) {
-  const f = installed({ files: { ...docs, ...Object.fromEntries(Object.entries(custom).map(([k, v]) => [`${CUSTOM_DIR}/${k}`, v])) } });
+  const f = installed({ files: { ...EXAMPLE_CODE, ...docs, ...Object.fromEntries(Object.entries(custom).map(([k, v]) => [`${CUSTOM_DIR}/${k}`, v])) } });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   f.git('add', '-A');

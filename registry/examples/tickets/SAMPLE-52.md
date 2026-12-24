@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-52
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -38,6 +38,13 @@ Today is the team's own calendar day. This closes the main failure of setting a 
   - Evidence: screen
 
 These deliver AC-FR-6.1 from the PRD.
+
+## Needs
+
+| AC | Way in | Calls | Data | Permission | Made by |
+|---|---|---|---|---|---|
+| AC-SAMPLE-52.1 | "Tasks" in the main menu | `PATCH /api/tasks/{task}` | user "Ana" | the creator, or the role "lead" | way in: `resources/js/components/Menu.tsx` › "Tasks"; calls: `routes/api.php` › "/tasks/{task}"; data: `database/seeders/DemoSeeder.php` › "Ana"; permission: `app/Policies/TaskPolicy.php` › "lead" |
+| AC-SAMPLE-52.2 | "Tasks" in the main menu | `PATCH /api/tasks/{task}` | user "Ana" | the creator, or the role "lead" | way in: `resources/js/components/Menu.tsx` › "Tasks"; calls: `routes/api.php` › "/tasks/{task}"; data: `database/seeders/DemoSeeder.php` › "Ana"; permission: `app/Policies/TaskPolicy.php` › "lead" |
 
 ## Boundaries
 

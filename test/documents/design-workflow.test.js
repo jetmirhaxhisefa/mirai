@@ -22,7 +22,7 @@ import { designChangePending, tessSubject } from '../../src/tess/run.js';
 import { parseDocument } from '../../src/lint/lint.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, tty } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, tty, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { installed } from '../tests/run-fixture.js';
 
 // Unit 65: the design workflow. No model runs: stand-in launchers write the registry's examples.
@@ -49,7 +49,7 @@ const swap = (text, from, to) => {
 // The repo with the brief, interview and PRD on `track`, your key; approved unless `approve` is false.
 async function fixture({ track = 'full', approve = true } = {}) {
   const brief = BRIEF_READY.replace(/^track: standard$/m, `track: ${track}`).replace('Track: standard, because this changes one app and needs no new service.', track === 'full' ? 'Track: full, because reminders add a queue worker beside the app.' : `Track: ${track}, because this changes one app and needs no new service.`);
-  const files = { [`${D}/brief.md`]: brief, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY.replace('track: standard', `track: ${track}`) };
+  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: brief, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY.replace('track: standard', `track: ${track}`) };
   for (const p of CITED) files[p] = readFileSync(join(SAMPLE, p), 'utf8');
   const f = installed({ config: PREFIX, files });
   const key = createKeyPair(f.env);
