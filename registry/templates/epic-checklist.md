@@ -22,10 +22,8 @@ reaches you (unit 40).
 - [vera] Is the first ticket a tracer bullet, and does the ticket the team is least sure of come next?
 - [vera] Is every `after` entry a real prerequisite, and is any missing? questions.md, when it is there,
   names the ones the lint couldn't settle.
-- [vera] Is each Needs row true: does the cited criterion or file really deliver what the row says, to
-  this person, in this state?
-- [vera] Is any criterion marked `test` something a person sees or calls? Then it needs `screen` or
-  `endpoint`, and a Needs row.
+- [vera] Is each Needs row true: does the cited criterion or file really deliver it, to this person?
+- [vera] Is any criterion marked `test` something a person sees or calls?
 - [vera] Where two lanes would touch the same boundary, is the interface and its stub its own early
   ticket?
 

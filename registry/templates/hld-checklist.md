@@ -28,8 +28,7 @@ paths, the `lld` line, the lettered decisions and the length. These need judgeme
 ## The code and the requirements
 
 - [vera] Do the claims in "Current state" hold at the cited lines?
-- [vera] Can a person really get to each screen in "Screens" from one that exists today, and does each
-  FR about something a person sees have a row?
+- [vera] Can a person really get to each screen in "Screens" from one that exists today?
 - [vera] Does each quality goal's scenario test its NFR, and does the design meet it (the mechanism
   that delivers it named)?
 - [vera] Is the `lld` line right: does the design add or change a stored entity, an external

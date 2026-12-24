@@ -58,14 +58,19 @@ async function plan(f, checks, { plans = [PLAN], tokens = true } = {}) {
 const status = (f) => readTicketStatus(f.store, 'BKT-52').status;
 
 test('58j-P4: her answers are used only when each question is answered once, with places that exist', () => {
-  const o = { files: new Set(['routes/web.php']), plan: 'a\nb\n' };
+  const o = { files: new Set(['routes/web.php']), plan: PLAN, ticketText: TICKET, lines: () => 1 };
   assert.equal(answersFrom(yes(), o).problem, undefined);
-  assert.equal(answersFrom(yes({ data: { answer: 'does-not-apply', places: [] } }), o).problem, undefined);
   for (const [bad, re] of [
     [null, /no answers/], [{ answers: yes().answers.slice(1) }, /no answer to reach/], [{ answers: [...yes().answers.slice(1), yes().answers[1]] }, /twice/],
     [yes({ reach: { answer: 'probably' } }), /isn't yes, no/], [yes({ reach: { places: [] } }), /names no place/],
-    [yes({ reach: { places: ['routes/api.php:3'] } }), /routes\/api\.php:3, which isn't/], [yes({ reach: { places: ['plan.md:99'] } }), /plan\.md:99/], [yes({ reach: { places: ['the router'] } }), /the router, which isn't/],
+    [yes({ reach: { places: ['routes/api.php:3'] } }), /routes\/api\.php:3, which isn't/], [yes({ reach: { places: ['plan.md:9999'] } }), /plan\.md:9999/], [yes({ reach: { places: ['routes/web.php:40'] } }), /routes\/web\.php:40/], [yes({ reach: { places: ['the router'] } }), /the router, which isn't/],
+    [yes({ data: { answer: 'cannot-tell', why: 'no seeder found', places: [] } }), /data can't be told: no seeder found/],
   ]) assert.match(answersFrom(bad, o).problem, re);
+  // "Doesn't apply" is taken only where a script sees that it doesn't: five of them never pass a plan.
+  for (const q of Object.keys(QUESTIONS)) assert.match(answersFrom(yes({ [q]: { answer: 'does-not-apply', places: [] } }), o).problem, new RegExp(`${q} does apply`), q);
+  const internal = { ...o, ticketText: TICKET.replace(/Evidence: \w+/g, 'Evidence: test unit:ATest'), plan: PLAN.replace(/## Reach\n[^]*?(?=## Tasks)/, '').replace(/\| change \|/g, '| add |') };
+  for (const q of ['reach', 'data', 'tests']) assert.equal(answersFrom(yes({ [q]: { answer: 'does-not-apply', places: [] } }), internal).problem, undefined, q);
+  for (const q of ['landed', 'whole']) assert.match(answersFrom(yes({ [q]: { answer: 'does-not-apply', places: [] } }), internal).problem, /does apply/, q);
 });
 
 test('58j-P4: the Reach table: a row per criterion a person sees or calls, filled, made by files that are there or that the plan adds', () => {
@@ -140,7 +145,11 @@ test('58j-P4: no usable answer twice parks bad-verdict; with no check at all a p
   const r = await plan(f, [yes({ reach: { places: ['nowhere.js:1'] } })]);
   assert.equal(r.outcome, 'parked');
   assert.deepEqual(r.roles, ['planner', 'verifier', 'verifier']);
+  assert.match(r.calls[2].prompt, /couldn't be used: the answer to reach names nowhere\.js:1/);
   assert.deepEqual([status(f).state, status(f).park_reason], ['blocked', 'bad-verdict']);
+  const h = repo();
+  assert.equal((await plan(h, [yes({ tests: { answer: 'cannot-tell', places: [] } })])).outcome, 'parked');
+  assert.equal((await plan(repo(), [{ answers: [] }])).outcome, 'parked');
   const g = repo();
   const unchecked = await plan(g, [], { tokens: false });
   assert.equal(unchecked.outcome, 'waiting');

@@ -58,7 +58,7 @@ it in the store. mirai lint flags any line left word for word from this template
 
 ## Reach
 
-<!-- done when: one row per criterion of the ticket with Evidence screen or endpoint: how a person gets there from a screen that exists, its route, the user it is checked as, the data and permission that takes, and every file that makes each of these (in backticks: the router, the menu, the seeder), there already or added by a Code map row. A row you can't fill is a gap in the plan, never a note. With no such criterion, delete this section -->
+<!-- done when: one row per criterion with Evidence screen or endpoint: the way in from a screen that exists, the route, the user, the data and permission it takes, and in backticks each file that makes these, there already or added by the Code map; with no such criterion, delete this section -->
 | AC | Way in | Route | As | Needs | Made by |
 |---|---|---|---|---|---|
 | AC-PMT-1.1 | link "Things" in the main menu | `/things` | the demo user | none | `src/menu.js`, `src/routes.js` |

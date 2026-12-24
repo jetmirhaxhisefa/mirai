@@ -125,7 +125,7 @@ Who has the problem and what it costs them, in a sentence that points to the bri
 
 ## Who may do what
 
-<!-- done when: every FR under Capabilities is in a row, with the states it is allowed in; "everyone" where nobody is refused; then one line per new kind of thing, "First <thing>: <who or what makes the first one, and where>", or: None — <why nothing new is made> -->
+<!-- done when: every FR under Capabilities is in a row, "everyone" where nobody is refused; then a line per new kind of thing: who or what makes the first one, and where; or None — <why> -->
 | Action | Who may | Others get |
 |---|---|---|
 | Do the one thing (FR-1) | a named role | a refusal, and nothing changes |

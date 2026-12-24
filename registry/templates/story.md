@@ -53,14 +53,14 @@ What the user can do when this ships, end to end.
 
 ## Needs
 
-<!-- done when: one row per criterion with Evidence screen or endpoint, and each part in it is named in quotes or backticks, or is none. Way in: how a person gets there. Calls: the endpoint it uses. Data: what has to exist and no screen of the app makes. Permission: who may. Made by: per part, the criterion that delivers it (its Then says so; of this ticket or one in its after chain), or the file that has it already: path › name. With no such criterion, one line: Not applicable — <the reason> -->
+<!-- done when: one row per criterion with Evidence screen or endpoint; each part is named in quotes or backticks, or is none. Data: only what no screen of the app makes. Made by: per part, the criterion whose Then delivers it (of this ticket or its after chain), or the file that has it: path › name. No such criterion: one line, Not applicable — <the reason> -->
 | AC | Way in | Calls | Data | Permission | Made by |
 |---|---|---|---|---|---|
 | AC-PMT-1.1 | link "Things" in the main menu | none | none | none | way in: `src/menu.js` › "Things" |
 
 ## Boundaries
 
-<!-- done when: names the nearby behaviour a valid change could break, as behaviour, not files; and each limit on the change itself (the files it may touch, a search that must find nothing) as one line `Limit: …`; a file another ticket changes too, with neither waiting: "Shared file: <path>: only adds its own lines" in both, which the build checks -->
+<!-- done when: names the nearby behaviour a valid change could break, as behaviour, not files; and each limit on the change itself (the files it may touch, a search that must find nothing) as one line `Limit: …` -->
 Not applicable — replace this line with the behaviour that must not change, or say why there is none.
 
 ## References

@@ -146,7 +146,7 @@ test('42 T1: a change outside the epic and its tickets refuses her launch\'s wor
     return result();
   }] });
   assert.equal(r.state, 'failed');
-  assert.match(r.why, /she changed files outside the epic, docs\/mirai\/due-dates\/tickets\/ and interview\.md \(docs\/mirai\/due-dates\/prd\.md\): nothing was committed/);
+  assert.match(r.why, /she changed files outside the epic, docs\/mirai\/due-dates\/tickets\/ \(docs\/mirai\/due-dates\/prd\.md\): nothing was committed/);
   assert.equal(f.git('rev-parse', 'HEAD'), head);
   assert.equal(vera.calls.length, 0);
   assert.deepEqual(tessLines(f).map((e) => [e.state, e.mode]), [['running', 'set'], ['failed', 'set']]);

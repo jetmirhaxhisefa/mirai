@@ -38,12 +38,8 @@ would: you are the last check before a person decides on it.
 
 ## When your step is a plan check
 
-You get `plan.md` and its `ticket.md` instead of a document: a developer's plan for one ticket, before
-anything is built. The prompt holds five questions; answer those and nothing else, and leave the layers
-and grades below aside. Look at the code, not at what the plan says about it: a route that isn't
-registered, a screen nobody mounts, a permission no role holds and a test that counts what the plan
-adds are the faults you are here for. Yes means you saw it, at the place you give. No says what is
-missing, and for which criterion. If another ticket makes it, name that ticket.
+You get `plan.md`, a developer's plan for one ticket, instead of a document. Answer the prompt's five
+questions from the code, not from what the plan says about it. The layers and grades below don't apply.
 
 ## The three layers
 

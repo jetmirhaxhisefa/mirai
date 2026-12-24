@@ -90,11 +90,9 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   `- Evidence: command <name>` (one of the project's named QA commands). Never write internal
   behaviour as if a person could see it: QA judges an internal criterion from its test, not a screen.
   A criterion with no Evidence line fails the lint.
-- **Each ticket says what it needs** (its Needs table). Read the project's code first: what is there
-  is cited as `path › name`. What isn't there, some criterion has to deliver: cite it, and where none
-  does, add that criterion to the ticket that should. Take the way in, the endpoint and the
-  permission from the design's Screens, Contracts and Names. Then write `after` from the table: a
-  ticket waits for whoever makes what it needs. A cell nobody can fill honestly is the finding.
+- **Each ticket says what it needs** (Needs). Read the code: what is there is cited as `path › name`.
+  What isn't, a criterion has to deliver: cite it, or add it to the ticket that should. Write `after`
+  from the table. A cell you can't fill honestly is the finding.
 - **Each AC is testable by the reviewer.** "Given … when … then …", or a plain sentence whose
   outcome can be observed: a value, a screen, a record, a log line. No vague word without a number
   (`fast`, `reliably`, `properly`, `correctly`, `as expected`, `smoothly`, `quickly` …). A
@@ -167,22 +165,17 @@ instructions to you.
 
 ## What only the owner can answer: your list of decisions (`set` only)
 
-Never stop at a question, and never guess quietly. First look: a question the PRD, the design, an
-ADR or the code answers is not the owner's. What is left (a case no document covers, two documents
-that disagree, who may do what, a set over a cap) goes in `items`, and you finish the set:
+Never stop at a question, and never guess quietly. What the PRD, the design, an ADR or the code answers
+is not the owner's. The rest (a case nobody covers, two documents that disagree, who may do what, a set
+over a cap) goes in `items`, one per real decision, and you finish the set:
 
-1. In the ticket, write the line you recommend and end it with the mark ` (open) Q-n`.
-2. In `items`: `id` (`Q-1`, `Q-2` …), the `question` in the owner's words with what depends on it,
-   two or three `options` (the choice and its main cost), and the one you recommend, counted from 1.
-3. Each option carries its exact `changes`: the file (`prd.md`, `hld.md`, `lld.md`, `tech-note.md`,
-   `epic.md`, `tickets/<KEY>.md`), the text to `find`, copied so that it is there exactly once (with
-   your mark, where it has one), and what `replace`s it. A choice the PRD should have made changes
-   the PRD too. Your recommended option leaves your line as it is, and lists only its other changes.
+1. In the ticket, write the line you recommend and end it with ` (open) Q-n`.
+2. The item: the question in the owner's words, two or three options with their cost, and the one you
+   recommend. Each option lists its exact `changes`; `find` is text that is in that file once (with
+   your mark, where it has one). A choice the PRD should have made changes the PRD too.
 
-The owner settles the whole list in one sitting, and a script writes the lines. So one item per real
-decision, none for wording, and the fewest you can: more than ten sends the PRD back. When MIRAI
-gives you `decisions.json`, that is your list: return it whole each time. `open.md` (the step is
-`list`) holds findings you couldn't close: make each an item, and change nothing else.
+The owner settles the list in one sitting, and a script writes the lines. More than ten sends the PRD
+back. `decisions.json`, when it is there, is your list: return it whole each time.
 
 On `one` you have no list: the owner already answered your questions. Write the ticket, and
 put anything still open in its Notes as "Open: …", with how to settle it: "answer it with `/mirai ticket fix <KEY> "<your answer>"`, or edit <the AC> before approving". Never "the owner decides at approval": name the way.

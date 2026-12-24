@@ -66,7 +66,7 @@ Not applicable — replace this line with a hypothesis, or say why there is none
 
 ## Needs
 
-<!-- done when: one row per criterion with Evidence screen or endpoint, and each part in it is named in quotes or backticks, or is none. Way in: how a person gets there. Calls: the endpoint it uses. Data: what has to exist and no screen of the app makes. Permission: who may. Made by: per part, the criterion that delivers it (its Then says so; of this ticket or one in its after chain), or the file that has it already: path › name. With no such criterion, one line: Not applicable — <the reason> -->
+<!-- done when: as in the story template -->
 | AC | Way in | Calls | Data | Permission | Made by |
 |---|---|---|---|---|---|
 | AC-PMT-1.1 | link "Things" in the main menu | none | none | none | way in: `src/menu.js` › "Things" |

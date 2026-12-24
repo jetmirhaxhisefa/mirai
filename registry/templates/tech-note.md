@@ -38,7 +38,7 @@ How the feature is built, in a few sentences, and what stays as it is.
 
 ## Screens
 
-<!-- done when: one row per screen the feature adds or changes: its route, the screen and link a person reaches it from (following it ends at a screen that exists today), what it shows, and its FRs; with none, one line: Not applicable — <the reason> -->
+<!-- done when: one row per new or changed screen, reached by a named link from a screen that exists today; with none, one line: Not applicable — <the reason> -->
 | Screen | Route | Reached from | Shows | FR |
 |---|---|---|---|---|
 | The thing's page | `/things/:id` | the list, by its name | the thing and what may be done to it | FR-1 |
