@@ -356,7 +356,7 @@ export function documentStages({ events, allEvents = events }) {
     const t1 = Date.parse(a.ts ?? '');
     const upper = Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0 ? Math.round((t1 - t0) / 1000) : typeof a.answered_after_s === 'number' ? Math.round(a.answered_after_s) : null;
     const rounds = allEvents.filter((e) => e.type === 'approval' && e.kind === a.kind && e.item === a.item && e.decision === 'rejected' && e.seq < a.seq).length;
-    const questions = allEvents.filter((e) => e.type === 'decision_question' && (e.item === a.item || e.initiative === init) && e.seq < a.seq).length;
+    const questions = allEvents.filter((e) => e.type === 'decision_question' && e.choice === undefined && (e.item === a.item || e.initiative === init) && e.seq < a.seq).length;
     out.push({ document: stage, item: a.item, initiative: init, upper_bound_seconds: upper, from: ready ? 'vera-pass' : upper === null ? null : 'approval-screen', rounds, decision_questions: questions });
   }
   return out;

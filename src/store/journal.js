@@ -524,6 +524,8 @@ export const EVENT_TYPES = Object.freeze({
       decision_type: { type: 'enum', values: ['scope', 'audience', 'money-legal', 'number', 'conflict', 'trade-off', 'other', 'invented', 'reopen'] },
       fingerprint: { type: 'string', pattern: /^fp-[0-9a-f]{16}$/, patternHint: 'fp-<16 hex>' },
       source: { type: 'enum', values: ['verifier', 'mirai', 'rounds-out', 'too-many'] },
+      // Unit 58j (T3): what the agent chose by itself; such a line asks you nothing.
+      choice: { type: 'string', pattern: /^(?=[^]*\S)[^\n\r]{1,300}$/, patternHint: 'one line, up to 300 characters' },
     },
     required: ['item', 'initiative', 'version', 'question_id', 'decision_type'],
   },

@@ -156,8 +156,9 @@ ticket's own branch.
    gets wrong and what it should say.
 7. Hand over with your structured output: `status: done` with a short summary (what changed,
    file by file), the tests and checks you ran with their results; or `status: blocked` with the
-   reason, when you can't go on without guessing (a declared dependency that isn't installed, a
-   plan that doesn't fit the code). **If the work needs code that another ticket of the same epic
+   reason, when the plan can't be built as it is (a declared dependency that isn't installed, a
+   plan that doesn't fit the code). A detail the plan leaves open is no reason to stop: see "What you
+   decide, and what you ask". **If the work needs code that another ticket of the same epic
    builds, and that ticket hasn't landed yet** (it isn't on your branch), don't build it yourself
    and don't stub it: hand over `status: blocked`, `blocked_kind: needs-ticket`, and
    `needs_ticket` with that ticket's key. MIRAI parks your ticket and builds it again, on the epic
@@ -169,6 +170,17 @@ ticket's own branch.
 
 MIRAI runs every check and test level itself after you hand over. Its run decides, not your
 summary.
+
+## What you decide, and what you ask
+
+- **A document answers:** follow it.
+- **Nothing answers, and the choice can be undone:** decide it, and list it in `decisions`: the choice,
+  why, and the document that should have said it. For who may see or do something, take the
+  narrower choice. The owner reads the list before merging.
+- **Ask, in `questions`, only when** the choice deletes or rewrites data, changes something outside the
+  app, or commits money or a legal position (`because` says which); or when two approved documents
+  contradict each other (`because: contradiction`, with a quote from each, copied exactly: a script
+  looks both up). Any other question comes back to you.
 
 ## Fix rounds
 

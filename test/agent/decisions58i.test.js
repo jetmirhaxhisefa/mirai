@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { ALWAYS_WAIT_RULES, alwaysWait } from '../../src/agent/always-wait.js';
 import { handoverFrom, HANDOVER_SCHEMA } from '../../src/agent/build.js';
-import { decisionLines, parkForQuestions } from '../../src/agent/decisions.js';
+import { decisionLines, parkForQuestions, questionsFrom, recordDecisions, softQuestion } from '../../src/agent/decisions.js';
 import { gateFor, PLAN_SCHEMA, planFrom } from '../../src/agent/plan.js';
 import { epicPacketText } from '../../src/epic/merge.js';
 import { STEPS } from '../../src/run/drive.js';
@@ -33,8 +33,8 @@ const inProgress = (store, ticket) => {
 test('58i-7: a stubbed build hand-over with a question parks the ticket with that question (product-question, a decision_question line)', async () => {
   assert.ok(HANDOVER_SCHEMA.properties.questions && HANDOVER_SCHEMA.properties.decisions, 'the hand-over schema takes both');
   assert.ok(HANDOVER_SCHEMA.properties.blocked_kind.enum.includes('product-question'));
-  const h = handoverFrom({ status: 'blocked', summary: 'stopped', blocked_reason: 'a product question', blocked_kind: 'product-question', questions: [{ question: 'Should a viewer see archived projects?', why: 'the PRD names viewers but not archives', decision_type: 'scope' }] });
-  assert.deepEqual(h.questions, [{ question: 'Should a viewer see archived projects?', why: 'the PRD names viewers but not archives', decision_type: 'scope' }]);
+  const h = handoverFrom({ status: 'blocked', summary: 'stopped', blocked_reason: 'a product question', blocked_kind: 'product-question', questions: [{ question: 'Should a viewer see archived projects?', why: 'the PRD names viewers but not archives', decision_type: 'scope', because: 'rewrites-data' }] });
+  assert.deepEqual(h.questions, [{ question: 'Should a viewer see archived projects?', why: 'the PRD names viewers but not archives', decision_type: 'scope', because: 'rewrites-data' }]);
   const many = handoverFrom({ status: 'done', summary: 'x', decisions: Array.from({ length: 30 }, (_, i) => ({ choice: `c${i}`, why: 'w', reversible: true })) });
   assert.equal(many.decisions.length, 20, 'at most 20');
   const f = await approvedTicket();
@@ -97,4 +97,32 @@ test('58j-T2 (F299): a plan with a protected path, new dependencies or install s
   assert.deepEqual(readRunLog(store, r.runId).lines.filter((l) => l.event === 'queue_park'), []);
   assert.deepEqual(r.waits.map((w) => [w.ticket, w.kind, w.reasons]), [['PMT-31', 'gate-plan', ['dependency']]]);
   assert.equal(r.stopReason, 'nothing-ready');
+});
+
+// Unit 58j (T3): 604's planner asked what the PRD answers, and the ticket waited for you.
+test('58j-T3: only a choice that can\'t be undone, or a contradiction whose two quotes are there, is a question', () => {
+  const documents = { 'prd.md': 'Members see their own team.\nA **viewer** may not export.', 'hld.md': 'Every viewer may export\n  the report.', 'plan.md': 'a viewer may not export' };
+  const why = (q) => softQuestion(questionsFrom([{ question: 'May a viewer export?', why: 'w', ...q }])[0], documents);
+  assert.match(why({}), /can be undone/);
+  assert.match(why({ because: 'taste' }), /can be undone/);
+  for (const because of ['rewrites-data', 'outside-app', 'money-legal']) assert.equal(why({ because }), null, because);
+  const prd = { file: 'prd.md', text: 'a viewer may not export' };
+  assert.equal(why({ because: 'contradiction', quotes: [prd, { file: 'hld.md', text: 'every viewer may export the report' }] }), null, 'spaces, case and markup don\'t matter');
+  assert.match(why({ because: 'contradiction', quotes: [prd] }), /a quote from each of two documents/);
+  assert.match(why({ because: 'contradiction', quotes: [prd, prd] }), /a quote from each of two documents/);
+  assert.match(why({ because: 'contradiction', quotes: [prd, { file: 'hld.md', text: 'no viewer may ever export' }] }), /the quote from hld\.md isn't in it/);
+  assert.match(why({ because: 'contradiction', quotes: [prd, { file: 'plan.md', text: 'a viewer may not export' }] }), /the quote from plan\.md isn't in it/, 'the plan isn\'t an approved document');
+  assert.match(why({ because: 'contradiction', quotes: [prd, { file: 'hld.md', text: 'viewer' }] }), /isn't in it/, 'a word proves nothing');
+});
+
+test('58j-T3: a choice the agent made is a decision_question line with its choice, once per ticket; the list names the document that should have said it', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  const mine = { choice: 'only managers see the export', why: 'the narrower choice', reversible: true, document: 'prd.md, "Who may do what"' };
+  recordDecisions(store, 'PMT-31', [mine], { path: 'docs/mirai/tickets/PMT-31.md' });
+  recordDecisions(store, 'PMT-31', [mine, { choice: 'paginate by 50', why: 'w', reversible: true }]);
+  assert.deepEqual(readJournal(store).events.filter((e) => e.type === 'decision_question').map((e) => [e.question_id, e.choice]), [['Q-1', mine.choice], ['Q-2', 'paginate by 50']]);
+  mkdirSync(join(store.dir, 'tickets', 'PMT-31'), { recursive: true });
+  writeFileSync(join(store.dir, 'tickets', 'PMT-31', 'build.json'), JSON.stringify({ outcome: 'handed-over', decisions: [mine] }));
+  assert.deepEqual(decisionLines(store, ['PMT-31']), ['PMT-31 (build): only managers see the export; why: the narrower choice; should have been in: prd.md, "Who may do what"']);
 });

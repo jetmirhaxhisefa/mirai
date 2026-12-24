@@ -44,12 +44,12 @@ function repo() {
   return f;
 }
 // `checks`: Vera's structured answers, in order (the last one repeats).
-async function plan(f, checks, { plans = [PLAN], tokens = true } = {}) {
+async function plan(f, checks, { plans = [PLAN], tokens = true, questions = [] } = {}) {
   const calls = [];
   const launch = async (o) => {
     const mine = calls.filter((c) => c.role === o.role).length;
     calls.push({ role: o.role, agent: o.agent, step: o.step, prompt: o.prompt, inputs: o.inputs, expectBase: o.expectBase, head: f.git('rev-parse', 'HEAD') });
-    const structured = o.role === 'planner' ? { plan: plans[Math.min(mine, plans.length - 1)], decisions: [{ choice: 'SECRET REASONING', why: 'mine', reversible: true }] } : checks[Math.min(mine, checks.length - 1)];
+    const structured = o.role === 'planner' ? { plan: plans[Math.min(mine, plans.length - 1)], decisions: [{ choice: 'SECRET REASONING', why: 'mine', reversible: true }], ...(questions[mine] ? { questions: questions[mine] } : {}) } : checks[Math.min(mine, checks.length - 1)];
     return { launchId: `l${calls.length}`, outcome: 'ok', why: null, line: { turns: 1, minutes: 1 }, refundable: false, text: '', structured };
   };
   const r = await runPlan({ cwd: f.root, env: f.env, ticket: 'BKT-52', launchTokens: [mintLaunchToken(), mintLaunchToken()], ...(tokens ? { nextToken: () => mintLaunchToken() } : {}), launchOptions: { claude: '/stand-in', hostOf: () => f.host }, launch });
@@ -71,6 +71,21 @@ test('58j-P4: her answers are used only when each question is answered once, wit
   const internal = { ...o, ticketText: TICKET.replace(/Evidence: \w+/g, 'Evidence: test unit:ATest'), plan: PLAN.replace(/## Reach\n[^]*?(?=## Tasks)/, '').replace(/\| change \|/g, '| add |') };
   for (const q of ['reach', 'data', 'tests']) assert.equal(answersFrom(yes({ [q]: { answer: 'does-not-apply', places: [] } }), internal).problem, undefined, q);
   for (const q of ['landed', 'whole']) assert.match(answersFrom(yes({ [q]: { answer: 'does-not-apply', places: [] } }), internal).problem, /does apply/, q);
+});
+
+test('58j-T3 (604): a question the planner can settle goes back once, and the plan it returns goes on; a hard one, and one asked again, wait for you', async () => {
+  const soft = [{ question: 'Which page size?', why: 'not in the PRD' }];
+  const f = repo();
+  const r = await plan(f, [yes()], { questions: [soft] });
+  assert.deepEqual(r.roles, ['planner', 'planner', 'verifier'], 'asked back before the check');
+  assert.match(r.calls[1].prompt, /open-question \(1\):\n- line 1: "Which page size\?": it can be undone, so it is yours to decide/);
+  assert.equal(r.gate.waits.some((w) => w.code === 'product-question'), false);
+  const again = await plan(repo(), [yes()], { questions: [soft, soft] });
+  assert.equal(again.outcome, 'waiting');
+  assert.ok(again.gate.waits.some((w) => w.code === 'product-question'));
+  const hard = await plan(repo(), [yes()], { questions: [[{ question: 'Delete the old teams?', why: 'w', because: 'rewrites-data' }]] });
+  assert.deepEqual(hard.roles, ['planner', 'verifier']);
+  assert.ok(hard.gate.waits.some((w) => w.code === 'product-question'));
 });
 
 test('58j-P4: the Reach table: a row per criterion a person sees or calls, filled, made by files that are there or that the plan adds', () => {

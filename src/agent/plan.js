@@ -48,7 +48,7 @@ import { checkPlan, planCheckOf, reachProblems, recordPlanCheck } from './plan-c
 import { templateTextOf } from '../config/overlays.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { conventionLines, conventionNames, documentsAt, planInputs, ticketAcs } from './inputs.js';
-import { decisionsFrom, DECISIONS_SCHEMA, planDecisionsPath, questionsFrom, QUESTIONS_SCHEMA, readPlanDecisions, recordQuestions } from './decisions.js';
+import { decisionsFrom, DECISIONS_SCHEMA, planDecisionsPath, questionsFrom, QUESTIONS_SCHEMA, readPlanDecisions, recordDecisions, recordQuestions, softQuestion } from './decisions.js';
 import { withStepFiles } from './fit.js';
 import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun } from './run.js';
@@ -358,7 +358,7 @@ export function gateFor({ preset, text, quick = false, flags = [], ctx = {} }) {
 export const ADR_CONFLICT = /^ADR-CONFLICT:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]{0,63}):[ \t]*(\S[^\n]*)$/;
 
 export function planPrompt({ ticket, fields, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [], replaceTests = false, epic = null }) {
-  const out = 'Return the whole plan, frontmatter first, as your structured output\'s `plan`. Where the documents answer, follow them. A reversible engineering choice they leave open: decide it and list it in `decisions` (choice, why, reversible). A product or intent question only the owner can answer: list it in `questions`; the plan then waits for the owner.';
+  const out = 'Return the whole plan, frontmatter first, as your structured output\'s `plan`. Where the documents answer, follow them. What they leave open and can be undone: decide it, take the narrower choice for who may see or do something, and list it in `decisions` (choice, why, reversible, the document that should have said it). Ask in `questions` only when the choice deletes or rewrites data, changes something outside the app, commits money or a legal position, or when two approved documents contradict each other (`because: contradiction`, with a quote of each, copied exactly); the plan then waits for the owner. Any other question comes back to you.';
   const lines = [
     `Your step: plan. The ticket: ${ticket}.`,
     'The input folder holds ticket.md, plan-template.md and index.json; read index.json first.',
@@ -567,6 +567,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
       let baseFiles;
       let lintFails = 0;
       let checkFails = 0;
+      let returned = false;
       for (let attempt = 1; attempt <= 3; attempt++) {
         // A plan launch isn't a round (unit 20): the loop guard counts it, and a parked ticket stops here.
         const guard = beforeLaunch(store, ticket, { round: false, risk: fields.risk });
@@ -630,6 +631,16 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
             // a display only
           }
         }
+        // Unit 58j (T3): a question that isn't one of the two hard cases goes back once, to be decided; one
+        // that comes again waits for you, as a plan does. Not a failed lint.
+        let sentBack = false;
+        if (!problems && !returned && attempt < (nextToken ? 3 : 2)) {
+          const back = (got.questions ?? []).map((q) => ({ q, why: softQuestion(q, given.inputs) })).filter((x) => x.why);
+          if (back.length) {
+            returned = sentBack = true;
+            problems = Object.assign(back.map(({ q, why }) => ({ line: 1, code: 'open-question', reason: `"${q.question}": ${why}`, hint: 'decide it, and list the choice in decisions' })), { text });
+          }
+        }
         // Unit 58j (P4): a plan the lint passes is checked by a fresh agent, on the same code.
         if (!problems && nextToken) {
           const c = await checkPlan({ store, ticket, plan: text, given, commit: codeSha, files: baseFiles ?? new Set(), others: now0?.tickets ?? [], risk: fields.risk, round: checkFails + 1, nextToken,
@@ -666,7 +677,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           }
           recordPlanCheck(store, ticket, text, { result: c.kind === 'pass' ? 'pass' : checkFails > 1 ? 'refused' : 'failed', commit: codeSha, answers: c.answers });
           result.check = c.answers;
-        } else if (problems) lintFails += 1;
+        } else if (problems && !sentBack) lintFails += 1;
         if (!problems) {
           // 56c-2: the re-plan's plan is through; its record stays for the review (56c-4).
           if (replace) atomicWrite(replaceTestsPath(store, ticket), `${JSON.stringify({ ...replace, planned: contentHash(text) }, null, 2)}\n`);
@@ -676,6 +687,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           // plan (the always-wait list) and is a decision_question line.
           atomicWrite(planDecisionsPath(store, ticket), `${JSON.stringify({ plan_sha256: contentHash(text), decisions: got.decisions ?? [], questions: got.questions ?? [], planned_on: codeSha }, null, 2)}\n`);
           if (got.questions?.length) recordQuestions(store, ticket, got.questions, { path: given.ticket?.path ?? null });
+          recordDecisions(store, ticket, got.decisions, { path: given.ticket?.path ?? null });
           if (got.decisions?.length) result.decisions = got.decisions;
           // Unit 55 (55-15): the developer's effective preset; a plan the always-wait list doesn't
           // hold is approved at once under their standing opt-in, by the machine key (55-16, 55-45).

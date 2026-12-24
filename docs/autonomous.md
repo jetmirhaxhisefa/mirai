@@ -65,12 +65,18 @@ Whatever the preset, a plan waits for you when:
 **A plan that waits just waits** (unit 58j): one `mirai approve <T> --plan` clears it, whatever the
 reason. The run goes on with the other tickets meanwhile.
 
-**Decisions and questions (unit 58i, decision style A).** Where the documents answer, the agent
-follows them. A reversible engineering choice they leave open: the agent decides it and lists it in
-`decisions` (choice, why, whether it is easy to undo). You see them at `mirai review-mr <EPIC>` and
-in the epic MR ("Decisions the agents made"). A product or intent question: the agent lists it in
-`questions`. At plan time the plan waits for you; at build time the ticket parks
-(`product-question`) with its questions, and each is a `decision_question` line in the journal.
+**Decisions and questions (unit 58i; unit 58j, T3).** Where the documents answer, the agent follows
+them. What they leave open and can be undone, the agent decides, and lists in `decisions`: the choice,
+why, and the document that should have said it. For who may see or do something it takes the narrower
+choice. You see the list at `mirai review-mr <EPIC>` and in the epic MR ("Decisions the agents made");
+each is also a `decision_question` line with its `choice` in the journal.
+
+The agent asks you in two cases only: the choice deletes or rewrites data, changes something outside
+the app, or commits money or a legal position; or two approved documents contradict each other. For a
+contradiction it quotes both, and a script checks that each quote is there. Such a question makes the
+plan wait for you at plan time, and parks the ticket (`product-question`) at build time. Any other
+question goes back: at plan time once to the planner, at build time into a new plan
+([run.md](run.md), "A plan that turns out wrong").
 
 The list is one function, versioned (`rules` in each automatic approval; 2 since unit 58i). The plan gate's block
 starts with "Under your autonomous preset this plan still waits for you because: …".
