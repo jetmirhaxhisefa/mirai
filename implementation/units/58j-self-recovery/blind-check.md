@@ -57,3 +57,12 @@ Six gaps were found in at least one run, two in both. The script rules found non
 | Set 2, all good (run 1 / 2) | 0 / 0 | 0 / 1 | 8 / 7 |
 
 The check's own rules on the form of an answer rejected 57 of 62 answers: "does not apply" where they don't allow it (21), a place in an input file other than the plan (20), a path without a line (13), a folder name in front (3, perhaps the test's setup). In a real run every such plan would have waited for the owner.
+
+### What the rejected answers were worth (same scorer, last answers, form ignored)
+
+| | Run 1 | Run 2 | Bar |
+|---|---|---|---|
+| Set 1, planted faults found of 8 | 8 | 8 | 7 |
+| Set 2, good plans refused of 8 | 4 | 3 | 1 |
+
+All 7 wrong refusals come from the question about data. Without it: 8 of 8 found, none refused; the question about the whole names every fault. The form rules never stopped a bad answer: all 1,767 places cited exist. This is a finding about the design, not a pass: the version judged stays failed, and the changed one is judged on new sets.
