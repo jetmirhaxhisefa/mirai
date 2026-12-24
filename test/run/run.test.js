@@ -211,12 +211,13 @@ launchTest('28: the next step is read from the ticket: review, proofs, ship; ref
 launchTest('28, 52-5: the breaker stops the run after loop.breaker environment faults in a row; a good step in between resets it', async () => {
   const f = await passedQa({ reviewed: false });
   const fast = { sleep: async () => {} };
-  // An agent failure stops on its own; so the good step's reset is shown with an ok review after it.
+  // A step that needs you stops at once (58j, T1: an agent failure is tried once more), so the good
+  // step's reset is shown with one.
   const seq = ['env-fault', 'pass-ok'];
   let m = 0;
   const flaky = async () => {
     const o = seq[m++];
-    if (o === 'pass-ok') return { outcome: 'agent-failed', why: 'stop here', launch: { outcome: 'ok' } };
+    if (o === 'pass-ok') return { outcome: 'needs-you', why: 'stop here', launch: { outcome: 'ok' } };
     return { outcome: 'env-fault', why: 'Claude Code said nothing to check in time', launch: { outcome: 'env-fault', why: 'Claude Code said nothing to check in time' } };
   };
   const r0 = await drive(f, { steps: steps({ runReview: flaky }), extra: fast });
@@ -241,7 +242,7 @@ launchTest('28: a 5-hour usage limit pauses and the same step runs again after t
   const runReview = async () => {
     calls++;
     if (calls === 1) return { outcome: 'usage-limit', why: 'limit', launch: { outcome: 'usage-limit', line: { limit_window: 'five_hour', resets_at: reset.toISOString() } } };
-    return { outcome: 'agent-failed', why: 'stop here', launch: { outcome: 'ok' } };
+    return { outcome: 'needs-you', why: 'stop here', launch: { outcome: 'ok' } };
   };
   const roundsBefore = readLoop(store, 'PMT-31').rounds_used;
   const r = await drive(f, { steps: steps({ runReview }), extra: { now, sleep, onEvent: (e) => { if (e.line) lines.push(e.line); } } });

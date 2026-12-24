@@ -112,7 +112,7 @@ test('T5: a bad plan goes back to planning with a reason; how often is replanTic
   for (const by of ['script', 'human']) assert.equal(move(TICKET, 'in-progress', 'ready-for-dev', { by, reason: 'bad-plan' }).state, 'ready-for-dev');
   refused(() => move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script' }), 'missing');
   assert.equal(move(TICKET, 'blocked', 'ready-for-dev', { by: 'script', choice: 'new-plan', note: 'why' }).state, 'ready-for-dev');
-  refused(() => move(TICKET, 'blocked', 'ready-for-dev', { by: 'script', choice: 're-plan', note: 'why' }), 'missing');
+  refused(() => move(TICKET, 'blocked', 'ready-for-dev', { by: 'script', choice: 're-plan', note: 'why' }), 'human-only');
 });
 
 const status = (state, seq = 10, extra = {}) => ({ schema_version: 1, ticket: 'T-1', state, seq, written_at: '2026-10-23T20:00:00Z', written_by: 'script', ...extra });
@@ -252,7 +252,7 @@ test('T12: StatusError shape, and movesFrom for menus', () => {
   // Unit 46: and mirai handover (to taken-over), which carries no choice.
   assert.deepEqual(movesFrom(TICKET, 'blocked', 'human').map((m) => m.choice ?? m.to).sort(), ['accept', 'drop', 're-plan', 'retry', 'taken-over']);
   // Unit 58i (58i-14): the session retry is the script's one way out of a park (no key, once per park).
-  assert.deepEqual(movesFrom(TICKET, 'blocked', 'script').map((m) => [m.choice, m.to]).sort(), [['needs-landed', 'in-progress'], ['needs-landed', 'in-review'], ['session-retry', 'in-progress'], ['session-retry', 'in-review'], ['session-retry', 'ready-for-dev']]); // 58i-19: needs-landed, the after-missing wake
+  assert.deepEqual(movesFrom(TICKET, 'blocked', 'script').map((m) => [m.choice, m.to]).sort(), [['needs-landed', 'in-progress'], ['needs-landed', 'in-review'], ['needs-landed', 'ready-for-dev'], ['new-plan', 'ready-for-dev'], ['session-retry', 'in-progress'], ['session-retry', 'in-review'], ['session-retry', 'ready-for-dev']]); // 58i-19: needs-landed, the after-missing wake (58j: to a plan too); 58j-T4: new-plan
 });
 
 test('T13: text from files is shown safely in messages', () => {

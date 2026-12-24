@@ -657,7 +657,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
         // Unit 58j (T3): a question that isn't one of the two hard cases goes back once, to be decided; one
         // that comes again waits for you, as a plan does. Not a failed lint.
         let sentBack = false;
-        if (!problems && !returned && attempt < (nextToken ? 3 : 2)) {
+        if (!problems && !returned && nextToken && attempt < 3) {
           // T2: so do the reasons to wait that aren't your decision: nothing seen failing first, a criterion
           // with no test, a QA command that doesn't exist.
           const back = [
