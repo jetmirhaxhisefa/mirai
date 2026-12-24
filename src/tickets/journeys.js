@@ -55,3 +55,22 @@ export function addJourneys(journeysText, blocks) {
   if (at < 0) return { text: `${text.replace(/\n+$/, '')}\n\n${add}\n` };
   return { text: `${text.slice(0, at).replace(/\n+$/, '')}\n\n${add}\n\n${text.slice(at)}` };
 }
+
+// A new journeys.md (unit 58j), in its template's form: no journey yet, and the approved PRD as S-1.
+export const firstJourneys = ({ project, prd, date }) => `---
+id: critical-journeys
+type: journeys
+template: journeys@v1
+owner: product-owner
+updated: "${date}"
+---
+# Critical journeys: ${project}
+
+## Journeys
+
+## Sources
+
+| ID | Source | Where | Date |
+|---|---|---|---|
+| S-1 | The approved PRD | \`${prd}\` | ${date} |
+`;

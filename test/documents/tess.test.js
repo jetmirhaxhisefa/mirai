@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -31,6 +31,7 @@ import { tessStateLines } from '../../src/tess/state.js';
 import { runPick } from '../../src/tickets/pick.js';
 import { DEFAULT_TICKET_TYPES, investigationRefusal, ticketTypesOf } from '../../src/tickets/types.js';
 import { addJourneys, newJourneys } from '../../src/tickets/journeys.js';
+import { contentHash } from '../../src/sign/sign.js';
 import { setInputs } from '../../src/verify/reader.js';
 import { openedAll, point } from '../helpers/plain-reader.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty } from '../helpers/docs-fixtures.js';
@@ -519,6 +520,40 @@ test('42 T6: only the journey-changing ticket has e2e: true; a second one not un
   const lines = readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind !== 'ticket').slice(-2);
   assert.deepEqual(lines.map((e) => [e.kind, e.path]), [['epic', `${D}/epic-due-dates.md`], ['context', '.mirai/context/journeys.md']]);
   assert.equal(lines[1].proposal, `${D}/epic-due-dates.md`);
+});
+
+test('58j: a project with no journeys.md: approving the set makes it, shown, linted and signed in the same step; a failed signature takes it away again', async () => {
+  const at = '.mirai/context/journeys.md';
+  const j1 = J3.replace('### J-3', '### J-1').replace(/\(S-[0-9]+\)/, '(S-1)');
+  const epic = swap(swap(EPIC, '## New critical journeys\n\nNot applicable — due dates change no screen a critical journey passes through, so the feature creates none.\n', `## New critical journeys\n\n${j1}\n`), /### Decisions for you\n\n/.exec(EPIC)[0], '### Decisions for you\n\n1. A new critical journey, J-1 (SAMPLE-53): the evening reminder.\n');
+  const make = async (text = epic) => {
+    const f = await fixture({ files: Object.fromEntries([[`${D}/epic-due-dates.md`, text], ...Object.entries(TICKETS).map(([p, t]) => [`${D}/${p}`, t])]) });
+    f.git('rm', '-q', at);
+    f.git('commit', '-qm', 'no journeys yet');
+    await passReader(f, `${D}/epic-due-dates.md`);
+    return { ...f, file: join(f.root, at), approve: () => tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, ['a', 'SAMPLE-50']) };
+  };
+  const f = await make();
+  // The journal can't be written: nothing is signed, and the new file goes again.
+  const journal = join(f.store.dir, 'journal.jsonl');
+  chmodSync(journal, 0o400);
+  const failed = await f.approve();
+  chmodSync(journal, 0o600);
+  assert.notEqual(failed.code, 0);
+  assert.match(failed.out, /approving the set makes \.mirai\/context\/journeys\.md, which isn't there yet, with it/, 'it was shown');
+  assert.equal(existsSync(f.file), false);
+  const ok = await f.approve();
+  assert.equal(ok.code, 0, ok.err);
+  const text = readFileSync(f.file, 'utf8');
+  assert.match(text, /## Journeys\n\n### J-1: [^]*## Sources\n[^]*\| S-1 \| The approved PRD \| `docs\/mirai\/due-dates\/prd\.md` \|/);
+  const line = readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind === 'context').at(-1);
+  assert.deepEqual([line.path, line.content_hash, line.by], [at, contentHash(Buffer.from(text)), 'human']);
+  // Its own lint holds for it: a journey numbered on from a file that isn't there is refused, and nothing is made.
+  const g = await make(epic.replaceAll('J-1', 'J-3'));
+  const bad = await g.approve();
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.err, /J-3 should be J-1/);
+  assert.equal(existsSync(g.file), false);
 });
 
 test('42 T6, 58j: a point on the set (a second e2e ticket) goes to her next launch in points.json; she fixes it, and the set is read again', async () => {
