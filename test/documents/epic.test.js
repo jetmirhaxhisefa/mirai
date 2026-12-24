@@ -300,7 +300,7 @@ test('33 T3: the graph lint: each failure caught on a seeded set, naming the tic
   const files = seeded(withTicket('SAMPLE-52', (t) => swap(t, 'files_likely: [app/Http/Requests/UpdateTaskDueDate.php', 'files_likely: [app/Mail/DueReminder.php, app/Http/Requests/UpdateTaskDueDate.php')));
   const shared = errors(files.text, { tickets: files.tickets });
   assert.deepEqual(shared.map((p) => p.reason), ['SAMPLE-52, SAMPLE-53, SAMPLE-54 all list app/Mail/DueReminder.php in files_likely, with no after between some of them']);
-  assert.match(shared[0].hint, /make one wait for the other \(after: \[SAMPLE-52\] in SAMPLE-54\), or .*Shared file: app\/Mail\/DueReminder\.php: only adds its own lines/);
+  assert.match(shared[0].hint, /make one wait for the other \(after: \[SAMPLE-52\] in SAMPLE-54\), or.*Shared file: app\/Mail\/DueReminder\.php: only adds its own lines/);
   // No ticket at all.
   assert.match(graph(seeded({}), 'graph-tickets')[0].reason, /no ticket names this epic: tickets\/ holds no file with epic: SAMPLE-50/);
 });

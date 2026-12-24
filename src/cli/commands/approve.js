@@ -1,7 +1,7 @@
 import { planCheckLines, planCheckOf } from '../../agent/plan-check.js';
 import { verifyOn } from '../../verify/gate.js';
+import { subjectHash, verifyResultFor } from '../../store/verify-results.js';
 import { workTreeChanges } from '../../store/git.js';
-import { mintLaunchToken } from '../../agent/requests.js';
 import { sitting, writeSitting } from '../../tickets/sitting.js';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -974,10 +974,12 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       },
       verify: async () => {
         if (!verifyOn(config)) return;
-        const { runVerify } = await import('../../verify/run.js');
         io.stdout.write(`${who(VERIFY_PLANNER)} checks the result once; that takes some minutes, and you may leave\n`);
-        const v = await (io.runVerify ?? runVerify)({ cwd: io.cwd, env: io.env, file: join(base, file.path), launchToken: mintLaunchToken() });
-        if (!v.entry) throw Object.assign(new MiraiError(`the check of your decisions ended ${v.outcome}${v.why ? `: ${plain(String(v.why)).slice(0, 200)}` : ''}; your choices are kept, and nothing was signed`, EXIT.BLOCKED), { code: 'no-verify', hint: 'run the same approval again: it goes on from here' });
+        // Through mirai verify's own command: the place in your terminal that may start her (its token,
+        // its hook check, its progress and Ctrl-C), never a second one here.
+        await (io.verifyCommand ?? (await import('./verify.js')).default).run({ positionals: [join(base, file.path)], values: {} }, io);
+        const bytes = readApprovedFile(base, base, file.path).bytes;
+        if (!verifyResultFor(store, id, subjectHash(bytes, epicInputs(base, file.path, bytes.toString('utf8'), registry).tickets))) throw Object.assign(new MiraiError('the check of your decisions gave no result; your choices are kept, and nothing was signed', EXIT.BLOCKED), { code: 'no-verify', hint: 'run the same approval again: it goes on from here' });
       },
     });
     for (;;) {

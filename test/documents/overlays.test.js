@@ -202,7 +202,7 @@ test('37 T4: a replacement template with every protected part passes; without "N
   assert.deepEqual(o.problems, []);
   assert.equal(o.result.replace, true);
   assert.equal(o.result.template, COMPANY_TEMPLATE(), 'used as it is');
-  assert.deepEqual([o.result.coreTemplate.version, o.result.coreTemplate.hash], [1, contentHash(Buffer.from(read('templates/prd.md')))]);
+  assert.deepEqual([o.result.coreTemplate.version, o.result.coreTemplate.hash], [2, contentHash(Buffer.from(read('templates/prd.md')))]);
   const r = applyOverlays(REGISTRY, fs, [approvedLine(o)]).registry;
   assert.ok(r.documentTypes.prd.required_sections.includes('Data privacy'));
   assert.deepEqual(lintWith(r, COMPANY_PRD(PRD)), []);

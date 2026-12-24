@@ -647,8 +647,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           }
           if (c.kind === 'needs') {
             // The plan is written after that ticket lands: nothing is built, and nothing is his fault.
-            result.outcome = 'needs-ticket';
-            result.needs_ticket = c.needs;
+            Object.assign(result, { outcome: 'needs-ticket', needs_ticket: c.needs, needs_launch: c.launch });
             result.why = `${ticket} builds on ${c.needs}, which hasn't landed: ${c.answers.landed.why}`;
             endState = 'finished';
             return result;

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { readPlanDecisions } from '../../src/agent/decisions.js';
 import { autoApprovePlan, planApproval, planPath, readPlan, runPlan } from '../../src/agent/plan.js';
-import { answersFrom, planCheckEvent, planCheckLines, planCheckOf, QUESTIONS, reachProblems, recheckPlan } from '../../src/agent/plan-check.js';
+import { answersFrom, planCheckEvent, planCheckLines, planCheckOf, QUESTIONS, reachProblems, recheckPlan, recordPlanCheck } from '../../src/agent/plan-check.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { readLoop } from '../../src/loop/guard.js';
@@ -99,6 +99,8 @@ test('58j-P4: a plan the check passes waits as before, with the five answers bes
   assert.equal(planCheckOf(f.store, 'BKT-52', text).result, 'pass');
   assert.equal(planCheckLines(f.store, 'BKT-52', text).length, 5);
   assert.equal(planCheckOf(f.store, 'BKT-52', `${text}\nedited\n`), null, 'only for the plan it read');
+  recordPlanCheck(f.store, 'BKT-52', text, { result: 'pass', commit: null, answers: {} });
+  assert.equal(planCheckOf(f.store, 'BKT-52', text), null, 'a record without the five answers is no pass');
 });
 
 test('58j-P4 (F287): a "no" goes back to the planner once, with the answer; the second one sets the ticket aside, and nobody can have that plan built', async () => {
@@ -128,7 +130,7 @@ test('58j-P4: at most three plans of his, whatever fails', async () => {
 test('58j-P4: a ticket of the epic that hasn\'t landed is waited for, before any build; one that has, or isn\'t there, is the planner\'s to solve', async () => {
   const f = repo();
   const r = await plan(f, [no('landed', 'the slug history comes from 53', { ticket: 'BKT-53' })]);
-  assert.deepEqual([r.outcome, r.needs_ticket, status(f).state], ['needs-ticket', 'BKT-53', 'ready-for-dev']);
+  assert.deepEqual([r.outcome, r.needs_ticket, r.needs_launch, status(f).state], ['needs-ticket', 'BKT-53', 'l2', 'ready-for-dev']);
   assert.deepEqual(r.roles, ['planner', 'verifier']);
   const g = repo();
   g.land('BKT-51', 'app/Slug.php', { trailer: true });

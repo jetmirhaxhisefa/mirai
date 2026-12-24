@@ -200,11 +200,11 @@ test('37 Q5: doctor warns when MIRAI\'s template text changed under the same ver
   const trust = snapshot(f.io);
   const [o] = readOverlays(overlayFilesIn(f.at(CUSTOM_DIR)), REGISTRY);
   assert.deepEqual(o.problems, []);
-  const line = { type: 'approval', by: 'human', kind: 'overlay', path: o.path, content_hash: o.hash, files: o.bound, decision: 'accepted', seq: 1, template_version: 1 };
+  const line = { type: 'approval', by: 'human', kind: 'overlay', path: o.path, content_hash: o.hash, files: o.bound, decision: 'accepted', seq: 1, template_version: 2 };
   assert.doesNotMatch(overlaysCheck({ store, trust, events: [{ ...line, template_hash: o.result.coreTemplate.hash }] }).detail, /template/);
   const moved = overlaysCheck({ store, trust, events: [{ ...line, template_hash: `sha256:${'2'.repeat(64)}` }] });
   assert.equal(moved.state, 'yellow');
-  assert.match(moved.detail, /MIRAI's prd template text changed since your replacement \.mirai\/custom\/document-types\/prd\.toml was approved \(version 1 both times\)/);
+  assert.match(moved.detail, /MIRAI's prd template text changed since your replacement \.mirai\/custom\/document-types\/prd\.toml was approved \(version 2 both times\)/);
 });
 
 const EPIC_OVERLAY = `${HEAD('epic')}\n[[rename]]\nfrom = "Tickets"\nto = "Work items"\n`;

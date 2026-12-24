@@ -71,16 +71,16 @@ async function fixture(items) {
   const io = { cwd: f.root, env: f.env };
   const x = { ...f, io, store: openStore(io), checks: 0 };
   // Vera's one check of the result, with no model.
-  x.runVerify = async () => {
+  x.verifyCommand = { run: async () => {
     x.checks += 1;
-    return { outcome: 'checked', entry: passVera(x, EPIC, { findings: x.findings ?? [] }) };
-  };
+    if (!x.noResult) passVera(x, EPIC, { findings: x.findings ?? [] });
+  } };
   x.run = async (argv, answers) => {
     let out = '';
     let err = '';
     const stdin = Readable.from([`${answers.join('\n')}\n`]);
     stdin.isTTY = true;
-    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root, runVerify: x.runVerify });
+    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root, verifyCommand: x.verifyCommand });
     return { code, out, err };
   };
   const prd = ['approve', 'due-dates-prd', '--file', `${D}/prd.md`];
@@ -118,10 +118,16 @@ test('58j-P2: a choice that changes the PRD and two tickets: written by MIRAI, c
   assert.deepEqual(readJournal(f.store).events.filter((e) => e.type === 'decision_answer').map((e) => e.question_id), ['Q-1']);
 });
 
-test('58j-P2: no key, no approval of anything; your choices are kept, and the next try goes on at the signature', async () => {
+test('58j-P2: no check, or no key, no approval of anything; your choices are kept, and the next try goes on at the signature', async () => {
   const f = await fixture([item()]);
   const before = f.approvals();
-  const wrong = await f.approve(['2', 'a', 'SAMPLE-99']);
+  f.noResult = true;
+  const unchecked = await f.approve(['2', 'a', 'SAMPLE-50']);
+  assert.equal(unchecked.code, EXIT.BLOCKED);
+  assert.match(unchecked.err, /gave no result; your choices are kept, and nothing was signed/);
+  assert.deepEqual(f.approvals(), before, 'an unchecked result can\'t be signed');
+  f.noResult = false;
+  const wrong = await f.approve(['a', 'SAMPLE-99']);
   assert.notEqual(wrong.code, EXIT.OK);
   assert.deepEqual(f.approvals(), before);
   assert.equal(f.prdOk(), false);

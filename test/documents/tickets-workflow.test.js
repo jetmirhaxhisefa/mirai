@@ -165,7 +165,7 @@ test('45 T2: a required document of an existing type that isn\'t approved as it 
 // it was; the epic rendered for eight tickets.
 function eightTickets() {
   const t52 = TICKETS['tickets/SAMPLE-52.md'];
-  const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^# .*$/m, '# A due date in the past is refused, again');
+  const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^files_likely: .*$/m, 'files_likely: []').replace(/^# .*$/m, '# A due date in the past is refused, again');
   const f = fixture({ set: true, extra: { 'tickets/SAMPLE-58.md': t58 }, branch: null });
   const r = renderEpicFile({ abs: f.at('epic-due-dates.md'), root: f.root, registry: REGISTRY });
   assert.ok(!r.problem, r.problem);
@@ -320,9 +320,16 @@ test('45 probes: P1\'s flow runs end to end with stand-in agents: the offer, her
   const home = { ...(await tessHome({ workdir, key: 'p1', c: { initiative: 'due-dates' }, claude: null, token: FAKE_TOKEN })), workdir, home: join(workdir, 'home') };
   // Unit 64: standard's ticket planner waits for an approved technical note.
   const { execFileSync } = await import('node:child_process');
-  seedApprovedNote({ root: home.root, env: home.env, git: (...a) => execFileSync('/usr/bin/git', ['-c', 'user.email=p@example.invalid', '-c', 'user.name=p', ...a], { cwd: home.root, env: { PATH: '/usr/bin:/bin', HOME: home.home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } }) });
+  const git = (...a) => execFileSync('/usr/bin/git', ['-c', 'user.email=p@example.invalid', '-c', 'user.name=p', ...a], { cwd: home.root, env: { PATH: '/usr/bin:/bin', HOME: home.home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+  for (const [p, text] of Object.entries(EXAMPLE_CODE)) {
+    mkdirSync(join(home.root, p, '..'), { recursive: true });
+    writeFileSync(join(home.root, p), text);
+  }
+  git('add', '-A');
+  git('commit', '-qm', 'the code the tickets cite');
+  seedApprovedNote({ root: home.root, env: home.env, git });
   const t52 = TICKETS['tickets/SAMPLE-52.md'];
-  const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^# .*$/m, '# A due date in the past is refused, again');
+  const t58 = t52.replaceAll('SAMPLE-52', 'SAMPLE-58').replace(/^order: \d+$/m, 'order: 8').replace(/^files_likely: .*$/m, 'files_likely: []').replace(/^# .*$/m, '# A due date in the past is refused, again');
   const steps = [];
   const launch = async (o) => {
     const step = JSON.parse(o.inputs['index.json']).tess.step;

@@ -122,7 +122,7 @@ export const planCheckPath = (store, ticket) => join(store.dir, 'tickets', ticke
 export function planCheckOf(store, ticket, planText) {
   try {
     const r = JSON.parse(readFileSync(planCheckPath(store, ticket), 'utf8'));
-    return planText !== null && r.plan_sha256 === contentHash(planText) && ['pass', 'failed', 'refused'].includes(r.result) ? r : null;
+    return planText !== null && r.plan_sha256 === contentHash(planText) && ['pass', 'failed', 'refused'].includes(r.result) && IDS.every((q) => typeof r.answers?.[q]?.answer === 'string') ? r : null;
   } catch {
     return null;
   }
@@ -149,7 +149,7 @@ const prompt = ({ ticket, commit, why }) => [
 ].join('\n');
 
 // One plan checked at `commit`, with the checkout already there: { kind: 'pass', answers } |
-// { kind: 'no', answers, problems } | { kind: 'needs', needs, answers } | { kind: 'unusable', why } |
+// { kind: 'no', answers, problems } | { kind: 'needs', needs, launch, answers } | { kind: 'unusable', why } |
 // { kind: 'launch', r }. An answer nobody can use is asked for once more. `others`: the epic's other
 // tickets ([{ ticket, state }], epicNow's). `run(options)`: the caller's launch.
 // Each result but `launch` and `parked` carries `event`, its journal line (planCheckEvent).
@@ -196,7 +196,7 @@ async function ask({ store, ticket, plan, given, commit, files, others = [], ris
     if (!no.length) return { kind: 'pass', answers };
     // Only the epic's own unlanded ticket is waited for; anything else is the planner's to solve.
     const dep = answers.landed.answer === 'no' && answers.landed.ticket ? others.find((o) => sameKey(o.ticket, answers.landed.ticket) && o.state !== 'landed') : null;
-    if (dep) return { kind: 'needs', needs: dep.ticket, answers };
+    if (dep) return { kind: 'needs', needs: dep.ticket, launch: r.launchId, answers };
     return { kind: 'no', answers, problems: no.map((q) => ({ line: Number(/^plan\.md:(\d+)/.exec(answers[q].places.find((p) => p.startsWith('plan.md:')) ?? '')?.[1] ?? 1), code: 'plan-check', reason: answers[q].why, hint: `the plan's check: ${QUESTIONS[q]}` })) };
   }
   return { kind: 'unusable', why };
@@ -204,7 +204,7 @@ async function ask({ store, ticket, plan, given, commit, files, others = [], ris
 
 // F297: an approved plan right before its build. When the epic moved and touched a file of its Code
 // map, it is checked again on `start` (the build's own start). Returns { kind: 'ok' } (build it),
-// { kind: 'replan', why } (a new plan, 58j-T4), { kind: 'needs', needs, why } (wait for that ticket),
+// { kind: 'replan', why } (a new plan, 58j-T4), { kind: 'needs', needs, launch, why } (wait for that ticket),
 // { kind: 'stop', reason: 'bad-verdict', why } or { kind: 'launch', r } (the launch's own outcome).
 export async function recheckPlan({ store, ticket, plan, start, files, ...rest }) {
   const moved = overtakenBy({ store, plan, plannedOn: readPlanDecisions(store, ticket)?.planned_on ?? null, start });
@@ -226,7 +226,7 @@ export async function recheckPlan({ store, ticket, plan, start, files, ...rest }
     return { kind: 'ok' };
   }
   if (c.kind === 'no') return { kind: 'replan', why: `${what}, and it no longer holds: ${c.problems.map((p) => p.reason).join('; ')}`.slice(0, 600) };
-  if (c.kind === 'needs') return { kind: 'needs', needs: c.needs, why: c.answers.landed.why };
+  if (c.kind === 'needs') return { kind: 'needs', needs: c.needs, launch: c.launch, why: c.answers.landed.why };
   if (c.kind === 'launch') return c;
   return { kind: 'stop', reason: c.kind === 'parked' ? null : 'bad-verdict', why: `${what}, and its check gave no usable answer twice (${c.why})` };
 }

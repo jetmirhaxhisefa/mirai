@@ -178,15 +178,15 @@ export async function askItems({ io, prompter, items }) {
 export async function sitting({ store, io, prompter, initiative, base, epicPath, tickets, check, commit, verify, now }) {
   const rec = readSitting(store, initiative);
   if (!rec) return null;
-  if (rec.items.length > MAX_ITEMS) throw refuse(`the set has ${rec.items.length} open decisions; a sitting takes at most ${MAX_ITEMS}, so there is nothing to sign: the PRD needs another pass`, 'too-many-decisions', `settle them in the PRD (/mirai write ${initiative}), approve it, then: mirai tickets ${initiative}`);
+  if (rec.items.length > MAX_ITEMS) throw refuse(`the set has ${rec.items.length} open decisions; a sitting takes at most ${MAX_ITEMS}, so there is nothing to sign: the PRD needs another pass`, 'too-many', `settle them in the PRD (/mirai write ${initiative}), approve it, then: mirai tickets ${initiative}`);
   let done = rec.answered ?? (rec.items.length ? null : { choices: {}, docs: [] });
   if (!done) {
     const files = sittingFiles({ base, epicPath, tickets });
     const texts = Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.text]));
-    if (listProblems(rec.items, texts).length) throw refuse('the documents changed since the list of decisions was made', 'decisions-stale', `run the ticket planner again: mirai tickets ${initiative}`);
+    if (listProblems(rec.items, texts).length) throw refuse('the documents changed since the list of decisions was made', 'set-not-whole', `run the ticket planner again: mirai tickets ${initiative}`);
     const choices = await askItems({ io, prompter, items: rec.items });
     const r = applyChoices(rec.items, choices, texts);
-    if (r.lost.length) throw refuse(`${r.lost.join(', ')}: your choices change the same line in two ways; nothing was written`, 'decisions-clash', 'choose again, or send the set back with a note');
+    if (r.lost.length) throw refuse(`${r.lost.join(', ')}: your choices change the same line in two ways; nothing was written`, 'set-not-whole', 'choose again, or send the set back with a note');
     const docs = [];
     for (const [name, body] of Object.entries(r.files)) {
       const v = readFrontmatter(Buffer.from(files[name].text))?.value ?? {};
@@ -215,7 +215,7 @@ export async function sitting({ store, io, prompter, initiative, base, epicPath,
   }
   // A document changed by hand after your choices isn't what you chose.
   const docs = Object.values(yourDocs(store, initiative));
-  for (const d of docs) if (contentHash(readFileSync(join(base, d.path))) !== d.hash) throw refuse(`${d.path} changed after your choices were written`, 'decisions-stale', `run the ticket planner again: mirai tickets ${initiative}`);
+  for (const d of docs) if (contentHash(readFileSync(join(base, d.path))) !== d.hash) throw refuse(`${d.path} changed after your choices were written`, 'set-not-whole', `run the ticket planner again: mirai tickets ${initiative}`);
   await verify();
   return { items: rec.items, choices: done.choices, docs };
 }

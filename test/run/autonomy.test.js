@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { recordPlanCheck } from '../../src/agent/plan-check.js';
+import { QUESTIONS, recordPlanCheck } from '../../src/agent/plan-check.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { approvalPath, autoApprovePlan, planApproval, planContext, planPath } from '../../src/agent/plan.js';
 import { signObject } from '../../src/sign/sign.js';
@@ -54,7 +54,7 @@ const writePlan = (store, ticket = 'PMT-31', text = PLAN_TEXT) => {
   mkdirSync(join(store.dir, 'tickets', ticket), { recursive: true });
   writeFileSync(planPath(store, ticket), text);
   // 58j-P4: checked by a fresh agent, as the plan step leaves it.
-  recordPlanCheck(store, ticket, text, { result: 'pass', commit: null, answers: {} });
+  recordPlanCheck(store, ticket, text, { result: 'pass', commit: null, answers: Object.fromEntries(Object.keys(QUESTIONS).map((q) => [q, { answer: 'yes', why: 'seen', places: ['plan.md:1'] }])) });
 };
 
 test('55-11: on only when all three hold (8 combinations), each off says which is missing', async () => {
