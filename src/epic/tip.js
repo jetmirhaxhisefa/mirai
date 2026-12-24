@@ -4,7 +4,7 @@ import { codeMapPaths, isTestPath } from '../lint/checks.js';
 import { hostFor } from '../ship/host.js';
 import { verifyEpicAt } from '../store/branch-record.js';
 import { lookupBranch } from '../store/branches.js';
-import { catBlobs, changedNames, commitOf, deleteBranchRef, fetchBranch, fetchHostIntegration, HOST_INTEGRATION_REF, isAncestor, lsTree, switchBranch, symbolicBranch, ticketCommitOn, workTreeChanges } from '../store/git.js';
+import { catBlobs, changedNames, commitOf, fetchBranch, fetchHostIntegration, HOST_INTEGRATION_REF, isAncestor, lsTree, ticketCommitOn } from '../store/git.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { epicHost, foreignHint } from './branch.js';
 import { epicChain, provenWith } from './chain.js';
@@ -49,29 +49,6 @@ export function epicTipFor({ store, env, trust, config, keys, ticket, hostOf = h
   const chain = epicChain({ store, epic, branch, keys, ref: tip, integration: trust.baseSha, proven: proven ?? provenWith({ store, trust, config, keys }) });
   if (!chain.ok) throw refuse(`${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, 'epic-branch-not-mirai', foreignHint(branch, epic, trust.branch));
   return { epic, branch, tip };
-}
-
-// The checkout at exactly `sha` for a read-only launch, on a private branch that goes again:
-// { check, back }. `check()`, before and after a launch: HEAD is still that commit and the tree has
-// no change, else `base-moved`. `back()`: the checkout as it was.
-export function checkoutAt({ store, sha, name }) {
-  const root = store.checkout;
-  const genv = store.gitEnv;
-  const work = `mirai/${name}`;
-  const here = symbolicBranch(root, 'HEAD', genv);
-  const changes = workTreeChanges(root, genv);
-  if (changes.length) throw refuse(`the work tree has ${changes.length} uncommitted change(s), which switching to the epic's code would carry over`, 'dirty-tree', 'commit or stash them first');
-  switchBranch(root, work, sha, genv);
-  return {
-    check() {
-      if (commitOf(root, 'HEAD', genv) !== sha || workTreeChanges(root, genv).length) throw refuse(`the checkout isn't at the epic's commit ${sha.slice(0, 12)} any more, so what this step read isn't what it was given`, 'base-moved', 'look at git status, then run it again');
-    },
-    back() {
-      switchBranch(root, here && here !== work ? here : store.branch, null, genv);
-      const w = commitOf(root, `refs/heads/${work}`, genv);
-      if (w) deleteBranchRef(root, work, w, genv);
-    },
-  };
 }
 
 // The tests at `commit` that name one of `files` (its name without the extension, as a whole word):

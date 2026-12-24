@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { readPlanDecisions } from '../../src/agent/decisions.js';
+import { takeOver } from '../../src/agent/run.js';
 import { planApproval, planPath, runPlan } from '../../src/agent/plan.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
@@ -13,6 +14,7 @@ import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { readRegistry } from '../../src/store/branches.js';
 import { workTreeChanges } from '../../src/store/git.js';
+import { newRunId, startRun } from '../../src/store/run.js';
 import { readJournal } from '../../src/store/journal.js';
 import { snapshot } from '../../src/trust/snapshot.js';
 import { approveTicket } from '../helpers/bkt60.js';
@@ -225,4 +227,23 @@ test('58j-P3 (F297): what overtakes a plan: a file of its Code map that a land t
   assert.equal(overtakenBy({ store: f.store, plan: PLAN, plannedOn: start2, start: start2 }), null);
   assert.equal(overtakenBy({ store: f.store, plan: PLAN, plannedOn: null, start: start2 }), null, 'a plan from before this unit');
   assert.deepEqual(overtakenBy({ store: f.store, plan: PLAN, plannedOn: 'f'.repeat(40), start: start2 }), { files: null }, 'a commit that is gone: checked again, never assumed fine');
+});
+
+test('58j-P3: a private branch a crash left goes at the next plan, whichever ticket\'s, and when the crashed run is taken over; with changes in the tree it stays', async () => {
+  const f = repo();
+  const planBranches = () => f.git('for-each-ref', '--format=%(refname:short)', 'refs/heads/mirai/');
+  f.git('branch', 'mirai/plan-BKT-53');
+  await plan(f, { look: () => assert.equal(planBranches(), 'mirai/plan-BKT-52') });
+  assert.equal(planBranches(), '');
+  // A crash with HEAD on it.
+  startRun(f.store, { runId: newRunId(), preset: 'supervised', plan: 'unknown' });
+  f.git('checkout', '-qb', 'mirai/plan-BKT-51');
+  writeFileSync(join(f.root, 'yours.txt'), 'x');
+  await takeOver(f.store);
+  assert.equal(planBranches(), 'mirai/plan-BKT-51', 'the tree has changes: left as it is');
+  execFileSync('/bin/rm', [join(f.root, 'yours.txt')]);
+  startRun(f.store, { runId: newRunId(), preset: 'supervised', plan: 'unknown' });
+  assert.match(await takeOver(f.store), /plan branch is removed/);
+  assert.equal(planBranches(), '');
+  assert.equal(f.git('symbolic-ref', '--short', 'HEAD'), 'main');
 });

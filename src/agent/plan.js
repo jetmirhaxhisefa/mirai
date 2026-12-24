@@ -43,7 +43,8 @@ import { readRunState, writeRunState } from '../store/run.js';
 import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { effectiveRegistry } from '../trust/overlays.js';
-import { checkoutAt, epicNow, epicTipFor } from '../epic/tip.js';
+import { epicNow, epicTipFor } from '../epic/tip.js';
+import { checkoutAt, dropPlanBranches } from './plan-checkout.js';
 import { templateTextOf } from '../config/overlays.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { conventionLines, conventionNames, documentsAt, planInputs, ticketAcs } from './inputs.js';
@@ -465,6 +466,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
+    dropPlanBranches(store); // 58j-P3: one a crash left, whichever ticket's
     const status = readTicketStatus(store, ticket)?.status ?? null;
     if (status?.state !== 'ready-for-dev') throw fail(`${ticket} is ${status?.state ?? 'not approved yet'}; a plan starts from ready-for-dev`, 'not-ready', EXIT.BLOCKED, status ? undefined : 'approve the ticket first: mirai approve <ticket> --file <path>');
     // Unit 18h: a ticket's start (unit 51n: ready-for-dev, no launch on record yet) moves to the newest
@@ -558,7 +560,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     let endState = 'stopped';
     let at = null;
     try {
-      if (epic?.tip) at = checkoutAt({ store, sha: codeSha, name: `plan-${ticket}` });
+      if (epic?.tip) at = checkoutAt({ store, sha: codeSha, name: ticket });
       let problems = null;
       let stored = false;
       let baseFiles;
