@@ -1,4 +1,4 @@
-// run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--restart] [--known <T,T>] [--read-plans] | --dry-run
+// run.mjs <work> [--phase lone|epic|all] [--max-turns 60] [--max-share 60] [--restart | --attach] [--known <T,T>] [--read-plans] | --dry-run
 // --restart (epic): types the epic's /mirai run again first (after a refresh: a new run asks the
 // waiting one to step aside, 58i-9)
 //
@@ -348,8 +348,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     res.needs_jet = [];
     res.stopped_for = null;
     // --restart: the epic starts again, with fresh continuations; the earlier ends are kept.
-    if (args.includes('--restart')) {
-      res.restarts = [...(res.restarts ?? []), { at: new Date().toISOString(), done: res.done, continued: res.epic.continued ?? 0 }];
+    // --attach: a harness started again on the run still going: the last harness's end is reset as
+    // --restart does, but nothing is typed (it waits on the running request).
+    if (args.includes('--restart') || args.includes('--attach')) {
+      res.restarts = [...(res.restarts ?? []), { at: new Date().toISOString(), done: res.done, continued: res.epic.continued ?? 0, ...(args.includes('--attach') ? { attach: true } : {}) }];
       res.done = null;
       res.epic.continued = 0;
       res.epic.endAsked = false;
