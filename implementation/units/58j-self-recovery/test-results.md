@@ -68,6 +68,7 @@ Tests whose expectation changed, and why:
 | b5f25bbf | 890 | 32 | 36 | the epic branch read as someone else's (10), a build with no decision on record (7), a ship or land without a review (4) |
 | 631da6d6 | 1,841 | 18 | 9.8 | your merge of main, not accepted yet, read as someone else's commit (14) |
 | 5ca4c69f | 2,000 | 0 | 0 | |
+| 50d57bda (the first join) | 1,997 | 8 | 4.0 | no end in 5 minutes (5): one ticket picked again and again |
 
 ## The 22 manual steps on MIRAI's side in 58i's rehearsal, and what takes each away
 
