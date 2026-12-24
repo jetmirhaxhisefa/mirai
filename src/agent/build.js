@@ -11,6 +11,7 @@ import { readFrontmatter } from '../lint/frontmatter.js';
 import { tableIn } from '../lint/checks.js';
 import { scanMarkdown } from '../lint/markdown.js';
 import { parkTicket } from '../loop/park.js';
+import { setAsideBuild } from '../run/set-aside.js';
 import { isWriteStaging } from './staging.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { checksFault, envFault } from '../run/faults.js';
@@ -23,7 +24,7 @@ import { branchKeys } from '../sign/keys.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir, readPrivateFile } from '../store/files.js';
 import { commitOf, lsTree, symbolicBranch, isAncestor, changedNames } from '../store/git.js';
-import { readJournal, withSeq } from '../store/journal.js';
+import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
 import { ownerWorkInputs } from '../handover/inputs.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
@@ -543,10 +544,65 @@ const readLast = (store, ticket) => {
 // it (scope); anything else leaves it in-progress for you or 21c's fix round.
 function settleTicket(store, ticket, checked) {
   const current = readTicketStatus(store, ticket).status;
+  // F295: only from the state this step started in. A decision of yours during the launch (a plan
+  // rejected: ready-for-dev; a drop; a hand-over) is never written over; the compare-and-write is
+  // writeTicketStatus's expectSeq, under the store's lock.
+  if (current?.state !== 'in-progress') return false;
   if (checked.outcome === 'handed-over') {
     move(TICKET, 'in-progress', 'in-review', { by: 'script', item: ticket });
     writeTicketStatus(store, { ticket, state: 'in-review', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
   } else if (checked.park) parkTicket(store, ticket, { reason: 'scope', why: checked.why, evidence: [`tickets/${ticket}/build.json`] });
+}
+
+// F295 (58i rehearsal, SAMPLE-605): the plan a step started from still holds: the ticket is still
+// `state`, and its plan as it is now is approved and is exactly the text the step began with (so a
+// newer approved plan never covers an old build). Null when it holds, else the words why.
+export function planWithdrawn(store, ticket, keys, planText, state = 'in-progress') {
+  const st = readTicketStatus(store, ticket)?.status ?? null;
+  const a = planApproval(store, ticket, keys);
+  if (st?.state === state && a.ok && a.text === planText) return null;
+  if (st?.state === 'ready-for-dev' && ticketRecord(store, ticket, keys).rejectedLast) return `you rejected ${ticket}'s plan while it was being built: no further launch; the work is set aside and the re-plan reads your note`;
+  return `${ticket}'s plan isn't the approved one this step started from any more (${st?.state ?? 'no status'}${a.ok ? '' : `; ${a.reason}`}): no further launch`;
+}
+
+// F295: whether the work a build record names may go on (review, QA, E2E, proofs, ship, land).
+// Never when your latest decision on the ticket's plan is a rejection, record or no record. With a
+// record: the plan it was built from is the approved one now. A record with no plan hash goes on
+// only as your own hand-over (src/handover/handover.js, `by_owner`: your code on a ticket MIRAI
+// never built, which no plan of MIRAI's covers); any other is no usable record.
+// Returns { ok } or { ok: false, code: plan-rejected | no-build-record | plan-not-approved, why }.
+export function builtPlanHolds(store, ticket, keys, last) {
+  if (ticketRecord(store, ticket, keys).rejectedLast) return { ok: false, code: 'plan-rejected', why: `your latest decision on ${ticket}'s plan is a rejection` };
+  if (!last || typeof last !== 'object') return { ok: false, code: 'no-build-record', why: `${ticket} has no build record` };
+  if (typeof last.plan_sha256 !== 'string') return last.by_owner === true ? { ok: true } : { ok: false, code: 'no-build-record', why: `${ticket}'s build record names no plan it was built from` };
+  const a = planApproval(store, ticket, keys);
+  if (!a.ok || contentHash(Buffer.from(a.text)) !== last.plan_sha256) return { ok: false, code: 'plan-not-approved', why: `${ticket}'s branch was built from a plan that isn't the approved one now${a.ok ? '' : ` (${a.reason})`}` };
+  return { ok: true };
+}
+
+// F295 (58i rehearsal, SAMPLE-605): in-review on a plan you rejected (your rejection came while its
+// build ran). You already decided, so MIRAI acts on it as it does during a build: the old work set
+// aside (kept locally, never pushed), the ticket back to ready-for-dev through in-progress (04's
+// machine; your rejection, so no re-plan of MIRAI's is used), and the re-plan reads your note.
+// Null when the ticket isn't in-review or your latest plan decision isn't a rejection; else the
+// step's result, outcome `plan-withdrawn` (or `needs-you` when the work tree has changes MIRAI
+// won't switch away from).
+export function withdrawRejected(store, ticket, keys) {
+  const current = readTicketStatus(store, ticket)?.status ?? null;
+  if (current?.state !== 'in-review' || !ticketRecord(store, ticket, keys).rejectedLast) return null;
+  const aside = setAsideBuild(store, ticket, { word: 'rejected' });
+  if (!aside) return { outcome: 'needs-you', why: `you rejected ${ticket}'s plan after its build, and the work tree has changes MIRAI won't switch away from: commit or stash them, then run it again` };
+  const keep = current.replans !== undefined ? { replans: current.replans } : {};
+  move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
+  writeTicketStatus(store, { ticket, state: 'in-progress', ...keep }, { expectSeq: current.seq });
+  const mid = readTicketStatus(store, ticket).status;
+  // No `move` check here: its one-re-plan limit (D-07, L4) counts MIRAI's own re-plans. This move is
+  // your rejection's own (mirai approve --plan wrote it, signed; the old build wrote over it, F295),
+  // already counted in `replans` when you rejected.
+  writeTicketStatus(store, { ticket, state: 'ready-for-dev', ...keep, note: 'your plan rejection: the old work set aside, a re-plan with your note' }, { expectSeq: mid.seq, move: { reason: 'plan-rejected' } });
+  const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
+  const mr = facts.mr === 'open' && facts.number ? `; its open MR (${facts.url ?? facts.number}) is the old work: close it on the host` : '';
+  return { outcome: 'plan-withdrawn', why: `you rejected ${ticket}'s plan after its build: the old work is set aside${aside.kept ? ` (kept as ${aside.kept})` : ''} and the re-plan reads your note${mr}`, ...(aside.kept ? { kept_as: aside.kept } : {}) };
 }
 
 // The checks that hold before any build work, for a build and a recheck alike, and (unit 24a) a
@@ -667,6 +723,9 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       // One launch of Kai's, a build session (not a round, unit 20), resuming the last one when
       // there is one; its checkpoint, record and MIRAI's checks after it.
       const kai = async ({ token, prompt, schema, inputs, step, stage, what }) => {
+        // F295: your plan decision is read again before every launch of the step.
+        const gone = planWithdrawn(store, ticket, keys, plan);
+        if (gone) return { withdrawn: gone };
         const guard = beforeLaunch(store, ticket, { round: false, risk });
         if (!guard.go) return { parked: guard.park.why ?? guard.park.reason };
         let r;
@@ -693,6 +752,18 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
           checking.stop();
         }
       };
+      // F295: the plan was rejected (or changed) while the step ran: the work is set aside, the
+      // ticket keeps your state (ready-for-dev: the re-plan reads your note).
+      const withdraw = (why) => {
+        let aside = null;
+        try {
+          aside = setAsideBuild(store, ticket, { word: 'rejected' });
+        } catch {
+          aside = null;
+        }
+        endState = 'finished';
+        return { ...result, outcome: 'plan-withdrawn', why, ...(aside?.kept ? { kept_as: aside.kept } : {}) };
+      };
       if (reds.length) {
         let problems = [];
         let lastWhy = null;
@@ -705,6 +776,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
             step: attempt === 0 ? 'build-red' : `build-red-${attempt}`, stage: 'red',
             what: attempt === 0 ? 'red: the tests and stubs, before the code' : `red round ${attempt}`,
           });
+          if (k.withdrawn) return withdraw(k.withdrawn);
           if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
           writeRedCheck(store, runId, ticket, attempt, k.after.red_check);
           resumeFrom = k.r.launchId;
@@ -732,7 +804,12 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         schema: HANDOVER_SCHEMA, inputs: given.inputs, step: 'build', stage: null,
         what: red ? 'green: the code, from the approved plan' : 'build from the approved plan',
       });
+      if (k.withdrawn) return withdraw(k.withdrawn);
       if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
+      // F295: rejected during the green launch itself: its hand-over moved nothing (settleTicket).
+      const nowState = readTicketStatus(store, ticket)?.status?.state ?? null;
+      const goneAfter = nowState === 'blocked' ? null : planWithdrawn(store, ticket, keys, plan, k.after.outcome === 'handed-over' ? 'in-review' : 'in-progress');
+      if (goneAfter) return withdraw(goneAfter);
       // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI re-plans once.
       if (k.after.red_test_wrong) {
         const rp = replaceWrongTests({ store, ticket, branch, wrong: k.after.red_test_wrong, now });

@@ -20,7 +20,8 @@ import { commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { buildRecordPath, preflight } from './build.js';
+import { buildRecordPath, preflight, withdrawRejected } from './build.js';
+import { branchKeys } from '../sign/keys.js';
 import { readUnlocks } from './unlock.js';
 import { baselineRevision } from './checkpoints.js';
 import { conventionLines, conventionNames, ticketAcs, withConventions } from './inputs.js';
@@ -326,6 +327,10 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
+    // F295: in-review on a plan you rejected: no review of its work; MIRAI acts on your rejection
+    // (the old work set aside, back to ready-for-dev for the re-plan with your note). No launch.
+    const withdrawn = withdrawRejected(store, ticket, branchKeys(store.checkout, store.branch, store.gitEnv));
+    if (withdrawn) return { ticket, ...withdrawn, launch: null, launches: [] };
     const { plan, usage, trust, config, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
     let last;
     try {
@@ -713,6 +718,9 @@ function logFindings({ store, runId, ticket, round, findings, ref, sha256 }) {
 // back for its one re-plan; the loop guard's park parks it.
 function settleReview(store, ticket, { outcome, decision, unattended, why, ref }) {
   const current = readTicketStatus(store, ticket).status;
+  // F295: a decision of yours made during the review (a drop, a hand-over, a plan sent back) is never
+  // written over: the review moves the ticket only from in-review.
+  if (current?.state !== 'in-review') return;
   const keepReplans = current.replans !== undefined ? { replans: current.replans } : {};
   if (outcome === 'changes') {
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });

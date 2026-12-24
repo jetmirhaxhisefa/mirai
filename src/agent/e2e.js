@@ -784,8 +784,11 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       const w = `${findings.length} E2E finding${findings.length === 1 ? '' : 's'} (${checked.result}): ${findings.slice(0, 3).map((f) => f.symbol).join(', ')}`;
       journal({ res: checked.result, files: full.files, tests: 0, launchId, proposals: proposals.length, note: w });
       const current = readTicketStatus(store, ticket).status;
-      move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-      writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+      // F295: only from in-review (never over a decision of yours made during the E2E step).
+      if (current?.state === 'in-review') {
+        move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
+        writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+      }
       endState = 'finished';
       return { ...result, outcome: 'fail', why: w, findings: findings.map((f) => f.id) };
     } finally {

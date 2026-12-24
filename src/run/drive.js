@@ -12,7 +12,7 @@ import { gapNote } from '../redteam/move.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { recordBaseline } from '../baseline/record.js';
-import { runBuild, buildRecordPath } from '../agent/build.js';
+import { runBuild, buildRecordPath, builtPlanHolds } from '../agent/build.js';
 import { fixFrom, CARRIED, runFix } from '../agent/fix.js';
 import { planApproval, planPath, runPlan } from '../agent/plan.js';
 import { proveLogin } from '../setup/login-proof.js';
@@ -133,6 +133,20 @@ export function retriedAfterBlock(status, last) {
   return Number.isFinite(moved) && Number.isFinite(ended) && moved > Math.floor(ended / 1000) * 1000;
 }
 
+// F295: what an in-review ticket's build record allows before any review, QA, E2E, proofs, ship or
+// land (null: go on). No branch: yours to finish. Your latest plan decision a rejection: the review
+// step, whose first act is your rejection's (src/agent/build.js withdrawRejected: the old work set
+// aside, a re-plan with your note; no launch). A plan changed since the build in any other way:
+// yours (approve it again). A record with no plan hash goes on here; the land refuses it
+// (src/run/land.js), unless it's your own hand-over.
+function reviewGate({ store, ticket, last, keys }) {
+  if (typeof last?.branch !== 'string') return { stop: { kind: 'needs-you', code: 'no-branch', why: `${ticket} is in-review with no branch MIRAI built`, next: `finish it yourself: mirai handover ${ticket}` } };
+  const holds = builtPlanHolds(store, ticket, keys, last);
+  if (holds.code === 'plan-rejected') return { step: 'review', branch: last.branch, why: 'plan-rejected' };
+  if (holds.code === 'plan-not-approved' && existsSync(planPath(store, ticket))) return { stop: { kind: 'needs-you', code: 'plan-not-approved', why: `${holds.why}: no review, QA, proofs or land on it`, next: `look at it (mirai show ${ticket}); the plan changed since its build: approve it again (mirai approve ${ticket} --plan)` } };
+  return null;
+}
+
 export function nextStep({ store, ticket, trust, config, keys }) {
   const status = readTicketStatus(store, ticket)?.status ?? null;
   if (!status) throw fail(`${ticket} has no status in MIRAI`, 'unknown-ticket', `approve the ticket first: mirai approve ${ticket} --file <path>`);
@@ -167,8 +181,10 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}`, ...(needs ? { needs_ticket: needs, needs_launch: last.launch ?? null } : {}) } };
   }
   if (status.state === 'in-review') {
-    const branch = last?.branch;
-    if (typeof branch !== 'string') return { stop: { kind: 'needs-you', code: 'no-branch', why: `${ticket} is in-review with no branch MIRAI built`, next: `finish it yourself: mirai handover ${ticket}` } };
+    // F295: no branch, a plan rejected or changed since the build: reviewGate says what's next.
+    const gate = reviewGate({ store, ticket, last, keys });
+    if (gate) return gate;
+    const branch = last.branch;
     const head = commitOf(store.checkout, `refs/heads/${branch}`, store.gitEnv);
     const facts = ticketFacts(readJournal(store).events, ticket);
     // Unit 53 (53-14, 53-20): an epic-flow ticket's MR goes on to MIRAI's land (or, when the epic
@@ -287,9 +303,10 @@ export function afterStep(step, r, ticket) {
     }
     case 'build':
     // Unit 56c (56c-2): `replan`, a wrong locked red test sent the ticket back to its plan.
-    case 'recheck': return ['handed-over', 'checks-failed', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
-    case 'fix': return ['handed-over', 'checks-failed', 'replan'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
-    case 'review': return ['pass', 'changes', 'replan'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    case 'recheck': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    case 'fix': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    // F295: `plan-withdrawn`, your rejection acted on: the ticket goes to its re-plan.
+    case 'review': return ['pass', 'changes', 'replan', 'plan-withdrawn'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 50: a QA pass goes on to the proofs; a FAIL to the developer's fix round.
     case 'qa': return ['pass', 'fail'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // Unit 51: Ivy's test written goes on to the review; an app bug or a missing selector to Kai's round.

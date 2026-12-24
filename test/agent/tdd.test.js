@@ -563,8 +563,9 @@ launchTest('F295: a plan rejected while its red half runs: no green launch, the 
   }, { calls: run.calls });
   const r = await build(f, claude, rejecting);
   assert.equal(rejected.code, EXIT.OK, rejected.err + rejected.out);
-  console.log('F295 observed:', JSON.stringify({ outcome: r.outcome, why: r.why, launches: claude.launches(), state: readTicketStatus(f.store, 'PMT-31').status.state }));
   assert.equal(claude.launches(), 1, 'no green launch from a rejected plan');
   assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'ready-for-dev', 'your rejection stands');
-  assert.notEqual(r.outcome, 'handed-over');
+  assert.equal(r.outcome, 'plan-withdrawn');
+  assert.match(r.why, /you rejected PMT-31's plan while it was being built/);
+  assert.ok(!existsSync(buildRecordPath(f.store, 'PMT-31')), 'the work set aside (its record renamed)');
 });

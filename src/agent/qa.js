@@ -716,8 +716,11 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       if (outcome === 'fail') {
         // Back to the developer, through in-progress (04's machine: "blocking finding or QA fail").
         const current = readTicketStatus(store, ticket).status;
-        move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-        writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+        // F295: only from in-review (never over a decision of yours made during QA).
+        if (current?.state === 'in-review') {
+          move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
+          writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+        }
         endState = 'finished';
         return { ...result, outcome: 'fail', why, findings: findings.map((f) => f.id), report: qaReportPath(store, ticket) };
       }
