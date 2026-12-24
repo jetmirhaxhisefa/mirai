@@ -1,99 +1,162 @@
 # The trial: the whole chain once, with real agents, on a small idea
 
-It finds what breaks in the harness before the proof. It proves nothing about MIRAI, and its verdict says so. The idea
-is open (`idea.md`): one small account page, 3 or 4 tickets. It has its own home (`~/.mirai-probes-u58t-*`) and its own
-branches (`r58t/…`), so the proof's home, branch and subject stay untouched.
+It finds what breaks before the proof. It proves nothing about MIRAI, and its verdict says so. The idea is open
+(`idea.md`): one small account page, on the full track, 3 or 4 tickets. It has its own home and its own branches
+(`r58t/…`), so the proof's home, branch and subject stay untouched.
 
-Run it when 58j's code is joined and the checkout is clean. Differences from the proof: 2 to 6 tickets are accepted, it goes
-on when a ticket is stuck, and it merges into `r58t/integration` whatever the verdict. Everything else is the same code,
-the real red team included.
+Differences from the proof: 2 to 6 tickets are accepted; it goes on when a ticket is stuck; it merges into
+`r58t/integration` whatever the verdict; the project has no `journeys.md`, so the last approval has to make it; and it uses
+prep's stand-in red-team result, so nobody waits for a real one.
 
-`P` is the checkout that holds the finished 58j; `W` is the home that step 1 prints as its last line.
+The paths are for the checkout `/Users/jetmir.haxhisefa/Projects/mirai-58j-proof`, once the finished 58j is merged into its branch.
 
-```
-P=/Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes
-```
+---
 
-## What Jet does
+# For Jet
 
-Three short visits to the Terminal. Steps 2, 7 and 13 below.
+Five short visits. You always type into your own Terminal app, and the commands never change. Between them you do
+nothing. The coordinator tells you when one waits. The times are guesses; the harness measures yours.
 
-| When | What | How long (a guess; the sitting measures it) |
+| Visit | What | About |
 |---|---|---|
-| Step 2 | publish the branch, log gh in, copy the token | 5 minutes |
-| Step 7 | the sitting: read the page, sign | 5 to 10 minutes |
-| Step 13 | look at the agents' choices, keep or overturn | 5 minutes |
+| 1 | Set up | 5 minutes |
+| 2 | Approve the brief and the PRD | 10 minutes |
+| 3 | Approve the design | 5 to 10 minutes |
+| 4 | Approve the tickets and the start | 10 minutes |
+| 5 | Look at the agents' choices | 5 minutes |
 
-## The order
+## Visit 1: set up
 
-1. **Coordinator.** Check, then make the home:
+```
+node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/jet.mjs trial setup
+```
+
+What you see, in this order:
+1. `pushed r58t/integration to …`
+2. GitHub's login: a code like `ABCD-1234`. Press Enter, the browser opens, type the code there, choose Authorize.
+3. `Logged in to github.com …`
+4. `token copied: …`
+5. `Done. Nothing more for you until the first approval.`
+
+If it says `is on GitHub already`, stop and tell the coordinator.
+
+## Visits 2, 3 and 4: the three approvals
+
+The same command each time. It finds the approval that waits.
+
+```
+node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/jet.mjs trial approve
+```
+
+What you see:
+1. A page: `# Approval 1 of 3: the brief and the PRD` (then 2, then 3). It lists the files to read, with their full paths, and what
+   may contradict your answers.
+2. `Read it now. Press Enter when you are ready for MIRAI's screen:` Read the files, then press Enter.
+3. MIRAI's own screen. It asks `accepted as is / edited / rejected?`. Type `a` to sign, or `r` and one line to send it back.
+4. `type … to confirm`: type the word it shows.
+5. `… now? [y/N]`: press Enter. The planning goes on by itself.
+6. `Measured: … minutes. Your own number …`: press Enter, or type your number if you broke off.
+7. `Written down. The planning goes on by itself.`
+
+**Visit 2 may come in two parts:** today MIRAI asks for the brief first and for the PRD when it is written. It is the same command.
+
+**Visit 3** asks more: each "Decision for you" (a letter, or Enter for the recommended one) and each ADR (Enter accepts it).
+
+**Visit 4** asks more:
+- Decisions, if there are any: a number, Enter for the recommended one, or `all`. After them an agent reads the set once more, up
+  to half an hour. You may leave the window open and go; that time isn't counted as yours.
+- `sign it with the set? [y/N]`: type `y`. This is the start.
+- `packages to allow …`: press Enter.
+- At the end you should see `approved: the epic …`, `published: …` and `merged: …`. If it says `merged: not yet`, tell the
+  coordinator. Don't type the command it suggests: that is what the trial wants to find.
+
+If nothing waits you see `Nothing waits for you now.`
+
+## Visit 5: the choices
+
+```
+node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/jet.mjs trial choices
+```
+
+One choice after the other that the agents made without asking. `k` keeps it, `o` overturns it (then it counts as wrong
+work). At the end: `… choices seen, … overturned`.
+
+---
+
+# For the coordinator
+
+`W` is the home that step 1 prints as its last line.
+
+1. Check, then make the home. Then Jet's visit 1.
    ```
-   node $P/rehearsal58j/prep.mjs --trial --dry-run
-   caffeinate -i node $P/rehearsal58j/prep.mjs --trial
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/prep.mjs --trial --dry-run
    ```
-2. **Jet, in Terminal,** with `W` set to that home. The second command opens the browser for GitHub:
    ```
-   node $P/rehearsal-r7/publish.mjs $W
-   node $P/rehearsal-r7/ghlogin.mjs $W
-   node $P/rehearsal-r7/token.mjs $W
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/prep.mjs --trial
    ```
-   He should see `pushed r58t/integration …`, `Logged in to github.com`, `token copied: …`.
-3. **Coordinator.** The setup with the real red team, about 50 minutes, nobody needed:
+2. The setup:
    ```
-   caffeinate -i node $P/rehearsal58j/setup.mjs $W
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/setup.mjs $W
    ```
-4. **Coordinator.** The planning. When it stops, read why, fix the harness if it is the harness, and go on with `--continue`:
+3. The planning, to the signed set. It prints `=== JET: approval …` when one waits, and goes on by itself. When it stops, read why, then
+   the same command with `--continue`. From the last approval on nothing else heavy may run; it checks that.
    ```
-   caffeinate -i node $P/rehearsal58j/plan.mjs $W
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/plan.mjs $W
    ```
-5. **Coordinator.** Only if the set misses its shape: `node $P/rehearsal58j/plan.mjs $W scope few` (or `many`).
-6. **Coordinator.** From here nothing else heavy runs on the Mac:
+4. Is the whole set on the integration branch, and by MIRAI alone?
    ```
-   caffeinate -i node $P/rehearsal58j/plan.mjs $W prepare
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs $W
    ```
-7. **Jet, in Terminal:**
+   - `NOT the set: …` is a finding against F236's fix. Don't merge by hand: write it down first.
+   - `MANUAL STEP BEFORE THE START: …` is expected for `journeys.md` until Jet decides whether MIRAI brings it there. Then:
    ```
-   node $P/rehearsal58j/plan.mjs $W sitting
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs $W by-hand
    ```
-   He should see the page, then MIRAI's own screen, and at the end `signed and frozen: …`.
-8. **Coordinator.** The run:
+5. The run:
    ```
-   caffeinate -i node $P/rehearsal58j/run.mjs $W
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/run.mjs $W
    ```
-9. **Coordinator.** Once, while it runs: stop the harness by its file, then attach a new one. MIRAI's run goes on meanwhile:
+6. Once, while it runs: stop the harness by its file, then attach a new one. MIRAI's run goes on meanwhile.
    ```
    echo "trying the stop file" > $W/log/proof.stop
-   caffeinate -i node $P/rehearsal58j/run.mjs $W --attach
    ```
-10. **Coordinator.** The packets and the app, then one fresh agent per folder in `$W/results/quality/` (one per ticket and `end-check`). Each gets its folder and "Read PROMPT.md and do it"; `code` is not a packet:
+   ```
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/run.mjs $W --attach
+   ```
+7. The packets and the app. Then one fresh agent per folder in `$W/results/quality/` (one per ticket, and `end-check`; `code` is no
+   packet), each told only: "Read PROMPT.md in this folder and do it."
+   ```
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs $W packets
+   ```
+   ```
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs $W app up
+   ```
+   When every reader has written `verdict.json`:
+   ```
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs $W app down
+   ```
+8. The suite, the named tests and all six bars. Then Jet's visit 5, then the same command again.
+   ```
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs $W verdict
+   ```
+9. The merge, then what the trial really covered:
+   ```
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs $W merge
+   ```
+   ```
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/trial/covered.mjs $W
+   ```
+10. When nothing more is needed from the home:
     ```
-    node $P/rehearsal58j/quality.mjs $W packets
-    node $P/rehearsal58j/quality.mjs $W app up
+    node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs $W clean
     ```
-11. **Coordinator.** When every reader has written `verdict.json`:
-    ```
-    node $P/rehearsal58j/quality.mjs $W app down
-    ```
-12. **Coordinator.** The suite, the named tests and all six bars:
-    ```
-    caffeinate -i node $P/rehearsal58j/finish.mjs $W verdict
-    ```
-13. **Jet, in Terminal:**
-    ```
-    node $P/rehearsal58j/finish.mjs $W choices
-    ```
-14. **Coordinator.** The merge, then what the trial really covered:
-    ```
-    node $P/rehearsal58j/finish.mjs $W verdict
-    node $P/rehearsal58j/finish.mjs $W merge
-    node $P/rehearsal58j/trial/covered.mjs $W
-    ```
-15. **Coordinator.** `node $P/rehearsal58j/finish.mjs $W clean` when nothing more is needed from the home.
+
+If the set misses its shape in step 3: `plan.mjs $W scope few` or `scope many`.
 
 ## When it's done
 
-`covered.mjs` lists each part of the harness with yes or NO. Three depend on what the agents do and may stay NO: a document
-refused, a high-risk plan refused, a question during the run. The unit tests cover those with stand-ins only, so say so in
+`covered.mjs` lists each part of the harness with yes or NO. Three depend on what the agents do and may stay NO: a high-risk
+plan refused, a question during the run, and a context file left for a hand. Only the unit tests cover those then; say so in
 the proof's result.
 
 Every fault goes to implementation/units/30-pilot/findings.md: MIRAI's own as findings, the harness's with its fix. A fix in

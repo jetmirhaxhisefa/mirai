@@ -1,7 +1,7 @@
 // suite.mjs <work>
 //   Bar 3's part for a script: the whole suite and every named test, on the epic's last commit, through
 //   MIRAI's own test runner in the project's containers. After the run has ended, on a quiet machine.
-//   - every check and test level, judged against the baseline MIRAI recorded before the sitting: a failure
+//   - every check and test level, judged against the baseline MIRAI recorded at the run's start: a failure
 //     the app had before the epic doesn't count, any other does;
 //   - each test a landed ticket's Evidence line names, and each QA command one names: found, run, passed.
 //   A result that tells nothing (Docker, a timeout) is asked for once more, then it stays open, and open
@@ -100,7 +100,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const trust = snapshot({ cwd: root, env });
   const config = trustedConfig(trust);
   const baseline = readBaseline(store, trust.baseSha, { keys: branchKeys(store.checkout, store.branch, store.gitEnv) });
-  if (!baseline?.complete) throw new Error(`no complete baseline for ${trust.baseSha.slice(0, 12)}: node plan.mjs records it before the sitting`);
+  if (!baseline?.complete) throw new Error(`no complete baseline for ${trust.baseSha.slice(0, 12)}: MIRAI records it when the run starts`);
   const all = config.testing?.levels ?? [];
   const plain = all.filter((l) => l.script !== true && l.qa_command !== true);
   const run = (o) => runTest({ cwd: root, env, trust, by: 'mirai', ...o });

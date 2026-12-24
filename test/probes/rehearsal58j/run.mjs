@@ -1,5 +1,5 @@
 // run.mjs <work> [--attach]
-//   After the sitting: types `/mirai run <EPIC>` once, then watches. It may only sign or refuse a
+//   After start.mjs: types `/mirai run <EPIC>` once, then watches. It may only sign or refuse a
 //   high-risk plan it has read (one refusal per ticket), and answer a question that reached the owner
 //   from the sheet. Everything else is written down and left alone: the ticket then doesn't land.
 //   --attach: a harness started again on a run that goes on. It types nothing.
@@ -85,12 +85,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { work } = openHome(args);
   const freeze = JSON.parse(readFileSync(join(work, 'results', 'freeze.json'), 'utf8'));
   ownerHashes();
+  const ready = existsSync(join(work, 'results', 'start.json')) ? JSON.parse(readFileSync(join(work, 'results', 'start.json'), 'utf8')) : null;
+  if (!attach && !ready?.ok) throw new Error(`not ready for the run: node ${join(HERE, 'start.mjs')} ${work}`);
   if (freeze.mirai !== git(['rev-parse', 'HEAD']) || git(['status', '--porcelain', '--', 'src', 'registry', 'bin'])) throw new Error(`MIRAI isn't the frozen one (${freeze.mirai})`);
   const path = join(work, 'results', 'run.json');
   const res = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { typed: null, request: null, attached: [], actions: [], st: {}, ended: null };
   if (res.typed && !attach) throw new Error('the run was typed once already: --attach');
   if (!res.typed && attach) throw new Error('there is no run to attach to');
-  // Nothing else heavy on this Mac from the sitting to the end. An attached harness only writes it down.
+  // Nothing else heavy on this Mac from the last approval to the end. An attached harness only writes it down.
   const now = machine(work);
   record(work, now);
   if (!attach && busy(now).length) throw new Error(`not started: ${busy(now).join('; ')}`);

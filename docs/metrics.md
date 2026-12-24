@@ -130,6 +130,7 @@ only.
 
 | Step | Counts as |
 |---|---|
+| your three approvals before the run (the brief and PRD; the design; the tickets with the start) | allowed; each screen is counted, and one that comes on top of the three is said |
 | signing a high-risk plan, or refusing it once | allowed, shown |
 | the answer to a question | allowed; each question that reached you is counted |
 | the review and merge at the end | allowed, shown |

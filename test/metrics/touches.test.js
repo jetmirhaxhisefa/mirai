@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { EXIT } from '../../src/cli/exit-codes.js';
-import { ATTEMPT_CAUSES, PLAN_CHECK, touchesModel, touchesText } from '../../src/metrics/touches.js';
+import { approvalsBefore, ATTEMPT_CAUSES, PLAN_CHECK, touchesModel, touchesText } from '../../src/metrics/touches.js';
 import { bkt60, approvePlan, planFor } from '../helpers/bkt60.js';
 import { planPath } from '../../src/agent/plan.js';
 import { appendEvent, withSeq } from '../../src/store/journal.js';
@@ -109,6 +109,18 @@ const started = (cause, ticket = 'A-2') => ({ type: 'attempt_started', by: 'scri
 const STEP_OF = { rejected: plan('A-2', 'rejected'), retry: { type: 'park_ruling', ticket: 'A-2', choice: 'retry', park_reason: 'disputed' }, restart: { type: 'ticket_restarted', ticket: 'A-2' } };
 // The state track's list (58j-S3), written out here, so a cause added or dropped on one side shows.
 const LIST = { rejected: 'person', retry: 'person', restart: 'person', wake: 'wake', 'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan', 'epic-moved': 'moved' };
+test('58j-M1: your three approvals before the run: one screen is one, a refusal and a second document are more', () => {
+  const at2 = (s) => new Date(Date.parse('2026-12-31T00:00:00Z') + s * 1000).toISOString();
+  const doc = (seq, s, kind, file, decision = 'accepted') => ({ seq, ts: at2(s), type: 'approval', by: 'human', kind, item: kind === 'epic' ? 'A-9' : `x-${kind}`, path: kind === 'adr' ? 'docs/adr/ADR-1.md' : `docs/mirai/x/${file}`, decision });
+  const three = [doc(1, 0, 'brief', 'brief.md'), doc(2, 1, 'prd', 'prd.md'), doc(3, 100, 'hld', 'hld.md'), doc(4, 101, 'adr'), doc(5, 101, 'lld', 'lld.md'), doc(6, 200, 'epic', 'epic-x.md'), { ...doc(7, 200, 'ticket', 'tickets/A-1.md'), item: 'A-1' }];
+  assert.deepEqual([approvalsBefore({ events: three, epic: 'A-9', start: null }).by_approval, approvalsBefore({ events: three, epic: 'A-9', start: null }).more], [{ 1: 1, 2: 1, 3: 1 }, 0]);
+  const five = [doc(1, 0, 'brief', 'brief.md'), doc(2, 60, 'prd', 'prd.md'), doc(3, 100, 'hld', 'hld.md', 'rejected'), doc(4, 150, 'hld', 'hld.md'), doc(6, 200, 'epic', 'epic-x.md'), { ...doc(8, 10, 'prd', 'prd.md'), path: 'docs/mirai/other/prd.md' }];
+  const m = run([]);
+  assert.equal(m.before.more, 0);
+  assert.deepEqual([approvalsBefore({ events: five, epic: 'A-9', start: null }).by_approval, approvalsBefore({ events: five, epic: 'A-9', start: null }).more], [{ 1: 2, 2: 2, 3: 1 }, 2]);
+  assert.match(touchesText(run([])), /your approvals before the run: 0/);
+});
+
 test('58j-M1: the counter knows exactly the state track\'s 13 causes', () => assert.deepEqual({ ...ATTEMPT_CAUSES }, LIST));
 for (const [cause, by] of Object.entries(LIST)) {
   test(`58j-M1: a new attempt, cause ${cause}: ${{ person: 'a person\'s step, counted once, no gap; without that step unknown', wake: 'a gap once per ticket, no manual step', moved: 'no gap, no manual step, on its own line', replan: 'MIRAI\'s new plan, a gap, no manual step' }[by]}`, () => {

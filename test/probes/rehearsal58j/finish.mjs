@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { HERE, LIMITS, WT, mode, openHome } from './config.mjs';
 import { ANSWERS } from '../rehearsal-r7/lib.mjs';
 import { finish, realHome } from '../home.mjs';
+import { ownerTime, ownerTimeText, readApprovals } from './approvals.mjs';
 import { epicTip } from './shape.mjs';
 import { terminal } from './proc.mjs';
 
@@ -37,7 +38,7 @@ export function verdictOf({ tip, count, quality, suite, choices = [], seen = nul
   ];
   const three = { state: wrong.length ? 'fail' : open.length ? 'open' : s.pass && q.pass ? 'pass' : 'fail', words: wrong.length ? wrong.join(' | ') : open.length ? open.join(' | ') : 'the suite, every named test, every reading and the end check passed; no choice was overturned' };
   const from = (k) => (c ? { state: c.bars[k].pass ? 'pass' : 'fail', words: c.bars[k].words } : { state: 'open', words: 'count.mjs hasn\'t run on the last commit' });
-  const bars = { 1: from(1), 2: from(2), 3: three, 4: from(4), 5: from(5), 6: from(6), causes: from('causes'), lists: from('lists'), claude: from('claude') };
+  const bars = { 1: from(1), 2: from(2), 3: three, 4: from(4), 5: from(5), 6: from(6), causes: from('causes'), lists: from('lists'), claude: from('claude'), models: from('models') };
   const states = Object.values(bars).map((b) => b.state);
   const failed = Object.keys(bars).filter((k) => bars[k].state === 'fail');
   return { state: failed.length ? 'fail' : states.includes('open') ? 'open' : 'pass', only_planning: failed.length === 1 && failed[0] === '5' && !states.includes('open'), bars };
@@ -73,6 +74,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const n of ['verdict.json', `verdict-${tip.slice(0, 12)}.json`]) writeFileSync(at(n), text);
     console.log(`\n${mode().name === 'trial' ? 'THE TRIAL (it proves nothing about MIRAI): ' : 'THE PROOF: '}${v.only_planning ? 'the running part passes, the planning doesn\'t (bar 5)' : v.state.toUpperCase()}; ${landed.length} of ${freeze.tickets.length} landed`);
     for (const [k, b] of Object.entries(v.bars)) console.log(`  ${b.state.padEnd(4)} ${/^\d$/.test(k) ? `bar ${k}` : k}: ${b.words}`);
+    for (const h of read('count.json')?.by_hand ?? []) console.log(`  BY HAND BEFORE THE START (not in the bars; open question to Jet): ${h}`);
+    console.log(`  ${ownerTimeText(ownerTime(readApprovals(work)))}`);
     if (landed.length < freeze.tickets.length && v.state === 'pass') console.log('The MVP isn\'t finished until the others have landed too, and passed the same reading.');
     process.exitCode = v.state === 'pass' ? 0 : 1;
   } else if (args[1] === 'choices') {

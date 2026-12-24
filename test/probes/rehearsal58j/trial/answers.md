@@ -50,6 +50,11 @@ Covers: libraries, frameworks, architecture, how something is built, how a sessi
 You decide: yes
 Answer: You decide. No new packages.
 
+### S-11: How important it is
+Covers: critical journeys, what must never break
+You decide: no
+Answer: Changing the password is as important as logging in. It's one of the things that must never break. Changing the name isn't.
+
 ## Not on the sheet
 
 You decide. Take your own recommendation and write it down as an assumption.

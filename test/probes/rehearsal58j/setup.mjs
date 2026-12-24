@@ -1,11 +1,11 @@
 // setup.mjs <work> [--dry-run]: before the planning, as a developer sets a project up: the feature map
 // (one real launch), your approval of it, the licence for autonomous runs, MIRAI's server for the
-// session, and the real red team (about 50 minutes; prep's
-// green result is a stand-in with no cases, and the proof doesn't take one). Done steps are skipped when it runs again.
+// session, and for the proof the real red team (about 50
+// minutes; prep's green result is a stand-in with no cases, and only the trial takes it). Done steps are skipped when it runs again.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { LIMITS, WT, openHome } from './config.mjs';
+import { LIMITS, WT, mode, openHome, useMode } from './config.mjs';
 import { ANSWERS } from '../rehearsal-r7/lib.mjs';
 import { terminal } from './proc.mjs';
 
@@ -15,7 +15,8 @@ export const STEPS = (work) => [
   { name: 'commit-map', script: [join(WT, 'test/probes/rehearsal-r7/commitpush.mjs'), work, 'setup: the feature map, approved'] },
   { name: 'autonomous', argv: ['autonomous', 'on'], flags: ANSWERS.approve },
   { name: 'session-server', argv: ['session-server', 'install'], flags: [['--env', `CLAUDE_CONFIG_DIR=${join(work, 'claude-config')}`]] },
-  { name: 'redteam', argv: ['redteam', 'run'], flags: ANSWERS.approve },
+  // Once, in the proof's home, on the commit the proof runs on. The trial goes on prep's stand-in result.
+  ...(mode().realRedteam ? [{ name: 'redteam', argv: ['redteam', 'run'], flags: ANSWERS.approve }] : []),
   { name: 'redteam-status', argv: ['redteam', 'status'], flags: [], says: /\bgreen\b/i },
 ];
 // The newest result has to be a real one: prep's stand-in has no cases.
@@ -28,6 +29,7 @@ export async function realRedteam(work) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const dry = process.argv.includes('--dry-run');
+  if (process.argv.includes('--trial')) useMode('u58t');
   const { work, meta } = dry ? { work: '<work>' } : openHome(process.argv.slice(2));
   if (dry) for (const [i, s] of STEPS(work).entries()) console.log(`${i + 1}. ${s.argv ? `mirai ${s.argv.join(' ')}` : `node ${s.script.join(' ')}`}`);
   else {
@@ -38,10 +40,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (done[s.name]) continue;
       const r = s.script ? (() => { const x = spawnSync(process.execPath, s.script, { encoding: 'utf8' }); return { code: x.status, text: `${x.stdout}${x.stderr}` }; })() : await terminal(work, s.argv, { flags: s.flags, why: 'setup', minutes: LIMITS.agentTerminalMinutes });
       if (r.late || r.code !== 0 || (s.says && !s.says.test(r.text))) throw new Error(`${s.name}: ${r.late ? 'too long' : `exit ${r.code}`}\n${r.text.slice(-1500)}`);
-      if (s.name === 'redteam-status') await realRedteam(work);
+      if (s.name === 'redteam-status' && mode().realRedteam) await realRedteam(work);
       done[s.name] = new Date().toISOString();
       writeFileSync(p, `${JSON.stringify(done, null, 2)}\n`);
       console.log(`${s.name}: done`);
     }
+    // Where the integration branch stands before the planning: start.mjs counts from here.
+    done.head ??= spawnSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: join(work, 'repo'), encoding: 'utf8' }).stdout.trim();
+    writeFileSync(p, `${JSON.stringify(done, null, 2)}\n`);
   }
 }

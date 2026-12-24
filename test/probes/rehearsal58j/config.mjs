@@ -12,6 +12,8 @@ export const WT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '
 export const HERE = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
 // The Claude Code the pilot's agents run (58j spec A.5): checked in every launch line.
 export const CLAUDE = '2.1.339';
+// Full names: this Claude Code's own `sonnet` and `opus` still mean the 5.5 models.
+export const MODELS = Object.freeze({ session: 'claude-sonnet-5-6', standin: 'claude-opus-5-6', agents: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'] });
 
 // The bar and the shape: 58j spec A.5, with the coordinator's answers of 2026-12-24 (18 to 20 tickets,
 // 3 to 5 high-risk; at most 2 missing, whatever the number; the documents' size is only reported).
@@ -23,8 +25,8 @@ export const needed = (n) => n - mode().missing;
 // MIRAI: its set may have 2 to 6 tickets, and it goes on when a ticket is stuck. A home's kind says
 // which one it is, so a trial can't be taken for the proof.
 export const MODES = Object.freeze({
-  u58j: { name: 'proof', kind: 'u58j', branch: U58J_BRANCH, refs: 'r58j', missing: 2, endWhenLost: true, secret: true, shape: { tickets: [18, 20], high: [3, 5], first: 1, chain: 4, screens: 6, endpoints: 6, database: 2 } },
-  u58t: { name: 'trial', kind: 'u58t', branch: U58T_BRANCH, refs: 'r58t', missing: 0, endWhenLost: false, secret: false, shape: { tickets: [2, 6], high: [0, 6], first: null, chain: 1, screens: 1, endpoints: 1, database: 0 } },
+  u58j: { name: 'proof', kind: 'u58j', branch: U58J_BRANCH, refs: 'r58j', missing: 2, endWhenLost: true, secret: true, realRedteam: true, shape: { tickets: [18, 20], high: [3, 5], first: 1, chain: 4, screens: 6, endpoints: 6, database: 2 } },
+  u58t: { name: 'trial', kind: 'u58t', branch: U58T_BRANCH, refs: 'r58t', missing: 0, endWhenLost: false, secret: false, realRedteam: false, shape: { tickets: [2, 6], high: [0, 6], first: null, chain: 1, screens: 1, endpoints: 1, database: 0 } },
 });
 let current = MODES.u58j;
 export const mode = () => current;
@@ -51,7 +53,8 @@ export const LIMITS = Object.freeze({
   turnMinutes: 45, // one session message
   terminalMinutes: 20, // one terminal command that starts no agent
   agentTerminalMinutes: 180, // one that does (an approval that starts Nora, Arlo or Tess)
-  planningHours: 12,
+  planningHours: 12, // without Jet's waits
+  approvalHours: 14, // how long the planning waits for one approval of Jet's
   planningTurns: 90,
   standinMinutes: 10,
 });
@@ -83,6 +86,7 @@ Rules:
 - MIRAI's agents write the documents and the tickets. You write only what MIRAI's skills give to the session (interview.md and the files beside it). Never edit a brief, a PRD, a design, an epic or a ticket.
 - A step that needs a terminal: put the exact command on its own line as "TERMINAL: mirai …" and end your turn. The next message says what it printed. Never run one yourself.
 - While MIRAI's run goes on, end your turn; you'll be told when it has ended.
+- The owner wants the full track, with a proper design.
 - When the epic and its tickets wait for the owner's approval, stop. End with one line: "${DONE}: <the epic's key>". Don't start a run.
 
 The owner's idea, in his words:
