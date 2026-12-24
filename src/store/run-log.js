@@ -253,7 +253,7 @@ export const RUN_EVENTS = Object.freeze({
   },
   // Unit 52: a launch cut short by a fault after the agent worked: its changes saved as a patch.
   // Unit 56c (56c-6): `cause`, env-fault or blocked (a step that ended blocked keeps its work the same way).
-  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' }, cause: { type: 'enum', values: ['env-fault', 'blocked'] } },
+  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' }, cause: { type: 'enum', values: ['env-fault', 'blocked', 'needs-you', 'parked', 'left-by-step'] } },
   // Unit 56c (56c-10, F175): one host call retried after a passing fault (no URL, no host text).
   host_retry: { what: { type: 'enum', values: ['mr-create', 'mr-update', 'mr-find', 'api-read'] }, status: { type: 'enum', values: ['5xx', 'graphql'] }, ok: { type: 'boolean' } },
   // Unit 52: the Mac slept during a step.

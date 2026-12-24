@@ -133,20 +133,6 @@ export function retriedAfterBlock(status, last) {
   return Number.isFinite(moved) && Number.isFinite(ended) && moved > Math.floor(ended / 1000) * 1000;
 }
 
-// F295: what an in-review ticket's build record allows before any review, QA, E2E, proofs, ship or
-// land (null: go on). No branch: yours to finish. Your latest plan decision a rejection: the review
-// step, whose first act is your rejection's (src/agent/build.js withdrawRejected: the old work set
-// aside, a re-plan with your note; no launch). A plan changed since the build in any other way:
-// yours (approve it again). A record with no plan hash goes on here; the land refuses it
-// (src/run/land.js), unless it's your own hand-over.
-function reviewGate({ store, ticket, last, keys }) {
-  if (typeof last?.branch !== 'string') return { stop: { kind: 'needs-you', code: 'no-branch', why: `${ticket} is in-review with no branch MIRAI built`, next: `finish it yourself: mirai handover ${ticket}` } };
-  const holds = builtPlanHolds(store, ticket, keys, last);
-  if (holds.code === 'plan-rejected') return { step: 'review', branch: last.branch, why: 'plan-rejected' };
-  if (holds.code === 'plan-not-approved' && existsSync(planPath(store, ticket))) return { stop: { kind: 'needs-you', code: 'plan-not-approved', why: `${holds.why}: no review, QA, proofs or land on it`, next: `look at it (mirai show ${ticket}); the plan changed since its build: approve it again (mirai approve ${ticket} --plan)` } };
-  return null;
-}
-
 export function nextStep({ store, ticket, trust, config, keys }) {
   const status = readTicketStatus(store, ticket)?.status ?? null;
   if (!status) throw fail(`${ticket} has no status in MIRAI`, 'unknown-ticket', `approve the ticket first: mirai approve ${ticket} --file <path>`);
@@ -229,6 +215,20 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     return { step: 'review', branch };
   }
   return { stop: { kind: 'needs-you', code: `state-${status.state}`, why: `${ticket} is ${status.state}`, next: `mirai review-mr ${ticket} (or, for a ticket you took over, mirai handback ${ticket} --kai)` } };
+}
+
+// F295: what an in-review ticket's build record allows before any review, QA, E2E, proofs, ship or
+// land (null: go on). No branch: yours to finish. Your latest plan decision a rejection: the review
+// step, whose first act is your rejection's (src/agent/build.js withdrawRejected: the old work set
+// aside, a re-plan with your note; no launch). A plan changed since the build in any other way:
+// yours (approve it again). A record with no plan hash goes on here; the land refuses it
+// (src/run/land.js), unless it's your own hand-over.
+function reviewGate({ store, ticket, last, keys }) {
+  if (typeof last?.branch !== 'string') return { stop: { kind: 'needs-you', code: 'no-branch', why: `${ticket} is in-review with no branch MIRAI built`, next: `finish it yourself: mirai handover ${ticket}` } };
+  const holds = builtPlanHolds(store, ticket, keys, last);
+  if (holds.code === 'plan-rejected') return { step: 'review', branch: last.branch, why: 'plan-rejected' };
+  if (holds.code === 'plan-not-approved' && existsSync(planPath(store, ticket))) return { stop: { kind: 'needs-you', code: 'plan-not-approved', why: `${holds.why}: no review, QA, proofs or land on it`, next: `look at it (mirai show ${ticket}); the plan changed since its build: approve it again (mirai approve ${ticket} --plan)` } };
+  return null;
 }
 
 // Keeps the Mac awake for the run (R-M6): src/platform/awake.js (unit 52: outside the run's

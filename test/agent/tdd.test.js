@@ -340,6 +340,8 @@ launchTest('F298: a safety stop inside a run keeps its work as a patch and leave
   const rec = JSON.parse(readFileSync(buildRecordPath(f.store, 'PMT-31'), 'utf8'));
   assert.match(rec.cut_short ?? '', /^tickets\/PMT-31\/cut-short\/.+\.patch$/);
   assert.match(readFileSync(join(f.store.dir, rec.cut_short), 'utf8'), /assertTrue\(true\)/, 'the work is kept');
+  const line = runIds(f.store).flatMap((id) => readRunLog(f.store, id).lines).find((l) => l.event === 'cut_short');
+  assert.equal(line?.cause, 'needs-you', 'the run log says it');
 });
 
 // ---- Unit 51f (pilot findings F61, F63): the ways out of the red lock ----

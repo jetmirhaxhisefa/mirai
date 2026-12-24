@@ -601,7 +601,7 @@ export function withdrawRejected(store, ticket, keys) {
   // already counted in `replans` when you rejected.
   writeTicketStatus(store, { ticket, state: 'ready-for-dev', ...keep, note: 'your plan rejection: the old work set aside, a re-plan with your note' }, { expectSeq: mid.seq, move: { reason: 'plan-rejected' } });
   const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
-  const mr = facts.mr === 'open' && facts.number ? `; its open MR (${facts.url ?? facts.number}) is the old work: close it on the host` : '';
+  const mr = facts.mr === 'open' && facts.number ? `; its open change request on the host (${facts.url ?? facts.number}) is the old work: close it there` : '';
   return { outcome: 'plan-withdrawn', why: `you rejected ${ticket}'s plan after its build: the old work is set aside${aside.kept ? ` (kept as ${aside.kept})` : ''} and the re-plan reads your note${mr}`, ...(aside.kept ? { kept_as: aside.kept } : {}) };
 }
 

@@ -95,6 +95,8 @@ export const EXITS = Object.freeze([
   // nextStep's own stops (src/run/drive.js).
   you('needs-you', 'no-plan', ['mirai drop <T>']),
   you('needs-you', 'no-branch', ['mirai handover <T>']),
+  // F295: a plan changed since the build (not a rejection: that one MIRAI acts on by itself).
+  you('needs-you', 'plan-not-approved', ['mirai approve <T> --plan']),
   you('needs-you', 'review-protected', ['mirai handover <T>', 'mirai handback <T> --rex-only --accept-protected <path>']),
   you('needs-you', 'qa-rejected', ['mirai send-back <T>', 'mirai unpark <T> --retry', 'mirai drop <T>']),
   you('needs-you', 'state-*', ['mirai review-mr <T>', 'mirai handback <T> --kai']),
@@ -117,6 +119,11 @@ export const EXITS = Object.freeze([
   you('waiting', null, ['mirai inbox', 'mirai resume']),
   // Refusals on the run path that stop it, each with its exit (the rest: NOT_A_STOP below).
   you('refused', 'dirty-tree', ['mirai discard <T>']),
+  // F295: the land's own plan gate (a rejection: the next run acts on it; a changed plan: approve it
+  // again; a record naming no plan: your own hand-over).
+  you('refused', 'plan-rejected', ['mirai run <T>']),
+  you('refused', 'plan-not-approved', ['mirai approve <T> --plan']),
+  you('refused', 'no-build-record', ['mirai handover <T>']),
   you('refused', 'wrong-branch', ['mirai run <T>']),
   you('refused', 'qa-login', ['mirai run <T>']),
   you('refused', 'power', ['mirai resume']),
