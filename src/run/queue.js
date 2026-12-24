@@ -39,7 +39,7 @@ import { sittingBlock } from './sitting.js';
 import { askWaitingRun } from './step-aside.js';
 import { nextStep } from './drive.js';
 import { branchKeys } from '../sign/keys.js';
-import { readQueueWorld } from './queue-pick.js';
+import { queueScope, readQueueWorld, resolveNames } from './queue-pick.js';
 import { anyNeeds, HELD, judgeNeeds, markCycle, needsNow, recordNeeds, wakeTicket } from './needs.js';
 import { keepStepLeftovers } from '../agent/cut-short.js';
 import { epicFlowFn } from '../epic/flow.js';
@@ -979,7 +979,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         share = 0;
       }
       const untouched0 = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...(queued ? {} : refusedFields(stop)), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length, ...endFields(stop, { waits, skipped }) } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...(queued ? {} : refusedFields(stop)), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length, ...endFields(stop, { waits, skipped: stop ? skipped : [...skipped, ...neverStarted({ store, cwd, env, names: queue?.names ?? null, but: [...waits, ...skipped].map((x) => x.ticket) })] }) } : {}) }));
     } finally {
       awake.stop();
       release();
@@ -1021,6 +1021,19 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
 // scope table that ended it, and the way forward (58h-4, 58i-1). Unit 58j (F313): every end says all
 // of it, one that found nothing ready too.
 const oneLine = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+// F313: the queue's tickets no pick ever reached: what each one waits for ([{ ticket, code }]).
+function neverStarted({ store, cwd, env, names, but }) {
+  try {
+    const world = readQueueWorld({ store, cwd, env });
+    const landed = (t) => ['integrated', 'done'].includes(world.states.get(t));
+    return queueScope({ store, world, items: names ? resolveNames({ store, names, world }) : null })
+      .filter((t) => ['draft', 'ready-for-dev'].includes(t.state) && !but.includes(t.ticket))
+      .map((t) => ({ ticket: t.ticket, code: t.state === 'draft' ? 'not approved' : t.after.some((a) => !landed(a)) ? `after ${t.after.filter((a) => !landed(a)).join(', ')}` : 'not started' }));
+  } catch {
+    return [];
+  }
+}
+
 export function endFields(stop, { waits = [], skipped = [] } = {}) {
   if (!stop) {
     const left = [...waits.map((w) => `${w.ticket} (${w.kind === 'parked' ? 'parked' : w.kind})`), ...skipped.map((x) => `${x.ticket} (${x.code})`)];

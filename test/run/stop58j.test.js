@@ -39,7 +39,7 @@ test('58j-T5: mirai stop while a step works: the step ends, the next one does no
 });
 
 for (const [name, opts, when] of [
-  ['waits for you', { forced: {}, keys: ['BKT-68'], state: 'waiting' }, /stops within 30 seconds/],
+  ['waits for you', { forced: {}, keys: ['BKT-61'], state: 'waiting' }, /stops within 30 seconds/],
   ['is paused', { forced: { 'BKT-61': 'host-transient' }, keys: KEYS, state: 'paused' }, /stops within 30 seconds/],
 ]) {
   test(`58j-T5: mirai stop while the run ${name}: it ends at its next look`, { timeout: 120_000 }, async () => {

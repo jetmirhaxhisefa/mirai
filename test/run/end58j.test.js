@@ -27,9 +27,13 @@ for (const [name, args] of Object.entries(ends)) {
 
 test('58j (F313): the tickets an ended run leaves are named, a queue\'s end line carries it all', { timeout: 120_000 }, async () => {
   assert.equal(endFields(...ends['nothing ready, a plan waits']).stop_why, 'nothing more is ready; not finished: BKT-68 (gate-plan), BKT-61 (parked), BKT-70 (ticket-busy)');
-  const f = await bkt60({ keys: ['BKT-68'] });
+  const f = await bkt60({ keys: ['BKT-61'] });
   const { r } = await runBkt60(f, { idleWait: false, you: approveAll });
   const fin = readRunLog(f.store, r.runId).lines.find((l) => l.event === 'run_finished');
   assert.deepEqual([fin.stop_reason, fin.stop_rule, fin.stop_next], ['nothing-ready', 'end: nothing-ready', 'mirai inbox']);
-  assert.match(fin.stop_why, /not finished: BKT-68 \(gate-plan\)/);
+  assert.match(fin.stop_why, /not finished: BKT-61 \(gate-plan\)/);
+  // One that waits for a ticket that isn't there is named too, never "every ticket ended".
+  const g = await bkt60({ keys: ['BKT-68'] });
+  const end = await runBkt60(g, { idleWait: false });
+  assert.match(readRunLog(g.store, end.r.runId).lines.find((l) => l.event === 'run_finished').stop_why, /not finished: BKT-68 \(after BKT-61\)/);
 });
