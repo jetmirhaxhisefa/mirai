@@ -156,10 +156,12 @@ units**.
 | 3 | Unit 57 Phase 1a: measuring, per-launch numbers, the cost review, the quality harness with its seeds; plus F180 | 57 |
 | 4 | **One release** 52–57 (52–56, 56b, 56c, 56d, 57 Phase 1a), then the Thudos update: one full red team (Jet, 2026-12-18: one release instead of two) | — |
 | 4a | Autonomy (Jet, 2026-12-22, design/22 Unit 1 plus Unit 2's run mode): one stop record with reason, rule and next step; read-only context from the approved commit; stops by scope (run-wide reasons pause and resume by themselves, ticket reasons park that ticket, an unknown reason parks and tries one independent ticket); decision style A; `run <epic>` autonomous, staying alive through approvals and usage limits (F240, F241); approval sittings; two notification kinds. Comes after 58h (BKT-61 unblocked, released 0.5.1) | 58i |
-| 4b | **Release** of 58i, then the Thudos update: one full red team (58i changes the cage) | — |
-| 5 | The 15 judged tickets (the 5 calibration tickets among them): BKT-60's remaining 18 tickets, run with `/mirai run BKT-60` on 58i | C checkpoint |
+| 4b | **Simplify, then prove** (Jet, 2026-12-24; design/23): a ticket's state that always says where it continues and which attempt a result belongs to, proven by random sequences; MIRAI stops only for real reasons; good plans (the smaller 58j: needs per ticket, the readiness check and one sitting, plans on the epic's landed code, a fresh plan check). The planning part is verified blind on three models | 58j |
+| 4c | **The proof: a new 19-ticket epic with no help, at least 17 without a manual step, no wrong ticket landed.** The MVP isn't finished before it passes with good quality (Jet, 2026-12-24). If it fails the first time: no more fixes, but a comparison with a very thin version on six tickets | 58j |
+| 4d | **One release (0.6.0)** of 58i and 58j with one full red team, then the Thudos update | — |
+| 5 | The 15 judged tickets (the 5 calibration tickets among them): BKT-60's remaining 18 tickets, after 58j's readiness check on them, run with `/mirai run BKT-60` on 0.6.0 | C checkpoint |
 | 5a | The cost review of those tickets (57's cost review, on 58i's runs) | 57 |
-| 5b | The rest of design/22 Unit 2: plan-first batching (the epic's plans written first, the waiting ones approved in one batch), review lenses in parallel, the autonomy metrics (stops by reason and scope, hands-on minutes, human touches). After the cost review, before the multi-developer step | 58j |
+| 5b | Stop repeating (tests once per level, no second full run on the same code, fewer review lenses), a short safety check that replaces the red team only if it notices every wall broken on purpose, and deleting what they replace (design/23, steps 6 to 8) | 58k |
 | 6 | Engineering quality | 58a |
 | 7 | Simplification | 58b |
 | 8 | Unit A: setup proves the agents can work | 58c |

@@ -46,7 +46,19 @@ test('56d-14: new, changed, staged and untracked test files since the merge base
     put('test/untracked.test.js', '// untracked\n');
     const r = changedTests({ cwd: root });
     assert.deepEqual(r.files, ['test/a/new.test.js', 'test/changed.test.js', 'test/staged.test.js', 'test/untracked.test.js']);
-    assert.throws(() => changedTests({ cwd: root, base: 'origin/nope' }), (e) => e.exit === 2 && /no merge base/.test(e.message));
+    // Unit 58j: a base that isn't there, or no name at all, is said, never read as "nothing changed".
+    for (const base of ['origin/nope', 'origin/', '', '--all']) assert.throws(() => changedTests({ cwd: root, base }), (e) => e.exit === 2 && /no base/.test(e.message), base);
+    git('update-ref', 'refs/remotes/origin/alone', git('commit-tree', git('rev-parse', 'HEAD^{tree}'), '-m', 'no history in common'));
+    assert.throws(() => changedTests({ cwd: root, base: 'origin/alone' }), (e) => e.exit === 2 && /no merge base/.test(e.message));
+    // A pull request stacked on another branch: against its own base, only its own files.
+    git('update-ref', 'refs/remotes/origin/feature', 'HEAD');
+    git('switch', '-qc', 'stacked');
+    put('test/stacked.test.js', '// mine\n');
+    git('add', 'test/stacked.test.js');
+    git('commit', '-qm', 'stacked');
+    rmSync(join(root, 'test/untracked.test.js'));
+    assert.ok(changedTests({ cwd: root }).files.length > 2);
+    assert.deepEqual(changedTests({ cwd: root, base: 'origin/feature' }).files, ['test/stacked.test.js', 'test/staged.test.js']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
