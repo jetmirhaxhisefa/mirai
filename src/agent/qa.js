@@ -28,7 +28,7 @@ import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { findTarget, runTest } from '../tests/run.js';
 import { trustedFile } from '../trust/snapshot.js';
 import { preflight } from './build.js';
-import { handedCommit, latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
+import { handedCommit, isHanded, latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
 import { behaviourAcs, ticketAcs } from './inputs.js';
 import { withStepFiles } from './fit.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
@@ -112,7 +112,7 @@ export function qaStart(store, ticket, last) {
   const head = handedCommit(last);
   if (!head) return null;
   const q = latestQa(store, ticket);
-  if (!q || q.record.outcome !== 'fail' || q.record.commit !== head) return null;
+  if (!q || q.record.outcome !== 'fail' || !isHanded(last, q.record.commit)) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const findings = (q.record.findings ?? []).filter((f) => !dropped.includes(f.fingerprint));
   return findings.length ? { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: q.n, qa: true, findings } : null;

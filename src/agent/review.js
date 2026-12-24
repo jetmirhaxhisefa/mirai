@@ -33,7 +33,7 @@ import { noteDecisions } from './tech-note.js';
 import { lldItemIds } from '../lint/lld-items.js';
 import { declaredChanges, LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { checkLaunchToken } from './requests.js';
-import { handedCommit } from './qa-records.js';
+import { handedCommit, isHanded } from './qa-records.js';
 import { readReplaceTests } from './replace-tests.js';
 import { inRun, launchInRun, REVIEW_AGENT } from './run.js';
 import { replanTicket } from '../run/set-aside.js';
@@ -218,7 +218,7 @@ export function reviewStart(store, ticket, last) {
   if (!head) return null;
   const base = { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null };
   const d = readDisputes(store, ticket);
-  if (d && d.commit === head) {
+  if (d && isHanded(last, d.commit)) {
     const stand = (d.disputes ?? []).filter((x) => d.ruled?.[x.id] === 'stands');
     if (stand.length) {
       const answers = ownerAnswers(store, ticket);
@@ -226,7 +226,7 @@ export function reviewStart(store, ticket, last) {
     }
   }
   const j = judgedReview(reviewsOf(store, ticket));
-  if (!['changes', 'parked'].includes(j?.record.outcome) || j.record.commit !== head) return null;
+  if (!['changes', 'parked'].includes(j?.record.outcome) || !isHanded(last, j.record.commit)) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const answers = ownerAnswers(store, ticket);
   const findings = j.record.findings.filter((f) => f.severity === 'blocking' && !dropped.includes(f.fingerprint)).map((f) => withAnswer(f, f.fingerprint, answers));

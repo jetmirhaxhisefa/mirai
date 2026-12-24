@@ -223,6 +223,12 @@ export async function world({ asked, saw }) {
     const files = conflict ? { [SHARED]: `one\ntwo by main ${n}\nthree\n` } : { [`src/main-${n}.txt`]: `main ${n}\n` };
     commitOn(bare, 'main', files, `main ${n}`);
   });
+  // Your own merge of main into a blocked epic branch, its conflict resolved, pushed by hand.
+  w.mergeMain = (branch) => fast.outside(() => {
+    const g = (...a) => execFileSync(GIT, ['--git-dir', bare, ...ID, ...a], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+    const tree = g('merge-tree', '--write-tree', '-X', 'ours', branch, 'main').split('\n')[0];
+    g('update-ref', `refs/heads/${branch}`, g('commit-tree', tree, '-p', g('rev-parse', branch), '-p', g('rev-parse', 'main'), '-m', `main into ${branch}, resolved`));
+  });
   w.hostFile = (ref, path) => showAt(bare, ref, path);
   return w;
 }
@@ -495,7 +501,7 @@ async function launch(w, kind, o, { asked, saw }) {
     if (choice === 'blocked' || choice === 'needs') {
       // It worked for a while before it stopped.
       edit('unfinished', 'pass');
-      return ok({ status: 'blocked', summary: 'Stopped before the end.', blocked_reason: choice === 'needs' ? `it needs ${answer.needs}'s service first` : 'the plan doesn\'t fit the code', ...(choice === 'needs' ? { blocked_kind: 'needs-ticket', needs_ticket: answer.needs } : { blocked_kind: 'other' }) }, { state: 'unfinished', ...(answer.needs ? { needs: answer.needs } : {}) });
+      return ok({ status: 'blocked', summary: 'Stopped before the end.', blocked_reason: choice === 'needs' ? `it needs ${answer.needs}'s service first` : 'the plan doesn\'t fit the code', ...(choice === 'needs' ? { blocked_kind: 'needs-ticket', needs_ticket: answer.needs } : { blocked_kind: 'other' }) }, { state: 'unfinished', ...(choice === 'needs' ? { needs: answer.needs } : {}) });
     }
     if (red) {
       edit();

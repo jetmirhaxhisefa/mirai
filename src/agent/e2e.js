@@ -38,7 +38,7 @@ import { fullName } from './names.js';
 import { startApp } from './qa.js';
 import { checkLaunchToken } from './requests.js';
 import { acceptedFindings, reviewRef, writeDisputes } from './review.js';
-import { handedCommit } from './qa-records.js';
+import { handedCommit, isHanded } from './qa-records.js';
 import { testRows } from './tdd.js';
 import { inRun, launchInRun } from './run.js';
 import { isWriteStaging } from './staging.js';
@@ -361,7 +361,7 @@ export function e2eStart(store, ticket, last) {
   } catch {
     return null;
   }
-  if (!x || !['app-fail', 'missing-selector'].includes(x.record.result) || (x.record.commit ?? x.record.base) !== head) return null;
+  if (!x || !['app-fail', 'missing-selector'].includes(x.record.result) || !isHanded(last, x.record.commit ?? x.record.base)) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const findings = (x.record.findings ?? []).filter((f) => !dropped.includes(f.fingerprint));
   return findings.length ? { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: x.n, qa: true, e2e: x.n, findings } : null;

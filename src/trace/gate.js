@@ -12,7 +12,7 @@ import { blobAt, commitOf } from '../store/git.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { replanTicket } from '../run/set-aside.js';
 import { gateCases, traceFindings, traceTicket } from './ticket.js';
-import { qaPassOf } from '../agent/qa-records.js';
+import { isHanded, qaPassOf } from '../agent/qa-records.js';
 import { e2eWrittenAt } from '../agent/e2e-records.js';
 
 // Trace at ship time (unit 43, Scope 4; Jet's decision 1): `mirai gate record` runs it after every
@@ -103,6 +103,6 @@ export function traceStart(store, ticket, last) {
   const head = commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv);
   if (!head) return null;
   const r = readTraceRecord(store, ticket);
-  if (r?.result !== 'fail' || r.commit !== head || !Array.isArray(r.findings) || !r.findings.length) return null;
+  if (r?.result !== 'fail' || (r.commit !== head && !isHanded(last, r.commit)) || !Array.isArray(r.findings) || !r.findings.length) return null;
   return { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, trace: r.round, findings: r.findings };
 }

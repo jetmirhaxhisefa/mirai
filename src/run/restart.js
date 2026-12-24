@@ -54,19 +54,8 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const text = note ?? `restarted from a clean branch${replan ? ', with a new plan' : ''}`;
-  // The new attempt first (58j, S3): your signed move where the state changes, else the number alone.
-  // The old branch is kept under its attempt's number, and nothing of it counts any more.
-  const to = replan ? 'ready-for-dev' : 'in-progress';
-  if (replan) keepPlan(store, ticket, { decision: 'sent back', by: 'you', note: text, now });
-  const move = state === 'blocked' ? { choice: replan ? 're-plan' : 'retry', note: text } : state === 'in-progress' ? { reason: 'plan-rejected' } : { note: text };
-  const moves = state !== to;
-  const { seq: moved, kept_as: kept = null } = startAttempt(store, {
-    cause: 'restart',
-    status: { ticket, state: to, ...(moves ? { note: text, written_by: 'human' } : {}), ...(replan ? { replans: (current?.status?.replans ?? 0) + 1 } : {}) },
-    options: { expectSeq: current?.status?.seq ?? null, ...(moves ? { signer, move } : {}) },
-  });
-  const seq = moves ? moved : null;
-  // The open MR, closed with a comment.
+  // The open MR first, closed with a comment: your move after it is what counts (a close after the move
+  // reads as a ticket that waits for your decision). A crash here leaves it closed: restart it again.
   const notes = [];
   const host = epicHost({ store, env, config, ...(hostOf ? { hostOf } : {}) });
   if (facts.mr === 'open' && facts.number) {
@@ -79,6 +68,18 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
       notes.push(`${host ? wordsOfHost(host).long : 'it'} ${host ? wordsOfHost(host).ref(facts.number) : facts.number} wasn't closed (${String(err.message).slice(0, 160)}): close it on the host`);
     }
   }
+  // Then the new attempt (58j, S3): your signed move where the state changes, else the number alone.
+  // The old branch is kept under its attempt's number, and nothing of it counts any more.
+  const to = replan ? 'ready-for-dev' : 'in-progress';
+  if (replan) keepPlan(store, ticket, { decision: 'sent back', by: 'you', note: text, now });
+  const move = state === 'blocked' ? { choice: replan ? 're-plan' : 'retry', note: text } : state === 'in-progress' ? { reason: 'plan-rejected' } : { note: text };
+  const moves = state !== to;
+  const { seq: moved, kept_as: kept = null } = startAttempt(store, {
+    cause: 'restart',
+    status: { ticket, state: to, ...(moves ? { note: text, written_by: 'human' } : {}), ...(replan ? { replans: (current?.status?.replans ?? 0) + 1 } : {}) },
+    options: { expectSeq: current?.status?.seq ?? null, ...(moves ? { signer, move } : {}) },
+  });
+  const seq = moves ? moved : null;
   const line = appendEvent(store, { type: 'ticket_restarted', by: 'human', ticket, old_branch: branch, new_branch: branch, replan }, { signer });
   const rounds = config.loop?.rounds ?? ROUND_DEFAULTS.rounds;
   grantRounds(store, ticket, { rounds, note: text, proof: line, now });

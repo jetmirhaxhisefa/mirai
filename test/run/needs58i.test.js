@@ -165,6 +165,7 @@ const CANNOT = {
   review: { why: 'Rex\'s findings have no blocked_kind or needs_ticket', module: 'agent/review.js' },
   qa: { why: 'Ivy\'s QA result has no blocked_kind or needs_ticket', module: 'agent/qa.js' },
   e2e: { why: 'Ivy\'s E2E result has no blocked_kind or needs_ticket', module: 'agent/e2e.js' },
+  'back-to-fix': { why: 'MIRAI\'s own step, no agent (58j: findings whose move back a crash cut)' },
   'hand-over': { why: 'MIRAI\'s own step, no agent (58j: a green hand-over whose move a crash cut)' },
   proofs: { why: 'MIRAI\'s own step, no agent' },
   ship: { why: 'MIRAI\'s own step, no agent' },

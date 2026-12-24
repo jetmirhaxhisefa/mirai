@@ -92,6 +92,8 @@ export const TICKET = machine('ticket', {
     { from: 'in-progress', to: 'ready-for-dev', by: either, needs: ['reason'], why: 're-plan: plan rejected, or a bad plan (at most once)' },
     { from: 'in-progress', to: 'in-review', by: script, why: 'handover, checks green' },
     { from: 'in-review', to: 'in-progress', by: script, why: 'blocking finding or QA fail (uses a round)' },
+    // Unit 58j (S3): shipped, and the epic moved before it landed: MIRAI's one conflict attempt.
+    { from: 'built', to: 'in-progress', by: script, needs: ['choice'], choice: 'base-moved', why: 'its change conflicts with what landed since: one attempt to resolve it' },
     { from: 'built', to: 'in-progress', by: human, needs: ['note'], why: 'comments on the host or red CI: you grant a new budget' },
     // Unit 53 (53-27): your send-back of a ticket MIRAI landed in its epic branch: a fix round on top.
     { from: 'integrated', to: 'in-progress', by: human, needs: ['note'], why: 'you send a landed ticket back: a fix round on the latest epic tip' },

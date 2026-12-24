@@ -1088,6 +1088,7 @@ function verifyMachine(line, keys, context) {
 
 export const journalContext = (store) => `mirai/journal/${JOURNAL_SCHEMA_VERSION}:${store.repoId}`;
 
+export const journalLock = (store) => join(store.dir, 'locks', 'journal.lock');
 const paths = (store) => ({ counter: join(store.dir, 'seq'), journal: join(store.dir, 'journal.jsonl'), lock: join(store.dir, 'locks', 'journal.lock') });
 
 function eventProblems(event) {

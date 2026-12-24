@@ -58,9 +58,9 @@ test('T2: the same finding or failure in a later round routes to re-plan (the st
   const f1 = finding('src/a.js', 'save', 'AC-T-3.1');
   assert.equal(afterRound(s, 'T-3', { round: 1, findings: [f1] }).next, 'fix');
   assert.equal(afterRound(s, 'T-3', { round: 2, findings: [f1], delta: ['src/b.js'] }).next, 'replan', 'a repeat outside the delta still counts');
-  // The caller moves the ticket back to planning; its status keeps the count.
-  // A status write that drops the count can't give a second re-plan: the guard keeps its own.
-  writeTicketStatus(s, { ticket: 'T-3', state: 'in-review' }, { expectSeq: readTicketStatus(s, 'T-3').status.seq });
+  // The caller moves the ticket back to planning, counted in its status, which every later write keeps
+  // (58j, S3: the one count; the guard kept a second one before).
+  for (const o of [{ state: 'ready-for-dev', replans: 1 }, { state: 'in-progress' }]) writeTicketStatus(s, { ticket: 'T-3', ...o }, { expectSeq: readTicketStatus(s, 'T-3').status.seq });
   assert.equal(afterRound(s, 'T-3', { round: 3, findings: [f1] }).next, 'park');
   assert.equal(readLoop(s, 'T-3').parked.reason, 'repeat');
   const fail = { test: 'a.test.js::x', message: 'expected 4, got 0 at 12:01:33' };
