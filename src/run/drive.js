@@ -58,6 +58,7 @@ import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { LEVELS, settleStop } from './exits.js';
 import { shadowStep } from './phases.js';
+import { needsNext, readNeeds } from './needs.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
 const shellQuote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
@@ -140,7 +141,8 @@ export function nextStep({ store, ticket, trust, config, keys }) {
   // status line kept (a merge writes `mr_merged`, not a status move).
   const merged = ticketFacts(readJournal(store).events, ticket);
   if (merged.mr === 'merged' && merged.mergedInto === 'integration') return { merged: { mr: merged.url ?? null, mergeSha: merged.mergeSha ?? null } };
-  if (status.state === 'blocked') return { stop: { kind: 'parked', code: status.park_reason ?? 'no-reason', why: `${ticket} is parked (${status.park_reason ?? 'no reason'})${status.note ? `: ${status.note}` : ''}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, status.park_reason)}` } };
+  // Unit 58i (58i-19 (7)): an `after-missing` park's Next says what it waits for, not a command.
+  if (status.state === 'blocked') return { stop: { kind: 'parked', code: status.park_reason ?? 'no-reason', why: `${ticket} is parked (${status.park_reason ?? 'no reason'})${status.note ? `: ${status.note}` : ''}`, next: status.park_reason === 'after-missing' ? needsNext(ticket, readNeeds(store, ticket)?.needs) : `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, status.park_reason)}` } };
   if (status.state === 'ready-for-dev') return { step: 'plan' };
   let last = null;
   try {
@@ -161,7 +163,8 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     // F274: a step that ended blocked, then retried (a status move after it: the session retry or
     // mirai unpark --retry), is built again; the retry is the decision the stop asked for.
     if (CARRIED.includes(last.outcome) || last.outcome === 'restarted' || retriedAfterBlock(status, last)) return { step: 'build' };
-    return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}` } };
+    const needs = typeof last.handover?.needs_ticket === 'string' ? last.handover.needs_ticket : null;
+    return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, mirai discard ${ticket} or mirai unpark ${ticket}`, ...(needs ? { needs_ticket: needs } : {}) } };
   }
   if (status.state === 'in-review') {
     const branch = last?.branch;
@@ -262,7 +265,9 @@ export function afterStep(step, r, ticket) {
   const o = r.outcome;
   const why = r.why ?? null;
   // Unit 56d (56d-7): each stop carries its code (`<step>-<outcome>`, a park's reason) for the map.
-  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next } });
+  // Unit 58i (58i-19, F282): the ticket of the same epic a blocked step says it needs (the queue checks it).
+  const needs = typeof (r.needs_ticket ?? r.handover?.needs_ticket) === 'string' ? (r.needs_ticket ?? r.handover.needs_ticket) : null;
+  const stop = (kind, next, w = why, code = `${step}-${o}`) => ({ stop: { kind, code, step, why: `${step} of ${ticket}: ${o}${w ? `: ${w}` : ''}`, next, ...(needs && kind === 'needs-you' ? { needs_ticket: needs } : {}) } });
   if (o === 'usage-limit') return { limit: true };
   // An environment fault runs the step again; the breaker (loop.breaker in a row) stops the run.
   if (o === 'env-fault') return { go: true };
@@ -924,7 +929,9 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     }
     if (!stopped && endState !== 'finished') stopped = { kind: 'needs-you', code: 'max-steps', why: `${MAX_STEPS} steps in one run`, next: `mirai run ${ticket}` };
     if (!stopped) break;
-    const settled = settleStop({ store, ticket, stop: stopped, log: (line) => logLine(store, runId, line) });
+    // Unit 58i (58i-19 (4)): a stop that names the ticket it needs doesn't climb the ladder: a fresh
+    // try can't make that ticket land. The queue parks it (src/run/queue.js).
+    const settled = stopped.needs_ticket ? { stop: stopped } : settleStop({ store, ticket, stop: stopped, log: (line) => logLine(store, runId, line) });
     // Each climb is one level higher, so a ladder ends in a stop; the bound is a guard only.
     if (!settled.go || climbs >= LEVELS.length) {
       stopped = settled.stop ?? stopped;

@@ -50,7 +50,10 @@ export const DOCUMENT = machine('document', {
 export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progress', 'environment', 'rebase-conflict', 'bad-plan', 'scope', 'disputed', 'high-risk-review', 'bad-verdict', 'sign-proofs', 'deps-review', 'adr-conflict', 'qa-blocked',
   // Unit 58i (58i-4, 58i-5, 58i-7): a ticket-scoped refusal (its code kept in the note and the park
   // line), an unknown stop, a product question for you, and a plan that is hard to undo or protected.
-  'refused', 'unknown', 'product-question', 'hard-to-undo']);
+  'refused', 'unknown', 'product-question', 'hard-to-undo',
+  // Unit 58i (58i-19, F282): a step of an epic ticket that stopped for you (it no longer holds the
+  // epic), and a ticket that needs another ticket of its epic that hasn't landed (it wakes when it does).
+  'needs-you', 'after-missing']);
 
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated
 // (a bad plan). The orchestrator gets one re-plan per ticket, whatever the reason.
@@ -97,6 +100,10 @@ export const TICKET = machine('ticket', {
     // checks the once; a second retry of the same park needs your signed unpark).
     ...['in-progress', 'in-review', 'ready-for-dev'].map((to) => (
       { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'session-retry', why: 'session retry: no key, once per park' })),
+    // Unit 58i (58i-19, F282): an `after-missing` park wakes when the ticket it needs lands (src/run/needs.js
+    // checks the once per ticket and dependency).
+    ...['in-progress', 'in-review'].map((to) => (
+      { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'needs-landed', why: 'the ticket it needs landed' })),
     { from: 'draft', to: 'dropped', by: human, why: 'you drop it' },
     { from: 'ready-for-dev', to: 'dropped', by: human, why: 'you drop it' },
     // Unit 51i (pilot F100): a ticket half built can be dropped too (its branch stays). A parked one

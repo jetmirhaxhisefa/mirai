@@ -88,6 +88,14 @@ export const TICKET_CODES = Object.freeze({
   'stack-down-step': ticket('park', 'the app\'s containers won\'t start with its change', { park: 'environment' }),
   'product-question': ticket('park', 'it has a product question for you', { park: 'product-question' }),
   'hard-to-undo': ticket('park', 'its plan is hard to undo or protected', { park: 'hard-to-undo' }),
+  // Unit 58i (58i-19, F282): an epic ticket's step that stopped for you parks it (the epic goes on);
+  // a ticket that needs an unlanded ticket of its epic parks until that one lands.
+  'after-missing': ticket('park', 'it needs a ticket of its epic that hasn\'t landed', { park: 'after-missing' }),
+  'needs-cycle': ticket('park', 'it and another ticket of its epic need each other', { park: 'needs-you' }),
+  'needs-again': ticket('park', 'it stopped again for the ticket it woke for', { park: 'needs-you' }),
+  'needs-foreign': ticket('park', 'it needs a ticket outside its epic', { park: 'needs-you' }),
+  'needs-unknown': ticket('park', 'it needs a ticket MIRAI doesn\'t know', { park: 'needs-you' }),
+  'needs-landed': ticket('park', 'it stopped for a ticket that already landed', { park: 'needs-you' }),
 });
 
 // Your limits: the run ends, resumable.

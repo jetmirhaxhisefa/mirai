@@ -1,10 +1,6 @@
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { readFileSync } from 'node:fs';
-import { buildRecordPath } from '../agent/build.js';
 import { branchKeys } from '../sign/keys.js';
-import { ticketBranches } from '../store/branches.js';
-import { readTicketStatus } from '../store/tickets.js';
 import { docsRootOf, ticketFiles, ticketStates } from '../tickets/overview.js';
 import { IN_FLIGHT, runPick } from '../tickets/pick.js';
 import { epicFlowFn } from '../epic/flow.js';
@@ -20,15 +16,6 @@ import { knownTicket, nextStep } from './drive.js';
 // that ended in this run without moving on (`exclude`).
 
 const fail = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, hint });
-
-// A ticket's build record's branch, or null.
-function builtBranch(store, ticket) {
-  try {
-    return JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8')).branch ?? null;
-  } catch {
-    return null;
-  }
-}
 
 // What the project looks like now, read once per pick: the ticket files, their states, the
 // epics' flows, and the next step of each ticket under way.
@@ -87,13 +74,22 @@ const scopeOf = (item, world) => (item.kind === 'ticket' ? [item.key] : [...worl
 // Whether a ticket under way waits for nothing but MIRAI: its next step is a step, not a stop.
 // Unit 58i (58i-16): a `needs-setup` wait is picked too, so the run records it as its wait (and
 // wakes when the QA command lands) instead of skipping the ticket without a word.
-const resumable = (world, key) => IN_FLIGHT.includes(world.states.get(key) ?? '') && (Boolean(world.stepOf(key)?.step) || world.stepOf(key)?.stop?.code === 'needs-setup');
+// Unit 58i (58i-19 (1), F282): an epic-flow ticket left in progress on a stop for you (a run before
+// this rule, a step outside a run) is picked too, so the run parks it and it stops holding the epic.
+const epicFlowTicket = (world, key) => {
+  const epic = world.files.get(key)?.value?.epic;
+  return typeof epic === 'string' && world.flowOf?.(epic) === 'epic';
+};
+const heldStop = (stop) => stop?.kind === 'needs-you' && stop.code !== 'needs-setup' && !['ship', 'land', 'rebase'].includes(stop.step);
+const resumable = (world, key) => IN_FLIGHT.includes(world.states.get(key) ?? '') && (Boolean(world.stepOf(key)?.step) || world.stepOf(key)?.stop?.code === 'needs-setup' || (heldStop(world.stepOf(key)?.stop) && epicFlowTicket(world, key)));
 
-// Q-1 B: a ticket that waits at the plan gate and has no branch yet holds nothing.
+// Q-1 B: a ticket that waits at the plan gate holds nothing. Unit 58i (58i-19 (1), F282): neither
+// does one at any gate of yours (plan, QA, proofs), with a branch or not, nor one that waits for you to
+// add a QA command (needs-setup): it waits for you, not for MIRAI, and takes in the epic branch before
+// its next step (53-22's rebase). An epic ticket's other stops for you park it (src/run/queue.js).
 export const holdsFn = (store, world) => (t) => {
-  const key = t.value.id;
-  if (world.stepOf(key)?.stop?.kind !== 'gate-plan') return true;
-  return ticketBranches(store, key).length > 0 || Boolean(builtBranch(store, key));
+  const stop = world.stepOf(t.value.id)?.stop ?? null;
+  return !(stop?.code === 'needs-setup' || ['gate-plan', 'gate-qa', 'gate-proofs'].includes(stop?.kind));
 };
 
 // Every ticket the pick knows, with its state.

@@ -202,7 +202,10 @@ export const RUN_EVENTS = Object.freeze({
   // Unit 58i (58i-9): nothing ready, only waits left (how many, of them plans); and a ticket that
   // woke the run (`woke_by`: your approval or an unpark; `by` is every line's writer, script).
   queue_waiting: { waits: count, plans: count },
-  queue_woke: { ticket: TICKET_KEY, woke_by: { type: 'enum', values: ['approval', 'unpark', 'setup'] } },
+  queue_woke: { ticket: TICKET_KEY, woke_by: { type: 'enum', values: ['approval', 'unpark', 'setup', 'dependency'] }, needs: TICKET_KEY },
+  // Unit 58i (58i-19, F282): a ticket parked `after-missing` whose named ticket is parked, dropped or
+  // set aside, or in a cycle: said once, never waited on silently.
+  queue_needs_held: { ticket: TICKET_KEY, needs: TICKET_KEY, why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line' } },
   // Unit 58i (58i-5): the one ticket tried after an unknown stop, and whether it met the same stop.
   unknown_probe: { parked: TICKET_KEY, tried: TICKET_KEY, result: { type: 'enum', values: ['same', 'other'] } },
   // Unit 58i (58i-9, F176): a waiting run set aside by a run you started (its id).
@@ -211,7 +214,9 @@ export const RUN_EVENTS = Object.freeze({
   // and whether the scope table knew the code.
   queue_park: {
     ticket: TICKET_KEY,
-    reason: { type: 'enum', values: ['refused', 'unknown', 'product-question', 'hard-to-undo', 'environment'] },
+    reason: { type: 'enum', values: ['refused', 'unknown', 'product-question', 'hard-to-undo', 'environment', 'needs-you', 'after-missing'] },
+    // 58i-19: the ticket an `after-missing` park waits for.
+    needs: TICKET_KEY,
     code: { type: 'string', pattern: /^[a-z][a-z0-9_-]{0,63}$/, patternHint: 'a stop code' },
     scope: { type: 'enum', values: ['ticket', 'unknown'] },
     known: { type: 'enum', values: ['known', 'unknown'] },
@@ -316,6 +321,9 @@ const OPTIONAL = {
   run_finished: ['stop_code', 'usage', 'fault_code', 'untouched', 'stop_reason', 'auto_approved', 'waits', 'skipped', 'error_code', 'error_where', 'stop_why', 'stop_next', 'stop_scope', 'stop_rule'],
   run_paused: ['cause'],
   queue_started: ['names', 'all', 'autonomy'],
+  // Unit 58i (58i-19): the ticket an `after-missing` park waits for, or the one whose landing woke it.
+  queue_park: ['needs'],
+  queue_woke: ['needs'],
   env_fault: ['ticket', 'step', 'launch_id'],
   api_retry: ['launch_id', 'status'],
   power: ['percent'],

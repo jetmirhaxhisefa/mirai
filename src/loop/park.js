@@ -31,6 +31,9 @@ const SAYS = Object.freeze({
   unknown: 'It stopped in a way MIRAI doesn\'t know; the run parked it and went on with the others.',
   'product-question': 'Its developer has a product question for you; the run went on with the others.',
   'hard-to-undo': 'Its plan is hard to undo or touches what is protected (protected paths, new dependencies, install scripts): it waits for you in a run.',
+  // Unit 58i (58i-19, F282).
+  'needs-you': 'A step of it stopped for you; parked so the rest of its epic goes on.',
+  'after-missing': 'It needs another ticket of its epic that hasn\'t landed yet (its after: didn\'t name it); it builds again by itself once that ticket lands.',
 });
 
 // Unit 51: a park reason's causes with a note of their own (`cause`). `qa-blocked` gains two from

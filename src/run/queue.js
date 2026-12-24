@@ -36,6 +36,9 @@ import { sittingBlock } from './sitting.js';
 import { askWaitingRun } from './step-aside.js';
 import { nextStep } from './drive.js';
 import { branchKeys } from '../sign/keys.js';
+import { readQueueWorld } from './queue-pick.js';
+import { anyNeeds, HELD, judgeNeeds, markCycle, needsNow, recordNeeds, wakeTicket } from './needs.js';
+import { epicFlowFn } from '../epic/flow.js';
 
 // Unit 52 (52-10, 52-11, 52-17): a run of several tickets, in order, under one run id and one
 // breaker. Row 55 puts a command on it (`mirai run` of a queue); 52 builds the part that decides.
@@ -184,7 +187,7 @@ const statusSeq = (store, ticket) => {
 // before the run lock; a refusal leaves nothing behind. `notify(event)`: 55-24's two events. `resume`:
 // { runId, move(store) } to continue a stopped queue run, with the breaker at 0. `usage`: the
 // per-ticket usage check, unattended (55-5), in a queue run.
-export async function driveQueue({ cwd, env, tickets = null, next = null, queue = null, check = null, notify = null, resume = null, preset = null, via = 'terminal', launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random, usage = usageCheck, idleWait = false, causes = null }) {
+export async function driveQueue({ cwd, env, tickets = null, next = null, queue = null, check = null, notify = null, resume = null, preset = null, via = 'terminal', launchOptions = {}, steps = STEPS, onEvent = () => {}, now = () => new Date(), sleep, caffeinate = stayAwake, configOverride = null, preflight = doctorPreflight, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random, usage = usageCheck, idleWait = false, causes = null, flowOf = null }) {
   const store = openStore({ cwd, env });
   const notes = [];
   const say = (e) => {
@@ -313,6 +316,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   };
   const pickNext = () => {
     if (!queued) return list.length ? { ticket: list.shift(), why: 'named' } : null;
+    wakeNeeds();
     for (let guard = 0; guard < 500; guard++) {
       // Unit 58i: a ticket this run parked isn't offered again while it is still parked (a park moves
       // its status seq, so `ran` alone let a stand-in source offer it forever: the 56b-4 loop).
@@ -403,7 +407,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
   };
   // Unit 58i (58i-4, 58i-5): parks `ticket` for this run; false when its state can't park.
-  const parkHere = (ticket, reason, code, why, known) => {
+  const parkHere = (ticket, reason, code, why, known, extra = {}) => {
     try {
       parkTicket(store, ticket, { reason, why: `${code}: ${String(why ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 260)}` });
     } catch {
@@ -411,7 +415,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
     parkedHere.add(ticket);
     parked += 1;
-    logLine(store, runId, { item: ticket, event: 'queue_park', ticket, reason, code, scope: known ? 'ticket' : 'unknown', known: known ? 'known' : 'unknown' });
+    logLine(store, runId, { item: ticket, event: 'queue_park', ticket, reason, code, scope: known ? 'ticket' : 'unknown', known: known ? 'known' : 'unknown', ...extra });
     const deps = dependantsOf(store, ticket);
     say({ type: 'paused', line: `${ticket} parked (${reason}: ${code}); ${deps.length ? `${deps.length} ticket${deps.length === 1 ? '' : 's'} after it wait, ` : ''}the run goes on with the others` });
     sendNotify({ event: 'parked', ticket, reason: code, waiting: deps.length });
@@ -441,6 +445,92 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       sendNotify({ event: 'waits', ...w, ...(plans >= 2 ? { plans } : {}), ...(open ? { open } : {}) });
     }
   };
+  // Unit 58i (58i-19, F282): a ticket parked `after-missing` whose ticket can't land by itself (parked,
+  // dropped, set aside, a cycle) is said once per run, never waited on silently.
+  const heldSaid = new Set();
+  const sayHeld = (ticket, needs, why) => {
+    const k = `${ticket}:${needs}:${why}`;
+    if (heldSaid.has(k)) return;
+    heldSaid.add(k);
+    logLine(store, runId, { item: ticket, event: 'queue_needs_held', ticket, needs, why: String(why).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 200) });
+    say({ type: 'paused', line: `${ticket} waits for ${needs}, but ${why}: it won't land by itself; settle ${needs} first (mirai show ${needs}), or mirai unpark ${ticket} --retry` });
+    sendNotify({ event: 'waits', ticket, kind: 'parked', why: `waits for ${needs}: ${why}`, parkReason: 'after-missing' });
+  };
+  // Each pick: an `after-missing` ticket whose ticket landed wakes (once per ticket and dependency).
+  const wakeNeeds = () => {
+    if (!anyNeeds(store)) return;
+    let list = [];
+    try {
+      list = needsNow({ store, world: readQueueWorld({ store, cwd, env }) });
+    } catch {
+      return;
+    }
+    for (const n of list) {
+      if (n.action === 'held') sayHeld(n.ticket, n.needs, n.held);
+      if (n.action !== 'wake') continue;
+      try {
+        if (wakeTicket(store, n) === null) continue;
+      } catch {
+        continue;
+      }
+      logLine(store, runId, { item: n.ticket, event: 'queue_woke', ticket: n.ticket, woke_by: 'dependency', needs: n.needs });
+      say({ type: 'resumed', line: `${n.ticket} wakes: ${n.needs} landed; it takes in the epic branch and builds again` });
+    }
+  };
+  // 58i-19 (1): in an epic, a step that stopped for you parks its ticket, so it no longer holds the
+  // epic; (2)-(4) a stop that names the ticket it needs parks `after-missing` (or for you, with why).
+  // Null when the ticket can't park here (the wait stays).
+  // `flowOf`: a stand-in for the epics' flows (tests); else the project's.
+  const flowOfEpic = (() => {
+    let fn = flowOf;
+    return (epic) => {
+      try {
+        fn = fn ?? epicFlowFn({ store, cwd, env });
+        return fn(epic);
+      } catch {
+        return null;
+      }
+    };
+  })();
+  const parkForEpic = (ticket, st) => {
+    const from = readTicketStatus(store, ticket)?.status?.state ?? null;
+    if (!['in-progress', 'in-review', 'waiting', 'ready-for-dev'].includes(from)) return null;
+    let j = null;
+    if (typeof st.needs_ticket === 'string') {
+      try {
+        j = judgeNeeds({ store, world: readQueueWorld({ store, cwd, env }), ticket, needs: st.needs_ticket });
+      } catch {
+        j = null;
+      }
+    }
+    if (j?.kind === 'after-missing') {
+      try {
+        recordNeeds(store, ticket, { needs: j.needs, from, at: fx.now().toISOString() });
+      } catch {
+        return null;
+      }
+      if (!parkHere(ticket, 'after-missing', 'after-missing', `needs ${j.needs}, which isn't in its after: and hasn't landed (${j.state}); it builds again by itself once ${j.needs} lands`, true, { needs: j.needs })) return null;
+      if (Object.hasOwn(HELD, j.state)) sayHeld(ticket, j.needs, `${j.needs} is ${HELD[j.state]}`);
+      return { go: true };
+    }
+    if (j?.cycle) {
+      const other = j.cycle.find((t) => t !== ticket);
+      if (!parkHere(ticket, 'needs-you', 'needs-cycle', j.why, true)) return null;
+      const os = readTicketStatus(store, other)?.status ?? null;
+      if (['in-progress', 'in-review', 'waiting', 'ready-for-dev'].includes(os?.state)) parkHere(other, 'needs-you', 'needs-cycle', j.why, true);
+      else if (os?.state === 'blocked' && os.park_reason === 'after-missing') {
+        try {
+          markCycle(store, other, j.cycle);
+        } catch {
+          // its wake checks the dependency again
+        }
+        sayHeld(other, ticket, `a cycle with ${ticket}`);
+      }
+      return { go: true };
+    }
+    const code = j?.code ?? (/^[a-z][a-z0-9_-]{0,63}$/.test(st.code ?? '') ? st.code : 'needs-you');
+    return parkHere(ticket, 'needs-you', code, j?.why ?? st.why ?? 'a step of it stopped for you', true) ? { go: true } : null;
+  };
   // Unit 58i: settles a queue run's stop by its scope. Returns { go: true } (the next ticket),
   // { again: true } (a pause cleared: pick again), or { stop } (the run ends).
   const settle = async (ticket, st0, pick) => {
@@ -451,6 +541,12 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     // 56b-3/56b-4: an unexpected error (a throw in MIRAI's own code, a config that no longer parses)
     // stops the run, saved and notified; it is never a ticket's park.
     if (st.kind === 'error') return { stop: { ...st, ticket } };
+    // 58i-19 (1): no stop leaves an epic ticket in progress and waiting; a QA command to add
+    // (needs-setup) keeps its own wait, and a ship, land or rebase stop keeps its own.
+    if (queued && st.kind === 'needs-you' && st.code !== 'needs-setup' && !['ship', 'land', 'rebase'].includes(st.step) && pick?.epic && flowOfEpic(pick.epic) === 'epic') {
+      const parked1 = parkForEpic(ticket, st);
+      if (parked1) return parked1;
+    }
     const route = routeOf(st);
     // The unknown stop's probe: the ticket tried after it ended. Skips, pauses and your limits say
     // nothing about it.

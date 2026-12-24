@@ -56,6 +56,10 @@ const PARK_EXITS = Object.freeze({
   unknown: ['mirai unpark <T> --retry'],
   'product-question': ['mirai unpark <T> --retry'],
   'hard-to-undo': ['mirai unpark <T> --retry'],
+  // Unit 58i (58i-19, F282): a step of an epic ticket that stopped for you; and a ticket that waits
+  // for another ticket of its epic to land (it wakes by itself; the retry builds it now anyway).
+  'needs-you': ['mirai unpark <T> --retry'],
+  'after-missing': ['mirai unpark <T> --retry'],
 });
 
 export const EXITS = Object.freeze([

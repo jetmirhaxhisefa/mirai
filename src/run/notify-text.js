@@ -150,6 +150,13 @@ const PARKED_WORDS = Object.freeze({
   'inputs-too-large': 'its inputs are too large',
   'product-question': 'a product question for you',
   'hard-to-undo': 'its plan is hard to undo',
+  // Unit 58i (58i-19, F282).
+  'after-missing': 'it needs a ticket of its epic that hasn\'t landed',
+  'needs-cycle': 'it and another ticket need each other',
+  'needs-again': 'it stopped again for the same ticket',
+  'needs-foreign': 'it needs a ticket outside its epic',
+  'needs-unknown': 'it needs a ticket MIRAI doesn\'t know',
+  'needs-landed': 'it stopped for a ticket that already landed',
 });
 export function parkedWords(code) {
   if (typeof code !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(code)) return 'an unknown stop';

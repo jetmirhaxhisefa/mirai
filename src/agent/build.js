@@ -75,7 +75,9 @@ const handoverSchema = (statuses) => Object.freeze({
     // Unit 56 (56-36, F26): said in the MR under "Beyond the plan".
     beyond_plan: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 200 }, description: 'changes you made that the plan didn\'t list, one line each, plain text (at most 10 lines of 200 characters)' },
     // Unit 56c (56c-1, F171): a blocked green half or fix round whose own locked red test is wrong.
-    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'product-question', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong; product-question when only the owner can answer what the ticket should do (list them in questions); else other' },
+    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'product-question', 'needs-ticket', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong; product-question when only the owner can answer what the ticket should do (list them in questions); needs-ticket when the work needs code that another ticket of the same epic builds and that ticket hasn\'t landed yet (name it in needs_ticket); else other' },
+    // Unit 58i (58i-19, F282): the ticket of the same epic this one needs (MIRAI checks it).
+    needs_ticket: { type: 'string', maxLength: 40, description: 'with blocked_kind needs-ticket: the key of the ticket of the same epic whose code this one needs (for example SAMPLE-603)' },
     // Unit 58i (58i-7): kind 2, the choices Kai made; kind 3, the product questions he can't answer.
     decisions: DECISIONS_SCHEMA,
     questions: QUESTIONS_SCHEMA,
@@ -101,12 +103,14 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   // Unit 56 (56-36): optional; one line each (a line break becomes a space), kept only when given.
   const beyond = Array.isArray(s.beyond_plan) ? s.beyond_plan.filter((x) => typeof x === 'string').map((x) => text(x.replace(/[\r\n\t]+/g, ' '), 200).trim()).filter(Boolean).slice(0, 10) : [];
   // Unit 56c (56c-1): kept only with status blocked; a file is a repo path as Kai wrote it.
-  const kind = s.status === 'blocked' && ['red-test-wrong', 'product-question', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  const kind = s.status === 'blocked' && ['red-test-wrong', 'product-question', 'needs-ticket', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  // Unit 58i (58i-19): kept only with needs-ticket, a plain key as written (the queue checks it).
+  const needs = kind === 'needs-ticket' && typeof s.needs_ticket === 'string' && /^[A-Za-z][A-Za-z0-9]{0,9}-\d{1,9}$/.test(s.needs_ticket.trim()) ? s.needs_ticket.trim() : null;
   // Unit 58i (58i-7): at most 20 of each, one plain line per field.
   const decisions = decisionsFrom(s.decisions);
   const questions = questionsFrom(s.questions);
   const wrong = kind === 'red-test-wrong' && Array.isArray(s.wrong_tests) ? s.wrong_tests.filter((w) => w && typeof w.file === 'string' && typeof w.why === 'string').slice(0, 5).map((w) => ({ file: text(w.file.replace(/[\r\n\t]+/g, ' '), 300).trim().replace(/^\.\//, ''), why: text(w.why.replace(/[\r\n\t]+/g, ' '), 300).trim() })).filter((w) => w.file) : [];
-  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}), ...(kind ? { blocked_kind: kind } : {}), ...(wrong.length ? { wrong_tests: wrong } : {}), ...(decisions.length ? { decisions } : {}), ...(questions.length ? { questions } : {}) };
+  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}), ...(kind ? { blocked_kind: kind } : {}), ...(needs ? { needs_ticket: needs } : {}), ...(wrong.length ? { wrong_tests: wrong } : {}), ...(decisions.length ? { decisions } : {}), ...(questions.length ? { questions } : {}) };
 }
 
 // Unit 56c (56c-1, F171): a blocked hand-over that says its own locked red test is wrong is taken
@@ -793,7 +797,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       const parked = parkForQuestions(store, ticket, handover.questions);
       return { outcome: 'parked', park_reason: 'product-question', why: parked, handover, questions: handover.questions, ...(cut ? { cut_short: cut } : {}) };
     }
-    return { outcome: 'blocked', why, handover, ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
+    return { outcome: 'blocked', why, handover, ...(handover.needs_ticket ? { needs_ticket: handover.needs_ticket } : {}), ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
   }
   let checked;
   try {
