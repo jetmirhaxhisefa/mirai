@@ -90,8 +90,7 @@ on the push.
 
 Harness `test/probes/rehearsal58i/` (README), probe home `~/.mirai-probes-u58i-zwQryl` (kept with its
 logs until Jet approves 58i). Epic SAMPLE-E60 (SAMPLE-601..619) plus the lone SAMPLE-620, real agents,
-started with `/mirai run SAMPLE-E60` from a headless session (run.mjs). 28 runs so far, 215 agent
-launches. **Paused 12:10 UTC: the Mac is on battery (18%); MIRAI's own power floor (20%) refused the
+started with `/mirai run SAMPLE-E60` from a headless session (run.mjs). Runs and launches: see the verify-results output at the end (recomputed from the store). **Paused 12:10 UTC: the Mac is on battery (18%); MIRAI's own power floor (20%) refused the
 baseline after the probe refresh to cbf564c4. It continues on AC.**
 
 ### Landed: 11 of a target of 14
@@ -139,6 +138,8 @@ product question, held at the plan gate by design), 618 (forced unknown stop; it
 5. No internal criterion inconclusive: **pass after F276.**
 
 ### Manual steps per landed ticket, by cause
+
+**Draft numbers, not yet checked:** this table is rebuilt from `verify-results.mjs`'s counts (the store's human decisions) before the results are final.
 
 Counted from the journal's human events (park rulings, plan rejections and the approvals they made
 necessary); first plan approvals, the ticket approvals and the inbox batches are the normal gates and
