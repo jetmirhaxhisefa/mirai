@@ -36,8 +36,8 @@ export const ATTEMPT_CAUSES = Object.freeze({
   'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan',
 });
 const AFTER_GAP = 'its after was incomplete';
-// The lists of 58j-P4's `plan_check` line: which question was answered no, and why the plan was checked.
-export const PLAN_CHECK = Object.freeze({ results: ['pass', 'no', 'needs', 'unusable'], causes: ['plan', 'epic-moved'], questions: ['reach', 'data', 'tests', 'landed', 'whole'] });
+// The lists of 58j-P4's `plan_check` line: its result, and why the plan was checked. `faults`: how many it found.
+export const PLAN_CHECK = Object.freeze({ results: ['pass', 'no', 'needs', 'unusable'], causes: ['plan', 'epic-moved'] });
 const sentBack = (e) => ['park_ruling', 'session_retried', 'ticket_restarted'].includes(e.type) || (e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected');
 const ms = (v) => Date.parse(v?.ts ?? v);
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -152,13 +152,14 @@ export function touchesModel({ epic, tickets, events, lines, requests = [], fore
   // at a wake). A `no` after the epic moved isn't: the plan was right when it was written. `unusable` says
   // nothing about the plan. A line with a value this list doesn't have is unknown, and a gap.
   const checks = [...J.filter((x) => x.type === 'plan_check'), ...R.filter((x) => x.event === 'plan_check')].filter((x) => ids.has(x.ticket ?? x.item) && after(x)).sort(bySeq).map((e) => {
-    const no = Array.isArray(e.no) ? e.no.map(String) : [];
-    const known = PLAN_CHECK.results.includes(e.result) && PLAN_CHECK.causes.includes(e.cause) && no.every((q) => PLAN_CHECK.questions.includes(q)) && (e.result === 'no') === (no.length > 0) && (e.result === 'needs') === (typeof e.needs === 'string');
-    return { seq: e.seq, ticket: e.ticket ?? e.item, result: e.result ?? null, round: e.round ?? null, cause: e.cause ?? null, no, needs: e.needs ?? null, known };
+    // A `no` has at least one fault, a pass has 0. For `needs` and `unusable` the number says nothing here.
+    const faults = { pass: e.faults === 0, no: Number.isSafeInteger(e.faults) && e.faults >= 1 }[e.result] ?? (e.faults === undefined || (Number.isSafeInteger(e.faults) && e.faults >= 0));
+    const known = PLAN_CHECK.results.includes(e.result) && PLAN_CHECK.causes.includes(e.cause) && faults && (e.result === 'needs') === (typeof e.needs === 'string');
+    return { seq: e.seq, ticket: e.ticket ?? e.item, result: e.result ?? null, round: e.round ?? null, cause: e.cause ?? null, faults: e.faults ?? null, needs: e.needs ?? null, known };
   });
   for (const c of checks) {
     if (!c.known) gap(c.ticket, `unknown: a plan check MIRAI's counter can't read (journal line ${c.seq})`);
-    else if (c.result === 'no' && c.cause === 'plan') gap(c.ticket, `plan check: ${c.no.join(', ')}`);
+    else if (c.result === 'no' && c.cause === 'plan') gap(c.ticket, `plan check: ${c.faults} fault${c.faults === 1 ? '' : 's'}`);
     else if (c.result === 'needs' && !(gaps[c.ticket] ?? []).includes(AFTER_GAP)) gap(c.ticket, AFTER_GAP);
   }
   const attempts = J.filter((x) => x.type === 'attempt_started' && ids.has(x.ticket) && after(x)).map((e) => {
@@ -241,8 +242,7 @@ export function touchesText(m) {
   const why = Object.entries(tally(m.attempts, (a) => `${a.by === 'unknown' ? 'UNKNOWN ' : ''}${a.cause ?? 'no cause'}`));
   out.push(`new attempts: ${m.attempts.length}${why.length ? ` (${why.map(([k, n]) => `${plain(k).slice(0, 80)} ${n}`).join(', ')})` : ''}`);
   const results = tally(m.plan_checks, (c) => (c.known ? c.result : 'UNKNOWN'));
-  const noes = tally(m.plan_checks.flatMap((c) => c.no), (q) => plain(q).slice(0, 40));
-  out.push(`plan checks: ${m.plan_checks.length}${m.plan_checks.length ? ` (${Object.entries(results).map(([k, n]) => `${k} ${n}`).join(', ')})` : ''}${Object.keys(noes).length ? `; answered no: ${Object.entries(noes).map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}`);
+  out.push(`plan checks: ${m.plan_checks.length}${m.plan_checks.length ? ` (${Object.entries(results).map(([k, n]) => `${k} ${n}`).join(', ')})` : ''}`);
   const moved = m.attempts.filter((a) => a.by === 'moved');
   out.push(`new plans because the epic moved (no planning gap): ${moved.length}${moved.length ? ` (${moved.map((a) => a.ticket).join(', ')})` : ''}`);
   out.push(`launches: ${m.launches.all} (${m.launches.per_landed ?? '-'} per landed ticket); minutes: ${m.minutes.active} active, ${m.minutes.agents} of them agents, ${m.minutes.waiting} waiting, ${m.minutes.paused} paused`);

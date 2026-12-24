@@ -98,13 +98,13 @@ test('58j-M1: a question without a choice reached you; with one the agent decide
   const m = run([
     { type: 'decision_question', by: 'script', item: 'A-2', decision_type: 'scope' }, { type: 'decision_question', by: 'script', item: 'A-3', decision_type: 'scope', choice: 'the narrower one' },
     { type: 'attempt_started', by: 'script', ticket: 'A-3', attempt: 2, cause: 'qa-unreachable' }, plan('A-1', 'rejected'), { type: 'attempt_started', by: 'script', ticket: 'A-1', attempt: 2, cause: 'rejected' },
-    checked('no', { no: ['reach'] }),
+    checked('no', { faults: 1 }),
   ]);
   assert.deepEqual([m.questions.length, m.decided], [1, 1]);
-  assert.deepEqual(m.gaps, { 'A-2': ['question', 'plan check: reach'], 'A-3': ['new plan: qa-unreachable'] });
+  assert.deepEqual(m.gaps, { 'A-2': ['question', 'plan check: 1 fault'], 'A-3': ['new plan: qa-unreachable'] });
 });
 
-const checked = (result, more = {}) => ({ type: 'plan_check', by: 'script', item: 'A-2', ticket: 'A-2', result, round: 1, cause: 'plan', commit: 'c'.repeat(40), plan_sha256: 'd'.repeat(64), ...more });
+const checked = (result, more = {}) => ({ type: 'plan_check', by: 'script', item: 'A-2', ticket: 'A-2', result, round: 1, cause: 'plan', faults: result === 'pass' ? 0 : undefined, commit: 'c'.repeat(40), plan_sha256: 'd'.repeat(64), ...more });
 const started = (cause, ticket = 'A-2') => ({ type: 'attempt_started', by: 'script', ticket, attempt: 2, ...(cause === undefined ? {} : { cause }), kept_as: 'b-attempt-1' });
 const STEP_OF = { rejected: plan('A-2', 'rejected'), retry: { type: 'park_ruling', ticket: 'A-2', choice: 'retry', park_reason: 'disputed' }, restart: { type: 'ticket_restarted', ticket: 'A-2' } };
 // The state track's list (58j-S3), written out here, so a cause added or dropped on one side shows.
@@ -139,26 +139,25 @@ test('58j-M1: an unknown cause, or none, shows as unknown and is a gap, never ze
   }
   assert.match(touchesText(run([])), /new attempts: 0\n/);
 });
-test('58j-M1: plan_check: the planning track\'s final lists', () => assert.deepEqual({ ...PLAN_CHECK }, { results: ['pass', 'no', 'needs', 'unusable'], causes: ['plan', 'epic-moved'], questions: ['reach', 'data', 'tests', 'landed', 'whole'] }));
+test('58j-M1: plan_check: the planning track\'s final lists', () => assert.deepEqual({ ...PLAN_CHECK }, { results: ['pass', 'no', 'needs', 'unusable'], causes: ['plan', 'epic-moved'] }));
 for (const [what, line, gaps] of [
   ['pass: no gap', checked('pass'), {}],
   ['pass after the epic moved: no gap', checked('pass', { cause: 'epic-moved' }), {}],
-  ['no: a gap that names the questions', checked('no', { no: ['reach', 'data'] }), { 'A-2': ['plan check: reach, data'] }],
-  ['no after the epic moved: no gap, the plan was right when it was written', checked('no', { no: ['landed'], cause: 'epic-moved' }), {}],
+  ['no: a gap with the number of faults', checked('no', { faults: 2 }), { 'A-2': ['plan check: 2 faults'] }],
+  ['no after the epic moved: no gap, the plan was right when it was written', checked('no', { faults: 1, cause: 'epic-moved' }), {}],
   ['needs: the ticket\'s after was incomplete', checked('needs', { needs: 'A-3' }), { 'A-2': ['its after was incomplete'] }],
   ['unusable: shown, no gap', checked('unusable', { round: 2 }), {}],
 ]) test(`58j-M1: plan_check ${what}`, () => {
   const m = run([line]);
   assert.deepEqual([m.gaps, m.plan_checks.length, m.plan_checks[0].known, m.manual.tickets], [gaps, 1, true, 0]);
 });
-test('58j-M1: plan_check: every question can be the one answered no; a needs and the wake after it are one gap', () => {
-  for (const q of PLAN_CHECK.questions) assert.deepEqual(run([checked('no', { no: [q] })]).gaps, { 'A-2': [`plan check: ${q}`] });
+test('58j-M1: plan_check: a needs and the wake after it are one gap', () => {
   assert.deepEqual(run([checked('needs', { needs: 'A-3' }), started('wake')]).gaps, { 'A-2': ['its after was incomplete'] });
-  const text = touchesText(run([checked('no', { no: ['reach'] }), checked('pass', { round: 2 })]));
-  assert.match(text, /plan checks: 2 \(no 1, pass 1\); answered no: reach 1/);
+  const text = touchesText(run([checked('no', { faults: 1 }), checked('pass', { round: 2 })]));
+  assert.match(text, /plan checks: 2 \(no 1, pass 1\)\n/);
 });
 test('58j-M1: a plan_check with a value outside the lists shows as unknown and is a gap, never a pass', () => {
-  for (const bad of [checked('maybe'), checked('pass', { cause: 'other' }), checked('no', { no: ['colour'] }), checked('no', { no: [] }), checked('pass', { no: ['reach'] }), checked('needs'), checked(undefined)]) {
+  for (const bad of [checked('maybe'), checked('pass', { cause: 'other' }), checked('no'), checked('no', { faults: 0 }), checked('no', { faults: 1.5 }), checked('pass', { faults: 1 }), checked('pass', { faults: undefined }), checked('unusable', { faults: -1 }), checked('needs'), checked(undefined)]) {
     const m = run([bad]);
     assert.equal(m.plan_checks[0].known, false, JSON.stringify(bad));
     assert.match(m.gaps['A-2'][0], /^unknown: a plan check/);
