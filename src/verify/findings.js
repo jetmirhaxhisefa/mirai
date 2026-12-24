@@ -185,6 +185,8 @@ export const suggestions = (findings) => findings.filter((f) => f.grade === 'sug
 
 // One finding as lines for you: grade, layer and kind, where, the quote, what and fix.
 export function findingLines(f) {
+  // A point of the plain reader (58j): no layer or kind, but what it would do in the product.
+  if (f.consequence !== undefined) return [`  ${f.grade === 'must-fix' ? 'sure' : 'possible'}  ${f.id}  ${f.where.path ?? f.where.file}:${f.where.line}`, `        "${normal(f.where.quote).slice(0, 200)}"`, `        ${f.what}`, ...(f.consequence ? [`        in the product: ${f.consequence}`] : [])];
   const kind = f.kind === 'decision' ? `decision: ${f.decision_type}` : 'writing';
   const out = [`  ${f.grade}  ${f.id}  ${f.layer}, ${kind}  ${f.where.path ?? f.where.file}:${f.where.line}`];
   out.push(`        "${normal(f.where.quote).slice(0, 200)}"`);

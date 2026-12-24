@@ -23,7 +23,7 @@ import { planPrompt } from '../../src/agent/plan.js';
 import { reviewPrompt } from '../../src/agent/review.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { veraBefore } from '../helpers/vera.js';
-import { BRIEF_READY, INTERVIEW, PRD_READY, EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY } from '../helpers/docs-fixtures.js';
 import { installed } from '../tests/run-fixture.js';
 
 // Unit 63: the LLD. No model runs (Vera's and the reader's results are seeded, helpers/).
@@ -105,7 +105,7 @@ test('63 T3: the HLD\'s lld line: required with no LLD keeps Tess waiting; not-r
 
 const CITED = ['backend/app/Http/Controllers/TaskController.php', 'backend/app/Policies/TaskPolicy.php', 'backend/database/migrations/2026_10_23_100000_create_tasks_table.php', 'frontend/src/components/TaskList.tsx'];
 function fixture({ hld = HLD } = {}) {
-  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, [HLD_PATH]: hld, [LLD_PATH]: LLD, [ADR_PATH]: ADR };
+  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, [HLD_PATH]: hld, [LLD_PATH]: LLD, [ADR_PATH]: ADR };
   for (const p of CITED) files[p] = readFileSync(join(SAMPLE, p), 'utf8');
   const f = installed({ config: '\n[tickets]\nkey_prefix = "SAMPLE"\n', files });
   const key = createKeyPair(f.env);

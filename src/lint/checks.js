@@ -1,7 +1,7 @@
 import { evidenceProblems, evidenceRequired } from '../tickets/evidence.js';
 import { installScriptRows, installScriptStep } from '../agent/always-wait.js';
 import { checkSummary } from './summary.js';
-import { checkNeeds } from './needs.js';
+import { checkOpenMarks } from './open.js';
 import { checkWriting } from './writing.js';
 import { checkBrief } from './brief.js';
 import { checkPrd } from './prd.js';
@@ -272,8 +272,8 @@ export const CHECKS = Object.freeze({
       const lines = doc.scan?.lines ?? [];
       for (const p of evidenceProblems(lines.map((l) => l.text ?? '').join('\n'), { template: value.template })) add({ code: p.code, line: lines[p.line - 1]?.line ?? 1, column: 1, reason: p.reason, hint: p.hint });
     }
-    // Unit 58j (P1): what each criterion a person sees or calls needs, and who makes it.
-    checkNeeds(doc, def, add);
+    // Unit 58j (P2): "(open) Q-n", a decision that waits for the owner: approval refuses one that is left.
+    checkOpenMarks(doc, ctx, add, 'ticket');
     // Unit 42 (decisions 6 and 7): the ticket's type is one of the project's, and runs as this
     // document's type (Story as a story, Bug as a bug, Spike as an investigation).
     if (value.ticket_type !== undefined) {

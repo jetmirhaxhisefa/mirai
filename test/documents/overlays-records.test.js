@@ -21,7 +21,6 @@ import { snapshot } from '../../src/trust/snapshot.js';
 import { overlaysCheck } from '../../src/doctor/checks.js';
 import { createServer } from '../../src/mcp/server.js';
 import { sessionServer } from '../../src/mcp/session.js';
-import { EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
 
 // Unit 37's fixing round (Jet's answers, 2026-11-21): the approval as a signed record committed
@@ -56,7 +55,7 @@ async function run(argv, { cwd, env }, answers = []) {
 
 // A repo with MIRAI installed, a committed key, `docs` and the overlay files `custom` committed.
 function fixture(docs = {}, custom = {}) {
-  const f = installed({ files: { ...EXAMPLE_CODE, ...docs, ...Object.fromEntries(Object.entries(custom).map(([k, v]) => [`${CUSTOM_DIR}/${k}`, v])) } });
+  const f = installed({ files: { ...docs, ...Object.fromEntries(Object.entries(custom).map(([k, v]) => [`${CUSTOM_DIR}/${k}`, v])) } });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   f.git('add', '-A');
@@ -200,11 +199,11 @@ test('37 Q5: doctor warns when MIRAI\'s template text changed under the same ver
   const trust = snapshot(f.io);
   const [o] = readOverlays(overlayFilesIn(f.at(CUSTOM_DIR)), REGISTRY);
   assert.deepEqual(o.problems, []);
-  const line = { type: 'approval', by: 'human', kind: 'overlay', path: o.path, content_hash: o.hash, files: o.bound, decision: 'accepted', seq: 1, template_version: 1 };
+  const line = { type: 'approval', by: 'human', kind: 'overlay', path: o.path, content_hash: o.hash, files: o.bound, decision: 'accepted', seq: 1, template_version: 2 };
   assert.doesNotMatch(overlaysCheck({ store, trust, events: [{ ...line, template_hash: o.result.coreTemplate.hash }] }).detail, /template/);
   const moved = overlaysCheck({ store, trust, events: [{ ...line, template_hash: `sha256:${'2'.repeat(64)}` }] });
   assert.equal(moved.state, 'yellow');
-  assert.match(moved.detail, /MIRAI's prd template text changed since your replacement \.mirai\/custom\/document-types\/prd\.toml was approved \(version 1 both times\)/);
+  assert.match(moved.detail, /MIRAI's prd template text changed since your replacement \.mirai\/custom\/document-types\/prd\.toml was approved \(version 2 both times\)/);
 });
 
 const EPIC_OVERLAY = `${HEAD('epic')}\n[[rename]]\nfrom = "Tickets"\nto = "Work items"\n`;

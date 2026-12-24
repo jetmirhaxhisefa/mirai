@@ -1,7 +1,7 @@
 import { planCheckLines, planCheckOf } from '../../agent/plan-check.js';
 import { verifyOn } from '../../verify/gate.js';
+import { subjectHash, verifyResultFor } from '../../store/verify-results.js';
 import { workTreeChanges } from '../../store/git.js';
-import { mintLaunchToken } from '../../agent/requests.js';
 import { sitting, writeSitting } from '../../tickets/sitting.js';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -241,9 +241,9 @@ export function planForApproval(store, ticket, io, { quiet = false } = {}) {
   // Unit 55 (55-14, 55-17): your effective preset and the always-wait list's reasons.
   const gate = gateFor({ preset: effectivePresetOf({ store, env: io.env, keys }), text, quick: isQuickTicket(readJournal(store).events, ticket, config.docs?.root ?? 'docs/mirai'), flags, ctx: alwaysWaitContext({ store, ticket, keys, trust, flags }) });
   const declared = declaredChanges(text).filter((r) => r.kind !== 'none');
-  // Unit 58j (P4): the five answers of the fresh agent that checked it.
+  // Unit 58j (P4): what the fresh agent that read it said.
   const checked = planCheckLines(store, ticket, text);
-  if (!quiet) io.stdout.write(checked.length ? `checked by a fresh agent (${fullName(VERIFY_AGENT)}):\n${checked.map((l) => `  ${plain(l)}`).join('\n')}\n` : 'no fresh agent has checked this plan\n');
+  if (!quiet) io.stdout.write(checked.length ? `read by a fresh agent:\n${checked.map((l) => `  ${plain(l)}`).join('\n')}\n` : 'no fresh agent has read this plan\n');
   return { keys, current, text, already, problems, hash, unapprovable, note, flags, gate, declared };
 }
 
@@ -1006,10 +1006,12 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       },
       verify: async () => {
         if (!verifyOn(config)) return;
-        const { runVerify } = await import('../../verify/run.js');
-        io.stdout.write(`${who(VERIFY_PLANNER)} checks the result once; that takes some minutes, and you may leave\n`);
-        const v = await (io.runVerify ?? runVerify)({ cwd: io.cwd, env: io.env, file: join(base, file.path), launchToken: mintLaunchToken() });
-        if (!v.entry) throw Object.assign(new MiraiError(`the check of your decisions ended ${v.outcome}${v.why ? `: ${plain(String(v.why)).slice(0, 200)}` : ''}; your choices are kept, and nothing was signed`, EXIT.BLOCKED), { code: 'no-verify', hint: 'run the same approval again: it goes on from here' });
+        io.stdout.write(`a fresh agent reads the result once; that can take half an hour, and you may leave\n`);
+        // Through mirai verify's own command: the place in your terminal that may start her (its token,
+        // its hook check, its progress and Ctrl-C), never a second one here.
+        await (io.verifyCommand ?? (await import('./verify.js')).default).run({ positionals: [join(base, file.path)], values: {} }, io);
+        const bytes = readApprovedFile(base, base, file.path).bytes;
+        if (!verifyResultFor(store, id, subjectHash(bytes, epicInputs(base, file.path, bytes.toString('utf8'), registry).tickets))) throw Object.assign(new MiraiError('the check of your decisions gave no result; your choices are kept, and nothing was signed', EXIT.BLOCKED), { code: 'no-verify', hint: 'run the same approval again: it goes on from here' });
       },
     });
     for (;;) {
@@ -1169,7 +1171,7 @@ function epicState({ id, file, store, io, registry, config, project, base, conn,
   } catch {
     lldText = null;
   }
-  const results = [{ path: file.path, errors: lintText(text, { source: file.path, registry, project, approving: true, linked: { [input.prdLink]: input.prd.bytes.toString('utf8'), ...(lldText ? { 'lld.md': lldText } : {}) }, tickets: input.folder, repo: store.checkout, adrPath: adrPathFor({ repo: store.checkout, fromDir: join(base, posix.dirname(file.path)), config }) }) }];
+  const results = [{ path: file.path, errors: lintText(text, { source: file.path, registry, project, approving: true, linked: { [input.prdLink]: input.prd.bytes.toString('utf8'), ...(lldText ? { 'lld.md': lldText } : {}) }, tickets: input.folder, adrPath: adrPathFor({ repo: store.checkout, fromDir: join(base, posix.dirname(file.path)), config }) }) }];
   // Unit 43 (Scope 8): each ticket's IDs against the version the set's last approval signed.
   const lastSet = readJournal(store).events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.item === id && e.decision !== 'rejected').at(-1);
   const repoStore = !conn || conn.kind === 'repo';
@@ -1205,7 +1207,7 @@ function epicState({ id, file, store, io, registry, config, project, base, conn,
     }
     vera = before.vera;
   } else {
-    vera = verifierFor({ store, config, def: registry.documentTypes.epic, id, path: file.path, bytes, files: input.tickets, early: Boolean(sat) });
+    vera = verifierFor({ store, config, def: registry.documentTypes.epic, id, path: file.path, bytes, files: input.tickets });
   }
   // The lines your decisions changed in each approved document.
   for (const d of sat?.docs ?? []) showChangedSince(io, store, conn, d.item, { path: d.path, bytes: readApprovedFile(base, base, d.path).bytes }, d.kind);

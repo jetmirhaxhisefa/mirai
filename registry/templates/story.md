@@ -53,10 +53,8 @@ What the user can do when this ships, end to end.
 
 ## Needs
 
-<!-- done when: one row per criterion with Evidence screen or endpoint; each part is named in quotes or backticks, or is none. Data: only what no screen of the app makes. Made by: per part, the criterion whose Then delivers it (of this ticket or its after chain), or the file that has it: path › name. No such criterion: one line, Not applicable — <the reason> -->
-| AC | Way in | Calls | Data | Permission | Made by |
-|---|---|---|---|---|---|
-| AC-PMT-1.1 | link "Things" in the main menu | none | none | none | way in: `src/menu.js` › "Things" |
+<!-- done when: two or three plain sentences for the builder: how a person gets there, the data, permission or endpoint it relies on, and who makes each (this ticket, another one, or the code: say which); or one line: Not applicable — <the reason> -->
+People reach it from the main menu, as today; it needs a thing that belongs to them, which the demo data has.
 
 ## Boundaries
 

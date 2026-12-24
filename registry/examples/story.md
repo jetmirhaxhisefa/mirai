@@ -47,10 +47,8 @@ These deliver AC-FR-2.1 and AC-FR-2.2 from the PRD.
 
 ## Needs
 
-| AC | Way in | Calls | Data | Permission | Made by |
-|---|---|---|---|---|---|
-| AC-PMT-12.1 | "Sign in" in the page header | none | staff account "Ana" | none | way in: `resources/js/components/Header.tsx` › "Sign in"; data: `database/seeders/StaffSeeder.php` › "Ana" |
-| AC-PMT-12.2 | "Sign in" in the page header | none | disabled account "Ben" | none | way in: `resources/js/components/Header.tsx` › "Sign in"; data: `database/seeders/StaffSeeder.php` › "Ben" |
+People choose "Sign in" in the page header, as today. It needs an active and a disabled staff account,
+which `StaffSeeder` has, and the provider's settings from PMT-11.
 
 ## Boundaries
 

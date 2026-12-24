@@ -22,6 +22,7 @@ const { runReview } = await import('../../src/agent/review.js');
 const { spendLaunchToken } = await import('../../src/agent/requests.js');
 const { writeBaseline } = await import('../../src/baseline/store.js');
 const { installHooks } = await import('../../src/hooks/install.js');
+const { codeMapPaths } = await import('../../src/lint/checks.js');
 const { recordProofs } = await import('../../src/proofs/record.js');
 const { STEPS } = await import('../../src/run/drive.js');
 const { hostWords } = await import('../../src/ship/words.js');
@@ -490,12 +491,11 @@ async function launch(w, kind, o, { asked, saw }) {
     default:
   }
   if (label === 'check') {
-    const said = { no: 'no', needs: 'no', unsure: 'cannot-tell' }[choice] ?? 'yes';
-    const about = choice === 'needs' ? 'landed' : 'whole';
-    return ok({ answers: ['reach', 'data', 'tests', 'landed', 'whole'].map((question) => {
-      const says = question === about ? said : 'yes';
-      return { question, answer: says, why: 'seen there', places: says === 'cannot-tell' ? [] : ['plan.md:1'], ...(choice === 'needs' && question === about ? { ticket: answer.needs } : {}) };
-    }) }, choice === 'needs' ? { needs: answer.needs } : {});
+    // What she opened: the ticket, the plan, and the code file the plan changes; `unread`: not the plan.
+    const opened = ['/launch/input/ticket.md', ...(choice === 'unread' ? [] : ['/launch/input/plan.md']), ...codeMapPaths(plan ?? '').map((f) => join(cwd, f))];
+    const fault = { problem: 'Nobody can open the new screen.', where: 'plan.md line 1', ...(choice === 'needs' ? { ticket: answer.needs } : {}) };
+    const says = { no: "Don't build.", needs: "Don't build yet.", unsure: 'It looks fine.' }[choice] ?? 'Build it.';
+    return { ...ok({ verdict: says, faults: /^Don't/.test(says) ? [fault] : [] }, choice === 'needs' ? { needs: answer.needs } : {}), opened };
   }
   if (kind === 'plan') {
     if (choice === 'bad-plan') return ok({ plan: '# no plan at all\n' });
@@ -509,6 +509,8 @@ async function launch(w, kind, o, { asked, saw }) {
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, text);
       };
+      // One ticket changes a file every plan's Code map names: its land overtakes the plans that wait.
+      if (!red && ticket === 'SEQ-2') put(join(cwd, 'app/Queries/TeamMembers.php'), `<?php\n// ${ticket}\n`);
       if (red) put(join(cwd, `tests/Feature/S${num(ticket)}Test.php`), `<?php\n// ${ticket}: the red tests\n`);
       else put(at, workText({ ticket, plan: planSha, launch: launchId, state, tests: testsSay }));
       const shared = readOr(join(cwd, SHARED)) ?? '';

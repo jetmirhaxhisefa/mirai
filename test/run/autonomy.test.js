@@ -53,8 +53,8 @@ function machine(f) {
 const writePlan = (store, ticket = 'PMT-31', text = PLAN_TEXT) => {
   mkdirSync(join(store.dir, 'tickets', ticket), { recursive: true });
   writeFileSync(planPath(store, ticket), text);
-  // 58j-P4: checked by a fresh agent, as the plan step leaves it.
-  recordPlanCheck(store, ticket, text, { result: 'pass', commit: null, answers: {} });
+  // 58j-P4: read by a fresh agent, as the plan step leaves it.
+  recordPlanCheck(store, ticket, text, { result: 'pass', commit: null, faults: [] });
 };
 
 test('55-11: on only when all three hold (8 combinations), each off says which is missing', async () => {

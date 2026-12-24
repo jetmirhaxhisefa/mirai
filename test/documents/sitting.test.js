@@ -14,9 +14,11 @@ import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { applyChoices, itemsProblem, listProblems, MAX_ITEMS, newList, readSitting, writeSitting, yourDocs } from '../../src/tickets/sitting.js';
-import { BRIEF_READY, EXAMPLE_CODE, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
 import { passReader } from '../helpers/reader.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
+import { point } from '../helpers/plain-reader.js';
+import { findingsOfPoints } from '../../src/verify/reader.js';
 import { TOKEN } from '../proofs/fixture.js';
 import { installed } from '../tests/run-fixture.js';
 
@@ -51,14 +53,14 @@ test('58j-P2: choices are written by a script: the marks go, the recommendation 
   assert.equal(listProblems([], files).length, 1, 'a mark nobody asked about');
   assert.equal(listProblems([item()], { ...files, 'prd.md': `${NG}\n${NG}\n` }).length, 1, 'there twice');
   assert.equal(itemsProblem([item()]), null);
-  assert.match(itemsProblem([item(), item()]), /own Q-n/);
-  assert.match(itemsProblem([{ ...item(), options: [item().options[0]] }]), /two or three options/);
-  assert.match(itemsProblem([{ ...item(), options: [item().options[0], { label: 'x', changes: [{ file: '.mirai/config.toml', find: 'a', replace: 'b' }] }] }]), /exact changes/, 'only the set\'s own documents');
+  assert.match(itemsProblem([item(), item()]), /an item \(Q-1\)/);
+  assert.match(itemsProblem([{ ...item(), options: [item().options[0]] }]), /an item \(Q-1\)/);
+  assert.match(itemsProblem([{ ...item(), options: [item().options[0], { label: 'x', changes: [{ file: '.mirai/config.toml', find: 'a', replace: 'b' }] }] }]), /an item \(Q-1\)/, 'only the set\'s own documents');
 });
 
 // The example set, its PRD approved, her list in the store, on a feature branch.
 async function fixture(items) {
-  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': read('context/journeys.md'), [EPIC]: read('epic.md') };
+  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': read('context/journeys.md'), [EPIC]: read('epic.md') };
   for (const [p, t] of Object.entries(TICKETS)) files[`${D}/${p}`] = p.endsWith('52.md') ? t.replace(THEN, `${THEN} (open) Q-1`) : t;
   const f = installed({ config: '\n[tickets]\nkey_prefix = "SAMPLE"\n', files });
   const key = createKeyPair(f.env);
@@ -71,16 +73,16 @@ async function fixture(items) {
   const io = { cwd: f.root, env: f.env };
   const x = { ...f, io, store: openStore(io), checks: 0 };
   // Vera's one check of the result, with no model.
-  x.runVerify = async () => {
+  x.verifyCommand = { run: async () => {
     x.checks += 1;
-    return { outcome: 'checked', entry: passVera(x, EPIC, { findings: x.findings ?? [] }) };
-  };
+    if (!x.noResult) passVera(x, EPIC, { findings: x.findings ?? [] });
+  } };
   x.run = async (argv, answers) => {
     let out = '';
     let err = '';
     const stdin = Readable.from([`${answers.join('\n')}\n`]);
     stdin.isTTY = true;
-    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root, runVerify: x.runVerify });
+    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root, verifyCommand: x.verifyCommand });
     return { code, out, err };
   };
   const prd = ['approve', 'due-dates-prd', '--file', `${D}/prd.md`];
@@ -118,10 +120,16 @@ test('58j-P2: a choice that changes the PRD and two tickets: written by MIRAI, c
   assert.deepEqual(readJournal(f.store).events.filter((e) => e.type === 'decision_answer').map((e) => e.question_id), ['Q-1']);
 });
 
-test('58j-P2: no key, no approval of anything; your choices are kept, and the next try goes on at the signature', async () => {
+test('58j-P2: no check, or no key, no approval of anything; your choices are kept, and the next try goes on at the signature', async () => {
   const f = await fixture([item()]);
   const before = f.approvals();
-  const wrong = await f.approve(['2', 'a', 'SAMPLE-99']);
+  f.noResult = true;
+  const unchecked = await f.approve(['2', 'a', 'SAMPLE-50']);
+  assert.equal(unchecked.code, EXIT.BLOCKED);
+  assert.match(unchecked.err, /gave no result; your choices are kept, and nothing was signed/);
+  assert.deepEqual(f.approvals(), before, 'an unchecked result can\'t be signed');
+  f.noResult = false;
+  const wrong = await f.approve(['a', 'SAMPLE-99']);
   assert.notEqual(wrong.code, EXIT.OK);
   assert.deepEqual(f.approvals(), before);
   assert.equal(f.prdOk(), false);
@@ -141,9 +149,11 @@ test('58j-P2: eleven items: nothing to sign; a finding of the last check is show
   assert.deepEqual(f.approvals(), before);
   assert.equal(f.checks, 0);
 
-  writeSitting(f.store, 'due-dates', { items: [item()], carried: [], answered: null });
-  f.findings = [{ id: 'V-1', layer: 'checklist', kind: 'writing', kind_reason: 'x', decision_type: 'none', grade: 'must-fix', where: { file: 'document.md', line: 1, quote: 'SAMPLE-50' }, what: 'the summary misses the reason', fix: 'say it' }];
+  writeSitting(f.store, 'due-dates', { items: [item()], points: [{ ...point(), line: 21, answer: 'no-change', reason: 'FR-6 says it' }, { ...point({ problem: 'The import has no rule.' }), line: 3, answer: 'open', reason: '' }], carried: [], answered: null });
+  f.findings = findingsOfPoints([{ ...point({ file: 'epic.md', quote: 'SAMPLE-50', certainty: 'sure', problem: 'The summary misses the reason.' }), line: 2 }], []);
   const ok = await f.approve(['all', 'a', 'SAMPLE-50']);
   assert.equal(ok.code, EXIT.OK, ok.err);
-  assert.match(ok.out, /the summary misses the reason/);
+  assert.match(ok.out, /answered, no change: FR-6 says it\n/, 'what she settled alone is shown');
+  assert.match(ok.out, /OPEN, no answer\n .*The import has no rule\./);
+  assert.match(ok.out, /read by a fresh agent \(round \d+, model [^)]+\): 1 point, 1 of them sure\n.*\n.*\n\s+The summary misses the reason\./);
 });

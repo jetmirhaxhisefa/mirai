@@ -26,7 +26,7 @@ const chance = (seed, point) => createHash('sha256').update(`${seed}\0${point}`)
 // What an agent's launch can come back with, by weight.
 const OUTCOMES = {
   plan: { 'same-plan': 4, 'bad-plan': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  check: { no: 4, needs: 3, unsure: 2, timeout: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
+  check: { no: 5, needs: 3, unsure: 2, unread: 1, timeout: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   red: { blocked: 2, needs: 3, timeout: 2, refused: 2, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   build: { blocked: 4, needs: 5, 'tests-fail': 4, 'same-tests-fail': 2, timeout: 2, refused: 2, 'refused-unknown': 1, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
   fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, 'not-in-plan': 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1 },

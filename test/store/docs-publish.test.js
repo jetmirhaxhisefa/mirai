@@ -17,7 +17,7 @@ import { docsMerge, docsPublish } from '../../src/store/connectors/publish.js';
 import { gitIn, tempDir } from '../tests/run-fixture.js';
 import { passReader } from '../helpers/reader.js';
 import { fakeGh, fakeGlab } from '../helpers/fake-hosts.js';
-import { BRIEF_READY, EXAMPLE_CODE, INTERVIEW, PRD_READY } from '../helpers/docs-fixtures.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY } from '../helpers/docs-fixtures.js';
 import { veraBefore } from '../helpers/vera.js';
 
 // Unit 38 T4–T6, T8: the docs merge request of the repo store, through stand-in gh and glab over a
@@ -41,10 +41,7 @@ function project(hostName, { env: extraEnv = {} } = {}) {
   const git = gitIn(root, home);
   git('init', '-q', '-b', 'main');
   git('remote', 'add', 'origin', REMOTES[hostName]);
-  for (const [p, text] of Object.entries({ 'README.md': '# r\n', ...EXAMPLE_CODE })) {
-    mkdirSync(join(root, p, '..'), { recursive: true });
-    writeFileSync(join(root, p), text);
-  }
+  writeFileSync(join(root, 'README.md'), '# r\n');
   git('add', '-A');
   git('commit', '-qm', 'first');
   const env = { PATH: '/usr/bin:/bin', HOME: home, ...extraEnv };

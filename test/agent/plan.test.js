@@ -335,7 +335,7 @@ launchTest('review: the ticket must be the one you approved; a launch on a moved
   assert.equal(r.launches[0].line.role, 'planner');
   // A caller's expected commit that isn't the trust root's: refused before anything runs.
   const { launchInRun, withRun } = await import('../../src/agent/run.js');
-  await assert.rejects(withRun({ cwd: g.root, env: g.env }, ({ store, runId }) => launchInRun({ cwd: g.root, env: g.env, store, runId, launchToken: mintLaunchToken(), role: 'planner', prompt: 'x', expectBase: 'f'.repeat(40), claude: c2.path, status: green })), (e) => e.code === 'base-moved');
+  await assert.rejects(withRun({ cwd: g.root, env: g.env }, ({ store, runId }) => launchInRun({ cwd: g.root, env: g.env, store, runId, launchToken: mintLaunchToken(), role: 'planner', prompt: 'x', still: ({ base }) => { throw Object.assign(new Error('moved'), { code: 'base-moved', base }); }, claude: c2.path, status: green })), (e) => e.code === 'base-moved');
 });
 
 launchTest('review: a read-only agent never runs a read-write role; an agent definition of another shape is refused', async () => {

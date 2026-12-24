@@ -46,10 +46,8 @@ redirect to the new one.
 
 ## Reach
 
-| AC | Way in | Route | As | Needs | Made by |
-|---|---|---|---|---|---|
-| AC-PMT-31.1 | "Settings" on the team page, then its new name | `/teams/{slug}` | the demo manager | team "Platform" with members; role manager | `routes/web.php`, `database/seeders/TeamSeeder.php` |
-| AC-PMT-31.2 | a bookmark to the old name | `/teams/{old slug}` | the demo member | the same team, renamed | `app/Http/Middleware/TeamSlugRedirect.php` |
+- AC-PMT-31.1: "Settings" on the team page, then its new name, `/teams/{slug}`, from `routes/web.php`.
+- AC-PMT-31.2: a bookmark to the old name, `/teams/{old slug}`, from `TeamSlugRedirect`.
 
 ## Tasks
 

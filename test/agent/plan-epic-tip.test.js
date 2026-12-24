@@ -68,7 +68,7 @@ function repo({ start = true } = {}) {
 async function plan(f, { look = () => null, text = PLAN, hostOf = () => f.host, before = () => {} } = {}) {
   const seen = [];
   const launch = async (o) => {
-    seen.push({ head: f.git('rev-parse', 'HEAD'), prompt: o.prompt, inputs: o.inputs, expectBase: o.expectBase, role: o.role, look: look(o) });
+    seen.push({ head: f.git('rev-parse', 'HEAD'), prompt: o.prompt, inputs: o.inputs, still: o.still, role: o.role, look: look(o) });
     before(o);
     return { launchId: `l${seen.length}`, outcome: 'ok', why: null, line: { turns: 1, minutes: 1, tokens: {} }, refundable: false, text: '', structured: { plan: text } };
   };
@@ -160,7 +160,7 @@ test('58j-P3 (b): an accounted-for epic tip that changes config, a key, the cont
   assert.match(r.seen[0].look, /IGNORE/, 'the checkout is the epic tip');
   assert.equal(r.seen[0].inputs['ticket.md'], ticket);
   assert.equal(Object.keys(r.seen[0].inputs).some((n) => n.startsWith('conventions-')), false, 'no document from the epic tip');
-  assert.equal(r.seen[0].expectBase, before.baseSha);
+  assert.throws(() => r.seen[0].still({ base: 'f'.repeat(40) }), (e) => e.code === 'base-moved' && e.message.includes(before.baseSha.slice(0, 12)));
   assert.equal(r.outcome, 'bad-plan', 'the level only the epic tip has isn\'t one');
   assert.ok(r.problems.some((p) => /planted-level/.test(p.reason)));
   assert.equal(snapshot(f.io).manifestSha256, before.manifestSha256);

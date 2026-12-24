@@ -720,7 +720,9 @@ async function launchAndLog({ store, keepDays, env, trust, template, agentDef = 
     sessionClean = outcome === 'ok' && !scope.violations.length;
     progressEnd(outcome === 'ok' ? 'handed over' : outcome);
     if (kept?.kept && !sessionClean) kept = { kept: false, why: `the launch ended ${outcome}` };
-    return { outcome, why, launchId, text, structured, resumed, kept, processes: raw.processes, line, tookOver, scope, refundable, family: familyNote(tier, parsed.init?.model ?? model), collected, ...(faultCode ? { fault_code: faultCode } : {}), ...(apiStatus ? { api_status: apiStatus } : {}) };
+    // Unit 58j: the files its Read calls opened, as it named them (one that failed isn't one).
+    const opened = parsed.toolUses.filter((u) => u.name === 'Read' && typeof u.input?.file_path === 'string' && !parsed.resultsById[u.id]?.isError).map((u) => u.input.file_path);
+    return { outcome, why, launchId, text, structured, opened, resumed, kept, processes: raw.processes, line, tookOver, scope, refundable, family: familyNote(tier, parsed.init?.model ?? model), collected, ...(faultCode ? { fault_code: faultCode } : {}), ...(apiStatus ? { api_status: apiStatus } : {}) };
   } catch (err) {
     // Thrown after Claude Code started: the agent ran, so a caller never gives its round back (21c
     // re-review).

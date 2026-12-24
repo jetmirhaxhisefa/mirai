@@ -25,3 +25,23 @@ test(`58j-S1: ${SEEDS} random sequences break no rule but the known ones`, { tim
   assert.equal(results.length, SEEDS, 'every seed ran');
   assert.equal(fresh.size, 0, `${fresh.size} new kind(s) of failure:\n\n${[...fresh.values()].map(failureText).join('\n\n')}`);
 });
+
+// Part C's three ways a plan stops before it is built. Each has to end like any other sequence, and the
+// trace has to show that it happened.
+const PLAN_CASES = {
+  'a plan its reader refuses twice, and the new one after it': [[['launch:check:SEQ-2:1', 'no'], ['launch:check:SEQ-2:2', 'no']], [/launch check SEQ-2: no/, /launch check SEQ-2: no/, /launch plan SEQ-2/]],
+  'a plan that builds on a ticket that hasn\'t landed': [[['launch:check:SEQ-2:1', 'needs']], [/launch check SEQ-2: needs/, /plan SEQ-2: needs-ticket/, /launch plan SEQ-2/]],
+  'an approved plan overtaken by a land, which no longer holds': [[['launch:check:SEQ-5:2', 'no']], [/plan SEQ-5: waiting/, /land SEQ-2: landed/, /launch check SEQ-5: no/, /launch plan SEQ-5/]],
+};
+for (const [name, [only, order]] of Object.entries(PLAN_CASES)) {
+  test(`58j-P4: ${name}`, { timeout: 5 * 60_000 }, async () => {
+    const [r] = await runSeeds([{ seed: 1, only }], { jobs: 1, shrink: false });
+    assert.equal(r.broken, null, r.broken ? failureText(r) : '');
+    let at = -1;
+    for (const re of order) {
+      const next = r.trace.findIndex((l, i) => i > at && re.test(l));
+      assert.ok(next > at, `${re} after line ${at} of:\n${r.trace.join('\n')}`);
+      at = next;
+    }
+  });
+}

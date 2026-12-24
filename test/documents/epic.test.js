@@ -27,7 +27,6 @@ import { readTicketStatus } from '../../src/store/tickets.js';
 import { ticketRecord } from '../../src/agent/plan.js';
 import { routeOf } from '../../src/run/scope.js';
 import { installed } from '../tests/run-fixture.js';
-import { EXAMPLE_CODE } from '../helpers/docs-fixtures.js';
 import { passReader } from '../helpers/reader.js';
 import { veraBefore } from '../helpers/vera.js';
 
@@ -160,8 +159,7 @@ test('33 T1: the type, the template and the example: the example lints clean wit
 });
 
 // A repo with the example in docs/mirai/due-dates/, the epic's generated parts empty.
-function repo({ epic = EPIC, tickets = TICKETS, files: more = {} } = {}) {
-  const files = { ...EXAMPLE_CODE, ...more };
+function repo({ epic = EPIC, tickets = TICKETS, files = {} } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'mirai-33-')));
   execFileSync('git', ['init', '-q'], { cwd: root });
   const dir = join(root, 'docs', 'mirai', 'due-dates');
@@ -295,12 +293,13 @@ test('33 T3: the graph lint: each failure caught on a seeded set, naming the tic
   // lint's to refuse: whether its work is asked for is Vera's checklist question.
   const sweep = seeded(withTicket('SAMPLE-90', ticket('SAMPLE-90', { fr: [], ac: [] })));
   assert.deepEqual(errors(sweep.text, { tickets: sweep.tickets }), []);
-  // The same file in two tickets with no after between them: an error (58j-P1; a warning before), said
-  // once per file (unit 42), naming every ticket that shares it.
+  // Warn: the same file in two tickets with no after between them. Unit 42 (37's "For later"): one
+  // warning per file, naming every ticket that shares it.
   const files = seeded(withTicket('SAMPLE-52', (t) => swap(t, 'files_likely: [app/Http/Requests/UpdateTaskDueDate.php', 'files_likely: [app/Mail/DueReminder.php, app/Http/Requests/UpdateTaskDueDate.php')));
-  const shared = errors(files.text, { tickets: files.tickets });
-  assert.deepEqual(shared.map((p) => p.reason), ['SAMPLE-52, SAMPLE-53, SAMPLE-54 all list app/Mail/DueReminder.php in files_likely, with no after between some of them']);
-  assert.match(shared[0].hint, /make one wait for the other \(after: \[SAMPLE-52\] in SAMPLE-54\), or .*Shared file: app\/Mail\/DueReminder\.php: only adds its own lines/);
+  assert.deepEqual(errors(files.text, { tickets: files.tickets }), []);
+  assert.deepEqual(warnings(files.text, { tickets: files.tickets }).map((p) => `${p.reason} | ${p.hint}`), [
+    'SAMPLE-52, SAMPLE-53, SAMPLE-54 all list app/Mail/DueReminder.php in files_likely, with no after between some of them | make one wait for the other (after: [SAMPLE-52] in SAMPLE-54), or say in each ticket\'s Notes why the changes to app/Mail/DueReminder.php can\'t clash',
+  ]);
   // No ticket at all.
   assert.match(graph(seeded({}), 'graph-tickets')[0].reason, /no ticket names this epic: tickets\/ holds no file with epic: SAMPLE-50/);
 });
@@ -422,7 +421,7 @@ async function tty(argv, { cwd, env }, answers, { vera = true } = {}) {
 
 const D = 'docs/mirai/due-dates';
 function setFixture() {
-  const files = { ...EXAMPLE_CODE, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, [`${D}/epic-due-dates.md`]: EPIC };
+  const files = { [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, [`${D}/epic-due-dates.md`]: EPIC };
   for (const [path, text] of Object.entries(TICKETS)) files[`${D}/${path}`] = text;
   const f = installed({ files });
   const key = createKeyPair(f.env);

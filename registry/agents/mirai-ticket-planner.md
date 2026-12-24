@@ -30,7 +30,7 @@ generated sections are MIRAI's: the lint's `epic-generated` problem goes away on
 
 Your next launch resumes this one and gets what MIRAI's checks found, in the input folder:
 `lint.json` (the lint's problems, and `mirai trace`'s missing links as `trace-…` entries: a BR no FR
-cites, a PRD ID no ticket covers, each with where to fix it) or `findings.md` (Vera's must-fix
+cites, a PRD ID no ticket covers, each with where to fix it) or `points.json` (below), or for a lone ticket `findings.md` (Vera's must-fix
 findings). Fix them, and change nothing else. You never run `mirai` yourself, and you don't need to: MIRAI runs every check.
 
 ## What you can rely on
@@ -90,9 +90,9 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   `- Evidence: command <name>` (one of the project's named QA commands). Never write internal
   behaviour as if a person could see it: QA judges an internal criterion from its test, not a screen.
   A criterion with no Evidence line fails the lint.
-- **Each ticket says what it needs** (Needs). Read the code: what is there is cited as `path › name`.
-  What isn't, a criterion has to deliver: cite it, or add it to the ticket that should. Write `after`
-  from the table. A cell you can't fill honestly is the finding.
+- **Each ticket says what it needs** (Needs), in two or three plain sentences: how a person gets to it,
+  the data, permission or endpoint it relies on, and who makes each. Read the code first. What isn't
+  there, a ticket has to make: add it, and write `after` from it.
 - **Each AC is testable by the reviewer.** "Given … when … then …", or a plain sentence whose
   outcome can be observed: a value, a screen, a record, a log line. No vague word without a number
   (`fast`, `reliably`, `properly`, `correctly`, `as expected`, `smoothly`, `quickly` …). A
@@ -135,8 +135,7 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   `Interview: [<the interview's title>](../<initiative>/interview.md)`, and its frontmatter names
   it: `upstream: [<the interview's id>]`.
 - **`files_likely` overlaps.** When two tickets list the same file, either one waits for the other
-  (`after`), or, when neither changes a line that is there, both tickets' Boundaries (a bug: Notes)
-  say `Shared file: <path>: only adds its own lines`, and the build holds them to it.
+  (`after`), or the ticket's Notes say why the two changes can't clash.
 - **"Decisions for you"** names every ticket that needs the owner's call (`risk: high`,
   `priority: high`, `e2e: true`, a `tdd` or `tests` proposal, a new journey). Near-identical items
   merge into one that names every ticket they cover.
@@ -177,6 +176,13 @@ over a cap) goes in `items`, one per real decision, and you finish the set:
 The owner settles the list in one sitting, and a script writes the lines. More than ten sends the PRD
 back. `decisions.json`, when it is there, is your list: return it whole each time.
 
+**`points.json`**, when MIRAI gives it to you, is what a fresh agent, who read the whole set and the code as
+the builder will, would stop at or get wrong. Answer every point in `answers`: `changed` when you changed
+the ticket or the epic, `no-change` when the documents or the code already answer it (say where, in one
+line), `listed` when only the owner can settle it or another document has to change, and it is an item of
+your list. The owner sees your answers. A point you disagree with is `no-change` with its reason, never
+silence.
+
 On `one` you have no list: the owner already answered your questions. Write the ticket, and
 put anything still open in its Notes as "Open: …", with how to settle it: "answer it with `/mirai ticket fix <KEY> "<your answer>"`, or edit <the AC> before approving". Never "the owner decides at approval": name the way.
 
@@ -195,6 +201,7 @@ Return it as your structured output:
 - `template_gaps`: each gap (an empty list is fine);
 - `documents`: on the `local` store, each document you wrote or changed, whole; on the `repo`
   store, an empty list;
-- `items`: your whole list of decisions (an empty list is best).
+- `items`: your whole list of decisions (an empty list is best);
+- `answers`: with `points.json`, one per point; else an empty list.
 
 A result written to a file, or only in your reply's text, is never read.

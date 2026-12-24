@@ -41,10 +41,7 @@ These deliver AC-FR-6.1 from the PRD.
 
 ## Needs
 
-| AC | Way in | Calls | Data | Permission | Made by |
-|---|---|---|---|---|---|
-| AC-SAMPLE-52.1 | "Tasks" in the main menu | `PATCH /api/tasks/{task}` | user "Ana" | the creator, or the role "lead" | way in: `resources/js/components/Menu.tsx` › "Tasks"; calls: `routes/api.php` › "/tasks/{task}"; data: `database/seeders/DemoSeeder.php` › "Ana"; permission: `app/Policies/TaskPolicy.php` › "lead" |
-| AC-SAMPLE-52.2 | "Tasks" in the main menu | `PATCH /api/tasks/{task}` | user "Ana" | the creator, or the role "lead" | way in: `resources/js/components/Menu.tsx` › "Tasks"; calls: `routes/api.php` › "/tasks/{task}"; data: `database/seeders/DemoSeeder.php` › "Ana"; permission: `app/Policies/TaskPolicy.php` › "lead" |
+The date field and the task request come from SAMPLE-51.
 
 ## Boundaries
 
