@@ -163,7 +163,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     ticket, round: k, at: now().toISOString(), branch, commit: conflictHead, launch: last.launch ?? null, conflict: true, onto: where, note: `doesn't apply cleanly on the latest ${where}`,
     findings: files.map((f, i) => ({ id: `C-${i + 1}`, source: 'reviewer', category: 'rebase-conflict', file: f, claim: `your change doesn't apply cleanly here on the latest ${where}: resolve the conflict markers so the plan's intent holds; the other side's change is in the tip` })),
   });
-  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, ...keptOutcome(last, now) });
+  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: conflictHead, conflict: true }, ...keptOutcome(last, now) });
   endMove(store, ticket);
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);

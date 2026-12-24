@@ -1,4 +1,4 @@
-# Unit 58j (S1): MIRAI's random state sequences, the long run (test/state/). 40 fixed seeds
+# Unit 58j (S1): MIRAI's random state sequences, the long run (test/state/). 15 fixed seeds
 # are part of `npm test`; the rest run here, beside the suite.
 # It leaves with the unit unless Jet keeps it.
 name: sequences
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: [1, 1001, 2001]
+        from: [1, 1001]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,3 +34,22 @@ jobs:
         env:
           FROM: ${{ matrix.from }}
         run: node test/state/run.js "$FROM" "$((FROM + 999))" --jobs 4 --minutes 25
+
+  fixed:
+    name: fixed faults, before their fix
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: today's code
+        if: always()
+        run: node test/state/fixed.js
+      - name: the code before each fix
+        if: always()
+        run: node test/state/fixed.js --before

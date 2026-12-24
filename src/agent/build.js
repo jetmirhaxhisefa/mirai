@@ -555,7 +555,7 @@ function settleTicket(store, ticket, checked) {
 // Unit 58j (S3): a result is applied once. A green hand-over of this attempt with the ticket still in
 // progress is a crash between the record and the move to review: the move is made now (before, it read
 // as a stop of its own, `build-handed-over`). Null when there is nothing to apply.
-export const unapplied = (last) => last?.outcome === 'handed-over' && last.handover?.status === 'done' && last.rebased?.conflict !== true;
+export const unapplied = (last) => last?.outcome === 'handed-over' && last.handover?.status === 'done' && !(last.rebased?.conflict === true && [undefined, last.commit].includes(last.rebased.to));
 export function applyHandOver(store, ticket) {
   const last = readBuild(store, ticket);
   if (!unapplied(last)) throw fail(`${ticket} has no finished hand-over to go on from`, 'no-build');
