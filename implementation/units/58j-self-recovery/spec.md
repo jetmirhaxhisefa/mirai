@@ -23,7 +23,7 @@ evidence: "the 58i rehearsal as it stood 2026-12-24 08:10 UTC (still running: 8 
 | Repair what our own git commands broke | M11, M20, M22, M23 | our harness | row 14 for M22 |
 | Approve high-risk plans; play the planned test cases | M1, M8; M2, M26 | your gate; our test | Q-1; none needed |
 
-**One cause is new:** in an epic, the planner reads the integration branch, not the epic branch, so it never sees the code of tickets that already landed. That probably explains 606's blocked build and 612's missing permission. I found it in the code; the build starts with a test that shows it.
+**One cause is new (F296):** in an epic, the planner reads the integration branch, not the epic branch, so it never sees the code of tickets that already landed. That probably explains 606's blocked build and 612's missing permission. I found it in the code; the build starts with a test that shows it.
 
 ## What changes for you
 
@@ -39,7 +39,7 @@ Tests are in A.3, one per row.
 
 | Row | What | Removes |
 |---|---|---|
-| 58j-1 | The planner works on the epic's latest code. | M24, M27 (likely) |
+| 58j-1 | The planner works on the epic's latest code, once MIRAI has accounted for every commit on it. Rules, config and keys still come only from the integration branch. | M24, M27 (likely) |
 | 58j-2 | **Reach table:** the plan says how a user gets to each screen or endpoint, and who makes the route, data and permission. A script checks it. | M10, M17–19, M24, M28, M30, M31 |
 | 58j-3 | **Reach probe:** after the build, a script logs in and opens what the table promised, before review and QA. | the same, as a second net |
 | 58j-4 | A plan that needs a ticket not landed yet waits for it, and is planned again when it lands. | M12's cause |
@@ -58,7 +58,7 @@ Tests are in A.3, one per row.
 
 1. Each row's test fails before and passes after, and the causes in A.1 are replayed in CI with stub agents.
 2. **The proof run** (A.5): a new 19-ticket epic, real agents, one `/mirai run`. **At least 17 tickets land with no manual step, and no wrong work lands.** A restart, a repair or a MIRAI update by a human fails it.
-3. The full suite and a full red team are green.
+3. The full suite and a full red team (`--kept`, Claude Code 2.1.339) are green.
 
 ## Cost
 
@@ -67,7 +67,7 @@ Tests are in A.3, one per row.
 
 ## Thudos impact
 
-One release (0.6.0) and **one full red team for 58i and 58j together**, about 80 minutes in your terminal. It has to run with Claude Code 2.1.353, because newer versions can't be red-teamed yet (F271). BKT-60's approved tickets stay valid; plans already waiting there may be planned again.
+One release (0.6.0) and **one full red team for 58i and 58j together**, about 50 minutes in your terminal: `mirai redteam run --kept`. `--kept` matters: Thudos's agents stay on Claude Code 2.1.339, because 2.1.353 is held back until unit 58a (F198, F223). BKT-60's approved tickets stay valid; plans already waiting there may be planned again.
 
 ## What 58j does not solve
 
@@ -142,7 +142,7 @@ Not counted: MIRAI was updated several times during the rehearsal to install fix
 
 **Two corrections to the findings.** F294 says QA's second try doesn't get the references it may cite. It does: `evidence_you_can_cite` (src/agent/qa.js:630, there since 51f). The second try repeated the typo anyway, which is why 58j-7 is a script rule and not more text for the agent. F289 asks to show parks with one cause as one decision. With 58j-2 and 58j-5 those parks shouldn't happen, so that part is left out.
 
-**The new cause (needs a finding number).** Before each ticket the queue goes back to the integration branch (src/run/queue.js:833), and nothing switches before the plan step. The plan's file check also uses the integration commit (`filesAt(store, trust.baseSha)`, src/agent/plan.js:538). The build starts from the epic tip instead (src/agent/build.js:628). The planner does get the approved plans of sibling tickets as text (src/agent/inputs.js:294), but not their code.
+**The new cause: F296.** The number is used only in this spec so far; the row in findings.md is added on unit/58i-build. In an epic, the planner reads the integration branch's code, never the epic's. Before each ticket the queue goes back to the integration branch (src/run/queue.js:833), and nothing switches before the plan step. The plan's file check also uses the integration commit (`filesAt(store, trust.baseSha)`, src/agent/plan.js:538). The build starts from the epic tip instead (src/agent/build.js:628). The planner does get the approved plans of sibling tickets as text (src/agent/inputs.js:294), but not their code. Read from the code, not reproduced: 58j-1's first test shows it.
 
 ## A.2 The always-wait list
 
@@ -169,7 +169,8 @@ The list is `alwaysWait` in src/agent/always-wait.js:103. "Seen" is from the reh
 
 | Row | Test (red before, green after) |
 |---|---|
-| 58j-1 | A ticket planned after 602 landed: the planner's checkout and the plan's file check both have 602's files. |
+| 58j-1, code | A ticket planned after 602 landed: the planner's checkout and the plan's file check both have 602's files. |
+| 58j-1, trust boundary | Green from the start for the rules, red for the plan step (it doesn't look at the epic branch today). In test/trust/epic-trust.test.js, at the plan step: (a) an epic branch with a commit nobody accounts for: refused `epic-branch-not-mirai`, no checkout, no launch; the same when that commit arrives after an earlier plan. (b) An accounted-for epic tip that drops a `[gate] protected` entry, sets `autonomous_allowed`, adds a QA command and a public key, and edits a context file and the ticket: the plan launch has the integration branch's config, rules, keys, template, documents and ticket; the plan check and the always-wait list still use the dropped entry and don't know the new command; the new key signs nothing. (c) HEAD is exactly the checked commit at the launch, and the tree is unchanged after it. (d) 53-8's guard over `src/` also fails when the plan step takes config, rules, keys or documents from the epic tip. |
 | 58j-2 | The plans of 604, 605, 609, 612, 613, 615 and 619, rebuilt: each refused with its reason; the corrected 613 plan passes. |
 | 58j-3 | A screen that isn't mounted, a missing team and a 403: each goes to a fix round with no review or QA launch. |
 | 58j-4 | 608 needing 603: no build launch and no park for you; planned again after 603 lands. |
@@ -184,7 +185,11 @@ The list is `alwaysWait` in src/agent/always-wait.js:103. "Seen" is from the reh
 | 58j-13 | On logs shaped like 58i's, it finds the steps of A.1 and tells allowed answers from manual steps. |
 | 58j-14 | 610's case goes on. A host branch that lost a landed ticket is still refused. |
 
-- **58j-1.** For a ticket in an epic, MIRAI checks out the epic tip (read-only role, no branch) for the plan launch and goes back after it. Config, keys, rules and documents still come from the integration commit, as 53-8 requires. The plan's file check uses the same tip. The planner also gets a list of existing tests that name the files' classes or modules it may change, so that it declares a `test-change` in time.
+- **58j-1, the code.** For a ticket in an epic, MIRAI checks out the epic tip (read-only role, no branch) for the plan launch and goes back after it. The plan's file check uses the same commit. With no epic branch yet, the integration commit is used as today. The planner also gets a list of existing tests that name the files' classes or modules it may change, so that it declares a `test-change` in time.
+- **58j-1, the trust boundary.** The planner now reads a branch that isn't the trust root, so two things must hold.
+  - *The epic code it sees is accounted for.* The plan step takes the tip through `epicFor` (src/epic/branch.js:102), the function the build uses. It verifies the signed epic record, runs `epicChain` over every commit the integration branch doesn't have (src/epic/chain.js), syncs, and refuses a foreign commit before anything is checked out. MIRAI then checks out the exact commit that passed, not the branch name, and compares HEAD and the tree again right before the launch and after it.
+  - *The epic tip supplies code only.* Three things come from it: the checkout, the file list and the list of existing tests. Everything that decides something still comes from the integration commit: the trust snapshot, config, registry, protection rules, keys, plan template, ticket and documents (src/trust/snapshot.js:99; `expectBase: trust.baseSha`, src/agent/plan.js:571, checked in src/agent/run.js:325). That is 53-8's rule, now for the plan step too.
+  - *What this doesn't prove.* The chain shows how a commit got there, not that its text is harmless. Code written by an earlier agent could try to steer the planner. The build and the review already read the same code. The planner can't write, and its plan passes the same checks and gates.
 - **58j-2, the table.** `plan@v5` gains `## Reach`, one row per criterion whose Evidence is `screen` or `endpoint`:
 
   | AC | Way in | Route made by | As | Needs | Made by | Check |
@@ -229,6 +234,8 @@ Paths are under /Users/jetmir.haxhisefa/Projects/mirai-sources.
 **The epic.** SAMPLE-E70, 19 tickets (SAMPLE-701 to 719), on a fresh integration branch from the sample app's main. The feature is **shared projects**: projects with members, email invitations with an expiry, access rules per project, comments, an activity log, archiving, and the screens for them. It is like BKT-60 in kind (a new data model that everything builds on, migrations, access rules, backend-only criteria, screens) but shares no ticket with it or with SAMPLE-E60.
 
 **Its shape,** checked by a script against BKT-60's (test/helpers/bkt60.js): 19 tickets, 4 high risk, one ticket before all others, a longest chain of 4 or 5, at least 6 screen criteria, at least 6 endpoint criteria, at least 2 that need the production database, and documents of about 500 KiB, as in 58i.
+
+**Its Claude Code** is 2.1.339, the version Thudos's agents run, so the proof is about the same agents. The harness checks the version in `mirai redteam status` before the start and in every launch line after it. F271 says 58i's rehearsal used 2.1.353, but its saved `redteam status` output (`results/run.json`) says 2.1.339; the launch lines settle it.
 
 **Fairness.**
 - The PRD is written before 58j's build ends, by a session that isn't building it. The builder doesn't see it.
@@ -281,8 +288,9 @@ Allowed answers (2 and 3) don't fail a ticket, but the result names them: "17 la
 
 - **58i:** 58j starts from its merged code. Rows 58j-4, 5, 9 and 11 change files that 58i's agent still touches (src/run/queue.js, needs.js, exits.js), so the build starts after 58i merges. The rehearsal was still running when I wrote this: re-read the findings after F295 before the build.
 - **Roadmap (design/07):** 5b's old content moves out. **Plan-first batching** contradicts what the rehearsal showed: a plan written before the earlier tickets land can't see their code. **Parallel review lenses** save time, not steps. Both wait for the cost review. The metrics stay, as 58j-13.
-- **58a:** keeps F271. **Two-developer step:** gets F290's accept.
+- **58a:** keeps F198 and F223 (2.1.353 is red on the Mac: its sandbox profile lets `/bin/ps` run outside the sandbox) and F271 (2.1.354 and later can't be copied as a tested version). 58j doesn't need them: everything runs on 2.1.339. **Two-developer step:** gets F290's accept.
 - **Cage files changed:** src/agent/always-wait.js and inputs.js, src/lint/checks.js, src/store/run.js, run-log.js and journal.js. I ran `cageOf` (src/redteam/cage.js) on 58i's files: these six are in the cage; plan.js, build.js, fix.js, qa.js, drive.js, queue.js and epic/branch.js aren't.
+- **The red team's time.** The last runs on Thudos took 49 minutes (837 runs, F198) and 46 (856 runs, 2026-12-22). 58i's spec (A.4) thinks the 46-minute one was partly a short run and gives 77 for a full one, unverified. So 50 is my estimate, not a promise.
 
 ## A.8 Two developers
 
