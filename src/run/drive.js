@@ -58,6 +58,7 @@ import { landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { takeAgain } from './again.js';
+import { listenForAsks } from './step-aside.js';
 import { takeNewPlan } from './new-plan.js';
 import { clearOldWork } from './set-aside.js';
 import { needsNext, readNeeds } from './needs.js';
@@ -558,7 +559,7 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     const fx = faultContext({ store, runId, config: withPersonalRun(configOverride ?? trustedConfig(snapshot({ cwd, env })), store), say, now, sleep, signal: launchOptions.signal ?? null, recheck, power, wake, random, cwd, env });
     if (!stopped) {
       const t = await ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say, now, sleep, configOverride, done, notes, fx });
-      ({ stopped, endState, mr, branch, merged, landed } = { stopped: t.stopped, endState: t.endState, mr: t.mr, branch: t.branch, merged: t.merged, landed: t.landed ?? null });
+      ({ stopped, endState, mr, branch, merged, landed } = { stopped: fx.asks.settled(t.stopped, { ticket }), endState: t.endState, mr: t.mr, branch: t.branch, merged: t.merged, landed: t.landed ?? null });
     }
   } finally {
     try {
@@ -620,7 +621,9 @@ const BEAT_MS = 30_000;
 
 export function faultContext({ store, runId, config, say, now, sleep = defaultSleep, signal = null, recheck = envRecheck, power = readPower, wake = readWake, random = Math.random, cwd, env }) {
   // Unit 55 (55-37): the run's deadline (run.max_hours from its start), read from the run state.
-  return { store, runId, limit: config?.loop?.breaker ?? BREAKER_DEFAULT, deadline: runDeadline(store), maxHours: config?.run?.max_hours ?? null, say, now, sleep, signal, recheck: () => recheck({ cwd, env, store }), power, wake, random };
+  // Unit 58j (T5): every wait and safe point of the run also listens for `mirai stop` and a new run.
+  const asks = listenForAsks({ store, runId, signal, sleep });
+  return { store, runId, limit: config?.loop?.breaker ?? BREAKER_DEFAULT, deadline: runDeadline(store), maxHours: config?.run?.max_hours ?? null, say, now, sleep: asks.sleep, signal: asks.signal, asks, recheck: () => recheck({ cwd, env, store }), power, wake, random };
 }
 
 // A wait in short sleeps with the heartbeat fresh. Returns 'done', 'interrupted' or 'stop-by'.
@@ -759,7 +762,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   // Unit 58j (T1): a stop whose cause passes is tried once more by MIRAI (src/run/again.js).
   for (;;) {
     for (let i = 0; i < MAX_STEPS && !stopped; i++) {
-      if (launchOptions.signal?.aborted) {
+      if (fx.asks.stopAsked()) {
         stopped = { kind: 'interrupted', why: 'stopped by you', next: 'continue: mirai resume' };
         break;
       }
@@ -937,7 +940,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       const a = afterStep(n.step, r, ticket);
       if (a.limit) {
         const line = lastLaunch(r)?.line ?? null;
-        const w = await waitForReset({ store, runId, ticket, step: n.step, line, config: config1, signal: launchOptions.signal ?? null, now, sleep, say, env, probe: steps.probeUsage ? () => steps.probeUsage({ cwd, env, store, runId, launchOptions }) : null, deadline: fx.deadline });
+        const w = await waitForReset({ store, runId, ticket, step: n.step, line, config: config1, signal: fx.signal, now, sleep: fx.sleep, say, env, probe: steps.probeUsage ? () => steps.probeUsage({ cwd, env, store, runId, launchOptions }) : null, deadline: fx.deadline });
         if (w.stop) {
           stopped = w.stop;
           break;

@@ -31,7 +31,7 @@ import { parkTicket } from '../loop/park.js';
 import { docsRootOf, ticketFiles } from '../tickets/overview.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { writeHeartbeat, takeStepAside } from '../store/run.js';
+import { writeHeartbeat } from '../store/run.js';
 import { CAUSES, routeOf, stopRecord } from './scope.js';
 import { defaultCauses } from './causes.js';
 import { sittingBlock } from './sitting.js';
@@ -472,11 +472,11 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     for (;;) {
       const until = fx.now().getTime() + every;
       while (fx.now().getTime() < until) {
-        if (launchOptions.signal?.aborted) break;
+        if (fx.signal.aborted) break;
         beat(`paused: ${route.words}`);
-        await fx.sleep(Math.min(WAIT_POLL_MS, Math.max(0, until - fx.now().getTime())), launchOptions.signal ?? null);
+        await fx.sleep(Math.min(WAIT_POLL_MS, Math.max(0, until - fx.now().getTime())));
       }
-      if (launchOptions.signal?.aborted) return { stop: { kind: 'interrupted', why: 'stopped by you while the run was paused', next: 'continue: mirai resume', ticket } };
+      if (fx.signal.aborted) return { stop: { kind: 'interrupted', why: 'stopped by you while the run was paused', next: 'continue: mirai resume', ticket } };
       if (Number.isFinite(fx.deadline) && fx.now().getTime() >= fx.deadline) return { stop: { ...maxHoursStop(fx, ticket), ticket } };
       let ok = false;
       try {
@@ -715,13 +715,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     };
     for (;;) {
       beat('waiting for your approval or unpark');
-      await fx.sleep(WAIT_POLL_MS, launchOptions.signal ?? null);
-      if (launchOptions.signal?.aborted) return end({ kind: 'interrupted', why: 'stopped by you while the run waited', next: 'continue: mirai resume' });
-      const by = takeStepAside(store);
-      if (by) {
-        logLine(store, runId, { item: 'run', event: 'run_set_aside', set_aside_by: by });
-        return end({ kind: 'waiting', code: 'waiting', why: `set aside by run ${by}; the queue is kept`, next: queue?.all ? 'mirai run --all --autonomous' : `mirai run ${(queue?.names ?? []).join(' ')}`.trim() });
-      }
+      await fx.sleep(WAIT_POLL_MS);
+      if (fx.signal.aborted) return end({ kind: 'interrupted', why: 'stopped by you while the run waited', next: 'continue: mirai resume' });
       if (Number.isFinite(fx.deadline) && fx.now().getTime() >= fx.deadline) return end(maxHoursStop(fx, null));
       if (fx.now().getTime() - t0 >= idleMs) return end({ kind: 'waiting', code: 'waiting', why: `nothing was ready for ${Math.round(idleMs / 3_600_000)} h (run.idle_hours); the queue is kept`, next: 'mirai inbox, then mirai resume' });
       const m = seqMark(store, setupWaits.size > 0);
@@ -751,7 +746,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         stop = maxHoursStop(fx, null);
         break;
       }
-      if (launchOptions.signal?.aborted) {
+      if (fx.asks.stopAsked()) {
         stop = { kind: 'interrupted', why: 'stopped by you', next: 'continue: mirai resume' };
         break;
       }
@@ -967,6 +962,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     stop = errorStop(err, 'queue', current, say);
     if (current) results[current] = { state: 'stopped', stop };
   } finally {
+    stop = fx.asks.settled(stop, { queue: queue ?? { names: tickets }, ticket: stop?.ticket ?? null });
     try {
       const s = readRunState(store);
       const endState = stop ? 'stopped' : 'finished';

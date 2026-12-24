@@ -464,14 +464,16 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     // F304: a run of this repo that waits (58i-9) is asked to step aside by the next run, after this
     // check: it is no stop (the lock's own refusal still stops a start if it doesn't yield).
     let waiting = false;
+    let st0 = null;
     try {
       const st = h.repo_id === store.repoId ? readRunState(store) : null;
-      waiting = st?.state === 'waiting' && st.run_id === h.run_id;
+      st0 = st?.state ?? null;
+      waiting = ['waiting', 'paused'].includes(st?.state) && st.run_id === h.run_id;
     } catch {
       waiting = false;
     }
-    if (waiting) return ok(`${what}: it waits; a new run asks it to step aside (58i-9)`);
-    return nightOnly ? red(`${what}: one run at a time (D-57)`, 'wait for it to end (mirai status), or stop it') : yellow(`${what}: a new run waits for it`, 'mirai status shows it; a new run starts once it ends');
+    if (waiting) return ok(`${what}: it ${st0 === 'paused' ? 'is paused' : 'waits'}; a new run asks it to step aside (58i-9)`);
+    return nightOnly ? red(`${what}: one run at a time (D-57)`, 'wait for it to end (mirai status), or stop it: mirai stop') : yellow(`${what}: a new run waits for it`, 'mirai status shows it; a new run starts once it ends');
   });
   await check('hook', 'Hook\'s Node', () => {
     const record = readHooksRecord(store);

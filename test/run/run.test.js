@@ -473,9 +473,9 @@ launchTest('29a: each run saves its report: the ticket\'s whole path (an earlier
   assert.notEqual((await tty(['report', 'nope'], f.io, [])).code, EXIT.OK);
 
   // Feedback from your terminal: unsigned since unit 29b (no decision), marked as your terminal's.
-  assert.equal((await tty(['feedback', 'PMT-31', 'Kai planned the 404 case well'], f.io, [])).code, EXIT.OK);
-  assert.notEqual((await tty(['feedback', 'PMT-31', '   '], f.io, [])).code, EXIT.OK);
-  assert.notEqual((await tty(['feedback', 'PMT-31', 'x'.repeat(2001)], f.io, [])).code, EXIT.OK);
+  assert.equal((await tty(['log', 'feedback', 'PMT-31', '--message', 'Kai planned the 404 case well'], f.io, [])).code, EXIT.OK);
+  assert.notEqual((await tty(['log', 'feedback', 'PMT-31', '--message', '   '], f.io, [])).code, EXIT.OK);
+  assert.notEqual((await tty(['log', 'feedback', 'PMT-31', '--message', 'x'.repeat(2001)], f.io, [])).code, EXIT.OK);
   const human = readJournal(store, { keys: branchKeys(store.checkout, store.branch, store.gitEnv) }).events.filter((e) => e.type === 'feedback');
   assert.deepEqual(human.map((e) => [e.by, e.text, Boolean(e.signature)]), [['script', 'Kai planned the 404 case well', false]]);
   // Your session's: through log_event's feedback type, marked as the session's.

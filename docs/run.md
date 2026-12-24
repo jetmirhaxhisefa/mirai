@@ -73,7 +73,13 @@ part, and the breaker ends the run.
 an approval or an unpark within 30 seconds, from your terminal or `mirai inbox`, and goes on with no
 second command. It is bounded by `run.max_hours` and `run.idle_hours` (1 to 72, 24 by default): past
 it, the run ends `waiting` and the queue is kept. A run you start meanwhile asks the waiting run to
-step aside (same repository only), and it ends at once.
+step aside (same repository only), and it ends within 30 seconds. A paused run does the same (58j).
+
+**`mirai stop` ends a run (unit 58j),** from your terminal or as `/mirai stop` in your session, with no
+key: stopping approves nothing. The run ends after the step it is at (within 30 seconds when it waits
+or is paused), as Ctrl-C in its terminal would: `interrupted`, with its report, and `mirai resume`
+continues it. `mirai stop --now` ends the agent that is working too; its step runs again after the
+resume.
 
 **Plans wait together.** When two or more plans wait, the session's run status and run end show one
 block: each plan's ticket, risk, why it waits and its declared changes, then one command, `mirai
@@ -542,7 +548,7 @@ The `Rounds` line counts parks by reason.
 
 `--full` adds every finding's text, the plan and the parking note whole; `--json` is for scripts.
 
-`Feedback` lists your feedback on the ticket (`mirai feedback`, unit 29a).
+`Feedback` lists your feedback on the ticket (`mirai log feedback`, unit 29a).
 
 ## The run's report
 
