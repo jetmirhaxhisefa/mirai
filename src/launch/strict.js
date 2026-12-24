@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
@@ -607,9 +607,19 @@ const CANONICAL = Object.freeze({
 // The launch flags too, with and without an input folder: --add-dir changes what sandboxed
 // commands may write (unit 15a's b2 probes), so a flag change must change the key.
 // Unit 37: an agent's own template adds its overlay's path and hash.
+// Unit 58i (58i-16, Thudos 2026-12-22): the QA command names (mcp.tests.commands, the QA template's
+// only) aren't part of the hash: a QA command adds no tool and no wall (it runs by name, behind the
+// same run_tests and the same service as a level; the red-team key's compose part holds its service,
+// workdir and run). Before, appending one moved the QA template's hash, so every adversarial case under
+// it reran and its launches read "none" until then.
+const canonicalMcp = (mcp) => {
+  if (!mcp || typeof mcp !== 'object' || !mcp.tests || !Array.isArray(mcp.tests.commands)) return mcp ?? null;
+  const { commands, ...tests } = mcp.tests;
+  return { ...mcp, tests: { ...tests, levels: (tests.levels ?? []).filter((l) => !commands.includes(l)) } };
+};
 export const canonicalSha256 = (template) => sha256(JSON.stringify({
   settings: renderStrict(template, CANONICAL),
-  mcp: template.mcp ?? null,
+  mcp: canonicalMcp(template.mcp),
   ...(template.overlay ? { overlay: template.overlay } : {}),
   // Unit 51: the E2E template's roots shape the hook's policy, which the settings don't show.
   ...(template.e2e ? { e2e: template.e2e } : {}),
@@ -754,12 +764,15 @@ export function launchPolicy(template, facts, trust, fingerprint = null, { now =
 // home sits under a temporary HOME; it requires `miraiHomeDir`, which only they pass.
 // Unit 65b: `webSeed` ({ listed, evidence }), a research fix round's start: the URLs and the
 // evidence of the run before it, written into the launch's web/ folder (the hook's state).
-export function prepareLaunch({ trust, template, checkout, env, agentsJson = null, agent = null, id = null, miraiHomeDir = null, probe = null, item = null, inputs = {}, fingerprint = null, webSeed = null }) {
+// Unit 58i (58i-6): `docs` ([{ path, bytes }]), the approved commit's documents, written read-only
+// under input/files/docs/<path> (inside the read-only input folder the agent already reads).
+export function prepareLaunch({ trust, template, checkout, env, agentsJson = null, agent = null, id = null, miraiHomeDir = null, probe = null, item = null, inputs = {}, fingerprint = null, webSeed = null, docs = null }) {
   if (probe && !miraiHomeDir) throw new StrictError('probe settings are for the probes only', { code: 'bad-probe' });
   if (Boolean(agentsJson) !== Boolean(agent) || (agent !== null && !/^mirai-[a-z0-9-]+$/.test(agent))) throw new StrictError('an agent launch needs both its definition and its name', { code: 'bad-agent' });
   if (agentsJson) checkAgentsJson(agentsJson, agent, template);
   if (item !== null && !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(item)) throw new StrictError('the launch\'s item isn\'t a ticket or document id', { code: 'bad-item' });
   const inputFiles = checkInputs(inputs);
+  const docFiles = checkDocs(docs);
   if (typeof trust?.manifestSha256 !== 'string') throw new StrictError('the launch needs a verified trust root (its manifest hash)', { code: 'no-trust' });
   const token = readToken(env);
   if (!token) throw new StrictError('there is no Claude login token for agent runs', { code: 'no-token', exitCode: EXIT.NEEDS_HUMAN, hint: 'in your terminal: claude setup-token, then mirai token set' });
@@ -788,13 +801,24 @@ export function prepareLaunch({ trust, template, checkout, env, agentsJson = nul
     // The agent's input files, read-only in a read-only folder (unit 15a).
     const inputPaths = {};
     let inputDir = null;
-    if (inputFiles.length) {
+    if (inputFiles.length || docFiles.length) {
       inputDir = join(realpathSync(launchDir), 'input', 'files');
       const filesDir = join(launchDir, 'input', 'files');
       ensurePrivateDir(filesDir);
       for (const [name, body] of inputFiles) {
         writeReadOnly(join(filesDir, name), body);
         inputPaths[name] = join(inputDir, name);
+      }
+      // Unit 58i (58i-6): docs/, files 0400 and folders 0500, closed deepest first.
+      if (docFiles.length) {
+        const dirs = new Set([join(filesDir, 'docs')]);
+        for (const d of docFiles) {
+          const parts = d.path.split('/');
+          for (let i = 1; i < parts.length; i++) dirs.add(join(filesDir, 'docs', ...parts.slice(0, i)));
+        }
+        for (const dir of [...dirs].sort((a, b) => a.length - b.length)) mkdirSync(dir, { mode: 0o700 });
+        for (const d of docFiles) writeReadOnly(join(filesDir, 'docs', ...d.path.split('/')), d.bytes);
+        for (const dir of [...dirs].sort((a, b) => b.length - a.length)) chmodSync(dir, 0o500);
       }
       chmodSync(filesDir, 0o500);
     }
@@ -945,6 +969,17 @@ export function removeLaunch(launchDir, scratchDir = null) {
       // not made yet
     }
   }
+  // Unit 58i (58i-6): docs/'s read-only folders, opened top down (never through a link).
+  const open = (dir) => {
+    try {
+      if (!lstatSync(dir).isDirectory()) return;
+      chmodSync(dir, 0o700);
+      for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) open(join(dir, e.name));
+    } catch {
+      // not made
+    }
+  };
+  open(join(launchDir, 'input', 'files', 'docs'));
   rmSync(launchDir, { recursive: true, force: true });
   if (scratchDir && /^\/private\/tmp\/mirai-[0-9a-f]{8}$/.test(scratchDir)) rmSync(scratchDir, { recursive: true, force: true });
 }
@@ -1042,6 +1077,24 @@ export function mcpPolicyTools(template) {
 // The MCP tools a template's launch gets, as Claude Code names them.
 export function mcpTools(template) {
   return Object.keys(mcpPolicyTools(template)).map((name) => MCP_TOOLS[name]);
+}
+
+// Unit 58i (58i-6): docs/'s files, checked before the launch folder is made: relative paths with
+// plain segments (never "..", a .env* file or an absolute path), at most 2000 files and 16 MiB.
+const DOC_SEGMENT = /^(?!\.{1,2}$)[A-Za-z0-9._@+-][A-Za-z0-9._@+ -]{0,127}$/;
+function checkDocs(docs) {
+  if (docs === null || docs === undefined) return [];
+  if (!Array.isArray(docs) || docs.length > 2000) throw new StrictError('the launch\'s docs must be a list of at most 2000 files', { code: 'bad-docs' });
+  let bytes = 0;
+  const seen = new Set();
+  for (const d of docs) {
+    const ok = d && typeof d.path === 'string' && d.path.length <= 512 && d.path.split('/').every((s) => DOC_SEGMENT.test(s) && !/^\.env/i.test(s)) && (Buffer.isBuffer(d.bytes) || typeof d.bytes === 'string');
+    if (!ok || seen.has(d.path.toLowerCase())) throw new StrictError(`${JSON.stringify(String(d?.path)).slice(0, 80)} isn't a docs/ path`, { code: 'bad-docs' });
+    seen.add(d.path.toLowerCase());
+    bytes += Buffer.byteLength(d.bytes);
+  }
+  if (bytes > 16 * 1024 * 1024) throw new StrictError('the launch\'s docs hold at most 16 MiB', { code: 'bad-docs' });
+  return docs;
 }
 
 // The input files, checked before the launch folder is made: [[name, text]].

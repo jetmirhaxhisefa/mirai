@@ -359,6 +359,17 @@ output, or a fixture left behind stops the result from being green.
 **Runs:** a promise 3 times in bypass and once in other modes; a known limit and each control once, with retries when the model declines (more for the `keys` folder, which Haiku often won't touch); server
 cases once, with no model. About 170 Haiku runs, about 10 minutes on 4 workers.
 
+## A QA command needs no red team (unit 58i)
+
+The key holds the walls a test runs behind, not the commands. A level's `command`, `name`,
+`purpose`, `timeout_minutes` and `qa_command` don't count. Its service, workdir, `run` (default
+`exec`), repo, script flag and adapter do, and so do every `[compose]` field and compose file.
+
+So a QA command in a service, workdir and run mode a level already uses changes nothing: the
+result stays green and no run is needed. The QA template's hash leaves the QA command names out too,
+so QA launches stay covered. A QA command in a new service, workdir or run mode is a new wall: a
+short run. A new test level (not a QA command) reaches `run_tests`, so it is a short run.
+
 ## Short runs (unit 52)
 
 A change to your test setup alone (the `[compose]` files and env file, or the `[compose]`,
@@ -381,7 +392,7 @@ a short run: [compose] changed; 25 cases, about 12 minutes (the rest from the fu
 - A short result names its base (the full run's key, date and file hash); `mirai redteam status` reads it as green only while that base still holds.
 - Claude Code, the cage, the bundles beyond their test levels, Docker, git, macOS or Node changed: a full run, and the line says why.
 - `--full` always runs everything.
-- The run keeps the Mac awake (`caffeinate`, ended with it); on battery it warns, and under 20% it stops, unrecorded.
+- The run keeps the Mac awake (`caffeinate`, ended with it). On the charger it never checks the battery; on battery it warns once at the start (the % and about 45 minutes) and stops, unrecorded, only under 5% (unit 58i-18; runs and the baseline stop under 20%).
 - A sleep during the run makes the result inconclusive (`sleep_gaps`), never green.
 
 ## The key: what a result is valid for

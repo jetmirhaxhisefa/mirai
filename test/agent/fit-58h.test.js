@@ -45,8 +45,10 @@ const filler = (what, kib) => `${`${what}: a line of text that stands for the re
 // Twice Thudos's size (BKT-61: 29 documents + 7 ADRs + 10 context files, 25 changed files).
 export const SIZE = Object.freeze({ documents: 60, adrs: 14, context: 20, changed: 50 });
 
+// Unit 58i (58i-6): six ADRs of 700 KiB, so the fitter leaves some out (each then named by its docs/ path).
+const LARGE_ADRS = 6;
 const ADR_EXAMPLE = readFileSync(join(REGISTRY_DIR, 'examples', 'adr.md'), 'utf8');
-const adr = (n) => ADR_EXAMPLE.replace('id: ADR-0001', `id: ADR-${pad(n, 4)}`).replace('status: proposed', 'status: accepted').replace('components: [reminders]', `components: [part${n}]`).replace('initiative: due-dates', 'initiative: roles').replace('# Send due-date reminders from a queue worker', `# Decision ${n}\n\n${filler(`ADR ${n}`, 6)}`);
+const adr = (n) => ADR_EXAMPLE.replace('id: ADR-0001', `id: ADR-${pad(n, 4)}`).replace('status: proposed', 'status: accepted').replace('components: [reminders]', `components: [part${n}]`).replace('initiative: due-dates', 'initiative: roles').replace('# Send due-date reminders from a queue worker', `# Decision ${n}\n\n${filler(`ADR ${n}`, n <= LARGE_ADRS ? 700 : 6)}`);
 const CONVENTIONS = readFileSync(join(REGISTRY_DIR, 'examples', 'context', 'conventions-backend.md'), 'utf8');
 const conventions = (service) => CONVENTIONS.replace(/service: backend/, `service: ${service}`).replace(/id: sample-app-conventions-backend/, `id: sample-app-conventions-${service}`).replace('# Conventions: backend', `# Conventions: ${service}`);
 const ADRS = Array.from({ length: SIZE.adrs }, (_, i) => `ADR-${pad(i + 1, 4)}`);
@@ -94,13 +96,19 @@ for a in "$@"; do printf '%s\\n' "$a"; done > ${dir}/args$n
 inputs=$(sed -n '/^--add-dir$/{n;p;}' ${dir}/args$n)
 ls "$inputs" > ${dir}/$n-names
 for f in index.json findings.json findings-to-check.json; do [ -f "$inputs/$f" ] && cp "$inputs/$f" ${dir}/$n-$f; done
+[ -d "$inputs/docs" ] && (cd "$inputs/docs" && find . -type f | sort | while read -r p; do printf '%s %s %s\\n' "$(git hash-object "$p")" "$(stat -f %Lp "$p")" "\${p#./}"; done) > ${dir}/$n-docs
+[ -d "$inputs/docs" ] && (touch "$inputs/docs/new.md" 2>/dev/null && echo yes || echo no) > ${dir}/$n-docs-write
 . ${dir}/b$n.sh
 echo '${INIT}'
 for f in "$inputs"/*; do [ -f "$f" ] && printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\\n' "$f"; done
 cat ${dir}/r$n.json
 `, { mode: 0o755 });
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null);
-  return { path, args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), names: (n) => (read(`${n}-names`) ?? '').split('\n').filter(Boolean), input: (n, name) => read(`${n}-${name}`), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
+  const docs = (n) => (read(`${n}-docs`) ?? '').split('\n').filter(Boolean).map((l) => {
+    const [sha, mode, ...p] = l.split(' ');
+    return { sha, mode, path: p.join(' ') };
+  });
+  return { docs, docsWritable: (n) => (read(`${n}-docs-write`) ?? '').trim(), path, args: (n) => readFileSync(join(dir, `args${n}`), 'utf8').split('\n'), names: (n) => (read(`${n}-names`) ?? '').split('\n').filter(Boolean), input: (n, name) => read(`${n}-${name}`), launches: () => Number(readFileSync(join(dir, 'n'), 'utf8')) };
 }
 const watch = (claude) => ({ claude: claude.path, status: green, check: () => [] });
 
@@ -163,7 +171,7 @@ launchTest('58h-7: a Thudos-sized ticket (x2) goes plan → build → every revi
     const names = claude.names(n);
     for (const must of ['review.diff', 'review-files.json', 'plan.md', 'ticket.md', 'index.json']) assert.ok(names.includes(must), `${LENSES[n - 1]} has ${must}`);
     const index = JSON.parse(claude.input(n, 'index.json'));
-    assert.deepEqual(index.files.map((x) => x.name).sort(), names.filter((x) => x !== 'index.json').sort(), `${LENSES[n - 1]}'s index.json names exactly its files`);
+    assert.deepEqual(index.files.map((x) => x.name).sort(), names.filter((x) => x !== 'index.json' && x !== 'docs').sort(), `${LENSES[n - 1]}'s index.json names exactly its files`);
   }
   // The check, the fix round and round 2 launched too.
   assert.deepEqual(JSON.parse(claude.input(7, 'findings-to-check.json')).findings.map((x) => x.id), ['F1']);
@@ -174,4 +182,35 @@ launchTest('58h-7: a Thudos-sized ticket (x2) goes plan → build → every revi
   assert.equal(r2.outcome, 'pass', `${r2.outcome}: ${r2.why}`);
   assert.ok(claude.names(9).includes('delta.diff') && claude.names(9).includes('prior-findings.json'));
   assert.equal(claude.launches(), 10);
+
+  // Unit 58i (58i-6): every launch has docs/, the approved commit's documents byte-equal (by their
+  // git blob ids), read-only; every left-out file of every step and lens is there, by its docs/ path.
+  const commit = snapshot(io).baseSha;
+  const tree = new Map(f.git('ls-tree', '-r', commit).trim().split('\n').map((l) => { const [meta, path] = l.split('\t'); return [path, meta.split(' ')[2]]; }));
+  let pointed = 0;
+  for (const [stub, blind] of [[planClaude, -1], [claude, 1]]) for (const n of [...Array(stub.launches()).keys()]) {
+    const docs = stub.docs(n);
+    // The blind hunter sees the diff only, on purpose: no docs/ either.
+    if (n === blind) {
+      assert.deepEqual(docs, [], 'the blind hunter has no docs/');
+      continue;
+    }
+    assert.ok(docs.length >= 46, `launch ${n} has the commit's documents in docs/ (${docs.length})`);
+    for (const d of docs) {
+      assert.equal(d.sha, tree.get(d.path), `launch ${n}: docs/${d.path} is byte-equal to the commit`);
+      assert.equal(d.mode, '400', `launch ${n}: docs/${d.path} is read-only`);
+    }
+    assert.equal(stub.docsWritable(n), 'no', `launch ${n}: docs/ takes no new file`);
+    const index = stub.input(n, 'index.json');
+    const left = index ? JSON.parse(index).left_out ?? [] : [];
+    const paths = new Set(docs.map((d) => d.path));
+    for (const x of left.filter((e) => typeof e.path === 'string' && tree.has(e.path) && /^(docs|\.mirai\/context)\//.test(e.path))) {
+      assert.ok(paths.has(x.path), `launch ${n}: the left-out ${x.path} is in docs/`);
+      assert.equal(x.docs_path, `docs/${x.path}`);
+      assert.match(x.why, /read it at docs\//);
+      assert.doesNotMatch(x.why, /in the checkout/);
+      pointed++;
+    }
+  }
+  assert.ok(pointed > 0, 'the fixture leaves files out (twice Thudos size), each named by its docs/ path');
 });

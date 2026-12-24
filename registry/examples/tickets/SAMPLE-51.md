@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-51
 type: story
-template: story@v3
+template: story@v4
 ticket_type: Story
 repo: "."
 risk: normal
@@ -32,14 +32,17 @@ tasks exactly as they are today.
   - Given a task with no due date, created by Ana, who is in the team
   - When Ana sets 2027-01-15, then removes it
   - Then the task shows "Due 15 Jan 2027", then no due date
+  - Evidence: screen
 - AC-SAMPLE-51.2: Only the creator or the lead may change the date
   - Given Ben neither created the task nor leads its team
   - When Ben opens the task
   - Then he sees its date and has no way to change it, and a direct request is refused
+  - Evidence: screen
 - AC-SAMPLE-51.3: Undated tasks are unchanged
   - Given a list of tasks with no due date
   - When the list opens after this change
   - Then the tasks show and sort exactly as before
+  - Evidence: screen
 
 These deliver AC-FR-1.1, AC-FR-1.2, AC-FR-1.3 and AC-FR-9.1 from the PRD.
 

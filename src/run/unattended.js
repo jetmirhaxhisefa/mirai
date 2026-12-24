@@ -43,7 +43,7 @@ export function machineKeyProblem({ plan, machine }) {
 // The start's checks for `driveQueue({ check })`. `night`: doctorNight (tests give a stand-in);
 // returns the notes the run prints first.
 export function queueStartCheck({ plan, night = doctorNight, nightOptions = {}, ready = machineReady }) {
-  return async ({ store, cwd, env }) => {
+  return async ({ store, cwd, env, beforeSmoke = null }) => {
     const notes = [];
     if (plan.unapproved.length) notes.push(UNAPPROVED_WORDS(plan.unapproved));
     notes.push(plan.autonomy.on ? 'autonomy: on: plans the always-wait list doesn\'t hold are approved automatically, recorded under your key' : `autonomy: off (${plan.autonomy.why}): every plan waits for you`);
@@ -58,7 +58,7 @@ export function queueStartCheck({ plan, night = doctorNight, nightOptions = {}, 
     } catch {
       maxHours = null;
     }
-    const d = await night({ cwd, env, horizonHours: maxHours, notBlocking: plan.epic ? [] : ['merge-method'], ...nightOptions });
+    const d = await night({ cwd, env, horizonHours: maxHours, notBlocking: plan.epic ? [] : ['merge-method'], ...(beforeSmoke ? { beforeSmoke } : {}), ...nightOptions });
     for (const n of d.notes ?? []) notes.push(`${n.title}: ${n.detail} (only epic tickets land; this queue has none)`);
     if (d.outcome !== 'go') {
       const lines = d.blocking.map((b) => `${b.title}: ${b.detail}${b.hint ? ` (fix: ${b.hint})` : ''}`);

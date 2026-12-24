@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { buildRecordPath, keepBuild } from '../agent/build.js';
@@ -10,11 +10,12 @@ import { parkTicket } from '../loop/park.js';
 import { contentHash } from '../sign/sign.js';
 import { PARK_REASONS, TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
-import { commitOf, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, workTreeChanges } from '../store/git.js';
 import { readJournal } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { phaseOf, readPhase, writePhase } from './phases.js';
-import { setAsideBranch, setAsideConfirmedRed } from './set-aside.js';
+import { setAsideBuild } from './set-aside.js';
+import { routeOf } from './scope.js';
 
 // Unit 56d (56d-7..56d-9): the recovery map. One table names, for every way a run can stop, who
 // clears it (`you` or `mirai`), the commands that change state, and for MIRAI's own stops the
@@ -34,8 +35,13 @@ const LIGHT = Object.freeze(['fresh', 'park']);
 // The commands that only look: a row whose only command is one of these is no exit (56d-8).
 export const LOOKS = Object.freeze(['show', 'status', 'log']);
 
-const you = (kind, code, commands) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'you', commands });
-const mirai = (kind, code, commands, ladder) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'mirai', commands, ladder });
+// Unit 58i (58i-1, A.2): each row's scope (src/run/scope.js): run, ticket or end.
+const scopeOfMatch = (kind, code) => {
+  const c = typeof code === 'string' && code.endsWith('-*') ? `${code.slice(0, -1)}x` : code;
+  return routeOf({ kind, ...(c ? { code: c } : {}), ...(kind === 'parked' && c ? { park_reason: c } : {}), ...(['breaker', 'fault'].includes(kind) ? { fault_code: 'docker-down' } : {}) }).scope;
+};
+const you = (kind, code, commands) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'you', commands, scope: scopeOfMatch(kind, code) });
+const mirai = (kind, code, commands, ladder) => ({ match: { kind, ...(code ? { code } : {}) }, owner: 'mirai', commands, ladder, scope: scopeOfMatch(kind, code) });
 
 // Each park reason's exit (unit 30c, F23: no dead ends; unit 46: the loop guard's parks grant rounds).
 const PARK_EXITS = Object.freeze({
@@ -45,6 +51,15 @@ const PARK_EXITS = Object.freeze({
   'adr-conflict': ['mirai unpark <T> --retry'],
   'bad-plan': ['mirai unpark <T> --retry', 'mirai unpark <T> --replan'],
   'rebase-conflict': ['mirai unpark <T> --retry'],
+  // Unit 58i: parks of a queue run.
+  refused: ['mirai unpark <T> --retry'],
+  unknown: ['mirai unpark <T> --retry'],
+  'product-question': ['mirai unpark <T> --retry'],
+  'hard-to-undo': ['mirai unpark <T> --retry'],
+  // Unit 58i (58i-19, F282): a step of an epic ticket that stopped for you; and a ticket that waits
+  // for another ticket of its epic to land (it wakes by itself; the retry builds it now anyway).
+  'needs-you': ['mirai unpark <T> --retry'],
+  'after-missing': ['mirai unpark <T> --retry'],
 });
 
 export const EXITS = Object.freeze([
@@ -80,9 +95,14 @@ export const EXITS = Object.freeze([
   // nextStep's own stops (src/run/drive.js).
   you('needs-you', 'no-plan', ['mirai drop <T>']),
   you('needs-you', 'no-branch', ['mirai handover <T>']),
+  // F295: a plan changed since the build (not a rejection: that one MIRAI acts on by itself).
+  you('needs-you', 'plan-not-approved', ['mirai approve <T> --plan']),
   you('needs-you', 'review-protected', ['mirai handover <T>', 'mirai handback <T> --rex-only --accept-protected <path>']),
   you('needs-you', 'qa-rejected', ['mirai send-back <T>', 'mirai unpark <T> --retry', 'mirai drop <T>']),
   you('needs-you', 'state-*', ['mirai review-mr <T>', 'mirai handback <T> --kai']),
+  // Unit 58i (58i-16): a plan whose QA need has no command waits; adding it (committed on the
+  // integration branch) lets the run take it, or the next run.
+  you('needs-you', 'needs-setup', ['mirai run <T>']),
   // The run's own stops: yours.
   you('interrupted', null, ['mirai resume', 'mirai run <T>']),
   you('limit', null, ['mirai resume']),
@@ -93,8 +113,17 @@ export const EXITS = Object.freeze([
   you('baseline', null, ['mirai baseline']),
   you('redteam-stale', null, ['mirai redteam run --kept', 'mirai resume']),
   you('error', null, ['mirai resume']),
+  // Unit 58i (58i-3, 58i-5, 58i-9): a pause past run.idle_hours (or the same unknown stop twice), and
+  // a waiting run that ended at run.idle_hours or was set aside: the queue is kept.
+  you('paused-out', null, ['mirai resume']),
+  you('waiting', null, ['mirai inbox', 'mirai resume']),
   // Refusals on the run path that stop it, each with its exit (the rest: NOT_A_STOP below).
   you('refused', 'dirty-tree', ['mirai discard <T>']),
+  // F295: the land's own plan gate (a rejection: the next run acts on it; a changed plan: approve it
+  // again; a record naming no plan: your own hand-over).
+  you('refused', 'plan-rejected', ['mirai run <T>']),
+  you('refused', 'plan-not-approved', ['mirai approve <T> --plan']),
+  you('refused', 'no-build-record', ['mirai handover <T>']),
   you('refused', 'wrong-branch', ['mirai run <T>']),
   you('refused', 'qa-login', ['mirai run <T>']),
   you('refused', 'power', ['mirai resume']),
@@ -132,11 +161,13 @@ export const EXITS = Object.freeze([
 // refusal in one of these families still stops the run as `refused`, and its line says "yours:"
 // with the refusal's own hint, which names the fix where it is.
 export const NOT_A_STOP = Object.freeze([
+  // F290: running it again never helps; the hint says the integration-branch route and the reset.
+  { reason: 'a commit on the epic branch MIRAI can\'t account for (one made or merged by hand): running again won\'t help, and neither will a revert; the refusal\'s hint says how changes come in (the integration branch, then mirai epic sync)', pattern: /^epic-branch-not-mirai$/ },
   { reason: 'a value, argument or file in the wrong form: the refusal names it, and it is fixed where it was written', pattern: /^(bad|malformed)(-|$)|^(syntax|type|range|unclosed|order|loose|duplicate|duplicate-ticket|not-utf8|case-clash|journey-numbering|block-too-large|too-large|too-many|too-many-findings|too-many-ignored|inputs-too-large|docs-too-large|verify-too-large|git-output-too-large|base-too-large|copy-too-large|copy-type|copy-list|copy-link|copy-hardlink|link-in-folder|symlink|lock-symlink|package-symlink|base-symlink|hidden-files|git-file|not-file|not-folder|base-not-file|required|missing|malformed-diff)$/ },
   { reason: 'a store or record that can\'t be read or doesn\'t verify: mirai doctor names the fix', pattern: /^(corrupt|corrupt-line|counter-behind|unreadable|unreadable-ignored|stale-write|status-mismatch|trust-tampered|trust-record|unsigned|unverifiable|revoked|key-revoked|identity-changed|lock-format|lock-invalid|lock-newer|hooks-record|round-replayed|request-used|grant-used)$|-unreadable$|-invalid$/ },
   { reason: 'something not set up yet (a tool, a key, a file, a config): mirai doctor or the hint names the setup command', pattern: /^(no|not)-|^(unknown|needs)-|^(git-old|glab-old|claude-not-native|tls-off|verify-off|commit-format-unset|personal-models|ticket-not-found|local-store|two-homes|integration-branch|registry|remotes|repo-config|repo-lfs|repo-nested|repo-shape|shallow|sparse-checkout|inside-work-tree|wrong-host|host-unsupported|credential|installed|install-failed|image-build|compose-config|compose-refused|dockerfile-scripts|stray-framework|old-framework-copy|framework-changed|base-framework-changed|renamed-role|agent-read-only|agent-role|reader-tools|key-exists|key-kind|key-locked|key-mismatch|weak-passphrase|revoke-reason|version|downgrade|manifest-choice|quick-track|code-paths-hide|docs-root-backtick|overlay-widened|settings-changed|tested-claude-changed)$/ },
   { reason: 'a document or decision of yours not given yet: the refusal names the approve, publish or merge command; on the run path nextStep waits at the gate first', pattern: /-not-approved$|-not-required$|^(input-not-approved|not-approved-kind|accept-unsigned|interview-open|proposal-open|questions-lint|questions-not-approved|prd-behind-answer|business-change-stale|docs-gaps|docs-in-code-mr|docs-loop-unreadable|lone-ticket-interview|set-not-whole|ticket-of-epic|cites-code|adr-folder|adr-not-proposed|author-reviews|investigation-not-yet|reader-not-started|human-only|needs-terminal|cancelled|preflight|verify|verify-again|verify-first|already-passed|already-reviewed|nothing-to-decide|nothing-to-fix|nothing-to-prove|nothing-to-publish|nothing-to-review|drop-blocked)$/ },
-  { reason: 'a git or host operation that failed: the refusal says which, and the same MIRAI command runs it again', pattern: /^git-|^(fetch-failed|fetch-first|push-refused|remote-failed|host-failed|ref-moved|branch-mismatch|branch-handed-over|branch-not-mirai|epic-branch|epic-branch-not-mirai|epic-diverged|epic-not-pushed|on-epic-branch|base-moved|base-blob|base-not-pushed|build-moved|tree-changed|changed-after-commit|changed-before-commit|repo-changed|plan-changed|ticket-changed|frozen-changed|config-mismatch|conflict|dirty|gate-branch|gate-dirty|holder-failed|cleanup-failed|inspect|inspect-mismatch|stack-down|stale-bundle|test-busy|trust-busy|baseline-busy|locked|exists|registered|ignored|ignored-pending|qa-command-fixed|review-stale|claude-failed|claude-gap|trace-fail|proofs|ci-failed|ci-pending|mr-base-mismatch|mr-checking|mr-closed|mr-head-moved|mr-locked|mr-merged|mr-not-mergeable|not-a-dispute|not-a-sync|not-blocked|not-docs-only|not-e2e|not-e2e-ready|not-epic|not-fixable|not-lone|not-ours|not-qa-ready|not-questions|not-ready|not-reviewable|not-reviewed|not-the-reviewer|not-ticket-interview|overlay-invalid|overlay-not-approved)$/ },
+  { reason: 'a git or host operation that failed: the refusal says which, and the same MIRAI command runs it again', pattern: /^git-|^(fetch-failed|fetch-first|push-refused|remote-failed|host-failed|ref-moved|branch-mismatch|branch-handed-over|branch-not-mirai|epic-branch|epic-diverged|epic-not-pushed|on-epic-branch|base-moved|base-blob|base-not-pushed|build-moved|tree-changed|changed-after-commit|changed-before-commit|repo-changed|plan-changed|ticket-changed|frozen-changed|config-mismatch|conflict|dirty|gate-branch|gate-dirty|holder-failed|cleanup-failed|inspect|inspect-mismatch|stack-down|stale-bundle|test-busy|trust-busy|baseline-busy|locked|exists|registered|ignored|ignored-pending|qa-command-fixed|review-stale|claude-failed|claude-gap|trace-fail|proofs|ci-failed|ci-pending|mr-base-mismatch|mr-checking|mr-closed|mr-head-moved|mr-locked|mr-merged|mr-not-mergeable|not-a-dispute|not-a-sync|not-blocked|not-docs-only|not-e2e|not-e2e-ready|not-epic|not-fixable|not-lone|not-ours|not-qa-ready|not-questions|not-ready|not-reviewable|not-reviewed|not-the-reviewer|not-ticket-interview|overlay-invalid|overlay-not-approved)$/ },
 ]);
 
 export function notAStop(code) {
@@ -198,13 +229,15 @@ export function exitLine(stop, ticket, { level = -1, replanUsed: used = false } 
   return `yours: ${row.commands.map((c) => fill(c, ticket)).join(', or ')}`;
 }
 
-// The ticket's last human journal line (its seq), from the journal's events.
+// The ticket's last human journal line (its seq), from the journal's events. F274: your session
+// retry (`session_retried`, unsigned by design, 58i-14) counts as yours, as the keyed retry does.
+const yours = (e) => e.by === 'human' || e.type === 'session_retried';
 function lastHumanSeq(events, ticket) {
   let seq = 0;
-  for (const e of events) if (e.by === 'human' && (e.ticket === ticket || e.item === ticket) && e.seq > seq) seq = e.seq;
+  for (const e of events) if (yours(e) && (e.ticket === ticket || e.item === ticket) && e.seq > seq) seq = e.seq;
   return seq;
 }
-const lastHumanLines = (events, ticket, after) => events.filter((e) => e.by === 'human' && (e.ticket === ticket || e.item === ticket) && e.seq > after);
+const lastHumanLines = (events, ticket, after) => events.filter((e) => yours(e) && (e.ticket === ticket || e.item === ticket) && e.seq > after);
 
 function buildRecord(store, ticket) {
   try {
@@ -249,28 +282,21 @@ const LEVEL_ACTS = Object.freeze({
     const last = buildRecord(store, ticket);
     if (state !== 'in-progress' || typeof last?.branch !== 'string') return { skip: true };
     if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
-    const kept = setAsideBranch({ store, ticket, branch: last.branch, word: 'restart' });
-    if (kept) setAsideConfirmedRed(store, ticket, kept);
-    renameSync(buildRecordPath(store, ticket), join(store.dir, 'tickets', ticket, `build.${(kept ?? 'set-aside').split('/').join('_')}.json`));
-    forgetSession(agentSessionDir(store, ticket));
-    toIntegration(store);
-    return { go: true, kept };
+    const aside = setAsideBuild(store, ticket, { word: 'restart' });
+    if (!aside) return { skip: true };
+    return { go: true, kept: aside.kept };
   },
   // The re-plan on a clean branch (55-53), reason bad-plan: the ticket's one re-plan.
   'replan-clean'({ store, ticket, code }) {
     const current = readTicketStatus(store, ticket)?.status ?? null;
     if (current?.state !== 'in-progress' || replanUsed(store, ticket)) return { skip: true };
     if (workTreeChanges(store.checkout, store.gitEnv).length) return { skip: true };
-    const last = buildRecord(store, ticket);
-    if (typeof last?.branch === 'string') {
-      const kept = setAsideBranch({ store, ticket, branch: last.branch, word: 'replan' });
-      if (kept) setAsideConfirmedRed(store, ticket, kept);
-      // The set-aside branch's build record goes with it, as the clean rebuild's does: else nextStep
-      // reads the old blocked build against a re-plan with the same text (the shadow's
-      // plan/waiting/needs-you, found by the replay of escalate.test.js).
-      renameSync(buildRecordPath(store, ticket), join(store.dir, 'tickets', ticket, `build.${(kept ?? 'set-aside-replan').split('/').join('_')}.json`));
-    }
-    toIntegration(store);
+    // The old build record goes aside too, as the clean rebuild's does: else nextStep reads the old
+    // blocked build against a re-plan with the same text (the shadow's plan/waiting/needs-you, found
+    // by the replay of escalate.test.js). 58i-19's replay: also a record with no branch of its own
+    // (a build that stopped before its branch), seen as plan/auto-approved/needs-you (F284). F286:
+    // one helper for this, the clean rebuild, the wake and the retry.
+    if (!setAsideBuild(store, ticket, { word: 'replan' })) return { skip: true };
     const note = `re-plan: the same failure repeated (${code})`.slice(0, 480);
     move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: current.replans ?? 0 });
     writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note }, { expectSeq: current.seq, move: { reason: 'bad-plan' } });
@@ -285,14 +311,6 @@ const LEVEL_ACTS = Object.freeze({
     return { stop: { kind: 'parked', code: 'repeat', park_reason: 'repeat', why: `${ticket} is parked (repeat): ${why}`, next: `mirai unpark ${ticket} --retry` } };
   },
 });
-
-function toIntegration(store) {
-  try {
-    if (!workTreeChanges(store.checkout, store.gitEnv).length && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== store.branch) switchBranch(store.checkout, store.branch, null, store.gitEnv);
-  } catch {
-    // the run's own switch says it
-  }
-}
 
 // Unit 56d (56d-9): a run's stop, settled (drive.js's one call site). Every stop gets its exit line
 // (`exit`: { owner, line }). A stop whose owner is MIRAI and whose fingerprint equals the ticket's

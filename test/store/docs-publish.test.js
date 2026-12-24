@@ -339,8 +339,11 @@ test('45 T6: signing the set publishes the initiative and MIRAI merges its docs 
   assert.match(ok.out, /^merged: https:\/\/github\.com\/acme\/app\/pull\/1 at [0-9a-f]{12} as [0-9a-f]{12} into main \(documents only\)$/m);
   // The epic's line still comes last (38's rule).
   assert.match(ok.out.split('\nWhere you are')[0].trimEnd().split('\n').at(-1), /docs\/mirai\/due-dates\/epic-due-dates\.md   https:\/\/github\.com\//);
-  // Unit 51f: each ticket is still approved before its run.
-  assert.match(ok.out, /\nNext: in your terminal: mirai approve SAMPLE-\d+ --file docs\/mirai\/due-dates\/tickets\/SAMPLE-\d+\.md/);
+  // Unit 51f: each ticket was approved before its run; unit 58i (58i-13, F239): the set approval
+  // readies its tickets, so the next step is the first ticket's run, with no per-ticket approval.
+  assert.match(ok.out, /^ready-for-dev: SAMPLE-51, SAMPLE-52, SAMPLE-53, SAMPLE-54, SAMPLE-55, SAMPLE-56, SAMPLE-57 \(approved with the set/m);
+  assert.match(ok.out, /\nNext: in your session: \/mirai run SAMPLE-51 · in your terminal: mirai run SAMPLE-51\n/);
+  assert.doesNotMatch(ok.out, /mirai approve SAMPLE-\d+ --file/);
   const ev = readJournal(p.store).events;
   const published = ev.filter((e) => e.type === 'docs_published').at(-1);
   const merged = ev.filter((e) => e.type === 'docs_merged');

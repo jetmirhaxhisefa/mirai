@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { scanMarkdown } from '../lint/markdown.js';
-import { tableIn } from '../lint/checks.js';
+import { qaCommandName, tableIn } from '../lint/checks.js';
 import { DEPENDENCY_KINDS } from './dependency-rows.js';
 import { planTechNote } from './tech-note.js';
 import { noTestRows, rowCounts, testRows } from './tdd.js';
@@ -13,7 +13,8 @@ import { noTestRows, rowCounts, testRows } from './tdd.js';
 // Every reason is MIRAI's own words; no model writes any of them.
 
 // Bumped whenever a rule is added or changed: an automatic approval records the version it passed.
-export const ALWAYS_WAIT_RULES = 1;
+// Unit 58i (58i-7, F241): 2, with sensitive paths, `checkpoint: plan` and an open product question.
+export const ALWAYS_WAIT_RULES = 2;
 
 // The Declared changes rows: [{ kind, item, why }].
 function declared(text) {
@@ -75,6 +76,26 @@ export const F104_WORDS = 'nothing in this plan is seen failing first: its tests
 // The counts in words: "3 after, 1 characterization".
 export const countWords = (c) => ['red', 'after', 'characterization', 'e2e', 'no_test'].filter((k) => c?.[k]).map((k) => `${c[k]} ${k.replace('_', '-')}`).join(', ') || 'no test rows';
 
+// Unit 58i (58i-16): the plan's QA needs rows whose command isn't one of `qaCommands`:
+// [{ ac, needs, name }]. A row `none` needs nothing.
+export function missingQaCommands(text, qaCommands = []) {
+  let body = String(text ?? '');
+  try {
+    const fm = readFrontmatter(body);
+    if (fm) body = fm.body;
+  } catch {
+    // the text as it is
+  }
+  const t = tableIn({ scan: scanMarkdown(body) }, 'QA needs');
+  return (t?.rows ?? []).map((r) => ({ ac: String(r.cells.ac ?? '').replace(/`/g, '').trim(), needs: String(r.cells.needs ?? '').trim(), name: qaCommandName(String(r.cells['a command like'] ?? '').trim()) }))
+    .filter((r) => r.ac && r.ac.toLowerCase() !== 'none' && r.name && !qaCommands.includes(r.name));
+}
+
+// Unit 58i (58i-7): a path whose change is hard to undo or touches who may do what: auth,
+// permissions, migrations, secrets (by its folder or file name).
+const SENSITIVE = /(^|\/)(auth|authn|authz|authentication|authorization|login|sessions?|permissions?|acl|rbac|roles?|policies|policy|migrations?|migrate|secrets?|credentials?|\.env)([./_-]|$)/i;
+export const sensitivePath = (path) => SENSITIVE.test(String(path ?? ''));
+
 // The reasons a plan waits for you whatever the preset: [{ code, why }], empty when none holds.
 // `ctx`: { flags (tech-note departures, from techNoteFlags; without them, the plan's own "Departs
 // from" lines count), scripts (protectionRules().scripts), rejected (you rejected an earlier plan of
@@ -96,5 +117,18 @@ export function alwaysWait(text, ctx = {}) {
   const red = noRedRow(text);
   if (red) out.push({ code: 'no-red', why: `${F104_WORDS} (${countWords(red.counts)})` });
   if (ctx.rejected) out.push({ code: 'replan', why: 'it is a re-plan after your rejection (you asked to see this ticket\'s plan)' });
+  // Unit 58i (58i-7, F241): auth, permission, migration and secret paths the plan changes; the
+  // ticket's own `checkpoint: plan`; and a product question the plan leaves open.
+  const sensitive = [...new Set(d.codeMap.filter((r) => r.change !== 'read' && sensitivePath(r.path)).map((r) => r.path))];
+  if (sensitive.length) out.push({ code: 'sensitive-path', why: `it changes auth, permission, migration or secret paths (${sensitive.join(', ').slice(0, 200)})` });
+  if (ctx.checkpoint === 'plan') out.push({ code: 'checkpoint', why: 'the ticket asks to see its plan (checkpoint: plan)' });
+  if (Number.isInteger(ctx.questions) && ctx.questions > 0) out.push({ code: 'product-question', why: `an open product question (${ctx.questions}): only you can answer it` });
+  // Unit 58i (58i-16, Jet's A): a QA need whose command doesn't exist stops the plan (it was a
+  // warning; the build then ran an hour and parked at QA). `ctx.qaCommands`: the integration
+  // branch's qa_command levels (unknown: no rule).
+  if (Array.isArray(ctx.qaCommands)) {
+    const missing = missingQaCommands(text, ctx.qaCommands);
+    if (missing.length) out.push({ code: 'qa-command-missing', why: `its QA needs name commands that don't exist yet (${[...new Set(missing.map((m) => m.name))].join(', ').slice(0, 200)}): add them to .mirai/config.toml, or answer the QA needs row with none` });
+  }
   return out;
 }

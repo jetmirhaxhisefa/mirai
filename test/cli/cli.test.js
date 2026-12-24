@@ -245,11 +245,12 @@ test('T12: source files import only node: modules and relative paths, as plain s
 test('T13: the test script runs only MIRAI tests under test/', () => {
   // A bare `node --test` searches the whole repo, including the external clones in
   // research/_sources, and would run their code.
-  assert.equal(PKG.scripts.test, 'node --test "test/**/*.test.js"');
+  // Unit 58i (58i-18): the preload keeps the real battery out of every test.
+  assert.equal(PKG.scripts.test, 'node --import ./test/helpers/no-real-battery.js --test "test/**/*.test.js"');
 });
 
 test('T14: the real command list is pinned, so every new command is a reviewed test change', () => {
-  assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'autonomous', 'baseline', 'branch', 'build', 'ci', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'escape', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'judge', 'key', 'lint', 'log', 'merge', 'metrics', 'models', 'notify', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'restart', 'resume', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
+  assert.deepEqual(COMMANDS.map((c) => c.name), ['adr', 'agent', 'approve', 'autonomous', 'baseline', 'branch', 'build', 'ci', 'config', 'custom', 'design', 'detect', 'discard', 'docs', 'doctor', 'drop', 'epic', 'escape', 'feedback', 'fix', 'gate', 'handback', 'handover', 'hook', 'inbox', 'init', 'investigate', 'judge', 'key', 'lint', 'log', 'merge', 'metrics', 'models', 'notify', 'plan', 'protected', 'reader-test', 'redteam', 'render', 'report', 'requirements', 'restart', 'resume', 'retry', 'review', 'review-mr', 'run', 'sandbox', 'send-back', 'session', 'session-server', 'setup', 'ship', 'show', 'status', 'test', 'tickets', 'token', 'trace', 'trust', 'unpark', 'verify', 'version', 'write']);
 });
 
 test('52-39 (F90): discard\'s "goes away" line: each porcelain v2 record kind in words', async () => {

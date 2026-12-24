@@ -37,6 +37,8 @@ export function setGitBinaryForTests(path) {
   checked.clear();
   return before;
 }
+// The git binary in use (a cache of what git read keys on it: unit 58i's base-read memo).
+export const currentGitBinary = () => gitBinary;
 
 // Checkouts whose repo check passed in this process, with what it depended on.
 const checked = new Map();
@@ -119,6 +121,13 @@ function statSignature(path) {
   } catch {
     return '-';
   }
+}
+
+// What every git call checks first (the guards, then the repo check), for a caller that answers
+// from what it kept instead of calling git (unit 58i: repoIdentity's memo).
+export function gitChecks(root, env) {
+  checkGuards(root);
+  checkRepo(root, env);
 }
 
 function git(root, args, env, opts) {
@@ -571,6 +580,14 @@ export function commitAll(root, env, { message, author, committer }) {
   return sha;
 }
 
+// The refs under a refs/mirai/ prefix, loose or packed (F302: a count of the files missed packed ones).
+export function miraiRefsUnder(root, prefix, env) {
+  if (!/^refs\/mirai\/[A-Za-z0-9._/-]{1,200}\/$/.test(prefix) || prefix.includes('..')) throw new StoreError('not a MIRAI ref prefix', { code: 'bad-ref' });
+  const r = git(root, ['for-each-ref', '--format=%(refname)', prefix], env);
+  if (!r.ok) throw new StoreError('git for-each-ref failed', { code: 'git-failed' });
+  return r.out.split('\n').filter(Boolean);
+}
+
 // Sets `ref` (under refs/mirai/) to commit `sha`; with `create`, only if it doesn't exist yet.
 export function setRef(root, ref, sha, env, { create = false } = {}) {
   if (!/^refs\/mirai\/[A-Za-z0-9._/-]{1,200}$/.test(ref) || ref.includes('..')) throw new StoreError('not a MIRAI ref', { code: 'bad-ref' });
@@ -624,6 +641,38 @@ export function uncommittedPatch(root, env, { maxBytes = 64 * 1024 * 1024 } = {}
     return { patch: d.out, untracked: u.ok ? nulList(u.out) : [] };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Unit 58i (F298, the queue's net): uncommittedPatch for `paths` only (literal repo paths), and
+// those paths put back as HEAD has them (tracked: restored; new: removed). Nothing else is read or
+// touched, so a change outside `paths` (yours) stays exactly as it is.
+const literal = (paths) => paths.map((p) => {
+  if (typeof p !== 'string' || !p || p.startsWith('/') || p.includes('\0')) throw new StoreError('the paths are repo paths', { code: 'bad-path' });
+  return `:(literal)${p}`;
+});
+export function pathsPatch(root, env, paths, { maxBytes = 64 * 1024 * 1024 } = {}) {
+  const specs = literal(paths);
+  const dir = mkdtempSync(join(tmpdir(), 'mirai-cut-'));
+  const index = { GIT_INDEX_FILE: join(dir, 'index') };
+  try {
+    if (!git(root, ['read-tree', 'HEAD'], env, { identity: index }).ok) throw new StoreError('git couldn\'t read HEAD', { code: 'git-failed' });
+    if (!git(root, ['add', '--all', '--', ...specs], env, { identity: index, timeout: 120_000 }).ok) throw new StoreError('git couldn\'t list the changes', { code: 'git-failed' });
+    const d = git(root, ['diff', '--cached', '--binary', ...DIFF_FLAGS, '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', 'HEAD', '--', ...specs], env, { identity: index, raw: true, maxBuffer: maxBytes, timeout: 120_000 });
+    if (!d.ok) throw new StoreError('git couldn\'t write the patch', { code: 'git-failed' });
+    const u = git(root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...specs], env, { raw: true });
+    return { patch: d.out, untracked: u.ok ? nulList(u.out) : [] };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+export function restorePaths(root, env, paths) {
+  const tracked = paths.filter((p) => (lsTree(root, 'HEAD', p, env) ?? []).some((e) => e.path === p));
+  const added = paths.filter((p) => !tracked.includes(p));
+  if (tracked.length && !git(root, ['checkout', '--quiet', 'HEAD', '--', ...literal(tracked)], env, { timeout: 120_000 }).ok) throw new StoreError('git couldn\'t put the files back', { code: 'git-failed' });
+  if (added.length) {
+    git(root, ['rm', '--quiet', '--cached', '--ignore-unmatch', '--', ...literal(added)], env);
+    if (!git(root, ['clean', '--quiet', '--force', '--', ...literal(added)], env, { timeout: 120_000 }).ok) throw new StoreError('git couldn\'t remove the new files', { code: 'git-failed' });
   }
 }
 

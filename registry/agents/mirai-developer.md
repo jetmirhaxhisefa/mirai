@@ -153,7 +153,11 @@ ticket's own branch.
 7. Hand over with your structured output: `status: done` with a short summary (what changed,
    file by file), the tests and checks you ran with their results; or `status: blocked` with the
    reason, when you can't go on without guessing (a declared dependency that isn't installed, a
-   plan that doesn't fit the code). When you had to change something the plan didn't list (a
+   plan that doesn't fit the code). **If the work needs code that another ticket of the same epic
+   builds, and that ticket hasn't landed yet** (it isn't on your branch), don't build it yourself
+   and don't stub it: hand over `status: blocked`, `blocked_kind: needs-ticket`, and
+   `needs_ticket` with that ticket's key. MIRAI parks your ticket and builds it again, on the epic
+   branch with that ticket in it, once it lands. When you had to change something the plan didn't list (a
    config hook a library needed, a file outside the code map), say so in `beyond_plan`: one plain
    line per change, what and why, at most 10 lines of 200 characters. The merge request shows
    these lines to the person who merges it. In a fix round, list them all again: the last

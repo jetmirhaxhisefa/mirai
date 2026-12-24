@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MiraiError } from '../cli/errors.js';
@@ -16,11 +16,12 @@ import { loadRecordSigner } from '../sign/signer.js';
 import { branchKeys } from '../sign/keys.js';
 import { branchRecordText, recordPath, signBranchRecord, ticketStart, verifyBranchAt } from '../store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
-import { applyThreeWay, pushBranch, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { applyThreeWay, pushBranch, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
+import { endedBlocked } from './set-aside.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Unit 53 (53-19 to 53-22; F79): a ticket whose base moved (the epic tip, after a land, a sync or a
@@ -65,12 +66,10 @@ function ownCommits(root, creationSha, head, env) {
 }
 
 // The pre-rebase refs kept for the ticket so far.
+// F302: counted from git (loose or packed refs), not from .git's files: once git packed them, the
+// next rebase asked for a number that existed and failed (git-failed).
 function preRebaseCount(store, ticket) {
-  try {
-    return readdirSync(join(store.checkout, '.git', 'refs', 'mirai', 'pre-rebase', ticket)).length;
-  } catch {
-    return 0;
-  }
+  return miraiRefsUnder(store.checkout, `refs/mirai/pre-rebase/${ticket}/`, store.gitEnv).length;
 }
 
 // The latest base a ticket should sit on: the host's epic tip, or the integration commit.
@@ -143,9 +142,10 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     const before = patchIdOf(root, oldParent, oldCode, genv);
     const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
     if (patchSame) copyReview(store, ticket, last, newHead, now);
-    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, outcome: 'handed-over', why: null, at: now().toISOString() });
-    appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame });
+    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, ...keptOutcome(last, now) });
+    // F308: the push first, so the line says whether it pushed (ship and handover count only a push).
     const lease = pushRebased({ store, env, config, branch, oldHead: head, newHead, hostOf });
+    appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame, pushed: lease !== null });
     return { ticket, outcome: 'rebased', patchSame, head: newHead, from: head, onto, lease };
   }
   // The conflict attempt (53-21): the ticket's whole patch, three-way, on the record's commit.
@@ -163,7 +163,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     ticket, round: k, at: now().toISOString(), branch, commit: conflictHead, launch: last.launch ?? null, conflict: true, onto: where, note: `doesn't apply cleanly on the latest ${where}`,
     findings: files.map((f, i) => ({ id: `C-${i + 1}`, source: 'reviewer', category: 'rebase-conflict', file: f, claim: `your change doesn't apply cleanly here on the latest ${where}: resolve the conflict markers so the plan's intent holds; the other side's change is in the tip` })),
   });
-  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, outcome: 'handed-over', why: null, at: now().toISOString() });
+  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, ...keptOutcome(last, now) });
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);
   appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: conflictHead, clean: false, patch_same: false });
@@ -228,6 +228,16 @@ export function markKai(store, ticket) {
   const a = readAttempt(store, ticket);
   if (a) atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ...a, kai: true }, null, 2)}\n`);
 }
+
+// F286, F302: a rebase moves a build's commits, never its outcome. A finished build (handed over) is
+// handed over again with the rebased commits, dated now; every other outcome (blocked, red-confirmed,
+// one added later) keeps its outcome, why and time as they are, so unfinished work never reads as
+// finished (a hand-over goes on to review and land). Only an outcome named here counts as finished.
+export const FINISHED_BUILD = Object.freeze(['handed-over']);
+export const keptOutcome = (last, now) => {
+  if (endedBlocked(last)) return { outcome: 'blocked', why: last.why ?? null, at: last.at ?? null };
+  return FINISHED_BUILD.includes(last?.outcome) ? { outcome: last.outcome, why: null, at: now().toISOString() } : { outcome: last?.outcome ?? null, why: last?.why ?? null, at: last?.at ?? null };
+};
 
 // 53-22 (F79): whether a ticket picked up again (a resume, a new run, an unpark) sits on an old
 // base: it has a branch MIRAI built, it isn't merged, and the latest base isn't in its history.

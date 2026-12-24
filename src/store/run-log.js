@@ -52,6 +52,9 @@ export const RUN_EVENTS = Object.freeze({
   agent_run: {
     launch_id: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a launch id' },
     // Unit 58h (What's logged): the input files the fitter left out of the launch (src/agent/fit.js).
+    // Unit 58i (58i-6): the launch's docs/ folder.
+    docs_files: { type: 'integer', min: 0, max: 2000 },
+    docs_bytes: { type: 'integer', min: 0 },
     inputs_left_out: { type: 'array', items: { type: 'table', fields: { name: { type: 'string', pattern: /^[a-z0-9][a-z0-9._-]{0,63}$/, patternHint: 'an input file name' }, why: { type: 'enum', values: ['over the input cap'] }, bytes: { type: 'integer', min: 0 } }, required: ['name', 'why', 'bytes'] } },
     // Unit 28: the launch's tool calls as a summary, each tool and how often.
     tool_calls: { type: 'array', items: { type: 'table', fields: { tool: { type: 'string', pattern: /^[A-Za-z][A-Za-z0-9_]{0,63}$/, patternHint: 'a tool name' }, n: { type: 'integer', min: 1 } }, required: ['tool', 'n'] }, uniqueBy: 'tool' },
@@ -172,7 +175,7 @@ export const RUN_EVENTS = Object.freeze({
     fault_code: { type: 'enum', values: FAULT_CODES },
     untouched: { type: 'array', items: TICKET_KEY },
     // Unit 55 (55-5): why a queue run ended, and its counts.
-    stop_reason: { type: 'string', pattern: /^(nothing-ready|usage-[a-z-]{1,20}|breaker|max-hours|redteam-stale|interrupted|limit|refused|fault|power|error)$/, patternHint: 'a stop reason' },
+    stop_reason: { type: 'string', pattern: /^(nothing-ready|usage-[a-z-]{1,20}|breaker|max-hours|redteam-stale|interrupted|limit|refused|fault|power|error|waiting|paused-out)$/, patternHint: 'a stop reason' },
     auto_approved: count, waits: count, skipped: count,
     // Unit 56b (B2): an unexpected throw's own code (a plain word only) and where it happened. Never
     // its message, its stack or a path.
@@ -182,6 +185,41 @@ export const RUN_EVENTS = Object.freeze({
     // code is stop_code). MIRAI's own words, never an agent's.
     stop_why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]{1,500}$/, patternHint: 'one line' },
     stop_next: { type: 'string', pattern: /^[^\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]{1,300}$/, patternHint: 'one line' },
+    // Unit 58i (58i-1): the stop's scope and the rule of the scope table that routed it.
+    stop_scope: { type: 'enum', values: ['run', 'ticket', 'end', 'unknown'] },
+    stop_rule: { type: 'string', pattern: /^[a-z]{1,10}(: [a-z0-9_ ()-]{1,80})?$/, patternHint: 'scope: code' },
+  },
+  // Unit 58i (58i-3): a run-wide pause (the ticket keeps its step): its code, scope, how it resumes
+  // (auto: MIRAI checks the cause; manual: a command), and the cause in MIRAI's own words.
+  run_paused: {
+    code: { type: 'string', pattern: /^[a-z][a-z0-9_-]{0,63}$/, patternHint: 'a stop code' },
+    scope: { type: 'enum', values: ['run', 'unknown'] },
+    resumes: { type: 'enum', values: ['auto', 'manual'] },
+    cause: { type: 'string', pattern: /^[a-zA-Z0-9 ',.()/:-]{1,200}$/, patternHint: 'MIRAI\'s words' },
+  },
+  // ... and its end: who resumed it (mirai: the cause cleared) and how long it was paused.
+  run_resumed: { who: { type: 'enum', values: ['mirai'] }, minutes: count },
+  // Unit 58i (58i-9): nothing ready, only waits left (how many, of them plans); and a ticket that
+  // woke the run (`woke_by`: your approval or an unpark; `by` is every line's writer, script).
+  queue_waiting: { waits: count, plans: count },
+  queue_woke: { ticket: TICKET_KEY, woke_by: { type: 'enum', values: ['approval', 'unpark', 'setup', 'dependency'] }, needs: TICKET_KEY },
+  // Unit 58i (58i-19, F282): a ticket parked `after-missing` whose named ticket is parked, dropped or
+  // set aside, or in a cycle: said once, never waited on silently.
+  queue_needs_held: { ticket: TICKET_KEY, needs: TICKET_KEY, why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f]{1,200}$/, patternHint: 'one line' } },
+  // Unit 58i (58i-5): the one ticket tried after an unknown stop, and whether it met the same stop.
+  unknown_probe: { parked: TICKET_KEY, tried: TICKET_KEY, result: { type: 'enum', values: ['same', 'other'] } },
+  // Unit 58i (58i-9, F176): a waiting run set aside by a run you started (its id).
+  run_set_aside: { set_aside_by: { type: 'string', pattern: /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/, patternHint: 'a run id' } },
+  // Unit 58i (58i-4, 58i-5): a ticket the queue run parked: the reason, the original code, its scope,
+  // and whether the scope table knew the code.
+  queue_park: {
+    ticket: TICKET_KEY,
+    reason: { type: 'enum', values: ['refused', 'unknown', 'product-question', 'hard-to-undo', 'environment', 'needs-you', 'after-missing'] },
+    // 58i-19: the ticket an `after-missing` park waits for.
+    needs: TICKET_KEY,
+    code: { type: 'string', pattern: /^[a-z][a-z0-9_-]{0,63}$/, patternHint: 'a stop code' },
+    scope: { type: 'enum', values: ['ticket', 'unknown'] },
+    known: { type: 'enum', values: ['known', 'unknown'] },
   },
   // Unit 55: a queue run's start (its names or --all, the effective preset), each pick and each skip.
   queue_started: { names: { type: 'array', items: TICKET_KEY }, all: { type: 'boolean' }, preset: { type: 'enum', values: Object.keys(PRESETS) }, autonomy: { type: 'string', pattern: /^(on|off: [a-z-]{1,20})$/, patternHint: 'on, or off: <the missing condition>' } },
@@ -215,7 +253,7 @@ export const RUN_EVENTS = Object.freeze({
   },
   // Unit 52: a launch cut short by a fault after the agent worked: its changes saved as a patch.
   // Unit 56c (56c-6): `cause`, env-fault or blocked (a step that ended blocked keeps its work the same way).
-  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' }, cause: { type: 'enum', values: ['env-fault', 'blocked'] } },
+  cut_short: { ticket: TICKET_KEY, launch_id: LAUNCH_ID, patch: storeRef, files: count, refunded: { type: 'boolean' }, cause: { type: 'enum', values: ['env-fault', 'blocked', 'needs-you', 'parked', 'left-by-step'] } },
   // Unit 56c (56c-10, F175): one host call retried after a passing fault (no URL, no host text).
   host_retry: { what: { type: 'enum', values: ['mr-create', 'mr-update', 'mr-find', 'api-read'] }, status: { type: 'enum', values: ['5xx', 'graphql'] }, ok: { type: 'boolean' } },
   // Unit 52: the Mac slept during a step.
@@ -280,8 +318,12 @@ const OPTIONAL = {
   session_ended: ['note'],
   // What tdd resolved to (unit 23): first when a red check confirmed the plan's red rows.
   checks: ['tdd_applied'],
-  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched', 'stop_reason', 'auto_approved', 'waits', 'skipped', 'error_code', 'error_where', 'stop_why', 'stop_next'],
+  run_finished: ['stop_code', 'usage', 'fault_code', 'untouched', 'stop_reason', 'auto_approved', 'waits', 'skipped', 'error_code', 'error_where', 'stop_why', 'stop_next', 'stop_scope', 'stop_rule'],
+  run_paused: ['cause'],
   queue_started: ['names', 'all', 'autonomy'],
+  // Unit 58i (58i-19): the ticket an `after-missing` park waits for, or the one whose landing woke it.
+  queue_park: ['needs'],
+  queue_woke: ['needs'],
   env_fault: ['ticket', 'step', 'launch_id'],
   api_retry: ['launch_id', 'status'],
   power: ['percent'],
@@ -291,7 +333,7 @@ const OPTIONAL = {
   phase_disagree: ['known'],
   agent_tools: ['truncated'],
   over_reserve: ['used', 'left', 'reserve', 'next', 'night', 'week', 'night_max', 'week_max'],
-  agent_run: ['inputs_left_out', 'over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
+  agent_run: ['docs_files', 'docs_bytes', 'inputs_left_out', 'over_reserve', 'tool_calls', 'rung', 'cost_usd', 'limit_share', 'tier_reason', 'model_used', 'scope_violations', 'tokens_cached', 'agent', 'limit_window', 'resets_at', 'outcome', 'survivors', 'unproven', 'settings_sha256', 'canonical_sha256', 'token_fingerprint', 'claude_code', 'claude_sha256', 'old_pin'],
 };
 // Rules across fields, per event.
 const CHECKS = {

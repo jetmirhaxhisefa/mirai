@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { checkConfig, readConfigFile, PROJECT_CONFIG } from '../config/load.js';
 import { parseToml } from '../config/toml.js';
 import { loadRegistry } from '../config/registry.js';
-import { catBlobs, changedNames, commitOf, isAncestor, lsTree, remotes } from '../store/git.js';
+import { catBlobs, changedNames, commitOf, currentGitBinary, isAncestor, lsTree, remotes } from '../store/git.js';
 import { matches } from '../util/glob.js';
 import { openStore } from '../store/home.js';
 import { atomicWrite, ensurePrivateDir, processInfo, readPrivateFile, stoppedWords } from '../store/files.js';
@@ -247,7 +247,25 @@ function withLock(path, fn) {
 // MIRAI's files on the base commit, checked: { path -> bytes }. Refuses a missing lock, a
 // symbolic link or submodule among them, a blob over the limits, and a framework copy that isn't
 // what the base's own lock lists.
+// Unit 58i (CI time): what a commit holds never changes (git objects are named by their content,
+// and MIRAI's git runs with --no-replace-objects), so a successful read is kept for this process,
+// per checkout, commit and git binary (the last few only). The snapshot itself is still hashed
+// again and checked against it on every call (checkAgainstBase reads the files on disk each time),
+// and every call still runs the repo guards (baseCommit's git calls come first). A refusal is
+// never kept: it's read again next time.
+const BASE_READS = new Map();
+const BASE_READS_MAX = 8;
 function readBase(root, base, env) {
+  const key = `${currentGitBinary()}\0${root}\0${base}`;
+  const kept = BASE_READS.get(key);
+  if (kept) return kept;
+  const tree = readBaseFromGit(root, base, env);
+  if (BASE_READS.size >= BASE_READS_MAX) BASE_READS.delete(BASE_READS.keys().next().value);
+  BASE_READS.set(key, tree);
+  return tree;
+}
+
+function readBaseFromGit(root, base, env) {
   const entries = [];
   for (const part of PARTS) entries.push(...(lsTree(root, base, part, env, { recursive: true }) ?? []));
   const all = lsTree(root, base, '.', env, { recursive: true }) ?? [];

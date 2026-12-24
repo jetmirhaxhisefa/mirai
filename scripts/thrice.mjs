@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Unit 56d (56d-14): every test file new or changed since the merge base with origin/main, run 3
-// times. node scripts/thrice.mjs [--base <ref>] (default origin/main).
+// times. node scripts/thrice.mjs [--base <ref>] (default origin/main; CI gives the pull request's base).
 //
 // A test file is `test/**/*.test.js`. "Changed" is against the merge base of HEAD and the base:
 // committed, staged, unstaged and untracked files alike (deleted ones are gone, so not run). Each
-// file runs alone (`node --test <file>`) 3 times, one line per run. Exit 1 when any run of any file
-// fails, naming the file and how many of its 3 runs failed: a file that fails once in 3 is parked
-// with a finding, and the hand-over waits for it. Exit 2 when the merge base can't be found (a
-// shallow clone: CI checks out with fetch-depth 0).
-import { spawnSync } from 'node:child_process';
+// file runs (`node --test <file>`) 3 times, the 3 side by side (unit 58i), one line per run.
+// Exit 1 when any run of any file fails, naming the file and how many of its 3 runs failed: a
+// file that fails once in 3 is parked with a finding, and the hand-over waits for it. Exit 2 when
+// the base or the merge base can't be found (a shallow clone: CI checks out with fetch-depth 0), or git
+// can't list the changes: never "nothing to run" for a comparison that didn't happen.
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -26,32 +27,49 @@ const gitOut = (cwd, args) => {
 
 // The test files new or changed since the merge base of HEAD and `base` that still exist.
 export function changedTests({ cwd, base = 'origin/main' }) {
+  const loud = (message) => Object.assign(new Error(message), { exit: 2 });
+  if (!base || base.startsWith('-') || gitOut(cwd, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === null) throw loud(`no base ${JSON.stringify(base ?? '')} to compare with: it isn't fetched, or its name is wrong`);
   const mb = gitOut(cwd, ['merge-base', 'HEAD', base])?.trim();
-  if (!mb) throw Object.assign(new Error(`no merge base of HEAD and ${base} (a shallow clone? fetch ${base} with its history)`), { exit: 2 });
-  const changed = gitOut(cwd, ['diff', '--name-only', '--diff-filter=ACMR', mb]) ?? '';
-  const untracked = gitOut(cwd, ['ls-files', '--others', '--exclude-standard']) ?? '';
+  if (!mb) throw loud(`no merge base of HEAD and ${base} (a shallow clone? fetch ${base} with its history)`);
+  const changed = gitOut(cwd, ['diff', '--name-only', '--diff-filter=ACMR', mb]);
+  const untracked = gitOut(cwd, ['ls-files', '--others', '--exclude-standard']);
+  if (changed === null || untracked === null) throw loud(`git can't list what changed since ${mb.slice(0, 12)}`);
   return { mergeBase: mb, files: selectTests([...changed.split('\n'), ...untracked.split('\n')]).filter((f) => existsSync(join(cwd, f))) };
 }
 
-const runOnce = (cwd, file) => {
+// One run of a file (async, so a file's 3 runs can go side by side): { ok, ms, output }.
+const runOnce = (cwd, file) => new Promise((resolve) => {
   const t0 = Date.now();
   // A run inside another node --test (this script's own test) must not report to it instead.
   const { NODE_TEST_CONTEXT: _parent, ...env } = process.env;
-  const r = spawnSync(process.execPath, ['--test', file], { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return { ok: r.status === 0, ms: Date.now() - t0, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
-};
+  // Unit 58i (58i-18): as npm test, never the real battery (test/helpers/no-real-battery.js).
+  env.MIRAI_TEST_POWER ??= 'ac';
+  const child = spawn(process.execPath, ['--test', file], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  child.stdout.on('data', (d) => { output += d; });
+  child.stderr.on('data', (d) => { output += d; });
+  child.on('error', (err) => resolve({ ok: false, ms: Date.now() - t0, output: `${output}${err.message}` }));
+  child.on('close', (code) => resolve({ ok: code === 0, ms: Date.now() - t0, output }));
+});
 
-// Runs each file `times` times: { failed: [{ file, fails }], lines }. `run(file)` is injectable.
-export function runThrice({ files, cwd, times = TIMES, run = (f) => runOnce(cwd, f), write = () => {} }) {
+// Runs each file `times` times: { failed: [{ file, fails }] }. `run(file)` is injectable and may
+// return a promise. Unit 58i (CI time): a file's runs go side by side (`parallel`, default all 3:
+// each run is its own process with its own temp folders, as npm test already runs files side by
+// side); files still go one after another, and each run's line is written in run order.
+export async function runThrice({ files, cwd, times = TIMES, parallel = times, run = (f) => runOnce(cwd, f), write = () => {} }) {
   const failed = [];
   for (const file of files) {
-    let fails = 0;
-    for (let i = 1; i <= times; i++) {
-      const r = run(file);
-      if (!r.ok) fails++;
-      write(`${r.ok ? 'pass' : 'FAIL'} ${file} (run ${i} of ${times}, ${r.ms ?? '?'} ms)\n`);
-      if (!r.ok && r.output) write(`${r.output.split('\n').filter((l) => /^(?:not ok|✖|\s+(?:actual|expected|Error|AssertionError))/.test(l)).slice(0, 20).join('\n')}\n`);
+    const results = [];
+    for (let i = 0; i < times; i += parallel) {
+      const batch = Array.from({ length: Math.min(parallel, times - i) }, () => run(file));
+      results.push(...(await Promise.all(batch)));
     }
+    let fails = 0;
+    results.forEach((r, i) => {
+      if (!r.ok) fails++;
+      write(`${r.ok ? 'pass' : 'FAIL'} ${file} (run ${i + 1} of ${times}, ${r.ms ?? '?'} ms)\n`);
+      if (!r.ok && r.output) write(`${r.output.split('\n').filter((l) => /^(?:not ok|✖|\s+(?:actual|expected|Error|AssertionError))/.test(l)).slice(0, 20).join('\n')}\n`);
+    });
     if (fails) failed.push({ file, fails });
   }
   return { failed };
@@ -73,7 +91,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     const { mergeBase, files } = changedTests({ cwd, base });
     process.stdout.write(`merge base with ${base}: ${mergeBase.slice(0, 12)}; ${files.length} test file(s) new or changed\n${files.map((f) => `  ${f}\n`).join('')}`);
-    const { failed } = runThrice({ files, cwd, write: (s) => process.stdout.write(s) });
+    const { failed } = await runThrice({ files, cwd, write: (s) => process.stdout.write(s) });
     for (const l of verdictLines(files, failed)) process.stdout.write(`${l}\n`);
     process.exitCode = failed.length ? 1 : 0;
   } catch (err) {

@@ -153,7 +153,7 @@ launchTest('T3: the handover is the structured output only; blocked stays in-pro
   for (const s of [null, [], {}, { status: 'finished', summary: 's' }, { status: 'done' }, { status: 'done', summary: 's', verdict: 'pass' }]) assert.ok(handoverFrom(s).problem, JSON.stringify(s));
   // Unit 56 (56-36): beyond_plan, optional.
   // Unit 56c (56c-1): blocked_kind and wrong_tests, optional.
-  assert.deepEqual(Object.keys(HANDOVER_SCHEMA.properties), ['status', 'summary', 'tests_run', 'checks_run', 'blocked_reason', 'beyond_plan', 'blocked_kind', 'wrong_tests']);
+  assert.deepEqual(Object.keys(HANDOVER_SCHEMA.properties), ['status', 'summary', 'tests_run', 'checks_run', 'blocked_reason', 'beyond_plan', 'blocked_kind', 'needs_ticket', 'decisions', 'questions', 'wrong_tests']); // 58i-7: decisions, questions; 58i-19: needs_ticket
   const f = await ready();
   const r = await build(f, claudeWith([{ status: 'blocked', summary: 'stopped', blocked_reason: 'npm:left-pad is declared but not installed' }], ['echo \'{"status":"done"}\' > handover.json']));
   assert.equal(r.outcome, 'blocked');

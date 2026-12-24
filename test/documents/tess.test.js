@@ -210,7 +210,8 @@ test('42 T2: on full with no design approved yet (before 62–65), she starts fr
 // ---- T3 The testability lint ------------------------------------------------------------------
 
 const STORY = read('examples/story.md');
-const withAc = (text) => swap(STORY, /- AC-PMT-12\.1:[^]*?(?=\n- AC-PMT-12\.2)/.exec(STORY)[0], text);
+// Unit 58i (58i-15): story@v4 wants an Evidence line under each AC; the swapped one keeps one.
+const withAc = (text) => swap(STORY, /- AC-PMT-12\.1:[^]*?(?=\n- AC-PMT-12\.2)/.exec(STORY)[0], `${text}\n  - Evidence: screen`);
 const lintStory = (text) => lintText(text, { source: 'docs/mirai/sso/tickets/PMT-12.md', registry: REGISTRY, project: { repos: ['.'] } }).filter((p) => p.severity === 'error');
 
 test('42 T3: the testability lint: "sent reliably" fails naming the AC; a Given/when/then with an observable outcome passes; a system-facing AC passes', () => {
@@ -470,7 +471,8 @@ test('42 T6: only the journey-changing ticket has e2e: true; a second one not un
   assert.match(ok.out, /new critical journeys: J-3 \(Get a reminder the evening before\); approving the set adds it to \.mirai\/context\/journeys\.md/);
   assert.match(ok.out, /added to \.mirai\/context\/journeys\.md: J-3, approved with the set/);
   assert.match(readFileSync(join(f.root, '.mirai/context/journeys.md'), 'utf8'), /### J-3: Get a reminder the evening before/);
-  const lines = readJournal(f.store).events.filter((e) => e.type === 'approval').slice(-2);
+  // 58i-13: the set approval also writes one ticket line per ticket (set: the epic); skip those here.
+  const lines = readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind !== 'ticket').slice(-2);
   assert.deepEqual(lines.map((e) => [e.kind, e.path]), [['epic', `${D}/epic-due-dates.md`], ['context', '.mirai/context/journeys.md']]);
   assert.equal(lines[1].proposal, `${D}/epic-due-dates.md`);
 });
@@ -679,8 +681,9 @@ test('42 (re-check, 37\'s items): the files_likely warning is one per file namin
   assert.deepEqual(graphProblems({ epicId: 'E', track: 'standard', tickets: [t('K-1', ['a.php']), t('K-2', ['a.php'], ['K-1'])], all: [], items: null }).filter((p) => p.code === 'graph-files'), []);
   for (const type of ['story', 'bug']) {
     const fm = parseDocument(read(`templates/${type}.md`), 'x').value;
-    // Unit 51n: the story template is v3 (Boundaries' Limit: lines).
-    assert.deepEqual([fm.template, fm.epic, fm.priority, fm.order], [`${type}@v${type === 'story' ? 3 : 2}`, 'PMT-10', 'normal', 1]);
+    // Unit 51n: the story template is v3 (Boundaries' Limit: lines); unit 58i (58i-15): story@v4 and
+    // bug@v3 (the Evidence line under each AC).
+    assert.deepEqual([fm.template, fm.epic, fm.priority, fm.order], [`${type}@v${type === 'story' ? 4 : 3}`, 'PMT-10', 'normal', 1]);
   }
   for (const line of ['near-identical', 'end-to-end test only through a critical journey', 'cite it (NFR-n in `covers_fr`)', 'a section the project added to the PRD']) assert.ok(read('templates/epic-checklist.md').includes(line), line);
 });

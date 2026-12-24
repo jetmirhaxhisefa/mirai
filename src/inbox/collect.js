@@ -16,6 +16,7 @@ import { docsStoreFor } from '../store/connectors/index.js';
 import { documentRows } from '../store/connectors/state.js';
 import { readApprovedFile } from '../cli/human-move.js';
 import { openStore } from '../store/home.js';
+import { needsLine } from '../run/needs.js';
 import { allTicketFacts, readJournal, ticketsInJournal } from '../store/journal.js';
 import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { mapDrift } from './map-drift.js';
@@ -69,7 +70,12 @@ export async function collectInbox({ cwd, env, redTeam = redTeamStatus, hostOf =
 
   const needs = [];
   for (const r of rows) {
-    if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket], ...(r.park_reason === 'qa-blocked' ? { details: qaDetails(store, r.ticket) } : {}) });
+    // Unit 58i (58i-19 (2), (6)): an `after-missing` park says what it waits for, and whether that
+    // ticket can land by itself (parked, dropped or set aside: said, never waited on silently).
+    if (r.state === 'blocked' && r.park_reason === 'after-missing') {
+      const line = needsLine({ store, ticket: r.ticket, stateOf: (k) => rows.find((x) => x.ticket === k)?.state ?? null });
+      needs.push({ kind: 'park', item: r.ticket, text: `parked (after-missing): ${plain(line ?? r.note ?? 'no note')}`, argv: line && !/by itself once/.test(line) ? ['unpark', r.ticket] : ['show', r.ticket] });
+    } else if (r.state === 'blocked') needs.push({ kind: 'park', item: r.ticket, text: `parked (${plain(r.park_reason ?? '?')}): ${plain(r.note ?? 'no note')}`, argv: ['unpark', r.ticket], ...(r.park_reason === 'qa-blocked' ? { details: qaDetails(store, r.ticket) } : {}) });
     else if (r.state === 'built') needs.push({ kind: 'mr', item: r.ticket, text: `its ${words.short} is built and waits for your review`, argv: ['review-mr', r.ticket] });
     // Unit 53 (53-26): a ticket MIRAI landed in its epic branch that you haven't reviewed yet.
     else if (r.state === 'integrated' && !landedReviewed(events, r.ticket)) needs.push({ kind: 'landed', item: r.ticket, text: `MIRAI landed it in its epic branch; you haven't reviewed it yet`, argv: ['review-mr', r.ticket] });

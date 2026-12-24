@@ -16,6 +16,7 @@ import { weekLines, weekNumbers } from '../metrics/week.js';
 import { autoApprovalOf } from '../run/autonomy.js';
 import { stopKey, stopNext, stopWords, waitWords } from '../run/notify-text.js';
 import { queueScope, readQueueWorld } from '../run/queue-pick.js';
+import { HELD, readNeeds } from '../run/needs.js';
 import { remoteHost } from '../ship/host.js';
 import { mergeMethodProblem } from '../ship/verify-check.js';
 import { hostWords, wordsFor } from '../ship/words.js';
@@ -203,6 +204,15 @@ export async function gatherFacts({ cwd, env, runId = null, hostOf = null, now =
     const st = statusOf(w.ticket);
     w.age = st?.seq ?? 0;
     if (w.kind === 'parked') w.parkReason = w.parkReason ?? (typeof st?.park_reason === 'string' ? st.park_reason : null);
+    // Unit 58i (58i-19 (6)): an `after-missing` park's ticket it waits for, and whether that one can land.
+    if (w.kind === 'parked' && w.parkReason === 'after-missing') {
+      const r = readNeeds(store, w.ticket);
+      if (r) {
+        w.needs = r.needs;
+        const depState = scope.find((x) => x.ticket === r.needs)?.state ?? null;
+        w.needsHeld = r.cycle ? 'cycle' : Object.hasOwn(HELD, depState ?? '') ? HELD[depState] : null;
+      }
+    }
     if (w.kind === 'gate-plan') {
       // F147's re-read: the always-wait codes from the gate, when the run didn't hand them over.
       if (!w.reasons.length) {
@@ -282,7 +292,7 @@ export async function gatherFacts({ cwd, env, runId = null, hostOf = null, now =
     }
     tickets.push({
       ticket: t.ticket, title: t.title, state: t.state, epic: epicOf.get(t.ticket) ?? null, skip: skips.get(t.ticket) ?? null, landed: Boolean(landedEv), mr: opened?.url ?? null, mrState: t.mr?.state ?? null,
-      wait: waits.get(t.ticket)?.thisRun ? waits.get(t.ticket).kind : null, parkReason: t.parks?.at(-1)?.reason ?? null, steps: [...steps.values()].map((s) => ({ ...s, minutes: round1(s.minutes) })),
+      wait: waits.get(t.ticket)?.thisRun ? waits.get(t.ticket).kind : null, parkReason: t.parks?.at(-1)?.reason ?? null, needs: waits.get(t.ticket)?.needs ?? null, steps: [...steps.values()].map((s) => ({ ...s, minutes: round1(s.minutes) })),
     });
   }
   for (const [ticket, code] of skips) if (!tickets.some((t) => t.ticket === ticket)) tickets.push({ ticket, title: scope.find((x) => x.ticket === ticket)?.title ?? null, state: null, epic: epicOf.get(ticket) ?? null, skip: code, landed: false, mr: null, steps: [] });
@@ -321,6 +331,8 @@ export async function gatherFacts({ cwd, env, runId = null, hostOf = null, now =
       id, state: data.run.state, partial: going, preset: qs?.preset ?? data.run.preset ?? 'supervised', queue: Boolean(qs), reason: going ? null : reasonOfFinished(fin), fault_code: fin?.fault_code ?? null,
       // Unit 58h (58h-4; F242): a refused stop's why, the refusing rule's code and its way forward.
       stop_why: typeof fin?.stop_why === 'string' ? fin.stop_why : null, stop_code: typeof fin?.stop_code === 'string' ? fin.stop_code : null, stop_next: typeof fin?.stop_next === 'string' ? fin.stop_next : null,
+      // Unit 58i (58i-1): the stop record's scope and the rule that fired.
+      stop_scope: typeof fin?.stop_scope === 'string' ? fin.stop_scope : null, stop_rule: typeof fin?.stop_rule === 'string' ? fin.stop_rule : null,
       // Unit 56b: the ticket the run stopped on (its last run_state line to stopped), for the error stop's command.
       stop_ticket: KEY(lines.filter((l) => l.event === 'run_state' && l.to === 'stopped').at(-1)?.item) ?? null,
       auto_approved: count(fin?.auto_approved), limit_share: typeof fin?.limit_share === 'number' ? fin.limit_share : null, ended_at: lines.at(-1)?.ts ?? null,
@@ -366,6 +378,12 @@ export function buildModel(f, { now = new Date() } = {}) {
   for (const w of f.waits) {
     const key = KEY(w.ticket);
     if (!key) continue;
+    // Unit 58i (58i-19 (6), (7)): a ticket that waits for another ticket of its epic to land doesn't
+    // wait for you; said under its ticket below. Only one whose ticket can't land by itself is yours.
+    if (w.parkReason === 'after-missing' && KEY(w.needs)) {
+      if (w.needsHeld) needs.push({ id: `needs:park:${key}`, kind: 'park', key, ...(w.epic && KEY(w.epic) ? { epic: w.epic } : {}), words: `${key} waits for ${KEY(w.needs)}, ${w.needsHeld === 'cycle' ? 'which waits for it (a cycle)' : `which is ${w.needsHeld}`}: it won't land by itself`, earlier: !w.thisRun, command: `mirai show ${KEY(w.needs)}`, links: {}, age: int(w.age) });
+      continue;
+    }
     const kind = KIND_OF_WAIT[w.kind] ?? (w.condition || w.step === 'land' ? 'land' : 'needs-you');
     const command = w.kind === 'gate-plan' ? `mirai approve ${key} --plan` : w.kind === 'gate-qa' ? `mirai approve ${key} --qa` : w.condition === 'merge-method' ? `mirai run ${key}` : `mirai show ${key}`;
     needs.push({ id: `needs:${kind}:${key}`, kind, key, ...(w.epic && KEY(w.epic) ? { epic: w.epic } : {}), words: `${key} ${waitWords(w)}`, ...(w.condition ? { condition: w.condition } : {}), ...(w.reasons?.length ? { reasons: w.reasons } : {}), earlier: !w.thisRun, command, links: w.plan ? { plan: w.plan } : {}, age: int(w.age) });
@@ -428,6 +446,7 @@ export function buildModel(f, { now = new Date() } = {}) {
     else if (t.skip) words = `${key}: skipped: ${SKIP_WORDS[t.skip] ?? 'skipped'}`;
     else if (t.landed) words = `${key}: landed into ${t.epic && KEY(t.epic) ? `${t.epic}'s branch` : 'its epic branch'}`;
     else if (t.mr) words = `${key}: ${short} ${t.mrState === 'merged' ? 'merged' : t.mrState === 'closed' ? 'closed' : 'open'}`;
+    else if (t.state === 'blocked' && t.parkReason === 'after-missing' && KEY(t.needs)) words = `${key}: waits for ${KEY(t.needs)} to land (not in its after:), then builds again by itself`;
     else if (t.wait) words = `${key}: waits for you (above)`;
     else if (t.state === 'blocked') words = `${key}: parked${t.parkReason && /^[a-z][a-z-]{0,30}$/.test(t.parkReason) ? ` (${t.parkReason})` : ''}`;
     else words = `${key}: ${/^[a-z-]{1,30}$/.test(String(t.state)) ? t.state : 'ran'}`;
@@ -446,7 +465,10 @@ export function buildModel(f, { now = new Date() } = {}) {
     reason: reason ?? null, ...(f.run.fault_code ? { fault_code: f.run.fault_code } : {}), words: f.run.partial ? 'the run is still going' : stopWords(reason, f.run.fault_code),
     ...(stopped && sk === 'refused' && f.run.stop_why ? { why: safeLine(f.run.stop_why, where) } : {}), ...(stopped && sk === 'refused' && f.run.stop_code && /^[a-z][a-z0-9_-]{0,63}$/.test(f.run.stop_code) ? { code: f.run.stop_code } : {}),
     ...(stopped && (refusedStep?.line ?? errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk]) ? { step: refusedStep?.line ?? errorStep ?? STOP_STEP[sk] ?? STOP_COMMAND[sk] } : {}),
+    // Unit 58i (58i-1): the stop record, as the run logged it (scope, rule; resumes by its step).
+    ...(stopped && f.run.stop_scope ? { scope: f.run.stop_scope } : {}), ...(stopped && f.run.stop_rule ? { rule: safeLine(f.run.stop_rule, where) } : {}),
   };
+  if (stopped && !stop.step && f.run.stop_next) stop.step = safeLine(f.run.stop_next, where);
   const usage = (f.usage ?? []).filter((u) => KEY(u.ticket)).map((u) => ({ key: u.ticket, turns: int(u.turns), tokens: int(u.tokens), minutes: u.minutes ?? 0, ...(typeof u.limit_share === 'number' ? { limit_share: u.limit_share } : { limit_share: null }) }));
 
   // Counts of this run (56-47: the notification's line takes these).
@@ -470,7 +492,7 @@ export function buildModel(f, { now = new Date() } = {}) {
   if (waitingAll) outcomeParts.push(`${waitingAll} wait${waitingAll === 1 ? 's' : ''} for you`);
   if (counts.skipped) outcomeParts.push(`${counts.skipped} skipped`);
   // Unit 58h (58h-4): a refused stop's why is in the header, so the first screen says it.
-  const head = f.run.partial ? 'still going' : `${stop.words.replace(/^run /, '')}${stop.why ? `: ${stop.why}` : ''}`;
+  const head = f.run.partial ? 'still going' : `${stop.words.replace(/^run /, '')}${stop.why ? `: ${stop.why}` : ''}${stop.scope && stop.scope !== 'ticket' ? ` (${stop.scope === 'run' ? 'run-wide' : stop.scope})` : ''}`;
   header.push(`run ${f.run.id}: ${head}${ready.length ? '' : ', nothing ready to merge'}${outcomeParts.length ? `; ${outcomeParts.join(', ')}` : ''} (as of ${timeWords(asOf)})`);
 
   // Next (56-3, K11): the first Needs you item's command; the stop's; the first Ready item's; a

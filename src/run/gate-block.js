@@ -88,7 +88,7 @@ export function planChecks(planText, { qaCommands = null } = {}) {
     for (const q of qaNeeds(planText)) {
       if (!q.name) continue;
       if (qaCommands.includes(q.name)) out.push(`- QA checks ${q.ac} with \`${q.name}\``);
-      else out.push(`- ${q.ac} needs a QA command like \`${q.name}\` (${q.needs || 'a state the app can\'t make'}). It doesn't exist yet: add it before the build (.mirai/config.toml, [[testing.levels]] with qa_command = true), commit it on the integration branch, then mirai redteam run (a short run, about 12 minutes). Otherwise QA parks it after the build.`);
+      else out.push(`- ${q.ac} needs a QA command like \`${q.name}\` (${q.needs || 'a state the app can\'t make'}). It doesn't exist yet: add it before the build (.mirai/config.toml, [[testing.levels]] with qa_command = true), commit it on the integration branch (in a service that already runs a level, no red team is needed). Until then the ticket waits (needs-setup) and isn't built.`);
     }
   }
   return out;

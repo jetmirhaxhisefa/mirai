@@ -147,7 +147,7 @@ the AC, what state it needs, and a command like it, or one row `none`), the lint
 and the plan gate says, before anything is built:
 
 ```
-- AC-BKT-59.2 needs a QA command like `qa-holiday-dates` (the holiday list at a date in 2027). It doesn't exist yet: add it before the build (.mirai/config.toml, [[testing.levels]] with qa_command = true), commit it on the integration branch, then mirai redteam run (a short run, about 12 minutes). Otherwise QA parks it after the build.
+- AC-BKT-59.2 needs a QA command like `qa-holiday-dates` (the holiday list at a date in 2027). It doesn't exist yet: add it before the build (.mirai/config.toml, [[testing.levels]] with qa_command = true), commit it on the integration branch (in a service that already runs a level, no red team is needed). Until then the ticket waits (needs-setup) and isn't built.
 ```
 
 or `- QA checks AC-X with \`<name>\`` when it exists. Ivy's tools list the rows. Her own

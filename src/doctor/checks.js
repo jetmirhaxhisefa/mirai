@@ -461,6 +461,16 @@ export async function runChecks({ cwd, env, now = () => new Date(), levelImagesO
     // Unit 52 (found in R2): a queue's preflight runs inside its own run, which holds the lock.
     if (ownRun && h.run_id === ownRun) return ok(`this run holds it (run ${ownRun})`);
     const what = `run ${h.run_id ?? '(no id)'} holds it in ${h.repo_id === store.repoId ? 'this repo' : 'another project'} (pid ${h.pid})`;
+    // F304: a run of this repo that waits (58i-9) is asked to step aside by the next run, after this
+    // check: it is no stop (the lock's own refusal still stops a start if it doesn't yield).
+    let waiting = false;
+    try {
+      const st = h.repo_id === store.repoId ? readRunState(store) : null;
+      waiting = st?.state === 'waiting' && st.run_id === h.run_id;
+    } catch {
+      waiting = false;
+    }
+    if (waiting) return ok(`${what}: it waits; a new run asks it to step aside (58i-9)`);
     return nightOnly ? red(`${what}: one run at a time (D-57)`, 'wait for it to end (mirai status), or stop it') : yellow(`${what}: a new run waits for it`, 'mirai status shows it; a new run starts once it ends');
   });
   await check('hook', 'Hook\'s Node', () => {

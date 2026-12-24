@@ -11,6 +11,7 @@ import { epicTickets, ticketFlow } from './flow.js';
 import { syncEpic } from './sync.js';
 import { appendEvent } from '../store/journal.js';
 import { epicChain, provenWith } from './chain.js';
+import { SET_ASIDE_WORDS } from '../run/set-aside.js';
 
 // Unit 53 (53-6, 53-7; Jet's decision 2): the epic's branch. Made when the epic's first ticket
 // starts (MIRAI 53's first ticket of it: tickets merged into the integration branch before 53 stay
@@ -27,6 +28,11 @@ const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EX
 // Returns { branch, tip, created, notes }. `host`: the host (pushUrl, helper, ca), or null (no
 // push: refused for a new branch). `signer()`: as prepareBranch's.
 // `proven`: the chain's proof check (provenWith by default; a stand-in in rehearsals).
+// F290: what to do about a commit on an epic branch MIRAI can't account for. Only MIRAI's lands and
+// syncs, a sync you accepted and the epic's records may be on it (src/epic/chain.js), so a revert
+// can't take a commit out (it adds one more). Changes come in through the integration branch.
+export const foreignHint = (branch, epic, integration) => `only MIRAI's lands and syncs, a sync you accepted (a merge of ${integration} you made: mirai epic sync ${epic} --accept) and the epic's records may be on ${branch}, so a revert won't help. To bring a change in: commit it to ${integration}, then mirai baseline, mirai epic sync ${epic}, mirai run ${epic}. A commit already on ${branch} has to leave it: reset ${branch} on the host to the last commit MIRAI accounts for (git log ${branch})`;
+
 export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic, branch, flow = 'epic', host = null, unattended = false, now = () => new Date(), proven = null }) {
   const root = store.checkout;
   const genv = store.gitEnv;
@@ -55,7 +61,7 @@ export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic
     else if (registered.at(-1).creation_sha !== v.creationSha) throw refuse(`${branch}'s record isn't the one registered for it`, 'epic-branch-not-mirai');
     fetchHostIntegration(root, host, trust.branch, genv);
     const chain = epicChain({ store, epic, branch, keys, ref: local, integration: trust.baseSha, proven: proven ?? provenWith({ store, trust, config, keys }) });
-    if (!chain.ok) throw refuse(`${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, 'epic-branch-not-mirai', `look at it on the host; take it out (revert it) on ${branch}, or accept a sync you made: mirai epic sync ${epic} --accept`);
+    if (!chain.ok) throw refuse(`${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, 'epic-branch-not-mirai', foreignHint(branch, epic, trust.branch));
     // Made here, never pushed (a push that failed): pushed now.
     if (host && local && (!remote || (remote !== local && isAncestor(root, remote, local, genv)))) {
       const p = pushBranch(root, host.pushUrl, branch, local, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
@@ -108,7 +114,7 @@ export function epicFor({ store, env, trust, config, keys, signer, ticket, unatt
   // 53-23: a ticket starts from an epic branch that holds the integration branch's latest commits.
   if (host && !ticketBranches(store, ticket).length) {
     const sync = syncEpic({ store, env, trust, config, epic: f.epic, branch: f.branch, host, proven });
-    if (sync.outcome === 'foreign') throw refuse(`${f.branch} has a commit MIRAI can't account for (${sync.foreign[0].sha.slice(0, 12)}: ${sync.foreign[0].why})`, 'epic-branch-not-mirai', `look at it on the host; take it out (revert it) on ${f.branch}`);
+    if (sync.outcome === 'foreign') throw refuse(`${f.branch} has a commit MIRAI can't account for (${sync.foreign[0].sha.slice(0, 12)}: ${sync.foreign[0].why})`, 'epic-branch-not-mirai', foreignHint(f.branch, f.epic, trust.branch));
     if (sync.outcome === 'blocked') throw refuse(`${f.epic} is blocked: ${trust.branch}'s new commits don't merge cleanly into ${f.branch}${sync.files?.length ? ` (${sync.files.slice(0, 5).join(', ')})` : ''}: ${ticket} waits`, 'epic-blocked', `merge ${trust.branch} into ${f.branch} yourself, resolve, push, then: mirai epic sync ${f.epic} --accept`);
     if (sync.outcome === 'synced') {
       tip = sync.mergeSha;
@@ -176,11 +182,12 @@ export function ticketBusyElsewhere({ store, config, ticket, host }) {
 
 // Unit 56c (found in R3): a branch this laptop set aside (a re-plan or a restart, 55-53 and 56c-2)
 // leaves the registry, but the host still has its start, which this laptop pushed (55-35). Its tip
-// in the history of a kept `<branch>-replan-<n>` or `-restart-<n>` here is this laptop's own, not
-// another machine's: the ticket is rebuilt, and ship's lease replaces that start (its own commit).
-function ownSetAside(store, name, sha) {
+// in the history of a kept `<branch>-<word>-<n>` here (F311: every word of SET_ASIDE_WORDS, 58i's
+// retry, woke and rejected too) is this laptop's own, not another machine's: the ticket is rebuilt,
+// and ship's lease replaces that start (its own commit).
+export function ownSetAside(store, name, sha) {
   if (!sha || !commitOf(store.checkout, sha, store.gitEnv)) return false;
-  for (const word of ['replan', 'restart']) {
+  for (const word of SET_ASIDE_WORDS) {
     for (let n = 1; n <= 20; n++) {
       const kept = commitOf(store.checkout, `refs/heads/${name}-${word}-${n}`, store.gitEnv);
       if (!kept) break;

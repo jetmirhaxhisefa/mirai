@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { StoreError } from '../cli/errors.js';
@@ -34,6 +35,8 @@ const FUTURE_TOLERANCE_MS = 60 * 1000;
 
 const statePath = (store) => join(store.dir, 'state.json');
 const heartbeatPath = (store) => join(store.dir, 'heartbeat.json');
+// Unit 58i (58i-9, A.1): a run you start asks the waiting run to step aside, through this file.
+const stepAsidePath = (store) => join(store.dir, 'step-aside.json');
 const iso = (d) => d.toISOString();
 
 // A new run id: r-YYYYMMDD-HHMMSS-<4 hex>, in UTC, so ids sort by start time.
@@ -82,7 +85,7 @@ function setAsideOk(a) {
 
 // Unit 56c (56c-11): the command that continues a set-aside run: `mirai run <its ticket>`, or
 // `mirai run <its names>` (`mirai run --all`) for a queue run.
-export const setAsideCommand = (a) => (a?.names?.length ? `mirai run ${a.names.join(' ')}` : a?.all ? 'mirai run --all' : `mirai run ${a?.ticket ?? '<ticket>'}`);
+export const setAsideCommand = (a) => (a?.names?.length ? `mirai run ${a.names.join(' ')}` : a?.all ? 'mirai run --all --autonomous' : `mirai run ${a?.ticket ?? '<ticket>'}`);
 
 // Unit 55 (55-8): a queue run's names (or `--all`), so `mirai resume` continues the same queue.
 function queueOk(q) {
@@ -254,6 +257,27 @@ export function writeHeartbeat(store, { runId, ticket, step, progress, now = () 
   const beat = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, pid: process.pid, ts: iso(now()), ...(ticket ? { ticket } : {}), ...(step ? { step } : {}), ...(progress ? { progress } : {}) };
   atomicWrite(heartbeatPath(store), `${JSON.stringify(beat)}\n`);
   return beat;
+}
+
+// Unit 58i (58i-9): the request of run `by` to the waiting run: step aside. The waiting run checks
+// it every 30 s (takeStepAside), ends `waiting` with its queue kept, and logs `run_set_aside`.
+export function requestStepAside(store, by) {
+  if (!RUN_ID.test(by ?? '')) throw new TypeError('not a run id');
+  atomicWrite(stepAsidePath(store), `${JSON.stringify({ by })}\n`);
+}
+
+// The request's run id, taken (the file removed), or null. A malformed file is removed and null.
+export function takeStepAside(store) {
+  const file = stepAsidePath(store);
+  if (!existsSync(file)) return null;
+  let by = null;
+  try {
+    by = JSON.parse(readFileSync(file, 'utf8'))?.by ?? null;
+  } catch {
+    by = null;
+  }
+  rmSync(file, { force: true });
+  return RUN_ID.test(by ?? '') ? by : null;
 }
 
 // Whether state.json agrees with the run log: its seq is the seq of the log's last

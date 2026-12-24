@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-53
 type: story
-template: story@v3
+template: story@v4
 ticket_type: Story
 repo: "."
 risk: high
@@ -32,22 +32,27 @@ tracer bullet.
   - Given Ana has two open tasks due 2027-01-15
   - When 2027-01-14 ends in her team's time zone
   - Then Ana gets one email naming both tasks
+  - Evidence: test feature:ReminderEmailListsTomorrowsTasksTest
 - AC-SAMPLE-53.2: A day is sent once
   - Given the reminders for 2027-01-14 were sent
   - When the reminder job runs again that day
   - Then no second email is sent
+  - Evidence: test feature:ReminderSentOncePerDayTest
 - AC-SAMPLE-53.3: A moved date is reminded again
   - Given Ana was reminded of a task due 2027-01-15
   - When its date moves to 2027-01-20
   - Then she is reminded again as 2027-01-19 ends
+  - Evidence: test feature:MovedDateIsRemindedAgainTest
 - AC-SAMPLE-53.4: Done tasks and tasks dated today aren't listed
   - Given a task due 2027-01-15 is marked done on 2027-01-14, and another is dated 2027-01-15 on that day
   - When the days end
   - Then no email lists either task
+  - Evidence: test feature:DoneAndTodayTasksNotRemindedTest
 - AC-SAMPLE-53.5: The email shows only the title and the date
   - Given a task whose description holds a salary
   - When its reminder is sent
   - Then the email shows the task's title and due date, and nothing of its description
+  - Evidence: test feature:ReminderEmailShowsTitleAndDateOnlyTest
 
 These deliver AC-FR-4.1 to AC-FR-4.5 and AC-NFR-2.1 from the PRD.
 

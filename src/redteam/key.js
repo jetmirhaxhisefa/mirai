@@ -111,21 +111,48 @@ export function frameworkHash(trust, { all = false } = {}) {
   const prefix = 'tree/.mirai/framework/';
   const listed = (trust.manifest?.files ?? []).filter((f) => f.path.startsWith(prefix));
   if (!listed.length) throw new StoreError('the trust root has no MIRAI framework files', { code: 'no-framework', hint: 'run: mirai init --refresh, and commit it' });
+  // Read through the trust root's own check (each file's hash against the manifest).
+  const read = (rel) => {
+    try {
+      return trustedFile(trust, `.mirai/framework/${rel}`).toString('utf8');
+    } catch {
+      return null;
+    }
+  };
+  return frameworkHashOf(listed, read, { all });
+}
+
+// Unit 58i (Jet's A, 2026-12-22): the top package.json counts without its `version`: a release that
+// changes no cage file keeps the result (before, every version bump made every result stale). Its
+// other fields (name, type, bin, exports, dependencies, engines, …) still count. A package.json that
+// doesn't parse counts by its bytes (fails closed).
+export const PACKAGE_JSON = '.mirai/framework/package.json';
+export function packageKey(text) {
+  try {
+    const pkg = JSON.parse(String(text));
+    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return null;
+    const { version, ...rest } = pkg;
+    return sha256(canonical(rest));
+  } catch {
+    return null;
+  }
+}
+// `listed`: the manifest's framework entries ({ path: 'tree/.mirai/framework/…', sha256 }); `read(rel)`:
+// a framework file's text, or null.
+export function frameworkHashOf(listed, read, { all = false } = {}) {
+  const prefix = 'tree/.mirai/framework/';
   let keep = listed;
   if (!all) {
-    // Read through the trust root's own check (each file's hash against the manifest).
-    const read = (rel) => {
-      try {
-        return trustedFile(trust, `.mirai/framework/${rel}`).toString('utf8');
-      } catch {
-        return null;
-      }
-    };
     const cage = cageOf(listed.map((f) => f.path.slice(prefix.length)), read);
     // A cage that can't be known is the whole copy (fails closed).
     if (cage) keep = listed.filter((f) => cage.has(f.path.slice(prefix.length)));
   }
-  return sha256(`${keep.map((f) => `${f.sha256}  ${f.path}`).sort().join('\n')}\n`);
+  const hashOf = (f) => {
+    if (all || f.path !== `tree/${PACKAGE_JSON}`) return f.sha256;
+    const k = packageKey(read('package.json'));
+    return k ? `package-without-version:${k}` : f.sha256;
+  };
+  return sha256(`${keep.map((f) => `${hashOf(f)}  ${f.path}`).sort().join('\n')}\n`);
 }
 
 // The hash of the project's Claude Code rule files in `checkout`: name and content hash each, or
@@ -168,7 +195,36 @@ export function composeHash(trust) {
     }
   }
   // Test adapters decide how a level runs and how its report is read (18c review).
-  return sha256(canonical({ files: bytes, compose: config.compose, testing: config.testing ?? null, checks: config.checks ?? null, adapters: trustedAdapters(trust) }));
+  return sha256(canonical({ files: bytes, compose: config.compose, testing: testingKey(config.testing), checks: config.checks ?? null, adapters: trustedAdapters(trust) }));
+}
+
+// Unit 58i (58i-16, Jet's A): [testing] as the red team sees it. A level's command, name, purpose,
+// timeout_minutes and qa_command are the reviewed command's content, not a wall: they don't count.
+// What it runs in does (its service, workdir, run mode, env, mounts, script flag, adapter, every
+// other field), once per distinct shape: a new level in an existing service's shape adds nothing.
+// The container cases replace the command with their attack script (src/redteam/container.js) and
+// pick targets by service, so the command list never decides a case.
+// Each shape with the defaults the run applies (src/tests/run.js findTarget: run "exec", no
+// workdir), so `run = "exec"` written out is the same wall as leaving it out (Thudos, 2026-12-22).
+// A QA command can't have an adapter, script, coverage or required_for (config-schema), so a level
+// with those keeps them in its shape and a QA command's shape is its service, workdir, run, repo.
+export const LEVEL_CONTENT = Object.freeze(['command', 'name', 'purpose', 'timeout_minutes', 'qa_command']);
+const LEVEL_DEFAULTS = Object.freeze({ run: 'exec', workdir: null, script: false, repo: null });
+export function testingKey(testing) {
+  if (!testing || typeof testing !== 'object') return testing ?? null;
+  const { levels, ...rest } = testing;
+  if (!Array.isArray(levels)) return testing;
+  const shapeOf = (l) => {
+    const kept = Object.fromEntries(Object.entries(l ?? {}).filter(([k]) => !LEVEL_CONTENT.includes(k)));
+    return canonical({ ...LEVEL_DEFAULTS, ...kept });
+  };
+  // A QA command (no adapter, no script) adds no shape when a level in the same service, workdir,
+  // run and repo exists already: the walls it runs behind are the ones tested.
+  const shapes = new Set(levels.filter((l) => l?.qa_command !== true).map(shapeOf));
+  const walls = (l) => canonical({ service: l?.service ?? null, workdir: l?.workdir ?? null, run: l?.run ?? 'exec', repo: l?.repo ?? null });
+  const covered = new Set(levels.filter((l) => l?.qa_command !== true).map(walls));
+  for (const l of levels.filter((x) => x?.qa_command === true)) if (!covered.has(walls(l))) shapes.add(`qa:${walls(l)}`);
+  return { ...rest, level_shapes: [...shapes].sort() };
 }
 
 // The key's parts for this machine and trust root. `env`: where MIRAI's store is (the probe's own

@@ -1,12 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { keepBuild } from '../../src/agent/build.js';
+import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
+import { approvalPath, planContext, planPath } from '../../src/agent/plan.js';
+import { approvalHash } from '../../src/lint/frozen.js';
+import { contentHash, signObject } from '../../src/sign/sign.js';
+import { loadSigner } from '../../src/sign/signer.js';
+import { PLAN_TEXT as FIXTURE_PLAN } from '../proofs/fixture.js';
 import { codeCommitOf, landConditions, landTicket, ownFilesIn } from '../../src/run/land.js';
-import { createMachineKey, loadMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
+import { createKeyPair, createMachineKey, loadMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { writeTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
@@ -21,7 +26,7 @@ const bareGit = (bare, ...a) => execFileSync('/usr/bin/git', ['--git-dir', bare,
 
 // The epic branch made, BKT-51 built on its tip, pushed, its MR open with valid proofs; a host
 // stand-in that merges as GitHub does (a merge commit, never squash) and counts its calls.
-function landable({ file = 'a.txt', ci = 'passed' } = {}) {
+function landable({ file = 'a.txt', ci = 'passed', approved = true } = {}) {
   const f = epicRepo();
   f.make();
   const tip = f.hostTip('epic/BKT-50');
@@ -62,9 +67,19 @@ function landable({ file = 'a.txt', ci = 'passed' } = {}) {
       calls.deleted.push(b);
     },
   };
+  // F295: the plan BKT-51 was built from, approved by your key (the land refuses any other record).
+  const key = createKeyPair(f.env);
+  writePublicKeyFile(f.root, key.keyId, key.publicPem);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'your key');
+  const text = FIXTURE_PLAN.replaceAll('PMT-31', 'BKT-51');
+  writeFileSync(planPath(f.store, 'BKT-51'), text);
+  const approve = () => writeFileSync(approvalPath(f.store, 'BKT-51'), `${JSON.stringify(signObject({ kind: 'plan', ticket: 'BKT-51', approval_hash: approvalHash(text) }, loadSigner(f.env, f.store), { context: planContext(f.store) }), null, 2)}\n`);
+  if (approved) approve();
+  keepBuild(f.store, 'BKT-51', { ...JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-51'), 'utf8')), plan_sha256: contentHash(Buffer.from(text)) });
   const ok = () => ({ ok: true, failed: null, ci, code: head, proofs: { matched: { review: { path: 'r.json', codeHash: HASH }, gate: { path: 'g.json', codeHash: HASH }, qa: { path: 'q.json', codeHash: HASH } } } });
   const land = (o = {}) => landTicket({ cwd: f.root, env: f.env, ticket: 'BKT-51', hostOf: () => host, flowOf: () => EPIC, conditions: ok, sleep: async () => {}, ...o });
-  return { ...f, tip, head, branch, host, calls, land, ok };
+  return { ...f, tip, head, branch, host, calls, land, ok, text, approve };
 }
 
 test('54-53: a host that won\'t make merge commits → the land stops before any merge call, yours, naming the setting', async () => {
@@ -270,4 +285,40 @@ test('54-28 (C9): the land reads mirai-verify: red on the host → mirai-verify 
   const r = await f.land({ conditions: () => ({ ok: false, failed: { condition: 'mirai-verify', why: 'mirai-verify is red: secret' } }) });
   assert.equal(r.outcome, 'needs-you');
   assert.equal(r.condition, 'mirai-verify');
+});
+
+// F295 (58i rehearsal, SAMPLE-605): the land is the last gate on a plan rejected (or changed) after
+// the build: work built from a plan that isn't the approved one now never lands; approved, it does.
+test('F295: the land refuses a branch built from a plan that isn\'t approved now, and lands it once approved', async () => {
+  const f = landable({ approved: false });
+  // Not approved (rejected while it was built): refused, no merge call.
+  await assert.rejects(f.land(), (err) => err.code === 'plan-not-approved' && /MIRAI never lands it/.test(err.message));
+  assert.deepEqual(f.calls.merge, []);
+  // Approved, the same text: it lands.
+  f.approve();
+  assert.equal((await f.land()).outcome, 'landed');
+});
+
+// F295: your latest plan decision a rejection never lands, record or no record; a record that names
+// no plan never lands, except your own hand-over (by_owner), the one legitimate record without one.
+test('F295: a rejected plan never lands (with or without a build record); a record with no plan hash lands only as your own hand-over', async () => {
+  const reject = (f) => appendEvent(f.store, { type: 'approval', by: 'human', item: 'BKT-51', kind: 'plan', path: 'tickets/BKT-51/plan.md', content_hash: approvalHash(f.text), decision: 'rejected', reason: 'not this way', answered_after_s: 30 }, { signer: loadSigner(f.env, f.store) });
+  const record = (f) => JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-51'), 'utf8'));
+  // Rejected, a matching record: refused.
+  const a = landable({ approved: false });
+  reject(a);
+  await assert.rejects(a.land(), (err) => err.code === 'plan-rejected' && /latest decision on BKT-51's plan is a rejection: MIRAI never lands it/.test(err.message));
+  // Rejected, no build record at all: refused the same way, before anything about a branch.
+  rmSync(buildRecordPath(a.store, 'BKT-51'));
+  await assert.rejects(a.land(), (err) => err.code === 'plan-rejected');
+  assert.deepEqual(a.calls.merge, []);
+  // No rejection, a record with no plan hash (not your hand-over): no usable record.
+  const b = landable();
+  const { plan_sha256: _gone, ...bare } = record(b);
+  keepBuild(b.store, 'BKT-51', bare);
+  await assert.rejects(b.land(), (err) => err.code === 'no-build-record' && /names no plan it was built from: MIRAI never lands it/.test(err.message));
+  assert.deepEqual(b.calls.merge, []);
+  // Your own hand-over of code MIRAI never built: no plan hash, and it lands.
+  keepBuild(b.store, 'BKT-51', { ...bare, by_owner: true });
+  assert.equal((await b.land()).outcome, 'landed');
 });

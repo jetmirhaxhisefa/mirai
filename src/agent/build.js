@@ -11,6 +11,7 @@ import { readFrontmatter } from '../lint/frontmatter.js';
 import { tableIn } from '../lint/checks.js';
 import { scanMarkdown } from '../lint/markdown.js';
 import { parkTicket } from '../loop/park.js';
+import { setAsideBuild } from '../run/set-aside.js';
 import { isWriteStaging } from './staging.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { checksFault, envFault } from '../run/faults.js';
@@ -23,7 +24,7 @@ import { branchKeys } from '../sign/keys.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir, readPrivateFile } from '../store/files.js';
 import { commitOf, lsTree, symbolicBranch, isAncestor, changedNames } from '../store/git.js';
-import { readJournal, withSeq } from '../store/journal.js';
+import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
 import { ownerWorkInputs } from '../handover/inputs.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
@@ -37,6 +38,7 @@ import { verifyBranchAt } from '../store/branch-record.js';
 import { epicFor, epicHost, pushStart, ticketBusyElsewhere, ticketBusyRefusal, landedElsewhere, landedElsewhereRefusal } from '../epic/branch.js';
 import { writeHeartbeat } from '../store/run.js';
 import { addCheckpoint } from './checkpoints.js';
+import { decisionsFrom, DECISIONS_SCHEMA, parkForQuestions, questionsFrom, QUESTIONS_SCHEMA } from './decisions.js';
 import { commitStep } from './commit.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { installDependencies, releaseInstalls } from './install.js';
@@ -74,7 +76,12 @@ const handoverSchema = (statuses) => Object.freeze({
     // Unit 56 (56-36, F26): said in the MR under "Beyond the plan".
     beyond_plan: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 200 }, description: 'changes you made that the plan didn\'t list, one line each, plain text (at most 10 lines of 200 characters)' },
     // Unit 56c (56c-1, F171): a blocked green half or fix round whose own locked red test is wrong.
-    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong, else other' },
+    blocked_kind: { type: 'string', enum: ['red-test-wrong', 'product-question', 'needs-ticket', 'other'], description: 'with status blocked: red-test-wrong when a test from your red handover (locked) is itself wrong; product-question when only the owner can answer what the ticket should do (list them in questions); needs-ticket when the work needs code that another ticket of the same epic builds and that ticket hasn\'t landed yet (name it in needs_ticket); else other' },
+    // Unit 58i (58i-19, F282): the ticket of the same epic this one needs (MIRAI checks it).
+    needs_ticket: { type: 'string', maxLength: 40, description: 'with blocked_kind needs-ticket: the key of the ticket of the same epic whose code this one needs (for example SAMPLE-603)' },
+    // Unit 58i (58i-7): kind 2, the choices Kai made; kind 3, the product questions he can't answer.
+    decisions: DECISIONS_SCHEMA,
+    questions: QUESTIONS_SCHEMA,
     wrong_tests: { type: 'array', maxItems: 5, items: { type: 'object', properties: { file: { type: 'string', maxLength: 300 }, why: { type: 'string', maxLength: 300 } }, required: ['file', 'why'], additionalProperties: false }, description: 'with blocked_kind red-test-wrong: each locked test file that is wrong, and why (at most 5)' },
   },
   required: ['status', 'summary'],
@@ -97,9 +104,14 @@ export function handoverFrom(structured, { statuses = ['done', 'blocked'] } = {}
   // Unit 56 (56-36): optional; one line each (a line break becomes a space), kept only when given.
   const beyond = Array.isArray(s.beyond_plan) ? s.beyond_plan.filter((x) => typeof x === 'string').map((x) => text(x.replace(/[\r\n\t]+/g, ' '), 200).trim()).filter(Boolean).slice(0, 10) : [];
   // Unit 56c (56c-1): kept only with status blocked; a file is a repo path as Kai wrote it.
-  const kind = s.status === 'blocked' && ['red-test-wrong', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  const kind = s.status === 'blocked' && ['red-test-wrong', 'product-question', 'needs-ticket', 'other'].includes(s.blocked_kind) ? s.blocked_kind : null;
+  // Unit 58i (58i-19): kept only with needs-ticket, a plain key as written (the queue checks it).
+  const needs = kind === 'needs-ticket' && typeof s.needs_ticket === 'string' && /^[A-Za-z][A-Za-z0-9]{0,9}-\d{1,9}$/.test(s.needs_ticket.trim()) ? s.needs_ticket.trim() : null;
+  // Unit 58i (58i-7): at most 20 of each, one plain line per field.
+  const decisions = decisionsFrom(s.decisions);
+  const questions = questionsFrom(s.questions);
   const wrong = kind === 'red-test-wrong' && Array.isArray(s.wrong_tests) ? s.wrong_tests.filter((w) => w && typeof w.file === 'string' && typeof w.why === 'string').slice(0, 5).map((w) => ({ file: text(w.file.replace(/[\r\n\t]+/g, ' '), 300).trim().replace(/^\.\//, ''), why: text(w.why.replace(/[\r\n\t]+/g, ' '), 300).trim() })).filter((w) => w.file) : [];
-  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}), ...(kind ? { blocked_kind: kind } : {}), ...(wrong.length ? { wrong_tests: wrong } : {}) };
+  return { status: s.status, summary: text(s.summary, 4000), tests_run: list(s.tests_run), checks_run: list(s.checks_run), blocked_reason: text(s.blocked_reason, 1000), ...(beyond.length ? { beyond_plan: beyond } : {}), ...(kind ? { blocked_kind: kind } : {}), ...(needs ? { needs_ticket: needs } : {}), ...(wrong.length ? { wrong_tests: wrong } : {}), ...(decisions.length ? { decisions } : {}), ...(questions.length ? { questions } : {}) };
 }
 
 // Unit 56c (56c-1, F171): a blocked hand-over that says its own locked red test is wrong is taken
@@ -532,10 +544,65 @@ const readLast = (store, ticket) => {
 // it (scope); anything else leaves it in-progress for you or 21c's fix round.
 function settleTicket(store, ticket, checked) {
   const current = readTicketStatus(store, ticket).status;
+  // F295: only from the state this step started in. A decision of yours during the launch (a plan
+  // rejected: ready-for-dev; a drop; a hand-over) is never written over; the compare-and-write is
+  // writeTicketStatus's expectSeq, under the store's lock.
+  if (current?.state !== 'in-progress') return false;
   if (checked.outcome === 'handed-over') {
     move(TICKET, 'in-progress', 'in-review', { by: 'script', item: ticket });
     writeTicketStatus(store, { ticket, state: 'in-review', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
   } else if (checked.park) parkTicket(store, ticket, { reason: 'scope', why: checked.why, evidence: [`tickets/${ticket}/build.json`] });
+}
+
+// F295 (58i rehearsal, SAMPLE-605): the plan a step started from still holds: the ticket is still
+// `state`, and its plan as it is now is approved and is exactly the text the step began with (so a
+// newer approved plan never covers an old build). Null when it holds, else the words why.
+export function planWithdrawn(store, ticket, keys, planText, state = 'in-progress') {
+  const st = readTicketStatus(store, ticket)?.status ?? null;
+  const a = planApproval(store, ticket, keys);
+  if (st?.state === state && a.ok && a.text === planText) return null;
+  if (st?.state === 'ready-for-dev' && ticketRecord(store, ticket, keys).rejectedLast) return `you rejected ${ticket}'s plan while it was being built: no further launch; the work is set aside and the re-plan reads your note`;
+  return `${ticket}'s plan isn't the approved one this step started from any more (${st?.state ?? 'no status'}${a.ok ? '' : `; ${a.reason}`}): no further launch`;
+}
+
+// F295: whether the work a build record names may go on (review, QA, E2E, proofs, ship, land).
+// Never when your latest decision on the ticket's plan is a rejection, record or no record. With a
+// record: the plan it was built from is the approved one now. A record with no plan hash goes on
+// only as your own hand-over (src/handover/handover.js, `by_owner`: your code on a ticket MIRAI
+// never built, which no plan of MIRAI's covers); any other is no usable record.
+// Returns { ok } or { ok: false, code: plan-rejected | no-build-record | plan-not-approved, why }.
+export function builtPlanHolds(store, ticket, keys, last) {
+  if (ticketRecord(store, ticket, keys).rejectedLast) return { ok: false, code: 'plan-rejected', why: `your latest decision on ${ticket}'s plan is a rejection` };
+  if (!last || typeof last !== 'object') return { ok: false, code: 'no-build-record', why: `${ticket} has no build record` };
+  if (typeof last.plan_sha256 !== 'string') return last.by_owner === true ? { ok: true } : { ok: false, code: 'no-build-record', why: `${ticket}'s build record names no plan it was built from` };
+  const a = planApproval(store, ticket, keys);
+  if (!a.ok || contentHash(Buffer.from(a.text)) !== last.plan_sha256) return { ok: false, code: 'plan-not-approved', why: `${ticket}'s branch was built from a plan that isn't the approved one now${a.ok ? '' : ` (${a.reason})`}` };
+  return { ok: true };
+}
+
+// F295 (58i rehearsal, SAMPLE-605): in-review on a plan you rejected (your rejection came while its
+// build ran). You already decided, so MIRAI acts on it as it does during a build: the old work set
+// aside (kept locally, never pushed), the ticket back to ready-for-dev through in-progress (04's
+// machine; your rejection, so no re-plan of MIRAI's is used), and the re-plan reads your note.
+// Null when the ticket isn't in-review or your latest plan decision isn't a rejection; else the
+// step's result, outcome `plan-withdrawn` (or `needs-you` when the work tree has changes MIRAI
+// won't switch away from).
+export function withdrawRejected(store, ticket, keys) {
+  const current = readTicketStatus(store, ticket)?.status ?? null;
+  if (current?.state !== 'in-review' || !ticketRecord(store, ticket, keys).rejectedLast) return null;
+  const aside = setAsideBuild(store, ticket, { word: 'rejected' });
+  if (!aside) return { outcome: 'needs-you', why: `you rejected ${ticket}'s plan after its build, and the work tree has changes MIRAI won't switch away from: commit or stash them, then run it again` };
+  const keep = current.replans !== undefined ? { replans: current.replans } : {};
+  move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
+  writeTicketStatus(store, { ticket, state: 'in-progress', ...keep }, { expectSeq: current.seq });
+  const mid = readTicketStatus(store, ticket).status;
+  // No `move` check here: its one-re-plan limit (D-07, L4) counts MIRAI's own re-plans. This move is
+  // your rejection's own (mirai approve --plan wrote it, signed; the old build wrote over it, F295),
+  // already counted in `replans` when you rejected.
+  writeTicketStatus(store, { ticket, state: 'ready-for-dev', ...keep, note: 'your plan rejection: the old work set aside, a re-plan with your note' }, { expectSeq: mid.seq, move: { reason: 'plan-rejected' } });
+  const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
+  const mr = facts.mr === 'open' && facts.number ? `; its open change request on the host (${facts.url ?? facts.number}) is the old work: close it there` : '';
+  return { outcome: 'plan-withdrawn', why: `you rejected ${ticket}'s plan after its build: the old work is set aside${aside.kept ? ` (kept as ${aside.kept})` : ''} and the re-plan reads your note${mr}`, ...(aside.kept ? { kept_as: aside.kept } : {}) };
 }
 
 // The checks that hold before any build work, for a build and a recheck alike, and (unit 24a) a
@@ -656,6 +723,9 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
       // One launch of Kai's, a build session (not a round, unit 20), resuming the last one when
       // there is one; its checkpoint, record and MIRAI's checks after it.
       const kai = async ({ token, prompt, schema, inputs, step, stage, what }) => {
+        // F295: your plan decision is read again before every launch of the step.
+        const gone = planWithdrawn(store, ticket, keys, plan);
+        if (gone) return { withdrawn: gone };
         const guard = beforeLaunch(store, ticket, { round: false, risk });
         if (!guard.go) return { parked: guard.park.why ?? guard.park.reason };
         let r;
@@ -676,11 +746,23 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         const record = (extra) => keepBuild(store, ticket, { branch, head: commitOf(store.checkout, 'HEAD', store.gitEnv), base: branchBase, ...(codeBase !== branchBase ? { code_base: codeBase } : {}), step_base: base, creation_sha: prep.creationSha, launch: r.launchId, plan_sha256: planHash, at: now().toISOString(), ignored_before: ignoredBefore, tdd: { rows: rowCounts(testRows(plan)), red }, red, ...extra });
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         try {
-          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true });
+          const after = await afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase, stepBase: base, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what, stage, rows: reds, red, ticketE2e: given.ticket.fm?.e2e === true, keepClean: Boolean(outerRun) });
           return { r, after };
         } finally {
           checking.stop();
         }
+      };
+      // F295: the plan was rejected (or changed) while the step ran: the work is set aside, the
+      // ticket keeps your state (ready-for-dev: the re-plan reads your note).
+      const withdraw = (why) => {
+        let aside = null;
+        try {
+          aside = setAsideBuild(store, ticket, { word: 'rejected' });
+        } catch {
+          aside = null;
+        }
+        endState = 'finished';
+        return { ...result, outcome: 'plan-withdrawn', why, ...(aside?.kept ? { kept_as: aside.kept } : {}) };
       };
       if (reds.length) {
         let problems = [];
@@ -694,6 +776,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
             step: attempt === 0 ? 'build-red' : `build-red-${attempt}`, stage: 'red',
             what: attempt === 0 ? 'red: the tests and stubs, before the code' : `red round ${attempt}`,
           });
+          if (k.withdrawn) return withdraw(k.withdrawn);
           if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
           writeRedCheck(store, runId, ticket, attempt, k.after.red_check);
           resumeFrom = k.r.launchId;
@@ -721,7 +804,12 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
         schema: HANDOVER_SCHEMA, inputs: given.inputs, step: 'build', stage: null,
         what: red ? 'green: the code, from the approved plan' : 'build from the approved plan',
       });
+      if (k.withdrawn) return withdraw(k.withdrawn);
       if (k.parked) return { ...result, outcome: 'parked', why: k.parked };
+      // F295: rejected during the green launch itself: its hand-over moved nothing (settleTicket).
+      const nowState = readTicketStatus(store, ticket)?.status?.state ?? null;
+      const goneAfter = nowState === 'blocked' ? null : planWithdrawn(store, ticket, keys, plan, k.after.outcome === 'handed-over' ? 'in-review' : 'in-progress');
+      if (goneAfter) return withdraw(goneAfter);
       // Unit 56c (56c-2, F171): the green half says its locked red test is wrong: MIRAI re-plans once.
       if (k.after.red_test_wrong) {
         const rp = replaceWrongTests({ store, ticket, branch, wrong: k.after.red_test_wrong, now });
@@ -743,7 +831,7 @@ export async function runBuild({ cwd, env, ticket, launchToken = null, nextToken
 // After a build's or a fix round's launch (units 21b, 21c, 22): the handover, MIRAI's checks, its
 // commit when the safety checks pass, the run log's checks line, the record, and the ticket's state.
 // Returns the result's fields: { outcome, why, handover, commit, protectedPaths, dependencies, tests }.
-export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, round = null, now = () => new Date() }) {
+export async function afterLaunch({ r, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase, codeBase = null, stepBase, rules, ignoredBefore, tests, testRun, signal, onCheck = null, record, what, stage = null, rows = [], red = null, ticketE2e = false, unlock = null, round = null, keepClean = false, now = () => new Date() }) {
   if (r.outcome !== 'ok') {
     // Unit 52 (52-14): a launch cut short by an environment fault leaves a clean tree: its edits are
     // kept as a patch in the store, so the step's retry starts from its checkpoint.
@@ -763,6 +851,11 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     record({ outcome: 'agent-failed', why: handover.problem });
     return { outcome: 'agent-failed', why: handover.problem };
   }
+  // Unit 58i (58i-7): the hand-over's decisions go on every record of the step.
+  if (handover.decisions?.length) {
+    const record0 = record;
+    record = (extra) => record0({ ...extra, decisions: handover.decisions });
+  }
   if (handover.status === 'blocked') {
     const why = handover.blocked_reason ?? `${fullName(AGENT)} stopped without a reason`;
     // Unit 56c (56c-6, F172): a blocked step's work is kept as a cut-short patch (52-14), never
@@ -776,7 +869,12 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     // Unit 56c (56c-1, F171): the green half or a fix round says its own locked red test is wrong.
     const wrong = stage === 'red' ? null : wrongRedTests(handover, red);
     record({ outcome: 'blocked', why, handover, ...(handover.blocked_kind ? { blocked_kind: handover.blocked_kind } : {}), ...(handover.wrong_tests ? { wrong_tests: handover.wrong_tests } : {}), ...(cut?.patch ? { cut_short: cut.patch } : {}) });
-    return { outcome: 'blocked', why, handover, ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
+    // Unit 58i (58i-7): a product question parks the ticket for you, with its questions.
+    if (handover.blocked_kind === 'product-question' && handover.questions?.length) {
+      const parked = parkForQuestions(store, ticket, handover.questions);
+      return { outcome: 'parked', park_reason: 'product-question', why: parked, handover, questions: handover.questions, ...(cut ? { cut_short: cut } : {}) };
+    }
+    return { outcome: 'blocked', why, handover, ...(handover.needs_ticket ? { needs_ticket: handover.needs_ticket, needs_launch: r.launchId } : {}), ...(cut ? { cut_short: cut } : {}), ...(wrong ? { red_test_wrong: wrong } : {}) };
   }
   let checked;
   try {
@@ -814,6 +912,18 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
     record({ outcome: 'error', why: String(err.message).slice(0, 500), handover, fingerprint });
     throw err;
   }
+  // F298 (58i rehearsal, SAMPLE-605, 08:58): a safety stop isn't committed (yours to look at), but
+  // inside a run its edits left the tree dirty, and the next ticket's step refused it: the whole
+  // epic stopped (dirty-tree) for one ticket's park. In a run its work is kept as a cut-short patch
+  // (52-14, as a blocked step's is, 56c-6) and the tree is left clean; `mirai show` names the patch.
+  let unsafeCut = null;
+  if (keepClean && !checked.safe) {
+    try {
+      unsafeCut = saveCutShort({ store, ticket, launchId: r.launchId, runId, cause: checked.outcome === 'parked' ? 'parked' : 'needs-you' });
+    } catch (err) {
+      unsafeCut = { error: String(err.message).slice(0, 200) };
+    }
+  }
   if (checked.tests) writeChecks(store, runId, ticket, { fm, t: checked.tests, red });
   // Unit 51f: what the round changed of the locked tests it was allowed to: recorded, and, once the
   // checks are green, locked again from this commit.
@@ -828,9 +938,9 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       relock = { red: { ...red, relocked } };
     }
   }
-  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null });
+  record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null, ...(unsafeCut?.patch ? { cut_short: unsafeCut.patch } : {}) });
   settleTicket(store, ticket, checked);
-  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined };
+  return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined, ...(unsafeCut ? { cut_short: unsafeCut } : {}) };
 }
 
 // The run log's line for a red check (unit 23).

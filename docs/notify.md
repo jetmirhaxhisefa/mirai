@@ -19,7 +19,16 @@ MIRAI: run ended: nothing ready. 3 landed, SAMPLE-94 waits for your plan approva
 MIRAI: SAMPLE-94 waits for your plan approval (high risk)
 MIRAI: SAMPLE-91 waits for you: mirai-verify is red
 MIRAI: run stopped: red team stale. mirai redteam run --kept, then mirai resume
+MIRAI: run paused: Docker is down, resumes when Docker answers again
+MIRAI: run paused: the red team is stale, resumes on mirai resume
+MIRAI: parked: SAMPLE-72, inputs too large, 5 tickets wait on it
+MIRAI: SAMPLE-94 waits for your plan approval (high risk); 2 plans wait for your approval
 ```
+
+Two kinds come from unit 58i. **Paused**: the run paused for a run-wide cause; it says the cause in
+fixed words and how it resumes (by itself when the cause clears, or on `mirai resume`). **Parked**:
+a ticket parked in a queue run; it says the ticket, the reason in fixed words and how many tickets
+wait on it (its `after:` chain).
 
 A key that doesn't look like a ticket key is shown as "a ticket". A land that waits for you says
 its condition in fixed words (`mirai-verify is red`, `CI failed`, `CI still running`, `the host

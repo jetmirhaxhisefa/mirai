@@ -27,8 +27,10 @@ export const R7_BRANCH = 'r7/integration';
 // is ever copied into them.
 // Unit 58h's rehearsal (test/probes/rehearsal58h) the same, with kind u58h (homes
 // ~/.mirai-probes-u58h-*), U58H_BRANCH and U58H_BRANCHES.
-export const HOME_PREFIX = { r7: '.mirai-probes-r7-', before: '.mirai-probes-u57-before-', u56c: '.mirai-probes-u56c-', u56d: '.mirai-probes-u56d-', u57: '.mirai-probes-u57-r2-', u58h: '.mirai-probes-u58h-' };
-export const HOME_RE = /\/\.mirai-probes-(r7|u57-before|u56c|u56d|u57-r2|u58h)-[A-Za-z0-9]{6}$/;
+// Unit 58i's rehearsal (test/probes/rehearsal58i) the same, with kind u58i (homes
+// ~/.mirai-probes-u58i-*), U58I_BRANCH and U58I_BRANCHES.
+export const HOME_PREFIX = { r7: '.mirai-probes-r7-', before: '.mirai-probes-u57-before-', u56c: '.mirai-probes-u56c-', u56d: '.mirai-probes-u56d-', u57: '.mirai-probes-u57-r2-', u58h: '.mirai-probes-u58h-', u58i: '.mirai-probes-u58i-' };
+export const HOME_RE = /\/\.mirai-probes-(r7|u57-before|u56c|u56d|u57-r2|u58h|u58i)-[A-Za-z0-9]{6}$/;
 export const U56C_BRANCH = 'r56c/integration';
 export const U56D_BRANCH = 'r56d/integration';
 export const U56D_BRANCHES = Object.freeze({ branch_pattern: 'r56d-feature/{ticket}-{slug}', epic_branch_pattern: 'r56d-epic/{epic}' });
@@ -36,6 +38,8 @@ export const U57_BRANCH = 'r57/integration';
 export const U57_BRANCHES = Object.freeze({ branch_pattern: 'r57-feature/{ticket}-{slug}', epic_branch_pattern: 'r57-epic/{epic}' });
 export const U58H_BRANCH = 'r58h/integration';
 export const U58H_BRANCHES = Object.freeze({ branch_pattern: 'r58h-feature/{ticket}-{slug}', epic_branch_pattern: 'r58h-epic/{epic}' });
+export const U58I_BRANCH = 'r58i/integration';
+export const U58I_BRANCHES = Object.freeze({ branch_pattern: 'r58i-feature/{ticket}-{slug}', epic_branch_pattern: 'r58i-epic/{epic}' });
 export const isProbeHome = (path) => HOME_RE.test(String(path ?? ''));
 
 // The conventions merged on the integration branch for B1 (56b-1): the sample app's own

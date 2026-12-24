@@ -20,13 +20,16 @@ import { runSmoke } from './smoke.js';
 
 // Unit 55: `horizonHours` (55-49: run.max_hours for a queue run), `notBlocking` (55-46: ids whose red
 // is a note for this start, such as the merge method for a queue with no epic ticket).
-export async function doctorNight({ cwd, env, checks = {}, smoke = runSmoke, smokeOptions = {}, now = () => new Date(), record = true, horizonHours = null, notBlocking = [] }) {
+// F307: `beforeSmoke`, called once every night check passed and before the smoke launch (a queue
+// start asks a waiting run to step aside there, so it gives the run up only when the rest is fine).
+export async function doctorNight({ cwd, env, checks = {}, smoke = runSmoke, smokeOptions = {}, now = () => new Date(), record = true, horizonHours = null, notBlocking = [], beforeSmoke = null }) {
   const items = await runChecks({ cwd, env, now, ...checks, mode: 'night', ...(horizonHours ? { horizonHours } : {}) });
   const reason = (i) => ({ id: i.id, title: i.title, detail: i.detail, hint: i.hint ?? null });
   const blocking = items.filter((i) => i.night && i.state === 'red' && !notBlocking.includes(i.id)).map(reason);
   const notes = items.filter((i) => i.night && i.state === 'red' && notBlocking.includes(i.id)).map(reason);
   let s = null;
   if (!blocking.length) {
+    if (beforeSmoke) await beforeSmoke();
     s = await smoke({ cwd, env, ...smokeOptions });
     if (!s.pass) blocking.push({ id: 'smoke', title: 'Smoke launch', detail: `the smoke launch failed: ${s.why ?? s.outcome}`, hint: s.hint ?? 'run it by itself to see it again: mirai doctor --smoke; then fix what it names' });
     // The reading the smoke launch took: the caps, as a night checks them.

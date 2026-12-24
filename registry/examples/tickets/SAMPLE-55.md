@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-55
 type: story
-template: story@v3
+template: story@v4
 ticket_type: Story
 repo: "."
 risk: normal
@@ -31,14 +31,17 @@ This decides who receives a reminder.
   - Given Ana has turned reminders off
   - When a task of hers is due tomorrow
   - Then she gets no email, and turning them on again brings them back
+  - Evidence: test feature:RemindersTurnedOffTest
 - AC-SAMPLE-55.2: A leaver gets none
   - Given Ana has left the team, and a task still assigned to her is due tomorrow
   - When today ends
   - Then no reminder is sent for it
+  - Evidence: test feature:LeaverGetsNoReminderTest
 - AC-SAMPLE-55.3: The new assignee is reminded
   - Given that task is then assigned to Ben, and is due tomorrow
   - When today ends
   - Then Ben is reminded
+  - Evidence: test feature:NewAssigneeIsRemindedTest
 
 These deliver AC-FR-3.1, AC-FR-8.1 and AC-FR-8.2 from the PRD.
 

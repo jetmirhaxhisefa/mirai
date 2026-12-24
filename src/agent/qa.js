@@ -34,6 +34,7 @@ import { checkLaunchToken } from './requests.js';
 import { acceptedFindings, reviewsOf } from './review.js';
 import { fullName } from './names.js';
 import { inRun, launchInRun } from './run.js';
+import { acEvidence } from '../tickets/evidence.js';
 
 // The QA step (unit 50; design/01 §10, D-48; Jet's decisions 2026-11-29). In in-review, after Rex's
 // passed, complete review of the ticket's head, Ivy (mirai-qa, read-only, a fresh context every time,
@@ -341,6 +342,104 @@ export function quotesCriterion(a, text) {
 }
 // `unclear-ac` with no quoted phrase from the criterion counts as a plain inconclusive (its cause
 // dropped, the claim kept as `claimed_cause`). Returns the verdict with those criteria rewritten.
+// Unit 58i (58i-15, Jet's A): an internal criterion (`- Evidence: test <name>`) is proven by its named
+// tests, which MIRAI runs before Ivy (proveInternal) and hands her (qa.json's `proven_by`). Her verdict
+// on it is then settled from their results: all passed: pass; one failed: fail (a finding, a fix
+// round); none ran: inconclusive, named (never unclear-ac for "no screen shows it").
+// `results`: { ac: [{ test, outcome, run }] }.
+export function settleInternal(verdict, evidence = {}, results = {}) {
+  // No internal criterion: the verdict as Ivy gave it, the same object (the report checks it as parsed).
+  if (!verdict.acs.some((a) => evidence[a.ac]?.kind === 'test')) return verdict;
+  return { ...verdict, acs: verdict.acs.map((a) => {
+    if (evidence[a.ac]?.kind !== 'test') return a;
+    const runs = results[a.ac] ?? [];
+    const { cause: _c, proposal: _p, claimed_cause: _cc, ...rest } = a;
+    // F276: a named test that didn't run (outcome error) proves nothing either way: inconclusive.
+    const failed = runs.filter((x) => x.outcome === 'fail');
+    const ran = runs.filter((x) => x.outcome !== 'error');
+    if (runs.length && ran.length === runs.length && !failed.length) return { ...rest, result: 'pass', surface: 'internal', note: one(`proven by ${runs.map((x) => `${x.test} (run ${x.run ?? '?'})`).join(', ')}`, 300) };
+    if (failed.length) return { ...rest, result: 'fail', surface: 'internal', note: one(`${failed.map((x) => `${x.test} failed (run ${x.run ?? '?'})`).join(', ')}`, 300) };
+    const why = runs.find((x) => x.outcome === 'error')?.why;
+    return { ...rest, result: 'inconclusive', surface: 'internal', cause: 'needs-command', proposal: one(`the named test ${evidence[a.ac].name} didn't run${why ? ` (${why})` : ''}: check its name and level in the ticket's Evidence line`, 300) };
+  }) };
+}
+
+// The named tests of each internal criterion, run by MIRAI: { ac: [{ test, outcome, run }] }. A
+// name `<level>:<test>` picks the level; a bare name runs in the first test level.
+// The settled verdict as the QA report shows it (schema-valid): each settled internal criterion's
+// named tests as its `test` evidence, no `note` or `claimed_cause`, and the verdict its criteria
+// give (blocked stays blocked). Returned as JSON text: the report's check parses it.
+export function qaReportView(verdict, results = {}) {
+  const acs = verdict.acs.map(({ note: _n, claimed_cause: _c, ...a }) => (a.surface === 'internal' && results[a.ac]?.length && a.result !== 'inconclusive'
+    ? { ...a, evidence: [...a.evidence, ...results[a.ac].map((x) => ({ kind: 'test', ref: String(x.run ?? x.test).slice(0, 256) }))].slice(0, 20) }
+    : a));
+  const v = verdict.verdict === 'blocked' ? 'blocked' : acs.some((a) => a.result === 'fail') ? 'fail' : acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : verdict.verdict === 'fail' ? 'fail' : 'pass';
+  return JSON.stringify({ ...verdict, verdict: v, acs });
+}
+
+// F276 (58i rehearsal): the Evidence line names a test the way people and MIRAI's examples write it,
+// `test feature:RoleGrantsPermissionTest` or `test unit:RoleGrantsPermissionTest`: a test file's
+// name, with a level or a suite before the colon. A test ID (`<file>::<test name>`) runs as it is;
+// a name finds its file in the repo (one file whose name without its extension is the name), which
+// runs as the level's path. A prefix that isn't a level is the suite's word: the first test level.
+const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', 'storage', 'dist', 'build', 'coverage']);
+export function findTestFile(root, name, { max = 20000 } = {}) {
+  const hits = [];
+  let seen = 0;
+  const walk = (rel) => {
+    let entries = [];
+    try {
+      entries = readdirSync(join(root, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (++seen > max || hits.length > 1) return;
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(rel ? `${rel}/${e.name}` : e.name);
+      } else if (e.isFile() && e.name.replace(/\.[^.]+$/, '') === name) hits.push(rel ? `${rel}/${e.name}` : e.name);
+    }
+  };
+  walk('');
+  return hits;
+}
+export function namedTest(full, testLevels) {
+  const m = /^([A-Za-z0-9][A-Za-z0-9_-]{0,63}):(?!:)(.+)$/.exec(full);
+  const level = m && testLevels.includes(m[1]) ? m[1] : testLevels[0] ?? null;
+  const name = m ? m[2] : full;
+  return { level, name };
+}
+
+export async function proveInternal({ cwd, env, evidence, levels, testRun, signal = null, find = findTestFile }) {
+  const out = {};
+  const testLevels = (levels ?? []).filter((l) => l.script !== true && l.qa_command !== true).map((l) => l.name);
+  for (const [ac, e] of Object.entries(evidence ?? {})) {
+    if (e.kind !== 'test') continue;
+    out[ac] = [];
+    for (const full of String(e.name).split(',').slice(0, 5)) {
+      const { level, name } = namedTest(full.trim(), testLevels);
+      if (!level) continue;
+      let target = null;
+      if (name.includes('::')) target = { test: name };
+      else {
+        const files = find(cwd, name);
+        if (files.length === 1) target = { path: files[0] };
+        else {
+          out[ac].push({ test: full, outcome: 'error', run: null, why: files.length ? `${name} names ${files.length} files` : `no test file named ${name}` });
+          continue;
+        }
+      }
+      try {
+        const r = await testRun({ cwd, env, name: level, ...target, by: 'mirai', signal });
+        out[ac].push({ test: full, outcome: r?.outcome === 'pass' ? 'pass' : r?.outcome === 'fail' ? 'fail' : 'error', run: r?.id ?? null });
+      } catch (err) {
+        out[ac].push({ test: full, outcome: 'error', run: null, why: String(err?.message ?? err).slice(0, 200) });
+      }
+    }
+  }
+  return out;
+}
+
 export function settleUnclear(verdict, acTexts = {}) {
   return { ...verdict, acs: verdict.acs.map((a) => (a.result === 'inconclusive' && a.cause === 'unclear-ac' && !quotesCriterion(a, acTexts[a.ac]) ? (({ cause: _c, ...rest }) => ({ ...rest, claimed_cause: 'unclear-ac' }))(a) : a)) };
 }
@@ -500,7 +599,10 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       } catch {
         touched = [];
       }
-      const qaJson = { ticket, run: n, rerun: rerun > 0, ticket_type: ticketType, criteria: acs.map((ac) => ({ ac, text: one(acTexts[ac] ?? '', 1000), ...(namesUi(acTexts[ac], uiNames) ? { surface_must_be: 'screen or endpoint, never internal (it names a route, a screen or a data-testid)' } : {}) })), app: tools.app, tools, touched: touched.slice(0, 300), evidence_refs: 'a screenshot: <run id>/<file>.png; an output or a test: <run id> (or the test ID you ran)' };
+      // Unit 58i (58i-15): the internal criteria's named tests, run by MIRAI first; Ivy gets them.
+      const evidenceOf = acEvidence(given.ticket?.text ?? '');
+      const internal = await proveInternal({ cwd, env, evidence: Object.fromEntries(Object.entries(evidenceOf).filter(([ac]) => acs.includes(ac))), levels: config.testing?.levels ?? [], testRun, signal: watch.signal ?? null });
+      const qaJson = { ticket, run: n, rerun: rerun > 0, ticket_type: ticketType, criteria: acs.map((ac) => ({ ac, text: one(acTexts[ac] ?? '', 1000), ...(evidenceOf[ac] ? { evidence: evidenceOf[ac] } : {}), ...(internal[ac] ? { proven_by: internal[ac], judge_from: 'the named tests\' results here: an internal criterion is never unclear-ac for no screen showing it' } : {}), ...(namesUi(acTexts[ac], uiNames) ? { surface_must_be: 'screen or endpoint, never internal (it names a route, a screen or a data-testid)' } : {}) })), app: tools.app, tools, touched: touched.slice(0, 300), evidence_refs: 'a screenshot: <run id>/<file>.png; an output or a test: <run id> (or the test ID you ran)' };
       const added = {
         'qa.json': `${JSON.stringify(qaJson, null, 2)}\n`,
         'qa-tools.md': qaToolsText(tools, qaNeeds(given.inputs?.['plan.md'] ?? '')),
@@ -570,6 +672,8 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       // 4. The record, the evidence, the report, the line.
       // Unit 57 (57-55): an `unclear-ac` that quotes nothing of its criterion is a plain inconclusive
       // (for the stop, the park's why and the line; the record and the report keep the verdict as given).
+      const asGiven = checked;
+      checked = settleInternal(checked, evidenceOf, internal);
       const settled = settleUnclear(checked, acTexts);
       const cited = [...new Set([...checked.acs.flatMap((a) => a.evidence), ...checked.issues.flatMap((x) => x.evidence)].map((e) => e.ref))];
       const kept = keepEvidence(store, ticket, n, cited, evidence);
@@ -591,7 +695,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       const shape = outcome === 'inconclusive' && noScreenEvidence(settled);
       keep({ outcome, why, launch: launchId, verdict: checked, findings, ...(accepted.length ? { accepted } : {}), ...(shape && !screenRerun ? { no_screen_evidence: true } : {}), evidence: Object.fromEntries(cited.map((ref) => [ref, { kinds: evidence[ref]?.kinds ?? [], via: evidence[ref]?.via ?? null, run: evidence[ref]?.run?.id ?? null, ...(kept[ref] ?? {}) }])) });
       try {
-        atomicWrite(qaReportPath(store, ticket), renderQaReport({ ticket, round: n, verdict: checked }));
+        atomicWrite(qaReportPath(store, ticket), renderQaReport({ ticket, round: n, verdict: checked === asGiven ? checked : qaReportView(checked, internal) }));
       } catch {
         // the record stands; mirai show reads it
       }
@@ -612,8 +716,11 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       if (outcome === 'fail') {
         // Back to the developer, through in-progress (04's machine: "blocking finding or QA fail").
         const current = readTicketStatus(store, ticket).status;
-        move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-        writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+        // F295: only from in-review (never over a decision of yours made during QA).
+        if (current?.state === 'in-review') {
+          move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
+          writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+        }
         endState = 'finished';
         return { ...result, outcome: 'fail', why, findings: findings.map((f) => f.id), report: qaReportPath(store, ticket) };
       }

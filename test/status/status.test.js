@@ -262,7 +262,8 @@ test('T12: StatusError shape, and movesFrom for menus', () => {
   refused(() => move(TICKET, 'nowhere', 'draft', { by: 'human' }), 'unknown-state');
   // Unit 46: and mirai handover (to taken-over), which carries no choice.
   assert.deepEqual(movesFrom(TICKET, 'blocked', 'human').map((m) => m.choice ?? m.to).sort(), ['accept', 'drop', 're-plan', 'retry', 'taken-over']);
-  assert.deepEqual(movesFrom(TICKET, 'blocked', 'script'), []);
+  // Unit 58i (58i-14): the session retry is the script's one way out of a park (no key, once per park).
+  assert.deepEqual(movesFrom(TICKET, 'blocked', 'script').map((m) => [m.choice, m.to]).sort(), [['needs-landed', 'in-progress'], ['needs-landed', 'in-review'], ['session-retry', 'in-progress'], ['session-retry', 'in-review'], ['session-retry', 'ready-for-dev']]); // 58i-19: needs-landed, the after-missing wake
 });
 
 test('T13: text from files is shown safely in messages', () => {

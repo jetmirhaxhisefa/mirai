@@ -40,11 +40,13 @@ import { sameKey, tableIn } from '../lint/checks.js';
 import { renderNotes, reviewNotes } from './review-notes.js';
 import { normalizePlan } from '../lint/normalize.js';
 import { readRunState, writeRunState } from '../store/run.js';
+import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { templateTextOf } from '../config/overlays.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
-import { conventionLines, conventionNames, planInputs, ticketAcs } from './inputs.js';
+import { conventionLines, conventionNames, documentsAt, planInputs, ticketAcs } from './inputs.js';
+import { decisionsFrom, DECISIONS_SCHEMA, planDecisionsPath, questionsFrom, QUESTIONS_SCHEMA, readPlanDecisions, recordQuestions } from './decisions.js';
 import { withStepFiles } from './fit.js';
 import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun } from './run.js';
@@ -67,7 +69,9 @@ export const PLAN_MAX_TURNS = 60;
 // How the plan comes back: Claude Code's --json-schema (R1), or a fenced block in the reply.
 export const PLAN_SCHEMA = Object.freeze({
   type: 'object',
-  properties: { plan: { type: 'string', description: 'the whole plan, frontmatter first, in MIRAI\'s plan template' } },
+  // Unit 58i (58i-7): beside the plan, the choices the developer made (kind 2) and the product
+  // questions only the owner can answer (kind 3).
+  properties: { plan: { type: 'string', description: 'the whole plan, frontmatter first, in MIRAI\'s plan template' }, decisions: DECISIONS_SCHEMA, questions: QUESTIONS_SCHEMA },
   required: ['plan'],
   additionalProperties: false,
 });
@@ -142,6 +146,23 @@ export function scriptRules(trust) {
 
 // The always-wait context for a ticket's plan: the install-script rules, your rejections of it.
 export function alwaysWaitContext({ store, ticket, keys, trust = null, flags = undefined, events = null }) {
+  // Unit 58i (58i-7, F241): the ticket's `checkpoint: plan`, and the plan's open product questions.
+  const extra = {};
+  try {
+    const fm = trust ? ticketFmOf(store, trust, ticket) : null;
+    if (fm?.checkpoint === 'plan') extra.checkpoint = 'plan';
+  } catch {
+    // no ticket file to read: no checkpoint
+  }
+  const pd = readPlanDecisions(store, ticket);
+  const text = readPlan(store, ticket);
+  if (pd?.questions?.length && text !== null && pd.plan_sha256 === contentHash(text)) extra.questions = pd.questions.length;
+  // Unit 58i (58i-16): the integration branch's QA commands, for the missing-QA-command rule.
+  try {
+    if (trust) extra.qaCommands = (trustedConfig(trust).testing?.levels ?? []).filter((l) => l.qa_command === true).map((l) => l.name);
+  } catch {
+    // no config to read: the rule is skipped
+  }
   let rejected = false;
   try {
     const evs = events ?? readJournal(store, { keys }).events;
@@ -149,7 +170,15 @@ export function alwaysWaitContext({ store, ticket, keys, trust = null, flags = u
   } catch {
     rejected = false;
   }
-  return { scripts: scriptRules(trust), rejected, integration: store.branch, ...(flags !== undefined ? { flags } : {}) };
+  return { scripts: scriptRules(trust), rejected, integration: store.branch, ...(flags !== undefined ? { flags } : {}), ...extra };
+}
+
+// The ticket's frontmatter at the integration commit, or null.
+function ticketFmOf(store, trust, ticket) {
+  const config = trustedConfig(trust);
+  const docs = documentsAt(store.checkout, trust.baseSha, config.docs?.root ?? 'docs/mirai', store.gitEnv);
+  const hits = docs.filter((d) => d.fm && typeof d.fm.id === 'string' && d.fm.id.toLowerCase() === String(ticket).toLowerCase() && ['story', 'bug'].includes(d.fm.type));
+  return hits.length === 1 ? hits[0].fm : null;
 }
 
 // Unit 55 (55-16, 55-44): whether an automatic plan approval holds. Accepted only when: the record
@@ -205,7 +234,7 @@ export function autoApprovalOk({ store, keys, text, approval, ticket = null, tru
 // writer of `by: 'auto'`. Signed with this laptop's machine key only (never loadRecordSigner, which
 // falls back to your key); refused when autonomy is off, the machine key isn't ready, or the
 // always-wait list holds the plan. Returns { ok: true, approval } or { ok: false, why, code }.
-export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.checkout, store.branch, store.gitEnv), trust = null, flags = undefined, now = () => new Date(), ready = machineReady }) {
+export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.checkout, store.branch, store.gitEnv), trust = null, flags = undefined, now = () => new Date(), ready = machineReady, runId = null }) {
   const text = readPlan(store, ticket);
   if (text === null) return { ok: false, code: 'no-plan', why: 'there is no plan' };
   const events = readJournal(store, { keys }).events;
@@ -223,8 +252,19 @@ export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.ch
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(approvalPath(store, ticket), `${JSON.stringify(approval, null, 2)}\n`);
-  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES }, { signer });
+  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...(typeof runId === 'string' && /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(runId) ? { run_id: runId } : {}) }, { signer });
   return { ok: true, approval, optIn: a.optIn };
+}
+
+// Unit 58i (58i-8): the preset of the run a step runs in (`outer`: { runId }), or 'supervised'.
+// The run's `run_started` line holds it.
+export function runPresetOf(store, outer) {
+  if (!outer?.runId) return 'supervised';
+  try {
+    return readRunLog(store, outer.runId).lines.find((l) => l.event === 'run_started')?.preset === 'autonomous' ? 'autonomous' : 'supervised';
+  } catch {
+    return 'supervised';
+  }
 }
 
 export const NO_MACHINE_KEY_WORDS = 'no machine key here: mirai key new --machine, then mirai key publish (it proposes the key for review)';
@@ -240,10 +280,12 @@ function storePlan(store, ticket, text) {
 // never looked at.
 export function planFrom(result, { via = 'schema' } = {}) {
   let text;
+  let extra = { decisions: [], questions: [] };
   if (via === 'schema') {
     const s = result.structured;
-    if (s === null || typeof s !== 'object' || Array.isArray(s) || typeof s.plan !== 'string' || Object.keys(s).some((k) => k !== 'plan')) return { problem: 'the run\'s structured output has no plan' };
+    if (s === null || typeof s !== 'object' || Array.isArray(s) || typeof s.plan !== 'string' || Object.keys(s).some((k) => !['plan', 'decisions', 'questions'].includes(k))) return { problem: 'the run\'s structured output has no plan' };
     text = s.plan;
+    extra = { decisions: decisionsFrom(s.decisions), questions: questionsFrom(s.questions) };
   } else {
     const blocks = [...String(result.text ?? '').matchAll(/^```(?:markdown|md)[ \t]*\n([^]*?)\n```[ \t]*$/gm)];
     if (blocks.length !== 1) return { problem: `the reply has ${blocks.length} fenced markdown blocks; the plan is exactly one` };
@@ -256,7 +298,7 @@ export function planFrom(result, { via = 'schema' } = {}) {
   if (!text.endsWith('\n')) text += '\n';
   if (Buffer.byteLength(text) > PLAN_MAX_BYTES) return { problem: `the plan is larger than ${PLAN_MAX_BYTES / 1024} KiB` };
   if (text.includes('\0')) return { problem: 'the plan has a NUL character' };
-  return { text };
+  return { text, ...extra };
 }
 
 // The Declared changes rows: [{ kind, item, why }].
@@ -315,7 +357,7 @@ export const ADR_CONFLICT = /^ADR-CONFLICT:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]{0,63
 
 export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [], replaceTests = false }) {
   const out = via === 'schema'
-    ? 'Return the whole plan, frontmatter first, as your structured output\'s `plan`.'
+    ? 'Return the whole plan, frontmatter first, as your structured output\'s `plan`. Where the documents answer, follow them. A reversible engineering choice they leave open: decide it and list it in `decisions` (choice, why, reversible). A product or intent question only the owner can answer: list it in `questions`; the plan then waits for the owner.'
     : 'Return the whole plan, frontmatter first, as the only fenced ```markdown block in your final reply.';
   const lines = [
     `Your step: plan. The ticket: ${ticket}.`,
@@ -581,15 +623,23 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           if (replace) atomicWrite(replaceTestsPath(store, ticket), `${JSON.stringify({ ...replace, planned: contentHash(text) }, null, 2)}\n`);
           toInProgress();
           result.outcome = 'waiting';
+          // Unit 58i (58i-7): the plan's decisions and questions, beside it; a question waits as a
+          // plan (the always-wait list) and is a decision_question line.
+          atomicWrite(planDecisionsPath(store, ticket), `${JSON.stringify({ plan_sha256: contentHash(text), decisions: got.decisions ?? [], questions: got.questions ?? [] }, null, 2)}\n`);
+          if (got.questions?.length) recordQuestions(store, ticket, got.questions, { path: given.ticket?.path ?? null });
+          if (got.decisions?.length) result.decisions = got.decisions;
           // Unit 55 (55-15): the developer's effective preset; a plan the always-wait list doesn't
           // hold is approved at once under their standing opt-in, by the machine key (55-16, 55-45).
           const events = readJournal(store, { keys }).events;
           const autonomy = autonomyOf({ store, env, keys, events });
+          // Unit 58i (58i-8, F241 A): autonomy is per run: only a plan step inside a run started
+          // autonomous (and while your licence holds); `mirai plan` alone and a supervised run wait.
+          const runPreset = runPresetOf(store, outer ? { runId } : null);
           const flags = techNoteFlags(text, given.inputs['tech-note.md'] ?? given.inputs['hld.md'] ?? null);
           const ctx = alwaysWaitContext({ store, ticket, keys, trust, flags, events });
-          result.gate = gateFor({ preset: autonomy.on ? 'autonomous' : 'supervised', text, quick: isQuickTicket(events, ticket, config.docs?.root ?? 'docs/mirai'), flags, ctx });
+          result.gate = gateFor({ preset: autonomy.on && runPreset === 'autonomous' ? 'autonomous' : 'supervised', text, quick: isQuickTicket(events, ticket, config.docs?.root ?? 'docs/mirai'), flags, ctx });
           if (result.gate.gate === 'auto') {
-            const a = autoApprovePlan({ store, env, ticket, keys, trust, flags, now });
+            const a = autoApprovePlan({ store, env, ticket, keys, trust, flags, now, runId: outer ? runId : null });
             if (a.ok) {
               result.outcome = 'auto-approved';
               result.autoApproved = { onBehalfOf: a.optIn.keyId, optIn: a.optIn.seq };

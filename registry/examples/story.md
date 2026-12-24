@@ -1,7 +1,7 @@
 ---
 id: PMT-12
 type: story
-template: story@v3
+template: story@v4
 repo: "."
 risk: normal
 size: M
@@ -31,14 +31,17 @@ This is the first slice of the sign-in epic: it replaces the password form for s
   - Given a staff member with an active account
   - When they sign in with SSO
   - Then they land on their team page, signed in, and the session lasts eight hours
+  - Evidence: screen
 - AC-PMT-12.2: A disabled account is refused with the reason
   - Given a staff member whose account is disabled
   - When they sign in with SSO
   - Then they stay signed out and see "Your account is disabled; ask your manager"
+  - Evidence: screen
 - AC-PMT-12.3: The SSO provider is down
   - Given the SSO provider doesn't answer within five seconds
   - When a staff member signs in
   - Then they see "Sign-in is unavailable; try again in a few minutes" and nothing is logged as a failed sign-in
+  - Evidence: test feature:SsoOutageIsNotAFailedSignInTest
 
 These deliver AC-FR-2.1 and AC-FR-2.2 from the PRD.
 

@@ -26,6 +26,14 @@ const SAYS = Object.freeze({
   // Unit 61 (decision 5): the plan can't be made without going against an accepted ADR.
   'adr-conflict': 'Its plan would go against an accepted ADR, and that is yours to decide: change the ticket, or supersede the ADR with a new one; then mirai unpark <ticket> --retry for a new plan.',
   'sign-proofs': 'It passed its review and is ready for its proofs, which are signed from your terminal only: mirai gate record <ticket>.',
+  // Unit 58i: a queue run parks the ticket and goes on with the others.
+  refused: 'A step of it was refused for this ticket alone; the run went on with the others.',
+  unknown: 'It stopped in a way MIRAI doesn\'t know; the run parked it and went on with the others.',
+  'product-question': 'Its developer has a product question for you; the run went on with the others.',
+  'hard-to-undo': 'Its plan is hard to undo or touches what is protected (protected paths, new dependencies, install scripts): it waits for you in a run.',
+  // Unit 58i (58i-19, F282).
+  'needs-you': 'A step of it stopped for you; parked so the rest of its epic goes on.',
+  'after-missing': 'It needs another ticket of its epic that hasn\'t landed yet (its after: didn\'t name it); it builds again by itself once that ticket lands.',
 });
 
 // Unit 51: a park reason's causes with a note of their own (`cause`). `qa-blocked` gains two from

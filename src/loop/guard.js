@@ -204,7 +204,9 @@ export function grantRounds(store, ticket, { rounds, note, proof, now = () => ne
   if (!Number.isSafeInteger(rounds) || rounds < 1 || rounds > 10) throw new TypeError('rounds is a whole number from 1 to 10');
   const move = readJournal(store).events.find((e) => e.seq === proof);
   // Unit 53 (53-33): your signed `ticket_restarted` line grants too (a restart in-progress moves no state).
-  if (!move || !['status_written', 'ticket_restarted'].includes(move.type) || move.by !== 'human' || move.ticket !== ticket || !move.signature) {
+  // Unit 58i (58i-14): MIRAI's `session_retried` line grants too (your session's retry, once per park).
+  const session = move?.type === 'session_retried' && move.ticket === ticket;
+  if (!session && (!move || !['status_written', 'ticket_restarted'].includes(move.type) || move.by !== 'human' || move.ticket !== ticket || !move.signature)) {
     throw Object.assign(new MiraiError(`rounds are yours to give: no signed move of yours for ${ticket} at seq ${proof}`, EXIT.BLOCKED), { code: 'no-grant-proof' });
   }
   return change(store, ticket, (state) => {

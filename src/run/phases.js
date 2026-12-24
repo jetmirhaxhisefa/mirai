@@ -42,16 +42,19 @@ export const TRANSITIONS = Object.freeze({
     'checks-failed': ['fix', 'recheck'],
     // 56c-2: a wrong locked red test sent the ticket back to its plan.
     replan: ['plan', 'parked'],
+    // F295: your plan rejection acted on (the work set aside, ready-for-dev): the re-plan.
+    'plan-withdrawn': ['plan'],
     parked: ['parked'],
     '*': stopped('build'),
   },
-  recheck: { 'handed-over': ['review', 'e2e'], 'checks-failed': ['fix'], replan: ['plan', 'parked'], parked: ['parked'], '*': stopped('recheck') },
+  recheck: { 'handed-over': ['review', 'e2e'], 'checks-failed': ['fix'], replan: ['plan', 'parked'], 'plan-withdrawn': ['plan'], parked: ['parked'], '*': stopped('recheck') },
   fix: {
     'handed-over': ['review', 'e2e', 'proofs', 'qa'],
     'checks-failed': ['fix', 'recheck'],
     // fix.js's "rounds in one command": the same fix again.
     'needs-you': ['fix', 'needs-you', 'parked'],
     replan: ['plan', 'parked'],
+    'plan-withdrawn': ['plan'],
     parked: ['parked'],
     '*': stopped('fix'),
   },
@@ -62,6 +65,7 @@ export const TRANSITIONS = Object.freeze({
     pass: ['qa', 'proofs', 'gate-qa', 'e2e', 'ship'],
     changes: ['fix'],
     replan: ['plan', 'parked'],
+    'plan-withdrawn': ['plan'],
     parked: ['parked'],
     '*': stopped('review'),
   },
@@ -104,6 +108,9 @@ export const KNOWN_DIFFERENCES = Object.freeze([
   // Not MIRAI's: the run tests' plan stand-ins (queue, any-time, end-words, error-stop) return
   // `waiting` without moving the ticket; the real plan step moves it to in-progress before its gate.
   { from: 'plan', outcome: 'waiting', derived: 'plan', reason: 'a test stand-in for the plan step that leaves the ticket ready-for-dev', finding: 'stand-in' },
+  // Not MIRAI's: unit 58i's BKT-60 stand-in build (test/helpers/bkt60.js) lands the ticket at once
+  // (mr_merged) so its `after` tickets are free; a real build hands over to review.
+  { from: 'build', outcome: 'handed-over', derived: 'merged', reason: 'a test stand-in for the build step that lands the ticket at once', finding: 'stand-in' },
 ]);
 
 export const explained = (d) => KNOWN_DIFFERENCES.find((k) => k.from === d.expectedFrom && k.outcome === d.outcome && k.derived === d.derived) ?? null;

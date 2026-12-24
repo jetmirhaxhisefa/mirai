@@ -16,7 +16,7 @@ import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { ignoredFingerprint, protectionRules } from '../trust/protected.js';
 import { withConventions } from './inputs.js';
-import { RED_TEST_WRONG_LINE, afterLaunch, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, buildRecordPath, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter } from './build.js';
+import { RED_TEST_WRONG_LINE, afterLaunch, planWithdrawn, BUILD_MAX_TURNS, BUILD_ROLE, BUILD_TIMEOUT_MS, buildRecordPath, checkBeat, checkJudgeable, e2eOnlyRed, HANDOVER_SCHEMA, keepBuild, preflight, testsAfter } from './build.js';
 import { e2eRef, e2eStart, splitFindings } from './e2e.js';
 import { e2eLevelOf, e2ePathsOf } from '../config/e2e.js';
 import { addCheckpoint } from './checkpoints.js';
@@ -275,6 +275,12 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           const u = usageCheck({ env, unattended, store, ticket });
           if (!u.go) throw usageStop(u, ticket);
         }
+        // F295: your plan decision is read again before every round (a plan rejected meanwhile: no launch).
+        const gone = planWithdrawn(store, ticket, keys, plan);
+        if (gone) {
+          endState = 'finished';
+          return { ...result, outcome: 'plan-withdrawn', why: gone };
+        }
         // The loop guard first: a fix launch is a round (unit 20). Rounds used up park the ticket.
         const guard = beforeLaunch(store, ticket, { round: true, risk, caps });
         if (!guard.go) {
@@ -307,8 +313,11 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           afterRound(store, ticket, { failures: [], round, previousOpen: null });
           keepBuild(store, ticket, { ...last, step: 'fix', round, outcome: 'handed-over', why: null, commit: from.commit, head: from.commit, review_from: from, e2e_red: null, e2e_findings: { review: from.review, round, findings: ivyFindings, kai: false }, at: now().toISOString() });
           const current = readTicketStatus(store, ticket).status;
-          move(TICKET, 'in-progress', 'in-review', { by: 'script', item: ticket });
-          writeTicketStatus(store, { ticket, state: 'in-review', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+          // F295: never over a decision of yours made meanwhile (only from in-progress).
+          if (current?.state === 'in-progress') {
+            move(TICKET, 'in-progress', 'in-review', { by: 'script', item: ticket });
+            writeTicketStatus(store, { ticket, state: 'in-review', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+          }
           result.rounds.push({ round, launch: null, outcome: 'handed-over', why: null, to: 'e2e', from_review: from.review, ivy: ivyFindings.map((f) => f.id) });
           endState = 'finished';
           return { ...result, outcome: 'handed-over' };
@@ -370,7 +379,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
         const checking = checkBeat({ store, runId, ticket, step: 'build', onCheck: watch.onCheck ?? null });
         let after;
         try {
-          after = await afterLaunch({ r: launched, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase: last.base, codeBase: last.code_base ?? null, stepBase, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what: `fix round ${round}`, red: last.red ?? null, ticketE2e: given.ticket.fm?.e2e === true, unlock, round, now });
+          after = await afterLaunch({ r: launched, cwd, env, store, runId, trust, config, registry, keys, plan, fm, ticket, branchBase: last.base, codeBase: last.code_base ?? null, stepBase, rules, ignoredBefore, tests, testRun, signal: watch.signal ?? null, onCheck: checking.onCheck, record, what: `fix round ${round}`, red: last.red ?? null, ticketE2e: given.ticket.fm?.e2e === true, unlock, round, keepClean: Boolean(outerRun), now });
         } finally {
           checking.stop();
         }
@@ -402,7 +411,8 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           return { ...result, outcome: 'parked', park_reason: 'qa-blocked', cause: 'e2e-flag', why };
         }
         // Only a round whose tests ran is judged by the loop guard; any other end is a stop.
-        if (!['handed-over', 'checks-failed'].includes(after.outcome)) return { ...result, outcome: after.outcome, why: after.why };
+        // F310: a round that stops needs-ticket names the ticket, so the queue parks it after-missing.
+        if (!['handed-over', 'checks-failed'].includes(after.outcome)) return { ...result, outcome: after.outcome, why: after.why, ...(typeof after.needs_ticket === 'string' ? { needs_ticket: after.needs_ticket, needs_launch: after.needs_launch ?? r.launchId } : {}) };
         failures = newFailures(after.tests);
         failedRuns = after.tests;
         const commit = after.commit ?? stepBase;

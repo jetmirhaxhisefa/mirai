@@ -11,7 +11,7 @@ import { afterRound, beforeLaunch, readLoop, settleLaunch } from '../loop/guard.
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { parkTicket } from '../loop/park.js';
 import { ReviewDiffError, reviewDiff } from '../review/diff.js';
-import { CHECK_SCHEMA, checkPrompt, findingsToCheck, lensesFor, lensInputs, lensPrompt, mergeLenses, riskPathsTouched } from '../review/lenses.js';
+import { CHECK_SCHEMA, checkPrompt, findingsToCheck, LENSES, lensesFor, lensInputs, lensPrompt, mergeLenses, riskPathsTouched } from '../review/lenses.js';
 import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
 import { contentHash } from '../sign/sign.js';
@@ -20,7 +20,8 @@ import { commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { buildRecordPath, preflight } from './build.js';
+import { buildRecordPath, preflight, withdrawRejected } from './build.js';
+import { branchKeys } from '../sign/keys.js';
 import { readUnlocks } from './unlock.js';
 import { baselineRevision } from './checkpoints.js';
 import { conventionLines, conventionNames, ticketAcs, withConventions } from './inputs.js';
@@ -326,6 +327,10 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
+    // F295: in-review on a plan you rejected: no review of its work; MIRAI acts on your rejection
+    // (the old work set aside, back to ready-for-dev for the re-plan with your note). No launch.
+    const withdrawn = withdrawRejected(store, ticket, branchKeys(store.checkout, store.branch, store.gitEnv));
+    if (withdrawn) return { ticket, ...withdrawn, launch: null, launches: [] };
     const { plan, usage, trust, config, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
     let last;
     try {
@@ -431,7 +436,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // One Rex launch: { ok, r } or { ok: false, outcome, why } (a launch that didn't end ok, or a
     // structured output MIRAI can't read: `bad`).
     let launched = 0;
-    const once = async ({ label, prompt, files, schema, read }) => {
+    const once = async ({ label, prompt, files, schema, read, docs = true }) => {
       // The caps again before each launch after the first: a high-risk review is several (24b).
       if (launched > 0) {
         const u = usageCheck({ env, unattended, store, ticket });
@@ -447,7 +452,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
           ...watch, cwd, env, store, runId, startRun: !outer && launched === 1, ownsRun: false, launchToken: token(), agent: REVIEW_AGENT, progressLabel: label, role: REVIEW_ROLE, step: REVIEW_STEP, risk, expectBase: trust.baseSha,
           // The verifier ladder (unit 19): Rex's model is chosen against the author's.
           ...(last.launch ? { verifies: last.launch } : {}),
-          prompt, item: ticket, round, maxTurns: REVIEW_MAX_TURNS, timeoutMs: watch.timeoutMs ?? REVIEW_TIMEOUT_MS, inputs: files, jsonSchema: schema, now,
+          prompt, item: ticket, round, maxTurns: REVIEW_MAX_TURNS, timeoutMs: watch.timeoutMs ?? REVIEW_TIMEOUT_MS, inputs: files, docs, jsonSchema: schema, now,
         });
       } catch (err) {
         settleLaunch(store, ticket, { launch: guard.launch, outcome: 'refused', refundable: true });
@@ -537,6 +542,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
           label: lens ? `${who(REVIEW_AGENT)} (${name})` : who(REVIEW_AGENT),
           prompt: lens ? withConventions(lensPrompt(name, { ticket }), lensInputs(name, inputs, { plan, ranks: given.ranks }), 'review') : reviewPrompt({ ticket, round, testChanges: testChanges.length > 0, testUnlocks: testUnlocks.length > 0, ownerWork: Object.hasOwn(given.inputs, 'owner-work.md'), e2ePaths: diff.files.some((f) => isE2ePath(e2ePathsOf(config), f.path)) ? e2ePathsOf(config) : [], changed: whole.changed_given.length > 0, related: whole.related_tests.length > 0, notGiven: whole.not_given.length > 0, conventions: conventionNames(inputs), replaced: replacedFiles.length > 0 }),
           files: lens ? lensInputs(name, inputs, { plan, ranks: given.ranks }) : inputs,
+          // Unit 58i (58i-6): every lens gets docs/ but the blind hunter (the diff only, on purpose).
+          docs: !lens || LENSES.find((l) => l.name === name)?.docs !== false,
           schema: REVIEW_SCHEMA,
           read: verdictFrom,
         });
@@ -711,6 +718,9 @@ function logFindings({ store, runId, ticket, round, findings, ref, sha256 }) {
 // back for its one re-plan; the loop guard's park parks it.
 function settleReview(store, ticket, { outcome, decision, unattended, why, ref }) {
   const current = readTicketStatus(store, ticket).status;
+  // F295: a decision of yours made during the review (a drop, a hand-over, a plan sent back) is never
+  // written over: the review moves the ticket only from in-review.
+  if (current?.state !== 'in-review') return;
   const keepReplans = current.replans !== undefined ? { replans: current.replans } : {};
   if (outcome === 'changes') {
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });

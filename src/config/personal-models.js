@@ -72,3 +72,41 @@ export function personalWhy(personal, { step, tier, model }) {
   if (personal.tiers.includes(tier)) parts.push(`${tier}: ${model} from ${PERSONAL_SOURCE}`);
   return parts.length ? parts.join('; ') : null;
 }
+
+// F277 (58i rehearsal): the run's own settings from your per-repo personal file (docs/config.md:
+// run.max_hours, run.on_limit, run.max_wait_minutes, run.idle_hours, "project, personal repo"). The
+// run read them from main's config only, so a personal run.idle_hours = 1 left a waiting run waiting
+// 24 h. Yours win over the project's; an absent or unreadable file changes nothing; a value out of
+// range is refused (a ConfigError naming it).
+const RUN_KEYS = Object.freeze({
+  max_hours: (v) => typeof v === 'number' && v >= 1 && v <= 72,
+  idle_hours: (v) => typeof v === 'number' && v >= 1 && v <= 72,
+  max_wait_minutes: (v) => Number.isInteger(v) && v >= 0,
+  on_limit: (v) => v === 'wait' || v === 'stop',
+});
+export function personalRun(store) {
+  const path = personalFileOf(store);
+  if (!checkPrivateFile(path)) return null;
+  let file;
+  try {
+    file = readConfigFile(path, { trust: 'personal', source: `~/.mirai/…/${PERSONAL_FILE}`, optional: true });
+  } catch (err) {
+    if (err instanceof ConfigError) throw err;
+    return null;
+  }
+  const r = file?.value?.run;
+  if (!r || typeof r !== 'object') return null;
+  const out = {};
+  const problems = [];
+  for (const [k, ok] of Object.entries(RUN_KEYS)) {
+    if (r[k] === undefined) continue;
+    if (ok(r[k])) out[k] = r[k];
+    else problems.push(`run.${k} = ${JSON.stringify(r[k])} is out of range`);
+  }
+  if (problems.length) throw new ConfigError(`your personal file ${path}: ${problems.join('; ')}`, { code: 'personal-models', path });
+  return Object.keys(out).length ? out : null;
+}
+export function withPersonalRun(config, store) {
+  const mine = store ? personalRun(store) : null;
+  return mine ? { ...config, run: { ...(config?.run ?? {}), ...mine } } : config;
+}

@@ -11,7 +11,7 @@ import { renderMrDescription } from '../reports/render.js';
 import { branchKeys } from '../sign/keys.js';
 import { changedNames, commitOf, isAncestor, mergeBase, pushBranch, remotes } from '../store/git.js';
 import { openStore } from '../store/home.js';
-import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
+import { appendEvent, miraiPushes, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { gateCheck } from '../tests/gate.js';
 import { protectionRules } from '../trust/protected.js';
@@ -135,7 +135,8 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   // 6. The MR and the host's branch.
   const { events } = readJournal(store, { keys });
   const facts = ticketFacts(events, ticket);
-  const lastPushed = [...events].reverse().find((e) => e.type === 'pushed' && e.ticket === ticket && e.branch === branch)?.sha ?? null;
+  // F305, F308: every commit MIRAI pushed to the branch, a rebase's push included.
+  const ours = miraiPushes(events, ticket, branch);
   const mr = host.findMr(branch);
   endedMr(store, ticket, mr, facts.mr, w);
   if (mr?.state === 'locked') throw fail(`${ticket}'s ${w.short} ${mr.url} is locked: GitLab is merging it`, 'mr-locked', 'run it again in a minute');
@@ -143,7 +144,7 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   if (remoteSha && remoteSha !== head) {
     const forward = commitOf(store.checkout, remoteSha, store.gitEnv) && isAncestor(store.checkout, remoteSha, head, store.gitEnv);
     if (!forward) {
-      if (remoteSha !== lastPushed && !isStartCommit({ root: store.checkout, env: store.gitEnv, sha: remoteSha, branch, keys, repoId: store.repoId })) throw fail(`${branch} on the host is at ${remoteSha.slice(0, 12)}, a commit MIRAI didn't push`, 'remote-moved', 'someone pushed to the branch: look at it on the host; MIRAI never overwrites it');
+      if (!ours.has(remoteSha) && !isStartCommit({ root: store.checkout, env: store.gitEnv, sha: remoteSha, branch, keys, repoId: store.repoId })) throw fail(`${branch} on the host is at ${remoteSha.slice(0, 12)}, a commit MIRAI didn't push`, 'remote-moved', 'someone pushed to the branch: look at it on the host; MIRAI never overwrites it');
       lease = remoteSha; // MIRAI's own branch, rebased since it last pushed it
     }
   }

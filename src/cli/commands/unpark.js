@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
@@ -8,7 +8,10 @@ import { grantRounds, readLoop, ROUND_DEFAULTS } from '../../loop/guard.js';
 import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
 import { appendEvent, readJournal } from '../../store/journal.js';
-import { signHumanMove } from '../../store/tickets.js';
+import { readTicketStatus, signHumanMove } from '../../store/tickets.js';
+import { setAsideBuild } from '../../run/set-aside.js';
+import { FINISHED_BUILD } from '../../run/rebase.js';
+import { buildRecordPath } from '../../agent/build.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
 import { acceptDispute, openDisputes, readDisputes, upholdDisputes } from '../../agent/review.js';
@@ -16,8 +19,11 @@ import { qaParked } from '../../agent/qa.js';
 import { e2eParked } from '../../agent/e2e.js';
 import { readPending, writeAccepted } from '../../agent/install.js';
 import { agentNamer } from '../../agent/names.js';
-import { planPath } from '../../agent/plan.js';
+import { planPath, readPlan } from '../../agent/plan.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
+import { approvalHash } from '../../lint/frozen.js';
+import { sameKey } from '../../lint/checks.js';
+import { contentHash } from '../../sign/sign.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import {
   applyAnswers, askCause, askQuestions, DISPUTE_PARKS, disputeFindings, findingFields, noneStand, openItems, PLAN_PARKS, proposeCause, questionsOf, replanRefused, sortItems, suggest,
@@ -157,14 +163,7 @@ export default {
       if (choice === 'drop') to = 'dropped';
       else if (choice === 'replan') to = 'ready-for-dev';
       else if (choice === 'accept') to = open.filter((x) => !acceptIds.includes(x.id)).length === 0 ? 'in-review' : 'in-progress';
-      else if (PLAN_PARKS.includes(parkReason)) to = 'ready-for-dev';
-      // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
-      // in-review, where QA runs again; no round is used.
-      else if (qaParked(store, ticket, parkReason)) to = 'in-review';
-      // Unit 51: the same for a park of Ivy's E2E step at the handed code (no E2E level, the app down,
-      // her bad result): back to in-review, where the step runs again.
-      else if (e2eParked(store, ticket, parkReason)) to = 'in-review';
-      else to = noneStand(items, answered) ? 'in-review' : 'in-progress';
+      else to = retryTarget(store, ticket, parkReason, { items, answered });
       const statusChoice = to === 'in-review' ? 'accept' : to === 'ready-for-dev' ? 're-plan' : STATUS_CHOICE[choice];
 
       let grant = null;
@@ -213,6 +212,10 @@ export default {
         upholdDisputes(store, ticket);
       }
       if (grant !== null) grantRounds(store, ticket, { rounds: grant, note, proof: seq });
+      // F286: a retry of a blocked build builds again from the plan, on a clean branch from the
+      // latest base (the shared helper; the wake and the session retry do the same).
+      const aside = choice === 'retry' && to === 'in-progress' ? setAsideBuild(store, ticket, { word: 'retry', onlyBlocked: true }) : null;
+      if (aside?.kept) io.stdout.write(`its blocked build set aside (kept as ${aside.kept}); the next build starts from the latest base\n`);
       if (to === 'dropped') io.stdout.write(`dropped: ${ticket} (signed with ${signer.keyId}, seq ${seq})\n`);
       else io.stdout.write(`unparked: ${ticket} is ${to} again (${statusChoice}; signed with ${signer.keyId}, seq ${seq})${grant !== null ? `; ${grant} round${grant === 1 ? '' : 's'} granted` : ''}${to === 'ready-for-dev' ? `; next: mirai plan ${ticket}` : ''}\n`);
       return EXIT.OK;
@@ -222,8 +225,93 @@ export default {
   },
 };
 
+// The park reasons a queue run gives a ticket refused for itself or stopped in a way MIRAI doesn't know.
+const QUEUE_PARKS = Object.freeze(['refused', 'unknown']);
+
+// F292: your last decision on the plan's exact text (its approval hash) is a rejection: the
+// approval events (yours, accepted or rejected) and MIRAI's automatic approvals count.
+export function planRejectedNow(store, ticket, events = null) {
+  const text = readPlan(store, ticket);
+  if (text === null) return false;
+  const hash = approvalHash(text) ?? contentHash(Buffer.from(text));
+  let evs = events;
+  if (!evs) {
+    try {
+      evs = readJournal(store, { keys: branchKeys(store.checkout, store.branch, store.gitEnv) }).events;
+    } catch {
+      return false;
+    }
+  }
+  let last = null;
+  for (const e of evs) {
+    if (!sameKey(e.item ?? e.ticket, ticket)) continue;
+    if (e.type === 'approval' && e.kind === 'plan' && e.content_hash === hash) last = e.decision === 'rejected' ? 'rejected' : 'accepted';
+    else if (e.type === 'plan_auto_approved' && e.approval_hash === hash) last = 'accepted';
+  }
+  return last === 'rejected';
+}
+
+// The stop a queue park's note names (`<code>: <step> of <T>: …`, after the park's own sentence,
+// src/loop/park.js), or null. F303: read anywhere in the note, not only at its start.
+export function parkStep(store, ticket) {
+  const note = readTicketStatus(store, ticket)?.status?.note ?? '';
+  if (typeof note !== 'string') return null;
+  const m = new RegExp(`(?:^|[.;]\\s+)([a-z][a-z0-9-]*): ([a-z][a-z0-9-]*) of ${ticket.replace(/[^A-Za-z0-9-]/g, '')}:`, 'i').exec(note);
+  return m ? { code: m[1].toLowerCase(), step: m[2].toLowerCase() } : null;
+}
+
+// F292: the park's note names a stop of the plan step (`plan-<outcome>: plan of <T>: …`, the
+// queue's parking note for drive's stop code).
+export function planStepPark(store, ticket) {
+  const s = parkStep(store, ticket);
+  return s !== null && s.step === 'plan' && s.code.startsWith('plan-');
+}
+
+// F303: the steps after the hand-over, which run from in-review.
+const AFTER_HANDOVER = Object.freeze(['review', 'e2e', 'qa', 'proofs', 'ship', 'land', 'rebase']);
+// A queue park of a step after the hand-over, with the build handed over: its retry runs that step
+// again. So does the park such a retry left before this rule (in-progress, a finished green hand-over
+// read back as "build-handed-over"): the code was handed over, so review, QA and the proofs judge it.
+function handedStepPark(store, ticket, parkReason) {
+  let last = null;
+  try {
+    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+  } catch {
+    return false;
+  }
+  if (!FINISHED_BUILD.includes(last?.outcome)) return false;
+  if (parkReason === 'needs-you') {
+    const note = readTicketStatus(store, ticket)?.status?.note ?? '';
+    return last.handover?.status === 'done' && typeof note === 'string' && /(?:^|[.;]\s+)build-handed-over: /.test(note);
+  }
+  if (!QUEUE_PARKS.includes(parkReason)) return false;
+  const s = parkStep(store, ticket);
+  return s !== null && AFTER_HANDOVER.includes(s.step);
+}
+
+// Where a retry takes a parked ticket (the keyed --retry and, unit 58i-14, the session's retry).
+export function retryTarget(store, ticket, parkReason, { items = [], answered = [] } = {}) {
+  if (PLAN_PARKS.includes(parkReason)) return 'ready-for-dev';
+  // F292: the plan on file is one you rejected (no approval of its text since), or the park came
+  // from the plan step: back to ready-for-dev for the plan, never in-progress, where the gate
+  // would ask you to approve the very plan you sent back.
+  if (planRejectedNow(store, ticket) || planStepPark(store, ticket)) return 'ready-for-dev';
+  // Unit 58i (58i-4, 58i-5): a queue run parked it (refused or unknown) before its plan was written:
+  // back to ready-for-dev, for its plan (no re-plan is counted). Other parks keep their targets.
+  if (QUEUE_PARKS.includes(parkReason) && !existsSync(planPath(store, ticket))) return 'ready-for-dev';
+  // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
+  // in-review, where QA runs again; no round is used.
+  if (qaParked(store, ticket, parkReason)) return 'in-review';
+  // Unit 51: the same for a park of Ivy's E2E step at the handed code (no E2E level, the app down,
+  // her bad result): back to in-review, where the step runs again.
+  if (e2eParked(store, ticket, parkReason)) return 'in-review';
+  // F303: a queue park after the hand-over (the ship step's unknown stop): back to in-review.
+  if (handedStepPark(store, ticket, parkReason)) return 'in-review';
+  return noneStand(items, answered) ? 'in-review' : 'in-progress';
+}
+
 // The ticket's normal rounds (loop rules: 2, or 3 for high risk; the trusted config's caps).
-function normalRoundsOf(io, store, ticket) {
+export function normalRoundsOf(io, store, ticket) {
   let config = {};
   try {
     config = trustedConfig(snapshot({ cwd: io.cwd, env: io.env }));

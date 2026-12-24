@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath } from '../agent/build.js';
+import { buildRecordPath, builtPlanHolds } from '../agent/build.js';
 import { epicHost } from '../epic/branch.js';
 import { epicChain, provenWith } from '../epic/chain.js';
 import { ticketFlow } from '../epic/flow.js';
@@ -119,7 +119,13 @@ export async function landTicket({ cwd, env, ticket, hostOf = hostFor, sleep = (
   } catch {
     last = null;
   }
-  const branch = last?.branch;
+  // F295: the last and hardest gate, before anything else about the branch: your latest plan
+  // decision a rejection, record or no record, never lands; nor a build from a plan that isn't the
+  // approved one now; nor a record that names no plan (the one legitimate record without a plan
+  // hash is your own hand-over, `by_owner`: src/agent/build.js builtPlanHolds).
+  const holds = builtPlanHolds(store, ticket, keys, last);
+  if (!holds.ok) throw refuse(`${holds.why}: MIRAI never lands it`, holds.code === 'no-build-record' && !last ? 'no-branch' : holds.code, `mirai show ${ticket}`);
+  const branch = last.branch;
   if (typeof branch !== 'string') throw refuse(`${ticket} has no branch MIRAI built`, 'no-branch');
   const facts = ticketFacts(readJournal(store, { keys }).events, ticket);
   if (facts.mr === 'merged' && facts.mergedInto === 'epic') return { ticket, outcome: 'landed', mergeSha: facts.mergeSha ?? null, epic: flow.branch, already: true };

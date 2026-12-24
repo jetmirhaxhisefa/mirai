@@ -46,16 +46,28 @@ test('56d-14: new, changed, staged and untracked test files since the merge base
     put('test/untracked.test.js', '// untracked\n');
     const r = changedTests({ cwd: root });
     assert.deepEqual(r.files, ['test/a/new.test.js', 'test/changed.test.js', 'test/staged.test.js', 'test/untracked.test.js']);
-    assert.throws(() => changedTests({ cwd: root, base: 'origin/nope' }), (e) => e.exit === 2 && /no merge base/.test(e.message));
+    // Unit 58j: a base that isn't there, or no name at all, is said, never read as "nothing changed".
+    for (const base of ['origin/nope', 'origin/', '', '--all']) assert.throws(() => changedTests({ cwd: root, base }), (e) => e.exit === 2 && /no base/.test(e.message), base);
+    git('update-ref', 'refs/remotes/origin/alone', git('commit-tree', git('rev-parse', 'HEAD^{tree}'), '-m', 'no history in common'));
+    assert.throws(() => changedTests({ cwd: root, base: 'origin/alone' }), (e) => e.exit === 2 && /no merge base/.test(e.message));
+    // A pull request stacked on another branch: against its own base, only its own files.
+    git('update-ref', 'refs/remotes/origin/feature', 'HEAD');
+    git('switch', '-qc', 'stacked');
+    put('test/stacked.test.js', '// mine\n');
+    git('add', 'test/stacked.test.js');
+    git('commit', '-qm', 'stacked');
+    rmSync(join(root, 'test/untracked.test.js'));
+    assert.ok(changedTests({ cwd: root }).files.length > 2);
+    assert.deepEqual(changedTests({ cwd: root, base: 'origin/feature' }).files, ['test/stacked.test.js', 'test/staged.test.js']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('56d-14: each file runs 3 times; one failing run of 3 fails it, named with its count', () => {
+test('56d-14: each file runs 3 times; one failing run of 3 fails it, named with its count', async () => {
   const runs = { 'test/flaky.test.js': [true, false, true], 'test/ok.test.js': [true, true, true] };
   const out = [];
-  const r = runThrice({ files: Object.keys(runs), cwd: '/', run: (f) => ({ ok: runs[f].shift(), ms: 1 }), write: (s) => out.push(s) });
+  const r = await runThrice({ files: Object.keys(runs), cwd: '/', run: (f) => ({ ok: runs[f].shift(), ms: 1 }), write: (s) => out.push(s) });
   assert.deepEqual(r.failed, [{ file: 'test/flaky.test.js', fails: 1 }]);
   assert.equal(out.filter((l) => /^(pass|FAIL) /.test(l)).length, 6);
   assert.match(out.join(''), /FAIL test\/flaky\.test\.js \(run 2 of 3, 1 ms\)/);
@@ -66,12 +78,12 @@ test('56d-14: each file runs 3 times; one failing run of 3 fails it, named with 
   assert.match(verdictLines(['test/ok.test.js'], [])[0], /passed 3 times out of 3/);
 });
 
-test('56d-14: a real file through node --test: a pass and a fail', () => {
+test('56d-14: a real file through node --test: a pass and a fail', async () => {
   const root = tmp('thrice-run');
   try {
     writeFileSync(join(root, 'p.test.js'), "import { test } from 'node:test';\ntest('p', () => {});\n");
     writeFileSync(join(root, 'f.test.js'), "import { test } from 'node:test';\ntest('f', () => { throw new Error('no'); });\n");
-    const r = runThrice({ files: ['p.test.js', 'f.test.js'], cwd: root });
+    const r = await runThrice({ files: ['p.test.js', 'f.test.js'], cwd: root });
     assert.deepEqual(r.failed, [{ file: 'f.test.js', fails: 3 }]);
   } finally {
     rmSync(root, { recursive: true, force: true });

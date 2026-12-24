@@ -29,6 +29,12 @@ Autonomy is on for **you, in one project**, only when:
    revoked later, as `retired` or `lost`, turns it off: "your opt-in was signed by a revoked key:
    mirai autonomous on again".
 
+**A licence, used per run (unit 58i).** The three conditions make the licence. A run then decides
+its mode: `mirai run <epic>` is autonomous with the licence (`--supervised` overrides);
+`mirai run <ticket>` is supervised unless you add `--autonomous`; several tickets need
+`--autonomous`; `--all` needs `--autonomous`. `mirai plan` outside a run is supervised. See
+[run.md](run.md).
+
 Otherwise it is off, and `mirai autonomous`, `mirai status` and `mirai run --plan` say which one is
 missing. `preset = "autonomous"` in a project file and `gates.plan = "auto"` anywhere are config
 errors now: autonomy is personal.
@@ -51,8 +57,23 @@ Whatever the preset, a plan waits for you when:
 | install scripts | it changes a manifest's `scripts` (or another always-stop key): the build stops for you at that change (21b). Add the scripts yourself on the integration branch first, then reject for a re-plan; or approve, and answer the build's stop (F14) |
 | nothing seen failing first | no `red` row: its tests lock in behaviour that may already exist (F104); check that the ticket isn't already built. A project with `testing.tdd = "after"` therefore gets no automatic approvals |
 | a re-plan after your rejection | you already asked to see this ticket's plan |
+| auth, permission, migration or secret paths | its Code map changes such a path (by folder or file name: `auth`, `permissions`, `migrations`, `secrets`, `.env`, …) (unit 58i, F241) |
+| the ticket asks to see its plan | the ticket's frontmatter has `checkpoint: plan` (unit 58i) |
+| an open product question | the plan lists a question only you can answer (unit 58i) |
+| a QA command it needs doesn't exist yet | its QA needs row names a command that isn't in `.mirai/config.toml` (unit 58i, after BKT-61) |
 
-The list is one function, versioned (`rules` in each automatic approval). The plan gate's block
+**In an autonomous run, some of these park the ticket** (unit 58i): protected paths, new
+dependencies and install scripts are hard to undo, so the ticket parks (`hard-to-undo`) and the run
+goes on. `mirai unpark <T> --retry`, then approve its plan.
+
+**Decisions and questions (unit 58i, decision style A).** Where the documents answer, the agent
+follows them. A reversible engineering choice they leave open: the agent decides it and lists it in
+`decisions` (choice, why, whether it is easy to undo). You see them at `mirai review-mr <EPIC>` and
+in the epic MR ("Decisions the agents made"). A product or intent question: the agent lists it in
+`questions`. At plan time the plan waits for you; at build time the ticket parks
+(`product-question`) with its questions, and each is a `decision_question` line in the journal.
+
+The list is one function, versioned (`rules` in each automatic approval; 2 since unit 58i). The plan gate's block
 starts with "Under your autonomous preset this plan still waits for you because: …".
 
 Without a machine key on this laptop (and on the integration branch), nothing is approved
@@ -63,7 +84,8 @@ publish". A queue run with autonomy on is refused at its start for the same.
 
 The approval is signed by **this laptop's machine key**, never by yours, and names your opt-in:
 `on_behalf_of` (your key id), `opt_in` (the opt-in line's number and SHA-256) and `rules`. The
-journal has a machine-signed `plan_auto_approved` line with the same fields. `mirai show <T>`,
+journal has a machine-signed `plan_auto_approved` line with the same fields, and the run's id
+(`run_id`, unit 58i). `mirai show <T>`,
 `mirai review-mr <T>` and the ticket's MR say:
 
 ```

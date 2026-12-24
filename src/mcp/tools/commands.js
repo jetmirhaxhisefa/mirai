@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createRequest, readStatus, REQUEST_ID, writeStatus } from '../../agent/requests.js';
 import { escapeInvisible } from '../../status/text.js';
 import { startOf, workerGone } from './agents.js';
+import { trustedConfig } from '../../trust/snapshot.js';
 
 // `/mirai <command>` in your own Claude Code session (unit 21f): the commands that aren't gates run
 // from the session as they do in your terminal, through this server and the detached worker
@@ -65,7 +66,9 @@ export const COMMANDS = Object.freeze({
   // machine key here, the run signs MIRAI's records with it, as in your terminal, and reaches the
   // land; without it, it stops before the proofs (your key signs those, in your terminal).
   // Unit 55 (55-41): one ticket, or a queue: `names` (epics and tickets, space-separated) or `all`.
-  run: { takes: ['ticket', 'names'], flags: ['all'], tty: true, run: true, argv: (a) => ['run', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
+  // Unit 58i (58i-8, F241 A): the run's mode, `autonomous` or `supervised` (an epic runs autonomous
+  // when your licence allows it; --all needs autonomous).
+  run: { takes: ['ticket', 'names'], flags: ['all', 'autonomous', 'supervised'], tty: true, run: true, argv: (a) => ['run', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : []), ...(a.autonomous ? ['--autonomous'] : []), ...(a.supervised ? ['--supervised'] : [])] },
   // Unit 55 (55-7): what a run would do, read-only.
   'run plan': { quick: true, takes: ['ticket', 'names'], flags: ['all'], argv: (a) => ['run', '--plan', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
   // Unit 55 (55-12): your autonomy's state, and turning it off (no key: it only takes autonomy away).
@@ -74,6 +77,9 @@ export const COMMANDS = Object.freeze({
   // Unit 51o (F127): `over_reserve`, only after a reserve stop and the person's yes in this session
   // (the /mirai command file asks); the CLI refuses it from anywhere else.
   resume: { flags: ['abandon', 'over_reserve'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : []), ...(a.over_reserve ? ['--over-reserve'] : [])] },
+  // Unit 58i (58i-14, Jet's A): a parked ticket's retry, no key, once per park; the second, and
+  // --accept, --drop, --replan, stay the unpark gate's (your key, in your terminal).
+  retry: { quick: true, needs: ['ticket'], argv: (a) => ['retry', a.ticket] },
   show: { quick: true, needs: ['ticket'], flags: ['full', 'json', 'docs'], argv: (a) => ['show', a.ticket, ...(a.full ? ['--full'] : []), ...(a.json ? ['--json'] : []), ...(a.docs ? ['--docs'] : [])] },
   // Unit 37: a type's template as the project's approved overlays render it (read-only). The
   // overlay list is `show` with ticket "overlays", as `show context` is.
@@ -237,7 +243,7 @@ export const GATES = Object.freeze({
   drop: (a) => `mirai drop ${a.ticket ?? '<ticket>'}`,
   discard: (a) => `mirai discard ${a.ticket ?? '<ticket>'}`,
   // Unit 24a: a dispute is settled either way, both signed, in your terminal.
-  unpark: (a) => `mirai unpark ${a.ticket ?? '<ticket>'}   (the park interview, then re-plan, retry or drop); or mirai unpark ${a.ticket ?? '<ticket>'} --retry   (or --replan, --drop; for a disputed finding you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept <finding-id>; for a package install you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept-deps)`,
+  unpark: (a) => `mirai unpark ${a.ticket ?? '<ticket>'}   (the park interview, then re-plan, retry or drop; a first retry needs no key: /mirai retry ${a.ticket ?? '<ticket>'}); or mirai unpark ${a.ticket ?? '<ticket>'} --retry   (or --replan, --drop; for a disputed finding you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept <finding-id>; for a package install you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept-deps)`,
   'redteam accept-blocker': () => 'mirai redteam accept-blocker <id> --note <why>',
   key: () => 'mirai key new',
   token: () => 'mirai token set',
@@ -420,6 +426,8 @@ export const miraiCommand = Object.freeze({
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
       kept: { type: 'boolean', description: 'with redteam run: the command to type tests the Claude Code agents run now' },
       abandon: { type: 'boolean', description: 'with resume: give the stopped run up instead' },
+      autonomous: { type: 'boolean', description: 'with run: this run approves plans the always-wait list doesn\'t hold (needs the licence: mirai autonomous on and autonomous_allowed); --all needs it (unit 58i)' },
+      supervised: { type: 'boolean', description: 'with run: every plan of this run waits for you, also for an epic (unit 58i)' },
       over_reserve: { type: 'boolean', description: 'with resume, only after a stop on the usage reserve and the person\'s yes to the question the /mirai command gives: the stopped run\'s ticket goes past the reserve (night_max and week_max still apply). Give no ticket: resume takes none' },
       full: { type: 'boolean', description: 'with show: every finding\'s text, the plan, the parking note whole' },
       json: { type: 'boolean', description: 'with show or report: as JSON' },
@@ -488,9 +496,15 @@ export const miraiCommand = Object.freeze({
     }
     // Unit 51i (pilot F92): the commands run from the framework copy this server was registered
     // with; after an update that copy is old, so a command would run old code without a word.
-    const behind = (ctx.deps?.sessionBehind ?? sessionBehind)(policy);
+    let branch = null;
+    try {
+      branch = trustedConfig(ctx.trust).git?.integration_branch ?? null;
+    } catch {
+      branch = null;
+    }
+    const behind = (ctx.deps?.sessionBehind ?? sessionBehind)(policy, { branch });
     if (behind) {
-      return { body: { outcome: 'refused', code: 'session-behind', why: `this session's MIRAI server runs MIRAI ${behind.registered}, the project has ${behind.project}: its commands would run the old code`, steps: [`1. in your terminal, in ${policy.checkout}: ${withConfig(policy, 'mirai session-server install')}`, '2. close this Claude Code session and start a new one (a session reads its server when it starts)', '3. run the command again'], run_in_your_terminal: withConfig(policy, 'mirai session-server install') }, isError: true };
+      return { body: { outcome: 'refused', code: 'session-behind', why: `${behind.why ?? `this session's MIRAI server runs MIRAI ${behind.registered}, the project has ${behind.project}`}: its commands would run the old code`, steps: [`1. in your terminal, in ${policy.checkout}: ${withConfig(policy, 'mirai session-server install')}`, '2. close this Claude Code session and start a new one (a session reads its server when it starts)', '3. run the command again'], run_in_your_terminal: withConfig(policy, 'mirai session-server install') }, isError: true };
     }
     const worker = join(policy.trust_dir, 'tree', '.mirai', 'framework', 'bin', 'agent-worker.js');
     if (!existsSync(worker)) return refuse('no-worker', 'this trust root\'s MIRAI has no worker');
@@ -572,23 +586,44 @@ export const miraiStatus = Object.freeze({
 // Unit 51i (F92): { registered, project } versions when the framework this server was registered
 // from is older than the checkout's (`.mirai/mirai.lock`'s framework hash), else null. A lock MIRAI can't
 // read on either side says nothing: the command runs as before.
-export function sessionBehind(policy) {
-  const read = (root) => {
+export function sessionBehind(policy, { branch = null, gitShow = defaultGitShow } = {}) {
+  const parse = (text) => {
     try {
-      const lock = JSON.parse(readFileSync(join(root, '.mirai', 'mirai.lock'), 'utf8'));
+      const lock = JSON.parse(text);
       return typeof lock.framework_sha256 === 'string' ? { sha: lock.framework_sha256, version: String(lock.mirai_version ?? '?') } : null;
     } catch {
       return null;
     }
   };
+  const read = (root) => {
+    try {
+      return parse(readFileSync(join(root, '.mirai', 'mirai.lock'), 'utf8'));
+    } catch {
+      return null;
+    }
+  };
   const mine = read(join(policy.trust_dir, 'tree'));
-  const project = read(policy.checkout);
+  // F275 (58i rehearsal, Jet's A): the project's MIRAI is the one installed on the integration
+  // branch (its commit's lock, never the work tree, which may be on a ticket branch cut before an
+  // update). Without the branch, or when git can't say, the work tree's lock as before (51i).
+  const onBranch = branch ? gitShow(policy.checkout, `refs/heads/${branch}:.mirai/mirai.lock`) : null;
+  const project = onBranch !== null ? parse(onBranch) : read(policy.checkout);
   if (!mine || !project || mine.sha === project.sha) return null;
-  // Only an older server: a ticket branch cut before an update carries the older lock, and the
-  // newer server runs it as any newer MIRAI does.
   const parts = (v) => (/^\d+\.\d+\.\d+/.exec(v)?.[0] ?? '').split('.').map(Number);
   const [a, b] = [parts(mine.version), parts(project.version)];
   if (a.length !== 3 || b.length !== 3) return null;
   const older = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-  return older < 0 ? { registered: mine.version, project: project.version } : null;
+  if (older < 0) return { registered: mine.version, project: project.version };
+  // The same version, another build (a branch build, a refresh between releases): only the
+  // integration branch's lock can say it is the installed one; a work tree's older lock can't.
+  if (older === 0 && onBranch !== null) return { registered: mine.version, project: project.version, why: `this session's MIRAI server runs another build of MIRAI ${mine.version} (framework ${mine.sha.slice(0, 12)}) than the one installed on ${branch} (${project.sha.slice(0, 12)})` };
+  return null;
+}
+
+function defaultGitShow(cwd, spec) {
+  try {
+    return execFileSync('/usr/bin/git', ['show', spec], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' } });
+  } catch {
+    return null;
+  }
 }

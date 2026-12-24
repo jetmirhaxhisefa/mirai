@@ -3,7 +3,7 @@ kind = "document-type"
 schema_version = 1
 name = "story"
 template = "templates/story.md"
-template_version = 3
+template_version = 4
 checklist = "templates/story-checklist.md"
 status = "forbidden"
 id_pattern = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
@@ -88,6 +88,12 @@ type = "boolean"
 [frontmatter.fields.tdd]
 type = "enum"
 values = ["auto", "first", "after"]
+
+# Unit 58i (58i-7, F241): `checkpoint: plan`, the ticket's plan always waits for you, also in an
+# autonomous run.
+[frontmatter.fields.checkpoint]
+type = "enum"
+values = ["plan"]
 
 [frontmatter.fields.tests]
 type = "enum"

@@ -56,7 +56,9 @@ export function runKind({ store, parts, rest, full = false, only = null, keys = 
   const differ = changedParts(was, parts);
   const other = differ.filter((p) => SAME_PARTS.includes(p));
   if (other.length) return { kind: 'full', why: `${other.join(', ')} changed`, base };
-  if (!differ.includes('compose')) return { kind: 'full', why: differ.length ? `${differ.join(', ')} changed` : 'nothing changed since the full result', base };
+  // Unit 58i (58i-16): a level in an existing service's shape leaves `compose` alone (the key holds
+  // wall shapes, not names) and changes only the templates' test lists: still a short run.
+  if (!differ.includes('compose') && !differ.includes('bundles')) return { kind: 'full', why: differ.length ? `${differ.join(', ')} changed` : 'nothing changed since the full result', base };
   const names = Object.keys(rest).sort();
   const baseNames = Object.keys(baseRest).sort();
   if (canonical(names) !== canonical(baseNames)) {
@@ -66,7 +68,7 @@ export function runKind({ store, parts, rest, full = false, only = null, keys = 
   }
   const beyond = names.filter((n) => rest[n] !== baseRest[n]);
   if (beyond.length) return { kind: 'full', why: `${beyond.map(templateWords).join(', ')} changed beyond its test levels`, base };
-  const changed = ['compose', ...(differ.includes('bundles') ? ['bundles'] : [])];
+  const changed = ['compose', 'bundles'].filter((p) => differ.includes(p));
   return { kind: 'short', base, changed, why: `only [${changed.join('], [')}] changed` };
 }
 

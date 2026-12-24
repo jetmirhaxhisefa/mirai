@@ -1,5 +1,6 @@
 import { TICKET_ID } from '../status/ticket-file.js';
 import { hostWords } from '../ship/words.js';
+import { CAUSES, routeOf } from './scope.js';
 
 // Unit 55 (55-24): the one line a notification carries, built from a fixed template with ticket
 // and epic keys (checked against the key pattern), counts and stop-reason words only. Nothing here
@@ -25,6 +26,11 @@ export const WAIT_REASON_WORDS = Object.freeze({
   'no-red': 'nothing seen failing first',
   replan: 'a re-plan after your rejection',
   'no-machine-key': 'no machine key here',
+  // Unit 58i (58i-7, F241).
+  'sensitive-path': 'auth, permission, migration or secret paths',
+  checkpoint: 'the ticket asks to see its plan',
+  'product-question': 'an open product question',
+  'qa-command-missing': 'a QA command it needs doesn\'t exist yet',
 });
 
 // A land's `needs-you` (C10, K5): the condition's fixed words, never its `why`.
@@ -60,9 +66,12 @@ export const STOP_WORDS = Object.freeze({
   refused: 'run stopped: a step was refused',
   // Unit 56b (B2): an unexpected throw ended the run.
   error: 'run stopped: an unexpected error',
+  // Unit 58i (58i-9, 58i-3): nothing ready for run.idle_hours, the queue kept; a pause that ran out.
+  waiting: 'run ended: waiting for you',
+  'paused-out': 'run stopped: paused, waits for you',
 });
 // The one command a stop needs, said last.
-export const STOP_NEXT = Object.freeze({ 'redteam-stale': 'mirai redteam run --kept, then mirai resume', breaker: 'mirai resume', 'docker-down': 'start Docker, then mirai resume', error: 'mirai show <ticket>, then mirai resume' });
+export const STOP_NEXT = Object.freeze({ waiting: 'mirai inbox, then mirai resume', 'paused-out': 'mirai resume', 'redteam-stale': 'mirai redteam run --kept, then mirai resume', breaker: 'mirai resume', 'docker-down': 'start Docker, then mirai resume', error: 'mirai show <ticket>, then mirai resume' });
 // A stop's next command with its ticket: `<ticket>` filled in, or, with no ticket, the part after it.
 export function stopNext(key, ticket = null) {
   const next = STOP_NEXT[key];
@@ -97,8 +106,69 @@ export function waitWords({ kind, reasons = [], condition = null, step = null, p
 
 // One ticket waits for a person (`gate-plan`, `gate-qa`, `needs-you`, a park).
 // `{ ticket, kind, reasons, condition, step, parkReason }`.
+// Unit 58i (58i-10, A.1): the second plan's notification of a sitting says how many wait.
 export function waitLine(w = {}) {
-  return cap(`MIRAI: ${keyWords(w.ticket)} ${waitWords(w)}`);
+  const sitting = w.kind === 'gate-plan' && Number.isInteger(w.plans) && w.plans >= 2 ? `; ${w.plans} plans wait for your approval` : '';
+  return cap(`MIRAI: ${keyWords(w.ticket)} ${waitWords(w)}${sitting}`);
+}
+
+// Unit 58i (58i-11): a run paused, in words. Fixed words per code; a code not here is "a machine
+// problem".
+export const PAUSE_WORDS = Object.freeze({
+  'docker-down': 'Docker is down',
+  sleep: 'the Mac slept and Docker didn\'t come back',
+  'no-image': 'a service image is missing',
+  'disk-full': 'the disk is full',
+  'stack-down': 'the app\'s containers won\'t start',
+  api: 'Claude\'s API kept failing',
+  'host-transient': 'the host kept failing',
+  login: 'the Claude login was refused',
+  'gh-auth': 'the GitHub login doesn\'t work',
+  'glab-auth': 'the GitLab login doesn\'t work',
+  power: 'the battery is low',
+  usage: 'a usage limit',
+  'redteam-stale': 'the red team is stale',
+  'redteam-blocker-seen': 'the red team saw a blocker',
+  'tested-claude-changed': 'Claude Code changed since the red team',
+  'baseline-grew': 'the baseline grew',
+  'needs-machine-key': 'the machine key isn\'t ready',
+  unknown: 'the same unknown stop came back',
+});
+const pauseKey = (reason) => (typeof reason === 'string' && /^usage-[a-z_-]{1,30}$/.test(reason) ? 'usage' : typeof reason === 'string' && Object.hasOwn(PAUSE_WORDS, reason) ? reason : null);
+
+// `{ reason, cause, manual }`: "MIRAI: run paused: <reason>, resumes when <cause> clears", or
+// "…, resumes on mirai resume" (a manual pause, or a cause MIRAI doesn't check).
+export function pausedLine({ reason, cause = null, manual = false } = {}) {
+  const words = PAUSE_WORDS[pauseKey(reason)] ?? 'a machine problem';
+  const auto = !manual && typeof cause === 'string' && Object.hasOwn(CAUSES, cause);
+  return cap(`MIRAI: run paused: ${words}, ${auto ? `resumes when ${CAUSES[cause]} clears` : 'resumes on mirai resume'}`);
+}
+
+// A parked ticket's reason in words: a few short ones, else the scope table's words for a known
+// code, else "an unknown stop".
+const PARKED_WORDS = Object.freeze({
+  'inputs-too-large': 'its inputs are too large',
+  'product-question': 'a product question for you',
+  'hard-to-undo': 'its plan is hard to undo',
+  // Unit 58i (58i-19, F282).
+  'after-missing': 'it needs a ticket of its epic that hasn\'t landed',
+  'needs-cycle': 'it and another ticket need each other',
+  'needs-again': 'it stopped again for the same ticket',
+  'needs-foreign': 'it needs a ticket outside its epic',
+  'needs-unknown': 'it needs a ticket MIRAI doesn\'t know',
+  'needs-landed': 'it stopped for a ticket that already landed',
+});
+export function parkedWords(code) {
+  if (typeof code !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(code)) return 'an unknown stop';
+  if (Object.hasOwn(PARKED_WORDS, code)) return PARKED_WORDS[code];
+  const r = routeOf({ kind: 'refused', code });
+  return r.known && r.scope === 'ticket' ? r.words : 'an unknown stop';
+}
+
+// `{ ticket, reason, waiting }`: "MIRAI: parked: <ticket>, <reason>, <n> tickets wait on it".
+export function parkedLine({ ticket, reason, waiting = 0 } = {}) {
+  const n = count(waiting);
+  return cap(`MIRAI: parked: ${keyWords(ticket)}, ${parkedWords(reason)}, ${n} ${n === 1 ? 'ticket waits' : 'tickets wait'} on it`);
 }
 
 // The run ended (any reason). Unit 56 (56-47, K6): the counts are the report's (landed into an

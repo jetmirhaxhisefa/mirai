@@ -186,3 +186,29 @@ test('57-53 (F184): the loop guard\'s repeat park keeps its own sentence; the la
   const own = parkingNote({ reason: 'repeat', own: 'The same stop came back with nothing changed: build-blocked; tried: fresh.', evidence: ['phases/T-1.json'] });
   assert.equal(own, 'The same stop came back with nothing changed: build-blocked; tried: fresh. Evidence: phases/T-1.json');
 });
+
+// F274 (58i rehearsal, 2026-12-23): SAMPLE-620's build ended blocked with a product question and
+// parked; `/mirai retry` moved it back to in-progress, and the next run stopped "the last step ended
+// blocked" without building: the retry was the decision, and nothing was retried.
+test('F274: a parked ticket whose build ended blocked, retried from the session, is built again by the next run', async () => {
+  const f = await planned();
+  const store = openStore(f.io);
+  const count = { n: 0 };
+  const r1 = await drive(f, count);
+  assert.equal(r1.stop.code, 'build-blocked');
+  assert.equal(count.n, 1);
+  // Kai's product question parks it (as build.js does), a second later.
+  const rec = JSON.parse(readFileSync(buildRecordPath(store, T), 'utf8'));
+  writeFileSync(buildRecordPath(store, T), JSON.stringify({ ...rec, at: new Date(Date.now() - 5000).toISOString() }));
+  const cur = readTicketStatus(store, T).status;
+  move(TICKET, cur.state, 'blocked', { by: 'script', item: T, park_reason: 'product-question' });
+  writeTicketStatus(store, { ticket: T, state: 'blocked', park_reason: 'product-question', note: 'Q-1: may this route be added now?' }, { expectSeq: cur.seq });
+  const { main } = await import('../../src/cli/main.js');
+  let out = '';
+  const io = { cwd: f.root, env: f.env, stdin: { isTTY: false }, stdout: { isTTY: false, write: (s) => (out += s) }, stderr: { write: (s) => (out += s) } };
+  assert.equal(await main(['retry', T], io), EXIT.OK, out);
+  assert.equal(readTicketStatus(store, T).status.state, 'in-progress');
+  const r2 = await drive(f, count);
+  assert.equal(count.n, 2, `the retry builds again (${JSON.stringify(r2.stop)})`);
+  assert.equal(r2.stop.code, 'build-blocked', 'the stand-in blocks again: a first sighting after your retry');
+});

@@ -12,7 +12,7 @@ A whole list (an array) is replaced, never merged.
 | File | Where | Shared? | What it may set |
 |---|---|---|---|
 | **Project** | `.mirai/config.toml` in the repo | yes, committed | team policy: every table except your personal ones below |
-| **Personal repo** | `config.user.toml` in this repo's store (`~/Library/Application Support/mirai/<repo-id>/store/`) | no, yours | `models.light`, `models.standard`, `models.deep`, `models.steps.*` (your own launches; see [model-tiers.md](model-tiers.md)), `run.max_hours`, `run.on_limit`, `run.max_wait_minutes` |
+| **Personal repo** | `config.user.toml` in this repo's store (`~/Library/Application Support/mirai/<repo-id>/store/`) | no, yours | `models.light`, `models.standard`, `models.deep`, `models.steps.*` (your own launches; see [model-tiers.md](model-tiers.md)), `run.max_hours`, `run.on_limit`, `run.max_wait_minutes`, `run.idle_hours` |
 | **Personal global** | `~/.config/mirai/config.toml` | no, yours, all your projects | `[subscription]`, `[usage]`, `[signing]`, `[claude_code]`, `[doctor]`, `[notify]`, `[autonomy] on`, `git.allow_repo_config`, `git.author_name`, `git.author_email`, `tests.max_parallel` |
 
 - **Order:** MIRAI's defaults, then the project file, then the personal repo file, then the personal global file.
@@ -314,6 +314,7 @@ drafts both from an ADR folder the project already has.
 | `run.max_hours` | project, personal repo | none | Hours from the run's start (1 to 72). The run ends between steps once it passes; a wait that would end after it stops the run instead. Replaces `run.stop_by` (a time of day), which is now a config error naming it. |
 | `run.on_limit` | project, personal repo | `"wait"` | At the 5-hour usage limit, `"wait"` pauses the run until the reset and `"stop"` stops it. |
 | `run.max_wait_minutes` | project, personal repo | `300` | The longest a run waits for a 5-hour limit to reset; a longer wait stops the run. |
+| `run.idle_hours` | project, personal repo | `24` | The longest a queue run stays paused or waiting with no step running (1 to 72). Past it the run ends, with its queue kept. |
 
 ## [land]
 

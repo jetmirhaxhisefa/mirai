@@ -157,6 +157,9 @@ export const EVENT_TYPES = Object.freeze({
       // Unit 62b (Scope 6): a plan you accepted though it departs from the technical note: the D-n
       // it departs from ("none" when it cites none of them), with your reason in `reason`.
       departures: { type: 'array', items: { type: 'string', pattern: /^(?:D-[0-9]{1,4}|none)$/, patternHint: 'D-n' } },
+      // Unit 58i (58i-13, F239): a ticket approved with its epic's set (the epic's id), signed in the
+      // same step as the set's line: the ticket is ready-for-dev with no approval of its own.
+      set: f.ticket,
     },
     required: ['item', 'kind', 'path', 'content_hash', 'decision', 'answered_after_s'],
     check(e, report) {
@@ -165,6 +168,7 @@ export const EVENT_TYPES = Object.freeze({
       if (e.kind === 'epic' && e.files === undefined) report('files', 'an epic\'s approval lists its ticket files');
       // Unit 51j: a lone ticket's line binds the interview it links.
       if (e.files !== undefined && !['epic', 'brief', 'overlay', 'business-change', 'adr', 'ticket'].includes(e.kind)) report('files', 'files goes with an epic\'s, a brief\'s, an overlay\'s, a business change\'s, a superseding ADR\'s or a lone ticket\'s approval only');
+      if (e.set !== undefined && (e.kind !== 'ticket' || e.decision === 'rejected')) report('set', 'set goes with a ticket accepted with its epic\'s set only');
       if (e.proposal !== undefined && e.kind !== 'context') report('proposal', 'proposal goes with a context file\'s approval only');
       if ((e.template_version !== undefined || e.template_hash !== undefined) && e.kind !== 'overlay') report('template_hash', 'template_version and template_hash go with an overlay\'s approval only');
       if (e.reader_test !== undefined && !['brief', 'prd', 'epic', 'hld'].includes(e.kind)) report('reader_test', 'reader_test goes with a document approved from its summary only');
@@ -870,7 +874,10 @@ export const EVENT_TYPES = Object.freeze({
   epic_checked: { privileged: true, machine: true, fields: { epic: f.ticket, tip: f.sha, verdict: { type: 'enum', values: ['pass', 'fail', 'unknown'] } }, required: ['epic', 'tip', 'verdict'] },
   epic_branch_made: { privileged: true, fields: { epic: f.ticket, branch: f.branch, base_sha: f.sha, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['epic', 'branch', 'base_sha', 'flow'] },
   // 53-20, 53-21: MIRAI's rebase of a ticket onto a moved base, and the one conflict attempt's round.
-  rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
+  rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' }, pushed: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
+  // Unit 58i (58i-14): a retry from your session, with no key, once per park: the park (its status
+  // seq and reason), the move it made, and the run that stays alive, if one does.
+  session_retried: { privileged: true, fields: { ticket: f.ticket, park_seq: { type: 'integer', min: 1 }, move_seq: { type: 'integer', min: 1 }, park_reason: f.park_reason, run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' } }, required: ['ticket', 'park_seq', 'move_seq', 'park_reason'] },
   rebase_grant: { privileged: true, fields: { ticket: f.ticket, round: { type: 'integer', min: 1 } }, required: ['ticket', 'round'] },
   // 53-26: your ok on a landed ticket; 53-33: your restart of a ticket from a clean branch.
   ticket_reviewed: { privileged: true, human: true, fields: { ticket: f.ticket, mr: { type: 'integer', min: 1 }, head: f.sha, answered_after_s: { type: 'number', min: 0 } }, required: ['ticket', 'head'] },
@@ -918,6 +925,8 @@ export const EVENT_TYPES = Object.freeze({
       on_behalf_of: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' },
       opt_in: { type: 'table', fields: { seq: { type: 'integer', min: 1 }, sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['seq', 'sha256'] },
       rules: { type: 'integer', min: 1 },
+      // Unit 58i (58i-8): the run whose mode made the approval automatic.
+      run_id: { type: 'string', pattern: /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/, patternHint: 'a run id' },
     },
     required: ['ticket', 'approval_hash', 'on_behalf_of', 'opt_in', 'rules'],
   },
@@ -927,7 +936,7 @@ export const EVENT_TYPES = Object.freeze({
   // phone channel's URL holds your topic).
   notified: {
     privileged: true,
-    fields: { event: { type: 'enum', values: ['run-ended', 'waits', 'test'] }, channel: { type: 'enum', values: ['desktop', 'phone'] }, ok: { type: 'boolean' }, ticket: f.ticket },
+    fields: { event: { type: 'enum', values: ['run-ended', 'waits', 'test', 'paused', 'parked'] }, channel: { type: 'enum', values: ['desktop', 'phone'] }, ok: { type: 'boolean' }, ticket: f.ticket },
     required: ['event', 'channel', 'ok'],
   },
   notify_failed: {
@@ -1279,6 +1288,21 @@ export function checkCounter(store) {
 // - `url`: the MR's address, from `mr_opened` (unit 27a).
 // - `head`: the head MIRAI last shipped (the latest pushed sha or opened head), so unit 25 can
 //   hold `built` only while the MR's head equals it (D-06).
+// Every commit MIRAI pushed to `ticket`'s `branch`: a ship or handover push (`pushed`), or F305, a
+// queue rebase's push (53-22: `rebased`, new_head). F308: only a rebase that pushed: a conflict
+// attempt never does (`clean: false`), and a clean one only over MIRAI's own push (`pushed: false`
+// when it left the host alone, as after `mirai restart`); a line from before F308 has no `pushed`
+// and counts, as it did. A set, not the latest: a rebase that didn't push must not hide the push
+// the host still has.
+export function miraiPushes(events, ticket, branch) {
+  const out = new Set();
+  for (const x of events) {
+    if (x.type === 'pushed' && x.ticket === ticket && x.branch === branch && typeof x.sha === 'string') out.add(x.sha);
+    else if (x.type === 'rebased' && x.ticket === ticket && x.clean === true && x.pushed !== false && typeof x.new_head === 'string') out.add(x.new_head);
+  }
+  return out;
+}
+
 export function ticketFacts(events, ticket) {
   return allTicketFacts(events).get(ticket) ?? { mr: 'none' };
 }

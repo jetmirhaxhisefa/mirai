@@ -1,22 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { prepareBranch } from '../../src/agent/branch.js';
-import { keepBuild } from '../../src/agent/build.js';
 import { commitStep } from '../../src/agent/commit.js';
 import { reviewPath, reviewsOf } from '../../src/agent/review.js';
-import { attemptFailed, attemptPath, attemptStep, baseMoved, readAttempt, rebaseTicket } from '../../src/run/rebase.js';
+import { attemptFailed, attemptPath, attemptStep, baseMoved, FINISHED_BUILD, readAttempt, rebaseTicket } from '../../src/run/rebase.js';
 import { sentBacksOf } from '../../src/sendback/record.js';
-import { loadRecordSigner } from '../../src/sign/signer.js';
+import { loadRecordSigner, loadSigner } from '../../src/sign/signer.js';
 import { verifyBranchAt, verifyBranchRecord } from '../../src/store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../../src/store/files.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { isAncestor, pushBranch } from '../../src/store/git.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
-import { epicRepo } from '../helpers/epic.js';
+import { epicDocs, epicRepo } from '../helpers/epic.js';
+import { planFor } from '../helpers/bkt60.js';
+import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
+import { planPath, readPlan } from '../../src/agent/plan.js';
+import { recordPlanAccepted } from '../../src/cli/commands/approve.js';
+import { approvalHash } from '../../src/lint/frozen.js';
+import { nextStep } from '../../src/run/drive.js';
+import { judgeNeeds, recordNeeds, wakeTicket } from '../../src/run/needs.js';
+import { readQueueWorld } from '../../src/run/queue-pick.js';
+import { contentHash } from '../../src/sign/sign.js';
+import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 
 // Unit 53 (53-19 to 53-22): a moved base, rebased by MIRAI; a conflict, one attempt.
 const EPIC = () => ({ flow: 'epic', epic: 'BKT-50', branch: 'epic/BKT-50', release: 'per-ticket' });
@@ -24,8 +33,16 @@ const EPIC = () => ({ flow: 'epic', epic: 'BKT-50', branch: 'epic/BKT-50', relea
 // BKT-52 built on the epic's first tip (record, one code commit by MIRAI), reviewed (a pass),
 // pushed; then BKT-51 lands, so the host's epic tip moves on. `same`: whether BKT-51 changes the
 // file BKT-52 changes (a conflict).
-function moved({ same = false, file = null } = {}) {
-  const f = epicRepo();
+function moved({ same = false, file = null, docs = null } = {}) {
+  const f = epicRepo(docs ? { docs } : {});
+  // F286's case: your key on main too (a plan approval to sign).
+  if (docs) {
+    const key = createKeyPair(f.env);
+    writePublicKeyFile(f.root, key.keyId, key.publicPem);
+    f.git('add', '-A');
+    f.git('commit', '-qm', 'your key');
+    f.git('push', '-q', f.bare, 'main');
+  }
   f.make();
   const tip = f.hostTip('epic/BKT-50');
   const trust = snapshot(f.io);
@@ -74,6 +91,8 @@ test('53-20: a moved tip with no overlap → rebased by MIRAI: the record made a
   assert.equal(r.patchSame, true);
   assert.equal(r.lease, before, 'the lease names the head MIRAI pushed before');
   assert.equal(f.hostTip(f.branch), r.head, 'pushed');
+  // F308: the line says it pushed (ship and handover count only a push).
+  assert.equal(readJournal(f.store).events.filter((e) => e.type === 'rebased').at(-1).pushed, true);
   const v = verifyBranchAt({ root: f.store.checkout, env: f.store.gitEnv, branch: f.branch, keys: f.keys(), repoId: f.store.repoId });
   assert.equal(v.ok, true, v.reason);
   assert.equal(v.record.parent.sha, f.newTip);
@@ -155,6 +174,19 @@ test('53-22: a base that moved only in MIRAI\'s own files or the docs (a key, a 
 // Unit 56b (F160): the conflict attempt's commit, with its markers, is never pushed. The host keeps
 // MIRAI's push from before; the resolved head goes out once, under the lease rule handover and ship
 // already have (the host at MIRAI's last push); a failed attempt leaves the host as it was.
+// F308: a host branch outside the old head's history (after `mirai restart`) is left alone, and
+// the `rebased` line says it didn't push, so ship never takes the local head for MIRAI's push.
+test('F308: a clean rebase that leaves the host alone records pushed: false', async () => {
+  const f = moved();
+  const stranger = f.git('commit-tree', '-m', 'not in the old head\'s history', `${f.newTip}^{tree}`);
+  f.git('push', '-q', f.bare, `+${stranger}:refs/heads/${f.branch}`);
+  const r = await f.rebase();
+  assert.equal(r.outcome, 'rebased', JSON.stringify(r));
+  assert.equal(r.lease, null);
+  assert.equal(f.hostTip(f.branch), stranger, 'the host left alone');
+  assert.equal(readJournal(f.store).events.filter((e) => e.type === 'rebased').at(-1).pushed, false);
+});
+
 test('56b-6 (F160): a conflict attempt leaves the host\'s branch unchanged, with no markers; the resolved head is pushed once under the lease; a failed attempt parks with the host unchanged', async () => {
   for (const ending of ['resolved', 'failed']) {
     const f = moved({ same: true });
@@ -188,4 +220,124 @@ test('56b-6 (F160): a conflict attempt leaves the host\'s branch unchanged, with
     assert.equal(f.hostTip(f.branch), resolved, 'the resolved head, over MIRAI\'s last push');
     assert.doesNotMatch(f.git('show', `${resolved}:shared.txt`), /<<<<<<</);
   }
+});
+
+// Unit 58i (F286): the wake of an `after-missing` park builds again. On the rehearsal, SAMPLE-608
+// woke when SAMPLE-603 landed, was rebased onto the new epic tip (53-22), and parked needs-again
+// with no launch: the rebase marked its old blocked record handed-over and new, so the next step
+// read the old stop back. The real record, the real rebase path, then the next step.
+test('F286: a woken ticket builds again: its old blocked build set aside (one helper), no stale rebase, the next step is one new build; a needs stop from a launch after the wake is needs-again, an old one read back is stale', async () => {
+  const f = moved({ docs: epicDocs() });
+  const { store } = f;
+  const keys = f.keys();
+  // BKT-52's plan, approved; its build stopped blocked for BKT-51 (a launch before the wake).
+  writeFileSync(planPath(store, 'BKT-52'), planFor('BKT-52'));
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'in-progress' });
+  const text = readPlan(store, 'BKT-52');
+  recordPlanAccepted(store, 'BKT-52', { current: readTicketStatus(store, 'BKT-52').status, text, hash: approvalHash(text), signer: loadSigner(f.env, store), answeredAfter: 1 });
+  const handover = { status: 'blocked', summary: 'stopped', tests_run: [], checks_run: [], blocked_reason: 'needs BKT-51', blocked_kind: 'needs-ticket', needs_ticket: 'BKT-51' };
+  const old = '20261224000000-0000aaaa';
+  keepBuild(store, 'BKT-52', { branch: f.branch, head: f.code, commit: f.code, base: snapshot(f.io).baseSha, code_base: f.start, creation_sha: null, launch: old, plan_sha256: contentHash(Buffer.from(text)), at: '2026-12-24T00:00:05.000Z', outcome: 'blocked', why: 'needs BKT-51', blocked_kind: 'needs-ticket', handover });
+  // Parked after-missing; BKT-51 has landed on the epic branch (moved() merged it).
+  const cur = readTicketStatus(store, 'BKT-52').status;
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'blocked', park_reason: 'after-missing', note: 'needs BKT-51' }, { expectSeq: cur.seq });
+  recordNeeds(store, 'BKT-52', { needs: 'BKT-51', from: 'in-progress', at: '2026-12-24T00:00:06.000Z' });
+  assert.ok(wakeTicket(store, { ticket: 'BKT-52', needs: 'BKT-51', to: 'in-progress' }), 'woken');
+  assert.equal(existsSync(buildRecordPath(store, 'BKT-52')), false, 'the old blocked record is set aside');
+  // The queue's own order (ticketSteps): a moved base is rebased first, then the next step.
+  if (baseMoved({ cwd: f.root, env: f.env, store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC })) await f.rebase();
+  const trust = snapshot(f.io);
+  const n = nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys });
+  assert.deepEqual(n, { step: 'build' }, `exactly one new build after the wake, not the old stop: ${JSON.stringify(n)}`);
+  // That launch (after the wake) stops for BKT-51 again: needs-again, yours. The old launch's stop
+  // read back is never "again": MIRAI's own, stale.
+  const world = readQueueWorld({ store, cwd: f.root, env: f.env });
+  const fresh = new Date(Date.now() + 2000).toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51', launch: `${fresh}-0000bbbb` }).code, 'needs-again');
+  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51', launch: old }).kind, 'stale');
+});
+
+// F286: a rebase moves a blocked build's commits, never its outcome (it was marked handed-over).
+test('F286: a rebase keeps a blocked build blocked, with its time', async () => {
+  const f = moved();
+  const last = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+  keepBuild(f.store, 'BKT-52', { ...last, outcome: 'blocked', why: 'needs BKT-51', at: '2026-12-24T00:00:05.000Z', handover: { status: 'blocked' } });
+  writeTicketStatus(f.store, { ticket: 'BKT-52', state: 'in-progress' });
+  const r = await f.rebase();
+  assert.equal(r.outcome, 'rebased', JSON.stringify(r));
+  const after = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+  assert.equal(after.outcome, 'blocked');
+  assert.equal(after.at, '2026-12-24T00:00:05.000Z');
+});
+
+// Unit 58i (F302): a build whose red half was confirmed and whose green launch was then refused
+// (the rehearsal's SAMPLE-609: `base-moved`, seq 1233) is MIRAI's to go on with. Retried (unpark
+// --retry, seq 1237), the queue rebased it onto the new epic tip, which rewrote the red-confirmed
+// record as handed-over; the next step read that back as "last step ended handed-over" and parked
+// it needs-you, whose Next (unpark --retry) leads back to the same park. The real record, the real
+// rebase path, then the next step: one build (its green half), and the record stays red-confirmed.
+test('F302: a red-confirmed build whose green launch was refused builds again after a retry; the rebase keeps it red-confirmed', async () => {
+  const f = moved({ docs: epicDocs() });
+  const { store } = f;
+  const keys = f.keys();
+  writeFileSync(planPath(store, 'BKT-52'), planFor('BKT-52'));
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'in-progress' });
+  const text = readPlan(store, 'BKT-52');
+  recordPlanAccepted(store, 'BKT-52', { current: readTicketStatus(store, 'BKT-52').status, text, hash: approvalHash(text), signer: loadSigner(f.env, store), answeredAfter: 1 });
+  const handover = { status: 'red', summary: 'the red tests fail by assertion', tests_run: [], checks_run: [], blocked_reason: null };
+  keepBuild(store, 'BKT-52', { branch: f.branch, head: f.code, commit: f.code, base: snapshot(f.io).baseSha, code_base: f.start, creation_sha: null, launch: '20261224000000-0000aaaa', plan_sha256: contentHash(Buffer.from(text)), at: '2026-12-24T00:00:05.000Z', outcome: 'red-confirmed', why: null, handover, red_check: { verdict: 'ok', rows: [] } });
+  // The green launch refused (no record change); parked `refused`; your retry.
+  const cur = readTicketStatus(store, 'BKT-52').status;
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'blocked', park_reason: 'refused', note: 'base-moved' }, { expectSeq: cur.seq });
+  const parked = readTicketStatus(store, 'BKT-52').status;
+  writeTicketStatus(store, { ticket: 'BKT-52', state: 'in-progress' }, { expectSeq: parked.seq });
+  if (baseMoved({ cwd: f.root, env: f.env, store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC })) assert.equal((await f.rebase()).outcome, 'rebased');
+  assert.equal(JSON.parse(readFileSync(buildRecordPath(store, 'BKT-52'), 'utf8')).outcome, 'red-confirmed', 'a rebase moves the commits, never the outcome');
+  const trust = snapshot(f.io);
+  const n = nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys });
+  assert.deepEqual(n, { step: 'build' }, `the green half is MIRAI's next step, not a stop for you: ${JSON.stringify(n)}`);
+});
+
+// F302 (coordinator, 2026-12-24): the rebase keeps every outcome it doesn't name as finished. Every
+// `outcome` the source writes or compares (a new one too: read from src, not listed here), set on
+// the build record, rebased by the real path: none becomes handed-over unless it was finished before.
+function outcomesInSource() {
+  const found = new Set();
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (p.endsWith('.js')) for (const m of readFileSync(p, 'utf8').matchAll(/outcome(?:\s*:\s*|\s*[!=]==\s*)'([a-z][a-z0-9-]*)'/g)) found.add(m[1]);
+    }
+  };
+  walk(join(dirname(new URL(import.meta.url).pathname), '..', '..', 'src'));
+  for (const o of ['usage-limit', 'env-fault', 'killed', 'discarded', 'escalated', 'restarted', 'red-confirmed', 'checks-failed', 'blocked']) found.add(o);
+  return [...found].sort();
+}
+
+test('F302: the rebase keeps every outcome but a finished one: none becomes handed-over unless it was', async () => {
+  const f = moved();
+  const original = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+  const oldHead = f.hostTip(f.branch);
+  const outcomes = outcomesInSource();
+  assert.ok(outcomes.length > 20, `the source's outcomes were read: ${outcomes.join(', ')}`);
+  const wrong = [];
+  for (const outcome of outcomes) {
+    // Back to the moved state: the branch at its old head (here and on the host), the record as built.
+    f.git('checkout', '-q', 'main');
+    // Refs packed (git's gc, a host's git): the pre-rebase refs are counted from git, not from files.
+    f.git('pack-refs', '--all');
+    f.git('branch', '-f', f.branch, oldHead);
+    f.git('push', '-qf', f.bare, `${oldHead}:refs/heads/${f.branch}`);
+    keepBuild(f.store, 'BKT-52', { ...original, outcome, why: `why ${outcome}`, at: '2026-12-24T00:00:05.000Z', handover: { status: outcome === 'handed-over' ? 'done' : 'partial' } });
+    const r = await f.rebase();
+    assert.equal(r.outcome, 'rebased', `${outcome}: ${JSON.stringify(r)}`);
+    const after = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+    if (FINISHED_BUILD.includes(outcome)) {
+      if (after.outcome !== outcome) wrong.push(`${outcome} → ${after.outcome}`);
+    } else if (after.outcome !== (outcome === 'blocked' ? 'blocked' : outcome) || after.why !== `why ${outcome}` || after.at !== '2026-12-24T00:00:05.000Z') {
+      wrong.push(`${outcome} → ${after.outcome} (${after.why}, ${after.at})`);
+    }
+  }
+  assert.deepEqual(wrong, [], `outcomes the rebase changed: ${wrong.join('; ')}`);
 });

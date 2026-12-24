@@ -84,6 +84,12 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
 - **The LLD's items** (`lld.md`, on `full` when the HLD requires one). Each story or bug names in
   `uses` the contracts (`C-n`) and schema changes (`S-n`) it builds or calls, as the LLD numbers
   them (`uses: [C-1, S-1]`); every item is in some ticket's `uses`. No LLD, no `uses`.
+- **Each AC names its proof** (unit 58i), on a line under it: `- Evidence: screen` (a person sees
+  it on a page), `- Evidence: endpoint` (an HTTP call shows it), `- Evidence: test <name>` (internal
+  behaviour no screen shows: the named test proves it, `<level>:<test>` names its level), or
+  `- Evidence: command <name>` (one of the project's named QA commands). Never write internal
+  behaviour as if a person could see it: QA judges an internal criterion from its test, not a screen.
+  A criterion with no Evidence line fails the lint.
 - **Each AC is testable by the reviewer.** "Given … when … then …", or a plain sentence whose
   outcome can be observed: a value, a screen, a record, a log line. No vague word without a number
   (`fast`, `reliably`, `properly`, `correctly`, `as expected`, `smoothly`, `quickly` …). A

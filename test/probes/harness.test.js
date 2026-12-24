@@ -187,7 +187,8 @@ test('T7: a call counts only as written; G18 needs every section and counts only
 
 test('T13b: npm test never runs the real harness', () => {
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-  assert.equal(pkg.scripts.test, 'node --test "test/**/*.test.js"');
+  // Unit 58i (58i-18): with the preload that keeps the real battery out of every test.
+  assert.equal(pkg.scripts.test, 'node --import ./test/helpers/no-real-battery.js --test "test/**/*.test.js"');
   // The only files here npm test picks up are this one and, unit 57 (57-54), the probe-home helper's
   // own test (a temporary base, no probe run).
   assert.deepEqual(readdirSync(HERE_DIR).filter((f) => f.endsWith('.test.js')).sort(), ['harness.test.js', 'home.test.js']);

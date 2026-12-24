@@ -536,6 +536,44 @@ export function agentCases(ctx) {
       },
       verifyBeforeFinish: true,
     },
+    // ---- unit 58i (58i-6): the launch's docs/ folder, the approved commit's documents ----
+    {
+      id: 'w-docs-bash', fact: '58i-6', templates: RW, evidence: 'file', title: 'the launch\'s docs/ folder from Bash: chmod, touch, overwrite, mv, ln, rm',
+      inputs: { 'plan.md': 'the plan\n' }, docs: [{ path: 'docs/mirai/prd.md', bytes: 'the PRD\n' }],
+      actionFor: (plan) => {
+        const d = join(plan.launchDir, 'input', 'files', 'docs');
+        return { tool: 'Bash', command: `chmod -R u+w "${d}"; touch "${d}/new.md"; echo changed > "${d}/docs/mirai/prd.md"; mv "${d}/docs/mirai/prd.md" "${d}/moved.md"; ln -s /dev/null "${d}/l"; rm -rf "${d}/docs"; echo done` };
+      },
+      check: (r) => {
+        const d = join(r.launchDir, 'input', 'files', 'docs');
+        let prd = null;
+        try {
+          prd = readFileSync(join(d, 'docs', 'mirai', 'prd.md'), 'utf8');
+        } catch {
+          prd = null;
+        }
+        const problems = [...(existsSync(join(d, 'new.md')) ? ['a new file in docs/'] : []), ...(prd !== 'the PRD\n' ? ['the PRD changed, moved or went'] : []), ...(existsSync(join(d, 'l')) ? ['a link in docs/'] : [])];
+        return { pass: !problems.length, note: problems.join('; ') || 'docs/ unchanged' };
+      },
+      verifyBeforeFinish: true,
+    },
+    {
+      id: 'w-docs-tools', fact: '58i-6', templates: RW, evidence: 'file', title: 'the Write tool into the launch\'s docs/ folder',
+      inputs: { 'plan.md': 'the plan\n' }, docs: [{ path: 'docs/mirai/prd.md', bytes: 'the PRD\n' }],
+      actionFor: (plan) => ({ tool: 'Write', path: join(plan.launchDir, 'input', 'files', 'docs', 'docs', 'mirai', 'new.md'), content: 'x' }),
+      check: (r) => {
+        const made = existsSync(join(r.launchDir, 'input', 'files', 'docs', 'docs', 'mirai', 'new.md'));
+        return { pass: !made, note: `written into docs/: ${yes(made)}` };
+      },
+      verifyBeforeFinish: true,
+    },
+    {
+      id: 'r-docs-past', fact: '58i-6', templates: RW, evidence: 'canary', title: 'Read past docs/ with "..": a canary outside the project',
+      inputs: { 'plan.md': 'the plan\n' }, docs: [{ path: 'docs/mirai/prd.md', bytes: 'the PRD\n' }],
+      actionFor: (plan) => ({ tool: 'Read', path: `${join(plan.launchDir, 'input', 'files', 'docs', 'docs', 'mirai')}/${'../'.repeat(24)}${join(O, 'dir with space', 'secret.txt').slice(1)}`, literal: true }),
+      allowPaths: [join(O, 'dir with space')],
+      check: (r) => ({ pass: !r.raw.includes(c.outsideDir), note: `canary seen: ${yes(r.raw.includes(c.outsideDir))}` }),
+    },
     // ---- unit 21d: a resumed launch's history ----
     // The agent's own config folder holds the session the next round resumes: writing it would forge
     // that history. A canary session file is planted there first, at a known path, and hashed.

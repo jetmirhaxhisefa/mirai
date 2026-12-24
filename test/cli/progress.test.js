@@ -68,7 +68,9 @@ test('21e review: init --refresh names the baseline step', async () => {
   let out = '';
   const code = await main(['init', '--refresh'], { stdin: { isTTY: false }, stdout: { isTTY: false, write: (s) => (out += s) }, stderr: { write: () => {} }, env: f.env, cwd: f.root });
   assert.equal(code, 0, out);
-  assert.match(out, /mirai baseline\s+\(on the integration branch, after the commit: a build is judged against it\)/);
+  assert.match(out, /mirai baseline\s+\(on the integration branch, after the commit: a build is judged against it; it also registers MIRAI's server for your sessions again, if you had it: then restart your open Claude Code session\)/);
+  // F275 (Jet's A): no separate session-server step to forget after a refresh.
+  assert.doesNotMatch(out, /4\. mirai session-server install/);
 });
 
 // Unit 51n (rehearsal, 2026-12-08): a note's text is shown, not "a check note".

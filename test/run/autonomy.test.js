@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { EXIT } from '../../src/cli/exit-codes.js';
@@ -8,8 +8,19 @@ import { approvalPath, autoApprovePlan, planApproval, planContext, planPath } fr
 import { signObject } from '../../src/sign/sign.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { autonomyOf, effectivePresetOf } from '../../src/run/autonomy.js';
-import { createMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
+import { branchKeys, createMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
 import { openStore } from '../../src/store/home.js';
+import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
+import { runReview } from '../../src/agent/review.js';
+import { afterStep, nextStep } from '../../src/run/drive.js';
+import { contentHash } from '../../src/sign/sign.js';
+import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
+import { planRejectedNow, retryTarget } from '../../src/cli/commands/unpark.js';
+import { parkTicket } from '../../src/loop/park.js';
+import { sessionRetry } from '../../src/run/session-retry.js';
+import { TICKET } from '../../src/status/machines.js';
+import { move } from '../../src/status/move.js';
+import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { approvedTicket, PLAN_TEXT as FIXTURE_PLAN, tty } from '../proofs/fixture.js';
 
@@ -193,4 +204,182 @@ test('55-18: a plan that already waited before this run opens its block with the
   const io = { ...f.io, stdout: { write: (s) => { out += s; } } };
   finishRun(io, { steps: [], stop: { kind: 'gate-plan', why: 'PMT-31\'s plan waits for your approval', next: 'mirai approve PMT-31 --plan' } }, 'PMT-31', { store: openStore(f.io), via: 'terminal' });
   assert.match(out, /\nUnder your autonomous preset this plan still waits for you because: nothing in this plan is seen failing first/);
+});
+
+// F292 (58i rehearsal, SAMPLE-606): a park of the re-plan after your rejection, retried, goes back
+// to ready-for-dev for its plan, never in-progress (where the gate asked you to approve the plan
+// you had rejected); and the rejected plan is never approved automatically under your opt-in.
+async function rejectedThenParked({ note }) {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  allow(f);
+  assert.equal((await optIn(f)).code, EXIT.OK);
+  machine(f);
+  const cur = readTicketStatus(store, 'PMT-31').status;
+  move(TICKET, cur.state, 'in-progress', { by: 'script', item: 'PMT-31' });
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: cur.seq });
+  writePlan(store);
+  const no = await tty(['approve', 'PMT-31', '--plan'], f.io, ['r', 'use the existing permission, not a new one', 'PMT-31']);
+  assert.equal(no.code, EXIT.OK, no.err + no.out);
+  assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'ready-for-dev');
+  parkTicket(store, 'PMT-31', { reason: 'needs-you', why: note });
+  return { f, store };
+}
+
+test('F292: a retry of a park after your plan rejection goes to ready-for-dev (keyed and session), and the rejected plan is never auto-approved', async () => {
+  for (const note of ['plan-refused: plan of PMT-31: refused: the repo\'s .git changed while MIRAI was working on it (refs)', 'epic-diverged: the local epic branch moved']) {
+    const { f, store } = await rejectedThenParked({ note });
+    assert.equal(planRejectedNow(store, 'PMT-31'), true);
+    assert.equal(retryTarget(store, 'PMT-31', 'needs-you'), 'ready-for-dev', note);
+    const keyed = await tty(['unpark', 'PMT-31', '--retry'], f.io, ['the refusal was ours', 'PMT-31']);
+    assert.equal(keyed.code, EXIT.OK, keyed.err + keyed.out);
+    assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'ready-for-dev', 'never in-progress with the rejected plan');
+    // The dangerous side: the rejected text can't be approved automatically, so no build runs it.
+    assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).code, 'always-wait');
+    assert.equal(planApproval(store, 'PMT-31').ok, false);
+  }
+  // The session retry goes the same way (the shared helper).
+  const { f, store } = await rejectedThenParked({ note: 'plan-refused: plan of PMT-31: refused: .git changed' });
+  assert.equal(sessionRetry(store, 'PMT-31', { env: f.env }).to, 'ready-for-dev');
+  assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'ready-for-dev');
+  assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).code, 'always-wait');
+});
+
+test('F292: a rejection of other text, with a park outside the plan step, keeps the retry target', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  const cur = readTicketStatus(store, 'PMT-31').status;
+  move(TICKET, cur.state, 'in-progress', { by: 'script', item: 'PMT-31' });
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: cur.seq });
+  writePlan(store);
+  assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['r', 'again', 'PMT-31'])).code, EXIT.OK);
+  // The re-plan wrote other text: the old rejection doesn't name it.
+  writePlan(store, 'PMT-31', PLAN_TEXT.replace('**Problem:**', '**Problem (round 2):**'));
+  assert.equal(planRejectedNow(store, 'PMT-31'), false);
+  const c2 = readTicketStatus(store, 'PMT-31').status;
+  move(TICKET, c2.state, 'in-progress', { by: 'script', item: 'PMT-31' });
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: c2.seq });
+  parkTicket(store, 'PMT-31', { reason: 'needs-you', why: 'build-blocked: build of PMT-31: blocked' });
+  assert.equal(retryTarget(store, 'PMT-31', 'needs-you'), 'in-progress');
+});
+
+// F295: after the build, review, QA, proofs and land go on only while the plan the branch was built
+// from is the approved one; an automatically approved plan goes through with no extra stop.
+test('F295: in-review, an auto-approved plan goes on with no extra stop; a plan changed since its build stops with plan-not-approved', async () => {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  allow(f);
+  assert.equal((await optIn(f)).code, EXIT.OK);
+  machine(f);
+  writePlan(store);
+  assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).ok, true);
+  for (const to of ['in-progress', 'in-review']) {
+    const cur = readTicketStatus(store, 'PMT-31').status;
+    move(TICKET, cur.state, to, { by: 'script', item: 'PMT-31' });
+    writeTicketStatus(store, { ticket: 'PMT-31', state: to }, { expectSeq: cur.seq });
+  }
+  f.git('branch', 'feature/PMT-31-built');
+  keepBuild(store, 'PMT-31', { branch: 'feature/PMT-31-built', head: f.git('rev-parse', 'HEAD'), outcome: 'handed-over', plan_sha256: contentHash(Buffer.from(PLAN_TEXT)) });
+  const next = () => {
+    const trust = snapshot(f.io);
+    return nextStep({ store, ticket: 'PMT-31', trust, config: trustedConfig(trust), keys: branchKeys(store.checkout, store.branch, store.gitEnv) });
+  };
+  assert.notEqual(next().stop?.code, 'plan-not-approved', 'the approved plan: no extra stop');
+  writePlan(store, 'PMT-31', PLAN_TEXT.replace('**Problem:**', '**Problem (edited):**'));
+  const s = next();
+  assert.equal(s.stop?.code, 'plan-not-approved');
+  assert.match(s.stop.why, /no review, QA, proofs or land on it/);
+});
+
+// F295 (58i rehearsal, SAMPLE-605): in-review on a plan you rejected while it was built (before the
+// build stopped writing over your rejection). You already decided: MIRAI acts on it with no stop and
+// no launch: the old work set aside, the ticket back to ready-for-dev for the re-plan with your note;
+// the rejected plan is never approved automatically. With a plan hash on the record and without one.
+test('F295: in-review on a rejected plan: the review step acts on your rejection (old work set aside, ready-for-dev, re-plan), no launch', async () => {
+  for (const hashed of [true, false]) {
+    const f = await approvedTicket();
+    const store = openStore(f.io);
+    allow(f);
+    assert.equal((await optIn(f)).code, EXIT.OK);
+    machine(f);
+    const cur = readTicketStatus(store, 'PMT-31').status;
+    move(TICKET, cur.state, 'in-progress', { by: 'script', item: 'PMT-31' });
+    writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: cur.seq });
+    writePlan(store);
+    const no = await tty(['approve', 'PMT-31', '--plan'], f.io, ['r', 'use the existing permission, not a new one', 'PMT-31']);
+    assert.equal(no.code, EXIT.OK, no.err + no.out);
+    // The old build's hand-over wrote over your rejection (what F295's build fix now prevents).
+    for (const to of ['in-progress', 'in-review']) {
+      const c = readTicketStatus(store, 'PMT-31').status;
+      writeTicketStatus(store, { ticket: 'PMT-31', state: to, ...(c.replans !== undefined ? { replans: c.replans } : {}) }, { expectSeq: c.seq });
+    }
+    f.git('branch', 'feature/PMT-31-built');
+    keepBuild(store, 'PMT-31', { branch: 'feature/PMT-31-built', head: f.git('rev-parse', 'HEAD'), outcome: 'handed-over', ...(hashed ? { plan_sha256: contentHash(Buffer.from(PLAN_TEXT)) } : {}) });
+    const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+    const trust = snapshot(f.io);
+    const n = nextStep({ store, ticket: 'PMT-31', trust, config: trustedConfig(trust), keys });
+    assert.deepEqual(n, { step: 'review', branch: 'feature/PMT-31-built', why: 'plan-rejected' }, `hashed ${hashed}`);
+    let launched = 0;
+    const r = await runReview({ cwd: f.root, env: f.env, ticket: 'PMT-31', nextToken: () => 'unused', launch: async () => { launched += 1; throw new Error('no launch'); } });
+    assert.equal(r.outcome, 'plan-withdrawn', JSON.stringify(r));
+    assert.match(r.why, /you rejected PMT-31's plan after its build: the old work is set aside \(kept as feature\/PMT-31-built-rejected-1\) and the re-plan reads your note/);
+    assert.equal(launched, 0);
+    assert.deepEqual(afterStep('review', r, 'PMT-31'), { go: true });
+    assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'ready-for-dev');
+    assert.equal(existsSync(buildRecordPath(store, 'PMT-31')), false, 'the old record set aside');
+    assert.notEqual(f.git('rev-parse', '--verify', '-q', 'refs/heads/feature/PMT-31-built-rejected-1'), '');
+    const t2 = snapshot(f.io);
+    assert.deepEqual(nextStep({ store, ticket: 'PMT-31', trust: t2, config: trustedConfig(t2), keys }), { step: 'plan' });
+    assert.equal(autoApprovePlan({ store, env: f.env, ticket: 'PMT-31' }).code, 'always-wait');
+  }
+});
+
+// F303 (58i rehearsal, SAMPLE-618): a queue park after the hand-over (the ship step's unknown stop,
+// a host page that wasn't JSON), retried, went to in-progress, where the next step read the
+// handed-over build back as "last step ended handed-over" and parked it again for you. A retry of a
+// park whose note names a step after the hand-over (review, E2E, QA, proofs, ship, land, rebase),
+// with the build handed over, goes back to in-review, where that step runs again. Keyed and session.
+async function handedThenParked({ reason, why, outcome = 'handed-over', handover = 'done' }) {
+  const f = await approvedTicket();
+  const store = openStore(f.io);
+  const cur = readTicketStatus(store, 'PMT-31').status;
+  move(TICKET, cur.state, 'in-progress', { by: 'script', item: 'PMT-31' });
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-progress' }, { expectSeq: cur.seq });
+  writePlan(store);
+  keepBuild(store, 'PMT-31', { branch: 'feature/PMT-31-x', head: 'a'.repeat(40), outcome, why: null, at: new Date().toISOString(), handover: { status: handover } });
+  const c2 = readTicketStatus(store, 'PMT-31').status;
+  writeTicketStatus(store, { ticket: 'PMT-31', state: 'in-review' }, { expectSeq: c2.seq });
+  parkTicket(store, 'PMT-31', { reason, why });
+  return { f, store };
+}
+
+test('F303: a retry of a queue park after the hand-over goes back to in-review (keyed and session); a park of the build step stays in-progress', async () => {
+  const shipNote = "ship of PMT-31: Unexpected token '<', \"<html><hea\"... is not valid JSON";
+  for (const reason of ['unknown', 'refused']) {
+    const { f, store } = await handedThenParked({ reason, why: `${reason}: ${shipNote}` });
+    assert.equal(retryTarget(store, 'PMT-31', reason), 'in-review', reason);
+    const keyed = await tty(['unpark', 'PMT-31', '--retry'], f.io, ['the host page was a one-off', 'PMT-31']);
+    assert.equal(keyed.code, EXIT.OK, keyed.err + keyed.out);
+    assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'in-review', `${reason}: back to the step after the hand-over`);
+  }
+  const { f, store } = await handedThenParked({ reason: 'unknown', why: `unknown: ${shipNote}` });
+  assert.equal(sessionRetry(store, 'PMT-31', { env: f.env }).to, 'in-review');
+  // The other side: a park of the build (or fix) step, or a build that isn't handed over, keeps in-progress.
+  const b = await handedThenParked({ reason: 'refused', why: 'base-moved: build of PMT-31: the integration branch moved' });
+  assert.equal(retryTarget(b.store, 'PMT-31', 'refused'), 'in-progress');
+  const r = await handedThenParked({ reason: 'unknown', why: `unknown: ${shipNote}`, outcome: 'red-confirmed' });
+  assert.equal(retryTarget(r.store, 'PMT-31', 'unknown'), 'in-progress');
+  // The park such a retry left before this rule: a finished green hand-over read back from
+  // in-progress (build-handed-over) goes to in-review; a red half's hand-over (status red) doesn't.
+  const left = await handedThenParked({ reason: 'needs-you', why: "build-handed-over: PMT-31's last step ended handed-over", handover: 'done' });
+  assert.equal(retryTarget(left.store, 'PMT-31', 'needs-you'), 'in-review');
+  const red = await handedThenParked({ reason: 'needs-you', why: "build-handed-over: PMT-31's last step ended handed-over", handover: 'red' });
+  assert.equal(retryTarget(red.store, 'PMT-31', 'needs-you'), 'in-progress');
+});
+
+// F303: the plan step's park is read from the note as the queue writes it (the park's sentence first).
+test('F303: a park of the plan step, with the queue\'s sentence before its code, goes back to ready-for-dev', async () => {
+  const { store } = await handedThenParked({ reason: 'needs-you', why: 'plan-refused: plan of PMT-31: refused: .git changed' });
+  assert.match(readTicketStatus(store, 'PMT-31').status.note, /^A step of it stopped for you/);
+  assert.equal(retryTarget(store, 'PMT-31', 'needs-you'), 'ready-for-dev');
 });

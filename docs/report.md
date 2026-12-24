@@ -63,6 +63,12 @@ Next: mirai approve PMT-31 --plan
 the page: file:///Users/you/Library/Application%20Support/mirai/…/reports/r-20261211-140200-4f2a.html
 ```
 
+**The stop record (unit 58i).** The header's stop words come from the run's stop record, the same
+one the run end and the notification use: the reason, its scope (`(run-wide)` or `(unknown)` after
+the words; a ticket's stop says nothing more) and the next step. A run that paused for you ends
+`paused, waits for you` with `mirai resume`; a run that waited past `run.idle_hours` ends `waiting
+for you` with `mirai inbox, then mirai resume`.
+
 ## The sections
 
 **The header** (at most 3 lines):

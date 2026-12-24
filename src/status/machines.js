@@ -47,7 +47,13 @@ export const DOCUMENT = machine('document', {
 // `sign-proofs`: proofs are signed from your terminal only until row 29b's machine key.
 // Unit 50: `qa-blocked`, a QA run with a criterion it couldn't check (a QA command missing, a
 // criterion too vague, test data the app can't reach): yours to settle; no round is used.
-export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progress', 'environment', 'rebase-conflict', 'bad-plan', 'scope', 'disputed', 'high-risk-review', 'bad-verdict', 'sign-proofs', 'deps-review', 'adr-conflict', 'qa-blocked']);
+export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progress', 'environment', 'rebase-conflict', 'bad-plan', 'scope', 'disputed', 'high-risk-review', 'bad-verdict', 'sign-proofs', 'deps-review', 'adr-conflict', 'qa-blocked',
+  // Unit 58i (58i-4, 58i-5, 58i-7): a ticket-scoped refusal (its code kept in the note and the park
+  // line), an unknown stop, a product question for you, and a plan that is hard to undo or protected.
+  'refused', 'unknown', 'product-question', 'hard-to-undo',
+  // Unit 58i (58i-19, F282): a step of an epic ticket that stopped for you (it no longer holds the
+  // epic), and a ticket that needs another ticket of its epic that hasn't landed (it wakes when it does).
+  'needs-you', 'after-missing']);
 
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated
 // (a bad plan). The orchestrator gets one re-plan per ticket, whatever the reason.
@@ -85,8 +91,19 @@ export const TICKET = machine('ticket', {
     { from: 'in-progress', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked' },
     { from: 'in-review', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked' },
     { from: 'waiting', to: 'blocked', by: script, needs: ['park_reason'], why: 'rebase conflict' },
+    // Unit 58i (58i-4): a queue run parks a ticket refused before its plan was written (its unpark
+    // --retry goes back to ready-for-dev: there is no plan to build).
+    { from: 'ready-for-dev', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked by a queue run before its plan' },
     ...Object.entries(UNPARK_CHOICES).map(([choice, to]) => (
       { from: 'blocked', to, by: human, needs: ['note', 'choice'], choice, why: `unpark: ${choice}` })),
+    // Unit 58i (58i-14, Jet's A): the session's retry, no key, once per park (src/run/session-retry.js
+    // checks the once; a second retry of the same park needs your signed unpark).
+    ...['in-progress', 'in-review', 'ready-for-dev'].map((to) => (
+      { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'session-retry', why: 'session retry: no key, once per park' })),
+    // Unit 58i (58i-19, F282): an `after-missing` park wakes when the ticket it needs lands (src/run/needs.js
+    // checks the once per ticket and dependency).
+    ...['in-progress', 'in-review'].map((to) => (
+      { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'needs-landed', why: 'the ticket it needs landed' })),
     { from: 'draft', to: 'dropped', by: human, why: 'you drop it' },
     { from: 'ready-for-dev', to: 'dropped', by: human, why: 'you drop it' },
     // Unit 51i (pilot F100): a ticket half built can be dropped too (its branch stays). A parked one
@@ -107,10 +124,15 @@ export const TICKET = machine('ticket', {
 });
 
 export const RUN = machine('run', {
-  states: ['running', 'paused', 'stopped', 'finished'],
+  // Unit 58i (58i-9): `waiting`, a queue run with nothing ready and only waits left: it stays alive
+  // and picks up your approval or unpark.
+  states: ['running', 'paused', 'stopped', 'finished', 'waiting'],
   initial: 'running',
   final: ['finished'],
   moves: [
+    { from: 'running', to: 'waiting', by: script, why: 'nothing ready, only waits left (58i-9)' },
+    { from: 'waiting', to: 'running', by: script, why: 'your approval or unpark made a ticket ready' },
+    { from: 'waiting', to: 'stopped', by: script, why: 'run.idle_hours, run.max_hours, you, or a run you started set it aside' },
     { from: 'running', to: 'paused', by: script, why: 'usage limit hit' },
     { from: 'paused', to: 'running', by: script, why: 'limit reset, resume from checkpoint' },
     { from: 'paused', to: 'stopped', by: script, why: 'a wait past run.max_hours, or the weekly limit' },

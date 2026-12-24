@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 
 import { buildRecordPath, namesFile, runBuild } from '../../src/agent/build.js';
 import { runFix } from '../../src/agent/fix.js';
+import { afterStep } from '../../src/run/drive.js';
 import { runReview } from '../../src/agent/review.js';
 import { readConfirmedRed, readUnlocks, unlockFor } from '../../src/agent/unlock.js';
 import { packetData, packetText } from '../../src/review/packet.js';
@@ -14,6 +15,7 @@ import { renderMrDescription } from '../../src/reports/render.js';
 import { describeTicket } from '../../src/ship/describe.js';
 import { gateFor, planPath, runPlan } from '../../src/agent/plan.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
+import { withRun } from '../../src/agent/run.js';
 import { floorGuard, rowVerdict, testRows, redRows, tddOf, markersOf } from '../../src/agent/tdd.js';
 import { writeBaseline } from '../../src/baseline/store.js';
 import { main } from '../../src/cli/main.js';
@@ -324,6 +326,25 @@ launchTest('23: an existing test weakened in the build stops it; declared, it pa
   assert.ok(planPath);
 });
 
+// F298 (58i rehearsal, SAMPLE-605, 08:58): a safety stop inside a run (an existing test changed)
+// left its edits in the tree; the next ticket's step refused the dirty tree and the whole epic
+// stopped. In a run the work is kept as a cut-short patch and the tree is left clean.
+launchTest('F298: a safety stop inside a run keeps its work as a patch and leaves the tree clean', async () => {
+  const weaken = 'sed -i.bak "s/assertSame(\\"a\\", \\"a\\")/assertTrue(true)/" tests/Unit/RenameTeamTest.php && rm tests/Unit/RenameTeamTest.php.bak';
+  const plan = PLAN.replace(/\| (characterization|red) \|$/gm, '| after: not about red |');
+  const f = await ready({ plan });
+  const claude = claudeSessions([DONE], [`${writeCode} && ${weaken}`]);
+  const r = await withRun({ cwd: f.root, env: f.env }, (x) => runBuild({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions: watch(claude), testRun: runner(), run: { store: x.store, runId: x.runId } }));
+  assert.equal(r.outcome, 'needs-you');
+  assert.match(r.why, /tests\/Unit\/RenameTeamTest\.php: an existing test changed/);
+  assert.equal(f.git('status', '--porcelain'), '', 'the tree is clean for the next ticket');
+  const rec = JSON.parse(readFileSync(buildRecordPath(f.store, 'PMT-31'), 'utf8'));
+  assert.match(rec.cut_short ?? '', /^tickets\/PMT-31\/cut-short\/.+\.patch$/);
+  assert.match(readFileSync(join(f.store.dir, rec.cut_short), 'utf8'), /assertTrue\(true\)/, 'the work is kept');
+  const line = runIds(f.store).flatMap((id) => readRunLog(f.store, id).lines).find((l) => l.event === 'cut_short');
+  assert.equal(line?.cause, 'needs-you', 'the run log says it');
+});
+
 // ---- Unit 51f (pilot findings F61, F63): the ways out of the red lock ----
 
 const TEST_FILE = 'tests/Feature/TeamRenameTest.php';
@@ -331,9 +352,9 @@ const weakFinding = (file) => ({ verdict: 'changes', findings: [{ id: 'F1', seve
 const FIXED = { status: 'done', summary: 'Strengthened the test.', replies: [{ id: 'F1', outcome: 'fixed' }] };
 const strengthen = `sed -i.bak 's/assertSame(2, 0)/assertSame(2, count_members())/' ${TEST_FILE} && rm ${TEST_FILE}.bak`;
 
-async function reviewed(file, { fixBefore = strengthen, more = [], moreBefore = [] } = {}) {
+async function reviewed(file, { fixBefore = strengthen, more = [], moreBefore = [], fixed = FIXED } = {}) {
   const f = await ready();
-  const claude = claudeSessions([RED, DONE, weakFinding(file), FIXED, ...more], [writeRedTests, writeCode, ':', fixBefore, ...moreBefore]);
+  const claude = claudeSessions([RED, DONE, weakFinding(file), fixed, ...more], [writeRedTests, writeCode, ':', fixBefore, ...moreBefore]);
   assert.equal((await build(f, claude, runner())).outcome, 'handed-over');
   const rex = () => runReview({ cwd: f.root, env: f.env, ticket: 'PMT-31', launchToken: mintLaunchToken(), nextToken: mintLaunchToken, launchOptions: watch(claude) });
   const rv = await rex();
@@ -366,6 +387,21 @@ launchTest('51f F63: no finding names the file, and the locked test stays locked
   assert.equal(r.outcome, 'needs-you');
   assert.match(r.why, /tests are locked/);
   assert.deepEqual(readUnlocks(f.store, 'PMT-31'), []);
+});
+
+// F310 (58i rehearsal, SAMPLE-622, 16:09 UTC): QA failed (the count its plan reads comes from
+// SAMPLE-621, not landed), and Kai's fix round stopped blocked, needs-ticket SAMPLE-621. The fix
+// step returned only outcome and why, so the queue never saw the ticket it needs and parked it
+// needs-you instead of after-missing (58i-19: it wakes by itself once that ticket lands).
+launchTest('F310: a fix round that stops needs-ticket says which ticket, so the queue can park it after-missing', async () => {
+  const blocked = { status: 'blocked', summary: 'No change: the count comes from PMT-40.', blocked_reason: 'member_count comes from PMT-40, which has not landed', blocked_kind: 'needs-ticket', needs_ticket: 'PMT-40' };
+  const f = await reviewed('app/Team.php', { fixed: blocked, fixBefore: ':' });
+  const r = await f.fix(runner());
+  assert.equal(r.outcome, 'blocked', r.rounds?.at(-1)?.why ?? r.why);
+  assert.equal(r.needs_ticket, 'PMT-40');
+  const s = afterStep('fix', r, 'PMT-31');
+  assert.equal(s.stop?.kind, 'needs-you');
+  assert.equal(s.stop?.needs_ticket, 'PMT-40', 'the stop names the ticket for the queue');
 });
 
 launchTest('51f F63: an unlocked round still can\'t run fewer tests or lose a planned test', async () => {
@@ -547,4 +583,25 @@ launchTest('56c-1, 56c-6: a red-test-wrong claim outside the lock is a plain blo
   assert.ok(r.cut_short?.patch, 'the blocked work is kept as a patch');
   assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'in-progress');
   assert.equal(readReplaceTests(f.store, 'PMT-31'), null);
+});
+
+// F295 (58i rehearsal, SAMPLE-605, 2026-12-24): your plan rejection lands while the build's red half
+// runs; the red check passes. What starts next must never build, review or land the rejected plan,
+// and your rejection (ready-for-dev) must stand.
+launchTest('F295: a plan rejected while its red half runs: no green launch, the rejection stands', async () => {
+  const f = await ready();
+  const claude = claudeSessions([RED, DONE], [writeRedTests, writeCode]);
+  const run = runner();
+  let rejected = null;
+  const rejecting = Object.assign(async (o) => {
+    if (!rejected) rejected = await tty(['approve', 'PMT-31', '--plan'], { cwd: f.root, env: f.env }, ['r', 'the screen is unreachable', 'PMT-31']);
+    return run(o);
+  }, { calls: run.calls });
+  const r = await build(f, claude, rejecting);
+  assert.equal(rejected.code, EXIT.OK, rejected.err + rejected.out);
+  assert.equal(claude.launches(), 1, 'no green launch from a rejected plan');
+  assert.equal(readTicketStatus(f.store, 'PMT-31').status.state, 'ready-for-dev', 'your rejection stands');
+  assert.equal(r.outcome, 'plan-withdrawn');
+  assert.match(r.why, /you rejected PMT-31's plan while it was being built/);
+  assert.ok(!existsSync(buildRecordPath(f.store, 'PMT-31')), 'the work set aside (its record renamed)');
 });
