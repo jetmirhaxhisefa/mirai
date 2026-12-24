@@ -9,7 +9,7 @@ import { prePushCheck } from '../hooks/pre-push.js';
 import { checkProofs, proofsMessage } from '../proofs/check.js';
 import { renderMrDescription } from '../reports/render.js';
 import { branchKeys } from '../sign/keys.js';
-import { changedNames, commitOf, isAncestor, mergeBase, remotes } from '../store/git.js';
+import { changedNames, commitOf, fetchHostIntegration, isAncestor, mergeBase, remotes } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, miraiPushes, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
@@ -124,6 +124,8 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   const base = start.base;
   const tip = host.branchTip(integration);
   if (!tip) throw fail(`the host has no ${integration} branch`, 'base-not-pushed', `push ${integration} first`);
+  // Unit 58j (T1): commits this clone doesn't have yet are fetched (into MIRAI's own ref), not asked of you.
+  if (!commitOf(store.checkout, tip, store.gitEnv)) fetchHostIntegration(store.checkout, host, integration, store.gitEnv);
   if (!commitOf(store.checkout, tip, store.gitEnv)) throw fail(`the host's ${integration} has commits this clone doesn't`, 'fetch-first', `git fetch origin ${integration}, then run it again`);
   if (!base || !isAncestor(store.checkout, base, tip, store.gitEnv)) throw fail(`${branch} starts from ${base ? base.slice(0, 12) : 'nothing'}, which isn't on the host's ${integration}: the ${w.long} would carry those commits`, 'base-not-pushed', `push ${integration} first: git push origin ${integration}`);
 
@@ -132,7 +134,10 @@ export async function shipTicket({ cwd, env, ticket, now = () => new Date(), hos
   const facts = ticketFacts(events, ticket);
   // F305, F308: every commit MIRAI pushed to the branch, a rebase's push included.
   const ours = miraiPushes(events, ticket, branch);
-  const mr = host.findMr(branch);
+  let mr = host.findMr(branch);
+  // Unit 58j: closed by your own restart (`mirai restart` closes it, and the next one replaces it).
+  const closedAt = events.filter((e) => e.type === 'mr_closed' && e.ticket === ticket).at(-1)?.seq ?? null;
+  if (mr?.state === 'closed' && closedAt !== null && events.some((e) => e.type === 'ticket_restarted' && e.ticket === ticket && e.seq > closedAt)) mr = null;
   endedMr(store, ticket, mr, facts.mr, w);
   if (mr?.state === 'locked') throw fail(`${ticket}'s ${w.short} ${mr.url} is locked: GitLab is merging it`, 'mr-locked', 'run it again in a minute');
   let lease = null;

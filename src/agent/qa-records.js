@@ -43,6 +43,12 @@ export const latestQa = (store, ticket) => qaRecords(store, ticket).at(-1) ?? nu
 // before 56c whose hand-over had nothing to commit, the head it checked. Null unless handed over.
 // Every reader of the handed commit goes through it (a test greps src/ for any other).
 export const handedCommit = (last) => (last?.outcome === 'handed-over' ? last.commit ?? last.head ?? null : null);
+// Unit 58j (S3): whether a result found at `commit` is about the work handed over now: that commit, or
+// one MIRAI has since rebased cleanly onto what landed (the findings on it still stand).
+export const isHanded = (last, commit) => {
+  const now = handedCommit(last);
+  return now !== null && (commit === now || (last.rebased?.to === now && (last.moved_from ?? []).includes(commit)));
+};
 
 // The QA pass that covers the code at `head` (unit 50, Scope 8: mirai trace reads it): the latest QA
 // run, a pass, of the last green step's code, with `head` that code or a records-only commit after it.

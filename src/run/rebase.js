@@ -19,6 +19,8 @@ import { branchKeys } from '../sign/keys.js';
 import { branchRecordText, recordPath, signBranchRecord, ticketStart, verifyBranchAt } from '../store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { applyThreeWay, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { endMove, startMove } from '../store/moving.js';
+import { handedCommit } from '../agent/qa-records.js';
 import { openStore } from '../store/home.js';
 import { appendEvent } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
@@ -116,6 +118,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   const n = preRebaseCount(store, ticket) + 1;
   setRef(root, `refs/mirai/pre-rebase/${ticket}/${n}`, head, genv, { create: true });
   if (symbolicBranch(root, 'HEAD', genv) !== branch) switchBranch(root, branch, null, genv);
+  startMove(store, ticket, { branch, from: head, kind: 'rebase' });
   resetTo(root, onto, genv);
   // The record again, at the new tip, with the new parent; its first time kept as `created_at`,
   // the signature dated now (54-62).
@@ -138,7 +141,8 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     const before = patchIdOf(root, oldParent, oldCode, genv);
     const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
     if (patchSame) copyReview(store, ticket, last, newHead, now);
-    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, ...keptOutcome(last, now) });
+    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: newHead, patch_same: patchSame }, handed_at: last.handed_at ?? last.at, moved_from: [...(last.moved_from ?? []), handedCommit(last) ?? head].slice(-20), ...keptOutcome(last, now) });
+    endMove(store, ticket);
     // F308: the push first, so the line says whether it pushed (ship and handover count only a push).
     const lease = pushRebased({ store, env, config, ticket, branch, oldHead: head, newHead, hostOf });
     appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame, pushed: lease !== null });
@@ -150,7 +154,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   const files = applied.conflicted.length ? applied.conflicted : (changedNames(root, oldParent, oldCode, genv) ?? []).slice(0, 30);
   const conflictHead = commitStep({ store, env, config, ticket, what: `the change on the latest ${flow.flow === 'epic' ? flow.branch : store.branch}, with conflicts to resolve`, body: `Conflicts in: ${files.join(', ')}` }) ?? creation;
   const status = readTicketStatus(store, ticket)?.status ?? null;
-  if (status && status.state !== 'in-progress') writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: status.seq });
+  if (status && status.state !== 'in-progress') writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: status.seq, move: { choice: 'base-moved' } });
   const grant = appendEvent(store, { type: 'rebase_grant', by: 'script', ticket, round: n });
   grantRebaseRound(store, ticket, { seq: grant, now });
   const where = flow.flow === 'epic' ? flow.branch : store.branch;
@@ -160,6 +164,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     findings: files.map((f, i) => ({ id: `C-${i + 1}`, source: 'reviewer', category: 'rebase-conflict', file: f, claim: `your change doesn't apply cleanly here on the latest ${where}: resolve the conflict markers so the plan's intent holds; the other side's change is in the tip` })),
   });
   keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, ...keptOutcome(last, now) });
+  endMove(store, ticket);
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);
   appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: conflictHead, clean: false, patch_same: false });

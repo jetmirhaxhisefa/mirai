@@ -438,7 +438,12 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           return { ...result, outcome: 'parked', why: decision.why };
         }
         // `fix`: the next round, from this round's commit and record.
+        // None left: your decision on the plan started another attempt while the round ran (F295).
         last = readBuild(store, ticket);
+        if (!last) {
+          endState = 'finished';
+          return { ...result, outcome: 'plan-withdrawn', why: planWithdrawn(store, ticket, keys, plan) ?? 'its plan was taken back while the round ran' };
+        }
         from = last.fix_from;
       }
       return { ...result, outcome: 'needs-you', why: `${MAX_ROUNDS_HERE} rounds in one command; run it again to go on` };

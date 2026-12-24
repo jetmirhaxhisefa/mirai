@@ -286,7 +286,8 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
           // the worker makes a minimal report from the output
         }
       }
-      if (r.outcome === 'finished') return r.waits.length ? EXIT.NEEDS_HUMAN : EXIT.OK;
+      // Unit 58j: an epic whose branch conflicts with the integration branch waits for you too.
+      if (r.outcome === 'finished') return r.waits.length || r.skipped.some((x) => x.code === 'epic-blocked') ? EXIT.NEEDS_HUMAN : EXIT.OK;
       return STOP_EXIT[r.stop?.kind] ?? EXIT.FAILURE;
     } finally {
       progress.stop();

@@ -13,7 +13,8 @@ import { openStore } from '../store/home.js';
 import { readJournal, withSeq } from '../store/journal.js';
 import { readRunLog } from '../store/run-log.js';
 import { deadlineFrom, newRunId, readRunState, recordProgress, setRunDeadline, startRun, writeRunState } from '../store/run.js';
-import { readTicketStatus } from '../store/tickets.js';
+import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
+import { withdrawRejected } from '../agent/build.js';
 import { usageCheck } from '../loop/ledger.js';
 import { attemptWords } from './set-aside.js';
 import { autonomyOf } from './autonomy.js';
@@ -322,6 +323,14 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
   }
   const startedAt = seqNow(store);
+  // Unit 58j (S3): a rejection of yours whose move a crash cut is carried out now, picked or not: its
+  // ticket would else sit at the gate of the very plan you sent back.
+  try {
+    const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
+    for (const t of ticketsInStore(store)) if (readTicketStatus(store, t)?.status?.state === 'in-progress') withdrawRejected(store, t, keys);
+  } catch {
+    // the ticket's own step says it
+  }
   let stop = null;
   // The ticket the loop is on, for the net's stop (56b).
   let current = null;
@@ -630,8 +639,9 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     // stops the run, saved and notified; it is never a ticket's park.
     if (st.kind === 'error') return { stop: { ...st, ticket } };
     // 58i-19 (1): no stop leaves an epic ticket in progress and waiting; a QA command to add
-    // (needs-setup) keeps its own wait, and a ship, land or rebase stop keeps its own.
-    if (queued && st.kind === 'needs-you' && st.code !== 'needs-setup' && !['ship', 'land', 'rebase'].includes(st.step) && pick?.epic && flowOfEpic(pick.epic) === 'epic') {
+    // (needs-setup) keeps its own wait, and so do a ship or rebase stop and a merge setting (every
+    // ticket's). Unit 58j: a land that needs you (its CI is red) parks: it held the whole epic.
+    if (queued && st.kind === 'needs-you' && st.code !== 'needs-setup' && st.land?.condition !== 'merge-method' && !['ship', 'rebase'].includes(st.step) && pick?.epic && flowOfEpic(pick.epic) === 'epic') {
       const parked1 = parkForEpic(ticket, st);
       if (parked1) return parked1;
     }
@@ -652,7 +662,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
     switch (route.route) {
       case 'skip':
-        skip(ticket, st.code ?? route.code, st.why ?? route.words);
+        skip(ticket, st.code ?? route.code, `${st.why ?? route.words}${route.code === 'epic-blocked' && st.next ? `; yours: ${st.next}` : ''}`);
         return { go: true };
       case 'pause': {
         // MIRAI sees the network, not the host's own trouble: a host that fails the same ticket again

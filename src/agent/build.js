@@ -28,8 +28,9 @@ import { move } from '../status/move.js';
 import { branchKeys } from '../sign/keys.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
-import { commitOf, fileAt, lsTree, symbolicBranch, isAncestor, changedNames } from '../store/git.js';
+import { commitOf, fileAt, lsTree, symbolicBranch, isAncestor, changedNames, workTreeChanges } from '../store/git.js';
 import { isMigration, migrationProblem } from './migrations.js';
+import { endMove, startMove } from '../store/moving.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
 import { ownerWorkInputs } from '../handover/inputs.js';
 import { readRunState, writeRunState } from '../store/run.js';
@@ -961,6 +962,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       // What's committed is exactly what passed the checks: the tree looked at again right
       // before, and the ignored files right after (unit 22 review).
       const checkedPrint = checked.fingerprint;
+      startMove(store, ticket, { branch: symbolicBranch(store.checkout, 'HEAD', store.gitEnv), from: commitOf(store.checkout, 'HEAD', store.gitEnv), kind: 'step' });
       checked.commit = commitStep({
         store, env, config, ticket, what, body: `${handover.summary ?? ''}${endingsBody(checked.line_endings)}`,
         before: () => {
@@ -986,6 +988,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
       fingerprint = null;
     }
     record({ outcome: 'error', why: String(err.message).slice(0, 500), handover, fingerprint });
+    endMove(store, ticket);
     throw err;
   }
   // F298 (58i rehearsal, SAMPLE-605, 08:58): a safety stop isn't committed (yours to look at), but
@@ -1016,6 +1019,7 @@ export async function afterLaunch({ r, cwd, env, store, runId, trust, config, re
   }
   checked = holdMigration({ store, ticket, plan, base: codeBase ?? branchBase, checked });
   record({ ...relock, ...(unlock ? { unlock: checked.outcome === 'handed-over' ? null : unlock } : {}), outcome: checked.outcome, why: checked.why ?? null, ...(checked.checks_again ? { checks_again: true } : {}), fault: checked.fault ?? null, handover, commit: checked.commit ?? null, ...(checked.unchanged ? { unchanged: true } : {}), checked_fingerprint: checked.checked_fingerprint ?? null, fingerprint: checked.fingerprint, protectedPaths: checked.protectedPaths, dependencies: checked.dependencies, tests: checked.tests, ...(checked.red_check ? { red_check: checked.red_check } : {}), ...(checked.floor ? { floor: checked.floor } : {}), e2e_red: checked.e2e_red ?? null, ...(unsafeCut?.patch ? { cut_short: unsafeCut.patch } : {}) });
+  endMove(store, ticket);
   settleTicket(store, ticket, checked);
   return { ...checked, handover, park: undefined, fingerprint: undefined, checked_fingerprint: undefined, safe: undefined, ...(unsafeCut ? { cut_short: unsafeCut } : {}) };
 }

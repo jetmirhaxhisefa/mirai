@@ -22,7 +22,9 @@ import { mintLaunchToken } from '../agent/requests.js';
 import { reviewsOf, runReview } from '../agent/review.js';
 import { qaNext, runQa } from '../agent/qa.js';
 import { e2eNext, runE2e, ticketFmAt } from '../agent/e2e.js';
-import { handedCommit } from '../agent/qa-records.js';
+import { handedCommit, latestQa } from '../agent/qa-records.js';
+import { TICKET } from '../status/machines.js';
+import { move } from '../status/move.js';
 import { launchInRun, takeOver } from '../agent/run.js';
 import { checkProofs } from '../proofs/check.js';
 import { recordProofs } from '../proofs/record.js';
@@ -45,7 +47,7 @@ import { openStore } from '../store/home.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
 import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setAsideCommand, setRunDeadline, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
 import { readRunLog } from '../store/run-log.js';
-import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
+import { readTicketStatus, ticketsInStore, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { defaultSleep, DEADLINE_WORDS, waitForReset } from './pause.js';
 import { fullName } from '../agent/names.js';
@@ -57,10 +59,11 @@ import { ticketStart } from '../store/branch-record.js';
 import { landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
-import { takeAgain } from './again.js';
+import { againCause, againLeft, takeAgain } from './again.js';
 import { listenForAsks } from './step-aside.js';
 import { takeNewPlan } from './new-plan.js';
 import { clearOldWork } from './set-aside.js';
+import { undoHalfMove } from '../store/moving.js';
 import { needsNext, readNeeds } from './needs.js';
 
 // A path as one shell word, for a command you copy (the plan's folder has a space on macOS).
@@ -127,6 +130,9 @@ function ticketTextAt({ store, trust, config, ticket }) {
   }
 }
 
+// The step a build record without findings or failures goes on with, or null.
+const goesOn = (last) => (CARRIED.includes(last.outcome) || ['restarted', 'red-confirmed'].includes(last.outcome) ? 'build' : unapplied(last) ? 'hand-over' : null);
+
 // What to do next for `ticket`, from the store and the checkout (the spec's table). Returns
 // { step } for a step to run, or { stop: { kind, why, next } } for a stop, or { done: { mr } }, or
 // { merged: { mr, mergeSha } } for a ticket merged into the integration branch (unit 51i).
@@ -156,9 +162,9 @@ export function nextStep({ store, ticket, trust, config, keys }) {
     if (fixFrom(store, ticket, last)) return { step: 'fix' };
     // Unit 53 (53-33): a restart's clean branch is built next (the plan as approved).
     // F302: a red half confirmed whose green launch never ran (refused: a moved base, a pause) goes on.
-    if (CARRIED.includes(last.outcome) || ['restarted', 'red-confirmed'].includes(last.outcome)) return { step: 'build' };
-    // A crash between a green hand-over's record and the ticket's move: the move is made now.
-    if (unapplied(last)) return { step: 'hand-over' };
+    // Unit 58j (S3): so does a crash between a green hand-over's record and the ticket's move (made now).
+    const on = goesOn(last);
+    if (on) return { step: on };
     const needs = typeof last.handover?.needs_ticket === 'string' ? last.handover.needs_ticket : null;
     return { stop: { kind: 'needs-you', code: `build-${last.outcome}`, step: 'build', why: `${ticket}'s last step ended ${last.outcome}${last.why ? `: ${last.why}` : ''}`, next: `look at it (mirai show ${ticket}), then mirai build ${ticket}, or from a clean branch: mirai restart ${ticket}`, ...(needs ? { needs_ticket: needs } : {}) } };
   }
@@ -213,6 +219,21 @@ export function nextStep({ store, ticket, trust, config, keys }) {
   return { stop: { kind: 'needs-you', code: `state-${status.state}`, why: `${ticket} is ${status.state}`, next: `mirai review-mr ${ticket} (or, for a ticket you took over, mirai handback ${ticket} --kai)` } };
 }
 
+// Whether a review or a QA run found something on the work handed over last, after it was handed over.
+function openFindings(store, ticket, last) {
+  const from = fixFrom(store, ticket, last);
+  if (!from?.findings || from.trace || from.sent_back) return false;
+  const found = from.qa ? (from.e2e ? null : latestQa(store, ticket)?.record.at) : reviewsOf(store, ticket).find((r) => r.n === from.review)?.record.at;
+  const handed = (last.rebased?.to === handedCommit(last) && last.handed_at) || last.at;
+  return Date.parse(found ?? '') > Date.parse(handed ?? '');
+}
+function applyFindings(store, ticket) {
+  const current = readTicketStatus(store, ticket).status;
+  move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
+  writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
+  return { ticket, outcome: 'sent-back' };
+}
+
 // F295: what an in-review ticket's build record allows before any review, QA, E2E, proofs, ship or
 // land (null: go on). No branch: yours to finish. Your latest plan decision a rejection: the review
 // step, whose first act is your rejection's (src/agent/build.js withdrawRejected: the old work set
@@ -223,6 +244,10 @@ function reviewGate({ store, ticket, last, keys }) {
   if (typeof last?.branch !== 'string') return { stop: { kind: 'needs-you', code: 'no-branch', why: `${ticket} is in-review with no branch MIRAI built`, next: `finish it yourself: mirai handover ${ticket}` } };
   const holds = builtPlanHolds(store, ticket, keys, last);
   if (holds.code === 'plan-rejected') return { step: 'review', branch: last.branch, why: 'plan-rejected' };
+  // Unit 58j (S3): findings on the work handed over last, and the ticket never went back for them (a crash
+  // between the record and the move): it goes back now. A second look at the same code would judge
+  // only what changed since, which is nothing, and pass it with the findings open.
+  if (openFindings(store, ticket, last)) return { step: 'back-to-fix', branch: last.branch };
   if (holds.code === 'plan-not-approved' && existsSync(planPath(store, ticket))) return { stop: { kind: 'needs-you', code: 'plan-not-approved', why: `${holds.why}: no review, QA, proofs or land on it`, next: `look at it (mirai show ${ticket}); the plan changed since its build: approve it again (mirai approve ${ticket} --plan)` } };
   return null;
 }
@@ -253,6 +278,7 @@ async function runStep(step, { cwd, env, ticket, run, launchOptions, steps }) {
     case 'build': return await steps.runBuild({ ...common, launchToken: mintLaunchToken(), nextToken: mintLaunchToken });
     // Unit 58j (S3): MIRAI's own step, no agent.
     case 'hand-over': return applyHandOver(run.store, ticket);
+    case 'back-to-fix': return applyFindings(run.store, ticket);
     // Unit 52 (52-8): MIRAI's checks again on the tree the launch left; no launch, no round.
     case 'recheck': return await steps.runBuild({ ...common, recheck: true });
     case 'fix': return await steps.runFix({ ...common, nextToken: mintLaunchToken });
@@ -303,8 +329,9 @@ export function afterStep(step, r, ticket) {
     }
     case 'build':
     case 'hand-over':
+    case 'back-to-fix':
     // Unit 56c (56c-2): `replan`, a wrong locked red test sent the ticket back to its plan.
-    case 'recheck': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
+    case 'recheck': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn', 'sent-back'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     case 'fix': return ['handed-over', 'checks-failed', 'replan', 'plan-withdrawn'].includes(o) || (o === 'needs-you' && /rounds in one command/.test(why ?? '')) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
     // F295: `plan-withdrawn`, your rejection acted on: the ticket goes to its re-plan.
     case 'review': return ['pass', 'changes', 'replan', 'plan-withdrawn'].includes(o) ? { go: true } : stop('needs-you', `look at it (mirai show ${ticket}), then mirai run ${ticket} again`);
@@ -727,17 +754,25 @@ async function baselineStop({ cwd, env, steps, say, branch }) {
   return b.baseline?.complete === false ? { kind: 'baseline', why: `the baseline of ${branch} is incomplete`, next: 'mirai baseline show, then mirai baseline' } : null;
 }
 // Unit 58j (T1, F291): a step found no baseline for the integration branch's commit (it moved while a
-// ticket was under way): recorded there, and the step's own branch comes back at its next try.
+// ticket was under way): recorded there, and the checkout is back on the step's branch for its next try.
 async function freshBaseline({ cwd, env, store, steps, say, ticket }) {
   let branch;
+  let was;
   try {
     branch = snapshot({ cwd, env }).branch;
-    if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== branch) switchBranch(store.checkout, branch, null, store.gitEnv);
+    was = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+    if (was !== branch) switchBranch(store.checkout, branch, null, store.gitEnv);
   } catch (err) {
     return errorStop(err, 'branch-switch', ticket, say);
   }
   say({ type: 'step', step: 'baseline', ticket });
-  return baselineStop({ cwd, env, steps, say, branch });
+  const bad = await baselineStop({ cwd, env, steps, say, branch });
+  try {
+    if (was && was !== branch) switchBranch(store.checkout, was, null, store.gitEnv);
+  } catch (err) {
+    return bad ?? errorStop(err, 'branch-switch', ticket, say);
+  }
+  return bad;
 }
 
 // The steps of one ticket, under a run that has started (driveTicket, driveQueue). Returns
@@ -778,13 +813,16 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         // Unit 58j (S3): what an earlier attempt left (its branch, its records) goes first; a tree with
         // changes is said by the step's own check.
         clearOldWork(store, ticket);
+        const undone = undoHalfMove(store, ticket);
+        if (undone) notes.push(`${ticket}: a step a crash had cut is taken back and runs again (its commit is kept as ${undone})`);
         trust = snapshot({ cwd, env });
         config = configOverride ?? trustedConfig(trust);
         const keys = branchKeys(store.checkout, store.branch, store.gitEnv);
         if (readTicketStatus(store, ticket)?.status?.state === 'in-progress') withdrawRejected(store, ticket, keys);
         n = nextStep({ store, ticket, trust, config, keys });
       } catch (err) {
-        stopped = errorStop(err, 'next-step', ticket, say);
+        // Dropped, or put back to a draft, while the run worked: that ticket's end, never the run's.
+        stopped = err?.code === 'not-runnable' ? { kind: 'refused', code: err.code, why: err.message, next: err.hint ?? `mirai show ${ticket}` } : errorStop(err, 'next-step', ticket, say);
         break;
       }
       if (n.merged) {
@@ -924,7 +962,9 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       // Unit 53 (53-21): a failed step of the conflict attempt parks the ticket, naming the step.
       if (attempt && !['usage-limit', 'killed', 'env-fault'].includes(r.outcome)) {
         if (n.step === 'fix') markKai(store, ticket);
-        const failedAt = attemptStep(n.step, r);
+        // A passing cause gets its one more try here too (T1), before the attempt counts as failed.
+        const passes = againCause(afterStep(n.step, r, ticket).stop);
+        const failedAt = passes && againLeft(store, ticket, n.step, passes.cause) ? null : attemptStep(n.step, r);
         if (failedAt) {
           const note = attemptFailed(store, ticket, failedAt, r.why ?? r.outcome);
           stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
