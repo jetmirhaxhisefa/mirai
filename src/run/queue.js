@@ -9,7 +9,7 @@ import { readWake } from '../platform/wake.js';
 import { acquireRunLock } from '../store/global.js';
 import { commitOf, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
-import { withSeq } from '../store/journal.js';
+import { readJournal, withSeq } from '../store/journal.js';
 import { readRunLog } from '../store/run-log.js';
 import { deadlineFrom, newRunId, readRunState, recordProgress, setRunDeadline, startRun, writeRunState } from '../store/run.js';
 import { readTicketStatus } from '../store/tickets.js';
@@ -99,8 +99,37 @@ export function preflightFault(err) {
 export const SKIP_CODES = Object.freeze(['epic-busy', 'epic-blocked', 'ticket-busy', 'landed-elsewhere', 'merge-method']);
 // Unit 55 (55-24): the stops that wait for a person, each one notification.
 export const WAITS = Object.freeze(['gate-plan', 'gate-qa', 'needs-you', 'parked']);
-// Your gates: a wait that an approval answers without a status move (F288).
-const GATES = Object.freeze(['gate-plan', 'gate-qa', 'gate-proofs']);
+// Your gates that you answer without a status move (F288): a plan or QA approval (its kind), and
+// proofs you sign (mirai gate record commits them on the ticket's branch: a new head, no move).
+const GATE_APPROVAL = Object.freeze({ 'gate-plan': 'plan', 'gate-qa': 'qa', 'gate-proofs': null });
+// F288: the answer to a wait `w` ({ ticket, kind, seq, head }) recorded after it began, as a key
+// (ticket:gate:what was answered), or null. Plan and QA: your approval in the journal with a seq after
+// the wait's; proofs: the branch's head moved from the wait's (`headNow`).
+export function answeredSince(w, { events = [], headNow = null } = {}) {
+  if (w.kind === 'gate-proofs') return typeof w.head === 'string' && typeof headNow === 'string' && headNow !== w.head ? `${w.ticket}:${w.kind}:${headNow}` : null;
+  const kind = GATE_APPROVAL[w.kind];
+  if (!kind || !Number.isInteger(w.seq)) return null;
+  const a = events.find((e) => e.type === 'approval' && e.kind === kind && e.decision !== 'rejected' && String(e.item ?? '').toLowerCase() === String(w.ticket).toLowerCase() && Number.isInteger(e.seq) && e.seq > w.seq);
+  return a ? `${w.ticket}:${w.kind}:${a.content_hash ?? a.seq}` : null;
+}
+// The ticket's branch head (its build record's branch), or null.
+const branchHead = (store, ticket) => {
+  try {
+    const last = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8'));
+    return typeof last?.branch === 'string' ? commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) : null;
+  } catch {
+    return null;
+  }
+};
+// The journal's seq now (the store's counter), or null.
+const seqNow = (store) => {
+  try {
+    const n = Number(readFileSync(join(store.dir, 'seq'), 'utf8').trim());
+    return Number.isInteger(n) ? n : null;
+  } catch {
+    return null;
+  }
+};
 
 // Unit 55 (55-10): the red team's refusal words, from a refusal's hint ("changed: claude_code, …").
 const changedOf = (text) => /changed: ([a-z_]+(?:, [a-z_]+)*)/.exec(String(text ?? ''))?.[1] ?? null;
@@ -285,6 +314,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   const setupWaits = new Set();
   let woke = null;
   const sticky = new Set();
+  // F288: the re-asks made in this run (ticket:gate:approved text), each once.
+  const reasked = new Set();
   const idleMs = Math.round((Number(config0.run?.idle_hours) > 0 ? Number(config0.run.idle_hours) : IDLE_HOURS_DEFAULT) * 3_600_000);
   const keysNow = () => branchKeys(store.checkout, store.branch, store.gitEnv);
   // What a ticket waits for now: its stop's kind, or null when it no longer waits.
@@ -322,12 +353,22 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     wakeNeeds();
     // F288: a gate of yours answered while the run was on another ticket (an approval keeps the
     // status seq, so `ran` alone held the ticket, and the wait waited for a change that had come):
-    // the ticket is asked again, once per wait.
-    for (const w of waits) {
-      if (w.answered || !GATES.includes(w.kind) || !ran.has(w.ticket) || sticky.has(w.ticket)) continue;
-      if (waitsNow(w.ticket) !== null) continue;
-      w.answered = true;
-      ran.delete(w.ticket);
+    // asked again, only on your approval recorded after the wait began, and once per ticket, gate
+    // and approved text for the whole run. A ticket that stops at that gate again waits as any wait.
+    const open = waits.filter((w) => Object.hasOwn(GATE_APPROVAL, w.kind) && ran.has(w.ticket) && !sticky.has(w.ticket));
+    if (open.length) {
+      let events = [];
+      try {
+        events = readJournal(store).events;
+      } catch {
+        events = [];
+      }
+      for (const w of open) {
+        const key = answeredSince(w, { events, headNow: w.kind === 'gate-proofs' ? branchHead(store, w.ticket) : null });
+        if (!key || reasked.has(key) || waitsNow(w.ticket) !== null) continue;
+        reasked.add(key);
+        ran.delete(w.ticket);
+      }
     }
     for (let guard = 0; guard < 500; guard++) {
       // Unit 58i: a ticket this run parked isn't offered again while it is still parked (a park moves
@@ -437,7 +478,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   const noteWait = async (ticket, st, pick) => {
     const landCondition = st.land ? (['mirai-verify', 'ci-failed', 'ci-pending', 'merge-method'].includes(st.land.condition) ? st.land.condition : 'refused') : null;
     if (landCondition === 'merge-method') mergeMethodHit = ticket;
-    const w = { ticket, kind: st.kind, why: st.why ?? null, condition: landCondition, epic: pick?.epic ?? null, reasons: st.reasons ?? [], step: st.step ?? null, parkReason: st.kind === 'parked' ? (/\(([a-z][a-z-]{0,30})\)/.exec(st.why ?? '')?.[1] ?? null) : null };
+    const w = { ticket, kind: st.kind, why: st.why ?? null, condition: landCondition, epic: pick?.epic ?? null, reasons: st.reasons ?? [], step: st.step ?? null, seq: seqNow(store), ...(st.kind === 'gate-proofs' ? { head: branchHead(store, ticket) } : {}), parkReason: st.kind === 'parked' ? (/\(([a-z][a-z-]{0,30})\)/.exec(st.why ?? '')?.[1] ?? null) : null };
     waits.push(w);
     if (st.code === 'needs-setup') setupWaits.add(ticket);
     if (queued && WAITS.includes(st.kind)) {
@@ -840,7 +881,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         const landCondition = st.land ? (['mirai-verify', 'ci-failed', 'ci-pending', 'merge-method'].includes(st.land.condition) ? st.land.condition : 'refused') : null;
         const condition = landCondition;
         if (landCondition === 'merge-method') mergeMethodHit = ticket;
-        const w = { ticket, kind: st.kind, why: st.why ?? null, condition: landCondition ?? condition, epic: pick.epic ?? null, reasons: st.reasons ?? [], step: st.step ?? null, parkReason: st.kind === 'parked' ? (/\(([a-z][a-z-]{0,30})\)/.exec(st.why ?? '')?.[1] ?? null) : null };
+        const w = { ticket, kind: st.kind, why: st.why ?? null, condition: landCondition ?? condition, epic: pick.epic ?? null, reasons: st.reasons ?? [], step: st.step ?? null, seq: seqNow(store), ...(st.kind === 'gate-proofs' ? { head: branchHead(store, ticket) } : {}), parkReason: st.kind === 'parked' ? (/\(([a-z][a-z-]{0,30})\)/.exec(st.why ?? '')?.[1] ?? null) : null };
         waits.push(w);
         if (queued && WAITS.includes(st.kind)) {
           // Unit 56 (56-46, C3, K5): the report so far is saved first and linked; a failure sends it

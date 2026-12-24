@@ -253,3 +253,58 @@ test('F288: when the only wait left is a plan approved while the run was busy, t
   assert.ok(whileBusy, `BKT-68's plan was approved during another build (plans: ${seen.plan.join(', ')}; builds: ${seen.build.join(', ')})`);
   assert.deepEqual([...seen.build].sort(), ['BKT-61', 'BKT-68', 'BKT-72'], 'all three built in the one run');
 });
+
+// F288's bound (the hang of f46c6fc6): a gate that keeps stopping although nextStep says it doesn't
+// wait, with your approval recorded after its first stop. It is asked again once for that approval,
+// then its second stop waits as any wait: the run ends, no loop (the plan step ran twice).
+test('F288: a gate that stops again after its one re-ask waits as any wait: bounded picks, no loop', { timeout: 120_000 }, async () => {
+  const f = await bkt60({ keys: ['BKT-61', 'BKT-62'] });
+  const { appendEvent } = await import('../../src/store/journal.js');
+  const { STEPS } = await import('../../src/run/drive.js');
+  const { driveQueue } = await import('../../src/run/queue.js');
+  const seen = { plan: [], build: [] };
+  const base = (await import('../helpers/bkt60.js')).stubSteps(f, seen);
+  let plans61 = 0;
+  const steps = {
+    ...base,
+    async runPlan(o) {
+      if (o.ticket === 'BKT-61') {
+        plans61 += 1;
+        if (plans61 > 5) throw new Error('looped: BKT-61 planned more than 5 times');
+        // No plan written: nextStep says "plan", not a wait (as end-words' stand-in plan step).
+        return { outcome: 'waiting', path: null, gate: { gate: 'human', why: [], waits: [] } };
+      }
+      // While BKT-62 plans: your approval of a BKT-61 plan, after BKT-61's first stop.
+      appendEvent(f.store, { type: 'approval', by: 'human', item: 'BKT-61', kind: 'plan', path: 'tickets/BKT-61/plan.md', content_hash: `sha256:${'a'.repeat(64)}`, decision: 'accepted', answered_after_s: 1 }, { signer: f.signer });
+      return base.runPlan(o);
+    },
+  };
+  const order = ['BKT-61', 'BKT-62'];
+  const r = await driveQueue({
+    cwd: f.root, env: f.env, queue: { names: ['BKT-60'] }, idleWait: false,
+    next: ({ exclude = new Set() } = {}) => {
+      const t = order.find((k) => !exclude.has(k));
+      return t ? { ticket: t, why: 'stand-in', epic: 'BKT-60' } : null;
+    },
+    steps: { ...STEPS, ...steps, probeUsage: null, writeRunReport: null, recordBaseline: async () => ({ baseline: { complete: true } }) },
+    usage: () => ({ go: true }), preflight: async () => {}, recheck: async () => ({ ok: true }), power: () => ({ source: 'ac', percent: 100 }), wake: () => null, caffeinate: () => ({ stop: () => {}, note: null }), notify: () => null, sleep: async () => { await new Promise((res) => setImmediate(res)); },
+  });
+  assert.ok(r, 'the run ended');
+  assert.equal(plans61, 2, `BKT-61's plan step: once, then once more for your approval, then a wait (ran ${plans61})`);
+  assert.ok(seen.build.includes('BKT-62'));
+});
+
+// F288's rule for every gate of yours: plan and QA by your approval after the wait began; proofs
+// (mirai gate record commits them on the branch, no status move) by the branch head moving.
+test('F288: answeredSince: plan and QA approvals after the wait, proofs by a new head; nothing older, rejected or unchanged', async () => {
+  const { answeredSince } = await import('../../src/run/queue.js');
+  const ev = (seq, kind, extra = {}) => ({ type: 'approval', item: 'BKT-61', kind, decision: 'accepted', content_hash: `sha256:${String(seq).padStart(64, '0')}`, seq, ...extra });
+  assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-plan', seq: 10 }, { events: [ev(5, 'plan')] }), null, 'an approval before the wait');
+  assert.match(answeredSince({ ticket: 'BKT-61', kind: 'gate-plan', seq: 10 }, { events: [ev(5, 'plan'), ev(12, 'plan')] }), /^BKT-61:gate-plan:sha256:0+12$/);
+  assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-plan', seq: 10 }, { events: [ev(12, 'plan', { decision: 'rejected' })] }), null, 'a rejection');
+  assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-plan', seq: 10 }, { events: [ev(12, 'qa')] }), null, 'another gate\'s approval');
+  assert.match(answeredSince({ ticket: 'BKT-61', kind: 'gate-qa', seq: 10 }, { events: [ev(12, 'qa')] }), /^BKT-61:gate-qa:/);
+  assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-proofs', head: 'a'.repeat(40) }, { headNow: 'a'.repeat(40) }), null, 'no proofs committed yet');
+  assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-proofs', head: 'a'.repeat(40) }, { headNow: 'b'.repeat(40) }), `BKT-61:gate-proofs:${'b'.repeat(40)}`);
+  assert.equal(answeredSince({ ticket: 'BKT-61', kind: 'gate-proofs', head: null }, { headNow: 'b'.repeat(40) }), null, 'no head known at the wait');
+});
