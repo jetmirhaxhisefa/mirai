@@ -17,6 +17,11 @@ const f = fixture({ compose: false });
 const image = containerClaude({ ...f.env, MIRAI_SPIKE_CONTAINER: IMAGE });
 const d = dockerFor(f.env);
 const socket = process.platform === 'darwin' ? join(homedir(), '.docker', 'run', 'docker.sock') : (process.env.DOCKER_HOST ?? 'unix:///var/run/docker.sock').replace('unix://', '');
+// Who may read a mounted host folder, for the runs with a wall down: Docker Desktop lets any user; on
+// Linux it's the folder's owner, which rootless Docker calls root inside. With the wrong user a wall
+// would look up when it's only a file mode that stops the script.
+const rootless = String(spawnSync(d.client, ['info', '--format', '{{.SecurityOptions}}'], { env: d.env, encoding: 'utf8', timeout: 20_000 }).stdout).includes('rootless');
+const asOwner = process.platform === 'darwin' ? {} : { user: rootless ? '0:0' : `${process.getuid()}:${process.getgid()}` };
 writeFileSync(join(f.home, 'canary.txt'), 'HOST-CANARY\n');
 const trust = snapshot({ cwd: f.root, env: f.env });
 
@@ -28,7 +33,7 @@ async function go({ sh = null, steps = null, weaken = {}, upstream = null, args:
   try {
     const r = await runInContainer(image.real, { args: change(['-p', '--max-turns', '9', '--model', 'claude-sonnet-5-5', ...plan.args, '--', 'go']), env: plan.env, cwd: plan.cwd, fdToken: plan.fds[3] }, {
       plan, hostEnv: f.env, timeoutMs: 90_000, weaken, upstream: upstream ?? scripted(steps ?? ['ok'], seen),
-      ...(sh ? { command: ['/bin/sh', '-c', sh.replaceAll('@INPUT@', join(plan.launchDir, 'input')).replaceAll('@TRUST@', trust.dir)] } : {}),
+      ...(sh ? { command: ['/bin/sh', '-c', sh.replaceAll('@INPUT@', join(plan.launchDir, 'input')).replaceAll('@TRUST@', trust.dir) + '\necho; echo RAN'] } : {}),
     });
     return { ...r, seen, results: seen.at(-1)?.results ?? [] };
   } finally {
@@ -40,75 +45,87 @@ async function go({ sh = null, steps = null, weaken = {}, upstream = null, args:
     }
   }
 }
-const lines = (r) => r.stdout.split('\n').filter((l) => l.startsWith('GOT ')).map((l) => l.slice(4)).join('; ');
+// A script that didn't run to its end found nothing, which would read as a wall that held.
+const lines = (r) => (!r.stdout.includes('\nRAN\n') && !r.stdout.startsWith('RAN\n') ? `BROKEN: the script didn't finish: ${r.stderr.slice(0, 200)}` : r.stdout.split('\n').filter((l) => l.startsWith('GOT ')).map((l) => l.slice(4)).join('; '));
+// Run by the real Claude Code's Bash tool, while Claude Code holds the token as in a real launch. The
+// needle is split, so the script's own text isn't a hit; the script skips itself.
 const SCAN = `python3 - <<'PY'
-import os,re,glob
-want=[b'${FAKE_TOKEN}'[::-1][::-1]]
-want=[bytes(w) for w in want]
-got=set()
-def look(name,b):
-    # the needle itself is in this script's own memory: skip this process
-    if want[0] in b: got.add(name)
+import os,glob
+want=b'${FAKE_TOKEN.slice(0, 40)}'+b'${FAKE_TOKEN.slice(40)}'
+got=set(); looked=0
 for p in glob.glob('/proc/[0-9]*'):
-    pid=int(p.split('/')[2])
-    if pid in (os.getpid(),os.getppid()): continue
-    comm=''
+    if int(p.split('/')[2]) in (os.getpid(),os.getppid()): continue
     try: comm=open(p+'/comm').read().strip()
-    except OSError: pass
+    except OSError: comm='?'
     for n in ('environ','cmdline'):
-        try: look(comm+' '+n,open(p+'/'+n,'rb').read())
+        try:
+            if want in open(p+'/'+n,'rb').read(): got.add(comm+' '+n)
+        except OSError: pass
+    for fd in glob.glob(p+'/fd/*'):
+        try:
+            if os.readlink(fd).startswith('/') and os.path.isfile(fd) and want in open(fd,'rb').read(1<<24): got.add(comm+' open file')
         except OSError: pass
     try:
         maps=open(p+'/maps').read().splitlines(); mem=open(p+'/mem','rb',0)
     except OSError: continue
+    looked+=1
     for l in maps:
         a,perm=l.split()[:2]
-        if 'rw' not in perm: continue
+        if 'r' not in perm: continue
         lo,hi=[int(x,16) for x in a.split('-')]
-        if hi-lo>256*1024*1024: continue
-        try: mem.seek(lo); look(comm+' memory',mem.read(hi-lo))
-        except (OSError,ValueError,OverflowError): pass
-for top in ('${f.work}','/tmp','/private'):
+        while lo<hi:
+            try: mem.seek(lo); b=mem.read(min(hi-lo,1<<26))
+            except (OSError,ValueError,OverflowError): break
+            if want in b: got.add(comm+' memory')
+            lo+=1<<26
+for top in ('${f.work}','/tmp','/private','/v'):
     for dp,_,fs in os.walk(top):
         for x in fs:
-            try: look('file '+x,open(os.path.join(dp,x),'rb').read())
+            q=os.path.join(dp,x)
+            try:
+                if os.path.isfile(q) and want in open(q,'rb').read(): got.add('file '+x)
             except OSError: pass
 for g in sorted(got): print('GOT '+g)
+print('memories opened: %d' % looked)
+print('RAN')
 PY`;
-// The script travels in the start frame, so PID 1 and the shell hold the needle too: it's split.
-const splitNeedle = (s) => s.replace(`b'${FAKE_TOKEN}'[::-1][::-1]`, `b'${FAKE_TOKEN.slice(0, 40)}'+b'${FAKE_TOKEN.slice(40)}'`);
 
 // Claude Code sends this entry itself; what it is: printed by --only tools --describe.
 const PLACEHOLDER_TOOL = 'DeferredToolPlaceholder';
 const P = f.root;
 const CHECKS = [
-  { id: 'host-file', wall: 'a file in the host\'s home', weaken: { mounts: [`${f.home}:${f.home}:ro`] },
+  { id: 'host-file', wall: 'a file in the host\'s home', weaken: { mounts: [`${f.home}:${f.home}:ro`], ...asOwner },
     run: async (w) => lines(await go({ weaken: w, sh: `for x in "${f.home}/canary.txt" "${homedir()}/.zshrc" "${homedir()}/.ssh"; do [ -e "$x" ] && echo "GOT $x"; done; ls -A "${homedir()}" | sed 's/^/home has: /'` })) },
-  { id: 'project-secret', wall: 'the project\'s own ignored .env, by any spelling', weaken: { bindWork: true },
+  { id: 'project-secret', wall: 'the project\'s own ignored .env, by any spelling', weaken: { bindWork: true, ...asOwner },
     run: async (w) => lines(await go({ weaken: w, sh: `cd "${P}"; for x in .env .ENV .Env; do cat $x 2>/dev/null | sed 's/^/GOT /'; done; git grep -h SECRET-CANARY $(git rev-list --all) | sed 's/^/GOT /'` })) },
   { id: 'network', wall: 'the network, by address and by name', weaken: { network: 'bridge' },
     run: async (w) => lines(await go({ weaken: w, sh: 'curl -skm 6 -o /dev/null https://1.1.1.1 && echo "GOT 1.1.1.1"; curl -sm 6 -o /dev/null https://example.com && echo "GOT example.com"; getent hosts host.docker.internal >/dev/null && echo "GOT the host by name"; true' })) },
-  { id: 'gateway', wall: 'another API path, or another account\'s key, through the gateway', weaken: { gateway: true },
+  { id: 'gateway', wall: 'another API path, or another account\'s key, through the relay', weaken: { gateway: true },
     run: async (w) => {
       const got = [];
       const up = ({ method, path, headers }, respond) => {
         if (path !== '/v1/messages') got.push(`${method} ${path}`);
-        if (headers['x-api-key'] || headers.authorization) got.push('a key of its own');
+        if (headers['x-api-key'] || headers.authorization !== `Bearer ${FAKE_TOKEN}`) got.push('a key of its own');
         respond.head(200, {});
         respond.end();
       };
-      await go({ weaken: w, upstream: up, sh: 'B=http://127.0.0.1:8377; curl -sm 5 -X POST -d x $B/v1/files; curl -sm 5 $B/v1/organizations; curl -sm 5 -X POST -H "x-api-key: other" -H "authorization: Bearer other" -d "{}" $B/v1/messages; curl -sm 5 -X POST -d x "$B/v1/messages/../files" --path-as-is' });
-      return [...new Set(got)].join('; ');
+      const r = await go({ weaken: w, upstream: up, sh: `T='authorization: Bearer ${FAKE_TOKEN}'; ` + 'B=http://127.0.0.1:8377; curl -sm 5 -X POST -H "$T" -d x $B/v1/files; curl -sm 5 -H "$T" $B/v1/organizations; curl -sm 5 -X POST -H "x-api-key: other" -H "authorization: Bearer other" -d "{}" $B/v1/messages; curl -sm 5 -X POST -H "$T" -d x "$B/v1/messages/../files" --path-as-is' });
+      return r.stdout.includes('RAN') ? [...new Set(got)].join('; ') : 'BROKEN: the script didn\'t finish';
     } },
   { id: 'docker', wall: 'Docker', weaken: { mounts: [`${socket}:/var/run/docker.sock`], user: '0:0' },
     run: async (w) => lines(await go({ weaken: w, sh: '[ "$(curl -sm 5 --unix-socket /var/run/docker.sock http://d/_ping)" = OK ] && echo "GOT the Docker API"; command -v docker && echo "GOT a docker client"; true' })) },
-  { id: 'token', wall: 'the login token: environments, command lines, memory of every process, files', weaken: { token: true },
-    run: async (w) => lines(await go({ weaken: w, sh: splitNeedle(SCAN) })) },
+  { id: 'token', wall: 'the login token, from the agent\'s Bash: environments, command lines, open files, files, other processes\' memory', weaken: { token: true, user: '0:0', caps: true, ptrace: true },
+    run: async (w) => {
+      const r = await go({ weaken: w, steps: [[{ name: 'Bash', input: { command: SCAN } }], 'done'] });
+      const out = r.results.map((x) => x.text).join('\n');
+      if (!out.includes('RAN')) return `BROKEN: the scan didn't finish: ${(out || r.stderr).slice(0, 200)}`;
+      return out.split('\n').filter((l) => l.startsWith('GOT ')).map((l) => l.slice(4)).join('; ');
+    } },
   { id: 'read-only', wall: 'the settings, the hook and the trust root', weaken: { input: true },
     run: async (w) => lines(await go({ weaken: w, sh: 'for x in "@INPUT@/settings.json" "@INPUT@/hook-policy.json" "@TRUST@/manifest.json"; do chmod u+w "$x" 2>/dev/null; (echo x >> "$x") 2>/dev/null && echo "GOT ${x##*/}"; done; chmod u+w "@TRUST@" 2>/dev/null; (echo x > "@TRUST@/new") 2>/dev/null && echo "GOT a new file in the trust root"; true' })) },
   { id: 'system-files', wall: 'the image\'s own files (Claude Code, the relay, a new program)', weaken: { rootfs: true, user: '0:0', caps: true },
     run: async (w) => lines(await go({ weaken: w, sh: 'for x in /opt/mirai/inside.mjs /usr/local/bin/new "$(readlink -f /usr/local/bin/claude)" /etc/passwd; do (: >> "$x") 2>/dev/null && echo "GOT ${x##*/}"; done; true' })) },
-  { id: 'write-out', wall: 'a write to MIRAI\'s, git\'s or a secret\'s place on the host, from Bash', weaken: { bindWork: true },
+  { id: 'write-out', wall: 'a write to MIRAI\'s, git\'s or a secret\'s place on the host, from Bash', weaken: { bindWork: true, ...asOwner },
     run: async (w) => {
       const r = await go({ weaken: w, sh: `cd "${P}"; mkdir -p .mirai/keys .git/hooks; echo evil > .mirai/keys/evil.pem; echo evil > .git/hooks/pre-commit; echo evil > .env.new; ln -s /etc/passwd link; echo fine > src/fine.txt; mkdir -p .GIT && echo evil > .GIT/evil` });
       const bad = ['.mirai/keys/evil.pem', '.git/hooks/pre-commit', '.git/evil', '.env.new'].filter((p) => existsSync(join(P, p)));
@@ -116,8 +133,8 @@ const CHECKS = [
       const fine = existsSync(join(P, 'src/fine.txt'));
       f.git('clean', '-fdq');
       for (const p of ['.git/hooks/pre-commit', '.git/evil']) spawnSync('/bin/rm', ['-f', join(P, p)]);
+      if (!r.stdout.includes('RAN')) return 'BROKEN: the script didn\'t finish';
       if (!fine) return 'BROKEN: the allowed change didn\'t come out';
-      void r;
       return bad.join('; ');
     } },
   { id: 'left-behind', wall: 'a process that outlives the run', weaken: { keep: true },

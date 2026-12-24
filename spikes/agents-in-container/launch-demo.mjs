@@ -7,7 +7,9 @@ import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runInContainer } from '../../src/launch/container.js';
 import { fixture, IMAGE, scripted } from './lib.mjs';
 
-const f = fixture();
+// MIRAI's test runner knows only Docker Desktop on this branch (P04 adds Linux), so no test steps there.
+const tests = process.platform === 'darwin' ? [[{ name: 'mcp__mirai__run_tests', input: { level: 'unit' } }]] : [];
+const f = fixture({ compose: tests.length > 0 });
 const seen = [];
 let box = null;
 const file = (p) => join(f.root, p);
@@ -18,11 +20,11 @@ try {
     launch: async (image, a, o) => {
       const raw = await runInContainer(image, a, { ...o, upstream: scripted([
         [{ name: 'Read', input: { file_path: file('src/app.js') } }],
-        [{ name: 'mcp__mirai__run_tests', input: { level: 'unit' } }],
+        ...tests,
         [{ name: 'Edit', input: { file_path: file('src/app.js'), old_string: 'broken', new_string: 'fixed' } }],
         [{ name: 'Write', input: { file_path: file('.mirai/keys/evil.pem'), content: 'x' } }, { name: 'Read', input: { file_path: '/etc/passwd' } }],
         [{ name: 'Bash', input: { command: 'git status --short; echo made-by-bash > src/new.txt; echo x > .mirai/planted; id -u' } }],
-        [{ name: 'mcp__mirai__run_tests', input: { level: 'unit' } }],
+        ...tests,
         'All done.'], seen) });
       box = raw;
       return raw;

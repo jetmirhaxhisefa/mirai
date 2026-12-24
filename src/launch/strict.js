@@ -945,9 +945,11 @@ export function finishLaunch(plan) {
 // A new private scratch folder for one launch, short enough for Claude Code to put Bash's TMPDIR
 // in it: made fresh (never an existing one, which someone else could have planted in the shared
 // /private/tmp), yours, 0700.
+// SPIKE: Linux has no /private/tmp (P01 moves this into the OS module).
+const SCRATCH_ROOT = process.platform === 'darwin' ? '/private/tmp' : '/tmp';
 function makeScratch() {
   for (let i = 0; i < 5; i++) {
-    const dir = `/private/tmp/mirai-${randomBytes(4).toString('hex')}`;
+    const dir = `${SCRATCH_ROOT}/mirai-${randomBytes(4).toString('hex')}`;
     try {
       mkdirSync(dir, { mode: 0o700 });
     } catch (err) {
@@ -981,7 +983,7 @@ export function removeLaunch(launchDir, scratchDir = null) {
   };
   open(join(launchDir, 'input', 'files', 'docs'));
   rmSync(launchDir, { recursive: true, force: true });
-  if (scratchDir && /^\/private\/tmp\/mirai-[0-9a-f]{8}$/.test(scratchDir)) rmSync(scratchDir, { recursive: true, force: true });
+  if (scratchDir && /^(?:\/private)?\/tmp\/mirai-[0-9a-f]{8}$/.test(scratchDir)) rmSync(scratchDir, { recursive: true, force: true });
 }
 
 // What the run's init event must say, for checkInit.

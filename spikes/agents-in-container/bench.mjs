@@ -25,6 +25,7 @@ execFileSync('/bin/sh', ['-c', `git -C "${repo}" archive HEAD | tar -x -C "${joi
 execFileSync('/bin/rm', ['-rf', join(f.root, 'real', '.mirai')]);
 f.git('add', '-A', '-f');
 f.git('commit', '-qm', 'a real tree');
+f.git('gc', '-q'); // packed, as a clone is
 const count = f.git('ls-files').split('\n').length;
 console.log(`${count} files, ${execFileSync('/usr/bin/du', ['-sh', join(f.root, '.git')]).toString().split('\t')[0].trim()} of git; load ${loadavg()[0].toFixed(1)}`);
 const image = containerClaude({ ...f.env, MIRAI_SPIKE_CONTAINER: IMAGE });

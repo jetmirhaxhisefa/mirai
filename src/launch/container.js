@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { dirname, isAbsolute, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -20,8 +20,11 @@ import { decide } from './hook.js';
 // - no host folder is mounted. The files go in as a copy (tracked files, git objects, the launch's
 //   read-only input, the trust root) and only changed files come out, each judged here, on the host,
 //   by the same policy as the hook (`decide`), whichever tool wrote it;
-// - no network (`--network none`). The one way out is this process: a gateway that takes only the
-//   model's API paths, drops whatever credentials the container sent and adds the login token here;
+// - no network (`--network none`). The one way out is this process: a relay to the model's API that
+//   takes only its paths, and only requests that already carry your own login. It passes them on
+//   unchanged and never adds a credential: the docs describe forwarding a claude.ai login through a
+//   gateway, not putting one in (implementation/spikes/agents-in-container.md, "The token"). So
+//   Claude Code holds the token in the container, as on the host today;
 // - MIRAI's MCP server runs here, on the host, and starts the tests; the container holds no Docker;
 // - its own process space: the container's end is the end of every process in it.
 
@@ -31,8 +34,6 @@ const NODE = '/usr/local/bin/node';
 const UID = 1000;
 const API_HOST = 'api.anthropic.com';
 export const API_PATHS = /^\/v1\/messages(?:\/count_tokens)?(?:\?beta=true)?$/;
-// Not a credential: Claude Code needs one to start; the gateway replaces it.
-export const PLACEHOLDER = `sk-ant-oat01-${'mirai-gateway-placeholder-'.repeat(3)}`;
 const CHANGED_LIMIT = 256 * 1024 * 1024;
 const sha256 = (x) => createHash('sha256').update(x).digest('hex');
 const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, hint });
@@ -118,15 +119,6 @@ class Tar {
     this.parts.push(h, pad(bytes));
   }
 
-  link(path, target) {
-    this.dir(dirname(path));
-    const h = this.header(path, { mode: 0o777, type: '2' });
-    Buffer.from(target).copy(h, 157, 0, 100);
-    h.write('        ', 148, 'latin1');
-    h.write(`${h.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0')}\0`, 148, 'latin1');
-    this.parts.push(h);
-  }
-
   tree(from, to, skip = () => false) {
     const walk = (rel) => {
       for (const e of readdirSync(join(from, rel), { withFileTypes: true })) {
@@ -152,29 +144,22 @@ const gitOut = (checkout, args) => {
   return r.stdout;
 };
 
-// The committed files and git's objects: never the host's .git/config, hooks, or an ignored file.
+// What the agent works on: git's objects and branches, never the host's .git/config, hooks, or an
+// ignored file. The committed files are checked out from them inside (the work tree is clean when a
+// launch starts: MIRAI refuses it otherwise), all but .env files the project didn't name readable.
 function workTar(checkout, readableEnv) {
   const base = gitOut(checkout, ['rev-parse', 'HEAD']).toString().trim();
   const tar = new Tar();
-  const left = [];
-  for (const line of gitOut(checkout, ['ls-files', '-s', '-z']).toString('utf8').split('\0').filter(Boolean)) {
-    const [, mode, path] = /^(\d+) [0-9a-f]+ \d\t(.*)$/s.exec(line);
-    const abs = join(checkout, path);
-    if (/(^|\/)\.env[^/]*$/i.test(path) && !readableEnv.includes(abs)) left.push(path);
-    else if (mode === '120000') {
-      const target = lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink() ? spawnSync('/usr/bin/readlink', [abs], { encoding: 'utf8' }).stdout.trim() : null;
-      if (target) tar.link(`work/${path}`, target);
-    } else if (mode !== '160000') tar.file(`work/${path}`, readFileSync(abs), mode === '100755');
-  }
+  const left = gitOut(checkout, ['ls-files', '-z']).toString('utf8').split('\0').filter((p) => /(^|\/)\.env[^/]*$/i.test(p) && !readableEnv.includes(join(checkout, p)));
   // A linked worktree's objects are in the main repo's .git: they're copied like any other.
   const common = gitOut(checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir']).toString().trim();
-  tar.tree(join(common, 'objects'), 'work/.git/objects', (r) => r === 'info/alternates');
+  tar.tree(join(common, 'objects'), 'w/work/.git/objects', (r) => r === 'info/alternates');
   const branch = gitOut(checkout, ['rev-parse', '--abbrev-ref', 'HEAD']).toString().trim();
-  tar.file('work/.git/HEAD', Buffer.from(branch === 'HEAD' ? `${base}\n` : `ref: refs/heads/${branch}\n`));
+  tar.file('w/work/.git/HEAD', Buffer.from(branch === 'HEAD' ? `${base}\n` : `ref: refs/heads/${branch}\n`));
   const refs = gitOut(checkout, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/remotes']).toString().split('\n').filter((l) => l && !l.endsWith('/HEAD'));
-  tar.file('work/.git/packed-refs', Buffer.from(`# pack-refs with: sorted\n${refs.sort((a, b) => (a.slice(41) < b.slice(41) ? -1 : 1)).join('\n')}\n`));
-  tar.file('work/.git/config', Buffer.from('[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n'));
-  tar.dir('work/.git/refs');
+  tar.file('w/work/.git/packed-refs', Buffer.from(`# pack-refs with: sorted\n${refs.sort((a, b) => (a.slice(41) < b.slice(41) ? -1 : 1)).join('\n')}\n`));
+  tar.file('w/work/.git/config', Buffer.from('[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n'));
+  tar.dir('w/work/.git/refs');
   return { base, tar, left };
 }
 
@@ -257,21 +242,21 @@ export function applyExport({ checkout, policy, files, applied, token }) {
 
 // ---- The model's API ----------------------------------------------------------------------------
 
-// The real upstream: the API, over TLS, with the login token added here.
-export function apiUpstream(token) {
-  return ({ method, path, headers, body }, respond) => {
-    const r = request({ host: API_HOST, port: 443, method, path, headers: { ...headers, authorization: `Bearer ${token}` } }, (res) => {
-      respond.head(res.statusCode, res.headers);
-      res.on('data', (d) => respond.data(d));
-      res.on('end', () => respond.end());
-      res.on('error', () => respond.end());
-    });
-    r.on('error', (err) => respond.fail(502, err.code ?? 'upstream'));
-    r.end(body);
-    return () => r.destroy();
-  };
+// The real upstream: the API, over TLS, with the request as Claude Code made it.
+export function apiUpstream({ method, path, headers, body }, respond) {
+  const r = request({ host: API_HOST, port: 443, method, path, headers }, (res) => {
+    respond.head(res.statusCode, res.headers);
+    res.on('data', (d) => respond.data(d));
+    res.on('end', () => respond.end());
+    res.on('error', () => respond.end());
+  });
+  r.on('error', (err) => respond.fail(502, err.code ?? 'upstream'));
+  r.end(body);
+  return () => r.destroy();
 }
-const DROPPED = new Set(['authorization', 'x-api-key', 'proxy-authorization', 'cookie', 'host', 'connection', 'content-length', 'transfer-encoding']);
+// Your login and nothing else: with a key of its own, an agent could send files to another account.
+export const ownLogin = (headers, token) => headers.authorization === `Bearer ${token}` && headers['x-api-key'] === undefined;
+const DROPPED = new Set(['proxy-authorization', 'host', 'connection', 'content-length', 'transfer-encoding']);
 const clean = (headers) => Object.fromEntries(Object.entries(headers).filter(([k]) => !DROPPED.has(k.toLowerCase())));
 
 // ---- The launch ----------------------------------------------------------------------------------
@@ -285,7 +270,7 @@ export function containerFlags({ name, volumes, checkout, plan, trustDir, weaken
     'run', '--rm', '-i', '--init', '--name', name, '--label', 'mirai.spike=agent', '--pull', 'never', '--log-driver', 'none',
     '--network', weaken.network ?? 'none',
     ...(weaken.user ? ['--user', weaken.user] : ['--user', `${UID}:${UID}`]),
-    ...(weaken.caps ? [] : ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges']),
+    ...(weaken.caps ? [] : ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges']), ...(weaken.ptrace ? ['--cap-add', 'SYS_PTRACE'] : []),
     ...(weaken.rootfs ? [] : ['--read-only']),
     '--memory', '4g', '--memory-swap', '4g', '--cpus', '4', ...(weaken.pids ? [] : ['--pids-limit', '512']), '--ulimit', 'core=0',
     ...tmpfs('/tmp', '1g'), ...tmpfs(plan.scratchDir, '1g'), ...tmpfs(join(plan.launchDir, 'claude-config'), '256m'),
@@ -306,7 +291,7 @@ export async function runInContainer(image, { args, env, cwd, fdToken }, { plan,
   const id = randomBytes(5).toString('hex');
   const name = `mirai-spike-${id}`;
   const volumes = { ro: `mirai-spike-ro-${id}`, work: `mirai-spike-work-${id}` };
-  const call = upstream ?? apiUpstream(fdToken);
+  const call = upstream ?? apiUpstream;
   const cleanup = () => {
     if (weaken.keep) return;
     docker(d, ['rm', '-f', name]);
@@ -319,31 +304,29 @@ export async function runInContainer(image, { args, env, cwd, fdToken }, { plan,
   try {
     const { hostPolicy, hostMcp, trustDir, replace } = containerInput(plan);
     const { base, tar, left } = workTar(checkout, hostPolicy.readableEnv);
-    if (weaken.token) tar.file('work/.token-on-purpose', Buffer.from(fdToken));
+    if (weaken.token) tar.file('w/work/.token-on-purpose', Buffer.from(fdToken));
     if (weaken.hook) {
       const s = JSON.parse(replace['settings.json']);
       delete s.hooks;
       s.permissions.allow.push('Write', 'Edit');
       replace['settings.json'] = JSON.stringify(s);
     }
-    const ro = new Tar();
-    ro.tree(join(plan.launchDir, 'input'), 'input', (r) => Object.hasOwn(replace, r) || r === 'mcp-policy.json');
-    for (const [n, text] of Object.entries(replace)) ro.file(`input/${n}`, Buffer.from(text));
-    ro.tree(trustDir, 'trust');
+    tar.tree(join(plan.launchDir, 'input'), 'ro/input', (r) => Object.hasOwn(replace, r) || r === 'mcp-policy.json');
+    for (const [n, text] of Object.entries(replace)) tar.file(`ro/input/${n}`, Buffer.from(text));
+    tar.tree(trustDir, 'ro/trust');
     timing.pack = Date.now() - started;
     // The seeding container: root, but with no network, no host folder, and only the two rights tar
     // needs to give the files to the agent's user. It never runs a program of the project's.
-    const seed = (volume, body) => new Promise((done, fail) => {
-      const c = spawn(d.client, ['run', '--rm', '-i', '--name', `${name}-${volume.includes('-ro-') ? 'seed-ro' : 'seed'}`, '--label', 'mirai.spike=seed', '--pull', 'never', '--log-driver', 'none', '--network', 'none', '--read-only', '--user', '0:0', '--cap-drop', 'ALL', '--cap-add', 'CHOWN', '--cap-add', 'DAC_OVERRIDE', '--cap-add', 'FOWNER', '--security-opt', 'no-new-privileges',
-        '-v', `${volume}:/v`, '--entrypoint', '/bin/sh', image, '-c', volume.includes('-ro-') ? 'tar -xf - -C /v && chmod -R a-w /v/input /v/trust' : 'tar -xf - -C /v'], { env: d.env, stdio: ['pipe', 'ignore', 'pipe'] });
+    await new Promise((done, fail) => {
+      const c = spawn(d.client, ['run', '--rm', '-i', '--name', `${name}-seed`, '--label', 'mirai.spike=seed', '--pull', 'never', '--log-driver', 'none', '--network', 'none', '--read-only', '--user', '0:0', '--cap-drop', 'ALL', '--cap-add', 'CHOWN', '--cap-add', 'DAC_OVERRIDE', '--cap-add', 'FOWNER', '--security-opt', 'no-new-privileges',
+        '-v', `${volumes.ro}:/v/ro`, '-v', `${volumes.work}:/v/w`, '--entrypoint', '/bin/sh', image, '-c', 'tar -xf - -C /v && chmod -R a-w /v/ro/input /v/ro/trust'], { env: d.env, stdio: ['pipe', 'ignore', 'pipe'] });
       let err = '';
       c.stderr.on('data', (x) => (err += x));
       c.on('error', fail);
       c.on('close', (code) => (code === 0 ? done() : fail(refuse(`the agent's container couldn't be filled: ${err.slice(0, 300)}`, 'container-seed'))));
       c.stdin.on('error', () => {});
-      c.stdin.end(body);
+      c.stdin.end(tar.end());
     });
-    await Promise.all([seed(volumes.ro, ro.end()), seed(volumes.work, tar.end())]);
     timing.seed = Date.now() - started - timing.pack;
 
     const childEnv = { ...env, PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp/home', ANTHROPIC_BASE_URL: 'http://127.0.0.1:8377', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
@@ -359,7 +342,8 @@ export async function runInContainer(image, { args, env, cwd, fdToken }, { plan,
       }
     };
     walk(join(plan.launchDir, 'claude-config'));
-    send({ t: 'start', command: command?.[0] ?? 'claude', args: command ? command.slice(1) : args, env: childEnv, cwd, checkout, base, scratchDir: plan.scratchDir, configDir: join(plan.launchDir, 'claude-config'), token: weaken.token ? fdToken : PLACEHOLDER, files, keepProcesses: weaken.keep === true, linger: weaken.keep === true });
+    send({ t: 'start', command: command?.[0] ?? 'claude', args: command ? command.slice(1) : args, env: childEnv, cwd, checkout, base, left, bound: weaken.bindWork === true || Boolean(weaken.user), // a root check doesn't use the project, and git refuses another user's folder
+      scratchDir: plan.scratchDir, configDir: join(plan.launchDir, 'claude-config'), token: fdToken, files, keepProcesses: weaken.keep === true, linger: weaken.keep === true });
 
     return await new Promise((done) => {
       const text8 = new StringDecoder('utf8');
@@ -438,7 +422,7 @@ export async function runInContainer(image, { args, env, cwd, fdToken }, { plan,
           const r = bodies.get(f.id);
           bodies.delete(f.id);
           if (!r) return;
-          const allowed = r.method === 'POST' && API_PATHS.test(r.path);
+          const allowed = r.method === 'POST' && API_PATHS.test(r.path) && ownLogin(r.headers, fdToken);
           requests.push({ method: r.method, path: r.path, allowed });
           log({ api: `${r.method} ${r.path}`, allowed });
           const respond = {
@@ -451,9 +435,9 @@ export async function runInContainer(image, { args, env, cwd, fdToken }, { plan,
               send({ t: 'rese', id: f.id });
             },
           };
-          if (!allowed && !weaken.gateway) return respond.fail(403, 'only the model API');
+          if (!allowed && !weaken.gateway) return respond.fail(403, 'only the model API, with your own login');
           const body = Buffer.concat(r.parts);
-          cancels.set(f.id, call({ method: r.method, path: r.path, headers: { ...(weaken.gateway ? r.headers : clean(r.headers)), 'content-length': body.length }, body }, respond));
+          cancels.set(f.id, call({ method: r.method, path: r.path, headers: { ...clean(r.headers), 'content-length': body.length }, body }, respond));
         } else if (f.t === 'mo') openServer(f.id);
         else if (f.t === 'md') toServer(f.id, Buffer.from(f.d, 'base64'));
         else if (f.t === 'mc') hostServers.get(f.id)?.s.stdin.end();

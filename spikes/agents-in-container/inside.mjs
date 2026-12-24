@@ -1,11 +1,12 @@
 // The one program MIRAI adds to the agent image. Everything between the container and the host goes
 // over its stdin and stdout, one JSON frame a line: the container has no network and no host folder.
 //   run   (the container's main process) starts Claude Code, and relays: its output; its API requests
-//         (127.0.0.1:8377 -> frames -> MIRAI's gateway on the host, which adds the login token); MIRAI's
+//         (127.0.0.1:8377 -> frames -> MIRAI's relay on the host, which passes on only your own login's); MIRAI's
 //         MCP server (a local socket -> frames -> the real server on the host); and the changed files.
 //   mcp   what Claude Code starts as MIRAI's MCP server: stdio <-> that socket.
 // Nothing here is trusted by the host: Bash in the container runs as the same user and could imitate it.
-import { spawn, execFile } from 'node:child_process';
+// The login token comes in the start frame, never on a command line, in the environment or in a file.
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
@@ -75,7 +76,11 @@ function run() {
       await git(['update-index', '-q', '--refresh']).catch(() => {}); // exits 1 when something changed
       // Listed, never `git add`: one odd name (a .GIT folder) makes add refuse everything.
       const out = await git(['ls-files', '-z', '-m', '-d', '-o', '--exclude-standard']);
-      for (const p of new Set(out.toString('utf8').split('\0').filter(Boolean))) file(id, p, join(start.checkout, p));
+      for (const p of new Set(out.toString('utf8').split('\0').filter(Boolean))) {
+        const abs = join(start.checkout, p);
+        // A .env file MIRAI left out isn't one the agent deleted.
+        if (!start.left.includes(p) || lstatSync(abs, { throwIfNoEntry: false })) file(id, p, abs);
+      }
       send({ t: 'exported', id });
     } catch (err) {
       send({ t: 'exported', id, error: String(err.message).slice(0, 500) });
@@ -126,6 +131,13 @@ function run() {
       for (const x of f.files ?? []) {
         mkdirSync(dirname(x.path), { recursive: true });
         writeFileSync(x.path, un(x.d), { mode: 0o600 });
+      }
+      // The work tree, from the objects MIRAI sent: the index is fresh, so git status is quick.
+      const g = (...a) => execFileSync('/usr/bin/git', ['-C', f.checkout, ...a], { env: { PATH: '/usr/bin:/bin', HOME: '/tmp/home', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }, stdio: ['ignore', 'ignore', 'inherit'] });
+      if (!f.bound) {
+        g('read-tree', f.base);
+        g('checkout-index', '-a', '-f', '-u');
+        for (const p of f.left) rmSync(join(f.checkout, p), { force: true });
       }
       http.listen(PORT, '127.0.0.1', () => mcp.listen(SOCK, () => {
         const child = spawn(f.command, f.args, { cwd: f.cwd, env: f.env, detached: true, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
