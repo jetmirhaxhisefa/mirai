@@ -40,3 +40,32 @@ from the harness: a landing waited for CI on the real clock. The nine on 286a5da
 | Head | Sequences | Broken | Per 1,000 | Most common |
 |---|---|---|---|---|
 | b5f25bbf | 890 | 32 | 36 | the epic branch read as someone else's (10), a build with no decision on record (7), a ship or land without a review (4) |
+
+## The 22 manual steps on MIRAI's side in 58i's rehearsal, and what takes each away
+
+From 58i's table (implementation/units/58i-autonomy/test-results.md, 60 steps on 19 landed tickets).
+Read from the code and the findings; the 19-ticket proof has to show it.
+
+**"Hard to undo", 11 retries.** The park is gone (T2), so its second command goes for all 11. What's left:
+
+| Ticket | Steps | Why it was parked | Now |
+|---|---|---|---|
+| 613, 605, 615, 611 | 1 + 1 + 2 + 3 | a feature-map row (F299) | T2: the plan may not name the map; it goes back to the planner, nobody is asked |
+| 604, 612 | 1 + 1 | a path declared protected that isn't (F279) | T2: the retry goes; if the plan still says so, it waits for your one approval |
+| 619 | 2 | not named in 58i's table | T2: the retry goes; the plan may still wait for your one approval |
+
+**Retries after MIRAI had lost its place, 11.**
+
+| Ticket | Steps | Finding | Row |
+|---|---|---|---|
+| 608, 610 | 1 + 1 | F286: a woken ticket read its old stop as the current one | S3: a wake is a new attempt |
+| 618 | 2 | F303: the retry went back to the wrong step | S2: a park keeps its step |
+| 623 | 2 | F312: the same after failed proofs | S2 |
+| 609 | 1 | F301: the integration branch moved during a build | T1: tried once more by MIRAI |
+| 609 | 1 | F302: a rebase turned a half-done build into a finished one | S3 (fixed in 58i already) |
+| 609 | 1 | F305, F308: its own push read as someone else's | none of the rows: 58i's fix; the sequences find both when it's taken out |
+| 605 | 1 | F298: the stop on a changed older test | T4: a new plan by MIRAI, up to two |
+| 622 | 1 | F310: the ticket it needed wasn't passed on | none of the rows: 58i's fix; the sequences find it when it's taken out |
+
+So 9 of the 11 are taken away by a row of 58j, 2 by 58i's own fixes. Two of the 11 "hard to undo" tickets'
+plans, and 619's, may still ask for one approval, which is a normal gate.
