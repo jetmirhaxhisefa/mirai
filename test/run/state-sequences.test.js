@@ -1,0 +1,26 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { failureText, runSeeds } from '../state/run.js';
+import { KNOWN, knownAs } from '../state/known.js';
+
+// Unit 58j (S1): MIRAI's state under random orders of what agents, hosts, crashes and you do: a small
+// epic and a lone ticket through the real commands, queue, steps, store and git, with stand-in agents
+// (test/state/). After every step: a retry leads to something new; no old result is read as the
+// current one; a rejected plan never lands; what could run, runs; MIRAI's own work is never someone
+// else's; your decision stands; the way on that MIRAI names is taken; the epic comes to an end.
+// 200 fixed seeds here; MIRAI_STATE_SEEDS=5000 for the long run, or node test/state/run.js 1 5000.
+const SEEDS = Number(process.env.MIRAI_STATE_SEEDS ?? 200);
+
+test(`58j-S1: ${SEEDS} random sequences break no rule but the known ones`, { timeout: 60 * 60_000 }, async (t) => {
+  const started = performance.now();
+  const results = await runSeeds(Array.from({ length: SEEDS }, (_, i) => i + 1));
+  const minutes = (performance.now() - started) / 60_000;
+  const broken = results.filter((r) => r.broken);
+  t.diagnostic(`${results.length} sequences, ${(results.length / minutes).toFixed(0)} a minute; ${results.reduce((s, r) => s + r.launches, 0)} launches; ${broken.length} broke a known rule`);
+  for (const k of KNOWN) t.diagnostic(`known, for ${k.row}: ${broken.filter((r) => k.is.test(r.broken.id)).length} × ${k.what}`);
+  const fresh = new Map();
+  for (const r of broken) if (!knownAs(r.broken.id) && !(fresh.get(r.broken.id)?.picked.length <= r.picked.length)) fresh.set(r.broken.id, r);
+  assert.equal(results.length, SEEDS, 'every seed ran');
+  assert.equal(fresh.size, 0, `${fresh.size} new kind(s) of failure:\n\n${[...fresh.values()].map(failureText).join('\n\n')}`);
+});

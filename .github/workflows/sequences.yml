@@ -1,0 +1,57 @@
+# Unit 58j (S1): MIRAI's random state sequences, the long run (test/state/). Advisory: the 200 fixed
+# seeds are part of `npm test`. It runs only when a pull request changes the harness itself.
+# It leaves with the unit unless Jet keeps it.
+name: sequences
+
+on:
+  pull_request:
+    paths: ['test/state/**', '.github/workflows/sequences.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sequences-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  long:
+    name: seeds from ${{ matrix.from }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [1, 1001, 2001]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: the sequences
+        env:
+          FROM: ${{ matrix.from }}
+        run: node test/state/run.js "$FROM" "$((FROM + 999))" --jobs 4 --minutes 25
+
+  old-faults:
+    name: found before its fix (${{ matrix.fault }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        fault: ['F274 F284', 'F286 F288', 'F292 F295', 'F302 F303', 'F305 F308 F310']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: the sequences on the old code
+        env:
+          FAULT: ${{ matrix.fault }}
+        run: node test/state/old-faults.js $FAULT --seeds 150 --jobs 4

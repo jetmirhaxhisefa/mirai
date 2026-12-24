@@ -1,0 +1,144 @@
+import { spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+// Unit 58j (S1): many sequences, in a few processes side by side (each has its own repo, store and
+// host). `runSeeds` returns every result; a broken one is made as short as it gets: answers are put
+// back to the plain one while the same rule still breaks. From a shell:
+//   node test/state/run.js 1 200                 seeds 1 to 200, each distinct failure once
+//   node test/state/run.js 1 5000 --jobs 4       the long run
+//   node test/state/run.js 37 --show             one seed, every line
+//   node test/state/run.js 37 --only '[["launch:build:SEQ-2:1","needs"]]' --show
+
+const ME = fileURLToPath(import.meta.url);
+
+// In a worker: one JSON line in, one out.
+async function worker() {
+  process.env.MIRAI_TEST_POWER ??= 'ac';
+  const fast = await import('./fast.js');
+  const { template, clear } = await import('./world.js');
+  const { play } = await import('./sequence.js');
+  await template();
+  fast.usePids();
+  fast.startClock();
+  fast.keepWhatWeKnow();
+  const run = (seed, only) => play({ seed, ...(only ? { only: new Map(only) } : {}) });
+  process.on('message', async ({ seed, only, shrink }) => {
+    const t = performance.now();
+    let r;
+    try {
+      r = await run(seed, only);
+      if (r.broken && shrink) r = await shorter(run, seed, r);
+    } catch (err) {
+      r = { seed, broken: { rule: 'harness', detail: String(err.message).slice(0, 200), id: `harness: ${String(err.message).slice(0, 120)}`, records: { stack: err.stack } }, picked: only ?? [], trace: [], launches: 0 };
+    }
+    process.send({ ...r, picked: [...(only && !r.picked.length ? only : r.picked)], ms: Math.round(performance.now() - t) });
+  });
+  process.on('disconnect', () => {
+    fast.outside(clear);
+    process.exit(0);
+  });
+  process.send({ ready: true });
+}
+
+export async function shorter(run, seed, found, { tries = 40 } = {}) {
+  let best = { ...found, picked: found.picked };
+  let left = tries;
+  const same = async (list) => {
+    if (left-- <= 0) return false;
+    const r = await run(seed, list);
+    if (r.broken?.id !== found.broken.id) return false;
+    best = { ...r, picked: list };
+    return true;
+  };
+  // Without the answers at all, by halves, then one by one until none can go.
+  for (let size = Math.max(1, best.picked.length >> 1); size >= 1 && left > 0;) {
+    let cut = false;
+    for (let at = best.picked.length - size; at > -size && left > 0; at -= size) {
+      const list = best.picked.filter((_, i) => i < Math.max(0, at) || i >= at + size);
+      if (list.length < best.picked.length && await same(list)) cut = true;
+    }
+    if (size > 1) size >>= 1;
+    else if (!cut) break;
+  }
+  return best;
+}
+
+export async function runSeeds(seeds, { jobs = Math.min(4, Math.max(1, availableParallelism() - 1)), shrink = 'first', deadlineMs = Infinity, each = () => {}, cwd } = {}) {
+  const todo = seeds.map((s) => (typeof s === 'object' ? s : { seed: s }));
+  const done = [];
+  const met = new Set();
+  const until = performance.now() + deadlineMs;
+  await Promise.all(Array.from({ length: Math.min(jobs, todo.length) }, () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--no-warnings', ME, '--worker'], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { ...process.env, MIRAI_TEST_POWER: 'ac' }, ...(cwd ? { cwd } : {}) });
+    let said = '';
+    let now = null;
+    let timer = null;
+    child.stderr.on('data', (d) => (said = (said + d).slice(-4000)));
+    const next = () => {
+      clearTimeout(timer);
+      now = performance.now() < until ? todo.shift() ?? null : null;
+      if (!now) return child.disconnect();
+      // One sequence that hangs is a failure of its own, never the whole run's.
+      timer = setTimeout(() => {
+        done.push({ ...now, broken: { rule: 'hangs', id: 'hangs: no end in 5 minutes', detail: 'no end in 5 minutes', records: {} }, picked: [], trace: [], launches: 0, ms: 300_000 });
+        each(done.at(-1));
+        now = null;
+        child.kill('SIGKILL');
+      }, 300_000);
+      return child.send(now);
+    };
+    child.on('message', (m) => {
+      if (m.ready) return next();
+      const r = m;
+      if (r.broken && !now.again && shrink === 'first' && !met.has(r.broken.id)) {
+        met.add(r.broken.id);
+        now = { ...now, only: r.picked, shrink: true, again: true };
+        clearTimeout(timer);
+        timer = setTimeout(() => child.kill('SIGKILL'), 900_000);
+        return child.send(now);
+      }
+      done.push(r);
+      each(r);
+      return next();
+    });
+    child.on('error', reject);
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      if (now) {
+        done.push({ ...now, broken: { rule: 'harness', id: `harness: a worker ended (${code})`, detail: said, records: {} }, picked: [], trace: [], launches: 0, ms: 0 });
+        each(done.at(-1));
+      }
+      resolve();
+    });
+  })));
+  return done;
+}
+
+export const failureText = (r) => [`seed ${r.seed}: ${r.broken.id}`, `  the shortest sequence that still breaks it: ${JSON.stringify(r.picked)}`, ...r.trace.map((l) => `    ${l}`), '  the records:', ...JSON.stringify(r.broken.records, null, 1).split('\n').map((l) => `    ${l}`)].join('\n');
+
+if (process.argv.includes('--worker')) await worker();
+else if (process.argv[1] === ME) {
+  const args = process.argv.slice(2);
+  const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
+  const [from, to] = args.filter((a, i) => /^\d+$/.test(a) && args[i - 1] !== '--jobs' && args[i - 1] !== '--minutes').map(Number);
+  const only = opt('--only') ? JSON.parse(opt('--only')) : null;
+  const seeds = Array.from({ length: (to ?? from) - from + 1 }, (_, i) => ({ seed: from + i, ...(only ? { only } : {}) }));
+  const started = performance.now();
+  const kinds = new Map();
+  let n = 0;
+  await runSeeds(seeds, {
+    ...(opt('--jobs') ? { jobs: Number(opt('--jobs')) } : {}), ...(opt('--minutes') ? { deadlineMs: Number(opt('--minutes')) * 60_000 } : {}), shrink: args.includes('--show') || args.includes('--no-shrink') ? false : 'first',
+    each: (r) => {
+      n += 1;
+      if (args.includes('--show')) process.stdout.write(`${r.broken ? failureText(r) : `seed ${r.seed}: fine\n${r.trace.join('\n')}`}\n`);
+      if (r.broken) {
+        const k = kinds.get(r.broken.id) ?? { n: 0, best: null };
+        if (!k.best) process.stdout.write(`\n${failureText(r)}\n`);
+        kinds.set(r.broken.id, { n: k.n + 1, best: k.best && k.best.picked.length <= r.picked.length ? k.best : r });
+      }
+      if (n % 25 === 0) process.stderr.write(`${n} sequences, ${(n / ((performance.now() - started) / 60_000)).toFixed(1)} a minute, ${kinds.size} kinds of failure\n`);
+    },
+  });
+  process.stdout.write(`\n${n} sequences in ${((performance.now() - started) / 60_000).toFixed(1)} min (${(n / ((performance.now() - started) / 60_000)).toFixed(1)} a minute); failures by kind:\n${[...kinds].sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `${String(v.n).padStart(5)}  ${k}  (seed ${v.best.seed})`).join('\n')}\n`);
+}
