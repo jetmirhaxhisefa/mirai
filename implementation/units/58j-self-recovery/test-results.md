@@ -25,7 +25,7 @@ approved plan the branch was built from (`builtPlanHolds`, src/run/land.js).
 | Measure | Result |
 |---|---|
 | Old faults found on the code before their fix | 8 of 11 (F286, F292, F295, F302, F303, F305, F308, F310); not found: F274, F284, F288 |
-| Faults found since, each a fixed sequence that still shows on its `before` commit | 18 (test/state/fixed.json) |
+| Faults found since, each a fixed sequence that still shows on its `before` commit | 21 (test/state/fixed.json) |
 
 What it can't see: the launch itself. Agents, Docker and the host are played, so an error inside a real
 launch stays hidden. One did: from c00a378b on, every launch ended in "config is not defined", and the
@@ -40,3 +40,4 @@ from the harness: a landing waited for CI on the real clock. The nine on 286a5da
 | Head | Sequences | Broken | Per 1,000 | Most common |
 |---|---|---|---|---|
 | b5f25bbf | 890 | 32 | 36 | the epic branch read as someone else's (10), a build with no decision on record (7), a ship or land without a review (4) |
+| 631da6d6 | 1,841 | 18 | 9.8 | your merge of main, not accepted yet, read as someone else's commit (14) |
