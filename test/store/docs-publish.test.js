@@ -470,12 +470,12 @@ test('F236: a file changed after the signature and one added after it are refuse
   assert.match(again.out, /^merged: not yet: its checks are still running/m, `${again.out}\n${again.err}`);
   // Outside the folder: refused at publish, and at the merge of a head MIRAI's own record names.
   const kept = p.git('rev-parse', 'refs/heads/docs/due-dates');
-  const sneaked = commitOnBranch(p, 'docs/due-dates', '.mirai/context/journeys.md', 'x\n');
-  assert.match((await refused(() => p.publish(), 'not-docs-only')).message, /outside docs\/mirai\/due-dates\/: \.mirai\/context\/journeys\.md/);
+  const sneaked = commitOnBranch(p, 'docs/due-dates', '.mirai/config.toml', 'x\n');
+  assert.match((await refused(() => p.publish(), 'not-docs-only')).message, /outside docs\/mirai\/due-dates\/: \.mirai\/config\.toml/);
   p.git('push', '-q', p.bare, `${sneaked}:refs/heads/docs/due-dates`);
   const last = readJournal(p.store).events.filter((e) => e.type === 'docs_published').at(-1);
   appendEvent(p.store, { type: 'docs_published', by: 'script', item: 'due-dates', branch: last.branch, head: sneaked, number: last.number, files: last.files });
-  assert.match((await refused(() => p.merge(), 'not-docs-only')).message, /\.mirai\/context\/journeys\.md; nothing was merged/);
+  assert.match((await refused(() => p.merge(), 'not-docs-only')).message, /\.mirai\/config\.toml; nothing was merged/);
   p.git('update-ref', 'refs/heads/docs/due-dates', kept);
   assert.equal(p.bareGit('rev-parse', 'refs/heads/main'), main0);
 });
