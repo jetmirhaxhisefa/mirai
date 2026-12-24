@@ -151,7 +151,7 @@ Checked against design/13 §2 and design/09 §4.
 |---|---|---|
 | 58i-18 | **The red team's battery rule.** On the charger: no battery check at all. On battery: one warning at the start (the battery % and that the run takes about 45 minutes), the run goes on, and stops cleanly only under 5% (`REDTEAM_BATTERY_FLOOR`; `BATTERY_FLOOR` stays 20). Runs (drive.js, queue.js) and the baseline keep 20%. No test reads the real battery. | Three cases with a fake power reader: on the charger at 1% (no check, recorded), on battery at 6% and 30% (goes on, one warning), on battery at 4% (doesn't start, or stops before the next case, unrecorded). The suite's preload makes the default reader answer "on the charger". |
 
-### A.6 Row 58i-19 (Jet's A + B's net, 2026-12-24; F282, found in the real-agent rehearsal)
+### A.6 Row 58i-19 (the main session's A plus B's safety net, within row 58i-4, which Jet approved; 2026-12-24; F282, found in the real-agent rehearsal)
 
 | Row | What | Test |
 |---|---|---|

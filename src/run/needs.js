@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { atomicWrite } from '../store/files.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 
-// Unit 58i (58i-19, F282, Jet's A + B's net): a ticket of an epic whose step stopped because it needs
+// Unit 58i (58i-19, F282; the main session's A plus B's safety net, within row 58i-4): a ticket of an epic whose step stopped because it needs
 // another ticket of the same epic that hasn't landed (its `after:` didn't name it: the rehearsal's
 // SAMPLE-608 and 610 needed 603's service). The developer names it in the hand-over (`needs_ticket`);
 // the queue checks it against the epic's tickets and parks the ticket `after-missing`, which frees

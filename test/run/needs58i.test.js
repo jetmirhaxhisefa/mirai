@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
@@ -10,7 +12,7 @@ import { branchKeys } from '../../src/sign/keys.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { approveAll, bkt60, KEYS, runBkt60 } from '../helpers/bkt60.js';
 
-// Unit 58i (58i-19, F282, Jet's A + B's net): the rehearsal's deadlock. SAMPLE-608 and 610 stopped at
+// Unit 58i (58i-19, F282; the main session's A plus B's safety net, within row 58i-4): the rehearsal's deadlock. SAMPLE-608 and 610 stopped at
 // their build for 603's service (their after: named 601 only) and, in progress and waiting, held the
 // epic: nothing else of it could start. On BKT-60's shape as an epic-flow epic (one at a time), with
 // stub steps: a step that stops for you parks its ticket, a stop that names an unlanded ticket of the
@@ -119,10 +121,6 @@ test('58i-19: a generic stop for you (no ticket named) parks its ticket and free
   assert.equal(state(f, 'BKT-63').state, 'ready-for-dev', 'its after: chain waits');
   assert.deepEqual(T5.filter((k) => !t.landed.includes(k)), ['BKT-62', 'BKT-63']);
   assert.deepEqual(linesOf(f, r, 'queue_park').map((l) => [l.ticket, l.reason, l.code]), [['BKT-62', 'needs-you', 'build-blocked']]);
-  // The ladder's re-plan sets the old build record aside though it has no branch (a build that
-  // stopped before one): the re-plan's build isn't read as the old blocked one (the replay's
-  // plan/auto-approved/needs-you).
-  assert.deepEqual(linesOf(f, r, 'phase_disagree').filter((l) => !l.known).map((l) => [l.ticket, l.step, l.outcome, l.derived]), []);
 });
 
 test('58i-19: a named ticket outside the epic, unknown or already landed: an ordinary park with the reason', { timeout: 180_000 }, async () => {
@@ -144,5 +142,9 @@ test('58i-19: a ticket a run before this rule left in progress on a stop for you
   const t = tracking((ticket) => (ticket === 'BKT-62' ? { why: 'needs another ticket\'s service' } : null));
   await runBkt60(f, { epicFlow: true, you: approveAll, blocks: t.fn });
   assert.equal(state(f, 'BKT-62').state, 'blocked');
+  // The ladder's re-plan sets the old build record aside though it has no branch (a build that
+  // stopped before one): the re-plan's build isn't read as the old blocked one (the replay's
+  // plan/auto-approved/needs-you).
+  assert.ok(existsSync(join(f.store.dir, 'tickets', 'BKT-62', 'build.set-aside-replan.json')), 'the old build record was set aside at the re-plan');
   assert.deepEqual(T5.filter((k) => k !== 'BKT-61' && !t.landed.includes(k)), ['BKT-62', 'BKT-63']);
 });
