@@ -16,3 +16,8 @@ Their author built none of 58j. It read the document templates, whose comments h
 - An answer unusable twice counts as a missed fault on set 1 and as a refusal on set 2.
 - A finding counts by what it says is missing and where, compared with the key's place and its listed alternatives, judged by someone who built none of it.
 - A pure form error the lint finds in sets 1 or 2 is the set author's; it's repaired and written down here before the runs. It counts for nobody.
+
+## Set 3's input (frozen 24 December, before any author ran)
+
+- interview.md: 1aa17dd3f1108432a33b97bc5ab586c66fa03fdad37ae28ba758375f78df7fe0
+- answers.md: c24a597be4be882f41beaee7ffb658b80944c02ff5d006a9b4a6c6c6161122cf
