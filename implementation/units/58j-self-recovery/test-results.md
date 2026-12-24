@@ -33,7 +33,33 @@ sequences and Ubuntu's CI were green on it. Only the tests that need a Mac launc
 (scripts/mac-tests.mjs, and CI's macOS job).
 
 A sequence with no end in 5 minutes counts as broken. Seed 1120, the only one on b5f25bbf, came
-from the harness: a landing waited for CI on the real clock. The nine on 286a5da9 weren't looked at.
+from the harness: a landing waited for CI on the real clock. Seed 1665 on 631da6d6 was real: no
+retry got past a change request MIRAI had closed itself. The nine on 286a5da9 weren't looked at.
+
+## The rows and their tests
+
+| Row | Tests |
+|---|---|
+| S1 | test/run/state-sequences.test.js (15 seeds and part C's three ways a plan stops), test/run/state-fixed.test.js; CI: sequences.yml, old-faults.yml |
+| S2 | test/run/resume58j.test.js |
+| S3 | test/run/attempt58j.test.js, crash58j.test.js, test/agent/work58j.test.js |
+| S4 | test/run/rebase.test.js, test/ship/ship.test.js |
+| T1 | test/run/again58j.test.js, pause58j.test.js |
+| T2 | test/run/start58j.test.js |
+| T3 | test/agent/decisions58i.test.js, plan-check.test.js (604's question) |
+| T4 | test/run/newplan58j.test.js |
+| T5 | test/run/stop58j.test.js, land.test.js (a stop while a landing waits for CI) |
+| F313 | test/run/end58j.test.js |
+| Part C's hooks | test/run/plan-hooks58j.test.js |
+| Transcripts kept for retention.days | test/agent/streams58j.test.js |
+
+Tests whose expectation changed, and why:
+
+- run.test.js (the breaker, the usage limit) and again58j.test.js (two): a stand-in for "a stop" that a row
+  now answers itself. An agent's failure is tried once more (T1), and a block the plan caused is a new plan
+  (T4). They use a stop that is still yours.
+- status.test.js: the ticket's moves have T4's new plan and the wake to a plan.
+- dead-ends.test.js, store.test.js, ci.test.js, epic-trust.test.js: lists and rules that name each new kind.
 
 ## Failures per 1,000 sequences
 
