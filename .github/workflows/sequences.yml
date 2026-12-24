@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fault: ['F274 F284', 'F286 F288', 'F292 F295', 'F302 F303', 'F305 F308 F310']
+        fault: [F274, F284, F286, F288, F292, F295, F302, F303, F305, F308, F310]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,4 +54,4 @@ jobs:
       - name: the sequences on the old code
         env:
           FAULT: ${{ matrix.fault }}
-        run: node test/state/old-faults.js $FAULT --seeds 150 --jobs 4
+        run: node test/state/old-faults.js $FAULT --seeds 400 --jobs 4

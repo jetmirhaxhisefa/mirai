@@ -22,13 +22,13 @@ async function worker() {
   fast.usePids();
   fast.startClock();
   fast.keepWhatWeKnow();
-  const run = (seed, only) => play({ seed, ...(only ? { only: new Map(only) } : {}) });
-  process.on('message', async ({ seed, only, shrink }) => {
+  const run = (seed, only, target = null) => play({ seed, target, ...(only ? { only: new Map(only) } : {}) });
+  process.on('message', async ({ seed, only, shrink, target }) => {
     const t = performance.now();
     let r;
     try {
-      r = await run(seed, only);
-      if (r.broken && shrink) r = await shorter(run, seed, r);
+      r = await run(seed, only, target);
+      if (r.broken && shrink) r = await shorter((s, list) => run(s, list, target), seed, r);
     } catch (err) {
       r = { seed, broken: { rule: 'harness', detail: String(err.message).slice(0, 200), id: `harness: ${String(err.message).slice(0, 120)}`, records: { stack: err.stack } }, picked: only ?? [], trace: [], launches: 0 };
     }

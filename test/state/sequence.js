@@ -34,7 +34,7 @@ const OUTCOMES = {
 };
 const GATE = { flaky: 4, docker: 1 };
 const HOST = { open: { hiccup: 1 }, merge: { hiccup: 1 }, ci: { failed: 1, pending: 2 } };
-const DURING = { reject: 4, 'reject-other': 2, 'approve-other': 3, drop: 1, 'main-moves': 3, 'main-conflicts': 2, stop: 2, die: 2 };
+const DURING = { reject: 4, 'reject-other': 2, 'approve-other': 3, drop: 1, 'main-moves': 3, 'main-conflicts': 2, 'main-commit': 2, stop: 2, die: 2 };
 const AT_PARK = { session: 5, replan: 2, restart: 3, drop: 1, later: 3 };
 const AT_PLAN = { reject: 4, later: 4, drop: 1, restart: 1 };
 const NUDGE = { restart: 2, reject: 3, 'main-moves': 3, 'main-conflicts': 2, drop: 1 };
@@ -43,7 +43,7 @@ const STEP_CODE = /^(plan|build|recheck|fix|review|qa|proofs|rebase)-(.+)$/;
 // Nobody but this MIRAI works here: it must never take its own work for someone else's.
 const NOT_OURS = new Set(['ticket-busy', 'epic-busy', 'landed-elsewhere', 'remote-moved', 'epic-branch-not-mirai', 'branch-not-mirai', 'epic-diverged', 'base-not-pushed', 'push-refused', 'mr-head-moved', 'branch-handed-over']);
 
-export async function play({ seed, only = null, rate = null, maxLaunches = 45, rounds = 40, log = null } = {}) {
+export async function play({ seed, only = null, rate = null, maxLaunches = 45, rounds = 40, log = null, target = null } = {}) {
   const heat = rate ?? [0.06, 0.12, 0.22][Math.floor(chance(seed, 'heat') * 3)];
   const picked = []; // the points that weren't answered plainly, in order
   const trace = [];
@@ -65,11 +65,13 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
   };
 
   // ---- What really happened, as the harness saw it ----------------------------------------
-  const truth = new Map(ALL.map((t) => [t, { launches: [], steps: [], asked: null, dropped: false, fixes: 0, alone: 0, plans: 0, merged: false }]));
+  const truth = new Map(ALL.map((t) => [t, { launches: [], asked: null, since: new Set(), from: null, dropped: false, fixes: 0, alone: 0, plans: 0, merged: false }]));
   let broken = null;
   let w = null;
   const breaks = (rule, detail, records = {}) => {
     if (broken) return;
+    // `target`: only this kind of failure counts (old-faults.js, where the code has others too).
+    if (target && !new RegExp(target).test(`${rule}: ${detail}`)) return;
     broken = { rule, detail, id: `${rule}: ${detail}`, records };
     say(`BROKEN ${broken.id}`);
     process.emit('SIGINT');
@@ -138,6 +140,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
     return null;
   };
 
+  // From here on a stop of a step is current only when that step has run again.
+  const anew = (me, why) => Object.assign(me, { since: new Set(), from: why });
+
   const saw = (e) => {
     const me = e.ticket ? truth.get(e.ticket) : null;
     if (e.type === 'launch') {
@@ -149,6 +154,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       say(`  launch ${e.kind} ${e.ticket}: ${e.choice}`);
       // Rule 1: something new happened.
       me.asked = null;
+      me.needs = e.needs ? { by: e.kind, ticket: e.needs } : null;
       if (me.dropped) breaks('decision', `${e.kind} launched for a dropped ticket`, records(e.ticket));
       if (me.alone > 25) breaks('endless', `${e.ticket === LONE ? 'a lone ticket' : 'a ticket'} had 25 launches with nothing asked of you`, records(e.ticket));
       if ((e.kind === 'review' || e.kind === 'qa') && e.state !== undefined) {
@@ -165,14 +171,15 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
     }
     if (e.type === 'step-done') {
       say(`  ${e.step} ${e.ticket}: ${e.outcome}`);
-      me.steps.push(e);
+      if (e.step === 'plan' && ['waiting', 'auto-approved'].includes(e.outcome)) anew(me, 'a new plan');
+      else me.since.add(e.step);
       if (['landed', 'opened', 'recorded', 'rebased', 'pass', 'plan-withdrawn', 'moved', 'updated'].includes(e.outcome)) me.asked = null;
       return;
     }
     if (e.type === 'step-refused') {
       say(`  ${e.step} ${e.ticket} refused: ${e.code}: ${e.why}`);
       if (e.code === 'harness-crash') return;
-      me.steps.push({ ...e, outcome: 'refused' });
+      me.since.add(e.step);
       if (NOT_OURS.has(e.code)) breaks('not-ours', `${e.step} refused: ${e.code}`, { ...records(e.ticket), why: e.why });
       if (e.code === null) breaks('threw', `${e.step}: ${e.why.replace(/[0-9a-f]{7,}|SEQ-\d|t-\d+-\S+/g, '…').slice(0, 90)}`, records(e.ticket));
       return;
@@ -218,6 +225,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
   const retried = (t, how) => {
     const s = statusOf(t);
     truth.get(t).asked = { how, before: truth.get(t).stop ?? null, reason: s?.park_reason ?? null, seq: s?.seq ?? 0 };
+    if (how !== 'approve') anew(truth.get(t), how);
   };
   const acts = {
     approve: async (t) => {
@@ -255,6 +263,13 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
     'main-moves': async () => {
       w.moveMain({ n: nth('main') });
       say('someone pushes to main');
+      return { ok: true };
+    },
+    // A commit of yours on main while the run works, pushed: your own clone has it at once (F301).
+    'main-commit': async () => {
+      w.moveMain({ n: nth('main') });
+      git('fetch', '-q', w.bare, '+refs/heads/main:refs/heads/main', '+refs/heads/main:refs/remotes/origin/main');
+      say('you: a commit on main, pushed');
       return { ok: true };
     },
     'main-conflicts': async () => {
@@ -329,6 +344,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
         return breaks('unreadable', `a ticket's status: ${err.code ?? err.message}`, { ticket: t, why: err.message });
       }
       if (me.dropped && s?.state !== 'dropped') return breaks('decision', 'a dropped ticket came back', records(t));
+      if (s && s.state !== 'blocked' && me.wasFor === 'after-missing') anew(me, 'its wake');
+      me.wasFor = s?.state === 'blocked' ? s.park_reason : null;
       if (s?.state === 'blocked' && s.seq > (me.parkSeen ?? 0)) {
         me.parkSeen = s.seq;
         const stop = stopOf(t);
@@ -347,11 +364,17 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
     if (code === 'needs-you') return null;
     const asked = me.asked;
     const m = STEP_CODE.exec(code);
+    // F310: an agent said which ticket it needs, and the stop doesn't.
+    if (me.needs && TICKETS.includes(t) && /^(build|fix)-blocked$/.test(code)) return breaks('lost', `the ticket a ${me.needs.by} said it needs: parked as ${code}`, records(t));
+    // F286: "again" is only true of a launch after the wake.
+    const step = code === 'needs-again' ? 'build' : m?.[1] === 'recheck' ? 'build' : m?.[1];
+    if (step && me.from && !me.since.has(step) && !(step === 'build' && me.since.has('fix'))) return breaks('old-result', `after ${me.from}: ${code}, with no ${step}`, records(t));
     if (asked) {
       me.asked = null;
       if (asked.before && asked.before.code === code) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
-      if (m) return breaks('old-result', `after ${asked.how}: ${code}, with no launch`, records(t));
     }
+    // F301: it passes by itself, and you are asked.
+    if (code === 'base-moved') return breaks('passing', 'a moved base parked the ticket', records(t));
     // F306: out of rounds without one round on this plan.
     if (stop.reason === 'cap' && me.fixes === 0) return breaks('no-tries', 'a new plan had no fix round', records(t));
     return null;
@@ -417,6 +440,12 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
         }
         if (!r.ok && !r.died) breaks('dead-end', `a park (${s.park_reason}) that no retry, restart or new plan moves on`, records(t));
       } else if (n.stop.kind === 'gate-plan') {
+        // F292: the plan you sent back, asked again.
+        const d = decided(t);
+        if (d?.decision === 'rejected' && approvalHash(planNow(t) ?? '') === d.hash) {
+          breaks('old-result', 'a plan you rejected waits for your approval', records(t));
+          if (broken) return did;
+        }
         const how = pick(`plan:${t}:${k}`, AT_PLAN, 'approve', 2);
         if (how === 'later') continue;
         const r = await acts[how](t);
@@ -425,12 +454,11 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 45, r
       } else if (n.stop.code === 'plan-not-approved') {
         await acts.approve(t);
         did = true;
-      } else if (n.stop.kind === 'needs-you' && where !== 'wait' && !/^build-|^review-/.test(n.stop.code ?? '')) {
-        const said = /mirai (restart|drop) /.exec(n.stop.next ?? '')?.[1];
-        if (said) {
-          await acts[said](t);
-          did = true;
-        }
+      } else if (n.stop.kind === 'needs-you' && where !== 'wait') {
+        // A ticket that stopped for you without a park (a lone one): from a clean branch again.
+        const r = await acts.restart(t);
+        did = true;
+        if (!r.ok && !r.died) breaks('dead-end', `a stop (${n.stop.code}) that mirai restart doesn't move on`, { ...records(t), said: r.err.slice(0, 300) });
       }
       check(`your answer on ${t}`);
     }

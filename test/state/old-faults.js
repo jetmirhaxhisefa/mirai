@@ -5,8 +5,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Unit 58j (S1): is the sequence test strong enough? It runs on MIRAI as it was just before each of
-// eleven known faults was fixed. A fault counts as found when a sequence breaks a rule there and the
-// same sequence doesn't break it any more on the commit that fixed it. The old code is taken from git
+// eleven known faults was fixed. A fault counts as found when a sequence fails there the way that
+// fault shows itself (`shows`), fails the same way when it is played again, and doesn't on the commit
+// that fixed it. Other failures of the old code are passed over. The old code is taken from git
 // into a temporary folder; this checkout isn't touched.
 //   node test/state/old-faults.js                 all of them
 //   node test/state/old-faults.js F286 F303       some
@@ -14,7 +15,17 @@ import { fileURLToPath } from 'node:url';
 
 // The first commit of each fix that changed src/.
 export const FAULTS = Object.freeze({
-  F274: '73a1bd24', F284: '86242dfe', F286: 'f46c6fc6', F288: 'f46c6fc6', F292: 'f683cc53', F295: '485b2197', F302: '75da4bd6', F303: '8b2d4594', F305: '4b3cab59', F308: '1a464db8', F310: 'ab897ded',
+  F274: { fix: '73a1bd24', shows: '^(same-stop|old-result): after (retry|session): build-blocked' },
+  F284: { fix: '86242dfe', shows: '^old-result: after a new plan: build-' },
+  F286: { fix: 'f46c6fc6', shows: '^old-result: after its wake: ' },
+  F288: { fix: 'f46c6fc6', shows: '^forgotten: .*in-progress, its next step is build' },
+  F292: { fix: 'f683cc53', shows: '^old-result: a plan you rejected waits' },
+  F295: { fix: '485b2197', shows: '^(decision: .* launched while its plan is rejected|lands: .*its plan is rejected)' },
+  F302: { fix: '75da4bd6', shows: '^(same-stop|old-result): after (retry|session): build-red-confirmed' },
+  F303: { fix: '8b2d4594', shows: '^(same-stop|old-result): after (retry|session): build-handed-over' },
+  F305: { fix: '4b3cab59', shows: '^not-ours: (ship refused: remote-moved|parked as remote-moved)' },
+  F308: { fix: '1a464db8', shows: '^not-ours: (ship refused: remote-moved|parked as remote-moved)' },
+  F310: { fix: 'ab897ded', shows: '^lost: the ticket a fix said' },
 });
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
@@ -31,7 +42,7 @@ export function checkoutAt(commit) {
 }
 
 export async function findFault(name, { seeds = 200, jobs = 4, say = () => {} } = {}) {
-  const fix = FAULTS[name];
+  const { fix, shows: target } = FAULTS[name];
   const [before, after] = [checkoutAt(`${fix}^`), checkoutAt(fix)];
   try {
     const old = await import(`file://${join(before, 'test/state/run.js')}`);
@@ -39,7 +50,7 @@ export async function findFault(name, { seeds = 200, jobs = 4, say = () => {} } 
     const tried = new Set();
     let ran = 0;
     for (let from = 1; from <= seeds; from += 25) {
-      const list = Array.from({ length: Math.min(25, seeds - from + 1) }, (_, i) => from + i);
+      const list = Array.from({ length: Math.min(25, seeds - from + 1) }, (_, i) => ({ seed: from + i, target }));
       const broken = (await old.runSeeds(list, { jobs })).filter((r) => r.broken && r.broken.rule !== 'harness');
       ran += list.length;
       const fresh = [];
@@ -49,16 +60,18 @@ export async function findFault(name, { seeds = 200, jobs = 4, say = () => {} } 
         fresh.push(r);
       }
       if (!fresh.length) continue;
-      const again = await now.runSeeds(fresh.map((r) => ({ seed: r.seed, only: r.picked })), { jobs, shrink: false });
+      const replay = fresh.map((r) => ({ seed: r.seed, only: r.picked, target }));
+      const twice = await old.runSeeds(replay, { jobs, shrink: false });
+      const again = await now.runSeeds(replay, { jobs, shrink: false });
       for (const r of fresh) {
         const x = again.find((y) => y.seed === r.seed);
-        if (x && x.broken?.id !== r.broken.id && x.broken?.rule !== 'harness') {
-          say(`${name}: found after ${ran} sequences (seed ${r.seed}): ${r.broken.id}\n  ${JSON.stringify(r.picked)}\n  on the fix: ${x.broken?.id ?? 'fine'}`);
+        if (x && !x.broken && twice.find((y) => y.seed === r.seed)?.broken?.id === r.broken.id) {
+          say(`${name}: found after ${ran} sequences (seed ${r.seed}): ${r.broken.id}\n  ${JSON.stringify(r.picked)}`);
           return { name, found: true, ran, id: r.broken.id, seed: r.seed, picked: r.picked };
         }
       }
     }
-    say(`${name}: not found in ${ran} sequences; seen on both: ${[...new Set([...tried].map((t) => t.split(' [')[0]))].join(' | ')}`);
+    say(`${name}: not found in ${ran} sequences${tried.size ? `; on both commits, or not twice: ${[...new Set([...tried].map((t) => t.split(' [')[0]))].join(' | ')}` : ''}`);
     return { name, found: false, ran };
   } finally {
     for (const d of [before, after]) rmSync(d, { recursive: true, force: true });
