@@ -78,16 +78,18 @@ export function setInputs(subject) {
   const dir = posix.dirname(path);
   const docs = [];
   const texts = {};
-  const add = (name, rel, text, needed = true) => {
+  // `needed`: what a reading has to have opened. Good readers skip an ADR or a context file (the runs of
+  // 24 December), never one of these.
+  const add = (name, rel, text, needed = false) => {
     texts[name] = text;
     docs.push({ name, path: rel, needed });
   };
-  add('epic.md', path, subject.text);
-  for (const t of subject.files) add(`ticket-${String(t.id).toLowerCase()}.md`, t.path, t.bytes.toString('utf8'));
+  add('epic.md', path, subject.text, true);
+  for (const t of subject.files) add(`ticket-${String(t.id).toLowerCase()}.md`, t.path, t.bytes.toString('utf8'), true);
   for (const n of ['prd', 'hld', 'lld', 'tech-note', 'brief', 'interview', 'requirements']) {
     try {
       const d = readApprovedFile(base, base, posix.join(dir, `${n}.md`));
-      add(`${n}.md`, d.path, d.bytes.toString('utf8'));
+      add(`${n}.md`, d.path, d.bytes.toString('utf8'), ['prd', 'hld', 'lld', 'brief'].includes(n));
     } catch {
       // this initiative has none
     }
@@ -101,7 +103,7 @@ export function setInputs(subject) {
     context = [];
   }
   const repo = repoReader(store.checkout);
-  for (const n of context) add(`context-${n}`, `${CONTEXT_DIR}/${n}`, repo.text(`${CONTEXT_DIR}/${n}`) ?? '', false);
+  for (const n of context) add(`context-${n}`, `${CONTEXT_DIR}/${n}`, repo.text(`${CONTEXT_DIR}/${n}`) ?? '');
   inputsFit(path, texts);
   const inputs = { ...texts, 'index.json': `${JSON.stringify({ schema: 'mirai-inputs/1', files: docs.map(({ name, path: from }) => ({ name, path: from })) }, null, 2)}\n` };
   // However it is named: the input file, its path in the project, the end of that path, or a code file.
