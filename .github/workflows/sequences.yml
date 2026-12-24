@@ -4,6 +4,9 @@
 name: sequences
 
 on:
+  # The 5,000 of the unit's bar: a push of the commit to this branch, 5 jobs of 1,000.
+  push:
+    branches: ['run/long']
   pull_request:
     paths: ['src/**', 'test/state/**', '.github/workflows/sequences.yml']
 
@@ -18,11 +21,11 @@ jobs:
   long:
     name: seeds from ${{ matrix.from }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        from: [1, 1001]
+        from: ${{ fromJSON(github.ref == 'refs/heads/run/long' && '[1, 1001, 2001, 3001, 4001]' || '[1, 1001]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,7 +36,7 @@ jobs:
       - name: the sequences
         env:
           FROM: ${{ matrix.from }}
-        run: node test/state/run.js "$FROM" "$((FROM + 999))" --jobs 4 --minutes 25
+        run: node test/state/run.js "$FROM" "$((FROM + 999))" --jobs 4 --minutes 40
 
   fixed:
     name: fixed faults, before their fix
