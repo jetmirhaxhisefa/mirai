@@ -57,6 +57,30 @@ test('53-6: a pattern without {epic} is refused; a foreign commit on the epic br
   assert.throws(() => g.make(), (err) => err.code === 'epic-branch-not-mirai' && /no epic record/.test(err.message));
 });
 
+// F290 (58i rehearsal): the hint and the check agree. The hint said "take it out (revert it)", but a
+// revert adds one more commit MIRAI can't account for: the same refusal. The hint now says what works.
+test('F290: a foreign commit on the epic branch: a revert is refused too, and the hint names the integration-branch route, never a revert', () => {
+  const f = epicRepo();
+  f.make();
+  f.git('checkout', '-q', 'epic/BKT-50');
+  writeFileSync(join(f.root, 'by-hand.txt'), 'x\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'by hand');
+  f.git('revert', '--no-edit', 'HEAD');
+  f.git('checkout', '-q', 'main');
+  let err = null;
+  try {
+    f.make();
+  } catch (e) {
+    err = e;
+  }
+  assert.equal(err?.code, 'epic-branch-not-mirai', 'the revert doesn\'t take the commit out');
+  assert.doesNotMatch(err.hint, /take it out \(revert it\)/);
+  assert.match(err.hint, /a revert won't help/);
+  assert.match(err.hint, /commit it to main, then mirai baseline, mirai epic sync BKT-50, mirai run BKT-50/);
+  assert.match(err.hint, /reset epic\/BKT-50 on the host/);
+});
+
 test('53-6: unattended, making the epic branch needs the machine key', () => {
   const f = epicRepo({ machine: false });
   assert.throws(() => f.make(), (err) => ['needs-terminal', 'no-machine-key', 'no-key'].includes(err.code));
