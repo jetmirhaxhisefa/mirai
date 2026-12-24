@@ -1,7 +1,7 @@
 ---
 unit: "58j"
 name: self-recovery
-status: "Rewritten 2026-12-24 after Jet's decision to simplify first (design/23, on docs/simplification, PR #271). Waits for Jet's approval of this version. It replaces the spec approved the same morning (0d101374). Jet's earlier answers stay: Q-1 A, Q-2 A, Q-3 A, planning settles the questions, the three-model check. No open questions. Not built; the build starts after 58i is merged."
+status: "Rewritten 2026-12-24 after Jet's decision to simplify first (design/23, on docs/simplification, PR #271). Approved by Jet, 2026-12-24. It replaces the spec approved the same morning (0d101374). Jet's earlier answers stay: Q-1 A, Q-2 A, Q-3 A, planning settles the questions, the three-model check. No open questions. Build started 2026-12-24 in parallel tracks from 58i's head (Jet: faster); nothing merges before 58i."
 roadmap: "design/07 rows 4b and 4c, as changed on docs/simplification. Merge PR #271 first or together with this one"
 depends_on: ["58i"]
 evidence: "code read at ab897ded (unit/58i-build). Rehearsal store read 2026-12-24, last journal line 17:07 UTC. Findings to F310. I ran no agent and no MIRAI command"
