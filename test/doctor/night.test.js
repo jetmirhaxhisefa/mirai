@@ -20,7 +20,7 @@ import { acquireRunLock, runLockHolder } from '../../src/store/global.js';
 import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { readRunLog, runIds } from '../../src/store/run-log.js';
-import { readRunState } from '../../src/store/run.js';
+import { readRunState, startRun, writeRunState } from '../../src/store/run.js';
 import { passed, TOKEN, tty } from '../proofs/fixture.js';
 import { tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
@@ -241,6 +241,29 @@ launchTest('47 T1: every check on a store: the new ones green, the night marks, 
     const own = item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'preflight', ownRun: 'r-20261129-000000-abcd' }), 'run-lock');
     assert.equal(own.state, 'ok');
     assert.match(own.detail, /this run holds it/);
+  } finally {
+    held.release();
+  }
+});
+
+// F304 (58i rehearsal, 2026-12-24 12:49): a run that waits in this repo (nothing ready, only waits
+// left) is asked to step aside by the next run (58i-9), but the unattended preflight read its lock
+// first and refused the start (red: "one run at a time"), so the step-aside was never asked. A
+// waiting run of this repo isn't red before a run; a running one, or one in another repo, still is.
+test('F304: the run lock held by a run waiting in this repo is no stop before a run (it is asked to step aside); a running one is', async () => {
+  const f = await passed();
+  const store = openStore(f.io);
+  const id = 'r-20261224-092941-61e2';
+  startRun(store, { runId: id, preset: 'autonomous', queue: { names: ['SAMPLE-E60'] } });
+  const held = acquireRunLock(store, id, f.env);
+  try {
+    const running = item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'preflight' }), 'run-lock');
+    assert.equal(running.state, 'red', 'a running run: one at a time');
+    writeRunState(store, 'waiting');
+    const waiting = item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'preflight' }), 'run-lock');
+    assert.notEqual(waiting.state, 'red', waiting.detail);
+    assert.match(waiting.detail, /waits.*step aside/);
+    assert.notEqual(item(await runChecks({ cwd: f.root, env: f.env, ...stubs(), mode: 'night' }), 'run-lock').state, 'red');
   } finally {
     held.release();
   }
