@@ -198,6 +198,11 @@ Each row says what goes, the test that fails today, and what breaks if the row i
 - *BKT-60* goes through this same set approval after 0.6.0. There is no command of its own.
 - *Fails today:* choosing an option that changes the PRD and two tickets needs several approvals and signatures. A failed store write has to leave nothing approved.
 - *If it's wrong:* a half-approved set. The single store write prevents it.
+- *A narrow permission, decided by Jet, 24 December 2026:* "MIRAI may publish and merge exactly .mirai/context/journeys.md and .mirai/context/business.md itself." The limits are part of it:
+  - those two full paths, compared exactly, no pattern, no link, a regular file only;
+  - only when a signed approval line of the owner names this initiative as the source, and the file's hash in the request is the signed one;
+  - checked at publish and again at the merge, on the commit that gets merged; anything else under .mirai/ stays refused, also when it comes along in the same request;
+  - a merge that changed anything meanwhile on the integration branch in one of the two files stops and says so; it never overwrites.
 
 **58j-P3. The planner sees the code that already landed.**
 - *What:* for an epic ticket MIRAI checks out the epic tip for the plan launch, read-only, and the plan's file check uses the same commit (today `trust.baseSha`, src/agent/plan.js:490 and 538). A read-only `epicTipFor` first runs `epicChain`, so a foreign commit is refused before the checkout. The planner also gets the epic's other tickets (state, `after`, files) and the names of tests that mention its files.

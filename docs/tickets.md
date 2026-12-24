@@ -326,7 +326,7 @@ When a feature creates a critical journey, Tess writes it under the epic's "New 
 journeys", in `journeys.md`'s own form, and lists it under "Decisions for you" with the ticket that
 builds it. Approving the set adds it to `.mirai/context/journeys.md` and approves `journeys.md` as
 it then is, in the same step: a second signed line. With no `journeys.md` yet, the approval makes
-it, with the PRD as its first source (unit 58j). Commit it with the set.
+it, with the PRD as its first source (unit 58j). MIRAI publishes and merges it with the set's documents.
 
 ## Finishing a ticket by hand: `taken-over`
 

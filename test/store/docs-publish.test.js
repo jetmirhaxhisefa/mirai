@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
@@ -477,4 +477,125 @@ test('F236: a file changed after the signature and one added after it are refuse
   assert.match((await refused(() => p.merge(), 'not-docs-only')).message, /\.mirai\/context\/journeys\.md; nothing was merged/);
   p.git('update-ref', 'refs/heads/docs/due-dates', kept);
   assert.equal(p.bareGit('rev-parse', 'refs/heads/main'), main0);
+});
+
+// ---- 58j: journeys.md and business.md go along (Jet's narrow permission, 24 December 2026) ------------
+const J = '.mirai/context/journeys.md';
+const B = '.mirai/context/business.md';
+// Both files on the integration branch, journeys.md changed and signed with this initiative's epic, and
+// business.md with its proposal; the documents not signed yet.
+function withContext() {
+  const p = project('github');
+  mkdirSync(join(p.root, '.mirai/context'), { recursive: true });
+  const put = (rel, text) => writeFileSync(join(p.root, rel), text);
+  put(J, 'journeys v1\n');
+  put(B, 'business v1\n');
+  p.git('add', '.mirai/context');
+  p.git('commit', '-qm', 'the context files');
+  p.git('push', '-q', p.bare, 'main');
+  const sign = (path, text, proposal = `${D}/${path === J ? 'epic-due-dates' : 'business-change'}.md`) => appendEvent(p.store, { type: 'approval', by: 'human', item: 'x', kind: 'context', file_type: path === J ? 'journeys' : 'business', path, content_hash: contentHash(Buffer.from(text)), ...(proposal ? { proposal } : {}), decision: 'accepted', answered_after_s: 1 }, { signer: loadSigner(p.env, p.store) });
+  const onHost = (rel, ref = 'refs/heads/docs/due-dates') => p.bareGit('show', `${ref}:${rel}`);
+  return { ...p, put, sign, onHost };
+}
+// The docs branch and MIRAI's own record moved to a commit that holds `path` as `text` (or as a link),
+// as if a publish without its check had made it: the merge's check has to stand alone.
+function forced(p, path, text, mode = '100644') {
+  const index = join(tempDir('index'), 'index');
+  const g = (args, input) => execFileSync('/usr/bin/git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd: p.root, env: { PATH: '/usr/bin:/bin', HOME: p.home, GIT_INDEX_FILE: index, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }, input }).toString().trim();
+  const last = readJournal(p.store).events.filter((e) => e.type === 'docs_published').at(-1);
+  g(['read-tree', last.head]);
+  g(['update-index', '--add', '--cacheinfo', `${mode},${g(['hash-object', '-w', '--stdin'], text)},${path}`]);
+  const head = g(['commit-tree', g(['write-tree']), '-p', last.head, '-m', 'x']);
+  g(['push', '-q', '--force', p.bare, `${head}:refs/heads/docs/due-dates`]);
+  appendEvent(p.store, { type: 'docs_published', by: 'script', item: 'due-dates', branch: last.branch, head, number: last.number, files: last.files });
+}
+
+test('58j: journeys.md and business.md, signed with this initiative and unchanged, are published and merged with its documents', async () => {
+  const p = withContext();
+  p.put(J, 'journeys v2\n');
+  p.put(B, 'business v2\n');
+  p.sign(J, 'journeys v2\n');
+  p.sign(B, 'business v2\n');
+  await p.approvePrd();
+  assert.equal(p.onHost(J), 'journeys v2');
+  assert.match(p.host.read().prs[0].body, /\| `\.mirai\/context\/journeys\.md` \| context \| — \| approved \|/);
+  const ok = await p.approveEpic();
+  assert.match(ok.out, /^merged: https:/m, `${ok.out}\n${ok.err}`);
+  assert.deepEqual([p.onHost(J, 'main'), p.onHost(B, 'main')], ['journeys v2', 'business v2']);
+  assert.ok(p.bareGit('diff', '--name-only', 'main^1', 'main').split('\n').every((n) => n.startsWith(`${D}/`) || [J, B].includes(n)));
+});
+
+test('58j: at publish: not signed, signed for another initiative, changed since, another spelling, a link, and a file the integration branch changed: none leaves', async () => {
+  const p = withContext();
+  const none = async () => assert.throws(() => p.bareGit('rev-parse', '--verify', '-q', 'refs/heads/docs/due-dates'));
+  p.put(J, 'journeys v2\n');
+  // Not signed, or signed by itself or for another initiative: it stays here, and the documents go without it.
+  p.sign(J, 'journeys v2\n', null);
+  p.sign(J, 'journeys v2\n', 'docs/mirai/other/epic-other.md');
+  await p.publish();
+  assert.equal(p.onHost(J), 'journeys v1');
+  p.git('update-ref', '-d', 'refs/heads/docs/due-dates');
+  p.bareGit('update-ref', '-d', 'refs/heads/docs/due-dates');
+  p.sign(J, 'journeys v2\n');
+  const stops = async (why) => {
+    const err = await refused(() => p.publish(), 'context-file');
+    assert.match(err.message, why);
+    await none();
+  };
+  p.put(J, 'journeys v3\n');
+  await stops(/journeys\.md can't go with these documents: it isn't the regular file you signed: it changed since; nothing was pushed/);
+  const at = join(p.root, J);
+  execFileSync('/bin/rm', [at]);
+  p.put('elsewhere.md', 'journeys v2\n');
+  symlinkSync(join(p.root, 'elsewhere.md'), at);
+  await stops(/it isn't the regular file you signed; nothing/);
+  execFileSync('/bin/rm', [at]);
+  p.put('.mirai/context/JOURNEYS.md', 'journeys v2\n');
+  await stops(/it isn't the regular file you signed; nothing/);
+  execFileSync('/bin/rm', [join(p.root, '.mirai/context/JOURNEYS.md')]);
+  p.put(J, 'journeys v2\n');
+  // Someone changed it on the integration branch since this checkout started.
+  p.git('push', '-q', p.bare, `${commitOnBranch(p, 'main', J, 'journeys by a teammate\n')}:refs/heads/main`);
+  p.git('update-ref', 'refs/heads/main', p.git('rev-parse', 'main^'));
+  await stops(/the integration branch changed it since your checkout started; nothing was pushed/);
+  assert.equal(p.onHost(J, 'main'), 'journeys by a teammate');
+});
+
+test('58j: at the merge, on the commit that gets merged: the same limits stand alone; a neighbour is refused, also beside a signed file', async () => {
+  const p = withContext();
+  await p.approvePrd();
+  p.host.write((s) => { s.ci = [{ name: 'docs-ci', status: 'in_progress', conclusion: null }]; });
+  await p.approveEpic();
+  p.host.write((s) => { s.ci = []; });
+  const main0 = p.bareGit('rev-parse', 'main');
+  const reset = readJournal(p.store).events.filter((e) => e.type === 'docs_published').at(-1);
+  const stops = async (code, why) => {
+    assert.match((await refused(() => p.merge(), code)).message, why);
+    assert.equal(p.bareGit('rev-parse', 'main'), main0, 'nothing was merged');
+    appendEvent(p.store, { type: 'docs_published', by: 'script', item: 'due-dates', branch: reset.branch, head: reset.head, number: reset.number, files: reset.files });
+  };
+  const unsigned = /no approval you signed names a document of this initiative as its source/;
+  forced(p, J, 'journeys v2\n');
+  await stops('context-file', unsigned);
+  p.sign(J, 'journeys v2\n', 'docs/mirai/other/epic-other.md');
+  forced(p, J, 'journeys v2\n');
+  await stops('context-file', unsigned);
+  p.sign(J, 'journeys v2\n');
+  forced(p, J, 'journeys v3\n');
+  await stops('context-file', /the request doesn't hold the regular file you signed/);
+  // A link whose text has the signed hash is still a link.
+  forced(p, J, 'journeys v2\n', '120000');
+  await stops('context-file', /the request doesn't hold the regular file you signed/);
+  for (const near of ['.mirai/context/JOURNEYS.md', '.mirai/context/feature-map.md', '.mirai/context/journeys.md.bak', '.mirai/config.toml']) {
+    forced(p, J, 'journeys v2\n');
+    forced(p, near, 'journeys v2\n');
+    await stops('not-docs-only', new RegExp(`outside docs/mirai/due-dates/: ${near.replaceAll('.', '\\.')}; nothing was merged`));
+  }
+  // The integration branch changed it after the publish: never written over.
+  forced(p, J, 'journeys v2\n');
+  const theirs = commitOnBranch(p, 'main', J, 'journeys by a teammate\n');
+  p.git('push', '-q', p.bare, `${theirs}:refs/heads/main`);
+  const err = await refused(() => p.merge(), 'context-file');
+  assert.match(err.message, /the integration branch changed it meanwhile; nothing was overwritten/);
+  assert.equal(p.onHost(J, 'main'), 'journeys by a teammate');
 });

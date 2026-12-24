@@ -51,6 +51,10 @@ GitHub or GitLab (the host `mirai ship` uses, [ship.md](ship.md)).
   publish adds a commit to the same branch and updates the same merge request.
 - **Documents only.** A docs merge request whose diff touches anything outside the initiative's
   folder is refused before the push, with each path listed. Code goes on a code branch.
+- **Two context files may go along** (58j): exactly `.mirai/context/journeys.md` and
+  `.mirai/context/business.md`, when your signed approval names a document of this initiative as the
+  source and the file is the regular file you signed. Checked at publish and at the merge; when the
+  integration branch changed the file meanwhile, MIRAI stops. Anything else under `.mirai/` is refused.
 - **The description** names each document with its approval state.
 - **A branch someone else pushed to** is never overwritten: publish refuses, and you look at it
   on the host.
