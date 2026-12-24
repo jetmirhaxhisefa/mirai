@@ -162,7 +162,12 @@ not counted.
 Open tickets so far: 606 (F279 ×2, F292, F288; product: 2 rejections), 609 (1 harness: F301; 1 MIRAI:
 F302; 1 product: rejection), 611 (product: 3 rejections incl. 1 reading miss; MIRAI: F299 holds ×3),
 618 (forced: 1; MIRAI: 1, F303). Blind versus read plan approvals: `results/plan-reads.md` (every plan
-read since 12-24 07:45; before that, plans were approved blind in inbox batches).
+read since 12-24 07:45; before that, plans were approved blind in inbox batches). Two reading notes: (1) with autonomy on, a plan
+that misses its own goal is still approved automatically: F287 three times (619, 613, 619 again
+after its re-plan ruling); my reads caught 619's second one only during its build (F295's
+during-the-build case, live, passed; F309 its logging gap). (2) A plan "waits" only when the journal
+or `mirai show` says so with the run waiting on it; a watcher reading `mirai show` between two
+planner launches took a transient line for a wait (619, 15:11:16), corrected in plan-reads.md.
 
 ### Tests that skip the start path (after F304)
 
@@ -195,14 +200,14 @@ took the free lock under its own run (r-20261224-142834-60be, launch 20261224142
 14:28:43). The earlier attempt at 14:00 (request q-20261224140044-339033ec, before F307) was refused
 at the smoke launch: the lock was still held.
 
-### Findings logged during the rehearsal (F270–F308)
+### Findings logged during the rehearsal (F270–F309)
 
 | Finding | Status |
 |---|---|
 | F270, F272, F273, F274, F275, F276, F277, F279, F282, F284, F286, F288, F292, F295, F298, F302, F303, F304, F305, F307, F308 | **Fixed in 58i** (each with a test that failed before) |
 | F290 | Hint fixed in 58i; the rest yours (a foreign commit on the epic branch) |
 | F271 | Open, 58a |
-| F278, F280, F281, F283, F285, F287, F289, F291, F293, F294, F296, F297, F299, F300, F301, F306 | Open, 58j (each with a proposed fix) |
+| F278, F280, F281, F283, F285, F287, F289, F291, F293, F294, F296, F297, F299, F300, F301, F306, F309 | Open, 58j (each with a proposed fix) |
 
 ### Usage
 
