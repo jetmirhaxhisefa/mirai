@@ -375,10 +375,10 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   void now;
   if (begin) startRun(store, { runId, preset: config.preset, plan, now });
   const levels = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).map((l) => l.name)];
-  return await launchAndLog({ store, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, withDocs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
+  return await launchAndLog({ store, keepDays: config.retention?.days, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, withDocs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
 }
 
-async function launchAndLog({ store, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, withDocs = true, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
+async function launchAndLog({ store, keepDays, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, withDocs = true, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
   let launched = null;
   let finished = false;
   let endState = 'stopped';
@@ -582,7 +582,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       scope = { violations: [], partial: true, failed: err.message };
     }
     const parsed = parseStream(raw.stdout);
-    keepStream(store, launchId, redact(`${raw.stdout}\n`, token), { days: config.retention?.days });
+    keepStream(store, launchId, redact(`${raw.stdout}\n`, token), { days: keepDays });
     const tokenLeaked = containsToken(`${raw.stdout}\n${raw.stderr}`, token);
     const text = redact(String(parsed.result?.result ?? ''), token);
     // Your usage, as Claude Code reported it in this stream (unit 20): kept globally, and a usage
