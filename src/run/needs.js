@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { RESUME } from '../status/machines.js';
 import { atomicWrite } from '../store/files.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { setAsideBuild } from './set-aside.js';
@@ -29,7 +30,7 @@ export function anyNeeds(store) {
 
 export const needsPath = (store, ticket) => join(store.dir, 'tickets', ticket, 'needs.json');
 
-// The record: { ticket, needs, from, at, woken: [dep…], cycle: [ticket…] | null } or null.
+// The record: { ticket, needs, at, woken: [dep…], cycle: [ticket…] | null } or null.
 export function readNeeds(store, ticket) {
   const path = needsPath(store, ticket);
   if (!existsSync(path)) return null;
@@ -47,9 +48,9 @@ function writeNeeds(store, ticket, record) {
   atomicWrite(path, `${JSON.stringify({ schema_version: 1, ...record }, null, 2)}\n`);
 }
 
-export function recordNeeds(store, ticket, { needs, from, at }) {
+export function recordNeeds(store, ticket, { needs, at }) {
   const old = readNeeds(store, ticket);
-  writeNeeds(store, ticket, { ticket, needs, from, at, woken: old?.woken ?? [], cycle: null });
+  writeNeeds(store, ticket, { ticket, needs, at, woken: old?.woken ?? [], cycle: null });
 }
 
 export function markCycle(store, ticket, cycle) {
@@ -113,7 +114,8 @@ export function needsNow({ store, world }) {
     const r = readNeeds(store, key);
     if (!r) continue;
     const depState = world.states.get(r.needs) ?? 'unknown';
-    const to = r.from === 'in-review' ? 'in-review' : 'in-progress';
+    // Its blocked build is set aside at the wake, so it builds again (only a build or a fix round names a ticket).
+    const to = RESUME.build;
     if (r.cycle) out.push({ ticket: key, needs: r.needs, to, action: 'held', held: `a cycle with ${r.cycle.filter((t) => t !== key).join(', ')}` });
     else if (LANDED.includes(depState) && !(r.woken ?? []).includes(r.needs)) out.push({ ticket: key, needs: r.needs, to, action: 'wake' });
     else if (Object.hasOwn(HELD, depState)) out.push({ ticket: key, needs: r.needs, to, action: 'held', held: `${r.needs} is ${HELD[depState]}` });

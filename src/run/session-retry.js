@@ -49,7 +49,7 @@ export function sessionRetry(store, ticket, { env = process.env } = {}) {
   if (Object.hasOwn(KEYED_PARKS, parkReason ?? '')) throw fail(`a ${parkReason} park needs your key: ${KEYED_PARKS[parkReason].replace('<T>', ticket)}`, 'needs-key', KEYED_PARKS[parkReason].replace('<T>', ticket));
   const { events } = readJournal(store, { keys });
   if (sessionRetryUsed(store, ticket, parkReason, events)) throw fail(`the second retry of this park needs your key: ${keyedRetry(ticket)}`, 'session-retry-used', `in your terminal: ${keyedRetry(ticket)}`);
-  const to = retryTarget(store, ticket, parkReason, { items: openItems(store, ticket, { parkReason }), answered: [] });
+  const to = retryTarget(store, ticket, { items: openItems(store, ticket, { parkReason }), answered: [] });
   const note = 'session retry: no key, once for this park';
   const moveSeq = writeTicketStatus(store, { ticket, state: to, note, ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq, move: { choice: 'session-retry', note } });
   let runId = null;

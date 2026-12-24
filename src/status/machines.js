@@ -55,6 +55,11 @@ export const PARK_REASONS = Object.freeze(['cap', 'budget', 'repeat', 'no-progre
   // epic), and a ticket that needs another ticket of its epic that hasn't landed (it wakes when it does).
   'needs-you', 'after-missing']);
 
+// Unit 58j (S2): where a parked ticket goes on: its plan, its build (or fix round), or the checks after
+// the hand-over (review, E2E, QA, proofs, ship, land). Stored at the park, so a retry or a wake
+// goes back to that state and nothing has to be guessed from the park's note.
+export const RESUME = Object.freeze({ plan: 'ready-for-dev', build: 'in-progress', check: 'in-review' });
+
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated
 // (a bad plan). The orchestrator gets one re-plan per ticket, whatever the reason.
 // Unit 42b: `investigation-failed`, an investigation whose run failed (its finding still failed the

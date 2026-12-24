@@ -421,26 +421,6 @@ export function plannedE2e(plan) {
   return rows.filter((r) => r.kind === 'e2e').map((r) => ({ file: r.path ?? null, journey: (r.symbols ?? []).map((x) => String(x).replace(/`/g, '').trim()).find((x) => /^J-[0-9]+$/.test(x)) ?? null, acs: r.acs ?? [] })).filter((r) => r.journey || r.file).slice(0, 20);
 }
 
-// Whether a park is the E2E step's own, of the handed code: a retry runs the step again (no round).
-const E2E_PARKS = Object.freeze({ 'qa-blocked': ['no-e2e-level'], environment: ['app-down', 'blocked'], 'bad-verdict': ['bad-result'] });
-export function e2eParked(store, ticket, parkReason) {
-  if (!Object.hasOwn(E2E_PARKS, parkReason ?? '')) return false;
-  let x = null;
-  try {
-    x = latestE2e(store, ticket);
-  } catch {
-    return false;
-  }
-  if (!x || !E2E_PARKS[parkReason].includes(x.record.result)) return false;
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    return false;
-  }
-  return handedCommit(last) !== null && handedCommit(last) === x.record.base;
-}
-
 export function e2ePrompt({ ticket, round, why, retry = false, findings = false }) {
   const reason = {
     new: 'The ticket changes a critical journey, and its end-to-end test isn\'t written yet.',
@@ -773,7 +753,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
           writeDisputes(store, ticket, { review: pending.review, e2e: n, commit: at, at: now().toISOString(), disputes, ruled: {} });
           const w = `${fullName(E2E_AGENT)} disputes ${disputes.map((x) => `${x.id} ("${String(x.reason).slice(0, 120)}")`).join(', ')}`;
           journal({ res: 'written', files: full.files, tests: full.tests.length, reason: 'disputed', note: w, launchId, proposals: proposals.length });
-          parkTicket(store, ticket, { reason: 'disputed', why: w, evidence: [reviewRef(ticket, pending.review), e2eRef(ticket, n), `tickets/${ticket}/disputes.json`] });
+          parkTicket(store, ticket, { reason: 'disputed', resume: 'build', why: w, evidence: [reviewRef(ticket, pending.review), e2eRef(ticket, n), `tickets/${ticket}/disputes.json`] });
           return { ...result, outcome: 'parked', park_reason: 'disputed', why: w };
         }
         journal({ res: 'written', files: full.files, tests: full.tests.length, launchId, proposals: proposals.length });

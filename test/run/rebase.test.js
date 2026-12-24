@@ -241,7 +241,7 @@ test('F286: a woken ticket builds again: its old blocked build set aside (one he
   // Parked after-missing; BKT-51 has landed on the epic branch (moved() merged it).
   const cur = readTicketStatus(store, 'BKT-52').status;
   writeTicketStatus(store, { ticket: 'BKT-52', state: 'blocked', park_reason: 'after-missing', note: 'needs BKT-51' }, { expectSeq: cur.seq });
-  recordNeeds(store, 'BKT-52', { needs: 'BKT-51', from: 'in-progress', at: '2026-12-24T00:00:06.000Z' });
+  recordNeeds(store, 'BKT-52', { needs: 'BKT-51', at: '2026-12-24T00:00:06.000Z' });
   assert.ok(wakeTicket(store, { ticket: 'BKT-52', needs: 'BKT-51', to: 'in-progress' }), 'woken');
   assert.equal(existsSync(buildRecordPath(store, 'BKT-52')), false, 'the old blocked record is set aside');
   // The queue's own order (ticketSteps): a moved base is rebased first, then the next step.

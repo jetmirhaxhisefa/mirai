@@ -428,7 +428,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           if (disputes.length) {
             writeDisputes(store, ticket, { review: from.review, ...(from.qa ? { qa: true } : {}), ...(from.e2e ? { e2e: from.e2e } : {}), commit: after.commit ?? commitOf(store.checkout, 'HEAD', store.gitEnv), at: now().toISOString(), disputes, ruled: {} });
             const why = `${fullName(AGENT)} disputes ${disputes.map((x) => `${x.id} ("${String(x.reason).slice(0, 120)}")`).join(', ')}`;
-            parkTicket(store, ticket, { reason: 'disputed', why, evidence: [from.e2e ? e2eRef(ticket, from.e2e) : from.qa ? qaRef(ticket, from.review) : reviewRef(ticket, from.review), `tickets/${ticket}/disputes.json`] });
+            parkTicket(store, ticket, { reason: 'disputed', resume: 'build', why, evidence: [from.e2e ? e2eRef(ticket, from.e2e) : from.qa ? qaRef(ticket, from.review) : reviewRef(ticket, from.review), `tickets/${ticket}/disputes.json`] });
             return { ...result, outcome: 'parked', why, disputes: disputes.map(({ id, reason }) => ({ id, reason })) };
           }
           endState = 'finished';

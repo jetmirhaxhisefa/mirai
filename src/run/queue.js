@@ -608,7 +608,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
     if (j?.kind === 'after-missing') {
       try {
-        recordNeeds(store, ticket, { needs: j.needs, from, at: fx.now().toISOString() });
+        recordNeeds(store, ticket, { needs: j.needs, at: fx.now().toISOString() });
       } catch {
         return null;
       }

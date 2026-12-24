@@ -1,6 +1,6 @@
 import { plain } from '../status/text.js';
 import { move } from '../status/move.js';
-import { TICKET } from '../status/machines.js';
+import { RESUME, TICKET } from '../status/machines.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { fullName } from '../agent/names.js';
 
@@ -54,8 +54,14 @@ export function parkingNote({ reason, why = null, evidence = [], cause = null, o
   return [...lines.join(' ')].slice(0, 500).join('');
 }
 
-// Parks the ticket: `blocked`, with the reason and the note. Refused by 04's machine where that
-// move isn't allowed.
+// Unit 58j (S2): the parks whose way on is a new plan, whatever state they were parked from.
+export const PLAN_PARKS = Object.freeze(['bad-plan', 'adr-conflict']);
+// The step a ticket in `state` goes on with. `waiting` (never written since 53) builds.
+const stepIn = (state) => Object.keys(RESUME).find((k) => RESUME[k] === state) ?? 'build';
+
+// Parks the ticket: `blocked`, with the reason, the note and the step it goes on with (`park.resume`
+// when that isn't the step it was in: findings that need a fix round). Refused by 04's machine where
+// that move isn't allowed.
 export function parkTicket(store, ticket, park) {
   const current = readTicketStatus(store, ticket)?.status ?? null;
   if (!current) throw new TypeError(`no status for ${ticket}`);
@@ -64,5 +70,5 @@ export function parkTicket(store, ticket, park) {
   const note = parkingNote(park);
   move(TICKET, current.state, 'blocked', { by: 'script', item: ticket, park_reason: park.reason, note });
   // The re-plan count goes with it (04: one per ticket, whatever happens).
-  return writeTicketStatus(store, { ticket, state: 'blocked', park_reason: park.reason, note, ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+  return writeTicketStatus(store, { ticket, state: 'blocked', park_reason: park.reason, resume: PLAN_PARKS.includes(park.reason) ? 'plan' : park.resume ?? stepIn(current.state), note, ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
 }

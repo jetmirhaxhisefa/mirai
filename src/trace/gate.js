@@ -79,7 +79,7 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
     if (state.rounds_used >= roundsAllowed(state, traced.risk, caps)) {
       const why = `its ${roundsAllowed(state, traced.risk, caps)} rounds are used; ${summary}`;
       parkLoop(store, ticket, { reason: 'cap', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
-      parkTicket(store, ticket, { reason: 'cap', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
+      parkTicket(store, ticket, { reason: 'cap', resume: 'build', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
       return { next: 'park', why, findings };
     }
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
@@ -96,7 +96,7 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
     return { next: 'replan', why: `${decision.why}; ${summary}`, findings };
   }
   const why = `${decision.why ?? 'parked'}; ${summary}`;
-  parkTicket(store, ticket, { reason: decision.reason ?? 'no-progress', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`, ...(decision.evidence ?? [])] });
+  parkTicket(store, ticket, { reason: decision.reason ?? 'no-progress', resume: 'build', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`, ...(decision.evidence ?? [])] });
   return { next: 'park', why, findings };
 }
 

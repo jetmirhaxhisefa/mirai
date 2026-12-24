@@ -104,18 +104,6 @@ export function qaNext({ store, ticket, commit, config, events }) {
   return { go: true };
 }
 
-// Whether a park is QA's own, of the reviewed code (unit 50): `qa-blocked` (a criterion it couldn't
-// check), `environment` (the app didn't start, or stopped answering) or `bad-verdict` (Ivy's verdict
-// refused twice). A retry of one goes back to in-review, where QA runs again (no round used).
-const QA_PARKS = Object.freeze({ 'qa-blocked': ['inconclusive'], environment: ['app-down', 'blocked'], 'bad-verdict': ['bad-verdict'] });
-export function qaParked(store, ticket, parkReason) {
-  if (!Object.hasOwn(QA_PARKS, parkReason ?? '')) return false;
-  const q = latestQa(store, ticket);
-  if (!q || !QA_PARKS[parkReason].includes(q.record.outcome)) return false;
-  const r = reviewsOf(store, ticket).at(-1) ?? null;
-  return r?.record.outcome === 'pass' && r.record.complete === true && r.record.commit === q.record.commit;
-}
-
 // Where a fix round starts from a QA FAIL (Decision 3): the latest QA record failed exactly the last
 // green step's code. Returns fix's `from` (`qa: true`, `review`: the QA run's number) or null.
 export function qaStart(store, ticket, last) {

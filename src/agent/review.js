@@ -735,7 +735,7 @@ function settleReview(store, ticket, { outcome, decision, unattended, why, ref }
     // The new plan gets a new build and a new session (21c).
     forgetSession(agentSessionDir(store, ticket));
   } else if (outcome === 'parked') {
-    parkTicket(store, ticket, { reason: decision.reason, why: decision.why, evidence: [ref] });
+    parkTicket(store, ticket, { reason: decision.reason, resume: 'build', why: decision.why, evidence: [ref] });
   } else if (outcome === 'needs-you' && unattended) {
     parkTicket(store, ticket, { reason: 'high-risk-review', why, evidence: [ref] });
   }

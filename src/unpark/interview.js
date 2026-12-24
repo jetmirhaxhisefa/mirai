@@ -1,3 +1,4 @@
+import { PLAN_PARKS } from '../loop/park.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -35,7 +36,7 @@ const FINDING_PARKS = Object.freeze(['cap', 'repeat', 'no-progress', 'bad-verdic
 export const DISPUTE_PARKS = Object.freeze(['disputed', 'cap', 'repeat', 'bad-verdict']);
 export const DISPUTE_CAUSES = Object.freeze(['reviewer-wrong', 'valid-not-fixed', 'fix-broke-other', 'new-finding-untouched-code', 'spec-unclear', 'scope-or-style', 'other']);
 // The parks whose retry goes back to planning (unit 30c, 61): their "retry" is a new plan.
-export const PLAN_PARKS = Object.freeze(['bad-plan', 'adr-conflict']);
+export { PLAN_PARKS };
 
 const SCOPE_CATEGORY = /^(?:scope|spec|requirements?|design|plan|product|behaviou?r-change)$/;
 const STYLE_CATEGORY = /^(?:style|naming|format(?:ting)?|readability|nit|conventions?|docs?|comments?)$/;
