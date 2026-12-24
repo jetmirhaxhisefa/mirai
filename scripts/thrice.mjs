@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Unit 56d (56d-14): every test file new or changed since the merge base with origin/main, run 3
-// times. node scripts/thrice.mjs [--base <ref>] (default origin/main).
+// times. node scripts/thrice.mjs [--base <ref>] (default origin/main; CI gives the pull request's base).
 //
 // A test file is `test/**/*.test.js`. "Changed" is against the merge base of HEAD and the base:
 // committed, staged, unstaged and untracked files alike (deleted ones are gone, so not run). Each
 // file runs (`node --test <file>`) 3 times, the 3 side by side (unit 58i), one line per run.
 // Exit 1 when any run of any file fails, naming the file and how many of its 3 runs failed: a
 // file that fails once in 3 is parked with a finding, and the hand-over waits for it. Exit 2 when
-// the merge base can't be found (a shallow clone: CI checks out with fetch-depth 0).
+// the base or the merge base can't be found (a shallow clone: CI checks out with fetch-depth 0), or git
+// can't list the changes: never "nothing to run" for a comparison that didn't happen.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,10 +27,13 @@ const gitOut = (cwd, args) => {
 
 // The test files new or changed since the merge base of HEAD and `base` that still exist.
 export function changedTests({ cwd, base = 'origin/main' }) {
+  const loud = (message) => Object.assign(new Error(message), { exit: 2 });
+  if (!base || base.startsWith('-') || gitOut(cwd, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === null) throw loud(`no base ${JSON.stringify(base ?? '')} to compare with: it isn't fetched, or its name is wrong`);
   const mb = gitOut(cwd, ['merge-base', 'HEAD', base])?.trim();
-  if (!mb) throw Object.assign(new Error(`no merge base of HEAD and ${base} (a shallow clone? fetch ${base} with its history)`), { exit: 2 });
-  const changed = gitOut(cwd, ['diff', '--name-only', '--diff-filter=ACMR', mb]) ?? '';
-  const untracked = gitOut(cwd, ['ls-files', '--others', '--exclude-standard']) ?? '';
+  if (!mb) throw loud(`no merge base of HEAD and ${base} (a shallow clone? fetch ${base} with its history)`);
+  const changed = gitOut(cwd, ['diff', '--name-only', '--diff-filter=ACMR', mb]);
+  const untracked = gitOut(cwd, ['ls-files', '--others', '--exclude-standard']);
+  if (changed === null || untracked === null) throw loud(`git can't list what changed since ${mb.slice(0, 12)}`);
   return { mergeBase: mb, files: selectTests([...changed.split('\n'), ...untracked.split('\n')]).filter((f) => existsSync(join(cwd, f))) };
 }
 

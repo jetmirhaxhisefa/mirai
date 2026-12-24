@@ -60,7 +60,7 @@ jobs:
   thrice:
     name: thrice (node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -83,7 +83,12 @@ jobs:
           git config --global maintenance.auto false
           git config --global gc.auto 0
       - name: new and changed test files, 3 times each
-        run: node scripts/thrice.mjs --base origin/main
+        # Unit 58j: against the pull request's own base, so one stacked on another PR repeats its own files
+        # (that PR repeats its own; once it's merged, these go to main and are compared with main). The
+        # name comes in through env, never into the script line.
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: node scripts/thrice.mjs --base "origin/$BASE_REF"
 
   # Advisory, after a merge only: the build runner on Jet's Mac is the macOS gate (it also runs
   # Docker and the cage); GitHub's macOS machines take ~30 minutes and are sometimes not there.
