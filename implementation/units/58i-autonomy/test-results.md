@@ -197,6 +197,6 @@ start path changes their outcome:
 ### Usage
 
 Week share (account-wide, includes other sessions): 42% at the start (12-23 08:33), 46% at 8 landed
-(12-24 06:37); the window reset at 08:00; 1% at 9 landed (08:49), 2% at 10:31 with 11 landed. About
+(12-24 06:37); the window reset at 08:00; 1% at 9 landed (08:49), 2% at 10:31 (10 landed then; the usage ledger's reading). About
 4–5 points of a week for 8 tickets before the reset, under the 40–60% estimate for the whole epic.
 The launch-share guard (first 10 launches above 0.5% each) did not trigger.
