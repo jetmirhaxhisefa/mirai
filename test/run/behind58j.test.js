@@ -186,6 +186,24 @@ test('58j: a queue\'s start that can\'t reach the host says so, and goes on with
   assert.deepEqual(notes, ["couldn't reach the host (no route to host): using the local refs", 'brought main up to date (1 new commit)']);
 });
 
+test('58j: a start that records its baseline keeps the checkout, whatever the last run\'s state says', () => {
+  const f = behind();
+  f.git('switch', '-q', '-c', 'docs-x');
+  startRun(f.store, { runId: 'r-20261225-010203-abcd', preset: 'autonomous', queue: { names: ['SAMPLE-50'] } });
+  writeRunState(f.store, 'waiting');
+  f.go();
+  assert.equal(killedStart(f).signal, 'SIGKILL');
+  const lock = acquireRunLock(f.store, 'r-20261225-020203-abcd', f.env, { starting: true });
+  try {
+    f.go();
+    assert.equal(f.git('branch', '--show-current').trim(), '', 'not moved under it');
+  } finally {
+    lock.release();
+  }
+  f.go();
+  assert.equal(f.git('branch', '--show-current').trim(), 'docs-x');
+});
+
 test('58j: a file of yours that git ignores is never overwritten by a switch or by going forward; the refusal names it', async () => {
   const f = behind();
   f.git('switch', '-q', 'their-merge');

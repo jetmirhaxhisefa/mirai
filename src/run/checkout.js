@@ -66,8 +66,9 @@ export function catchUp({ store, cwd, env, fetch = false, hostOf = hostFor }) {
   const [root, genv, branch] = [store.checkout, store.gitEnv, store.branch];
   try {
     // A run that waits in this repo is asked to step aside by this one: it is no reason to stay behind.
+    // A start that records its baseline (`starting`) needs the checkout, whatever the last run's state says.
     const h = runLockHolder(env);
-    if (h && h.alive !== false && !(h.repo_id === store.repoId && ['waiting', 'paused'].includes(readRunState(store)?.state))) return [];
+    if (h && h.alive !== false && !(!h.starting && h.repo_id === store.repoId && ['waiting', 'paused'].includes(readRunState(store)?.state))) return [];
   } catch {
     // unreadable: the lock itself says so
   }
