@@ -5,7 +5,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { changeWords } from '../cli/commands/discard.js';
 import { hostFor } from '../ship/host.js';
 import { ticketBranches } from '../store/branches.js';
-import { commitOf, commitsBetween, fetchBranch, holdsOwnCommits, isAncestor, remotes, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, commitsBetween, fetchBranch, holdsOwnCommits, isAncestor, remotes, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { backToYours } from '../agent/plan-checkout.js';
 import { followIntegration } from '../epic/sync.js';
 import { runLockHolder } from '../store/global.js';
@@ -156,7 +156,7 @@ export function prepareCheckout({ store, cwd, env, ticket, extra = [], hostOf = 
     switchBranch(root, integration, null, genv);
     switched = true;
   }
-  if (behind && tracked) resetTo(root, tracked, genv);
+  if (behind && tracked) switchBranch(root, integration, tracked, genv);
   const fresh = behind ? `up to date (${behind} new commit${behind === 1 ? '' : 's'})` : '';
   if (switched) notes.push(`switched from ${here ?? 'a detached HEAD'} to ${integration}${behind ? ` and brought it ${fresh}` : ''}`);
   else if (behind) notes.push(`brought ${integration} ${fresh}`);
