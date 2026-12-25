@@ -124,7 +124,7 @@ async function night(args, io) {
   if (r.smoke) lines.push('', smokeLine(r.smoke));
   else lines.push('', 'smoke launch: not run (a night check is already red)');
   if (r.note) lines.push(`note: ${plain(r.note)}`);
-  lines.push('', r.outcome === 'go' ? 'go: an unattended run may start' : `no-go: ${r.blocking.length} reason${r.blocking.length === 1 ? '' : 's'}`);
+  lines.push('', r.outcome === 'go' ? `go: an unattended run may start${r.items.find((i) => i.id === 'baseline')?.state === 'yellow' ? '; it records the baseline first, and still refuses when that has new failures or can\'t be finished' : ''}` : `no-go: ${r.blocking.length} reason${r.blocking.length === 1 ? '' : 's'}`);
   for (const b of r.blocking) lines.push(`  ${b.title}: ${plain(b.detail)}`, `    fix: ${plain(b.hint ?? 'see mirai doctor')}`);
   io.stdout.write(`${lines.join('\n')}\n`);
   return code;
