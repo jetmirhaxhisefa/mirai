@@ -160,3 +160,18 @@ Sonnet 5.6, two runs. Scored by the same agent as round 1.
 
 - "Agreed gaps": no point outside the key was one two readers were sure of, so nothing was missed; the bar had nothing to measure.
 - Only Opus finds the gap both runs of the check missed. Fable finds nothing real that Opus or the check doesn't. Fable's one use is spent.
+
+### Round 2 again with one setting changed: the epic's check on Opus 5.6
+
+Same version, same question, same sets, the tool's own `mirai models set verify deep`, two runs. False alarms by the second person's stricter measure.
+
+| Bar | Run 1 | Run 2 |
+|---|---|---|
+| Set 4: gaps found, at least 14 of 16 | 15 | 14 |
+| Set 4: new kinds, at least 12 of 15 | 14 | 13 |
+| Set 5: false alarms, at most 2 | 0 | 0 |
+
+- With Opus every bar holds in both runs; the plan check stays on Sonnet (8 of 8, none wrongly refused).
+- What weakens this: Opus was picked after a good single read on these same sets, and run 2 has nothing to spare.
+- Opus doesn't find more than Sonnet, it raises fewer false alarms. The gap nobody finds was named once in seven reads: a value the framework changes before the feature's code sees it.
+- So the epic's check gets a step of its own on the deep tier. Whether that counts as passed is Jet's decision, since round 2 as first run missed one bar by one.
