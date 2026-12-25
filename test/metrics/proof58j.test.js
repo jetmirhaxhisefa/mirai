@@ -5,24 +5,32 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CLAUDE, HERE, OWNER_FILES, needed, ownerDir, ownerFile, ownerHashes, parseSums, sha256, useMode } from '../probes/rehearsal58j/config.mjs';
-import { approvalPage, ownerTime, stageOf } from '../probes/rehearsal58j/approvals.mjs';
-import { homeOf, ownMinutes } from '../probes/rehearsal58j/jet.mjs';
+import { approvalPage, askApproval, decisionsPage, ownerTime, readApprovals, stageOf, writeApprovals } from '../probes/rehearsal58j/approvals.mjs';
+import { askDecisions, homeOf, longAfter, ownMinutes } from '../probes/rehearsal58j/jet.mjs';
+import { decisionStep, decisionsIn, outcomeOf, sessionMessage, understand } from '../probes/rehearsal58j/decisions.mjs';
 import { setLands, signedContext } from '../probes/rehearsal58j/start.mjs';
 import { count, reasonsFor } from '../probes/rehearsal58j/count.mjs';
 import { choicesOf, verdictOf } from '../probes/rehearsal58j/finish.mjs';
 import { doneLine, leaks, planLoop, planningStep } from '../probes/rehearsal58j/plan.mjs';
 import { busy, loadBefore, machine, otherClaude } from '../probes/rehearsal58j/machine.mjs';
-import { bounded } from '../probes/rehearsal58j/proc.mjs';
+import { bounded, dryRun, readActions } from '../probes/rehearsal58j/proc.mjs';
 import { judge, judgeEnd, walksOf } from '../probes/rehearsal58j/quality.mjs';
 import { act, look } from '../probes/rehearsal58j/run.mjs';
 import { onCommit, suiteOf } from '../probes/rehearsal58j/suite.mjs';
 import { covered } from '../probes/rehearsal58j/trial/covered.mjs';
 import { againstBaseline } from '../../src/baseline/compare.js';
-import { spawnSync } from 'node:child_process';
-import { chainOf, criteriaOf, epicTip, pickSix, shapeOf, shapeProblems, sittingItems, ticketLines } from '../probes/rehearsal58j/shape.mjs';
+import { spawn, spawnSync } from 'node:child_process';
+import { apiCriteria, chainOf, criteriaOf, epicTip, freezeOf, pickSix, shapeOf, shapeProblems, sittingItems, ticketLines } from '../probes/rehearsal58j/shape.mjs';
 import { answer, parseSheet, readDecision, replyFrom } from '../probes/rehearsal58j/standin.mjs';
 import { onlyQuestion, readWorld, waitReasons } from '../probes/rehearsal58j/world.mjs';
 import { approvePlan, bkt60, planWaits, runBkt60 } from '../helpers/bkt60.js';
+import { BRIEF_READY, INTERVIEW, PRD_READY, tty } from '../helpers/docs-fixtures.js';
+import { passReader } from '../helpers/reader.js';
+import { veraBefore } from '../helpers/vera.js';
+import { installed } from '../tests/run-fixture.js';
+import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { openStore } from '../../src/store/home.js';
+import { newList } from '../../src/tickets/sitting.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 
 // The 58j proof's harness (test/probes/rehearsal58j), with stand-ins: no agent, no token, no network.
@@ -80,6 +88,7 @@ test('58j proof: the stand-in answers in the sheet\'s words only', async () => {
 test('58j proof: planning steps: documents yes; the epic, a run, an unpark no', () => {
   assert.ok(planningStep('mirai approve x-prd --file docs/mirai/x/prd.md').doc);
   assert.ok(planningStep('mirai tickets x').argv);
+  assert.match(planningStep('mirai approve x-hld --file docs/mirai/x/hld.md --ask').note, /never with --ask/);
   assert.ok(planningStep('mirai approve SAMPLE-1 --file docs/mirai/x/epic-x.md').later);
   for (const s of ['mirai run SAMPLE-1', 'mirai unpark SAMPLE-2 --retry', 'mirai approve SAMPLE-2 --plan', 'mirai merge SAMPLE-1', 'rm -rf x']) assert.ok(planningStep(s).refused, s);
   assert.equal(doneLine('all set\nPLANNING-DONE: SAMPLE-1'), 'SAMPLE-1');
@@ -116,7 +125,7 @@ test('58j proof: the planning loop from an idea to a set, with a stand-in sessio
   assert.equal(looks(`cd ${wt}/docs && ls && cat quick-start.md`), 0);
   assert.equal(looks(`cat ${wt}/docs/tickets.md`), 0);
   for (const no of [`cat ${wt}/docs/../test/probes/rehearsal58j/plan.mjs`, `cd ${wt}/docs && ls ..`, `cat ${wt}/docs/run.md ${wt}/implementation/units/58j-self-recovery/spec.md`, `cat ${wt}/docs/run.md; cat ~/.mirai-58j-owner/idea.md`]) assert.equal(looks(no), 1, no);
-  if (/58j/.test(wt)) for (const no of [`ls ${wt}`, `ls ${wt}/docs-other`]) assert.equal(looks(no), 1, no);
+  for (const no of [`ls ${wt}`, `ls ${wt}/docs-other`]) assert.equal(looks(no), 1, no);
   const bad = await planLoop({ message: 'x', res: fresh(), turn: async () => say('hm', peek), term: null, ask, wait: null });
   assert.ok(bad.void && /void/.test(bad.stopped));
   const stop = await planLoop({ message: 'x', res: fresh(), stop: () => 'stop file: enough', turn: null });
@@ -130,10 +139,238 @@ test('58j proof: Jet\'s three approvals: which document belongs to which, his pa
   assert.match(approvalPage({ stage: 3, command: 'c', documents: [], contradictions: ['No. Blue.'] }), /Look at these first:\n- No\. Blue\./);
   const t = ownerTime({ done: [{ stage: 1, minutes: { own: 5 } }, { stage: 1, minutes: { own: 6.5 } }, { stage: 2, minutes: { own: 4 } }, { stage: 3, minutes: { own: 9 } }] });
   assert.deepEqual([t.total, t.more, t.minutes, t.screens], [4, 1, 24.5, { 1: 2, 2: 1, 3: 1 }]);
+  const w = ownerTime({ done: [{ stage: 2, kind: 'decisions', minutes: { own: 3 } }, { stage: 2, kind: 'approval', minutes: { own: 4 } }] });
+  assert.deepEqual([w.total, w.answers, w.more, w.minutes], [1, 1, 0, 7], 'his decisions are no approval, but his minutes');
+  assert.match(approvalPage({ stage: 2, command: 'c', documents: [] }), /`s` instead: back[^]*Nothing is signed/);
+  assert.doesNotMatch([1, 2, 3].map((stage) => approvalPage({ stage, command: 'c', documents: [] })).join(), /Start …|Enter accepts it|a fresh agent reads/);
   assert.equal(ownMinutes(0, 45 * 60_000, 30.5), 14.5, 'a reader that ran meanwhile isn\'t his time');
   assert.equal(homeOf('trial', ['.mirai-probes-u58t-AbC123', '.mirai-probes-u58j-XyZ789'], '/h'), '/h/.mirai-probes-u58t-AbC123');
   assert.throws(() => homeOf('proof', [], '/h'), /no home for the proof yet/);
   assert.throws(() => homeOf('trial', ['.mirai-probes-u58t-a', '.mirai-probes-u58t-b'], '/h'), /2 homes/);
+});
+
+const DEC = (o = {}) => ({ id: 'Decision-1', question: 'Which queue?', options: [{ key: 'A', text: 'the database' }, { key: 'B', text: 'Redis' }], recommended: 'A', writtenFor: 'A', path: 'd/hld.md', hash: 'h1', same: 's1', now: null, ...o });
+const ADRQ = (o = {}) => ({ id: 'ADR-0001', question: 'Accept ADR-0001?', options: [{ key: 'yes', text: 'accept it' }, { key: 'no', text: 'reject it' }], recommended: 'yes', writtenFor: 'yes', path: 'adr', hash: 'h2', same: 's2', now: null, ...o });
+const LIST = (items, o = {}) => ({ kind: 'design', stage: 2, initiative: 'x', due: true, next: 'mirai design --decisions x', read: ['d/hld.md'], items, ...o });
+
+test('58j proof: Jet decides, one at a time, in words or by letter; nothing is sent before his yes', async () => {
+  assert.deepEqual(understand(DEC(), ''), { words: 'A', expect: 'A' });
+  assert.deepEqual(understand(DEC(), 'b)'), { words: 'B', expect: 'B' });
+  assert.deepEqual(understand(DEC(), 'Redis, but only later'), { words: 'Redis, but only later', expect: null });
+  assert.equal(understand(ADRQ(), 'n').reason, true, 'a no needs his reason');
+  const go = async (items, typed, more = {}) => { const shown = []; const a = await askDecisions({ items, say: async (q) => { shown.push(q); return typed.shift(); }, print: (t) => shown.push(t), ...more }); return { a, shown: shown.join('\n'), left: typed.length }; };
+  const first = await go([DEC(), ADRQ()], ['b', 'no', 'too costly', 'n', '', 'yes', '']);
+  assert.deepEqual([first.a['Decision-1'].expect, first.a['ADR-0001'].expect, first.left], ['A', 'yes', 0], 'asked again after his n');
+  assert.match(first.shown, /1 of 2 · Decision-1: Which queue\?[^]*A\. the database \(recommended\)[^]*Your answer \(A \/ B, or your own words; Enter = A\)[^]*Why not\?[^]*Send them\?/);
+  const no = await go([ADRQ()], ['no', '', 'too costly', '']);
+  assert.deepEqual(no.a['ADR-0001'], { words: 'no', expect: 'no', reason: 'too costly' });
+  // Changing an answer: Enter keeps what he said, not the recommendation.
+  const kept = await go([DEC({ now: { pick: 'B', left: false } }), ADRQ({ now: { pick: 'no', left: false } })], ['', '', ''], { change: true });
+  assert.deepEqual([kept.a['Decision-1'].expect, kept.a['ADR-0001'], kept.left], ['B', { words: 'no', expect: 'no' }, 0]);
+  assert.equal(longAfter({ stage: 2, items: [DEC()] }, { 'Decision-1': { expect: 'A' } }), false);
+  assert.equal(longAfter({ stage: 2, items: [DEC()] }, { 'Decision-1': { expect: 'B' } }), true, 'the architect works again');
+  assert.equal(longAfter({ stage: 3, items: [] }, {}), true, 'the set is read again');
+  const page = decisionsPage({ stage: 2, initiative: 'x', read: ['/r/hld.md'], items: [DEC()] });
+  assert.match(page, /# Before approval 2 of 3: 1 decision of yours[^]*- \/r\/hld\.md[^]*only when you sign them/);
+});
+
+test('58j proof: his answers go to the session in his words; a wrong record is caught; the stand-in never answers one', async () => {
+  let lists = [LIST([DEC(), ADRQ()])];
+  const calls = [];
+  const res = {};
+  const step = (o = {}) => decisionStep({ states: async () => lists, res, visit: async (v) => { calls.push(v); return { answers: { 'Decision-1': { words: 'B', expect: 'B' }, 'ADR-0001': { words: 'no', expect: 'no', reason: 'too costly' } } }; }, ...o });
+  const m = await step();
+  assert.match(m.message, /design decide, x[^]*Decision-1 \(Which queue\?\): "B" = Redis\n[^]*ADR-0001[^]*"no" = reject it\. His reason: "too costly"/);
+  assert.equal(calls.length, 1);
+  // The session recorded one wrong and forgot the other: told again, and Jet isn't called.
+  lists = [LIST([DEC({ now: { pick: 'A', left: false } }), ADRQ()])];
+  assert.match((await step()).message, /you recorded A, which isn't what he said[^]*ADR-0001/);
+  assert.equal(calls.length, 1);
+  // Recorded as left to MIRAI, although he chose it himself; the next step is the signature already.
+  lists = [LIST([DEC({ now: { pick: 'B', left: true } }), ADRQ({ now: { pick: 'no', left: false } })], { due: false, next: 'mirai design x' })];
+  assert.match((await step()).message, /as left to MIRAI/);
+  assert.match((await step()).stopped, /three times/);
+  lists = [LIST([DEC({ now: { pick: 'B', left: false } }), ADRQ({ now: { pick: 'no', left: false } })], { due: false })];
+  assert.equal(await step(), null, 'recorded as he said');
+  // The architect changed the text: the questions are new, so he is asked again.
+  lists = [LIST([DEC({ hash: 'h9' })])];
+  await step();
+  assert.equal(calls.length, 2);
+  // `s`: every answer again; what he keeps isn't sent.
+  lists = [LIST([DEC({ now: { pick: 'A', left: false } }), ADRQ({ now: { pick: 'yes', left: false } })], { due: false })];
+  const back = await step({ change: 2, visit: async (v) => { assert.equal(v.change, true); return { answers: { 'Decision-1': { words: 'B', expect: 'B' }, 'ADR-0001': { words: 'yes', expect: 'yes' } } }; } });
+  assert.match(back.message, /Decision-1/);
+  assert.doesNotMatch(back.message, /ADR-0001/);
+  assert.equal(await step({ change: 2, visit: async () => ({ answers: { 'Decision-1': { words: 'A', expect: 'A' }, 'ADR-0001': { words: 'yes', expect: 'yes' } } }) }), null, 'all kept');
+  // His own words fitted no option: he is asked again, with what the session said.
+  const own = { said: [{ initiative: 'x', id: 'Decision-1', hash: 'h1', same: 's1', words: 'whatever is cheap', expect: null, sent: 1 }] };
+  lists = [LIST([DEC()])];
+  await decisionStep({ states: async () => lists, res: own, reply: 'Cheap could be both.', visit: async (v) => { assert.match(v.note, /Cheap could be both/); return { answers: { 'Decision-1': { words: 'A', expect: 'A' } } }; } });
+  // Asked too early (a check is still missing), and a set that misses its shape: not to Jet, not to the stand-in.
+  lists = [LIST([DEC()], { due: false, next: 'mirai reader-test d/hld.md' })];
+  assert.match((await decisionStep({ states: async () => lists, res: {}, reply: 'Decision 1: which queue?' })).message, /names: mirai reader-test/);
+  assert.equal(await decisionStep({ states: async () => lists, res: {}, reply: 'Who may see it?' }), null, 'an interview question is the stand-in\'s');
+  lists = [LIST([DEC()], { kind: 'tickets', stage: 3 })];
+  assert.deepEqual(await decisionStep({ states: async () => lists, res: {}, fits: async () => 'too few tickets' }), { unfit: 'too few tickets' });
+  assert.match(sessionMessage('tickets', 'x', [{ item: DEC(), said: { words: 'you decide', expect: null } }]), /tickets decide, x[^]*"you decide"/);
+
+  // In the loop: before the stand-in, and before the session's own DONE line.
+  const fresh = () => ({ turns: 0, questions: [], signatures: [], requests: [], scope: [] });
+  const sent = [];
+  let n = 0;
+  const r = await planLoop({ message: 'go', res: fresh(), turn: async (x) => { sent.push(x); return { reply: sent.length === 1 ? 'Decision 1: which queue? A or B?' : 'PLANNING-DONE: SAMPLE-1', events: [], late: false }; }, ask: async () => assert.fail('the stand-in was asked'), decide: async () => ((n += 1) <= 2 ? { message: `his answer ${n}` } : null) });
+  assert.deepEqual([r.epic, sent], ['SAMPLE-1', ['go', 'his answer 1', 'his answer 2']]);
+  const unfit = await planLoop({ message: 'go', res: fresh(), turn: async () => ({ reply: 'x', events: [], late: false }), decide: async () => ({ unfit: 'the set doesn\'t fit: too few tickets' }) });
+  assert.match(unfit.next, /isn't approved\. the set doesn't fit/);
+});
+
+test('58j proof: one approval: a refusal goes to the session by itself, `s` changes an answer, a broken-off screen comes again', async () => {
+  const seq = (...a) => async () => a.shift() ?? assert.fail('called too often');
+  const q = { question: 'accepted?' };
+  const go = (o, res = {}) => askApproval({ doc: 'docs/mirai/x/hld.md', res, dry: async () => q, visit: seq(), decide: seq(), ...o });
+  assert.deepEqual(await go({ visit: seq({ decision: 'accepted', code: 0 }) }), { approved: true, reason: null });
+  assert.deepEqual(await go({ visit: seq({ decision: 'rejected', reason: 'not red', code: 0 }) }), { approved: false, reason: 'not red' });
+  const res = {};
+  const refuse = () => go({ dry: async () => ({ refused: '2 decisions have no answer\nNext: /mirai design --decisions x' }) }, res);
+  assert.match((await refuse()).message, /refused to open its approval[^]*2 decisions have no answer[^]*Take the step it names/, 'and Jet was not called');
+  await refuse();
+  assert.match((await refuse()).stopped, /three times with the same words/);
+  assert.deepEqual(await go({ visit: seq({ decision: null, code: 0 }), decide: seq({ message: 'record B' }) }), { message: 'record B' });
+  assert.equal((await go({ visit: seq({ decision: null, code: 0 }, { decision: 'accepted', code: 0 }), decide: async () => null })).approved, true, 'all answers kept: the screen again');
+  assert.equal((await go({ visit: seq({ decision: null, code: 130 }, { decision: 'accepted', code: 0 }) })).approved, true, 'broken off');
+  assert.match((await go({ dry: seq(q, { refused: 'dirty tree' }), visit: seq({ decision: null, code: 4 }) })).message, /dirty tree/, 'refused after he opened it');
+  assert.match((await go({ visit: seq({ decision: null, notes: true, code: 0 }) })).message, /ticket-notes\.md/);
+  assert.match((await go({ visit: async () => ({ decision: null, code: 130 }) })).stopped, /5 times/);
+  const e = (o) => ({ seq: 1, type: 'approval', by: 'human', path: 'docs/mirai/x/epic-x.md', ts: '2027-01-02', decision: 'accepted', ...o });
+  assert.equal(outcomeOf([e(), e({ seq: 2, decision: 'rejected', reason: 'r' })], 'docs/mirai/x/epic-x.md', '2027-01-01').reason, 'r');
+  assert.deepEqual(outcomeOf([e({ ts: '2026-01-01' }), { type: 'ticket_decision', item: 'x', ts: '2027-01-02' }], 'docs/mirai/x/epic-x.md', '2027-01-01'), { decision: null, reason: null, notes: true });
+  const said = await planLoop({ message: 'go', res: { turns: 0, questions: [], signatures: [], requests: [], scope: [] }, maxTurns: 2, turn: (() => { let n = 0; return async (m) => { n += 1; if (n === 2) assert.match(m, /dirty tree/); return { reply: 'TERMINAL: mirai approve x-hld --file docs/mirai/x/hld.md', events: [], late: false }; }; })(), jet: async () => ({ message: 'dirty tree' }) });
+  assert.deepEqual([said.signatures, said.turns], [[], 2], 'a refusal is no signature');
+});
+
+test('58j proof: the dry check, in a real terminal: a screen that opens, one that MIRAI refuses, no signal and nothing left behind', { timeout: 120_000 }, async () => {
+  const work = mkdtempSync(join(tmpdir(), 'dry-'));
+  for (const d of ['bin', 'repo']) mkdirSync(join(work, d));
+  symlinkSync(process.execPath, join(work, 'bin', 'node'));
+  writeFileSync(join(work, 'env.json'), JSON.stringify({ PATH: '/usr/bin:/bin', HOME: work }));
+  const go = async (code) => {
+    const entry = join(work, 'entry.mjs');
+    writeFileSync(entry, code);
+    return dryRun(work, ['approve', 'x', '--file', 'a.md'], { minutes: 0.5, env: { DRY_ENTRY: entry, DRY_QUIET: '0.5' } });
+  };
+  const ask = (q) => `import { createInterface } from 'node:readline'; import { writeFileSync } from 'node:fs';
+    console.log('PRD: x'); setTimeout(() => { process.stdout.write(${JSON.stringify(q)}); createInterface({ input: process.stdin, terminal: false }).on('line', () => writeFileSync('answered', '1')); }, 300);`;
+  assert.match((await go(ask('accepted as is / edited / rejected? (with its ADR) [a/e/r/s] (s: back) '))).question, /^accepted as is/);
+  assert.equal((await go(ask('keep the release mode? [K/s] '))).question, 'keep the release mode? [K/s]');
+  assert.equal(existsSync(join(work, 'repo', 'answered')), false, 'no answer was given');
+  const no = await go('console.log("HLD: x"); console.error("2 decisions have no answer"); process.exitCode = 4;');
+  assert.match(no.refused, /HLD: x\n2 decisions have no answer$/);
+  const log = readActions(work);
+  assert.deepEqual([log.map((a) => a.kind), log[2].code], [['dry', 'dry', 'dry'], 4], 'kept apart from the owner\'s own steps');
+});
+
+test('58j proof: MIRAI\'s own records: the design\'s open decisions, then the ticket set\'s, as the session records them', { timeout: 120_000 }, async () => {
+  const D = 'docs/mirai/due-dates';
+  const ex = (p) => readFileSync(new URL(`../../registry/examples/${p}`, import.meta.url), 'utf8');
+  const app = (p) => readFileSync(new URL(`../fixtures/sample-app/${p}`, import.meta.url), 'utf8');
+  const cited = ['backend/app/Http/Controllers/TaskController.php', 'backend/app/Policies/TaskPolicy.php', 'backend/database/migrations/2026_10_23_100000_create_tasks_table.php', 'frontend/src/components/TaskList.tsx', 'backend/app/Models/Task.php', 'backend/routes/api.php', 'frontend/src/api.ts'];
+  const f = installed({ config: '\n[tickets]\nkey_prefix = "SAMPLE"\n', files: {
+    [`${D}/brief.md`]: BRIEF_READY.replace(/^track: standard$/m, 'track: full').replace('Track: standard, because this changes one app and needs no new service.', 'Track: full, because reminders add a queue worker beside the app.'),
+    [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY.replace('track: standard', 'track: full'), ...Object.fromEntries(cited.map((p) => [p, app(p)])),
+  } });
+  const key = createKeyPair(f.env);
+  writePublicKeyFile(f.root, key.keyId, key.publicPem);
+  mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true });
+  writeFileSync(join(f.home, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "Test Author"\nauthor_email = "author@example.com"\n', { mode: 0o600 });
+  f.git('add', '-A'); f.git('commit', '-qm', 'key');
+  const io = { cwd: f.root, env: f.env };
+  const g = { ...f, io, store: openStore(io) };
+  for (const [id, file] of [['due-dates-brief', 'brief.md'], ['due-dates-prd', 'prd.md']]) {
+    await passReader(g, `${D}/${file}`);
+    const r = await tty(['approve', id, '--file', `${D}/${file}`], io, ['a', id]);
+    assert.equal(r.code, 0, r.err);
+  }
+  f.git('switch', '-q', '-c', 'design-due-dates');
+  mkdirSync(join(f.root, 'docs/decisions'), { recursive: true });
+  writeFileSync(join(f.root, D, 'hld.md'), ex('hld.md'));
+  writeFileSync(join(f.root, D, 'lld.md'), ex('lld.md'));
+  writeFileSync(join(f.root, 'docs/decisions/ADR-0001-reminder-queue.md'), ex('adr.md').replace('gate: [hard-to-reverse, nfr]', 'gate: [nfr]'));
+  f.git('add', '-A'); f.git('commit', '-qm', 'the design');
+  const look = () => decisionsIn({ cwd: f.root, env: f.env, store: g.store });
+  assert.deepEqual((await look()).map((l) => l.due), [false], 'its checks come first');
+  await passReader(g, `${D}/hld.md`);
+  veraBefore(['approve', 'due-dates-hld', '--file', `${D}/hld.md`], io);
+  veraBefore(['approve', 'ADR-0001', '--file', 'docs/decisions/ADR-0001-reminder-queue.md'], io);
+  veraBefore(['approve', 'due-dates-lld', '--file', `${D}/lld.md`], io);
+  const [d] = await look();
+  assert.deepEqual([d.kind, d.stage, d.due, d.items.map((i) => [i.id, i.recommended, i.now])], ['design', 2, true, [['Decision-1', 'A', null], ['ADR-0001', 'yes', null]]]);
+  const own = (argv) => tty(argv, io, [], { vera: false });
+
+  // Jet's command, in a terminal of its own, over one design: his decisions, then MIRAI's real screen, then `s`.
+  const homes = mkdtempSync(join(tmpdir(), 'homes-'));
+  const work = join(homes, '.mirai-probes-u58t-AbC123');
+  for (const p of ['bin', 'results', 'log', 'tmp']) mkdirSync(join(work, p), { recursive: true });
+  symlinkSync(f.root, join(work, 'repo'));
+  symlinkSync(process.execPath, join(work, 'bin', 'node'));
+  writeFileSync(join(work, 'env.json'), JSON.stringify({ ...f.env, TMPDIR: tmpdir() }));
+  writeFileSync(join(work, 'r7.json'), JSON.stringify({ kind: 'u58t' }));
+  const argv = ['approve', 'due-dates-hld', '--file', `${D}/hld.md`];
+  const early = await dryRun(work, argv, { minutes: 1 });
+  assert.match(early.refused, /2 of the design's 2 decisions have no answer/, JSON.stringify(early));
+  const page = join(work, 'results', 'page.md');
+  writeFileSync(page, 'the page');
+  const call = (w) => writeApprovals(work, { ...readApprovals(work), waiting: { page, ...w } });
+  const gone = async (id) => { for (let i = 0; i < 600; i += 1) { const x = readApprovals(work).done.find((y) => y.id === id); if (x) return x; await new Promise((r) => setTimeout(r, 100)); } return assert.fail(`${id} never came: ${readFileSync(join(work, 'log', 'jet.live'), 'utf8').slice(-1500)}`); };
+  call({ id: '2-1', kind: 'decisions', stage: 2, initiative: 'due-dates', items: d.items, change: false });
+  const rules = [['Read it now[^:]*: $', ''], ['Your answer \\(', ''], ['Send them\\?', ''], ['Measured: ', ''], ['\\[a/e/r/s\\]', 's']].flatMap(([re, reply]) => ['--rule', `${re}=>${reply}`]);
+  const jetRuns = spawn('python3', [new URL('../probes/rehearsal-r7/term.py', import.meta.url).pathname, work, 'jet', '--entry', join(HERE, 'jet.mjs'), '--env', `HOME=${homes}`, ...rules, '--', 'trial', 'approve'], { stdio: 'ignore' });
+  const ended = new Promise((r) => { jetRuns.on('exit', r); });
+  const said = (await gone('2-1')).answers;
+  assert.deepEqual(said, { 'Decision-1': { words: 'A', expect: 'A' }, 'ADR-0001': { words: 'yes', expect: 'yes' } });
+  for (const [k, v] of Object.entries(said)) assert.equal((await own(['design', 'due-dates', '--decide', k, '--pick', v.words])).code, 0);
+  assert.match((await dryRun(work, argv, { minutes: 1 })).question, /accepted as is \/ edited \/ rejected\?.*\[a\/e\/r\/s\]/, 'MIRAI\'s real screen opens now');
+  call({ id: '2-2', kind: 'approval', stage: 2, argv, doc: `${D}/hld.md` });
+  const back = await gone('2-2');
+  assert.deepEqual([back.code, back.decision, back.notes], [0, null, false], '`s`: nothing signed');
+  call({ id: '3-3', kind: 'decisions', stage: 3, initiative: 'due-dates', items: d.items.slice(0, 1), change: false });
+  await gone('3-3');
+  await ended;
+  assert.match(readFileSync(join(work, 'log', 'jet.txt'), 'utf8'), /1 of 2 · Decision-1[^]*Send them\?[^]*Sent\. MIRAI writes them down\.[^]*Wait here[^]*your decisions, as your session recorded them[^]*Nothing was signed\.[^]*You are done for now/);
+
+  await own(['design', 'due-dates', '--decide', 'Decision-1', '--pick', 'recommended']);
+  await own(['design', 'due-dates', '--decide', 'ADR-0001', '--pick', 'yes']);
+  const [after] = await look();
+  assert.deepEqual([after.due, after.items.map((i) => i.now)], [false, [{ pick: 'A', left: true }, { pick: 'yes', left: false }]]);
+  // The ticket set's list.
+  mkdirSync(join(f.root, D, 'tickets'));
+  writeFileSync(join(f.root, D, 'epic-due-dates.md'), ex('epic.md'));
+  for (const t of readdirSync(new URL('../../registry/examples/tickets', import.meta.url))) writeFileSync(join(f.root, D, 'tickets', t), ex(`tickets/${t}`));
+  const then = '  - Then the date is refused with "Due dates can\'t be in the past." and the old date stays';
+  const t52 = join(f.root, D, 'tickets', 'SAMPLE-52.md');
+  writeFileSync(t52, readFileSync(t52, 'utf8').replace(then, `${then} (open) Q-1`));
+  newList(g.store, 'due-dates', [{ id: 'Q-1', question: 'May a lead set a past date?', recommended: 1, options: [{ label: 'no', changes: [] }, { label: 'yes, with a reason', changes: [{ file: 'tickets/SAMPLE-52.md', find: `${then} (open) Q-1`, replace: `${then}, unless a lead says why` }] }] }]);
+  const tickets = async () => (await look()).find((l) => l.kind === 'tickets');
+  const t = await tickets();
+  assert.deepEqual([t.stage, t.items[0].options.map((o) => o.key), t.items[0].recommended, t.items[0].now], [3, ['1', '2'], '1', null]);
+  const r = await own(['tickets', 'due-dates', '--decide', 'Q-1', '--pick', '2']);
+  assert.equal(r.code, 0, r.err);
+  const t2 = await tickets();
+  assert.deepEqual([t2.items[0].now, t2.items[0].hash === t.items[0].hash], [{ pick: '2', left: false }, true]);
+});
+
+test('58j: a worker of the random sequences ends when its parent is gone, and after its limit, also in a loop that never lets go', { timeout: 60_000 }, async () => {
+  const run = new URL('../state/run.js', import.meta.url).href;
+  const child = (o) => `import { watch } from ${JSON.stringify(run)}; process.on('SIGTERM', () => {}); const w = watch(${JSON.stringify(o)}); process.stdout.write(process.pid + '\\n'); w.begin(); for (;;);`;
+  const node = (code) => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const line = (c) => new Promise((r) => { c.stdout.once('data', (d) => r(Number(String(d)))); });
+  const limited = node(child({ limitMs: 1000, everyMs: 100 }));
+  assert.equal(await new Promise((r) => { limited.on('exit', (c, signal) => r(signal)); }), 'SIGKILL', 'its limit');
+  const parent = node(`import { spawn } from 'node:child_process'; spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(child({ limitMs: 50_000, everyMs: 100 }))}], { stdio: ['ignore', 'inherit', 'inherit'] }); setInterval(() => {}, 1000);`);
+  const pid = await line(parent);
+  parent.kill('SIGKILL');
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 100 && alive(); i += 1) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(alive(), false, 'its parent was gone');
 });
 
 test('58j proof: before the run: the whole set on the integration branch by MIRAI\'s own merge; a context file Jet signed is part of it', () => {
@@ -241,10 +478,18 @@ test('58j proof: the shape, the six tickets, the last approval\'s ticket lines',
   assert.deepEqual(shapeProblems(s), []);
   assert.match(shapeProblems(shapeOf(set.slice(0, 15))).join(), /too few/);
   assert.deepEqual([needed(18), needed(19), needed(20)], [16, 17, 18]);
-  const six = pickSix(set.map((t) => ({ ...t, evidence: t.criteria.map((c) => c.evidence) })));
+  const six = pickSix(freezeOf({ tickets: set }).tickets);
   assert.equal(six.length, 6);
   assert.equal(six[0], 'A-1');
   assert.equal(pickSix([ticket(1)]), null);
+  // API criteria: `endpoint`, or a test in a ticket on the API's routes or controllers (the trial had no `endpoint` at all).
+  const byTest = (files, evidence = 'test unit:TaskTest') => ({ files, criteria: [{ evidence }, { evidence: 'screen' }] });
+  for (const p of ['backend/routes/api.php', 'backend/routes', 'backend/app/Http/Controllers/', 'backend/app/Http/Controllers/MeController.php']) assert.equal(apiCriteria(byTest([p])), 1, p);
+  for (const p of ['frontend/src/routes/index.tsx', 'backend/app/Models/User.php', 'backend/routes-old/x.php']) assert.equal(apiCriteria(byTest([p])), 0, p);
+  assert.equal(apiCriteria(byTest(['backend/routes/api.php'], 'command qa-x')), 0);
+  const noWord = set.map((t) => ({ ...t, files: [...t.files, 'backend/routes/api.php'], criteria: t.criteria.map((c) => ({ ...c, evidence: c.evidence.replace(/^endpoint/, 'test feature:X') })) }));
+  assert.deepEqual(shapeProblems(shapeOf(noWord)), [], 'the proof\'s own numbers, met with tests');
+  assert.equal(pickSix(freezeOf({ tickets: noWord }).tickets).length, 6);
   assert.deepEqual(sittingItems('### Decisions for you\n\n1. One? Options.\n2. Two?\n\n### Not in this\n'), ['1. One? Options.', '2. Two?']);
   assert.match(ticketLines({ set: { tickets: set }, shape: s, items: 0 }).join('\n'), /19 tickets, 4 high-risk, 0 decision[^]*A-5: T5/);
   assert.deepEqual(criteriaOf('- AC-A-1.1: x\n  - Given\n  - Evidence: screen\n'), [{ id: 'AC-A-1.1', title: 'x', evidence: 'screen' }]);

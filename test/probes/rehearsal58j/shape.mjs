@@ -38,11 +38,17 @@ export function chainOf(tickets) {
   return Math.max(0, ...tickets.map((t) => depth(t.id)));
 }
 
+// A criterion that proves the API: evidence `endpoint`, or a test in a ticket that works on the API's routes
+// or controllers. The ticket planner proves most of the API with tests (the trial, 25 December 2026: seven
+// tickets, not one `endpoint`), so counting that word alone called a good set wrong.
+const API_FILE = /^backend\/(routes(\/|$)|app\/Http\/Controllers(\/|$))/;
+export const apiCriteria = (t) => t.criteria.filter((c) => /^endpoint/.test(c.evidence ?? '') || (/^test/.test(c.evidence ?? '') && (t.files ?? []).some((f) => API_FILE.test(f)))).length;
+
 export function shapeOf(tickets) {
   const ev = tickets.flatMap((t) => t.criteria.map((c) => c.evidence ?? ''));
   return {
     tickets: tickets.length, high: tickets.filter((t) => t.risk === 'high').length, criteria: ev.length,
-    screens: ev.filter((e) => /^screen/.test(e)).length, endpoints: ev.filter((e) => /^endpoint/.test(e)).length,
+    screens: ev.filter((e) => /^screen/.test(e)).length, endpoints: tickets.reduce((n, t) => n + apiCriteria(t), 0),
     commands: [...new Set(ev.map((e) => /^command\s+`?([a-z0-9-]+)/.exec(e)?.[1]).filter(Boolean))], first: tickets.filter((t) => !t.after.length).length, chain: chainOf(tickets),
     // Proven by a test or a command, in a ticket that writes a migration: the app's tests run on MySQL.
     database: tickets.filter((t) => (t.files ?? []).some((f) => /migrations/.test(f))).flatMap((t) => t.criteria).filter((c) => /^(test|command)/.test(c.evidence ?? '')).length,
@@ -67,15 +73,16 @@ export function sittingItems(epicText) {
   const part = /^### Decisions for you\s*$([\s\S]*?)^#{2,3} /m.exec(epicText)?.[1] ?? '';
   return part.split('\n').filter((l) => /^\d+\.\s/.test(l)).map((l) => l.trim());
 }
-export const freezeOf = (set, extra) => ({ epic: set.epic, epic_path: set.path, epic_sha256: set.sha256, tickets: set.tickets.map(({ id, risk, after, order, criteria, sha256: h }) => ({ id, risk, after, order, evidence: criteria.map((c) => c.evidence), sha256: h })), ...extra });
+export const freezeOf = (set, extra) => ({ epic: set.epic, epic_path: set.path, epic_sha256: set.sha256, tickets: set.tickets.map((t) => ({ id: t.id, risk: t.risk, after: t.after, order: t.order, evidence: t.criteria.map((c) => c.evidence), api: apiCriteria(t), sha256: t.sha256 })), ...extra });
 
 // The six tickets of the comparison (A.5), by a rule written down before the proof: the first ticket,
-// one high-risk, two with screens, two with endpoints, each the earliest in order whose `after` is
+// one high-risk, two with screens, two that prove the API, each the earliest in order whose `after` is
 // picked already. Null when that finds no six: then the separate set in compare/ is used.
 export function pickSix(tickets) {
   const list = [...tickets].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id, 'en', { numeric: true }));
   const has = (kind) => (t) => (t.evidence ?? []).some((e) => new RegExp(`^${kind}`).test(e ?? ''));
-  const wants = [(t) => !t.after.length, (t) => t.risk === 'high', has('endpoint'), has('endpoint'), has('screen'), has('screen')];
+  const api = (t) => t.api > 0;
+  const wants = [(t) => !t.after.length, (t) => t.risk === 'high', api, api, has('screen'), has('screen')];
   const go = (picked, i) => {
     if (i === wants.length) return picked;
     for (const t of list) {

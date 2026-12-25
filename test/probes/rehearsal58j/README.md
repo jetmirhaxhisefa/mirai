@@ -23,6 +23,7 @@ checksums: every step refuses changed files. Don't name the subject to an agent 
 | Step | Who | Where |
 |---|---|---|
 | Answer the interview and the design questions; compare each document with the sheet and tell Jet where to look | stand-in | plan.mjs |
+| **The decisions on the finished design, and on the ticket set** | **Jet** | jet.mjs proof approve |
 | **The three approvals** | **Jet** | jet.mjs proof approve |
 | Type `/mirai run <EPIC>`, once | harness | run.mjs |
 | Read a high-risk plan (two questions, answered in writing, each objection with a quote), sign it, or refuse it once | stand-in | run.mjs |
@@ -40,8 +41,8 @@ home that prep prints. Long steps run under `caffeinate -i`.
 1. `node $P/rehearsal58j/prep.mjs --dry-run`, then without the flag.
 2. **Jet:** `node $P/rehearsal58j/jet.mjs proof setup` (publishes the branch, logs gh in, copies the token).
 3. `node $P/rehearsal58j/setup.mjs $W`: the feature map, the licence, the session's server, and the real red team (about 50 minutes, nobody needed).
-4. `node $P/rehearsal58j/plan.mjs $W`. It runs until the set is signed. When an approval waits it prints Jet's command and goes on by itself after him. When it stops: `--continue`. When the set misses its shape: `scope few` or `scope many`, at most twice.
-5. **Jet, three times:** `node $P/rehearsal58j/jet.mjs proof approve`. His minutes are measured and he may correct them.
+4. `node $P/rehearsal58j/plan.mjs $W`. It runs until the set is signed. When something waits for Jet it prints his command and goes on by itself after him. When it stops: `--continue`. When the set misses its shape: `scope few` or `scope many`, at most twice.
+5. **Jet, about five times:** `node $P/rehearsal58j/jet.mjs proof approve`: the brief and PRD; the design's decisions, then its signature (often in one go); the tickets' decisions; the tickets' signature. His minutes are measured and he may correct them.
 6. `node $P/rehearsal58j/start.mjs $W`: is the whole set on the integration branch, and by MIRAI alone? `journeys.md` and `business.md` are part of that. Anything missing is a finding.
 7. `node $P/rehearsal58j/run.mjs $W`. A new harness on the same run: `--attach` (it types nothing).
 8. `node $P/rehearsal58j/quality.mjs $W packets`, `… app up`, one fresh reader per ticket and one for the end check, `… app down`.
@@ -54,6 +55,25 @@ home that prep prints. Long steps run under `caffeinate -i`.
 **From Jet's last approval to the end nothing else heavy runs on this Mac.** The harness refuses to start beside other test
 containers, headless Claude Code processes or a load above half the cores, and writes the load down each minute
 (`node $P/rehearsal58j/machine.mjs` shows it).
+
+## Jet's decisions and his signature
+
+MIRAI takes the owner's decisions in the Claude session; its terminal screen only shows and signs them. In the proof the
+session is the harness's, so Jet's answers go this way:
+
+1. MIRAI names the decisions as its next step. The harness reads them from MIRAI's records and calls Jet. A check that is
+   still missing comes first, and so does the shape of the ticket set: he never decides on a set that has to change anyway.
+2. `jet.mjs` puts them to him one at a time: a letter, Enter for the recommended one, or his own words.
+3. His answers go into the session in his words. The session records them through MIRAI. The harness compares: an option
+   recorded wrong, or as "left to MIRAI" though he chose it, goes back; after three times it stops.
+4. An answer that asks for another design starts the architect; the decisions on the tickets are written in and read once
+   (up to half an hour). His terminal isn't kept open for that. New text means new questions.
+5. **The dry check:** before Jet is called for a signature, `dry.py` opens MIRAI's approval with no answer and ends it with Ctrl+C at
+   the first question. When MIRAI refuses instead, its words go to the session and the planning goes on by itself; the
+   same refusal three times stops it. The log: `$W/log/dry001.txt`.
+6. `s` on MIRAI's screen signs nothing. The harness asks him at once which answer changes. All kept: the screen again.
+
+The stand-in answers interview questions only. When the session asks a decision too early, it is sent to MIRAI's next step.
 
 ## When the harness ends by itself
 
@@ -89,10 +109,17 @@ in the proof's home, on the commit the proof runs on, after the trial and its fi
 ## What the approvals and the start count as
 
 - **The three approvals** are allowed. Each of MIRAI's screens is counted, and one that comes on top of the three is said:
-  a refusal, or two documents asked one after the other.
+  a refusal, an `s`, or two documents asked one after the other. His visits for the decisions are counted apart; their minutes
+  are his minutes. The dry checks are no step of his: they sign nothing.
 - **`journeys.md` and `business.md`** are MIRAI's to publish and merge with the documents (Jet, 24 December 2026). start.mjs checks
   that they arrived as he signed them. In the proof nothing may be done by hand before the start; the trial may go on after a
   hand helped (`start.mjs $W anyway "<what>"`), and its verdict names it.
+
+## What counts as an API criterion
+
+Evidence `endpoint`, or `test` evidence in a ticket whose `files_likely` has `backend/routes` or `backend/app/Http/Controllers`. The ticket
+planner proves most of the API with tests: the trial's set had not one `endpoint` (25 December 2026). The proof's numbers stay as they
+were: 6 such criteria, and two such tickets among the six of the comparison.
 
 ## How A.5 is read
 
@@ -114,7 +141,8 @@ Merged with unit/58j-state at 88e82129 (25 December 2026). The harness reads the
 | Part | Here |
 |---|---|
 | The words a waiting plan is printed with | `waitReasons` (world.mjs); a test holds them |
-| MIRAI's list of decisions | `openItems` in src/tickets/sitting.js |
+| The open decisions and their answers | `readDecisions` (decisions.mjs), from `designAnswers`, `sittingState` and `initiativePosition`; a test runs it on MIRAI's real records |
+| The approval's first question | `KNOWN` in dry.py; another question is found after 5 quiet seconds |
 | The causes of a new attempt, the values of `plan_check` | `ATTEMPT_CAUSES` and `PLAN_CHECK` in src/metrics/touches.js. A new one shows as unknown and fails the verdict until it is listed |
 | The models | `MODELS` in config.mjs: every launch on one of the three, and the epic's reading (`read-epic`) on Opus 5.6 |
 | A change to business.md | It is a screen of its own before approval 1, so the proof may have one more than three |

@@ -12,16 +12,20 @@ prep's stand-in red-team result, so nobody waits for a real one.
 
 # For Jet
 
-Five short visits. You always type into your own Terminal app, and the commands never change. Between them you do
+You always type into your own Terminal app. There are only three commands, and they never change. Between the visits you do
 nothing. The coordinator tells you when one waits. The times are guesses; the harness measures yours.
 
 | Visit | What | About |
 |---|---|---|
 | 1 | Set up | 5 minutes |
-| 2 | Approve the brief and the PRD | 10 minutes |
-| 3 | Approve the design | 5 to 10 minutes |
-| 4 | Approve the tickets and the start | 10 minutes |
-| 5 | Look at the agents' choices | 5 minutes |
+| 2 | Sign the brief and the PRD | 10 minutes |
+| 3 | Decide on the design, then sign it | 10 minutes |
+| 4 | Decide on the tickets | 5 minutes |
+| 5 | Sign the tickets and the start | 10 minutes |
+| 6 | Look at the agents' choices | 5 minutes |
+
+If you choose something else than the design is written for, the design is changed first. Then visit 3 comes once more, with
+the questions for the new text. If there is nothing to decide on the tickets, visit 4 doesn't come.
 
 ## Visit 1: set up
 
@@ -38,40 +42,57 @@ What you see, in this order:
 
 If it says `is on GitHub already`, stop and tell the coordinator.
 
-## Visits 2, 3 and 4: the three approvals
+## Visits 2 to 5: decide and sign
 
-The same command each time. It finds the approval that waits.
+The same command each time. It finds what waits.
 
 ```
 node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/jet.mjs trial approve
 ```
 
-What you see:
-1. A page: `# Approval 1 of 3: the brief and the PRD` (then 2, then 3). It lists the files to read, with their full paths, and what
-   may contradict your answers.
+### When there is something to decide (visits 3 and 4)
+
+1. A page: `# Before approval 2 of 3: … decisions of yours …`, with the file to read.
+2. `Read it now. Press Enter when you are ready to decide:` Read the file, then press Enter.
+3. One question at a time, for example:
+   ```
+   1 of 2 · Decision-1: How do reminder emails get sent?
+      A. one queued job per assignee (recommended)
+      B. one nightly command that sends them all
+   Your answer (A / B, or your own words; Enter = A):
+   ```
+   Type the letter (or the number), or press Enter for the recommended one. You may also write a sentence. If you write "you decide",
+   MIRAI marks it as left to MIRAI. For `Accept ADR-…?` type `yes` or `no`; after a `no` it asks why, in one line.
+4. `Your answers:` shows all of them. `Send them?` Press Enter. Or type `n` to answer again.
+5. `Measured: … minutes. Your own number …`: press Enter, or type your number if you broke off.
+6. Then one of two things:
+   - `Wait here: what comes next opens by itself`: wait up to 5 minutes. The page for your signature comes in the same window.
+   - `You are done for now`: close the window. The coordinator calls you later. MIRAI needs up to half an hour or more.
+
+These answers aren't signed yet. You see each of them again before you sign.
+
+### When you sign (visits 2, 3 and 5)
+
+1. A page: `# Approval 1 of 3: the brief and the PRD` (then 2, then 3). It lists the files with their full paths, and what may contradict your answers.
 2. `Read it now. Press Enter when you are ready for MIRAI's screen:` Read the files, then press Enter.
-3. MIRAI's own screen. It asks `accepted as is / edited / rejected?`. Type `a` to sign, or `r` and one line to send it back.
-4. `type … to confirm`: type the word it shows.
-5. `… now? [y/N]`: press Enter. The planning goes on by itself.
-6. `Measured: … minutes. Your own number …`: press Enter, or type your number if you broke off.
-7. `Written down. The planning goes on by itself.`
+3. MIRAI's own screen. In visits 3 and 5 it shows `your decisions, as your session recorded them`. Look at each `->` line: is that what you
+   said? A line with `!` is one that isn't the recommendation, or one that was left to MIRAI.
+4. `accepted as is / edited / rejected … ?`
+   - `a` signs.
+   - `r` sends it back; it asks for a reason, in one line.
+   - `s` (visits 3 and 5) goes back to change an answer. Nothing is signed. MIRAI prints a command for a Claude session: ignore it and
+     wait in the window. Your questions open again. Press Enter at each answer that stays.
+5. Only in visit 5: `sign it with the set? [y/N]`: type `y`. This is the start. Then `packages to allow …`: press Enter.
+6. `type … to confirm`: type the word it shows.
+7. `Measured: … minutes. Your own number …`: press Enter, or type your number if you broke off.
+8. `Written down. The planning goes on by itself.`
 
-**Visit 2** shows the brief and the PRD on one screen; one answer signs both.
-
-**Visit 3** asks more: each "Decision for you" (a letter, or Enter for the recommended one) and each ADR (Enter accepts it).
-
-**Visit 4** asks more:
-- Decisions, if there are any: a number, Enter for the recommended one, or `all`. After them an agent reads the set once more, up
-  to half an hour. You may leave the window open and go; that time isn't counted as yours.
-- `sign it with the set? [y/N]`: type `y`. This is the start.
-- `packages to allow …`: press Enter.
-- At the end you should see `added to .mirai/context/journeys.md …`, `approved: the epic …`, `published: …` and `merged: …`. If it
-  says `published: not yet` or `merged: not yet`, tell the
-  coordinator. Don't type the command it suggests: that is what the trial wants to find.
+At the end of visit 5 you should see `added to .mirai/context/journeys.md …`, `approved: the epic …`, `published: …` and `merged: …`. If it says
+`published: not yet` or `merged: not yet`, tell the coordinator. Don't type the command it suggests: that is what the trial wants to find.
 
 If nothing waits you see `Nothing waits for you now.`
 
-## Visit 5: the choices
+## Visit 6: the choices
 
 ```
 node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/jet.mjs trial choices
@@ -98,7 +119,8 @@ work). At the end: `… choices seen, … overturned`.
    ```
    caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/setup.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F
    ```
-3. The planning, to the signed set. It prints `=== JET: approval …` when one waits, and goes on by itself. When it stops, read why, then
+3. The planning, to the signed set. It prints `=== JET: …` when he has to decide or sign, and goes on by itself. Before each signature it opens
+   MIRAI's approval itself, without an answer: only call Jet at a `=== JET` line. What MIRAI refuses goes to the session. When it stops, read why, then
    the same command with `--continue`. From the last approval on nothing else heavy may run; it checks that.
    ```
    caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/plan.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F
@@ -135,7 +157,7 @@ work). At the end: `… choices seen, … overturned`.
    ```
    node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F app down
    ```
-8. The suite, the named tests and all six bars. Then Jet's visit 5, then the same command again.
+8. The suite, the named tests and all six bars. Then Jet's visit 6, then the same command again.
    ```
    caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F verdict
    ```

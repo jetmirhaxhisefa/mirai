@@ -48,6 +48,20 @@ export async function terminal(work, argv, { flags = [], why, minutes, run = bou
   return { code, late: r.late, text: existsSync(full) ? readFileSync(full, 'utf8') : r.text };
 }
 
+// MIRAI's approval opened in a terminal with no answer (dry.py): { question } when it reached one, { refused:
+// MIRAI's words } when it ended without one, or { stopped }. It signs nothing: a signature needs his typed word.
+export async function dryRun(work, argv, { minutes, run = bounded, env = {} }) {
+  const label = `dry${String(readActions(work).filter((a) => a.kind === 'dry').length + 1).padStart(3, '0')}`;
+  const start = new Date().toISOString();
+  mkdirSync(join(work, 'log'), { recursive: true });
+  const r = await run('python3', [join(WT, 'test/probes/rehearsal58j/dry.py'), work, label, String(minutes), '--', ...argv], { cwd: work, env: { ...process.env, ...env }, out: join(work, 'log', `${label}.out`), minutes: minutes + 2 });
+  let v = null;
+  try { v = JSON.parse(r.text.trim().split('\n').at(-1)); } catch { v = null; }
+  logAction(work, { kind: 'dry', command: `mirai ${argv.join(' ')}`, start, end: new Date().toISOString(), log: label, ...v });
+  if (!v || v.late) return { stopped: `MIRAI's approval didn't come to a question in ${minutes} minutes: ${join(work, 'log', `${label}.txt`)}` };
+  return v.question ? { question: v.question } : { refused: readFileSync(join(work, 'log', `${label}.txt`), 'utf8').trim().split('\n').slice(-30).join('\n') };
+}
+
 const parse = (out) => String(out).split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 
 // One message to the developer's Claude Code session (R7's session.mjs, with a time limit). For the

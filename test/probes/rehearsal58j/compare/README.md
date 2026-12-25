@@ -4,8 +4,8 @@ A.5: six tickets are built twice from the same commit, once by MIRAI and once by
 and four numbers are compared: manual steps, wrong work, minutes, launches. Then Jet decides. Nothing is
 added to MIRAI before that.
 
-**Which six.** `pickSix` (shape.mjs), written before the proof: the first ticket, one high-risk, two with
-endpoints, two with screens, each the earliest whose `after` is picked already. The sitting writes the
+**Which six.** `pickSix` (shape.mjs), written before the proof: the first ticket, one high-risk, two that
+prove the API, two with screens, each the earliest whose `after` is picked already. The sitting writes the
 result into freeze.json (`compare`). When it is null, this folder's six are used: a small feature of their
 own (SAMPLE-801 to 806: two high-risk, screens, endpoints, ownership, a scheduled job). The tickets and the
 epic pass today's lint. `prd.md` is only their shared requirement text and doesn't pass as a PRD, so each

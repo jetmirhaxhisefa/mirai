@@ -56,6 +56,8 @@ export const LIMITS = Object.freeze({
   planningHours: 12, // without Jet's waits
   approvalHours: 14, // how long the planning waits for one approval of Jet's
   planningTurns: 90,
+  jetWaitMinutes: 5, // how long his command waits for the next visit before it lets him go
+  dryMinutes: 10, // the approval opened with no answer: how long it may take to its first question
   standinMinutes: 10,
 });
 
@@ -86,8 +88,10 @@ Rules:
 - MIRAI's agents write the documents and the tickets. You write only what MIRAI's skills give to the session (interview.md and the files beside it). Never edit a brief, a PRD, a design, an epic or a ticket.
 - A step that needs a terminal: put the exact command on its own line as "TERMINAL: mirai …" and end your turn. The next message says what it printed. Never run one yourself.
 - While MIRAI's run goes on, end your turn; you'll be told when it has ended.
+- The decisions on the finished design and on the ticket set are the owner's alone. When MIRAI names them as the next step, open them and end your turn: I bring you his answers to all of them in one message. Record each one as he said it. Never record one that he didn't give.
+- The owner signs in his own terminal. When MIRAI refuses to open an approval, I bring you what it said: take the step it names.
 - The owner wants the full track, with a proper design.
-- When the epic and its tickets wait for the owner's approval, stop. End with one line: "${DONE}: <the epic's key>". Don't start a run.
+- When the epic and its tickets wait for the owner's signature, with his decisions written in and read, stop. End with one line: "${DONE}: <the epic's key>". Don't start a run.
 
 The owner's idea, in his words:
 
