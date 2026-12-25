@@ -36,7 +36,7 @@ One set of checks has two uses (unit 47). Each item either **blocks a night** (t
 | Team keys | no | — | no keys on the integration branch. The line lists every key by its owner's label (from its `.claim.json`; a key from before unit 54 has none: "no label"), human or machine, active or revoked, its fingerprint, and the commit and author that added it |
 | Key at rest | yes | with `--night`: your key is protected and no machine key is on the integration branch (nobody types the passphrase at night), unless your key stays unlocked past the night's end | your key is a plain file; it's unlocked; no machine key, or it isn't committed; MIRAI's deny rules are missing |
 | Session server | no | Claude Code has a `mirai` server MIRAI didn't register | not registered, or behind |
-| Baseline | yes | with `--night`: none for the integration branch's commit, or an incomplete one | none for the integration branch's commit (the next run records it); an incomplete one |
+| Baseline | yes | one that doesn't verify | none for the integration branch's commit, or an incomplete one: the next run records it first, an unattended one before its first launch |
 | QA login | no | the feature map says a seeded login and the `qa-explore` service has no variable with its password ([verify-app.md](verify-app.md)) | none |
 | Test config | yes | a test run would fail: a compose file or the env file missing, a level or check with no service, or a service no compose file has | no test levels in `[testing]`; no trust root yet |
 | Stack health | no | a `[[repos]]` entry's `health` command failed (run once, 10 s at most): the repo and the command's last line | — |
@@ -59,7 +59,7 @@ The verifier rungs (is Codex or Cursor installed and logged in) come with units 
 
 A queue run (`mirai run <epic>`, several names, or `--all`; unit 55) calls it before its run lock and refuses to start unless it says **go**. "Night" is only its first name: an unattended run may start at any hour, and nothing here reads the clock. With `run.max_hours` set, the login and key horizon is `run.max_hours`, else `doctor.night_hours`. Since unit 55 it also checks the host's **merge method** (red when the host forbids merge commits or forces a squash, yellow when it can't be read; a queue of lone tickets only shows it as a note), and the strict bundle names any MCP server in your own Claude Code config (such as a browser one): MIRAI never passes it to a launch. You can run it yourself before you leave the Mac:
 
-1. The night checks only, held to what a night with nobody at the keyboard needs: a token due for renewal before the night ends, no machine key, no baseline, Docker not answering and a run holding the lock are all red here.
+1. The night checks only, held to what a night with nobody at the keyboard needs: a token due for renewal before the night ends, no machine key, Docker not answering and a run holding the lock are all red here.
 2. Then one smoke launch (below), unless a night check is already red: a launch then would be refused, or unsafe, so it isn't spent.
 3. **go** (exit 0) when no night check is red and the smoke launch passed; otherwise **no-go** (exit 4), each reason with its fix:
 

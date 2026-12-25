@@ -4,13 +4,19 @@ import { Readable } from 'node:stream';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { main } from '../../src/cli/main.js';
 import { init } from '../../src/install/init.js';
 import { hostFor, TOOLS_FILE } from '../../src/ship/host.js';
-import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { readBaseline } from '../../src/baseline/store.js';
+import { doctorNight } from '../../src/doctor/night.js';
+import { recordReadings } from '../../src/loop/ledger.js';
+import { STEPS } from '../../src/run/drive.js';
+import { createKeyPair, createMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
+import { writeToken } from '../../src/sign/token.js';
 import { contentHash } from '../../src/sign/sign.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { openStore } from '../../src/store/home.js';
@@ -72,12 +78,12 @@ function project(hostName, { env: extraEnv = {} } = {}) {
   }
   const bareGit = (...a) => execFileSync('/usr/bin/git', ['--git-dir', bare, ...a]).toString().trim();
   const io = { cwd: root, env };
-  const run = async (argv, answers = [], h = hostOf) => {
+  const run = async (argv, answers = [], h = hostOf, extra = {}) => {
     let out = '';
     let err = '';
     const stdin = Readable.from([`${answers.join('\n')}\n`]);
     stdin.isTTY = true;
-    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env, cwd: root, hostOf: h });
+    const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env, cwd: root, hostOf: h, ...extra });
     return { code, out, err };
   };
   const publish = () => docsPublish({ cwd: root, env, initiative: 'due-dates', hostOf });
@@ -326,6 +332,46 @@ test('38 follow-up: publish runs 26a\'s push check: a canary-shaped secret in a 
   const ok = await p.publish();
   assert.equal(ok.outcome, 'opened');
   assert.equal(p.bareGit('rev-parse', 'refs/heads/docs/due-dates'), ok.head);
+});
+
+test('58j: from the docs branch, the set approved and merged, then mirai run <epic>: started with no command in between', { timeout: 120_000 }, async () => {
+  const p = project('github');
+  const { installHooks } = await import('../../src/hooks/install.js');
+  installHooks({ store: p.store, env: p.env, node: process.execPath, launcher: fileURLToPath(new URL('../../bin/launch.js', import.meta.url)) });
+  const m = createMachineKey(p.env);
+  writePublicKeyFile(p.root, m.keyId, m.publicPem, { machine: true });
+  writeToken(p.env, `sk-ant-oat01-${'Ag3_-k'.repeat(16)}`);
+  p.git('add', '.mirai/keys');
+  p.git('commit', '-qm', 'the machine key');
+  p.git('push', '-q', p.bare, 'main');
+  p.git('switch', '-q', '-c', 'docs-due-dates');
+  p.git('add', '-A');
+  p.git('commit', '-qm', 'the documents');
+  await p.approvePrd();
+  assert.match((await p.approveEpic()).out, /^merged: /m);
+  assert.equal(p.git('branch', '--show-current').trim(), 'docs-due-dates');
+  assert.notEqual(p.git('rev-parse', 'main').trim(), p.bareGit('rev-parse', 'refs/heads/main'), 'main here is behind: the case');
+
+  const planned = [];
+  const checks = { redTeam: async () => ({ state: 'green', parts: {} }), session: () => ({ state: 'current' }), images: async () => [], claudeAuth: () => ({ loggedIn: true }), dockerDisk: async () => ({ free: 50e9, used: 1e9, limit: 60e9 }) };
+  let smoke = null;
+  const r = await p.run(['run', 'SAMPLE-50'], [], p.hostOf, {
+    doctorNight: (o) => doctorNight({ ...o, checks, smoke: async () => {
+      smoke = readBaseline(p.store, p.git('rev-parse', 'main').trim())?.complete;
+      recordReadings(p.env, [{ window: 'seven_day', utilization: 0.1, resets_at: Math.floor(Date.now() / 1000) + 86_400, status: 'allowed' }], { repoId: p.store.repoId, runId: 'r-20261129-010203-abc1' });
+      return { pass: true, launchId: 'x', outcome: 'ok', checks: {} };
+    } }),
+    runSteps: { ...STEPS, probeUsage: null, writeRunReport: null, runPlan: async ({ ticket }) => {
+      planned.push(ticket);
+      process.emit('SIGINT');
+      return { outcome: 'waiting' };
+    } },
+    preflight: null, usage: () => ({ go: true }), caffeinate: () => ({ stop: () => {}, note: null }), notify: null, power: () => ({ source: 'ac', percent: 100 }), sleep: async () => {},
+  });
+  assert.match(r.out, /^note: brought main up to date \(\d+ new commits?\)$/m, r.err);
+  assert.equal(smoke, true, `the baseline of the merged commit, before the first launch\n${r.err}`);
+  assert.deepEqual(planned.slice(0, 1), ['SAMPLE-51'], `${r.out}\n${r.err}`);
+  assert.equal(p.git('rev-parse', 'main').trim(), p.bareGit('rev-parse', 'refs/heads/main'));
 });
 
 test('45 T6: signing the set publishes the initiative and MIRAI merges its docs MR at the head it published; the merge is the documents only', async () => {

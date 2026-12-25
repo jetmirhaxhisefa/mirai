@@ -42,3 +42,14 @@ MIRAI" is as honest as the session's model; the words on the screen are the chec
 MIRAI commits the accepted ADRs and their index itself (those paths only; not on the integration branch).
 The inbox names a missing step instead of the approval. The reader test starts once more when it doesn't start
 or its answer can't be read. New journeys are numbered on from `journeys.md` and `feature-map.md` together.
+
+## From the signature to the run (the trial's three blockers, 2026-12-25)
+
+After your last approval MIRAI merges the documents on the host, so the integration branch has a new commit every time. Nothing is
+typed between that and `mirai run <epic>`. What the merge itself can turn red at an unattended start, and what heals it:
+
+| Check | Why the merge causes it | Now |
+|---|---|---|
+| Trust root, and with it the strict bundle and the test config | your integration branch is behind the host's | the start fetches it and fast-forwards it (`catchUp`); both moved on, or changes on that branch: refused, with the way out |
+| Baseline | the merged commit has none | no stop in the preflight; recorded once the other checks pass, before the smoke launch, from the docs branch too (`startBaseline`); new known failures, or one still incomplete: no start |
+| Red team, hooks, keys, key at rest, login, merge gate, merge method, usage, Docker, run lock | they don't read the documents | not caused by it: they stop as before |

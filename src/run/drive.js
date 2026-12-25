@@ -13,6 +13,7 @@ import { gapNote } from '../redteam/move.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { recordBaseline } from '../baseline/record.js';
+import { readBaseline } from '../baseline/store.js';
 import { applyHandOver, builtPlanHolds, runBuild, unapplied, withdrawRejected } from '../agent/build.js';
 import { fixFrom, CARRIED, runFix } from '../agent/fix.js';
 import { planApproval, planPath, runPlan } from '../agent/plan.js';
@@ -760,6 +761,24 @@ async function baselineStop({ cwd, env, steps, say, branch, commit = null }) {
   }
   return b.baseline?.complete === false ? { kind: 'baseline', why: `the baseline of ${branch} is incomplete`, next: 'mirai baseline show, then mirai baseline' } : null;
 }
+// Unit 58j: the baseline an unattended run starts from, recorded before its first launch: MIRAI's own docs
+// merge makes a new commit of the integration branch every time. From whichever branch you are on, with a
+// clean tree (it comes back to it). Throws when it can't be used: the run doesn't start.
+export async function startBaseline({ cwd, env, store, steps = STEPS, say = () => {} }) {
+  const { branch, baseSha } = snapshot({ cwd, env });
+  if (readBaseline(store, baseSha)?.complete) return;
+  const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+  say({ type: 'step', step: 'baseline' });
+  const at = checkoutAt({ store, sha: baseSha, name: 'baseline' });
+  let bad;
+  try {
+    bad = await baselineStop({ cwd, env, steps, say, branch, commit: baseSha });
+  } finally {
+    at.back();
+  }
+  if (bad) throw Object.assign(new MiraiError(`the unattended run didn't start: ${bad.why}`, EXIT.BLOCKED), { code: 'unattended-preflight', hint: `${bad.next}${here === branch ? '' : ` (on ${branch}: git switch ${branch} first)`}` });
+}
+
 // Unit 58j (T1, F291): a step found no baseline for the integration branch's commit (it moved while a
 // ticket was under way): recorded there, and the checkout is back on the step's branch for its next try.
 // `commit`: the older commit of it a ticket's branch starts from, checked out for that alone.
