@@ -34,12 +34,15 @@ export async function askWaitingRun(store, runId, env, { sleep = defaultSleep, h
     return false;
   }
   const s = readRunState(store);
-  if (!h || h.repo_id !== store.repoId || !IDLE.includes(s?.state) || s.run_id !== h.run_id || h.run_id === runId) return false;
+  // A run that died while it waited can't answer (58j-S1, seed 20241): it is taken over as any dead run is.
+  if (!h || h.alive === false || h.repo_id !== store.repoId || !IDLE.includes(s?.state) || s.run_id !== h.run_id || h.run_id === runId) return false;
   requestStepAside(store, runId);
   for (let waited = 0; waited < STEP_ASIDE_WAIT_MS; waited += POLL_MS) {
     await sleep(POLL_MS);
     try {
-      if (!holder(env)) return h.run_id;
+      const now = holder(env);
+      if (!now) return h.run_id;
+      if (now.alive === false) return false;
     } catch {
       return false;
     }

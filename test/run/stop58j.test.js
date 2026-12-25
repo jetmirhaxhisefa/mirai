@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { main } from '../../src/cli/main.js';
 import { checkCommand, COMMANDS } from '../../src/mcp/tools/commands.js';
-import { listenForAsks } from '../../src/run/step-aside.js';
+import { askWaitingRun, listenForAsks } from '../../src/run/step-aside.js';
 import { readRunLog } from '../../src/store/run-log.js';
-import { readRunState, requestStepAside, requestStop, resumeRun, takeStop } from '../../src/store/run.js';
+import { readRunState, requestStepAside, requestStop, resumeRun, startRun, takeStop, writeRunState } from '../../src/store/run.js';
 import { newPlansOf } from '../../src/store/attempt.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { parkTicket } from '../../src/loop/park.js';
@@ -99,6 +99,19 @@ test('58j-T4: a park the crash cut off from its new plan gets it at the resume; 
     assert.equal(newPlansOf(f.store, t), reason === 'scope' ? 0 : 1);
     assert.equal(on.r.notes.some((n) => n.includes('right after its park')), reason !== 'scope');
   }
+});
+
+// 58j-S1 (seed 20241): 45 seconds spent asking a dead run to step aside.
+test('58j-T5: a new run asks a waiting run to step aside, never one that died while it waited', async () => {
+  const f = await bkt60({ keys: ['BKT-61'] });
+  startRun(f.store, { runId: 'r-20261224-100000-aaaa', preset: 'supervised' });
+  writeRunState(f.store, 'waiting', {});
+  let naps = 0;
+  const ask = (alive) => askWaitingRun(f.store, 'r-20261224-110000-bbbb', f.env, { sleep: async () => { naps += 1; }, holder: () => ({ repo_id: f.store.repoId, run_id: 'r-20261224-100000-aaaa', pid: 1, alive: naps < 3 && alive }) });
+  assert.equal(await ask(false), false);
+  assert.equal(naps, 0);
+  assert.equal(await ask(true), false);
+  assert.equal(naps, 3, 'it died while it was asked');
 });
 
 test('58j-T5: an old request for another run is dropped; a working run never steps aside; a launch\'s own signal is left alone', async () => {

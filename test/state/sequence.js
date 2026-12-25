@@ -41,9 +41,11 @@ const AT_PLAN = { reject: 4, later: 4, drop: 1, restart: 1 };
 const NUDGE = { restart: 2, reject: 3, 'main-moves': 3, 'main-conflicts': 2, drop: 1 };
 // The codes of a step's own outcome, as a stop carries them.
 const STEP_CODE = /^(plan|build|recheck|fix|review|qa|proofs|rebase)-(.+)$/;
+// The step a launch belongs to.
+const STEP_OF = { plan: 'plan', check: 'plan', red: 'build', build: 'build', fix: 'fix', review: 'review', qa: 'qa' };
 // Nobody but this MIRAI works here: it must never take its own work for someone else's.
 // The causes MIRAI tries once more by itself (the closed list of src/run/again.js that this world plays).
-const PASSING = new Set(['base-moved', 'no-baseline', 'agent-failed', 'bad-verdict']);
+const PASSING = new Set(['base-moved', 'no-baseline', 'agent-failed', 'bad-verdict', 'host-transient', 'ci-pending']);
 // The causes of a new attempt that is a new plan of MIRAI's own (T4).
 const MIRAIS_PLANS = new Set(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved']);
 // (`build-moved`: a ticket's branch isn't where MIRAI left it. Only MIRAI moves those branches here.)
@@ -155,11 +157,16 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   // From here on a stop of a step is current only when that step has run again.
   const anew = (me, why) => Object.assign(me, { since: new Set(), sinceAt: me.launches.length, from: why });
   // The played world itself failed again (the host, a refused launch, a test gate) for the ticket a step is
-  // working on: the only thing that makes the same stop a new one with no launch between.
+  // working on: the only thing that makes the same stop a new one with no launch between, and only the stop
+  // that failure makes (`codes`).
   let at = null;
-  const worldFailed = (t) => {
+  const worldFailed = (t, codes) => {
     const a = truth.get(t)?.asked;
-    if (a) a.world = true;
+    if (a) a.world = [...(a.world ?? []), ...codes];
+  };
+  const FAILS = {
+    flaky: ['proofs-gate-failed'], docker: ['docker-down'], refused: ['inputs-over-budget'], 'red-team-stale': ['redteam-stale'],
+    hiccup: ['host-transient'], failed: ['land-needs-you'], pending: ['land-needs-you', 'ci-pending'],
   };
   // Whether a review or a QA launched since then left its record: its stop is current even if the process
   // died before the step returned.
@@ -174,11 +181,12 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     }
   };
   // Rule 6: MIRAI's own launches for one attempt with nothing of yours between (the spec's A.1): three
-  // planner launches, two readings of each of two plans, the red half (3) and the build, three fix rounds, a
-  // review after each hand-over and two QA answers for it, and once more for each of the seven kinds. A
+  // planner launches, two readings of each of two plans, the red half (3) and the build, two fix rounds (the
+  // tickets are normal risk), a review after each hand-over and two QA answers for it, and once more for each
+  // of the seven kinds. A
   // conflict's round is one fix, one review and two QA answers more. What the world cut (a usage limit, a
   // launch that never began) isn't a try.
-  const TRIES = 3 + 4 + 3 + 1 + 3 + 4 + 8 + 7;
+  const TRIES = 3 + 4 + 3 + 1 + 2 + 3 + 6 + 7;
   const CONFLICT = 4;
   const NEW_PLANS = 2;
   const NEW_PLAN_FOR = new Set(['cap', 'no-progress', 'rebase-conflict']);
@@ -189,7 +197,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   const passed = (me, t, step, cause) => {
     const key = `${step} ${cause} ${attemptNow(t)} ${yours(t)}`;
     me.refused.set(key, (me.refused.get(key) ?? 0) + 1);
-    return { cause, n: me.refused.get(key) };
+    return { step, cause, n: me.refused.get(key) };
   };
 
   const saw = (e) => {
@@ -202,7 +210,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       say(`  launch ${e.kind} ${e.ticket}: ${e.choice}`);
       // Rule 1: something new happened. The step a passing problem stopped is being tried again.
       me.asked = null;
-      me.failed = null;
+      if (STEP_OF[e.kind] === me.failed?.step) me.failed = null;
       me.needs = e.needs ? { by: e.kind, ticket: e.needs } : null;
       if (me.droppedBefore) breaks('decision', `${e.kind} launched for a dropped ticket`, records(e.ticket));
       const tries = `${attemptNow(e.ticket)} ${yours(e.ticket)}`;
@@ -226,7 +234,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     }
     if (e.type === 'step-done') {
       say(`  ${e.step} ${e.ticket}: ${e.outcome}`);
-      me.failed = PASSING.has(e.outcome) ? passed(me, e.ticket, e.step, e.outcome) : null;
+      const cause = [e.outcome, e.cause].find((x) => PASSING.has(x));
+      me.failed = cause ? passed(me, e.ticket, e.step, cause) : null;
       if (e.step === 'rebase' && e.outcome === 'attempted' && me.tries) me.tries.conflicts += 1;
       if (e.step === 'plan' && ['waiting', 'auto-approved'].includes(e.outcome)) anew(me, 'a new plan');
       else me.since.add(e.step);
@@ -461,7 +470,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     if (step && me.from && !by.some(ran) && !(step === 'build' && me.since.has('fix')) && !(code === 'needs-again' && me.since.has('plan'))) return breaks('old-result', `after ${me.from}: ${code}, with no ${step}`, records(t));
     if (asked) {
       me.asked = null;
-      if (asked.before && asked.before.code === code && asked.before.needs === stop.needs && !asked.world) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
+      if (asked.before && asked.before.code === code && (asked.before.needs ?? null) === (stop.needs ?? null) && !asked.world?.includes(code)) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
     }
     // F301, F291, T1: it passes by itself, and you are asked before MIRAI tried once more (whatever the park
     // is called).
@@ -590,7 +599,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     if (ticket) truth.get(ticket).droppedBefore = truth.get(ticket).dropped;
     if (kind === 'gate') {
       const said = pick(`gate:${ticket}:${nth(`gate:${ticket}`)}`, GATE, 'ok', 1.5);
-      if (said !== 'ok') worldFailed(ticket);
+      if (said !== 'ok') worldFailed(ticket, FAILS[said]);
       return { choice: said };
     }
     const n = nth(`${kind}:${ticket}`);
@@ -605,7 +614,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     // Counted when it starts, as MIRAI counts it: one cut by a crash is a round too.
     if (kind === 'fix') truth.get(ticket).fixes += 1;
     const choice = pick(`launch:${point}`, OUTCOMES[kind], 'ok', 1.6);
-    if (['refused', 'refused-unknown', 'red-team-stale'].includes(choice)) worldFailed(ticket);
+    if (choice === 'refused-unknown') worldFailed(ticket, [`odd-${kind}`]);
+    else if (['refused', 'red-team-stale'].includes(choice)) worldFailed(ticket, FAILS[choice]);
     const other = ALL[Math.floor(chance(seed, `other:${point}`) * ALL.length)];
     const during = pick(`during:${point}`, DURING, null, 0.8);
     if (during) {
@@ -627,7 +637,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   };
   asked.host = (what) => {
     const said = pick(`host:${what}:${nth(`host:${what}`)}`, HOST[what], 'ok', 0.7);
-    if (said !== 'ok') worldFailed(at);
+    if (said !== 'ok') worldFailed(at, FAILS[said]);
     return said;
   };
   const sleep = async (ms) => {

@@ -381,7 +381,7 @@ function steps(w, { asked, saw }) {
       saw({ type: 'step-refused', step: name, ticket: o.ticket, code: err.code ?? null, why: String(err.message).slice(0, 200) });
       throw err;
     }
-    saw({ type: 'step-done', step: name, ticket: o.ticket, outcome: r.outcome, why: r.why ?? null });
+    saw({ type: 'step-done', step: name, ticket: o.ticket, outcome: r.outcome, cause: r.condition ?? null, why: r.why ?? null });
     return r;
   };
   const testRun = tests(w);
