@@ -3,7 +3,7 @@ import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { identity } from '../agent/commit.js';
 import { loadRecordSigner } from '../sign/signer.js';
-import { commitOf, commitTreeOf, docsCommit, fetchBranch, isAncestor, mergeTreeOf, moveBranchRef, symbolicBranch, resetTo, workTreeChanges, fetchHostIntegration } from '../store/git.js';
+import { checkedOutElsewhere, commitOf, commitTreeOf, docsCommit, fetchBranch, isAncestor, mergeTreeOf, moveBranchRef, symbolicBranch, resetTo, workTreeChanges, fetchHostIntegration } from '../store/git.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { branchKeys } from '../sign/keys.js';
 import { epicChain, provenWith } from './chain.js';
@@ -38,7 +38,7 @@ export function epicBlocked(events, epic) {
 export function followIntegration(root, integration, genv) {
   const remote = commitOf(root, `refs/remotes/origin/${integration}`, genv);
   const local = commitOf(root, `refs/heads/${integration}`, genv);
-  if (!remote || !local || local === remote || !isAncestor(root, local, remote, genv)) return false;
+  if (!remote || !local || local === remote || !isAncestor(root, local, remote, genv) || checkedOutElsewhere(root, integration, genv)) return false;
   if (symbolicBranch(root, 'HEAD', genv) === integration) {
     if (workTreeChanges(root, genv).length) return false;
     resetTo(root, remote, genv);

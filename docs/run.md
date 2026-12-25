@@ -93,7 +93,7 @@ Each queue run ends with its report's text view (unit 56, [report.md](report.md)
 
 ### Before a queue starts
 
-`mirai run` of a queue checks the whole queue first, before the run lock: every name exists; with autonomy on, or an epic in the queue, the machine key is on this laptop and on the integration branch; then `mirai doctor --unattended` (the strict bundle, the red team, the merge gate, Docker, the other night checks, the host's merge method when the queue may take an epic ticket, then one smoke launch). A red item refuses the start with its fix. 52's per-ticket preflight still runs before each ticket.
+`mirai run` of a queue checks the whole queue first, before the run lock: every name exists; with autonomy on, or an epic in the queue, the machine key is on this laptop and on the integration branch; then `mirai doctor --unattended` (the strict bundle, the red team, the merge gate, Docker, the other night checks, the host's merge method when the queue may take an epic ticket, then one smoke launch). A red item refuses the start with its fix. Once the checks pass and before the smoke launch, MIRAI records the integration branch's baseline when its commit has none or an incomplete one (unit 58j: every docs merge makes a new commit), from whichever branch you are on, with a clean tree; new known failures, or a level that still can't be judged, refuse the start. 52's per-ticket preflight still runs before each ticket.
 
 ### Any time
 
@@ -135,6 +135,7 @@ committed on your current branch. It then stops at `in-review`, waiting for your
 
 - a ticket in flight goes to its own branch (a switch only; nothing is fetched);
 - any other ticket starts on the integration branch: MIRAI fetches it from `origin` (and, for an epic ticket, its epic branch) through the host's credential helper, as `mirai merge` does, switches to it, and fast-forwards it when it is behind. One note says so: `switched from feature-x to mirai/pilot and brought it up to date (3 new commits)`.
+- the start itself (an epic's too) first brings an integration branch that is behind `origin`'s up to date, as after MIRAI merged your documents on the host (`note: brought mirai/pilot up to date (2 new commits)`): a fast-forward only, never a force or a merge commit (unit 58j).
 - **Nothing moves** when the tree has changes (`3 uncommitted changes: modified: backend/…/HolidayController.php, untracked: x.txt (and 1 more): commit or stash them, then run it again`), when your integration branch has commits the host's doesn't (`push them: git push origin mirai/pilot`), or when both moved on (`bring them together first`, with both counts).
 - **The host out of reach:** the local refs are used, with a note, unless they disagree with `origin/<integration>`; then the run is refused.
 
