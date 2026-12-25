@@ -112,8 +112,11 @@ export const isYours = (store, initiative, bytes) => Object.values(yourDocs(stor
 // The choices, as the approval shows them (answerLines), each with the very lines it took out (-) and wrote (+).
 const linesOf = ({ changes }, id) => {
   const lines = changes.flatMap((c) => {
-    const [was, is] = [c.find, c.replace].map((t) => withoutMarks(t, [id]).split('\n').filter((l) => l.trim()));
-    return [...was.filter((l) => !is.includes(l)).map((l) => `${c.file}: - ${l}`), ...is.filter((l) => !was.includes(l)).map((l) => `${c.file}: + ${l}`)];
+    const [was, is] = [c.replace ? c.find : c.find.replace(/\n$/, ''), c.replace].map((t) => (t ? withoutMarks(t, [id]).split('\n') : []));
+    // Only what both begin and end with is left out: a line that moved, or one of two alike, is a change.
+    while (was.length && is.length && was[0] === is[0]) [was, is].forEach((l) => l.shift());
+    while (was.length && is.length && was.at(-1) === is.at(-1)) [was, is].forEach((l) => l.pop());
+    return [...was.map((l) => `${c.file}: - ${l || '(an empty line)'}`), ...is.map((l) => `${c.file}: + ${l || '(an empty line)'}`)];
   });
   return lines.length ? lines : ['no line changes: the documents say it already'];
 };
