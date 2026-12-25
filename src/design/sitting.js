@@ -28,7 +28,7 @@ export function decisionItems(doc) {
     if (m) items.push({ n: Number(m[1]), text: m[2].trim(), line: l.line });
     else if (items.length && t.trim()) items.at(-1).text += ` ${t.trim()}`;
   }
-  const own = new Set(items.map((x) => x.n)).size === items.length;
+  const own = new Set(items.map((x) => x.n)).size === items.length && items.every((x) => x.n < 100);
   return items.map(({ n, text: body, line }, at) => {
     const parts = body.split(/(?<=^|[\s.?(])([A-E]):\s+/);
     const letters = parts.filter((_, i) => i % 2 === 1);

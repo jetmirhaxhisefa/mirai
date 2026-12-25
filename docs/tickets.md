@@ -90,7 +90,7 @@ changes. You settle it in your Claude session, and sign in your terminal:
 2. `/mirai tickets <initiative>`: MIRAI writes the lines, the lint runs and a fresh agent reads the
    result once, which can take half an hour. With no decisions, her own run ends with that reading.
 3. `mirai approve <epic-id> --file …`: right before the question, the screen shows each answer in words
-   with the lines it wrote, and a mark when it isn't the recommendation or you left it to MIRAI. One signature covers the answers, the changed documents,
+   with the lines it took out (-) and wrote (+), and a mark when it isn't the recommendation or you left it to MIRAI. One signature covers the answers, the changed documents,
    the epic and its tickets. `s` goes back to your session with nothing signed; record the answer again,
    and MIRAI takes the written lines back out first.
 

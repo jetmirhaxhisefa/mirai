@@ -87,7 +87,9 @@ export function applyChoices(items, choices, files) {
 // Two questions whose answers can't both be written in, as lint problems for her: they are one question.
 export function clashes(items, files) {
   const both = (a, b) => a.options.every((_, m) => b.options.every((__, n) => !applyChoices([a, b], { [a.id]: m + 1, [b.id]: n + 1 }, files).lost.length));
-  return items.flatMap((a, i) => items.slice(i + 1).filter((b) => !both(a, b)).map((b) => ({ severity: 'error', file: 'epic.md', line: 1, code: 'decision-list', reason: `${a.id} and ${b.id} have options that change the same line: make them one question, or change lines apart` })));
+  // One whose own text isn't there clashes with nothing: listProblems names it.
+  const sound = items.filter((a) => a.options.every((_, m) => !applyChoices([a], { [a.id]: m + 1 }, files).lost.length));
+  return sound.flatMap((a, i) => sound.slice(i + 1).filter((b) => !both(a, b)).map((b) => ({ severity: 'error', file: 'epic.md', line: 1, code: 'decision-list', reason: `${a.id} and ${b.id} have options that change the same line: make them one question, or change lines apart` })));
 }
 
 // ---- The record, in the store (no agent reaches it) ---------------------------------------------
@@ -107,8 +109,14 @@ export function yourDocs(store, initiative) {
   return Object.fromEntries([...(r?.carried ?? []), ...(r?.answered?.docs ?? [])].map((d) => [d.path, d]));
 }
 export const isYours = (store, initiative, bytes) => Object.values(yourDocs(store, initiative)).some((d) => d.hash === contentHash(bytes));
-// The choices, as the approval shows them (answerLines), each with the very lines it wrote.
-const linesOf = ({ changes }, id) => (changes.length ? changes.flatMap((c) => (withoutMarks(c.replace, [id]).trim() ? withoutMarks(c.replace, [id]) : `(taken out) ${c.find}`).split('\n').map((l) => `${c.file}: ${l}`)) : ['no line changes: the documents say it already']);
+// The choices, as the approval shows them (answerLines), each with the very lines it took out (-) and wrote (+).
+const linesOf = ({ changes }, id) => {
+  const lines = changes.flatMap((c) => {
+    const [was, is] = [c.find, c.replace].map((t) => withoutMarks(t, [id]).split('\n').filter((l) => l.trim()));
+    return [...was.filter((l) => !is.includes(l)).map((l) => `${c.file}: - ${l}`), ...is.filter((l) => !was.includes(l)).map((l) => `${c.file}: + ${l}`)];
+  });
+  return lines.length ? lines : ['no line changes: the documents say it already'];
+};
 export const choiceRows = ({ items, choices, left = [] }) => items.map((i) => ({ id: i.id, question: i.question, chosen: i.options[choices[i.id] - 1].label, lines: linesOf(i.options[choices[i.id] - 1], i.id), recommended: choices[i.id] === i.recommended ? null : i.options[i.recommended - 1].label, left: left.includes(i.id) }));
 // The items still waiting for you.
 export function openItems(store, initiative) {
@@ -198,8 +206,8 @@ export function decisionsBrief(at) {
   return talk({
     topic: `The decisions of ${initiative}'s ticket set`,
     persona: `${personaOf('mirai-ticket-planner')}, the ticket planner,`,
-    purpose: `The epic and its tickets are written; these are the choices only the owner can make. Read the epic (${at.epicPath}) first.`,
-    items: s.rec.items.map((i) => ({ id: i.id, text: i.question, options: i.options.map((o, k) => ({ letter: String(k + 1), text: `${o.label}${o.changes.length ? ` (changes ${[...new Set(o.changes.map((c) => c.file))].join(', ')})` : ''}` })), recommendation: { letter: String(i.recommended), why: 'the ticket planner\'s own' }, settled: picks[i.id] ? `${picks[i.id]}, ${i.options[picks[i.id] - 1].label}` : null })),
+    purpose: `The epic and its tickets are written; these are the choices only the owner can make. Read the epic (${at.epicPath}) first. Under each option: the lines it takes out (-) and writes (+); show them to the owner with it.`,
+    items: s.rec.items.map((i) => ({ id: i.id, text: i.question, options: i.options.map((o, k) => ({ letter: String(k + 1), text: o.label, lines: linesOf(o, i.id) })), recommendation: { letter: String(i.recommended), why: 'the ticket planner\'s own' }, settled: picks[i.id] ? `${picks[i.id]}, ${i.options[picks[i.id] - 1].label}` : null })),
     record: recordWith('tickets', initiative, 'Q-n', 'the option\'s number'),
     rules: s.rec.failed ? [`An answer couldn't be written in (${s.rec.failed}). When no other option is right, the owner has the ticket planner change the options: \`/mirai tickets ${initiative}\`.`] : [],
     after: `Start \`/mirai tickets ${initiative}\`: MIRAI writes the choices into the documents, and a fresh agent reads the result once (up to half an hour). Then the owner signs, in their terminal: \`mirai approve\`, as its "Next:" line says.`,
@@ -261,9 +269,10 @@ export async function sitting({ io, write, verify, now, ...at }) {
     const written = Object.fromEntries(names.map((n) => [files[n].path, { before: files[n].text, hash: contentHash(readFileSync(join(base, files[n].path))) }]));
     done = { choices, docs, written, left: Object.keys(choices).filter((id) => s.drafts[id].left), at: now().toISOString() };
     writeSitting(store, initiative, { ...rec, drafts: null, writing: null, failed: null, answered: done });
-    write.commit(paths);
     io.stdout.write(`\nwritten: ${Object.keys(r.files).map((n) => plain(n)).join(', ') || 'nothing had to change'}\n`);
   }
+  // Here, so that a commit that failed is made by the next run.
+  if (write && done.written) write.commit(Object.keys(done.written));
   // What the last reader still saw, and what the ticket planner said to it: nothing she settled alone is
   // hidden from you.
   const shown = rec.points.filter((p) => p.answer !== 'listed');

@@ -14,7 +14,7 @@ import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
-import { applyChoices, clashes, itemsProblem, listProblems, MAX_ITEMS, newList, readSitting, sittingState, writeSitting, yourDocs } from '../../src/tickets/sitting.js';
+import { applyChoices, choiceRows, clashes, itemsProblem, listProblems, MAX_ITEMS, newList, readSitting, sittingState, writeSitting, yourDocs } from '../../src/tickets/sitting.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
 import { passReader } from '../helpers/reader.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
@@ -59,12 +59,34 @@ test('58j-P2: choices are written by a script: the marks go, the recommendation 
   assert.match(clashes([item(), { ...item('Q-2'), options: [item().options[0], { label: 'x', changes: [item().options[1].changes[1]] }] }], files)[0].reason, /^Q-1 and Q-2 have options that change the same line/);
   assert.deepEqual(clashes([item(), { ...item('Q-2'), options: [item().options[0], { label: 'x', changes: [{ file: 'tickets/SAMPLE-52.md', find: TITLE, replace: '# x' }] }] }], files), []);
   assert.deepEqual(listProblems([item()], files), []);
+  assert.deepEqual(clashes([item(), { ...item('Q-2'), options: [item().options[0], { label: 'x', changes: [{ file: 'prd.md', find: 'not there', replace: 'x' }] }] }], files), [], 'a text that isn\'t there is no clash: listProblems names it');
   assert.equal(listProblems([], files).length, 1, 'a mark nobody asked about');
   assert.equal(listProblems([item()], { ...files, 'prd.md': `${NG}\n${NG}\n` }).length, 1, 'there twice');
   assert.equal(itemsProblem([item()]), null);
   assert.match(itemsProblem([item(), item()]), /an item \(Q-1\)/);
   assert.match(itemsProblem([{ ...item(), options: [item().options[0]] }]), /an item \(Q-1\)/);
   assert.match(itemsProblem([{ ...item(), options: [item().options[0], { label: 'x', changes: [{ file: '.mirai/config.toml', find: 'a', replace: 'b' }] }] }]), /an item \(Q-1\)/, 'only the set\'s own documents');
+});
+
+test('58j: a choice is shown with every line it takes out, also when it keeps the lines around it', () => {
+  const rows = (find, replace) => choiceRows({ items: [{ id: 'Q-1', question: 'q', recommended: 1, options: [{ label: 'a', changes: [{ file: 'prd.md', find, replace }] }] }], choices: { 'Q-1': 1 } })[0].lines;
+  assert.deepEqual(rows('- FR-1: a\n- FR-2: b (open) Q-1\n- FR-3: c', '- FR-1: a\n- FR-3: d'), ['prd.md: - - FR-2: b', 'prd.md: - - FR-3: c', 'prd.md: + - FR-3: d']);
+  assert.deepEqual(rows('x (open) Q-1', 'x'), ['no line changes: the documents say it already']);
+  assert.deepEqual(rows('x', ''), ['prd.md: - x']);
+});
+
+test('58j: a commit that failed after the choices were written is made by the next run; a settled answer\'s options are still listed', async () => {
+  const f = await fixture([item()]);
+  await f.decide('Q-1', '2');
+  assert.match((await f.run(['tickets', '--decisions', 'due-dates'], [])).out, /### Q-1: [^\n]*\(settled: 2, yes[^\n]*\n\n- 1: no; a lead asks support\n/);
+  const lock = join(f.root, '.git', 'index.lock');
+  writeFileSync(lock, '');
+  assert.notEqual((await f.settle()).code, EXIT.OK);
+  rmSync(lock);
+  const r = await f.settle();
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.equal(f.git('status', '--porcelain'), '');
+  assert.ok(f.prdOk() === false && f.checks === 1);
 });
 
 // The example set, its PRD approved, her list in the store, on a feature branch.
@@ -116,7 +138,7 @@ async function fixture(items, more = {}) {
 test('58j-P2: a choice that changes the PRD and two tickets: written by MIRAI, checked once, and one signature approves the PRD, the epic and every ticket', async () => {
   const f = await fixture([item()]);
   const before = f.approvals().length;
-  assert.match((await f.run(['tickets', '--decisions', 'due-dates'], [])).out, /`tickets decide`[^]*### Q-1: May a lead set a past date\?\n\n- 1: no; a lead asks support\n- 2: yes, with a reason; costs one more field \(changes prd\.md, tickets\/SAMPLE-52\.md, tickets\/SAMPLE-51\.md\)\n\nRecommendation: 1/);
+  assert.match((await f.run(['tickets', '--decisions', 'due-dates'], [])).out, /`tickets decide`[^]*### Q-1: May a lead set a past date\?\n\n- 1: no; a lead asks support\n  - no line changes: the documents say it already\n- 2: yes, with a reason; costs one more field\n  - prd\.md: - [^\n]*\n  - prd\.md: \+ [^\n]*A lead may still correct one\.\n  - tickets\/SAMPLE-52\.md: - [^\n]*\n  - tickets\/SAMPLE-52\.md: \+ [^\n]*, unless the lead gives a reason\n[^#]*\n\nRecommendation: 1/, 'the real lines, where the owner decides');
   const d = await f.decide('Q-1', '2');
   assert.match(d.out, /recorded, not signed: Q-1 -> 2, yes[^]*every decision has an answer\n[^]*Next: in your session: \/mirai tickets due-dates /);
   assert.match((await f.approve([])).err, /recorded, but not written into the documents yet; nothing was signed/);
@@ -126,7 +148,7 @@ test('58j-P2: a choice that changes the PRD and two tickets: written by MIRAI, c
   assert.deepEqual(f.approvals().length, before, 'nothing signed yet');
   const r = await f.approve(['a', 'SAMPLE-50']);
   assert.equal(r.code, EXIT.OK, r.err);
-  assert.match(r.out, /  Q-1: May a lead set a past date\?\n    -> yes, with a reason; costs one more field\n       prd\.md: [^\n]*A lead may still correct one\.\n       tickets\/SAMPLE-52\.md:   - Then the date[^\n]*, unless the lead gives a reason\n       tickets\/SAMPLE-51\.md: - Must not change: [^\n]*corrected or sorted today\.\n    ! NOT the recommendation, which was: no; a lead asks support\naccepted as is/, 'the very lines, right before the prompt');
+  assert.match(r.out, /  Q-1: May a lead set a past date\?\n    -> yes, with a reason; costs one more field\n       prd\.md: - [^\n]*\n       prd\.md: \+ [^\n]*A lead may still correct one\.\n       tickets\/SAMPLE-52\.md: - [^\n]*\n       tickets\/SAMPLE-52\.md: \+ [^\n]*Then the date[^\n]*, unless the lead gives a reason\n       tickets\/SAMPLE-51\.md: - [^\n]*\n       tickets\/SAMPLE-51\.md: \+ - Must not change: [^\n]*corrected or sorted today\.\n    ! NOT the recommendation, which was: no; a lead asks support\naccepted as is/, 'the very lines, right before the prompt');
   assert.doesNotMatch(r.out, /your choice\?|a fresh agent reads/);
   assert.match(r.out, /A lead may still correct one/, 'the changed lines are shown');
   assert.equal(f.checks, 1);
@@ -153,12 +175,17 @@ test('58j-P2: no check, or no key, no approval of anything; your choices are kep
   assert.match((await f.approve(['a', 'SAMPLE-50'])).err, /no fresh agent has read the set as it is now; nothing was signed/);
   f.noResult = false;
   assert.equal((await f.settle()).code, EXIT.OK);
+  // A typing error at any question is asked again; it never signs, and never ends the screen.
+  const typo = await f.approve(['q', 's']);
+  assert.equal(typo.code, EXIT.OK, typo.err);
+  assert.match(typo.out, /\n?"q" is not a, e, r, t or s\. Nothing is signed; the question again \(Ctrl-C ends it\)\.\naccepted as is[^]*nothing was signed; your answers are kept/);
+  assert.deepEqual(f.approvals(), before);
   const wrong = await f.approve(['a', 'SAMPLE-99']);
   assert.notEqual(wrong.code, EXIT.OK);
   assert.deepEqual(f.approvals(), before);
   assert.equal(f.prdOk(), false);
   assert.deepEqual(Object.values(yourDocs(f.store, 'due-dates')).map((d) => d.kind), ['prd']);
-  const again = await f.approve(['a', 'SAMPLE-50']);
+  const again = await f.approve(['A ', 'SAMPLE-5', 'SAMPLE-50']);
   assert.equal(again.code, EXIT.OK, again.err);
   assert.doesNotMatch(again.out, /1 of 1/);
   assert.ok(f.prdOk());
@@ -213,7 +240,7 @@ test('58j-P2: a fault the reader finds in the approved design: the planner puts 
   await f.decide('Q-1', 'recommended');
   assert.equal((await f.settle()).code, EXIT.OK);
   const r = await f.approve(['a', 'SAMPLE-50']);
-  assert.match(r.out, /-> 100 at a time\n       hld\.md: [^\n]*\n    ! left to MIRAI: you did not choose this one yourself\n/);
+  assert.match(r.out, /-> 100 at a time\n       hld\.md: - [^\n]*\n       hld\.md: \+ [^\n]*\n    ! left to MIRAI: you did not choose this one yourself\n/);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /changed since your approval \(seq [0-9]+\)[^]*- +[0-9]+ {2}- D-2: The overdue page filters in the database on an index, to stay[^]*\+ +[0-9]+ {2}- D-2: [^\n]*shows 100 tasks at a time/, 'shown as a change');
   assert.deepEqual(f.approvals().slice(before, before + 2), ['hld due-dates-hld', 'epic SAMPLE-50']);

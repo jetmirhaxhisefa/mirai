@@ -375,6 +375,7 @@ test('58j: an answer left to MIRAI that changed the design is shown so at the si
   assert.doesNotMatch(ok.out, /you asked for/);
   const { events } = readJournal(f.store);
   assert.deepEqual(events.filter((e) => e.type === 'design_decision').map((e) => [e.round, e.hld, e.ref]), [[1, 'due-dates-hld', 'Decision 1'], [1, 'due-dates-hld', 'ADR-0001'], [2, 'due-dates-hld2', 'Decision 1'], [2, 'due-dates-hld2', 'ADR-0001']]);
+  assert.equal(notesPending(designSubject({ cwd: f.root, env: f.env, initiative: 'due-dates' })), false, 'signed: his next run doesn\'t take the old notes again');
   assert.deepEqual(designNotesNotSigned(readFileSync(join(f.root, D, 'design-notes.md'), 'utf8'), events), []);
 });
 
@@ -382,6 +383,7 @@ test('58j: every numbered decision the lint lets through is asked: wrapped lines
   const line = HLD.split('\n').find((l) => /^1\. .*Written for/.test(l));
   const more = `${line}\n1. Delete old tasks after a year?\n   A: keep them (recommended);\n   B: delete them; C: ask; D: hide them;\n   E: move them away. Written for: E.`;
   assert.deepEqual(decisionsForYou(parseDocument(HLD.replace(line, more), 'hld.md')).map((d) => [d.n, d.question.slice(0, 6), Object.keys(d.options).join(''), d.recommended, d.writtenFor]), [[1, 'How do', 'AB', 'A', 'A'], [2, 'Delete', 'ABCDE', 'A', 'E']]);
+  assert.deepEqual(decisionsForYou(parseDocument(HLD.replace(line, line.replace(/^1/, '100')), 'hld.md')).map((d) => d.n), [1], 'a number the journal can hold');
   const bare = (t) => t.replaceAll('ADR-0001-', '0001-').replaceAll('ADR-0001', '0001').replace('id: 0001', 'id: "0001"');
   const f = await fixture({ config: `${PREFIX}\n[adr]\nnumbering = "0001"\n` });
   f.git('switch', '-q', '-c', 'design-due-dates');

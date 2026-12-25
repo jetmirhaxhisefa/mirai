@@ -31,7 +31,7 @@ voids it, and the question is open again.
    MIRAI first takes the written choices back out).
 4. The signature covers the documents and the answers in one step, with the same journal lines as before.
    The answers that led to a design change are shown in the same words and signed with the set they led to.
-5. Each epic choice is shown with the lines it wrote, and a file changed since then is refused.
+5. Each epic choice is shown with the lines it took out (-) and wrote (+), in the session's brief too, and a file changed since then is refused.
 
 Until then nothing treats a draft as the owner's decision: no gate, no docs merge, no unattended run reads
 it. A draft can only start a change or a reading whose result still waits for the signature. The mark for "left to

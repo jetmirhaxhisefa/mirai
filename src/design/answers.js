@@ -54,7 +54,7 @@ export function setQuestions({ path, bytes, doc, proposed }) {
 // of the HLD came after them.
 function signedPending(events, initiative) {
   const last = events.filter((e) => e.type === 'design_decision' && e.item === initiative && (e.decision === 'reject' || (e.decision === 'answer' && e.answer !== e.written_for))).at(-1);
-  return Boolean(last) && !events.some((e) => e.seq > last.seq && ((e.type === 'design_run' && e.item === initiative && e.state === 'done') || (e.type === 'approval' && e.by === 'human' && e.kind === 'hld' && e.item === last.hld && e.decision !== 'rejected')));
+  return Boolean(last) && !events.some((e) => e.seq > last.seq && ((e.type === 'design_run' && e.item === initiative && e.state === 'done') || (e.type === 'approval' && e.by === 'human' && e.kind === 'hld' && posix.basename(posix.dirname(e.path)) === initiative && e.decision !== 'rejected')));
 }
 
 // Where the answers stand: { rows: [{ q, a }], open: [ids], differ: [rows], pending }. `pending`: your
@@ -138,7 +138,7 @@ export function picked(questions, question, pick, what, optionsOf) {
 }
 export const recorded = (id, choice, text, left, open) => `recorded, not signed: ${id} -> ${choice}, ${plain(text)}${left ? ' (left to MIRAI)' : ''}${open.length ? `; still open: ${open.map(plain).join(', ')}` : '; every decision has an answer'}\n`;
 export const recordWith = (command, initiative, question, pick) => `\`mcp__mirai__mirai_command\` with \`${command} decide\`, \`initiative\` ${initiative}, \`question\` (${question}) and \`pick\` (${pick}; \`recommended\` only when the owner leaves it to you)`;
-export const talk = ({ rules = [], ...b }) => brief({ ...b, rules: [...rules, 'Never record an answer the owner didn\'t give. The approval shows each one to them in words, before they sign.', 'To change an answer, record it again.'] });
+export const talk = ({ rules = [], ...b }) => brief({ ...b, revisit: true, rules: [...rules, 'Never record an answer the owner didn\'t give. The approval shows each one to them in words, before they sign.', 'To change an answer, record it again.'] });
 
 // At the start of the architect's run: answers that ask for another design, every question answered,
 // become design-notes.md beside the HLD. They stay drafts: the signature on the set they lead to signs
