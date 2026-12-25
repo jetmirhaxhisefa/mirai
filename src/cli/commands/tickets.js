@@ -10,7 +10,8 @@ import { documentLine } from '../../store/connectors/links.js';
 import { openStore } from '../../store/home.js';
 import { readJournal } from '../../store/journal.js';
 import { VERIFY_AGENT } from '../../verify/gate.js';
-import { needsReaderTest, runReaderTest } from '../../write/reader.js';
+import { readerInRun, readerStepLine, runReaderTest } from '../../write/reader.js';
+import { readSitting } from '../../tickets/sitting.js';
 import { readDoc, runTess, TESS_AGENT } from '../../tess/run.js';
 import { tessStateLines } from '../../tess/state.js';
 import { readTicketFolder } from '../../lint/lint.js';
@@ -83,15 +84,15 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         const s = r.subject;
         // Unit 51f (F53): the set's approval needs the reader test of the epic's summary, so it runs
         // here, not as a refusal at your approval. (With a stand-in launcher it needs its own.)
+        let first = '';
         if (r.state === 'done' && !one && (readerLaunch || !launch)) {
           const epic = readDoc(s, 'epic');
-          if (epic && s.registry.documentTypes.epic && needsReaderTest(s.registry.documentTypes.epic, epic.value)) {
-            try {
-              const t = await runReaderTest({ cwd: io.cwd, env: io.env, file: epic.abs, now, ...(readerLaunch ? { launch: readerLaunch } : {}), ...(io.claude ? { claude: io.claude } : {}) });
-              say(`reader test, the epic: ${t.entry.result}, round ${t.entry.round}`);
-            } catch (err) {
-              say(`reader test, the epic: not run (${plain(String(err.message)).slice(0, 200)}); before approving: mirai reader-test ${plain(epic.shown)}`);
-            }
+          try {
+            if (epic) await readerInRun({ cwd: io.cwd, env: io.env, now, reader: runReaderTest, readerLaunch, readerClaude: io.claude, rounds: { reader: 0 }, onStep: (e) => say(readerStepLine(e, 'the epic')) }, { config: s.config, def: s.registry.documentTypes.epic, value: epic.value, file: epic.abs });
+          } catch (err) {
+            // With a list of hers waiting, the approval asks it first and doesn't need the test.
+            if (!readSitting(s.store, initiative)) first = `mirai reader-test ${plain(epic.shown)}; then `;
+            say(`reader test, the epic: not run (${plain(String(err.message)).slice(0, 200)})${first ? `; before approving: mirai reader-test ${plain(epic.shown)}` : '; the approval asks you her list first'}`);
           }
         }
         const out = [...(s.notBuilt ? [`inputs: ${s.notBuilt}`] : []), ...tessStateLines(readJournal(s.store).events, initiative, { who })];
@@ -127,7 +128,7 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
             }
           }
         }
-        if (r.state === 'done') out.push(`next: read ${one ? 'it' : 'the epic (its summary is the page you approve from)'}, then approve${one ? ' it on its own' : ' the set'}: ${approve ?? 'mirai approve <id> --file <path>'}`);
+        if (r.state === 'done') out.push(`next: ${first}read ${one ? 'it' : 'the epic (its summary is the page you approve from)'}, then approve${one ? ' it on its own' : ' the set'}: ${approve ?? 'mirai approve <id> --file <path>'}`);
         // Unit 55 (55-27, F95): the set's approval gets the same block as every gate.
         if (r.state === 'done' && !one) {
           try {
