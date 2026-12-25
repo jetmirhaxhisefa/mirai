@@ -156,7 +156,7 @@ export function startRun(store, { runId = newRunId(), preset, plan = 'unknown', 
     buildRunLine(runId, 1, line);
     const seq = take();
     runLine(runId, seq, line);
-    const state = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, state: RUN.initial, started_at: iso(now()), seq, ...(deadline ? { deadline } : {}), ...(queue ? { queue } : {}), ...(aside ? { set_aside: aside } : keepSetAside ? { set_aside: keepSetAside } : {}) };
+    const state = { schema_version: RUN_STATE_SCHEMA_VERSION, run_id: runId, state: RUN.initial, started_at: iso(now()), seq, ...(preset ? { preset } : {}), ...(deadline ? { deadline } : {}), ...(queue ? { queue } : {}), ...(aside ? { set_aside: aside } : keepSetAside ? { set_aside: keepSetAside } : {}) };
     writeState(store, state);
     return Object.freeze(state);
   });
