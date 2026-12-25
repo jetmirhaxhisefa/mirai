@@ -9,6 +9,10 @@ import { HERE, LIMITS, WT, mode, openHome, useMode } from './config.mjs';
 import { ANSWERS } from '../rehearsal-r7/lib.mjs';
 import { terminal } from './proc.mjs';
 
+// The check's last round with points still open: from there MIRAI leaves the decision to the owner, and the
+// setup's approval is his. Any earlier round with open points stops the setup.
+export const LAST_ROUND = /that was the last of the author's rounds/;
+export const failed = (s, r) => Boolean(r.late || (r.code !== 0 && !(r.code === 1 && s.ends?.test(r.text))) || (s.says && !s.says.test(r.text)));
 export const STEPS = (work) => [
   { name: 'verify-app', argv: ['setup', 'verify-app'], flags: [] },
   { name: 'approve-map', argv: ['approve', '--file', '.mirai/context/feature-map.md'], flags: ANSWERS.approve },
@@ -16,7 +20,7 @@ export const STEPS = (work) => [
   // The project's own business.md, as its owner has read it: otherwise the first command asks for it.
   // MIRAI takes no approval of it before its own check; and the check wants a clean work tree, so after the commit.
   { name: 'fix-business', script: [join(HERE, 'business.mjs'), work] },
-  { name: 'verify-business', argv: ['verify', '.mirai/context/business.md'], flags: [] },
+  { name: 'verify-business', argv: ['verify', '.mirai/context/business.md'], flags: [], ends: LAST_ROUND },
   { name: 'approve-business', argv: ['approve', '--file', '.mirai/context/business.md'], flags: ANSWERS.approve },
   { name: 'autonomous', argv: ['autonomous', 'on'], flags: ANSWERS.approve },
   { name: 'session-server', argv: ['session-server', 'install'], flags: [['--env', `CLAUDE_CONFIG_DIR=${join(work, 'claude-config')}`]] },
@@ -44,11 +48,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const s of STEPS(work)) {
       if (done[s.name]) continue;
       const r = s.script ? (() => { const x = spawnSync(process.execPath, s.script, { encoding: 'utf8' }); return { code: x.status, text: `${x.stdout}${x.stderr}` }; })() : await terminal(work, s.argv, { flags: s.flags, why: 'setup', minutes: LIMITS.agentTerminalMinutes });
-      if (r.late || r.code !== 0 || (s.says && !s.says.test(r.text))) throw new Error(`${s.name}: ${r.late ? 'too long' : `exit ${r.code}`}\n${r.text.slice(-1500)}`);
+      if (failed(s, r)) throw new Error(`${s.name}: ${r.late ? 'too long' : `exit ${r.code}`}\n${r.text.slice(-1500)}`);
       if (s.name === 'redteam-status' && mode().realRedteam) await realRedteam(work);
       done[s.name] = new Date().toISOString();
       writeFileSync(p, `${JSON.stringify(done, null, 2)}\n`);
-      console.log(`${s.name}: done`);
+      console.log(`${s.name}: done${r.code === 0 ? '' : `, with points open after the last round:\n${r.text.slice(r.text.indexOf('result:'))}`}`);
     }
     const left = spawnSync('/usr/bin/git', ['status', '--porcelain'], { cwd: join(work, 'repo'), encoding: 'utf8' }).stdout.trim();
     if (left) throw new Error(`the setup left uncommitted files, and MIRAI's agents start on a clean work tree:\n${left}`);
