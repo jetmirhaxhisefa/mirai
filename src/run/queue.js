@@ -15,7 +15,7 @@ import { readRunLog } from '../store/run-log.js';
 import { deadlineFrom, newRunId, readRunState, recordProgress, setRunDeadline, startRun, writeRunState, takeStop } from '../store/run.js';
 import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { withdrawRejected } from '../agent/build.js';
-import { takeNewPlan } from './new-plan.js';
+import { plansCutOff } from './new-plan.js';
 import { usageCheck } from '../loop/ledger.js';
 import { attemptWords } from './set-aside.js';
 import { autonomyOf } from './autonomy.js';
@@ -334,21 +334,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   } catch {
     // the ticket's own step says it
   }
-  // Unit 58j (T4): the new plan that answers a park of this run follows it at once, unless the run died
-  // between the two: it is taken now, not asked of you.
-  if (resume) {
-    try {
-      const from = readRunLog(store, runId).lines[0]?.seq;
-      for (const t of ticketsInStore(store)) {
-        const s = readTicketStatus(store, t)?.status;
-        if (s?.state !== 'blocked' || !(s.seq > from)) continue;
-        const plan = takeNewPlan({ store, ticket: t, stop: { kind: 'parked', step: 'resume', why: s.note }, now });
-        if (plan) notes.push(`${t}: MIRAI plans it again (${plan.cause}; ${plan.n} of ${plan.of}): the run had stopped right after its park`);
-      }
-    } catch {
-      // it stays parked, and is yours
-    }
-  }
+  if (resume) notes.push(...plansCutOff({ store, runId, now }));
   let stop = null;
   // The ticket the loop is on, for the net's stop (56b).
   let current = null;

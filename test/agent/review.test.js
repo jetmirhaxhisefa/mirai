@@ -28,6 +28,7 @@ import { snapshot } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
 import { veraBefore } from '../helpers/vera.js';
+import { causeAfter } from '../helpers/new-plan-cause.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
 const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
@@ -435,6 +436,7 @@ launchTest('24a: a dispute parks (decision 3); --accept drops the finding and Re
   const st = readTicketStatus(f.store, 'PMT-31').status;
   assert.equal(st.state, 'blocked');
   assert.equal(st.park_reason, 'disputed');
+  assert.equal(causeAfter(f.store, 'fix', fx), null, 'the finding is wrong, says Kai: yours');
   assert.equal(readDisputes(f.store, 'PMT-31').disputes[0].id, 'F1');
   // Your ruling, signed, in a terminal: F1 is dropped; none stand, so back to in-review.
   const io = { cwd: f.root, env: f.env };
@@ -452,11 +454,13 @@ launchTest('24a: a dispute parks (decision 3); --accept drops the finding and Re
 
 launchTest('24a: --retry on a dispute: it stands; Kai gets it back as yours and can\'t dispute it again', async () => {
   const f = await built({
-    results: [blockingVerdict, handover([{ id: 'F1', outcome: 'disputed', reason: 'Not a bug.' }]), handover([{ id: 'F1', outcome: 'disputed', reason: 'Still not.' }])],
+    results: [blockingVerdict, handover([{ id: 'F1', outcome: 'disputed', reason: 'The plan has no room for it.', because: 'not-in-plan' }]), handover([{ id: 'F1', outcome: 'disputed', reason: 'Still not.' }])],
     before: [':', ':', 'printf "// fixed for real\\n" >> app/Team.php'],
   });
   await review(f);
-  assert.equal((await fixRound(f)).outcome, 'parked');
+  const first = await fixRound(f);
+  assert.equal(first.outcome, 'parked');
+  assert.equal(causeAfter(f.store, 'fix', first), 'missing-in-plan', 'a run plans it again; here it is yours');
   const ok = await tty(['unpark', 'PMT-31', '--retry'], { cwd: f.root, env: f.env }, ['it stands', 'PMT-31']);
   assert.equal(ok.code, EXIT.OK, ok.err);
   assert.equal(state(f), 'in-progress');

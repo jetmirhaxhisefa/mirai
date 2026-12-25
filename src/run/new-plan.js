@@ -2,7 +2,8 @@ import { latestQa } from '../agent/qa-records.js';
 import { openDisputes, readDisputes } from '../agent/review.js';
 import { MAX_NEW_PLANS, newPlansOf } from '../store/attempt.js';
 import { workTreeChanges } from '../store/git.js';
-import { readTicketStatus } from '../store/tickets.js';
+import { readRunLog } from '../store/run-log.js';
+import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { replanTicket } from './set-aside.js';
 
 // Unit 58j (T4): a plan that turns out wrong is written again by MIRAI, at most MAX_NEW_PLANS times per
@@ -56,4 +57,22 @@ export function takeNewPlan({ store, ticket, stop, now }) {
   if (n >= MAX_NEW_PLANS || workTreeChanges(store.checkout, store.gitEnv).length) return null;
   const { kept_as: kept = null } = replanTicket(store, ticket, { cause, note: stop.why ?? cause, ...(now ? { now } : {}) });
   return { cause, n: n + 1, of: MAX_NEW_PLANS, kept_as: kept };
+}
+
+// The new plan that answers a park of a run follows it at once, unless the run died between the two: its
+// resume takes it then, instead of asking you (seeds 10532 and 18586). Returns the run's notes.
+export function plansCutOff({ store, runId, now }) {
+  const notes = [];
+  try {
+    const from = readRunLog(store, runId).lines[0]?.seq;
+    for (const t of ticketsInStore(store)) {
+      const s = readTicketStatus(store, t)?.status;
+      if (s?.state !== 'blocked' || !(s.seq > from)) continue;
+      const plan = takeNewPlan({ store, ticket: t, stop: { kind: 'parked', step: 'resume', why: s.note }, now });
+      if (plan) notes.push(`${t}: MIRAI plans it again (${plan.cause}; ${plan.n} of ${plan.of}): the run had stopped right after its park`);
+    }
+  } catch {
+    // it stays parked, and is yours
+  }
+  return notes;
 }

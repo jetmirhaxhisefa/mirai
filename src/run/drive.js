@@ -62,7 +62,7 @@ import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { againCause, againLeft, takeAgain } from './again.js';
 import { listenForAsks } from './step-aside.js';
-import { takeNewPlan } from './new-plan.js';
+import { plansCutOff, takeNewPlan } from './new-plan.js';
 import { clearOldWork } from './set-aside.js';
 import { undoHalfMove } from '../store/moving.js';
 import { needsNext, readNeeds } from './needs.js';
@@ -561,7 +561,10 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     awake = caffeinate();
     if (awake.note) notes.push(awake.note);
     // Unit 52 (52-9): mirai resume starts again at the same step with the breaker at 0.
-    if (resume) recordFault(store, runId, { fault: false, reset: true });
+    if (resume) {
+      recordFault(store, runId, { fault: false, reset: true });
+      notes.push(...plansCutOff({ store, runId, now }));
+    }
     logLine(store, runId, { item: 'run', event: 'power', source: power0.source, ...(Number.isInteger(power0.percent) ? { percent: power0.percent } : {}) });
   } catch (err) {
     // A refusal before the first step: the run (if it started) ends stopped, nothing else is left.
