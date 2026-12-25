@@ -87,6 +87,14 @@ test('T3: a count that doesn\'t drop parks; churn parks; disputed findings are l
   assert.equal(afterRound(s, 'T-7', { round: 1, findings: [d], disputed: [findingFingerprint(d)] }).next, 'done', 'disputed goes to your inbox, not the count (L3)');
 });
 
+test('58j: a round that found nothing is none to compare with: the next findings start a new count, which must drop again', () => {
+  const { store: s } = store();
+  assert.equal(afterRound(s, 'T-8', { round: 1, findings: [] }).next, 'done');
+  assert.equal(afterRound(s, 'T-8', { round: 2, findings: [finding('a', 'x', 'AC-T-8.1')], delta: ['a'], previousOpen: 0 }).next, 'fix');
+  const r = afterRound(s, 'T-8', { round: 3, findings: [finding('b', 'y', 'AC-T-8.2')], delta: ['b'], previousOpen: 1 });
+  assert.deepEqual([r.next, r.reason], ['park', 'no-progress']);
+});
+
 test('T4: L2: from round 2 a new finding counts only if blocking and on the delta; a known one always counts; duplicates once', () => {
   const fs = [finding('a.js', 'x', 'AC-1.1', 'non-blocking'), finding('b.js', 'y', 'AC-1.2'), finding('c.js', 'z', 'AC-1.3'), finding('b.js', 'y', 'AC-1.2')];
   assert.equal(countingFindings(fs, { round: 1 }).length, 3);

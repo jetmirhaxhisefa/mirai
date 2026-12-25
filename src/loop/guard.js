@@ -153,6 +153,8 @@ export function countingFindings(findings, { round, delta = [], seen = {} }) {
 // out, the last round's (21c, as before); a number, that one (a review gives its previous review's);
 // null, nothing (a first review, or the first fix round after one: test failures and findings are
 // counted apart, so "3 failures, then green, then 2 findings" isn't read as no progress).
+// A round that found nothing is none to compare with either: what a later change broke starts a new count
+// (58j; the caps on rounds and new plans bound it).
 export function afterRound(store, ticket, { findings = [], failures = [], blobs: given = {}, delta = [], disputed = [], root = null, round: claimed, previousOpen }) {
   return change(store, ticket, (state) => {
     if (state.parked) return { result: { next: 'park', ...state.parked, counted: [] } };
@@ -182,7 +184,7 @@ export function afterRound(store, ticket, { findings = [], failures = [], blobs:
         ? { next: 'replan', reason: 'bad-plan', why: 'the same problem came back: a plan problem (L4)' }
         : { next: 'park', reason: 'repeat', why: 'the same problem came back after MIRAI\'s new plans (L4)' };
     } else if (churn.length) decision = { next: 'park', reason: 'no-progress', why: `a file went back to an earlier version: ${churn.join(', ')} (L5, churn)` };
-    else if (previous !== undefined && open >= previous) decision = { next: 'park', reason: 'no-progress', why: `the open blocking count didn't drop (${previous} → ${open}) (L5)` };
+    else if (previous > 0 && open >= previous) decision = { next: 'park', reason: 'no-progress', why: `the open blocking count didn't drop (${previous} → ${open}) (L5)` };
     else decision = { next: 'fix' };
     const evidence = decision.next === 'park' || decision.next === 'replan' ? evidenceOf(ticket) : [];
     if (decision.next === 'park') next.parked = { reason: decision.reason, why: decision.why, evidence };
