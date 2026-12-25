@@ -7,6 +7,7 @@ import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
 import { approvalPath, planPath } from '../../src/agent/plan.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { driveTicket, STEPS } from '../../src/run/drive.js';
+import { driveQueue } from '../../src/run/queue.js';
 import { againCause } from '../../src/run/again.js';
 import { attemptPath } from '../../src/run/rebase.js';
 import { contentHash } from '../../src/sign/sign.js';
@@ -241,4 +242,20 @@ test('F274: a parked ticket whose build ended blocked, retried from the session,
   const r2 = await driveWith(f, yours);
   assert.equal(count.n, 2, `the retry builds again (${JSON.stringify(r2.stop)})`);
   assert.equal(r2.stop.code, 'build-needs-you', 'the stand-in stops again');
+});
+
+test('58j: a baseline recorded inside a run nobody looks at never signs the first failures: a ticket run autonomous, a queue; supervised as before', async () => {
+  for (const [alone, over] of [[false, {}], [true, { preset: 'autonomous' }], [true, { queue: true }]]) {
+    const f = await planned();
+    const store = openStore(f.io);
+    const seen = [];
+    const step = { recordBaseline: async (o) => (seen.push(o.cleanFirst), { baseline: { complete: true } }), runBuild: buildThat({ n: 0 }, [{ outcome: 'needs-you' }]) };
+    if (over.queue) await driveQueue({ cwd: f.root, env: f.env, next: ({ exclude }) => (exclude.has(T) ? null : { ticket: T, why: 'named' }), queue: { names: [T] }, steps: { ...steps({ n: 0 }), ...step }, preflight: null, usage: () => ({ go: true }), caffeinate: awake, ...MACHINE });
+    else await driveWith(f, { ...step, probeUsage: async () => {
+      // The licence itself is unit 58i's; here the run's own record says how it was started.
+      if (over.preset) writeFileSync(join(store.dir, 'state.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(store.dir, 'state.json'), 'utf8')), preset: over.preset }));
+      return { outcome: 'ok' };
+    } });
+    assert.deepEqual([...new Set(seen)], [alone], JSON.stringify(over));
+  }
 });

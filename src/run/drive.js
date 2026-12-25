@@ -783,8 +783,9 @@ export async function startBaseline({ cwd, env, store, steps = STEPS, say = () =
 
 // Unit 58j (T1, F291): a step found no baseline for the integration branch's commit (it moved while a
 // ticket was under way): recorded there, and the checkout is back on the step's branch for its next try.
-// `commit`: the older commit of it a ticket's branch starts from, checked out for that alone.
-async function freshBaseline({ cwd, env, store, steps, say, ticket, commit = null }) {
+// `commit`: the older commit of it a ticket's branch starts from, checked out for that alone. `alone`: nobody looks on (startBaseline's rule).
+async function freshBaseline({ cwd, env, store, steps, say, ticket, commit = null, alone = false }) {
+  const start = { cleanFirst: alone };
   let branch;
   let was;
   try {
@@ -794,7 +795,7 @@ async function freshBaseline({ cwd, env, store, steps, say, ticket, commit = nul
       say({ type: 'step', step: 'baseline', ticket });
       const at = checkoutAt({ store, sha: commit, name: ticket });
       try {
-        const bad = await baselineStop({ cwd, env, steps, say, branch, commit });
+        const bad = await baselineStop({ cwd, env, steps, say, branch, commit, start });
         // `mirai baseline` is for the branch's latest commit: here a new start from that one is the way out.
         return bad && { ...bad, why: `${bad.why} (at ${commit.slice(0, 12)}, the older commit ${ticket} starts from)`, next: `mirai restart ${ticket}` };
       } finally {
@@ -807,7 +808,7 @@ async function freshBaseline({ cwd, env, store, steps, say, ticket, commit = nul
     return errorStop(err, 'branch-switch', ticket, say);
   }
   say({ type: 'step', step: 'baseline', ticket });
-  const bad = await baselineStop({ cwd, env, steps, say, branch });
+  const bad = await baselineStop({ cwd, env, steps, say, branch, start });
   try {
     if (was && was !== branch) switchBranch(store.checkout, was, null, store.gitEnv);
   } catch (err) {
@@ -831,6 +832,8 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       return { stopped: { kind: 'refused', why: `rebase of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null }, endState: 'stopped', mr: null, branch: null, merged: null };
     }
   }
+  // A queue, or a run whose plans MIRAI approves itself.
+  const alone = fx.queued === true || readRunState(store)?.preset === 'autonomous';
   let stopped = null;
   let endState = 'stopped';
   let mr = null;
@@ -915,7 +918,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       // The baseline before a build from the integration branch (decision 4a): reused when this
       // commit has one; never allowed to grow without you.
       if (n.step === 'build' && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch) {
-        const bad = await freshBaseline({ cwd, env, store, steps, say, ticket });
+        const bad = await freshBaseline({ cwd, env, store, steps, say, ticket, alone });
         if (bad) {
           stopped = bad;
           break;
@@ -1065,7 +1068,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     notes.push(line);
     say({ type: 'paused', line: `note: ${line}` });
     stopped = null;
-    if (again.baseline) stopped = await freshBaseline({ cwd, env, store, steps, say, ticket, commit: baselineFor });
+    if (again.baseline) stopped = await freshBaseline({ cwd, env, store, steps, say, ticket, commit: baselineFor, alone });
     else if (again.wait && (await waitInRun(fx, FAULT_WAIT_MS, { ticket, step: again.step, progress: `waiting 60 s: ${again.cause}` })) === 'interrupted') stopped = { kind: 'interrupted', why: `stopped by you while waiting for ${ticket}'s next try`, next: 'continue: mirai resume' };
     if (stopped) break;
   }

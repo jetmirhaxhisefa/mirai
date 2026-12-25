@@ -69,7 +69,7 @@ function exec(cwd, args, env, { timeout = TIMEOUT_MS, raw = false, input, maxBuf
       if (err.signal !== 'SIGINT' && Date.now() - started >= timeout) throw new StoreError(`git took longer than ${timeout / 1000} s`, { code: 'git-timeout' });
       throw new StoreError(`git was stopped (${err.signal})`, { code: 'git-interrupted', hint: 'continue: mirai resume' });
     }
-    return { ok: false, status: err.status, out: String(err.stdout ?? '').trim() };
+    return { ok: false, status: err.status, out: String(err.stdout ?? '').trim(), err: String(err.stderr ?? '') };
   }
 }
 
@@ -556,14 +556,21 @@ export const BRANCH_NAME = /^(?!.*\.\.)(?!.*\/\/)(?!.*\.lock(?:\/|$))(?!.*\/$)[A
 export function switchBranch(root, branch, start, env) {
   if (!BRANCH_NAME.test(branch)) throw new StoreError(`${JSON.stringify(branch.slice(0, 60))} isn't a branch name MIRAI uses`, { code: 'bad-branch' });
   if (start !== null && !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(start)) throw new StoreError('not a commit id', { code: 'bad-branch' });
-  const r = git(root, ['switch', '--quiet', '--no-guess', ...(start === null ? [branch] : ['-C', branch, start])], env);
-  if (!r.ok) throw new StoreError(`git couldn't switch to ${branch}`, { code: 'git-failed' });
+  switchTo(root, ['--no-guess', ...(start === null ? [branch] : ['-C', branch, start])], branch, env);
+}
+
+// Never over a file of yours: git replaces one it ignores without a word, unless told not to.
+function switchTo(root, args, name, env) {
+  const r = git(root, ['switch', '--quiet', '--no-overwrite-ignore', ...args], env);
+  if (r.ok) return;
+  const files = [...r.err.matchAll(/^\t(.+)$/gm)].map((m) => m[1]);
+  throw new StoreError(`git couldn't switch to ${name}${files.length ? `: it would overwrite ${files.slice(0, 5).join(', ')}` : ''}`, { code: 'git-failed', ...(files.length ? { hint: `move ${files.length === 1 ? 'that file' : 'those files'} out of the project (${name} has its own), then run it again` } : {}) });
 }
 
 // The checkout at commit `sha`, on no branch (a detached HEAD).
 export function switchDetached(root, sha, env) {
   if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('not a commit id', { code: 'bad-ref' });
-  if (!git(root, ['switch', '--quiet', '--detach', sha], env).ok) throw new StoreError(`git couldn't switch to ${sha.slice(0, 12)}`, { code: 'git-failed' });
+  switchTo(root, ['--detach', sha], sha.slice(0, 12), env);
 }
 
 // Whether `branch` (null: a detached HEAD) holds commits that no other branch or tag has, or git can't say.

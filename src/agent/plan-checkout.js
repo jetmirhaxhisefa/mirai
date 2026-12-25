@@ -54,9 +54,12 @@ export function dropPlanBranches(store) {
   return gone.length;
 }
 
-// The branch you are on (null: none), for a command that commits there: never one of these.
+// The branch you are on (null: none), for a command that commits there: never one of these. After a start that
+// was killed, the refusal names the branch you were on.
 export function yourBranch(store) {
   const current = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+  const was = current === null && existsSync(wasPath(store)) ? JSON.parse(readFileSync(wasPath(store), 'utf8')).branch : null;
+  if (was) throw refuse('your checkout is on no branch (a detached HEAD): a start was stopped while it recorded its baseline', 'no-branch', `go back to your branch: git switch ${was}${holdsOwnCommits(store.checkout, null, store.gitEnv) ? '; you have commits here, so keep them first: git switch -c <name>' : ''}`);
   if (current?.startsWith(PREFIX)) throw refuse(`you're on ${current}, a private branch a stopped MIRAI run left: nothing of yours belongs there`, 'no-branch', 'go back to your own branch: git switch <name>; with commits of yours on it: git switch -c <name>');
   return current;
 }
@@ -82,7 +85,7 @@ export function backToYours(store) {
       if (was.branch === null) switchDetached(root, was.head, genv);
       else if (commitOf(root, `refs/heads/${was.branch}`, genv)) switchBranch(root, was.branch, null, genv);
     } catch (err) {
-      throw refuse(`${err.message}, where you were before a start was stopped`, 'dirty-tree', `stash what changed, then: git switch ${was.branch ?? was.head.slice(0, 12)}`);
+      throw refuse(`${err.message}; you were there before a start was stopped`, 'dirty-tree', err.hint ?? `stash what changed, then: git switch ${was.branch ?? was.head.slice(0, 12)}`);
     }
   }
   rmSync(wasPath(store), { force: true });

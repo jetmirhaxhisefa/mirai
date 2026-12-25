@@ -368,6 +368,8 @@ test('58j-T1: the baseline of an older commit of the integration branch, checked
   assert.equal(late.baseline.sha, old);
   assert.deepEqual(knownFailures(late.baseline, 'unit').map((k) => k.id), [id]);
   assert.equal(readBaseline(openStore({ cwd: r.root, env: r.env }), old).sha, old, 'signed and read back');
+  // With nobody looking on, a failure no other baseline knows isn't signed there either.
+  await assert.rejects(at('fail', { commit: old, cleanFirst: true, force: true }), (e) => e.code === 'baseline-grew' && /no earlier baseline/.test(e.message));
   // HEAD somewhere else, or a commit main never had: refused.
   await assert.rejects(at('pass', { commit: mended.baseline.sha }), (e) => e.code === 'gate-branch');
   const foreign = next('not on main');

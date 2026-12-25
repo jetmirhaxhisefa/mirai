@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 
+import { yourBranch } from '../../src/agent/plan-checkout.js';
 import { main } from '../../src/cli/main.js';
 import { init } from '../../src/install/init.js';
 import { catchUp } from '../../src/run/checkout.js';
 import { startBaseline } from '../../src/run/drive.js';
 import { acquireRunLock } from '../../src/store/global.js';
 import { queueStartCheck } from '../../src/run/unattended.js';
+import { switchBranch } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
 import { startRun, writeRunState } from '../../src/store/run.js';
 import { snapshot } from '../../src/trust/snapshot.js';
@@ -160,7 +162,10 @@ test('58j: a start killed while it records its baseline: the next start is back 
   assert.equal(f.go(), null);
   assert.equal(f.git('branch', '--show-current').trim(), 'docs-x');
   killedStart(f);
+  const refusal = (e) => e.code === 'no-branch' && /git switch docs-x/.test(e.hint);
+  assert.throws(() => yourBranch(f.store), refusal);
   f.git('commit', '-q', '--allow-empty', '-m', 'yours');
+  assert.throws(() => yourBranch(f.store), (e) => refusal(e) && /keep them first: git switch -c <name>/.test(e.hint));
   const yours = f.at('HEAD');
   assert.throws(f.go, (e) => e.code === 'wrong-branch' && /git switch -c <name>/.test(e.hint));
   assert.equal(f.at('HEAD'), yours, 'nothing moved');
@@ -183,4 +188,44 @@ test('58j: a queue\'s start that can\'t reach the host says so, and goes on with
   const f = behind();
   const notes = catchUp({ ...f.io, store: f.store, fetch: true, hostOf: () => { throw new Error('no route to host'); } });
   assert.deepEqual(notes, ["couldn't reach the host (no route to host): using the local refs", 'brought main up to date (1 new commit)']);
+});
+
+test('58j: a start that records its baseline keeps the checkout, whatever the last run\'s state says', () => {
+  const f = behind();
+  f.git('switch', '-q', '-c', 'docs-x');
+  startRun(f.store, { runId: 'r-20261225-010203-abcd', preset: 'autonomous', queue: { names: ['SAMPLE-50'] } });
+  writeRunState(f.store, 'waiting');
+  f.go();
+  assert.equal(killedStart(f).signal, 'SIGKILL');
+  const lock = acquireRunLock(f.store, 'r-20261225-020203-abcd', f.env, { starting: true });
+  try {
+    f.go();
+    assert.equal(f.git('branch', '--show-current').trim(), '', 'not moved under it');
+  } finally {
+    lock.release();
+  }
+  f.go();
+  assert.equal(f.git('branch', '--show-current').trim(), 'docs-x');
+});
+
+test('58j: a file of yours that git ignores is never overwritten by a switch or by going forward; the refusal names it', async () => {
+  const f = behind();
+  f.git('switch', '-q', 'their-merge');
+  writeFileSync(join(f.root, '.env.mine'), 'theirs\n');
+  f.git('add', '-f', '.env.mine');
+  f.git('commit', '-qm', 'tracked there');
+  f.git('push', '-q', 'origin', 'their-merge:main');
+  f.git('fetch', '-q', 'origin');
+  f.git('switch', '-q', 'main');
+  writeFileSync(join(f.root, '.git', 'info', 'exclude'), '.env.mine\n');
+  const mine = join(f.root, '.env.mine');
+  writeFileSync(mine, 'my values\n');
+  const refused = (e) => /it would overwrite \.env\.mine/.test(e.message) && /^move that file out of the project/.test(e.hint);
+  assert.throws(f.go, refused, 'main checked out');
+  f.git('switch', '-q', '-c', 'docs-x');
+  f.go();
+  await assert.rejects(startBaseline({ ...f.io, store: f.store, steps: { recordBaseline: () => assert.fail('nothing runs') } }), refused);
+  assert.throws(() => switchBranch(f.root, 'main', null, f.store.gitEnv), refused);
+  assert.equal(readFileSync(mine, 'utf8'), 'my values\n');
+  assert.equal(f.git('branch', '--show-current').trim(), 'docs-x');
 });
