@@ -116,11 +116,11 @@ need a green result that covers his template, as any widened agent's do ([red-te
 
 From unit 65 the design is one flow, from the approved PRD to the approved set and on to Tess.
 
-1. **The offer.** Approving the PRD on `full` points to the design questions first (unit 65b):
-   "Next: the design questions, in your session: /mirai design --explore <initiative>. Skip them
-   and start Arlo now? [y/N]" (a "y" records the skip); once they're settled, "Start Arlo on the
-   design now? [y/N]". On `standard`, "Start Arlo on the technical note now?". Tess's offer comes after the design is
-   approved (on `standard`, after the note's approval).
+1. **The next step.** An approval only signs; it starts no agent. After the PRD's approval on `full`
+   it names the design questions (unit 65b): "Next: in your Claude session: /mirai design --explore
+   <initiative>"; once they're settled or skipped, and on `standard`, `/mirai design <initiative>`.
+   The same command goes on with a run that paused. The tickets come after the design is approved
+   (on `standard`, after the note's approval).
 2. **One early pause, for a choice that is hard to reverse.** When run 1 proposes an ADR whose
    `gate` names `hard-to-reverse`, MIRAI asks you in `interview.md`, before the LLD and Vera's full
    review: the ADR's options, his choice as the guess. Answer it in your session, confirm the
@@ -136,7 +136,7 @@ From unit 65 the design is one flow, from the approved PRD to the approved set a
    the one it's written for), "Arlo's calls", Vera's open findings, the LLD, and each proposed ADR
    (accept, or reject with your reason). When every answer is what's written, one signature: one
    line each for the HLD, its ADRs and the LLD, in one step; MIRAI writes the ADRs' status; the
-   docs merge request updates; Tess is offered. When an answer differs or you reject an ADR,
+   docs merge request updates; the tickets are the next step. When an answer differs or you reject an ADR,
    nothing is approved: your answers are signed, `design-notes.md` is written beside the HLD, his
    next run (`mirai design`) changes the set as they say, and it comes back to the same sitting.
 5. **Changes after approval.** `mirai design <initiative> --change "<what changes>"`: where a

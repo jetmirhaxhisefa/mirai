@@ -831,7 +831,7 @@ ADR test is an ADR ([adr.md](adr.md)).
 **Approving it:** `mirai approve <id> --file docs/mirai/<initiative>/tech-note.md`, after the PRD is
 approved as it is now. The ADRs its decisions link that are still proposed are on the same screen:
 accepting the note accepts them, one signed line each. Then the initiative is published, and the
-offer to start Tess follows.
+next step is the tickets.
 
 **What follows it:** Tess cuts the tickets along its components and coverage. Kai's plan gets it,
 and adds "## Technical note" with `Relies on: D-1, D-3`, and `Departs from D-n: <why>` for a

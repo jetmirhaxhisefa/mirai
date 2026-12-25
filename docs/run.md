@@ -157,7 +157,8 @@ Next: in your session: /mirai run SAMPLE-1 · in your terminal: mirai run SAMPLE
 ```
 
 Ticket commands (`plan`, `build`, `fix`, `review`, `ship`, `show`, `approve`, …) end with it too,
-from the ticket's state, and so does a refusal that names a command. The stops:
+from the ticket's state (a document's approval puts the session's command on the line, and the
+terminal's under it), and so does a refusal that names a command. The stops:
 
 - **Before it starts** (unit 47): `mirai run` and `mirai resume` first run doctor's night checks, without its smoke launch (about 2 seconds, no launch). A red one, such as a stale red team or a run already holding the run lock, stops the run before it takes the lock, with doctor's fix (exit 4). See [doctor.md](doctor.md), "Before every run".
 - **A gate:** the plan approval; the QA pass when `gates.qa` is `"human"` (`mirai approve <ticket> --qa`); or, from your session with no machine key, the proofs.
