@@ -14,6 +14,9 @@ import { contentHash } from '../../sign/sign.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { plain } from '../../status/text.js';
 import { documentLine } from '../../store/connectors/links.js';
+import { commitAll, symbolicBranch } from '../../store/git.js';
+import { INITIATIVE_TRAILER } from '../../design/run.js';
+import { commitFormat, identity, messageFor, subjectFor } from '../../agent/commit.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { verifierField, verifierFor } from '../../verify/gate.js';
 import { missesOf, publishAfterInitiative, refuseOnLint, showMisses, showVerifier, ticketsNeed, withOverlays } from './approve.js';
@@ -120,7 +123,7 @@ export async function approveAdr({ id, file, store, io, now, fileArg, base = sto
     io.stdout.write(decision === 'rejected'
       ? `recorded: the ADR ${id} rejected, with your reason in it (signed with ${signer.keyId}, seq ${seq}); it stays in ${s.folder}/ so it isn't proposed again\n`
       : `accepted: the ADR ${id}${superseded ? `; ${old.id} is now superseded by it` : ''} (signed with ${signer.keyId}, seq ${seq}); it is final: a new decision is a new ADR that supersedes it\n`);
-    io.stdout.write(`index:  ${indexPath} rendered; commit the ADR${superseded ? 's' : ''} and the index: git add ${s.folder} && git commit -m "ADR ${id}: ${decision}"\n`);
+    commitPaths({ io, store, config, base, paths: [...writes.map((w) => w.path), indexPath], id, what: decision });
     const initiative = typeof value.initiative === 'string' && value.initiative ? value.initiative : null;
     if (initiative && conn) {
       await publishAfterInitiative({ io, initiative });
@@ -184,6 +187,19 @@ export function adrDecision({ ready, decision, reason, answeredAfter }) {
   const misses = decision === 'rejected' ? missesOf([{ item: adr.id, kind: 'adr', path: adr.path, vera }], reason) : [];
   const writes = [{ path: adr.path, bytes: mine, was: adr.bytes }, ...(superseded ? [{ path: old.path, bytes: superseded, was: old.bytes }] : [])];
   return { approval, writes, misses };
+}
+
+// Unit 58j: what your answer wrote, these paths alone, committed by MIRAI on your branch. On
+// the integration branch, or when git or your identity refuses, you get the command: the signature stands.
+export function commitPaths({ io, store, config, base, paths, id, what }) {
+  try {
+    if (base !== store.checkout || symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === store.branch) throw new Error('not on a branch of yours');
+    const message = messageFor({ subject: subjectFor({ ticket: id, what, format: commitFormat({ config, store }) }), trailer: INITIATIVE_TRAILER, ticket: id });
+    const sha = commitAll(store.checkout, store.gitEnv, { message, ...identity(io.env, config), paths: [...new Set(paths)] });
+    io.stdout.write(`committed on your branch: ${sha.slice(0, 12)} (${paths.map(plain).join(', ')})\n`);
+  } catch {
+    io.stdout.write(`written: ${paths.map(plain).join(', ')}; MIRAI didn't commit here, so commit it: git add ${paths.join(' ')} && git commit -m "${id}: ${what}"\n`);
+  }
 }
 
 // After the lines are signed: the signed copies, and the index rendered. Returns the index's path.

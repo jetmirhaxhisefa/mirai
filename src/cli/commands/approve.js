@@ -1,8 +1,7 @@
 import { planCheckLines, planCheckOf } from '../../agent/plan-check.js';
-import { verifyOn } from '../../verify/gate.js';
-import { subjectHash, verifyResultFor } from '../../store/verify-results.js';
-import { workTreeChanges } from '../../store/git.js';
-import { sitting, writeSitting } from '../../tickets/sitting.js';
+import { askItems, choiceRows, writeSitting } from '../../tickets/sitting.js';
+import { answerLines, BACK } from '../../design/answers.js';
+import { settleEpic } from './epic-decisions.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, posix } from 'node:path';
@@ -94,6 +93,7 @@ export default {
     file: { type: 'string', description: 'the ticket file you approve' },
     plan: { type: 'boolean', description: 'approve or reject the ticket\'s plan, from the store (unit 21a)' },
     qa: { type: 'boolean', description: 'approve or reject the ticket\'s QA pass, at the qa gate (gates.qa = "human"; unit 50)' },
+    ask: { type: 'boolean', description: 'with a design\'s HLD or an epic: ask its open decisions here, for a person without a Claude session (unit 58j)' },
   },
   async run(args, io, { now = () => new Date() } = {}) {
     const [ticket] = args.positionals;
@@ -128,7 +128,7 @@ export default {
     const docType = documentTypeOf(file.bytes);
     // Unit 61: an ADR, in the project's ADR folder.
     if (docType === 'adr') return approveAdr({ id: ticket, file, store, io, now, fileArg: args.values.file, base, conn });
-    if (DOCUMENTS.has(docType)) return approveDocument({ id: ticket, type: docType, file, store, io, now, fileArg: args.values.file, base, conn });
+    if (DOCUMENTS.has(docType)) return approveDocument({ id: ticket, type: docType, file, store, io, now, fileArg: args.values.file, base, conn, ask: Boolean(args.values.ask) });
     const current = ticketNow(store, ticket, keys);
     // Unit 42b (choice 1): an investigation waiting for your choice, which you chose to make a
     // document: its finding, after Vera's check, signed; the ticket is then done.
@@ -484,18 +484,18 @@ function documentTypeOf(bytes) {
 // mirai approve <id> --file <brief.md>: the lint first, as at approval (no open question left),
 // then your decision, signed, on the file's exact bytes. A brief changed after its approval
 // needs a new one (documentApproval).
-async function approveDocument({ id, type, file, store, io, now, fileArg, base = store.checkout, conn = null }) {
+async function approveDocument({ id, type, file, store, io, now, fileArg, base = store.checkout, conn = null, ask = false }) {
   const fm = readFrontmatter(file.bytes);
   if (fm.value.id !== id) throw new UsageError(`${file.path} is the ${type} "${fm.value.id}", not "${id}"; nothing was written`, `run: mirai approve ${fm.value.id} --file ${fileArg}`);
   const trust = snapshot({ cwd: io.cwd, env: io.env });
   const config = trustedConfig(trust);
   // Unit 37: the type as the project's approved overlays make it.
   const registry = withOverlays(trust, store, io, type === 'prd' ? ['prd', 'brief'] : type === 'brief' ? ['brief', 'interview'] : [type, 'prd', 'story', 'bug']);
-  if (type === 'epic') return approveEpic({ id, file, store, io, now, registry, config, project: projectOfConfig(config), base, conn });
+  if (type === 'epic') return approveEpic({ id, file, store, io, now, registry, config, project: projectOfConfig(config), base, conn, ask });
   // Unit 62b: the technical note, with the ADRs it proposes.
   if (type === 'tech-note') return approveTechNote({ id, fm, file, store, io, now, fileArg, base, conn });
   // Unit 62: the HLD, with the ADRs it proposes and its reader test.
-  if (type === 'hld') return approveHld({ id, fm, file, store, io, now, fileArg, base, conn });
+  if (type === 'hld') return approveHld({ id, fm, file, store, io, now, fileArg, base, conn, ask });
   if (type === 'lld') return approveLld({ id, fm, file, store, io, now, fileArg, base, conn });
   if (type === 'prd') return approvePrd({ id, fm, file, store, io, now, fileArg, registry, config, project: projectOfConfig(config), base, conn });
   const text = file.bytes.toString('utf8');
@@ -878,8 +878,9 @@ High-risk tickets, protected paths, install scripts and everything else still wa
 // keep or switch the release mode (a reason when you switch it). After the signature: the docs
 // publish and MIRAI's merge of the docs MR (38). Every drop and change is a signed ticket_decision
 // line.
-// Unit 58j (58j-P2): first the decisions the ticket planner listed, if any (src/tickets/sitting.js).
-async function approveEpic({ id, file, store, io, now, registry, config, project, base = store.checkout, conn = null }) {
+// Unit 58j (58j-P2): the decisions the ticket planner listed, if any, were taken in your session
+// (epic-decisions.js); `ask`: they are asked here.
+async function approveEpic({ id, file, store, io, now, registry, config, project, base = store.checkout, conn = null, ask = false }) {
   const dir = posix.dirname(file.path);
   const initiative = posix.basename(dir);
   const round = roundOf(readJournal(store).events, id);
@@ -888,28 +889,9 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
   let releaseChoice = null; // { mode, reason } when you switched it
   const prompter = createPrompter(io);
   try {
-    const sat = await sitting({
-      store, io, prompter, initiative, base, epicPath: file.path, tickets: epicInputs(base, file.path, readApprovedFile(base, base, file.path).bytes.toString('utf8'), registry).tickets, now,
-      check: (signing) => {
-        renderEpicFile({ abs: join(base, file.path), root: base, registry, config, repo: store.checkout });
-        const found = lintPaths({ root: base, paths: [join(base, dir)], files: null, registry, docsRoot: conn?.docsRoot ?? config.docs?.root ?? 'docs/mirai', project, repo: store.checkout }).problems.filter((p) => p.severity === 'error' && signing.has(p.file));
-        refuseOnLint(io, [...new Set(found.map((p) => p.file))].map((path) => ({ path, errors: found.filter((p) => p.file === path) })));
-      },
-      commit: async () => {
-        if (conn && conn.kind !== 'repo') return;
-        const { commitDocs } = await import('../../tess/run.js');
-        if (workTreeChanges(store.checkout, store.gitEnv).length) commitDocs({ s: { store, config, initiative }, env: io.env, commits: [] }, 'your decisions on the ticket set', null);
-      },
-      verify: async () => {
-        if (!verifyOn(config)) return;
-        io.stdout.write(`a fresh agent reads the result once; that can take half an hour, and you may leave\n`);
-        // Through mirai verify's own command: the place in your terminal that may start her (its token,
-        // its hook check, its progress and Ctrl-C), never a second one here.
-        await (io.verifyCommand ?? (await import('./verify.js')).default).run({ positionals: [join(base, file.path)], values: {} }, io);
-        const bytes = readApprovedFile(base, base, file.path).bytes;
-        if (!verifyResultFor(store, id, subjectHash(bytes, epicInputs(base, file.path, bytes.toString('utf8'), registry).tickets))) throw Object.assign(new MiraiError('the check of your decisions gave no result; your choices are kept, and nothing was signed', EXIT.BLOCKED), { code: 'no-verify', hint: 'run the same approval again: it goes on from here' });
-      },
-    });
+    const sat = await settleEpic({ io, store, config, registry, project, base, conn, id, path: file.path, initiative, now, choose: ask ? ({ items }) => askItems({ io, prompter, items }) : null, read: ask });
+    const decided = sat ? choiceRows(sat) : [];
+    io.stdout.write(answerLines(decided));
     for (;;) {
       const g = epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped: dropped.length > 0, before, sat });
       const { text, input, hash, files, others, rows, vera, reader, journeys } = g;
@@ -921,7 +903,11 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       io.stdout.write(`the tickets (key, type, priority, order, size, blocks, title):\n`);
       for (const r of rows) io.stdout.write(`${rowLine(r)}\n`);
       const asked = now().getTime();
-      const answer = (await prompter.ask('accepted as is / edited / rejected, or go through the tickets and the release mode? [a/e/r/t] ')).toLowerCase();
+      const answer = (await prompter.ask(`accepted as is / edited / rejected, or go through the tickets and the release mode? ${decided.length ? `[a/e/r/t/s]${BACK}` : '[a/e/r/t]'} `)).toLowerCase();
+      if (answer === 's' && decided.length) {
+        io.stdout.write(`nothing was signed; your answers are kept. In your Claude session: /mirai tickets --decisions ${plain(initiative)}, then record the answer again\n`);
+        return EXIT.OK;
+      }
       if (answer === 't') {
         const choice = await goThrough({ io, prompter, rows, mode, release });
         if (choice.release) releaseChoice = choice.release.reason === null ? null : choice.release;
@@ -1283,14 +1269,14 @@ function journeysChange({ io, store, text, registry, project, prd, now }) {
   // there and can't be read is refused, never written over.
   const fresh = !existsSync(join(store.checkout, rel));
   const read = { bytes: fresh ? Buffer.from(firstJourneys({ project: basename(store.checkout), prd, date: now().toISOString().slice(0, 10) })) : readApprovedFile(store.checkout, store.checkout, rel).bytes };
-  const added = addJourneys(read.bytes.toString('utf8'), blocks);
-  if (added.problem) throw Object.assign(new MiraiError(`${added.problem}; nothing was written`, EXIT.BLOCKED), { code: 'journey-numbering' });
   let linked = {};
   try {
     linked = { 'feature-map.md': readApprovedFile(store.checkout, store.checkout, `${CONTEXT_DIR}/feature-map.md`).bytes.toString('utf8') };
   } catch {
     linked = {};
   }
+  const added = addJourneys(read.bytes.toString('utf8'), blocks, linked['feature-map.md']);
+  if (added.problem) throw Object.assign(new MiraiError(`${added.problem}; nothing was written`, EXIT.BLOCKED), { code: 'journey-numbering' });
   refuseOnLint(io, [{ path: `${rel} (as the set's approval would make it)`, errors: lintText(added.text, { source: rel, registry, project, approving: true, linked, repo: store.checkout }) }]);
   io.stdout.write(`new critical journeys: ${blocks.map((b) => `${b.id} (${plain(b.title)})`).join(', ')}; approving the set ${fresh ? `makes ${rel}, which isn't there yet, with ${blocks.length === 1 ? 'it' : 'them'}` : `adds ${blocks.length === 1 ? 'it' : 'them'} to ${rel}`}, and approves journeys.md as it then is\n`);
   for (const b of blocks) for (const l of b.text.split('\n')) io.stdout.write(`  + ${plain(l)}\n`);

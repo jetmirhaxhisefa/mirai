@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { EXIT } from '../exit-codes.js';
 import { UsageError } from '../errors.js';
 import { progressPrinter } from '../progress.js';
@@ -11,10 +14,13 @@ import { openStore } from '../../store/home.js';
 import { readJournal } from '../../store/journal.js';
 import { VERIFY_AGENT } from '../../verify/gate.js';
 import { readerInRun, readerStepLine, runReaderTest } from '../../write/reader.js';
-import { readSitting } from '../../tickets/sitting.js';
-import { readDoc, runTess, TESS_AGENT } from '../../tess/run.js';
+import { choiceRows, decisionsBrief, readSitting, recordChoice, sittingState } from '../../tickets/sitting.js';
+import { designChangePending, notesPending, readDoc, runTess, TESS_AGENT } from '../../tess/run.js';
+import { answerLines } from '../../design/answers.js';
+import { commitChoices, epicAt, hasReading, settleEpic } from './epic-decisions.js';
+import { createVerifyCommand } from './verify.js';
 import { tessStateLines } from '../../tess/state.js';
-import { readTicketFolder } from '../../lint/lint.js';
+import { projectOf, readTicketFolder } from '../../lint/lint.js';
 import { readApprovedFile } from '../human-move.js';
 import { ticketApprovalBlock } from '../../run/gate-block.js';
 
@@ -38,11 +44,15 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
   return {
     name: 'tickets',
     summary: `Have ${fullName(TESS_AGENT)} cut an approved PRD into an epic and its tickets, write one ticket from its short interview, or fix a lone ticket from the verifier's findings`,
-    usage: 'mirai tickets <initiative> [--one] | mirai tickets fix <ticket> [--answer <text>]',
+    usage: 'mirai tickets <initiative> [--one] | mirai tickets --decisions <initiative> | mirai tickets <initiative> --decide Q-n --pick <number|recommended> | mirai tickets fix <ticket> [--answer <text>]',
     positionals: { min: 1, max: 2 },
     options: {
       one: { type: 'boolean', description: 'one lone ticket from the folder\'s short interview (for: ticket), with no epic' },
       answer: { type: 'string', description: 'with fix: your answer to an open point in the ticket\'s Notes; she settles that point with it' },
+      // Unit 58j: the set's open decisions, taken in your session; drafts until your approval signs them.
+      decisions: { type: 'boolean', description: 'the set\'s open decisions and the brief for taking them in your session, one at a time' },
+      decide: { type: 'string', description: 'with --pick: record your answer to one decision (Q-n), unsigned, for your approval to show and sign' },
+      pick: { type: 'string', description: 'with --decide: the option\'s number, or recommended when you leave it to MIRAI' },
     },
     async run(args, io, { now = () => new Date() } = {}) {
       // Jet's answer 3 (2026-11-24): `mirai tickets fix <KEY>`, an existing lone ticket fixed from
@@ -53,8 +63,30 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
       if (!fix && args.values.answer !== undefined) throw new UsageError('--answer goes with fix', 'mirai tickets fix <ticket> --answer "<your answer>"');
       const initiative = fix ?? args.positionals[0];
       const one = Boolean(args.values.one) || Boolean(fix);
+      const { decisions, decide, pick } = args.values;
+      if ((decide === undefined) !== (pick === undefined)) throw new UsageError('--decide Q-n and --pick go together');
+      if (decisions || decide !== undefined) {
+        if (one || (decisions && decide !== undefined)) throw new UsageError(`--${decisions ? 'decisions' : 'decide'} goes alone`);
+        const e = epicAt({ cwd: io.cwd, env: io.env, initiative });
+        if (!e) throw new UsageError(`${initiative} has no epic yet, so there is nothing to decide`, `mirai show ${initiative}`);
+        if (decisions) io.stdout.write(decisionsBrief(e.at));
+        else {
+          const r = recordChoice({ ...e.at, question: decide, pick, commit: () => commitChoices({ io, ...e, initiative }) });
+          io.stdout.write(`recorded, not signed: ${r.item.id} -> ${r.pick}, ${plain(r.item.options[r.pick - 1].label)}${r.left ? ' (left to MIRAI)' : ''}${r.open.length ? `; still open: ${r.open.join(', ')}` : '; every decision has an answer'}\n`);
+        }
+        return EXIT.OK;
+      }
       requireTtyOrSession(io, 'mirai tickets', 'tickets');
       requireHooks({ store: openStore({ cwd: io.cwd, env: io.env }), env: io.env });
+      // Unit 58j: every decision answered, and not written in or read yet: that is this run's work.
+      const settle = async (e) => settleEpic({ ...e, io: { ...io, verifyCommand: io.verifyCommand ?? createVerifyCommand({ launch: verifyLaunch }) }, initiative, project: projectOf(e.config), base: e.conn.base, now, read: true, command: 'tickets' });
+      const e = one ? null : epicAt({ cwd: io.cwd, env: io.env, initiative });
+      const st = e ? sittingState(e.at) : null;
+      if (st?.rec.items.length && !st.open.length && st.whole && (!st.rec.answered || !hasReading({ ...e, base: e.conn.base })) && !notesPending({ store: e.store, initiative, notes: existsSync(join(e.conn.dir(initiative), 'ticket-notes.md')) }) && !designChangePending({ store: e.store, initiative })) {
+        const sat = await settle(e);
+        io.stdout.write(`${answerLines(choiceRows(sat))}ready for your signature\n`);
+        return EXIT.OK;
+      }
       const who = agentNamer();
       const abort = new AbortController();
       const hard = new AbortController();
@@ -82,6 +114,11 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         });
         progress.stop();
         const s = r.subject;
+        // Unit 58j: with no decision for you, the set as her last answers left it is read here, once.
+        if (r.state === 'done' && !one && (verifyLaunch || !launch)) {
+          const e2 = epicAt({ cwd: io.cwd, env: io.env, initiative });
+          if (e2 && readSitting(e2.store, initiative)?.items.length === 0) await settle(e2);
+        }
         // Unit 51f (F53): the set's approval needs the reader test of the epic's summary, so it runs
         // here, not as a refusal at your approval. (With a stand-in launcher it needs its own.)
         let first = '';
@@ -92,7 +129,7 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
           } catch (err) {
             // With a list of hers waiting, the approval asks it first and doesn't need the test.
             if (!readSitting(s.store, initiative)) first = `mirai reader-test ${plain(epic.shown)}; then `;
-            say(`reader test, the epic: not run (${plain(String(err.message)).slice(0, 200)})${first ? `; before approving: mirai reader-test ${plain(epic.shown)}` : '; the approval asks you her list first'}`);
+            say(`reader test, the epic: not run (${plain(String(err.message)).slice(0, 200)})${first ? `; before approving: mirai reader-test ${plain(epic.shown)}` : '; the approval doesn\'t need it after your decisions'}`);
           }
         }
         const out = [...(s.notBuilt ? [`inputs: ${s.notBuilt}`] : []), ...tessStateLines(readJournal(s.store).events, initiative, { who })];
@@ -128,9 +165,11 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
             }
           }
         }
-        if (r.state === 'done') out.push(`next: ${first}read ${one ? 'it' : 'the epic (its summary is the page you approve from)'}, then approve${one ? ' it on its own' : ' the set'}: ${approve ?? 'mirai approve <id> --file <path>'}`);
+        const toDecide = r.state === 'done' && !one ? readSitting(s.store, initiative)?.items.length ?? 0 : 0;
+        if (toDecide) out.push(`next: ${toDecide} decision${toDecide === 1 ? '' : 's'} for you first, one at a time in your Claude session: /mirai tickets --decisions ${plain(initiative)}`);
+        else if (r.state === 'done') out.push(`next: ${first}read ${one ? 'it' : 'the epic (its summary is the page you approve from)'}, then approve${one ? ' it on its own' : ' the set'}: ${approve ?? 'mirai approve <id> --file <path>'}`);
         // Unit 55 (55-27, F95): the set's approval gets the same block as every gate.
-        if (r.state === 'done' && !one) {
+        if (r.state === 'done' && !one && !toDecide) {
           try {
             let all = [];
             try {

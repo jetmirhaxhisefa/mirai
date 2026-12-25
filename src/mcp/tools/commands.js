@@ -165,7 +165,12 @@ export const COMMANDS = Object.freeze({
   'design approve-questions': { quick: true, needs: ['initiative'], argv: (a) => ['design', a.initiative, '--approve-questions'] },
   'design research': { needs: ['initiative'], tty: true, run: true, argv: (a) => ['design', a.initiative, '--research'] },
   'design skip-research': { needs: ['initiative'], tty: true, run: true, argv: (a) => ['design', a.initiative, '--no-explore'] },
-  'design decide': { quick: true, needs: ['initiative'], opts: ['question', 'pick', 'reason', 'hard'], argv: (a) => ['design', a.initiative, '--decide', a.question, '--pick', a.pick, ...(a.reason ? ['--reason', a.reason] : []), '--hard', a.hard] },
+  'design decide': { quick: true, needs: ['initiative'], opts: ['question', 'pick', 'reason', 'hard'], argv: (a) => ['design', a.initiative, '--decide', a.question, '--pick', a.pick, ...(a.reason ? ['--reason', a.reason] : []), ...(a.hard ? ['--hard', a.hard] : [])] },
+  // Unit 58j: the finished design's decisions, and the epic's, taken in your session: unsigned drafts, which
+  // your approval shows and signs.
+  'design decisions': { quick: true, needs: ['initiative'], argv: (a) => ['design', a.initiative, '--decisions'] },
+  'tickets decisions': { quick: true, needs: ['initiative'], argv: (a) => ['tickets', a.initiative, '--decisions'] },
+  'tickets decide': { quick: true, needs: ['initiative'], opts: ['question', 'pick'], argv: (a) => ['tickets', a.initiative, '--decide', a.question, '--pick', a.pick] },
   // Unit 42b: an investigation's run (not a gate: it signs nothing); --decide shows the finding and the
   // choices (1–3 are signed, in your terminal); --talk is choice 4's brief; --talk-log puts its log in
   // the ticket's Notes.
@@ -401,7 +406,8 @@ export function checkCommand(args) {
     }
     // Unit 61: adr new needs its slug.
     if (command === 'adr new' && out.slug === undefined) return { refused: 'adr new needs slug' };
-    if (command === 'design decide' && (out.question === undefined || out.pick === undefined || out.hard === undefined)) return { refused: 'design decide needs question (Q-n), pick (a letter, or arlo) and hard (yes or no)' };
+    if (command === 'design decide' && (out.question === undefined || out.pick === undefined || (/^Q-/.test(out.question) && out.hard === undefined))) return { refused: 'design decide needs question (Q-n, or Decision-n or an ADR\'s id for a finished design), pick, and for a Q-n hard (yes or no)' };
+    if (command === 'tickets decide' && (out.question === undefined || out.pick === undefined)) return { refused: 'tickets decide needs question (Q-n) and pick (the option\'s number, or recommended)' };
   }
   return { args: out };
 }
@@ -481,9 +487,9 @@ export const miraiCommand = Object.freeze({
       adr: { type: 'string', pattern: WORD.source, description: 'with adr review: one ADR\'s id; without it, every ADR in force' },
       answer: { type: 'string', pattern: LINE.source, description: 'with ticket fix: your answer to an open point in the ticket\'s Notes, in your words (one line, unit 42)' },
       change: { type: 'string', pattern: LINE.source, description: 'with design: a change to the approved design, in your words (one line, unit 65)' },
-      question: { type: 'string', pattern: WORD.source, description: 'with design decide: the question, Q-n (unit 65b)' },
-      pick: { type: 'string', pattern: WORD.source, description: 'with design decide: the option\'s letter, or arlo for his call' },
-      reason: { type: 'string', pattern: LINE.source, description: 'with design decide: the owner\'s reason, in their words (one line); with judge skip: why the ticket is skipped (unit 56d)' },
+      question: { type: 'string', pattern: WORD.source, description: 'with design decide: the question, Q-n (unit 65b), or a finished design\'s Decision-n or ADR id (unit 58j); with tickets decide: Q-n' },
+      pick: { type: 'string', pattern: WORD.source, description: 'with design decide: the option\'s letter, or arlo for his call; for an ADR yes or no; with tickets decide: the option\'s number. recommended: only when the person leaves a Decision-n, an ADR or a ticket decision to you; it is shown to them so' },
+      reason: { type: 'string', pattern: LINE.source, description: 'with design decide: the owner\'s reason, in their words (one line; needed when an ADR is rejected); with judge skip: why the ticket is skipped (unit 56d)' },
       hard: { type: 'string', pattern: WORD.source, description: 'with design decide: yes or no, whether it is hard to reverse' },
       n: { type: 'integer', description: 'with setup checklist: a line you mark done' },
     },

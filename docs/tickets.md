@@ -83,11 +83,20 @@ document.
 
 **Your decisions first** (unit 58j). When only you can settle something, Tess finishes the set anyway
 and lists it: the question, two or three options, one recommended, and the exact lines each option
-changes. `mirai approve <epic-id>` asks the list before the set's screen (Enter takes the
-recommendation, `all` takes it for the rest). MIRAI writes the lines, the lint runs and a
-fresh agent reads the result once, which can take half an hour, and one signature then covers the changed documents, the epic
-and its tickets. If you leave in between, your choices are kept and the same command goes on. More than
-10 decisions, and there is nothing to sign: the PRD needs another pass.
+changes. You settle it in your Claude session, and sign in your terminal:
+
+1. `/mirai tickets --decisions <initiative>`: one question at a time. MIRAI records each answer
+   (`mirai tickets <initiative> --decide Q-1 --pick 2`, or `recommended` when you leave it to MIRAI).
+2. `/mirai tickets <initiative>`: MIRAI writes the lines, the lint runs and a fresh agent reads the
+   result once, which can take half an hour. With no decisions, her own run ends with that reading.
+3. `mirai approve <epic-id> --file …`: the screen shows each answer in words, with a mark when it isn't
+   the recommendation or you left it to MIRAI. One signature covers the answers, the changed documents,
+   the epic and its tickets. `s` goes back to your session with nothing signed; record the answer again,
+   and MIRAI takes the written lines back out first.
+
+Until you sign, an answer is only a draft: a change to the set's documents voids it, and nothing
+counts it as your decision. Without a session, `mirai approve … --ask` asks the list in the terminal.
+More than 10 decisions, and there is nothing to sign: the PRD needs another pass.
 
 **The set's screen.** `mirai approve <epic-id> --file …/epic-<slug>.md` shows the epic, Vera's and
 the reader test's results, the release mode with Tess's reason, and one line per ticket:

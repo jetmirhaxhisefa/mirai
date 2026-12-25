@@ -67,7 +67,8 @@ field is right, and a `D-n` that passes the ADR test is made an ADR.
 the lint, Vera's result, the reader test, then you. The ADRs its Decisions link that are still
 proposed are on the same screen; accepting the HLD accepts them, one signed line each. Then the
 initiative is published, and the next step is the tickets when the track's inputs are complete.
-From unit 65 the design set (the HLD, its ADRs and the LLD) is approved in one sitting.
+On `full` the design set (the HLD, its ADRs and the LLD) is approved with one signature, after your
+decisions in your session ([design.md](design.md), "The workflow", step 4).
 
 ## What follows it
 

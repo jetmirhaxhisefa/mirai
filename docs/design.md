@@ -32,7 +32,7 @@ Arlo's run. It has three parts.
    the options from `research.md` and its pick as the recommendation. Each answer is recorded by
    MIRAI in `design-decisions.md`: `mirai design <initiative> --decide Q-1 --pick A --reason "…"
    --hard yes|no`, or `--pick arlo` to leave it to him. A pick you mark hard to reverse becomes a
-   draft ADR (`proposed`) that Arlo writes from your pick and you sign at the set's sitting; it
+   draft ADR (`proposed`) that Arlo writes from your pick and you sign with the set; it
    doesn't pause his run again.
 
 Then `mirai design <initiative>` starts Arlo. His run 1 reads `research.md` and
@@ -134,19 +134,24 @@ From unit 65 the design is one flow, from the approved PRD to the approved set a
    checks get the ADRs and the set's checklist): the D-n lines and the ADRs agree, every requirement
    reaches a component and an LLD item, no orphan or invented component, and "construct two units
    that each obey every decision and still don't fit".
-4. **One sitting.** On `full`, `mirai approve <hld-id> --file docs/mirai/<initiative>/hld.md` is
-   the set's sitting: the summary, each "Decision for you" (you answer with a letter; Enter takes
-   the one it's written for), "Arlo's calls", Vera's open findings, the LLD, and each proposed ADR
-   (accept, or reject with your reason). When every answer is what's written, one signature: one
-   line each for the HLD, its ADRs and the LLD, in one step; MIRAI writes the ADRs' status; the
-   docs merge request updates; the tickets are the next step. When an answer differs or you reject an ADR,
-   nothing is approved: your answers are signed, `design-notes.md` is written beside the HLD, his
-   next run (`mirai design`) changes the set as they say, and it comes back to the same sitting.
+4. **Your decisions, then one signature.** On `full`, `/mirai design --decisions <initiative>` asks
+   you, in your Claude session and one at a time, each "Decision for you" and each proposed ADR
+   (accept, or reject with your reason). MIRAI records each answer (`mirai design <initiative>
+   --decide Decision-1 --pick A`, or `recommended` when you leave it to MIRAI) as an unsigned draft
+   for the text as it is now: a changed document voids it. Then `mirai approve <hld-id> --file
+   docs/mirai/<initiative>/hld.md`, in your terminal, shows the checks, "Arlo's calls" and each answer in
+   words, with a mark when it isn't the recommendation or you left it to MIRAI. One signature: one line
+   each for the HLD, its ADRs, the LLD and your answers, in one step; MIRAI writes the ADRs' status
+   and commits them with their index; the docs merge request updates; the tickets are the next step.
+   `s` goes back to your session with nothing signed. An answer that isn't what's written, or a
+   rejected ADR, needs no signature: `/mirai design <initiative>` writes `design-notes.md` from your
+   answers, Arlo changes the set as they say, and the questions come again for the new text; your
+   signature then covers both rounds. Without a session, `mirai approve … --ask` asks in the terminal.
 5. **Changes after approval.** `mirai design <initiative> --change "<what changes>"`: where a
    decision changes, Arlo writes a new ADR that supersedes the old one and amends the HLD (and the
    LLD when it's reached), with a line in each document's `changelog` field; IDs stay stable. Vera
-   reviews only the change and what it reaches. You approve the changed documents in the same kind
-   of sitting. MIRAI lists the impact: the tickets citing a changed ID (`governed_by`, `uses`).
+   reviews only the change and what it reaches. You decide and approve the changed documents the
+   same way. MIRAI lists the impact: the tickets citing a changed ID (`governed_by`, `uses`).
    Those not built yet go back to Tess, who re-cuts them with the change as her notes; built ones
    are flagged in `mirai show` for you (a new ticket changes merged code). A change of requirements
    goes through the PRD first.

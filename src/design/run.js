@@ -33,6 +33,7 @@ import { ADR_RULES, adrInputs } from '../adr/context.js';
 import { checkDesignResult, DESIGN_SCHEMA } from './schema.js';
 import { changedIds, ticketImpact } from './impact.js';
 import { readVerifyResults } from '../store/verify-results.js';
+import { answerState, takeAnswers } from './answers.js';
 import { adrsFromPicks, DECISION_INPUTS, decisionProblems, decisionsIn } from './decisions.js';
 
 // The architect's run (unit 64; Jet's decisions 1–5, 2026-11-26). As Tess's (src/tess/run.js), one
@@ -498,7 +499,10 @@ async function docLoop(ctx, doc) {
     ctx.first = null;
   } else if (ctx.paused && ctx.pausedOn === doc) next = { doc, step: 'continue' };
   // Unit 65 (decision 3): your notes from the set's sitting, not yet taken by a run of his.
-  else if (doc === 'hld' && notesPending(s)) next = { doc, step: 'notes', extra: { 'design-notes.md': readDoc(s, 'design-notes').text } };
+  else if (doc === 'hld' && !ctx.notesTaken && notesPending(s)) {
+    ctx.notesTaken = true;
+    next = { doc, step: 'notes', extra: { 'design-notes.md': readDoc(s, 'design-notes').text } };
+  }
   else if (!readDoc(s, doc)) next = { doc, step: 'write' };
   else {
     const c = await checks(ctx, doc);
@@ -549,14 +553,16 @@ function interviewCycle(s) {
   return contentHash(Buffer.from(`${s.prd.text}\n--- interview ---\n${i?.text ?? ''}`, 'utf8'));
 }
 
-// Whether your last answers at the sitting that differ (design_decision lines) came after his last
-// finished run, with design-notes.md beside the HLD.
+// Whether your last answers that ask for another design came after his last finished run, with
+// design-notes.md beside the HLD: your session's drafts, or signed ones (design_decision lines) with no
+// approval of the HLD after them.
 export function notesPending(s, events = readJournal(s.store).events) {
   if (!readDoc(s, 'design-notes')) return false;
+  if (answerState({ store: s.store, initiative: s.initiative, questions: [], events }).pending) return true;
   const last = events.filter((e) => e.type === 'design_decision' && e.item === s.initiative && (e.decision === 'reject' || (e.decision === 'answer' && e.answer !== e.written_for))).at(-1);
   if (!last) return false;
-  const run = events.filter((e) => e.type === 'design_run' && e.item === s.initiative && e.state === 'done').at(-1);
-  return !run || run.seq < last.seq;
+  const taken = events.filter((e) => (e.type === 'design_run' && e.item === s.initiative && e.state === 'done') || (e.type === 'approval' && e.by === 'human' && e.kind === 'hld' && e.item === last.hld && e.decision !== 'rejected')).at(-1);
+  return !taken || taken.seq < last.seq;
 }
 
 // `--change`: a change to the approved design (decision 4). Refused unless the design (the HLD on
@@ -630,6 +636,7 @@ export async function runDesign({ cwd, env, initiative, change = null, nextToken
     const written = [];
     try {
       // Decision 1: the documents in order; the next is planned from the one before as it is now.
+      if (!s.change && takeAnswers({ cwd, env, initiative, store, now })) commitDocs(ctx, 'your answers to the design\'s decisions', '');
       for (let i = 0; ; i++) {
         const plan = plannedDocs(s);
         const doc = plan[i];

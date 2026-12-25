@@ -119,6 +119,11 @@ async function walk(io, prompter, items) {
   let left = items.length;
   for (const [i, n] of items.entries()) {
     io.stdout.write(`\n[${i + 1}/${items.length}] ${n.kind} ${plain(n.item)}: ${plain(n.text)}\n`);
+    // Unit 58j: a check or a decision before an approval is your session's; nothing of it starts here.
+    if (n.session) {
+      io.stdout.write(`in your Claude session: /${plain(command(n))}\n`);
+      continue;
+    }
     const a = (await prompter.ask(`open it (${plain(command(n))})? [Enter = open / l = later / q = stop] `)).trim().toLowerCase();
     if (a === 'q') break;
     if (a === 'l') continue;

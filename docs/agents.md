@@ -240,7 +240,11 @@ Every MIRAI command that isn't a gate runs from your own Claude Code session as 
 /mirai design research due-dates           # the research run, in the background (research.md)
 /mirai design decide due-dates             # question: Q-1, pick: A (or arlo), reason, hard: yes|no
 /mirai design skip-research due-dates      # no open questions: the skip is recorded, and Arlo starts
+/mirai design decisions due-dates          # the finished design's decisions for you, one at a time (unsigned until you approve)
+/mirai design decide due-dates             # question: Decision-1 (or ADR-0001), pick: A (yes or no; recommended), reason for a no
 /mirai tickets due-dates       # Tess cuts the approved PRD into an epic and its tickets (docs/tickets.md)
+/mirai tickets decisions due-dates   # the set's open decisions, one at a time (unsigned until you approve)
+/mirai tickets decide due-dates      # question: Q-1, pick: 2 (or recommended)
 /mirai ticket "the log format in GCP should change to the new structure"   # one ticket by hand: at most 3 questions, then Tess
 /mirai ticket fix SAMPLE-60    # Tess fixes a lone ticket from Vera's findings on it (mirai tickets fix SAMPLE-60)
 /mirai ticket fix SAMPLE-60 "read the X-Cloud-Trace-Context header"   # your answer to an open point in its Notes (--answer)

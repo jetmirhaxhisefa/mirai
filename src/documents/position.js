@@ -20,7 +20,8 @@ import { adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
 import { personaOf } from '../agent/names.js';
 import { epicTicketFiles, VERIFY_AGENT, verifierFor } from '../verify/gate.js';
 import { readerFor } from '../write/reader.js';
-import { readSitting } from '../tickets/sitting.js';
+import { isYours, sittingState } from '../tickets/sitting.js';
+import { designAnswers } from '../design/answers.js';
 
 // Unit 51f (pilot findings F45, F46, F48): where an initiative stands on its way from your request
 // to code, from its documents and your signed approvals, never from memory. Every document command
@@ -53,7 +54,7 @@ export function initiativePosition({ cwd, env, initiative }) {
   const track = prd?.track ?? row('brief')?.track ?? trackOfInterview(conn, interview?.rel);
   const full = track === 'full';
   const design = full ? ['hld', 'lld'] : ['tech-note'];
-  const approved = (d) => d?.state === 'approved';
+  const approved = (d) => d?.state === 'approved' || (d && signedWithSet({ store, conn, initiative, d }));
   const epic = row('epic');
   const fileArg = (d) => plain(conn.kind === 'repo' ? d.rel : d.path);
   const approveOf = (d) => `mirai approve ${plain(String(d.id ?? '<id>'))} --file ${fileArg(d)}`;
@@ -119,6 +120,21 @@ export function initiativePosition({ cwd, env, initiative }) {
   return { initiative, track, steps, current, next, say };
 }
 
+// Unit 58j: a document your choices on the tickets changed waits for the set's signature, not one of its own.
+export function signedWithSet({ store, conn, initiative, d }) {
+  try {
+    return d.type !== 'epic' && isYours(store, initiative, readApprovedFile(conn.base, conn.base, d.rel).bytes);
+  } catch {
+    return false;
+  }
+}
+
+// The same for one document of an initiative (the inbox): { next, say } or null.
+export function beforeApproval({ cwd, env, store, conn, initiative, docs, d }) {
+  const row = (type) => docs.find((x) => x.type === type) ?? null;
+  return checkFirst({ cwd, env, store, conn, initiative, d, row, full: (row('prd')?.track ?? row('brief')?.track) === 'full', fileArg: (x) => plain(conn.kind === 'repo' ? x.rel : x.path) });
+}
+
 // The check your approval of `d` would refuse without, as { next, say }, or null: approval's own two
 // checks (Vera's result, the reader test's), on each document that approval signs. Vera's first: the
 // reader test comes after her.
@@ -126,13 +142,13 @@ const VERA = personaOf(VERIFY_AGENT) ?? VERIFY_AGENT;
 const RUN_OF = Object.freeze({ brief: 'write', prd: 'write', epic: 'tickets' });
 function checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg }) {
   try {
+    const answers = d.type === 'hld' && full ? designAnswers({ cwd, env, initiative, store })?.state : null;
+    if (answers?.pending || (answers?.differ.length && !answers.open.length)) return { next: `mirai design ${initiative}`, say: 'your answers ask for another design; the next command has the architect change it, then the decisions come again' };
     const trust = snapshot({ cwd, env });
     const config = trustedConfig(trust);
     const registry = effectiveRegistry(trust, store);
     const signs = [d];
     if (d.type === 'prd' && row('brief') && (!full || row('brief').state !== 'approved')) signs.unshift(row('brief'));
-    // The set's list waits for you: its approval asks it, and has the result read itself.
-    if (d.type === 'epic' && readSitting(store, initiative)) return null;
     const adrs = ['hld', 'tech-note'].includes(d.type) ? listAdrs(workTreeReader(conn.base), adrSettings(config)).filter((a) => a.mirai && a.initiative === initiative && a.status === 'proposed') : [];
     signs.push(...adrs.map((a) => ({ type: 'adr', id: a.id, rel: a.path })));
     if (d.type === 'hld' && full && readFrontmatter(readApprovedFile(conn.base, conn.base, d.rel).bytes)?.value?.lld === 'required') {
@@ -144,6 +160,22 @@ function checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg }
       const text = bytes.toString('utf8');
       return { x, path, bytes, text, value: readFrontmatter(bytes)?.value ?? {}, def: registry.documentTypes[x.type], store, config, id: x.id, files: x.type === 'epic' ? epicTicketFiles(conn.base, path, x.id) : [] };
     });
+    // Unit 58j: the set's list. Its decisions are taken in your session, then written in and read once;
+    // the approval then needs no reader test of a summary your own choices changed.
+    const epic = d.type === 'epic' ? docs[0] : null;
+    const list = epic ? sittingState({ store, initiative, base: conn.base, epicPath: epic.path, tickets: epic.files }) : null;
+    if (list) {
+      const run = (say) => ({ next: `mirai tickets ${initiative}`, say });
+      if (!list.whole) return run('the documents changed since the list of your decisions was made; the ticket planner goes over the set again');
+      if (list.open.length) return { next: `mirai tickets --decisions ${initiative}`, say: `${list.open.length} decision${list.open.length === 1 ? '' : 's'} on the tickets ${list.open.length === 1 ? 'is' : 'are'} yours, one at a time in your session, before you sign` };
+      if (!list.rec.answered && list.rec.items.length) return run('MIRAI writes your decisions into the documents, and a fresh agent reads the result once');
+      try {
+        verifierFor(epic);
+      } catch (err) {
+        if (err.code === 'no-verify') return run('a fresh agent reads the set as it is now, before you sign');
+      }
+      return null;
+    }
     for (const check of [verifierFor, readerFor]) {
       for (const o of docs) {
         const what = o.x.type === 'adr' ? plain(o.x.id) : DOC_WORD[o.x.type] ?? `the ${wordsOf(o.x.type)}`;
@@ -159,6 +191,7 @@ function checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg }
         }
       }
     }
+    if (answers?.open.length) return { next: `mirai design --decisions ${initiative}`, say: `${answers.open.length} decision${answers.open.length === 1 ? '' : 's'} on the design ${answers.open.length === 1 ? 'is' : 'are'} yours, one at a time in your session, before you sign` };
     return null;
   } catch {
     return null; // the approval says what is wrong

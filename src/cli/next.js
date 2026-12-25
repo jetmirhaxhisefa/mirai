@@ -191,6 +191,9 @@ function initiativeArg(argv, io) {
     const at = argv.indexOf('--file');
     return at < 0 ? null : adrInitiative(argv[at + 1], io) ?? initiativeOfPath(argv[at + 1]);
   }
+  // Unit 58j: a decision recorded or listed is followed by what is next.
+  const decided = argv[argv.indexOf('--decide') + 1];
+  if (['tickets', 'design'].includes(name) && argv.includes('--decide') && !/^Q-/.test(name === 'design' ? decided : '')) return first;
   if (['write', 'tickets', 'design'].includes(name)) return first && !first.startsWith('-') && first !== 'fix' && !argv.includes('--one') && argv.length === 2 ? first : null;
   if (name === 'show') return argv.length === 2 && !KEY.test(first) ? first : null;
   return null;

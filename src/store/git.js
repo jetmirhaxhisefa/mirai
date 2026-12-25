@@ -562,14 +562,15 @@ export function commitsBetween(root, from, to, env) {
 // MIRAI's commits (unit 22): everything git sees (tracked and new, never ignored) staged and
 // committed in one step, pinned as every call (no hook, no signing program, no user config).
 // `author` and `committer`: { name, email }, checked by the caller; `message`: the whole message.
+// `paths`: these alone; everything else stays as it is, staged or not.
 // Returns the new commit's id. Throws when git refuses (nothing to commit is refused too).
-export function commitAll(root, env, { message, author, committer }) {
+export function commitAll(root, env, { message, author, committer, paths = null }) {
   // A nested repo is refused before anything is staged (14b: `add` would read its config).
   if (lsFiles(root, ['.'], env) === null) throw new StoreError('git couldn\'t list the project\'s files', { code: 'git-failed' });
-  const add = git(root, ['add', '--all', '--', '.'], env, { timeout: 120_000 });
+  const add = git(root, ['add', '--all', '--', ...(paths ?? ['.'])], env, { timeout: 120_000 });
   if (!add.ok) throw new StoreError('git couldn\'t stage the changes', { code: 'git-failed' });
   const identity = { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: committer.name, GIT_COMMITTER_EMAIL: committer.email };
-  const r = git(root, ['commit', '--quiet', '--no-verify', '--no-edit', '--cleanup=verbatim', '--file=-'], env, { input: message, timeout: 120_000, identity });
+  const r = git(root, ['commit', '--quiet', '--no-verify', '--no-edit', '--cleanup=verbatim', '--file=-', ...(paths ? ['--only', '--', ...paths] : [])], env, { input: message, timeout: 120_000, identity });
   if (!r.ok) throw new StoreError('git couldn\'t make the commit', { code: 'git-failed' });
   const sha = commitOf(root, 'HEAD', env);
   if (!sha) throw new StoreError('the commit has no id', { code: 'git-failed' });

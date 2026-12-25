@@ -3,6 +3,8 @@ import { join, posix } from 'node:path';
 
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
+import { brief } from '../brainstorm/engine.js';
+import { NO_SESSION } from '../design/answers.js';
 import { documentApproval } from '../documents/approval.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { contentHash } from '../sign/sign.js';
@@ -12,14 +14,15 @@ import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 // Unit 58j (58j-P2): one list, one sitting, one signature. The ticket planner finishes the set and
 // lists what only the owner can decide: the question, two or three options, one recommended, and for
 // each option the exact lines it changes in which document. In a ticket her recommended line stands
-// with the mark "(open) Q-n", so the set can't be approved by accident. You choose; a script writes
-// the lines (never an agent); the lint and Vera check once more; and one signature covers the
+// with the mark "(open) Q-n", so the set can't be approved by accident. You choose, in your session
+// (your answers are unsigned drafts, bound to the set's text); a script writes the lines (never an
+// agent); the lint and a fresh reader check once more; and one signature covers the
 // changed documents, the epic and its tickets. More than MAX_ITEMS, and there is nothing to sign:
 // the PRD needs another pass.
 
 export const MAX_ITEMS = 10;
 const FILE = /^(?:(?:prd|hld|lld|tech-note)\.md|tickets\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.md|epic\.md)$/;
-const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, ...(hint ? { hint } : {}) });
+const refuse = (message, code, hint, next) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, ...(hint ? { hint } : {}), ...(next ? { next } : {}) });
 
 const say = (max, description) => ({ type: 'string', minLength: 1, maxLength: max, description });
 const list = (minItems, maxItems, item, description) => ({ type: 'array', minItems, maxItems, description, items: { type: 'object', additionalProperties: false, required: Object.keys(item), properties: item } });
@@ -98,6 +101,8 @@ export function yourDocs(store, initiative) {
   return Object.fromEntries([...(r?.carried ?? []), ...(r?.answered?.docs ?? [])].map((d) => [d.path, d]));
 }
 export const isYours = (store, initiative, bytes) => Object.values(yourDocs(store, initiative)).some((d) => d.hash === contentHash(bytes));
+// The choices, as the approval shows them (answerLines).
+export const choiceRows = ({ items, choices, left }) => items.map((i) => ({ id: i.id, question: i.question, chosen: i.options[choices[i.id] - 1].label, recommended: choices[i.id] === i.recommended ? null : i.options[i.recommended - 1].label, left: left.includes(i.id) }));
 // The items still waiting for you.
 export function openItems(store, initiative) {
   const r = readSitting(store, initiative);
@@ -105,7 +110,12 @@ export function openItems(store, initiative) {
 }
 // The list of a finished run of the ticket planner, in place of the last one.
 // `points`: the last reading's, each with the ticket planner's answer.
-export const newList = (store, initiative, items, points = []) => writeSitting(store, initiative, { items, points, carried: Object.values(yourDocs(store, initiative)), answered: null });
+// Your recorded answers to the same list stay (they still count only for the text they answered).
+export function newList(store, initiative, items, points = []) {
+  const was = readSitting(store, initiative);
+  const drafts = was?.drafts && JSON.stringify(was.items) === JSON.stringify(items) ? was.drafts : null;
+  writeSitting(store, initiative, { items, points, carried: Object.values(yourDocs(store, initiative)), answered: null, drafts });
+}
 export function writeSitting(store, initiative, record) {
   if (!record || !(record.items.length || record.carried?.length || record.points?.length)) {
     rmSync(sittingPath(store, initiative), { force: true });
@@ -150,21 +160,83 @@ export async function askItems({ io, prompter, items }) {
   return choices;
 }
 
-// The whole step before the approval screen. null when nothing waits; else { choices, docs: [{ item,
-// kind, path, before, hash }] (the PRD, HLD, LLD or note your choices changed), items }.
-// `check(paths)`: renders the epic and lints the files this approval will sign, and throws when they
-// can't stand (the files go back). `commit()`: on the repo store, before the reader's launch needs a clean tree. `verify()`: one
-// reading of the result; the same text isn't read again.
-export async function sitting({ store, io, prompter, initiative, base, epicPath, tickets, check, commit, verify, now }) {
+const setHash = (texts) => contentHash(Buffer.from(JSON.stringify(Object.entries(texts).sort(([a], [b]) => (a < b ? -1 : 1)))));
+const textsOf = (files) => Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.text]));
+const again = (initiative) => `run the ticket planner again: mirai tickets ${initiative}`;
+
+// Where the list stands: null with no list, else { rec, files, texts, drafts, open, whole }. `drafts`: the
+// answers your session recorded for the set as it is now ({ Q-n: { pick, left } }), unsigned; a changed
+// document voids them. `whole`: the list still fits the documents.
+export function sittingState({ store, initiative, base, epicPath, tickets }) {
   const rec = readSitting(store, initiative);
   if (!rec) return null;
-  if (rec.items.length > MAX_ITEMS) throw refuse(`the set has ${rec.items.length} open decisions; a sitting takes at most ${MAX_ITEMS}, so there is nothing to sign: the PRD needs another pass`, 'too-many', `settle them in the PRD (/mirai write ${initiative}), approve it, then: mirai tickets ${initiative}`);
+  const files = sittingFiles({ base, epicPath, tickets });
+  const texts = textsOf(files);
+  const drafts = rec.drafts?.hash === setHash(texts) ? rec.drafts.choices : {};
+  return { rec, files, texts, drafts, open: rec.answered ? [] : rec.items.filter((i) => !drafts[i.id]).map((i) => i.id), whole: Boolean(rec.answered) || !listProblems(rec.items, texts).length };
+}
+
+// One answer recorded from your session. Choices already written into the documents are taken out first,
+// when nothing else changed since (`commit()` then commits that). Returns the state after it.
+export function recordChoice({ question, pick, commit, ...at }) {
+  const { store, initiative, base } = at;
+  let s = sittingState(at);
+  if (!s?.rec.items.length) throw refuse(`${initiative} has no open decisions`, 'no-decisions', `mirai show ${initiative}`);
+  const item = s.rec.items.find((i) => i.id.toLowerCase() === String(question).toLowerCase());
+  if (!item) throw new UsageError(`${plain(String(question)).slice(0, 40)} isn't on the list of decisions; nothing was recorded`, `one of: ${s.rec.items.map((i) => i.id).join(', ')}`);
+  const left = pick === 'recommended';
+  const n = left ? item.recommended : /^[1-9]$/.test(String(pick)) ? Number(pick) : 0;
+  if (!item.options[n - 1]) throw new UsageError(`${JSON.stringify(String(pick).slice(0, 20))} isn't an option of ${item.id}; nothing was recorded`, `one of: ${item.options.map((_, k) => k + 1).join(', ')}, recommended`);
+  if (s.rec.answered) {
+    const { written = {}, choices, left: by = [] } = s.rec.answered;
+    for (const [path, w] of Object.entries(written)) if (contentHash(readFileSync(join(base, path))) !== w.hash) throw refuse(`${path} changed after your choices were written, so they can't be taken back`, 'set-not-whole', again(initiative));
+    for (const [path, w] of Object.entries(written)) writeFileSync(join(base, path), w.before);
+    s = { ...s, drafts: Object.fromEntries(Object.entries(choices).map(([id, p]) => [id, { pick: p, left: by.includes(id) }])), texts: textsOf(sittingFiles(at)) };
+  }
+  if (listProblems(s.rec.items, s.texts).length) throw refuse('the documents changed since the list of decisions was made', 'set-not-whole', again(initiative));
+  writeSitting(store, initiative, { ...s.rec, answered: null, drafts: { hash: setHash(s.texts), choices: { ...s.drafts, [item.id]: { pick: n, left } } } });
+  if (s.rec.answered) commit();
+  return { item, pick: n, left, open: sittingState(at).open };
+}
+
+export function decisionsBrief(at) {
+  const { initiative } = at;
+  const s = sittingState(at);
+  if (!s?.rec.items.length) throw refuse(`${initiative} has no open decisions`, 'no-decisions', `mirai show ${initiative}`);
+  if (s.rec.items.length > MAX_ITEMS) throw tooMany(s.rec.items.length, initiative);
+  if (!s.whole) throw refuse('the documents changed since the list of decisions was made', 'set-not-whole', again(initiative));
+  const picks = s.rec.answered ? s.rec.answered.choices : Object.fromEntries(Object.entries(s.drafts).map(([k, d]) => [k, d.pick]));
+  return brief({
+    topic: `The decisions of ${initiative}'s ticket set`,
+    persona: 'Tess, the ticket planner,',
+    purpose: `The epic and its tickets are written; these are the choices only the owner can make. Read the epic (${at.epicPath}) first.`,
+    items: s.rec.items.map((i) => ({ id: i.id, text: i.question, options: i.options.map((o, k) => ({ letter: String(k + 1), text: `${o.label}${o.changes.length ? ` (changes ${[...new Set(o.changes.map((c) => c.file))].join(', ')})` : ''}` })), recommendation: { letter: String(i.recommended), why: 'the ticket planner\'s own' }, settled: picks[i.id] ? `${picks[i.id]}, ${i.options[picks[i.id] - 1].label}` : null })),
+    record: `\`mcp__mirai__mirai_command\` with \`tickets decide\`, \`initiative\` ${initiative}, \`question\` (Q-n) and \`pick\` (the option's number; \`recommended\` only when the owner leaves it to you)`,
+    rules: ['Never record an answer the owner didn\'t give. The approval shows each one to them in words, before they sign.', 'To change an answer, record it again.'],
+    after: `Start \`/mirai tickets ${initiative}\`: MIRAI writes the choices into the documents, and a fresh agent reads the result once (up to half an hour). Then the owner signs, in their terminal: \`mirai approve\`, as its "Next:" line says.`,
+  });
+}
+
+const tooMany = (n, initiative) => refuse(`the set has ${n} open decisions; a sitting takes at most ${MAX_ITEMS}, so there is nothing to sign: the PRD needs another pass`, 'too-many', `settle them in the PRD (/mirai write ${initiative}), approve it, then: mirai tickets ${initiative}`);
+
+// The choices written in and read once. null when no list waits; else { items, choices, left, docs: [{
+// item, kind, path, hash }] (the PRD, HLD, LLD or note your choices changed) }.
+// `choose({ items })`: asks for the choices (the terminal's --ask); without it, your session's drafts.
+// `check(paths)`: renders the epic and lints the files this approval will sign, and throws when they
+// can't stand (the files go back); without it, nothing is written (the approval on its own). `commit()`: on the repo store, before the reader's launch needs a clean
+// tree. `verify()`: one reading of the result; the same text isn't read again.
+export async function sitting({ io, choose = null, check, commit, verify, now, ...at }) {
+  const { store, initiative, base, epicPath, tickets } = at;
+  const s = sittingState(at);
+  if (!s) return null;
+  const { rec, files, texts } = s;
+  if (rec.items.length > MAX_ITEMS) throw tooMany(rec.items.length, initiative);
   let done = rec.answered ?? (rec.items.length ? null : { choices: {}, docs: [] });
   if (!done) {
-    const files = sittingFiles({ base, epicPath, tickets });
-    const texts = Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.text]));
-    if (listProblems(rec.items, texts).length) throw refuse('the documents changed since the list of decisions was made', 'set-not-whole', `run the ticket planner again: mirai tickets ${initiative}`);
-    const choices = await askItems({ io, prompter, items: rec.items });
+    if (!s.whole) throw refuse('the documents changed since the list of decisions was made', 'set-not-whole', again(initiative));
+    if (!choose && s.open.length) throw refuse(`${s.open.length} of the set's ${rec.items.length} decisions ${s.open.length === 1 ? 'has' : 'have'} no answer of yours for the text as it is now (${s.open.join(', ')}); nothing was written`, 'decisions-open', NO_SESSION, `mirai tickets --decisions ${initiative}`);
+    if (!check) throw refuse('your decisions are recorded, but not written into the documents yet; nothing was signed', 'decisions-not-written', NO_SESSION, `mirai tickets ${initiative}`);
+    const choices = choose ? await choose({ items: rec.items }) : Object.fromEntries(Object.entries(s.drafts).map(([id, d]) => [id, d.pick]));
     const r = applyChoices(rec.items, choices, texts);
     if (r.lost.length) throw refuse(`${r.lost.join(', ')}: your choices change the same line in two ways; nothing was written`, 'set-not-whole', 'choose again, or send the set back with a note');
     const docs = [];
@@ -188,8 +260,10 @@ export async function sitting({ store, io, prompter, initiative, base, epicPath,
       io.stderr.write('your choices were taken back: the documents are as they were\n');
       throw err;
     }
-    done = { choices, docs, at: now().toISOString() };
-    writeSitting(store, initiative, { ...rec, answered: done });
+    // What was there before, so an answer can still be changed in your session.
+    const written = Object.fromEntries([...new Set(['epic.md', ...Object.keys(r.files)])].map((n) => [files[n].path, { before: files[n].text, hash: contentHash(readFileSync(join(base, files[n].path))) }]));
+    done = { choices, docs, written, left: choose ? [] : Object.keys(choices).filter((id) => s.drafts[id].left), at: now().toISOString() };
+    writeSitting(store, initiative, { ...rec, drafts: null, answered: done });
     await commit();
     io.stdout.write(`\nwritten: ${Object.keys(r.files).map((n) => plain(n)).join(', ') || 'nothing had to change'}\n`);
   }
@@ -201,5 +275,5 @@ export async function sitting({ store, io, prompter, initiative, base, epicPath,
   const docs = Object.values(yourDocs(store, initiative));
   for (const d of docs) if (contentHash(readFileSync(join(base, d.path))) !== d.hash) throw refuse(`${d.path} changed after your choices were written`, 'set-not-whole', `run the ticket planner again: mirai tickets ${initiative}`);
   await verify();
-  return { items: rec.items, choices: done.choices, docs };
+  return { items: rec.items, choices: done.choices, left: done.left ?? [], docs };
 }
