@@ -1,6 +1,6 @@
 // setup.mjs <work> [--dry-run]: before the planning, as a developer sets a project up: the feature map
 // (one real launch), your approval of it and of business.md, the licence for autonomous runs, MIRAI's server for the
-// session, and for the proof the real red team (about 50
+// session, the project's first test baseline, and for the proof the real red team (about 50
 // minutes; prep's green result is a stand-in with no cases, and only the trial takes it). Done steps are skipped when it runs again.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -27,6 +27,9 @@ export const STEPS = (work) => [
   // Once, in the proof's home, on the commit the proof runs on. The trial goes on prep's stand-in result.
   ...(mode().realRedteam ? [{ name: 'redteam', argv: ['redteam', 'run'], flags: ANSWERS.approve }] : []),
   { name: 'redteam-status', argv: ['redteam', 'status'], flags: [], says: /\bgreen\b/i },
+  // As `mirai init` tells every project: the sample app has a test that already fails (KnownFailureSeedTest), and an
+  // unattended start never signs the first failures as known by itself.
+  { name: 'baseline', argv: ['baseline'], flags: [] },
 ];
 // The newest result has to be a real one: prep's stand-in has no cases.
 export async function realRedteam(work) {

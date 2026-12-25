@@ -723,6 +723,7 @@ test('58j proof: the sample\'s business.md is put right before its check, once, 
   assert.equal(fixBusiness(fixed), fixed);
   assert.throws(() => fixBusiness('another file'), /hasn't this line once/);
   const { STEPS, failed } = await import('../probes/rehearsal58j/setup.mjs');
+  assert.deepEqual(STEPS('/w').at(-1).argv, ['baseline'], 'last, on the commit the planning starts from');
   const check = STEPS('w').find((x) => x.name === 'verify-business');
   assert.equal(failed(check, { code: 1, text: 'fix them, then run mirai verify again' }), true);
   assert.equal(failed(check, { code: 1, text: "that was the last of the author's rounds: at approval it shows" }), false);

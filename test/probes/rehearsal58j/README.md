@@ -40,7 +40,7 @@ home that prep prints. Long steps run under `caffeinate -i`.
 
 1. `node $P/rehearsal58j/prep.mjs --dry-run`, then without the flag.
 2. **Jet:** `node $P/rehearsal58j/jet.mjs proof setup` (publishes the branch, logs gh in, copies the token).
-3. `node $P/rehearsal58j/setup.mjs $W`: the feature map, the licence, the session's server, and the real red team (about 50 minutes, nobody needed).
+3. `node $P/rehearsal58j/setup.mjs $W`: the feature map, the licence, the session's server, the real red team (about 50 minutes, nobody needed), and the first test baseline (about 7 minutes): the sample app has a test that already fails, and MIRAI never signs a project's first failures by itself.
 4. `node $P/rehearsal58j/plan.mjs $W`. It runs until the set is signed. When something waits for Jet it prints his command and goes on by itself after him. When it stops: `--continue`. When the set misses its shape: `scope few` or `scope many`, at most twice.
 5. **Jet, about five times:** `node $P/rehearsal58j/jet.mjs proof approve`: the brief and PRD; the design's decisions, then its signature (often in one go); the tickets' decisions; the tickets' signature. His minutes are measured and he may correct them.
 6. `node $P/rehearsal58j/start.mjs $W`: is the whole set on the integration branch, and by MIRAI alone? `journeys.md` and `business.md` are part of that. It also checks that the integration branch in the checkout is the host's or only behind it: the run brings it up to date and records its baseline itself, so nothing is pulled, switched or recorded by hand. Anything missing is a finding.
