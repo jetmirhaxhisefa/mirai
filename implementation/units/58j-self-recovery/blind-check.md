@@ -175,3 +175,7 @@ Same version, same question, same sets, the tool's own `mirai models set verify 
 - What weakens this: Opus was picked after a good single read on these same sets, and run 2 has nothing to spare.
 - Opus doesn't find more than Sonnet, it raises fewer false alarms. The gap nobody finds was named once in seven reads: a value the framework changes before the feature's code sees it.
 - So the epic's check gets a step of its own on the deep tier. Whether that counts as passed is Jet's decision, since round 2 as first run missed one bar by one.
+
+## Decision (Jet, 25 December)
+
+Round 2 counts as passed, with the epic's reading on Opus 5.6 and the plan check on Sonnet 5.6. Jet knew that the first run on Sonnet had one false alarm too many, and that Opus was tried on the same sets. The trial and the proof epic show whether the check holds on real work.
