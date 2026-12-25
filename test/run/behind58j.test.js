@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 
+import { yourBranch } from '../../src/agent/plan-checkout.js';
 import { main } from '../../src/cli/main.js';
 import { init } from '../../src/install/init.js';
 import { catchUp } from '../../src/run/checkout.js';
@@ -161,7 +162,10 @@ test('58j: a start killed while it records its baseline: the next start is back 
   assert.equal(f.go(), null);
   assert.equal(f.git('branch', '--show-current').trim(), 'docs-x');
   killedStart(f);
+  const refusal = (e) => e.code === 'no-branch' && /git switch docs-x/.test(e.hint);
+  assert.throws(() => yourBranch(f.store), refusal);
   f.git('commit', '-q', '--allow-empty', '-m', 'yours');
+  assert.throws(() => yourBranch(f.store), (e) => refusal(e) && /keep them first: git switch -c <name>/.test(e.hint));
   const yours = f.at('HEAD');
   assert.throws(f.go, (e) => e.code === 'wrong-branch' && /git switch -c <name>/.test(e.hint));
   assert.equal(f.at('HEAD'), yours, 'nothing moved');
