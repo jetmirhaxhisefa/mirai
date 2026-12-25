@@ -55,11 +55,11 @@ const swap = (text, from, to) => {
 };
 
 // The repo with the brief, interview and PRD on `track`, your key; approved unless `approve` is false.
-async function fixture({ track = 'full', approve = true } = {}) {
+async function fixture({ track = 'full', approve = true, config = PREFIX } = {}) {
   const brief = BRIEF_READY.replace(/^track: standard$/m, `track: ${track}`).replace('Track: standard, because this changes one app and needs no new service.', track === 'full' ? 'Track: full, because reminders add a queue worker beside the app.' : `Track: ${track}, because this changes one app and needs no new service.`);
   const files = { [`${D}/brief.md`]: brief, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY.replace('track: standard', `track: ${track}`) };
   for (const p of CITED) files[p] = readFileSync(join(SAMPLE, p), 'utf8');
-  const f = installed({ config: PREFIX, files });
+  const f = installed({ config, files });
   const key = createKeyPair(f.env);
   writePublicKeyFile(f.root, key.keyId, key.publicPem);
   mkdirSync(join(f.home, '.config', 'mirai'), { recursive: true });
@@ -374,6 +374,30 @@ test('58j: an answer left to MIRAI that changed the design is shown so at the si
   const { events } = readJournal(f.store);
   assert.deepEqual(events.filter((e) => e.type === 'design_decision').map((e) => [e.round, e.hld, e.ref]), [[1, 'due-dates-hld', 'Decision 1'], [1, 'due-dates-hld', 'ADR-0001'], [2, 'due-dates-hld2', 'Decision 1'], [2, 'due-dates-hld2', 'ADR-0001']]);
   assert.deepEqual(designNotesNotSigned(readFileSync(join(f.root, D, 'design-notes.md'), 'utf8'), events), []);
+});
+
+test('58j: every numbered decision the lint lets through is asked: wrapped lines, option E, two with the same number, an ADR id with no letter', async () => {
+  const line = HLD.split('\n').find((l) => /^1\. .*Written for/.test(l));
+  const more = `${line}\n1. Delete old tasks after a year?\n   A: keep them (recommended);\n   B: delete them; C: ask; D: hide them;\n   E: move them away. Written for: E.`;
+  assert.deepEqual(decisionsForYou(parseDocument(HLD.replace(line, more), 'hld.md')).map((d) => [d.n, d.question.slice(0, 6), Object.keys(d.options).join(''), d.recommended, d.writtenFor]), [[1, 'How do', 'AB', 'A', 'A'], [2, 'Delete', 'ABCDE', 'A', 'E']]);
+  const bare = (t) => t.replaceAll('ADR-0001-', '0001-').replaceAll('ADR-0001', '0001').replace('id: 0001', 'id: "0001"');
+  const f = await fixture({ config: `${PREFIX}\n[adr]\nnumbering = "0001"\n` });
+  f.git('switch', '-q', '-c', 'design-due-dates');
+  put(f, `${D}/hld.md`, bare(HLD.replace(line, more)));
+  put(f, 'docs/decisions/0001-reminder-queue.md', bare(ADR));
+  put(f, `${D}/lld.md`, bare(LLD));
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'the design set');
+  await passReader(f, `${D}/hld.md`);
+  for (const d of [`${D}/hld.md`, `${D}/lld.md`, 'docs/decisions/0001-reminder-queue.md']) passVera(f, d);
+  await answer(f, 'Decision-1', 'A');
+  assert.match((await approveHld(f)).err, /2 of the design's 3 decisions have no answer of yours for the text as it is now \(Decision-2, 0001\)/);
+  await answer(f, 'Decision-2', 'E');
+  assert.equal((await answer(f, '0001', 'yes')).code, EXIT.OK);
+  const ok = await approveHld(f);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.match(ok.out, /  Decision 2: Delete old tasks after a year\?\n    -> E: move them away\n    ! NOT the recommendation, which was: A: keep them\n/);
+  assert.deepEqual(readJournal(f.store).events.filter((e) => e.type === 'design_decision').map((e) => e.ref), ['Decision 1', 'Decision 2', '0001']);
 });
 
 // ---- T5 ------------------------------------------------------------------------------------------

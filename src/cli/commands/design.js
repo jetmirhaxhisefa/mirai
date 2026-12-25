@@ -70,7 +70,7 @@ export function createDesignCommand({ launch = null, verifyLaunch = null, reader
         io.stdout.write(answersBrief(at));
         return EXIT.OK;
       }
-      if (/^(?:Decision-|[A-Za-z]{1,8}-?[0-9])/.test(v.decide ?? '') && !/^Q-/.test(v.decide)) {
+      if (v.decide !== undefined && !/^Q-/.test(v.decide)) { // an ADR's id may have no letter
         if (v.hard !== undefined) throw new UsageError('--hard goes with a design question (Q-n)');
         const { q, a, state } = recordAnswer({ ...at, question: v.decide, pick: v.pick ?? '', reason: v.reason ?? '', now });
         io.stdout.write(`recorded, not signed: ${q.id} -> ${a.pick}, ${plain(q.options[a.pick])}${a.left ? ' (left to MIRAI)' : ''}${state.open.length ? `; still open: ${state.open.map(plain).join(', ')}` : '; every decision has an answer'}\n`);
