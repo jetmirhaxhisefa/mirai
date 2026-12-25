@@ -227,12 +227,12 @@ export async function world({ asked, saw }) {
   // Your own merge of main into a blocked epic branch, its conflict resolved, pushed by hand.
   w.mergeMain = (branch) => fast.outside(() => {
     const g = (...a) => execFileSync(GIT, ['--git-dir', bare, ...ID, ...a], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
-    // Merged already and not accepted (the accept died): MIRAI names the accept, and that is what you do, also
-    // when main has moved on since. (Merging a second time first is F315: open, after the proof.)
-    if (g('rev-list', '--count', `${branch}..main`) === '0' || /^main into .*, resolved$/.test(g('log', '-1', '--format=%s', branch))) return false;
+    // Merged already (the accept died after your push): the accept again is all there is to do.
+    if (g('rev-list', '--count', `${branch}..main`) === '0') return false;
+    const again = /^main into .*, resolved$/.test(g('log', '-1', '--format=%s', branch));
     const tree = g('merge-tree', '--write-tree', '-X', 'ours', branch, 'main').split('\n')[0];
     g('update-ref', `refs/heads/${branch}`, g('commit-tree', tree, '-p', g('rev-parse', branch), '-p', g('rev-parse', 'main'), '-m', `main into ${branch}, resolved`));
-    return true;
+    return again ? 'again' : true;
   });
   w.hostFile = (ref, path) => showAt(bare, ref, path);
   return w;

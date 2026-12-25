@@ -4,7 +4,7 @@
 name: sequences
 
 on:
-  # 5,000 other seeds (5001 to 10000): a push of the commit to this branch, 5 jobs of 1,000.
+  # 5,000 seeds nobody has run (now 10001 to 15000): a push of the commit to this branch, 5 jobs of 1,000.
   push:
     branches: ['run/long']
   pull_request:
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: ${{ fromJSON(github.ref == 'refs/heads/run/long' && '[5001, 6001, 7001, 8001, 9001]' || '[1, 1001]') }}
+        from: ${{ fromJSON(github.ref == 'refs/heads/run/long' && '[10001, 11001, 12001, 13001, 14001]' || '[1, 1001]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

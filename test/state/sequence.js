@@ -42,7 +42,12 @@ const NUDGE = { restart: 2, reject: 3, 'main-moves': 3, 'main-conflicts': 2, dro
 // The codes of a step's own outcome, as a stop carries them.
 const STEP_CODE = /^(plan|build|recheck|fix|review|qa|proofs|rebase)-(.+)$/;
 // Nobody but this MIRAI works here: it must never take its own work for someone else's.
-const NOT_OURS = new Set(['ticket-busy', 'epic-busy', 'landed-elsewhere', 'remote-moved', 'epic-branch-not-mirai', 'branch-not-mirai', 'epic-diverged', 'base-not-pushed', 'push-refused', 'mr-head-moved', 'branch-handed-over']);
+// The causes MIRAI tries once more by itself (the closed list of src/run/again.js that this world plays).
+const PASSING = new Set(['base-moved', 'no-baseline', 'agent-failed', 'bad-verdict']);
+// The causes of a new attempt that is a new plan of MIRAI's own (T4).
+const MIRAIS_PLANS = new Set(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved']);
+// (`build-moved`: a ticket's branch isn't where MIRAI left it. Only MIRAI moves those branches here.)
+const NOT_OURS = new Set(['build-moved', 'ticket-busy', 'epic-busy', 'landed-elsewhere', 'remote-moved', 'epic-branch-not-mirai', 'branch-not-mirai', 'epic-diverged', 'base-not-pushed', 'push-refused', 'mr-head-moved', 'branch-handed-over']);
 
 export async function play({ seed, only = null, rate = null, maxLaunches = 60, rounds = 40, log = null, target = null } = {}) {
   const heat = rate ?? [0.06, 0.12, 0.22][Math.floor(chance(seed, 'heat') * 3)];
@@ -113,6 +118,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       return null;
     }
   };
+  const attemptNow = (t) => statusOf(t)?.attempt ?? 1;
+  // Your last word on a ticket (its seq), as src/run/again.js reads it.
+  const yours = (t) => journal().filter((e) => (e.by === 'human' || e.type === 'session_retried') && (e.ticket === t || e.item === t)).at(-1)?.seq ?? 0;
   const records = (t) => ({ status: statusOf(t), decision: decided(t), build: record(t), launches: truth.get(t).launches.slice(-5) });
   const ticketOfBranch = (b) => ALL.find((t) => String(b).includes(`/${t}-`)) ?? null;
   const planHolds = (t, planSha) => {
@@ -145,7 +153,42 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   };
 
   // From here on a stop of a step is current only when that step has run again.
-  const anew = (me, why) => Object.assign(me, { since: new Set(), from: why });
+  const anew = (me, why) => Object.assign(me, { since: new Set(), sinceAt: me.launches.length, from: why });
+  // The played world itself failed again (the host, a refused launch, a test gate) for the ticket a step is
+  // working on: the only thing that makes the same stop a new one with no launch between.
+  let at = null;
+  const worldFailed = (t) => {
+    const a = truth.get(t)?.asked;
+    if (a) a.world = true;
+  };
+  // Whether a review or a QA launched since then left its record: its stop is current even if the process
+  // died before the step returned.
+  const recorded = (t, step) => {
+    const me = truth.get(t);
+    const ids = new Set(me.launches.slice(me.sinceAt ?? 0).filter((l) => l.kind === step).map((l) => l.launchId));
+    const dir = step === 'qa' ? join(w.store.dir, 'qa', t) : join(w.store.dir, 'tickets', t);
+    try {
+      return fast.raw.readdirSync(dir).filter((n) => (step === 'qa' ? /^r\d+\.json$/ : /^review-r\d+\.json$/).test(n)).some((n) => ids.has(JSON.parse(fast.raw.readFileSync(join(dir, n), 'utf8')).launch));
+    } catch {
+      return false;
+    }
+  };
+  // Rule 6: MIRAI's own launches for one attempt with nothing of yours between (the spec's A.1): three
+  // planner launches, two readings of each of two plans, the red half (3) and the build, three fix rounds, a
+  // review after each hand-over and two QA answers for it, and once more for each of the seven kinds. A
+  // conflict's round is one fix, one review and two QA answers more. What the world cut (a usage limit, a
+  // launch that never began) isn't a try.
+  const TRIES = 3 + 4 + 3 + 1 + 3 + 4 + 8 + 7;
+  const CONFLICT = 4;
+  const NEW_PLANS = 2;
+
+  // How often a step of this attempt failed for a passing cause since your last word, as src/run/again.js
+  // counts it (`used`).
+  const passed = (me, t, step, cause) => {
+    const key = `${step} ${cause} ${attemptNow(t)} ${yours(t)}`;
+    me.refused.set(key, (me.refused.get(key) ?? 0) + 1);
+    return { cause, n: me.refused.get(key) };
+  };
 
   const saw = (e) => {
     const me = e.ticket ? truth.get(e.ticket) : null;
@@ -158,10 +201,13 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       // Rule 1: something new happened.
       me.asked = null;
       me.needs = e.needs ? { by: e.kind, ticket: e.needs } : null;
-      // It ran, also when the process died right after its answer was recorded: a park of it is its own.
-      if (['review', 'qa'].includes(e.kind)) me.since.add(e.kind);
       if (me.droppedBefore) breaks('decision', `${e.kind} launched for a dropped ticket`, records(e.ticket));
-      if (me.alone > 45) breaks('endless', `${e.ticket === LONE ? 'a lone ticket' : 'a ticket'} had 45 launches with nothing asked of you`, records(e.ticket));
+      const tries = `${attemptNow(e.ticket)} ${yours(e.ticket)}`;
+      if (me.tries?.key !== tries) me.tries = { key: tries, n: 0, conflicts: 0 };
+      if (!['usage-limit', 'fault'].includes(e.choice)) me.tries.n += 1;
+      if (me.tries.n > TRIES + CONFLICT * me.tries.conflicts) breaks('endless', `${e.ticket === LONE ? 'a lone ticket' : 'a ticket'} had more launches in one attempt than A.1 allows, with nothing asked of you`, records(e.ticket));
+      const plans = journal().filter((x) => x.type === 'attempt_started' && x.ticket === e.ticket && MIRAIS_PLANS.has(x.cause)).length;
+      if (plans > NEW_PLANS) breaks('endless', `${plans} new plans by MIRAI`, records(e.ticket));
       if ((e.kind === 'review' || e.kind === 'qa') && e.state !== undefined) {
         const last = me.launches.filter((x) => ['build', 'fix'].includes(x.kind) && x.outcome === 'ok').at(-1);
         if (e.state !== 'done') breaks('old-result', `${e.kind} of unfinished work`, records(e.ticket));
@@ -172,22 +218,25 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     }
     if (e.type === 'step') {
       me.now = e.step;
-      if (me.asked) me.asked.ran = true;
+      at = e.ticket;
       return;
     }
     if (e.type === 'step-done') {
       say(`  ${e.step} ${e.ticket}: ${e.outcome}`);
+      me.failed = PASSING.has(e.outcome) ? passed(me, e.ticket, e.step, e.outcome) : null;
+      if (e.step === 'rebase' && e.outcome === 'attempted' && me.tries) me.tries.conflicts += 1;
       if (e.step === 'plan' && ['waiting', 'auto-approved'].includes(e.outcome)) anew(me, 'a new plan');
       else me.since.add(e.step);
-      if (['landed', 'opened', 'recorded', 'rebased', 'pass', 'plan-withdrawn', 'moved', 'updated'].includes(e.outcome)) me.asked = null;
       return;
     }
     if (e.type === 'step-refused') {
       say(`  ${e.step} ${e.ticket} refused: ${e.code}: ${e.why}`);
       if (e.code === 'harness-crash') return;
       me.since.add(e.step);
+      if (run.twice && e.code === 'epic-branch-not-mirai') return breaks('known', 'F315: two merges of main by hand before the accept', { ...records(e.ticket), why: e.why });
       if (NOT_OURS.has(e.code)) breaks('not-ours', `${e.step} refused: ${e.code}`, { ...records(e.ticket), why: e.why });
-      me.refused.set(e.code, (me.refused.get(e.code) ?? 0) + 1);
+      // As src/run/again.js counts: per step, cause and attempt, and from your last word on.
+      me.failed = PASSING.has(e.code) ? passed(me, e.ticket, e.step, e.code) : null;
       if (e.code === null) breaks('threw', `${e.step}: ${e.why.replace(/[0-9a-f]{7,}|SEQ-\d|t-\d+-\S+/g, '…').slice(0, 90)}`, records(e.ticket));
       return;
     }
@@ -212,7 +261,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     const line = `mirai ${argv.join(' ')}${answers[0] === 'r' ? ' (rejected)' : ''}`;
     fast.advance(20_000);
     const n = nth('you');
-    const dies = pick(`die:you:${n}`, Object.fromEntries(Array.from({ length: 10 }, (_, i) => [String(i + 1), 1])), null, 0.6);
+    const dies = pick(`die:you:${n}`, Object.fromEntries(Array.from({ length: 16 }, (_, i) => [String(i + 1), 1])), null, 0.6);
     // A command in its own terminal is its own process: its death isn't the run's.
     let died = false;
     let at = null;
@@ -341,7 +390,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     for (const f of fast.raw.readdirSync(join(w.store.dir, 'runs'))) {
       for (const l of readRunLog(w.store, f.replace(/\.jsonl$/, '')).lines) if (l.event === 'queue_park' && l.ticket === t && l.seq > (line?.seq ?? 0)) line = l;
     }
-    return line && line.seq > s.seq ? { code: line.code, reason: s.park_reason, seq: s.seq } : { code: s.park_reason, reason: s.park_reason, seq: s.seq };
+    return line && line.seq > s.seq ? { code: line.code, reason: s.park_reason, seq: s.seq } : { code: /(?:^|\. )([a-z][a-z0-9]*(?:-[a-z0-9]+)+): /.exec(s.note ?? '')?.[1] ?? s.park_reason, reason: s.park_reason, seq: s.seq };
   };
 
   // After every step and every action: what must hold whatever happened.
@@ -381,32 +430,44 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   const judge = (t, stop) => {
     const me = truth.get(t);
     const code = String(stop.code ?? stop.reason);
+    if (run.twice && code === 'epic-branch-not-mirai') return breaks('known', 'F315: two merges of main by hand before the accept', records(t));
     if (NOT_OURS.has(code)) return breaks('not-ours', `parked as ${code}`, records(t));
-    if (['needs-you', 'plan-waits', 'rebase-conflict'].includes(code)) return null;
+    // A park whose line the crash cut says only that it is yours (stopOf reads the note first), and a plan
+    // that waits is no stop of a step.
+    if (['needs-you', 'plan-waits'].includes(code)) return null;
     const asked = me.asked;
     const m = STEP_CODE.exec(code);
     // F310: an agent said which ticket it needs, and the stop doesn't.
     if (me.needs && TICKETS.includes(t) && /^(build|fix)-blocked$/.test(code)) return breaks('lost', `the ticket a ${me.needs.by} said it needs: parked as ${code}`, records(t));
     // F286: "again" is only true of a launch after the wake.
     const step = code === 'needs-again' ? 'build' : m?.[1] === 'recheck' ? 'build' : m?.[1];
-    if (step && me.from && !me.since.has(step) && !(step === 'build' && me.since.has('fix')) && !(code === 'needs-again' && me.since.has('plan'))) return breaks('old-result', `after ${me.from}: ${code}, with no ${step}`, records(t));
+    // A conflict's one attempt can fail at any step of it.
+    const ran = (x) => me.since.has(x) || (['review', 'qa'].includes(x) && recorded(t, x));
+    const by = code === 'rebase-conflict' ? ['rebase', 'fix', 'review', 'qa', 'proofs'] : [step];
+    if (step && me.from && !by.some(ran) && !(step === 'build' && me.since.has('fix')) && !(code === 'needs-again' && me.since.has('plan'))) return breaks('old-result', `after ${me.from}: ${code}, with no ${step}`, records(t));
     if (asked) {
       me.asked = null;
-      if (asked.before && asked.before.code === code && !asked.ran) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
+      if (asked.before && asked.before.code === code && !asked.world) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
     }
-    // F301, F291: it passes by itself, and you are asked before MIRAI tried once more.
-    if (['base-moved', 'no-baseline'].includes(code) && me.refused.get(code) === 1) return breaks('passing', `${code} parked the ticket at once`, records(t));
+    // F301, F291, T1: it passes by itself, and you are asked before MIRAI tried once more (whatever the park
+    // is called).
+    if (me.failed?.n === 1) return breaks('passing', `${me.failed.cause} parked the ticket at once`, records(t));
     // F306: out of rounds without one round on this plan.
     if (stop.reason === 'cap' && me.fixes === 0) return breaks('no-tries', 'a new plan had no fix round', records(t));
     return null;
   };
 
+  const hasBranch = (t) => git('for-each-ref', '--format=%(refname:short)', 'refs/heads/feature/').split('\n').some((b) => b.startsWith(`feature/${t}-`) && !/-attempt-\d+$/.test(b));
   // Rule 4: nothing is left that MIRAI could do, and each ticket left says what it waits for.
   const quiet = (where) => {
-    if (broken || epicStuck()) return;
+    if (broken) return;
+    const stuck = epicStuck();
     for (const t of ALL) {
       if (finished(t) || (t === LONE && !names.includes(LONE))) continue;
       const s = statusOf(t);
+      if (!s) continue;
+      // While main and the epic conflict, a ticket of the epic with no branch yet waits for you to merge them.
+      if (stuck && TICKETS.includes(t) && !hasBranch(t)) continue;
       // It stopped for you, and you were told.
       if (truth.get(t).told) continue;
       if (s.state === 'ready-for-dev') {
@@ -430,7 +491,10 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   const settle = async (where) => {
     let did = false;
     if (epicStuck()) {
-      if (w.mergeMain(`epic/${EPIC}`)) say(`you: main merged into epic/${EPIC} by hand, and pushed`);
+      const merged = w.mergeMain(`epic/${EPIC}`);
+      if (merged) say(`you: main merged into epic/${EPIC} by hand, and pushed`);
+      // F315: main moved on after your first merge, whose accept had died, and you merged it again.
+      if (merged === 'again') run.twice = true;
       const r = await you(['epic', 'sync', EPIC, '--accept'], [EPIC]);
       if (r.died) return true;
       if (!r.ok) breaks('dead-end', 'an epic blocked by main that your merge doesn\'t free', { said: r.err.slice(0, 400) });
@@ -510,7 +574,11 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   const asked = async ({ kind, ticket }) => {
     // A drop while the agent works is yours to make; one before it started must have stopped it.
     if (ticket) truth.get(ticket).droppedBefore = truth.get(ticket).dropped;
-    if (kind === 'gate') return { choice: pick(`gate:${ticket}:${nth(`gate:${ticket}`)}`, GATE, 'ok', 1.5) };
+    if (kind === 'gate') {
+      const said = pick(`gate:${ticket}:${nth(`gate:${ticket}`)}`, GATE, 'ok', 1.5);
+      if (said !== 'ok') worldFailed(ticket);
+      return { choice: said };
+    }
     const n = nth(`${kind}:${ticket}`);
     const point = `${kind}:${ticket}:${n}`;
     if (Object.values(counts).length && [...truth.values()].reduce((s, x) => s + x.launches.length, 0) >= maxLaunches) calm = true;
@@ -523,6 +591,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     // Counted when it starts, as MIRAI counts it: one cut by a crash is a round too.
     if (kind === 'fix') truth.get(ticket).fixes += 1;
     const choice = pick(`launch:${point}`, OUTCOMES[kind], 'ok', 1.6);
+    if (['refused', 'refused-unknown', 'red-team-stale'].includes(choice)) worldFailed(ticket);
     const other = ALL[Math.floor(chance(seed, `other:${point}`) * ALL.length)];
     const during = pick(`during:${point}`, DURING, null, 0.8);
     if (during) {
@@ -542,7 +611,11 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     const needs = TICKETS.filter((t) => t !== ticket && !(AFTER[t] ?? []).includes(ticket) && !(AFTER[ticket] ?? []).includes(t));
     return { choice, shared: chance(seed, `shared:${ticket}`) < 0.5, needs: ticket === LONE ? 'SEQ-2' : needs[Math.floor(chance(seed, `needs:${point}`) * needs.length)] };
   };
-  asked.host = (what) => pick(`host:${what}:${nth(`host:${what}`)}`, HOST[what], 'ok', 0.7);
+  asked.host = (what) => {
+    const said = pick(`host:${what}:${nth(`host:${what}`)}`, HOST[what], 'ok', 0.7);
+    if (said !== 'ok') worldFailed(at);
+    return said;
+  };
   const sleep = async (ms) => {
     fast.advance(ms);
     run.naps += 1;
@@ -633,6 +706,17 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
         return null;
       }
     })();
+    // F313: a run that began and ended says so, whatever stopped it.
+    if (!died && !end) {
+      const began = (() => {
+        try {
+          return readRunLog(w.store, state?.run_id).lines.some((l) => ['run_started', 'run_resumed', 'run_state'].includes(l.event) && l.seq > startedAt);
+        } catch {
+          return false;
+        }
+      })();
+      if (began) breaks('forgotten', 'a run ended without its run_finished line', { state, said: r.err.slice(-400) });
+    }
     if (end?.stop_reason === 'error' || end?.stop_code === 'unexpected-error') breaks('threw', `the run: ${end.error_code ?? 'an error without a code'} at ${end.error_where ?? '?'}`, { said: /an unexpected error.*/.exec(r.err)?.[0]?.slice(0, 400) });
     if (!died && r.code !== EXIT.INTERRUPTED && end && ['nothing-ready', undefined].includes(end.stop_reason) && state?.state === 'finished' && names.includes(EPIC)) quiet('when the run ended');
     if (!died && end?.stop_reason === 'nothing-ready' && epicStuck() && r.code === EXIT.OK) breaks('forgotten', 'the epic waits for your merge, and the run ended as if nothing did', { said: r.out.slice(-600) });
