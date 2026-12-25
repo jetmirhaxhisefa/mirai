@@ -4,7 +4,7 @@ import { join, posix } from 'node:path';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
 import { confirmByTyping } from '../human-move.js';
-import { createPrompter, requireTty } from '../tty.js';
+import { askChoice, askLine, createPrompter, requireTty } from '../tty.js';
 import { adrSettings, adrState, indexPathOf, keepSignedCopy, listAdrs, nextAdr, renderIndex, signedCopyOf, slugOk, withFields, workTreeReader, OTHER_INDEX } from '../../adr/adr.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { scanMarkdown } from '../../lint/markdown.js';
@@ -159,15 +159,11 @@ async function review(io, id, listOnly) {
     for (const a of adrs) {
       const st = adrState({ events, path: a.path, bytes: a.bytes, approvedTextOf: copies });
       if (a.mirai && st.state === 'changed') io.stdout.write(`${a.id} has changed since your signature (${plain(st.why ?? '')}): restore it, or supersede it\n`);
-      const answer = (await prompter.ask(`${a.id}: still true / deprecated / skip? [k/d/s] `)).toLowerCase();
-      if (!Object.hasOwn(VERDICTS, answer)) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not k, d or s; nothing was written`, 'run it again');
-      const verdict = VERDICTS[answer];
+      const verdict = await askChoice(prompter, `${a.id}: still true / deprecated / skip? [k/d/s] `, VERDICTS);
       if (!verdict) continue;
       let reason;
       if (verdict === 'deprecated') {
-        reason = (await prompter.ask('reason (one line; it stays in the ADR): ')).trim();
-        if (!reason) throw new UsageError('a deprecated ADR keeps your reason; nothing was written', 'run it again');
-        if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
+        reason = await askLine(prompter, 'reason (one line; it stays in the ADR): ', 'a deprecated ADR keeps your reason');
         if (!a.mirai) throw new MiraiError(`${a.id} is one of the project's own ADRs: MIRAI never rewrites those; mark it deprecated in its own format`, EXIT.BLOCKED);
       }
       answers.push({ a, verdict, reason });

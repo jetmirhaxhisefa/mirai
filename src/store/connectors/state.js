@@ -152,7 +152,7 @@ export function approvalGaps({ store, docs, events = null, words = hostWords(nul
     // Unit 65: your notes from the design set's sitting, line by line against your signed answers.
     if (type === 'design-notes') {
       const bad = designNotesNotSigned(d.bytes.toString('utf8'), journal);
-      if (bad.length) gaps.push({ path: d.rel, gap: `${bad.length} note${bad.length === 1 ? '' : 's'} not from your signed design decisions (${bad.slice(0, 3).join('; ')})`, hint: 'MIRAI writes this file from the design set\'s sitting: take the hand-written lines out' });
+      if (bad.length) gaps.push({ path: d.rel, gap: `${bad.length} note${bad.length === 1 ? '' : 's'} not from your signed design decisions (${bad.slice(0, 3).join('; ')})`, hint: 'MIRAI writes this file from the design\'s decisions: take out a line written by hand, or taken in another developer\'s session (then they approve the design, or your approval stands without the line)' });
       continue;
     }
   }

@@ -17,7 +17,7 @@ import { readerInRun, readerStepLine, runReaderTest } from '../../write/reader.j
 import { choiceRows, decisionsBrief, readSitting, recordChoice, sittingState } from '../../tickets/sitting.js';
 import { designChangePending, notesPending, readDoc, runTess, TESS_AGENT } from '../../tess/run.js';
 import { answerLines } from '../../design/answers.js';
-import { commitChoices, epicAt, hasReading, settleEpic } from './epic-decisions.js';
+import { epicAt, hasReading, settleEpic, treeSteps } from './epic-decisions.js';
 import { createVerifyCommand } from './verify.js';
 import { tessStateLines } from '../../tess/state.js';
 import { projectOf, readTicketFolder } from '../../lint/lint.js';
@@ -70,10 +70,7 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         const e = epicAt({ cwd: io.cwd, env: io.env, initiative });
         if (!e) throw new UsageError(`${initiative} has no epic yet, so there is nothing to decide`, `mirai show ${initiative}`);
         if (decisions) io.stdout.write(decisionsBrief(e.at));
-        else {
-          const r = recordChoice({ ...e.at, question: decide, pick, commit: () => commitChoices({ io, ...e, initiative }) });
-          io.stdout.write(`recorded, not signed: ${r.item.id} -> ${r.pick}, ${plain(r.item.options[r.pick - 1].label)}${r.left ? ' (left to MIRAI)' : ''}${r.open.length ? `; still open: ${r.open.join(', ')}` : '; every decision has an answer'}\n`);
-        }
+        else io.stdout.write(recordChoice({ ...e.at, question: decide, pick, ...treeSteps({ io, ...e, initiative }) }));
         return EXIT.OK;
       }
       requireTtyOrSession(io, 'mirai tickets', 'tickets');
@@ -121,15 +118,12 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         }
         // Unit 51f (F53): the set's approval needs the reader test of the epic's summary, so it runs
         // here, not as a refusal at your approval. (With a stand-in launcher it needs its own.)
-        let first = '';
         if (r.state === 'done' && !one && (readerLaunch || !launch)) {
           const epic = readDoc(s, 'epic');
           try {
             if (epic) await readerInRun({ cwd: io.cwd, env: io.env, now, reader: runReaderTest, readerLaunch, readerClaude: io.claude, rounds: { reader: 0 }, onStep: (e) => say(readerStepLine(e, 'the epic')) }, { config: s.config, def: s.registry.documentTypes.epic, value: epic.value, file: epic.abs });
           } catch (err) {
-            // With a list of hers waiting, the approval asks it first and doesn't need the test.
-            if (!readSitting(s.store, initiative)) first = `mirai reader-test ${plain(epic.shown)}; then `;
-            say(`reader test, the epic: not run (${plain(String(err.message)).slice(0, 200)})${first ? `; before approving: mirai reader-test ${plain(epic.shown)}` : '; the approval doesn\'t need it after your decisions'}`);
+            say(`reader test, the epic: not run (${plain(String(err.message)).slice(0, 200)})`);
           }
         }
         const out = [...(s.notBuilt ? [`inputs: ${s.notBuilt}`] : []), ...tessStateLines(readJournal(s.store).events, initiative, { who })];
@@ -165,9 +159,9 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
             }
           }
         }
-        const toDecide = r.state === 'done' && !one ? readSitting(s.store, initiative)?.items.length ?? 0 : 0;
-        if (toDecide) out.push(`next: ${toDecide} decision${toDecide === 1 ? '' : 's'} for you first, one at a time in your Claude session: /mirai tickets --decisions ${plain(initiative)}`);
-        else if (r.state === 'done') out.push(`next: ${first}read ${one ? 'it' : 'the epic (its summary is the page you approve from)'}, then approve${one ? ' it on its own' : ' the set'}: ${approve ?? 'mirai approve <id> --file <path>'}`);
+        const toDecide = r.state === 'done' && !one && Boolean(readSitting(s.store, initiative)?.items.length);
+        // The set's ends with the "Next:" line (src/cli/next.js).
+        if (r.state === 'done' && one) out.push(`next: read it, then approve it on its own: ${approve ?? 'mirai approve <id> --file <path>'}`);
         // Unit 55 (55-27, F95): the set's approval gets the same block as every gate.
         if (r.state === 'done' && !one && !toDecide) {
           try {

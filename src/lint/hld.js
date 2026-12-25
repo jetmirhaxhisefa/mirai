@@ -1,3 +1,4 @@
+import { decisionItems } from '../design/sitting.js';
 import { tableIn } from './checks.js';
 import { checkOpenMarks } from './open.js';
 import { documentWords } from './prd.js';
@@ -114,19 +115,11 @@ export function checkHld(doc, def, ctx, add) {
     const items = doc.scan.lines.filter((l) => l.line > sum.line && (!next || l.line < next.line) && l.kind === 'text' && (l.visible ?? l.text).trim());
     const joined = items.map((l) => (l.visible ?? l.text).trim());
     if (!(joined.length === 1 && /^None — \S/.test(joined[0]))) {
-      // Each numbered item and its continuation lines.
-      const groups = [];
-      items.forEach((l) => {
-        const t = (l.visible ?? l.text);
-        if (/^ {0,3}[0-9]{1,3}[.)][ \t]/.test(t)) groups.push({ line: l.line, text: t.trim() });
-        else if (groups.length) groups.at(-1).text += ` ${t.trim()}`;
-      });
+      const groups = decisionItems(doc);
       if (!groups.length) add({ code: 'hld-decisions-for-you', line: sum.line, column: 1, reason: '"Decisions for you" has no numbered decision', hint: 'number each: the question, its options A:, B:, one (recommended), and "Written for: <letter>"; or None — <why>' });
       for (const g of groups) {
-        const letters = [...g.text.matchAll(/(?:^|[\s.?])([A-E]):\s/g)].map((x) => x[1]);
-        const recommended = (g.text.match(/\(recommended\)/gi) ?? []).length;
-        const written = /Written for:\s*([A-E])\b/.exec(g.text)?.[1];
-        if (letters.length < 2) add({ code: 'hld-decisions-for-you', line: g.line, column: 1, reason: 'a decision for you needs at least two lettered options (A:, B:)', hint: 'the sitting records the letter you choose' });
+        const { letters, marks: recommended, writtenFor: written } = g;
+        if (new Set(letters).size < Math.max(2, letters.length)) add({ code: 'hld-decisions-for-you', line: g.line, column: 1, reason: 'a decision for you needs at least two lettered options (A:, B:)', hint: 'each its own letter; the sitting records the one you choose' });
         else if (recommended !== 1) add({ code: 'hld-decisions-for-you', line: g.line, column: 1, reason: `a decision for you marks ${recommended ? 'more than one' : 'no'} option (recommended)`, hint: 'mark exactly one option (recommended)' });
         else if (!written || !letters.includes(written)) add({ code: 'hld-decisions-for-you', line: g.line, column: 1, reason: 'a decision for you doesn\'t say which option the document is written for', hint: 'end it with "Written for: <the letter>"' });
       }

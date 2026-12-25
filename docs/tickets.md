@@ -89,13 +89,18 @@ changes. You settle it in your Claude session, and sign in your terminal:
    (`mirai tickets <initiative> --decide Q-1 --pick 2`, or `recommended` when you leave it to MIRAI).
 2. `/mirai tickets <initiative>`: MIRAI writes the lines, the lint runs and a fresh agent reads the
    result once, which can take half an hour. With no decisions, her own run ends with that reading.
-3. `mirai approve <epic-id> --file …`: the screen shows each answer in words, with a mark when it isn't
-   the recommendation or you left it to MIRAI. One signature covers the answers, the changed documents,
+3. `mirai approve <epic-id> --file …`: right before the question, the screen shows each answer in words
+   with the lines it took out (-) and wrote (+), and a mark when it isn't the recommendation or you left it to MIRAI. One signature covers the answers, the changed documents,
    the epic and its tickets. `s` goes back to your session with nothing signed; record the answer again,
    and MIRAI takes the written lines back out first.
 
 Until you sign, an answer is only a draft: a change to the set's documents voids it, and nothing
-counts it as your decision. Without a session, `mirai approve … --ask` asks the list in the terminal.
+counts it as your decision. Without a session, the
+commands of steps 1 and 2 work in a terminal too.
+MIRAI writes only on a branch of yours with nothing else uncommitted, and commits only those documents.
+An answer that can't be written in (the lint refuses it, or two change the same line) is open again: answer
+it again, or, when no other option is right, `/mirai tickets <initiative>` has Tess change the options. A
+document changed after your choices were written is refused at the signature.
 More than 10 decisions, and there is nothing to sign: the PRD needs another pass.
 
 **The set's screen.** `mirai approve <epic-id> --file …/epic-<slug>.md` shows the epic, Vera's and

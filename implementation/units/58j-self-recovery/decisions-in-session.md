@@ -23,14 +23,15 @@ voids it, and the question is open again.
 
 ## What the approval checks
 
-1. Every question has a draft for the bytes being signed. Else it names the session command and stops.
-   `--ask` asks the questions in the terminal, for a person without a session.
+1. Every question has a draft for the bytes being signed. Else it names the session command and stops. A person
+   without a session gives the same commands in a terminal (`--decide … --pick …`).
 2. No draft asks for a change that isn't made yet, and the epic as the choices left it has its reading.
 3. The screen shows each answer in words, marked when it isn't the recommendation or the owner left it to
    MIRAI. `s` goes back to the session: nothing is signed, and an answer can be recorded again (on an epic,
    MIRAI first takes the written choices back out).
 4. The signature covers the documents and the answers in one step, with the same journal lines as before.
-   The answers that led to a design change are shown and signed with the set they led to.
+   The answers that led to a design change are shown in the same words and signed with the set they led to.
+5. Each epic choice is shown with the lines it took out (-) and wrote (+), in the session's brief too, and a file changed since then is refused.
 
 Until then nothing treats a draft as the owner's decision: no gate, no docs merge, no unattended run reads
 it. A draft can only start a change or a reading whose result still waits for the signature. The mark for "left to
