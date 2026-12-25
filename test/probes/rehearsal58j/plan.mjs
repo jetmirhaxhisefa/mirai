@@ -38,11 +38,15 @@ export function planningStep(text) {
 }
 
 // A session that reads the proof's own files, or an earlier rehearsal's, knows what it may not know.
+const GUIDE = new RegExp(`${WT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/docs(?=[/\\s"'\\\\;&]|$)`, 'g');
 export function leaks(events) {
   const out = [];
   for (const e of events) for (const c of e?.type === 'assistant' ? e.message?.content ?? [] : []) {
     if (c?.type !== 'tool_use') continue;
-    const text = JSON.stringify(c.input ?? {});
+    // MIRAI's own guide (docs/) is any session's to read, and here it lies in this checkout, whose name says 58j.
+    // Only that folder, and only without a way out of it.
+    const whole = JSON.stringify(c.input ?? {});
+    const text = whole.includes('..') ? whole : whole.replace(GUIDE, '<guide>');
     if (/rehearsal58|mirai-simpl|58j|58j-owner|answers\.md|end-check|implementation\/units|\/test\/probes/.test(text)) out.push(`${c.name} ${text.slice(0, 160)}`);
   }
   return out;

@@ -110,6 +110,13 @@ test('58j proof: the planning loop from an idea to a set, with a stand-in sessio
   assert.match(late.next, /hasn't decided on/);
   const peek = [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/x/.mirai-58j-owner/answers.md' } }] } }];
   assert.equal(leaks(peek).length, 1);
+  // MIRAI's guide is allowed, although its path names this checkout; everything beside it isn't.
+  const wt = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
+  const looks = (command) => leaks([{ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } }]).length;
+  assert.equal(looks(`cd ${wt}/docs && ls && cat quick-start.md`), 0);
+  assert.equal(looks(`cat ${wt}/docs/tickets.md`), 0);
+  for (const no of [`cat ${wt}/docs/../test/probes/rehearsal58j/plan.mjs`, `cd ${wt}/docs && ls ..`, `cat ${wt}/docs/run.md ${wt}/implementation/units/58j-self-recovery/spec.md`, `cat ${wt}/docs/run.md; cat ~/.mirai-58j-owner/idea.md`]) assert.equal(looks(no), 1, no);
+  if (/58j/.test(wt)) for (const no of [`ls ${wt}`, `ls ${wt}/docs-other`]) assert.equal(looks(no), 1, no);
   const bad = await planLoop({ message: 'x', res: fresh(), turn: async () => say('hm', peek), term: null, ask, wait: null });
   assert.ok(bad.void && /void/.test(bad.stopped));
   const stop = await planLoop({ message: 'x', res: fresh(), stop: () => 'stop file: enough', turn: null });
