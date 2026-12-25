@@ -25,7 +25,7 @@ approved plan the branch was built from (`builtPlanHolds`, src/run/land.js).
 | Measure | Result |
 |---|---|
 | Old faults found on the code before their fix | 8 of 11 (F286, F292, F295, F302, F303, F305, F308, F310); not found: F274, F284, F288 |
-| Faults found since, each a fixed sequence that still shows on its `before` commit | 36 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
+| Faults found since, each a fixed sequence that still shows on its `before` commit | 39 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
 
 What it can't see: the launch itself. Agents, Docker and the host are played, so an error inside a real
 launch stays hidden. One did: from c00a378b on, every launch ended in "config is not defined", and the
@@ -82,29 +82,45 @@ the launch limit was 45, picked by hand.
 | 566e1ec8 | 5001 to 10000, unseen | 5,000 | 7 | 1.4 |
 
 **Strict rules, after the review of 25 December.** Only seeds nobody has run before. A known open failure
-(test/state/known.js) is counted apart.
+(test/state/known.js) is counted apart. The rules changed between the runs too, so these numbers don't make one
+falling line: each belongs to its own rules.
 
-| Head | Seeds | Sequences | Broken | Per 1,000 | Known and open |
+| Head | Rules | Seeds | Sequences | Broken | Known and open |
 |---|---|---|---|---|---|
-| 6bb6a0ff, source as on 566e1ec8 | 10001 to 15000, unseen, cut short by the jobs' time limit | 4,376 | 29 | 6.6 | 1 |
-| the same | 1 to 2000, the ones fixed before | 2,000 | 15 | | 0 |
-| 33e891ed | 15001 to 20000, unseen | 5,000 | 3 | 0.6 | 2 |
+| 6bb6a0ff, source as on 566e1ec8 | the first strict ones | 10001 to 15000, cut short by the jobs' time limit | 4,376 | 29 | 1 |
+| the same | the same | 1 to 2000, the ones fixed before | 2,000 | 15 | 0 |
+| 33e891ed | a new rule and two corrections | 15001 to 20000 | 5,000 | 3 | 2 |
+| 88e82129 | one correction | 20001 to 25000 | 5,000 | 1 | 0 |
+| d08e147b | the reviewer's: a host failure is a passing problem too, and four stricter | 20001 to 25000 again, so not a clean number | 5,000 | 10 | 0 |
+| 6117d7a1 | the same as d08e147b | 25001 to 30000 | 5,000 | 1 | 0 |
 
-The 29: 14 runs that ended without their run_finished line, 11 passing problems that parked a ticket at once,
-4 fix rounds refused as `build-moved`.
+**The last number on unseen seeds, 6117d7a1's: 1 in 5,000, so a true rate of up to about 1.1 per 1,000 (95 %). The agents, Docker and the
+host are played.**
 
-The 3 of 33e891ed: twice a new plan of MIRAI's that a crash cut off, in a lone ticket's run (17502, 18586); once
-the planned crash hit the test's own reading (15007: the harness).
+- **6bb6a0ff, 29:** 14 runs without their run_finished line, 11 passing problems that parked a ticket at once, 4 fix
+  rounds refused as `build-moved`. 14 of the 29 came from a rule corrected afterwards: a run counts as begun only
+  when it started or resumed, not when a refused command first closed a dead run. Behind them was still a fault
+  of MIRAI's: the left-over `.lock.break` that only `mirai doctor --fix` cleared.
+- **33e891ed, 3:** its new rule says that no run ends with a ticket parked for `cap`, `no-progress` or
+  `rebase-conflict` while MIRAI has a new plan left. 17502 and 18586 came from that rule: a new plan that a crash
+  cut off, in a lone ticket's run. 15007 was the harness: the planned crash hit the test's own reading. The second
+  correction: an `after-missing` stop for another ticket is another stop.
+- **88e82129, 1:** 20241, a new run that asked a dead one to step aside and waited 45 seconds for it.
+- **d08e147b, 10, one cause, on seeds that had passed under the looser rules:** the queue counted a host's hiccup per
+  ticket and not per step, so two at the ship parked the ticket at the land's first.
+- **6117d7a1, 1:** 27219, a ticket that stops for you while main and the epic conflict was never parked, so it held the
+  next ticket after your merge, without a word.
 
-What the strict rules say (test/state/sequence.js): after a retry the same stop needs a launch between, or the
-played world to have failed again; a passing problem is counted per step, cause and attempt, as MIRAI counts
-it; while main and the epic conflict only the epic's tickets with no branch may wait; a review or QA counts
-once its record is there; `rebase-conflict` is judged like any stop; `build-moved` is always MIRAI's own fault;
-a run that ends without its run_finished line is a failure; the launches of an attempt are bounded by the
-spec's A.1 (33, and 4 more for each conflict), and MIRAI's own new plans by 2. Added after that run: at a run's end no ticket is parked for `cap`, `no-progress`
-or `rebase-conflict` while MIRAI has a new plan left.
-Two corrections: a run counts as begun only when it started or resumed (not when a refused command first closed
-a dead run), and an `after-missing` stop for another ticket is another stop.
+What the strict rules say (test/state/sequence.js):
+
+- After a retry the same stop needs a launch between, or the played world to have failed again with that very stop.
+- A passing problem is counted per step, cause and attempt, as MIRAI counts it. Only a launch of the same step is
+  its second try.
+- While main and the epic conflict, only the epic's tickets with no branch may wait.
+- A review or QA counts once its record is there; `rebase-conflict` is judged like any stop; `build-moved` is
+  always MIRAI's own fault; a run that ends without its run_finished line is a failure.
+- The launches of an attempt are bounded by the spec's A.1 (29 at normal risk, and 4 more for each conflict), and
+  MIRAI's own new plans by 2.
 
 ## The 22 manual steps on MIRAI's side in 58i's rehearsal, and what takes each away
 

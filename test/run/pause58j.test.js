@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
-import { bkt60, runBkt60 } from '../helpers/bkt60.js';
+import { approveAll, bkt60, runBkt60 } from '../helpers/bkt60.js';
 
 // Unit 58j: the sequence test's first find (test/state/). A host that failed for a moment paused the
 // run; its cause cleared, and the ticket it had stopped was never taken again: the run ended as
@@ -32,4 +32,11 @@ test('58j: a host that keeps failing the same ticket parks it after two more tri
   assert.equal(seen.plan.length, 3, 'the first try and two more');
   assert.deepEqual(linesOf(f, r, 'queue_park').map((l) => [l.ticket, l.reason, l.code]), [['BKT-61', 'refused', 'host-transient']]);
   assert.equal(readTicketStatus(f.store, 'BKT-61').status.state, 'blocked');
+});
+
+// Seed 27219: while main and the epic conflict, the epic's flow reads `blocked`.
+test('58j: a ticket that stops for you while its epic is blocked by a conflict is parked too, so it holds nothing after your merge', { timeout: 120_000 }, async () => {
+  const f = await bkt60({ keys: KEYS });
+  const { r } = await runBkt60(f, { epicFlow: true, you: approveAll, blocks: (ticket, n) => (ticket === 'BKT-61' && n === 0 ? { needs: 'BKT-62' } : null), extra: { flowOf: () => 'blocked' } });
+  assert.ok(linesOf(f, r, 'queue_park').some((l) => l.ticket === 'BKT-61'), JSON.stringify([r.stop, r.notes]));
 });

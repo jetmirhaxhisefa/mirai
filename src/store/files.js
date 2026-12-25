@@ -430,10 +430,8 @@ export function acquireLock(path, purpose, { waitMs = SHORT_LOCK_WAIT_MS, descri
     if (lock === null) continue; // released between our two calls
     if (holderDead(lock)) {
       const done = breakLock(path, lock.text);
-      if (done) {
-        broken = lock.holder;
-        continue;
-      }
+      if (done === 'broken') broken = lock.holder;
+      if (done) continue; // one step on: a lock that never waits tries again too
     } else if (lock.holder === null) {
       if (unreadable?.text !== lock.text) unreadable = { text: lock.text, since: Date.now() };
       else if (Date.now() - unreadable.since > 1000) {
@@ -453,21 +451,19 @@ export function acquireLock(path, purpose, { waitMs = SHORT_LOCK_WAIT_MS, descri
   }
 }
 
-// Breaks a dead holder's lock under the breaker file. Returns true when this process broke it.
+// Breaks a dead holder's lock under the breaker file. Returns 'broken' when this process broke it, 'cleared'
+// when it cleared a dead breaker in the way (try again at once), else false.
 // Unit 58j: a breaker whose own holder died is broken the same way, under a breaker of its own, so two
 // deaths in a row don't leave a night's run waiting for you. It is as safe as the lock itself: one process
 // at a time holds `.break.break`, it reads the breaker again, and it removes only the text it saw, whose
-// writer is dead. A third death in a row is for mirai doctor.
+// writer is dead. A third death in a row, or a breaker that names another machine, is for mirai doctor.
 function breakLock(path, seenText, nested = false) {
   const breaker = `${path}.break`;
   const mine = `${JSON.stringify({ pid: process.pid, host: hostname(), purpose: 'break', started_at: new Date().toISOString() })}\n`;
   if (!tryCreate(breaker, mine)) {
     const other = readLock(breaker);
     if (holderDead(other)) {
-      if (!nested) {
-        breakLock(breaker, other.text, true);
-        return false; // the breaker is free now, or someone else's: try again
-      }
+      if (!nested && other.holder.host === hostname()) return breakLock(breaker, other.text, true) ? 'cleared' : false;
       throw storeError(breaker, 'was left behind by a crash while a stale lock was being broken', 'stale-breaker', 'run: mirai doctor --fix');
     }
     return false; // someone else is breaking it; try again
@@ -476,10 +472,22 @@ function breakLock(path, seenText, nested = false) {
     const again = readLock(path);
     if (again === null || again.text !== seenText) return false; // already replaced
     unlinkSync(path);
-    return true;
+    return 'broken';
   } finally {
     unlinkQuiet(breaker);
   }
+}
+
+// mirai doctor --fix: a dead process's lock or breaker, removed as any process does (under its own breaker),
+// whatever machine it names: you asked. Returns whether it went.
+export function clearDeadLock(path) {
+  const lock = readLock(path);
+  if (!holderDead(lock)) return false;
+  if (path.endsWith('.break.break')) {
+    unlinkSync(path); // nothing breaks this one but doctor
+    return true;
+  }
+  return breakLock(path, lock.text, true) === 'broken';
 }
 
 // Removes the lock only while it's still ours.

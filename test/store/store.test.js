@@ -315,6 +315,18 @@ test('T8: locks: a live holder blocks; a dead holder is broken once and logged; 
     assert.equal(results.reduce((n, r) => n + r.out.split('\n').filter((l) => l === 'broken').length, 0), 1, 'the stale lock was broken exactly once');
     assert.ok(!existsSync(shared) && !existsSync(`${shared}.break`) && !existsSync(`${shared}.break.break`));
   }
+  // A lock that never waits (a run's) is taken over at once too, its dead breaker with it; a breaker that names
+  // another machine is left for you.
+  const dead2 = (path, host = hostname()) => writeFileSync(path, JSON.stringify({ pid: deadPid(), host, purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
+  const once = join(tmp('locks2'), 'x.lock');
+  dead2(once);
+  dead2(`${once}.break`);
+  acquireLock(once, 'test', { waitMs: 0 }).release();
+  assert.ok(!existsSync(once) && !existsSync(`${once}.break`));
+  dead2(once);
+  dead2(`${once}.break`, 'another-machine');
+  refused(() => acquireLock(once, 'test', { waitMs: 0 }), 'stale-breaker');
+  assert.ok(existsSync(`${once}.break`));
   // A third death in a row is for you: it says where, and how.
   const third = join(tmp('locks3'), 'x.lock');
   for (const n of ['', '.break', '.break.break']) writeFileSync(`${third}${n}`, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
