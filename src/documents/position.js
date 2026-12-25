@@ -11,6 +11,11 @@ import { readyLines } from '../tickets/pick.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { lsTree, symbolicBranch } from '../store/git.js';
 import { readTicketFolder } from '../lint/lint.js';
+import { exploreSettled, exploreState } from '../design/explore.js';
+import { lastDesignRun } from '../design/run.js';
+import { DESIGN_INPUTS, inputStates, missingOf, readInput, wordsOf } from '../tickets/inputs.js';
+import { effectiveRegistry } from '../trust/overlays.js';
+import { snapshot, trustedConfig } from '../trust/snapshot.js';
 
 // Unit 51f (pilot findings F45, F46, F48): where an initiative stands on its way from your request
 // to code, from its documents and your signed approvals, never from memory. Every document command
@@ -69,13 +74,20 @@ export function initiativePosition({ cwd, env, initiative }) {
     }
   } else if (key === 'design') {
     const waiting = design.map(row).find((d) => d && !approved(d));
-    if (!waiting) next = `mirai design ${initiative}`;
+    const paused = pausedStep(readJournal(store).events, initiative, prd.id);
+    if (full && !waiting && !settled({ cwd, env, initiative })) {
+      next = `mirai design --explore ${initiative}`;
+      say = 'the design questions come first, one at a time in your session';
+    } else if (paused) ({ next, say } = paused);
+    else if (!waiting) next = `mirai design ${initiative}`;
     else {
       next = approveOf(waiting);
       say = `read ${DOC_WORD[waiting.type]} (${plain(waiting.path)}), then approve; the tickets wait for it`;
     }
   } else if (key === 'tickets') {
-    if (!epic) next = `mirai tickets ${initiative}`;
+    const missing = epic ? null : ticketsWaitFor({ cwd, env, store, conn, initiative, track });
+    if (missing) ({ next, say } = missing);
+    else if (!epic) next = `mirai tickets ${initiative}`;
     else {
       next = approveOf(epic);
       say = `read the epic (${plain(epic.path)}; its summary is the page you approve from), then approve the set`;
@@ -106,6 +118,41 @@ export function initiativePosition({ cwd, env, initiative }) {
     }
   }
   return { initiative, track, steps, current, next, say };
+}
+
+// After the architect's pause, your answer confirmed: { next, say }, or null when no run paused. The
+// PRD takes the answer in first, unless it was about a decision that is hard to reverse.
+function pausedStep(events, initiative, prdId) {
+  const run = lastDesignRun(events, initiative);
+  if (run?.state !== 'paused') return null;
+  const q = plain(run.question_id ?? 'a question');
+  const taken = run.hard || events.some((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'prd' && e.item === prdId && e.decision !== 'rejected' && e.seq > run.seq);
+  return taken
+    ? { next: `mirai design ${initiative}`, say: `the design that paused on ${q} goes on with the next command` }
+    : { next: `mirai write ${initiative}`, say: `your answer to ${q} goes into the PRD first, and you approve it again` };
+}
+
+// Whether the design may start: its questions decided, or skipped (as `mirai design` checks it).
+function settled({ cwd, env, initiative }) {
+  try {
+    return exploreSettled(exploreState({ cwd, env, initiative }));
+  } catch {
+    return true; // `mirai design` says what is wrong
+  }
+}
+
+// The first document the tickets still need (as `mirai tickets` checks it): { next, say }, or null.
+function ticketsWaitFor({ cwd, env, store, conn, initiative, track }) {
+  try {
+    const trust = snapshot({ cwd, env });
+    const m = missingOf(inputStates({ store, registry: effectiveRegistry(trust, store), config: trustedConfig(trust), track, readDoc: (type) => readInput(conn, initiative, type), initiative }))[0];
+    if (!m) return null;
+    const say = `the tickets wait for the ${wordsOf(m.type)}`;
+    if (m.state === 'unapproved') return { next: `mirai approve ${plain(m.id ?? '<id>')} --file ${plain(m.shown)}`, say: `${say}: read it (${plain(m.shown)}), then approve` };
+    return DESIGN_INPUTS.includes(m.type) ? { next: `mirai design ${initiative}`, say } : { next: null, say: `${say}, which isn't written yet` };
+  } catch {
+    return null; // `mirai tickets` says what is wrong
+  }
 }
 
 export function positionLines(p) {
