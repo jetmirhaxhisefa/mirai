@@ -7,10 +7,11 @@ import { join, posix } from 'node:path';
 import { WT, sha256 } from './config.mjs';
 import { storeOf } from './world.mjs';
 
-// Each initiative's list: [{ kind: 'design'|'tickets', stage, initiative, due, next, read, items }]. `due`:
+// Each initiative's list: [{ kind: 'design'|'tickets', stage, initiative, due, next, read, items, failed? }]. `due`:
 // MIRAI names the decisions as its next step (a check that is still missing comes first, since it may change
-// the text and void the answers). An item: { id, question, options: [{ key, text }], recommended,
+// the text and void the answers). An item: { id, question, options: [{ key, text, lines? }], recommended,
 // writtenFor, path, hash (of the text it answers), same (of the question itself), now: { pick, left } | null }.
+// `lines`: what an option on the tickets takes out (-) and writes (+). `failed`: why MIRAI couldn't write his last answers in.
 export async function readDecisions(work) {
   const { env, store } = await storeOf(work);
   return decisionsIn({ cwd: join(work, 'repo'), env, store });
@@ -18,7 +19,7 @@ export async function readDecisions(work) {
 export async function decisionsIn({ cwd, env, store }) {
   const { designAnswers } = await import(`${WT}/src/design/answers.js`);
   const { epicAt } = await import(`${WT}/src/cli/commands/epic-decisions.js`);
-  const { sittingState } = await import(`${WT}/src/tickets/sitting.js`);
+  const { choiceRows, sittingState } = await import(`${WT}/src/tickets/sitting.js`);
   const { initiativePosition } = await import(`${WT}/src/documents/position.js`);
   const base = join(cwd, 'docs', 'mirai');
   const out = [];
@@ -35,12 +36,18 @@ export async function decisionsIn({ cwd, env, store }) {
       })) });
     }
     const epic = existsSync(join(base, initiative, 'tickets')) ? epicAt({ cwd, env, initiative }) : null;
-    const s = epic && sittingState(epic.at);
+    let s = null;
+    try {
+      s = epic && sittingState(epic.at);
+    } catch (err) {
+      // MIRAI was stopped while it wrote his decisions in: its own commands tell the session what to put back.
+      if (err.code !== 'set-not-whole') throw err;
+    }
     if (s?.rec.items.length) {
       const by = s.rec.answered ? Object.fromEntries(Object.entries(s.rec.answered.choices).map(([k, pick]) => [k, { pick, left: (s.rec.answered.left ?? []).includes(k) }])) : s.drafts;
       const hash = sha256(JSON.stringify(s.texts));
-      out.push({ kind: 'tickets', stage: 3, initiative, due: due('tickets'), next, read: [epic.path], items: s.rec.items.map((i) => item({
-        id: i.id, question: i.question, options: i.options.map((o, k) => ({ key: String(k + 1), text: o.label })), recommended: String(i.recommended), writtenFor: null, path: epic.path, hash, now: by[i.id] ? { pick: String(by[i.id].pick), left: Boolean(by[i.id].left) } : null,
+      out.push({ kind: 'tickets', stage: 3, initiative, due: due('tickets'), next, read: [epic.path], failed: s.rec.failed ?? null, items: s.rec.items.map((i) => item({
+        id: i.id, question: i.question, options: i.options.map((o, k) => ({ key: String(k + 1), text: o.label, lines: choiceRows({ items: [i], choices: { [i.id]: k + 1 } })[0].lines })), recommended: String(i.recommended), writtenFor: null, path: epic.path, hash, now: by[i.id] ? { pick: String(by[i.id].pick), left: Boolean(by[i.id].left) } : null,
       })) });
     }
   }
@@ -63,6 +70,7 @@ export function sessionMessage(kind, initiative, list) {
   return [
     `The owner has answered these decisions himself. Record each one through MIRAI (${kind} decide, ${initiative}), exactly as he said it: an option as that option, never as "recommended". Only when his own words leave the choice to you is it "recommended".`, '',
     ...list.map(({ item, said }) => `- ${item.id} (${item.question}): "${said.words}"${said.expect ? ` = ${item.options.find((o) => o.key === said.expect).text}` : ''}${said.reason ? `. His reason: "${said.reason}"` : ''}${said.wrong ? ` (you recorded ${said.wrong}, which isn't what he said: record it again)` : ''}`), '',
+    ...(list.some(({ said }) => said.failed && !said.expect) ? ['MIRAI couldn\'t write an earlier answer in. If his words ask for other options, don\'t record that one: MIRAI\'s next tickets run has the ticket planner change them. Start it.'] : []),
     'If his own words fit none of the options, don\'t record that one: say in one line what is unclear, and end your turn. Otherwise take the step that MIRAI names next.',
   ].join('\n');
 }
@@ -92,21 +100,24 @@ export async function decisionStep({ states, res, visit, reply = '', change = nu
     if (why) return { unfit: why };
   }
   const wrong = change ? [] : wrongOf(list);
-  const open = change ? [] : list.items.filter((i) => !i.now).map((item) => ({ item, said: last(list, item, 'hash') }));
-  const lost = [...wrong, ...open.filter((x) => x.said?.expect)].find((x) => x.said.sent >= 3);
+  // An answer that MIRAI couldn't write into the documents is his to give again, not the session's to repeat.
+  const refused = (item, said) => Boolean(list.failed && said?.expect && said.failed !== list.failed && list.failed.includes(`${item.id}, option ${said.expect}`));
+  const open = change ? [] : list.items.filter((i) => !i.now).map((item) => { const said = last(list, item, 'hash'); return { item, said, again: refused(item, said) }; });
+  const ready = open.filter((x) => x.said?.expect && !x.again);
+  const lost = [...wrong, ...ready].find((x) => x.said.sent >= 3);
   if (lost) return { stopped: `the session was told ${lost.item.id} three times and hasn't recorded what Jet said` };
   // New to him, or his own words that the session couldn't turn into an option.
-  const ask = change ? list.items : open.filter((x) => !x.said || !x.said.expect).map((x) => x.item);
-  const send = [...wrong, ...open.filter((x) => x.said?.expect)];
+  const ask = change ? list.items : open.filter((x) => !ready.includes(x)).map((x) => x.item);
+  const send = [...wrong, ...ready];
   for (const x of send) x.said.sent += 1;
   if (ask.length) {
     const unclear = open.some((x) => x.said && !x.said.expect);
-    const v = await visit({ list, items: ask, change: Boolean(change), note: unclear ? `The session couldn't match your words to an option. It says: ${reply.replace(/\s+/g, ' ').slice(0, 600)}` : null });
+    const v = await visit({ list, items: ask, change: Boolean(change), note: open.some((x) => x.again) ? `MIRAI couldn't write your last answer into the documents (${list.failed}). Choose another option, or say in your own words that the ticket planner should change the options.` : unclear ? `The session couldn't match your words to an option. It says: ${reply.replace(/\s+/g, ' ').slice(0, 600)}` : null });
     if (v.stopped) return v;
     for (const item of ask) {
       const a = v.answers[item.id];
       if (!a || (change && item.now && a.expect === item.now.pick && !item.now.left && !a.reason)) continue; // he keeps it
-      const said = { initiative: list.initiative, id: item.id, hash: item.hash, same: item.same, ...a, sent: 1 };
+      const said = { initiative: list.initiative, id: item.id, hash: item.hash, same: item.same, ...a, sent: 1, ...(list.failed ? { failed: list.failed } : {}) };
       res.said.push(said);
       send.push({ item, said });
     }

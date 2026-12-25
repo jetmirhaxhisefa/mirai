@@ -30,7 +30,7 @@ import { veraBefore } from '../helpers/vera.js';
 import { installed } from '../tests/run-fixture.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { openStore } from '../../src/store/home.js';
-import { newList } from '../../src/tickets/sitting.js';
+import { newList, readSitting, writeSitting } from '../../src/tickets/sitting.js';
 import { clearAnswers } from '../../src/design/answers.js';
 import { writeToken } from '../../src/sign/token.js';
 import { TOKEN } from '../proofs/fixture.js';
@@ -91,7 +91,6 @@ test('58j proof: the stand-in answers in the sheet\'s words only', async () => {
 test('58j proof: planning steps: documents yes; the epic, a run, an unpark no', () => {
   assert.ok(planningStep('mirai approve x-prd --file docs/mirai/x/prd.md').doc);
   assert.ok(planningStep('mirai tickets x').argv);
-  assert.match(planningStep('mirai approve x-hld --file docs/mirai/x/hld.md --ask').note, /never with --ask/);
   assert.ok(planningStep('mirai approve SAMPLE-1 --file docs/mirai/x/epic-x.md').later);
   for (const s of ['mirai run SAMPLE-1', 'mirai unpark SAMPLE-2 --retry', 'mirai approve SAMPLE-2 --plan', 'mirai merge SAMPLE-1', 'rm -rf x']) assert.ok(planningStep(s).refused, s);
   assert.equal(doneLine('all set\nPLANNING-DONE: SAMPLE-1'), 'SAMPLE-1');
@@ -209,6 +208,12 @@ test('58j proof: his answers go to the session in his words; a wrong record is c
   const own = { said: [{ initiative: 'x', id: 'Decision-1', hash: 'h1', same: 's1', words: 'whatever is cheap', expect: null, sent: 1 }] };
   lists = [LIST([DEC()])];
   await decisionStep({ states: async () => lists, res: own, reply: 'Cheap could be both.', visit: async (v) => { assert.match(v.note, /Cheap could be both/); return { answers: { 'Decision-1': { words: 'A', expect: 'A' } } }; } });
+  // MIRAI couldn't write his answer in: he hears why and answers again; the session isn't told the old one.
+  const failed = { said: [{ initiative: 'x', id: 'Q-1', hash: 'h1', same: 's1', words: '2', expect: '2', sent: 1 }] };
+  lists = [LIST([DEC({ id: 'Q-1' })], { kind: 'tickets', stage: 3, failed: 'Q-1, option 2: the lint says no' })];
+  const redo = (o = {}) => decisionStep({ states: async () => lists, res: failed, visit: async (v) => { assert.match(v.note, /couldn't write your last answer[^]*the lint says no/); return { answers: { 'Q-1': { words: 'B', expect: 'B' } } }; }, ...o });
+  assert.match((await redo()).message, /"B" = /);
+  assert.match((await redo({ visit: async () => assert.fail('asked twice') })).message, /"B" = /, 'his new answer is only repeated to the session');
   // Asked too early (a check is still missing), and a set that misses its shape: not to Jet, not to the stand-in.
   lists = [LIST([DEC()], { due: false, next: 'mirai reader-test d/hld.md' })];
   assert.match((await decisionStep({ states: async () => lists, res: {}, reply: 'Decision 1: which queue?' })).message, /names: mirai reader-test/);
@@ -392,6 +397,11 @@ test('58j proof: MIRAI\'s own records: the design\'s open decisions, then the ti
   newList(g.store, 'due-dates', [{ id: 'Q-1', question: 'May a lead set a past date?', recommended: 1, options: [{ label: 'no', changes: [] }, { label: 'yes, with a reason', changes: [{ file: 'tickets/SAMPLE-52.md', find: `${then} (open) Q-1`, replace: `${then}, unless a lead says why` }] }] }]);
   const tickets = async () => (await look()).find((l) => l.kind === 'tickets');
   const t = await tickets();
+  assert.deepEqual(t.items[0].options.map((o) => o.lines.length), [1, 2]);
+  assert.match(t.items[0].options[1].lines[1], /^tickets\/SAMPLE-52\.md: \+ .*unless a lead says why$/);
+  writeSitting(g.store, 'due-dates', { ...readSitting(g.store, 'due-dates'), writing: [`${D}/prd.md`] });
+  assert.equal(await tickets(), undefined, 'MIRAI was stopped while it wrote them in: no list, and no crash');
+  writeSitting(g.store, 'due-dates', { ...readSitting(g.store, 'due-dates'), writing: null });
   assert.deepEqual([t.stage, t.items[0].options.map((o) => o.key), t.items[0].recommended, t.items[0].now], [3, ['1', '2'], '1', null]);
   const r = await own(['tickets', 'due-dates', '--decide', 'Q-1', '--pick', '2']);
   assert.equal(r.code, 0, r.err);

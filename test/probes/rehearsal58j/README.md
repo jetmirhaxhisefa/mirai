@@ -63,11 +63,12 @@ session is the harness's, so Jet's answers go this way:
 
 1. MIRAI names the decisions as its next step. The harness reads them from MIRAI's records and calls Jet. A check that is
    still missing comes first, and so does the shape of the ticket set: he never decides on a set that has to change anyway.
-2. `jet.mjs` puts them to him one at a time: a letter, Enter for the recommended one, or his own words.
+2. `jet.mjs` puts them to him one at a time, on the tickets with the lines each option changes: a letter, Enter for the recommended one, or his own words.
 3. His answers go into the session in his words. The session records them through MIRAI. The harness compares: an option
    recorded wrong, or as "left to MIRAI" though he chose it, goes back; after three times it stops.
 4. An answer that asks for another design starts the architect; the decisions on the tickets are written in and read once
-   (up to half an hour). His terminal isn't kept open for that. New text means new questions.
+   (up to half an hour). His terminal isn't kept open for that. New text means new questions. An answer that MIRAI can't
+   write in is his again, with MIRAI's reason; his own words can send the options back to the ticket planner.
 5. **The dry check:** before Jet is called for a signature, `dry.py` opens MIRAI's approval with no answer and ends it with Ctrl+C at
    the first question. When MIRAI refuses instead, its words go to the session and the planning goes on by itself; the
    same refusal three times stops it. The log: `$W/log/dry001.txt`.

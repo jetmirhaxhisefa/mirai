@@ -31,7 +31,7 @@ export async function askDecisions({ items, change = false, say, print }) {
     for (const [n, i] of items.entries()) {
       const key = (k) => (k.length > 1 ? k : k.toUpperCase());
       print(`\n${n + 1} of ${items.length} · ${i.id}: ${i.question}${i.path ? `\n   (${i.path})` : ''}`);
-      for (const o of i.options) print(`   ${key(o.key)}. ${o.text}${o.key === i.recommended ? ' (recommended)' : ''}`);
+      for (const o of i.options) print(`   ${key(o.key)}. ${o.text}${o.key === i.recommended ? ' (recommended)' : ''}${(o.lines ?? []).map((l) => `\n        ${l}`).join('')}`);
       const enter = change && i.now ? i.now.pick : i.recommended;
       if (change && i.now) print(`   Now: ${key(i.now.pick)}${i.now.left ? ' (left to MIRAI)' : ''}`);
       const typed = await say(`Your answer (${i.options.map((o) => key(o.key)).join(' / ')}, or your own words; Enter = ${key(enter)}): `);

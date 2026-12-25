@@ -21,13 +21,13 @@ export function stageOf(path) {
 }
 
 // What MIRAI's own screen will ask him at each stage, so nothing there surprises him. No decision is asked there.
-const SHOWN = 'It shows each of your decisions in words. A line with `!` is one that isn\'t the recommendation, or one that you left to MIRAI. Check that each is what you said.';
+const SHOWN = 'It shows each of your decisions in words. A line with `!` is one that isn\'t the recommendation, or one that you left to MIRAI. Check that each is what you said. Answers you gave before the last change of the text are listed first, with their own title.';
 const BACK = '`s` instead: back, to change an answer. Nothing is signed, and this command asks you which one.';
-const TYPE = '"type … to confirm": type the word it shows.';
+const TYPE = '"type … to confirm": type the word it shows. A typing error is asked again, five times; it never signs.';
 const ASKS = {
   1: ['"accepted as is / edited / rejected?": `a` signs, `r` sends it back with one line.', TYPE],
   2: [SHOWN, '"accepted as is / edited / rejected?": `a` signs the design with its ADRs, `r` sends it back with one line.', BACK, TYPE],
-  3: [SHOWN, '"accepted as is / edited / rejected, or go through the tickets …": `a` signs.', BACK, '"sign it with the set? [y/N]": `y`. This is the start: MIRAI then goes on with the normal-risk tickets without asking you.', '"packages to allow": press Enter.', TYPE],
+  3: [SHOWN, 'Under each decision: the lines it took out (`-`) and wrote (`+`).', '"accepted as is / edited / rejected, or go through the tickets …": `a` signs.', BACK, '"sign it with the set? [y/N]": `y`. This is the start: MIRAI then goes on with the normal-risk tickets without asking you.', '"packages to allow": press Enter.', TYPE],
 };
 export function approvalPage({ stage, command, documents, contradictions = [], extra = [] }) {
   const s = STAGES[stage];
@@ -62,7 +62,7 @@ export async function askApproval({ doc, res, dry, visit, decide, tries = 5 }) {
         delete res.refused;
         return { stopped: `MIRAI refused the approval of ${doc} three times with the same words: ${d.refused.split('\n').at(-1).slice(0, 300)}` };
       }
-      return { message: `The owner can't sign ${doc} yet. MIRAI refused to open its approval and said:\n${d.refused}\nTake the step it names, from here. (The owner answers his decisions through you, so never with --ask.) Then go on until the approval is the next step again.` };
+      return { message: `The owner can't sign ${doc} yet. MIRAI refused to open its approval and said:\n${d.refused}\nTake the step it names, from here. (The owner answers his decisions through you.) Then go on until the approval is the next step again.` };
     }
     delete res.refused;
     const v = await visit();

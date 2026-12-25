@@ -32,7 +32,6 @@ export function planningStep(text) {
   if (!cmd.startsWith('mirai ')) return { refused: `not a mirai command: ${cmd.slice(0, 120)}` };
   const rest = cmd.slice(6).trim();
   if (/[<>|;&$`'"\\]/.test(rest)) return { refused: `a placeholder or shell syntax: ${cmd.slice(0, 160)}`, placeholder: true };
-  if (/^approve .*--ask\b/.test(rest)) return { refused: `the owner takes his decisions through you, never with --ask: ${cmd}`, note: 'Not run: the owner answers his decisions through you, never with --ask. Open them with MIRAI\'s own command, then give the approval without it.' };
   const doc = DOC.exec(rest)?.[1];
   if (doc && /\/(epic-[^/]*|tickets\/[^/]*)\.md$/.test(doc)) return { refused: `the set is approved when it is whole: ${cmd}`, later: true };
   if (doc) return { argv: rest.split(/\s+/), doc, stage: stageOf(doc) };
