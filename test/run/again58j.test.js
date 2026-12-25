@@ -8,13 +8,14 @@ import { approvalPath, planPath } from '../../src/agent/plan.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { driveTicket, STEPS } from '../../src/run/drive.js';
 import { againCause } from '../../src/run/again.js';
+import { attemptPath } from '../../src/run/rebase.js';
 import { contentHash } from '../../src/sign/sign.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { branchKeys } from '../../src/sign/keys.js';
 import { TICKET } from '../../src/status/machines.js';
 import { move } from '../../src/status/move.js';
 import { openStore } from '../../src/store/home.js';
-import { appendEvent } from '../../src/store/journal.js';
+import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { approvedTicket, PLAN_TEXT, tty } from '../proofs/fixture.js';
@@ -170,6 +171,28 @@ test('58j-T1: no baseline for the older commit the branch starts from: recorded 
     assert.equal(f.git('branch', '--list', 'mirai/plan-*').toString().trim(), '');
     assert.equal(r.stop.kind, grew ? 'baseline' : 'needs-you');
     if (grew) assert.equal(r.stop.next, `mirai restart ${T}`);
+  }
+});
+
+// The random sequences' seeds 289, 1013 and 11530: the second try was counted as Kai's second round.
+test('58j-T1: in a conflict attempt too, a launch with nothing usable is tried once more; the second one is a new plan (T4)', async () => {
+  for (const [ends, launches] of [[['agent-failed', 'agent-failed'], 2], [['blocked'], 1]]) {
+    const f = await planned();
+    const store = openStore(f.io);
+    const fixes = { n: 0 };
+    const toFix = { commit: 'c'.repeat(40), findings: [{ id: 'a', check: 'unit', text: 'red' }] };
+    const r = await driveWith(f, {
+      runBuild: async (o) => {
+        await buildThat({ n: 0 }, [{ outcome: 'checks-failed', head: toFix.commit, fix_from: toFix }])(o);
+        writeFileSync(attemptPath(store, T), JSON.stringify({ ticket: T, n: 1, files: ['a.txt'], pre_rebase: 'refs/mirai/pre-rebase/x/1', kai: false }));
+        return { ticket: T, outcome: 'handed-over' };
+      },
+      runFix: buildThat(fixes, ends.map((outcome) => ({ outcome, head: toFix.commit, fix_from: toFix }))),
+    });
+    assert.equal(fixes.n, launches, JSON.stringify(r.stop));
+    // The park a real attempt makes (it named no step, so this new plan was never taken).
+    assert.equal(r.stop.kind, 'gate-plan', JSON.stringify(r.stop));
+    assert.deepEqual(readJournal(store).events.filter((e) => e.type === 'attempt_started').map((e) => e.cause), ['no-rebase']);
   }
 });
 

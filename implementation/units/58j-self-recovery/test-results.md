@@ -86,13 +86,21 @@ the launch limit was 45, picked by hand.
 
 | Head | Seeds | Sequences | Broken | Per 1,000 | Known and open |
 |---|---|---|---|---|---|
+| 6bb6a0ff, source as on 566e1ec8 | 10001 to 15000, unseen, cut short by the jobs' time limit | 4,376 | 29 | 6.6 | 1 |
+| the same | 1 to 2000, the ones fixed before | 2,000 | 15 | | 0 |
+
+The 29: 14 runs that ended without their run_finished line, 11 passing problems that parked a ticket at once,
+4 fix rounds refused as `build-moved`.
 
 What the strict rules say (test/state/sequence.js): after a retry the same stop needs a launch between, or the
 played world to have failed again; a passing problem is counted per step, cause and attempt, as MIRAI counts
 it; while main and the epic conflict only the epic's tickets with no branch may wait; a review or QA counts
 once its record is there; `rebase-conflict` is judged like any stop; `build-moved` is always MIRAI's own fault;
 a run that ends without its run_finished line is a failure; the launches of an attempt are bounded by the
-spec's A.1 (33, and 4 more for each conflict), and MIRAI's own new plans by 2.
+spec's A.1 (33, and 4 more for each conflict), and MIRAI's own new plans by 2. Added after that run: at a run's end no ticket is parked for `cap`, `no-progress`
+or `rebase-conflict` while MIRAI has a new plan left.
+Two corrections: a run counts as begun only when it started or resumed (not when a refused command first closed
+a dead run), and an `after-missing` stop for another ticket is another stop.
 
 ## The 22 manual steps on MIRAI's side in 58i's rehearsal, and what takes each away
 

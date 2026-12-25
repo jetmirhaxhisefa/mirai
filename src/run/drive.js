@@ -900,7 +900,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       const attempt = readAttempt(store, ticket);
       if (attempt && n.step === 'fix' && attempt.kai) {
         const note = attemptFailed(store, ticket, 'kai', 'a second fix round: the attempt gives the developer one launch');
-        stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
+        stopped = { kind: 'parked', step: n.step, why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
         break;
       }
       say({ type: 'step', step: n.step, ticket });
@@ -977,13 +977,15 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       }
       // Unit 53 (53-21): a failed step of the conflict attempt parks the ticket, naming the step.
       if (attempt && !['usage-limit', 'killed', 'env-fault', 'plan-withdrawn'].includes(r.outcome)) {
-        if (n.step === 'fix') markKai(store, ticket);
-        // A passing cause gets its one more try here too (T1), before the attempt counts as failed.
+        // A passing cause gets its one more try here too (T1): until then neither Kai's launch nor the attempt
+        // counts as used.
         const passes = againCause(afterStep(n.step, r, ticket).stop);
-        const failedAt = passes && againLeft(store, ticket, n.step, passes.cause) ? null : attemptStep(n.step, r);
+        const once = Boolean(passes) && againLeft(store, ticket, n.step, passes.cause);
+        if (n.step === 'fix' && !once) markKai(store, ticket);
+        const failedAt = once ? null : attemptStep(n.step, r);
         if (failedAt) {
           const note = attemptFailed(store, ticket, failedAt, r.why ?? r.outcome);
-          stopped = { kind: 'parked', why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
+          stopped = { kind: 'parked', step: n.step, why: `${ticket} is parked (rebase-conflict): ${note}`, next: `look at it: mirai show ${ticket}; then ${unparkCommand(ticket, 'rebase-conflict')}` };
           break;
         }
         if (n.step === 'land' && r.outcome === 'landed') clearAttempt(store, ticket);

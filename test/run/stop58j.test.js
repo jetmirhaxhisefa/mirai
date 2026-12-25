@@ -8,7 +8,10 @@ import { main } from '../../src/cli/main.js';
 import { checkCommand, COMMANDS } from '../../src/mcp/tools/commands.js';
 import { listenForAsks } from '../../src/run/step-aside.js';
 import { readRunLog } from '../../src/store/run-log.js';
-import { readRunState, requestStepAside, requestStop, takeStop } from '../../src/store/run.js';
+import { readRunState, requestStepAside, requestStop, resumeRun, takeStop } from '../../src/store/run.js';
+import { newPlansOf } from '../../src/store/attempt.js';
+import { readTicketStatus } from '../../src/store/tickets.js';
+import { parkTicket } from '../../src/loop/park.js';
 import { approveAll, bkt60, runBkt60 } from '../helpers/bkt60.js';
 
 // Unit 58j (T5, F280): a run can be stopped with a command, from the terminal and the session; and a
@@ -79,11 +82,23 @@ test('58j-T5: a stop asked for before the run died never ends your later resume'
   const { r } = await runBkt60(f, { you: approveAll, onBuild: () => { stop(f); } });
   assert.equal(r.stop.kind, 'interrupted');
   requestStop(f.store, r.runId);
-  const { readRunState: read, resumeRun } = await import('../../src/store/run.js');
-  assert.equal(read(f.store).run_id, r.runId);
+  assert.equal(readRunState(f.store).run_id, r.runId);
   const on = await runBkt60(f, { you: approveAll, extra: { resume: { runId: r.runId, move: (store) => resumeRun(store, { runId: r.runId, via: 'terminal', signer: f.signer }) }, idleWait: false } });
   assert.notEqual(on.r.stop?.kind, 'interrupted');
   assert.ok(on.seen.build.length > 0, 'it went on');
+});
+
+// 58j-T4 (seed 10532): the park was written, the run died before the new plan that answers it.
+test('58j-T4: a park the crash cut off from its new plan gets it at the resume; a park that is yours stays', { timeout: 240_000 }, async () => {
+  for (const reason of ['no-progress', 'scope']) {
+    const f = await bkt60({ keys: KEYS });
+    const { r } = await runBkt60(f, { you: approveAll, onBuild: () => { stop(f); } });
+    const t = KEYS.find((k) => readTicketStatus(f.store, k).status.state === 'in-progress');
+    parkTicket(f.store, t, { reason, why: 'x' });
+    const on = await runBkt60(f, { you: approveAll, extra: { resume: { runId: r.runId, move: (store) => resumeRun(store, { runId: r.runId, via: 'terminal', signer: f.signer }) }, idleWait: false } });
+    assert.equal(newPlansOf(f.store, t), reason === 'scope' ? 0 : 1);
+    assert.equal(on.r.notes.some((n) => n.includes('right after its park')), reason !== 'scope');
+  }
 });
 
 test('58j-T5: an old request for another run is dropped; a working run never steps aside; a launch\'s own signal is left alone', async () => {

@@ -291,26 +291,34 @@ test('T8: locks: a live holder blocks; a dead holder is broken once and logged; 
   assert.deepEqual(readJournal(store).events.map((e) => [e.type, e.pid ?? e.message]), [['lock_broken', dead], ['note', 'after the crash']]);
   assert.ok(!existsSync(lock), 'released');
 
-  // Six processes start against one stale lock and take it 30 times each.
-  const shared = join(tmp('locks'), 'x.lock');
-  writeFileSync(shared, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
-  const marker = `${shared}.inside`;
-  const worker = join(HERE, 'fixtures', 'lock-worker.mjs');
-  const runs = Array.from({ length: 6 }, () => new Promise((resolve) => {
-    const child = spawn(process.execPath, [worker, shared, marker, '30'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('exit', (code) => resolve({ code, out, err }));
-  }));
-  const results = await Promise.all(runs);
-  for (const r of results) {
-    assert.equal(r.code, 0, r.err);
-    assert.ok(!r.out.includes('violation'), 'two holders at once');
+  // Six processes start against one stale lock and take it 30 times each. Then the same with its breaker left
+  // by a dead process too (58j).
+  for (const breakerToo of [false, true]) {
+    const shared = join(tmp('locks'), 'x.lock');
+    writeFileSync(shared, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
+    if (breakerToo) writeFileSync(`${shared}.break`, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'break', started_at: new Date().toISOString() }), { mode: 0o600 });
+    const marker = `${shared}.inside`;
+    const worker = join(HERE, 'fixtures', 'lock-worker.mjs');
+    const runs = Array.from({ length: 6 }, () => new Promise((resolve) => {
+      const child = spawn(process.execPath, [worker, shared, marker, '30'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => (out += d));
+      child.stderr.on('data', (d) => (err += d));
+      child.on('exit', (code) => resolve({ code, out, err }));
+    }));
+    const results = await Promise.all(runs);
+    for (const r of results) {
+      assert.equal(r.code, 0, r.err);
+      assert.ok(!r.out.includes('violation'), 'two holders at once');
+    }
+    assert.equal(results.reduce((n, r) => n + r.out.split('\n').filter((l) => l === 'broken').length, 0), 1, 'the stale lock was broken exactly once');
+    assert.ok(!existsSync(shared) && !existsSync(`${shared}.break`) && !existsSync(`${shared}.break.break`));
   }
-  assert.equal(results.reduce((n, r) => n + r.out.split('\n').filter((l) => l === 'broken').length, 0), 1, 'the stale lock was broken exactly once');
-  assert.ok(!existsSync(shared) && !existsSync(`${shared}.break`));
+  // A third death in a row is for you: it says where, and how.
+  const third = join(tmp('locks3'), 'x.lock');
+  for (const n of ['', '.break', '.break.break']) writeFileSync(`${third}${n}`, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
+  assert.match(refused(() => acquireLock(third, 'test', { waitMs: 50 }), 'stale-breaker').hint, /mirai doctor --fix/);
 
   // Locks aren't re-entrant: taking the journal lock inside withSeq fails at once, not in 30 s.
   const started = Date.now();

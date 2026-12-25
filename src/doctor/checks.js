@@ -143,7 +143,7 @@ export function lockFiles(store, env) {
       continue;
     }
     for (const n of names) {
-      if (!/\.lock(\.break)?$/.test(n) || n === 'mirai.lock') continue;
+      if (!/\.lock(\.break){0,2}$/.test(n) || n === 'mirai.lock') continue;
       const path = join(dir, n);
       let holder;
       try {

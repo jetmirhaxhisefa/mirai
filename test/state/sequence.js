@@ -181,6 +181,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   const TRIES = 3 + 4 + 3 + 1 + 3 + 4 + 8 + 7;
   const CONFLICT = 4;
   const NEW_PLANS = 2;
+  const NEW_PLAN_FOR = new Set(['cap', 'no-progress', 'rebase-conflict']);
+  const newPlans = (t) => journal().filter((x) => x.type === 'attempt_started' && x.ticket === t && MIRAIS_PLANS.has(x.cause)).length;
 
   // How often a step of this attempt failed for a passing cause since your last word, as src/run/again.js
   // counts it (`used`).
@@ -198,15 +200,16 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       me.alone += 1;
       if (e.kind === 'plan' && e.outcome === 'ok') Object.assign(me, { plans: me.plans + 1, fixes: 0 });
       say(`  launch ${e.kind} ${e.ticket}: ${e.choice}`);
-      // Rule 1: something new happened.
+      // Rule 1: something new happened. The step a passing problem stopped is being tried again.
       me.asked = null;
+      me.failed = null;
       me.needs = e.needs ? { by: e.kind, ticket: e.needs } : null;
       if (me.droppedBefore) breaks('decision', `${e.kind} launched for a dropped ticket`, records(e.ticket));
       const tries = `${attemptNow(e.ticket)} ${yours(e.ticket)}`;
       if (me.tries?.key !== tries) me.tries = { key: tries, n: 0, conflicts: 0 };
       if (!['usage-limit', 'fault'].includes(e.choice)) me.tries.n += 1;
       if (me.tries.n > TRIES + CONFLICT * me.tries.conflicts) breaks('endless', `${e.ticket === LONE ? 'a lone ticket' : 'a ticket'} had more launches in one attempt than A.1 allows, with nothing asked of you`, records(e.ticket));
-      const plans = journal().filter((x) => x.type === 'attempt_started' && x.ticket === e.ticket && MIRAIS_PLANS.has(x.cause)).length;
+      const plans = newPlans(e.ticket);
       if (plans > NEW_PLANS) breaks('endless', `${plans} new plans by MIRAI`, records(e.ticket));
       if ((e.kind === 'review' || e.kind === 'qa') && e.state !== undefined) {
         const last = me.launches.filter((x) => ['build', 'fix'].includes(x.kind) && x.outcome === 'ok').at(-1);
@@ -382,6 +385,13 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   // Whether a ticket still waits for another one to land first.
   const behind = (t) => (AFTER[t] ?? []).some((d) => !facts(d).mergedInto);
 
+  const needsOf = (t) => {
+    try {
+      return JSON.parse(fast.raw.readFileSync(join(w.store.dir, 'tickets', t, 'needs.json'), 'utf8')).needs;
+    } catch {
+      return null;
+    }
+  };
   // What stopped a ticket: the code MIRAI gave it.
   const stopOf = (t) => {
     const s = statusOf(t);
@@ -390,7 +400,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     for (const f of fast.raw.readdirSync(join(w.store.dir, 'runs'))) {
       for (const l of readRunLog(w.store, f.replace(/\.jsonl$/, '')).lines) if (l.event === 'queue_park' && l.ticket === t && l.seq > (line?.seq ?? 0)) line = l;
     }
-    return line && line.seq > s.seq ? { code: line.code, reason: s.park_reason, seq: s.seq } : { code: /(?:^|\. )([a-z][a-z0-9]*(?:-[a-z0-9]+)+): /.exec(s.note ?? '')?.[1] ?? s.park_reason, reason: s.park_reason, seq: s.seq };
+    // Which ticket it waits for is part of that reason: another one is another stop.
+    const needs = s.park_reason === 'after-missing' ? needsOf(t) : null;
+    return line && line.seq > s.seq ? { code: line.code, reason: s.park_reason, needs, seq: s.seq } : { needs, code: /(?:^|\. )([a-z][a-z0-9]*(?:-[a-z0-9]+)+): /.exec(s.note ?? '')?.[1] ?? s.park_reason, reason: s.park_reason, seq: s.seq };
   };
 
   // After every step and every action: what must hold whatever happened.
@@ -447,11 +459,11 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     if (step && me.from && !by.some(ran) && !(step === 'build' && me.since.has('fix')) && !(code === 'needs-again' && me.since.has('plan'))) return breaks('old-result', `after ${me.from}: ${code}, with no ${step}`, records(t));
     if (asked) {
       me.asked = null;
-      if (asked.before && asked.before.code === code && !asked.world) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
+      if (asked.before && asked.before.code === code && asked.before.needs === stop.needs && !asked.world) return breaks('same-stop', `after ${asked.how}: ${code}, with no launch`, records(t));
     }
     // F301, F291, T1: it passes by itself, and you are asked before MIRAI tried once more (whatever the park
     // is called).
-    if (me.failed?.n === 1) return breaks('passing', `${me.failed.cause} parked the ticket at once`, records(t));
+    if (me.failed?.n === 1 && statusOf(t)?.state !== 'dropped') return breaks('passing', `${me.failed.cause} parked the ticket at once`, records(t));
     // F306: out of rounds without one round on this plan.
     if (stop.reason === 'cap' && me.fixes === 0) return breaks('no-tries', 'a new plan had no fix round', records(t));
     return null;
@@ -708,14 +720,21 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     })();
     // F313: a run that began and ended says so, whatever stopped it.
     if (!died && !end) {
+      // Begun: started or resumed. The end a new command writes for a dead run before it is itself refused isn't one.
       const began = (() => {
         try {
-          return readRunLog(w.store, state?.run_id).lines.some((l) => ['run_started', 'run_resumed', 'run_state'].includes(l.event) && l.seq > startedAt);
+          return readRunLog(w.store, state?.run_id).lines.some((l) => (l.event === 'run_started' || (l.event === 'run_state' && l.to === 'running')) && l.seq > startedAt);
         } catch {
           return false;
         }
       })();
       if (began) breaks('forgotten', 'a run ended without its run_finished line', { state, said: r.err.slice(-400) });
+    }
+    // T4: a new plan by MIRAI answers these parks, while one of its two is left. (Right after a crash nobody
+    // has been asked yet: the resume takes it.)
+    if (!died && end && git('status', '--porcelain') === '') {
+      const t = ALL.find((x) => statusOf(x)?.state === 'blocked' && NEW_PLAN_FOR.has(statusOf(x).park_reason) && newPlans(x) < NEW_PLANS);
+      if (t) breaks('asked-early', `${statusOf(t).park_reason}, with ${newPlans(t)} of ${NEW_PLANS} new plans used`, records(t));
     }
     if (end?.stop_reason === 'error' || end?.stop_code === 'unexpected-error') breaks('threw', `the run: ${end.error_code ?? 'an error without a code'} at ${end.error_where ?? '?'}`, { said: /an unexpected error.*/.exec(r.err)?.[0]?.slice(0, 400) });
     if (!died && r.code !== EXIT.INTERRUPTED && end && ['nothing-ready', undefined].includes(end.stop_reason) && state?.state === 'finished' && names.includes(EPIC)) quiet('when the run ended');
