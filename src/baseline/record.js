@@ -294,8 +294,8 @@ export async function recordBaseline({ cwd, env, commit = null, levels: only = n
       const unchanged = appUnchanged(store, prev.baseline.sha, sha);
       throw new StoreError(growthMessage(added, prev.baseline.sha, { unchanged }), { code: 'baseline-grew', hint: growthHint(added, unchanged) });
     }
-    // What was signed for this commit already (by hand) stays known.
-    const mine = new Set(Object.entries(existing?.levels ?? {}).flatMap(([n, e]) => (e.known_failures ?? []).map((k) => keyOf(n, k))));
+    // What was signed for this commit already (by hand), or for a later one of the branch, stays known.
+    const mine = new Set([existing, cleanFirst && !prev ? latestOther(store, sha)?.baseline : null].flatMap((b) => Object.entries(b?.levels ?? {})).flatMap(([n, e]) => (e.known_failures ?? []).map((k) => keyOf(n, k))));
     const first = cleanFirst && !prev ? Object.entries(ordered).flatMap(([n, e]) => e.known_failures.filter((k) => !mine.has(keyOf(n, k))).map((k) => `${n}: ${k.id ?? `(the whole level: ${k.kind})`}`)) : [];
     if (first.length) throw new StoreError(`${first.length} failure${first.length === 1 ? '' : 's'} on ${trust.branch}, and no earlier baseline to compare with: ${first.slice(0, 5).join(', ')}${first.length > 5 ? ` and ${first.length - 5} more` : ''}`, { code: 'baseline-grew', hint: 'look at them, then record the baseline yourself: mirai baseline' });
     // The tree and HEAD once more before signing.
