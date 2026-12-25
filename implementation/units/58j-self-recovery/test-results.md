@@ -70,6 +70,7 @@ Tests whose expectation changed, and why:
 | 5ca4c69f | 2,000 | 0 | 0 | |
 | 50d57bda (the first join) | 1,997 | 8 | 4.0 | no end in 5 minutes (5): one ticket picked again and again |
 | f586ff1f (the join) | 2,000 | 0 | 0 | |
+| 50f9a4c3 (its reader commit) | 5,000 | 8 | 1.6 | F315 (5): main merged by hand twice before the accept; none of the 8 a new fault of MIRAI's |
 
 ## The 22 manual steps on MIRAI's side in 58i's rehearsal, and what takes each away
 
