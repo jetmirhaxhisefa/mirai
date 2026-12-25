@@ -319,7 +319,7 @@ test('58j proof: the machine: what counts as other heavy work, and a park after 
   const ps = ['  10  0.0 /x/claude/versions/2.1.339 -p hello', '  11  0.1 claude', '  12 55.0 claude --resume', '  13  0.0 /w/home/bin/claude -p mine', '  14 90.0 node server.js'].join('\n');
   assert.deepEqual(otherClaude(ps, '/w/home').map((p) => p.pid), [10, 12]);
   // Only the web's tools: it waits for the network. With any other tool, or working hard, it counts.
-  const web = ['  20  1.5 claude -p --safe-mode --tools WebSearch,WebFetch --strict-mcp-config', '  21  1.5 claude -p --tools WebSearch,Bash x', '  22 60.0 claude -p --tools WebSearch', '  23  1.5 claude -p x'].join('\n');
+  const web = ['  20  1.5 claude -p --safe-mode --tools WebSearch,WebFetch --strict-mcp-config', '  21  1.5 claude -p --tools WebSearch,Bash x', '  22 60.0 claude -p --tools WebSearch', '  23  1.5 claude -p x', '  24  0.4 claude -p --safe-mode --tools  --strict-mcp-config'].join('\n');
   assert.deepEqual(otherClaude(web, null).map((p) => p.pid), [21, 22, 23]);
   const fake = (cmd) => (cmd === 'docker' ? { status: 0, stdout: 'mirai-abc-app-1\t/elsewhere\nshop-db-1\t/shop\nmirai-own-1\t/w/home/tmp/x\n' } : { status: 0, stdout: ps });
   const m = machine('/w/home', { run: fake, load: [9, 8, 7], cores: 10 });

@@ -11,8 +11,8 @@ import { join } from 'node:path';
 
 export const BUSY = Object.freeze({ startLoad: 0.5, slowLoad: 1, cpu: 20 }); // load per core; one process's CPU in percent
 
-// A headless Claude whose only tools are the web's builds and tests nothing here: it waits for the network.
-const WEB_ONLY = /\s--tools[= ](WebSearch|WebFetch)(,(WebSearch|WebFetch))*(\s|$)/;
+// A headless Claude with no tools, or only the web's, builds and tests nothing here: it waits for the network.
+const WEB_ONLY = /\s--tools[= ]((WebSearch|WebFetch)(,(WebSearch|WebFetch))*)?(\s|$)/;
 // `ps` rows → the other Claude Code processes: headless ones, and any that is working right now.
 export function otherClaude(ps, work) {
   return ps.split('\n').map((l) => /^\s*(\d+)\s+([\d.]+)\s+(.*)$/.exec(l)).filter(Boolean)
