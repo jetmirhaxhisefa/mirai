@@ -21,7 +21,7 @@ import { covered } from '../probes/rehearsal58j/trial/covered.mjs';
 import { againstBaseline } from '../../src/baseline/compare.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { apiCriteria, chainOf, criteriaOf, epicTip, freezeOf, pickSix, shapeOf, shapeProblems, sittingItems, ticketLines } from '../probes/rehearsal58j/shape.mjs';
-import { answer, parseSheet, readDecision, replyFrom } from '../probes/rehearsal58j/standin.mjs';
+import { answer, parseSheet, readDecision, readPrompt, replyFrom } from '../probes/rehearsal58j/standin.mjs';
 import { onlyQuestion, readWorld, waitReasons } from '../probes/rehearsal58j/world.mjs';
 import { approvePlan, bkt60, planWaits, runBkt60 } from '../helpers/bkt60.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, tty } from '../helpers/docs-fixtures.js';
@@ -477,6 +477,8 @@ test('58j proof: a high-risk plan is refused once with a reason from the plan; a
   assert.equal(readDecision(plan, GOOD, SHEET).decision, 'approve');
   assert.match(readDecision(plan, no, SHEET).note, /can't reach it: no menu/);
   assert.ok(readDecision(plan, { ...no, decision: 'approve' }, SHEET).refused, 'an objection and an approval');
+  assert.match(readPrompt({ ticket: 'T', plan, s: SHEET }), /the ticket wins where they differ/);
+  assert.match(readDecision(plan, { ...GOOD, against_owner: [{ entry: SHEET.entries[0].id, quote: 'The page is red.' }], decision: 'reject' }, SHEET).note, /^the plan says "The page is red\.", but my answer was: /);
   assert.ok(readDecision(plan, { ...no, reach: { ok: false, why: 'x', quote: 'not there' } }, SHEET).refused);
   const typed = [];
   const st = { refusals: {} };

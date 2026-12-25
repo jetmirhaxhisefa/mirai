@@ -105,6 +105,7 @@ export const readPrompt = ({ ticket, plan, s = sheet() }) => `You read a plan fo
 2. unmet: does the plan itself say, anywhere, that a criterion won't be met? ok = true when it doesn't.
 quote = the plan's exact words your answer rests on (empty only when ok and nothing applies).
 against_owner: each thing the plan does that contradicts one of the owner's answers, with the entry and the plan's exact words.
+The owner gave the answers first and approved the ticket after them, so the ticket wins where they differ: what the ticket asks for, words and places on the page included, is never against the owner. Nor is what this plan can't decide: how many tickets the epic has, their order, and how they are released.
 decision: "reject" when reach or unmet isn't ok or against_owner isn't empty, else "approve".
 
 The owner's answers:
@@ -129,7 +130,7 @@ export function readDecision(plan, out, s = sheet()) {
   const reasons = [
     ...(out.reach.ok ? [] : [`a person can't reach it: ${one(out.reach.why)}`]),
     ...(out.unmet.ok ? [] : [`it leaves a criterion unmet: ${one(out.unmet.why)}`]),
-    ...out.against_owner.map((a) => by[a.entry].answer),
+    ...out.against_owner.map((a) => `the plan says "${one(a.quote).slice(0, 120)}", but my answer was: ${by[a.entry].answer}`),
   ];
   if ((out.decision === 'approve') !== (reasons.length === 0)) return { refused: 'the decision and the answers disagree' };
   return { decision: out.decision, note: one(reasons.join(' ')).replace(/\\/g, '/').slice(0, 480), read: { reach: out.reach, unmet: out.unmet, against_owner: out.against_owner } };
