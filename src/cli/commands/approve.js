@@ -890,7 +890,6 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
   try {
     const sat = await settleEpic({ io, store, config, registry, project, base, conn, id, path: file.path, initiative, now });
     const decided = sat ? choiceRows(sat) : [];
-    io.stdout.write(answerLines(decided));
     for (;;) {
       const g = epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped: dropped.length > 0, before, sat });
       const { text, input, hash, files, others, rows, vera, reader, journeys } = g;
@@ -901,6 +900,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       if (dropped.length) io.stdout.write(`dropped on this screen: ${dropped.map((d) => plain(d.ticket)).join(', ')} (MIRAI removed ${dropped.length === 1 ? 'its file' : 'their files'} and rendered the epic again; lint clean, trace passes, coverage unchanged)\n`);
       io.stdout.write(`the tickets (key, type, priority, order, size, blocks, title):\n`);
       for (const r of rows) io.stdout.write(`${rowLine(r)}\n`);
+      if (sat) io.stdout.write(`${answerLines(sat.earlier, 'decisions you took before the ticket planner last changed the set, with the lines written then (read in the set whether it still says so):')}${answerLines(decided)}`);
       const asked = now().getTime();
       const answer = (await prompter.ask(`accepted as is / edited / rejected, or go through the tickets and the release mode? ${decided.length ? `[a/e/r/t/s]${BACK}` : '[a/e/r/t]'} `)).toLowerCase();
       if (answer === 's' && decided.length) {

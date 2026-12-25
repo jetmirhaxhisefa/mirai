@@ -17,7 +17,7 @@ import { readerInRun, readerStepLine, runReaderTest } from '../../write/reader.j
 import { choiceRows, decisionsBrief, readSitting, recordChoice, sittingState } from '../../tickets/sitting.js';
 import { designChangePending, notesPending, readDoc, runTess, TESS_AGENT } from '../../tess/run.js';
 import { answerLines } from '../../design/answers.js';
-import { commitChoices, epicAt, hasReading, settleEpic } from './epic-decisions.js';
+import { epicAt, hasReading, settleEpic, treeSteps } from './epic-decisions.js';
 import { createVerifyCommand } from './verify.js';
 import { tessStateLines } from '../../tess/state.js';
 import { projectOf, readTicketFolder } from '../../lint/lint.js';
@@ -71,7 +71,7 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         if (!e) throw new UsageError(`${initiative} has no epic yet, so there is nothing to decide`, `mirai show ${initiative}`);
         if (decisions) io.stdout.write(decisionsBrief(e.at));
         else {
-          const r = recordChoice({ ...e.at, question: decide, pick, commit: () => commitChoices({ io, ...e, initiative }) });
+          const r = recordChoice({ ...e.at, question: decide, pick, ...treeSteps({ io, ...e, initiative }) });
           io.stdout.write(`recorded, not signed: ${r.item.id} -> ${r.pick}, ${plain(r.item.options[r.pick - 1].label)}${r.left ? ' (left to MIRAI)' : ''}${r.open.length ? `; still open: ${r.open.join(', ')}` : '; every decision has an answer'}\n`);
         }
         return EXIT.OK;

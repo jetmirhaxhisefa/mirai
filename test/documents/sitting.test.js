@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
+import { epicAt, treeSteps } from '../../src/cli/commands/epic-decisions.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { main } from '../../src/cli/main.js';
 import { documentApproval } from '../../src/documents/approval.js';
@@ -13,7 +14,7 @@ import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
-import { applyChoices, itemsProblem, listProblems, MAX_ITEMS, newList, readSitting, writeSitting, yourDocs } from '../../src/tickets/sitting.js';
+import { applyChoices, clashes, itemsProblem, listProblems, MAX_ITEMS, newList, readSitting, sittingState, writeSitting, yourDocs } from '../../src/tickets/sitting.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
 import { passReader } from '../helpers/reader.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
@@ -55,6 +56,8 @@ test('58j-P2: choices are written by a script: the marks go, the recommendation 
   assert.match(two.files['tickets/SAMPLE-52.md'], /unless the lead gives a reason\n/);
   const clash = applyChoices([item(), { ...item('Q-2'), options: [item().options[0], { label: 'x', changes: [item().options[1].changes[1]] }] }], { 'Q-1': 2, 'Q-2': 2 }, files);
   assert.deepEqual(clash.lost, ['Q-2']);
+  assert.match(clashes([item(), { ...item('Q-2'), options: [item().options[0], { label: 'x', changes: [item().options[1].changes[1]] }] }], files)[0].reason, /^Q-1 and Q-2 have options that change the same line/);
+  assert.deepEqual(clashes([item(), { ...item('Q-2'), options: [item().options[0], { label: 'x', changes: [{ file: 'tickets/SAMPLE-52.md', find: TITLE, replace: '# x' }] }] }], files), []);
   assert.deepEqual(listProblems([item()], files), []);
   assert.equal(listProblems([], files).length, 1, 'a mark nobody asked about');
   assert.equal(listProblems([item()], { ...files, 'prd.md': `${NG}\n${NG}\n` }).length, 1, 'there twice');
@@ -123,7 +126,7 @@ test('58j-P2: a choice that changes the PRD and two tickets: written by MIRAI, c
   assert.deepEqual(f.approvals().length, before, 'nothing signed yet');
   const r = await f.approve(['a', 'SAMPLE-50']);
   assert.equal(r.code, EXIT.OK, r.err);
-  assert.match(r.out, /  Q-1: May a lead set a past date\?\n    -> yes, with a reason; costs one more field\n    ! NOT the recommendation, which was: no; a lead asks support\n/);
+  assert.match(r.out, /  Q-1: May a lead set a past date\?\n    -> yes, with a reason; costs one more field\n       prd\.md: [^\n]*A lead may still correct one\.\n       tickets\/SAMPLE-52\.md:   - Then the date[^\n]*, unless the lead gives a reason\n       tickets\/SAMPLE-51\.md: - Must not change: [^\n]*corrected or sorted today\.\n    ! NOT the recommendation, which was: no; a lead asks support\naccepted as is/, 'the very lines, right before the prompt');
   assert.doesNotMatch(r.out, /your choice\?|a fresh agent reads/);
   assert.match(r.out, /A lead may still correct one/, 'the changed lines are shown');
   assert.equal(f.checks, 1);
@@ -210,7 +213,7 @@ test('58j-P2: a fault the reader finds in the approved design: the planner puts 
   await f.decide('Q-1', 'recommended');
   assert.equal((await f.settle()).code, EXIT.OK);
   const r = await f.approve(['a', 'SAMPLE-50']);
-  assert.match(r.out, /-> 100 at a time\n    ! left to MIRAI: you did not choose this one yourself\n/);
+  assert.match(r.out, /-> 100 at a time\n       hld\.md: [^\n]*\n    ! left to MIRAI: you did not choose this one yourself\n/);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /changed since your approval \(seq [0-9]+\)[^]*- +[0-9]+ {2}- D-2: The overdue page filters in the database on an index, to stay[^]*\+ +[0-9]+ {2}- D-2: [^\n]*shows 100 tasks at a time/, 'shown as a change');
   assert.deepEqual(f.approvals().slice(before, before + 2), ['hld due-dates-hld', 'epic SAMPLE-50']);
@@ -249,6 +252,109 @@ test('58j: an epic\'s answers are checked, void when a document changes, and can
   assert.equal(f.checks, 2, 'the new result is read');
   const ok = await f.approve(['a', 'SAMPLE-50']);
   assert.equal(ok.code, EXIT.OK, ok.err);
-  assert.match(ok.out, /-> no; a lead asks support\nepic: /);
+  assert.match(ok.out, /-> no; a lead asks support\n       no line changes: the documents say it already\naccepted as is/, 'right before the prompt');
   assert.equal(readSitting(f.store, 'due-dates'), null);
+});
+
+test('58j: a ticket changed after your choices were written is never signed as your choice; the planner goes over the set, and the screen still shows what you had chosen', async () => {
+  const f = await fixture([item()]);
+  await f.decide('Q-1', '2');
+  assert.equal((await f.settle()).code, EXIT.OK);
+  const p = join(f.root, D, 'tickets/SAMPLE-52.md');
+  const chosen = readFileSync(p, 'utf8');
+  writeFileSync(p, chosen.replace(', unless the lead gives a reason', ''));
+  f.git('commit', '-qam', 'an agent\'s edit');
+  const r = await f.approve(['a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.BLOCKED);
+  assert.match(r.err, /tickets\/SAMPLE-52\.md changed after your choices were written\nput it back as it was, or run the ticket planner again: mirai tickets due-dates\nNext: in your session: \/mirai tickets due-dates /);
+  assert.match((await f.decide('Q-1', '1')).err, /SAMPLE-52\.md changed after your choices were written/);
+  assert.match((await f.run(['show', 'due-dates'], [])).out, /^Next: in your session: \/mirai tickets due-dates /m);
+  // Put back: it goes on. Else her next run makes a new list, and the earlier choice is still shown.
+  writeFileSync(p, chosen);
+  assert.match((await f.approve(['s'])).out, /nothing was signed/);
+  newList(f.store, 'due-dates', []);
+  const again = await f.approve(['a', 'SAMPLE-50']);
+  assert.equal(again.code, EXIT.OK, again.err);
+  assert.match(again.out, /decisions you took before the ticket planner last changed the set[^\n]*\n  Q-1: [^\n]*\n    -> yes, with a reason[^]*unless the lead gives a reason\n/);
+});
+
+test('58j: a PRD you edited after your choices has its own approval, and the set goes on from it', async () => {
+  const f = await fixture([item()]);
+  await f.decide('Q-1', '2');
+  await f.settle();
+  const p = join(f.root, D, 'prd.md');
+  writeFileSync(p, readFileSync(p, 'utf8').replace('A lead may still correct one.', 'A lead may still fix one.'));
+  f.git('commit', '-qam', 'my edit');
+  await passReader(f, `${D}/prd.md`);
+  const prd = ['approve', 'due-dates-prd', '--file', `${D}/prd.md`];
+  veraBefore(prd, f.io);
+  assert.equal((await f.run(prd, ['a', 'due-dates-prd'])).code, EXIT.OK);
+  newList(f.store, 'due-dates', []);
+  passVera(f, EPIC);
+  const ok = await f.approve(['a', 'SAMPLE-50']);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+});
+
+test('58j: only the written documents are committed, and nothing is written on the integration branch or beside other changes', async () => {
+  const f = await fixture([item()]);
+  await f.decide('Q-1', '2');
+  const prd = readFileSync(join(f.root, D, 'prd.md'), 'utf8');
+  const head = f.git('rev-parse', 'HEAD');
+  writeFileSync(join(f.root, 'half-done.js'), 'x\n');
+  assert.match((await f.settle()).err, /uncommitted change\(s\), such as half-done\.js/);
+  f.git('switch', '-q', '-');
+  assert.match((await f.settle()).err, /the integration branch/);
+  f.git('switch', '-q', 'tickets-due-dates');
+  assert.equal(readFileSync(join(f.root, D, 'prd.md'), 'utf8'), prd);
+  assert.equal(f.git('rev-parse', 'HEAD'), head);
+  treeSteps({ io: f.io, store: f.store, config: {}, conn: { kind: 'repo' }, initiative: 'due-dates' }).commit([`${D}/prd.md`]);
+  assert.equal(f.git('rev-parse', 'HEAD'), head, 'nothing of the set changed: no commit');
+  rmSync(join(f.root, 'half-done.js'));
+  assert.equal((await f.settle()).code, EXIT.OK);
+  assert.deepEqual(f.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), [`${D}/prd.md`, `${D}/tickets/SAMPLE-51.md`, `${D}/tickets/SAMPLE-52.md`]);
+  writeFileSync(join(f.root, 'half-done.js'), 'x\n');
+  assert.match((await f.decide('Q-1', '1')).err, /such as half-done\.js/, 'the same before they are taken back out');
+});
+
+test('58j: choices that can\'t be written in (one line twice, the lint) are open again, and named; the planner changes the options when no other is right', async () => {
+  const other = { ...item('Q-2'), options: [{ label: 'x', changes: [] }, { label: 'y', changes: [item().options[1].changes[2]] }] };
+  const f = await fixture([item(), other]);
+  await f.decide('Q-1', '2');
+  await f.decide('Q-2', '2');
+  const r = await f.settle();
+  assert.equal(r.code, EXIT.BLOCKED);
+  assert.match(r.err, /change the same line in two ways; nothing was written\nanswer Q-1 and Q-2 again; or[^\n]*mirai tickets due-dates\nNext: in your session: \/mirai tickets --decisions due-dates /);
+  assert.match((await f.run(['tickets', '--decisions', 'due-dates'], [])).out, /couldn't be written in \(Q-1, option 2; Q-2, option 2: they change the same line/);
+  // The lint refuses the result: the files go back, and that answer alone is open.
+  const bad = { ...item(), options: [item().options[0], { label: 'z', changes: [{ file: 'tickets/SAMPLE-52.md', find: TITLE, replace: 'TBD' }] }] };
+  newList(f.store, 'due-dates', [bad, { ...item('Q-2'), options: [{ label: 'x', changes: [] }, { label: 'y', changes: [item().options[1].changes[2]] }] }]);
+  await f.decide('Q-1', '2');
+  await f.decide('Q-2', '2');
+  const l = await f.settle();
+  assert.match(l.err, /your choices were taken back[^]*answer Q-1 again; or/);
+  assert.equal(f.git('status', '--porcelain'), '');
+  assert.deepEqual(sittingState(epicAt({ ...f.io, initiative: 'due-dates' }).at).open, ['Q-1']);
+  let fix = null;
+  const run = await runTess({
+    cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(),
+    launch: async (o) => {
+      fix ??= o.inputs['lint.json'];
+      return { outcome: 'ok', why: null, launchId: '20261124100001-0123abcd', structured: { outcome: 'written', summary: 'x', template_gaps: [], documents: [], items: [item()], answers: [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
+    },
+    verifyLaunch: async (o) => ({ outcome: 'ok', why: null, launchId: '20261124110001-0123abcd', structured: { points: [] }, opened: openedAll(o, f.root), line: { model: 'claude-sonnet-5-5', tier: 'standard' } }),
+  });
+  assert.equal(run.state, 'done', run.why);
+  assert.match(fix, /the owner's answers can't be written in \(Q-1, option 2: docs\/mirai\/due-dates\/tickets\/SAMPLE-52\.md, line [0-9]+: /);
+  assert.equal(readSitting(f.store, 'due-dates').failed, undefined);
+});
+
+test('58j: MIRAI stopped while it wrote your choices in: every command says how to put the documents back, and then it goes on', async () => {
+  const f = await fixture([item()]);
+  await f.decide('Q-1', '2');
+  writeSitting(f.store, 'due-dates', { ...readSitting(f.store, 'due-dates'), writing: [`${D}/prd.md`] });
+  const p = join(f.root, D, 'prd.md');
+  writeFileSync(p, readFileSync(p, 'utf8').replace(NG, `${NG} A lead may still correct one.`));
+  for (const r of [await f.approve([]), await f.settle()]) assert.match(r.err, /stopped while it wrote your decisions[^]*git restore docs\/mirai\/due-dates\/prd\.md\n/);
+  f.git('restore', `${D}/prd.md`);
+  assert.equal((await f.settle()).code, EXIT.OK);
 });

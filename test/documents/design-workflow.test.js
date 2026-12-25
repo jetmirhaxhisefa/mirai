@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { main } from '../../src/cli/main.js';
+import { commitPaths } from '../../src/cli/commands/approve-adr.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
@@ -398,6 +399,21 @@ test('58j: every numbered decision the lint lets through is asked: wrapped lines
   assert.equal(ok.code, EXIT.OK, ok.err);
   assert.match(ok.out, /  Decision 2: Delete old tasks after a year\?\n    -> E: move them away\n    ! NOT the recommendation, which was: A: keep them\n/);
   assert.deepEqual(readJournal(f.store).events.filter((e) => e.type === 'design_decision').map((e) => e.ref), ['Decision 1', 'Decision 2', '0001']);
+});
+
+test('58j: MIRAI commits what your answer wrote only on a branch of yours: not on none, not on the integration branch', async () => {
+  const f = await fixture({ approve: false });
+  const commit = (config = {}) => {
+    let out = '';
+    put(f, 'a.md', `${Math.random()}\n`);
+    commitPaths({ io: { ...f.io, stdout: { write: (s) => (out += s) } }, store: f.store, config, base: f.store.checkout, paths: ['a.md'], id: 'x', what: 'y' });
+    return out;
+  };
+  f.git('switch', '-q', '-c', 'mine');
+  assert.match(commit(), /^committed on your branch: /);
+  assert.match(commit({ git: { integration_branch: 'mine' } }), /^written: a\.md; MIRAI didn't commit here/);
+  f.git('switch', '-q', '--detach');
+  assert.match(commit(), /^written: a\.md; MIRAI didn't commit here, so commit it: git add a\.md /);
 });
 
 // ---- T5 ------------------------------------------------------------------------------------------

@@ -190,10 +190,11 @@ export function adrDecision({ ready, decision, reason, answeredAfter }) {
 }
 
 // Unit 58j: what your answer wrote, these paths alone, committed by MIRAI on your branch. On
-// the integration branch, or when git or your identity refuses, you get the command: the signature stands.
+// the integration branch, on none (a detached HEAD), or when git or your identity refuses, you get the command: the signature stands.
 export function commitPaths({ io, store, config, base, paths, id, what }) {
   try {
-    if (base !== store.checkout || symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === store.branch) throw new Error('not on a branch of yours');
+    const on = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+    if (base !== store.checkout || !on || on === (config.git?.integration_branch ?? store.branch)) throw new Error('not on a branch of yours');
     const message = messageFor({ subject: subjectFor({ ticket: id, what, format: commitFormat({ config, store }) }), trailer: INITIATIVE_TRAILER, ticket: id });
     const sha = commitAll(store.checkout, store.gitEnv, { message, ...identity(io.env, config), paths: [...new Set(paths)] });
     io.stdout.write(`committed on your branch: ${sha.slice(0, 12)} (${paths.map(plain).join(', ')})\n`);

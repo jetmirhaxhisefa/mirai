@@ -147,11 +147,11 @@ export function takeAnswers({ cwd, env, initiative, store, now }) {
 
 // ---- What the approval shows, for the design set and for an epic -------------------------------------
 
-// `rows`: [{ id, question, chosen, recommended (its text when it isn't what was chosen, else null), left }].
+// `rows`: [{ id, question, chosen, recommended (its text when it isn't what was chosen, else null), left, lines? (what it wrote) }].
 export function answerLines(rows, title = 'your decisions, as your session recorded them (this signature makes them yours):') {
   if (!rows.length) return '';
   return [title,
-    ...rows.flatMap((r) => [`  ${plain(r.id)}: ${plain(r.question)}`, `    -> ${plain(r.chosen)}`,
+    ...rows.flatMap((r) => [`  ${plain(r.id)}: ${plain(r.question)}`, `    -> ${plain(r.chosen)}`, ...(r.lines ?? []).map((l) => `       ${plain(l)}`),
       ...(r.recommended ? [`    ! NOT the recommendation, which was: ${plain(r.recommended)}`] : []),
       ...(r.left ? ['    ! left to MIRAI: you did not choose this one yourself'] : [])]), ''].join('\n');
 }

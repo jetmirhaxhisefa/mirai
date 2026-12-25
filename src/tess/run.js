@@ -16,7 +16,7 @@ import { checklistTextOf, templateTextOf } from '../config/overlays.js';
 import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 import { questionsOf } from '../lint/interview.js';
 import { addJourneys, newJourneys } from '../tickets/journeys.js';
-import { isYours, listProblems, newList, openItems } from '../tickets/sitting.js';
+import { clashes, isYours, listProblems, newList, openItems, readSitting } from '../tickets/sitting.js';
 import { lintText, parseDocument, projectOf, readTicketFolder } from '../lint/lint.js';
 import { checkInitiative } from '../store/connectors/common.js';
 import { linkLinesOf } from '../lint/rules.js';
@@ -194,7 +194,7 @@ function prdBehind(s, prdId, prd) {
 
 // On the repo store: a branch that isn't the integration branch, and an author; on either store a
 // clean tree (every launch needs one, so what she writes can be told apart).
-function checkTree(s, branch, commitHint) {
+export function checkTree(s, branch, commitHint) {
   const { conn, config, store, env } = s;
   if (conn.kind === 'repo') {
     const integration = config.git?.integration_branch ?? store.branch;
@@ -569,11 +569,11 @@ async function tessLaunch(ctx, { step, extra = {} }) {
 }
 
 // 41's C1: her documents are committed on your current branch, you as author, MIRAI as committer.
-export function commitDocs(ctx, what, body) {
+export function commitDocs(ctx, what, body, paths = null) {
   const { s } = ctx;
   const who = identity(ctx.env, s.config);
   const format = commitFormat({ config: s.config, store: s.store });
-  const sha = commitAll(s.store.checkout, s.store.gitEnv, { message: messageFor({ subject: subjectFor({ ticket: s.initiative, what, format }), body, trailer: INITIATIVE_TRAILER, ticket: s.initiative }), ...who });
+  const sha = commitAll(s.store.checkout, s.store.gitEnv, { message: messageFor({ subject: subjectFor({ ticket: s.initiative, what, format }), body, trailer: INITIATIVE_TRAILER, ticket: s.initiative }), ...who, paths });
   const after = withoutStaging(s.store.checkout, changedPaths(workTreeChanges(s.store.checkout, s.store.gitEnv)));
   if (after.length) throw refuse(`${after.length} file(s) changed right after MIRAI's commit: something is still writing to the project`, 'changed-after-commit', 'look for a process still working in the project');
   ctx.commits.push(sha);
@@ -600,7 +600,7 @@ function setTexts(s) {
 // MIRAI's checks on the set: { stage: 'done' | 'lint' | 'vera' | 'error', … }.
 async function checks(ctx, { read = true } = {}) {
   const { s } = ctx;
-  const errors = [...lintSet(s), ...(s.one ? [] : listProblems(ctx.items, setTexts(s)))];
+  const errors = [...lintSet(s), ...(s.one ? [] : listProblems(ctx.items, setTexts(s))), ...(s.one ? [] : clashes(ctx.items, setTexts(s)))];
   ctx.onStep({ kind: 'lint', errors: errors.length });
   if (errors.length) return { stage: 'lint', problems: errors };
   let vera = null;
@@ -651,7 +651,9 @@ async function setLoop(ctx) {
   else if (notesPending(s)) next = { step: 'notes' };
   else if (s.designChange) next = { step: 'change', extra: { 'design-change.md': designChangeText(s.designChange) } };
   else {
-    const c = await checks(ctx);
+    // Unit 58j: answers that couldn't be written in: she changes the options.
+    const failed = s.one ? null : readSitting(s.store, s.initiative)?.failed;
+    const c = failed ? { stage: 'lint', problems: [{ file: 'epic.md', line: 1, code: 'decision-list', reason: `the owner's answers can't be written in (${failed}): change the options so that any of them can be` }] } : await checks(ctx);
     if (c.stage === 'done') return doneWith(ctx, c);
     if (c.stage === 'error') return { state: 'failed', why: c.why };
     next = { step: 'fix', extra: fixFrom(c) };
