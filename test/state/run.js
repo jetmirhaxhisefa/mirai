@@ -157,14 +157,19 @@ else if (process.argv[1] === ME) {
       n += 1;
       if (args.includes('--show')) process.stdout.write(`${r.broken ? failureText(r) : `seed ${r.seed}: fine\n${r.trace.join('\n')}`}\n`);
       if (r.broken) {
-        const k = kinds.get(r.broken.id) ?? { n: 0, best: null };
+        const k = kinds.get(r.broken.id) ?? { n: 0, best: null, seeds: [] };
         if (!k.best) process.stdout.write(`\n${failureText(r)}\n`);
-        kinds.set(r.broken.id, { n: k.n + 1, best: k.best && k.best.picked.length <= r.picked.length ? k.best : r });
+        kinds.set(r.broken.id, { n: k.n + 1, seeds: [...k.seeds, r.seed], best: k.best && k.best.picked.length <= r.picked.length ? k.best : r });
       }
       if (n % 25 === 0) process.stderr.write(`${n} sequences, ${(n / ((performance.now() - started) / 60_000)).toFixed(1)} a minute, ${kinds.size} kinds of failure\n`);
     },
   });
-  process.stdout.write(`\n${n} sequences in ${((performance.now() - started) / 60_000).toFixed(1)} min (${(n / ((performance.now() - started) / 60_000)).toFixed(1)} a minute); failures by kind:\n${[...kinds].sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `${String(v.n).padStart(5)}  ${k}  (seed ${v.best.seed})`).join('\n')}\n`);
   const { knownAs } = await import('./known.js');
-  process.exitCode = [...kinds.keys()].some((k) => !knownAs(k)) ? 1 : 0;
+  const all = [...kinds].sort((a, b) => b[1].n - a[1].n);
+  const list = (of) => of.map(([k, v]) => `${String(v.n).padStart(5)}  ${k}  (seeds ${v.seeds.slice(0, 40).join(', ')})`).join('\n') || '    0';
+  const [open, fresh] = [all.filter(([k]) => knownAs(k)), all.filter(([k]) => !knownAs(k))];
+  const minutes = (performance.now() - started) / 60_000;
+  const sum = (of) => of.reduce((s, [, v]) => s + v.n, 0);
+  process.stdout.write(`\n${n} sequences in ${minutes.toFixed(1)} min (${(n / minutes).toFixed(1)} a minute); ${sum(fresh)} broke a rule, ${sum(open)} a known open failure\nfailures by kind:\n${list(fresh)}\nknown and open, counted apart:\n${list(open)}\n`);
+  process.exitCode = fresh.length ? 1 : 0;
 }

@@ -25,7 +25,7 @@ approved plan the branch was built from (`builtPlanHolds`, src/run/land.js).
 | Measure | Result |
 |---|---|
 | Old faults found on the code before their fix | 8 of 11 (F286, F292, F295, F302, F303, F305, F308, F310); not found: F274, F284, F288 |
-| Faults found since, each a fixed sequence that still shows on its `before` commit | 22 (test/state/fixed.json) |
+| Faults found since, each a fixed sequence that still shows on its `before` commit | 28 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
 
 What it can't see: the launch itself. Agents, Docker and the host are played, so an error inside a real
 launch stays hidden. One did: from c00a378b on, every launch ended in "config is not defined", and the
@@ -63,14 +63,36 @@ Tests whose expectation changed, and why:
 
 ## Failures per 1,000 sequences
 
-| Head | Sequences | Broken | Per 1,000 | Most common |
+The rules changed twice, so the first two blocks can't be compared with each other or with the third.
+
+**Rules as first written (03c35ac4 and what was added since), b5f25bbf only:** 890 sequences, 32 broken, 36 per
+1,000. The harness also waited on the real clock, and a stopped worker wasn't replaced.
+
+**Looser rules (631da6d6 to 566e1ec8). Too loose:** the same stop after a retry was let through when any step
+had run; a passing problem counted once per ticket for ever; while the epic was blocked nothing was judged;
+the launch limit was 45, picked by hand.
+
+| Head | Seeds | Sequences | Broken | Per 1,000 |
 |---|---|---|---|---|
-| b5f25bbf | 890 | 32 | 36 | the epic branch read as someone else's (10), a build with no decision on record (7), a ship or land without a review (4) |
-| 631da6d6 | 1,841 | 18 | 9.8 | your merge of main, not accepted yet, read as someone else's commit (14) |
-| 5ca4c69f | 2,000 | 0 | 0 | |
-| 50d57bda (the first join) | 1,997 | 8 | 4.0 | no end in 5 minutes (5): one ticket picked again and again |
-| f586ff1f (the join) | 2,000 | 0 | 0 | |
-| 50f9a4c3 (its reader commit) | 5,000 | 8 | 1.6 | F315 (5): main merged by hand twice before the accept; none of the 8 a new fault of MIRAI's |
+| 631da6d6 | 1 to 2000, in part | 1,841 | 18 | 9.8 |
+| 5ca4c69f | 1 to 2000, the ones just fixed: not a clean result | 2,000 | 0 | |
+| 50d57bda (the first join) | the same | 1,997 | 8 | |
+| f586ff1f (the join) | the same | 2,000 | 0 | |
+| 50f9a4c3 | 1 to 5000, 2001 to 5000 unseen | 5,000 | 8 | 1.6 |
+| 566e1ec8 | 5001 to 10000, unseen | 5,000 | 7 | 1.4 |
+
+**Strict rules, after the review of 25 December.** Only seeds nobody has run before. A known open failure
+(test/state/known.js) is counted apart.
+
+| Head | Seeds | Sequences | Broken | Per 1,000 | Known and open |
+|---|---|---|---|---|---|
+
+What the strict rules say (test/state/sequence.js): after a retry the same stop needs a launch between, or the
+played world to have failed again; a passing problem is counted per step, cause and attempt, as MIRAI counts
+it; while main and the epic conflict only the epic's tickets with no branch may wait; a review or QA counts
+once its record is there; `rebase-conflict` is judged like any stop; `build-moved` is always MIRAI's own fault;
+a run that ends without its run_finished line is a failure; the launches of an attempt are bounded by the
+spec's A.1 (33, and 4 more for each conflict), and MIRAI's own new plans by 2.
 
 ## The 22 manual steps on MIRAI's side in 58i's rehearsal, and what takes each away
 
