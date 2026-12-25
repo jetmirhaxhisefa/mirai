@@ -12,7 +12,7 @@ import { commitOf, symbolicBranch, switchBranch, workTreeChanges } from '../stor
 import { openStore } from '../store/home.js';
 import { readJournal, withSeq } from '../store/journal.js';
 import { readRunLog } from '../store/run-log.js';
-import { deadlineFrom, newRunId, readRunState, recordProgress, setRunDeadline, startRun, writeRunState } from '../store/run.js';
+import { deadlineFrom, newRunId, readRunState, recordProgress, setRunDeadline, startRun, writeRunState, takeStop } from '../store/run.js';
 import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { withdrawRejected } from '../agent/build.js';
 import { usageCheck } from '../loop/ledger.js';
@@ -298,6 +298,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       const s = readRunState(store);
       if (s?.state !== 'stopped' || s.run_id !== runId) throw fail(`run ${runId} isn't stopped`, 'not-resumable');
       resume.move(store);
+      // A stop you asked for before the run died is older than this resume of yours (58j-S1, seed 5530).
+      takeStop(store, runId);
       setRunDeadline(store, deadlineFrom(now(), config0.run?.max_hours) ?? null);
       resetBreaker(store, runId);
     } else startRun(store, { runId, preset: effective, deadline: deadlineFrom(now(), config0.run?.max_hours), ...(queue ? { queue } : {}), now });

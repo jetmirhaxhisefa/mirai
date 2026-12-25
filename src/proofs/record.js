@@ -214,7 +214,7 @@ export async function recordProofs({ cwd, env, ticket, unattended = false, run =
   try {
     checkJudgeable({ store, config, keys, base: bBase, branch: store.branch, integration: trust.baseSha });
   } catch (err) {
-    throw fail(err.message, 'no-baseline', EXIT.BLOCKED, err.hint);
+    throw Object.assign(fail(err.message, 'no-baseline', EXIT.BLOCKED, err.hint), { baseline_for: err.baseline_for });
   }
   const baseline = readBaseline(store, bBase, { keys });
   const baselineDigest = contentHash(readPrivateFile(baselinePath(store, bBase), { maxBytes: 64 * 1024 * 1024 }));

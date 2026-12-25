@@ -134,8 +134,10 @@ export const CARRIED = Object.freeze(['usage-limit', 'env-fault', 'killed', 'dis
 export function fixFrom(store, ticket, last) {
   const carried = CARRIED.includes(last?.outcome);
   let from = null;
-  if (carried && last.review_from?.commit) from = last.review_from;
-  else if (last?.outcome === 'checks-failed' || carried) from = last.fix_from ?? null;
+  if (last?.outcome === 'checks-failed') from = last.fix_from ?? null;
+  // A record can hold two starts: the finding a round answers, and that round's own failed checks. The one
+  // where the branch is now counts; at any other commit every round is refused (seeds 402 and 7011).
+  else if (carried) from = [last.review_from, last.fix_from].find((x) => x?.commit && x.commit === last.head) ?? null;
   if (!from?.commit) from = reviewStart(store, ticket, last);
   // Unit 50 (Decision 3): a QA FAIL of the last green step's code, with Ivy's findings.
   if (!from?.commit) from = qaStart(store, ticket, last);

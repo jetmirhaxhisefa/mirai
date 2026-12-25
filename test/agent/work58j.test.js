@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { fixFrom } from '../../src/agent/fix.js';
 import { workOn } from '../../src/agent/work.js';
 import { planPath, readPlan } from '../../src/agent/plan.js';
 import { startAttempt } from '../../src/run/set-aside.js';
@@ -89,6 +90,16 @@ test('58j-S3: a status, a plan or an approval that is missing or unreadable refu
   assert.equal(refusal(() => work.still(f.base)), null, 'all back');
   assert.throws(() => workOn({ store: f.store, ticket: T, state: undefined, plan: null }), { code: 'taken-back' });
   assert.throws(() => workOn({ store: f.store, ticket: T, state: 'in-progress' }), { code: 'taken-back' });
+});
+
+// Seed 7011, F318: one record, two starts for the next fix round.
+test('58j-S3: a cut-short fix round starts where the branch is: at the finding, or at that round\'s own failed checks', () => {
+  const at = (commit) => ({ commit, findings: [] });
+  const from = (o) => fixFrom({ dir: '/none', checkout: '/none' }, T, { outcome: 'discarded', review_from: at('a'), fix_from: at('b'), ...o })?.commit ?? null;
+  assert.equal(from({ head: 'a' }), 'a');
+  assert.equal(from({ head: 'b' }), 'b');
+  for (const outcome of ['usage-limit', 'again', 'killed']) assert.equal(from({ outcome, head: 'b' }), 'b', outcome);
+  assert.equal(from({ outcome: 'checks-failed', head: 'b' }), 'b');
 });
 
 test('58j-S3: the launch of every step goes through it', () => {

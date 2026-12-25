@@ -496,10 +496,9 @@ export function checkJudgeable({ store, config, keys, base, branch, integration 
   const baseline = readBaseline(store, base, { keys });
   const missing = baseline ? levels.filter((n) => !Object.hasOwn(baseline.levels ?? {}, n)) : [];
   if (!baseline || baseline.complete === false || missing.length) {
-    // A baseline is recorded for the integration branch's HEAD only: for an older base (an existing
-    // branch from before main moved), `mirai baseline` can't make one (21e re-review).
+    // In a run MIRAI records it itself, for exactly this commit (58j, T1: `baseline_for`).
     const older = integration !== null && base !== integration;
-    throw fail(`${!baseline ? 'there\'s no test baseline' : baseline.complete === false ? 'the test baseline is incomplete' : `the test baseline doesn't cover ${missing.join(', ')}`} for ${base.slice(0, 12)}${older ? `, the commit this ticket's branch starts from (older than ${branch})` : ''}, so MIRAI couldn't judge the work`, 'no-baseline', EXIT.BLOCKED, older ? 'mirai baseline records one for the current integration commit only: start the ticket again from it (discard the step, or delete the branch), or record the old commit\'s baseline by checking it out' : `record it first, on ${branch}: mirai baseline`);
+    throw Object.assign(fail(`${!baseline ? 'there\'s no test baseline' : baseline.complete === false ? 'the test baseline is incomplete' : `the test baseline doesn't cover ${missing.join(', ')}`} for ${base.slice(0, 12)}${older ? `, the commit this ticket's branch starts from (older than ${branch})` : ''}, so MIRAI couldn't judge the work`, 'no-baseline', EXIT.BLOCKED, older ? 'mirai baseline records one for the current integration commit only: start the ticket again from it (discard the step, or delete the branch), or record the old commit\'s baseline by checking it out' : `record it first, on ${branch}: mirai baseline`), { baseline_for: base });
   }
 }
 

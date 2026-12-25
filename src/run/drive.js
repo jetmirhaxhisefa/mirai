@@ -13,7 +13,6 @@ import { gapNote } from '../redteam/move.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { recordBaseline } from '../baseline/record.js';
-import { baselinePath } from '../baseline/store.js';
 import { applyHandOver, builtPlanHolds, runBuild, unapplied, withdrawRejected } from '../agent/build.js';
 import { fixFrom, CARRIED, runFix } from '../agent/fix.js';
 import { planApproval, planPath, runPlan } from '../agent/plan.js';
@@ -28,7 +27,7 @@ import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
 import { launchInRun, takeOver } from '../agent/run.js';
 import { checkProofs } from '../proofs/check.js';
-import { baselineBase, recordProofs } from '../proofs/record.js';
+import { recordProofs } from '../proofs/record.js';
 import { machineReady } from '../sign/signer.js';
 import { logReportFailed, writeEndReport as writeRunReport } from '../reports/save.js';
 import { protectionRules } from '../trust/protected.js';
@@ -46,7 +45,7 @@ import { acquireRunLock } from '../store/global.js';
 import { commitOf, isAncestor, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
-import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setAsideCommand, setRunDeadline, startRun, writeHeartbeat, writeRunState } from '../store/run.js';
+import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setAsideCommand, setRunDeadline, startRun, writeHeartbeat, writeRunState, takeStop } from '../store/run.js';
 import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, ticketsInStore, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
@@ -56,14 +55,15 @@ import { preflight as doctorPreflight } from '../doctor/preflight.js';
 import { prepareCheckout } from './checkout.js';
 import { landLoneTicket } from '../store/connectors/lone-land.js';
 import { epicFetch, machineKeyMissing, ticketFlow } from '../epic/flow.js';
-import { ticketStart, verifyBranchAt } from '../store/branch-record.js';
+import { ticketStart } from '../store/branch-record.js';
+import { checkoutAt } from '../agent/plan-checkout.js';
 import { landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { againCause, againLeft, takeAgain } from './again.js';
 import { listenForAsks } from './step-aside.js';
 import { takeNewPlan } from './new-plan.js';
-import { clearOldWork, setAsideBranch } from './set-aside.js';
+import { clearOldWork } from './set-aside.js';
 import { undoHalfMove } from '../store/moving.js';
 import { needsNext, readNeeds } from './needs.js';
 
@@ -545,6 +545,8 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
       const s = readRunState(store);
       if (s?.state !== 'stopped' || s.run_id !== runId) throw fail(`run ${runId} isn't stopped (it's ${s?.run_id === runId ? s.state : 'not the last run'})`, 'not-resumable');
       resume.move(store);
+      // A stop you asked for before the run died is older than this resume of yours (58j-S1, seed 5530).
+      takeStop(store, runId);
       // Unit 55 (55-37): run.max_hours counts again from the resume.
       setRunDeadline(store, deadlineFrom(now(), config0.run?.max_hours) ?? null);
     } else {
@@ -745,41 +747,35 @@ async function afterSleep(fx, { ticket, step, sleptMs }) {
 
 // The baseline of the integration branch, whose commit is checked out (decision 4a): reused when this
 // commit has one, never allowed to grow without you. The stop when it can't be used, or null.
-async function baselineStop({ cwd, env, steps, say, branch }) {
+async function baselineStop({ cwd, env, steps, say, branch, commit = null }) {
   let b;
   try {
-    b = await steps.recordBaseline({ cwd, env, refuseGrowth: true, onEvent: (e) => say({ type: 'baseline', event: e }) });
+    b = await steps.recordBaseline({ cwd, env, ...(commit ? { commit } : {}), refuseGrowth: true, onEvent: (e) => say({ type: 'baseline', event: e }) });
   } catch (err) {
     return { kind: 'baseline', why: `the baseline of ${branch}: ${err.message}`, next: err.hint ?? `look at it, then: mirai baseline` };
   }
   return b.baseline?.complete === false ? { kind: 'baseline', why: `the baseline of ${branch} is incomplete`, next: 'mirai baseline show, then mirai baseline' } : null;
 }
-// The ticket's branch when it holds only MIRAI's own record and the commit it starts from has no
-// baseline; else null.
-function emptyStart({ store, ticket, trust }) {
-  const root = store.checkout;
-  const env = store.gitEnv;
-  try {
-    const branch = ticketBranches(store, ticket).findLast((b) => commitOf(root, `refs/heads/${b}`, env));
-    if (!branch || workTreeChanges(root, env).length) return null;
-    const keys = branchKeys(root, store.branch, env);
-    const v = verifyBranchAt({ root, env, branch, keys, repoId: store.repoId });
-    if (!v.ok || v.record.ticket !== ticket || commitOf(root, `refs/heads/${branch}`, env) !== v.creationSha) return null;
-    const start = ticketStart({ root, env, ticket, head: v.creationSha, keys, repoId: store.repoId, integration: trust.baseSha });
-    // The commit the build is judged against (its record's), and the one the proofs use.
-    return [v.record.base_sha, baselineBase({ root, env, start, integration: trust.baseSha })].every((c) => existsSync(baselinePath(store, c))) ? null : branch;
-  } catch {
-    return null;
-  }
-}
-
 // Unit 58j (T1, F291): a step found no baseline for the integration branch's commit (it moved while a
 // ticket was under way): recorded there, and the checkout is back on the step's branch for its next try.
-async function freshBaseline({ cwd, env, store, steps, say, ticket }) {
+// `commit`: the older commit of it a ticket's branch starts from, checked out for that alone.
+async function freshBaseline({ cwd, env, store, steps, say, ticket, commit = null }) {
   let branch;
   let was;
   try {
-    branch = snapshot({ cwd, env }).branch;
+    const trust = snapshot({ cwd, env });
+    branch = trust.branch;
+    if (commit && commit !== trust.baseSha) {
+      say({ type: 'step', step: 'baseline', ticket });
+      const at = checkoutAt({ store, sha: commit, name: ticket });
+      try {
+        const bad = await baselineStop({ cwd, env, steps, say, branch, commit });
+        // `mirai baseline` is for the branch's latest commit: here a new start from that one is the way out.
+        return bad && { ...bad, why: `${bad.why} (at ${commit.slice(0, 12)}, the older commit ${ticket} starts from)`, next: `mirai restart ${ticket}` };
+      } finally {
+        at.back();
+      }
+    }
     was = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
     if (was !== branch) switchBranch(store.checkout, branch, null, store.gitEnv);
   } catch (err) {
@@ -891,21 +887,9 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         stopped = errorStop(err, 'branch-switch', ticket, say);
         break;
       }
-      // A restart makes the new branch at once. When the integration branch moved before the build, it starts
-      // from a commit whose baseline nobody recorded, and nothing is on it yet: it is made again from the
-      // latest base (58j-S1, seed 9439).
-      if (n.step === 'build') {
-        const empty = emptyStart({ store, ticket, trust });
-        if (empty) {
-          switchBranch(store.checkout, trust.branch, null, store.gitEnv);
-          setAsideBranch({ store, ticket, branch: empty });
-        }
-      }
       // The baseline before a build from the integration branch (decision 4a): reused when this
       // commit has one; never allowed to grow without you.
-      // On the ticket's own branch too while nothing is built yet and this commit has none: the
-      // integration branch moved, and the build starts again from it (58j-S1, seed 2067).
-      if (n.step === 'build' && (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch || (!readBuild(store, ticket) && !existsSync(baselinePath(store, trust.baseSha))))) {
+      if (n.step === 'build' && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === trust.branch) {
         const bad = await freshBaseline({ cwd, env, store, steps, say, ticket });
         if (bad) {
           stopped = bad;
@@ -937,7 +921,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
           stopped = { kind: 'interrupted', why: `${n.step} of ${ticket}: stopped by you`, next: 'continue: mirai resume' };
           break;
         } else {
-          stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', step: n.step, why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}) };
+          stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', step: n.step, why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(err.baseline_for ? { baseline_for: err.baseline_for } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}) };
           break;
         }
       }
@@ -1037,6 +1021,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     if (!stopped && endState !== 'finished') stopped = { kind: 'needs-you', code: 'max-steps', why: `${MAX_STEPS} steps in one run`, next: `mirai run ${ticket}` };
     if (!stopped) break;
     // A stop that names the ticket it needs is the queue's (58i-19): a second try can't make it land.
+    const baselineFor = stopped.baseline_for ?? null;
     const again = stopped.needs_ticket ? null : takeAgain({ store, ticket, stop: stopped, queued: fx.queued === true });
     if (!again) {
       // Unit 58j (T4): a plan that turned out wrong is written again, twice at most (src/run/new-plan.js).
@@ -1053,7 +1038,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
     notes.push(line);
     say({ type: 'paused', line: `note: ${line}` });
     stopped = null;
-    if (again.baseline) stopped = await freshBaseline({ cwd, env, store, steps, say, ticket });
+    if (again.baseline) stopped = await freshBaseline({ cwd, env, store, steps, say, ticket, commit: baselineFor });
     else if (again.wait && (await waitInRun(fx, FAULT_WAIT_MS, { ticket, step: again.step, progress: `waiting 60 s: ${again.cause}` })) === 'interrupted') stopped = { kind: 'interrupted', why: `stopped by you while waiting for ${ticket}'s next try`, next: 'continue: mirai resume' };
     if (stopped) break;
   }

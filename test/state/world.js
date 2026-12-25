@@ -185,9 +185,9 @@ export function clear() {
   }
 }
 
-export function baselineNow(io) {
+export function baselineNow(io, commit = null) {
   const store = openStore(io);
-  writeBaseline(store, { schema_version: 1, sha: snapshot(io).baseSha, levels: { unit: { state: 'pass', known_failures: [], tests: { total: 3, skipped: 0 } } } }, loadSigner(io.env, store));
+  writeBaseline(store, { schema_version: 1, sha: commit ?? snapshot(io).baseSha, levels: { unit: { state: 'pass', known_failures: [], tests: { total: 3, skipped: 0 } } } }, loadSigner(io.env, store));
 }
 
 // One of MIRAI's commands, as you type it: its exit code and what it said.
@@ -388,8 +388,8 @@ function steps(w, { asked, saw }) {
   return {
     ...STEPS,
     probeUsage: null, writeRunReport: null,
-    recordBaseline: async () => {
-      baselineNow(w.io);
+    recordBaseline: async ({ commit = null } = {}) => {
+      baselineNow(w.io, commit);
       return { baseline: { complete: true } };
     },
     runPlan: wrap('plan', (o) => runPlan({ ...o, launch: launchFor('plan') })),

@@ -73,6 +73,19 @@ test('58j-T5: --now also signals the run\'s process; with no run going, stop say
   assert.equal(linesOf(f, r, 'run_stop_asked')[0].now, true);
 });
 
+// 58j-S1 (seed 5530): the run died before it read your stop; your resume came later and ended at once.
+test('58j-T5: a stop asked for before the run died never ends your later resume', { timeout: 120_000 }, async () => {
+  const f = await bkt60({ keys: KEYS });
+  const { r } = await runBkt60(f, { you: approveAll, onBuild: () => { stop(f); } });
+  assert.equal(r.stop.kind, 'interrupted');
+  requestStop(f.store, r.runId);
+  const { readRunState: read, resumeRun } = await import('../../src/store/run.js');
+  assert.equal(read(f.store).run_id, r.runId);
+  const on = await runBkt60(f, { you: approveAll, extra: { resume: { runId: r.runId, move: (store) => resumeRun(store, { runId: r.runId, via: 'terminal', signer: f.signer }) }, idleWait: false } });
+  assert.notEqual(on.r.stop?.kind, 'interrupted');
+  assert.ok(on.seen.build.length > 0, 'it went on');
+});
+
 test('58j-T5: an old request for another run is dropped; a working run never steps aside; a launch\'s own signal is left alone', async () => {
   const f = await bkt60({ keys: ['BKT-61'] });
   requestStop(f.store, 'r-20261224-100000-aaaa');

@@ -146,6 +146,33 @@ test('58j-T1 (F291): no baseline for the commit: MIRAI records it and the step g
   assert.deepEqual(seen, ['baseline true', 'build', 'baseline true', 'baseline true', 'build']);
 });
 
+// Seeds 5301 and 9439: the ticket's branch starts from a commit main has left behind.
+test('58j-T1: no baseline for the older commit the branch starts from: recorded at that commit, HEAD back after; one that grew names a new start', async () => {
+  for (const grew of [false, true]) {
+    const f = await planned();
+    const old = f.git('rev-parse', 'HEAD').toString().trim();
+    f.git('commit', '-q', '--allow-empty', '-m', 'main goes on');
+    const head = () => f.git('rev-parse', 'HEAD').toString().trim();
+    const main = head();
+    const seen = [];
+    const inner = buildThat({ n: 0 }, [Object.assign(refusal('no-baseline'), { baseline_for: old }), { outcome: 'needs-you' }]);
+    const r = await driveWith(f, {
+      recordBaseline: async (o) => {
+        if (!o.commit) return { baseline: { complete: true }, reused: true };
+        seen.push([o.commit, head(), o.refuseGrowth]);
+        if (grew) throw refusal('baseline-grew');
+        return { baseline: { complete: true } };
+      },
+      runBuild: inner,
+    });
+    assert.deepEqual(seen, [[old, old, true]]);
+    assert.equal(head(), main);
+    assert.equal(f.git('branch', '--list', 'mirai/plan-*').toString().trim(), '');
+    assert.equal(r.stop.kind, grew ? 'baseline' : 'needs-you');
+    if (grew) assert.equal(r.stop.next, `mirai restart ${T}`);
+  }
+});
+
 test('58j-T1: the causes are a closed list; the ladder\'s stops, safety stops and your gates are not on it', () => {
   const cause = (s, o) => againCause(s, o)?.cause ?? null;
   const step = (name, outcome, x = {}) => ({ kind: 'needs-you', step: name, code: `${name}-${outcome}`, ...x });
