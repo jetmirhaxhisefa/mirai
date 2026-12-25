@@ -1409,7 +1409,8 @@ export function allTicketFacts(events) {
     if (t.merged) facts.set(ticket, { mr: 'merged', mergedInto: t.merged.target, mergeSeq: t.merged.seq, ...(t.merged.epic ? { epic: t.merged.epic } : {}), epicMerged: t.merged.target === 'epic' && mergedEpics.has(t.merged.epic), ...mrFacts, ...(t.merged.head ? { finalHead: t.merged.head } : {}), ...(t.merged.merge_sha ? { mergeSha: t.merged.merge_sha } : {}) });
     // Unit 27a: MIRAI pushes a head only after its proofs checked (`proofs: "pass"` on the push).
     else if (t.latestMr?.type === 'mr_opened') facts.set(ticket, { mr: 'open', pushSeq: t.pushSeq ?? t.openSeq, head: t.head, proofsValidAtHead: t.proofs, ...mrFacts });
-    else if (t.latestMr?.type === 'mr_closed') facts.set(ticket, { mr: 'closed', closeSeq: t.closeSeq, ...mrFacts });
+    // Closed by MIRAI at your restart (58j): replaced, so it says nothing about the ticket any more.
+    else if (t.latestMr?.type === 'mr_closed' && t.latestMr.restart !== true) facts.set(ticket, { mr: 'closed', closeSeq: t.closeSeq, ...mrFacts });
     else facts.set(ticket, { mr: 'none', ...(t.head ? { head: t.head } : {}), ...(done.has(ticket) ? { investigationDone: true } : {}) });
   }
   return facts;

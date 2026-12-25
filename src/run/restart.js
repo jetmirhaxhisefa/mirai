@@ -13,7 +13,7 @@ import { deriveTicketState } from '../status/derive.js';
 import { commitOf, fetchBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
-import { readTicketStatus } from '../store/tickets.js';
+import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { keepPlan, startAttempt } from './set-aside.js';
 
@@ -47,7 +47,8 @@ export function restartCheck({ cwd, env, ticket, replan = false }) {
 export function restartTicket({ cwd, env, ticket, replan = false, note, signer, now = () => new Date(), hostOf = undefined }) {
   if (!signer) throw new TypeError('a restart is signed with your key');
   const c = restartCheck({ cwd, env, ticket, replan });
-  const { store, current, facts, state, last, branch } = c;
+  const { store, facts, last, branch } = c;
+  let { current, state } = c;
   const root = store.checkout;
   const genv = store.gitEnv;
   const trust = snapshot({ cwd, env });
@@ -67,6 +68,12 @@ export function restartTicket({ cwd, env, ticket, replan = false, note, signer, 
     } catch (err) {
       notes.push(`${host ? wordsOfHost(host).long : 'it'} ${host ? wordsOfHost(host).ref(facts.number) : facts.number} wasn't closed (${String(err.message).slice(0, 160)}): close it on the host`);
     }
+  }
+  // Its request is closed, so a shipped ticket is one in review again: back to in-progress, as any fix is.
+  if (facts.mr === 'open' && current?.status?.state === 'in-review') {
+    writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.status.seq });
+    current = readTicketStatus(store, ticket);
+    state = 'in-progress';
   }
   // Then the new attempt (58j, S3): your signed move where the state changes, else the number alone.
   // The old branch is kept under its attempt's number, and nothing of it counts any more.

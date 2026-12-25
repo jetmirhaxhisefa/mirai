@@ -28,7 +28,7 @@ import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
 import { launchInRun, takeOver } from '../agent/run.js';
 import { checkProofs } from '../proofs/check.js';
-import { recordProofs } from '../proofs/record.js';
+import { baselineBase, recordProofs } from '../proofs/record.js';
 import { machineReady } from '../sign/signer.js';
 import { logReportFailed, writeEndReport as writeRunReport } from '../reports/save.js';
 import { protectionRules } from '../trust/protected.js';
@@ -56,14 +56,14 @@ import { preflight as doctorPreflight } from '../doctor/preflight.js';
 import { prepareCheckout } from './checkout.js';
 import { landLoneTicket } from '../store/connectors/lone-land.js';
 import { epicFetch, machineKeyMissing, ticketFlow } from '../epic/flow.js';
-import { ticketStart } from '../store/branch-record.js';
+import { ticketStart, verifyBranchAt } from '../store/branch-record.js';
 import { landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
 import { againCause, againLeft, takeAgain } from './again.js';
 import { listenForAsks } from './step-aside.js';
 import { takeNewPlan } from './new-plan.js';
-import { clearOldWork } from './set-aside.js';
+import { clearOldWork, setAsideBranch } from './set-aside.js';
 import { undoHalfMove } from '../store/moving.js';
 import { needsNext, readNeeds } from './needs.js';
 
@@ -754,6 +754,25 @@ async function baselineStop({ cwd, env, steps, say, branch }) {
   }
   return b.baseline?.complete === false ? { kind: 'baseline', why: `the baseline of ${branch} is incomplete`, next: 'mirai baseline show, then mirai baseline' } : null;
 }
+// The ticket's branch when it holds only MIRAI's own record and the commit it starts from has no
+// baseline; else null.
+function emptyStart({ store, ticket, trust }) {
+  const root = store.checkout;
+  const env = store.gitEnv;
+  try {
+    const branch = ticketBranches(store, ticket).findLast((b) => commitOf(root, `refs/heads/${b}`, env));
+    if (!branch || workTreeChanges(root, env).length) return null;
+    const keys = branchKeys(root, store.branch, env);
+    const v = verifyBranchAt({ root, env, branch, keys, repoId: store.repoId });
+    if (!v.ok || v.record.ticket !== ticket || commitOf(root, `refs/heads/${branch}`, env) !== v.creationSha) return null;
+    const start = ticketStart({ root, env, ticket, head: v.creationSha, keys, repoId: store.repoId, integration: trust.baseSha });
+    // The commit the build is judged against (its record's), and the one the proofs use.
+    return [v.record.base_sha, baselineBase({ root, env, start, integration: trust.baseSha })].every((c) => existsSync(baselinePath(store, c))) ? null : branch;
+  } catch {
+    return null;
+  }
+}
+
 // Unit 58j (T1, F291): a step found no baseline for the integration branch's commit (it moved while a
 // ticket was under way): recorded there, and the checkout is back on the step's branch for its next try.
 async function freshBaseline({ cwd, env, store, steps, say, ticket }) {
@@ -871,6 +890,16 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       } catch (err) {
         stopped = errorStop(err, 'branch-switch', ticket, say);
         break;
+      }
+      // A restart makes the new branch at once. When the integration branch moved before the build, it starts
+      // from a commit whose baseline nobody recorded, and nothing is on it yet: it is made again from the
+      // latest base (58j-S1, seed 9439).
+      if (n.step === 'build') {
+        const empty = emptyStart({ store, ticket, trust });
+        if (empty) {
+          switchBranch(store.checkout, trust.branch, null, store.gitEnv);
+          setAsideBranch({ store, ticket, branch: empty });
+        }
       }
       // The baseline before a build from the integration branch (decision 4a): reused when this
       // commit has one; never allowed to grow without you.

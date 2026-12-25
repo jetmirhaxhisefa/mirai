@@ -73,6 +73,23 @@ for (const from of ['in-progress', 'blocked', 'built']) {
   });
 }
 
+// 58j-S1 (seeds 8886, 9731): a shipped ticket that is worked on again (a rebase with conflicts) and restarted.
+// MIRAI closed its change request, and that close read as a decision of yours still missing: the ticket was
+// `built`, the restart refused itself, and a restart that died there left it holding its epic.
+test('58j-S3: a restart of a ticket in progress with an open MR closes it and goes on; the close alone never makes it built', () => {
+  const f = started({ state: 'built' });
+  writeTicketStatus(f.store, { ticket: 'BKT-52', state: 'in-progress' }, { expectSeq: readTicketStatus(f.store, 'BKT-52').status.seq, move: { choice: 'base-moved' } });
+  f.restart();
+  assert.deepEqual(f.calls.map((c) => c[0]), ['comment', 'close']);
+  assert.equal(f.state(), 'in-progress');
+  const g = started({ state: 'built' });
+  writeTicketStatus(g.store, { ticket: 'BKT-52', state: 'in-progress' }, { expectSeq: readTicketStatus(g.store, 'BKT-52').status.seq, move: { choice: 'base-moved' } });
+  appendEvent(g.store, { type: 'mr_closed', by: 'script', ticket: 'BKT-52', restart: true });
+  assert.equal(g.state(), 'in-progress', 'died right after the close');
+  appendEvent(g.store, { type: 'mr_closed', by: 'script', ticket: 'BKT-52' });
+  assert.equal(g.state(), 'built', 'a close of yours waits for your decision, as before');
+});
+
 test('53-33: --replan sends it back to ready-for-dev; no new branch yet', () => {
   const f = started();
   const r = f.restart({ replan: true });

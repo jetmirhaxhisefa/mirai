@@ -440,6 +440,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       if (broken) return did;
       if (finished(t)) continue;
       const s = statusOf(t);
+      // Not readable now (two crashes in a row): the next command says what to do.
+      if (!s) continue;
       // Its `after` will never land: so neither will it.
       if ((AFTER[t] ?? []).some((d) => truth.get(d).dropped)) {
         await acts.drop(t);
