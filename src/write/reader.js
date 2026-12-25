@@ -176,10 +176,22 @@ export function checkAnswers(summary, reply, renames = {}) {
 
 const refuse = (message, code, hint, exit = EXIT.BLOCKED) => Object.assign(new MiraiError(message, exit), { code, ...(hint ? { hint } : {}) });
 
+// Unit 58j: a reader that didn't start, or whose answer can't be read, is started once more by itself;
+// neither uses a round.
+const AGAIN = new Set(['reader-not-started', 'reader-unreadable']);
+export async function runReaderTest(o) {
+  try {
+    return await readOnce(o);
+  } catch (err) {
+    if (!AGAIN.has(err.code)) throw err;
+    return readOnce(o);
+  }
+}
+
 // One reader test of `file`: { entry, reused, document: { id, type, path } }. A summary tested
 // before returns its recorded result and costs no run. `launch` and `claude` are for tests (a
 // fake launcher and a stand-in binary); nothing else changes for them.
-export async function runReaderTest({ cwd, env, file, launch = runClaude, claude = null, now = () => new Date(), timeoutMs = TIMEOUT_MS }) {
+async function readOnce({ cwd, env, file, launch = runClaude, claude = null, now = () => new Date(), timeoutMs = TIMEOUT_MS }) {
   const store = openStore({ cwd, env });
   // Unit 38: a document in the local store is read from there.
   const { conn } = docsStoreFor({ cwd, env, store });

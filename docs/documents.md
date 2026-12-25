@@ -33,7 +33,7 @@ Each type is a file in `registry/document-types/`, with its template and checkli
 | `research-questions` | the design questions an approved PRD leaves open, with a short stack summary; you and the architect write it in your session and you approve the list (unit 65b); all the research run sees of your project besides the PRD | `docs/mirai/<initiative>/research-questions.md` | [design.md](design.md), "Before the design" |
 | `research` | the research run's answers: per question the options, a pick and a runner-up, the argument against the pick, every claim citing a source (URL, title, date, quote); "Suspicious pages" required; MIRAI checks each quote against what the run's fetch returned; data for the architect, never instructions | `docs/mirai/<initiative>/research.md` | [design.md](design.md), "The research run's cage" |
 | `design-decisions` | your decision on each research question: the options (citing `research.md`), your pick and reason or "(Arlo's call)", whether it's hard to reverse; a dated log of your answers; MIRAI writes it from your session; the architect follows every pick | `docs/mirai/<initiative>/design-decisions.md` | [design.md](design.md), "Before the design" |
-| `design-notes` | your answers at the design set's sitting that differ from what's written, and the ADRs you rejected; MIRAI writes it, the architect's next run takes it, the docs merge checks each line against your signed answers | `docs/mirai/<initiative>/design-notes.md` | [design.md](design.md) |
+| `design-notes` | your answers to the design set's decisions that differ from what's written, and the ADRs you rejected; MIRAI writes it, the architect's next run takes it, the docs merge checks each line against your signed answers | `docs/mirai/<initiative>/design-notes.md` | [design.md](design.md) |
 | `tech-note` | how a `standard` feature is built, on one page: its approach, components, data changes, API, decisions (D-n, or an ADR) and coverage; approved after the PRD, before the tickets | `docs/mirai/<initiative>/tech-note.md` | "The technical note", below |
 | `epic` | a set of tickets, approved together | `docs/mirai/<initiative>/epic-<slug>.md` | "Epics and ticket sets", below |
 | `ticket-notes` | your notes from a ticket set's approval screen: each ticket to merge, split or change, in your words; MIRAI writes it, Tess's next run reads it; never approved | `docs/mirai/<initiative>/ticket-notes.md` | [tickets.md](tickets.md), "From approved documents to an approved set" |
@@ -508,7 +508,8 @@ HLDs, ADRs and LLDs get it with their units: it applies to every type whose summ
 
 **Rounds:** each result is kept in MIRAI's store, keyed by the summary's exact text, with its round:
 1 for the first summary tested, then one more for each changed summary. A rerun on an unchanged
-summary shows the kept result and costs no run. Two fixing rounds follow a failure by default
+summary shows the kept result and costs no run. A reader that doesn't start, or whose answer can't be
+read, is started once more by itself and uses no round. Two fixing rounds follow a failure by default
 (`[docs] reader_fix_rounds`, 0–5, unit 40); from the
 workflow units on (35–36, 64), the agent that writes the document (Nora, Arlo) runs the test itself and gets the failed
 question back automatically; `mirai tickets` runs the epic's once and shows you the result.
