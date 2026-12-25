@@ -73,7 +73,7 @@ export function decisionLinks(doc, path) {
 // "- ADR-0002 (reject, 2026-11-27): <your reason>".
 export function noteLine(n, date) {
   const one = (s) => String(s).replace(/[\r\n]+/g, ' ').trim();
-  return n.decision === 'answer' ? `- ${n.ref} (answer, ${date}): ${n.answer}, where the HLD is written for ${n.written_for}.` : `- ${n.ref} (reject, ${date}): ${one(n.reason)}`;
+  return n.decision === 'answer' ? `- ${n.ref} (answer, ${date}): ${n.answer}, where the HLD is written for ${n.written_for}.${n.reason ? ` Reason: ${one(n.reason)}` : ''}` : `- ${n.ref} (reject, ${date}): ${one(n.reason)}`;
 }
 
 export function notesText({ initiative, hld, round, notes, date }) {

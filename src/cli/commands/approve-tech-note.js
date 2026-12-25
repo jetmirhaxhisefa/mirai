@@ -178,12 +178,11 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     const { events } = readJournal(store);
     const questions = setQuestions({ path: file.path, bytes: file.bytes, doc, proposed: proposed.map((p) => p.adr) });
     const state = answerState({ store, initiative: set.initiative, questions, events });
-    earlier = state.notes.filter((n) => n.hld === id);
+    earlier = state.notes;
     set.round = nextRound(events, id, earlier);
     answers = recordedAnswers({ set, questions, state });
+    for (const n of earlier) io.stdout.write(answerLines(n.rows, `round ${n.round}, answered before the architect's last change, as your session recorded it (signed with the rest; what the design says now is what counts):`));
     io.stdout.write(answerLines(setRows(state.rows)));
-    const asked = earlier.flatMap((n) => n.events).filter((e) => e.decision === 'reject' || (e.decision === 'answer' && e.answer !== e.written_for));
-    if (asked.length) io.stdout.write(`you asked for these changes before, and the set has taken them in: ${asked.map((e) => (e.decision === 'reject' ? `${e.ref} rejected (${plain(e.reason)})` : `${e.ref}: ${e.answer} instead of ${e.written_for}`)).join('; ')}\n`);
   }
   const prompter = createPrompter(io);
   try {
@@ -217,9 +216,9 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     const misses = decision === 'rejected' ? missesOf([{ item: id, kind: type, path: file.path, vera }], reason) : [];
     // The set: the LLD's line, and your answers, in the same step as the HLD's and its ADRs'.
     const setEvents = set && decision !== 'rejected' ? [...(set.lld ? [checkEvent({ type: 'approval', by: 'human', item: set.lld.id, kind: 'lld', path: set.lld.path, content_hash: contentHash(set.lld.bytes), decision, answered_after_s: answeredAfter, ...verifierField(set.lld.vera) })] : [])] : [];
-    const decided = (round) => (e) => checkEvent({ type: 'design_decision', by: 'human', item: set.initiative, hld: id, round, ...e });
+    const decided = (round, hld = id) => (e) => checkEvent({ type: 'design_decision', by: 'human', item: set.initiative, hld, round, ...e });
     const answerEvents = answers.map(decided(set?.round));
-    const earlierEvents = decision === 'rejected' ? [] : earlier.flatMap((n) => n.events.map(decided(n.round)));
+    const earlierEvents = decision === 'rejected' ? [] : earlier.flatMap((n) => n.events.map(decided(n.round, n.hld)));
     for (const w of writes) writeFileSync(join(base, w.path), w.bytes);
     let seqs;
     try {

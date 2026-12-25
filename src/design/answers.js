@@ -28,8 +28,8 @@ import { decisionLinks, decisionsForYou, notesText, sittingRound } from './sitti
 const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code, hint });
 const fileOf = (store, initiative) => join(store.dir, 'sittings', 'design', `${initiative}.json`);
 
-// { answers: { <id>: { hash, pick, left, reason? } }, notes: [{ hld, round, seq, events }] }; `notes`:
-// the answers already given to the architect, for the same signature.
+// { answers: { <id>: { hash, pick, left, reason? } }, notes: [{ hld, round, seq, events, rows }] }; `notes`:
+// the answers already given to the architect, for the same signature, and their words for its screen.
 export function readAnswers(store, initiative) {
   const path = fileOf(store, initiative);
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { answers: {}, notes: [] };
@@ -67,10 +67,10 @@ export function answerState({ store, initiative, questions, events = readJournal
 }
 
 // The answers as the journal's design_decision fields.
-export const answerEvents = (rows) => rows.map(({ q, a }) => (!q.adr ? { ref: q.ref, decision: 'answer', answer: a.pick, written_for: q.writtenFor }
+export const answerEvents = (rows) => rows.map(({ q, a }) => (!q.adr ? { ref: q.ref, decision: 'answer', answer: a.pick, written_for: q.writtenFor, ...(a.reason ? { reason: a.reason } : {}) }
   : a.pick === 'yes' ? { ref: q.ref, decision: 'accept' } : { ref: q.ref, decision: 'reject', reason: a.reason }));
 
-export const nextRound = (events, hld, notes) => sittingRound(events, hld) + notes.filter((n) => n.hld === hld).length;
+export const nextRound = (events, hld, notes) => sittingRound(events, hld) + notes.length;
 
 // The set on `full`, as the session answers it: { store, conn, config, hld, questions, state, approved }
 // or null when no HLD is there to answer.
@@ -141,19 +141,19 @@ export function takeAnswers({ cwd, env, initiative, store, now }) {
   const round = nextRound(events, s.hld.id, rec.notes);
   const notes = answerEvents(s.state.differ);
   writeFileSync(join(s.conn.base, posix.dirname(s.hld.path), 'design-notes.md'), notesText({ initiative, hld: s.hld.id, round, notes, date: now().toISOString().slice(0, 10) }));
-  writeAnswers(store, initiative, { answers: {}, notes: [...rec.notes, { hld: s.hld.id, round, seq: events.at(-1)?.seq ?? 0, events: answerEvents(s.state.rows) }] });
+  writeAnswers(store, initiative, { answers: {}, notes: [...rec.notes, { hld: s.hld.id, round, seq: events.at(-1)?.seq ?? 0, events: answerEvents(s.state.rows), rows: setRows(s.state.rows) }] });
   return true;
 }
 
 // ---- What the approval shows, for the design set and for an epic -------------------------------------
 
 // `rows`: [{ id, question, chosen, recommended (its text when it isn't what was chosen, else null), left }].
-export function answerLines(rows) {
+export function answerLines(rows, title = 'your decisions, as your session recorded them (this signature makes them yours):') {
   if (!rows.length) return '';
-  return ['your decisions, as your session recorded them (this signature makes them yours):',
+  return [title,
     ...rows.flatMap((r) => [`  ${plain(r.id)}: ${plain(r.question)}`, `    -> ${plain(r.chosen)}`,
       ...(r.recommended ? [`    ! NOT the recommendation, which was: ${plain(r.recommended)}`] : []),
       ...(r.left ? ['    ! left to MIRAI: you did not choose this one yourself'] : [])]), ''].join('\n');
 }
-export const setRows = (rows) => rows.map(({ q, a }) => ({ id: q.ref, question: q.question, chosen: `${a.pick}: ${q.options[a.pick]}`, recommended: a.pick === q.recommended ? null : `${q.recommended}: ${q.options[q.recommended]}`, left: a.left }));
+export const setRows = (rows) => rows.map(({ q, a }) => ({ id: q.ref, question: q.question, chosen: `${a.pick}: ${q.options[a.pick]}${a.reason ? ` (your reason: ${a.reason})` : ''}`, recommended: a.pick === q.recommended ? null : `${q.recommended}: ${q.options[q.recommended]}`, left: a.left }));
 export const BACK = ' (s: back to your session to change an answer; nothing is signed)';

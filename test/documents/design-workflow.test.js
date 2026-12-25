@@ -320,7 +320,7 @@ test('58j: the design\'s decisions in the session: a brief, checked answers, uns
 
 test('58j: an answer that asks for another design: the approval stops, the architect\'s next run takes it, the questions come again, and one signature covers both rounds and the docs merge', async () => {
   const f = await setReady();
-  await answer(f, 'Decision-1', 'B');
+  await answer(f, 'Decision-1', 'B', '--reason', 'one job is simpler');
   const last = await answer(f, 'ADR-0001', 'yes');
   assert.match(last.out, /Now: your answers ask for another design[^]*Next: in your session: \/mirai design due-dates /);
   const no = await approveHld(f);
@@ -328,7 +328,7 @@ test('58j: an answer that asks for another design: the approval stops, the archi
   assert.match(no.err, /your answer to Decision-1 asks for another design than this one; nothing was written/);
   const { r, calls } = await arlo(f, [bound(f, (o) => {
     assert.equal(JSON.parse(o.inputs['index.json']).arlo.step, 'notes');
-    assert.match(o.inputs['design-notes.md'], /^- Decision 1 \(answer, [0-9-]+\): B, where the HLD is written for A\.$/m);
+    assert.match(o.inputs['design-notes.md'], /^- Decision 1 \(answer, [0-9-]+\): B, where the HLD is written for A\. Reason: one job is simpler$/m);
     put(f, `${D}/hld.md`, swap(HLD, 'Written for: A', 'Written for: B'));
     return result();
   })]);
@@ -340,11 +340,40 @@ test('58j: an answer that asks for another design: the approval stops, the archi
   const ok = await approveHld(f);
   assert.equal(ok.code, EXIT.OK, ok.err);
   assert.match(ok.out, /! NOT the recommendation, which was: A: /);
-  assert.match(ok.out, /you asked for these changes before, and the set has taken them in: Decision 1: B instead of A\n/);
+  assert.match(ok.out, /round 1, answered before[^\n]*:\n  Decision 1: How do[^\n]*\n    -> B: [^\n]*\(your reason: one job is simpler\)\n    ! NOT the recommendation[^\n]*\n  ADR-0001: Accept[^\n]*\n    -> yes: /, 'every line signed for round 1 is shown, in words');
   const { events } = readJournal(f.store);
   assert.deepEqual(events.filter((e) => e.type === 'design_decision' && e.ref === 'Decision 1').map((e) => [e.round, e.answer, e.written_for, Boolean(e.sig ?? e.signature ?? e.by === 'human')]), [[1, 'B', 'A', true], [2, 'B', 'B', true]]);
   assert.deepEqual(designNotesNotSigned(readFileSync(join(f.root, D, 'design-notes.md'), 'utf8'), events), []);
   assert.equal(notesPending(designSubject({ cwd: f.root, env: f.env, initiative: 'due-dates' })), false, 'signing the first round doesn\'t ask for it again');
+});
+
+test('58j: an answer left to MIRAI that changed the design is shown so at the signature, also when the HLD got another id', async () => {
+  const f = await setReady();
+  const reset = async (hld) => {
+    put(f, `${D}/hld.md`, hld);
+    f.git('commit', '-qam', 'the HLD');
+    passVera(f, `${D}/hld.md`);
+    await passReader(f, `${D}/hld.md`);
+  };
+  await reset(swap(HLD, 'Written for: A', 'Written for: B'));
+  await answer(f, 'Decision-1', 'recommended');
+  await answer(f, 'ADR-0001', 'yes');
+  const { r } = await arlo(f, [bound(f, () => {
+    put(f, `${D}/hld.md`, swap(HLD, 'id: due-dates-hld', 'id: due-dates-hld2'));
+    return result();
+  }), bound(f, () => {
+    put(f, `${D}/lld.md`, swap(LLD, 'due-dates-hld', 'due-dates-hld2'));
+    return result();
+  })]);
+  assert.equal(r.state, 'done', r.why);
+  await decideAll(f);
+  const ok = await tty(['approve', 'due-dates-hld2', '--file', `${D}/hld.md`], f.io, ['a', 'due-dates-hld2'], { vera: false });
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.match(ok.out, /round 1, answered before[^\n]*\n  Decision 1: [^\n]*\n    -> A: [^\n]*\n    ! left to MIRAI: you did not choose this one yourself\n/);
+  assert.doesNotMatch(ok.out, /you asked for/);
+  const { events } = readJournal(f.store);
+  assert.deepEqual(events.filter((e) => e.type === 'design_decision').map((e) => [e.round, e.hld, e.ref]), [[1, 'due-dates-hld', 'Decision 1'], [1, 'due-dates-hld', 'ADR-0001'], [2, 'due-dates-hld2', 'Decision 1'], [2, 'due-dates-hld2', 'ADR-0001']]);
+  assert.deepEqual(designNotesNotSigned(readFileSync(join(f.root, D, 'design-notes.md'), 'utf8'), events), []);
 });
 
 // ---- T5 ------------------------------------------------------------------------------------------
