@@ -130,3 +130,22 @@ From a sealed interview to 18 tickets, with nobody helping, in 82 minutes, 48 la
 - The last signature was refused because the app has no journeys file; the operator simulated it. The full track still asked for four signatures; one sitting (P2) wasn't what this flow showed.
 - 5 of 9 questions got only "Decide yourself".
 - Files' sha256: 425f9ab7932192facd0b5b4637f1b91e1b8a4ada587f70cdcb6484807a65cbc7. Plain readers read it next, to see what gaps the authors leave.
+
+## Round 2: the rebuilt checks at 566e1ec8, through MIRAI's own code (25 December, about 02:00)
+
+Sonnet 5.6, two runs. Scored by the same agent as round 1.
+
+| Bar | Run 1 | Run 2 |
+|---|---|---|
+| Set 4: planted gaps found, at least 14 of 16 | 15 | 15 |
+| Set 4: of the 15 new kinds, at least 12 | 14 | 14 |
+| Set 5: false alarms, at most 2 | **3** (the scorer said 2) | 1 |
+| Set 4: plan faults found, at least 7 of 8 | 8 | 8 |
+| Set 5: good plans refused, at most 1 of 8 | 0 | 0 |
+
+- The scorer asked for a second person on one point of run 1 that decides the bar. A fresh engineer, who got all eight points mixed and didn't know what hangs on them, calls it "not real" with 68%, because the design does say it; it would be real if "no test would notice" were enough. The doubt counts against us, so **run 1 misses the bar by one point and round 2 isn't passed by the letter.**
+- The three false alarms: a request timeout, a word in a task's title that could upset one browser test, and that point. Each is answered by its author in one line.
+- The two plans refused on set 5 have real faults the author had missed, one of them serious.
+- Both runs miss the same hard gap: the framework changes a value before the feature's code sees it.
+- One plan check opened files of MIRAI itself in its copy of the app, and leaned on them.
+- After a second miss the spec sends the decision to Jet, with the numbers. The three readers are still to come.
