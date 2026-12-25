@@ -24,6 +24,7 @@ import { appendEvent } from '../../src/store/journal.js';
 import { runTess } from '../../src/tess/run.js';
 import { openedAll, point } from '../helpers/plain-reader.js';
 import { findingsOfPoints } from '../../src/verify/reader.js';
+import { installHooks } from '../../src/hooks/install.js';
 import { TOKEN } from '../proofs/fixture.js';
 import { installed } from '../tests/run-fixture.js';
 
@@ -99,7 +100,11 @@ async function fixture(items, more = {}) {
   await passReader(x, EPIC);
   f.git('switch', '-q', '-c', 'tickets-due-dates');
   newList(x.store, 'due-dates', items);
-  x.approve = (answers) => x.run(['approve', 'SAMPLE-50', '--file', EPIC], answers);
+  installHooks({ store: x.store, env: f.env, node: process.execPath, launcher: join(REGISTRY_DIR, '..', 'bin', 'launch.js') });
+  x.approve = (answers, ...more) => x.run(['approve', 'SAMPLE-50', '--file', EPIC, ...more], answers);
+  // As your session does it: one answer, then the run that writes the choices in and has them read.
+  x.decide = (q, pick) => x.run(['tickets', 'due-dates', '--decide', q, '--pick', pick], []);
+  x.settle = () => x.run(['tickets', 'due-dates'], []);
   x.approvals = () => readJournal(x.store).events.filter((e) => e.type === 'approval' && e.kind !== 'plan').map((e) => `${e.kind} ${e.item}`);
   x.prdOk = () => documentApproval(x.store, 'due-dates-prd', readFileSync(join(f.root, D, 'prd.md'))).approved;
   return x;
@@ -108,10 +113,18 @@ async function fixture(items, more = {}) {
 test('58j-P2: a choice that changes the PRD and two tickets: written by MIRAI, checked once, and one signature approves the PRD, the epic and every ticket', async () => {
   const f = await fixture([item()]);
   const before = f.approvals().length;
-  const r = await f.approve(['2', 'a', 'SAMPLE-50']);
+  assert.match((await f.run(['tickets', '--decisions', 'due-dates'], [])).out, /`tickets decide`[^]*### Q-1: May a lead set a past date\?\n\n- 1: no; a lead asks support\n- 2: yes, with a reason; costs one more field \(changes prd\.md, tickets\/SAMPLE-52\.md, tickets\/SAMPLE-51\.md\)\n\nRecommendation: 1/);
+  const d = await f.decide('Q-1', '2');
+  assert.match(d.out, /recorded, not signed: Q-1 -> 2, yes[^]*every decision has an answer\n[^]*Next: in your session: \/mirai tickets due-dates /);
+  assert.match((await f.approve([])).err, /recorded, but not written into the documents yet; nothing was signed/);
+  const s = await f.settle();
+  assert.equal(s.code, EXIT.OK, s.err);
+  assert.match(s.out, /ready for your signature\n[^]*Next: in your terminal: mirai approve SAMPLE-50 /);
+  assert.deepEqual(f.approvals().length, before, 'nothing signed yet');
+  const r = await f.approve(['a', 'SAMPLE-50']);
   assert.equal(r.code, EXIT.OK, r.err);
-  assert.match(r.out, /1 of 1 · Q-1: May a lead set a past date\?/);
-  assert.match(r.out, /1\. no; a lead asks support \(recommended\)/);
+  assert.match(r.out, /  Q-1: May a lead set a past date\?\n    -> yes, with a reason; costs one more field\n    ! NOT the recommendation, which was: no; a lead asks support\n/);
+  assert.doesNotMatch(r.out, /your choice\?|a fresh agent reads/);
   assert.match(r.out, /A lead may still correct one/, 'the changed lines are shown');
   assert.equal(f.checks, 1);
   assert.deepEqual(f.approvals().slice(before, before + 2), ['prd due-dates-prd', 'epic SAMPLE-50']);
@@ -129,11 +142,14 @@ test('58j-P2: no check, or no key, no approval of anything; your choices are kep
   const f = await fixture([item()]);
   const before = f.approvals();
   f.noResult = true;
-  const unchecked = await f.approve(['2', 'a', 'SAMPLE-50']);
+  await f.decide('Q-1', '2');
+  const unchecked = await f.settle();
   assert.equal(unchecked.code, EXIT.BLOCKED);
   assert.match(unchecked.err, /gave no result; your choices are kept, and nothing was signed/);
   assert.deepEqual(f.approvals(), before, 'an unchecked result can\'t be signed');
+  assert.match((await f.approve(['a', 'SAMPLE-50'])).err, /no fresh agent has read the set as it is now; nothing was signed/);
   f.noResult = false;
+  assert.equal((await f.settle()).code, EXIT.OK);
   const wrong = await f.approve(['a', 'SAMPLE-99']);
   assert.notEqual(wrong.code, EXIT.OK);
   assert.deepEqual(f.approvals(), before);
@@ -148,7 +164,7 @@ test('58j-P2: no check, or no key, no approval of anything; your choices are kep
 test('58j-P2: eleven items: nothing to sign; a finding of the last check is shown beside the signature, and you still decide', async () => {
   const f = await fixture(Array.from({ length: MAX_ITEMS + 1 }, (_, i) => item(`Q-${i + 1}`)));
   const before = f.approvals();
-  const r = await f.approve(['all', 'a', 'SAMPLE-50']);
+  const r = await f.approve(['all', 'a', 'SAMPLE-50'], '--ask');
   assert.equal(r.code, EXIT.BLOCKED);
   assert.match(r.err, /11 open decisions; a sitting takes at most 10, so there is nothing to sign: the PRD needs another pass/);
   assert.deepEqual(f.approvals(), before);
@@ -156,7 +172,7 @@ test('58j-P2: eleven items: nothing to sign; a finding of the last check is show
 
   writeSitting(f.store, 'due-dates', { items: [item()], points: [{ ...point(), line: 21, answer: 'no-change', reason: 'FR-6 says it' }, { ...point({ problem: 'The import has no rule.' }), line: 3, answer: 'open', reason: '' }], carried: [], answered: null });
   f.findings = findingsOfPoints([{ ...point({ file: 'epic.md', quote: 'SAMPLE-50', certainty: 'sure', problem: 'The summary misses the reason.' }), line: 2 }], []);
-  const ok = await f.approve(['all', 'a', 'SAMPLE-50']);
+  const ok = await f.approve(['all', 'a', 'SAMPLE-50'], '--ask');
   assert.equal(ok.code, EXIT.OK, ok.err);
   assert.match(ok.out, /answered, no change: FR-6 says it\n/, 'what she settled alone is shown');
   assert.match(ok.out, /OPEN, no answer\n .*The import has no rule\./);
@@ -189,9 +205,48 @@ test('58j-P2: a fault the reader finds in the approved design: the planner puts 
   assert.equal(run.state, 'done', run.why);
   assert.equal(readFileSync(join(f.root, HLD), 'utf8'), hld, 'she never edits the design herself');
   const before = f.approvals().length;
-  const r = await f.approve(['', 'a', 'SAMPLE-50']);
+  await f.decide('Q-1', 'recommended');
+  assert.equal((await f.settle()).code, EXIT.OK);
+  const r = await f.approve(['a', 'SAMPLE-50']);
+  assert.match(r.out, /-> 100 at a time\n    ! left to MIRAI: you did not choose this one yourself\n/);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /changed since your approval \(seq [0-9]+\)[^]*- +[0-9]+ {2}- D-2: The overdue page filters in the database on an index, to stay[^]*\+ +[0-9]+ {2}- D-2: [^\n]*shows 100 tasks at a time/, 'shown as a change');
   assert.deepEqual(f.approvals().slice(before, before + 2), ['hld due-dates-hld', 'epic SAMPLE-50']);
   assert.ok(hldOk());
+});
+
+test('58j: an epic\'s answers are checked, void when a document changes, and can be changed after they were written in; no answer, no question in the terminal', async () => {
+  const f = await fixture([item()]);
+  const before = f.approvals();
+  const none = await f.approve(['2', 'a', 'SAMPLE-50']);
+  assert.equal(none.code, EXIT.BLOCKED);
+  assert.match(none.err, /1 of the set's 1 decisions has no answer of yours for the text as it is now \(Q-1\); nothing was written/);
+  assert.match(none.err + none.out, /Next: in your session: \/mirai tickets --decisions due-dates /);
+  assert.match((await f.decide('Q-1', '3')).err, /isn't an option of Q-1; nothing was recorded/);
+  assert.match((await f.decide('Q-9', '1')).err, /isn't on the list of decisions; nothing was recorded/);
+  // Another document of the set changed: the answer is void.
+  assert.equal((await f.decide('Q-1', '2')).code, EXIT.OK);
+  const t57 = join(f.root, D, 'tickets/SAMPLE-57.md');
+  const was = readFileSync(t57, 'utf8');
+  writeFileSync(t57, `${was}\n`);
+  assert.match((await f.approve([])).err, /has no answer of yours/);
+  writeFileSync(t57, was);
+  // Written in and read; at the signature the owner sees a wrong answer and goes back.
+  const prd = readFileSync(join(f.root, D, 'prd.md'), 'utf8');
+  assert.equal((await f.settle()).code, EXIT.OK);
+  assert.notEqual(readFileSync(join(f.root, D, 'prd.md'), 'utf8'), prd);
+  const back = await f.approve(['s']);
+  assert.equal(back.code, EXIT.OK, back.err);
+  assert.match(back.out, /nothing was signed; your answers are kept/);
+  assert.deepEqual(f.approvals(), before);
+  assert.equal(f.prdOk(), false, 'the changed PRD counts for nobody before the signature');
+  assert.equal((await f.decide('Q-1', '1')).code, EXIT.OK);
+  assert.equal(readFileSync(join(f.root, D, 'prd.md'), 'utf8'), prd, 'the written choice is taken out again');
+  assert.equal(f.git('status', '--porcelain'), '');
+  assert.equal((await f.settle()).code, EXIT.OK);
+  assert.equal(f.checks, 2, 'the new result is read');
+  const ok = await f.approve(['a', 'SAMPLE-50']);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.match(ok.out, /-> no; a lead asks support\nepic: /);
+  assert.equal(readSitting(f.store, 'due-dates'), null);
 });

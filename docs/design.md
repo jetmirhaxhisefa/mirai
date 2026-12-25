@@ -32,7 +32,7 @@ Arlo's run. It has three parts.
    the options from `research.md` and its pick as the recommendation. Each answer is recorded by
    MIRAI in `design-decisions.md`: `mirai design <initiative> --decide Q-1 --pick A --reason "…"
    --hard yes|no`, or `--pick arlo` to leave it to him. A pick you mark hard to reverse becomes a
-   draft ADR (`proposed`) that Arlo writes from your pick and you sign at the set's sitting; it
+   draft ADR (`proposed`) that Arlo writes from your pick and you sign with the set; it
    doesn't pause his run again.
 
 Then `mirai design <initiative>` starts Arlo. His run 1 reads `research.md` and
@@ -84,9 +84,12 @@ Since unit 64, the `standard` track's ticket planner waits for an approved techn
 
 After each of his launches MIRAI checks what he changed is inside his paths (the document,
 `interview.md` to pause, new ADR files in the ADR folder), renders the ADR index, commits on your
-current branch (you as author), and runs the lint as at approval and Vera on each ADR he proposed
-and on the document. A problem goes to his next launch; two lint fixes per draft, Vera's rounds from
-`[docs] verify_fix_rounds`, 16 launches a run at most. `mirai show <initiative>` prints his state.
+current branch (you as author), and runs the lint as at approval, Vera on each ADR he proposed
+and on the document, and last the reader test of the HLD's summary (the one design document whose
+approval asks for it). When the LLD's work changes the HLD, the HLD goes through these checks again,
+so your approval finds every result it needs. A problem goes to his next launch; two lint fixes per
+draft, Vera's rounds from `[docs] verify_fix_rounds`, the reader test's from `reader_fix_rounds`, 16
+launches a run at most. A reader test still failed after its last round is shown at your approval. `mirai show <initiative>` prints his state.
 
 ## Three kinds of choice
 
@@ -116,11 +119,11 @@ need a green result that covers his template, as any widened agent's do ([red-te
 
 From unit 65 the design is one flow, from the approved PRD to the approved set and on to Tess.
 
-1. **The offer.** Approving the PRD on `full` points to the design questions first (unit 65b):
-   "Next: the design questions, in your session: /mirai design --explore <initiative>. Skip them
-   and start Arlo now? [y/N]" (a "y" records the skip); once they're settled, "Start Arlo on the
-   design now? [y/N]". On `standard`, "Start Arlo on the technical note now?". Tess's offer comes after the design is
-   approved (on `standard`, after the note's approval).
+1. **The next step.** An approval only signs; it starts no agent. After the PRD's approval on `full`
+   it names the design questions (unit 65b): "Next: in your Claude session: /mirai design --explore
+   <initiative>"; once they're settled or skipped, and on `standard`, `/mirai design <initiative>`.
+   The same command goes on with a run that paused. The tickets come after the design is approved
+   (on `standard`, after the note's approval).
 2. **One early pause, for a choice that is hard to reverse.** When run 1 proposes an ADR whose
    `gate` names `hard-to-reverse`, MIRAI asks you in `interview.md`, before the LLD and Vera's full
    review: the ADR's options, his choice as the guess. Answer it in your session, confirm the
@@ -131,19 +134,24 @@ From unit 65 the design is one flow, from the approved PRD to the approved set a
    checks get the ADRs and the set's checklist): the D-n lines and the ADRs agree, every requirement
    reaches a component and an LLD item, no orphan or invented component, and "construct two units
    that each obey every decision and still don't fit".
-4. **One sitting.** On `full`, `mirai approve <hld-id> --file docs/mirai/<initiative>/hld.md` is
-   the set's sitting: the summary, each "Decision for you" (you answer with a letter; Enter takes
-   the one it's written for), "Arlo's calls", Vera's open findings, the LLD, and each proposed ADR
-   (accept, or reject with your reason). When every answer is what's written, one signature: one
-   line each for the HLD, its ADRs and the LLD, in one step; MIRAI writes the ADRs' status; the
-   docs merge request updates; Tess is offered. When an answer differs or you reject an ADR,
-   nothing is approved: your answers are signed, `design-notes.md` is written beside the HLD, his
-   next run (`mirai design`) changes the set as they say, and it comes back to the same sitting.
+4. **Your decisions, then one signature.** On `full`, `/mirai design --decisions <initiative>` asks
+   you, in your Claude session and one at a time, each "Decision for you" and each proposed ADR
+   (accept, or reject with your reason). MIRAI records each answer (`mirai design <initiative>
+   --decide Decision-1 --pick A`, or `recommended` when you leave it to MIRAI) as an unsigned draft
+   for the text as it is now: a changed document voids it. Then `mirai approve <hld-id> --file
+   docs/mirai/<initiative>/hld.md`, in your terminal, shows the checks, "Arlo's calls" and each answer in
+   words, with a mark when it isn't the recommendation or you left it to MIRAI. One signature: one line
+   each for the HLD, its ADRs, the LLD and your answers, in one step; MIRAI writes the ADRs' status
+   and commits them with their index; the docs merge request updates; the tickets are the next step.
+   `s` goes back to your session with nothing signed. An answer that isn't what's written, or a
+   rejected ADR, needs no signature: `/mirai design <initiative>` writes `design-notes.md` from your
+   answers, Arlo changes the set as they say, and the questions come again for the new text; your
+   signature then covers both rounds. Without a session, `mirai approve … --ask` asks in the terminal.
 5. **Changes after approval.** `mirai design <initiative> --change "<what changes>"`: where a
    decision changes, Arlo writes a new ADR that supersedes the old one and amends the HLD (and the
    LLD when it's reached), with a line in each document's `changelog` field; IDs stay stable. Vera
-   reviews only the change and what it reaches. You approve the changed documents in the same kind
-   of sitting. MIRAI lists the impact: the tickets citing a changed ID (`governed_by`, `uses`).
+   reviews only the change and what it reaches. You decide and approve the changed documents the
+   same way. MIRAI lists the impact: the tickets citing a changed ID (`governed_by`, `uses`).
    Those not built yet go back to Tess, who re-cuts them with the change as her notes; built ones
    are flagged in `mirai show` for you (a new ticket changes merged code). A change of requirements
    goes through the PRD first.

@@ -7,6 +7,8 @@
 //   notesText / designNotesNotSigned: design-notes.md, written from your answers when they don't
 //     match what's written, and checked line by line against your signed design_decision lines.
 
+import { posix } from 'node:path';
+
 const LETTERS = ['A', 'B', 'C', 'D'];
 
 function summarySection(doc, name) {
@@ -49,6 +51,24 @@ export function arloCalls(doc) {
     .map((l) => ({ l, m: /^ {0,3}[-*+][ \t]+(?:\*\*)?(D-[0-9]+)(?:\*\*)?:\s*(.*\(Arlo's call\).*)$/.exec(l.visible ?? l.text) }))
     .filter((x) => x.m)
     .map((x) => ({ id: x.m[1], text: x.m[2].trim(), line: x.l.line }));
+}
+
+// The D-n lines' links to files: [{ d, link, rel }], `rel` the repo path.
+export function decisionLinks(doc, path) {
+  const h = doc.scan.headings.find((x) => x.level === 2 && x.text === 'Decisions');
+  if (!h) return [];
+  const next = doc.scan.headings.find((x) => x.line > h.line && x.level <= 2);
+  const out = [];
+  for (const l of doc.scan.lines) {
+    if (l.line <= h.line || (next && l.line >= next.line) || l.kind !== 'text') continue;
+    const m = /^ {0,3}[-*+][ \t]+(?:\*\*)?(D-[0-9]+)(?:\*\*)?:(.*)$/.exec(l.visible ?? l.text);
+    if (!m) continue;
+    for (const x of m[2].matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
+      if (/^[a-z]+:/i.test(x[1])) continue;
+      out.push({ d: m[1], link: x[1], rel: posix.normalize(posix.join(posix.dirname(path), x[1])) });
+    }
+  }
+  return out;
 }
 
 export const answerOk = (letter, d) => LETTERS.includes(letter) && Object.hasOwn(d.options, letter);

@@ -24,8 +24,8 @@ approved plan the branch was built from (`builtPlanHolds`, src/run/land.js).
 
 | Measure | Result |
 |---|---|
-| Old faults found on the code before their fix | 8 of 11 (F286, F292, F295, F302, F303, F305, F308, F310); not found: F274, F284, F288 |
-| Faults found since, each a fixed sequence that still shows on its `before` commit | 39 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
+| Old faults found on the code before their fix | 8 of 11 on 982946c9 (F286, F292, F295, F302, F303, F305, F308, F310), each within 50 sequences. Not found: F274, in 400 sequences. No result: F284 and F288, cut off by the job's 40-minute limit (GitHub run 51746589487) |
+| Faults found since, each a fixed sequence that still shows on its `before` commit | 40 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
 
 What it can't see: the launch itself. Agents, Docker and the host are played, so an error inside a real
 launch stays hidden. One did: from c00a378b on, every launch ended in "config is not defined", and the
@@ -93,9 +93,13 @@ falling line: each belongs to its own rules.
 | 88e82129 | one correction | 20001 to 25000 | 5,000 | 1 | 0 |
 | d08e147b | the reviewer's: a host failure is a passing problem too, and four stricter | 20001 to 25000 again, so not a clean number | 5,000 | 10 | 0 |
 | 6117d7a1 | the same as d08e147b | 25001 to 30000 | 5,000 | 1 | 0 |
+| 48e15c85 | the same | 30001 to 35000 | 5,000 | 1 | 1 (F315) |
+| 982946c9 | the same | 35001 to 40000 | 5,000 | 0 | 0 |
 
-**The last number on unseen seeds, 6117d7a1's: 1 in 5,000, so a true rate of up to about 1.1 per 1,000 (95 %). The agents, Docker and the
-host are played.**
+**On 982946c9, 5,000 unseen random sequences, none broke a rule: a true rate below about 0.7 per 1,000 (95 %). The three
+runs before each found one new, rare fault, now fixed. F315 is open and didn't come up. Agents, Docker and the host are
+played.** (GitHub run 51739632966. The number belongs to the code of 982946c9: a later change in src/, registry/ or test/
+needs a new run.)
 
 - **6bb6a0ff, 29:** 14 runs without their run_finished line, 11 passing problems that parked a ticket at once, 4 fix
   rounds refused as `build-moved`. 14 of the 29 came from a rule corrected afterwards: a run counts as begun only
@@ -110,6 +114,8 @@ host are played.**
   ticket and not per step, so two at the ship parked the ticket at the land's first.
 - **6117d7a1, 1:** 27219, a ticket that stops for you while main and the epic conflict was never parked, so it held the
   next ticket after your merge, without a word.
+- **48e15c85, 1:** 32857, a plan called your merge of main that only lacked your accept someone else's commit, where a build
+  named the accept. Fixed in 133ae358: one check for both (`refuseForeign`, src/epic/branch.js).
 
 What the strict rules say (test/state/sequence.js):
 

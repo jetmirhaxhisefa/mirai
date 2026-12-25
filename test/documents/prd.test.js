@@ -326,6 +326,7 @@ test('32 T7: approving the PRD: one decision signs the brief and the PRD, on ful
   const unfinished = await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd']);
   assert.equal(unfinished.code, EXIT.BLOCKED, unfinished.out);
   assert.match(unfinished.err, /the brief due-dates-brief isn't finished: 1 finding from Vera \(mirai-verifier\) open on it, so it can't be signed with its PRD; nothing was written/);
+  assert.match((await tty(['show', 'due-dates'], f.io, [])).out, /\nNext: in your terminal: mirai approve due-dates-brief --file docs\/mirai\/due-dates\/brief\.md /, 'the next step says it before the refusal does');
   passVera(f, 'docs/mirai/due-dates/brief.md', { round: 2 });
   // The wrong confirmation signs neither.
   assert.notEqual((await tty(APPROVE_PRD, f.io, ['a', 'due-dates-brief'])).code, EXIT.OK);

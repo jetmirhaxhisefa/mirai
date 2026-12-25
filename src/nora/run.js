@@ -31,7 +31,7 @@ import { addCost, changeBooks, countCheck, freshBooks, askedOn, maxDecisionQuest
 import { inventedDecisions, routedHandoff, routeFindings } from '../docs/route.js';
 import { approvedText, changedLines } from '../util/line-diff.js';
 import { runVerify } from '../verify/run.js';
-import { failedLabels, needsReaderTest, runReaderTest } from '../write/reader.js';
+import { READER_FIX_WHY, readerFix, readerInRun, runReaderTest } from '../write/reader.js';
 import { checkNoraResult, NORA_SCHEMA } from './schema.js';
 
 // Nora's run (unit 41; Jet's decisions 1–6, 2026-11-20, and his answers to the re-check,
@@ -194,7 +194,7 @@ const EXTRA_WHY = Object.freeze({
   'lint.json': 'the lint\'s problems with the document as it is now: fix each one',
   'findings.md': 'the verifier\'s must-fix findings, fenced, in two lists: fix_these (writing: fix each one) and ask_these (decisions: write (open) with its question, ask it in interview.md, and pause)',
   'decisions.json': 'the owner\'s answers to the decision questions, each with its answer type and what to do with it',
-  'reader.json': 'what the reader test couldn\'t find in the summary: make the summary say it',
+  'reader.json': READER_FIX_WHY,
 });
 
 export function noraPrompt(s, { type, step, round, answers = [] }) {
@@ -365,16 +365,10 @@ async function checks(ctx, type) {
       return { stage: 'sort', entry: vera, routed, shown, key, text: d.text };
     }
   }
-  const def = s.registry.documentTypes[type];
-  let reader = null;
-  if (needsReaderTest(def, d.value)) {
-    const rr = await ctx.reader({ cwd: ctx.cwd, env: ctx.env, file: d.abs, ...(ctx.readerLaunch ? { launch: ctx.readerLaunch } : {}), ...(ctx.readerClaude ? { claude: ctx.readerClaude } : {}), now: ctx.now });
-    if (!rr.reused) ctx.rounds.reader += 1;
-    reader = rr.entry;
-    withBooks(ctx, key, (b) => countCheck(b, { check: 'reader_test', hash: reader.summary_hash ?? reader.hash ?? String(reader.round), writingOpen: reader.result === 'pass' ? 0 : 1, cycle: b.cycle ?? ctx.cycle, pinned: true }).books);
-    ctx.onStep({ kind: 'reader', type, round: reader.round, result: reader.result, reused: Boolean(rr.reused) });
-    if (reader.result !== 'pass' && reader.round < rr.runs) return { stage: 'reader', entry: reader, runs: rr.runs };
-  }
+  const read = await readerInRun(ctx, { config: s.config, def: s.registry.documentTypes[type], value: d.value, file: d.abs, step: { type } });
+  const reader = read?.entry ?? null;
+  if (reader) withBooks(ctx, key, (b) => countCheck(b, { check: 'reader_test', hash: reader.summary_hash ?? reader.hash ?? String(reader.round), writingOpen: reader.result === 'pass' ? 0 : 1, cycle: b.cycle ?? ctx.cycle, pinned: true }).books);
+  if (read?.again) return { stage: 'reader', ...read };
   return { stage: 'done', vera, reader, routed };
 }
 
@@ -383,7 +377,7 @@ function fixFrom(c) {
   if (c.stage === 'lint') return { 'lint.json': `${JSON.stringify({ problems: c.problems.slice(0, 100).map((p) => ({ line: p.line, code: p.code, reason: p.reason, ...(p.hint ? { hint: p.hint } : {}) })), more: Math.max(0, c.problems.length - 100) }, null, 2)}\n` };
   if (c.stage === 'vera' || c.stage === 'ask') return { 'findings.md': routedHandoff({ fix: c.routed.fix, ask: c.stage === 'ask' ? c.routed.ask : [] }, { file: c.shown, round: c.entry.round }) };
   if (c.stage === 'sort') return { 'findings.md': routedHandoff({ fix: c.routed.fix, ask: [] }, { file: c.shown, round: c.entry.round, step: 'sort' }) };
-  return { 'reader.json': `${JSON.stringify({ round: c.entry.round, of: c.runs, missing: failedLabels(c.entry) }, null, 2)}\n` };
+  return readerFix(c);
 }
 
 // A document is done once its checks have nothing left to send her, which includes the last round

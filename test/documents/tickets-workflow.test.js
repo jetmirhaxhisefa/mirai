@@ -22,6 +22,7 @@ import { isQuickTicket } from '../../src/tickets/quick.js';
 import { dependsOnDropped, releaseOf, ticketRows } from '../../src/tickets/set-screen.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
+import { signsOnly } from '../helpers/signs-only.js';
 import { openedAll } from '../helpers/plain-reader.js';
 import { veraBefore } from '../helpers/vera.js';
 import { installed } from '../tests/run-fixture.js';
@@ -56,7 +57,7 @@ function fixture({ config = PREFIX, set = false, extra = {}, branch = 'tickets-d
   f.git('add', '-A');
   f.git('commit', '-qm', 'key');
   writeToken(f.env, FAKE_TOKEN);
-  // Unit 64: standard's ticket planner waits for an approved technical note; tests about the offer
+  // Unit 64: standard's ticket planner waits for an approved technical note; tests about the next step
   // and her run start with one (the note's own approval is tech-note.test.js's).
   if (note) seedApprovedNote(f);
   if (branch) f.git('switch', '-q', '-c', branch);
@@ -64,14 +65,14 @@ function fixture({ config = PREFIX, set = false, extra = {}, branch = 'tickets-d
   return { ...f, io, store: openStore(io), at: (rel) => join(f.root, D, rel) };
 }
 
-// `mirai …` in a terminal, with your answers; `startTess` stands in for her run.
-async function run(f, argv, answers, { vera = true, startTess = null } = {}) {
+// `mirai …` in a terminal, with your answers.
+async function run(f, argv, answers, { vera = true } = {}) {
   if (vera) veraBefore(argv, f.io);
   let out = '';
   let err = '';
   const stdin = Readable.from([`${answers.join('\n')}\n`]);
   stdin.isTTY = true;
-  const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root, ...(startTess ? { startTess } : {}) });
+  const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root });
   return { code, out, err };
 }
 const approvePrd = async (f, answers, o = {}) => {
@@ -83,43 +84,33 @@ const approveSet = async (f, answers, o = {}) => {
   return run(f, APPROVE_EPIC, answers, o);
 };
 const events = (f) => readJournal(f.store).events;
-const starts = () => {
-  const calls = [];
-  return { calls, startTess: async (initiative) => { calls.push(initiative); return EXIT.OK; } };
-};
 
-// ---- T1 The offer ------------------------------------------------------------------------------
+// ---- T1 The next step ----------------------------------------------------------------------------
 
-test('45 T1 (64 built): approving the PRD on standard with no technical note names it as still needed and offers nothing; with the note approved it asks to start Tess; N starts nothing and prints the command; y starts her run', async () => {
+test('45 T1 (64 built): approving the PRD on standard with no technical note names the design as next; with the note approved, the tickets; it asks nothing and starts nothing, whatever you type', async () => {
   const bare = fixture({ branch: null, note: false });
-  const none = await approvePrd(bare, ['a', 'due-dates-prd', 'n'], starts());
+  const none = await approvePrd(bare, ['a', 'due-dates-prd', 'y']);
   assert.equal(none.code, EXIT.OK, none.err);
-  // Unit 65: the missing note is the architect's to write: his offer, not Tess's.
-  assert.match(none.out, /Start Arlo \(mirai-architect\) on the technical note now\? \[y\/N\]/);
-  assert.doesNotMatch(none.out, /Start Tess/);
+  signsOnly(none, { store: bare.store, command: 'design due-dates' });
   const f = fixture({ branch: null });
-  const s = starts();
-  const no = await approvePrd(f, ['a', 'due-dates-prd', 'n'], s);
-  assert.equal(no.code, EXIT.OK, no.err);
-  assert.match(no.out, /Start Tess \(mirai-ticket-planner\) on the ticket set now\? \[y\/N\] \nnot started; when you're ready: mirai tickets due-dates \(\/mirai tickets due-dates in your session\)\n/);
-  assert.deepEqual(s.calls, []);
-  // 38's rule holds: the documents' lines come last.
-  assert.match(no.out.split('\nWhere you are')[0].trimEnd().split('\n').at(-1), /docs\/mirai\/due-dates\/prd\.md$/);
-  assert.match(no.out, /\nNext: .*mirai tickets due-dates\n$/);
-  // The default is no: an empty answer, or the input closing, starts nothing.
-  const empty = await approvePrd(f, ['a', 'due-dates-prd', ''], s);
-  assert.equal(empty.code, EXIT.OK, empty.err);
-  assert.deepEqual(s.calls, []);
-  const closed = await approvePrd(f, ['a', 'due-dates-prd'], s);
-  assert.equal(closed.code, EXIT.OK, closed.err);
-  assert.deepEqual(s.calls, []);
-  const yes = await approvePrd(f, ['a', 'due-dates-prd', 'y'], s);
-  assert.equal(yes.code, EXIT.OK, yes.err);
-  assert.deepEqual(s.calls, ['due-dates']);
-  // A rejection never asks.
-  const rejected = await approvePrd(f, ['r', 'not yet', 'due-dates-prd'], s);
+  for (const spare of [[], [''], ['y', 'y']]) {
+    const r = await approvePrd(f, ['a', 'due-dates-prd', ...spare]);
+    assert.equal(r.code, EXIT.OK, r.err);
+    signsOnly(r, { store: f.store, command: 'tickets due-dates' });
+    // 38's rule holds: the documents' lines come last.
+    assert.match(r.out.split('\nWhere you are')[0].trimEnd().split('\n').at(-1), /docs\/mirai\/due-dates\/prd\.md$/);
+  }
+  // A rejection names no next agent.
+  const rejected = await approvePrd(f, ['r', 'not yet', 'due-dates-prd']);
   assert.equal(rejected.code, EXIT.OK, rejected.err);
-  assert.doesNotMatch(rejected.out, /Start Tess/);
+  assert.doesNotMatch(rejected.out, /in your Claude session/);
+});
+
+test('58j: the approval commands can start only the verifier (her one reading of your decisions), never a writing agent', () => {
+  for (const name of ['approve', 'approve-adr', 'approve-tech-note']) {
+    const src = readFileSync(new URL(`../../src/cli/commands/${name}.js`, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /['"]\.\/(?:design|tickets|write|run|plan|build|fix|review)\.js['"]|\b(?:runDesign|runTess|runNora|launchInRun|runVerify)\b/, name);
+  }
 });
 
 test('45 T1: each track\'s list: quick none, standard the PRD and the note, full the PRD, HLD, ADRs and LLD; a project only adds; types not built yet are skipped, each naming its unit', () => {
@@ -128,7 +119,7 @@ test('45 T1: each track\'s list: quick none, standard the PRD and the note, full
   assert.deepEqual(inputsOf({}, 'full'), ['prd', 'hld', 'adr', 'lld']);
   assert.deepEqual(inputsOf({ tickets: { inputs: { standard: ['requirements', 'prd'] } } }, 'standard'), ['prd', 'tech-note', 'requirements']);
   assert.deepEqual(DEFAULT_INPUTS.full, ['prd', 'hld', 'adr', 'lld']);
-  // On full with an approved PRD and no design types: the same offer, the warning naming each unit.
+  // On full with an approved PRD and no design types: only the warning naming each unit.
   const states = inputStates({ store: null, registry: { documentTypes: { prd: {} } }, config: {}, track: 'full', readDoc: () => null });
   assert.deepEqual(states.map((x) => [x.type, x.state]), [['prd', 'absent'], ['hld', 'no-type'], ['adr', 'no-type'], ['lld', 'no-type']]);
   assert.equal(notBuiltLine(states), 'not built yet, so not needed: no HLD yet (unit 62), no ADR yet (unit 61), no LLD yet (unit 63)');
@@ -311,7 +302,7 @@ test('45 T7, 55 C7: the quick track: a lone ticket is quick, an epic\'s isn\'t; 
 
 // ---- The probe's own flow, with stand-ins (no model) -----------------------------------------------
 
-test('45 probes: P1\'s flow runs end to end with stand-in agents: the offer, her run, the screen (drop and split), her notes run, the signature, the merge, mirai show', async () => {
+test('45 probes: P1\'s flow runs end to end with stand-in agents: the PRD\'s approval, her run, the screen (drop and split), her notes run, the signature, the merge, mirai show', async () => {
   const { mkdtempSync: mk, realpathSync: rp } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { p1 } = await import('../probes/tickets-probes.js');
@@ -344,7 +335,7 @@ test('45 probes: P1\'s flow runs end to end with stand-in agents: the offer, her
   const lines = [];
   const r = await p1(home, (l) => lines.push(l), { launch, verifyLaunch, readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE });
   assert.equal(r.why, null, lines.join('\n'));
-  assert.deepEqual(r.checks, { offer: true, screen: true, drop: true, notesRun: true, signed: true, merged: true, docsOnly: true, shown: true }, lines.join('\n'));
+  assert.deepEqual(r.checks, { next: true, screen: true, drop: true, notesRun: true, signed: true, merged: true, docsOnly: true, shown: true }, lines.join('\n'));
   assert.deepEqual(steps, ['write', 'notes']);
 });
 

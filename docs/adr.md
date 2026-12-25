@@ -70,7 +70,8 @@ it, at your signature:
 - **rejected:** `status: rejected` and your reason (`status_reason`). The ADR stays in the folder,
   so the same option isn't proposed again.
 
-Every approval renders the index again. Commit the ADRs and the index. The pre-commit hook refuses
+Every approval renders the index again, and MIRAI commits the ADRs with it on your branch (those
+files only; on the integration branch it prints the commands instead). The pre-commit hook refuses
 an ADR whose status is anything but `proposed` unless the bytes are ones you signed. On the design
 workflow (unit 65) your approval of the HLD signs its ADRs on the same screen.
 

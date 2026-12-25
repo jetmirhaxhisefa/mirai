@@ -341,7 +341,7 @@ test('45 T6: signing the set publishes the initiative and MIRAI merges its docs 
   // Unit 51f: each ticket was approved before its run; unit 58i (58i-13, F239): the set approval
   // readies its tickets, so the next step is the first ticket's run, with no per-ticket approval.
   assert.match(ok.out, /^ready-for-dev: SAMPLE-51, SAMPLE-52, SAMPLE-53, SAMPLE-54, SAMPLE-55, SAMPLE-56, SAMPLE-57 \(approved with the set/m);
-  assert.match(ok.out, /\nNext: in your session: \/mirai run SAMPLE-51 · in your terminal: mirai run SAMPLE-51\n/);
+  assert.match(ok.out, /\nNext: in your Claude session: \/mirai run SAMPLE-51\n\(or in a terminal: mirai run SAMPLE-51\)\n$/);
   assert.doesNotMatch(ok.out, /mirai approve SAMPLE-\d+ --file/);
   const ev = readJournal(p.store).events;
   const published = ev.filter((e) => e.type === 'docs_published').at(-1);

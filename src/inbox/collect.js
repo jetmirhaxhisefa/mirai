@@ -19,6 +19,7 @@ import { openStore } from '../store/home.js';
 import { needsLine } from '../run/needs.js';
 import { allTicketFacts, readJournal, ticketsInJournal } from '../store/journal.js';
 import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../store/tickets.js';
+import { beforeApproval, signedWithSet } from '../documents/position.js';
 import { mapDrift } from './map-drift.js';
 import { latestQa } from '../agent/qa-records.js';
 import { e2eRecords } from '../agent/e2e-records.js';
@@ -266,7 +267,8 @@ function documentsWaiting({ cwd, env, store }) {
   // Ticket files have their own approval (and their own lines above, from the ticket's state);
   // `tickets/` holds the lone ones.
   for (const initiative of names.filter((n) => n !== 'tickets')) {
-    for (const d of documentRows({ store, conn, initiative })) {
+    const docs = documentRows({ store, conn, initiative });
+    for (const d of docs) {
       if (TICKET_DOC_TYPES.has(d.type)) continue;
       if (d.type === 'interview') {
         try {
@@ -275,8 +277,10 @@ function documentsWaiting({ cwd, env, store }) {
         } catch {
           // unreadable: mirai show says why
         }
-      } else if (d.type && d.state !== 'approved' && d.state !== 'unreadable') {
-        out.push({ kind: 'document', item: d.rel, text: `${plain(d.type)}${d.id ? ` ${plain(d.id)}` : ''}: ${d.state}`, argv: ['approve', '--file', d.rel] });
+      } else if (d.type && d.state !== 'approved' && d.state !== 'unreadable' && !signedWithSet({ store, conn, initiative, d })) {
+        // Unit 58j: a step your approval would refuse without comes first, as `mirai show` says it.
+        const first = beforeApproval({ cwd, env, store, conn, initiative, docs, d });
+        out.push({ kind: 'document', item: d.rel, text: `${plain(d.type)}${d.id ? ` ${plain(d.id)}` : ''}: ${d.state}${first ? `; first: ${first.say}` : ''}`, argv: first ? first.next.split(' ').slice(1) : ['approve', '--file', d.rel], ...(first && !first.next.startsWith('mirai approve ') ? { session: true } : {}) });
       }
     }
   }

@@ -506,6 +506,10 @@ test('42 T6: only the journey-changing ticket has e2e: true; a second one not un
   const added = addJourneys(JOURNEYS, newJourneys(withJ));
   assert.match(added.text, /E2E test: `e2e\/tests\/smoke\.spec\.ts`\n\n### J-3: Get a reminder the evening before\n[^]*E2E test: none yet\n\n## Sources/);
   assert.match(addJourneys(added.text, newJourneys(withJ)).problem, /journeys\.md already has J-3/);
+  // 58j: the feature map numbers its journeys in the same series.
+  const map = (rows) => `| Journey | Screens |\n|---|---|\n${rows.map((r) => `| ${r} | Tasks |\n`).join('')}`;
+  assert.match(addJourneys(JOURNEYS, newJourneys(withJ), map(['J-1: Log in', 'J-3: Export the list'])).problem, /feature-map\.md already has J-3 for another journey \("Export the list"\), and both files share one series: the next free number is J-4/);
+  assert.ok(addJourneys(JOURNEYS, newJourneys(withJ), map(['J-3: Get a reminder the evening before'])).text, 'the same journey, listed in both');
   // Listed, and the set approved: journeys.md gets J-3, signed with the set.
   const listed = swap(withJ, /### Decisions for you\n\n/.exec(withJ)[0], '### Decisions for you\n\n1. A new critical journey, J-3 (SAMPLE-53): the evening reminder; approving the set adds it to journeys.md.\n');
   assert.deepEqual(lint(listed).filter((p) => p.code === 'epic-decision'), []);
@@ -1063,7 +1067,13 @@ test('51f F48: a document command ends with where the initiative is and the one 
   const waiting = await fixture({ approve: false });
   const before = await tty(['show', 'due-dates'], waiting.io, []);
   assert.match(before.out, /Where you are \(due-dates\): step 2 of 4, the brief and PRD\. Done: the interview/);
-  assert.match(before.out, /Next: in your terminal: mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/);
+  // Unit 58j: a check the approval would refuse without comes first: the brief's (signed with it), the PRD's, the reader test.
+  assert.match(before.out, /Next: in your session: \/mirai verify docs\/mirai\/due-dates\/brief\.md/);
+  passVera(waiting, `${D}/brief.md`);
+  passVera(waiting, `${D}/prd.md`);
+  assert.match((await tty(['show', 'due-dates'], waiting.io, [])).out, /Next: in your session: \/mirai reader-test docs\/mirai\/due-dates\/prd\.md/);
+  await passReader(waiting, `${D}/prd.md`);
+  assert.match((await tty(['show', 'due-dates'], waiting.io, [])).out, /Next: in your terminal: mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/);
   const approved = await fixture();
   const after = await tty(['show', 'due-dates'], approved.io, []);
   assert.match(after.out, /step 4 of 4, the tickets/);

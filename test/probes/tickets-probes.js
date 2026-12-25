@@ -101,16 +101,12 @@ export async function p1(home, log, fakes = {}) {
   const host = withHost(home);
   const checks = {};
   const prdId = readFrontmatter(readFileSync(join(home.root, D, 'prd.md')))?.value?.id;
-  // 1. The PRD's approval, and y to the offer: her run starts in this terminal.
-  let tessEnd = null;
-  const startTess = async () => {
-    tessEnd = await tessRun(home, log, fakes);
-    return tessEnd.state === 'done' ? 0 : 1;
-  };
-  const a = await term(home, ['approve', prdId, '--file', `${D}/prd.md`], ['a', prdId, 'y'], { startTess, hostOf: host.hostOf });
-  note(home, `${prdId} approved with the probe home's key; y to the offer`);
-  log(a.out.split('\n').filter((l) => /^(approved|published|tickets:)|Start Tess/.test(l)).join('\n'));
-  checks.offer = /Start Tess \(mirai-ticket-planner\) on the ticket set now\? \[y\/N\]/.test(a.out) && tessEnd !== null;
+  // 1. The PRD's approval names her run as next and starts nothing; then her run.
+  const a = await term(home, ['approve', prdId, '--file', `${D}/prd.md`], ['a', prdId], { hostOf: host.hostOf });
+  note(home, `${prdId} approved with the probe home's key`);
+  log(a.out.split('\n').filter((l) => /^(approved|published|tickets:|Next:)/.test(l)).join('\n'));
+  checks.next = /^Next: in your Claude session: \/mirai tickets /m.test(a.out);
+  const tessEnd = a.code === 0 ? await tessRun(home, log, fakes) : null;
   if (a.code !== 0 || tessEnd?.state !== 'done') return { checks, why: `her first run ended ${tessEnd?.state ?? 'not at all'}: ${tessEnd?.why ?? a.err.trim().slice(0, 300)}` };
   commit(home, 'probe: her set');
   const epic = `${D}/${epicFile(home)}`;

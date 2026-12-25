@@ -11,6 +11,7 @@ import { VERIFY_AGENT } from '../../verify/gate.js';
 import { NORA_AGENT, readDoc, runNora } from '../../nora/run.js';
 import { noraStateLines } from '../../nora/state.js';
 import { readJournal } from '../../store/journal.js';
+import { readerStepLine } from '../../write/reader.js';
 
 // mirai write <initiative> (unit 41; Jet's decisions 1 and 4, and his re-check answers A1, B1, C1):
 // Nora writes the initiative's brief, then its PRD, from your confirmed interview, in the
@@ -50,7 +51,7 @@ export function createWriteCommand({ launch = null, verifyLaunch = null, readerL
           if (e.kind === 'launch') say(`${who(NORA_AGENT)}: ${e.step} ${doc(e.type)} (round ${e.round}): ${e.outcome === 'ok' ? 'handed over' : e.outcome}`);
           else if (e.kind === 'lint') say(`lint, ${doc(e.type)}: ${e.errors ? `${e.errors} problem${e.errors === 1 ? '' : 's'}` : 'clean'}`);
           else if (e.kind === 'verify') say(`${who(VERIFY_AGENT)}, ${doc(e.type)}: round ${e.round}, ${e.must_fix} must-fix${e.reused ? ' (unchanged since that check)' : ''}`);
-          else if (e.kind === 'reader') say(`reader test, ${doc(e.type)}: ${e.result}, round ${e.round}${e.reused ? ' (unchanged since that test)' : ''}`);
+          else if (e.kind === 'reader') say(readerStepLine(e, doc(e.type)));
         };
         const r = await runNora({
           cwd: io.cwd, env: io.env, initiative, nextToken: () => mintLaunchToken(), launchOptions, onStep, now,
@@ -66,7 +67,10 @@ export function createWriteCommand({ launch = null, verifyLaunch = null, readerL
           const d = readDoc(s, type);
           if (d) out.push(documentLine({ store: s.store, config: s.config, conn: s.conn, abs: d.abs, rel: s.conn.relOf(d.abs) ?? d.shown, bytes: d.bytes }));
         }
-        if (r.state === 'done') out.push(`next: read them, then approve: mirai approve ${plain(String(readDoc(s, 'prd')?.value.id ?? '<prd-id>'))} --file ${plain(readDoc(s, 'prd')?.shown ?? 'prd.md')}`);
+        const approve = (type) => `mirai approve ${plain(String(readDoc(s, type)?.value.id ?? `<${type}-id>`))} --file ${plain(readDoc(s, type)?.shown ?? `${type}.md`)}`;
+        // On full, a brief with findings of Vera's still open isn't signed with its PRD: you decide it first.
+        const briefFirst = readDoc(s, 'prd')?.value.track === 'full' && r.open?.some((o) => o.document === 'brief' && o.vera);
+        if (r.state === 'done') out.push(`next: read them, then approve: ${briefFirst ? `${approve('brief')}, then ` : ''}${approve('prd')}`);
         else if (r.state === 'paused') out.push('next: answer the question in your session (it resumes the interview), commit interview.md, then start her again: /mirai write ' + plain(initiative));
         else out.push(`next: look at why, then start her again: mirai write ${plain(initiative)}`);
         io.stdout.write(`${out.join('\n')}\n`);

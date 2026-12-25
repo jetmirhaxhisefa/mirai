@@ -34,7 +34,7 @@ export function createVerifyCommand({ launch = null } = {}) {
     options: {
       handoff: { type: 'boolean', description: 'print the must-fix findings as the author\'s next run gets them; no run' },
     },
-    async run(args, io, { now = () => new Date() } = {}) {
+    async run(args, io, { now = () => new Date(), command = 'verify' } = {}) {
       const [file] = args.positionals;
       const who = agentNamer();
       if (args.values.handoff) {
@@ -44,7 +44,7 @@ export function createVerifyCommand({ launch = null } = {}) {
         io.stdout.write(`${handoffText(entry, { file: subject.path })}\n`);
         return mustFix(entry.findings ?? []).length ? EXIT.FAILURE : EXIT.OK;
       }
-      requireTtyOrSession(io, 'mirai verify', 'verify');
+      requireTtyOrSession(io, `mirai ${command}`, command); // `command`: whose session worker it runs in
       // MIRAI's pre-push hook must be on before agents start (unit 26a).
       requireHooks({ store: openStore({ cwd: io.cwd, env: io.env }), env: io.env });
       const abort = new AbortController();

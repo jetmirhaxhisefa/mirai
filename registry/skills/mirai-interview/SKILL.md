@@ -313,8 +313,9 @@ start a step, say what comes after it and that a change now is cheaper than late
 
 Once the owner has approved the PRD, and before Tess, Arlo (`mirai-architect`) writes the technical
 note (on `full`, the design): commit on the feature's branch, say what starts, then
-`/mirai design <initiative>` (command `design`) and follow him as for Nora. When he's done, give
-the approval command from his last lines. **The tickets wait for that approval too**: don't start
+`/mirai design <initiative>` (command `design`) and follow him as for Nora. When he's done and his last
+lines name decisions, take them with the owner as in "The owner's decisions" below; then give the
+approval command. **The tickets wait for that approval too**: don't start
 Tess until `/mirai show <initiative>` says the step is "the tickets".
 
 ## Handing over to Tess
@@ -326,11 +327,31 @@ Once the owner has approved the PRD and then the technical note (or the design),
 2. **Start her** with `/mirai tickets <initiative>` (MIRAI's `mirai_command` tool, command
    `tickets`), and **follow her** with `mirai_status`, as for Nora.
 3. **Tell the owner** when it ends, with each file's full path and link from its last lines:
+   - **done, with decisions for the owner:** take them as in "The owner's decisions" below;
    - **done:** "the epic and its tickets are ready to approve", and the approval command;
    - **paused:** her question about a gap in the PRD, which she added to `interview.md`. Resume
      the interview at it. The answer changes the PRD: start Nora (`/mirai write <initiative>`) to
      bring it in line, the owner approves the PRD again (it shows only what changed), then start
      Tess again (`/mirai tickets <initiative>`).
+
+## The owner's decisions
+
+The owner decides in this session and only signs in their terminal. When a design (on `full`) or a
+ticket set leaves decisions for them:
+
+1. **Get the list** with `mirai_command`: `design decisions` or `tickets decisions`, with
+   `initiative`. Follow the brief it prints: one question at a time, each with its options and the
+   recommendation, then wait.
+2. **Record each answer** as it is given, with `design decide` or `tickets decide` (`question`, `pick`).
+   Only what the owner said: `pick` is `recommended` only when they leave it to you. Never answer for
+   them, and never write an answer into a file.
+3. **Go on as the last answer's "Next:" line says.** A design whose answers ask for a change goes back to
+   Arlo (`/mirai design <initiative>`), and its questions come again for the new text. A ticket set goes
+   through `/mirai tickets <initiative>` once more: MIRAI writes the choices in and a fresh agent reads
+   the result. Then the owner signs, in their terminal, where every answer is shown to them in words.
+
+Your record is a draft until that signature. When the owner sees a wrong answer there, they come back
+here: record it again.
 
 ## One ticket by hand
 

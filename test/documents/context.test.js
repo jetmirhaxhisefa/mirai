@@ -126,8 +126,13 @@ test('36 T2: business: a claim with no source, an unknown source, an unused one,
 test('36 T3: journeys: no J-n, a gap, no "Why critical:", an E2E file that isn\'t there, and an unknown screen', () => {
   const J = EX.journeys;
   one(errors(swap(J, '### J-2: Add a task and mark it done', '### Add a task and mark it done'), 'journeys'), 'journeys-id', /^the journey "Add a task and mark it done" has no J-n ID \| name it ### J-2: Add a task and mark it done/);
-  one(errors(swap(J, '### J-2:', '### J-3:'), 'journeys'), 'journeys-id', /^J-3 should be J-2: journeys run J-1, J-2, J-3 … with no gap/);
+  one(errors(swap(J, '### J-2:', '### J-4:'), 'journeys'), 'journeys-id', /^J-4 should be J-3: journeys run J-1, J-2, J-3 … with no gap/);
   one(errors(swap(J, '### J-2:', '### J-1:'), 'journeys'), 'journeys-id', /^J-1 is used twice/);
+  // 58j: a number the feature map holds for a journey counts: the two files share one series.
+  const j3 = swap(J, '### J-2:', '### J-3:');
+  assert.deepEqual(errors(j3, 'journeys').filter((p) => p.code === 'journeys-id'), []);
+  const rows = lint(EX['feature-map'], 'feature-map', { lint: { linked: { 'journeys.md': j3 } } }).filter((p) => p.code === 'feature-map-journey');
+  assert.deepEqual(rows.map((p) => [p.severity, /J-2 isn't a journey in journeys\.md|J-3 has no row/.test(p.reason)]), [['warning', true], ['warning', true]]);
   one(errors(swap(J, 'Why critical: when it breaks, nobody can use the app, and every team stops at once (S-1).\n\n', ''), 'journeys'), 'journeys-why', /^J-1 has no "Why critical:" line/);
   one(errors(swap(J, 'every team stops at once (S-1).', 'every team stops at once.'), 'journeys'), 'journeys-source', /^J-1's "Why critical:" line has no source/);
   // Decision 8: a "Why critical:" line no source says yet ends with (open).

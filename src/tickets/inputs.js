@@ -17,6 +17,9 @@ export const DEFAULT_INPUTS = Object.freeze({
   full: Object.freeze(['prd', 'hld', 'adr', 'lld']),
 });
 
+// The ones the architect writes.
+export const DESIGN_INPUTS = Object.freeze(['tech-note', 'hld', 'adr', 'lld']);
+
 // The unit that brings each type not built yet, for the warning.
 export const UNIT_OF = Object.freeze({ 'tech-note': '62b', hld: '62', adr: '61', lld: '63' });
 // Unit 62b (decision 5, Scope 5): a type needed only from a later unit on. Until that unit is

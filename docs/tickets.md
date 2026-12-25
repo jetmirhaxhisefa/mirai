@@ -50,8 +50,8 @@ Unit 45 joins the steps from your approved documents to an approved, merged tick
 | `standard` | the approved PRD and the technical note | the note is required from unit 64 (Arlo) on; until then a missing one is a warning, and an approved one is her input |
 | `full` | the approved PRD, HLD, ADRs and LLD | no HLD or LLD yet (units 62, 63): she cuts from the PRD and the ADRs |
 
-Since unit 65 the design comes first: approving the PRD offers the architect's run
-([design.md](design.md)), and Tess's offer follows the design's approval (the note's on
+Since unit 65 the design comes first: after the PRD's approval the next step is the architect's
+([design.md](design.md)), and Tess's comes after the design's approval (the note's on
 `standard`; on `full` the set's one signature at its sitting). After a change to an approved design
 (`mirai design <initiative> --change`), the tickets citing a changed ADR (`governed_by`) or LLD item
 (`uses`) that aren't built yet come back to her: her next run re-cuts them with the change as her
@@ -68,21 +68,35 @@ decisions; Rex checks the code against them. Until Arlo (unit 64) writes notes, 
 
 ```
 tickets: no technical note yet: not required until unit 64; with one approved, the tickets follow it
-Start Tess (mirai-ticket-planner) on the ticket set now? [y/N]
 ```
 
-**The offer.** When an approval completes the track's list (on `standard`, the PRD's, or the
-note's when there is one), it ends with a question, never a start on its own.
+**The next step.** An approval in your terminal only signs: it asks nothing more and starts no agent.
+It ends with the one next step, for your Claude session. When the track's list is complete:
 
-`y` starts her run in that terminal; `N` (the default) prints `mirai tickets <initiative>`.
+```
+Next: in your Claude session: /mirai tickets due-dates
+(or in a terminal: mirai tickets due-dates)
+```
+
+While something is missing, the screen says what the tickets still need, and the next step is that
+document.
 
 **Your decisions first** (unit 58j). When only you can settle something, Tess finishes the set anyway
 and lists it: the question, two or three options, one recommended, and the exact lines each option
-changes. `mirai approve <epic-id>` asks the list before the set's screen (Enter takes the
-recommendation, `all` takes it for the rest). MIRAI writes the lines, the lint runs and a
-fresh agent reads the result once, which can take half an hour, and one signature then covers the changed documents, the epic
-and its tickets. If you leave in between, your choices are kept and the same command goes on. More than
-10 decisions, and there is nothing to sign: the PRD needs another pass.
+changes. You settle it in your Claude session, and sign in your terminal:
+
+1. `/mirai tickets --decisions <initiative>`: one question at a time. MIRAI records each answer
+   (`mirai tickets <initiative> --decide Q-1 --pick 2`, or `recommended` when you leave it to MIRAI).
+2. `/mirai tickets <initiative>`: MIRAI writes the lines, the lint runs and a fresh agent reads the
+   result once, which can take half an hour. With no decisions, her own run ends with that reading.
+3. `mirai approve <epic-id> --file …`: the screen shows each answer in words, with a mark when it isn't
+   the recommendation or you left it to MIRAI. One signature covers the answers, the changed documents,
+   the epic and its tickets. `s` goes back to your session with nothing signed; record the answer again,
+   and MIRAI takes the written lines back out first.
+
+Until you sign, an answer is only a draft: a change to the set's documents voids it, and nothing
+counts it as your decision. Without a session, `mirai approve … --ask` asks the list in the terminal.
+More than 10 decisions, and there is nothing to sign: the PRD needs another pass.
 
 **The set's screen.** `mirai approve <epic-id> --file …/epic-<slug>.md` shows the epic, Vera's and
 the reader test's results, the release mode with Tess's reason, and one line per ticket:

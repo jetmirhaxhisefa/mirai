@@ -15,6 +15,7 @@ import { withoutStaging } from '../agent/staging.js';
 import { checklistTextOf, templateTextOf } from '../config/overlays.js';
 import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 import { questionsOf } from '../lint/interview.js';
+import { addJourneys, newJourneys } from '../tickets/journeys.js';
 import { isYours, listProblems, newList, openItems } from '../tickets/sitting.js';
 import { lintText, parseDocument, projectOf, readTicketFolder } from '../lint/lint.js';
 import { checkInitiative } from '../store/connectors/common.js';
@@ -371,6 +372,10 @@ export function lintSet(s) {
       const lld = readDoc(s, 'lld');
       const epicAbs = s.conn.pathOf('epic', s.initiative);
       out.push(...errs(epic.text, epic.shown, { linked: { 'prd.md': s.prd.text, ...(readDoc(s, 'brief') ? { 'brief.md': readDoc(s, 'brief').text } : {}), ...(lld ? { 'lld.md': lld.text } : {}) }, tickets: folder, adrPath: adrPathFor({ repo: s.store.checkout, fromDir: dirname(epicAbs), config: s.config }) }));
+      // Unit 58j: a new journey's number is checked while she can still change it, not at your approval.
+      const context = (n) => readAt(s, join(s.store.checkout, CONTEXT_DIR, n))?.text ?? '';
+      const j = addJourneys(context('journeys.md'), newJourneys(epic.text), context('feature-map.md'));
+      if (j.problem) out.push({ severity: 'error', file: epic.shown, line: 1, column: 1, code: 'journey-numbering', reason: j.problem });
     }
   } else if (!tickets.length) out.push({ severity: 'error', file: 'tickets/', line: 1, column: 1, code: 'missing', reason: 'the ticket isn\'t there' });
   const lldText = s.one ? null : readDoc(s, 'lld')?.text ?? null;
