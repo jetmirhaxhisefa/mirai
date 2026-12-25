@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { epicChain } from '../../src/epic/chain.js';
 import { epicFlowFn, registeredEpics } from '../../src/epic/flow.js';
+import { epicTipFor } from '../../src/epic/tip.js';
 import { acceptSync, epicBlocked, syncEpic } from '../../src/epic/sync.js';
 import { acceptContext, makeAcceptRecord, verifyAcceptRecord } from '../../src/epic/accept.js';
 import { branchKeys, createKeyPair, createMachineKey, loadMachineKey, writePublicKeyFile } from '../../src/sign/keys.js';
@@ -170,6 +171,42 @@ test('58j-S1: your merge not accepted yet names the accept command; an accept th
   assert.deepEqual(accept(), a);
   assert.equal(epicBlocked(readJournal(f.store).events, 'BKT-50'), null);
   assert.equal(f.hostTip('epic/BKT-50'), a.recordSha, 'no second record');
+});
+
+// 58j-S1 (seed 32857): the plan reads the same chain as the build, and said "a commit MIRAI can't account for".
+test('58j-S1: your merge not accepted yet: a plan says what a build says; one more commit by hand on top is foreign to both', () => {
+  const f = epicRepo({ docs: epicDocs() });
+  f.make();
+  f.land('BKT-51', 'shared.txt');
+  f.git('push', '-q', f.bare, 'epic/BKT-50');
+  onMain(f, 'shared.txt', 'main side\n', 'main side');
+  assert.equal(sync(f).outcome, 'blocked');
+  f.git('checkout', '-q', 'epic/BKT-50');
+  f.git('merge', '-q', 'main', '-m', 'merge main', '-X', 'ours');
+  f.git('push', '-q', f.bare, 'epic/BKT-50');
+  f.git('checkout', '-q', 'main');
+  const refusal = (fn) => {
+    try {
+      fn();
+    } catch (err) {
+      return { code: err.code, message: err.message, hint: err.hint };
+    }
+    return null;
+  };
+  const trust = snapshot(f.io);
+  const forPlan = () => epicTipFor({ store: f.store, env: f.env, trust, config: trustedConfig(trust), keys: f.keys(), ticket: 'BKT-52', hostOf: () => f.host });
+  const build = refusal(() => f.make());
+  assert.equal(build?.code, 'epic-blocked');
+  assert.deepEqual(refusal(forPlan), build);
+  f.git('checkout', '-q', 'epic/BKT-50');
+  writeFileSync(join(f.root, 'by-hand.txt'), 'x\n');
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'by hand');
+  f.git('push', '-q', f.bare, 'epic/BKT-50');
+  f.git('checkout', '-q', 'main');
+  const foreign = refusal(() => f.make());
+  assert.equal(foreign?.code, 'epic-branch-not-mirai');
+  assert.deepEqual(refusal(forPlan), foreign);
 });
 
 test('53-24 (54\'s C4): an accept record signed with the machine key is no decision: it doesn\'t verify', () => {
