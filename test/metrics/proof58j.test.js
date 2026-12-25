@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { CLAUDE, HERE, OWNER_FILES, needed, ownerDir, ownerFile, ownerHashes, parseSums, sha256, useMode } from '../probes/rehearsal58j/config.mjs';
 import { approvalPage, ownerTime, stageOf } from '../probes/rehearsal58j/approvals.mjs';
 import { homeOf, ownMinutes } from '../probes/rehearsal58j/jet.mjs';
-import { leftForAHand, setLands } from '../probes/rehearsal58j/start.mjs';
+import { setLands, signedContext } from '../probes/rehearsal58j/start.mjs';
 import { count, reasonsFor } from '../probes/rehearsal58j/count.mjs';
 import { choicesOf, verdictOf } from '../probes/rehearsal58j/finish.mjs';
 import { doneLine, leaks, planLoop, planningStep } from '../probes/rehearsal58j/plan.mjs';
@@ -129,7 +129,7 @@ test('58j proof: Jet\'s three approvals: which document belongs to which, his pa
   assert.throws(() => homeOf('trial', ['.mirai-probes-u58t-a', '.mirai-probes-u58t-b'], '/h'), /2 homes/);
 });
 
-test('58j proof: before the run: the whole set on the integration branch by MIRAI\'s own merge; what is left for a hand is said', () => {
+test('58j proof: before the run: the whole set on the integration branch by MIRAI\'s own merge; a context file Jet signed is part of it', () => {
   const f = (path, hash = 'h') => ({ path, hash });
   const good = { published: [f('d/prd.md'), f('docs/adr/ADR-1.md')], local: [f('d/prd.md')], there: { 'd/prd.md': 'h', 'docs/adr/ADR-1.md': 'h' }, merge: 'm', commits: ['m'] };
   assert.deepEqual([setLands(good).ok, setLands(good).files], [true, 2]);
@@ -137,8 +137,19 @@ test('58j proof: before the run: the whole set on the integration branch by MIRA
   assert.equal(setLands({ ...good, there: { ...good.there, 'd/prd.md': 'other' } }).ok, false);
   assert.equal(setLands({ ...good, merge: null, commits: [] }).ok, false, 'F236: published, never merged');
   assert.match(setLands({ ...good, commits: ['m', 'x'.repeat(40)] }).problems[0], /MIRAI's docs merge didn't make/);
-  assert.equal(setLands({ ...good, commits: ['m', 'mine'], ours: ['mine'] }).ok, true, 'our own written-down step');
-  assert.deepEqual(leftForAHand('?? .mirai/context/journeys.md\n M .claude/skills/verify-app/SKILL.md\n M backend/x.php\n'), { context: ['.mirai/context/journeys.md', '.claude/skills/verify-app/SKILL.md'], other: ['backend/x.php'] });
+  const j = (seq, o) => ({ seq, type: 'approval', by: 'human', kind: 'context', path: '.mirai/context/journeys.md', content_hash: `h${seq}`, decision: 'accepted', proposal: 'docs/mirai/x/epic-x.md', ...o });
+  const signed = signedContext([j(1), j(2), j(3, { path: '.mirai/context/feature-map.md', proposal: undefined }), j(4, { path: '.mirai/context/business.md', proposal: 'docs/mirai/other/business-change.md' })], 'docs/mirai/x');
+  assert.deepEqual(signed, [{ path: '.mirai/context/journeys.md', hash: 'h2' }], 'the last one signed with this epic');
+  assert.match(setLands({ ...good, local: [...good.local, ...signed] }).problems[0], /not on the integration branch: \.mirai\/context\/journeys\.md/);
+});
+
+test('58j proof: the models: every launch on the three, and the epic read by Opus 5.6', () => {
+  const l = (step, model) => ({ seq: 1, ts: '2027-01-01T00:00:00Z', run_id: 'r', event: 'agent_run', step, model_used: model, outcome: 'ok' });
+  const go = (...runs) => count({ journal: [], runs, set: { epic: 'A-0', tickets: [] }, actions: [], reader: {} }).bars.models;
+  assert.equal(go(l('tickets', 'claude-sonnet-5-6'), l('read-epic', 'claude-opus-5-6')).pass, true);
+  assert.equal(go(l('tickets', 'claude-sonnet-5-6'), l('read-epic', 'claude-sonnet-5-6')).pass, false, 'the wrong reader');
+  assert.equal(go(l('tickets', 'claude-sonnet-5-5'), l('read-epic', 'claude-opus-5-6')).pass, false, 'an old model');
+  assert.equal(go(l('tickets', 'claude-sonnet-5-6')).pass, false, 'nobody read the epic');
 });
 
 const world = (o) => ({ plans: [], parks: [], landed: new Set(), runState: 'running', request: { state: 'running' }, selfPause: false, progress: 1, share: 0, ...o });

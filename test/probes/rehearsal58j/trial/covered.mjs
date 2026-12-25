@@ -16,7 +16,7 @@ export function covered({ actions = [], plan = null, approvals = null, start = n
     'a question the sheet does not cover': Boolean(plan?.questions?.some((q) => q.uncovered > 0)),
     ...Object.fromEntries([1, 2, 3].map((n) => [`Jet's approval ${n}, with his minutes: ${STAGES[n].name}`, Boolean(approvals?.done?.some((d) => d.stage === n && d.code === 0 && d.minutes))])),
     'the whole set on the integration branch by MIRAI alone': Boolean(start?.set?.ok),
-    'a context file left for a hand before the start': Boolean(start?.by_hand?.length),
+    'journeys.md made by the last approval, and merged by MIRAI': Boolean(start?.set?.ok && start?.context?.includes('.mirai/context/journeys.md')),
     'one /mirai run from a session': Boolean(run?.typed && run?.request),
     'a high-risk plan read and signed': did((a) => a.kind === 'read-plan' && a.decision === 'approve' && a.code === 0),
     'a high-risk plan refused': did((a) => a.kind === 'read-plan' && a.decision === 'reject' && a.code === 0),

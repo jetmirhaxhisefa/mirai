@@ -48,6 +48,10 @@ export function count({ journal, runs, set, requests = [], foreign = [], actions
   const asked = typed.filter((a) => a.why === 'question');
   const questionOnly = new Set(events.filter((e) => e.type === 'approval' && e.kind === 'plan' && asked.some((a) => within(e, a) && a.command.split(' ').includes(e.item))).map((e) => `${e.item}:${e.seq}`));
   const m = touchesModel({ epic: set.epic, tickets: set.tickets, events, lines: cut(runs), requests, foreign, questionOnly });
+  // Every launch of this home, the planning's too. The epic's reading is Opus's (`read-epic`, 58j).
+  const launched = cut(runs).filter((l) => l.event === 'agent_run' && l.outcome !== 'refused').map((l) => ({ step: l.step, model: l.model_used ?? l.model }));
+  const used = [...new Set(launched.map((l) => l.model))].sort();
+  const readings = launched.filter((l) => l.step === 'read-epic');
   // The two lists have to agree: each step on a ticket belongs to a command of the harness.
   const outside = actions === null ? [] : m.steps.filter((s) => s.ticket && s.ts && !typed.some((a) => within(s, a) && a.command.split(' ').includes(s.ticket)));
   const again = (actions ?? []).filter((a) => a.kind === 'session' && a.typed).slice(1);
@@ -66,13 +70,13 @@ export function count({ journal, runs, set, requests = [], foreign = [], actions
     causes: { pass: !unknown.length, words: unknown.length ? `lines MIRAI's counter can't explain: ${unknown.join(', ')}` : `${m.attempts.length} new attempt(s) and ${m.plan_checks.length} plan check(s), all explained` },
     lists: { pass: actions !== null && !outside.length, words: actions === null ? 'no harness list to compare' : `${outside.length} step(s) the harness didn't make${outside.map((s) => `; ${s.ticket} at journal line ${s.seq}`).join('')}` },
     claude: { pass: m.claude_code.length === 1 && m.claude_code[0] === CLAUDE, words: `Claude Code ${m.claude_code.join(', ') || 'not named'}` },
-    models: { pass: m.models.length > 0 && m.models.every((x) => MODELS.agents.includes(x)), words: `models: ${m.models.join(', ') || 'none named'}` },
+    models: { pass: used.length > 0 && used.every((x) => MODELS.agents.includes(x)) && readings.length > 0 && readings.every((l) => l.model === MODELS.reader), words: `models: ${used.join(', ') || 'none named'}; the epic was read ${readings.length} time(s)${readings.length ? ` by ${[...new Set(readings.map((l) => l.model))].join(', ')}` : ''}` },
   };
   // Bar 5 alone: the running part is proven, the planning isn't (A.5).
   const failed = Object.entries(bars).filter(([, b]) => !b.pass).map(([k]) => k);
   // A park after a busy quarter of an hour may be the machine's fault. It still counts; this says where to look.
   const parks = events.filter((e) => e.type === 'status_written' && e.state === 'blocked' && set.tickets.some((t) => t.id === e.ticket)).map((e) => ({ seq: e.seq, ts: e.ts, ticket: e.ticket, reason: e.park_reason ?? null, machine: loadBefore(load, e.ts) }));
-  return { by_hand: (actions ?? []).filter((a) => a.why === 'by hand before the start').map((a) => a.command), tip: epicTip(events, set.epic), parks, pass: !failed.length, only_planning: failed.length === 1 && failed[0] === '5', bars, clean, gaps, outside, touches: m };
+  return { by_hand: (actions ?? []).filter((a) => a.kind === 'by-hand').map((a) => a.what), tip: epicTip(events, set.epic), parks, pass: !failed.length, only_planning: failed.length === 1 && failed[0] === '5', bars, clean, gaps, outside, touches: m };
 }
 export const render = (c) => [`${c.pass ? 'PASS' : c.only_planning ? 'the running part passes, the planning doesn\'t' : 'FAIL'} (bar 3, wrong work, is finish.mjs verdict's)`, ...Object.entries(c.bars).map(([k, b]) => `  ${b.pass ? 'ok ' : 'NOT'} ${/^\d$/.test(k) ? `bar ${k}` : k}: ${b.words}`), ...c.by_hand.map((b) => `  BY HAND BEFORE THE START: ${b}`), ...c.parks.filter((p) => p.machine?.slow).map((p) => `  look: ${p.ticket} parked (${p.reason}) on a busy machine: load ${p.machine.per_core} per core${p.machine.others ? ', other work beside it' : ''}`), '', touchesText(c.touches)].join('\n');
 

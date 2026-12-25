@@ -17,6 +17,7 @@ import { busy, machine, record } from './machine.mjs';
 import { clearStop, onlyQuestion, readWorld, requestState, runningRequest, stopAsked } from './world.mjs';
 
 const MIN = 60_000;
+const MIRAI_PARTS = ['bin', 'src', 'registry', 'package.json'];
 const git = (a) => spawnSync('/usr/bin/git', a, { cwd: WT, encoding: 'utf8' }).stdout.trim();
 // One look (pure): from what MIRAI's store shows to what the owner may do now. `st`: the loop's memory.
 export function look(w, st, { now = Date.now(), total }) {
@@ -87,7 +88,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   ownerHashes();
   const ready = existsSync(join(work, 'results', 'start.json')) ? JSON.parse(readFileSync(join(work, 'results', 'start.json'), 'utf8')) : null;
   if (!attach && !ready?.ok) throw new Error(`not ready for the run: node ${join(HERE, 'start.mjs')} ${work}`);
-  if (freeze.mirai !== git(['rev-parse', 'HEAD']) || git(['status', '--porcelain', '--', 'src', 'registry', 'bin'])) throw new Error(`MIRAI isn't the frozen one (${freeze.mirai})`);
+  // A commit that touches only the harness or its notes doesn't change the MIRAI the home was made with.
+  if (git(['diff', '--name-only', freeze.mirai, '--', ...MIRAI_PARTS]) || git(['status', '--porcelain', '--', ...MIRAI_PARTS])) throw new Error(`MIRAI isn't the frozen one (${freeze.mirai})`);
   const path = join(work, 'results', 'run.json');
   const res = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { typed: null, request: null, attached: [], actions: [], st: {}, ended: null };
   if (res.typed && !attach) throw new Error('the run was typed once already: --attach');

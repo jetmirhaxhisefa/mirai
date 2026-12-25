@@ -1,4 +1,4 @@
-// finish.mjs <work> verdict | choices | merge | clean [--keep]
+// finish.mjs <work> verdict | choices | merge | clean [--keep | --discard]
 //   verdict  runs whatever part of A.5's bar is missing or belongs to an older commit (suite.mjs,
 //            quality.mjs check, count.mjs), then says each of the six bars, and writes results/verdict.json
 //   choices  Jet, in his Terminal: every choice nobody had settled (the agents' own list and the
@@ -6,7 +6,8 @@
 //   merge    only on a pass with the choices seen: `mirai merge <EPIC>`, into the home's integration
 //            branch, never main
 //   clean    the token copy and the gh login out, the results copied to ~/.mirai-probe-results/, and the
-//            home deleted on a pass (kept on a fail, or with --keep)
+//            home deleted on a pass (kept on a fail, or with --keep). --discard deletes it anyway: a home
+//            made with an older MIRAI, before anything ran in it
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -74,7 +75,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const n of ['verdict.json', `verdict-${tip.slice(0, 12)}.json`]) writeFileSync(at(n), text);
     console.log(`\n${mode().name === 'trial' ? 'THE TRIAL (it proves nothing about MIRAI): ' : 'THE PROOF: '}${v.only_planning ? 'the running part passes, the planning doesn\'t (bar 5)' : v.state.toUpperCase()}; ${landed.length} of ${freeze.tickets.length} landed`);
     for (const [k, b] of Object.entries(v.bars)) console.log(`  ${b.state.padEnd(4)} ${/^\d$/.test(k) ? `bar ${k}` : k}: ${b.words}`);
-    for (const h of read('count.json')?.by_hand ?? []) console.log(`  BY HAND BEFORE THE START (not in the bars; open question to Jet): ${h}`);
+    for (const h of read('count.json')?.by_hand ?? []) console.log(`  BY HAND BEFORE THE START: ${h}`);
     console.log(`  ${ownerTimeText(ownerTime(readApprovals(work)))}`);
     if (landed.length < freeze.tickets.length && v.state === 'pass') console.log('The MVP isn\'t finished until the others have landed too, and passed the same reading.');
     process.exitCode = v.state === 'pass' ? 0 : 1;
@@ -103,7 +104,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const v = read('verdict.json')?.state ?? 'open';
     if (spawnSync(process.execPath, [join(WT, 'test/probes/rehearsal-r7/untoken.mjs'), work], { stdio: 'inherit' }).status !== 0) throw new Error('untoken failed: nothing copied or deleted');
     const files = readdirSync(join(work, 'results')).map((n) => `results/${n}`).filter((f) => statSync(join(work, f)).isFile());
-    const r = finish(work, { ok: v === 'pass' && !args.includes('--keep'), results: files, kind: mode().kind, base: realHome() });
+    const r = finish(work, { ok: (v === 'pass' && !args.includes('--keep')) || args.includes('--discard'), results: files, kind: mode().kind, base: realHome() });
     console.log(`the ${mode().name}: ${v}; results: ${r.results}; the home ${r.kept ? `is kept: ${work}` : 'is deleted'}`);
-  } else throw new Error('usage: finish.mjs <work> verdict | choices | merge | clean [--keep]');
+  } else throw new Error('usage: finish.mjs <work> verdict | choices | merge | clean [--keep | --discard]');
 }

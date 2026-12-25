@@ -8,8 +8,6 @@ Differences from the proof: 2 to 6 tickets are accepted; it goes on when a ticke
 `r58t/integration` whatever the verdict; the project has no `journeys.md`, so the last approval has to make it; and it uses
 prep's stand-in red-team result, so nobody waits for a real one.
 
-The paths are for the checkout `/Users/jetmir.haxhisefa/Projects/mirai-58j-proof`, once the finished 58j is merged into its branch.
-
 ---
 
 # For Jet
@@ -58,7 +56,7 @@ What you see:
 6. `Measured: … minutes. Your own number …`: press Enter, or type your number if you broke off.
 7. `Written down. The planning goes on by itself.`
 
-**Visit 2 may come in two parts:** today MIRAI asks for the brief first and for the PRD when it is written. It is the same command.
+**Visit 2** shows the brief and the PRD on one screen; one answer signs both.
 
 **Visit 3** asks more: each "Decision for you" (a letter, or Enter for the recommended one) and each ADR (Enter accepts it).
 
@@ -67,7 +65,8 @@ What you see:
   to half an hour. You may leave the window open and go; that time isn't counted as yours.
 - `sign it with the set? [y/N]`: type `y`. This is the start.
 - `packages to allow …`: press Enter.
-- At the end you should see `approved: the epic …`, `published: …` and `merged: …`. If it says `merged: not yet`, tell the
+- At the end you should see `added to .mirai/context/journeys.md …`, `approved: the epic …`, `published: …` and `merged: …`. If it
+  says `published: not yet` or `merged: not yet`, tell the
   coordinator. Don't type the command it suggests: that is what the trial wants to find.
 
 If nothing waits you see `Nothing waits for you now.`
@@ -85,15 +84,16 @@ work). At the end: `… choices seen, … overturned`.
 
 # For the coordinator
 
-`W` is the home that step 1 prints as its last line.
-
-1. Check, then make the home. Then Jet's visit 1.
+1. The home is made: HOME_PATH, with MIRAI at MIRAI_COMMIT. Nothing has run in it: no login, no token,
+   nothing pushed. If MIRAI's code changes before the trial (`bin`, `src`, `registry`), run.mjs refuses this home. Then discard it, make
+   a new one, and put its path into the blocks below. Jet's commands stay the same.
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/prep.mjs --trial --dry-run
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs $W clean --discard
    ```
    ```
    caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/prep.mjs --trial
    ```
+   Then Jet's visit 1.
 2. The setup:
    ```
    caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/setup.mjs $W
@@ -107,10 +107,10 @@ work). At the end: `… choices seen, … overturned`.
    ```
    node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs $W
    ```
-   - `NOT the set: …` is a finding against F236's fix. Don't merge by hand: write it down first.
-   - `MANUAL STEP BEFORE THE START: …` is expected for `journeys.md` until Jet decides whether MIRAI brings it there. Then:
+   You should see `ready for the run, with nothing done by hand`. Anything else is a finding: write it down before you touch
+   anything. If the trial should go on after a hand helped, do it, then say what it was; the verdict names it:
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs $W by-hand
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs $W anyway "<what was done by hand>"
    ```
 5. The run:
    ```
@@ -155,8 +155,8 @@ If the set misses its shape in step 3: `plan.mjs $W scope few` or `scope many`.
 
 ## When it's done
 
-`covered.mjs` lists each part of the harness with yes or NO. Three depend on what the agents do and may stay NO: a high-risk
-plan refused, a question during the run, and a context file left for a hand. Only the unit tests cover those then; say so in
+`covered.mjs` lists each part of the harness with yes or NO. Some depend on what the agents do and may stay NO: a high-risk
+plan refused, a question during the run, and `journeys.md` when no ticket brings a critical journey. Only the unit tests cover those then; say so in
 the proof's result.
 
 Every fault goes to implementation/units/30-pilot/findings.md: MIRAI's own as findings, the harness's with its fix. A fix in

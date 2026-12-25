@@ -24,7 +24,6 @@ checksums: every step refuses changed files. Don't name the subject to an agent 
 |---|---|---|
 | Answer the interview and the design questions; compare each document with the sheet and tell Jet where to look | stand-in | plan.mjs |
 | **The three approvals** | **Jet** | jet.mjs proof approve |
-| A context file MIRAI leaves to commit by hand, before the start | coordinator, written down | start.mjs by-hand |
 | Type `/mirai run <EPIC>`, once | harness | run.mjs |
 | Read a high-risk plan (two questions, answered in writing, each objection with a quote), sign it, or refuse it once | stand-in | run.mjs |
 | Answer a question that reached the owner | stand-in | run.mjs |
@@ -43,7 +42,7 @@ home that prep prints. Long steps run under `caffeinate -i`.
 3. `node $P/rehearsal58j/setup.mjs $W`: the feature map, the licence, the session's server, and the real red team (about 50 minutes, nobody needed).
 4. `node $P/rehearsal58j/plan.mjs $W`. It runs until the set is signed. When an approval waits it prints Jet's command and goes on by itself after him. When it stops: `--continue`. When the set misses its shape: `scope few` or `scope many`, at most twice.
 5. **Jet, three times:** `node $P/rehearsal58j/jet.mjs proof approve`. His minutes are measured and he may correct them.
-6. `node $P/rehearsal58j/start.mjs $W`: is the whole set on the integration branch, and by MIRAI alone? If a context file is left for a hand it says so: `start.mjs $W by-hand` does it and writes it down.
+6. `node $P/rehearsal58j/start.mjs $W`: is the whole set on the integration branch, and by MIRAI alone? `journeys.md` and `business.md` are part of that. Anything missing is a finding.
 7. `node $P/rehearsal58j/run.mjs $W`. A new harness on the same run: `--attach` (it types nothing).
 8. `node $P/rehearsal58j/quality.mjs $W packets`, `… app up`, one fresh reader per ticket and one for the end check, `… app down`.
 9. `node $P/rehearsal58j/finish.mjs $W verdict`: runs the suite and every named test on the epic's last commit, checks the readings, counts, and says all six bars.
@@ -91,9 +90,9 @@ in the proof's home, on the commit the proof runs on, after the trial and its fi
 
 - **The three approvals** are allowed. Each of MIRAI's screens is counted, and one that comes on top of the three is said:
   a refusal, or two documents asked one after the other.
-- **A context file MIRAI leaves for a hand** (`journeys.md` made or changed by the last approval, `business.md` changed by the
-  first) is a manual step before the start. Whether MIRAI should bring it to the integration branch is an open question to
-  Jet. Until he decides, the verdict names each one on its own line, outside the bars.
+- **`journeys.md` and `business.md`** are MIRAI's to publish and merge with the documents (Jet, 24 December 2026). start.mjs checks
+  that they arrived as he signed them. In the proof nothing may be done by hand before the start; the trial may go on after a
+  hand helped (`start.mjs $W anyway "<what>"`), and its verdict names it.
 
 ## How A.5 is read
 
@@ -108,17 +107,17 @@ Decided on 24 December 2026, before any proof run, so nobody picks a reading to 
 follows it), and a `no` with cause `epic-moved` isn't a gap. A `no` with cause `plan` is one. `unusable` is shown,
 but it isn't a gap: it says something about the check, not about the plan.
 
-## What must change when 58j's code is in
+## Where it stands against 58j's code
 
-| Row | Here |
+Merged with unit/58j-state at 88e82129 (25 December 2026). The harness reads these parts of MIRAI; when one changes, look here:
+
+| Part | Here |
 |---|---|
-| all | Merge the finished 58j into this branch (or copy this folder there): the home runs MIRAI from the checkout this folder is in |
-| Three approvals | On `full` the joined code (2ac5d619) still asks for the brief alone before the PRD is written, so approval 1 has two screens. The harness takes either way and counts them |
-| F236 | 0906c5d9 has to be in: without it the docs merge refuses a correct full-track set, and start.mjs says so |
-| P2 | Done: the number of decisions comes from MIRAI's list (`openItems` in src/tickets/sitting.js) where it is there |
-| T2, T3 | The reasons a plan waits are read from the run's printed lines (`waitReasons`). The words are the same in the joined code; a test holds them |
-| T3 | Done: `decision_question` with `choice`: the agent decided. Without it: a question that reached the owner |
-| T4, S3 | Done: the final causes are in `ATTEMPT_CAUSES` (src/metrics/touches.js). A cause added later shows as unknown and fails the verdict until it is listed there |
-| P4 | Done: `plan_check`'s final values are in `PLAN_CHECK` (src/metrics/touches.js); a value outside them shows as unknown and fails the verdict |
-| T5 | `run_stop_asked` counts as a stop; the harness never uses it |
-| S2, S3, T1 | None: the harness reads states and parks through MIRAI's own functions |
+| The words a waiting plan is printed with | `waitReasons` (world.mjs); a test holds them |
+| MIRAI's list of decisions | `openItems` in src/tickets/sitting.js |
+| The causes of a new attempt, the values of `plan_check` | `ATTEMPT_CAUSES` and `PLAN_CHECK` in src/metrics/touches.js. A new one shows as unknown and fails the verdict until it is listed |
+| The models | `MODELS` in config.mjs: every launch on one of the three, and the epic's reading (`read-epic`) on Opus 5.6 |
+| A change to business.md | It is a screen of its own before approval 1, so the proof may have one more than three |
+
+A home runs the MIRAI it was made with. After a change under `bin`, `src`, `registry` or `package.json` it has to be made again;
+run.mjs refuses otherwise. A commit to the harness or its notes doesn't matter.

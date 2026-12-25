@@ -13,7 +13,7 @@ export const HERE = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
 // The Claude Code the pilot's agents run (58j spec A.5): checked in every launch line.
 export const CLAUDE = '2.1.339';
 // Full names: this Claude Code's own `sonnet` and `opus` still mean the 5.5 models.
-export const MODELS = Object.freeze({ session: 'claude-sonnet-5-6', standin: 'claude-opus-5-6', agents: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'] });
+export const MODELS = Object.freeze({ session: 'claude-sonnet-5-6', standin: 'claude-opus-5-6', reader: 'claude-opus-5-6', agents: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'] });
 
 // The bar and the shape: 58j spec A.5, with the coordinator's answers of 2026-12-24 (18 to 20 tickets,
 // 3 to 5 high-risk; at most 2 missing, whatever the number; the documents' size is only reported).
