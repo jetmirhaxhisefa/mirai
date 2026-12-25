@@ -506,6 +506,10 @@ test('42 T6: only the journey-changing ticket has e2e: true; a second one not un
   const added = addJourneys(JOURNEYS, newJourneys(withJ));
   assert.match(added.text, /E2E test: `e2e\/tests\/smoke\.spec\.ts`\n\n### J-3: Get a reminder the evening before\n[^]*E2E test: none yet\n\n## Sources/);
   assert.match(addJourneys(added.text, newJourneys(withJ)).problem, /journeys\.md already has J-3/);
+  // 58j: the feature map numbers its journeys in the same series.
+  const map = (rows) => `| Journey | Screens |\n|---|---|\n${rows.map((r) => `| ${r} | Tasks |\n`).join('')}`;
+  assert.match(addJourneys(JOURNEYS, newJourneys(withJ), map(['J-1: Log in', 'J-3: Export the list'])).problem, /feature-map\.md already has J-3 for another journey \("Export the list"\), and both files share one series: the next free number is J-4/);
+  assert.ok(addJourneys(JOURNEYS, newJourneys(withJ), map(['J-3: Get a reminder the evening before'])).text, 'the same journey, listed in both');
   // Listed, and the set approved: journeys.md gets J-3, signed with the set.
   const listed = swap(withJ, /### Decisions for you\n\n/.exec(withJ)[0], '### Decisions for you\n\n1. A new critical journey, J-3 (SAMPLE-53): the evening reminder; approving the set adds it to journeys.md.\n');
   assert.deepEqual(lint(listed).filter((p) => p.code === 'epic-decision'), []);

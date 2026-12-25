@@ -111,7 +111,9 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   "## New critical journeys" as `### J-<next number>: <name>`, in `journeys.md`'s own form (Steps,
   "Why critical:" with its source, "E2E test: none yet"), and list it under "Decisions for you"
   with the ticket key that builds it. Approving the set adds it to `journeys.md`.
-  With no `journeys.md`, start at J-1 and cite S-1, the PRD: the approval makes the file.
+  `journeys.md` and `feature-map.md` share one series of numbers: take the next one after the
+  highest in either file. With neither, start at J-1. With no `journeys.md`, cite S-1, the PRD: the
+  approval makes the file.
 - **`tdd` and `tests`** only where a ticket differs from the project's setting, as a proposal
   under "Decisions for you": only the owner sets them.
 - **`priority`** on every ticket: `normal`, unless it's urgent (an urgent bug, a deadline the PRD
@@ -174,7 +176,7 @@ over a cap) goes in `items`, one per real decision, and you finish the set:
    recommend. Each option lists its exact `changes`; `find` is text that is in that file once (with
    your mark, where it has one). A choice the PRD should have made changes the PRD too.
 
-The owner settles the list in one sitting, and a script writes the lines. More than ten sends the PRD
+The owner settles the list in their session, and a script writes the lines. More than ten sends the PRD
 back. `decisions.json`, when it is there, is your list: return it whole each time.
 
 **`points.json`**, when MIRAI gives it to you, is what a fresh agent, who read the whole set and the code as
