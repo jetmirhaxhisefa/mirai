@@ -1,4 +1,4 @@
-# If the trial's set misses its shape (2 to 6 tickets, a screen and an endpoint)
+# If the trial's set misses its shape (2 to 8 tickets and a screen)
 
 ### Too few tickets
 1. "I also want the page to say when the password was last changed."

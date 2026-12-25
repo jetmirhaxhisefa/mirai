@@ -4,7 +4,7 @@ It finds what breaks before the proof. It proves nothing about MIRAI, and its ve
 (`idea.md`): one small account page, on the full track, 3 or 4 tickets. It has its own home and its own branches
 (`r58t/…`), so the proof's home, branch and subject stay untouched.
 
-Differences from the proof: 2 to 6 tickets are accepted; it goes on when a ticket is stuck; it merges into
+Differences from the proof: 2 to 8 tickets are accepted; it goes on when a ticket is stuck; it merges into
 `r58t/integration` whatever the verdict; the project has no `journeys.md`, so the last approval has to make it; and it uses
 prep's stand-in red-team result, so nobody waits for a real one.
 

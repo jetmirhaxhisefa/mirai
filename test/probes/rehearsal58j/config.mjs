@@ -22,11 +22,11 @@ export const needed = (n) => n - mode().missing;
 
 // The two ways to run this folder. `proof`: the contract. `trial`: a small, open idea (trial/) through
 // the same scripts with real agents, to find what breaks before the proof. It proves nothing about
-// MIRAI: its set may have 2 to 6 tickets, and it goes on when a ticket is stuck. A home's kind says
+// MIRAI: its set may have 2 to 8 tickets (6 until its own planning made 8 on 2026-12-25; cutting the scope would have cost Jet two approvals again), and it goes on when a ticket is stuck. A home's kind says
 // which one it is, so a trial can't be taken for the proof.
 export const MODES = Object.freeze({
   u58j: { name: 'proof', kind: 'u58j', branch: U58J_BRANCH, refs: 'r58j', missing: 2, endWhenLost: true, secret: true, realRedteam: true, shape: { tickets: [18, 20], high: [3, 5], first: 1, chain: 4, screens: 6, endpoints: 6, database: 2 } },
-  u58t: { name: 'trial', kind: 'u58t', branch: U58T_BRANCH, refs: 'r58t', missing: 0, endWhenLost: false, secret: false, realRedteam: false, shape: { tickets: [2, 6], high: [0, 6], first: null, chain: 1, screens: 1, endpoints: 1, database: 0 } },
+  u58t: { name: 'trial', kind: 'u58t', branch: U58T_BRANCH, refs: 'r58t', missing: 0, endWhenLost: false, secret: false, realRedteam: false, shape: { tickets: [2, 8], high: [0, 6], first: null, chain: 1, screens: 1, endpoints: 0, database: 0 } },
 });
 let current = MODES.u58j;
 export const mode = () => current;
