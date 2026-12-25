@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 // Unit 58j (S1): many sequences, in a few processes side by side (each has its own repo, store and
 // host). `runSeeds` returns every result; a broken one is made as short as it gets: answers are put
@@ -12,8 +13,31 @@ import { fileURLToPath } from 'node:url';
 
 const ME = fileURLToPath(import.meta.url);
 
+// One sequence may take this long, its shorter versions included; then it counts as hanging.
+const SEED_MS = 300_000;
+
+// A process that ends itself: when its parent is gone, or when one sequence takes longer than `limitMs`.
+// It looks from a thread of its own, so a loop that never lets go of the main one can't stop it, and a
+// handler for a polite signal can't either (25 December 2026: a worker ran on alone for 15 hours at
+// 100% CPU). `begin()` and `end()` go around each sequence. The limit is a little longer than the parent's
+// own, who can say what hung.
+export function watch({ limitMs = SEED_MS + 30_000, everyMs = 1000 } = {}) {
+  const since = new BigInt64Array(new SharedArrayBuffer(8));
+  const parent = process.ppid;
+  new Worker(`
+    const { since, parent, limitMs, everyMs } = require('node:worker_threads').workerData;
+    setInterval(() => {
+      const t = Number(Atomics.load(since, 0));
+      if (process.ppid !== parent || (t && Date.now() - t > limitMs)) process.kill(process.pid, 'SIGKILL');
+    }, everyMs);
+  `, { eval: true, workerData: { since, parent, limitMs, everyMs }, execArgv: [] }).unref();
+  const now = Date.now;
+  return { begin: () => Atomics.store(since, 0, BigInt(now())), end: () => Atomics.store(since, 0, 0n) };
+}
+
 // In a worker: one JSON line in, one out.
 async function worker() {
+  const own = watch();
   process.env.MIRAI_TEST_POWER ??= 'ac';
   const fast = await import('./fast.js');
   const { template, clear } = await import('./world.js');
@@ -26,12 +50,14 @@ async function worker() {
   process.on('message', async ({ seed, only, shrink, target }) => {
     const t = performance.now();
     let r;
+    own.begin();
     try {
       r = await run(seed, only, target);
       if (r.broken && shrink) r = await shorter((s, list) => run(s, list, target), seed, r);
     } catch (err) {
       r = { seed, broken: { rule: 'harness', detail: String(err.message).slice(0, 200), id: `harness: ${String(err.message).slice(0, 120)}`, records: { stack: err.stack } }, picked: only ?? [], trace: [], launches: 0 };
     }
+    own.end();
     process.send({ ...r, picked: [...(only && !r.picked.length ? only : r.picked)], ms: Math.round(performance.now() - t) });
   });
   process.on('disconnect', () => {
@@ -90,12 +116,12 @@ export async function runSeeds(seeds, { jobs = Math.min(4, Math.max(1, available
       if (!now) return child.disconnect();
       // One sequence that hangs is a failure of its own, never the whole run's.
       timer = setTimeout(() => {
-        done.push({ ...now, broken: { rule: 'hangs', id: 'hangs: no end in 5 minutes', detail: 'no end in 5 minutes', records: {} }, picked: [], trace: said.split('\n').slice(-40), launches: 0, ms: 300_000 });
+        done.push({ ...now, broken: { rule: 'hangs', id: 'hangs: no end in 5 minutes', detail: 'no end in 5 minutes', records: {} }, picked: [], trace: said.split('\n').slice(-40), launches: 0, ms: SEED_MS });
         each(done.at(-1));
         now = null;
         again = true;
         child.kill('SIGKILL');
-      }, 300_000);
+      }, SEED_MS);
       return child.send(now);
     };
     child.on('message', (m) => {
@@ -116,7 +142,7 @@ export async function runSeeds(seeds, { jobs = Math.min(4, Math.max(1, available
           now = null;
           again = true;
           child.kill('SIGKILL');
-        }, 300_000);
+        }, SEED_MS);
         return child.send(now);
       }
       done.push(r);
