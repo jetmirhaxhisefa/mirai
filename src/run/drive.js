@@ -763,10 +763,10 @@ async function baselineStop({ cwd, env, steps, say, branch, commit = null }) {
 }
 // Unit 58j: the baseline an unattended run starts from, recorded before its first launch: MIRAI's own docs
 // merge makes a new commit of the integration branch every time. From whichever branch you are on, with a
-// clean tree (it comes back to it). Throws when it can't be used: the run doesn't start.
+// clean tree (it comes back to it). The stop when it can't be used ({ why, next }): the run doesn't start; or null.
 export async function startBaseline({ cwd, env, store, steps = STEPS, say = () => {} }) {
   const { branch, baseSha } = snapshot({ cwd, env });
-  if (readBaseline(store, baseSha)?.complete) return;
+  if (readBaseline(store, baseSha)?.complete) return null;
   const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
   say({ type: 'step', step: 'baseline' });
   const at = checkoutAt({ store, sha: baseSha, name: 'baseline' });
@@ -776,7 +776,7 @@ export async function startBaseline({ cwd, env, store, steps = STEPS, say = () =
   } finally {
     at.back();
   }
-  if (bad) throw Object.assign(new MiraiError(`the unattended run didn't start: ${bad.why}`, EXIT.BLOCKED), { code: 'unattended-preflight', hint: `${bad.next}${here === branch ? '' : ` (on ${branch}: git switch ${branch} first)`}` });
+  return bad && here !== branch ? { ...bad, next: `${bad.next} (on ${branch}: git switch ${branch} first)` } : bad;
 }
 
 // Unit 58j (T1, F291): a step found no baseline for the integration branch's commit (it moved while a
