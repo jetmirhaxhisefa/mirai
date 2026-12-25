@@ -12,11 +12,11 @@ import { terminal } from './proc.mjs';
 export const STEPS = (work) => [
   { name: 'verify-app', argv: ['setup', 'verify-app'], flags: [] },
   { name: 'approve-map', argv: ['approve', '--file', '.mirai/context/feature-map.md'], flags: ANSWERS.approve },
+  { name: 'commit-map', script: [join(WT, 'test/probes/rehearsal-r7/commitpush.mjs'), work, 'setup: the feature map, approved'] },
   // The project's own business.md, as its owner has read it: otherwise the first command asks for it.
-  // MIRAI takes no approval of it before its own check; findings that must be fixed stop the setup here.
+  // MIRAI takes no approval of it before its own check; and the check wants a clean work tree, so after the commit.
   { name: 'verify-business', argv: ['verify', '.mirai/context/business.md'], flags: [] },
   { name: 'approve-business', argv: ['approve', '--file', '.mirai/context/business.md'], flags: ANSWERS.approve },
-  { name: 'commit-map', script: [join(WT, 'test/probes/rehearsal-r7/commitpush.mjs'), work, 'setup: the feature map, approved'] },
   { name: 'autonomous', argv: ['autonomous', 'on'], flags: ANSWERS.approve },
   { name: 'session-server', argv: ['session-server', 'install'], flags: [['--env', `CLAUDE_CONFIG_DIR=${join(work, 'claude-config')}`]] },
   // Once, in the proof's home, on the commit the proof runs on. The trial goes on prep's stand-in result.
@@ -49,6 +49,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       writeFileSync(p, `${JSON.stringify(done, null, 2)}\n`);
       console.log(`${s.name}: done`);
     }
+    const left = spawnSync('/usr/bin/git', ['status', '--porcelain'], { cwd: join(work, 'repo'), encoding: 'utf8' }).stdout.trim();
+    if (left) throw new Error(`the setup left uncommitted files, and MIRAI's agents start on a clean work tree:\n${left}`);
     // Where the integration branch stands before the planning: start.mjs counts from here.
     done.head ??= spawnSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: join(work, 'repo'), encoding: 'utf8' }).stdout.trim();
     writeFileSync(p, `${JSON.stringify(done, null, 2)}\n`);
