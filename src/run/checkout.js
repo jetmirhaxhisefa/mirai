@@ -5,7 +5,8 @@ import { EXIT } from '../cli/exit-codes.js';
 import { changeWords } from '../cli/commands/discard.js';
 import { hostFor } from '../ship/host.js';
 import { ticketBranches } from '../store/branches.js';
-import { commitOf, commitsBetween, fetchBranch, isAncestor, remotes, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, commitsBetween, fetchBranch, holdsOwnCommits, isAncestor, remotes, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { backToYours } from '../agent/plan-checkout.js';
 import { followIntegration } from '../epic/sync.js';
 import { runLockHolder } from '../store/global.js';
 import { readRunState } from '../store/run.js';
@@ -32,6 +33,7 @@ export function changesLine(records) {
   return `${words.length} uncommitted change${words.length === 1 ? '' : 's'}: ${shown.join(', ')}${words.length > shown.length ? ` (and ${words.length - shown.length} more)` : ''}`;
 }
 
+const OFFLINE = (why) => `couldn't reach the host (${why}): using the local refs`;
 // The integration branch (and `extra`) fetched from the host. Returns why it couldn't be, or null.
 function fetchHost({ store, cwd, env, extra = [], hostOf }) {
   const [root, genv, integration] = [store.checkout, store.gitEnv, store.branch];
@@ -56,7 +58,7 @@ function fetchHost({ store, cwd, env, extra = [], hostOf }) {
 
 // Unit 58j: before a run reads the project's rules (the trust root wants the integration branch here and
 // origin's to agree): strictly behind, after a docs merge MIRAI made on the host or another developer's
-// merge you fetched, it goes forward, never by force or a merge commit. Returns the note, or null when
+// merge you fetched, it goes forward, never by force or a merge commit. Returns the notes: none when
 // there is nothing to do, another run is going, or the trust root's own refusal says it better (both moved on).
 // `fetch`: the host is asked first (an epic's or a queue's start, whose baseline is this commit's; one
 // ticket's own start fetches in prepareCheckout).
@@ -65,18 +67,24 @@ export function catchUp({ store, cwd, env, fetch = false, hostOf = hostFor }) {
   try {
     // A run that waits in this repo is asked to step aside by this one: it is no reason to stay behind.
     const h = runLockHolder(env);
-    if (h && h.alive !== false && !(h.repo_id === store.repoId && ['waiting', 'paused'].includes(readRunState(store)?.state))) return null;
+    if (h && h.alive !== false && !(h.repo_id === store.repoId && ['waiting', 'paused'].includes(readRunState(store)?.state))) return [];
   } catch {
     // unreadable: the lock itself says so
   }
-  if (fetch) fetchHost({ store, cwd, env, hostOf });
+  // A start killed while it recorded its baseline left the checkout on no branch: back to yours.
+  backToYours(store);
+  const here = symbolicBranch(root, 'HEAD', genv);
+  if (here === null && holdsOwnCommits(root, null, genv)) throw fail('your checkout is on no branch (a detached HEAD), and it has commits that no branch has: a run would leave them behind', 'wrong-branch', 'keep them on a branch, then run it again: git switch -c <name>');
+  const offline = fetch ? fetchHost({ store, cwd, env, hostOf }) : null;
+  const notes = offline ? [OFFLINE(offline)] : [];
   const local = commitOf(root, `refs/heads/${branch}`, genv);
   const tracked = commitOf(root, `refs/remotes/origin/${branch}`, genv);
-  if (!local || !tracked || local === tracked || !isAncestor(root, local, tracked, genv)) return null;
+  if (!local || !tracked || local === tracked || !isAncestor(root, local, tracked, genv)) return notes;
   const n = commitsBetween(root, local, tracked, genv);
-  const changes = symbolicBranch(root, 'HEAD', genv) === branch ? workTreeChanges(root, genv) : [];
+  const changes = here === branch ? workTreeChanges(root, genv) : [];
   if (changes.length) throw fail(`${branch} is ${n} commit${n === 1 ? '' : 's'} behind origin/${branch}, and MIRAI brings it up to date only with a clean work tree; ${changesLine(changes)}`, 'dirty-tree', 'commit or stash them, then run it again');
-  return followIntegration(root, branch, genv) ? `brought ${branch} up to date (${n} new commit${n === 1 ? '' : 's'})` : null;
+  if (followIntegration(root, branch, genv)) notes.push(`brought ${branch} up to date (${n} new commit${n === 1 ? '' : 's'})`);
+  return notes;
 }
 
 function ownBranches(store, ticket) {
@@ -142,7 +150,7 @@ export function prepareCheckout({ store, cwd, env, ticket, extra = [], hostOf = 
     // Offline with refs that disagree: the trust root's refusal stands (baseCommit).
     if (offline && behind) behind = 0;
   }
-  if (offline) notes.push(`couldn't reach the host (${offline}): using the local refs`);
+  if (offline) notes.push(OFFLINE(offline));
   let switched = false;
   if (here !== integration && local) {
     switchBranch(root, integration, null, genv);

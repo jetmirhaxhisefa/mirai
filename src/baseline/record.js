@@ -43,8 +43,8 @@ const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const resultHash = (dir) => sha256(readFileSync(join(dir, 'result.json')));
 const readCases = (dir) => (existsSync(join(dir, 'cases.json')) ? JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8')).cases ?? [] : null);
 
-// Refusals that mean the tree or HEAD changed under the baseline: it stops, nothing is written.
-const ABORT = new Set(['gate-branch', 'gate-dirty', 'repo-changed']);
+// Refusals that mean the tree or HEAD changed under the baseline, or you stopped it: nothing is written.
+const ABORT = new Set(['gate-branch', 'gate-dirty', 'repo-changed', 'cancelled']);
 // The level-wide kinds a run's own failing list has (src/tests/results.js), with no test ID.
 const LEVEL_KINDS = new Set(['load', 'not-found', 'error']);
 
@@ -113,7 +113,8 @@ const keyOf = (name, k) => `${name}\0${k.scope}\0${k.scope === 'test' ? k.id : k
 // Records the baseline. Options: `levels` (names to run, merged into the commit's baseline),
 // `force` (run everything again, even over a baseline that doesn't verify), `refuseGrowth` (stop
 // with `baseline-grew` when a known failure was added since the previous baseline: for an
-// automatic refresh), `limits`, `onEvent(text)`, and for tests `docker`, `run` (runTest's
+// automatic refresh), `cleanFirst` (the same for known failures with no earlier baseline to compare with: an
+// unattended start), `signal` (stops it), `limits`, `onEvent(text)`, and for tests `docker`, `run` (runTest's
 // stand-in), `now`. Returns { baseline, reused }.
 const readSafe = (read) => {
   try {
@@ -123,7 +124,7 @@ const readSafe = (read) => {
   }
 };
 
-export async function recordBaseline({ cwd, env, commit = null, levels: only = null, force = false, refuseGrowth = false, limits = RERUN_LIMITS, docker = {}, run = runTest, now = () => new Date(), onEvent = () => {}, power = readPower, wake = readWake }) {
+export async function recordBaseline({ cwd, env, commit = null, levels: only = null, force = false, refuseGrowth = false, cleanFirst = false, signal = null, limits = RERUN_LIMITS, docker = {}, run = runTest, now = () => new Date(), onEvent = () => {}, power = readPower, wake = readWake }) {
   const store = openStore({ cwd, env });
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
@@ -164,13 +165,14 @@ export async function recordBaseline({ cwd, env, commit = null, levels: only = n
     // An incomplete baseline is completed: only its missing, faulted or refused levels run again.
     const todo = only ?? (existing ? names.filter((n) => !['pass', 'fail'].includes(existing.levels?.[n]?.state)) : names);
     const adapters = trustedAdapters(trust);
-    const runner = (opts) => run({ cwd, env, gate, trust, docker, now, ...opts });
+    const runner = (opts) => run({ cwd, env, gate, trust, docker, now, ...(signal ? { signal } : {}), ...opts });
     const budget = { reruns: limits.reruns };
     const entries = existing ? { ...existing.levels } : {};
     const gaps = (existing?.gaps ?? []).filter((g) => g.level !== null && names.includes(g.level) && !todo.includes(g.level));
     const gap = (level, code, text) => gaps.push({ level, code, text });
     for (const name of names) {
       if (!todo.includes(name)) continue;
+      if (signal?.aborted) throw new TestRunError('the baseline was stopped', { code: 'cancelled' });
       const target = findTarget(config, name);
       const adapter = target.adapter ? findAdapter(adapters, target.adapter) : null;
       const coverage = Boolean(adapter?.coverage);
@@ -292,6 +294,10 @@ export async function recordBaseline({ cwd, env, commit = null, levels: only = n
       const unchanged = appUnchanged(store, prev.baseline.sha, sha);
       throw new StoreError(growthMessage(added, prev.baseline.sha, { unchanged }), { code: 'baseline-grew', hint: growthHint(added, unchanged) });
     }
+    // What was signed for this commit already (by hand) stays known.
+    const mine = new Set(Object.entries(existing?.levels ?? {}).flatMap(([n, e]) => (e.known_failures ?? []).map((k) => keyOf(n, k))));
+    const first = cleanFirst && !prev ? Object.entries(ordered).flatMap(([n, e]) => e.known_failures.filter((k) => !mine.has(keyOf(n, k))).map((k) => `${n}: ${k.id ?? `(the whole level: ${k.kind})`}`)) : [];
+    if (first.length) throw new StoreError(`${first.length} failure${first.length === 1 ? '' : 's'} on ${trust.branch}, and no earlier baseline to compare with: ${first.slice(0, 5).join(', ')}${first.length > 5 ? ` and ${first.length - 5} more` : ''}`, { code: 'baseline-grew', hint: 'look at them, then record the baseline yourself: mirai baseline' });
     // The tree and HEAD once more before signing.
     gateRecheck(store.checkout, gate, env);
     sameCommit();

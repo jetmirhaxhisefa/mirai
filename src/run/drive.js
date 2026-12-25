@@ -57,7 +57,7 @@ import { prepareCheckout } from './checkout.js';
 import { landLoneTicket } from '../store/connectors/lone-land.js';
 import { epicFetch, machineKeyMissing, ticketFlow } from '../epic/flow.js';
 import { ticketStart } from '../store/branch-record.js';
-import { checkoutAt } from '../agent/plan-checkout.js';
+import { checkoutAt, detachedAt } from '../agent/plan-checkout.js';
 import { landTicket } from './land.js';
 import { effectivePresetOf } from './autonomy.js';
 import { attemptFailed, attemptStep, baseMoved, clearAttempt, markKai, readAttempt, rebaseTicket } from './rebase.js';
@@ -752,10 +752,10 @@ async function afterSleep(fx, { ticket, step, sleptMs }) {
 
 // The baseline of the integration branch, whose commit is checked out (decision 4a): reused when this
 // commit has one, never allowed to grow without you. The stop when it can't be used, or null.
-async function baselineStop({ cwd, env, steps, say, branch, commit = null }) {
+async function baselineStop({ cwd, env, steps, say, branch, commit = null, start = {} }) {
   let b;
   try {
-    b = await steps.recordBaseline({ cwd, env, ...(commit ? { commit } : {}), refuseGrowth: true, onEvent: (e) => say({ type: 'baseline', event: e }) });
+    b = await steps.recordBaseline({ cwd, env, ...(commit ? { commit } : {}), ...start, refuseGrowth: true, onEvent: (e) => say({ type: 'baseline', event: e }) });
   } catch (err) {
     return { kind: 'baseline', why: `the baseline of ${branch}: ${err.message}`, next: err.hint ?? `look at it, then: mirai baseline` };
   }
@@ -764,19 +764,21 @@ async function baselineStop({ cwd, env, steps, say, branch, commit = null }) {
 // Unit 58j: the baseline an unattended run starts from, recorded before its first launch: MIRAI's own docs
 // merge makes a new commit of the integration branch every time. From whichever branch you are on, with a
 // clean tree (it comes back to it). The stop when it can't be used ({ why, next }): the run doesn't start; or null.
-export async function startBaseline({ cwd, env, store, steps = STEPS, say = () => {} }) {
+export async function startBaseline({ cwd, env, store, steps = STEPS, say = () => {}, signal = null }) {
   const { branch, baseSha } = snapshot({ cwd, env });
   if (readBaseline(store, baseSha)?.complete) return null;
   const here = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
   say({ type: 'step', step: 'baseline' });
-  const at = checkoutAt({ store, sha: baseSha, name: 'baseline' });
+  // On the branch itself, as `mirai baseline`: nothing to switch.
+  const back = here === branch ? null : detachedAt({ store, sha: baseSha });
   let bad;
   try {
-    bad = await baselineStop({ cwd, env, steps, say, branch, commit: baseSha });
+    bad = await baselineStop({ cwd, env, steps, say, branch, commit: back ? baseSha : null, start: { cleanFirst: true, ...(signal ? { signal } : {}) } });
   } finally {
-    at.back();
+    back?.();
   }
-  return bad && here !== branch ? { ...bad, next: `${bad.next} (on ${branch}: git switch ${branch} first)` } : bad;
+  if (signal?.aborted) return { why: 'you stopped it while it recorded the baseline; nothing was started', next: 'run it again when you want it' };
+  return bad && back ? { ...bad, next: `${bad.next} (on ${branch}: git switch ${branch} first)` } : bad;
 }
 
 // Unit 58j (T1, F291): a step found no baseline for the integration branch's commit (it moved while a

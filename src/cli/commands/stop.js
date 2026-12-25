@@ -19,6 +19,12 @@ export default {
     const store = openStore({ cwd: io.cwd, env: io.env });
     const holder = runLockHolder(io.env);
     const s = readRunState(store);
+    // A start that is recording its baseline: no run yet, so nothing to resume.
+    if (holder?.starting && holder.alive !== false && holder.repo_id === store.repoId) {
+      (io.kill ?? process.kill)(holder.pid, 'SIGINT');
+      io.stdout.write('asked: the start that is recording its baseline ends now; nothing was started\nnext: mirai run … starts it again\n');
+      return EXIT.OK;
+    }
     const mine = holder && holder.alive !== false && holder.repo_id === store.repoId && s?.run_id === holder.run_id;
     if (!mine) {
       const other = holder && holder.alive !== false && holder.repo_id !== store.repoId ? '; the run that is going is another project\'s: stop it there' : '';
