@@ -17,6 +17,7 @@ import { TICKET } from '../../src/status/machines.js';
 import { move } from '../../src/status/move.js';
 import { openStore } from '../../src/store/home.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
+import { resumeRun } from '../../src/store/run.js';
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../../src/store/tickets.js';
 import { approvedTicket, PLAN_TEXT, tty } from '../proofs/fixture.js';
@@ -87,7 +88,7 @@ const buildThat = (count, ends) => async ({ cwd, env, ticket }) => {
   return { ticket, why: 'w', ...end };
 };
 const refusal = (code, message = code) => Object.assign(new Error(message), { code, exitCode: EXIT.BLOCKED, hint: 'x' });
-const driveWith = (f, over) => driveTicket({ cwd: f.root, env: f.env, ticket: T, caffeinate: awake, steps: { ...steps({ n: 0 }), ...over }, preflight: null, sleep: async () => {}, ...MACHINE });
+const driveWith = (f, over, how = {}) => driveTicket({ ...how, cwd: f.root, env: f.env, ticket: T, caffeinate: awake, steps: { ...steps({ n: 0 }), ...over }, preflight: null, sleep: async () => {}, ...MACHINE });
 
 test('58j-T1 (F301): the base moved before a launch: MIRAI runs the step once more, then it is yours; your retry starts the count again', async () => {
   const f = await planned();
@@ -247,15 +248,23 @@ test('F274: a parked ticket whose build ended blocked, retried from the session,
 test('58j: a baseline recorded inside a run nobody looks at never signs the first failures: a ticket run autonomous, a queue; supervised as before', async () => {
   for (const [alone, over] of [[false, {}], [true, { preset: 'autonomous' }], [true, { queue: true }]]) {
     const f = await planned();
-    const store = openStore(f.io);
+    if (over.preset) {
+      const config = join(f.root, '.mirai', 'config.toml');
+      writeFileSync(config, `autonomous_allowed = true\n${readFileSync(config, 'utf8')}`);
+      f.git('commit', '-qam', 'allowed');
+      const on = await tty(['autonomous', 'on'], f.io, ['autonomous']);
+      assert.equal(on.code, EXIT.OK, on.err);
+    }
     const seen = [];
-    const step = { recordBaseline: async (o) => (seen.push(o.cleanFirst), { baseline: { complete: true } }), runBuild: buildThat({ n: 0 }, [{ outcome: 'needs-you' }]) };
+    const step = { recordBaseline: async (o) => (seen.push(o.cleanFirst), { baseline: { complete: true } }), runBuild: buildThat({ n: 0 }, [refusal('base-moved')]) };
     if (over.queue) await driveQueue({ cwd: f.root, env: f.env, next: ({ exclude }) => (exclude.has(T) ? null : { ticket: T, why: 'named' }), queue: { names: [T] }, steps: { ...steps({ n: 0 }), ...step }, preflight: null, usage: () => ({ go: true }), caffeinate: awake, ...MACHINE });
-    else await driveWith(f, { ...step, probeUsage: async () => {
-      // The licence itself is unit 58i's; here the run's own record says how it was started.
-      if (over.preset) writeFileSync(join(store.dir, 'state.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(store.dir, 'state.json'), 'utf8')), preset: over.preset }));
-      return { outcome: 'ok' };
-    } });
+    else {
+      const r = await driveWith(f, step, over);
+      assert.deepEqual([...new Set(seen)], [alone], JSON.stringify(over));
+      // Resumed, it is still that run.
+      seen.length = 0;
+      await driveWith(f, step, { resume: { runId: r.runId, move: (s) => resumeRun(s, { runId: r.runId, via: 'terminal', signer: loadSigner(f.env, s) }) } });
+    }
     assert.deepEqual([...new Set(seen)], [alone], JSON.stringify(over));
   }
 });
