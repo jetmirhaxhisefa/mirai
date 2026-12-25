@@ -24,6 +24,7 @@ import { reviewPrompt } from '../../src/agent/review.js';
 import { resolveBasis } from '../../src/findings/findings.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
+import { signsOnly } from '../helpers/signs-only.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY } from '../helpers/docs-fixtures.js';
 import { installed } from '../tests/run-fixture.js';
@@ -63,13 +64,13 @@ function fixture({ adr = ADR, note = NOTE } = {}) {
   const io = { cwd: f.root, env: f.env };
   return { ...f, io, store: openStore(io), text: (rel) => readFileSync(join(f.root, rel), 'utf8') };
 }
-async function run(f, argv, answers, { vera = true, startTess = null } = {}) {
+async function run(f, argv, answers, { vera = true } = {}) {
   if (vera) veraBefore(argv, f.io);
   let out = '';
   let err = '';
   const stdin = Readable.from([`${answers.join('\n')}\n`]);
   stdin.isTTY = true;
-  const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root, ...(startTess ? { startTess } : {}) });
+  const code = await main(argv, { stdin, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (err += s) }, env: f.env, cwd: f.root });
   return { code, out, err };
 }
 const approvePrd = async (f) => {
@@ -147,7 +148,7 @@ test('62b T3: Vera checks the type, with the ADR list for the cap; her must-fix 
 
 // ---- T4 Approval ----------------------------------------------------------------------------------
 
-test('62b T4: refused while the PRD isn\'t approved as it is now; then signed once, its proposed ADR accepted on the same screen, published, and 45\'s offer asked', async () => {
+test('62b T4: refused while the PRD isn\'t approved as it is now; then signed once, its proposed ADR accepted on the same screen, published; the tickets are next, and nothing starts', async () => {
   const f = fixture();
   const early = await approveNote(f, ['a', 'due-dates-tech-note']);
   assert.equal(early.code, EXIT.BLOCKED);
@@ -155,16 +156,14 @@ test('62b T4: refused while the PRD isn\'t approved as it is now; then signed on
   assert.match(early.err, /mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/);
   await approvePrd(f);
   veraBefore(['approve', 'ADR-0001', '--file', ADR_PATH], f.io);
-  const calls = [];
-  const r = await approveNote(f, ['a', 'due-dates-tech-note', 'n'], { startTess: async (i) => { calls.push(i); return EXIT.OK; } });
+  const r = await approveNote(f, ['a', 'due-dates-tech-note', 'y']);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /PRD: {4}due-dates-prd, approved as it is now/);
   assert.match(r.out, /ADR ADR-0001 \(D-3\): Send due-date reminders from a queue worker: proposed; accepting the technical note accepts it too/);
   assert.match(r.out, /approved: the technical note due-dates-tech-note/);
   assert.match(r.out, /accepted: the ADR ADR-0001 \(seq \d+\)/);
   assert.match(r.out, /^published: /m);
-  assert.match(r.out, /Start Tess \(mirai-ticket-planner\) on the ticket set now\? \[y\/N\]/);
-  assert.deepEqual(calls, []);
+  signsOnly(r, { store: f.store, command: 'tickets due-dates' });
   const lines = events(f).filter((e) => e.type === 'approval' && (e.kind === 'tech-note' || e.kind === 'adr'));
   assert.deepEqual(lines.map((e) => [e.kind, e.item, e.decision]), [['tech-note', 'due-dates-tech-note', 'accepted'], ['adr', 'ADR-0001', 'accepted']]);
   assert.equal(lines[0].content_hash, contentHash(Buffer.from(NOTE)));

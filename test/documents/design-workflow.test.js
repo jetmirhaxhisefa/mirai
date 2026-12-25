@@ -20,7 +20,9 @@ import { changeLines } from '../../src/design/state.js';
 import { interviewAsBound } from '../../src/design/hard.js';
 import { designChangePending, tessSubject } from '../../src/tess/run.js';
 import { parseDocument } from '../../src/lint/lint.js';
+import { skipResearch } from '../../src/design/research.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
+import { runsOf, signsOnly } from '../helpers/signs-only.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, tty } from '../helpers/docs-fixtures.js';
 import { installed } from '../tests/run-fixture.js';
@@ -111,22 +113,27 @@ const bound = (f, fn) => (o) => fn({ ...o, f });
 
 // ---- T1 ------------------------------------------------------------------------------------------
 
-test('65 T1: the offer after the PRD\'s approval: on full, Arlo on the design; on standard with no note, Arlo on the note; y starts his run', async () => {
+test('65 T1: the PRD\'s approval only signs: the next step is the design questions on full, the technical note on standard, in your session; a spare y starts nothing', async () => {
   const full = await fixture({ approve: false });
-  const calls = [];
-  const r = await approveUpstream(full, 'full', ['a', 'due-dates-prd', 'n']);
+  const r = await approveUpstream(full, 'full', ['a', 'due-dates-prd', 'y', 'y']);
   assert.equal(r.code, EXIT.OK, r.err);
-  // Unit 65b (65's point 1): on full the design questions come first; "y" is the skip.
-  assert.match(r.out, /Next: the design questions, in your session: \/mirai design --explore due-dates\. Skip them and start Arlo \(mirai-architect\) now\? \[y\/N\] /);
+  signsOnly(r, { store: full.store, command: 'design --explore due-dates' });
+  // The questions skipped: the design itself.
+  skipResearch({ cwd: full.root, env: full.env, initiative: 'due-dates' });
+  const settled = await tty(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], full.io, ['a', 'due-dates-prd', 'y']);
+  signsOnly(settled, { store: full.store, command: 'design due-dates', runs: 1 });
   const std = await fixture({ track: 'standard', approve: false });
   await passReader(std, `${D}/prd.md`);
-  const no = await tty(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], std.io, ['a', 'due-dates-prd', 'n']);
-  assert.match(no.out, /Start Arlo \(mirai-architect\) on the technical note now\? \[y\/N\] \nnot started; when you're ready: mirai design due-dates \(\/mirai design due-dates in your session\)/);
-  assert.doesNotMatch(no.out, /Start Tess/);
-  // y starts his run (a stand-in here).
-  const again = await run(std, ['approve', 'due-dates-prd', '--file', `${D}/prd.md`], ['a', 'due-dates-prd', 'y'], { startArlo: async (i) => { calls.push(i); return EXIT.OK; } });
-  assert.equal(again.code, EXIT.OK, again.err);
-  assert.deepEqual(calls, ['due-dates']);
+  const note = await tty(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], std.io, ['a', 'due-dates-prd', 'y']);
+  signsOnly(note, { store: std.store, command: 'design due-dates' });
+  assert.doesNotMatch(note.out, /tickets: still needed/);
+  // After his pause: the same command continues his run, and Enter starts nothing.
+  appendEvent(std.store, { type: 'design_run', by: 'script', item: 'due-dates', run_id: 'r-20261225-100000-0001', state: 'paused', document: 'tech-note', question_id: 'Q-8' });
+  const before = await tty(['show', 'due-dates'], std.io, []);
+  assert.match(before.out, /^Now: your answer to Q-8 goes into the PRD first, and you approve it again\.\nNext: in your session: \/mirai write due-dates /m);
+  const paused = await tty(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], std.io, ['a', 'due-dates-prd', '']);
+  assert.match(paused.out, /^Now: the design that paused on Q-8 goes on with the next command\.$/m);
+  signsOnly(paused, { store: std.store, command: 'design due-dates', runs: 1 });
 });
 
 // ---- T2 ------------------------------------------------------------------------------------------
@@ -197,10 +204,10 @@ async function setReady() {
   return f;
 }
 
-test('65 T4: the sitting: every answer as written → one signature for the HLD, its ADR and the LLD, your answers logged, Tess offered', async () => {
+test('65 T4: the sitting: every answer as written → one signature for the HLD, its ADR and the LLD, your answers logged, the tickets next, nothing started', async () => {
   const f = await setReady();
   assert.equal(decisionsForYou(parseDocument(HLD, 'hld.md')).length, 1);
-  const r = await run(f, ['approve', 'due-dates-hld', '--file', `${D}/hld.md`], ['', '', 'a', 'due-dates-hld', 'n']);
+  const r = await run(f, ['approve', 'due-dates-hld', '--file', `${D}/hld.md`], ['', '', 'a', 'due-dates-hld', 'y']);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /^LLD: {4}due-dates-lld, signed with the set$/m);
   assert.match(r.out, /Decision 1: How do reminder emails get sent \(ADR-0001\)\?/);
@@ -211,7 +218,21 @@ test('65 T4: the sitting: every answer as written → one signature for the HLD,
   assert.equal(new Set(approvals.map((e) => e.seq)).size, 3);
   assert.deepEqual(ev.filter((e) => e.type === 'design_decision').map((e) => [e.ref, e.decision, e.answer ?? null]), [['Decision 1', 'answer', 'A'], ['ADR-0001', 'accept', null]]);
   assert.match(readFileSync(join(f.root, ADR_PATH), 'utf8'), /^status: accepted$/m);
-  assert.match(r.out, /Start Tess \(mirai-ticket-planner\) on the ticket set now\? \[y\/N\]/);
+  signsOnly(r, { store: f.store, command: 'tickets due-dates' });
+  // One more ADR still proposed: it is the next step, as `mirai tickets` would refuse without it.
+  put(f, 'docs/decisions/ADR-0002-more.md', ADR.replace('id: ADR-0001', 'id: ADR-0002'));
+  const show = await tty(['show', 'due-dates'], f.io, []);
+  assert.match(show.out, /^Now: the tickets wait for the ADR: read it .*\nNext: in your terminal: mirai approve ADR-0002 --file docs\/decisions\/ADR-0002-more\.md /m);
+});
+
+test('58j: an ADR approved alone asks nothing after its signature, says what the tickets still need, and names the document that is next', async () => {
+  const f = await setReady();
+  const r = await run(f, ['approve', 'ADR-0001', '--file', ADR_PATH], ['a', 'ADR-0001', 'y', 'y']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /^tickets: still needed before Tess \(mirai-ticket-planner\) cuts the set: the HLD due-dates-hld isn't approved/m);
+  assert.doesNotMatch(r.out.slice(r.out.indexOf('accepted: the ADR')), /\[y\/n\]/i);
+  assert.match(r.out, /\nNext: in your terminal: mirai approve due-dates-hld --file docs\/mirai\/due-dates\/hld\.md \(it needs your key[^\n]*\n$/);
+  assert.equal(runsOf(f.store), 0);
 });
 
 test('65 T4: an answer that differs, or an ADR rejected: nothing approved, your answers signed, design-notes.md written; his next run takes them; the docs merge checks each line', async () => {

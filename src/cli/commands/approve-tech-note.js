@@ -16,7 +16,7 @@ import { plain } from '../../status/text.js';
 import { documentLine } from '../../store/connectors/links.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { verifierField, verifierFor } from '../../verify/gate.js';
-import { documentApproval, missesOf, publishAfter, readerField, readerFor, refuseOnLint, showMisses, showReader, showVerifier, startTess, tessOffer, withOverlays } from './approve.js';
+import { documentApproval, missesOf, publishAfter, readerField, readerFor, refuseOnLint, showMisses, showReader, showVerifier, ticketsNeed, withOverlays } from './approve.js';
 import { adrDecision, adrsSigned, proposedAdrReady } from './approve-adr.js';
 import { readJournal } from '../../store/journal.js';
 import { answerOk, arloCalls, decisionsForYou, notesText, sittingRound } from '../../design/sitting.js';
@@ -225,7 +225,6 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     for (const c of set.calls) io.stdout.write(`Arlo's call ${c.id}: ${plain(c.text.replace(/\s*\(Arlo's call\)\s*/, ''))}\n`);
   }
   const prompter = createPrompter(io);
-  let start = null;
   try {
     let sitting = null;
     if (set) {
@@ -286,7 +285,7 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     if (indexPath) io.stdout.write(`index:  ${indexPath} rendered; commit the ADRs and the index: git add ${s.folder} && git commit -m "ADRs of ${id}"\n`);
     if (decision !== 'rejected') {
       await publishAfter({ io, file });
-      start = await tessOffer({ io, prompter, store, conn, registry, config, initiative: posix.basename(posix.dirname(file.path)), track });
+      ticketsNeed({ io, store, conn, registry, config, initiative: posix.basename(posix.dirname(file.path)), track });
     }
     for (const w of writes) io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, w.path), rel: w.path, bytes: w.bytes })}\n`);
     if (setEvents.length) io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, set.lld.path), rel: set.lld.path, bytes: set.lld.bytes })}\n`);
@@ -294,5 +293,5 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
   } finally {
     prompter.close();
   }
-  return start ? startTess(io, start) : EXIT.OK;
+  return EXIT.OK;
 }

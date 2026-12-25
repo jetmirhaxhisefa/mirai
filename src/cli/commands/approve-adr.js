@@ -16,7 +16,7 @@ import { plain } from '../../status/text.js';
 import { documentLine } from '../../store/connectors/links.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { verifierField, verifierFor } from '../../verify/gate.js';
-import { missesOf, publishAfterInitiative, refuseOnLint, showMisses, showVerifier, startTess, tessOffer, withOverlays } from './approve.js';
+import { missesOf, publishAfterInitiative, refuseOnLint, showMisses, showVerifier, ticketsNeed, withOverlays } from './approve.js';
 
 // mirai approve <adr-id> --file <docs/decisions/ADR-n-slug.md> (unit 61, Scope 7; decision 6).
 // On its own until the design workflow (65) signs ADRs with their HLD. The lint as at approval (the
@@ -74,7 +74,6 @@ export async function approveAdr({ id, file, store, io, now, fileArg, base = sto
   if (old) io.stdout.write(`supersedes: ${old.id} (${plain(old.title)}): accepting this marks it superseded\n`);
   showVerifier(io, vera);
   const prompter = createPrompter(io);
-  let start = null;
   try {
     const asked = now().getTime();
     const answer = (await prompter.ask('accepted / rejected? [a/r] ')).toLowerCase();
@@ -125,19 +124,16 @@ export async function approveAdr({ id, file, store, io, now, fileArg, base = sto
     const initiative = typeof value.initiative === 'string' && value.initiative ? value.initiative : null;
     if (initiative && conn) {
       await publishAfterInitiative({ io, initiative });
-      if (decision === 'accepted') {
-        const track = trackOf(conn, initiative);
-        start = await tessOffer({ io, prompter, store, conn, registry, config, initiative, track });
-      }
+      if (decision === 'accepted') ticketsNeed({ io, store, conn, registry, config, initiative, track: trackOf(conn, initiative) });
     }
     for (const w of writes) io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, w.path), rel: w.path, bytes: w.bytes })}\n`);
   } finally {
     prompter.close();
   }
-  return start ? startTess(io, start) : EXIT.OK;
+  return EXIT.OK;
 }
 
-// The initiative's track, from its PRD (the offer to start the ticket planner needs it).
+// The initiative's track, from its PRD (what its tickets still need depends on it).
 function trackOf(conn, initiative) {
   try {
     const abs = conn.pathOf('prd', initiative);
