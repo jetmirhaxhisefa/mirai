@@ -93,8 +93,9 @@ falling line: each belongs to its own rules.
 | 88e82129 | one correction | 20001 to 25000 | 5,000 | 1 | 0 |
 | d08e147b | the reviewer's: a host failure is a passing problem too, and four stricter | 20001 to 25000 again, so not a clean number | 5,000 | 10 | 0 |
 | 6117d7a1 | the same as d08e147b | 25001 to 30000 | 5,000 | 1 | 0 |
+| 48e15c85 | the same | 30001 to 35000 | 5,000 | 1 | 1 |
 
-**The last number on unseen seeds, 6117d7a1's: 1 in 5,000, so a true rate of up to about 1.1 per 1,000 (95 %). The agents, Docker and the
+**The last number on unseen seeds, 48e15c85's: 1 in 5,000, so a true rate of up to about 1.1 per 1,000 (95 %). The agents, Docker and the
 host are played.**
 
 - **6bb6a0ff, 29:** 14 runs without their run_finished line, 11 passing problems that parked a ticket at once, 4 fix
@@ -110,6 +111,8 @@ host are played.**
   ticket and not per step, so two at the ship parked the ticket at the land's first.
 - **6117d7a1, 1:** 27219, a ticket that stops for you while main and the epic conflict was never parked, so it held the
   next ticket after your merge, without a word.
+- **48e15c85, 1:** 32857, open: a plan calls your merge that only lacks your accept someone else's commit
+  ([state-handover.md](state-handover.md)).
 
 What the strict rules say (test/state/sequence.js):
 
