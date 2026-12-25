@@ -1,5 +1,5 @@
 // setup.mjs <work> [--dry-run]: before the planning, as a developer sets a project up: the feature map
-// (one real launch), your approval of it, the licence for autonomous runs, MIRAI's server for the
+// (one real launch), your approval of it and of business.md, the licence for autonomous runs, MIRAI's server for the
 // session, and for the proof the real red team (about 50
 // minutes; prep's green result is a stand-in with no cases, and only the trial takes it). Done steps are skipped when it runs again.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -12,6 +12,8 @@ import { terminal } from './proc.mjs';
 export const STEPS = (work) => [
   { name: 'verify-app', argv: ['setup', 'verify-app'], flags: [] },
   { name: 'approve-map', argv: ['approve', '--file', '.mirai/context/feature-map.md'], flags: ANSWERS.approve },
+  // The project's own business.md, as its owner has read it: otherwise the first command asks for it.
+  { name: 'approve-business', argv: ['approve', '--file', '.mirai/context/business.md'], flags: ANSWERS.approve },
   { name: 'commit-map', script: [join(WT, 'test/probes/rehearsal-r7/commitpush.mjs'), work, 'setup: the feature map, approved'] },
   { name: 'autonomous', argv: ['autonomous', 'on'], flags: ANSWERS.approve },
   { name: 'session-server', argv: ['session-server', 'install'], flags: [['--env', `CLAUDE_CONFIG_DIR=${join(work, 'claude-config')}`]] },
