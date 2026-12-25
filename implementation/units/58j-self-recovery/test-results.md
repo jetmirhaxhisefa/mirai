@@ -24,7 +24,7 @@ approved plan the branch was built from (`builtPlanHolds`, src/run/land.js).
 
 | Measure | Result |
 |---|---|
-| Old faults found on the code before their fix | 8 of 11 (F286, F292, F295, F302, F303, F305, F308, F310); not found: F274, F284, F288 |
+| Old faults found on the code before their fix | 8 of 11 on 982946c9 (F286, F292, F295, F302, F303, F305, F308, F310), each within 50 sequences. Not found: F274, in 400 sequences. No result: F284 and F288, cut off by the job's 40-minute limit (GitHub run 51746589487) |
 | Faults found since, each a fixed sequence that still shows on its `before` commit | 40 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
 
 What it can't see: the launch itself. Agents, Docker and the host are played, so an error inside a real

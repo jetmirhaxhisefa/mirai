@@ -91,7 +91,8 @@ the epic has a commit MIRAI can't account for. The check was only in the build's
   your missing accept. Read in the code, not played.
 - **Three processes that die one after another while clearing the same lock** leave it for `mirai doctor --fix`, and so does a breaker
   that names another machine. On purpose.
-- **`old-faults` hasn't run on the final test.** The last result, 8 of 11 found (not F274, F284, F288), is from before the review.
+- **`old-faults` on 982946c9: 8 of 11 found** (GitHub run 51746589487), so A.10's "at least 8 of 11" holds. F274 wasn't found in 400
+  sequences. F284 and F288 have no result: their jobs hit the 40-minute limit, which is why the run shows as cancelled.
 - **The macOS job** in ci.yml runs only once the pull request is no longer a draft.
 - **`run/long`, `run/old-faults` and the two workflows** go when the unit is done, unless the owner keeps them.
 - **Where I'd look next:** other places that answer the same question in two files, as `branch.js` and `tip.js` did and `land.js` still does (F319); and values the queue
