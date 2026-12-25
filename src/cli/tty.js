@@ -70,13 +70,19 @@ function fromSession(io, command) {
 // Unit 46: a command the inbox opens shares the inbox's prompter (`io.prompter`): two line
 // readers on one input would each buffer lines the other needs. Its close is the inbox's to make.
 export function createPrompter(io) {
-  if (io.prompter) return { ask: io.prompter.ask, askHidden: io.prompter.askHidden, key: io.prompter.key ?? ((q, k, o) => readKey(io, q, k, { ...o, ask: io.prompter.ask })), close() {} };
+  if (io.prompter) return { ask: io.prompter.ask, askHidden: io.prompter.askHidden, drop: io.prompter.drop, key: io.prompter.key ?? ((q, k, o) => readKey(io, q, k, { ...o, ask: io.prompter.ask })), close() {} };
   const rl = createInterface({ input: io.stdin, crlfDelay: Infinity, terminal: false });
   const lines = rl[Symbol.asyncIterator]();
+  let ahead = null;
+  const nextLine = () => {
+    const line = ahead ?? lines.next();
+    ahead = null;
+    return line;
+  };
   const self = {
     async ask(question) {
       io.stdout.write(question);
-      const { value, done } = await lines.next();
+      const { value, done } = await nextLine();
       if (done) throw new MiraiError('no answer (the input closed); nothing was written', EXIT.INTERRUPTED);
       if (value.length > ANSWER_MAX) throw new MiraiError(`the answer is longer than ${ANSWER_MAX} characters; nothing was written`, EXIT.USAGE);
       const answer = value.trim();
@@ -92,7 +98,7 @@ export function createPrompter(io) {
       let value;
       let done;
       try {
-        ({ value, done } = await lines.next());
+        ({ value, done } = await nextLine());
       } finally {
         if (raw) io.stdin.setRawMode(false);
         io.stdout.write('\n');
@@ -106,6 +112,15 @@ export function createPrompter(io) {
       }
       if (line.length > ANSWER_MAX) throw new MiraiError(`the answer is longer than ${ANSWER_MAX} characters; nothing was written`, EXIT.USAGE);
       return line;
+    },
+    // Unit 58j: lines typed or pasted before the question that signs are dropped (a real terminal only).
+    async drop() {
+      while (typeof io.stdin.setRawMode === 'function') {
+        ahead ??= lines.next();
+        const got = await Promise.race([ahead, new Promise((r) => setTimeout(r, 100, null))]);
+        if (!got || got.done) return;
+        ahead = null;
+      }
     },
     // Unit 48: one key (see readKey).
     key(question, keys, options) {

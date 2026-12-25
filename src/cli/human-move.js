@@ -65,6 +65,7 @@ export function readApprovedFile(checkout, cwd, arg) {
 
 // You type the ticket key back; a typing error is asked again. Anything else cancels, with nothing written (exit 1).
 export async function confirmByTyping(prompter, ticket, question = `type ${ticket} to confirm: `) {
+  await prompter.drop?.();
   await askUntil(prompter, question, (typed) => {
     if (typed !== ticket) throw new MiraiError('not confirmed: cancelled, nothing was written', EXIT.FAILURE);
   });

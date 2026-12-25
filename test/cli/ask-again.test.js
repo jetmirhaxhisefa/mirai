@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 
 import { MiraiError } from '../../src/cli/errors.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { confirmByTyping } from '../../src/cli/human-move.js';
-import { askChoice, askLine } from '../../src/cli/tty.js';
+import { askChoice, askLine, createPrompter } from '../../src/cli/tty.js';
 
 // Unit 58j: a typing error is asked again, five times in all, and never signs or ends a screen.
 const typing = (...list) => {
@@ -41,4 +42,18 @@ test('58j: the typed key signs only when it is the key; a line that is needed or
 
 test('58j: no approval screen has a question that ends at the first typing error', () => {
   for (const f of ['approve', 'approve-adr', 'approve-tech-note', 'inbox']) assert.doesNotMatch(readFileSync(new URL(`../../src/cli/commands/${f}.js`, import.meta.url), 'utf8'), /(?:prompter|p)\.ask\(/, f);
+});
+
+test('58j: what was pasted before the question that signs is dropped, on a real terminal', async () => {
+  const stdin = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => {} });
+  const p = createPrompter({ stdin, stdout: { write: () => {} } });
+  stdin.write('a\nT-9\nT-1\n');
+  assert.equal(await askChoice(p, '[a/e/r] ', AER), 'accepted');
+  await p.drop();
+  assert.equal(await Promise.race([p.ask('nothing left: '), new Promise((r) => setTimeout(r, 50, 'none'))]), 'none');
+  p.close();
+  // The same before the typed key: only what is typed after the question counts.
+  const order = [];
+  await confirmByTyping({ drop: async () => order.push('drop'), ask: async () => (order.push('ask'), 'T-1') }, 'T-1');
+  assert.deepEqual(order, ['drop', 'ask']);
 });
