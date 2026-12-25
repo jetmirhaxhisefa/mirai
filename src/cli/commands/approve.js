@@ -11,7 +11,7 @@ import { interviewAsBound } from '../../design/hard.js';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
 import { checkTicketArg, confirmByTyping, readApprovedFile, ticketNow } from '../human-move.js';
-import { createPrompter, requireTty } from '../tty.js';
+import { askChoice, askLine, askUntil, createPrompter, requireTty } from '../tty.js';
 import { TICKET } from '../../status/machines.js';
 import { move } from '../../status/move.js';
 import { openStore } from '../../store/home.js';
@@ -149,15 +149,11 @@ export default {
     const prompter = createPrompter(io);
     try {
       const asked = now().getTime();
-      const answer = (await prompter.ask('accepted as is / edited / rejected? [a/e/r] ')).toLowerCase();
-      const decision = DECISIONS[answer];
-      if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
+      const decision = await askChoice(prompter, 'accepted as is / edited / rejected? [a/e/r] ', DECISIONS);
       const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
       let reason;
       if (decision !== 'accepted') {
-        reason = await prompter.ask('reason (optional, one line): ');
-        if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-        if (reason === '') reason = undefined;
+        reason = await askLine(prompter, 'reason (optional, one line): ');
       }
       // Unit 29b: your passphrase (or the typed key, for a plain key or an unlocked one).
       const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
@@ -278,14 +274,10 @@ async function approveQa(ticket, io, now) {
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('approved / rejected? [a/r] ')).toLowerCase();
-    const decision = PLAN_DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'approved / rejected? [a/r] ', PLAN_DECISIONS);
     let reason;
     if (decision === 'rejected') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
@@ -332,18 +324,15 @@ async function approvePlan(ticket, io, now) {
     const asked = now().getTime();
     let decision;
     if (onlyReject) {
-      const answer = (await prompter.ask(ONLY_REJECT)).trim().toLowerCase();
+      const answer = await askChoice(prompter, ONLY_REJECT, { a: 'a', r: 'r', n: 'n', '': 'n' });
       if (answer === 'a') throw Object.assign(new MiraiError(`a is refused: ${ticket}'s plan ${unapprovable.replace(/^it /, '')}; answer r to reject it; nothing was written`, EXIT.BLOCKED), { next: `mirai approve ${ticket} --plan`, nextHow: REJECT_ONLY_HOW });
-      if (answer === '' || answer === 'n') {
+      if (answer === 'n') {
         io.stdout.write(`nothing was written; ${ticket}'s plan still waits, and only a reject moves it on\n`);
         return EXIT.OK;
       }
-      if (answer !== 'r') throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not r or n; nothing was written`, 'run it again');
       decision = 'rejected';
     } else {
-      const answer = (await prompter.ask('approved / rejected? [a/r] ')).toLowerCase();
-      decision = PLAN_DECISIONS[answer];
-      if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a or r; nothing was written`, 'run it again');
+      decision = await askChoice(prompter, 'approved / rejected? [a/r] ', PLAN_DECISIONS);
     }
     if (decision === 'accepted' && already) {
       io.stdout.write(`${ticket}'s plan stays approved; nothing was written\n`);
@@ -354,19 +343,14 @@ async function approvePlan(ticket, io, now) {
     let reason;
     // Unit 62b: accepting a plan that departs from the technical note takes your reason.
     if (decision === 'accepted' && flags.length) {
-      reason = (await prompter.ask('your reason for accepting the departure (one line): ')).trim();
-      if (!reason) throw new UsageError('accepting a plan that departs from the technical note needs your reason; nothing was written', 'run it again and give one line, or answer r to send the plan back');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
+      reason = await askLine(prompter, 'your reason for accepting the departure (one line): ', 'accepting a plan that departs from the technical note needs your reason');
     }
     if (decision === 'rejected') {
       // Unit 51k (pilot F110): the next plan reads your line as its instructions; after the red lock,
       // or for a plan in a locked shape, MIRAI suggests the line, taken with Enter.
       const suggested = suggestedPlanNote(store, ticket, text);
       io.stdout.write(`the next plan reads your line as its instructions: say how to change the plan${suggested ? `\nsuggested (press Enter to use it): ${suggested}` : ''}\n`);
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason === '' && suggested) reason = suggested;
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ') ?? (suggested || undefined);
       // Unit 30c (F21): a note can't overrule the approved ticket; Kai follows the ticket.
       if (reason) {
         const against = noteAgainstTicketFile(store, keys, ticket, reason);
@@ -515,15 +499,11 @@ async function approveDocument({ id, type, file, store, io, now, fileArg, base =
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('accepted as is / edited / rejected? [a/e/r] ')).toLowerCase();
-    const decision = DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'accepted as is / edited / rejected? [a/e/r] ', DECISIONS);
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision !== 'accepted') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
     if (contentHash(readApprovedFile(base, io.cwd, fileArg).bytes) !== hash || signatureOf(fileHashes(briefFilesOf(base, type, file))) !== signatureOf(files)) {
@@ -698,15 +678,11 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('accepted as is / edited / rejected? [a/e/r] ')).toLowerCase();
-    const decision = DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'accepted as is / edited / rejected? [a/e/r] ', DECISIONS);
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision !== 'accepted') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
     // What you approved is what was shown: neither file may have changed while you answered.
@@ -854,14 +830,13 @@ async function askStart({ io, store, prompter, epic, base, dir }) {
   - a test this epic's own tickets added
   - the packages you list next
 High-risk tickets, protected paths, install scripts and everything else still wait.\n`);
-  const yes = (await prompter.ask('sign it with the set? [y/N] ')).trim().toLowerCase();
-  if (!['y', 'yes'].includes(yes)) return null;
-  const typed = (await prompter.ask('packages to allow, each <ecosystem>:<name>@<exact version> (space between; Enter for none): ')).trim();
-  const packages = [...new Set(typed.split(/\s+/).filter(Boolean))];
-  for (const p of packages) {
-    const d = parseDependency(p);
-    if (d.problem) throw new UsageError(`${d.problem}; nothing was written`, 'run it again');
-  }
+  if (!await askChoice(prompter, 'sign it with the set? [y/N] ', { y: true, yes: true, n: false, no: false, '': false })) return null;
+  const packages = await askUntil(prompter, 'packages to allow, each <ecosystem>:<name>@<exact version> (space between; Enter for none): ', (typed) => {
+    const list = [...new Set(typed.split(/\s+/).filter(Boolean))];
+    const problem = list.map((p) => parseDependency(p).problem).find(Boolean);
+    if (problem) throw new UsageError(`${problem}; nothing was written`, 'run it again');
+    return list;
+  });
   return { reasons: START_REASONS.filter((r) => r !== 'dependency' || packages.length), packages };
 }
 
@@ -902,12 +877,12 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       for (const r of rows) io.stdout.write(`${rowLine(r)}\n`);
       if (sat) io.stdout.write(`${answerLines(sat.earlier, 'decisions you took before the ticket planner last changed the set, with the lines written then (read in the set whether it still says so):')}${answerLines(decided)}`);
       const asked = now().getTime();
-      const answer = (await prompter.ask(`accepted as is / edited / rejected, or go through the tickets and the release mode? ${decided.length ? `[a/e/r/t/s]${BACK}` : '[a/e/r/t]'} `)).toLowerCase();
-      if (answer === 's' && decided.length) {
+      const decision = await askChoice(prompter, `accepted as is / edited / rejected, or go through the tickets and the release mode? ${decided.length ? `[a/e/r/t/s]${BACK}` : '[a/e/r/t]'} `, { ...DECISIONS, t: 'tickets', ...(decided.length ? { s: 'back' } : {}) });
+      if (decision === 'back') {
         io.stdout.write(`nothing was signed; your answers are kept. In your Claude session: /mirai tickets --decisions ${plain(initiative)}, then record the answer again\n`);
         return EXIT.OK;
       }
-      if (answer === 't') {
+      if (decision === 'tickets') {
         const choice = await goThrough({ io, prompter, rows, mode, release });
         if (choice.release) releaseChoice = choice.release.reason === null ? null : choice.release;
         const changes = choice.decisions.filter((d) => d.decision !== 'drop');
@@ -945,14 +920,10 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         dropped.push(...drops);
         continue;
       }
-      const decision = DECISIONS[answer];
-      if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e, r or t; nothing was written`, 'run it again');
       const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
       let reason;
       if (decision !== 'accepted') {
-        reason = await prompter.ask('reason (optional, one line): ');
-        if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-        if (reason === '') reason = undefined;
+        reason = await askLine(prompter, 'reason (optional, one line): ');
       }
       const start = decision === 'rejected' ? null : await askStart({ io, store, prompter, epic: id, base, dir });
       const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
@@ -1124,37 +1095,24 @@ function epicState({ id, file, store, io, now, registry, config, project, base, 
 // a note); then the release mode, kept or switched (a reason). Returns { decisions, release }.
 async function goThrough({ io, prompter, rows, mode, release }) {
   const decisions = [];
-  const line = async (q) => {
-    const a = await prompter.ask(q);
-    if (a.length > 500) throw new UsageError('that is longer than 500 characters; nothing was written', 'keep it to one line');
-    return a;
-  };
   for (const r of rows) {
-    const a = (await prompter.ask(`${plain(r.key)} ${plain(r.title).slice(0, 60)}: keep, drop or change? [K/d/c] `)).toLowerCase();
-    if (a === '' || a === 'k') continue;
+    const a = await askChoice(prompter, `${plain(r.key)} ${plain(r.title).slice(0, 60)}: keep, drop or change? [K/d/c] `, { k: 'k', d: 'd', c: 'c', '': 'k' });
     if (a === 'd') {
-      const reason = await line(`why drop ${plain(r.key)} (one line, required): `);
-      if (!reason) throw new UsageError(`a drop needs its reason; nothing was written`, 'run it again, and give one line');
+      const reason = await askLine(prompter, `why drop ${plain(r.key)} (one line, required): `, 'a drop needs its reason');
       decisions.push({ ticket: r.key, decision: 'drop', reason });
     } else if (a === 'c') {
-      const kind = (await prompter.ask(`merge it with another ticket, split it, or another change? [m/s/c] `)).toLowerCase();
-      const decision = { m: 'merge', s: 'split', c: 'change' }[kind];
-      if (!decision) throw new UsageError(`${JSON.stringify(kind.slice(0, 10))} is not m, s or c; nothing was written`, 'run it again');
-      const note = await line(`your note for ${who(TESS_PLANNER)} (what to change in ${plain(r.key)}, one line, required): `);
-      if (!note) throw new UsageError(`a change needs its note; nothing was written`, 'run it again, and say what to change');
+      const decision = await askChoice(prompter, 'merge it with another ticket, split it, or another change? [m/s/c] ', { m: 'merge', s: 'split', c: 'change' });
+      const note = await askLine(prompter, `your note for ${who(TESS_PLANNER)} (what to change in ${plain(r.key)}, one line, required): `, 'a change needs its note');
       decisions.push({ ticket: r.key, decision, reason: note });
-    } else throw new UsageError(`${JSON.stringify(a.slice(0, 10))} is not k, d or c; nothing was written`, 'run it again');
+    }
   }
   const other = mode === 'together' ? 'per-ticket' : 'together';
   io.stdout.write(`release: ${mode} (${mode === 'together' ? 'the whole epic goes live at once, from its feature branch' : 'each ticket goes live on its own after its merge'})\n`);
-  const r = (await prompter.ask(`keep the release mode, or switch it to ${other}? [K/s] `)).toLowerCase();
-  if (r === 's') {
-    const reason = await line(`why ${other} (one line, required): `);
-    if (!reason) throw new UsageError('switching the release mode needs its reason; nothing was written', 'run it again, and give one line');
+  if (await askChoice(prompter, `keep the release mode, or switch it to ${other}? [K/s] `, { k: false, s: true, '': false })) {
+    const reason = await askLine(prompter, `why ${other} (one line, required): `, 'switching the release mode needs its reason');
     // Switching back to the ticket planner's own proposal is no switch at all.
     return { decisions, release: other === release.mode ? { mode: other, reason: null } : { mode: other, reason } };
   }
-  if (r !== '' && r !== 'k') throw new UsageError(`${JSON.stringify(r.slice(0, 10))} is not k or s; nothing was written`, 'run it again');
   return { decisions, release: null };
 }
 
@@ -1356,15 +1314,11 @@ you approve the whole file: read it all before you answer
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('accepted as is / edited / rejected? [a/e/r] ')).toLowerCase();
-    const decision = DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'accepted as is / edited / rejected? [a/e/r] ', DECISIONS);
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision !== 'accepted') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: docId, confirm: confirmByTyping });
     if (contentHash(readApprovedFile(store.checkout, io.cwd, fileArg).bytes) !== hash) {
@@ -1458,15 +1412,11 @@ async function approveOverlay({ id, file, store, io, now, fileArg }) {
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('accepted as is / edited / rejected? [a/e/r] ')).toLowerCase();
-    const decision = DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'accepted as is / edited / rejected? [a/e/r] ', DECISIONS);
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision !== 'accepted') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: item, confirm: confirmByTyping });
     // What you approved is what was shown: none of its files may have changed while you answered.
@@ -1587,15 +1537,11 @@ it changes ${businessRel} (${plain(String(businessId ?? 'business'))}), and appr
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('apply and approve, or reject? [a/r] ')).toLowerCase();
-    const decision = { a: 'accepted', r: 'rejected' }[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'apply and approve, or reject? [a/r] ', { a: 'accepted', r: 'rejected' });
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision === 'rejected') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: docId, confirm: confirmByTyping });
     if (contentHash(readApprovedFile(base, io.cwd, fileArg).bytes) !== hash || contentHash(readApprovedFile(store.checkout, store.checkout, businessRel).bytes) !== contentHash(business.bytes)) {
@@ -1647,14 +1593,10 @@ async function approveFinding({ key, file, store, io, now, base }) {
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('accepted as is / edited / rejected? [a/e/r] ')).toLowerCase();
-    const decision = DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'accepted as is / edited / rejected? [a/e/r] ', DECISIONS);
     let reason;
     if (decision !== 'accepted') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: key, confirm: confirmByTyping });
     if (contentHash(readApprovedFile(base, io.cwd, file.path).bytes) !== hash) throw new MiraiError(`${file.path} changed while you were answering; nothing was written`, EXIT.FAILURE);

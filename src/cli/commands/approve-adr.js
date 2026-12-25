@@ -4,7 +4,7 @@ import { join, posix } from 'node:path';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
 import { confirmByTyping, readApprovedFile } from '../human-move.js';
-import { createPrompter } from '../tty.js';
+import { askChoice, askLine, createPrompter } from '../tty.js';
 import { adrSettings, adrState, indexPathOf, keepSignedCopy, listAdrs, renderIndex, signedCopyOf, withFields, workTreeReader } from '../../adr/adr.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { lintText, parseDocument, projectOf } from '../../lint/lint.js';
@@ -79,15 +79,11 @@ export async function approveAdr({ id, file, store, io, now, fileArg, base = sto
   const prompter = createPrompter(io);
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('accepted / rejected? [a/r] ')).toLowerCase();
-    const decision = ADR_DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'accepted / rejected? [a/r] ', ADR_DECISIONS);
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision === 'rejected') {
-      reason = (await prompter.ask('reason (one line; it stays in the ADR, so it isn\'t proposed again): ')).trim();
-      if (!reason) throw new UsageError('a rejected ADR keeps your reason; nothing was written', 'run it again and give one line');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
+      reason = await askLine(prompter, 'reason (one line; it stays in the ADR, so it isn\'t proposed again): ', 'a rejected ADR keeps your reason');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
     // What you decided on is what was shown.

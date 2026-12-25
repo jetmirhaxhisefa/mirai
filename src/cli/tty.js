@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { EXIT } from './exit-codes.js';
 import { readStatus, readWorkerRecord, REQUEST_ID } from '../agent/requests.js';
 import { openStore } from '../store/home.js';
-import { MiraiError } from './errors.js';
+import { MiraiError, UsageError } from './errors.js';
 import { fromRunner } from './runner-proof.js';
 import { escapeInvisible } from '../status/text.js';
 
@@ -116,6 +116,50 @@ export function createPrompter(io) {
     },
   };
   return self;
+}
+
+// Unit 58j: a typing error doesn't end a screen you may have read for half an hour. Each question is asked
+// again after an answer it can't take, five times in all; then, or when the input closes, that answer's
+// refusal ends the command. `read(answer)`: the value, or the refusal thrown (one of a gate or the store
+// isn't asked again); `ask`: how it is asked (the hidden line for a passphrase).
+const TRIES = 5;
+export async function askUntil(prompter, question, read, ask = (q) => prompter.ask(q)) {
+  let bad = null;
+  for (let n = 1; ; n += 1) {
+    let answer;
+    try {
+      answer = await ask(bad ? `${bad.message.replace(/[;:][^;:]*nothing was written$/, '')}. Nothing is signed; the question again (Ctrl-C ends it).\n${question}` : question);
+    } catch (err) {
+      if (err.exitCode !== EXIT.USAGE) throw bad && /the input closed/.test(err.message) ? bad : err;
+      bad = err;
+    }
+    if (answer !== undefined) {
+      try {
+        return read(answer);
+      } catch (err) {
+        if (![EXIT.USAGE, EXIT.FAILURE].includes(err.exitCode) && err.code !== 'bad-passphrase') throw err;
+        bad = err;
+      }
+    }
+    if (n === TRIES) throw bad;
+  }
+}
+// One of `choices` ({ letter: value }; '' is Enter).
+export function askChoice(prompter, question, choices) {
+  return askUntil(prompter, question, (answer) => {
+    const a = answer.toLowerCase();
+    if (Object.hasOwn(choices, a)) return choices[a];
+    const keys = Object.keys(choices).filter(Boolean);
+    throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not ${keys.slice(0, -1).join(', ')} or ${keys.at(-1)}; nothing was written`, 'run it again');
+  });
+}
+// One line of yours, at most 500 characters. `needed`: why it can't be empty; else undefined for Enter.
+export function askLine(prompter, question, needed = null) {
+  return askUntil(prompter, question, (line) => {
+    if (needed && !line) throw new UsageError(`${needed}; nothing was written`, 'run it again and give one line');
+    if (line.length > 500) throw new UsageError('that is longer than 500 characters; nothing was written', 'keep it to one line');
+    return line || undefined;
+  });
 }
 
 // Unit 48: one key, without Enter. In a real terminal (stdin has raw mode) the key is read raw and

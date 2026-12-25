@@ -1,4 +1,5 @@
 import { StoreError } from '../cli/errors.js';
+import { askUntil } from '../cli/tty.js';
 import { branchKeys, keyIsProtected, loadMachineKey, loadSigningKey } from './keys.js';
 import { holderSign, holderStatus, startHolder, unlockSetting } from './unlock.js';
 
@@ -77,8 +78,7 @@ export async function decisionSigner(io, store, { prompter, ticket, confirm }) {
       return { keyId: held.keyId, keys, signBytes: (bytes) => holderSign(io.env, bytes) };
     }
   }
-  const passphrase = await prompter.askHidden(`your passphrase (for ${ticket}): `);
-  const signer = loadSigner(io.env, store, { passphrase });
+  const { passphrase, signer } = await askUntil(prompter, `your passphrase (for ${ticket}): `, (typed) => ({ passphrase: typed, signer: loadSigner(io.env, store, { passphrase: typed }) }), (q) => prompter.askHidden(q));
   const ms = unlockSetting(io.env);
   if (ms > 0) {
     try {

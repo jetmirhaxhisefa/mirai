@@ -2,9 +2,9 @@ import { writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
 import { EXIT } from '../exit-codes.js';
-import { MiraiError, UsageError } from '../errors.js';
+import { MiraiError } from '../errors.js';
 import { confirmByTyping, readApprovedFile } from '../human-move.js';
-import { createPrompter } from '../tty.js';
+import { askChoice, askLine, createPrompter } from '../tty.js';
 import { adrSettings, listAdrs, workTreeReader } from '../../adr/adr.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { lintText, parseDocument, projectOf } from '../../lint/lint.js';
@@ -188,19 +188,15 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
   try {
     const back = answers.length > 0;
     const asked = now().getTime();
-    const answer = (await prompter.ask(`accepted as is / edited / rejected?${proposed.length ? ` (with ${proposed.length === 1 ? 'its ADR' : `its ${proposed.length} ADRs`})` : ''} ${back ? `[a/e/r/s]${BACK}` : '[a/e/r]'} `)).toLowerCase();
-    if (back && answer === 's') {
+    const decision = await askChoice(prompter, `accepted as is / edited / rejected?${proposed.length ? ` (with ${proposed.length === 1 ? 'its ADR' : `its ${proposed.length} ADRs`})` : ''} ${back ? `[a/e/r/s]${BACK}` : '[a/e/r]'} `, { ...DECISIONS, ...(back ? { s: 'back' } : {}) });
+    if (decision === 'back') {
       io.stdout.write(`nothing was signed; your answers are kept. In your Claude session: /mirai design --decisions ${plain(set.initiative)}, then record the answer again\n`);
       return EXIT.OK;
     }
-    const decision = DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a, e or r; nothing was written`, 'run it again');
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision !== 'accepted') {
-      reason = await prompter.ask('reason (optional, one line): ');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
-      if (reason === '') reason = undefined;
+      reason = await askLine(prompter, 'reason (optional, one line): ');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
     if (contentHash(readApprovedFile(base, io.cwd, fileArg).bytes) !== hash) throw new MiraiError(`${file.path} changed while you were answering; nothing was written`, EXIT.FAILURE);

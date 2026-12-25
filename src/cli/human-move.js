@@ -2,6 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 import { MiraiError, UsageError } from './errors.js';
+import { askUntil } from './tty.js';
 import { EXIT } from './exit-codes.js';
 import { deriveTicketState } from '../status/derive.js';
 import { shown } from '../status/text.js';
@@ -62,8 +63,9 @@ export function readApprovedFile(checkout, cwd, arg) {
   }
 }
 
-// You type the ticket key back. Anything else cancels, with nothing written (exit 1).
-export async function confirmByTyping(prompter, ticket) {
-  const typed = await prompter.ask(`type ${ticket} to confirm: `);
-  if (typed !== ticket) throw new MiraiError('not confirmed: cancelled, nothing was written', EXIT.FAILURE);
+// You type the ticket key back; a typing error is asked again. Anything else cancels, with nothing written (exit 1).
+export async function confirmByTyping(prompter, ticket, question = `type ${ticket} to confirm: `) {
+  await askUntil(prompter, question, (typed) => {
+    if (typed !== ticket) throw new MiraiError('not confirmed: cancelled, nothing was written', EXIT.FAILURE);
+  });
 }
