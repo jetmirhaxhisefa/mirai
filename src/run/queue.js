@@ -364,7 +364,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   let woke = null;
   const sticky = new Set();
   // Unit 58j (S1's first find): how often a pause's cause cleared and the same ticket stopped on it
-  // again with nothing else changed (ticket:code:status seq).
+  // again with nothing else changed (ticket:step:code:status seq): a hiccup at the ship is none at the land.
   const cameBack = new Map();
   // F288: the re-asks made in this run (ticket:gate:approved text), each once.
   const reasked = new Set();
@@ -671,7 +671,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       case 'pause': {
         // MIRAI sees the network, not the host's own trouble: a host that fails the same ticket again
         // right after the network answered parks it for you, so the others go on.
-        const key = `${ticket}:${route.code}:${statusSeq(store, ticket)}`;
+        const key = `${ticket}:${st.step ?? ''}:${route.code}:${statusSeq(store, ticket)}`;
         if (route.cause === 'network' && (cameBack.get(key) ?? 0) >= HOST_TRIES && parkHere(ticket, 'refused', route.code, st.why ?? route.words, true)) return { go: true };
         const p = await pauseRun(st, route, ticket);
         if (p.stop) return { stop: p.stop };
