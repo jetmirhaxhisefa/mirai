@@ -149,3 +149,14 @@ Sonnet 5.6, two runs. Scored by the same agent as round 1.
 - Both runs miss the same hard gap: the framework changes a value before the feature's code sees it.
 - One plan check opened files of MIRAI itself in its copy of the app, and leaned on them.
 - After a second miss the spec sends the decision to Jet, with the numbers. The three readers are still to come.
+
+### Round 2, the three readers by themselves (same question, one run each)
+
+| Reader | Gaps found of 16 | False alarms, set 5 | List price, both sets |
+|---|---|---|---|
+| Fable 5.2 | 14 | 2 | $7.64 |
+| Opus 5.6 | 16 | 0 | $2.21 |
+| Sonnet 5.6 | 14 | 2 | $1.18 |
+
+- "Agreed gaps": no point outside the key was one two readers were sure of, so nothing was missed; the bar had nothing to measure.
+- Only Opus finds the gap both runs of the check missed. Fable finds nothing real that Opus or the check doesn't. Fable's one use is spent.
