@@ -87,7 +87,7 @@ if [ "$1" = "--version" ]; then echo "2.1.316 (Claude Code)"; exit 0; fi
 n=$(cat ${dir}/n); echo $((n+1)) > ${dir}/n
 . ${dir}/b$n.sh
 echo '${INIT}'
-prev=; for a in "$@"; do if [ "$prev" = "--add-dir" ]; then for f in "$a"/*; do [ -f "$f" ] && printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\\n' "$f"; done; fi; prev=$a; done
+prev=; for a in "$@"; do if [ "$prev" = "--add-dir" ]; then for f in "$a"/* "$PWD/app/Team.php"; do [ -f "$f" ] && printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\\n' "$f"; done; fi; prev=$a; done
 cat ${dir}/r$n.json
 `, { mode: 0o755 });
   return { path };
@@ -110,6 +110,9 @@ export async function approvedTicket({ config = CONFIG, extra = {} } = {}) {
   return { ...f, io };
 }
 export const PLAN_TEXT = PLAN;
+// What a run's plan step launches (58j): the plan, once more (nothing in it is seen failing first), and the
+// reader who would build it.
+export const PLANNED = [{ plan: PLAN_TEXT }, { plan: PLAN_TEXT }, { verdict: 'Build it.', faults: [] }];
 
 // Unit 51: `plan`, another plan text (an e2e ticket's names its journey's Kind e2e row).
 export async function passed({ reviewed = true, baseline = { unit: PASSED, feature: PASSED }, config = CONFIG, extra = {}, plan = PLAN } = {}) {

@@ -21,7 +21,7 @@ import { readRunState, recordProgress, startRun, writeRunState } from '../../src
 import { writeTicketStatus } from '../../src/store/tickets.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
-import { approvedTicket, claudeWith, done, PASSED, passed, passing, PLAN_TEXT, qaPass, qaStep, tty, watch } from '../proofs/fixture.js';
+import { approvedTicket, claudeWith, done, PASSED, passed, passing, PLANNED, PLAN_TEXT, qaPass, qaStep, tty, watch } from '../proofs/fixture.js';
 import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -94,7 +94,7 @@ const passedQa = async (o = {}) => {
 launchTest('28: one ticket to its MR: the run stops at the plan gate; after your approval it builds, reviews, signs the proofs and opens the MR under one lock; again, it changes nothing', async () => {
   const f = await approvedTicket();
   const a = awake();
-  const r1 = await drive(f, { caffeinate: a.fn, launchOptions: watch(claudeWith([{ plan: PLAN_TEXT }])) });
+  const r1 = await drive(f, { caffeinate: a.fn, launchOptions: watch(claudeWith(PLANNED)) });
   assert.equal(r1.outcome, 'stopped');
   assert.equal(r1.stop.kind, 'gate-plan');
   assert.match(r1.stop.next, /mirai approve PMT-31 --plan/);
@@ -404,7 +404,7 @@ launchTest('28: a build killed before its record: the run names mirai discard; d
 launchTest('38b T6: one mirai run introduces Kai and Rex once each, "persona (id)", then by the persona', async () => {
   const f = await approvedTicket();
   const lines1 = [];
-  const r1 = await drive(f, { launchOptions: { ...watch(claudeWith([{ plan: PLAN_TEXT }])), who: agentNamer(), onProgress: (p) => lines1.push(progressLine(p)) } });
+  const r1 = await drive(f, { launchOptions: { ...watch(claudeWith(PLANNED)), who: agentNamer(), onProgress: (p) => lines1.push(progressLine(p)) } });
   assert.equal(r1.stop.kind, 'gate-plan');
   assert.equal(lines1.filter((l) => l.startsWith('Kai (mirai-developer)')).length, 1, lines1.join('\n'));
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['a', 'PMT-31'])).code, EXIT.OK);
@@ -428,12 +428,12 @@ launchTest('38b T6: one mirai run introduces Kai and Rex once each, "persona (id
 
 launchTest('29a: each run saves its report: the ticket\'s whole path (an earlier run\'s steps marked), usage, the MR, the red team; mirai report prints it; feedback from you and your session', async () => {
   const f = await approvedTicket();
-  const r1 = await drive(f, { launchOptions: watch(claudeWith([{ plan: PLAN_TEXT }])) });
+  const r1 = await drive(f, { launchOptions: watch(claudeWith(PLANNED)) });
   assert.equal(r1.stop.kind, 'gate-plan');
   const store = openStore(f.io);
   const first = readSavedReport(store, r1.runId);
   assert.ok(first, 'saved at the run\'s end');
-  assert.deepEqual(first.tickets[0].steps.map((x) => [x.kind, x.text, x.earlier]), [['approval', 'ticket approved by you, signed', true], ['launch', "Kai's plan", false]]);
+  assert.deepEqual(first.tickets[0].steps.map((x) => [x.kind, x.text, x.earlier]), [['approval', 'ticket approved by you, signed', true], ['launch', "Kai's plan", false], ['launch', "Kai's plan", false], ['launch', "Vera's check", false]]);
   assert.equal(first.inbox[0].kind, 'plan');
 
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['a', 'PMT-31'])).code, EXIT.OK);
@@ -444,8 +444,8 @@ launchTest('29a: each run saves its report: the ticket\'s whole path (an earlier
   const d = readSavedReport(store, r2.runId);
   const k = d.tickets[0];
   assert.deepEqual(k.steps.map((x) => [x.kind, x.text, x.earlier]), [
-    ['approval', 'ticket approved by you, signed', true], ['launch', "Kai's plan", true], ['approval', 'plan approved by you, signed', true],
-    ['launch', "Kai's build", false], ['launch', "Rex's review", false], ['push', `proofs checked, pushed ${k.steps[5].text.slice(-7)}`, false], ['mr', 'MR !7 opened', false],
+    ['approval', 'ticket approved by you, signed', true], ['launch', "Kai's plan", true], ['launch', "Kai's plan", true], ['launch', "Vera's check", true], ['approval', 'plan approved by you, signed', true],
+    ['launch', "Kai's build", false], ['launch', "Rex's review", false], ['push', `proofs checked, pushed ${k.steps[7].text.slice(-7)}`, false], ['mr', 'MR !7 opened', false],
   ]);
   assert.ok(k.steps.filter((x) => x.kind === 'launch').every((x) => x.model && Number.isInteger(x.turns) && x.round === 1));
   assert.deepEqual([k.rounds.of, k.rounds.replans_of, k.mr.state, k.mr.url], [2, 2, 'open', MR_URL]);
@@ -786,7 +786,7 @@ test('52-23: a 47-minute sleep during a step: one note and the run goes on when 
 
 launchTest('52-8: a build whose unit level ends stack-down: the run waits, rechecks MIRAI\'s checks on the same tree (no second launch) and goes on to the review; two stack-downs in a row stop breaker with the build record kept', async () => {
   const f = await approvedTicket();
-  await drive(f, { launchOptions: watch(claudeWith([{ plan: PLAN_TEXT }])) });
+  await drive(f, { launchOptions: watch(claudeWith(PLANNED)) });
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], f.io, ['a', 'PMT-31'])).code, EXIT.OK);
   baselineFor(f);
   let n = 0;
@@ -804,7 +804,7 @@ launchTest('52-8: a build whose unit level ends stack-down: the run waits, reche
 
   // Two stack-downs in a row: the breaker, the build record kept for a later recheck.
   const g = await approvedTicket();
-  await drive(g, { launchOptions: watch(claudeWith([{ plan: PLAN_TEXT }])) });
+  await drive(g, { launchOptions: watch(claudeWith(PLANNED)) });
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], g.io, ['a', 'PMT-31'])).code, EXIT.OK);
   baselineFor(g);
   const always = async (o) => (o.name === 'unit' ? { outcome: 'env-fault', code: 'stack-down', id: 't-down', message: 'the services didn\'t start: db exited (1)' } : passing(o));
