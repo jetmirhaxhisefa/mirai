@@ -31,6 +31,9 @@ import { installed } from '../tests/run-fixture.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
 import { openStore } from '../../src/store/home.js';
 import { newList } from '../../src/tickets/sitting.js';
+import { clearAnswers } from '../../src/design/answers.js';
+import { writeToken } from '../../src/sign/token.js';
+import { TOKEN } from '../proofs/fixture.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 
 // The 58j proof's harness (test/probes/rehearsal58j), with stand-ins: no agent, no token, no network.
@@ -269,7 +272,7 @@ test('58j proof: the dry check, in a real terminal: a screen that opens, one tha
   assert.deepEqual([log.map((a) => a.kind), log[2].code], [['dry', 'dry', 'dry'], 4], 'kept apart from the owner\'s own steps');
 });
 
-test('58j proof: MIRAI\'s own records: the design\'s open decisions, then the ticket set\'s, as the session records them', { timeout: 120_000 }, async () => {
+test('58j proof: MIRAI\'s own records: the design\'s open decisions, then the ticket set\'s, as the session records them; Jet\'s command and the planning over them', { timeout: 240_000 }, async () => {
   const D = 'docs/mirai/due-dates';
   const ex = (p) => readFileSync(new URL(`../../registry/examples/${p}`, import.meta.url), 'utf8');
   const app = (p) => readFileSync(new URL(`../fixtures/sample-app/${p}`, import.meta.url), 'utf8');
@@ -336,6 +339,44 @@ test('58j proof: MIRAI\'s own records: the design\'s open decisions, then the ti
   await gone('3-3');
   await ended;
   assert.match(readFileSync(join(work, 'log', 'jet.txt'), 'utf8'), /1 of 2 · Decision-1[^]*Send them\?[^]*Sent\. MIRAI writes them down\.[^]*Wait here[^]*your decisions, as your session recorded them[^]*Nothing was signed\.[^]*You are done for now/);
+
+
+  // plan.mjs itself, over the same design with a stand-in claude: refused → his decisions → the screen → `s` → again.
+  clearAnswers(g.store, 'due-dates');
+  writeApprovals(work, { waiting: null, done: [] });
+  writeToken(f.env, TOKEN);
+  const step = `TERMINAL: mirai ${argv.join(' ')}`;
+  writeFileSync(join(work, 'bin', 'claude'), `#!${process.execPath}
+    const { appendFileSync } = require('node:fs'); const a = process.argv;
+    if (a.includes('--json-schema')) { console.log(JSON.stringify({ structured_output: { kind: 'confirm', picks: [] } })); process.exit(0); }
+    const m = a[a.indexOf('-p') + 1]; appendFileSync(${JSON.stringify(join(work, 'messages.txt'))}, m + '\\n=====\\n');
+    const reply = /refused to open/.test(m) ? 'Decision 1: which one, A or B?' : ${JSON.stringify(step)};
+    console.log(JSON.stringify({ type: 'result', result: reply, session_id: 'x' }));`, { mode: 0o755 });
+  writeFileSync(join(work, 'results', 'plan.json'), JSON.stringify({ turns: 0, questions: [], signatures: [], requests: [], scope: [], next: 'go on' }));
+  let log = '';
+  const plan = spawn(process.execPath, [join(HERE, 'plan.mjs'), work, '--continue'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const o of [plan.stdout, plan.stderr]) o.on('data', (x) => { log += x; });
+  const planned = new Promise((r) => { plan.on('exit', r); });
+  const visit = async (n) => { for (let i = 0; i < 900; i += 1) { const w = readApprovals(work).waiting; if (w && w.id === n) return w; await new Promise((r) => setTimeout(r, 100)); } return assert.fail(`${n} never waited: ${log}`); };
+  const leave = (w, o) => writeApprovals(work, { waiting: null, done: [...readApprovals(work).done, { id: w.id, stage: w.stage, kind: w.kind, minutes: { own: 1 }, ...o }] });
+  const v1 = await visit('2-1');
+  assert.deepEqual([v1.kind, v1.items.map((i) => i.id), v1.change], ['decisions', ['Decision-1', 'ADR-0001'], false]);
+  for (const [k, v] of Object.entries(said)) await own(['design', 'due-dates', '--decide', k, '--pick', v.words]);
+  leave(v1, { answers: said });
+  const v2 = await visit('2-2');
+  assert.deepEqual([v2.kind, v2.doc, v2.argv], ['approval', `${D}/hld.md`, argv]);
+  leave(v2, { code: 0, decision: null, notes: false });
+  const v3 = await visit('2-3');
+  assert.deepEqual([v3.kind, v3.change, v3.items[0].now], ['decisions', true, { pick: 'A', left: false }]);
+  leave(v3, { answers: said });
+  const v4 = await visit('2-4');
+  writeFileSync(join(work, 'log', 'proof.stop'), 'enough');
+  leave(v4, { code: 0, decision: 'accepted', reason: null });
+  assert.equal(await planned, 1);
+  assert.match(log, /stopped: stop file: enough/, log);
+  assert.match(readFileSync(join(work, 'messages.txt'), 'utf8'), /^go on\n=====\nThe owner can't sign[^]*2 of the design's 2 decisions[^]*=====\nThe owner has answered these decisions himself[^]*"A" = one queued job/);
+  const kept = JSON.parse(readFileSync(join(work, 'results', 'plan.json'), 'utf8'));
+  assert.deepEqual([kept.signatures.map((x) => x.approved), kept.questions, kept.said.length], [[true], [], 2]);
 
   await own(['design', 'due-dates', '--decide', 'Decision-1', '--pick', 'recommended']);
   await own(['design', 'due-dates', '--decide', 'ADR-0001', '--pick', 'yes']);
