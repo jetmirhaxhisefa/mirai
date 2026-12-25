@@ -14,7 +14,7 @@ at a time (/mirai design --explore <initiative>, part 2); you don't edit it by h
   "- **Options:** A: … [S-n]; B: … [S-n]" (citing research.md's sources),
   "- **Pick:** A" or "- **Pick:** (Arlo's call)", "- **Reason:** …" (your words; not needed for
   Arlo's call), "- **Hard to reverse:** yes" or "no" (and why, if it helps). A pick that is hard to reverse becomes a draft
-  ADR (`proposed`), which the architect completes and you sign with the design set.
+  ADR (`proposed`), which the architect completes and you sign at the design set's sitting.
 - Log: "- <YYYY-MM-DD> Q-n: <your answer, as you gave it>", one line per answer, in order.
 The architect's run 1 follows every pick, and Vera's set check checks that he did.
 -->

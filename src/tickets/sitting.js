@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
+import { personaOf } from '../agent/names.js';
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { brief } from '../brainstorm/engine.js';
@@ -208,7 +209,7 @@ export function decisionsBrief(at) {
   const picks = s.rec.answered ? s.rec.answered.choices : Object.fromEntries(Object.entries(s.drafts).map(([k, d]) => [k, d.pick]));
   return brief({
     topic: `The decisions of ${initiative}'s ticket set`,
-    persona: 'Tess, the ticket planner,',
+    persona: `${personaOf('mirai-ticket-planner')}, the ticket planner,`,
     purpose: `The epic and its tickets are written; these are the choices only the owner can make. Read the epic (${at.epicPath}) first.`,
     items: s.rec.items.map((i) => ({ id: i.id, text: i.question, options: i.options.map((o, k) => ({ letter: String(k + 1), text: `${o.label}${o.changes.length ? ` (changes ${[...new Set(o.changes.map((c) => c.file))].join(', ')})` : ''}` })), recommendation: { letter: String(i.recommended), why: 'the ticket planner\'s own' }, settled: picks[i.id] ? `${picks[i.id]}, ${i.options[picks[i.id] - 1].label}` : null })),
     record: `\`mcp__mirai__mirai_command\` with \`tickets decide\`, \`initiative\` ${initiative}, \`question\` (Q-n) and \`pick\` (the option's number; \`recommended\` only when the owner leaves it to you)`,

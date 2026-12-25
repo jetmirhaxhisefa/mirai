@@ -5,6 +5,7 @@ import { MiraiError, UsageError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { readApprovedFile } from '../cli/human-move.js';
 import { adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
+import { personaOf } from '../agent/names.js';
 import { brief } from '../brainstorm/engine.js';
 import { documentApproval } from '../documents/approval.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
@@ -93,7 +94,7 @@ export function answersBrief(o) {
   const { questions, state, hld } = openSet(o);
   return brief({
     topic: `The decisions of ${o.initiative}'s design`,
-    persona: 'Arlo, the architect,',
+    persona: `${personaOf('mirai-architect')}, the architect,`,
     purpose: `The owner settles each here, before the signature. Read ${hld.path} and each ADR named below first.`,
     items: questions.map((q, i) => ({ id: q.id, text: `${q.question}${q.adr ? ` (${q.path})` : ''}`, options: Object.entries(q.options).map(([letter, text]) => ({ letter, text })), recommendation: { letter: q.recommended, why: q.recommended === q.writtenFor ? 'the design is written for it' : `the architect's own; the design is written for ${q.writtenFor}` }, settled: state.rows[i].a ? said(state.rows[i]) : null })),
     record: `\`mcp__mirai__mirai_command\` with \`design decide\`, \`initiative\` ${o.initiative}, \`question\` (${questions[0]?.id ?? 'Decision-1'}) and \`pick\` (the option's letter, or yes/no for an ADR; \`recommended\` only when the owner leaves it to you). An ADR's no needs \`reason\`, in the owner's words`,

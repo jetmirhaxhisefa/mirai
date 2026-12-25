@@ -8,7 +8,7 @@ hld: initiative-hld
 round: 1
 ---
 <!--
-The design notes template (MIRAI, unit 65). MIRAI writes this file from your answers to the design set's decisions;
+The design notes template (MIRAI, unit 65). MIRAI writes this file from the design set's sitting;
 you don't write it by hand.
 - Where it lives: docs/mirai/<initiative>/design-notes.md, beside the HLD.
 - One line per answer that isn't what the HLD is written for, or per ADR you rejected:
