@@ -140,11 +140,14 @@ test('F276: a named test that didn\'t run is inconclusive (named, with why), nev
 test('F276: findTestFile finds one file by its name without extension, and skips vendor and node_modules', async () => {
   const { findTestFile } = await import('../../src/agent/qa.js');
   const root = mkdtempSync(join(tmpdir(), 'mirai-f276-'));
-  for (const p of ['backend/tests/Feature/TeamRoleModelTest.php', 'backend/vendor/x/TeamRoleModelTest.php', 'frontend/node_modules/y/TeamRoleModelTest.php', 'backend/tests/Unit/Two.php', 'frontend/src/Two.ts']) {
+  for (const p of ['backend/tests/Feature/TeamRoleModelTest.php', 'backend/vendor/x/TeamRoleModelTest.php', 'frontend/node_modules/y/TeamRoleModelTest.php', 'backend/tests/Unit/Two.php', 'frontend/src/Two.ts', 'frontend/src/Form.tsx', 'frontend/src/Form.test.tsx', 'e2e/tests/change.spec.ts']) {
     mkdirSync(dirname(join(root, p)), { recursive: true });
     writeFileSync(join(root, p), '');
   }
   assert.deepEqual(findTestFile(root, 'TeamRoleModelTest'), ['backend/tests/Feature/TeamRoleModelTest.php']);
   assert.equal(findTestFile(root, 'Two').length, 2, 'two files: the caller says so');
   assert.deepEqual(findTestFile(root, 'Nope'), []);
+  // The trial of 58j (SAMPLE-626): the planner writes a frontend test's file name with its extension.
+  assert.deepEqual(findTestFile(root, 'Form.test.tsx'), ['frontend/src/Form.test.tsx']);
+  assert.deepEqual(findTestFile(root, 'change.spec.ts'), ['e2e/tests/change.spec.ts']);
 });

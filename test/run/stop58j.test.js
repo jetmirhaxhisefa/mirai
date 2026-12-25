@@ -7,6 +7,7 @@ import { EXIT } from '../../src/cli/exit-codes.js';
 import { main } from '../../src/cli/main.js';
 import { checkCommand, COMMANDS } from '../../src/mcp/tools/commands.js';
 import { askWaitingRun, listenForAsks } from '../../src/run/step-aside.js';
+import { acquireRunLock } from '../../src/store/global.js';
 import { readRunLog } from '../../src/store/run-log.js';
 import { readRunState, requestStepAside, requestStop, resumeRun, startRun, takeStop, writeRunState } from '../../src/store/run.js';
 import { newPlansOf } from '../../src/store/attempt.js';
@@ -126,6 +127,20 @@ test('58j-T5: an old request for another run is dropped; a working run never ste
   requestStop(f.store, 'r-20261224-110000-bbbb');
   await asks.sleep(1);
   assert.deepEqual([asks.signal.aborted, launch.signal.aborted], [true, false]);
+});
+
+test('58j: mirai stop while a start records its baseline: the start ends, and no run is named', async () => {
+  const f = await bkt60({ keys: ['BKT-61'] });
+  const lock = acquireRunLock(f.store, 'r-20261225-010203-abcd', f.env, { starting: true });
+  const killed = [];
+  try {
+    const { code, out } = await stop(f, { kill: (...a) => killed.push(a) });
+    assert.equal(code, EXIT.OK, out);
+    assert.match(out, /the start that is recording its baseline ends now; nothing was started/);
+  } finally {
+    lock.release();
+  }
+  assert.deepEqual(killed, [[process.pid, 'SIGINT']]);
 });
 
 test('58j-T5: /mirai stop runs from the session, with no key', () => {

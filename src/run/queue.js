@@ -275,10 +275,10 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   // Unit 58j: then the baseline, under the run lock (it needs the checkout), before the smoke launch.
   const beforeSmoke = async () => {
     await askOnce();
-    const lock = acquireRunLock(store, runId, env);
+    const lock = acquireRunLock(store, runId, env, { starting: true });
     const up = caffeinate();
     try {
-      return await startBaseline({ cwd, env, store, steps, say });
+      return await startBaseline({ cwd, env, store, steps, say, signal: launchOptions.signal ?? null });
     } finally {
       up.stop();
       lock.release();

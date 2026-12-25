@@ -8,6 +8,7 @@ import { growthMessage, recordBaseline } from '../../src/baseline/record.js';
 import { readBaseline, knownFailures, baselinePath, KEEP_BASELINES } from '../../src/baseline/store.js';
 import { addRerun, fileOf as fileOfGuard, outcomesOf, stateOf } from '../../src/baseline/flaky.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { startBaseline } from '../../src/run/drive.js';
 import { openStore } from '../../src/store/home.js';
 import { main } from '../../src/cli/main.js';
 import { COMMANDS } from '../../src/cli/commands/index.js';
@@ -490,4 +491,41 @@ test('52-20, 52-21: mirai baseline keeps the Mac awake (caffeinate started and s
   assert.ok([EXIT.OK, EXIT.NEEDS_HUMAN].includes(code), err);
   assert.deepEqual(s, { started: 1, stopped: 1 });
   assert.match(err, /note: on battery \(64%\): MIRAI stops before a step if it falls under 20%; the lid closed can still sleep the Mac\. Plug in for a long run\./);
+});
+
+test('58j: an unattended start never signs the first failures as known: no earlier baseline, refused; clean, or signed by you before, recorded', async () => {
+  const r = repo();
+  const store = openStore({ cwd: r.root, env: r.env });
+  r.git('checkout', '-qb', 'docs-x');
+  const start = (outcome, extra = {}) => startBaseline({ cwd: r.root, env: r.env, store, steps: { recordBaseline: (o) => recordBaseline({ ...o, run: scripted((n) => ({ cases: n === 'unit' ? [T('tests/ATest.php::bad', outcome)] : [] })).runner, ...extra }) } });
+  const sha = r.git('rev-parse', 'main').trim();
+  const bad = await start('fail');
+  assert.match(bad.why, /1 failure on main, and no earlier baseline to compare with: unit: tests\/ATest\.php::bad/);
+  assert.match(bad.next, /look at them, then record the baseline yourself: mirai baseline \(on main: git switch main first\)/);
+  assert.equal(readBaseline(store, sha), null, 'nothing signed');
+  assert.equal(await start('pass'), null);
+  assert.equal(readBaseline(store, sha).complete, true);
+  assert.equal(r.git('branch', '--show-current').trim(), 'docs-x');
+  // A failure you signed yourself is known at the next commit.
+  r.git('checkout', '-q', 'main');
+  await recordBaseline({ cwd: r.root, env: r.env, force: true, run: scripted((n) => ({ cases: n === 'unit' ? [T('tests/ATest.php::bad', 'fail')] : [] })).runner });
+  r.git('commit', '-q', '--allow-empty', '-m', 'the documents');
+  assert.equal(await start('fail'), null);
+});
+
+test('58j: a start\'s baseline can be stopped: the test run gets the signal, the next level never runs, nothing is signed, you are back where you were', async () => {
+  const r = repo();
+  const store = openStore({ cwd: r.root, env: r.env });
+  r.git('checkout', '-qb', 'docs-x');
+  const stop = new AbortController();
+  const ran = [];
+  const got = await startBaseline({ cwd: r.root, env: r.env, store, signal: stop.signal, steps: { recordBaseline: (o) => recordBaseline({ ...o, run: async (x) => {
+    ran.push([x.name, x.signal === stop.signal]);
+    stop.abort();
+    return scripted(() => ({ cases: [] })).runner(x);
+  } }) } });
+  assert.deepEqual(ran, [['lint', true]]);
+  assert.match(got.why, /you stopped it while it recorded the baseline; nothing was started/);
+  assert.equal(readBaseline(store, r.git('rev-parse', 'main').trim()), null);
+  assert.equal(r.git('branch', '--show-current').trim(), 'docs-x');
 });

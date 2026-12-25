@@ -6,6 +6,7 @@ import { MiraiError, UsageError } from '../cli/errors.js';
 import { readApprovedFile } from '../cli/human-move.js';
 import { commitFormat, identity, messageFor, subjectFor } from '../agent/commit.js';
 import { LAUNCH_OPTIONS, namerOf } from '../agent/plan.js';
+import { yourBranch } from '../agent/plan-checkout.js';
 import { fullName, personaOf } from '../agent/names.js';
 import { launchInRun, withRun } from '../agent/run.js';
 import { changedPaths } from '../agent/scope.js';
@@ -17,7 +18,7 @@ import { checkPause, PAUSE_PLACE } from '../agent/pause.js';
 import { lintText, parseDocument, projectOf } from '../lint/lint.js';
 import { checkInitiative } from '../store/connectors/common.js';
 import { docsStoreFor } from '../store/connectors/index.js';
-import { commitAll, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitAll, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
@@ -97,7 +98,7 @@ export function noraSubject({ cwd, env, initiative, store = openStore({ cwd, env
   s.interview = interview;
   if (conn.kind === 'repo') {
     const integration = config.git?.integration_branch ?? store.branch;
-    const current = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+    const current = yourBranch(store);
     if (!current) throw refuse('your checkout has no branch (a detached HEAD): MIRAI commits her documents on your current branch', 'no-branch', 'switch to a branch for this feature: git switch -c <name>');
     if (current === integration) throw refuse(`you're on ${integration}, the integration branch: MIRAI commits her documents on your current branch, and never on that one`, 'integration-branch', `switch to a branch for this feature first: git switch -c docs-${initiative}`);
     identity(env, config);

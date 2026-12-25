@@ -28,7 +28,10 @@ import { renderEpicFile } from '../../tess/render.js';
 export const treeSteps = ({ io, store, config, conn, initiative }) => ({
   ready: () => checkTree({ conn, config, store, env: io.env }, `tickets-${initiative}`, ''),
   commit: (paths) => {
-    if (conn.kind === 'repo' && changedPaths(workTreeChanges(store.checkout, store.gitEnv)).some((p) => paths.includes(p))) commitDocs({ s: { store, config, initiative }, env: io.env, commits: [] }, 'your decisions on the ticket set', '', paths);
+    if (conn.kind !== 'repo' || !changedPaths(workTreeChanges(store.checkout, store.gitEnv)).some((p) => paths.includes(p))) return;
+    // Again here: a commit that failed is made by a later run, perhaps on another branch.
+    checkTree({ conn, config, store, env: io.env }, `tickets-${initiative}`, '', paths);
+    commitDocs({ s: { store, config, initiative }, env: io.env, commits: [] }, 'your decisions on the ticket set', '', paths);
   },
 });
 

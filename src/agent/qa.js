@@ -367,7 +367,7 @@ export function qaReportView(verdict, results = {}) {
 // F276 (58i rehearsal): the Evidence line names a test the way people and MIRAI's examples write it,
 // `test feature:RoleGrantsPermissionTest` or `test unit:RoleGrantsPermissionTest`: a test file's
 // name, with a level or a suite before the colon. A test ID (`<file>::<test name>`) runs as it is;
-// a name finds its file in the repo (one file whose name without its extension is the name), which
+// a name finds its file in the repo (one file with that name, with or without its extension), which
 // runs as the level's path. A prefix that isn't a level is the suite's word: the first test level.
 const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', 'storage', 'dist', 'build', 'coverage']);
 export function findTestFile(root, name, { max = 20000 } = {}) {
@@ -384,7 +384,7 @@ export function findTestFile(root, name, { max = 20000 } = {}) {
       if (++seen > max || hits.length > 1) return;
       if (e.isDirectory()) {
         if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(rel ? `${rel}/${e.name}` : e.name);
-      } else if (e.isFile() && e.name.replace(/\.[^.]+$/, '') === name) hits.push(rel ? `${rel}/${e.name}` : e.name);
+      } else if (e.isFile() && (e.name === name || e.name.replace(/\.[^.]+$/, '') === name)) hits.push(rel ? `${rel}/${e.name}` : e.name);
     }
   };
   walk('');

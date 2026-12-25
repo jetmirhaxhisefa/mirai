@@ -78,7 +78,7 @@ step aside (same repository only), and it ends within 30 seconds. A paused run d
 **`mirai stop` ends a run (unit 58j),** from your terminal or as `/mirai stop` in your session, with no
 key: stopping approves nothing. The run ends after the step it is at (within 30 seconds when it waits
 or is paused), as Ctrl-C in its terminal would: `interrupted`, with its report, and `mirai resume`
-continues it. `mirai stop --now` ends the agent that is working too; its step runs again after the
+continues it. A start that is still recording its baseline ends at once: there is no run yet. `mirai stop --now` ends the agent that is working too; its step runs again after the
 resume.
 
 **Plans wait together.** When two or more plans wait, the session's run status and run end show one
@@ -93,7 +93,7 @@ Each queue run ends with its report's text view (unit 56, [report.md](report.md)
 
 ### Before a queue starts
 
-`mirai run` of a queue checks the whole queue first, before the run lock: every name exists; with autonomy on, or an epic in the queue, the machine key is on this laptop and on the integration branch; then `mirai doctor --unattended` (the strict bundle, the red team, the merge gate, Docker, the other night checks, the host's merge method when the queue may take an epic ticket, then one smoke launch). A red item refuses the start with its fix. Once the checks pass and before the smoke launch, MIRAI records the integration branch's baseline when its commit has none or an incomplete one (unit 58j: every docs merge makes a new commit), from whichever branch you are on, with a clean tree; new known failures, or a level that still can't be judged, refuse the start. 52's per-ticket preflight still runs before each ticket.
+`mirai run` of a queue checks the whole queue first, before the run lock: every name exists; with autonomy on, or an epic in the queue, the machine key is on this laptop and on the integration branch; then `mirai doctor --unattended` (the strict bundle, the red team, the merge gate, Docker, the other night checks, the host's merge method when the queue may take an epic ticket, then one smoke launch). A red item refuses the start with its fix. Once the checks pass and before the smoke launch, MIRAI records the integration branch's baseline when its commit has none or an incomplete one (unit 58j: every docs merge makes a new commit), from whichever branch you are on, with a clean tree; new known failures, or a level that still can't be judged, refuse the start. So do failures with no earlier baseline to compare with: MIRAI never signs the first ones as known; look at them, then `mirai baseline`. Meanwhile the checkout is on no branch, and then back where it was; after a kill, the next run puts it back, or stops when it holds commits of yours that no branch has. Ctrl-C, or `mirai stop`, ends the recording and the start: nothing is signed. 52's per-ticket preflight still runs before each ticket.
 
 ### Any time
 

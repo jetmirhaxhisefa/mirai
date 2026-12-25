@@ -560,6 +560,18 @@ export function switchBranch(root, branch, start, env) {
   if (!r.ok) throw new StoreError(`git couldn't switch to ${branch}`, { code: 'git-failed' });
 }
 
+// The checkout at commit `sha`, on no branch (a detached HEAD).
+export function switchDetached(root, sha, env) {
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) throw new StoreError('not a commit id', { code: 'bad-ref' });
+  if (!git(root, ['switch', '--quiet', '--detach', sha], env).ok) throw new StoreError(`git couldn't switch to ${sha.slice(0, 12)}`, { code: 'git-failed' });
+}
+
+// Whether `branch` (null: a detached HEAD) holds commits that no other branch or tag has, or git can't say.
+export function holdsOwnCommits(root, branch, env) {
+  const r = git(root, ['rev-list', '--count', branch === null ? 'HEAD' : `refs/heads/${branch}`, '--not', ...(branch === null ? [] : [`--exclude=${branch}`]), '--branches', '--tags', '--remotes'], env);
+  return !r.ok || r.out.trim() !== '0';
+}
+
 // The number of commits reachable from `to` and not from `from`, or null.
 export function commitsBetween(root, from, to, env) {
   const r = git(root, ['rev-list', '--count', `${from}..${to}`], env);

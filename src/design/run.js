@@ -7,6 +7,7 @@ import { readApprovedFile } from '../cli/human-move.js';
 import { documentApproval } from '../documents/approval.js';
 import { commitFormat, identity, messageFor, subjectFor } from '../agent/commit.js';
 import { LAUNCH_OPTIONS, namerOf } from '../agent/plan.js';
+import { yourBranch } from '../agent/plan-checkout.js';
 import { fullName, personaOf } from '../agent/names.js';
 import { launchInRun, withRun } from '../agent/run.js';
 import { changedPaths } from '../agent/scope.js';
@@ -18,7 +19,7 @@ import { questionsOf } from '../lint/interview.js';
 import { lintText, parseDocument, projectOf, readTicketFolder } from '../lint/lint.js';
 import { checkInitiative } from '../store/connectors/common.js';
 import { docsStoreFor } from '../store/connectors/index.js';
-import { blobAt, commitAll, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { blobAt, commitAll, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
@@ -142,7 +143,7 @@ function prdBehind(s, prdId, prd) {
 function checkTree(s) {
   const { config, store, env } = s;
   const integration = config.git?.integration_branch ?? store.branch;
-  const current = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+  const current = yourBranch(store);
   if (!current) throw refuse('your checkout has no branch (a detached HEAD): MIRAI commits his documents on your current branch', 'no-branch', 'switch to a branch for this work: git switch -c <name>');
   if (current === integration) throw refuse(`you're on ${integration}, the integration branch: MIRAI commits his documents on your current branch, and never on that one`, 'integration-branch', `switch to a branch for this work first: git switch -c design-${s.initiative}`);
   identity(env, config);

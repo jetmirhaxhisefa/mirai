@@ -216,8 +216,8 @@ export function eventPrinter(io) {
 
 // Unit 58j: the integration branch brought up to date before anything reads it (mirai run, mirai resume).
 export function sayCaughtUp(io, store, fetch = false) {
-  const note = catchUp({ store, cwd: io.cwd, env: io.env, fetch, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
-  if (note) io.stdout.write(`note: ${note}\n`);
+  const notes = catchUp({ store, cwd: io.cwd, env: io.env, fetch, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+  for (const n of notes) io.stdout.write(`note: ${n}\n`);
 }
 
 // Ctrl-C once stops the step's agent and the run; twice, hard.

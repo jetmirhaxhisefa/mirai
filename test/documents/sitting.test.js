@@ -73,6 +73,11 @@ test('58j: a choice is shown with every line it takes out, also when it keeps th
   assert.deepEqual(rows('- FR-1: a\n- FR-2: b (open) Q-1\n- FR-3: c', '- FR-1: a\n- FR-3: d'), ['prd.md: - - FR-2: b', 'prd.md: - - FR-3: c', 'prd.md: + - FR-3: d']);
   assert.deepEqual(rows('x (open) Q-1', 'x'), ['no line changes: the documents say it already']);
   assert.deepEqual(rows('x', ''), ['prd.md: - x']);
+  assert.deepEqual(rows('x\n', ''), ['prd.md: - x']);
+  // The second review: a set of lines hid a new order and one of two alike.
+  assert.deepEqual(rows('- A\n- B', '- B\n- A'), ['prd.md: - - A', 'prd.md: - - B', 'prd.md: + - B', 'prd.md: + - A']);
+  assert.deepEqual(rows('- A\n- A\n- B', '- A\n- B'), ['prd.md: - - A']);
+  assert.deepEqual(rows('- A\n- B', '- A\n\n- B'), ['prd.md: + (an empty line)']);
 });
 
 test('58j: a commit that failed after the choices were written is made by the next run; a settled answer\'s options are still listed', async () => {
@@ -334,9 +339,21 @@ test('58j: only the written documents are committed, and nothing is written on t
   f.git('switch', '-q', 'tickets-due-dates');
   assert.equal(readFileSync(join(f.root, D, 'prd.md'), 'utf8'), prd);
   assert.equal(f.git('rev-parse', 'HEAD'), head);
-  treeSteps({ io: f.io, store: f.store, config: {}, conn: { kind: 'repo' }, initiative: 'due-dates' }).commit([`${D}/prd.md`]);
+  const commit = () => treeSteps({ io: f.io, store: f.store, config: {}, conn: { kind: 'repo' }, initiative: 'due-dates' }).commit([`${D}/prd.md`]);
+  commit();
   assert.equal(f.git('rev-parse', 'HEAD'), head, 'nothing of the set changed: no commit');
+  // A commit that failed and is made later: only where the first one could have been.
+  writeFileSync(join(f.root, D, 'prd.md'), `${prd}\nx\n`);
+  assert.throws(commit, /such as half-done\.js/);
   rmSync(join(f.root, 'half-done.js'));
+  const main0 = f.git('rev-parse', 'main');
+  f.git('symbolic-ref', 'HEAD', 'refs/heads/main');
+  assert.throws(commit, (e) => e.code === 'integration-branch');
+  f.git('symbolic-ref', 'HEAD', 'refs/heads/mirai/plan-SAMPLE-51');
+  assert.throws(commit, (e) => e.code === 'no-branch' && /private branch/.test(e.message), 'nor on a branch a stopped run left');
+  f.git('symbolic-ref', 'HEAD', 'refs/heads/tickets-due-dates');
+  assert.equal(f.git('rev-parse', 'main'), main0);
+  writeFileSync(join(f.root, D, 'prd.md'), prd);
   assert.equal((await f.settle()).code, EXIT.OK);
   assert.deepEqual(f.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), [`${D}/prd.md`, `${D}/tickets/SAMPLE-51.md`, `${D}/tickets/SAMPLE-52.md`]);
   writeFileSync(join(f.root, 'half-done.js'), 'x\n');

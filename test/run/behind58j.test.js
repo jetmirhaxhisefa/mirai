@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -40,7 +40,7 @@ function behind() {
   f.git('switch', '-q', 'main');
   const x = { ...f, io: { cwd: f.root, env: f.env }, store: openStore({ cwd: f.root, env: f.env }) };
   x.at = (ref) => f.git('rev-parse', ref).trim();
-  x.go = () => catchUp({ store: x.store, env: f.env });
+  x.go = () => catchUp({ store: x.store, env: f.env })[0] ?? null;
   assert.throws(() => snapshot(x.io), /differ/, 'the refusal it is for');
   return x;
 }
@@ -138,4 +138,49 @@ test('58j: the baseline of an unattended start, from another branch: recorded at
   await assert.rejects(go(() => assert.fail('nothing runs')), (e) => e.code === 'dirty-tree');
   back();
   assert.ok(existsSync(join(f.root, 'mine.txt')));
+});
+
+// Run as a child: the start is killed while it records.
+const KILLED = `
+const { startBaseline } = await import(process.argv[1]);
+const { openStore } = await import(process.argv[2]);
+const [cwd, HOME] = process.argv.slice(3);
+const env = { PATH: '/usr/bin:/bin', HOME };
+await startBaseline({ cwd, env, store: openStore({ cwd, env }), steps: { recordBaseline: () => process.kill(process.pid, 'SIGKILL') } });
+`;
+const killedStart = (f) => spawnSync(process.execPath, ['--input-type=module', '-e', KILLED, ...['drive.js', '../store/home.js'].map((p) => new URL(`../../src/run/${p}`, import.meta.url).href), f.root, f.env.HOME], { env: { PATH: process.env.PATH, HOME: f.env.HOME }, encoding: 'utf8' });
+
+test('58j: a start killed while it records its baseline: the next start is back on your branch; a commit made meanwhile is never lost', () => {
+  const f = behind();
+  f.git('switch', '-q', '-c', 'docs-x');
+  f.go();
+  assert.equal(killedStart(f).signal, 'SIGKILL');
+  assert.equal(f.git('branch', '--show-current').trim(), '', 'on no branch, so no command commits there');
+  assert.equal(f.git('for-each-ref', 'refs/heads/mirai/'), '');
+  assert.equal(f.go(), null);
+  assert.equal(f.git('branch', '--show-current').trim(), 'docs-x');
+  killedStart(f);
+  f.git('commit', '-q', '--allow-empty', '-m', 'yours');
+  const yours = f.at('HEAD');
+  assert.throws(f.go, (e) => e.code === 'wrong-branch' && /git switch -c <name>/.test(e.hint));
+  assert.equal(f.at('HEAD'), yours, 'nothing moved');
+  f.git('switch', '-q', '-c', 'kept');
+  assert.equal(f.go(), null);
+  assert.equal(f.git('branch', '--show-current').trim(), 'kept');
+});
+
+test('58j: from a detached HEAD the start comes back to that very commit', async () => {
+  const f = behind();
+  f.go();
+  const at = f.at('HEAD~1');
+  f.git('switch', '-q', '--detach', at);
+  assert.equal(await startBaseline({ ...f.io, store: f.store, steps: { recordBaseline: async () => ({ baseline: { complete: true } }) } }), null);
+  assert.equal(f.at('HEAD'), at);
+  assert.equal(f.git('branch', '--show-current').trim(), '');
+});
+
+test('58j: a queue\'s start that can\'t reach the host says so, and goes on with the local refs', () => {
+  const f = behind();
+  const notes = catchUp({ ...f.io, store: f.store, fetch: true, hostOf: () => { throw new Error('no route to host'); } });
+  assert.deepEqual(notes, ["couldn't reach the host (no route to host): using the local refs", 'brought main up to date (1 new commit)']);
 });

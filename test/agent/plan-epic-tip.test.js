@@ -1,3 +1,4 @@
+import { checkoutAt, dropPlanBranches } from '../../src/agent/plan-checkout.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -246,4 +247,15 @@ test('58j-P3: a private branch a crash left goes at the next plan, whichever tic
   assert.match(await takeOver(f.store), /plan branch is removed/);
   assert.equal(planBranches(), '');
   assert.equal(f.git('symbolic-ref', '--short', 'HEAD'), 'main');
+  // With a commit no other branch has, it is yours: never deleted, never reset.
+  f.git('checkout', '-qb', 'mirai/plan-BKT-52');
+  f.git('commit', '-q', '--allow-empty', '-m', 'yours');
+  const yours = f.git('rev-parse', 'HEAD');
+  dropPlanBranches(f.store);
+  assert.equal(f.git('symbolic-ref', '--short', 'HEAD'), 'mirai/plan-BKT-52');
+  f.git('checkout', '-q', 'main');
+  const at = checkoutAt({ store: f.store, sha: f.git('rev-parse', 'main'), name: 'BKT-52' });
+  at.back();
+  assert.equal(f.git('rev-parse', 'mirai/plan-BKT-52'), yours);
+  assert.equal(planBranches(), 'mirai/plan-BKT-52', 'only that one stays');
 });

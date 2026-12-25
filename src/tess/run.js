@@ -8,6 +8,7 @@ import { readApprovedFile } from '../cli/human-move.js';
 import { documentApproval } from '../documents/approval.js';
 import { commitFormat, identity, messageFor, subjectFor } from '../agent/commit.js';
 import { LAUNCH_OPTIONS, namerOf } from '../agent/plan.js';
+import { yourBranch } from '../agent/plan-checkout.js';
 import { fullName, personaOf } from '../agent/names.js';
 import { launchInRun, withRun } from '../agent/run.js';
 import { changedPaths } from '../agent/scope.js';
@@ -22,7 +23,7 @@ import { checkInitiative } from '../store/connectors/common.js';
 import { linkLinesOf } from '../lint/rules.js';
 import { subjectHash, verifyResultFor } from '../store/verify-results.js';
 import { docsStoreFor } from '../store/connectors/index.js';
-import { branchRefs, catBlobs, commitAll, lsTree, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { branchRefs, catBlobs, commitAll, lsTree, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
@@ -193,18 +194,18 @@ function prdBehind(s, prdId, prd) {
 }
 
 // On the repo store: a branch that isn't the integration branch, and an author; on either store a
-// clean tree (every launch needs one, so what she writes can be told apart).
-export function checkTree(s, branch, commitHint) {
+// clean tree (every launch needs one, so what she writes can be told apart). `mine`: changes it is about to commit.
+export function checkTree(s, branch, commitHint, mine = []) {
   const { conn, config, store, env } = s;
   if (conn.kind === 'repo') {
     const integration = config.git?.integration_branch ?? store.branch;
-    const current = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+    const current = yourBranch(store);
     if (!current) throw refuse('your checkout has no branch (a detached HEAD): MIRAI commits her documents on your current branch', 'no-branch', 'switch to a branch for this work: git switch -c <name>');
     if (current === integration) throw refuse(`you're on ${integration}, the integration branch: MIRAI commits her documents on your current branch, and never on that one`, 'integration-branch', `switch to a branch for this work first: git switch -c ${branch}`);
     identity(env, config);
     commitFormat({ config, store });
   }
-  const dirty = withoutStaging(store.checkout, changedPaths(workTreeChanges(store.checkout, store.gitEnv)));
+  const dirty = withoutStaging(store.checkout, changedPaths(workTreeChanges(store.checkout, store.gitEnv))).filter((p) => !mine.includes(p));
   if (dirty.length) throw refuse(`the work tree has ${dirty.length} uncommitted change(s), such as ${dirty[0]}: every launch needs a clean tree, so what she writes can be told apart`, 'dirty-tree', `commit them first${commitHint}, then start her again`);
 }
 
