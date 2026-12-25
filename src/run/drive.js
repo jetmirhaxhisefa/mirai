@@ -539,6 +539,8 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     const trust0 = snapshot({ cwd, env });
     checkStart(store, ticket, trust0);
     const config0 = withPersonalRun(configOverride ?? trustedConfig(trust0), store);
+    const last = readRunState(store);
+    const cutRun = last?.state === 'stopped' && (resume || last.ticket === ticket) ? last.run_id : null;
     if (resume) {
       // Your move (decision 6): after the takeover above, so a crashed run is stopped first; signed
       // from your terminal, or confirmed by your session's request (`resume.move`).
@@ -561,10 +563,9 @@ export async function driveTicket({ cwd, env, ticket, via = 'terminal', resume =
     awake = caffeinate();
     if (awake.note) notes.push(awake.note);
     // Unit 52 (52-9): mirai resume starts again at the same step with the breaker at 0.
-    if (resume) {
-      recordFault(store, runId, { fault: false, reset: true });
-      notes.push(...plansCutOff({ store, runId, now }));
-    }
+    if (resume) recordFault(store, runId, { fault: false, reset: true });
+    // Resumed, or started again by its name: the run before may have died right after a park.
+    if (cutRun) notes.push(...plansCutOff({ store, runId: cutRun, now }));
     logLine(store, runId, { item: 'run', event: 'power', source: power0.source, ...(Number.isInteger(power0.percent) ? { percent: power0.percent } : {}) });
   } catch (err) {
     // A refusal before the first step: the run (if it started) ends stopped, nothing else is left.
