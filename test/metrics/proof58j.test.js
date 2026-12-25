@@ -8,7 +8,7 @@ import { CLAUDE, HERE, OWNER_FILES, needed, ownerDir, ownerFile, ownerHashes, pa
 import { approvalPage, askApproval, decisionsPage, ownerTime, readApprovals, stageOf, writeApprovals } from '../probes/rehearsal58j/approvals.mjs';
 import { askDecisions, homeOf, longAfter, ownMinutes } from '../probes/rehearsal58j/jet.mjs';
 import { decisionStep, decisionsIn, outcomeOf, sessionMessage, understand } from '../probes/rehearsal58j/decisions.mjs';
-import { setLands, signedContext } from '../probes/rehearsal58j/start.mjs';
+import { localStart, setLands, signedContext } from '../probes/rehearsal58j/start.mjs';
 import { count, reasonsFor } from '../probes/rehearsal58j/count.mjs';
 import { choicesOf, verdictOf } from '../probes/rehearsal58j/finish.mjs';
 import { doneLine, leaks, planLoop, planningStep } from '../probes/rehearsal58j/plan.mjs';
@@ -726,4 +726,14 @@ test('58j proof: the sample\'s business.md is put right before its check, once, 
   assert.equal(failed(check, { code: 1, text: "that was the last of the author's rounds: at approval it shows" }), false);
   assert.equal(failed(check, { code: 4, text: "that was the last of the author's rounds" }), true);
   assert.equal(failed({ name: 'x' }, { code: 1, text: "that was the last of the author's rounds" }), true);
+});
+
+test('start.mjs: the integration branch here may be the host\'s or behind it; ahead, diverged or missing is a finding', () => {
+  const at = (ahead, behind) => localStart({ branch: 'r58t/integration', ahead, behind });
+  assert.equal(at(0, 0).ok, true);
+  assert.match(at(0, 2).words, /2 commit\(s\) behind: the run brings it up to date itself/);
+  assert.equal(at(0, 2).ok, true);
+  assert.equal(at(1, 0).ok, false);
+  assert.match(at(1, 2).words, /1 commit\(s\) the host doesn't, and is 2 behind/);
+  assert.equal(at(null, null).ok, false);
 });

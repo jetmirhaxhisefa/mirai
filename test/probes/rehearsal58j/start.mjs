@@ -6,6 +6,8 @@
 //   2. The context files Jet approved with this epic (journeys.md, business.md) are there as he signed them:
 //      MIRAI publishes and merges those two itself (58j).
 //   3. Nothing is left uncommitted in the checkout.
+//   4. The integration branch here is one the run starts from: as the host's, or strictly behind it (the run
+//      brings it up to date itself, and records its baseline, from whichever branch the checkout is on).
 //   Anything else is a finding: write it down before you touch it. Then results/start.json, which run.mjs asks
 //   for. `anyway`, only in the trial: goes on after a hand helped, and the verdict names what it did.
 import { spawnSync } from 'node:child_process';
@@ -29,6 +31,12 @@ export function setLands({ published, local, there, merge, commits }) {
     ...(strangers.length ? [`commits that MIRAI's docs merge didn't make: ${strangers.map((c) => c.slice(0, 12)).join(', ')}`] : []),
   ];
   return { ok: !problems.length, files: want.size, missing, different, strangers, problems };
+}
+// Pure. The integration branch here against the host's: `ahead` and `behind`, commits; null: no such branch.
+export function localStart({ branch, ahead, behind }) {
+  if (ahead === null || behind === null) return { ok: false, words: `there is no ${branch} in the checkout` };
+  if (ahead) return { ok: false, words: `${branch} in the checkout has ${ahead} commit(s) the host doesn't${behind ? `, and is ${behind} behind` : ''}: the run refuses that` };
+  return { ok: true, words: behind ? `${branch} in the checkout is ${behind} commit(s) behind: the run brings it up to date itself` : `${branch} in the checkout is the host's` };
 }
 // The context files Jet signed with a document of `folder`: [{ path, hash }], the last line per path.
 export function signedContext(events, folder) {
@@ -72,12 +80,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const left = git('status', '--porcelain', '-uall').split('\n').filter(Boolean);
   console.log(set.ok ? `ok  the whole set (${set.files} files${context.length ? `, with ${context.map((c) => c.path).join(' and ')}` : ''}) reached ${meta.branch} by MIRAI's own merge` : `NOT the set: ${set.problems.join('; ')}`);
   console.log(left.length ? `NOT clean: ${left.join(', ')}` : 'ok  nothing is left uncommitted');
+  const count = (range) => { const r = raw(['rev-list', '--count', range]); return r.status === 0 ? Number(r.stdout) : null; };
+  const mine = `refs/heads/${meta.branch}`;
+  const here = localStart({ branch: meta.branch, ahead: count(`${tip}..${mine}`), behind: count(`${mine}..${tip}`) });
+  console.log(`${here.ok ? 'ok ' : 'NOT startable:'} ${here.words}`);
   const hand = args[1] === 'anyway' ? args[2] : null;
   if (args[1] === 'anyway' && (mode().name !== 'trial' || !hand)) throw new Error('anyway "<what was done by hand>" is for the trial only');
   if (hand) logAction(work, { kind: 'by-hand', what: hand, at: new Date().toISOString() });
   const by_hand = readActions(work).filter((a) => a.kind === 'by-hand').map((a) => a.what);
-  const ok = (set.ok && !left.length) || Boolean(hand);
-  writeFileSync(join(work, 'results', 'start.json'), `${JSON.stringify({ ok, at: new Date().toISOString(), tip, set, context: context.map((c) => c.path), left, by_hand }, null, 2)}\n`);
+  const ok = (set.ok && !left.length && here.ok) || Boolean(hand);
+  writeFileSync(join(work, 'results', 'start.json'), `${JSON.stringify({ ok, at: new Date().toISOString(), tip, set, local: here, context: context.map((c) => c.path), left, by_hand }, null, 2)}\n`);
   console.log(!ok ? 'not ready: this is a finding. Write it down before you touch anything' : by_hand.length ? `ready, but a hand helped: ${by_hand.join('; ')}` : 'ready for the run, with nothing done by hand');
   process.exitCode = ok ? 0 : 1;
 }
