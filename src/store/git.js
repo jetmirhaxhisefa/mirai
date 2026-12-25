@@ -314,6 +314,13 @@ export function symbolicBranch(root, ref, env) {
   return r.out.slice(prefix.length);
 }
 
+// Whether another work tree of this repo (git worktree add) has `branch` checked out, or git can't say:
+// moving the branch then would leave that one's files behind it.
+export function checkedOutElsewhere(root, branch, env) {
+  const r = git(root, ['worktree', 'list', '--porcelain'], env);
+  return !r.ok || r.out.split(/\n\n/).slice(1).some((w) => w.split('\n').includes(`branch refs/heads/${branch}`));
+}
+
 // The paths git would ignore, of `paths` (relative to `root`), given every ignore rule: the
 // repo's .gitignore files, .git/info/exclude and the user's global excludes (unit 10).
 export function ignoredPaths(root, paths, env) {

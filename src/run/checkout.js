@@ -6,7 +6,9 @@ import { changeWords } from '../cli/commands/discard.js';
 import { hostFor } from '../ship/host.js';
 import { ticketBranches } from '../store/branches.js';
 import { commitOf, commitsBetween, fetchBranch, isAncestor, remotes, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { followIntegration } from '../epic/sync.js';
 import { runLockHolder } from '../store/global.js';
+import { readRunState } from '../store/run.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 
@@ -28,6 +30,53 @@ export function changesLine(records) {
   const words = changeWords(records);
   const shown = words.slice(0, 5);
   return `${words.length} uncommitted change${words.length === 1 ? '' : 's'}: ${shown.join(', ')}${words.length > shown.length ? ` (and ${words.length - shown.length} more)` : ''}`;
+}
+
+// The integration branch (and `extra`) fetched from the host. Returns why it couldn't be, or null.
+function fetchHost({ store, cwd, env, extra = [], hostOf }) {
+  const [root, genv, integration] = [store.checkout, store.gitEnv, store.branch];
+  // From the integration branch's committed config (the local commit; the caller decides which one to trust).
+  try {
+    const remote = remotes(root, genv).get('origin') ?? null;
+    const config = trustedConfig(snapshot({ cwd, env, forPush: true }));
+    const host = hostOf({ config, remoteUrl: remote, store, env, root });
+    for (const b of [integration, ...extra]) {
+      try {
+        fetchBranch(root, host.pushUrl, b, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
+      } catch (err) {
+        // An epic branch not on the host yet is no fault; the integration branch must answer.
+        if (b === integration) throw err;
+      }
+    }
+    return null;
+  } catch (err) {
+    return String(err.message ?? err).slice(0, 160);
+  }
+}
+
+// Unit 58j: before a run reads the project's rules (the trust root wants the integration branch here and
+// origin's to agree): strictly behind, after a docs merge MIRAI made on the host or another developer's
+// merge you fetched, it goes forward, never by force or a merge commit. Returns the note, or null when
+// there is nothing to do, another run is going, or the trust root's own refusal says it better (both moved on).
+// `fetch`: the host is asked first (an epic's or a queue's start, whose baseline is this commit's; one
+// ticket's own start fetches in prepareCheckout).
+export function catchUp({ store, cwd, env, fetch = false, hostOf = hostFor }) {
+  const [root, genv, branch] = [store.checkout, store.gitEnv, store.branch];
+  try {
+    // A run that waits in this repo is asked to step aside by this one: it is no reason to stay behind.
+    const h = runLockHolder(env);
+    if (h && h.alive !== false && !(h.repo_id === store.repoId && ['waiting', 'paused'].includes(readRunState(store)?.state))) return null;
+  } catch {
+    // unreadable: the lock itself says so
+  }
+  if (fetch) fetchHost({ store, cwd, env, hostOf });
+  const local = commitOf(root, `refs/heads/${branch}`, genv);
+  const tracked = commitOf(root, `refs/remotes/origin/${branch}`, genv);
+  if (!local || !tracked || local === tracked || !isAncestor(root, local, tracked, genv)) return null;
+  const n = commitsBetween(root, local, tracked, genv);
+  const changes = symbolicBranch(root, 'HEAD', genv) === branch ? workTreeChanges(root, genv) : [];
+  if (changes.length) throw fail(`${branch} is ${n} commit${n === 1 ? '' : 's'} behind origin/${branch}, and MIRAI brings it up to date only with a clean work tree; ${changesLine(changes)}`, 'dirty-tree', 'commit or stash them, then run it again');
+  return followIntegration(root, branch, genv) ? `brought ${branch} up to date (${n} new commit${n === 1 ? '' : 's'})` : null;
 }
 
 function ownBranches(store, ticket) {
@@ -77,22 +126,7 @@ export function prepareCheckout({ store, cwd, env, ticket, extra = [], hostOf = 
   if (changes.length) throw fail(`${changesLine(changes)}: commit or stash them, then run it again`, 'dirty-tree', 'commit or stash them, then run it again');
   // The host: from the integration branch's committed config (the local commit; the host check
   // below decides whether it is the one to trust).
-  let offline = null;
-  const remote = remotes(root, genv).get('origin') ?? null;
-  try {
-    const config = trustedConfig(snapshot({ cwd, env, forPush: true }));
-    const host = hostOf({ config, remoteUrl: remote, store, env, root });
-    for (const b of [integration, ...extra]) {
-      try {
-        fetchBranch(root, host.pushUrl, b, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
-      } catch (err) {
-        // An epic branch not on the host yet is no fault; the integration branch must answer.
-        if (b === integration) throw err;
-      }
-    }
-  } catch (err) {
-    offline = String(err.message ?? err).slice(0, 160);
-  }
+  const offline = fetchHost({ store, cwd, env, extra, hostOf });
   const local = commitOf(root, `refs/heads/${integration}`, genv);
   const tracked = commitOf(root, `refs/remotes/origin/${integration}`, genv);
   let behind = 0;

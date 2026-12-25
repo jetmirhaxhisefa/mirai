@@ -25,7 +25,7 @@ import { prepareCheckout } from './checkout.js';
 import { epicFetch, machineKeyMissing } from '../epic/flow.js';
 import { machineReady } from '../sign/signer.js';
 import { withPersonalRun } from '../config/personal-models.js';
-import { checkStart, errorFields, errorStop, refusedFields, faultContext, knownTicket, logLine, maxHoursStop, onFault, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
+import { checkStart, errorFields, errorStop, refusedFields, faultContext, knownTicket, logLine, maxHoursStop, onFault, startBaseline, STEPS, stayAwake, ticketSteps, unknownTicketError, usageNumbers } from './drive.js';
 import { envRecheck } from './recheck.js';
 import { logReportFailed } from '../reports/save.js';
 import { hostWords } from '../ship/words.js';
@@ -272,10 +272,22 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     if (resume || setAside !== null) return;
     setAside = await askWaitingRun(store, runId, env, sleep ? { sleep } : {});
   };
+  // Unit 58j: then the baseline, under the run lock (it needs the checkout), before the smoke launch.
+  const beforeSmoke = async () => {
+    await askOnce();
+    const lock = acquireRunLock(store, runId, env);
+    const up = caffeinate();
+    try {
+      await startBaseline({ cwd, env, store, steps, say });
+    } finally {
+      up.stop();
+      lock.release();
+    }
+  };
   // 55-6, 55-9: the whole queue's checks and the unattended preflight, before the run lock.
   if (check) {
     try {
-      notes.push(...((await check({ store, cwd, env, beforeSmoke: askOnce })) ?? []));
+      notes.push(...((await check({ store, cwd, env, beforeSmoke })) ?? []));
     } catch (err) {
       if (setAside) throw setAsideRefusal(err, setAside, queue, notify);
       throw err;

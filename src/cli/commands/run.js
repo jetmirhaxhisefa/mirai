@@ -7,6 +7,7 @@ import { viaOf } from '../tty.js';
 import { checkTicketArg } from '../human-move.js';
 import { plain } from '../../status/text.js';
 import { driveTicket } from '../../run/drive.js';
+import { catchUp } from '../../run/checkout.js';
 import { exitLine } from '../../run/exits.js';
 import { requireHooks } from '../../hooks/install.js';
 import { openStore } from '../../store/home.js';
@@ -213,6 +214,12 @@ export function eventPrinter(io) {
   };
 }
 
+// Unit 58j: the integration branch brought up to date before anything reads it (mirai run, mirai resume).
+export function sayCaughtUp(io, store, fetch = false) {
+  const note = catchUp({ store, cwd: io.cwd, env: io.env, fetch, ...(io.hostOf ? { hostOf: io.hostOf } : {}) });
+  if (note) io.stdout.write(`note: ${note}\n`);
+}
+
 // Ctrl-C once stops the step's agent and the run; twice, hard.
 export function withSignals(fn) {
   const abort = new AbortController();
@@ -227,6 +234,7 @@ export function withSignals(fn) {
 
 // Unit 55 (55-1, 55-2, 55-41): a queue run of the named items or of every ready ticket, unattended.
 export async function runQueueCommand(io, { names, all, via, store, resume = null, queue = null, preset = null }) {
+  sayCaughtUp(io, store, true);
   const plan = planQueue({ store, cwd: io.cwd, env: io.env, names: queue?.names ?? names, all: queue?.all ?? all });
   for (const n of [...(plan.unapproved.length ? [UNAPPROVED_WORDS(plan.unapproved)] : [])]) io.stdout.write(`note: ${n}\n`);
   // Unit 58i (58i-16): every ticket not built yet, checked first; what needs you, in one list.
@@ -370,6 +378,7 @@ export default {
       io.stdout.write(preflightWords(io, { names, all }));
       return EXIT.OK;
     }
+    sayCaughtUp(io, store);
     // 55-1 (F131): a name that is neither a ticket nor an epic refuses the run before anything else.
     if (names.length > 1) resolveNames({ store, names, world: readQueueWorld({ store, cwd: io.cwd, env: io.env }) });
     const via = viaOf(io, 'mirai run', 'run');
