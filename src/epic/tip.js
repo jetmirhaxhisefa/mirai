@@ -6,7 +6,7 @@ import { verifyEpicAt } from '../store/branch-record.js';
 import { lookupBranch } from '../store/branches.js';
 import { catBlobs, changedNames, commitOf, fetchBranch, fetchHostIntegration, HOST_INTEGRATION_REF, isAncestor, lsTree, ticketCommitOn } from '../store/git.js';
 import { readTicketStatus } from '../store/tickets.js';
-import { epicHost, foreignHint } from './branch.js';
+import { epicHost, refuseForeign } from './branch.js';
 import { epicChain, provenWith } from './chain.js';
 import { epicTickets, ticketFlow } from './flow.js';
 
@@ -47,7 +47,7 @@ export function epicTipFor({ store, env, trust, config, keys, ticket, hostOf = h
   if (known.length && known.at(-1).creation_sha !== v.creationSha) throw refuse(`${branch}'s record isn't the one registered for it`, 'epic-branch-not-mirai');
   fetchHostIntegration(root, host, trust.branch, genv);
   const chain = epicChain({ store, epic, branch, keys, ref: tip, integration: trust.baseSha, proven: proven ?? provenWith({ store, trust, config, keys }) });
-  if (!chain.ok) throw refuse(`${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, 'epic-branch-not-mirai', foreignHint(branch, epic, trust.branch));
+  refuseForeign({ store, epic, branch, integration: trust.branch, tip, chain });
   return { epic, branch, tip };
 }
 

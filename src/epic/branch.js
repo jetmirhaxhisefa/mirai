@@ -32,6 +32,19 @@ const refuse = (message, code, hint) => Object.assign(new MiraiError(message, EX
 // can't take a commit out (it adds one more). Changes come in through the integration branch.
 export const foreignHint = (branch, epic, integration) => `only MIRAI's lands and syncs, a sync you accepted (a merge of ${integration} you made: mirai epic sync ${epic} --accept) and the epic's records may be on ${branch}, so a revert won't help. To bring a change in: commit it to ${integration}, then mirai baseline, mirai epic sync ${epic}, mirai run ${epic}. A commit already on ${branch} has to leave it: reset ${branch} on the host to the last commit MIRAI accounts for (git log ${branch})`;
 
+// The chain's refusal, for a build (ensureEpicBranch) and a plan (epicTipFor) alike: nothing when every
+// commit up to `tip` is accounted for. The epic waits for your merge of the integration branch, and it
+// is there: only your accept is missing (58j-S1: the accept died, and the run called your merge
+// someone else's commit).
+export function refuseForeign({ store, epic, branch, integration, tip, chain }) {
+  if (chain.ok) return;
+  const [first] = chain.foreign;
+  if (chain.foreign.length === 1 && first.sync && first.sha === tip && epicBlocked(readJournal(store).events, epic)) {
+    throw refuse(`${epic} waits for you: your merge of ${integration} (${tip.slice(0, 12)}) is on ${branch}, and you haven't accepted it yet`, 'epic-blocked', `mirai epic sync ${epic} --accept`);
+  }
+  throw refuse(`${branch} has a commit MIRAI can't account for (${first.sha.slice(0, 12)}: ${first.why})`, 'epic-branch-not-mirai', foreignHint(branch, epic, integration));
+}
+
 export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic, branch, flow = 'epic', host = null, unattended = false, now = () => new Date(), proven = null }) {
   const root = store.checkout;
   const genv = store.gitEnv;
@@ -60,12 +73,7 @@ export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic
     else if (registered.at(-1).creation_sha !== v.creationSha) throw refuse(`${branch}'s record isn't the one registered for it`, 'epic-branch-not-mirai');
     fetchHostIntegration(root, host, trust.branch, genv);
     const chain = epicChain({ store, epic, branch, keys, ref: local, integration: trust.baseSha, proven: proven ?? provenWith({ store, trust, config, keys }) });
-    // The epic waits for your merge of the integration branch, and it is there: only your accept is
-    // missing (58j-S1: the accept died, and the run called your merge someone else's commit).
-    if (!chain.ok && chain.foreign.length === 1 && chain.foreign[0].sync && chain.foreign[0].sha === local && epicBlocked(readJournal(store).events, epic)) {
-      throw refuse(`${epic} waits for you: your merge of ${trust.branch} (${local.slice(0, 12)}) is on ${branch}, and you haven't accepted it yet`, 'epic-blocked', `mirai epic sync ${epic} --accept`);
-    }
-    if (!chain.ok) throw refuse(`${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, 'epic-branch-not-mirai', foreignHint(branch, epic, trust.branch));
+    refuseForeign({ store, epic, branch, integration: trust.branch, tip: local, chain });
     // Made here, never pushed (a push that failed): pushed now.
     if (host && local && (!remote || (remote !== local && isAncestor(root, remote, local, genv)))) {
       const p = push({ store, host, branch, sha: local, what: 'epic-branch', item: epic });
