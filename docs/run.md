@@ -62,7 +62,7 @@ A queue run (an epic, several tickets, `--all`) settles each stop by its scope:
 |---|---|---|
 | **run** | The run **pauses**. No ticket parks; the ticket keeps its step. MIRAI checks the cause and goes on by itself. | Docker down, battery, the host's login, the network (checked every 2 min); a usage window (checked at its reset, else every 30 min) |
 | **run, manual** | The run pauses and ends `paused-out` with the command. Nothing parks. | a stale red team (`mirai redteam run --kept`), a baseline that grew, no machine key |
-| **ticket** | The ticket **parks** with its own code. Its `after:` chain waits; the other tickets go on. | inputs too large, a bad plan, a refusal about the ticket, a product question, a plan that is hard to undo |
+| **ticket** | The ticket **parks** with its own code. Its `after:` chain waits; the other tickets go on. | inputs too large, a bad plan, a refusal about the ticket, a product question |
 | **gate** | The ticket **waits** for you; the run goes on. | a plan approval, QA, the proofs |
 | **unknown** | The ticket parks (`unknown`, the code kept). MIRAI tries one ticket outside its `after:` chain. The same code again: that ticket keeps its state and the run pauses for you. Anything else: the run goes on. | a code no table knows |
 
@@ -73,7 +73,13 @@ part, and the breaker ends the run.
 an approval or an unpark within 30 seconds, from your terminal or `mirai inbox`, and goes on with no
 second command. It is bounded by `run.max_hours` and `run.idle_hours` (1 to 72, 24 by default): past
 it, the run ends `waiting` and the queue is kept. A run you start meanwhile asks the waiting run to
-step aside (same repository only), and it ends at once.
+step aside (same repository only), and it ends within 30 seconds. A paused run does the same (58j).
+
+**`mirai stop` ends a run (unit 58j),** from your terminal or as `/mirai stop` in your session, with no
+key: stopping approves nothing. The run ends after the step it is at (within 30 seconds when it waits
+or is paused), as Ctrl-C in its terminal would: `interrupted`, with its report, and `mirai resume`
+continues it. `mirai stop --now` ends the agent that is working too; its step runs again after the
+resume.
 
 **Plans wait together.** When two or more plans wait, the session's run status and run end show one
 block: each plan's ticket, risk, why it waits and its declared changes, then one command, `mirai
@@ -198,45 +204,47 @@ A run that is waiting picks the retried ticket up within 30 seconds, with no sec
 
 ### Whose stop it is, and the same stop twice (unit 56d)
 
-Every stop ends with one line saying who clears it and the exact command. The line comes from one
-table, the recovery map (`src/run/exits.js`):
+Every stop ends with one line naming the exact command that clears it, from one table, the
+recovery map (`src/run/exits.js`):
 
 ```
   yours: mirai unpark SAMPLE-70 --retry, or mirai unpark SAMPLE-70 --drop
-  MIRAI's: it tries a fresh try (the same step with a new session) if this same stop comes back: mirai run SAMPLE-70 (yours instead: mirai discard SAMPLE-70)
 ```
 
-- **Yours:** gates, parks, usage limits, a stale red team, the host's login, a dirty tree, a branch
-  someone else pushed to (`remote-moved`, F168), and every refusal. A refusal with no row of its own
-  shows its own hint.
-- **MIRAI's:** a step that stopped (the build said blocked, a launch failed, a check MIRAI couldn't
-  judge). A plain `mirai show` is never the way out: it only looks.
+A refusal with no row of its own shows its own hint. A plain `mirai show` is never the way out: it
+only looks.
 
-**The same stop twice, with nothing changed, goes one level up by itself.** "Nothing changed" is a
-fingerprint of the ticket, its phase, the stop, the ticket's state, the branch head, the plan and
-your last signed line on the ticket. The levels:
+**Passing problems are MIRAI's (unit 58j).** Before a step stops for you, MIRAI runs it once more by
+itself when the cause is on this closed list (`src/run/again.js`):
 
-1. **fresh:** the same step again with a new session.
-2. **clean-rebuild:** the branch is set aside as `<branch>-restart-<n>` (kept, never pushed) and
-   rebuilt from the approved plan. Only for a ticket in progress.
-3. **replan-clean:** the ticket's one re-plan, reason `bad-plan` ("the same failure repeated"), on
-   a clean branch. Skipped when the re-plan is used already (56c's automatic one counts). The new plan
-   goes through its gate and 55's always-wait list as any plan.
-4. **park:** reason `repeat`, with a one-sentence note (unit 57, F184): "The same stop came back
-   with nothing changed: <code>; tried: <levels>." The loop guard's own `repeat` (after a re-plan)
-   keeps its own sentence; the two are never joined. Your exit:
-   `mirai unpark <ticket> --retry`.
+- the base or a ref moved, or the repo's refs changed during a launch;
+- a fetch, push or host call failed in a passing way, or something was busy or locked (MIRAI waits a
+  minute first);
+- the app didn't start, or QA's login failed;
+- an agent ended with nothing usable (an error, its time limit, a verdict that doesn't pass the check);
+- MIRAI's checks couldn't be judged: the checks run again on the same tree, with no launch;
+- the integration branch's commit has no test baseline: MIRAI records it and goes on.
 
-A step after the hand-over (review, QA, Ivy's step, the proofs, a rebase) and the build's own checks
-have two levels only: a fresh try, then the park. Each level runs once, and each is a
-`stop_escalated` line in the run log. Anything you do in between (a signed line of yours on the
-ticket, such as `mirai unpark --retry`) starts the ladder again; the approval of the ladder's own
-re-plan doesn't. The ladder never does a human-only act: it grants no rounds and signs nothing of
-yours.
+One more try per step, cause and attempt of the ticket, each a `step_again` line in the run log.
+A line of yours on the ticket (such as `mirai unpark --retry`) starts the count again. The second
+time, and for every other cause, the stop is yours at once.
 
-`mirai show <ticket> --full` ends with one line about the phase machine (in shadow until 58b): the
-phase MIRAI stored for the ticket, whether it agreed with the run's own reading after each step, and
-the last stop's level.
+**A plan that turns out wrong is written again (unit 58j).** MIRAI plans a ticket again by itself, at
+most twice per ticket (`src/run/new-plan.js`), when:
+
+- the developer says he can't build the plan, or that an older test has to change for it;
+- the developer agrees with a finding and says the plan has no room for the fix, and the finding
+  rests on a criterion, an ADR or a convention;
+- QA couldn't check any open criterion because its data, its screen or a permission is out of reach;
+- a locked red test is wrong, the same problem came back, the fix rounds are used up or don't get
+  closer;
+- the branch no longer rebases cleanly after its one attempt.
+
+Each new plan is a new attempt: the old branch is kept as `<branch>-attempt-<n>`, the planner reads
+the reason, and the plan goes through the same gates (a high-risk one waits for you again).
+`mirai show` says how many of the two are used. After that the ticket is yours, as it is at once for
+"the finding is wrong", every safety stop, and a plan that failed its own check twice. Your own
+rejections, `mirai unpark --replan` and `mirai restart --replan` are never counted or refused.
 
 ## An epic's tickets: the epic branch and the land (unit 53)
 
@@ -277,7 +285,7 @@ Anything else, and nothing is merged: the run stops for you, naming the conditio
 The epic tip moves when another ticket lands, an epic sync merges, a fix round lands, or someone commits on it. When the host's epic tip isn't the ticket's recorded parent, or the host says the MR can't be merged, MIRAI (never an agent) moves the ticket onto the latest tip:
 
 - **Clean:** the ticket's branch record is made again on the new tip, its own commits are replayed on top, and the branch is pushed with `--force-with-lease`, naming MIRAI's last push. The checks run again. Rex's review stands when the change is the same patch (git's patch id), else Rex reviews again. **QA always runs again**, because the app under the ticket changed. Then the land, as above.
-- **A conflict: one attempt.** MIRAI applies the ticket's change on the new tip with a three-way merge, commits it with the conflict markers in it, and gives Kai **one** launch to resolve them so the plan's intent holds. Then the checks, Rex's full review and Ivy's QA. Any failure (Kai's handover not green, a red check, a blocking finding, a QA FAIL) parks the ticket `rebase-conflict`, naming the step and the files. There are no further fix rounds inside the attempt. The head before is kept locally as `refs/mirai/pre-rebase/<ticket>/<n>`. The attempt gets its own round (`rebase_grant` in the journal), so a ticket at its round cap still gets it.
+- **A conflict: one attempt.** MIRAI applies the ticket's change on the new tip with a three-way merge, commits it with the conflict markers in it, and gives Kai **one** launch to resolve them so the plan's intent holds. Then the checks, Rex's full review and Ivy's QA. Any failure (Kai's handover not green, a red check, a blocking finding, a QA FAIL) parks the ticket `rebase-conflict`, naming the step and the files. In a run MIRAI then plans the ticket again on the landed code while one of its two new plans is left; after that it is yours. There are no further fix rounds inside the attempt; a launch that ends with nothing usable is tried once more, as everywhere. The head before is kept locally as `refs/mirai/pre-rebase/<ticket>/<n>`. The attempt gets its own round (`rebase_grant` in the journal), so a ticket at its round cap still gets it.
 
 The same rebase runs when a ticket is picked up again and its base moved: below, "`mirai resume`".
 
@@ -360,8 +368,8 @@ Every pilot park is a test: `test/run/park-replay.test.js`. When a new one happe
 1. Write its finding in `implementation/units/30-pilot/findings.md`.
 2. Add a case at the same shape (the 19-ticket fixture in `test/helpers/bkt60.js`, stub agents).
    Name the finding in the case's title.
-3. The case must show one of three ends: no park; a stop with a product-question or hard-to-undo
-   reason; or a stop before the build (the epic preflight).
+3. The case must show one of three ends: no park; a stop with a product question or an
+   always-wait reason at the plan gate; or a stop before the build (the epic preflight).
 4. If no stub can reach it (the app's own environment), list it in the file's header with why.
 
 ## Usage limits
@@ -439,19 +447,19 @@ Continues your last run. It first says what was in progress, what's parked and w
 
 ```
 mirai restart SAMPLE-1             # the approved plan stands
-mirai restart SAMPLE-1 --replan    # the plan goes back too (the ticket's one re-plan)
+mirai restart SAMPLE-1 --replan    # the plan goes back too: a new one is written
 mirai restart SAMPLE-1 --note "the branch went the wrong way"
 ```
 
 Yours: a real terminal and your typed key (`/mirai restart` answers with the command). For a ticket `in-progress`, `blocked` or `built` (MR open, not landed):
 
-- the old branch is renamed locally to `<branch>-restart-<n>`, kept and never pushed;
+- the old branch is renamed locally to `<branch>-attempt-<n>`, kept and never pushed;
 - an open MR is closed with a comment: "restarted from a clean branch; the next MR replaces this one";
 - without `--replan`, a new branch is made at once from the latest base (the epic tip, or the integration branch), and the approved plan stands; with `--replan`, the ticket goes back to `ready-for-dev` under the one re-plan rule;
 - one fresh round budget is granted and logged, as `mirai unpark --retry` does;
 - your signed `ticket_restarted` journal line records it, with your signed move where the state changes.
 
-Then `mirai run <ticket>`. Refused for a ticket landed in its epic branch (send it back instead: `mirai review-mr <ticket>`, then `s`), for one that's `done`, and for `--replan` once the re-plan is used.
+Then `mirai run <ticket>`. Refused for a ticket landed in its epic branch (send it back instead: `mirai review-mr <ticket>`, then `s`) and for one that's `done`.
 
 ## `mirai status`: every ticket, by initiative, and the next one (unit 51i)
 
@@ -515,7 +523,7 @@ Plan       round 1, approved by you 2026-11-12 10:41 (k-eea7…)
 Build      handed-over 2026-11-12 10:58 · tests: unit pass, feature pass
 Review 1   PASS · 1 follow-up
 MR         open https://…/pull/7
-Rounds     0 of 2 used · re-plans 0 of 1 · no parks
+Rounds     0 of 2 used · new plans by MIRAI 0 of 2 · no parks
 Usage      41 turns · 1.2 M tokens · 19 min
 Parked     —
 Feedback   —
@@ -540,7 +548,7 @@ The `Rounds` line counts parks by reason.
 
 `--full` adds every finding's text, the plan and the parking note whole; `--json` is for scripts.
 
-`Feedback` lists your feedback on the ticket (`mirai feedback`, unit 29a).
+`Feedback` lists your feedback on the ticket (`mirai log feedback`, unit 29a).
 
 ## The run's report
 

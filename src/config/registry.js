@@ -1184,7 +1184,8 @@ function loadFolder(dir, { folder, kind, schema, refs }, problems, taken = {}) {
       if (reason) issues.push({ code: 'reference', ...locate(ref), path: ref, reason: `${ref} ${reason}`, hint: 'a relative path to a .md file inside the registry folder' });
     }
     // Unit 40 (Scope 3, T7): a Vera-checked type's checklist marks the lines that are hers.
-    if (kind === 'document-type' && file.value.verifier === true && typeof file.value.checklist === 'string' && !issues.some((i) => i.path === 'checklist')) {
+    // An epic is read by the plain reader, not by its checklist (58j).
+    if (kind === 'document-type' && file.value.verifier === true && file.value.name !== 'epic' && typeof file.value.checklist === 'string' && !issues.some((i) => i.path === 'checklist')) {
       if (!VERA_LINE.test(readFileSync(join(dir, file.value.checklist), 'utf8'))) issues.push({ code: 'no-vera-items', ...locate('checklist'), path: 'checklist', reason: `checklist ${file.value.checklist} has no [vera] line, and the verifier checks this type (verifier = true)`, hint: 'mark the judgement lines the verifier owns as "- [vera] <question>"' });
     }
     const name = file.value.name;

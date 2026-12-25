@@ -73,12 +73,14 @@ export const COMMANDS = Object.freeze({
   'run plan': { quick: true, takes: ['ticket', 'names'], flags: ['all'], argv: (a) => ['run', '--plan', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
   // Unit 55 (55-12): your autonomy's state, and turning it off (no key: it only takes autonomy away).
   autonomous: { quick: true, argv: () => ['autonomous'] },
-  'autonomous off': { quick: true, argv: () => ['autonomous', 'off'] },
+  'autonomous off': { quick: true, takes: ['ticket'], argv: (a) => ['autonomous', 'off', ...(a.ticket ? [a.ticket] : [])] },
   // Unit 51o (F127): `over_reserve`, only after a reserve stop and the person's yes in this session
   // (the /mirai command file asks); the CLI refuses it from anywhere else.
   resume: { flags: ['abandon', 'over_reserve'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : []), ...(a.over_reserve ? ['--over-reserve'] : [])] },
   // Unit 58i (58i-14, Jet's A): a parked ticket's retry, no key, once per park; the second, and
   // --accept, --drop, --replan, stay the unpark gate's (your key, in your terminal).
+  // Unit 58j (T5, F280): this repo's run stops after its step, or at once (`now`); no key, as Ctrl-C.
+  stop: { quick: true, flags: ['now'], argv: (a) => ['stop', ...(a.now ? ['--now'] : [])] },
   retry: { quick: true, needs: ['ticket'], argv: (a) => ['retry', a.ticket] },
   show: { quick: true, needs: ['ticket'], flags: ['full', 'json', 'docs'], argv: (a) => ['show', a.ticket, ...(a.full ? ['--full'] : []), ...(a.json ? ['--json'] : []), ...(a.docs ? ['--docs'] : [])] },
   // Unit 37: a type's template as the project's approved overlays render it (read-only). The
@@ -212,8 +214,7 @@ export const COMMANDS = Object.freeze({
 export const NOT_FROM_SESSION = Object.freeze({
   agent: 'its session form is the start_agent tool (19c)',
   hook: 'git runs it, never you or a session',
-  log: 'its session form is the log_event tool, which marks a note as the session\'s (15b)',
-  feedback: 'its session form is the log_event tool\'s feedback type, which marks the line as your session\'s (29a)',
+  log: 'its session form is the log_event tool, which marks a note, or your feedback on a ticket (29a), as the session\'s (15b)',
   session: 'its session form is the session_start and session_end tools (19c)',
   init: 'a session\'s copy of MIRAI can\'t bring a newer one, and it rewrites files in your work tree (21f)',
   render: 'it rewrites files in your work tree (21f)',
@@ -288,7 +289,7 @@ export function checkCommand(args) {
   }
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'run_id', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'run_id', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review', 'now', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -373,7 +374,7 @@ export function checkCommand(args) {
     if (typeof args.initiative !== 'string' || !INITIATIVE.test(args.initiative) || args.initiative === 'tickets') return { refused: 'initiative must be an initiative\'s folder name under the docs root, such as due-dates' };
     out.initiative = args.initiative;
   }
-  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review']) {
+  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review', 'now']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
     if (!(spec.flags ?? []).includes(flag)) return { refused: `${command} doesn't take ${flag}` };
@@ -426,6 +427,7 @@ export const miraiCommand = Object.freeze({
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
       kept: { type: 'boolean', description: 'with redteam run: the command to type tests the Claude Code agents run now' },
       abandon: { type: 'boolean', description: 'with resume: give the stopped run up instead' },
+      now: { type: 'boolean', description: 'with stop: end the agent that is working too, not only the run after its step' },
       autonomous: { type: 'boolean', description: 'with run: this run approves plans the always-wait list doesn\'t hold (needs the licence: mirai autonomous on and autonomous_allowed); --all needs it (unit 58i)' },
       supervised: { type: 'boolean', description: 'with run: every plan of this run waits for you, also for an epic (unit 58i)' },
       over_reserve: { type: 'boolean', description: 'with resume, only after a stop on the usage reserve and the person\'s yes to the question the /mirai command gives: the stopped run\'s ticket goes past the reserve (night_max and week_max still apply). Give no ticket: resume takes none' },

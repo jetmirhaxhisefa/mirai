@@ -28,6 +28,7 @@ import { snapshot } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
 import { veraBefore } from '../helpers/vera.js';
+import { causeAfter } from '../helpers/new-plan-cause.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
 const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
@@ -264,7 +265,7 @@ launchTest('24b: a high-risk round 1 runs the five lenses one after another, eac
   LENS_ORDER.forEach((lens, i) => {
     const args = f.claude.args(i + 1);
     assert.ok(args.some((a) => a.includes(`yours is **${lens}**`)), `launch ${i + 1} is the ${lens} lens`);
-    assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5', `${lens} runs on deep`);
+    assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6', `${lens} runs on deep`);
     assert.match(f.claude.input(i + 1, 'review.diff'), /\+\/\/ renamed/);
   });
   // The blind hunter gets the diff alone; intent alignment gets the frozen block verbatim.
@@ -311,7 +312,7 @@ launchTest('24b: the lenses\' findings are merged; one check launch judges every
   assert.equal(f.claude.launches(), 9);
   const args = f.claude.args(8);
   assert.equal(args.some((a) => a.includes('yours is **')), false, 'no lens in round 2');
-  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5');
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6');
   assert.ok(f.claude.input(8, 'delta.diff'));
   assert.deepEqual(Object.keys(record(f, 2).passes), ['combined']);
 });
@@ -408,7 +409,7 @@ launchTest('24a: review → fix → review: Kai gets Rex\'s blocking findings, r
   assert.equal(readLoop(f.store, 'PMT-31').rounds_used, 1);
 });
 
-launchTest('24a: L4 across reviews: a finding Rex raises again after a fix round is a plan problem (the one re-plan)', async () => {
+launchTest('24a: L4 across reviews: a finding Rex raises again after a fix round is a plan problem (a new plan)', async () => {
   // Round 1's findings: two. The fix's tests go green. Round 2 raises F2 again.
   const two = { verdict: 'changes', findings: [finding(), finding({ id: 'F2', symbol: 'redirect', basis: { kind: 'ac', ref: 'AC-PMT-31.2' } })] };
   const f = await built({
@@ -418,7 +419,7 @@ launchTest('24a: L4 across reviews: a finding Rex raises again after a fix round
   await review(f);
   assert.equal((await fixRound(f)).outcome, 'handed-over');
   const r2 = await review(f);
-  // F2 came back (the same file + symbol + basis): L4's repeat, so the ticket's one re-plan.
+  // F2 came back (the same file + symbol + basis): L4's repeat, so a new plan.
   assert.equal(r2.outcome, 'replan', r2.why);
   assert.equal(state(f), 'ready-for-dev');
 });
@@ -435,6 +436,7 @@ launchTest('24a: a dispute parks (decision 3); --accept drops the finding and Re
   const st = readTicketStatus(f.store, 'PMT-31').status;
   assert.equal(st.state, 'blocked');
   assert.equal(st.park_reason, 'disputed');
+  assert.equal(causeAfter(f.store, 'fix', fx), null, 'the finding is wrong, says Kai: yours');
   assert.equal(readDisputes(f.store, 'PMT-31').disputes[0].id, 'F1');
   // Your ruling, signed, in a terminal: F1 is dropped; none stand, so back to in-review.
   const io = { cwd: f.root, env: f.env };
@@ -452,11 +454,13 @@ launchTest('24a: a dispute parks (decision 3); --accept drops the finding and Re
 
 launchTest('24a: --retry on a dispute: it stands; Kai gets it back as yours and can\'t dispute it again', async () => {
   const f = await built({
-    results: [blockingVerdict, handover([{ id: 'F1', outcome: 'disputed', reason: 'Not a bug.' }]), handover([{ id: 'F1', outcome: 'disputed', reason: 'Still not.' }])],
+    results: [blockingVerdict, handover([{ id: 'F1', outcome: 'disputed', reason: 'The plan has no room for it.', because: 'not-in-plan' }]), handover([{ id: 'F1', outcome: 'disputed', reason: 'Still not.' }])],
     before: [':', ':', 'printf "// fixed for real\\n" >> app/Team.php'],
   });
   await review(f);
-  assert.equal((await fixRound(f)).outcome, 'parked');
+  const first = await fixRound(f);
+  assert.equal(first.outcome, 'parked');
+  assert.equal(causeAfter(f.store, 'fix', first), 'missing-in-plan', 'a run plans it again; here it is yours');
   const ok = await tty(['unpark', 'PMT-31', '--retry'], { cwd: f.root, env: f.env }, ['it stands', 'PMT-31']);
   assert.equal(ok.code, EXIT.OK, ok.err);
   assert.equal(state(f), 'in-progress');

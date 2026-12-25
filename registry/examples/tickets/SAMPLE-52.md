@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-52
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -38,6 +38,10 @@ Today is the team's own calendar day. This closes the main failure of setting a 
   - Evidence: screen
 
 These deliver AC-FR-6.1 from the PRD.
+
+## Needs
+
+The date field and the task request come from SAMPLE-51.
 
 ## Boundaries
 

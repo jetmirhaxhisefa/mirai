@@ -59,8 +59,8 @@ A whole list (an array) is replaced, never merged.
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
 | `models.light` | project, personal repo | `"claude-haiku-5-5"` | The model the `light` tier runs: rewording with all facts given, such as commit messages, MR descriptions and summaries. |
-| `models.standard` | project, personal repo | `"claude-sonnet-5-5"` | The model the `standard` tier runs: building, plans, reviews, tickets, verification and QA. |
-| `models.deep` | project, personal repo | `"claude-opus-5-5"` | The model the `deep` tier runs: PRDs, designs, high-risk reviews and re-planning. |
+| `models.standard` | project, personal repo | `"claude-sonnet-5-6"` | The model the `standard` tier runs: building, plans, reviews, tickets, verification and QA. |
+| `models.deep` | project, personal repo | `"claude-opus-5-6"` | The model the `deep` tier runs: PRDs, designs, high-risk reviews and re-planning. |
 | `models.alternates.light` | project | none | A different `light` model a verifier uses first, so a check isn't run by the author's own model. |
 | `models.alternates.standard` | project | none | A different `standard` model a verifier uses first, so a check isn't run by the author's own model. |
 | `models.alternates.deep` | project | none | A different `deep` model a verifier uses first, so a check isn't run by the author's own model. |
@@ -84,6 +84,7 @@ A whole list (an array) is replaced, never merged.
 | `models.steps.design-research` | project, personal repo | `"standard"` | The tier that runs the design research run (unit 65b): the approved design questions answered from the web, in research.md; one tier up for high risk or size L. |
 | `models.steps.investigation` | project, personal repo | `"standard"` | The tier of an investigation's code launch (unit 42b): the ticket's question answered from the code and the tests, in finding.md; its web launch, when there is one, runs at `design-research`'s tier. One tier up for high risk or size L. |
 | `models.steps.e2e` | project, personal repo | `"standard"` | The tier of Ivy's E2E step (unit 51), where she writes the journey's end-to-end test before the review; on the verifier ladder against the developer's launch, so never below his tier. One tier up for high risk or size L. |
+| `models.steps.read-epic` | project, personal repo | `"deep"` | The tier of the reading of a whole ticket set by a fresh agent (unit 58j), before you approve it; `models.steps.verify` doesn't change it. |
 
 ## [dependencies]
 
@@ -304,7 +305,7 @@ drafts both from an ADR folder the project already has.
 
 | Key | Who may set it | Default | What it does |
 |---|---|---|---|
-| `retention.days` | project | `90` | Days a merged ticket's bulky work files are kept before cleanup may delete them; nothing reads it yet (`mirai clean` comes later). |
+| `retention.days` | project | `90` | Days an agent's transcript is kept in the store (`agent-runs/`), counted from its launch. A ticket's transcripts stay until it is done or dropped, however old, and the whole folder is held to 1 GB, the oldest finished ones going first. |
 | `retention.auto` | project | `false` | `true` would let cleanup delete old files without asking you; nothing reads it yet. |
 
 ## [run]

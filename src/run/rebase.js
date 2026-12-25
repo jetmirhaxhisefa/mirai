@@ -1,27 +1,30 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { push } from '../store/push.js';
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath, keepBuild } from '../agent/build.js';
+import { keepBuild } from '../agent/build.js';
 import { commitStep, identity } from '../agent/commit.js';
 import { reviewPath, reviewsOf } from '../agent/review.js';
 import { epicHost } from '../epic/branch.js';
 import { ticketFlow } from '../epic/flow.js';
 import { grantRebaseRound } from '../loop/guard.js';
 import { parkTicket } from '../loop/park.js';
-import { writeSentBack, sentBacksOf } from '../sendback/record.js';
+import { sentBackStart, writeSentBack, sentBacksOf } from '../sendback/record.js';
 import { hostFor } from '../ship/host.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { branchKeys } from '../sign/keys.js';
 import { branchRecordText, recordPath, signBranchRecord, ticketStart, verifyBranchAt } from '../store/branch-record.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
-import { applyThreeWay, pushBranch, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { applyThreeWay, remoteHeads, changedNames, cherryPick, codePatch, commitOf, fetchBranch, isAncestor, miraiRefsUnder, patchIdOf, resetTo, revList, setRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { endMove, startMove } from '../store/moving.js';
+import { handedCommit, isHanded } from '../agent/qa-records.js';
 import { openStore } from '../store/home.js';
-import { appendEvent } from '../store/journal.js';
+import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
-import { endedBlocked } from './set-aside.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Unit 53 (53-19 to 53-22; F79): a ticket whose base moved (the epic tip, after a land, a sync or a
@@ -95,12 +98,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const keys = branchKeys(root, store.branch, genv);
-  let last;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = null;
-  }
+  const last = readBuild(store, ticket);
   const branch = last?.branch;
   if (typeof branch !== 'string') throw refuse(`${ticket} has no branch MIRAI built`, 'no-branch');
   const head = commitOf(root, `refs/heads/${branch}`, genv);
@@ -120,6 +118,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   const n = preRebaseCount(store, ticket) + 1;
   setRef(root, `refs/mirai/pre-rebase/${ticket}/${n}`, head, genv, { create: true });
   if (symbolicBranch(root, 'HEAD', genv) !== branch) switchBranch(root, branch, null, genv);
+  startMove(store, ticket, { branch, from: head, kind: 'rebase' });
   resetTo(root, onto, genv);
   // The record again, at the new tip, with the new parent; its first time kept as `created_at`,
   // the signature dated now (54-62).
@@ -142,9 +141,17 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     const before = patchIdOf(root, oldParent, oldCode, genv);
     const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
     if (patchSame) copyReview(store, ticket, last, newHead, now);
-    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, patch_same: patchSame }, ...keptOutcome(last, now) });
+    // A shipped ticket is worked on again: until its new head is shipped it isn't `built`, or a QA
+    // finding on it could move nothing (58j-S1, seed 106).
+    const st = readTicketStatus(store, ticket)?.status ?? null;
+    if (st?.state === 'in-review' && ticketFacts(readJournal(store).events, ticket).mr === 'open') {
+      writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: st.seq, move: { choice: 'base-moved' } });
+      writeTicketStatus(store, { ticket, state: 'in-review' }, { expectSeq: readTicketStatus(store, ticket).status.seq });
+    }
+    keepBuild(store, ticket, { ...last, head: newHead, commit: newHead, step_base: newHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: newHead, patch_same: patchSame }, handed_at: last.handed_at ?? last.at, moved_from: [...(last.moved_from ?? []), handedCommit(last) ?? head].slice(-20), ...keptOutcome(last, now), ...startsAt(last, head, newHead) });
+    endMove(store, ticket);
     // F308: the push first, so the line says whether it pushed (ship and handover count only a push).
-    const lease = pushRebased({ store, env, config, branch, oldHead: head, newHead, hostOf });
+    const lease = pushRebased({ store, env, config, ticket, branch, oldHead: head, newHead, hostOf });
     appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: newHead, clean: true, patch_same: patchSame, pushed: lease !== null });
     return { ticket, outcome: 'rebased', patchSame, head: newHead, from: head, onto, lease };
   }
@@ -154,7 +161,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   const files = applied.conflicted.length ? applied.conflicted : (changedNames(root, oldParent, oldCode, genv) ?? []).slice(0, 30);
   const conflictHead = commitStep({ store, env, config, ticket, what: `the change on the latest ${flow.flow === 'epic' ? flow.branch : store.branch}, with conflicts to resolve`, body: `Conflicts in: ${files.join(', ')}` }) ?? creation;
   const status = readTicketStatus(store, ticket)?.status ?? null;
-  if (status && status.state !== 'in-progress') writeTicketStatus(store, { ticket, state: 'in-progress', ...(status.replans !== undefined ? { replans: status.replans } : {}) }, { expectSeq: status.seq });
+  if (status && status.state !== 'in-progress') writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: status.seq, move: { choice: 'base-moved' } });
   const grant = appendEvent(store, { type: 'rebase_grant', by: 'script', ticket, round: n });
   grantRebaseRound(store, ticket, { seq: grant, now });
   const where = flow.flow === 'epic' ? flow.branch : store.branch;
@@ -163,7 +170,10 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
     ticket, round: k, at: now().toISOString(), branch, commit: conflictHead, launch: last.launch ?? null, conflict: true, onto: where, note: `doesn't apply cleanly on the latest ${where}`,
     findings: files.map((f, i) => ({ id: `C-${i + 1}`, source: 'reviewer', category: 'rebase-conflict', file: f, claim: `your change doesn't apply cleanly here on the latest ${where}: resolve the conflict markers so the plan's intent holds; the other side's change is in the tip` })),
   });
-  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, conflict: true }, ...keptOutcome(last, now) });
+  // A round that was cut short, or whose checks failed, starts with the conflict now, not where it was.
+  const conflict = sentBackStart(store, ticket, { ...last, outcome: 'handed-over', head: conflictHead, commit: conflictHead });
+  keepBuild(store, ticket, { ...last, head: conflictHead, commit: conflictHead, step_base: conflictHead, creation_sha: creation, ...(flow.flow === 'epic' ? { code_base: onto } : { base: onto }), rebased: { from: head, onto, n, to: conflictHead, conflict: true }, ...keptOutcome(last, now), ...(FINISHED_BUILD.includes(last.outcome) ? {} : { review_from: conflict, fix_from: null, fix_from_prev: null, ...(last.outcome === 'checks-failed' ? { outcome: 'again' } : {}) }) });
+  endMove(store, ticket);
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ticket, n, from: head, onto, files, pre_rebase: `refs/mirai/pre-rebase/${ticket}/${n}`, at: now().toISOString(), kai: false }, null, 2)}\n`);
   appendEvent(store, { type: 'rebased', by: 'script', ticket, from_parent: oldParent, to_parent: onto, old_head: head, new_head: conflictHead, clean: false, patch_same: false });
@@ -178,6 +188,8 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
 function copyReview(store, ticket, last, newHead, now) {
   const latest = reviewsOf(store, ticket).at(-1);
   if (!latest || latest.record.outcome !== 'pass' || latest.record.complete !== true) return;
+  // A pass from before a fix round says nothing about the fix: it goes to review.
+  if (!isHanded(last, latest.record.commit)) return;
   const n = latest.n + 1;
   atomicWrite(reviewPath(store, ticket, n), `${JSON.stringify({ ...latest.record, commit: newHead, rebased_from: { review: latest.n, commit: latest.record.commit }, at: now().toISOString() }, null, 2)}\n`);
 }
@@ -199,7 +211,7 @@ export const attemptOpen = (store, ticket) => existsSync(attemptPath(store, tick
 // The rebased branch on the host (53-20): only over MIRAI's own last push (a commit in the old
 // head's history), with --force-with-lease naming it; a branch someone else moved is left alone,
 // and ship says so. Returns the lease, or null when nothing was pushed.
-function pushRebased({ store, env, config, branch, oldHead, newHead, hostOf }) {
+function pushRebased({ store, env, config, ticket, branch, oldHead, newHead, hostOf }) {
   const host = epicHost({ store, env, config, hostOf });
   if (!host) return null;
   let there = null;
@@ -209,7 +221,7 @@ function pushRebased({ store, env, config, branch, oldHead, newHead, hostOf }) {
     return null;
   }
   if (!there || !commitOf(store.checkout, there, store.gitEnv) || !isAncestor(store.checkout, there, oldHead, store.gitEnv)) return null;
-  const p = pushBranch(store.checkout, host.pushUrl, branch, newHead, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null, lease: there });
+  const p = push({ store, host, branch, sha: newHead, what: 'rebase', ticket, lease: there });
   return p.ok ? there : null;
 }
 
@@ -229,15 +241,20 @@ export function markKai(store, ticket) {
   if (a) atomicWrite(attemptPath(store, ticket), `${JSON.stringify({ ...a, kai: true }, null, 2)}\n`);
 }
 
+// Where a cut-short fix round starts (`review_from`, `fix_from`) moves with the branch: at the old commit
+// every later round was refused as build-moved (58j-S1, seed 402).
+function startsAt(last, head, newHead) {
+  const out = {};
+  for (const k of ['review_from', 'fix_from', 'fix_from_prev']) if (last[k]?.commit && [head, last.commit, last.head].includes(last[k].commit)) out[k] = { ...last[k], commit: newHead };
+  return out;
+}
+
 // F286, F302: a rebase moves a build's commits, never its outcome. A finished build (handed over) is
 // handed over again with the rebased commits, dated now; every other outcome (blocked, red-confirmed,
 // one added later) keeps its outcome, why and time as they are, so unfinished work never reads as
 // finished (a hand-over goes on to review and land). Only an outcome named here counts as finished.
 export const FINISHED_BUILD = Object.freeze(['handed-over']);
-export const keptOutcome = (last, now) => {
-  if (endedBlocked(last)) return { outcome: 'blocked', why: last.why ?? null, at: last.at ?? null };
-  return FINISHED_BUILD.includes(last?.outcome) ? { outcome: last.outcome, why: null, at: now().toISOString() } : { outcome: last?.outcome ?? null, why: last?.why ?? null, at: last?.at ?? null };
-};
+export const keptOutcome = (last, now) => (FINISHED_BUILD.includes(last?.outcome) ? { outcome: last.outcome, why: null, at: now().toISOString() } : { outcome: last?.outcome ?? null, why: last?.why ?? null, at: last?.at ?? null });
 
 // 53-22 (F79): whether a ticket picked up again (a resume, a new run, an unpark) sits on an old
 // base: it has a branch MIRAI built, it isn't merged, and the latest base isn't in its history.
@@ -245,7 +262,7 @@ export function baseMoved({ cwd, env, store, ticket, hostOf = hostFor, flowOf = 
   try {
     const state = readTicketStatus(store, ticket)?.status?.state ?? null;
     if (!['in-progress', 'in-review'].includes(state)) return false;
-    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    const last = readBuild(store, ticket);
     const head = typeof last?.branch === 'string' ? commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) : null;
     if (!head) return false;
     const trust = snapshot({ cwd, env });

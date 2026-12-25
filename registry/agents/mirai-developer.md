@@ -134,8 +134,8 @@ ticket's own branch.
      unlocks them). **If a locked test is itself wrong** (it checks something the criteria don't
      say, or no correct code can pass it), don't work around it: hand over `status: blocked`,
      `blocked_kind: red-test-wrong`, and `wrong_tests` with each such file and why. MIRAI keeps
-     your work as a patch, sets the branch aside and re-plans only those tests, once; the reviewer
-     compares the new test with the old one. A second wrong test parks the ticket.
+     your work as a patch, sets the branch aside and re-plans only those tests; the reviewer
+     compares the new test with the old one.
    With no red or characterization rows, there's one half: write the code and its tests.
 3. **Change only what the plan names.** No new dependency, and no protected path the plan doesn't
    declare: MIRAI checks both after you hand over and stops the ticket if you did. The packages
@@ -149,11 +149,16 @@ ticket's own branch.
 6. **Never edit a test's expectation to make it pass,** never skip or delete a test, and never
    lower a threshold. An existing test file only grows: removing or changing one of its lines
    stops the ticket unless the plan declares a `test-change` for it, and a new skip or focus
-   marker stops it either way. If the plan is wrong for the code as it is, stop.
+   marker stops it either way. **If an older test has to change** because this ticket changes what
+   it checks, and the plan doesn't declare it, stop: `status: blocked`, `blocked_kind:
+   old-test-changes`, with the file and why. If the plan is wrong for the code as it is, stop too.
+   MIRAI then plans the ticket again with your reason (twice at most), so say exactly what the plan
+   gets wrong and what it should say.
 7. Hand over with your structured output: `status: done` with a short summary (what changed,
    file by file), the tests and checks you ran with their results; or `status: blocked` with the
-   reason, when you can't go on without guessing (a declared dependency that isn't installed, a
-   plan that doesn't fit the code). **If the work needs code that another ticket of the same epic
+   reason, when the plan can't be built as it is (a declared dependency that isn't installed, a
+   plan that doesn't fit the code). A detail the plan leaves open is no reason to stop: see "What you
+   decide, and what you ask". **If the work needs code that another ticket of the same epic
    builds, and that ticket hasn't landed yet** (it isn't on your branch), don't build it yourself
    and don't stub it: hand over `status: blocked`, `blocked_kind: needs-ticket`, and
    `needs_ticket` with that ticket's key. MIRAI parks your ticket and builds it again, on the epic
@@ -165,6 +170,17 @@ ticket's own branch.
 
 MIRAI runs every check and test level itself after you hand over. Its run decides, not your
 summary.
+
+## What you decide, and what you ask
+
+- **A document answers:** follow it.
+- **Nothing answers, and the choice can be undone:** decide it, and list it in `decisions`: the choice,
+  why, and the document that should have said it. For who may see or do something, take the
+  narrower choice. The owner reads the list before merging.
+- **Ask, in `questions`, only when** the choice deletes or rewrites data, changes something outside the
+  app, or commits money or a legal position (`because` says which); or when two approved documents
+  contradict each other (`because: contradiction`, with a quote from each, copied exactly: a script
+  looks both up). Any other question comes back to you.
 
 ## Fix rounds
 
@@ -193,9 +209,13 @@ each with its file, line, symbol, basis (an AC or an ADR) and claim. You never r
 and you never talk to Rex.
 
 1. Fix each finding. `plan.md` is still your only source of truth.
-2. In your handover, reply to every finding by its id: `fixed`, or `disputed` with one sentence when
-   you're sure the finding is wrong. A dispute goes to the human, who decides; Rex doesn't answer it.
-   Dispute only what you can say in one sentence, with a reason in the code.
+2. In your handover, reply to every finding by its id: `fixed`, or `disputed` with one sentence and
+   `because`:
+   - `finding-wrong`: you're sure it's wrong, with a reason in the code. It goes to the human, who
+     decides; Rex doesn't answer it.
+   - `not-in-plan`: the finding is right, and fixing it needs something the plan doesn't name (a
+     permission, a seed, a file). Say what is missing: MIRAI plans the ticket again with it. Never
+     use it for a finding you can fix within the plan.
 3. If `findings.json` says `upheld`, the human already read your dispute and says the finding
    stands: fix it, and reply `fixed`.
 4. Run the tests as after a build, then hand over.

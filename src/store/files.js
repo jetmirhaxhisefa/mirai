@@ -199,13 +199,23 @@ function findLongString(value, path = '') {
 // never finished, and its number is a gap. So a crash costs that line, never the next one too
 // (bmad-loop's concern; it heals with a newline, but here a broken line in the middle fails
 // closed, so the fragment must not stay).
-export function appendLine(path, text) {
-  if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) throw new RangeError('one line, ending with a newline');
+export const appendLine = (path, text) => appendLines(path, [text]);
+
+// Several lines as one append (unit 58j, P2): all of them or none. A write that fails part way (a full
+// disk) is taken back to where the file ended before.
+export function appendLines(path, lines, { write = writeAll } = {}) {
+  for (const text of lines) if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) throw new RangeError('one line, ending with a newline');
   const { fd, info } = openPrivate(path, O_RDWR | O_APPEND | O_CREAT);
   try {
     if (info.size > 0) cutTornTail(path, fd, info.size);
-    writeAll(fd, Buffer.from(text, 'utf8'));
-    fsyncSync(fd);
+    const { size } = fstatSync(fd);
+    try {
+      write(fd, Buffer.from(lines.join(''), 'utf8'));
+      fsyncSync(fd);
+    } catch (err) {
+      ftruncateSync(fd, size);
+      throw err;
+    }
   } finally {
     closeSync(fd);
   }
@@ -444,12 +454,20 @@ export function acquireLock(path, purpose, { waitMs = SHORT_LOCK_WAIT_MS, descri
 }
 
 // Breaks a dead holder's lock under the breaker file. Returns true when this process broke it.
-function breakLock(path, seenText) {
+// Unit 58j: a breaker whose own holder died is broken the same way, under a breaker of its own, so two
+// deaths in a row don't leave a night's run waiting for you. It is as safe as the lock itself: one process
+// at a time holds `.break.break`, it reads the breaker again, and it removes only the text it saw, whose
+// writer is dead. A third death in a row is for mirai doctor.
+function breakLock(path, seenText, nested = false) {
   const breaker = `${path}.break`;
   const mine = `${JSON.stringify({ pid: process.pid, host: hostname(), purpose: 'break', started_at: new Date().toISOString() })}\n`;
   if (!tryCreate(breaker, mine)) {
     const other = readLock(breaker);
     if (holderDead(other)) {
+      if (!nested) {
+        breakLock(breaker, other.text, true);
+        return false; // the breaker is free now, or someone else's: try again
+      }
       throw storeError(breaker, 'was left behind by a crash while a stale lock was being broken', 'stale-breaker', 'run: mirai doctor --fix');
     }
     return false; // someone else is breaking it; try again

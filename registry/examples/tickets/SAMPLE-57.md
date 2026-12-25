@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-57
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -29,7 +29,7 @@ It shows within 2 seconds for a team with 500 open tasks. Only a team lead opens
 - AC-SAMPLE-57.1: The most overdue first
   - Given tasks 1, 5 and 2 days overdue
   - When the lead opens the overdue page
-  - Then they show in the order 5, 2, 1
+  - Then her menu shows "Overdue", and the page shows `GET /api/tasks/overdue` in the order 5, 2, 1
   - Evidence: screen
 - AC-SAMPLE-57.2: Nothing overdue
   - Given a team with no overdue task
@@ -43,6 +43,11 @@ It shows within 2 seconds for a team with 500 open tasks. Only a team lead opens
   - Evidence: screen
 
 These deliver AC-FR-2.1 and AC-FR-2.2, and NFR-1, from the PRD.
+
+## Needs
+
+The lead's menu gets a link "Overdue" here, for leads only; nobody else has a way in. The overdue rule
+comes from SAMPLE-56. The 500 open tasks for the speed check come from a test seeder, made here.
 
 ## Boundaries
 

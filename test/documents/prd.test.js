@@ -21,7 +21,7 @@ import { openStore } from '../../src/store/home.js';
 import { readJournal } from '../../src/store/journal.js';
 import { installed } from '../tests/run-fixture.js';
 import { passReader } from '../helpers/reader.js';
-import { veraBefore } from '../helpers/vera.js';
+import { passVera, veraBefore } from '../helpers/vera.js';
 
 // Unit 32: the PRD (lite and full), read with its brief.
 const REGISTRY = loadRegistry(REGISTRY_DIR);
@@ -268,7 +268,7 @@ function pairFixture() {
 
 const APPROVE_PRD = ['approve', 'due-dates-prd', '--file', 'docs/mirai/due-dates/prd.md'];
 
-test('32 T7: approving the PRD: on standard one decision signs both files; full needs the brief approved first', async () => {
+test('32 T7: approving the PRD: one decision signs the brief and the PRD, on full too (58j); one signed by itself before stays', async () => {
   assert.deepEqual(errors(PRD_READY, { brief: BRIEF_READY, approving: true }), []);
   assert.deepEqual(lintText(BRIEF_READY, { source: 'brief.md', registry: REGISTRY, project: { repos: ['.'] }, approving: true }).filter((p) => p.severity === 'error'), []);
   const f = pairFixture();
@@ -310,23 +310,38 @@ test('32 T7: approving the PRD: on standard one decision signs both files; full 
   writeFileSync(f.at('docs/mirai/due-dates/brief.md'), changed);
   assert.deepEqual(documentApproval(store, 'due-dates-brief', Buffer.from(changed)), { approved: false, stale: true, seq: b.seq });
   assert.deepEqual(documentApproval(store, 'due-dates-prd', Buffer.from(PRD_READY)), { approved: true, stale: false, seq: p.seq });
-  // On full, the brief is approved at its own step first: refused while it isn't, as it is now.
+  // On full (58j; Jet, 24 December 2026): the same decision signs an unsigned, finished brief too, after both summaries.
   const fullPrd = swap(PRD_READY, 'track: standard', 'track: full');
+  const fullBrief = swap(swap(changed, 'track: standard', 'track: full'), 'Track: standard, because', 'Track: full, because');
   writeFileSync(f.at('docs/mirai/due-dates/prd.md'), fullPrd);
-  const refused = await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd']);
-  assert.equal(refused.code, EXIT.BLOCKED, refused.out);
-  assert.match(refused.err, /the brief due-dates-brief isn't approved as it is now \(it or its interview changed since its approval\); on the full track it's approved before its PRD; nothing was written/);
-  assert.match(refused.err, /mirai approve due-dates-brief --file docs\/mirai\/due-dates\/brief\.md/);
-  // The brief alone, as in 31: one line, kind brief.
-  const briefOk = await tty(['approve', 'due-dates-brief', '--file', 'docs/mirai/due-dates/brief.md'], f.io, ['a', 'due-dates-brief']);
-  assert.equal(briefOk.code, EXIT.OK, briefOk.err);
-  assert.equal(readJournal(store).events.at(-1).kind, 'brief');
+  writeFileSync(f.at('docs/mirai/due-dates/brief.md'), fullBrief);
   const n = lines();
-  const fullOk = await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd']);
-  assert.equal(fullOk.code, EXIT.OK, fullOk.err);
-  assert.match(fullOk.out, /approved: the PRD due-dates-prd, as docs\/mirai\/due-dates\/prd\.md is now/);
-  assert.equal(lines(), n + 1, 'on full only the PRD is signed');
-  assert.equal(readJournal(store).events.at(-1).kind, 'prd');
+  // Its own reader test first, as for a brief approved by itself.
+  const untested = await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd']);
+  assert.equal(untested.code, EXIT.BLOCKED, untested.out);
+  assert.match(untested.err, /brief\.md has no reader-test result for its summary/);
+  const briefReader = await passReader(f, 'docs/mirai/due-dates/brief.md');
+  // Something of Vera's open on it: not finished, so not here; you may still decide it by itself.
+  passVera(f, 'docs/mirai/due-dates/brief.md', { findings: [{ id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'decision', kind_reason: 'yours', decision_type: 'other', where: { file: 'document.md', line: 20, quote: 'Track: full' }, what: 'x', fix: 'y' }] });
+  const unfinished = await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd']);
+  assert.equal(unfinished.code, EXIT.BLOCKED, unfinished.out);
+  assert.match(unfinished.err, /the brief due-dates-brief isn't finished: 1 finding from Vera \(mirai-verifier\) open on it, so it can't be signed with its PRD; nothing was written/);
+  passVera(f, 'docs/mirai/due-dates/brief.md', { round: 2 });
+  // The wrong confirmation signs neither.
+  assert.notEqual((await tty(APPROVE_PRD, f.io, ['a', 'due-dates-brief'])).code, EXIT.OK);
+  assert.equal(lines(), n);
+  const both = await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd']);
+  assert.equal(both.code, EXIT.OK, both.err);
+  assert.match(both.out, /\nthe brief due-dates-brief:\n### The ask\n[^]*\nthe PRD due-dates-prd:\n### The ask\n/, 'both summaries');
+  assert.match(both.out, /approved: the brief due-dates-brief and the PRD due-dates-prd/);
+  assert.equal(lines(), n + 2);
+  const [fb, fp] = readJournal(store).events.filter((e) => e.type === 'approval').slice(-2);
+  assert.deepEqual([fb.kind, fb.content_hash, fb.reader_test, fp.kind], ['brief', contentHash(Buffer.from(fullBrief)), briefReader.entry.hash, 'prd']);
+  // A brief you signed by itself before: only the PRD is signed.
+  const again = await tty(APPROVE_PRD, f.io, ['a', 'due-dates-prd']);
+  assert.equal(again.code, EXIT.OK, again.err);
+  assert.match(again.out, /approved: the PRD due-dates-prd, as docs\/mirai\/due-dates\/prd\.md is now/);
+  assert.equal(lines(), n + 3);
   assert.equal(documentApproval(store, 'due-dates-prd', Buffer.from(fullPrd)).approved, true);
 });
 

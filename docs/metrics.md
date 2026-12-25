@@ -80,7 +80,7 @@ asks the MVP to log, and the sizes unit 57 reads:
 | Cost | `steps` (per step: launches, turns, tokens, minutes, limit share, incomplete), `usage` (the ticket's sums), `rounds` (used, re-plans) |
 | Cost per launch (unit 57) | `launches[]`: per launch its id, step, round, tier, `model_used`, outcome, turns, tokens in, out and cached, `weighted_tokens` (in + out + 0.1 × cached), minutes, limit share, `run_tests` calls and `cycles` (the run → edit → run loops per file, F106; `null` when no tool calls were recorded) |
 | Declared size, type and e2e (unit 57) | `size_declared` (the ticket file's S, M or L), `ticket_type` (`bug` or the file's type), `e2e`, and `judged` (`mirai`, `docs`, `skipped`, or `null` when not marked judged) |
-| Recoveries (unit 57) | `recoveries`: `red_test_wrong` (56c's re-plans out of a wrong locked test), `escalations` (56d's ladder climbs: code and level), `qa_screen_reruns` (F191's QA re-runs) |
+| Recoveries (unit 57) | `recoveries`: `red_test_wrong` (56c's re-plans out of a wrong locked test), `again` (58j's second tries for a passing cause: step and cause), `qa_screen_reruns` (F191's QA re-runs) |
 
 And: `size` (files and lines changed, acceptance criteria, Code map rows), `risk`, `tdd` (`on` when
 a red check confirmed the plan's red rows, else `off`), `ci_bypass`, `plan_auto_approved` (count,
@@ -110,7 +110,7 @@ the store (the same numbers; the judged result column then says it isn't in an e
 window and no `--json`. From your session: `/mirai metrics --cost-review` (`cost_review`, `set`).
 
 The document's eight sections: (1) the set, with the "MIRAI's fault?" list you mark: re-plans out of a
-wrong locked test apart from the other re-plans, `repeat` parks, `stop_escalated` levels, QA re-runs;
+wrong locked test apart from the other re-plans, `repeat` parks, `step_again` causes, QA re-runs;
 (2) per step and declared size, Thudos and the sample app apart: launches, rounds, and per launch the
 median and max of turns, weighted tokens (in, out, cached), minutes and limit share; (3) each ticket's
 share of weighted tokens per step; (4) `tdd` on and off; (5) cold starts (each ticket's first launch);

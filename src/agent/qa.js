@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { constants as fsc, closeSync, copyFileSync, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { againLeft } from '../run/again.js';
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { findingFingerprint } from '../findings/findings.js';
@@ -16,17 +18,14 @@ import { renderQaReport } from '../reports/render.js';
 import { headlessVerifySkill } from '../setup/verify-headless.js';
 import { MAP_FILE, scriptLevel } from '../setup/verify-skill.js';
 import { contentHash } from '../sign/sign.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { changedNames, commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { findTarget, runTest } from '../tests/run.js';
 import { trustedFile } from '../trust/snapshot.js';
-import { buildRecordPath, preflight } from './build.js';
-import { handedCommit, latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
+import { preflight } from './build.js';
+import { handedCommit, isHanded, latestQa, qaPath, qaRecords, qaRef, qaReportPath } from './qa-records.js';
 import { behaviourAcs, ticketAcs } from './inputs.js';
 import { withStepFiles } from './fit.js';
 import { LAUNCH_OPTIONS, namerOf } from './plan.js';
@@ -104,25 +103,13 @@ export function qaNext({ store, ticket, commit, config, events }) {
   return { go: true };
 }
 
-// Whether a park is QA's own, of the reviewed code (unit 50): `qa-blocked` (a criterion it couldn't
-// check), `environment` (the app didn't start, or stopped answering) or `bad-verdict` (Ivy's verdict
-// refused twice). A retry of one goes back to in-review, where QA runs again (no round used).
-const QA_PARKS = Object.freeze({ 'qa-blocked': ['inconclusive'], environment: ['app-down', 'blocked'], 'bad-verdict': ['bad-verdict'] });
-export function qaParked(store, ticket, parkReason) {
-  if (!Object.hasOwn(QA_PARKS, parkReason ?? '')) return false;
-  const q = latestQa(store, ticket);
-  if (!q || !QA_PARKS[parkReason].includes(q.record.outcome)) return false;
-  const r = reviewsOf(store, ticket).at(-1) ?? null;
-  return r?.record.outcome === 'pass' && r.record.complete === true && r.record.commit === q.record.commit;
-}
-
 // Where a fix round starts from a QA FAIL (Decision 3): the latest QA record failed exactly the last
 // green step's code. Returns fix's `from` (`qa: true`, `review`: the QA run's number) or null.
 export function qaStart(store, ticket, last) {
   const head = handedCommit(last);
   if (!head) return null;
   const q = latestQa(store, ticket);
-  if (!q || q.record.outcome !== 'fail' || q.record.commit !== head) return null;
+  if (!q || q.record.outcome !== 'fail' || !isHanded(last, q.record.commit)) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const findings = (q.record.findings ?? []).filter((f) => !dropped.includes(f.fingerprint));
   return findings.length ? { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: q.n, qa: true, findings } : null;
@@ -516,18 +503,14 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
-    const { plan, usage, trust, config, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
-    let last;
-    try {
-      last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-    } catch {
-      last = null;
-    }
+    const { plan, usage, trust, config, given, fm, work } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
+    const last = readBuild(store, ticket);
     const head = handedCommit(last);
     if (!head) throw fail(`${ticket} has no green step MIRAI committed; QA starts after a review passed`, 'not-qa-ready', `mirai review ${ticket}`);
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');
     if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', 'commit or stash them first, or mirai discard');
+    work.at(head);
     const review = reviewsOf(store, ticket).at(-1) ?? null;
     if (!review || review.record.outcome !== 'pass' || review.record.complete !== true || review.record.commit !== head) throw fail(`${ticket}'s latest review isn't a complete pass of its head: QA comes after ${who('mirai-reviewer')}'s pass`, 'not-qa-ready', `mirai review ${ticket}`);
     const past = qaRecords(store, ticket);
@@ -570,7 +553,10 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         launches: result.launches.length, ...(launchId ? { launch: launchId } : {}), ...(result.launches.some((l) => l.id) ? { launch_ids: result.launches.map((l) => l.id).filter(Boolean) } : {}), ...(reason ? { reason } : {}), ...(why ? { why: one(why, 500) } : {}), ...(noScreen ? { no_screen_evidence: true } : {}),
       }));
     };
-    const park = (reason, why, extra = {}) => {
+    // Unit 58j (T1): in a run, an app that wouldn't start or a verdict with no use gets one more try
+    // before it parks (`again`: the outcome the run's list of passing causes names).
+    const park = (reason, why, extra = {}, again = null) => {
+      if (outerRun && again && againLeft(store, ticket, 'qa', again)) return { ...result, ...extra, outcome: again, why };
       parkTicket(store, ticket, { reason, why, evidence: [qaRef(ticket, n)] });
       return { ...result, ...extra, outcome: 'parked', park_reason: reason, why };
     };
@@ -580,7 +566,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       if (!started.ok && started.config) {
         keep({ outcome: 'app-down', why: started.why, app_start: { run: null, ok: false } });
         journal({ verdict: 'app-down', reason: 'environment', why: started.why });
-        return park('environment', started.why);
+        return park('environment', started.why, {}, 'app-down');
       }
       if (!started.ok) {
         // Unit 52 (52-7): an app that won't start is an environment fault (stack-down, or Docker's
@@ -631,7 +617,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: QA_AGENT, progressLabel: who(QA_AGENT), role: QA_ROLE, step: QA_STEP, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: QA_AGENT, progressLabel: who(QA_AGENT), role: QA_ROLE, step: QA_STEP, still: work.still,
             ...(last.launch ? { verifies: last.launch } : {}),
             prompt: qaPrompt({ ticket, round: n, rerun: rerun > 0, retry: attempt > 1, screens: Boolean(screenRerun) }), item: ticket, round: n, maxTurns: QA_MAX_TURNS, timeoutMs: watch.timeoutMs ?? QA_TIMEOUT_MS, inputs, jsonSchema: QA_SCHEMA, now,
           });
@@ -666,7 +652,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
         const why = `the QA verdict didn't pass MIRAI's check twice: ${problems.slice(0, 3).map((p) => `${p.path} ${p.reason}`).join('; ')}`;
         keep({ outcome: 'bad-verdict', launch: launchId, why, problems: problems.slice(0, 30) });
         journal({ verdict: 'bad-verdict', reason: 'bad-verdict', why, launchId });
-        return park('bad-verdict', why);
+        return park('bad-verdict', why, {}, 'bad-verdict');
       }
 
       // 4. The record, the evidence, the report, the line.
@@ -715,12 +701,7 @@ export async function runQa({ cwd, env, ticket, launchToken = null, nextToken = 
       }
       if (outcome === 'fail') {
         // Back to the developer, through in-progress (04's machine: "blocking finding or QA fail").
-        const current = readTicketStatus(store, ticket).status;
-        // F295: only from in-review (never over a decision of yours made during QA).
-        if (current?.state === 'in-review') {
-          move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-          writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
-        }
+        work.handOn('in-progress');
         endState = 'finished';
         return { ...result, outcome: 'fail', why, findings: findings.map((f) => f.id), report: qaReportPath(store, ticket) };
       }

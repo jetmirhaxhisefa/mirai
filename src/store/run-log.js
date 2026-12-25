@@ -303,7 +303,11 @@ export const RUN_EVENTS = Object.freeze({
     outcome: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,39}$/, patternHint: 'an outcome word' },
     known: { type: 'string', pattern: /^(F\d{1,4}|stand-in)$/, patternHint: 'a finding id' },
   },
-  // Unit 56d (56d-9): a repeat of MIRAI's own stop went one level up the ladder: the phase it
+  // Unit 58j (T5): `mirai stop` asked this run to stop after its step, or at once.
+  run_stop_asked: { now: { type: 'boolean' } },
+  // Unit 58j (T1): a step stopped for a passing cause and runs once more.
+  step_again: { ticket: TICKET_KEY, step: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a step name' }, cause: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,63}$/, patternHint: 'a cause of src/run/again.js' } },
+  // Read in old logs only (56d-9's ladder, gone in 58j): the phase a repeated stop
   // stopped at, the stop's code, the level run, and where it goes.
   stop_escalated: {
     ticket: TICKET_KEY,

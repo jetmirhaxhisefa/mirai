@@ -32,7 +32,7 @@ import { hostWords } from '../ship/words.js';
 // files_count, files }], reviews: [{ number, url, title }], totals: { mrs_merged, tickets_landed,
 // tickets_merged, epics_merged } | null, per_person: null | [{ owner, mrs_merged, tickets_landed }] }.
 
-const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'waiting', 'taken-over']);
+const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'taken-over']);
 const KEY = '[A-Za-z0-9][A-Za-z0-9._-]{0,63}';
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 const TEAM_REF = (branch) => `refs/mirai/team/${branch}`;

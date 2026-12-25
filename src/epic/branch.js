@@ -1,15 +1,15 @@
+import { push } from '../store/push.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { commitFormat, identity, subjectFor } from '../agent/commit.js';
 import { epicRecordPath, signEpicRecord, verifyEpicAt } from '../store/branch-record.js';
 import { lookupBranch, registerBranch, ticketBranches } from '../store/branches.js';
-import { commitOf, docsCommit, fetchBranch, ticketCommitOn, fetchHostIntegration, isAncestor, moveBranchRef, pushBranch, remoteHeads, remotes, symbolicBranch } from '../store/git.js';
-import { readJournal, ticketFacts } from '../store/journal.js';
+import { commitOf, docsCommit, fetchBranch, ticketCommitOn, fetchHostIntegration, isAncestor, moveBranchRef, remoteHeads, remotes, symbolicBranch } from '../store/git.js';
+import { appendEvent, miraiPushes, readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
 import { hostFor } from '../ship/host.js';
 import { epicTickets, ticketFlow } from './flow.js';
-import { syncEpic } from './sync.js';
-import { appendEvent } from '../store/journal.js';
+import { epicBlocked, syncEpic } from './sync.js';
 import { epicChain, provenWith } from './chain.js';
 
 // Unit 53 (53-6, 53-7; Jet's decision 2): the epic's branch. Made when the epic's first ticket
@@ -60,10 +60,15 @@ export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic
     else if (registered.at(-1).creation_sha !== v.creationSha) throw refuse(`${branch}'s record isn't the one registered for it`, 'epic-branch-not-mirai');
     fetchHostIntegration(root, host, trust.branch, genv);
     const chain = epicChain({ store, epic, branch, keys, ref: local, integration: trust.baseSha, proven: proven ?? provenWith({ store, trust, config, keys }) });
+    // The epic waits for your merge of the integration branch, and it is there: only your accept is
+    // missing (58j-S1: the accept died, and the run called your merge someone else's commit).
+    if (!chain.ok && chain.foreign.length === 1 && chain.foreign[0].sync && chain.foreign[0].sha === local && epicBlocked(readJournal(store).events, epic)) {
+      throw refuse(`${epic} waits for you: your merge of ${trust.branch} (${local.slice(0, 12)}) is on ${branch}, and you haven't accepted it yet`, 'epic-blocked', `mirai epic sync ${epic} --accept`);
+    }
     if (!chain.ok) throw refuse(`${branch} has a commit MIRAI can't account for (${chain.foreign[0].sha.slice(0, 12)}: ${chain.foreign[0].why})`, 'epic-branch-not-mirai', foreignHint(branch, epic, trust.branch));
     // Made here, never pushed (a push that failed): pushed now.
     if (host && local && (!remote || (remote !== local && isAncestor(root, remote, local, genv)))) {
-      const p = pushBranch(root, host.pushUrl, branch, local, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
+      const p = push({ store, host, branch, sha: local, what: 'epic-branch', item: epic });
       if (!p.ok) throw refuse(`the push of ${branch} was refused: ${p.why}`, 'epic-not-pushed', 'look at the branch on the host, then run it again');
     }
     return { branch, tip: local, created: false, flow: v.record.flow, notes };
@@ -80,7 +85,7 @@ export function ensureEpicBranch({ store, env, trust, config, keys, signer, epic
   moveBranchRef(root, branch, sha, null, genv);
   registerBranch(store, { branch, creation_sha: sha, ticket: epic, base_sha: trust.baseSha, kind: 'epic', flow });
   appendEvent(store, { type: 'epic_branch_made', by: 'script', epic, branch, base_sha: trust.baseSha, flow });
-  const p = pushBranch(root, host.pushUrl, branch, sha, genv, { helper: host.helper ?? null, ca: host.ca ?? null });
+  const p = push({ store, host, branch, sha, what: 'epic-branch', item: epic });
   if (!p.ok) throw refuse(`the push of ${branch} was refused: ${p.why}`, 'epic-not-pushed', 'look at the branch on the host, then run it again');
   notes.push(`made ${branch} from ${trust.branch} (${trust.baseSha.slice(0, 7)}) and pushed it`);
   return { branch, tip: sha, created: true, flow, notes };
@@ -123,7 +128,7 @@ export function epicFor({ store, env, trust, config, keys, signer, ticket, unatt
   return { ...f, tip, notes: e.notes, host };
 }
 
-const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'waiting', 'taken-over']);
+const IN_FLIGHT = new Set(['in-progress', 'in-review', 'blocked', 'taken-over']);
 
 // Whether `name` is a branch the ticket pattern gives `ticket` (any slug).
 export function ticketBranchOf(pattern, ticket, name) {
@@ -156,6 +161,8 @@ export function busyElsewhere({ store, trust, config, ticket, epic, epicBranch, 
     if (facts.mr === 'merged') continue;
     for (const [name, sha] of heads) {
       if (!ticketBranchOf(pattern, s, name)) continue;
+      // Pushed from here: a ticket of this laptop that started over (58j, S4), not another machine's.
+      if (miraiPushes(events, s, name).has(sha)) continue;
       if (tip && commitOf(store.checkout, sha, store.gitEnv) && isAncestor(store.checkout, sha, tip, store.gitEnv)) continue;
       return { ticket: s, branch: name };
     }
@@ -175,24 +182,10 @@ export function ticketBusyElsewhere({ store, config, ticket, host }) {
     return null;
   }
   const pattern = config.git?.branch_pattern ?? 'feature/{ticket}-{slug}';
-  for (const [name, sha] of heads) if (ticketBranchOf(pattern, ticket, name) && !ownSetAside(store, name, sha)) return { ticket, branch: name };
+  // Its start, pushed from here before a new attempt put the branch away, is this laptop's own (S4).
+  const { events } = readJournal(store);
+  for (const [name, sha] of heads) if (ticketBranchOf(pattern, ticket, name) && !miraiPushes(events, ticket, name).has(sha)) return { ticket, branch: name };
   return null;
-}
-
-// Unit 56c (found in R3): a branch this laptop set aside (a re-plan or a restart, 55-53 and 56c-2)
-// leaves the registry, but the host still has its start, which this laptop pushed (55-35). Its tip
-// in the history of a kept `<branch>-replan-<n>` or `-restart-<n>` here is this laptop's own, not
-// another machine's: the ticket is rebuilt, and ship's lease replaces that start (its own commit).
-function ownSetAside(store, name, sha) {
-  if (!sha || !commitOf(store.checkout, sha, store.gitEnv)) return false;
-  for (const word of ['replan', 'restart']) {
-    for (let n = 1; n <= 20; n++) {
-      const kept = commitOf(store.checkout, `refs/heads/${name}-${word}-${n}`, store.gitEnv);
-      if (!kept) break;
-      if (isAncestor(store.checkout, sha, kept, store.gitEnv)) return true;
-    }
-  }
-  return false;
 }
 
 // Unit 55 (R4, 2026-12-13): a ticket another machine already built and landed. Before its branch is
@@ -215,7 +208,7 @@ export const ticketBusyRefusal = (busy) => refuse(`${busy.ticket} is in progress
 
 // 53-41: an epic ticket's branch is on the host from its start (its record commit), so other
 // machines see it in flight. A plain push: never forced.
-export function pushStart({ store, host, branch, sha }) {
+export function pushStart({ store, host, branch, sha, ticket }) {
   if (!host) return false;
-  return pushBranch(store.checkout, host.pushUrl, branch, sha, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null }).ok;
+  return push({ store, host, branch, sha, what: 'start', ticket }).ok;
 }

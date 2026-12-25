@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-51
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -45,6 +45,11 @@ tasks exactly as they are today.
   - Evidence: screen
 
 These deliver AC-FR-1.1, AC-FR-1.2, AC-FR-1.3 and AC-FR-9.1 from the PRD.
+
+## Needs
+
+People open the task from "Tasks" in the main menu, as today. It needs a task of Ana's, which the demo
+data has. Who may change the date is decided in `TaskPolicy`; the lead and the creator are new there.
 
 ## Boundaries
 

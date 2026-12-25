@@ -10,7 +10,7 @@ import { RUNNING_VERSION } from '../install/lock.js';
 import { loadRecordSigner } from '../sign/signer.js';
 import { acquireLock, ensurePrivateDir } from '../store/files.js';
 import { openStore } from '../store/home.js';
-import { changedNames } from '../store/git.js';
+import { changedNames, isAncestor, symbolicBranch } from '../store/git.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { findAdapter, trustedAdapters } from '../tests/adapters.js';
 import { gateCheck, gateRecheck } from '../tests/gate.js';
@@ -123,14 +123,18 @@ const readSafe = (read) => {
   }
 };
 
-export async function recordBaseline({ cwd, env, levels: only = null, force = false, refuseGrowth = false, limits = RERUN_LIMITS, docker = {}, run = runTest, now = () => new Date(), onEvent = () => {}, power = readPower, wake = readWake }) {
+export async function recordBaseline({ cwd, env, commit = null, levels: only = null, force = false, refuseGrowth = false, limits = RERUN_LIMITS, docker = {}, run = runTest, now = () => new Date(), onEvent = () => {}, power = readPower, wake = readWake }) {
   const store = openStore({ cwd, env });
   const trust = snapshot({ cwd, env });
   const config = trustedConfig(trust);
   const signer = loadRecordSigner(env, store);
-  const gate = { ...gateCheck(store.checkout, trust.branch, env), signer };
+  // Unit 58j (T1): an older commit of the integration branch, checked out by the caller: the one a ticket's
+  // branch starts from, when nobody recorded it before the branch moved on.
+  const sha = commit ?? trust.baseSha;
+  if (sha !== trust.baseSha && !isAncestor(store.checkout, sha, trust.baseSha, store.gitEnv)) throw new TestRunError(`${sha.slice(0, 12)} isn't on ${trust.branch}`, { code: 'gate-branch', hint: `a baseline is recorded for a commit of ${trust.branch} only` });
+  const gate = { ...gateCheck(store.checkout, commit ? symbolicBranch(store.checkout, 'HEAD', store.gitEnv) : trust.branch, env), signer };
   const sameCommit = () => {
-    if (gate.head !== trust.baseSha) throw new TestRunError(`HEAD (${gate.head.slice(0, 12)}) isn't ${trust.branch}'s commit (${trust.baseSha.slice(0, 12)})`, { code: 'gate-branch', hint: `the baseline is ${trust.branch}'s: pull or push it so the two agree` });
+    if (gate.head !== sha) throw new TestRunError(`HEAD (${gate.head.slice(0, 12)}) isn't ${trust.branch}'s commit (${sha.slice(0, 12)})`, { code: 'gate-branch', hint: `the baseline is ${trust.branch}'s: pull or push it so the two agree` });
   };
   sameCommit();
   // A level that takes a script (unit 49's qa-explore) runs only with one, and a QA command (unit 50) only
@@ -155,7 +159,7 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
   try {
     // --force runs everything again, over a baseline that doesn't verify too; --level merges into
     // one that does.
-    const existing = force && !only ? null : readBaseline(store, trust.baseSha);
+    const existing = force && !only ? null : readBaseline(store, sha);
     if (existing?.complete && !force && !only) return { baseline: existing, reused: true };
     // An incomplete baseline is completed: only its missing, faulted or refused levels run again.
     const todo = only ?? (existing ? names.filter((n) => !['pass', 'fail'].includes(existing.levels?.[n]?.state)) : names);
@@ -264,7 +268,11 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
     const ordered = Object.fromEntries(names.filter((n) => entries[n]).map((n) => [n, entries[n]]));
     // Growth since the previous baseline (AR3-11: the known-failure list may only shrink
     // automatically): what's known now that wasn't then.
-    const prev = latestOther(store, trust.baseSha);
+    // For an older commit: the latest one before it, so a test main has mended since isn't new there. For
+    // main's own: never one of an older commit that was recorded later (that would hide a test main had
+    // mended and broke again).
+    const before1 = (a, b) => a !== b && isAncestor(store.checkout, a, b, store.gitEnv);
+    const prev = latestOther(store, sha, sha !== trust.baseSha ? (x) => before1(x, sha) : (x, all) => !all.some((y) => before1(x, y)));
     // Unit 28 (decision 4b): a test that was flaky in the previous baseline and wasn't caught this
     // time (it passed on its first try, so it was never run again) is carried over as flaky, so it
     // can't drop off and come back next time as "new". Only into a level that ran and was judged.
@@ -281,14 +289,14 @@ export async function recordBaseline({ cwd, env, levels: only = null, force = fa
     const before = new Set(prev ? Object.entries(prev.baseline.levels ?? {}).flatMap(([n, e]) => (e.known_failures ?? []).map((k) => keyOf(n, k))) : []);
     const added = prev ? Object.entries(ordered).flatMap(([n, e]) => e.known_failures.filter((k) => !before.has(keyOf(n, k))).map((k) => ({ level: n, scope: k.scope, ...(k.scope === 'test' ? { id: k.id } : { kind: k.kind }), ...(k.state ? { state: k.state } : {}) }))) : [];
     if (refuseGrowth && added.length) {
-      const unchanged = appUnchanged(store, prev.baseline.sha, trust.baseSha);
+      const unchanged = appUnchanged(store, prev.baseline.sha, sha);
       throw new StoreError(growthMessage(added, prev.baseline.sha, { unchanged }), { code: 'baseline-grew', hint: growthHint(added, unchanged) });
     }
     // The tree and HEAD once more before signing.
     gateRecheck(store.checkout, gate, env);
     sameCommit();
     const baseline = {
-      schema_version: BASELINE_SCHEMA_VERSION, sha: trust.baseSha, branch: trust.branch, created_at: now().toISOString(),
+      schema_version: BASELINE_SCHEMA_VERSION, sha, branch: trust.branch, created_at: now().toISOString(),
       mirai_version: RUNNING_VERSION, trust_manifest_sha256: trust.manifestSha256 ?? null,
       config: { checks: Object.keys(config.checks ?? {}), levels: levels.filter((l) => l.script !== true && l.qa_command !== true).map((l) => l.name) },
       complete: names.every((n) => ordered[n] && ['pass', 'fail'].includes(ordered[n].state)),

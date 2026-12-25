@@ -1,3 +1,4 @@
+import { parkTicket } from './park.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -7,6 +8,7 @@ import { canonicalPath, failureSignature, findingFingerprint } from '../findings
 import { atomicWrite, ensurePrivateDir, withLock } from '../store/files.js';
 import { readJournal } from '../store/journal.js';
 import { RUN_ID } from '../store/run-log.js';
+import { attemptOf, MAX_NEW_PLANS, newPlansOf } from '../store/attempt.js';
 import { readTicketStatus } from '../store/tickets.js';
 
 // The loop guard (unit 20; D-18, R-C7, design/01 §9): one library every fix loop uses. Fixed rules,
@@ -19,7 +21,7 @@ import { readTicketStatus } from '../store/tickets.js';
 //   delta changed (by file, not by line: a deviation from design/01, recorded in the spec); a
 //   finding seen before always counts, and is L4's;
 // - L4: the same finding (file + symbol + basis) or the same test failure in a later round is a
-//   plan problem: the ticket's one re-plan (its status file's count, unit 04), then park;
+//   plan problem: a new plan while MIRAI has one left (58j-T4: two per ticket), then park;
 // - L5: the open blocking count must strictly drop each round, and a file going back to an
 //   earlier version is churn: either parks. Disputed findings (L3, unit 24) are left out.
 // Counters live in the store, change under a lock, are written before each launch, and only you
@@ -38,7 +40,7 @@ const pathOf = (store, ticket) => {
 const lockOf = (store, ticket) => join(store.dir, 'loop', `${ticket}.lock`);
 
 const fresh = (ticket) => ({
-  schema: LOOP_SCHEMA, ticket, rounds_used: 0, reviews: 0, launches: 0, granted: 0, replans_used: 0, last_settled: 0, pending: null, round_open: [], fingerprints: {}, signatures: {}, blobs: {},
+  schema: LOOP_SCHEMA, ticket, attempt: 1, rounds_used: 0, reviews: 0, launches: 0, granted: 0, replans_used: 0, last_settled: 0, pending: null, round_open: [], fingerprints: {}, signatures: {}, blobs: {},
   budget: Object.fromEntries(BUDGET.map((k) => [k, 0])), parked: null, grants: [],
 });
 
@@ -57,7 +59,7 @@ export function readLoop(store, ticket) {
   try {
     text = readFileSync(pathOf(store, ticket), 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return fresh(ticket);
+    if (err.code === 'ENOENT') return { ...fresh(ticket), attempt: attemptOf(store, ticket), replans_used: newPlansOf(store, ticket) };
     throw err;
   }
   let v;
@@ -67,7 +69,11 @@ export function readLoop(store, ticket) {
     v = null;
   }
   if (!wellFormed(v, ticket)) throw Object.assign(new MiraiError(`the loop counters for ${ticket} can't be read; they're never reset by guessing`, EXIT.BLOCKED), { code: 'loop-unreadable', hint: 'run: mirai doctor' });
-  return v;
+  // Unit 58j (S3): a new attempt starts its fix rounds again (F306: a new plan had none left). The
+  // launches, the budget, the reviews' numbers and what was found before are the ticket's totals.
+  const attempt = attemptOf(store, ticket);
+  v.replans_used = newPlansOf(store, ticket);
+  return (v.attempt ?? 1) === attempt ? v : { ...v, attempt, rounds_used: 0, granted: 0, pending: null, round_open: [], blobs: {}, parked: null };
 }
 
 // One change to a ticket's counters, under its lock: read, change, write.
@@ -92,7 +98,7 @@ const evidenceOf = (ticket) => [`loop/${ticket}.json`];
 // Before a launch, written before it starts: { go: true, launch } or { go: false, park }. `round`:
 // a fix launch after handover. The launch is pending until settleLaunch says how it ended.
 export function beforeLaunch(store, ticket, { round = false, risk = null, caps = {} } = {}) {
-  return change(store, ticket, (state) => {
+  const r = change(store, ticket, (state) => {
     if (state.parked) return { result: { go: false, park: state.parked } };
     if (round && state.rounds_used >= roundsAllowed(state, risk, caps)) {
       const park = { reason: 'cap', why: `its ${roundsAllowed(state, risk, caps)} rounds are used`, evidence: evidenceOf(ticket) };
@@ -101,6 +107,10 @@ export function beforeLaunch(store, ticket, { round = false, risk = null, caps =
     const launch = state.launches + 1;
     return { next: { ...state, launches: launch, rounds_used: state.rounds_used + (round ? 1 : 0), pending: { launch, round } }, result: { go: true, launch } };
   });
+  // Unit 58j (S3): the counters' park and the ticket's are two writes. A crash between them left a ticket
+  // that stops at every step and holds its epic, and that nobody is asked about: its park is made now.
+  if (!r.go && ['in-progress', 'in-review'].includes(readTicketStatus(store, ticket)?.status?.state)) parkTicket(store, ticket, r.park);
+  return r;
 }
 
 // After a launch: what it used, and how it ended. `refundable` (runAgent's): a fault decided before
@@ -143,12 +153,11 @@ export function countingFindings(findings, { round, delta = [], seen = {} }) {
 // out, the last round's (21c, as before); a number, that one (a review gives its previous review's);
 // null, nothing (a first review, or the first fix round after one: test failures and findings are
 // counted apart, so "3 failures, then green, then 2 findings" isn't read as no progress).
+// A round that found nothing is none to compare with either: what a later change broke starts a new count
+// (58j; the caps on rounds and new plans bound it).
 export function afterRound(store, ticket, { findings = [], failures = [], blobs: given = {}, delta = [], disputed = [], root = null, round: claimed, previousOpen }) {
   return change(store, ticket, (state) => {
     if (state.parked) return { result: { next: 'park', ...state.parked, counted: [] } };
-    // One re-plan per ticket (04), counted here and in the status file: the larger counts, so a
-    // status write that drops the field can't give a second one.
-    const replans = Math.max(state.replans_used, readTicketStatus(store, ticket)?.status?.replans ?? 0);
     const round = state.reviews + 1;
     if (claimed !== round) throw Object.assign(new MiraiError(`round ${claimed} was already recorded for ${ticket} (next is ${round})`, EXIT.BLOCKED), { code: 'round-replayed' });
     const blobs = Object.fromEntries(Object.entries(given).map(([k, v]) => [canonicalPath(k), v]));
@@ -171,24 +180,16 @@ export function afterRound(store, ticket, { findings = [], failures = [], blobs:
     let decision;
     if (open === 0) decision = { next: 'done' };
     else if (repeats.length) {
-      decision = replans < 1
+      decision = state.replans_used < MAX_NEW_PLANS
         ? { next: 'replan', reason: 'bad-plan', why: 'the same problem came back: a plan problem (L4)' }
-        : { next: 'park', reason: 'repeat', why: 'the same problem came back after a re-plan (L4)' };
+        : { next: 'park', reason: 'repeat', why: 'the same problem came back after MIRAI\'s new plans (L4)' };
     } else if (churn.length) decision = { next: 'park', reason: 'no-progress', why: `a file went back to an earlier version: ${churn.join(', ')} (L5, churn)` };
-    else if (previous !== undefined && open >= previous) decision = { next: 'park', reason: 'no-progress', why: `the open blocking count didn't drop (${previous} → ${open}) (L5)` };
+    else if (previous > 0 && open >= previous) decision = { next: 'park', reason: 'no-progress', why: `the open blocking count didn't drop (${previous} → ${open}) (L5)` };
     else decision = { next: 'fix' };
     const evidence = decision.next === 'park' || decision.next === 'replan' ? evidenceOf(ticket) : [];
-    // A re-plan starts the progress count again: the new plan's first review isn't held to the old one.
-    if (decision.next === 'replan') Object.assign(next, { replans_used: replans + 1, round_open: [] });
     if (decision.next === 'park') next.parked = { reason: decision.reason, why: decision.why, evidence };
     return { next, result: { ...decision, evidence, counted, round } };
   });
-}
-
-// Unit 56c (56c-2, F171): MIRAI's own re-plan of a wrong red test is the ticket's one re-plan: counted
-// here as the status file counts it, and the progress count starts again for the new plan.
-export function markReplan(store, ticket) {
-  return change(store, ticket, (state) => ({ next: { ...state, replans_used: Math.max(1, state.replans_used + 1), round_open: [] }, result: null }));
 }
 
 // Parks a ticket's loop for a reason found elsewhere (a scope violation, a budget).

@@ -228,7 +228,7 @@ export async function runInvestigation({ cwd, env, key, nextToken, launch = laun
     const web = s.ticket.fm.web === true;
     const status = readTicketStatus(store, key).status;
     move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: key });
-    writeTicketStatus(store, { ticket: key, state: 'in-progress', ...(status.replans !== undefined ? { replans: status.replans } : {}) }, { expectSeq: status.seq });
+    writeTicketStatus(store, { ticket: key, state: 'in-progress' }, { expectSeq: status.seq });
     appendEvent(store, { type: 'investigation', by: 'script', item: key, run_id: runId, state: 'running', web, commit: s.head });
     let end = null;
     let started = false;
@@ -334,7 +334,7 @@ export async function runInvestigation({ cwd, env, key, nextToken, launch = laun
       if (after.length) throw refuse(`${after.length} file(s) changed right after MIRAI's commit: something is still writing to the project`, 'changed-after-commit', 'look for a process still working in the project');
       const cur = readTicketStatus(store, key).status;
       move(TICKET, 'in-progress', 'in-review', { by: 'script', item: key });
-      writeTicketStatus(store, { ticket: key, state: 'in-review', ...(cur.replans !== undefined ? { replans: cur.replans } : {}) }, { expectSeq: cur.seq });
+      writeTicketStatus(store, { ticket: key, state: 'in-review' }, { expectSeq: cur.seq });
       end = { state: 'done', finding_sha: sha256(Buffer.from(findingText, 'utf8')), answer: answerOf(findingText) };
     } catch (err) {
       end = { state: 'failed', why: oneLine(err.message, 400) };
@@ -343,7 +343,7 @@ export async function runInvestigation({ cwd, env, key, nextToken, launch = laun
         const cur = readTicketStatus(store, key)?.status;
         if (cur?.state === 'in-progress') {
           move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: key, reason: 'investigation-failed' });
-          writeTicketStatus(store, { ticket: key, state: 'ready-for-dev', ...(cur.replans !== undefined ? { replans: cur.replans } : {}) }, { expectSeq: cur.seq });
+          writeTicketStatus(store, { ticket: key, state: 'ready-for-dev' }, { expectSeq: cur.seq });
         }
       } catch {
         // the journal line below still says why

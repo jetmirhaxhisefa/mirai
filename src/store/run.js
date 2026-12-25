@@ -37,6 +37,7 @@ const statePath = (store) => join(store.dir, 'state.json');
 const heartbeatPath = (store) => join(store.dir, 'heartbeat.json');
 // Unit 58i (58i-9, A.1): a run you start asks the waiting run to step aside, through this file.
 const stepAsidePath = (store) => join(store.dir, 'step-aside.json');
+const stopPath = (store) => join(store.dir, 'run-stop.json');
 const iso = (d) => d.toISOString();
 
 // A new run id: r-YYYYMMDD-HHMMSS-<4 hex>, in UTC, so ids sort by start time.
@@ -259,7 +260,7 @@ export function writeHeartbeat(store, { runId, ticket, step, progress, now = () 
   return beat;
 }
 
-// Unit 58i (58i-9): the request of run `by` to the waiting run: step aside. The waiting run checks
+// Unit 58i (58i-9): the request of run `by` to the waiting (58j: or paused) run: step aside. It checks
 // it every 30 s (takeStepAside), ends `waiting` with its queue kept, and logs `run_set_aside`.
 export function requestStepAside(store, by) {
   if (!RUN_ID.test(by ?? '')) throw new TypeError('not a run id');
@@ -278,6 +279,25 @@ export function takeStepAside(store) {
   }
   rmSync(file, { force: true });
   return RUN_ID.test(by ?? '') ? by : null;
+}
+
+// Unit 58j (T5): `mirai stop`'s request to the run that is going (src/run/step-aside.js reads it), and its
+// taking: true once for that run. Another run's request is an old one: removed.
+export function requestStop(store, runId) {
+  if (!RUN_ID.test(runId ?? '')) throw new TypeError('not a run id');
+  atomicWrite(stopPath(store), `${JSON.stringify({ run_id: runId })}\n`);
+}
+export function takeStop(store, runId) {
+  const file = stopPath(store);
+  if (!existsSync(file)) return false;
+  let asked = null;
+  try {
+    asked = JSON.parse(readFileSync(file, 'utf8'))?.run_id ?? null;
+  } catch {
+    asked = null;
+  }
+  rmSync(file, { force: true });
+  return asked === runId;
 }
 
 // Whether state.json agrees with the run log: its seq is the seq of the log's last

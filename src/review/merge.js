@@ -1,6 +1,6 @@
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
-import { buildRecordPath } from '../agent/build.js';
 import { codeHash } from '../proofs/hash.js';
 import { checkProofs, proofsMessage } from '../proofs/check.js';
 import { hostFor } from '../ship/host.js';
@@ -11,7 +11,6 @@ import { openStore } from '../store/home.js';
 import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { protectionRules } from '../trust/protected.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
-import { readFileSync } from 'node:fs';
 import { ciGate } from '../ci/gate.js';
 import { mergeMethodProblem } from '../ship/verify-check.js';
 import { forgetHostMerges } from '../judge/pending.js';
@@ -81,7 +80,7 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
   if (live.mergeable !== true) throw fail(`the host can't merge ${ticket}'s ${w.long}${live.why ? `: ${live.why}` : ''}`, 'mr-not-mergeable', `see the ${w.long} on the host`);
   let branch = null;
   try {
-    branch = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8')).branch ?? null;
+    branch = readBuild(store, ticket).branch ?? null;
   } catch {
     branch = null;
   }

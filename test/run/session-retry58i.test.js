@@ -73,7 +73,7 @@ test('58i-14: a supervised qa-blocked stop is a decision: each criterion\'s caus
 test('58i-14: a session retry needs no key and works once; the same park again needs your key', async () => {
   const { f, store } = await qaParked();
   // Where the keyed retry would take it, from the same function.
-  const want = retryTarget(store, 'PMT-31', 'qa-blocked', { items: openItems(store, 'PMT-31', { parkReason: 'qa-blocked' }) });
+  const want = retryTarget(store, 'PMT-31', { items: openItems(store, 'PMT-31', { parkReason: 'qa-blocked' }) });
   const run1 = quiet(f);
   assert.equal(await main(['retry', 'PMT-31'], run1.io), EXIT.OK, run1.err() + run1.out());
   assert.match(run1.out(), new RegExp(`retried: PMT-31 is ${want} again \\(session retry, no key; once for this park\\)`));

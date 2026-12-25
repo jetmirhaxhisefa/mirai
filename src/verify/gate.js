@@ -98,6 +98,11 @@ export function verifierLines(v, who = (id) => fullName(id)) {
   const name = who(VERIFY_AGENT);
   if (v.off) return [`${name}: off for this project ([docs] verify = false); you approve without her check`];
   const e = v.entry;
+  // An epic with its tickets (58j): what the plain reader found, or that it found nothing.
+  if (e.reader) {
+    const points = e.findings ?? [];
+    return [points.length ? `read by a fresh agent (round ${e.round}, model ${plain(e.model)}): ${points.length} point${points.length === 1 ? '' : 's'}, ${e.must_fix} of them sure` : `read by a fresh agent, no point found (round ${e.round}, model ${plain(e.model)})`, ...points.flatMap((f) => findingLines(f).map(plain))];
+  }
   const tips = suggestions(e.findings ?? []).length;
   if (v.state === 'pass') return [`${name}: passed (${tips} suggestion${tips === 1 ? '' : 's'}; round ${e.round}, model ${plain(e.model)})`, ...(e.findings ?? []).flatMap((f) => findingLines(f).map(plain))];
   const out = [v.state === 'decisions'

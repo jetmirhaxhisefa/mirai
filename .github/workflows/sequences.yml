@@ -1,0 +1,58 @@
+# Unit 58j (S1): MIRAI's random state sequences, the long run (test/state/). 15 fixed seeds
+# are part of `npm test`; the rest run here, beside the suite.
+# It leaves with the unit unless Jet keeps it.
+name: sequences
+
+on:
+  # 5,000 seeds nobody has run (now 20001 to 25000): a push of the commit to this branch, 10 jobs of 500.
+  push:
+    branches: ['run/long']
+  pull_request:
+    paths: ['src/**', 'test/state/**', '.github/workflows/sequences.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sequences-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  long:
+    name: seeds from ${{ matrix.from }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ${{ fromJSON(github.ref == 'refs/heads/run/long' && '[20001, 20501, 21001, 21501, 22001, 22501, 23001, 23501, 24001, 24501]' || '[1, 501, 1001]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: the sequences
+        env:
+          FROM: ${{ matrix.from }}
+        run: node test/state/run.js "$FROM" "$((FROM + 499))" --jobs 4 --minutes 40
+
+  fixed:
+    name: fixed faults, before their fix
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: today's code
+        if: always()
+        run: node test/state/fixed.js
+      - name: the code before each fix
+        if: always()
+        run: node test/state/fixed.js --before

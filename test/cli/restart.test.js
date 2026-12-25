@@ -53,11 +53,11 @@ function started({ state = 'in-progress' } = {}) {
 }
 
 for (const from of ['in-progress', 'blocked', 'built']) {
-  test(`53-33: restart from ${from}: the old branch kept as -restart-1, a new branch from the latest epic tip, your signed line, rounds granted`, () => {
+  test(`53-33: restart from ${from}: the old branch kept as -attempt-1, a new branch from the latest epic tip, your signed line, rounds granted`, () => {
     const f = started({ state: from });
     assert.equal(f.state(), from);
     const r = f.restart();
-    assert.equal(r.kept, `${f.p.branch}-restart-1`);
+    assert.equal(r.kept, `${f.p.branch}-attempt-1`);
     assert.equal(f.git('rev-parse', r.kept), f.code, 'the old work kept');
     assert.equal(r.made.codeBase, f.hostTip('epic/BKT-50'), 'from the latest epic tip');
     const v = verifyBranchAt({ root: f.root, env: f.store.gitEnv, branch: f.p.branch, keys: f.keys(), repoId: f.store.repoId });
@@ -73,12 +73,28 @@ for (const from of ['in-progress', 'blocked', 'built']) {
   });
 }
 
-test('53-33: --replan sends it back to ready-for-dev (the one re-plan); no new branch yet', () => {
+// 58j-S1 (seeds 8886, 9731): a shipped ticket that is worked on again (a rebase with conflicts) and restarted.
+// MIRAI closed its change request, and that close read as a decision of yours still missing: the ticket was
+// `built`, the restart refused itself, and a restart that died there left it holding its epic.
+test('58j-S3: a restart of a ticket in progress with an open MR closes it and goes on; the close alone never makes it built', () => {
+  const f = started({ state: 'built' });
+  writeTicketStatus(f.store, { ticket: 'BKT-52', state: 'in-progress' }, { expectSeq: readTicketStatus(f.store, 'BKT-52').status.seq, move: { choice: 'base-moved' } });
+  f.restart();
+  assert.deepEqual(f.calls.map((c) => c[0]), ['comment', 'close']);
+  assert.equal(f.state(), 'in-progress');
+  const g = started({ state: 'built' });
+  writeTicketStatus(g.store, { ticket: 'BKT-52', state: 'in-progress' }, { expectSeq: readTicketStatus(g.store, 'BKT-52').status.seq, move: { choice: 'base-moved' } });
+  appendEvent(g.store, { type: 'mr_closed', by: 'script', ticket: 'BKT-52', restart: true });
+  assert.equal(g.state(), 'in-progress', 'died right after the close');
+  appendEvent(g.store, { type: 'mr_closed', by: 'script', ticket: 'BKT-52' });
+  assert.equal(g.state(), 'built', 'a close of yours waits for your decision, as before');
+});
+
+test('53-33: --replan sends it back to ready-for-dev; no new branch yet', () => {
   const f = started();
   const r = f.restart({ replan: true });
   assert.equal(r.made, null);
   assert.equal(f.state(), 'ready-for-dev');
-  assert.equal(readTicketStatus(f.store, 'BKT-52').status.replans, 1);
 });
 
 test('53-33: refused for an integrated ticket (send back instead) and a done one', () => {

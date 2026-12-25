@@ -53,6 +53,11 @@ const RULES = [
   { name: 'trustedConfig', bad: (arg) => !/^\s*(snapshot\(|(trust\w*|\w+\.trust|t\d?|snap\w*)\s*\))/.test(arg) },
   // protectionRules(<the trusted registry>, <the trusted config>).
   { name: 'protectionRules', bad: (arg) => !/^\s*(registry|trustedRegistry\(\w+(\.\w+)?\))\s*,\s*(config|trustedConfig\(\w+(\.\w+)?\)|cfg)\s*\)?/.test(arg) },
+  // Unit 58j (P3): a ticket's inputs and the project's documents, for every step, the plan's too:
+  // planInputs({ ..., commit: trust.baseSha }), documentsAt(checkout, trust.baseSha, ...).
+  { name: 'planInputs', bad: (arg) => !/\bcommit: trust\.baseSha\b/.test(arg) },
+  // Or the integration branch itself, by the one function that names it (58j-T2: no trust root there).
+  { name: 'documentsAt', bad: (arg) => !/^[^,]+,\s*(trust\.baseSha|commit|integrationRef\(store\.checkout, store\.branch, store\.gitEnv\))\s*,/.test(arg) },
 ];
 export function trustCallViolations(files) {
   const out = [];
@@ -83,13 +88,16 @@ const srcFiles = () => {
   return files;
 };
 
-test('53-8 guard: the call sites of snapshot(, branchKeys(, trustedConfig( and protectionRules( in src/ read the integration branch only; a planted call fails', () => {
+test('53-8 guard: the call sites of snapshot(, branchKeys(, trustedConfig(, protectionRules(, planInputs( and documentsAt( in src/ read the integration branch only; a planted call fails', () => {
   assert.deepEqual(trustCallViolations(srcFiles()), []);
   const planted = [
     ['src/planted.js', "const t = snapshot({ cwd, env, ref: epicTip });\n"],
     ['src/planted2.js', 'const keys = branchKeys(store.checkout, epic.branch, store.gitEnv);\n'],
     ['src/planted3.js', 'const c = trustedConfig(readConfigAt(tip));\n'],
     ['src/planted4.js', 'const r = protectionRules(registryAt(head), config);\n'],
+    ['src/planted5.js', 'const given = planInputs({ root: store.checkout, env, commit: codeSha, ticketId });\n'],
+    ['src/planted6.js', 'const docs = documentsAt(store.checkout, epic.tip, docsRoot, env);\n'],
+    ['src/planted7.js', 'const keys = branchKeys(store.checkout, codeSha, store.gitEnv);\n'],
   ];
-  assert.equal(trustCallViolations(planted).length, 4);
+  assert.equal(trustCallViolations(planted).length, 7);
 });

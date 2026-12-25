@@ -1,10 +1,12 @@
+import { MAX_NEW_PLANS, readBuild } from '../store/attempt.js';
+import { planCheckLines } from '../agent/plan-check.js';
+import { attemptsOf, attemptWords } from './set-aside.js';
 import { autoApprovalOf, autoApprovalWords } from './autonomy.js';
 import { testReplacedWords, testsReplaced } from '../agent/replace-tests.js';
 import { ticketFileOf } from '../ship/ship.js';
 import { cutShortPatches } from '../agent/cut-short.js';
 import { existsSync, readFileSync } from 'node:fs';
 
-import { buildRecordPath } from '../agent/build.js';
 import { seeHandMerges } from '../handover/host-merge.js';
 import { planApproval, planPath, readPlanLint } from '../agent/plan.js';
 import { readDisputes, reviewsOf } from '../agent/review.js';
@@ -76,7 +78,7 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
   // re-plan waiting at the gate (30c P1: round 5 showed "rejected by you").
   const planHash = planText === null ? null : approvalHash(planText) ?? contentHash(Buffer.from(planText));
   const lastApproval = approvals.filter((e) => e.content_hash === planHash).at(-1) ?? null;
-  const build = readJson(buildRecordPath(store, ticket));
+  const build = readBuild(store, ticket);
   const head = build?.branch ? commitOf(store.checkout, `refs/heads/${build.branch}`, store.gitEnv) : null;
   const reviews = reviewsOf(store, ticket).map(({ n, record }) => ({
     n, outcome: record.outcome ?? null, why: record.why ?? null, at: record.at ?? null, commit: record.commit ?? null, risk: record.risk ?? null, complete: record.complete === true,
@@ -144,6 +146,8 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
     // Unit 56c (56c-5, F171): the locked red tests MIRAI's re-plan replaced.
     tests_replaced: testsReplaced(events, ticket),
     plan: planText === null ? null : { round: planFm?.round ?? 1, approved: planApproval(store, ticket, keys).ok, auto: autoApprovalWords(autoApprovalOf(readJournal(store).events, ticket)), decision: lastApproval?.decision ?? null, at: lastApproval?.ts ?? null, key_id: lastApproval?.signature?.key_id ?? null, text: planText },
+    // Unit 58j (P4): the fresh agent's check of this plan, one line per question.
+    plan_check: planCheckLines(store, ticket, planText),
     build: build ? { outcome: build.outcome ?? null, why: build.why ?? null, at: build.at ?? null, launch: build.launch ?? null, tests: (build.tests?.runs ?? []).map((t) => ({ name: t.name, verdict: t.verdict })) } : null,
     e2e,
     reviews,
@@ -151,7 +155,8 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
     qa_proof: qaProof,
     disputes,
     mr: facts.mr === 'none' ? null : { state: facts.mr, url: facts.url ?? null, head: facts.head ?? null, proofs_at_head: facts.proofsValidAtHead === true && facts.head === head },
-    rounds: { used: loop.rounds_used, of: rounds, replans: loop.replans_used, replans_of: 1 },
+    attempts: attemptsOf(events, ticket),
+    rounds: { used: loop.rounds_used, of: rounds, replans: loop.replans_used, replans_of: MAX_NEW_PLANS },
     // Unit 30c: every park so far, by reason.
     parks: [...events.filter((e) => e.type === 'status_written' && e.ticket === ticket && e.state === 'blocked' && typeof e.park_reason === 'string').reduce((m, e) => m.set(e.park_reason, (m.get(e.park_reason) ?? 0) + 1), new Map())].map(([reason, count]) => ({ reason, count })),
     usage: { turns: loop.budget.turns, tokens: loop.budget.tokens + loop.budget.tokens_cached, minutes: Math.round(loop.budget.minutes * 10) / 10 },
@@ -177,6 +182,7 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
   for (const p of (d.cut_short ?? []).slice(-3)) out.push(`  cut short: ${plain(p)} (the work a launch cut short by an environment fault, or a step that ended blocked, left; git apply puts it back)`);
   if ((d.cut_short ?? []).length) out.push('');
   row('Plan', d.plan ? `round ${d.plan.round}, ${d.plan.approved && d.plan.auto ? plain(d.plan.auto) : d.plan.approved ? `approved by you ${ago(d.plan.at)}${d.plan.key_id ? ` (${d.plan.key_id.slice(0, 6)}…)` : ''}` : d.plan.decision === 'rejected' ? 'rejected by you' : 'waits for your approval'}` : 'not yet');
+  for (const l of d.plan_check ?? []) out.push(`  check: ${plain(l).slice(0, full ? 400 : 160)}`);
   row('Build', d.build ? `${d.build.outcome}${d.build.at ? ` ${ago(d.build.at)}` : ''}${d.build.tests.length ? ` · tests: ${d.build.tests.map((t) => `${plain(t.name)} ${t.verdict}`).join(', ')}` : ''}${d.build.why ? ` · ${plain(d.build.why).slice(0, 200)}` : ''}` : 'not yet');
   for (const r of d.tests_replaced ?? []) out.push(`  ${plain(testReplacedWords(d.ticket, r.files, r.reason))}${r.kept_as ? ` (the old test is on ${plain(r.kept_as)})` : ''}`);
   for (const x of d.e2e ?? []) {
@@ -195,7 +201,8 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
   }
   if (d.disputes.length) row('Disputes', `${d.disputes.length}`);
   row(words.short, d.mr ? `${d.mr.state}${d.mr.url ? ` ${plain(d.mr.url)}` : ''}` : 'not yet');
-  row('Rounds', `${d.rounds.used} of ${d.rounds.of} used · re-plans ${d.rounds.replans} of ${d.rounds.replans_of}${d.parks.length ? ` · parks: ${d.parks.map((p) => `${plain(p.reason)} ×${p.count}`).join(', ')}` : ' · no parks'}`);
+  if (d.attempts?.length) row('Attempts', d.attempts.map(attemptWords).join(' · '));
+  row('Rounds', `${d.rounds.used} of ${d.rounds.of} used · new plans by MIRAI ${d.rounds.replans} of ${d.rounds.replans_of}${d.parks.length ? ` · parks: ${d.parks.map((p) => `${plain(p.reason)} ×${p.count}`).join(', ')}` : ' · no parks'}`);
   row('Usage', `${d.usage.turns} turns · ${d.usage.tokens >= 1e6 ? `${(d.usage.tokens / 1e6).toFixed(1)} M` : `${Math.round(d.usage.tokens / 1000)} k`} tokens · ${d.usage.minutes} min`);
   row('Parked', d.state === 'blocked' ? `${plain(d.park_reason ?? '')}${d.note ? `: ${plain(d.note).slice(0, full ? 2000 : 200)}` : ''} · then: ${d.park_reason === 'after-missing' ? 'nothing: it wakes by itself' : unparkCommand(d.ticket, d.park_reason)}` : '—');
   if (d.needs) row('Waits for', plain(d.needs));

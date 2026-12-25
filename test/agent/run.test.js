@@ -95,7 +95,8 @@ launchTest('T4: an interrupt and a timeout end in the same cleanup', async () =>
     const running = run(f, { claude: claudeWith(`echo '${INIT}'; sleep 300`), signal: abort.signal, timeoutMs: how === 'timeout' ? 1500 : 60_000 });
     if (how === 'interrupt') setTimeout(() => abort.abort(), 1500);
     const r = await running;
-    assert.equal(r.outcome, 'killed', how);
+    // Unit 58j (T1): a time limit is a launch with no usable end, not a stop of yours.
+    assert.equal(r.outcome, how === 'timeout' ? 'agent-failed' : 'killed', how);
     const store = openStore({ cwd: f.root, env: f.env });
     assert.equal(readRunState(store).state, 'stopped', 'the run is closed, as cut off');
     assert.deepEqual(readdirSync(join(store.repoHome, 'launches')), [], 'the launch folder is gone');

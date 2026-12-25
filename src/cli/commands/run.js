@@ -7,6 +7,7 @@ import { viaOf } from '../tty.js';
 import { checkTicketArg } from '../human-move.js';
 import { plain } from '../../status/text.js';
 import { driveTicket } from '../../run/drive.js';
+import { exitLine } from '../../run/exits.js';
 import { requireHooks } from '../../hooks/install.js';
 import { openStore } from '../../store/home.js';
 import { agentNamer } from '../../agent/names.js';
@@ -94,8 +95,9 @@ export function runSummary(r, ticket, words = hostWords(null), { quiet = false }
     if (why && !state.includes(why) && !['gate-plan', 'gate-qa', 'interrupted'].includes(r.stop?.kind)) out.push(`  why: ${why}`);
     if (r.here) out.push(`  you're on ${plain(r.here)}`);
     if (!quiet) out.push(`  what to do: ${plain(r.stop?.next ?? `mirai show ${ticket}`)}`);
-    // Unit 56d (56d-7): who clears the stop, and the exact command (the recovery map's row).
-    if (r.stop?.recovery?.line) out.push(`  ${plain(r.stop.recovery.line)}`);
+    // Unit 56d (56d-7): the exact command that clears the stop (the recovery map's row).
+    const exit = r.stop ? exitLine(r.stop, ticket) : null;
+    if (exit) out.push(`  ${plain(exit)}`);
   }
   return `${out.join('\n')}\n`;
 }
@@ -284,7 +286,8 @@ export async function runQueueCommand(io, { names, all, via, store, resume = nul
           // the worker makes a minimal report from the output
         }
       }
-      if (r.outcome === 'finished') return r.waits.length ? EXIT.NEEDS_HUMAN : EXIT.OK;
+      // Unit 58j: an epic whose branch conflicts with the integration branch waits for you too.
+      if (r.outcome === 'finished') return r.waits.length || r.skipped.some((x) => x.code === 'epic-blocked') ? EXIT.NEEDS_HUMAN : EXIT.OK;
       return STOP_EXIT[r.stop?.kind] ?? EXIT.FAILURE;
     } finally {
       progress.stop();

@@ -152,8 +152,6 @@ test('T3: the inputs come from the integration branch; a branch\'s edit is ignor
 test('T4: the plan is the run\'s structured output only; a file Kai wrote is ignored; malformed output is refused', () => {
   assert.deepEqual(planFrom({ structured: { plan: PLAN } }), { text: PLAN, decisions: [], questions: [] }); // 58i-7: decisions and questions, empty here
   for (const structured of [null, {}, { plan: 3 }, { plan: PLAN, extra: 1 }, [PLAN]]) assert.ok(planFrom({ structured, text: `\`\`\`markdown\n${PLAN}\`\`\`` }).problem, JSON.stringify(structured)?.slice(0, 30));
-  assert.equal(planFrom({ text: `Here it is:\n\n\`\`\`markdown\n${PLAN}\`\`\`\n` }, { via: 'fenced' }).text, PLAN);
-  assert.match(planFrom({ text: `\`\`\`markdown\na\n\`\`\`\n\`\`\`md\nb\n\`\`\`\n` }, { via: 'fenced' }).problem, /2 fenced/);
   assert.match(planFrom({ structured: { plan: 'x'.repeat(300 * 1024) } }).problem, /larger/);
   // MIRAI's frontmatter, whatever the agent wrote there; a dependency makes it high risk.
   const fields = { ticket: 'PMT-31', acs: ['AC-PMT-31.1', 'AC-PMT-31.2'], risk: 'normal', tdd: 'first', tests: 'required', round: 1 };
@@ -278,20 +276,19 @@ launchTest('T6: the gate: who approves, your signed approval, an edit caught, a 
   writeFileSync(planPath(f.store, 'PMT-31'), text.replace('**Problem:**', '**Problem (edited):**'));
   assert.deepEqual(planApproval(f.store, 'PMT-31'), { ok: false, reason: 'the plan changed after it was approved' });
 
-  // Rejected: back to ready-for-dev, its one re-plan counted; the next plan is round 2.
+  // Rejected: back to ready-for-dev; the next plan is round 2.
   const g = await repo();
   await plan(g, claudeAnswering([{ plan: PLAN }]));
   const no = await tty(['approve', 'PMT-31', '--plan'], { cwd: g.root, env: g.env }, ['r', 'the edge cases miss renames to a taken slug', 'PMT-31']);
   assert.equal(no.code, EXIT.OK, no.err);
   const status = readTicketStatus(g.store, 'PMT-31').status;
   assert.equal(status.state, 'ready-for-dev');
-  assert.equal(status.replans, 1);
   const again = claudeAnswering([{ plan: PLAN }]);
   const r2 = await plan(g, again);
   assert.equal(r2.outcome, 'waiting');
   assert.match(readPlan(g.store, 'PMT-31'), /^round: 2$/m);
   assert.equal(planApproval(g.store, 'PMT-31').ok, false, 'a new plan carries no approval');
-  // Rejected again: round 3, not 2 again (replans stays at its maximum of 1).
+  // Rejected again: round 3, not 2 again.
   assert.equal((await tty(['approve', 'PMT-31', '--plan'], { cwd: g.root, env: g.env }, ['r', '', 'PMT-31'])).code, EXIT.OK);
   await plan(g, claudeAnswering([{ plan: PLAN }]));
   assert.match(readPlan(g.store, 'PMT-31'), /^round: 3$/m);
@@ -338,7 +335,7 @@ launchTest('review: the ticket must be the one you approved; a launch on a moved
   assert.equal(r.launches[0].line.role, 'planner');
   // A caller's expected commit that isn't the trust root's: refused before anything runs.
   const { launchInRun, withRun } = await import('../../src/agent/run.js');
-  await assert.rejects(withRun({ cwd: g.root, env: g.env }, ({ store, runId }) => launchInRun({ cwd: g.root, env: g.env, store, runId, launchToken: mintLaunchToken(), role: 'planner', prompt: 'x', expectBase: 'f'.repeat(40), claude: c2.path, status: green })), (e) => e.code === 'base-moved');
+  await assert.rejects(withRun({ cwd: g.root, env: g.env }, ({ store, runId }) => launchInRun({ cwd: g.root, env: g.env, store, runId, launchToken: mintLaunchToken(), role: 'planner', prompt: 'x', still: ({ base }) => { throw Object.assign(new Error('moved'), { code: 'base-moved', base }); }, claude: c2.path, status: green })), (e) => e.code === 'base-moved');
 });
 
 launchTest('review: a read-only agent never runs a read-write role; an agent definition of another shape is refused', async () => {
@@ -571,7 +568,7 @@ launchTest('45b T4: your personal file\'s step tier reaches a launch: the model 
   const r = await plan(f, claude);
   assert.equal(r.outcome, 'waiting', JSON.stringify(r.problems));
   const args = claude.args(0);
-  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5');
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6');
   const { readdirSync: rd } = await import('node:fs');
   const lines = rd(join(f.store.dir, 'runs')).flatMap((n) => readFileSync(join(f.store.dir, 'runs', n), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))).filter((e) => e.event === 'agent_run');
   assert.match(lines.at(-1).tier_reason, /plan: deep from your personal file/);
@@ -726,8 +723,7 @@ launchTest('55-53: reject a plan whose round committed a red test → the re-pla
   const again = claudeAnswering([{ plan: PLAN }]);
   const r = await plan(g, again);
   assert.equal(r.outcome, 'waiting', r.why);
-  assert.equal(r.replanFrom, `${branch}-replan-1`);
-  assert.equal(g.git('rev-parse', `refs/heads/${branch}-replan-1`).trim(), red, 'the rejected round kept aside');
+  assert.equal(g.git('rev-parse', `refs/heads/${branch}-attempt-1`).trim(), red, 'the rejected round kept aside');
   assert.throws(() => g.git('rev-parse', '--verify', '-q', `refs/heads/${branch}`), 'no branch with the rejected round\'s commit');
   assert.ok(!again.args(0).some((a) => /branch-files\.json/.test(a)), 'the inputs don\'t list the earlier branch\'s files');
   assert.ok(!existsSync(join(g.store.dir, 'tickets', 'PMT-31', 'red-confirmed.json')));

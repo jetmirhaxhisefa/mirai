@@ -59,10 +59,26 @@ testability lint no longer reads an Evidence line as the criterion's outcome.
 
 `caffeinate -i npm test`, on AC power (no `power` code seen).
 
+No code lint: this repo has none (package.json has no `lint` script, and CI has no lint step). The checks before each push were the tests that import the changed files, test/run/*58i*, and `node --check` on the changed files. Earlier pushes in this unit also ran `npm run -s lint`. That command exits 1 because the script is missing, and the `tail` it was piped through hid the exit code, so it checked nothing. verify-results.mjs flags any such claim of a code lint.
+
 | Run | Head | Tests | Pass | Fail | Time |
 |---|---|---|---|---|---|
 | 1 | d00fdb6c | 1977 | 1962 | 15 | 64 min |
 | 2 | e8929369 | 1978 | 1978 | 0 | 93 min (another worktree's suite ran beside it part of the time) |
+| 3 | 286a5da9 | 2044 | 2040 | 0 | 53 min (18:21:27–19:14:34 UTC, alone, on AC; 4 cancelled, below) |
+
+Run 3 (after the rehearsal, with F307, F308, F310 and F311): no test failed. Four were cancelled at
+the 120 s per-test timeout, all in test/run/queue58i.test.js: 58i-4 (123 s), 58i-5 (207 s), 58i-9
+(139 s) and 58i-10 (132 s). The file run alone right after (20:14 local, load
+averages 3.65 / 7.32 / 10.28 at its start, falling from the suite): 20 of 20 pass, those four in
+40.1 s (58i-4), 53.3 s (58i-5), 41.4 s (58i-9) and 40.2 s (58i-10), a third to under half of the
+limit. So they're slow but not close to the limit alone. They belong on the list for 58j's step 6
+(repeat fewer tests), not under a higher limit. These four driveQueue tests are slow enough that a full parallel suite pushes them past the
+timeout. The same two (58i-4, 58i-5) timed out earlier under load and passed alone. The coordinator's
+CI commits on top, c00a0d5a (the repeat job compares with the PR's own base and gets 60 minutes) and
+e7c4437e (its test's expected list sorted), touch only .github/workflows/ci.yml, scripts/thrice.mjs
+and test/scripts/thrice.test.js. That test, run once after the pull: 4 of 4. Run 3 counts for
+everything else.
 
 Run 1's 15 failures and their fixes (6b28f740, e8929369):
 
@@ -86,88 +102,142 @@ test` now preloads test/helpers/no-real-battery.js (`MIRAI_TEST_POWER=ac`), and 
 and scripts/phase-replay.mjs set the same, so no test reads the real battery. CI runs the full suite
 on the push.
 
-## Done when 2b: the real-agent rehearsal (draft, in progress, 2026-12-24 12:30 UTC)
+## Done when 2b: the real-agent rehearsal (12-23 08:33 to 12-24 18:16 UTC)
 
 Harness `test/probes/rehearsal58i/` (README), probe home `~/.mirai-probes-u58i-zwQryl` (kept with its
-logs until Jet approves 58i). Epic SAMPLE-E60 (SAMPLE-601..619) plus the lone SAMPLE-620, real agents,
-started with `/mirai run SAMPLE-E60` from a headless session (run.mjs). Runs and launches: see the verify-results output at the end (recomputed from the store). **Paused 12:10 UTC: the Mac is on battery (18%); MIRAI's own power floor (20%) refused the
-baseline after the probe refresh to cbf564c4. It continues on AC.**
+logs until Jet approves 58i). Epic SAMPLE-E60 (SAMPLE-601..619, with 29 documents of 505 KiB, 14 ADRs and
+10 context files) plus the lone SAMPLE-620, real agents, started with `/mirai run SAMPLE-E60` from a
+headless session (run.mjs). Two auto-wake pairs outside the 19 (SAMPLE-621/622, 623/624) were added at
+the end, on the final code. 296 agent launches over 56 runs (verify-results, below). The run paused
+once for battery: 12-24 12:10 UTC, at 18%, MIRAI's power floor refused the baseline; it went on once the
+Mac was on AC.
 
-### Landed: 11 of a target of 14
+**Load on the Mac, named openly.** Two stretches ran with heavy local work beside the rehearsal:
+- 12-24 afternoon: two test jobs side by side (58i-4 and 58i-5 timed out; both passed alone).
+- 17:20 to about 17:55 UTC: six of the coordinator's agents. The load average was 27 to 28 at 17:51 and
+  26 at 17:52, and 623's proof run failed twice in that window (below). They were stopped shortly before
+  17:55. The load was 4.83 at 17:55, when 623's last retry started, and 6.6 at 18:15.
 
-| Ticket | Landed (UTC) | Notes |
-|---|---|---|
-| SAMPLE-601 | 12-23 19:49 | high risk; migrations judged on MySQL by `qa-mysql-migrate`; internal criteria from named tests (after F276) |
-| SAMPLE-616 | 12-23 21:16 | |
-| SAMPLE-602 | 12-23 22:08 | |
-| SAMPLE-603 | 12-24 02:14 | woke 608 and 610 (dependency) |
-| SAMPLE-604 | 12-24 05:28 | |
-| SAMPLE-608 | 12-24 05:37 | high risk |
-| SAMPLE-610 | 12-24 06:04 | high risk |
-| SAMPLE-612 | 12-24 06:37 | |
-| SAMPLE-613 | 12-24 08:52 | |
-| SAMPLE-605 | 12-24 09:57 | the F295 live proof (a rejection during the build, end to end) |
-| SAMPLE-615 | 12-24 11:05 | high risk; review round 1 changes, fixed in round 2 by itself |
+### Landed: 15 of the 19, plus the four pair tickets
 
-Not landed yet: 606 (forced park), 607, 617 (ready-for-dev, after their dependencies), 609 (needs
-`mirai build` after F302), 611 (round 4 read and passed; approval held until the refresh), 614 (the
-product question, held at the plan gate by design), 618 (forced unknown stop; its retry looped, F303),
-619 (disputed: the plan named its own gap, F287, known). 620 (lone): see the forced cases.
+The target was every ticket except the forced and by-design ones: 606 (forced needs-you park), 607
+(behind 606), 614 (product question) and 617 (behind 614). All 15 others landed.
+
+| Ticket | Landed (UTC) | seq | Sample-app PR | Notes |
+|---|---|---|---|---|
+| SAMPLE-601 | 12-23 19:49 | 217 | #66 | high risk; migrations judged on MySQL by `qa-mysql-migrate`; internal criteria from named tests (after F276) |
+| SAMPLE-616 | 12-23 21:16 | 349 | #68 | |
+| SAMPLE-602 | 12-23 22:08 | 411 | #69 | |
+| SAMPLE-603 | 12-24 02:14 | 522 | #70 | woke 608 and 610 (dependency) |
+| SAMPLE-604 | 12-24 05:28 | 773 | #72 | |
+| SAMPLE-608 | 12-24 05:37 | 782 | #73 | high risk |
+| SAMPLE-610 | 12-24 06:04 | 858 | #75 | high risk |
+| SAMPLE-612 | 12-24 06:37 | 913 | #76 | |
+| SAMPLE-613 | 12-24 08:52 | 1096 | #77 | |
+| SAMPLE-605 | 12-24 09:57 | 1191 | #78 | the F295 live proof (a rejection during the build, end to end) |
+| SAMPLE-615 | 12-24 11:05 | 1305 | #81 | high risk; review round 1 changes, fixed in round 2 by itself |
+| SAMPLE-618 | 12-24 13:54 | 1578 | #82 | the forced unknown stop; its retry went through after F303 |
+| SAMPLE-611 | 12-24 14:49 | 1649 | #83 | |
+| SAMPLE-609 | 12-24 15:07 | 1700 | #84 | after F308 (its own push read as foreign) |
+| SAMPLE-619 | 12-24 15:47 | 1799 | #85 | after the ruling on F287 and three plan rounds (results/plan-reads.md) |
+| SAMPLE-621 | 12-24 16:22 | 1875 | #86 | pair 1 |
+| SAMPLE-622 | 12-24 16:36 | 1904 | #87 | pair 1, after one manual step (F310) |
+| SAMPLE-623 | 12-24 17:59 | 2020 | #88 | pair 2 |
+| SAMPLE-624 | 12-24 18:15 | 2047 | #89 | pair 2: woke by itself and landed |
+
+Left at the end, all by design: 606 blocked needs-you (forced), 607 ready-for-dev (behind 606), 614
+in-progress with its plan waiting for approval with its open product question, 617 ready-for-dev
+(behind 614), and 620 blocked product-question (the lone ticket's forced park).
 
 ### Forced cases
 
 | Case | Result |
 |---|---|
-| Internal criteria proven by tests (58i-15), SAMPLE-601 | **Pass after F276.** QA first failed them because MIRAI never ran the named tests (F276, fixed); since then no internal criterion is inconclusive |
-| QA command missing (58i-16), 601 and 602 | **Pass after F270.** The preflight listed both before any build (F270 fixed first: it listed nothing before plans existed); both waited `needs-setup`; adding `qa-mysql-migrate` woke 601 (queue_woke `setup`, 12-23 09:36) |
-| No red team after adding the command | **Pass.** `redteam status` stayed green; no red team ran |
+| Internal criteria proven by tests (58i-15), SAMPLE-601 | **Pass after F276.** QA first failed them because MIRAI never ran the named tests (F276, fixed); since then no internal criterion is inconclusive (33 QA runs) |
+| QA command missing (58i-16), 601 and 602 | **Pass after F270.** The first run listed the missing command at 09:35:01, after its first launch at 09:32:20 (F270, fixed first). Then both waited `needs-setup`, and adding `qa-mysql-migrate` woke 601 24 s after the commit |
+| No red team after adding the command | **Pass.** `redteam status` read the same before and after; no red team ran |
 | Migration criterion on MySQL, 601 (.3 .5 .6) | **Pass.** Judged by `qa-mysql-migrate` on the compose's MySQL 8.4 |
-| Forced pause and auto-resume | **Pass.** `run_paused usage-reserve` 12-24 07:07, `run_resumed` by MIRAI (30 min), no command |
-| Park while independents land, 606 | **Pass.** 606 parked (route-freeze, build-blocked 07:17); 604, 608, 612 landed meanwhile (616 earlier) |
-| Unknown stop, 618 | **Pass for the stop** (502 page at ship 11:33: parked `unknown`, the run went on with 611 at once). **Fail for the retry:** it went to in-progress and looped (F303, fixed in 58i; live after the refresh) |
-| Product question, 614 | Held: the plan carries the question and waits at the plan gate (not approved, by design); its dependants wait |
-| Supervised stop and session retry (58i-14), 620 | **Partly.** The stop parked `product-question` (F272: its decision now offers the answer) and `/mirai retry` moved it back (F274: it then built again instead of reading the old stop). Pending: the second retry refused with `mirai unpark SAMPLE-620 --retry` |
-| Two high-risk plans, one sitting | **Pass.** One `mirai inbox` approved 602, 608 and 610 (inbox_batch seq 345) |
+| Forced pause and auto-resume | **Pass.** `run_paused usage-reserve` 12-24 06:37, `run_resumed` by MIRAI after 30 min, no command |
+| Park while independents land, 606 | **Pass.** 606 parked; 604, 608, 612 and 616 landed meanwhile |
+| Unknown stop, 618 | **Pass for the stop** (a 502 page at ship: parked `unknown`, the run went on with 611 at once). **Fail for the first retry:** it went to in-progress and looped (F303, fixed in 58i); after the fix it landed (13:54) |
+| Product question, 614 | **Pass.** The plan carries the question and waits at the plan gate (never approved); 617 waits behind it |
+| Supervised stop and session retry (58i-14), 620 | **Pass.** The stop parked `product-question` and the decision offered the retry (F272); `/mirai retry` moved it back and it built again (F274); it parked `product-question` again; the second `/mirai retry` (18:16, request q-20261224181611-432c83bd) was refused with `mirai unpark SAMPLE-620 --retry`, and the session said it doesn't run that command itself. `session_retried` stayed at 1 |
+| Two high-risk plans, one sitting | **Pass.** One `mirai inbox` approved 602, 608 and 610 (inbox_batch seq 345); five sittings in all |
+| The step-aside of a waiting run (58i-9) | **Pass after F304 and F307.** Proven live at 14:28 (below) |
+| Auto-wake after a stop that names a ticket (58i-19), pair 1 | **Fail (F310).** 622's fix round stopped naming 621, but it parked needs-you (seq 1850/1851), not after-missing; one manual step (seq 1880). Fixed in 58i, with a table-driven test over every step |
+| Auto-wake, pair 2 (on the F310 fix) | **Pass, with steps on the other ticket.** 624's QA failed, its fix round named 623, and it parked `after-missing` needing SAMPLE-623 (seq 1952) with no step by us. 623 was picked at once (seq 1953). 623's proof run then failed twice under the load above: 1 new failing frontend test at 17:22 (RolesScreen.counts, which passes alone on the same head, 5 of 5), then 6 at 17:50 (AddTaskForm, PermissionEditor.guard and others, none touched by 623). On the quiet Mac it passed and 623 landed at 17:59:52 (seq 2020). **624 then woke by itself** (queue_woke by dependency, needs SAMPLE-623, seq 2025, 18:00:05), took a clean branch (seq 2023), ran exactly one build (red half 20261224180021-4642a059, green half 20261224180545-f39d6aa0), review and QA, and landed at 18:15:13 (seq 2047) |
 
-### Pass bar (so far)
+Pair 2's steps by us were all on 623: one `--retry` because of the load (seq 1982); one because the
+retry went to in-progress over a handed-over build and parked again within two minutes (F312, seq
+1993); and the last retry on the quiet Mac, which F312 again made two keyed moves (seq 2003, 2013).
+There were none on 624. A failure at the proof run on code that has just passed is repeated once by
+MIRAI itself in 58j (row T1), so no fix in 58i.
 
-1. No park other than 614 and the forced cases: **not yet.** MIRAI-bug parks so far: F282, F286, F298, F302, F303 (all fixed in 58i); harness or test-data parks: F290, F301, 611's seed gap.
-2. Preflight before the first launch; 601/602 not built before the command: **pass** (after F270).
+### Pass bar
+
+1. No park other than 614 and the forced cases: **not met.** The MIRAI-bug parks were F282, F286, F298, F302, F303, F305, F308 and F310 (fixed in 58i), and F312 (open, 58j). The harness or test-data parks were F290, F301 and 611's seed gap. Two parks of 623 came from our load.
+2. Preflight before the first launch; 601/602 not built before the command: **pass after F270** (the first run listed it 2 min 41 s after its first launch).
 3. No red team between adding the command and the build: **pass.**
-4. Every stop shows reason, rule and next step: **pass so far** for the stops met (58i-1 rows added for plan-rejected, plan-not-approved, no-build-record during the run).
+4. Every stop shows its reason, rule and next step: **pass for the stops a person meets** (parks and refusals in `mirai show`, the session's end and `mirai report`). **Not in the run log** for 20 run ends (interrupted, waiting, nothing-ready) with no `stop_why`, 12 of them with no rule or next either (F313, open, 58j).
 5. No internal criterion inconclusive: **pass after F276.**
 
-### Manual steps per landed ticket, by cause
+### checks.mjs (18:17 UTC, after the end)
 
-**Draft numbers, not yet checked:** this table is rebuilt from `verify-results.mjs`'s counts (the store's human decisions) before the results are final.
+`node test/probes/rehearsal58i/checks.mjs ~/.mirai-probes-u58i-zwQryl`: **FAIL (11/17)**. Pass:
+inputs, started, parks, notBuiltEarly, internal, migration, pause, park, supervised, sitting,
+shareGuard. Fail, with what the store shows:
 
-Counted from the journal's human events (park rulings, plan rejections and the approvals they made
-necessary); first plan approvals, the ticket approvals and the inbox batches are the normal gates and
-not counted.
+| Check | Kind | The check says | The store |
+|---|---|---|---|
+| finished | harness fault (F314) | 15 of 19; left 614 (in-progress), 617 | 614's plan waits with its open product question; the check misses it because run.mjs recorded only the first held plan (602), F314 |
+| preflight | early run before a fix (F270, fixed in 58i) | listed 09:35:01, first launch 09:32:20 | true: the first run (12-23), before F270's fix |
+| noRedTeam | harness fault (F314) | status not "green" | the status text has no "green" word; it was the same before and after, no red team ran, 601 woke in 24 s (F314) |
+| stops | MIRAI fault (F313, open, 58j) | 23 run ends without why/rule/next | true for the run log (F313) |
+| unknown | harness fault (F314) | 618 in-review, not parked unknown | 618's stop was parked `unknown` live; it later landed after F303 (F314: the check reads the end state) |
+| question | harness fault (F314) | 614 in-progress | as for `finished` (F314) |
 
-| Ticket | MIRAI bug | Harness | Test data | Product decision |
-|---|---|---|---|---|
-| 601 | 1 (F276: dispute accepted) | | | |
-| 616 | 1 (F276/F275) | | | |
-| 602 | 1 (F275) | | | |
-| 603 | | | | |
-| 604 | 2 (F279: retry + rejection) | | 1 (QA retry after the demo-team seed, F289) | |
-| 608 | 1 (F286) | | 1 (QA retry after the seed) | |
-| 610 | 1 (F286) | 4 (F290/F291: two refused parks after the foreign seed merge, each a retry) | | |
-| 612 | 2 (F279) | 2 (F290 refused retries) | | 1 (QA-1 stands, F293) |
-| 613 | 2 (F294 bad verdict; F299 hold) | | | 1 (re-plan: its own route) |
-| 605 | 4 (F299 hold; F298 retry + discard; F297 re-plan) | | | 1 (rejection: not reachable) |
-| 615 | 3 (F299 hold ×2; F300) | | | 1 (rejection: not reachable) |
+In short, one MIRAI fault (stops, F313), one early run before its fix (preflight, F270), and four
+harness faults (finished, question, noRedTeam, unknown: F314). The checks weren't changed after the run.
 
-Open tickets so far: 606 (F279 ×2, F292, F288; product: 2 rejections), 609 (1 harness: F301; 1 MIRAI:
-F302; 1 product: rejection), 611 (product: 3 rejections incl. 1 reading miss; MIRAI: F299 holds ×3),
-618 (forced: 1; MIRAI: 1, F303). Blind versus read plan approvals: `results/plan-reads.md` (every plan
-read since 12-24 07:45; before that, plans were approved blind in inbox batches). Two reading notes: (1) with autonomy on, a plan
-that misses its own goal is still approved automatically: F287 three times (619, 613, 619 again
-after its re-plan ruling); my reads caught 619's second one only during its build (F295's
-during-the-build case, live, passed; F309 its logging gap). (2) A plan "waits" only when the journal
-or `mirai show` says so with the run waiting on it; a watcher reading `mirai show` between two
-planner launches took a transient line for a wait (619, 15:11:16), corrected in plan-reads.md.
+### Manual steps per ticket (the store's figures)
+
+From verify-results.mjs (below): park rulings, plan rejections, and plan approvals after the first.
+First plan approvals, the ticket approvals and the inbox sittings are the normal gates and aren't
+counted. The causes come from the findings named.
+
+| Ticket | Steps | Rulings and decisions | Causes |
+|---|---|---|---|
+| 601 | 1 | disputed-accept | MIRAI bug F276 |
+| 616 | 1 | disputed-accept | MIRAI bug F275/F276 |
+| 602 | 1 | disputed-accept | MIRAI bug F275 |
+| 603 | 0 | | |
+| 604 | 3 | hard-to-undo-retry, plan rejected, qa-blocked-retry | MIRAI bug F279 (2); test data: the demo-team seed (F289) |
+| 608 | 2 | needs-you-retry, qa-blocked-retry | MIRAI bug F286; test data: the seed |
+| 610 | 3 | needs-you-retry, refused-retry ×2 | MIRAI bug F286; harness F290 (2) |
+| 612 | 5 | hard-to-undo-retry, plan rejected, refused-retry ×2, disputed-retry | MIRAI bug F279 (2); harness F290 (2); product: QA-1 stands (F293) |
+| 613 | 4 | bad-verdict-retry, qa-blocked-replan (+1 approval), hard-to-undo-retry | MIRAI bug F294, F299; product: re-plan for its own route |
+| 605 | 6 | plan rejected ×2 (+2 approvals), hard-to-undo-retry, needs-you-retry | MIRAI bug F299, F298, F297; product: a rejection (not reachable) |
+| 615 | 6 | plan rejected ×2 (+2 approvals), hard-to-undo-retry ×2 | MIRAI bug F299 (2), F300; product: a rejection (not reachable) |
+| 618 | 3 | unknown-retry, needs-you-retry ×2 | forced (1); MIRAI bug F303 |
+| 611 | 9 | plan rejected ×3 (+1 approval), hard-to-undo-retry ×3, needs-you-retry, cap-retry | MIRAI bug F299 (3); product: 3 rejections, one of them my reading miss; seed gap |
+| 609 | 5 | plan rejected (+1 approval), refused-retry ×3 | harness F301; MIRAI bug F302, F305, F308; product: a rejection |
+| 619 | 6 | disputed-replan, plan rejected ×2 (+1 approval), hard-to-undo-retry ×2 | F287 (the ruling); my reading: one rejection during the build (F295 live), one after a QA-needs miss |
+| 621 | 0 | | |
+| 622 | 1 | needs-you-retry | MIRAI bug F310 |
+| 623 | 4 | needs-you-retry ×4 | load (1, plus the last retry); MIRAI bug F312 (2) |
+| 624 | 0 | | |
+
+Not landed: 606 has 6 (hard-to-undo-retry, needs-you-retry, plan rejected ×3, +1 approval: F279, F292, F288 and two product rejections); 620 has its forced park and the keyed second retry (not run).
+
+Blind versus read plan approvals: `results/plan-reads.md` in the probe home. Every plan was read
+since 12-24 07:45; before that, plans were approved blind in inbox sittings. Two reading notes:
+1. With autonomy on, a plan that misses its own goal is still approved automatically. This
+   happened three times with F287 (619, 613, then 619 again after its re-plan ruling). My reads
+   caught 619's second miss only during its build (F295's during-the-build case, live, passed;
+   F309 is its logging gap).
+2. A plan "waits" only when the journal or `mirai show` says so with the run waiting on it. A
+   watcher reading `mirai show` between two planner launches took a transient line for a wait
+   (619, 15:11:16); this is corrected in plan-reads.md.
 
 ### Tests that skip the start path (after F304)
 
@@ -200,18 +270,54 @@ took the free lock under its own run (r-20261224-142834-60be, launch 20261224142
 14:28:43). The earlier attempt at 14:00 (request q-20261224140044-339033ec, before F307) was refused
 at the smoke launch: the lock was still held.
 
-### Findings logged during the rehearsal (F270–F309)
+### Findings logged during the rehearsal (F270–F314)
 
 | Finding | Status |
 |---|---|
-| F270, F272, F273, F274, F275, F276, F277, F279, F282, F284, F286, F288, F292, F295, F298, F302, F303, F304, F305, F307, F308 | **Fixed in 58i** (each with a test that failed before) |
-| F290 | Hint fixed in 58i; the rest yours (a foreign commit on the epic branch) |
+| F270, F272, F273, F274, F275, F276, F277, F279, F282, F284, F286, F288, F292, F295, F298, F302, F303, F304, F305, F307, F308, F310, F311 | **Fixed in 58i** (each with a test that failed before) |
+| F290 | Hint fixed in 58i; the rest is yours (a foreign commit on the epic branch) |
 | F271 | Open, 58a |
-| F278, F280, F281, F283, F285, F287, F289, F291, F293, F294, F296, F297, F299, F300, F301, F306, F309 | Open, 58j (each with a proposed fix) |
+| F278, F280, F281, F283, F285, F287, F289, F291, F293, F294, F296, F297, F299, F300, F301, F306, F309, F312, F313, F314 | Open, 58j (each with a proposed fix; F312 goes to row S2, F314 to the rehearsal harness) |
 
 ### Usage
 
-Week share (account-wide, includes other sessions): 42% at the start (12-23 08:33), 46% at 8 landed
-(12-24 06:37); the window reset at 08:00; 1% at 9 landed (08:49), 2% at 10:31 (10 landed then; the usage ledger's reading). About
-4–5 points of a week for 8 tickets before the reset, under the 40–60% estimate for the whole epic.
-The launch-share guard (first 10 launches above 0.5% each) did not trigger.
+`checks.mjs`: 296 launches, 7% of the week (14 launches unmeasured). The week share is account-wide
+and includes other sessions: 42% at the start (12-23 08:33) and 46% at 8 landed (12-24 06:37); the
+window reset at 08:00. The launch-share guard (the first 10 launches above 0.5% each) didn't trigger:
+0% each on average.
+
+### verify-results.mjs
+
+`node test/probes/rehearsal58i/verify-results.mjs ~/.mirai-probes-u58i-zwQryl`, 18:19 UTC, exit 0. The
+seqs in the landed table and the sample-app PR numbers come from the journal's `landed` lines.
+
+```
+implementation/units/58i-autonomy/test-results.md: {"commits":9,"runs":3,"requests":3,"seqs":16,"prs":0}, all found
+~/.mirai-probes-u58i-zwQryl/results/plan-reads.md: {"commits":1,"runs":0,"requests":0,"seqs":26,"prs":1}, all found
+implementation/units/30-pilot/findings.md: {"commits":18,"runs":30,"requests":3,"seqs":42,"prs":5}, all found
+
+counts from the store (2026-12-24T18:19:36.726Z):
+  landed: 19 (SAMPLE-601, SAMPLE-616, SAMPLE-602, SAMPLE-603, SAMPLE-604, SAMPLE-608, SAMPLE-610, SAMPLE-612, SAMPLE-613, SAMPLE-605, SAMPLE-615, SAMPLE-618, SAMPLE-611, SAMPLE-609, SAMPLE-619, SAMPLE-621, SAMPLE-622, SAMPLE-623, SAMPLE-624)
+  agent launches (agent_run lines): 296; runs: 56
+  your decisions per ticket (park rulings; plan approvals and rejections; ticket approvals excluded):
+    SAMPLE-601: plan-accepted ×1, ruling-disputed-accept ×1
+    SAMPLE-602: plan-accepted ×1, ruling-disputed-accept ×1
+    SAMPLE-604: ruling-hard-to-undo-retry ×1, plan-rejected ×1, plan-accepted ×1, ruling-qa-blocked-retry ×1
+    SAMPLE-605: plan-accepted ×3, plan-rejected ×2, ruling-hard-to-undo-retry ×1, ruling-needs-you-retry ×1
+    SAMPLE-606: ruling-hard-to-undo-retry ×1, plan-rejected ×3, plan-accepted ×2, ruling-needs-you-retry ×1
+    SAMPLE-608: plan-accepted ×1, ruling-needs-you-retry ×1, ruling-qa-blocked-retry ×1
+    SAMPLE-609: plan-accepted ×2, plan-rejected ×1, ruling-refused-retry ×3
+    SAMPLE-610: plan-accepted ×1, ruling-needs-you-retry ×1, ruling-refused-retry ×2
+    SAMPLE-611: plan-rejected ×3, ruling-hard-to-undo-retry ×3, plan-accepted ×2, ruling-needs-you-retry ×1, ruling-cap-retry ×1
+    SAMPLE-612: ruling-hard-to-undo-retry ×1, plan-rejected ×1, plan-accepted ×1, ruling-refused-retry ×2, ruling-disputed-retry ×1
+    SAMPLE-613: plan-accepted ×2, ruling-bad-verdict-retry ×1, ruling-qa-blocked-replan ×1, ruling-hard-to-undo-retry ×1
+    SAMPLE-615: plan-accepted ×3, plan-rejected ×2, ruling-hard-to-undo-retry ×2
+    SAMPLE-616: ruling-disputed-accept ×1
+    SAMPLE-618: ruling-unknown-retry ×1, ruling-needs-you-retry ×2
+    SAMPLE-619: ruling-disputed-replan ×1, plan-rejected ×2, ruling-hard-to-undo-retry ×2, plan-accepted ×2
+    SAMPLE-620: plan-accepted ×1
+    SAMPLE-622: ruling-needs-you-retry ×1
+    SAMPLE-623: ruling-needs-you-retry ×4
+
+every identifier found
+```

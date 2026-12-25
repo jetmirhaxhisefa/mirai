@@ -1,23 +1,24 @@
 import { existsSync, readFileSync } from 'node:fs';
 
+import { MAX_NEW_PLANS, readBuild } from '../../store/attempt.js';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
 import { checkTicketArg, confirmByTyping, ticketNow } from '../human-move.js';
 import { createPrompter, requireTty } from '../tty.js';
 import { grantRounds, readLoop, ROUND_DEFAULTS } from '../../loop/guard.js';
+import { RESUME } from '../../status/machines.js';
 import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
-import { appendEvent, readJournal } from '../../store/journal.js';
-import { readTicketStatus, signHumanMove } from '../../store/tickets.js';
-import { setAsideBuild } from '../../run/set-aside.js';
-import { FINISHED_BUILD } from '../../run/rebase.js';
-import { buildRecordPath } from '../../agent/build.js';
+import { appendEvent, readJournal, withSeq } from '../../store/journal.js';
+import { ticketBranches } from '../../store/branches.js';
+import { readTicketStatus, signHumanMove, writeTicketStatus } from '../../store/tickets.js';
+import { keepPlan, startAttemptIn, clearOldWork } from '../../run/set-aside.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
 import { acceptDispute, openDisputes, readDisputes, upholdDisputes } from '../../agent/review.js';
-import { qaParked } from '../../agent/qa.js';
-import { e2eParked } from '../../agent/e2e.js';
 import { readPending, writeAccepted } from '../../agent/install.js';
+import { CARRIED, fixFrom } from '../../agent/fix.js';
+import { recheckable } from '../../run/drive.js';
 import { agentNamer } from '../../agent/names.js';
 import { planPath, readPlan } from '../../agent/plan.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
@@ -26,7 +27,7 @@ import { sameKey } from '../../lint/checks.js';
 import { contentHash } from '../../sign/sign.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import {
-  applyAnswers, askCause, askQuestions, DISPUTE_PARKS, disputeFindings, findingFields, noneStand, openItems, PLAN_PARKS, proposeCause, questionsOf, replanRefused, sortItems, suggest,
+  applyAnswers, askCause, askQuestions, DISPUTE_PARKS, disputeFindings, findingFields, noneStand, openItems, PLAN_PARKS, proposeCause, questionsOf, sortItems, suggest,
 } from '../../unpark/interview.js';
 
 // mirai unpark <ticket> (unit 46, decision 2; the minimal one was 2026-11-04): a parked ticket is
@@ -34,7 +35,7 @@ import {
 // park interview, src/unpark/interview.js), then the choice: re-plan · retry · drop, with MIRAI's
 // suggestion from your answers and your one-line note. Everything is signed with your key, the
 // ticket's key typed back.
-// - Retry on a loop-guard park (cap, repeat, no-progress, budget) grants rounds (grantRounds, its
+// - Retry on a loop-guard park (cap, repeat, no-progress) grants rounds (grantRounds, its
 //   proof the seq of your signed move): 1 when every question got a clear answer, else the
 //   ticket's normal rounds; you confirm with Enter or type 1–10.
 // - Re-plan for any park, at most once per ticket (the orchestrator's rule, 04): a second one is
@@ -105,13 +106,11 @@ export default {
     const loop = readLoop(store, ticket);
     const loopPark = loop.parked;
     if (rounds !== null && !loopPark) throw Object.assign(new MiraiError(`${ticket} wasn't parked by the loop guard (${plain(parkReason ?? '?')}): there are no rounds to grant`, EXIT.BLOCKED), { hint: `mirai unpark ${ticket} --retry` });
-    const replansUsed = Math.max(current.status?.replans ?? 0, loop.replans_used ?? 0);
-    if (replan && replansUsed >= 1) throw replanRefused(ticket);
     const normalRounds = normalRoundsOf(io, store, ticket);
     const { events } = readJournal(store, { keys });
     const who = agentNamer();
 
-    io.stdout.write(`ticket: ${ticket} (parked: ${plain(parkReason ?? '?')})\nwhy:    ${plain(current.status?.note ?? '')}\nrounds: ${loop.rounds_used} used of ${normalRounds + loop.granted}; re-plans ${replansUsed} of 1${loopPark ? `; parked by the loop guard (${plain(loopPark.reason)})` : ''}\n`);
+    io.stdout.write(`ticket: ${ticket} (parked: ${plain(parkReason ?? '?')})\nwhy:    ${plain(current.status?.note ?? '')}\nrounds: ${loop.rounds_used} used of ${normalRounds + loop.granted}; new plans by MIRAI ${loop.replans_used} of ${MAX_NEW_PLANS}${loopPark ? `; parked by the loop guard (${plain(loopPark.reason)})` : ''}\n`);
     const items = openItems(store, ticket, { parkReason });
     const prompter = createPrompter(io);
     try {
@@ -144,15 +143,14 @@ export default {
         }
       }
 
-      const suggestion = suggest({ parkReason, answered, questions, loopParked: Boolean(loopPark), normalRounds, replansLeft: replansUsed < 1 });
+      const suggestion = suggest({ parkReason, answered, questions, loopParked: Boolean(loopPark), normalRounds });
       let choice;
       if (interactive) {
         const shown = `${suggestion.choice === 'replan' ? 're-plan' : suggestion.choice}${suggestion.rounds ? `, ${suggestion.rounds} round${suggestion.rounds === 1 ? '' : 's'}` : ''}`;
-        io.stdout.write(`\nwhat now:\n  A: re-plan${replansUsed >= 1 ? ' (used: drop or retry)' : ''}\n  B: retry${loopPark ? ' (rounds granted)' : ''}\n  C: drop\nMIRAI suggests: ${shown}, because ${suggestion.why}\n`);
+        io.stdout.write(`\nwhat now:\n  A: re-plan\n  B: retry${loopPark ? ' (rounds granted)' : ''}\n  C: drop\nMIRAI suggests: ${shown}, because ${suggestion.why}\n`);
         const typed = (await prompter.ask('choice (A, B or C): ')).toLowerCase();
         choice = CHOICE_WORDS[typed];
         if (!choice) throw new UsageError('say what to do: A (re-plan), B (retry) or C (drop); nothing was written', `or, from a script: mirai unpark ${ticket} --retry | --replan | --drop`);
-        if (choice === 'replan' && replansUsed >= 1) throw replanRefused(ticket);
       } else {
         choice = replan ? 'replan' : drop ? 'drop' : acceptIds ? 'accept' : 'retry';
       }
@@ -163,7 +161,7 @@ export default {
       if (choice === 'drop') to = 'dropped';
       else if (choice === 'replan') to = 'ready-for-dev';
       else if (choice === 'accept') to = open.filter((x) => !acceptIds.includes(x.id)).length === 0 ? 'in-review' : 'in-progress';
-      else to = retryTarget(store, ticket, parkReason, { items, answered });
+      else to = retryTarget(store, ticket, { items, answered });
       const statusChoice = to === 'in-review' ? 'accept' : to === 'ready-for-dev' ? 're-plan' : STATUS_CHOICE[choice];
 
       let grant = null;
@@ -191,8 +189,13 @@ export default {
       const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
 
       // Your signed move first: it is the proof a grant of rounds names.
-      const replansField = to === 'ready-for-dev' && choice === 'replan' ? { replans: 1 } : current.status?.replans !== undefined ? { replans: current.status.replans } : {};
-      const seq = signHumanMove(store, signer, { ticket, state: to, note, ...replansField }, { expectSeq: current.seq, move: { choice: statusChoice, note } });
+      // Unit 58j (S3): with nothing to go on from, or a new plan over old work, the move is a new attempt.
+      const status = { ticket, state: to, note, written_by: 'human' };
+      const options = { expectSeq: current.seq, signer, move: { choice: statusChoice, note } };
+      const anew = startsOver(store, ticket, to, parkReason);
+      if (anew && to === 'ready-for-dev') keepPlan(store, ticket, { decision: choice === 'replan' ? 'sent back' : 'retried', by: 'you', note });
+      const attempt = anew ? withSeq(store, (ctx) => startAttemptIn(ctx, store, { cause: 'retry', status, options })) : null;
+      const seq = attempt?.seq ?? writeTicketStatus(store, status, options);
       // The interview's questions and your signed answers (What's logged 3).
       for (const a of answered) {
         appendEvent(store, { type: 'park_question', by: 'script', ticket, park_seq: current.seq, question_id: a.question_id, decision_type: a.decision_type, source: a.source, ...(a.item.source !== 'plan' ? { finding: a.item.id } : {}), fingerprint: a.item.fingerprint, rounds_used: a.rounds_used, ...(a.repeat_of ? { repeat_of: a.repeat_of } : {}) });
@@ -212,10 +215,8 @@ export default {
         upholdDisputes(store, ticket);
       }
       if (grant !== null) grantRounds(store, ticket, { rounds: grant, note, proof: seq });
-      // F286: a retry of a blocked build builds again from the plan, on a clean branch from the
-      // latest base (the shared helper; the wake and the session retry do the same).
-      const aside = choice === 'retry' && to === 'in-progress' ? setAsideBuild(store, ticket, { word: 'retry', onlyBlocked: true }) : null;
-      if (aside?.kept) io.stdout.write(`its blocked build set aside (kept as ${aside.kept}); the next build starts from the latest base\n`);
+      if (attempt) clearOldWork(store, ticket);
+      if (attempt?.kept_as) io.stdout.write(`a new attempt (${attempt.attempt}): the old branch is kept as ${attempt.kept_as}; the next build starts from the latest base\n`);
       if (to === 'dropped') io.stdout.write(`dropped: ${ticket} (signed with ${signer.keyId}, seq ${seq})\n`);
       else io.stdout.write(`unparked: ${ticket} is ${to} again (${statusChoice}; signed with ${signer.keyId}, seq ${seq})${grant !== null ? `; ${grant} round${grant === 1 ? '' : 's'} granted` : ''}${to === 'ready-for-dev' ? `; next: mirai plan ${ticket}` : ''}\n`);
       return EXIT.OK;
@@ -224,9 +225,6 @@ export default {
     }
   },
 };
-
-// The park reasons a queue run gives a ticket refused for itself or stopped in a way MIRAI doesn't know.
-const QUEUE_PARKS = Object.freeze(['refused', 'unknown']);
 
 // F292: your last decision on the plan's exact text (its approval hash) is a rejection: the
 // approval events (yours, accepted or rejected) and MIRAI's automatic approvals count.
@@ -251,63 +249,37 @@ export function planRejectedNow(store, ticket, events = null) {
   return last === 'rejected';
 }
 
-// The stop a queue park's note names (`<code>: <step> of <T>: …`, after the park's own sentence,
-// src/loop/park.js), or null. F303: read anywhere in the note, not only at its start.
-export function parkStep(store, ticket) {
-  const note = readTicketStatus(store, ticket)?.status?.note ?? '';
-  if (typeof note !== 'string') return null;
-  const m = new RegExp(`(?:^|[.;]\\s+)([a-z][a-z0-9-]*): ([a-z][a-z0-9-]*) of ${ticket.replace(/[^A-Za-z0-9-]/g, '')}:`, 'i').exec(note);
-  return m ? { code: m[1].toLowerCase(), step: m[2].toLowerCase() } : null;
+// A ticket parked by a MIRAI from before 58j has no stored step: it is read once more from the park's
+// reason and note (its stop: `<code>: <step> of <T>: …`). Nothing else reads the note.
+const CHECKS = Object.freeze(['review', 'e2e', 'qa', 'proofs', 'ship', 'land', 'rebase']);
+function oldParkResume(store, ticket, { park_reason: reason, note = '' }) {
+  const step = /(?:^|[.;]\s+)[a-z][a-z0-9-]*: ([a-z][a-z0-9-]*) of [A-Za-z0-9._-]+:/.exec(note ?? '')?.[1] ?? null;
+  if (PLAN_PARKS.includes(reason) || step === 'plan' || !existsSync(planPath(store, ticket))) return 'plan';
+  const last = readBuild(store, ticket);
+  const handed = last?.outcome === 'handed-over' && last.handover?.status !== 'red';
+  return handed && (CHECKS.includes(step) || /(?:^|[.;]\s+)build-handed-over: /.test(note ?? '') || ['qa-blocked', 'environment', 'bad-verdict'].includes(reason)) ? 'check' : 'build';
 }
 
-// F292: the park's note names a stop of the plan step (`plan-<outcome>: plan of <T>: …`, the
-// queue's parking note for drive's stop code).
-export function planStepPark(store, ticket) {
-  const s = parkStep(store, ticket);
-  return s !== null && s.step === 'plan' && s.code.startsWith('plan-');
+// Unit 58j (S3): whether a retry that takes the ticket to `to` starts it over (a new attempt, a clean
+// branch): a new plan over work of an old one; or a build with nothing in this attempt to go on from
+// (it blocked, timed out, said nothing). A fix round with findings or failing tests, a step cut short
+// and a dispute you settled go on where they are.
+export function startsOver(store, ticket, to, parkReason) {
+  const last = readBuild(store, ticket);
+  if (to === RESUME.plan) return last !== null || ticketBranches(store, ticket).length > 0;
+  if (to !== RESUME.build || last === null || parkReason === 'disputed') return false;
+  return !(CARRIED.includes(last.outcome) || ['restarted', 'red-confirmed'].includes(last.outcome) || recheckable(last) || fixFrom(store, ticket, last));
 }
 
-// F303: the steps after the hand-over, which run from in-review.
-const AFTER_HANDOVER = Object.freeze(['review', 'e2e', 'qa', 'proofs', 'ship', 'land', 'rebase']);
-// A queue park of a step after the hand-over, with the build handed over: its retry runs that step
-// again. So does the park such a retry left before this rule (in-progress, a finished green hand-over
-// read back as "build-handed-over"): the code was handed over, so review, QA and the proofs judge it.
-function handedStepPark(store, ticket, parkReason) {
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    return false;
-  }
-  if (!FINISHED_BUILD.includes(last?.outcome)) return false;
-  if (parkReason === 'needs-you') {
-    const note = readTicketStatus(store, ticket)?.status?.note ?? '';
-    return last.handover?.status === 'done' && typeof note === 'string' && /(?:^|[.;]\s+)build-handed-over: /.test(note);
-  }
-  if (!QUEUE_PARKS.includes(parkReason)) return false;
-  const s = parkStep(store, ticket);
-  return s !== null && AFTER_HANDOVER.includes(s.step);
-}
-
-// Where a retry takes a parked ticket (the keyed --retry and, unit 58i-14, the session's retry).
-export function retryTarget(store, ticket, parkReason, { items = [], answered = [] } = {}) {
-  if (PLAN_PARKS.includes(parkReason)) return 'ready-for-dev';
-  // F292: the plan on file is one you rejected (no approval of its text since), or the park came
-  // from the plan step: back to ready-for-dev for the plan, never in-progress, where the gate
-  // would ask you to approve the very plan you sent back.
-  if (planRejectedNow(store, ticket) || planStepPark(store, ticket)) return 'ready-for-dev';
-  // Unit 58i (58i-4, 58i-5): a queue run parked it (refused or unknown) before its plan was written:
-  // back to ready-for-dev, for its plan (no re-plan is counted). Other parks keep their targets.
-  if (QUEUE_PARKS.includes(parkReason) && !existsSync(planPath(store, ticket))) return 'ready-for-dev';
-  // Unit 50: a QA park of reviewed code (qa-blocked, the app down, Ivy's bad verdict): back to
-  // in-review, where QA runs again; no round is used.
-  if (qaParked(store, ticket, parkReason)) return 'in-review';
-  // Unit 51: the same for a park of Ivy's E2E step at the handed code (no E2E level, the app down,
-  // her bad result): back to in-review, where the step runs again.
-  if (e2eParked(store, ticket, parkReason)) return 'in-review';
-  // F303: a queue park after the hand-over (the ship step's unknown stop): back to in-review.
-  if (handedStepPark(store, ticket, parkReason)) return 'in-review';
-  return noneStand(items, answered) ? 'in-review' : 'in-progress';
+// Where a retry takes a parked ticket (the keyed --retry and, unit 58i-14, the session's retry): the
+// step its park stored (58j, S2). Two things of yours come first: a rejection of the plan it has
+// (F292: a new plan, never the gate of the one you sent back), and an answer that none of the
+// findings stands (back to review).
+export function retryTarget(store, ticket, { items = [], answered = [] } = {}) {
+  if (planRejectedNow(store, ticket)) return RESUME.plan;
+  if (noneStand(items, answered)) return RESUME.check;
+  const status = readTicketStatus(store, ticket)?.status ?? {};
+  return RESUME[status.resume ?? oldParkResume(store, ticket, status)];
 }
 
 // The ticket's normal rounds (loop rules: 2, or 3 for high risk; the trusted config's caps).
@@ -342,7 +314,7 @@ async function acceptInstall(io, store, ticket, current, givenNote) {
     if (!/\S/.test(note) || note.length > 500) throw new UsageError('the note is one line of at most 500 characters; nothing was written');
     const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
     writeAccepted(store, ticket, pending, signer);
-    const seq = signHumanMove(store, signer, { ticket, state: 'in-progress', note, ...(current.status?.replans !== undefined ? { replans: current.status.replans } : {}) }, { expectSeq: current.seq, move: { choice: 'retry', note } });
+    const seq = signHumanMove(store, signer, { ticket, state: 'in-progress', note }, { expectSeq: current.seq, move: { choice: 'retry', note } });
     appendEvent(store, { type: 'park_ruling', by: 'human', ticket, park_seq: current.seq, move_seq: seq, park_reason: 'deps-review', choice: 'retry', note, suggestion: 'retry', suggestion_taken: true }, { signer });
     io.stdout.write(`unparked: ${ticket} is in-progress again; the package change ${pending.hash.slice(0, 12)} is accepted (signed with ${signer.keyId}, seq ${seq})\n`);
     return EXIT.OK;

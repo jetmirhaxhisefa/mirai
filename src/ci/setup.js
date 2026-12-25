@@ -1,10 +1,11 @@
+import { push } from '../store/push.js';
 import { parseToml } from '../config/toml.js';
 import { identity } from '../agent/commit.js';
 import { lockText, renderedHash, sha256 } from '../install/lock.js';
 import { hostFor, hostError } from '../ship/host.js';
 import { wordsOfHost } from '../ship/words.js';
 import { openStore } from '../store/home.js';
-import { blobAt, commitOf, filesCommit, isAncestor, pushBranch, remotes } from '../store/git.js';
+import { blobAt, commitOf, filesCommit, isAncestor, remotes } from '../store/git.js';
 import { snapshot } from '../trust/snapshot.js';
 import { trustedAt } from './base.js';
 import { ciRecordPath, makeCiRecord, recordText } from './records.js';
@@ -178,7 +179,7 @@ export async function ciSetup({ cwd, env, tests = false, signer, say = () => {},
   });
   if (commit.same) return { outcome: 'same', lines: ['nothing to change: the CI files are already MIRAI\'s'] };
   const branch = `mirai/ci-setup-${plan.digest.slice(0, 12)}`;
-  const p = pushBranch(root, host.pushUrl, branch, commit.sha, genv, { helper: host.helper, ca: host.ca ?? null });
+  const p = push({ store, host, branch, sha: commit.sha, what: 'ci-setup' });
   if (!p.ok) {
     throw Object.assign(fail(`the push of ${branch} was refused: ${p.why}`, 'push-refused', pushRefusedHint(host.name, p.why)), { branch, sha: commit.sha });
   }

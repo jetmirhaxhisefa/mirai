@@ -138,7 +138,7 @@ Hooks, CI and MCP servers never use it: they call the trust root's copy by its f
      branch → release.
    - Feature flags are added only when you ask.
 7. **Morning report** after every run: MRs, parked tickets, pauses, usage and your inbox. Use
-   `mirai feedback <ticket> "<text>"` when an agent made you go back and forth.
+   `mirai log feedback <ticket> --message "<text>"` when an agent made you go back and forth.
 
 ## Where to read more
 

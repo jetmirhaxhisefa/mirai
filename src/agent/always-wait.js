@@ -5,6 +5,7 @@ import { scanMarkdown } from '../lint/markdown.js';
 import { qaCommandName, tableIn } from '../lint/checks.js';
 import { DEPENDENCY_KINDS } from './dependency-rows.js';
 import { planTechNote } from './tech-note.js';
+import { startCovers } from '../run/start-signature.js';
 import { noTestRows, rowCounts, testRows } from './tdd.js';
 
 // The always-wait list (unit 55, 55-17; Jet, Q-1 C): a plan waits for its developer whatever the
@@ -14,7 +15,8 @@ import { noTestRows, rowCounts, testRows } from './tdd.js';
 
 // Bumped whenever a rule is added or changed: an automatic approval records the version it passed.
 // Unit 58i (58i-7, F241): 2, with sensitive paths, `checkpoint: plan` and an open product question.
-export const ALWAYS_WAIT_RULES = 2;
+// Unit 58j (T2): 3, with the start signature's limits and QA needs proven by a test.
+export const ALWAYS_WAIT_RULES = 3;
 
 // The Declared changes rows: [{ kind, item, why }].
 function declared(text) {
@@ -78,7 +80,13 @@ export const countWords = (c) => ['red', 'after', 'characterization', 'e2e', 'no
 
 // Unit 58i (58i-16): the plan's QA needs rows whose command isn't one of `qaCommands`:
 // [{ ac, needs, name }]. A row `none` needs nothing.
-export function missingQaCommands(text, qaCommands = []) {
+// Unit 58j (T2, F300): a criterion the ticket proves with a test, or with a command that exists, needs no
+// other (`evidence`: the ticket's { ac: { kind, name } }).
+export function missingQaCommands(text, qaCommands = [], evidence = {}) {
+  const proven = (ac) => {
+    const e = evidence?.[ac];
+    return e?.kind === 'test' || (e?.kind === 'command' && e.name.split(',').every((n) => qaCommands.includes(n)));
+  };
   let body = String(text ?? '');
   try {
     const fm = readFrontmatter(body);
@@ -88,7 +96,7 @@ export function missingQaCommands(text, qaCommands = []) {
   }
   const t = tableIn({ scan: scanMarkdown(body) }, 'QA needs');
   return (t?.rows ?? []).map((r) => ({ ac: String(r.cells.ac ?? '').replace(/`/g, '').trim(), needs: String(r.cells.needs ?? '').trim(), name: qaCommandName(String(r.cells['a command like'] ?? '').trim()) }))
-    .filter((r) => r.ac && r.ac.toLowerCase() !== 'none' && r.name && !qaCommands.includes(r.name));
+    .filter((r) => r.ac && r.ac.toLowerCase() !== 'none' && r.name && !qaCommands.includes(r.name) && !proven(r.ac));
 }
 
 // Unit 58i (58i-7): a path whose change is hard to undo or touches who may do what: auth,
@@ -106,8 +114,8 @@ export function alwaysWait(text, ctx = {}) {
   if (d.fm?.risk === 'high') out.push({ code: 'high-risk', why: 'a high-risk ticket' });
   if (d.declared.some((r) => r.kind === 'protected-path')) out.push({ code: 'protected-path', why: 'it declares protected paths' });
   const deps = d.declared.filter((r) => DEPENDENCY_KINDS.includes(r.kind));
-  if (deps.length) out.push({ code: 'dependency', why: `it declares new dependencies (${deps.map((r) => r.item).join(', ').slice(0, 300)}), which MIRAI installs once you approve` });
-  if (d.declared.some((r) => r.kind === 'test-change')) out.push({ code: 'test-change', why: 'it changes existing tests' });
+  if (deps.length) out.push({ code: 'dependency', why: `it declares new dependencies (${deps.map((r) => r.item).join(', ').slice(0, 300)}), which MIRAI installs once you approve`, items: deps.map((r) => r.item) });
+  if (d.declared.some((r) => r.kind === 'test-change')) out.push({ code: 'test-change', why: 'it changes existing tests', items: d.declared.filter((r) => r.kind === 'test-change').map((r) => r.item.replace(/`/g, '').split('::')[0].replace(/^\.\//, '').trim()) });
   const flags = Array.isArray(ctx.flags) ? ctx.flags : (planTechNote(text)?.departs ?? []).map((x) => ({ d: x.d }));
   if (flags.length) out.push({ code: 'tech-note', why: `it departs from the technical note (${flags.map((f) => f.d ?? 'no D-n cited').join(', ')})` });
   const noTest = noTestRows(testRows(text));
@@ -119,16 +127,23 @@ export function alwaysWait(text, ctx = {}) {
   if (ctx.rejected) out.push({ code: 'replan', why: 'it is a re-plan after your rejection (you asked to see this ticket\'s plan)' });
   // Unit 58i (58i-7, F241): auth, permission, migration and secret paths the plan changes; the
   // ticket's own `checkpoint: plan`; and a product question the plan leaves open.
-  const sensitive = [...new Set(d.codeMap.filter((r) => r.change !== 'read' && sensitivePath(r.path)).map((r) => r.path))];
-  if (sensitive.length) out.push({ code: 'sensitive-path', why: `it changes auth, permission, migration or secret paths (${sensitive.join(', ').slice(0, 200)})` });
+  const rows = d.codeMap.filter((r) => r.change !== 'read' && sensitivePath(r.path));
+  const sensitive = [...new Set(rows.map((r) => r.path))];
+  if (sensitive.length) out.push({ code: 'sensitive-path', why: `it changes auth, permission, migration or secret paths (${sensitive.join(', ').slice(0, 200)})`, items: rows.map(({ path, change }) => ({ path, change })) });
+  // Unit 58j (T2): the migration as it was built, read again before review.
+  if (ctx.migration) out.push({ code: 'sensitive-path', why: `its migration needs your eyes: ${ctx.migration}` });
   if (ctx.checkpoint === 'plan') out.push({ code: 'checkpoint', why: 'the ticket asks to see its plan (checkpoint: plan)' });
   if (Number.isInteger(ctx.questions) && ctx.questions > 0) out.push({ code: 'product-question', why: `an open product question (${ctx.questions}): only you can answer it` });
   // Unit 58i (58i-16, Jet's A): a QA need whose command doesn't exist stops the plan (it was a
   // warning; the build then ran an hour and parked at QA). `ctx.qaCommands`: the integration
   // branch's qa_command levels (unknown: no rule).
   if (Array.isArray(ctx.qaCommands)) {
-    const missing = missingQaCommands(text, ctx.qaCommands);
+    const missing = missingQaCommands(text, ctx.qaCommands, ctx.evidence);
     if (missing.length) out.push({ code: 'qa-command-missing', why: `its QA needs name commands that don't exist yet (${[...new Set(missing.map((m) => m.name))].join(', ').slice(0, 200)}): add them to .mirai/config.toml, or answer the QA needs row with none` });
   }
-  return out;
+  if (!ctx.start) return out;
+  // Unit 58j (T2): what the start signature covers doesn't wait. A dependency makes any plan high risk
+  // (21a), so that reason goes with it; a high-risk ticket has no start signature at all.
+  const left = out.filter((w) => !startCovers(ctx.start, w));
+  return deps.length && !left.some((w) => w.code === 'dependency') ? left.filter((w) => w.code !== 'high-risk') : left;
 }

@@ -137,6 +137,8 @@ The ticket must be `ready-for-dev`. The ticket on the integration branch must be
    - **The lint also checks Test IDs** against the repo at the plan's base. A Test ID's folder must be in the repo, and its file type must be one its level's adapter runs (`.php` for PHPUnit, `.ts`/`.tsx`/`.js` for Vitest).
    - **A plan that fails gets one fix launch**, with the problems grouped by rule and the failed plan as `last-plan.md`. Each refusal quotes the cell it's about.
    - **If it fails again**, the ticket parks as `bad-plan`, and `mirai unpark <ticket> --retry` sends it back to `ready-for-dev` for a re-plan.
+   - **Then a fresh agent reads the plan** (unit 58j), on the same code, with one question: would the result be right and complete if a colleague built exactly this, and break nothing? "Don't build" goes back to Kai once, with the faults; he fixes what is true and answers what is already covered in one line. The second time the ticket parks as `bad-plan`, and that plan is never built. A plan that needs a ticket which hasn't landed waits for it. An answer with no usable verdict, or from an agent that didn't open the ticket, the plan and the code it touches, is asked for once more; then the ticket parks: an unread plan is never approved by itself.
+   - **A ticket of an epic is planned on the epic's landed code** (unit 58j), read only, after MIRAI has accounted for every commit on the epic branch. Config, rules, keys and documents still come from the integration branch.
    - **If no plan comes back at all**, twice, nothing is stored and the ticket stays `ready-for-dev`.
 7. **Your notes reach Kai** (unit 30c). Before 30c, none did. Every reason you gave when rejecting a plan, and every unpark note, go to the next plan and its fix launch, oldest first, as `review-notes.md`.
    - Kai is told each note still holds unless a later note or the ticket says otherwise.
@@ -154,10 +156,10 @@ The ticket must be `ready-for-dev`. The ticket on the integration branch must be
 
 Automatic approval comes with the autonomous preset (unit 55), which needs row 29b's machine key to sign it. Until then, every plan waits for you, `mirai run` included (unit 28): it stops at the plan gate whatever the preset.
 
-**What you sign.** In a real terminal, after reading the plan. You type the ticket's key to confirm, or your passphrase for a protected key (`docs/signing.md`). The plan is linted again first: a plan that fails can't be approved, but you can always reject it, an approved one too, even after a build (unit 51i): the ticket goes back to `ready-for-dev` for its one re-plan, and the branch stays.
+**What you sign.** In a real terminal, after reading the plan. You type the ticket's key to confirm, or your passphrase for a protected key (`docs/signing.md`). The plan is linted again first: a plan that fails can't be approved, but you can always reject it, an approved one too, even after a build (unit 51i): the ticket goes back to `ready-for-dev` for a new plan, and its old branch is kept aside.
 
 - **Approved:** your signature over the plan's approval hash (unit 08b), under `mirai/plan-approval/1:<repo>`. The hash covers the frozen block (Intent, Boundaries, Edge cases), the Declared changes and the fields `ticket`, `acs`, `risk`, `tdd`, `tests` and `round`. The signature is kept beside the plan, and an approval line goes into the journal.
-- **Rejected:** the line, with your reason. The ticket goes back to `ready-for-dev`, and that counts as its one re-plan. A rejection by you also uses up the orchestrator's one re-plan (loop rule L4), so a later repeat parks the ticket. You can always reject again. Each new plan is one round on (round 2, 3, …): every plan you rejected and the orchestrator's re-plan count. A plan launch cut short doesn't.
+- **Rejected:** the line, with your reason. The ticket goes back to `ready-for-dev`. You can always reject again; it doesn't use up MIRAI's own two new plans. Each new plan is one round on (round 2, 3, …): every plan you rejected and each new plan of MIRAI's count. A plan launch cut short doesn't.
 
 **An edit after approval is caught.** Change the frozen block, the declared changes or a key field, and the approval no longer verifies. The build (unit 21b) refuses the plan until you approve it again. The sections Kai keeps up during the build (code map, tasks, logs) may change.
 
@@ -323,7 +325,7 @@ MIRAI's checks: unit pass, only known failures (56 s)
 
 - **How often:** a line per tool call, at most one every 5 seconds, and a "still working" line after 15 seconds with nothing new (a long test level says "still running"). Only the short step between Kai's handover and MIRAI's first check (its safety checks and the commit) has no line of its own.
 - **What a line shows:** the tool's name (one of the launch's own tools, so a denied one Kai tried still shows; anything else is "a tool"), a file path in the project when it's plain (letters, digits and `._@+/-`, no spaces, no secret-length segment; else "a file"; "outside the project" for one that isn't in it), and the level for `run_tests` and `run_check` (one of the project's). **Never Kai's text, a Bash command or a tool's output.** Kai chooses its paths and calls, so anything that could pass for one of MIRAI's own lines is shown as "a file" or "a tool".
-- **The plan step** also names its lint, and the one fix launch when the first plan fails it.
+- **The plan step** also names its lint, the check by a fresh agent, and each time the plan is written again.
 - **From a second terminal:** `mirai status` shows the running step and its last progress line, including the check running while MIRAI tests the work after a build or fix round (a `--recheck` has no run of its own, so it only prints).
 - **Before a build starts:**
   - a build or fix round MIRAI couldn't judge is refused at once, rather than after the launch: no test levels or checks, or no complete baseline covering each of them for the commit it's judged against (an existing branch's own base, else the integration commit);
@@ -347,7 +349,7 @@ MIRAI's checks: unit pass, only known failures (56 s)
 
 When MIRAI's own test run after a build finds new failures, the ticket stays `in-progress`, with MIRAI's commit of Kai's work. `mirai fix` sends those failures back to Kai, round by round, under the loop guard (`docs/loop-rules.md`), until one of these:
 - **green:** the ticket moves to `in-review`;
-- **a re-plan:** the same failure came back. The ticket goes back to `ready-for-dev` for its one re-plan, and you run `mirai plan` again;
+- **a re-plan:** the same failure came back. The ticket goes back to `ready-for-dev` for a new plan (two by MIRAI per ticket); in a run it goes on by itself, else you run `mirai plan` again;
 - **a park:** rounds used up (`cap`), or no progress (the failures didn't drop, or a file went back to an earlier version);
 - **a stop for you:** any of the build's safety stops, an environment fault, a usage limit, or Ctrl-C.
 

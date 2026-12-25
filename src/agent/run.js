@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { wentOverReserve } from '../loop/over-reserve.js';
 import { loadavg } from 'node:os';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { MiraiError, UsageError } from '../cli/errors.js';
@@ -26,6 +26,7 @@ import { snapshot, trustedConfig, trustedRegistry, trustedStrict } from '../trus
 import { protectionRules } from '../trust/protected.js';
 import { agentsJson as renderAgentsJson } from '../adapters/claude-code.js';
 import { fullNameIn } from './persona.js';
+import { dropPlanBranches } from './plan-checkout.js';
 import { trustFingerprint, verifyTrustRoot } from '../trust/verify.js';
 import { cwdsUnder, processTable, runInGroup } from './process.js';
 import { checkLaunchToken, spendLaunchToken } from './requests.js';
@@ -34,6 +35,7 @@ import { testedClaude } from '../redteam/tested.js';
 import { isTicket, removeOldPin } from '../redteam/move.js';
 import { agentToolsLine, progressLine, progressTracker } from './progress.js';
 import { checkIgnoredCheckable, checkNothingHidden, checkPendingIgnored, findRole, IGNORED_ENTRY_BUDGET, ignoredState, recordPendingIgnored, scopeViolations, trustedRoles } from './scope.js';
+import { keepStream } from './streams.js';
 import { familyNote, pickTier, pickVerifier } from './tiers.js';
 import { knownModel, shippedModels } from './models.js';
 import { personalWhy, withPersonalModels } from '../config/personal-models.js';
@@ -48,7 +50,6 @@ export const OUTCOME_EXIT = Object.freeze({ ok: EXIT.OK, 'agent-failed': EXIT.FA
 export const DEFAULT_MAX_TURNS = 40;
 export const INIT_DEADLINE_MS = 120_000;
 const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
-const KEEP_STREAMS = 50;
 // How old the reading before a launch may be to count as its baseline (unit 20).
 const BASELINE_MS = 30 * 60_000;
 // The same weekly window, allowing for a reset time reported a minute apart.
@@ -75,18 +76,6 @@ export function checkRedTeam(status, store, readBlockerDecision = readDecision) 
   const what = (changed) => [...new Set(changed.map((c) => (c === 'claude_code' ? 'a newer Claude Code is kept' : c === 'macos' ? 'macOS changed' : KEY_PART_NAMES.has(c) ? 'MIRAI\'s agent settings changed since the last green run' : c)))].join('; ');
   if (status.state !== 'green') throw Object.assign(refuse(`the red team isn't green for this launch: ${status.state}`, `redteam-${status.state}`, status.state === 'stale' ? `changed: ${status.changed.join(', ')} (${what(status.changed)}). ${hint}` : hint), { next: command });
   if (status.blocker_seen && !readBlockerDecision(store, status.blocker_seen.id)) throw refuse(`a red-team run on this Claude Code and macOS found a blocker (${status.blocker_seen.created_at})`, 'redteam-blocker-seen', `read it (mirai redteam show ${status.blocker_seen.id}); to go on anyway: mirai redteam accept-blocker ${status.blocker_seen.id} --note <why>`);
-}
-
-function keepStream(store, launchId, text, token) {
-  const dir = join(store.dir, 'agent-runs');
-  ensurePrivateDir(dir);
-  atomicWrite(join(dir, `${launchId}.jsonl`), redact(text, token));
-  // Streams only, each with its evidence: the markers are kept.
-  const all = readdirSync(dir).filter((n) => n.endsWith('.jsonl')).map((n) => ({ n, t: statSync(join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t);
-  for (const old of all.slice(KEEP_STREAMS)) {
-    rmSync(join(dir, old.n), { force: true });
-    rmSync(join(dir, old.n.replace(/\.jsonl$/, '.scope.json')), { force: true });
-  }
 }
 
 // The author launch's model and tier (the verifier ladder needs them), newest logs first; an
@@ -158,6 +147,12 @@ export async function takeOver(store) {
     // Only a launch folder of this repo's: the path comes from a file.
     if (typeof was.launchDir === 'string' && dirname(was.launchDir) === realpathSync(join(store.repoHome, 'launches'))) removeLaunch(was.launchDir, was.scratchDir);
     rmSync(file, { force: true });
+  }
+  // 58j-P3: a plan's private branch it left (kept, with HEAD on it, while the tree has changes).
+  try {
+    if (dropPlanBranches(store)) notes.push('its plan branch is removed');
+  } catch (err) {
+    notes.push(`its plan branch couldn't be removed: ${err.message}`);
   }
   // The ticket stays on record (the step doesn't): `mirai resume` continues it after a refusal
   // here, such as the dirty tree the crash left (unit 28's R2).
@@ -303,7 +298,7 @@ export function scopeRole(role, template) {
 
 // One launch inside a run whose lock the caller holds (unit 19c, for unit 28's `mirai run`):
 // every check, then the launch. With `startRun`, it starts the run state itself, as runAgent does.
-export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, expectBase = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, docs: withDocs = true, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
+export async function launchInRun({ cwd, env, store: given = null, runId, startRun: begin = false, ownsRun = false, tookOver = null, launchToken, agent = null, still = null, role: roleName, step = null, risk = null, size = null, tier = null, verifies = null, ownTier = false, fallbackClaude = null, onProgress = null, onCheck = null, progressLabel = null, prompt, item = null, maxTurns = DEFAULT_MAX_TURNS, inputs = {}, docs: withDocs = true, jsonSchema = null, collect = null, webSeed = null, session = null, round = 1, signal = null, hardSignal = null, timeoutMs = DEFAULT_TIMEOUT_MS, initDeadlineMs = INIT_DEADLINE_MS, claude = null, status = redTeamStatus, launch = runInGroup, check = checkInit, now = () => new Date(), plan = 'unknown' }) {
   const stopped = () => {
     if (signal?.aborted) throw Object.assign(new MiraiError('stopped by you before it started', EXIT.INTERRUPTED), { code: 'interrupted' });
   };
@@ -320,9 +315,9 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   if (!holder || holder.run_id !== runId || holder.pid !== process.pid || holder.repo_id !== store.repoId) throw refuse('a launch needs the run lock for its run, held by this process', 'no-run-lock');
   stopped();
   const trust = snapshot({ cwd, env });
-  // A caller that read inputs from one commit launches on that same commit (21a review): the
-  // integration branch may have moved in between.
-  if (expectBase !== null && trust.baseSha !== expectBase) throw refuse(`the integration branch moved (${expectBase.slice(0, 12)} → ${trust.baseSha.slice(0, 12)}) since this launch's inputs were read`, 'base-moved', 'run it again');
+  // 58j (S3): still the launch the step planned (src/agent/work.js): the base its inputs
+  // were read from, the ticket's state and attempt, its approved plan, the commit it judges.
+  still?.({ base: trust.baseSha });
   const role = findRole(trustedRoles(trust), roleName);
   const mode = role.mode;
   const modeTemplate = trustedStrict(trust, mode);
@@ -387,10 +382,10 @@ export async function launchInRun({ cwd, env, store: given = null, runId, startR
   void now;
   if (begin) startRun(store, { runId, preset: config.preset, plan, now });
   const levels = [...Object.keys(config.checks ?? {}), ...(config.testing?.levels ?? []).map((l) => l.name)];
-  return await launchAndLog({ store, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, withDocs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
+  return await launchAndLog({ store, keepDays: config.retention?.days, env, trust, template, agentDef, c, model, runId, ownsRun, plan, mode, tier: picked.tier, why: picked.why, rung, role, step: picked.step, prompt, item, maxTurns, inputs, withDocs, jsonSchema, session, round, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress, progressLabel, levels, collect, webSeed, oldPin });
 }
 
-async function launchAndLog({ store, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, withDocs = true, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
+async function launchAndLog({ store, keepDays, env, trust, template, agentDef = null, c, model, runId, ownsRun, plan = 'unknown', mode, tier, why: tierWhy, rung, role, step, prompt, item, maxTurns, inputs, withDocs = true, jsonSchema = null, session = null, round = 1, signal, hardSignal, timeoutMs, initDeadlineMs, launch, check, tookOver, onProgress = null, progressLabel = null, levels = null, collect = null, webSeed = null, oldPin = null }) {
   let launched = null;
   let finished = false;
   let endState = 'stopped';
@@ -594,7 +589,7 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
       scope = { violations: [], partial: true, failed: err.message };
     }
     const parsed = parseStream(raw.stdout);
-    keepStream(store, launchId, `${raw.stdout}\n`, token);
+    keepStream(store, launchId, redact(`${raw.stdout}\n`, token), { days: keepDays });
     const tokenLeaked = containsToken(`${raw.stdout}\n${raw.stderr}`, token);
     const text = redact(String(parsed.result?.result ?? ''), token);
     // Your usage, as Claude Code reported it in this stream (unit 20): kept globally, and a usage
@@ -635,7 +630,8 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     else if (scope.partial) [outcome, why, faultCode] = ['env-fault', `there are more than ${IGNORED_ENTRY_BUDGET} ignored files, so not every change could be checked`, 'machine'];
     else if (raw.killedBy === 'interrupted') [outcome, why] = ['killed', 'stopped by you'];
     else if (raw.killedBy === 'no-init') [outcome, why, faultCode] = ['env-fault', 'Claude Code said nothing to check in time', 'launch'];
-    else if (raw.timedOut) [outcome, why] = ['killed', 'it ran past its time limit'];
+    // Unit 58j (T1): no usable output, not a stop of yours (it ended the whole run as one).
+    else if (raw.timedOut) [outcome, why] = ['agent-failed', 'it ran past its time limit'];
     else if (needsRenewal) [outcome, why, faultCode] = ['env-fault', 'the login token was refused: renew it (claude setup-token, then mirai token set)', 'login'];
     else if (!parsed.init || unsafe === null) [outcome, why, faultCode] = ['env-fault', `Claude Code never gave an init event to check (exit ${raw.exit})`, 'launch'];
     // A limit that stopped the run is a pause for the run, not the agent's failure; one reported on a
@@ -724,7 +720,9 @@ async function launchAndLog({ store, env, trust, template, agentDef = null, c, m
     sessionClean = outcome === 'ok' && !scope.violations.length;
     progressEnd(outcome === 'ok' ? 'handed over' : outcome);
     if (kept?.kept && !sessionClean) kept = { kept: false, why: `the launch ended ${outcome}` };
-    return { outcome, why, launchId, text, structured, resumed, kept, processes: raw.processes, line, tookOver, scope, refundable, family: familyNote(tier, parsed.init?.model ?? model), collected, ...(faultCode ? { fault_code: faultCode } : {}), ...(apiStatus ? { api_status: apiStatus } : {}) };
+    // Unit 58j: the files its Read calls opened, as it named them (one that failed isn't one).
+    const opened = parsed.toolUses.filter((u) => u.name === 'Read' && typeof u.input?.file_path === 'string' && !parsed.resultsById[u.id]?.isError).map((u) => u.input.file_path);
+    return { outcome, why, launchId, text, structured, opened, resumed, kept, processes: raw.processes, line, tookOver, scope, refundable, family: familyNote(tier, parsed.init?.model ?? model), collected, ...(faultCode ? { fault_code: faultCode } : {}), ...(apiStatus ? { api_status: apiStatus } : {}) };
   } catch (err) {
     // Thrown after Claude Code started: the agent ran, so a caller never gives its round back (21c
     // re-review).

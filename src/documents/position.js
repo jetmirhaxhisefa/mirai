@@ -61,7 +61,7 @@ export function initiativePosition({ cwd, env, initiative }) {
   if (key === 'interview') say = `finish the interview in your session; it ends with your "yes"`;
   else if (interview?.state === 'paused') say = 'answer the open question in your session (it resumes the interview); then the writer runs again';
   else if (key === 'prd') {
-    const waiting = full && row('brief') && !approved(row('brief')) ? row('brief') : prd;
+    const waiting = prd; // its approval signs an unsigned brief too (58j)
     if (!waiting) next = `mirai write ${initiative}`;
     else {
       next = approveOf(waiting);

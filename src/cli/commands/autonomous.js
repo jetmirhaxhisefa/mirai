@@ -3,12 +3,13 @@ import { join } from 'node:path';
 
 import { EXIT } from '../exit-codes.js';
 import { MiraiError } from '../errors.js';
-import { confirmByTyping } from '../human-move.js';
+import { checkTicketArg, confirmByTyping } from '../human-move.js';
 import { createPrompter, viaOf } from '../tty.js';
 import { setKey } from '../../config/edit.js';
 import { plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
-import { appendEvent } from '../../store/journal.js';
+import { appendEvent, readJournal } from '../../store/journal.js';
+import { startLineOf } from '../../run/start-signature.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { autonomyOf, projectAutonomy, whoAllowed } from '../../run/autonomy.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
@@ -20,6 +21,7 @@ import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 //   project doesn't allow it (autonomous_allowed). From your session it answers with the terminal
 //   command (a gate, D-34) and writes nothing.
 // - `off`: clears both; no key (it only takes autonomy away); works from your session too.
+// - `off <EPIC>` (58j, T2): withdraws that epic's start signature (src/run/start-signature.js); no key.
 // - no argument: the state and why, and who allowed it (55-54).
 
 const CONFIRM = 'autonomous';
@@ -53,12 +55,20 @@ function tddNote(io) {
   }
 }
 
+// The start signatures that still count: the latest of each epic, on, its epic not merged.
+function liveStarts(store) {
+  const { events } = readJournal(store);
+  const epics = [...new Set(events.filter((e) => e.type === 'autonomy_set' && e.epic !== undefined).map((e) => e.epic))];
+  return epics.map((x) => startLineOf(events, x)).filter((l) => l.on === true && !events.some((e) => e.type === 'epic_merged' && e.epic === l.epic));
+}
+
 function status(io, store) {
   const a = autonomyOf({ store, env: io.env });
   io.stdout.write(`autonomy: ${a.on ? 'on' : 'off'}: ${a.why}\n`);
   const who = a.allowed || projectAutonomy(store).allowed ? whoAllowed(store) : null;
   if (who) io.stdout.write(`  the project allows it: autonomous_allowed set by ${plain(who.author)} in ${who.commit.slice(0, 12)} (${who.date})\n`);
   if (a.optIn) io.stdout.write(`  your opt-in: key ${a.optIn.keyId}, ${String(a.optIn.ts).slice(0, 10)} (journal line ${a.optIn.seq})\n`);
+  for (const l of liveStarts(store)) io.stdout.write(`  start signature: ${plain(l.epic)}, ${l.tickets.length} ticket(s), covers ${l.reasons.join(', ')} (journal line ${l.seq}; it ends at the epic's merge, or: mirai autonomous off ${plain(l.epic)})\n`);
   const n = tddNote(io);
   if (n) io.stdout.write(`${n}\n`);
   io.stdout.write(`Next: ${a.on ? 'mirai run --plan <epic> shows what a run would approve; mirai autonomous off turns it off' : a.missing === 'project' ? 'set autonomous_allowed = true in .mirai/config.toml on the integration branch (a protected path), then mirai autonomous on' : 'mirai autonomous on (your terminal)'}\n`);
@@ -68,15 +78,25 @@ function status(io, store) {
 export default {
   name: 'autonomous',
   summary: 'Your standing opt-in to automatic plan approval here (on, off, or the state)',
-  usage: 'mirai autonomous [on | off]',
-  positionals: { min: 0, max: 1 },
+  usage: 'mirai autonomous [on | off [EPIC]]',
+  positionals: { min: 0, max: 2 },
   options: {},
   async run(args, io) {
-    const [what] = args.positionals;
+    const [what, epic] = args.positionals;
+    if (epic !== undefined && what !== 'off') throw Object.assign(new MiraiError('an epic goes with off: it ends that epic\'s start signature', EXIT.USAGE), { code: 'usage' });
+    if (epic !== undefined) checkTicketArg(epic);
     if (what !== undefined && !['on', 'off'].includes(what)) throw Object.assign(new MiraiError(`mirai autonomous takes on or off, not "${plain(what).slice(0, 20)}"`, EXIT.USAGE), { code: 'usage' });
     const store = openStore({ cwd: io.cwd, env: io.env });
     if (what === undefined) return status(io, store);
     const via = viaOf(io, `mirai autonomous ${what}`, 'autonomous');
+    // Unit 58j (T2): the start signature of one epic, withdrawn (no key: it only takes autonomy away).
+    if (what === 'off' && epic !== undefined) {
+      const line = startLineOf(readJournal(store).events, epic);
+      if (line?.on !== true) throw Object.assign(new MiraiError(`${epic} has no start signature here`, EXIT.BLOCKED), { code: 'no-start', hint: 'mirai autonomous' });
+      appendEvent(store, { type: 'autonomy_set', by: 'script', on: false, repo_id: store.repoId, epic: line.epic });
+      io.stdout.write(`${line.epic}: your start signature is withdrawn; its plans wait for you as before, those MIRAI approved and hasn't built yet too\n`);
+      return EXIT.OK;
+    }
     if (what === 'off') {
       const wrote = writePersonalAutonomy(io.env, null);
       appendEvent(store, { type: 'autonomy_set', by: 'script', on: false, repo_id: store.repoId });

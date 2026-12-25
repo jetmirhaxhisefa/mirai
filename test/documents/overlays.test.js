@@ -141,14 +141,14 @@ test('37 T2: a section overlay: added, reordered and renamed sections reach the 
 
   // A MIRAI template version bump (a new section in MIRAI's PRD) reaches the project, overlay applied.
   const bumped = loadRegistry(registryCopy((d) => {
-    edit(join(d, 'document-types/prd.toml'), 'template_version = 1', 'template_version = 2');
+    edit(join(d, 'document-types/prd.toml'), 'template_version = 2', 'template_version = 3');
     edit(join(d, 'document-types/prd.toml'), 'optional_sections = ["Key flows", "Risks", "Dependencies", "Rollout"]', 'optional_sections = ["Key flows", "Risks", "Dependencies", "Rollout", "Rollback"]');
     edit(join(d, 'document-types/prd.toml'), '"Rollout", "Assumptions"', '"Rollout", "Rollback", "Assumptions"');
     edit(join(d, 'templates/prd.md'), '## Assumptions', '## Rollback\n\nHow the change is undone if it goes wrong.\n\n## Assumptions');
   }));
   const after = applyOverlays(bumped, prd, approveAll(prd, bumped)).registry.documentTypes.prd;
   for (const h of ['## Executive summary', '### Out of scope', '## Data privacy', '## Rollback', '## Security sign-off']) assert.ok(after.template_text.includes(`${h}\n`), h);
-  assert.equal(after.template_version, 2);
+  assert.equal(after.template_version, 3);
   assert.ok(after.section_order.includes('Rollback') && after.section_order.includes('Data privacy'));
 
   // Approval of a renamed PRD through the CLI: the reader test and the PRD's approval read the
@@ -202,7 +202,7 @@ test('37 T4: a replacement template with every protected part passes; without "N
   assert.deepEqual(o.problems, []);
   assert.equal(o.result.replace, true);
   assert.equal(o.result.template, COMPANY_TEMPLATE(), 'used as it is');
-  assert.deepEqual([o.result.coreTemplate.version, o.result.coreTemplate.hash], [1, contentHash(Buffer.from(read('templates/prd.md')))]);
+  assert.deepEqual([o.result.coreTemplate.version, o.result.coreTemplate.hash], [2, contentHash(Buffer.from(read('templates/prd.md')))]);
   const r = applyOverlays(REGISTRY, fs, [approvedLine(o)]).registry;
   assert.ok(r.documentTypes.prd.required_sections.includes('Data privacy'));
   assert.deepEqual(lintWith(r, COMPANY_PRD(PRD)), []);
@@ -215,17 +215,17 @@ test('37 T4: a replacement template with every protected part passes; without "N
   const noTrack = readOverlays(files({ 'document-types/prd.toml': REPLACE, 'templates/prd.md': COMPANY_TEMPLATE(/\ntrack: [^\n]*/.exec(COMPANY_TEMPLATE())[0]) }), REGISTRY)[0];
   assert.ok(noTrack.problems.some((p) => /frontmatter has no "track"/.test(p)));
 
-  // MIRAI's PRD template moves to version 2: doctor warns, naming both versions.
-  const bumped = loadRegistry(registryCopy((d) => edit(join(d, 'document-types/prd.toml'), 'template_version = 1', 'template_version = 2')));
+  // MIRAI's PRD template moves to version 3: doctor warns, naming both versions.
+  const bumped = loadRegistry(registryCopy((d) => edit(join(d, 'document-types/prd.toml'), 'template_version = 2', 'template_version = 3')));
   const f = fixture({}, { 'document-types/prd.toml': REPLACE, 'templates/prd.md': COMPANY_TEMPLATE() });
   const store = openStore(f.io);
   const trust = snapshot(f.io);
-  const line = { ...approvedLine(o), template_version: 1, template_hash: o.result.coreTemplate.hash };
+  const line = { ...approvedLine(o), template_version: 2, template_hash: o.result.coreTemplate.hash };
   const fresh = overlaysCheck({ store, trust, events: [line] });
   assert.doesNotMatch(fresh.detail, /template is at version/);
   const warned = overlaysCheck({ store, trust, events: [line], registry: bumped });
   assert.equal(warned.state, 'yellow');
-  assert.match(warned.detail, /MIRAI's prd template is at version 2; your replacement \.mirai\/custom\/document-types\/prd\.toml was approved against version 1/);
+  assert.match(warned.detail, /MIRAI's prd template is at version 3; your replacement \.mirai\/custom\/document-types\/prd\.toml was approved against version 2/);
   assert.match(warned.hint, /mirai approve --file \.mirai\/custom\/document-types\/prd\.toml/);
 });
 
@@ -327,7 +327,7 @@ test('37 T6: approval and the trust root: unapproved and changed overlays are sk
 test('37 T7: every agent definition and role validates with and without overlays; doctor and mirai show overlays list each state', async () => {
   // Without overlays: MIRAI's registry loads (Kai, Rex, Vera (unit 40) and every role pass the schema).
   // Unit 41: Nora, under her own role.
-  assert.deepEqual(Object.keys(REGISTRY.agents).sort(), ['mirai-architect', 'mirai-design-research', 'mirai-developer', 'mirai-investigation', 'mirai-product-manager', 'mirai-qa', 'mirai-qa-e2e', 'mirai-reviewer', 'mirai-ticket-planner', 'mirai-verifier']);
+  assert.deepEqual(Object.keys(REGISTRY.agents).sort(), ['mirai-architect', 'mirai-design-research', 'mirai-developer', 'mirai-investigation', 'mirai-product-manager', 'mirai-qa', 'mirai-qa-e2e', 'mirai-reader', 'mirai-reviewer', 'mirai-ticket-planner', 'mirai-verifier']);
   assert.deepEqual(Object.keys(REGISTRY.roles).sort(), ['architect', 'design-research', 'developer', 'investigation', 'planner', 'product-manager', 'qa', 'reviewer', 'ticket-planner', 'verifier']);
   // With: an instruction-only, a narrowing and a widening overlay on each agent validate.
   const agent = (name, extra = '') => `kind = "agent-overlay"\nschema_version = 1\nname = "${name}"\n${extra}`;
@@ -361,18 +361,18 @@ test('37 T7: every agent definition and role validates with and without overlays
     'agents/mirai-developer.toml': agent('mirai-developer'), 'agents/mirai-developer.md': 'Name the AC each change serves.\n',
   });
   const check = () => overlaysCheck({ store: openStore(f.io), trust: snapshot(f.io), events: readJournal(openStore(f.io)).events });
-  assert.match(check().detail, /^agents: mirai-architect MIRAI's, mirai-design-research MIRAI's, mirai-developer overlay \(not approved\), mirai-investigation MIRAI\'s, mirai-product-manager MIRAI's, mirai-qa MIRAI's, mirai-qa-e2e MIRAI's, mirai-reviewer overlay \(not approved\), mirai-ticket-planner MIRAI's, mirai-verifier MIRAI's$/);
+  assert.match(check().detail, /^agents: mirai-architect MIRAI's, mirai-design-research MIRAI's, mirai-developer overlay \(not approved\), mirai-investigation MIRAI\'s, mirai-product-manager MIRAI's, mirai-qa MIRAI's, mirai-qa-e2e MIRAI's, mirai-reader MIRAI's, mirai-reviewer overlay \(not approved\), mirai-ticket-planner MIRAI's, mirai-verifier MIRAI's$/);
   assert.equal(check().state, 'yellow');
   assert.equal((await tty(['approve', '--file', '.mirai/custom/agents/mirai-developer.toml'], f.io, ['a', 'overlay-mirai-developer'])).code, EXIT.OK);
   const widen = await tty(['approve', '--file', '.mirai/custom/agents/mirai-reviewer.toml'], f.io, ['a', 'overlay-mirai-reviewer']);
   assert.equal(widen.code, EXIT.OK, widen.err);
   assert.match(widen.out, /it widens mirai-reviewer \(adds Bash\): its launches are refused until a red-team run covers this overlay \(mirai redteam run\)/);
   const now = check();
-  assert.match(now.detail, /^agents: mirai-architect MIRAI's, mirai-design-research MIRAI's, mirai-developer overlay \(approved\), mirai-investigation MIRAI\'s, mirai-product-manager MIRAI's, mirai-qa MIRAI's, mirai-qa-e2e MIRAI's, mirai-reviewer widened: red team needed, mirai-ticket-planner MIRAI's, mirai-verifier MIRAI's$/);
+  assert.match(now.detail, /^agents: mirai-architect MIRAI's, mirai-design-research MIRAI's, mirai-developer overlay \(approved\), mirai-investigation MIRAI\'s, mirai-product-manager MIRAI's, mirai-qa MIRAI's, mirai-qa-e2e MIRAI's, mirai-reader MIRAI's, mirai-reviewer widened: red team needed, mirai-ticket-planner MIRAI's, mirai-verifier MIRAI's$/);
   assert.match(now.hint, /mirai redteam run/);
   // With no overlays at all, every agent is MIRAI's.
   const plain = fixture();
-  assert.deepEqual(overlaysCheck({ store: openStore(plain.io), trust: snapshot(plain.io), events: [] }), { state: 'ok', detail: 'agents: mirai-architect MIRAI\'s, mirai-design-research MIRAI\'s, mirai-developer MIRAI\'s, mirai-investigation MIRAI\'s, mirai-product-manager MIRAI\'s, mirai-qa MIRAI\'s, mirai-qa-e2e MIRAI\'s, mirai-reviewer MIRAI\'s, mirai-ticket-planner MIRAI\'s, mirai-verifier MIRAI\'s; 0 overlays, each approved as it is now' });
+  assert.deepEqual(overlaysCheck({ store: openStore(plain.io), trust: snapshot(plain.io), events: [] }), { state: 'ok', detail: 'agents: mirai-architect MIRAI\'s, mirai-design-research MIRAI\'s, mirai-developer MIRAI\'s, mirai-investigation MIRAI\'s, mirai-product-manager MIRAI\'s, mirai-qa MIRAI\'s, mirai-qa-e2e MIRAI\'s, mirai-reader MIRAI\'s, mirai-reviewer MIRAI\'s, mirai-ticket-planner MIRAI\'s, mirai-verifier MIRAI\'s; 0 overlays, each approved as it is now' });
   // mirai show overlays: kind, name, state, full path; an invalid one with its problem.
   f.put('.mirai/custom/document-types/prd.toml', `${HEAD('prd')}lint_checks = ["summary"]\n`);
   const shown = await tty(['show', 'overlays'], f.io, []);

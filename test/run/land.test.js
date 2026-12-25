@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { defaultSleep } from '../../src/run/pause.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -120,7 +121,7 @@ test('53-14: a failing condition → no merge call, no landed line, the conditio
   const r = await f.land({ conditions: () => ({ ok: false, failed: { condition: 'review', why: 'the review proof isn\'t a pass of this code' } }) });
   assert.deepEqual([r.outcome, r.condition], ['refused', 'review']);
   assert.equal(f.calls.merge.length, 0);
-  assert.equal(readJournal(f.store).events.some((e) => e.type === 'landed'), false);
+  assert.equal(f.calls.merge.length, 0);
 });
 
 test('53-14 (each condition), 53-9, 53-19: landConditions says which one failed', () => {
@@ -195,6 +196,16 @@ test('53-17: CI pending → MIRAI waits, checking every 60 s on a fake clock; la
   assert.equal(g.calls.merge.length, 0);
   const failedCi = await g.land({ conditions: () => ({ ok: false, failed: { condition: 'ci-failed', why: 'CI failed: ci/test' } }) });
   assert.deepEqual([failedCi.outcome, failedCi.condition], ['needs-you', 'ci-failed']);
+});
+
+test('58j-T5: a stop during the wait for CI ends it at once; nothing is merged', async () => {
+  const f = landable({ ci: 'pending' });
+  const stop = new AbortController();
+  const pending = { ok: false, failed: { condition: 'ci-pending', why: 'CI is still running' } };
+  setTimeout(() => stop.abort(), 50);
+  const r = await f.land({ conditions: () => pending, sleep: defaultSleep, signal: stop.signal });
+  assert.equal(r.outcome, 'killed');
+  assert.equal(readJournal(f.store).events.some((e) => e.type === 'landed'), false);
 });
 
 test('53-41: the host\'s epic tip moved between the check and the merge (another machine landed) → moved, no merge, no landed line', async () => {

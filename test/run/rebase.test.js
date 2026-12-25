@@ -18,6 +18,8 @@ import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { epicDocs, epicRepo } from '../helpers/epic.js';
 import { planFor } from '../helpers/bkt60.js';
 import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
+import { fixFrom } from '../../src/agent/fix.js';
+import { readBuild } from '../../src/store/attempt.js';
 import { planPath, readPlan } from '../../src/agent/plan.js';
 import { recordPlanAccepted } from '../../src/cli/commands/approve.js';
 import { approvalHash } from '../../src/lint/frozen.js';
@@ -107,6 +109,19 @@ test('53-20: a moved tip with no overlap → rebased by MIRAI: the record made a
   assert.deepEqual([ev.from_parent, ev.to_parent, ev.old_head, ev.new_head, ev.clean, ev.patch_same], [f.start, f.newTip, f.code, r.head, true, true]);
   assert.equal(baseMoved({ cwd: f.root, env: f.env, store: f.store, ticket: 'BKT-52', hostOf: () => f.host, flowOf: EPIC }), false);
   assert.equal((await f.rebase()).outcome, 'unchanged');
+});
+
+// 58j-S1 (seeds 1105, 2218): the pass was of the code before the fix; the run ended between the fix and
+// its review, and the base moved. The rebase copied the old pass, and the fix shipped with no review.
+test('58j-S3: a clean rebase carries over only a review of the work handed over, never one from before a fix', async () => {
+  const f = moved();
+  const file = reviewPath(f.store, 'BKT-52', 1);
+  atomicWrite(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), commit: f.start })}\n`);
+  const r = await f.rebase();
+  assert.equal(r.patchSame, true);
+  assert.equal(reviewsOf(f.store, 'BKT-52').length, 1, 'no copy');
+  const trust = snapshot(f.io);
+  assert.equal(nextStep({ store: f.store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys: f.keys() }).step, 'review');
 });
 
 test('54-62: the rebased record keeps its first created_at; its signature is dated at the rebase; a key retired in between → the rebased record refused', async () => {
@@ -226,7 +241,7 @@ test('56b-6 (F160): a conflict attempt leaves the host\'s branch unchanged, with
 // woke when SAMPLE-603 landed, was rebased onto the new epic tip (53-22), and parked needs-again
 // with no launch: the rebase marked its old blocked record handed-over and new, so the next step
 // read the old stop back. The real record, the real rebase path, then the next step.
-test('F286: a woken ticket builds again: its old blocked build set aside (one helper), no stale rebase, the next step is one new build; a needs stop from a launch after the wake is needs-again, an old one read back is stale', async () => {
+test('F286: a woken ticket builds again: its old blocked build set aside (one helper), no stale rebase, the next step is one new build; a needs stop after the wake is needs-again', async () => {
   const f = moved({ docs: epicDocs() });
   const { store } = f;
   const keys = f.keys();
@@ -236,12 +251,11 @@ test('F286: a woken ticket builds again: its old blocked build set aside (one he
   const text = readPlan(store, 'BKT-52');
   recordPlanAccepted(store, 'BKT-52', { current: readTicketStatus(store, 'BKT-52').status, text, hash: approvalHash(text), signer: loadSigner(f.env, store), answeredAfter: 1 });
   const handover = { status: 'blocked', summary: 'stopped', tests_run: [], checks_run: [], blocked_reason: 'needs BKT-51', blocked_kind: 'needs-ticket', needs_ticket: 'BKT-51' };
-  const old = '20261224000000-0000aaaa';
-  keepBuild(store, 'BKT-52', { branch: f.branch, head: f.code, commit: f.code, base: snapshot(f.io).baseSha, code_base: f.start, creation_sha: null, launch: old, plan_sha256: contentHash(Buffer.from(text)), at: '2026-12-24T00:00:05.000Z', outcome: 'blocked', why: 'needs BKT-51', blocked_kind: 'needs-ticket', handover });
+  keepBuild(store, 'BKT-52', { branch: f.branch, head: f.code, commit: f.code, base: snapshot(f.io).baseSha, code_base: f.start, creation_sha: null, launch: '20261224000000-0000aaaa', plan_sha256: contentHash(Buffer.from(text)), at: '2026-12-24T00:00:05.000Z', outcome: 'blocked', why: 'needs BKT-51', blocked_kind: 'needs-ticket', handover });
   // Parked after-missing; BKT-51 has landed on the epic branch (moved() merged it).
   const cur = readTicketStatus(store, 'BKT-52').status;
   writeTicketStatus(store, { ticket: 'BKT-52', state: 'blocked', park_reason: 'after-missing', note: 'needs BKT-51' }, { expectSeq: cur.seq });
-  recordNeeds(store, 'BKT-52', { needs: 'BKT-51', from: 'in-progress', at: '2026-12-24T00:00:06.000Z' });
+  recordNeeds(store, 'BKT-52', { needs: 'BKT-51', at: '2026-12-24T00:00:06.000Z' });
   assert.ok(wakeTicket(store, { ticket: 'BKT-52', needs: 'BKT-51', to: 'in-progress' }), 'woken');
   assert.equal(existsSync(buildRecordPath(store, 'BKT-52')), false, 'the old blocked record is set aside');
   // The queue's own order (ticketSteps): a moved base is rebased first, then the next step.
@@ -249,12 +263,10 @@ test('F286: a woken ticket builds again: its old blocked build set aside (one he
   const trust = snapshot(f.io);
   const n = nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys });
   assert.deepEqual(n, { step: 'build' }, `exactly one new build after the wake, not the old stop: ${JSON.stringify(n)}`);
-  // That launch (after the wake) stops for BKT-51 again: needs-again, yours. The old launch's stop
-  // read back is never "again": MIRAI's own, stale.
+  // That launch stops for BKT-51 again: needs-again, yours (58j: a stop from before the wake is
+  // another attempt's, so it never gets here).
   const world = readQueueWorld({ store, cwd: f.root, env: f.env });
-  const fresh = new Date(Date.now() + 2000).toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51', launch: `${fresh}-0000bbbb` }).code, 'needs-again');
-  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51', launch: old }).kind, 'stale');
+  assert.equal(judgeNeeds({ store, world, ticket: 'BKT-52', needs: 'BKT-51' }).code, 'needs-again');
 });
 
 // F286: a rebase moves a blocked build's commits, never its outcome (it was marked handed-over).
@@ -268,6 +280,28 @@ test('F286: a rebase keeps a blocked build blocked, with its time', async () => 
   const after = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
   assert.equal(after.outcome, 'blocked');
   assert.equal(after.at, '2026-12-24T00:00:05.000Z');
+});
+
+// 58j-S1 (seed 402): a fix round cut short (a usage limit, a failed agent), the epic moved, the run went on.
+// The rebase moved the branch, and where the round starts stayed at the old commit: every fix after it was
+// refused as build-moved, and no retry got past that.
+test('58j-S3: a cut-short fix round starts from where the rebase put the branch, clean or with conflicts', async () => {
+  for (const same of [false, true]) {
+    for (const [outcome, at] of [['usage-limit', 'review_from'], ['checks-failed', 'fix_from']]) {
+      const f = moved({ same });
+      const last = JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8'));
+      const from = { commit: f.code, branch: f.branch, launch: 'L-1', tests: null, review: 1, findings: [{ id: 'R-1', claim: 'x' }] };
+      keepBuild(f.store, 'BKT-52', { ...last, outcome, step: 'fix' });
+      atomicWrite(buildRecordPath(f.store, 'BKT-52'), JSON.stringify({ ...JSON.parse(readFileSync(buildRecordPath(f.store, 'BKT-52'), 'utf8')), [at]: from }));
+      writeTicketStatus(f.store, { ticket: 'BKT-52', state: 'in-progress' }, { expectSeq: readTicketStatus(f.store, 'BKT-52').status.seq });
+      const r = await f.rebase();
+      assert.equal(r.outcome, same ? 'attempted' : 'rebased');
+      const next = fixFrom(f.store, 'BKT-52', readBuild(f.store, 'BKT-52'));
+      assert.equal(next?.commit, r.head, `${outcome}, ${r.outcome}`);
+      assert.equal(Boolean(next.conflict), same);
+      if (outcome === 'usage-limit') assert.equal(next.findings.some((x) => x.id === 'R-1'), !same, 'the round it was in, or the conflict first');
+    }
+  }
 });
 
 // Unit 58i (F302): a build whose red half was confirmed and whose green launch was then refused
@@ -311,7 +345,7 @@ function outcomesInSource() {
     }
   };
   walk(join(dirname(new URL(import.meta.url).pathname), '..', '..', 'src'));
-  for (const o of ['usage-limit', 'env-fault', 'killed', 'discarded', 'escalated', 'restarted', 'red-confirmed', 'checks-failed', 'blocked']) found.add(o);
+  for (const o of ['usage-limit', 'env-fault', 'killed', 'discarded', 'again', 'restarted', 'red-confirmed', 'checks-failed', 'blocked']) found.add(o);
   return [...found].sort();
 }
 

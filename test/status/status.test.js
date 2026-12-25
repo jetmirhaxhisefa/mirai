@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MACHINES, TICKET, RUN, EPIC, DOCUMENT, PARK_REASONS, UNPARK_CHOICES } from '../../src/status/machines.js';
+import { MACHINES, TICKET, RUN, DOCUMENT, PARK_REASONS, UNPARK_CHOICES } from '../../src/status/machines.js';
 import { move, movesFrom } from '../../src/status/move.js';
 import { deriveTicketState, isDependencySatisfied } from '../../src/status/derive.js';
 import { parseStatusFile, serializeStatusFile } from '../../src/status/ticket-file.js';
@@ -101,19 +101,18 @@ test('T4: unpark needs a note and a matching choice; parking needs a park reason
   refused(() => move(TICKET, 'blocked', 'dropped', { by: 'human', note: 'x', choice: 'retry' }), 'missing');
   // Unit 24a adds accept (a disputed park only, mirai unpark checks it): back to in-review.
   assert.equal(Object.keys(UNPARK_CHOICES).length, 4, 'four choices: re-plan, retry, drop, accept');
-  for (const from of ['in-progress', 'in-review', 'waiting']) {
+  for (const from of ['in-progress', 'in-review']) {
     refused(() => move(TICKET, from, 'blocked', { by: 'script' }), 'missing');
     refused(() => move(TICKET, from, 'blocked', { by: 'script', park_reason: 'tired' }), 'missing');
     for (const park_reason of PARK_REASONS) assert.equal(move(TICKET, from, 'blocked', { by: 'script', park_reason }).record.park_reason, park_reason);
   }
 });
 
-test('T5: a bad plan gets one re-plan, then the ticket is parked', () => {
-  assert.equal(move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', reason: 'bad-plan', replans: 0 }).state, 'ready-for-dev');
-  refused(() => move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', reason: 'bad-plan', replans: 1 }), 'replan-limit');
-  refused(() => move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', reason: 'plan-rejected', replans: 5 }), 'replan-limit');
-  assert.equal(move(TICKET, 'in-progress', 'ready-for-dev', { by: 'human', reason: 'plan-rejected', replans: 1 }).state, 'ready-for-dev', 'you can always reject a plan');
+test('T5: a bad plan goes back to planning with a reason; how often is replanTicket\'s one count (58j-T4)', () => {
+  for (const by of ['script', 'human']) assert.equal(move(TICKET, 'in-progress', 'ready-for-dev', { by, reason: 'bad-plan' }).state, 'ready-for-dev');
   refused(() => move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script' }), 'missing');
+  assert.equal(move(TICKET, 'blocked', 'ready-for-dev', { by: 'script', choice: 'new-plan', note: 'why' }).state, 'ready-for-dev');
+  refused(() => move(TICKET, 'blocked', 'ready-for-dev', { by: 'script', choice: 're-plan', note: 'why' }), 'human-only');
 });
 
 const status = (state, seq = 10, extra = {}) => ({ schema_version: 1, ticket: 'T-1', state, seq, written_at: '2026-10-23T20:00:00Z', written_by: 'script', ...extra });
@@ -124,7 +123,7 @@ test('T6: derived states win over the status file, ordered by journal seq', () =
   assert.equal(deriveTicketState(status('in-progress'), { mr: 'merged', mergedInto: 'epic', epicMerged: true }).state, 'done');
   assert.deepEqual(deriveTicketState(status('in-review', 10), { mr: 'open', proofsValidAtHead: true, pushSeq: 20 }),
     { state: 'built', source: 'derived', why: 'MR open with valid proofs at its head' });
-  for (const state of ['in-progress', 'in-review', 'waiting']) {
+  for (const state of ['in-progress', 'in-review']) {
     assert.equal(deriveTicketState(status(state, 30), { mr: 'open', proofsValidAtHead: true, pushSeq: 20 }).state, state, `${state} written after the push`);
     assert.equal(deriveTicketState(status(state, 10), { mr: 'open', proofsValidAtHead: true, pushSeq: 20 }).state, 'built', `${state} before the push`);
   }
@@ -166,7 +165,7 @@ test('T7: a dependency is satisfied by done, or by integrated inside the same to
   assert.equal(isDependencySatisfied('done'), true);
   assert.equal(isDependencySatisfied('integrated', { sameTogetherEpic: true }), true);
   assert.equal(isDependencySatisfied('integrated'), false);
-  for (const state of ['built', 'in-review', 'blocked', 'waiting']) assert.equal(isDependencySatisfied(state, { sameTogetherEpic: true }), false, state);
+  for (const state of ['built', 'in-review', 'blocked']) assert.equal(isDependencySatisfied(state, { sameTogetherEpic: true }), false, state);
   // End to end: a together epic with one integrated ticket unblocks the next one.
   const first = deriveTicketState(status('in-review'), { mr: 'merged', mergedInto: 'epic' });
   assert.equal(isDependencySatisfied('integrated', { sameTogetherEpic: 'yes' }), false, 'only a real true counts');
@@ -182,16 +181,6 @@ test('T8: the run machine', () => {
   for (const to of RUN.states) refused(() => move(RUN, 'finished', to, { by: 'human' }));
   refused(() => move(RUN, 'stopped', 'running', { by: 'script' }), 'human-only');
   assert.equal(move(RUN, 'paused', 'stopped', { by: 'script' }).state, 'stopped');
-});
-
-test('T9: the epic machine, with its human-only moves', () => {
-  let s = 'open';
-  for (const to of ['integrating', 'final-e2e', 'final-e2e-failed']) s = move(EPIC, s, to, { by: 'script' }).state;
-  refused(() => move(EPIC, s, 'integrating', { by: 'script' }), 'human-only');
-  s = move(EPIC, s, 'integrating', { by: 'human' }).state;
-  s = move(EPIC, move(EPIC, s, 'final-e2e', { by: 'script' }).state, 'ready-to-merge', { by: 'script' }).state;
-  refused(() => move(EPIC, s, 'done', { by: 'script' }), 'human-only');
-  assert.equal(move(EPIC, s, 'done', { by: 'human' }).state, 'done');
 });
 
 test('T10: the status file round-trips and refuses bad content with positions', () => {
@@ -263,7 +252,7 @@ test('T12: StatusError shape, and movesFrom for menus', () => {
   // Unit 46: and mirai handover (to taken-over), which carries no choice.
   assert.deepEqual(movesFrom(TICKET, 'blocked', 'human').map((m) => m.choice ?? m.to).sort(), ['accept', 'drop', 're-plan', 'retry', 'taken-over']);
   // Unit 58i (58i-14): the session retry is the script's one way out of a park (no key, once per park).
-  assert.deepEqual(movesFrom(TICKET, 'blocked', 'script').map((m) => [m.choice, m.to]).sort(), [['needs-landed', 'in-progress'], ['needs-landed', 'in-review'], ['session-retry', 'in-progress'], ['session-retry', 'in-review'], ['session-retry', 'ready-for-dev']]); // 58i-19: needs-landed, the after-missing wake
+  assert.deepEqual(movesFrom(TICKET, 'blocked', 'script').map((m) => [m.choice, m.to]).sort(), [['needs-landed', 'in-progress'], ['needs-landed', 'in-review'], ['needs-landed', 'ready-for-dev'], ['new-plan', 'ready-for-dev'], ['session-retry', 'in-progress'], ['session-retry', 'in-review'], ['session-retry', 'ready-for-dev']]); // 58i-19: needs-landed, the after-missing wake (58j: to a plan too); 58j-T4: new-plan
 });
 
 test('T13: text from files is shown safely in messages', () => {
