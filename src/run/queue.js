@@ -278,7 +278,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     const lock = acquireRunLock(store, runId, env);
     const up = caffeinate();
     try {
-      await startBaseline({ cwd, env, store, steps, say });
+      return await startBaseline({ cwd, env, store, steps, say });
     } finally {
       up.stop();
       lock.release();
