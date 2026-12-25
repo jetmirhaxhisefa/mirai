@@ -7,13 +7,19 @@ import { test } from 'node:test';
 
 import { yourBranch } from '../../src/agent/plan-checkout.js';
 import { main } from '../../src/cli/main.js';
+import { mergeEpic } from '../../src/epic/merge.js';
 import { init } from '../../src/install/init.js';
+import { mergeTicket } from '../../src/review/merge.js';
 import { catchUp } from '../../src/run/checkout.js';
 import { startBaseline } from '../../src/run/drive.js';
 import { acquireRunLock } from '../../src/store/global.js';
 import { queueStartCheck } from '../../src/run/unattended.js';
+import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { loadSigner } from '../../src/sign/signer.js';
+import { landCheckout } from '../../src/store/connectors/lone.js';
 import { switchBranch } from '../../src/store/git.js';
 import { openStore } from '../../src/store/home.js';
+import { readJournal } from '../../src/store/journal.js';
 import { startRun, writeRunState } from '../../src/store/run.js';
 import { snapshot } from '../../src/trust/snapshot.js';
 import { gitIn, tempDir } from '../tests/run-fixture.js';
@@ -31,6 +37,8 @@ function behind() {
   f.git('remote', 'add', 'origin', bare);
   f.git('commit', '-q', '--allow-empty', '-m', 'first');
   init({ cwd: root, env: f.env, branch: 'main' });
+  const key = createKeyPair(f.env);
+  writePublicKeyFile(root, key.keyId, key.publicPem);
   f.git('add', '-A');
   f.git('commit', '-qm', 'mirai');
   f.git('switch', '-q', '-c', 'their-merge');
@@ -228,4 +236,25 @@ test('58j: a file of yours that git ignores is never overwritten by a switch or 
   assert.throws(() => switchBranch(f.root, 'main', null, f.store.gitEnv), refused);
   assert.equal(readFileSync(mine, 'utf8'), 'my values\n');
   assert.equal(f.git('branch', '--show-current').trim(), 'docs-x');
+});
+
+test('58j: the update after a merge doesn\'t overwrite it either: the merge is recorded, and a note names the file', () => {
+  for (const kind of ['ticket', 'epic', 'docs']) {
+    const f = behind();
+    writeFileSync(join(f.root, '.git', 'info', 'exclude'), 'merged.md\n');
+    writeFileSync(join(f.root, 'merged.md'), 'my values\n');
+    const [store, was, head] = [f.store, f.at('main'), f.at('origin/main')];
+    const signer = loadSigner(f.env, store);
+    const host = { pushUrl: f.git('remote', 'get-url', 'origin').trim(), mergeMr: () => ({ mergeSha: head }), deleteBranch: () => {} };
+    const notes = {
+      ticket: () => mergeTicket({ ...f.io, ticket: 'SAMPLE-1', signer, checks: { store, host, facts: { number: 1 }, head, branch: null, codeHash: `sha256:${'a'.repeat(64)}`, integration: 'main' } }).notes,
+      epic: () => mergeEpic({ signer, checks: { store, host, epic: 'SAMPLE-9', problems: [], unreviewed: [], rows: [{ key: 'SAMPLE-1', head }], tip: head, mr: { number: 1 }, trust: { branch: 'main' }, branch: 'epic/x' } }).notes,
+      docs: () => landCheckout({ store, host, integration: 'main' }),
+    }[kind]();
+    assert.match(notes.join(), /it would overwrite merged\.md \(move it away first\)/, kind);
+    assert.equal(readFileSync(join(f.root, 'merged.md'), 'utf8'), 'my values\n');
+    assert.equal(f.at('main'), was);
+    const done = readJournal(store).events.map((e) => e.type);
+    assert.deepEqual(done.filter((t) => /merged/.test(t)), { ticket: ['mr_merged'], epic: ['mr_merged', 'epic_merged'], docs: [] }[kind]);
+  }
 });

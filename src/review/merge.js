@@ -6,7 +6,7 @@ import { checkProofs, proofsMessage } from '../proofs/check.js';
 import { hostFor } from '../ship/host.js';
 import { projectWords, wordsOfHost } from '../ship/words.js';
 import { branchKeys } from '../sign/keys.js';
-import { commitOf, fetchBranch, isAncestor, mergeBase, remotes, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitOf, fetchBranch, isAncestor, mergeBase, remotes, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { openStore } from '../store/home.js';
 import { appendEvent, readJournal, ticketFacts } from '../store/journal.js';
 import { protectionRules } from '../trust/protected.js';
@@ -124,7 +124,7 @@ export function mergeTicket({ cwd, env, ticket, signer, answeredAfterS = 0, chec
       const tip = fetchBranch(store.checkout, host.pushUrl, c.integration, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null });
       if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== c.integration) switchBranch(store.checkout, c.integration, null, store.gitEnv);
       const local = commitOf(store.checkout, `refs/heads/${c.integration}`, store.gitEnv);
-      if (tip && local && isAncestor(store.checkout, local, tip, store.gitEnv)) resetTo(store.checkout, tip, store.gitEnv);
+      if (tip && local && isAncestor(store.checkout, local, tip, store.gitEnv)) switchBranch(store.checkout, c.integration, tip, store.gitEnv);
       else notes.push(`your ${c.integration} has commits the host's doesn't, so it wasn't moved: pull it yourself`);
     }
   } catch (err) {

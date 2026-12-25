@@ -561,10 +561,10 @@ export function switchBranch(root, branch, start, env) {
 
 // Never over a file of yours: git replaces one it ignores without a word, unless told not to.
 function switchTo(root, args, name, env) {
-  const r = git(root, ['switch', '--quiet', '--no-overwrite-ignore', ...args], env);
+  const r = git(root, ['switch', '--quiet', '--no-overwrite-ignore', ...args], env, { timeout: 120_000 });
   if (r.ok) return;
   const files = [...r.err.matchAll(/^\t(.+)$/gm)].map((m) => m[1]);
-  throw new StoreError(`git couldn't switch to ${name}${files.length ? `: it would overwrite ${files.slice(0, 5).join(', ')}` : ''}`, { code: 'git-failed', ...(files.length ? { hint: `move ${files.length === 1 ? 'that file' : 'those files'} out of the project (${name} has its own), then run it again` } : {}) });
+  throw new StoreError(`git couldn't switch to ${name}${files.length ? `: it would overwrite ${files.slice(0, 5).join(', ')} (move it away first)` : ''}`, { code: 'git-failed', ...(files.length ? { hint: `move ${files.length === 1 ? 'that file' : 'those files'} out of the project (${name} has its own), then run it again` } : {}) });
 }
 
 // The checkout at commit `sha`, on no branch (a detached HEAD).
