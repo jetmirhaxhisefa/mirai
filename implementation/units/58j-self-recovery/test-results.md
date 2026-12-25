@@ -25,7 +25,7 @@ approved plan the branch was built from (`builtPlanHolds`, src/run/land.js).
 | Measure | Result |
 |---|---|
 | Old faults found on the code before their fix | 8 of 11 (F286, F292, F295, F302, F303, F305, F308, F310); not found: F274, F284, F288 |
-| Faults found since, each a fixed sequence that still shows on its `before` commit | 28 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
+| Faults found since, each a fixed sequence that still shows on its `before` commit | 36 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
 
 What it can't see: the launch itself. Agents, Docker and the host are played, so an error inside a real
 launch stays hidden. One did: from c00a378b on, every launch ended in "config is not defined", and the
@@ -88,9 +88,13 @@ the launch limit was 45, picked by hand.
 |---|---|---|---|---|---|
 | 6bb6a0ff, source as on 566e1ec8 | 10001 to 15000, unseen, cut short by the jobs' time limit | 4,376 | 29 | 6.6 | 1 |
 | the same | 1 to 2000, the ones fixed before | 2,000 | 15 | | 0 |
+| 33e891ed | 15001 to 20000, unseen | 5,000 | 3 | 0.6 | 2 |
 
 The 29: 14 runs that ended without their run_finished line, 11 passing problems that parked a ticket at once,
 4 fix rounds refused as `build-moved`.
+
+The 3 of 33e891ed: twice a new plan of MIRAI's that a crash cut off, in a lone ticket's run (17502, 18586); once
+the planned crash hit the test's own reading (15007: the harness).
 
 What the strict rules say (test/state/sequence.js): after a retry the same stop needs a launch between, or the
 played world to have failed again; a passing problem is counted per step, cause and attempt, as MIRAI counts

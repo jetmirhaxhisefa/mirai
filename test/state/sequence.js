@@ -412,6 +412,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     try {
       events = journal();
     } catch (err) {
+      if (fast.isDead()) return undefined; // the planned crash came in this very read
       return breaks('unreadable', `the journal after ${where}: ${err.code ?? err.message}`);
     }
     for (const t of ALL) {
@@ -423,6 +424,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
         // Two crashes in a row, the second while a dead lock was being broken: the next command says
         // mirai doctor --fix, and you run it (below).
         if (err.code === 'stale-breaker') return null;
+        if (fast.isDead()) return undefined; // the planned crash came in this very read
         return breaks('unreadable', `a ticket's status: ${err.code ?? err.message}`, { ticket: t, why: err.message });
       }
       if (me.dropped && s?.state !== 'dropped') return breaks('decision', 'a dropped ticket came back', records(t));
