@@ -84,11 +84,11 @@ work). At the end: `… choices seen, … overturned`.
 
 # For the coordinator
 
-1. The home is made: `/Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4`, with MIRAI at commit 52881c99. Nothing has run in it: no login, no token,
+1. The home is made: `/Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F`, with MIRAI at commit 77a5ac95. Nothing has run in it: no login, no token,
    nothing pushed. If MIRAI's code changes before the trial (`bin`, `src`, `registry`), run.mjs refuses this home. Then discard it, make
    a new one, and put its path into the blocks below. Jet's commands stay the same.
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 clean --discard
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F clean --discard
    ```
    ```
    caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/prep.mjs --trial
@@ -96,62 +96,62 @@ work). At the end: `… choices seen, … overturned`.
    Then Jet's visit 1.
 2. The setup:
    ```
-   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/setup.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/setup.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F
    ```
 3. The planning, to the signed set. It prints `=== JET: approval …` when one waits, and goes on by itself. When it stops, read why, then
    the same command with `--continue`. From the last approval on nothing else heavy may run; it checks that.
    ```
-   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/plan.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/plan.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F
    ```
 4. Is the whole set on the integration branch, and by MIRAI alone?
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F
    ```
    You should see `ready for the run, with nothing done by hand`. Anything else is a finding: write it down before you touch
    anything. If the trial should go on after a hand helped, do it, then say what it was; the verdict names it:
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 anyway "<what was done by hand>"
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/start.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F anyway "<what was done by hand>"
    ```
 5. The run:
    ```
-   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/run.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/run.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F
    ```
 6. Once, while it runs: stop the harness by its file, then attach a new one. MIRAI's run goes on meanwhile.
    ```
-   echo "trying the stop file" > /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4/log/proof.stop
+   echo "trying the stop file" > /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F/log/proof.stop
    ```
    ```
-   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/run.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 --attach
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/run.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F --attach
    ```
-7. The packets and the app. Then one fresh agent per folder in `/Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4/results/quality/` (one per ticket, and `end-check`; `code` is no
+7. The packets and the app. Then one fresh agent per folder in `/Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F/results/quality/` (one per ticket, and `end-check`; `code` is no
    packet), each told only: "Read PROMPT.md in this folder and do it."
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 packets
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F packets
    ```
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 app up
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F app up
    ```
    When every reader has written `verdict.json`:
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 app down
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/quality.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F app down
    ```
 8. The suite, the named tests and all six bars. Then Jet's visit 5, then the same command again.
    ```
-   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 verdict
+   caffeinate -i node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F verdict
    ```
 9. The merge, then what the trial really covered:
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 merge
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F merge
    ```
    ```
-   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/trial/covered.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4
+   node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/trial/covered.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F
    ```
 10. When nothing more is needed from the home:
     ```
-    node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 clean
+    node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/finish.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F clean
     ```
 
-If the set misses its shape in step 3: `plan.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-mgIdb4 scope few` or `scope many`.
+If the set misses its shape in step 3: `plan.mjs /Users/jetmir.haxhisefa/.mirai-probes-u58t-zDhT6F scope few` or `scope many`.
 
 ## When it's done
 
