@@ -18,10 +18,14 @@ import { decisionsForYou, designNotesNotSigned } from '../../src/design/sitting.
 import { changedIds, ticketImpact } from '../../src/design/impact.js';
 import { changeLines } from '../../src/design/state.js';
 import { interviewAsBound } from '../../src/design/hard.js';
+import { readerInRun } from '../../src/write/reader.js';
 import { designChangePending, tessSubject } from '../../src/tess/run.js';
 import { parseDocument } from '../../src/lint/lint.js';
 import { skipResearch } from '../../src/design/research.js';
-import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
+import { designStateLines } from '../../src/design/state.js';
+import { createDesignCommand } from '../../src/cli/commands/design.js';
+import { installHooks } from '../../src/hooks/install.js';
+import { FAKE_CLAUDE, FAKE_TOKEN, fakeReader, passReader, quotesFrom } from '../helpers/reader.js';
 import { runsOf, signsOnly } from '../helpers/signs-only.js';
 import { passVera, veraBefore } from '../helpers/vera.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, tty } from '../helpers/docs-fixtures.js';
@@ -98,7 +102,7 @@ function fakes(steps) {
 }
 async function arlo(f, steps, o = {}) {
   const k = fakes(steps);
-  const r = await runDesign({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch: k.launch, verifyLaunch: k.vera, ...o });
+  const r = await runDesign({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch: k.launch, verifyLaunch: k.vera, readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE, ...o });
   return { r, calls: k.calls };
 }
 const writeSet = (adr = ADR, hld = HLD) => (o) => {
@@ -221,6 +225,8 @@ test('65 T4: the sitting: every answer as written → one signature for the HLD,
   signsOnly(r, { store: f.store, command: 'tickets due-dates' });
   // One more ADR still proposed: it is the next step, as `mirai tickets` would refuse without it.
   put(f, 'docs/decisions/ADR-0002-more.md', ADR.replace('id: ADR-0001', 'id: ADR-0002'));
+  assert.match((await tty(['show', 'due-dates'], f.io, [])).out, /^Now: Vera hasn't checked ADR-0002 as it is now; your approval needs her result\.\nNext: in your session: \/mirai verify docs\/decisions\/ADR-0002-more\.md /m);
+  passVera(f, 'docs/decisions/ADR-0002-more.md');
   const show = await tty(['show', 'due-dates'], f.io, []);
   assert.match(show.out, /^Now: the tickets wait for the ADR: read it .*\nNext: in your terminal: mirai approve ADR-0002 --file docs\/decisions\/ADR-0002-more\.md /m);
 });
@@ -299,6 +305,109 @@ test('65 T5: a change after approval: a superseding ADR, the HLD and LLD amended
   // Tess waits for the changed set's sitting; then her next run takes the change as her notes.
   assert.throws(() => tessSubject({ cwd: f.root, env: f.env, initiative: 'due-dates' }), (e) => e.code === 'input-not-approved' && /the HLD due-dates-hld isn't approved as it is now/.test(e.message));
   assert.deepEqual(designChangePending({ initiative: 'due-dates', store: f.store })?.unbuilt, ['SAMPLE-51']);
+});
+
+// ---- 58j: the run leaves nothing for the approval to ask for ----------------------------------------
+
+// `mirai approve` exactly as you run it: nothing seeded before it, unlike `run` and `tty`.
+const approveHld = (f, answers = ['', '', 'a', 'due-dates-hld']) => tty(['approve', 'due-dates-hld', '--file', `${D}/hld.md`], f.io, answers, { vera: false });
+const gap = (summary) => ({ ...quotesFrom(summary), left_out: { answer: 'not stated', quote: '' } });
+const edit = (f, rel, from, to) => {
+  put(f, rel, swap(readFileSync(join(f.root, rel), 'utf8'), from, to));
+  f.git('commit', '-qam', 'edited by hand');
+};
+async function onBranch() {
+  const f = await fixture();
+  f.git('switch', '-q', '-c', 'design-due-dates');
+  return f;
+}
+
+test('58j: mirai design on full, then the approval it names, with no command between them', async () => {
+  const f = await onBranch();
+  installHooks({ store: f.store, env: f.env, node: process.execPath, launcher: join(REGISTRY_DIR, '..', 'bin', 'launch.js') });
+  const k = fakes([bound(f, writeSet())]);
+  let out = '';
+  const io = { ...f.io, stdin: { isTTY: true }, stdout: { isTTY: true, write: (s) => (out += s) }, stderr: { write: (s) => (out += s) } };
+  const cmd = createDesignCommand({ launch: k.launch, verifyLaunch: k.vera, readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE });
+  assert.equal(await cmd.run({ positionals: ['due-dates'], values: { 'no-explore': true } }, io), EXIT.OK, out);
+  assert.match(out, /^reader test, the HLD: pass, round 1$/m);
+  assert.match(out, /done: the HLD and the LLD are ready for your approval \(run [^;]+; rounds: lint 0, Vera[^,]* 3, reader test 1; 2 launches/);
+  const show = await tty(['show', 'due-dates'], f.io, []);
+  assert.match(show.out, /\nNext: in your terminal: mirai approve due-dates-hld --file docs\/mirai\/due-dates\/hld\.md /);
+  const a = await approveHld(f);
+  assert.equal(a.code, EXIT.OK, a.err);
+  assert.match(a.out, /^reader test: pass \(round 1/m);
+  assert.match(a.out, /approved: the LLD due-dates-lld, with the set/);
+});
+
+test('58j: a failed reader test goes back to him as reader.json; after the last round it is yours, named on his line and shown at the approval', async () => {
+  const f = await onBranch();
+  let n = 0;
+  const fix = (o) => {
+    assert.deepEqual(JSON.parse(o.inputs['reader.json']).missing, ['What\'s left out']);
+    assert.match(o.inputs['index.json'], /make the summary say it/);
+    n += 1;
+    put(f, `${D}/hld.md`, swap(HLD, 'Reminders for tasks with no assignee', `Reminders (change ${n}) for tasks with no assignee`));
+    return result();
+  };
+  const { r, calls } = await arlo(f, [bound(f, writeSet()), fix, fix, bound(f, writeSet())], { readerLaunch: fakeReader(gap).launch });
+  assert.equal(r.state, 'done', r.why);
+  assert.deepEqual(calls.map((c) => JSON.parse(c.inputs['index.json']).arlo).map((x) => [x.document, x.step]), [['hld', 'write'], ['hld', 'fix'], ['hld', 'fix'], ['lld', 'write']]);
+  assert.deepEqual([r.rounds.reader, r.open], [3, { reader: true }]);
+  assert.match(designStateLines(readJournal(f.store).events, 'due-dates')[0], /done, with a reader test not passed on the HLD open after the last round: ready for your approval, which shows each one/);
+  const a = await approveHld(f);
+  assert.equal(a.code, EXIT.OK, a.err);
+  assert.match(a.out, /^reader test failed \(round 3 of 3, .*: What's left out$/m);
+});
+
+test('58j: a summary the LLD\'s work changed is checked and tested again before the run ends; the approval goes through', async () => {
+  const f = await onBranch();
+  const reader = fakeReader();
+  const { r } = await arlo(f, [bound(f, writeSet()), bound(f, (o) => {
+    put(f, `${D}/hld.md`, swap(HLD, 'Reminders for tasks with no assignee', 'Reminder emails for tasks with no assignee'));
+    return writeSet()(o);
+  })], { readerLaunch: reader.launch });
+  assert.equal(r.state, 'done', r.why);
+  assert.equal(reader.calls.length, 2);
+  assert.match(reader.calls[1].summary, /Reminder emails for tasks with no assignee/);
+  assert.equal((await approveHld(f)).code, EXIT.OK);
+});
+
+test('58j: [docs] reader_test = false: an author\'s run does no reader test', async () => {
+  const f = await onBranch();
+  const s = designSubject({ cwd: f.root, env: f.env, initiative: 'due-dates' });
+  const reader = fakeReader();
+  const ctx = { reader: reader.launch, rounds: { reader: 0 }, onStep: () => assert.fail('no step') };
+  assert.equal(await readerInRun(ctx, { config: { docs: { reader_test: false } }, def: s.registry.documentTypes.hld, value: { type: 'hld' }, file: 'x', step: {} }), null);
+  assert.equal(reader.calls.length, 0);
+});
+
+test('58j: the next step names the check the approval would refuse without: Vera first, then the reader test, on each document it signs', async () => {
+  const f = await onBranch();
+  const next = async () => /\nNow: (.*)\.\nNext: (?:in your session: \/|in your terminal: )(mirai [^·(\n]*[^·(\n ])/.exec((await tty(['show', 'due-dates'], f.io, [])).out)?.slice(1);
+  put(f, `${D}/hld.md`, HLD);
+  put(f, ADR_PATH, ADR);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'the HLD by hand');
+  assert.deepEqual(await next(), ['the LLD isn\'t written yet, and it is approved with the HLD', 'mirai design due-dates']);
+  put(f, `${D}/lld.md`, LLD);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'the LLD by hand');
+  assert.deepEqual(await next(), ['Vera hasn\'t checked the HLD as it is now; your approval needs her result', `mirai verify ${D}/hld.md`]);
+  passVera(f, `${D}/hld.md`);
+  assert.equal((await next())[1], `mirai verify ${ADR_PATH}`);
+  passVera(f, ADR_PATH);
+  assert.equal((await next())[1], `mirai verify ${D}/lld.md`);
+  passVera(f, `${D}/lld.md`);
+  assert.deepEqual(await next(), ['the HLD has no reader test of its summary as it is now; your approval needs its result', `mirai reader-test ${D}/hld.md`]);
+  assert.match((await approveHld(f)).err, /no reader-test result/, 'as the approval says');
+  await passReader(f, `${D}/hld.md`);
+  assert.equal((await next())[1], `mirai approve due-dates-hld --file ${D}/hld.md`);
+  // A summary edited by hand after its test, then a finding open on it.
+  edit(f, `${D}/hld.md`, 'Reminders for tasks with no assignee', 'Reminder emails for tasks with no assignee');
+  assert.equal((await next())[1], `mirai verify ${D}/hld.md`);
+  passVera(f, `${D}/hld.md`, { round: 1, findings: [{ id: 'V-1', grade: 'must-fix', kind: 'writing', layer: 'checklist', where: { file: 'document.md', path: `${D}/hld.md`, line: 1, quote: 'x' }, what: 'x', fix: 'y' }] });
+  assert.deepEqual(await next(), ['Vera\'s findings on the HLD are fixed first; the next command does it', 'mirai design due-dates']);
 });
 
 // ---- T6 ------------------------------------------------------------------------------------------

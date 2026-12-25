@@ -1063,7 +1063,13 @@ test('51f F48: a document command ends with where the initiative is and the one 
   const waiting = await fixture({ approve: false });
   const before = await tty(['show', 'due-dates'], waiting.io, []);
   assert.match(before.out, /Where you are \(due-dates\): step 2 of 4, the brief and PRD\. Done: the interview/);
-  assert.match(before.out, /Next: in your terminal: mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/);
+  // Unit 58j: a check the approval would refuse without comes first: the brief's (signed with it), the PRD's, the reader test.
+  assert.match(before.out, /Next: in your session: \/mirai verify docs\/mirai\/due-dates\/brief\.md/);
+  passVera(waiting, `${D}/brief.md`);
+  passVera(waiting, `${D}/prd.md`);
+  assert.match((await tty(['show', 'due-dates'], waiting.io, [])).out, /Next: in your session: \/mirai reader-test docs\/mirai\/due-dates\/prd\.md/);
+  await passReader(waiting, `${D}/prd.md`);
+  assert.match((await tty(['show', 'due-dates'], waiting.io, [])).out, /Next: in your terminal: mirai approve due-dates-prd --file docs\/mirai\/due-dates\/prd\.md/);
   const approved = await fixture();
   const after = await tty(['show', 'due-dates'], approved.io, []);
   assert.match(after.out, /step 4 of 4, the tickets/);

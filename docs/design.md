@@ -84,9 +84,12 @@ Since unit 64, the `standard` track's ticket planner waits for an approved techn
 
 After each of his launches MIRAI checks what he changed is inside his paths (the document,
 `interview.md` to pause, new ADR files in the ADR folder), renders the ADR index, commits on your
-current branch (you as author), and runs the lint as at approval and Vera on each ADR he proposed
-and on the document. A problem goes to his next launch; two lint fixes per draft, Vera's rounds from
-`[docs] verify_fix_rounds`, 16 launches a run at most. `mirai show <initiative>` prints his state.
+current branch (you as author), and runs the lint as at approval, Vera on each ADR he proposed
+and on the document, and last the reader test of the HLD's summary (the one design document whose
+approval asks for it). When the LLD's work changes the HLD, the HLD goes through these checks again,
+so your approval finds every result it needs. A problem goes to his next launch; two lint fixes per
+draft, Vera's rounds from `[docs] verify_fix_rounds`, the reader test's from `reader_fix_rounds`, 16
+launches a run at most. A reader test still failed after its last round is shown at your approval. `mirai show <initiative>` prints his state.
 
 ## Three kinds of choice
 

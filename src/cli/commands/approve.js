@@ -38,8 +38,7 @@ import { readFrontmatter } from '../../lint/frontmatter.js';
 import { lintPaths, lintText, parseDocument, projectOf as projectOfConfig, readTicketFolder } from '../../lint/lint.js';
 import { ticketsOf } from '../../lint/graph.js';
 import { linkLinesOf, upstreamLine } from '../../lint/rules.js';
-import { readerResultFor } from '../../store/reader-tests.js';
-import { failedLabels, needsReaderTest, readerRuns, resultLines, summaryHash, summaryText } from '../../write/reader.js';
+import { failedLabels, readerFor, resultLines, summaryText } from '../../write/reader.js';
 import { VERIFY_AGENT, verifierField, verifierFor, verifierLines } from '../../verify/gate.js';
 import { CONTEXT_DIR, contextKindOf, isContextFile } from '../../lint/context.js';
 import { CUSTOM_DIR, CUSTOM_KINDS, RECORDS_FOLDER, overlayFilesIn, overlayRecord, overlayRecordContext, overlayState, readOverlays, recordPathOf, recordText, verifyRecords } from '../../config/overlays.js';
@@ -786,19 +785,6 @@ export async function publishAfterInitiative({ io, initiative }) {
 }
 
 // ---- The reader test at approval (unit 34, Scope 5) ----------------------------------------
-
-// The reader-test result for the document's summary as it is now: { entry } to show and record,
-// { off: true } when the project turned it off, or null when the document doesn't take it (a
-// brief on quick or standard, a ticket). With no result for the current summary it refuses, with
-// the command that makes one. A failed result still lets you decide (decision 4).
-export function readerFor({ store, config, def, value, id, path, text }) {
-  if (!needsReaderTest(def, value)) return null;
-  if (config.docs?.reader_test === false) return { off: true };
-  const summary = summaryText(text, def.renames);
-  const entry = summary ? readerResultFor(store, id, summaryHash(summary)) : null;
-  if (!entry) throw Object.assign(new MiraiError(`${path} has no reader-test result for its summary as it is now; nothing was written`, EXIT.BLOCKED), { code: 'no-reader-test', hint: `run: mirai reader-test ${path}, then approve again` });
-  return { entry, runs: readerRuns(config) };
-}
 
 export function showReader(io, reader) {
   if (!reader) return;

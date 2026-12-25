@@ -255,6 +255,33 @@ export async function runReaderTest({ cwd, env, file, launch = runClaude, claude
   return { entry, reused: false, document, summary, runs };
 }
 
+// The test inside an author's run (Nora's, Arlo's), after Vera: null when approval doesn't ask for it,
+// else { entry, runs, again }, `again` while a failed test goes back to the author.
+export async function readerInRun(ctx, { config, def, value, file, step }) {
+  if (config.docs?.reader_test === false || !needsReaderTest(def, value)) return null;
+  const r = await ctx.reader({ cwd: ctx.cwd, env: ctx.env, file, ...(ctx.readerLaunch ? { launch: ctx.readerLaunch } : {}), ...(ctx.readerClaude ? { claude: ctx.readerClaude } : {}), now: ctx.now });
+  if (!r.reused) ctx.rounds.reader += 1;
+  ctx.onStep({ kind: 'reader', ...step, round: r.entry.round, result: r.entry.result, reused: Boolean(r.reused) });
+  return { entry: r.entry, runs: r.runs, again: r.entry.result !== 'pass' && r.entry.round < r.runs };
+}
+// What the author's next launch gets of a failed test, and what index.json says of it.
+export const readerFix = ({ entry, runs }) => ({ 'reader.json': `${JSON.stringify({ round: entry.round, of: runs, missing: failedLabels(entry) }, null, 2)}\n` });
+export const READER_FIX_WHY = 'what the reader test couldn\'t find in the summary: make the summary say it';
+export const readerStepLine = (e, doc) => `reader test, ${doc}: ${e.result}, round ${e.round}${e.reused ? ' (unchanged since that test)' : ''}`;
+
+// The result at approval (Scope 5), for the summary as it is now: { entry } to show and record,
+// { off: true } when the project turned it off, or null when the document doesn't take it (a
+// brief on quick or standard, a ticket). With no result for the current summary it refuses, with
+// the command that makes one. A failed result still lets you decide (decision 4).
+export function readerFor({ store, config, def, value, id, path, text }) {
+  if (!needsReaderTest(def, value)) return null;
+  if (config.docs?.reader_test === false) return { off: true };
+  const summary = summaryText(text, def.renames);
+  const entry = summary ? readerResultFor(store, id, summaryHash(summary)) : null;
+  if (!entry) throw refuse(`${path} has no reader-test result for its summary as it is now; nothing was written`, 'no-reader-test', `run: mirai reader-test ${path}, then approve again`);
+  return { entry, runs: readerRuns(config) };
+}
+
 // The lines that show a result: each question with its answer and quote, or its gap.
 export function resultLines(entry) {
   const out = [];

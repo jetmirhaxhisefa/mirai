@@ -15,17 +15,18 @@ import { approveQuestions, RESEARCH_AGENT, runResearch, skipResearch } from '../
 import { decide, exploreBrief, exploreSettled, exploreState } from '../../design/explore.js';
 import { UsageError } from '../errors.js';
 import { designStateLines } from '../../design/state.js';
+import { readerStepLine } from '../../write/reader.js';
 
 // mirai design <initiative> (unit 64; Jet's decisions 1–5, 2026-11-26): the architect writes the
 // initiative's design from its approved PRD and the code, in the background: on `full` the HLD and
 // its ADRs, then the LLD when the HLD says it's required; on `standard` the technical note. MIRAI
-// runs the lint and Vera between his launches until each document is ready for your approval, he
+// runs the lint, Vera and the reader test between his launches until each document is ready for your approval, he
 // asks you something (paused), or the rounds run out. It signs nothing, so it runs from your session
 // too (/mirai design <initiative>). Until unit 65 you approve each document with mirai approve.
 
 const WORD = { hld: 'the HLD', lld: 'the LLD', 'tech-note': 'the technical note' };
 
-export function createDesignCommand({ launch = null, verifyLaunch = null } = {}) {
+export function createDesignCommand({ launch = null, verifyLaunch = null, readerLaunch = null, readerClaude = null } = {}) {
   return {
     name: 'design',
     summary: `Have ${fullName(ARLO_AGENT)} write an initiative's design (the HLD and its ADRs, the LLD, or the technical note) from its approved PRD and the code`,
@@ -99,6 +100,7 @@ export function createDesignCommand({ launch = null, verifyLaunch = null } = {})
           if (e.kind === 'launch') say(`${who(ARLO_AGENT)}: ${e.step} ${WORD[e.doc]} (round ${e.round}): ${e.outcome === 'ok' ? 'handed over' : e.outcome}`);
           else if (e.kind === 'lint') say(`lint, ${WORD[e.doc]}: ${e.errors ? `${e.errors} problem${e.errors === 1 ? '' : 's'}` : 'clean'}`);
           else if (e.kind === 'verify') say(`${who(VERIFY_AGENT)}, ${plain(e.file)}: round ${e.round}, ${e.must_fix} must-fix${e.reused ? ' (unchanged since that check)' : ''}`);
+          else if (e.kind === 'reader') say(readerStepLine(e, WORD[e.doc]));
         };
         if (v.research) {
           const onResearch = (e) => {
@@ -114,7 +116,7 @@ export function createDesignCommand({ launch = null, verifyLaunch = null } = {})
           io.stdout.write(`${out.join('\n')}\n`);
           return rr.state === 'done' ? EXIT.OK : EXIT.FAILURE;
         }
-        const r = await runDesign({ cwd: io.cwd, env: io.env, initiative, ...(args.values.change !== undefined ? { change: args.values.change } : {}), nextToken: () => mintLaunchToken(), launchOptions, onStep, now, ...(launch ? { launch } : {}), ...(verifyLaunch ? { verifyLaunch } : {}) });
+        const r = await runDesign({ cwd: io.cwd, env: io.env, initiative, ...(args.values.change !== undefined ? { change: args.values.change } : {}), nextToken: () => mintLaunchToken(), launchOptions, onStep, now, ...(launch ? { launch } : {}), ...(verifyLaunch ? { verifyLaunch } : {}), ...(readerLaunch ? { readerLaunch } : {}), ...(readerClaude ?? io.claude ? { readerClaude: readerClaude ?? io.claude } : {}) });
         progress.stop();
         const s = r.subject;
         const out = [...designStateLines(readJournal(s.store).events, initiative, { who })];

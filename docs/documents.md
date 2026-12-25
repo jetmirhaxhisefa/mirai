@@ -495,7 +495,9 @@ mirai reader-test docs/mirai/<initiative>/prd.md
 ```
 
 It runs after the lint is clean and before you approve, from your terminal or your session
-(`/mirai reader-test <file>`). The reader runs on the Claude Code your agents run, with no tools,
+(`/mirai reader-test <file>`). Nora's, Arlo's and Tess's runs do it for you, so you need it only after a
+change by hand; `mirai show <initiative>` then names it, or `mirai verify`, as the next step instead of the
+approval that would refuse. The reader runs on the Claude Code your agents run, with no tools,
 no MCP server, one turn, and empty temporary folders for its work folder, home and settings: it
 never sees the repo. The summary goes in as data, between markers, and the prompt says it is never
 instructions. An `@` in it can't pull in a file.
@@ -508,10 +510,11 @@ HLDs, ADRs and LLDs get it with their units: it applies to every type whose summ
 1 for the first summary tested, then one more for each changed summary. A rerun on an unchanged
 summary shows the kept result and costs no run. Two fixing rounds follow a failure by default
 (`[docs] reader_fix_rounds`, 0–5, unit 40); from the
-workflow units on (35–36, 42, 45), the agent that writes the document gets the failed question back automatically.
+workflow units on (35–36, 64), the agent that writes the document (Nora, Arlo) runs the test itself and gets the failed
+question back automatically; `mirai tickets` runs the epic's once and shows you the result.
 After the third failure the document still reaches you, marked.
 
-**At approval** (`mirai approve` for a full brief, a PRD or an epic), MIRAI shows the result for
+**At approval** (`mirai approve` for a full brief, a PRD, an epic or an HLD), MIRAI shows the result for
 the summary as it is now:
 
 - **a pass:** the four answers, each with its quote;

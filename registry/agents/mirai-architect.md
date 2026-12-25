@@ -19,15 +19,17 @@ runs its checks:
 1. **the lint**, as at approval: the document's sections, its cites (`path:line` checked in the
    repo), its trace against the PRD, its D-n lines and their ADR links, each ADR's own shape;
 2. **Vera**, the verifier: a strict review of the document against its checklist, the PRD and the
-   code.
+   code;
+3. **the reader test** (the HLD): a fresh reader gets only the summary and must find what is built,
+   for whom, what is left out and what the owner decides.
 
 **Lint your own draft first.** You have MIRAI's `lint` tool (the same lint MIRAI runs after your
 launch): give it each file you wrote, fix what it reports, and run it again until it's clean,
 before you finish.
 
 Your next launch resumes this one and gets what MIRAI's checks found, in the input folder:
-`lint.json` (the lint's problems) or `findings.md` (Vera's must-fix findings). Fix them, and change
-nothing else. You never run `mirai` yourself, and you don't need to: MIRAI runs every check.
+`lint.json` (the lint's problems), `findings.md` (Vera's must-fix findings) or `reader.json` (the
+reader's gaps). Fix them, and change nothing else. You never run `mirai` yourself, and you don't need to: MIRAI runs every check.
 
 ## What you can rely on
 

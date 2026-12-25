@@ -16,6 +16,11 @@ import { lastDesignRun } from '../design/run.js';
 import { DESIGN_INPUTS, inputStates, missingOf, readInput, wordsOf } from '../tickets/inputs.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
+import { adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
+import { personaOf } from '../agent/names.js';
+import { epicTicketFiles, VERIFY_AGENT, verifierFor } from '../verify/gate.js';
+import { readerFor } from '../write/reader.js';
+import { readSitting } from '../tickets/sitting.js';
 
 // Unit 51f (pilot findings F45, F46, F48): where an initiative stands on its way from your request
 // to code, from its documents and your signed approvals, never from memory. Every document command
@@ -52,6 +57,9 @@ export function initiativePosition({ cwd, env, initiative }) {
   const epic = row('epic');
   const fileArg = (d) => plain(conn.kind === 'repo' ? d.rel : d.path);
   const approveOf = (d) => `mirai approve ${plain(String(d.id ?? '<id>'))} --file ${fileArg(d)}`;
+  // What comes before your approval of `d`: a check it would refuse without, else the approval itself.
+  const before = (d) => checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg });
+  const approveStep = (d, then = '') => before(d) ?? { next: approveOf(d), say: `read ${DOC_WORD[d.type]} (${plain(d.path)}${d.type === 'epic' ? '; its summary is the page you approve from' : ''}), then approve${then}` };
   const steps = [
     { key: 'interview', name: NAMES.interview, done: Boolean(prd) || interview?.state === 'confirmed' },
     { key: 'prd', name: NAMES.prd, done: approved(prd) },
@@ -68,10 +76,7 @@ export function initiativePosition({ cwd, env, initiative }) {
   else if (key === 'prd') {
     const waiting = prd; // its approval signs an unsigned brief too (58j)
     if (!waiting) next = `mirai write ${initiative}`;
-    else {
-      next = approveOf(waiting);
-      say = `read ${DOC_WORD[waiting.type]} (${plain(waiting.path)}), then approve`;
-    }
+    else ({ next, say } = approveStep(waiting));
   } else if (key === 'design') {
     const waiting = design.map(row).find((d) => d && !approved(d));
     const paused = pausedStep(readJournal(store).events, initiative, prd.id);
@@ -80,18 +85,12 @@ export function initiativePosition({ cwd, env, initiative }) {
       say = 'the design questions come first, one at a time in your session';
     } else if (paused) ({ next, say } = paused);
     else if (!waiting) next = `mirai design ${initiative}`;
-    else {
-      next = approveOf(waiting);
-      say = `read ${DOC_WORD[waiting.type]} (${plain(waiting.path)}), then approve; the tickets wait for it`;
-    }
+    else ({ next, say } = approveStep(waiting, '; the tickets wait for it'));
   } else if (key === 'tickets') {
-    const missing = epic ? null : ticketsWaitFor({ cwd, env, store, conn, initiative, track });
+    const missing = epic ? null : ticketsWaitFor({ cwd, env, store, conn, initiative, track, before });
     if (missing) ({ next, say } = missing);
     else if (!epic) next = `mirai tickets ${initiative}`;
-    else {
-      next = approveOf(epic);
-      say = `read the epic (${plain(epic.path)}; its summary is the page you approve from), then approve the set`;
-    }
+    else ({ next, say } = approveStep(epic, ' the set'));
   } else {
     const { events } = readJournal(store);
     const signed = events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.item === epic.id && e.decision !== 'rejected').at(-1);
@@ -120,6 +119,52 @@ export function initiativePosition({ cwd, env, initiative }) {
   return { initiative, track, steps, current, next, say };
 }
 
+// The check your approval of `d` would refuse without, as { next, say }, or null: approval's own two
+// checks (Vera's result, the reader test's), on each document that approval signs. Vera's first: the
+// reader test comes after her.
+const VERA = personaOf(VERIFY_AGENT) ?? VERIFY_AGENT;
+const RUN_OF = Object.freeze({ brief: 'write', prd: 'write', epic: 'tickets' });
+function checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg }) {
+  try {
+    const trust = snapshot({ cwd, env });
+    const config = trustedConfig(trust);
+    const registry = effectiveRegistry(trust, store);
+    const signs = [d];
+    if (d.type === 'prd' && row('brief') && (!full || row('brief').state !== 'approved')) signs.unshift(row('brief'));
+    // The set's list waits for you: its approval asks it, and has the result read itself.
+    if (d.type === 'epic' && readSitting(store, initiative)) return null;
+    const adrs = ['hld', 'tech-note'].includes(d.type) ? listAdrs(workTreeReader(conn.base), adrSettings(config)).filter((a) => a.mirai && a.initiative === initiative && a.status === 'proposed') : [];
+    signs.push(...adrs.map((a) => ({ type: 'adr', id: a.id, rel: a.path })));
+    if (d.type === 'hld' && full && readFrontmatter(readApprovedFile(conn.base, conn.base, d.rel).bytes)?.value?.lld === 'required') {
+      if (!row('lld')) return { next: `mirai design ${initiative}`, say: 'the LLD isn\'t written yet, and it is approved with the HLD' };
+      signs.push(row('lld'));
+    }
+    const docs = signs.map((x) => {
+      const { path, bytes } = readApprovedFile(conn.base, conn.base, x.rel);
+      const text = bytes.toString('utf8');
+      return { x, path, bytes, text, value: readFrontmatter(bytes)?.value ?? {}, def: registry.documentTypes[x.type], store, config, id: x.id, files: x.type === 'epic' ? epicTicketFiles(conn.base, path, x.id) : [] };
+    });
+    for (const check of [verifierFor, readerFor]) {
+      for (const o of docs) {
+        const what = o.x.type === 'adr' ? plain(o.x.id) : DOC_WORD[o.x.type] ?? `the ${wordsOf(o.x.type)}`;
+        // The brief on full is signed with its PRD only when nothing of Vera's is open on it.
+        try {
+          const r = check(o);
+          if (check === verifierFor && full && o.x.type === 'brief' && r?.entry?.must_fix > 0) return { next: `mirai approve ${plain(o.id)} --file ${fileArg(o.x)}`, say: `${VERA}'s findings are still open on the brief, so you decide it on its own first: read it (${plain(o.x.path)}), then approve` };
+        } catch (err) {
+          if (err.code === 'no-verify') return { next: `mirai verify ${fileArg(o.x)}`, say: `${VERA} hasn't checked ${what} as it is now; your approval needs her result` };
+          if (err.code === 'no-reader-test') return { next: `mirai reader-test ${fileArg(o.x)}`, say: `${what} has no reader test of its summary as it is now; your approval needs its result` };
+          if (err.code === 'verify-open') return { next: `mirai ${RUN_OF[o.x.type] ?? 'design'} ${initiative}`, say: `${VERA}'s findings on ${what} are fixed first; the next command does it` };
+          throw err;
+        }
+      }
+    }
+    return null;
+  } catch {
+    return null; // the approval says what is wrong
+  }
+}
+
 // After the architect's pause, your answer confirmed: { next, say }, or null when no run paused. The
 // PRD takes the answer in first, unless it was about a decision that is hard to reverse.
 function pausedStep(events, initiative, prdId) {
@@ -142,13 +187,13 @@ function settled({ cwd, env, initiative }) {
 }
 
 // The first document the tickets still need (as `mirai tickets` checks it): { next, say }, or null.
-function ticketsWaitFor({ cwd, env, store, conn, initiative, track }) {
+function ticketsWaitFor({ cwd, env, store, conn, initiative, track, before }) {
   try {
     const trust = snapshot({ cwd, env });
     const m = missingOf(inputStates({ store, registry: effectiveRegistry(trust, store), config: trustedConfig(trust), track, readDoc: (type) => readInput(conn, initiative, type), initiative }))[0];
     if (!m) return null;
     const say = `the tickets wait for the ${wordsOf(m.type)}`;
-    if (m.state === 'unapproved') return { next: `mirai approve ${plain(m.id ?? '<id>')} --file ${plain(m.shown)}`, say: `${say}: read it (${plain(m.shown)}), then approve` };
+    if (m.state === 'unapproved') return before({ type: m.type, id: m.id, rel: m.shown, path: m.shown }) ?? { next: `mirai approve ${plain(m.id ?? '<id>')} --file ${plain(m.shown)}`, say: `${say}: read it (${plain(m.shown)}), then approve` };
     return DESIGN_INPUTS.includes(m.type) ? { next: `mirai design ${initiative}`, say } : { next: null, say: `${say}, which isn't written yet` };
   } catch {
     return null; // `mirai tickets` says what is wrong
