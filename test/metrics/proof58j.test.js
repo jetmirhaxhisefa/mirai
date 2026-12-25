@@ -406,3 +406,12 @@ test('58j trial: its own kind, files and rules; its set and sheet are well forme
   assert.ok(Object.values(covered({})).every((v) => v === false));
   assert.equal(covered({ run: { typed: {}, request: 'q', attached: [{ after: 'stop file: try' }], actions: [{ kind: 'read-plan', decision: 'approve', code: 0 }] } })['the stop file, then a new harness attached'], true);
 });
+
+test('58j proof: the sample\'s business.md is put right before its check, once, and an unknown text is refused', async () => {
+  const { FIXES, fixBusiness } = await import('../probes/rehearsal58j/business.mjs');
+  const example = FIXES.map(([from]) => from).join('\n');
+  const fixed = fixBusiness(example);
+  assert.equal(fixed, FIXES.map(([, to]) => to).join('\n'));
+  assert.equal(fixBusiness(fixed), fixed);
+  assert.throws(() => fixBusiness('another file'), /hasn't this line once/);
+});

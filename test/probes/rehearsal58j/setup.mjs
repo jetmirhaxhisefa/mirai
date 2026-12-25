@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { LIMITS, WT, mode, openHome, useMode } from './config.mjs';
+import { HERE, LIMITS, WT, mode, openHome, useMode } from './config.mjs';
 import { ANSWERS } from '../rehearsal-r7/lib.mjs';
 import { terminal } from './proc.mjs';
 
@@ -15,6 +15,7 @@ export const STEPS = (work) => [
   { name: 'commit-map', script: [join(WT, 'test/probes/rehearsal-r7/commitpush.mjs'), work, 'setup: the feature map, approved'] },
   // The project's own business.md, as its owner has read it: otherwise the first command asks for it.
   // MIRAI takes no approval of it before its own check; and the check wants a clean work tree, so after the commit.
+  { name: 'fix-business', script: [join(HERE, 'business.mjs'), work] },
   { name: 'verify-business', argv: ['verify', '.mirai/context/business.md'], flags: [] },
   { name: 'approve-business', argv: ['approve', '--file', '.mirai/context/business.md'], flags: ANSWERS.approve },
   { name: 'autonomous', argv: ['autonomous', 'on'], flags: ANSWERS.approve },
