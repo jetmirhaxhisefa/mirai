@@ -95,7 +95,8 @@ changes. You settle it in your Claude session, and sign in your terminal:
    and MIRAI takes the written lines back out first.
 
 Until you sign, an answer is only a draft: a change to the set's documents voids it, and nothing
-counts it as your decision. Without a session, `mirai approve … --ask` asks the list in the terminal.
+counts it as your decision. Without a session, the
+commands of steps 1 and 2 work in a terminal too.
 More than 10 decisions, and there is nothing to sign: the PRD needs another pass.
 
 **The set's screen.** `mirai approve <epic-id> --file …/epic-<slug>.md` shows the epic, Vera's and

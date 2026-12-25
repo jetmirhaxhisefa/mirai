@@ -9,8 +9,6 @@
 
 import { posix } from 'node:path';
 
-const LETTERS = ['A', 'B', 'C', 'D'];
-
 function summarySection(doc, name) {
   const h = doc.scan.headings.find((x) => x.level === 3 && x.text === name);
   if (!h) return [];
@@ -70,8 +68,6 @@ export function decisionLinks(doc, path) {
   }
   return out;
 }
-
-export const answerOk = (letter, d) => LETTERS.includes(letter) && Object.hasOwn(d.options, letter);
 
 // The line for one note: "- Decision 2 (answer, 2026-11-27): B, where the HLD is written for A." or
 // "- ADR-0002 (reject, 2026-11-27): <your reason>".

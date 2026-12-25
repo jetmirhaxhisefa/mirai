@@ -5,7 +5,6 @@ import { personaOf } from '../agent/names.js';
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { brief } from '../brainstorm/engine.js';
-import { NO_SESSION } from '../design/answers.js';
 import { documentApproval } from '../documents/approval.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
 import { contentHash } from '../sign/sign.js';
@@ -141,26 +140,6 @@ export function sittingFiles({ base, epicPath, tickets }) {
   return out;
 }
 
-// Asks each item (Enter: the recommendation; `all`: every recommendation from here on).
-export async function askItems({ io, prompter, items }) {
-  io.stdout.write(`decisions: ${items.length}. Enter takes the recommendation; "all" takes it for every one left.\n`);
-  const choices = {};
-  let all = false;
-  for (const [n, i] of items.entries()) {
-    io.stdout.write(`\n${n + 1} of ${items.length} · ${i.id}: ${plain(i.question)}\n`);
-    i.options.forEach((o, k) => {
-      io.stdout.write(`  ${k + 1}. ${plain(o.label)}${k + 1 === i.recommended ? ' (recommended)' : ''}\n`);
-      for (const c of o.changes) io.stdout.write(`     ${plain(c.file)}: ${plain(withoutMarks(c.replace, [i.id])).slice(0, 300) || '(the line goes)'}\n`);
-    });
-    const a = all ? '' : (await prompter.ask(`your choice? [${i.options.map((_, k) => k + 1).join('/')}, Enter = ${i.recommended}, all] `)).trim().toLowerCase();
-    if (a === 'all') all = true;
-    const pick = a === '' || a === 'all' ? i.recommended : Number(a);
-    if (!Number.isInteger(pick) || pick < 1 || pick > i.options.length) throw new UsageError(`${JSON.stringify(a.slice(0, 10))} is not one of the options; nothing was written`, 'run it again');
-    choices[i.id] = pick;
-  }
-  return choices;
-}
-
 const setHash = (texts) => contentHash(Buffer.from(JSON.stringify(Object.entries(texts).sort(([a], [b]) => (a < b ? -1 : 1)))));
 const textsOf = (files) => Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.text]));
 const again = (initiative) => `run the ticket planner again: mirai tickets ${initiative}`;
@@ -222,11 +201,10 @@ const tooMany = (n, initiative) => refuse(`the set has ${n} open decisions; a si
 
 // The choices written in and read once. null when no list waits; else { items, choices, left, docs: [{
 // item, kind, path, hash }] (the PRD, HLD, LLD or note your choices changed) }.
-// `choose({ items })`: asks for the choices (the terminal's --ask); without it, your session's drafts.
 // `check(paths)`: renders the epic and lints the files this approval will sign, and throws when they
 // can't stand (the files go back); without it, nothing is written (the approval on its own). `commit()`: on the repo store, before the reader's launch needs a clean
 // tree. `verify()`: one reading of the result; the same text isn't read again.
-export async function sitting({ io, choose = null, check, commit, verify, now, ...at }) {
+export async function sitting({ io, check, commit, verify, now, ...at }) {
   const { store, initiative, base, epicPath, tickets } = at;
   const s = sittingState(at);
   if (!s) return null;
@@ -235,9 +213,9 @@ export async function sitting({ io, choose = null, check, commit, verify, now, .
   let done = rec.answered ?? (rec.items.length ? null : { choices: {}, docs: [] });
   if (!done) {
     if (!s.whole) throw refuse('the documents changed since the list of decisions was made', 'set-not-whole', again(initiative));
-    if (!choose && s.open.length) throw refuse(`${s.open.length} of the set's ${rec.items.length} decisions ${s.open.length === 1 ? 'has' : 'have'} no answer of yours for the text as it is now (${s.open.join(', ')}); nothing was written`, 'decisions-open', NO_SESSION, `mirai tickets --decisions ${initiative}`);
-    if (!check) throw refuse('your decisions are recorded, but not written into the documents yet; nothing was signed', 'decisions-not-written', NO_SESSION, `mirai tickets ${initiative}`);
-    const choices = choose ? await choose({ items: rec.items }) : Object.fromEntries(Object.entries(s.drafts).map(([id, d]) => [id, d.pick]));
+    if (s.open.length) throw refuse(`${s.open.length} of the set's ${rec.items.length} decisions ${s.open.length === 1 ? 'has' : 'have'} no answer of yours for the text as it is now (${s.open.join(', ')}); nothing was written`, 'decisions-open', null, `mirai tickets --decisions ${initiative}`);
+    if (!check) throw refuse('your decisions are recorded, but not written into the documents yet; nothing was signed', 'decisions-not-written', null, `mirai tickets ${initiative}`);
+    const choices = Object.fromEntries(Object.entries(s.drafts).map(([id, d]) => [id, d.pick]));
     const r = applyChoices(rec.items, choices, texts);
     if (r.lost.length) throw refuse(`${r.lost.join(', ')}: your choices change the same line in two ways; nothing was written`, 'set-not-whole', 'choose again, or send the set back with a note');
     const docs = [];
@@ -263,7 +241,7 @@ export async function sitting({ io, choose = null, check, commit, verify, now, .
     }
     // What was there before, so an answer can still be changed in your session.
     const written = Object.fromEntries([...new Set(['epic.md', ...Object.keys(r.files)])].map((n) => [files[n].path, { before: files[n].text, hash: contentHash(readFileSync(join(base, files[n].path))) }]));
-    done = { choices, docs, written, left: choose ? [] : Object.keys(choices).filter((id) => s.drafts[id].left), at: now().toISOString() };
+    done = { choices, docs, written, left: Object.keys(choices).filter((id) => s.drafts[id].left), at: now().toISOString() };
     writeSitting(store, initiative, { ...rec, drafts: null, answered: done });
     await commit();
     io.stdout.write(`\nwritten: ${Object.keys(r.files).map((n) => plain(n)).join(', ') || 'nothing had to change'}\n`);

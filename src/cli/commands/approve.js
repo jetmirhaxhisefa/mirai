@@ -1,5 +1,5 @@
 import { planCheckLines, planCheckOf } from '../../agent/plan-check.js';
-import { askItems, choiceRows, writeSitting } from '../../tickets/sitting.js';
+import { choiceRows, writeSitting } from '../../tickets/sitting.js';
 import { answerLines, BACK } from '../../design/answers.js';
 import { settleEpic } from './epic-decisions.js';
 import { execFileSync } from 'node:child_process';
@@ -93,7 +93,6 @@ export default {
     file: { type: 'string', description: 'the ticket file you approve' },
     plan: { type: 'boolean', description: 'approve or reject the ticket\'s plan, from the store (unit 21a)' },
     qa: { type: 'boolean', description: 'approve or reject the ticket\'s QA pass, at the qa gate (gates.qa = "human"; unit 50)' },
-    ask: { type: 'boolean', description: 'with a design\'s HLD or an epic: ask its open decisions here, for a person without a Claude session (unit 58j)' },
   },
   async run(args, io, { now = () => new Date() } = {}) {
     const [ticket] = args.positionals;
@@ -128,7 +127,7 @@ export default {
     const docType = documentTypeOf(file.bytes);
     // Unit 61: an ADR, in the project's ADR folder.
     if (docType === 'adr') return approveAdr({ id: ticket, file, store, io, now, fileArg: args.values.file, base, conn });
-    if (DOCUMENTS.has(docType)) return approveDocument({ id: ticket, type: docType, file, store, io, now, fileArg: args.values.file, base, conn, ask: Boolean(args.values.ask) });
+    if (DOCUMENTS.has(docType)) return approveDocument({ id: ticket, type: docType, file, store, io, now, fileArg: args.values.file, base, conn });
     const current = ticketNow(store, ticket, keys);
     // Unit 42b (choice 1): an investigation waiting for your choice, which you chose to make a
     // document: its finding, after Vera's check, signed; the ticket is then done.
@@ -484,18 +483,18 @@ function documentTypeOf(bytes) {
 // mirai approve <id> --file <brief.md>: the lint first, as at approval (no open question left),
 // then your decision, signed, on the file's exact bytes. A brief changed after its approval
 // needs a new one (documentApproval).
-async function approveDocument({ id, type, file, store, io, now, fileArg, base = store.checkout, conn = null, ask = false }) {
+async function approveDocument({ id, type, file, store, io, now, fileArg, base = store.checkout, conn = null }) {
   const fm = readFrontmatter(file.bytes);
   if (fm.value.id !== id) throw new UsageError(`${file.path} is the ${type} "${fm.value.id}", not "${id}"; nothing was written`, `run: mirai approve ${fm.value.id} --file ${fileArg}`);
   const trust = snapshot({ cwd: io.cwd, env: io.env });
   const config = trustedConfig(trust);
   // Unit 37: the type as the project's approved overlays make it.
   const registry = withOverlays(trust, store, io, type === 'prd' ? ['prd', 'brief'] : type === 'brief' ? ['brief', 'interview'] : [type, 'prd', 'story', 'bug']);
-  if (type === 'epic') return approveEpic({ id, file, store, io, now, registry, config, project: projectOfConfig(config), base, conn, ask });
+  if (type === 'epic') return approveEpic({ id, file, store, io, now, registry, config, project: projectOfConfig(config), base, conn });
   // Unit 62b: the technical note, with the ADRs it proposes.
   if (type === 'tech-note') return approveTechNote({ id, fm, file, store, io, now, fileArg, base, conn });
   // Unit 62: the HLD, with the ADRs it proposes and its reader test.
-  if (type === 'hld') return approveHld({ id, fm, file, store, io, now, fileArg, base, conn, ask });
+  if (type === 'hld') return approveHld({ id, fm, file, store, io, now, fileArg, base, conn });
   if (type === 'lld') return approveLld({ id, fm, file, store, io, now, fileArg, base, conn });
   if (type === 'prd') return approvePrd({ id, fm, file, store, io, now, fileArg, registry, config, project: projectOfConfig(config), base, conn });
   const text = file.bytes.toString('utf8');
@@ -879,8 +878,8 @@ High-risk tickets, protected paths, install scripts and everything else still wa
 // publish and MIRAI's merge of the docs MR (38). Every drop and change is a signed ticket_decision
 // line.
 // Unit 58j (58j-P2): the decisions the ticket planner listed, if any, were taken in your session
-// (epic-decisions.js); `ask`: they are asked here.
-async function approveEpic({ id, file, store, io, now, registry, config, project, base = store.checkout, conn = null, ask = false }) {
+// (epic-decisions.js).
+async function approveEpic({ id, file, store, io, now, registry, config, project, base = store.checkout, conn = null }) {
   const dir = posix.dirname(file.path);
   const initiative = posix.basename(dir);
   const round = roundOf(readJournal(store).events, id);
@@ -889,7 +888,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
   let releaseChoice = null; // { mode, reason } when you switched it
   const prompter = createPrompter(io);
   try {
-    const sat = await settleEpic({ io, store, config, registry, project, base, conn, id, path: file.path, initiative, now, choose: ask ? ({ items }) => askItems({ io, prompter, items }) : null, read: ask });
+    const sat = await settleEpic({ io, store, config, registry, project, base, conn, id, path: file.path, initiative, now });
     const decided = sat ? choiceRows(sat) : [];
     io.stdout.write(answerLines(decided));
     for (;;) {

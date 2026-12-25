@@ -23,8 +23,8 @@ voids it, and the question is open again.
 
 ## What the approval checks
 
-1. Every question has a draft for the bytes being signed. Else it names the session command and stops.
-   `--ask` asks the questions in the terminal, for a person without a session.
+1. Every question has a draft for the bytes being signed. Else it names the session command and stops. A person
+   without a session gives the same commands in a terminal (`--decide … --pick …`).
 2. No draft asks for a change that isn't made yet, and the epic as the choices left it has its reading.
 3. The screen shows each answer in words, marked when it isn't the recommendation or the owner left it to
    MIRAI. `s` goes back to the session: nothing is signed, and an answer can be recorded again (on an epic,

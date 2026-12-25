@@ -101,7 +101,7 @@ async function fixture(items, more = {}) {
   f.git('switch', '-q', '-c', 'tickets-due-dates');
   newList(x.store, 'due-dates', items);
   installHooks({ store: x.store, env: f.env, node: process.execPath, launcher: join(REGISTRY_DIR, '..', 'bin', 'launch.js') });
-  x.approve = (answers, ...more) => x.run(['approve', 'SAMPLE-50', '--file', EPIC, ...more], answers);
+  x.approve = (answers) => x.run(['approve', 'SAMPLE-50', '--file', EPIC], answers);
   // As your session does it: one answer, then the run that writes the choices in and has them read.
   x.decide = (q, pick) => x.run(['tickets', 'due-dates', '--decide', q, '--pick', pick], []);
   x.settle = () => x.run(['tickets', 'due-dates'], []);
@@ -164,7 +164,7 @@ test('58j-P2: no check, or no key, no approval of anything; your choices are kep
 test('58j-P2: eleven items: nothing to sign; a finding of the last check is shown beside the signature, and you still decide', async () => {
   const f = await fixture(Array.from({ length: MAX_ITEMS + 1 }, (_, i) => item(`Q-${i + 1}`)));
   const before = f.approvals();
-  const r = await f.approve(['all', 'a', 'SAMPLE-50'], '--ask');
+  const r = await f.approve(['a', 'SAMPLE-50']);
   assert.equal(r.code, EXIT.BLOCKED);
   assert.match(r.err, /11 open decisions; a sitting takes at most 10, so there is nothing to sign: the PRD needs another pass/);
   assert.deepEqual(f.approvals(), before);
@@ -172,7 +172,9 @@ test('58j-P2: eleven items: nothing to sign; a finding of the last check is show
 
   writeSitting(f.store, 'due-dates', { items: [item()], points: [{ ...point(), line: 21, answer: 'no-change', reason: 'FR-6 says it' }, { ...point({ problem: 'The import has no rule.' }), line: 3, answer: 'open', reason: '' }], carried: [], answered: null });
   f.findings = findingsOfPoints([{ ...point({ file: 'epic.md', quote: 'SAMPLE-50', certainty: 'sure', problem: 'The summary misses the reason.' }), line: 2 }], []);
-  const ok = await f.approve(['all', 'a', 'SAMPLE-50'], '--ask');
+  await f.decide('Q-1', 'recommended');
+  assert.equal((await f.settle()).code, EXIT.OK);
+  const ok = await f.approve(['a', 'SAMPLE-50']);
   assert.equal(ok.code, EXIT.OK, ok.err);
   assert.match(ok.out, /answered, no change: FR-6 says it\n/, 'what she settled alone is shown');
   assert.match(ok.out, /OPEN, no answer\n .*The import has no rule\./);

@@ -20,8 +20,8 @@ import { readerFor } from '../../write/reader.js';
 import { documentApproval, missesOf, publishAfter, readerField, refuseOnLint, showMisses, showReader, showVerifier, ticketsNeed, withOverlays } from './approve.js';
 import { adrDecision, adrsSigned, commitPaths, proposedAdrReady } from './approve-adr.js';
 import { readJournal } from '../../store/journal.js';
-import { answerOk, arloCalls, decisionLinks, decisionsForYou, notesText } from '../../design/sitting.js';
-import { answerEvents as eventsOf, answerLines, answerState, BACK, NO_SESSION, clearAnswers, nextRound, setQuestions, setRows } from '../../design/answers.js';
+import { arloCalls, decisionLinks } from '../../design/sitting.js';
+import { answerEvents as eventsOf, answerLines, answerState, BACK, clearAnswers, nextRound, setQuestions, setRows } from '../../design/answers.js';
 
 // mirai approve <id> --file docs/mirai/<initiative>/tech-note.md (unit 62b, Scope 4; decision 2):
 // the technical note, after the PRD and before the ticket set. The lint as at approval (the PRD it
@@ -57,7 +57,7 @@ const WORDS = { 'tech-note': 'technical note', hld: 'HLD', lld: 'LLD' };
 function designSet({ io, store, config, registry, base, file, doc, prdText, hldText }) {
   const dir = posix.dirname(file.path);
   const initiative = posix.basename(dir);
-  const out = { initiative, decisions: doc ? decisionsForYou(doc) : [], calls: doc ? arloCalls(doc) : [], lld: null, round: 1 };
+  const out = { initiative, calls: doc ? arloCalls(doc) : [], lld: null, round: 1 };
   if (doc?.value.lld !== 'required') return out;
   const path = `${dir}/lld.md`;
   let read;
@@ -78,68 +78,18 @@ function designSet({ io, store, config, registry, base, file, doc, prdText, hldT
 // Unit 58j: the answers your session recorded for the set as it is now, or a refusal that names the
 // session's command. Nothing is asked here.
 function recordedAnswers({ set, questions, state }) {
-  const stop = (message, code, next, hint) => Object.assign(new MiraiError(`${message}; nothing was written`, EXIT.BLOCKED), { code, next, hint });
+  const stop = (message, code, next, hint = undefined) => Object.assign(new MiraiError(`${message}; nothing was written`, EXIT.BLOCKED), { code, next, hint });
   const i = set.initiative;
   if (state.pending) throw stop('your last answers ask for a change the architect hasn\'t made yet', 'answers-pending', `mirai design ${i}`);
-  if (state.open.length) throw stop(`${state.open.length} of the design's ${questions.length} decisions ${state.open.length === 1 ? 'has' : 'have'} no answer of yours for the text as it is now (${state.open.map(plain).join(', ')})`, 'decisions-open', `mirai design --decisions ${i}`, NO_SESSION);
+  if (state.open.length) throw stop(`${state.open.length} of the design's ${questions.length} decisions ${state.open.length === 1 ? 'has' : 'have'} no answer of yours for the text as it is now (${state.open.map(plain).join(', ')})`, 'decisions-open', `mirai design --decisions ${i}`);
   if (state.differ.length) throw stop(`your answer to ${state.differ.map((r) => plain(r.q.id)).join(', ')} asks for another design than this one`, 'answers-differ', `mirai design ${i}`, 'the architect changes it first, then the decisions come again for the new text');
-  return { events: eventsOf(state.rows), notes: [] };
+  return eventsOf(state.rows);
 }
 
-// `--ask`: your answer to each decision for you (Enter: the option it's written for), and your yes to
-// each proposed ADR (no: with your reason). Returns { events, notes }: every answer as an event; the notes
-// are the answers that differ and the ADRs you rejected.
-async function askSitting({ io, prompter, set, proposed }) {
-  const events = [];
-  const notes = [];
-  for (const d of set.decisions) {
-    io.stdout.write(`\nDecision ${d.n}: ${plain(d.question)}\n${Object.entries(d.options).map(([k, v]) => `  ${k}: ${plain(v)}${d.recommended === k ? ' (recommended)' : ''}`).join('\n')}\n`);
-    const raw = (await prompter.ask(`your answer [${Object.keys(d.options).join('/')}] (Enter: ${d.writtenFor}, what it's written for) `)).trim().toUpperCase();
-    const letter = raw === '' ? d.writtenFor : raw;
-    if (!answerOk(letter, d)) throw new UsageError(`${JSON.stringify(raw.slice(0, 10))} isn't one of Decision ${d.n}'s options; nothing was written`, 'run it again');
-    const e = { ref: `Decision ${d.n}`, decision: 'answer', answer: letter, written_for: d.writtenFor };
-    events.push(e);
-    if (letter !== d.writtenFor) notes.push(e);
-  }
-  for (const p of proposed) {
-    const yes = (await prompter.ask(`accept ${p.adr.id} (${plain(p.adr.title)}) with the set? [Y/n] `)).trim().toLowerCase();
-    if (yes === '' || yes === 'y' || yes === 'yes') {
-      events.push({ ref: p.adr.id, decision: 'accept' });
-      continue;
-    }
-    const reason = (await prompter.ask(`why not ${p.adr.id} (one line, for the architect): `)).trim();
-    if (!reason || reason.length > 500) throw new UsageError('a rejected ADR needs your reason, in one line; nothing was written', 'run it again');
-    const e = { ref: p.adr.id, decision: 'reject', reason };
-    events.push(e);
-    notes.push(e);
-  }
-  return { events, notes };
-}
-
-// An answer that differs, or an ADR rejected: nothing is approved. Your answers are signed (the
-// design_decision lines), design-notes.md is written for the architect's next run, and the set
-// comes back to this sitting.
-async function notesOnly({ io, prompter, store, config, conn, base, file, set, sitting, id, now }) {
-  const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
-  const date = now().toISOString().slice(0, 10);
-  const rel = `${posix.dirname(file.path)}/design-notes.md`;
-  const text = notesText({ initiative: set.initiative, hld: id, round: set.round, notes: sitting.notes, date });
-  const events = sitting.events.map((e) => checkEvent({ type: 'design_decision', by: 'human', item: set.initiative, hld: id, round: set.round, ...e }));
-  const seqs = withSeq(store, (ctx) => events.map((ev) => {
-    const n = ctx.take();
-    ctx.event(n, ev, { signer });
-    return n;
-  }));
-  writeFileSync(join(base, rel), text);
-  io.stdout.write(`\nnothing was approved: ${sitting.notes.length} of your answers ${sitting.notes.length === 1 ? 'differs' : 'differ'} from the set as written (signed with ${signer.keyId}, seq ${seqs.join(', ')})\nyour notes: ${plain(rel)}\nnext: the architect changes the set, then it comes back to you: /mirai design ${plain(set.initiative)} (mirai design ${plain(set.initiative)})\n`);
-  commitPaths({ io, store, config, base, paths: [rel], id: set.initiative, what: 'design notes' });
-  io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, rel), rel, bytes: Buffer.from(text) })}\n`);
-  return EXIT.OK;
-}
 // The document each type builds: the link line's label and that document's type.
 const UPSTREAM = { 'tech-note': { label: 'PRD', type: 'prd' }, hld: { label: 'PRD', type: 'prd' }, lld: { label: 'HLD', type: 'hld' } };
 
-async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, base = store.checkout, conn = null, ask = false }) {
+async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, base = store.checkout, conn = null }) {
   const trust = snapshot({ cwd: io.cwd, env: io.env });
   const config = trustedConfig(trust);
   const up = UPSTREAM[type];
@@ -222,7 +172,7 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
   }
   // Unit 58j: your answers come from your session, shown here in words; an earlier round's, which the
   // architect has taken into the set, are signed with it.
-  let sitting = null;
+  let answers = [];
   let earlier = [];
   if (set) {
     const { events } = readJournal(store);
@@ -230,20 +180,14 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     const state = answerState({ store, initiative: set.initiative, questions, events });
     earlier = state.notes.filter((n) => n.hld === id);
     set.round = nextRound(events, id, earlier);
-    if (!ask) {
-      sitting = recordedAnswers({ set, questions, state });
-      io.stdout.write(answerLines(setRows(state.rows)));
-    }
+    answers = recordedAnswers({ set, questions, state });
+    io.stdout.write(answerLines(setRows(state.rows)));
     const asked = earlier.flatMap((n) => n.events).filter((e) => e.decision === 'reject' || (e.decision === 'answer' && e.answer !== e.written_for));
     if (asked.length) io.stdout.write(`you asked for these changes before, and the set has taken them in: ${asked.map((e) => (e.decision === 'reject' ? `${e.ref} rejected (${plain(e.reason)})` : `${e.ref}: ${e.answer} instead of ${e.written_for}`)).join('; ')}\n`);
   }
   const prompter = createPrompter(io);
   try {
-    if (set && ask) {
-      sitting = await askSitting({ io, prompter, set, proposed });
-      if (sitting.notes.length) return await notesOnly({ io, prompter, store, config, conn, base, file, set, sitting, id, now });
-    }
-    const back = Boolean(sitting?.events.length) && !ask;
+    const back = answers.length > 0;
     const asked = now().getTime();
     const answer = (await prompter.ask(`accepted as is / edited / rejected?${proposed.length ? ` (with ${proposed.length === 1 ? 'its ADR' : `its ${proposed.length} ADRs`})` : ''} ${back ? `[a/e/r/s]${BACK}` : '[a/e/r]'} `)).toLowerCase();
     if (back && answer === 's') {
@@ -274,7 +218,7 @@ async function approveDesignDoc({ type, id, fm, file, store, io, now, fileArg, b
     // The set: the LLD's line, and your answers, in the same step as the HLD's and its ADRs'.
     const setEvents = set && decision !== 'rejected' ? [...(set.lld ? [checkEvent({ type: 'approval', by: 'human', item: set.lld.id, kind: 'lld', path: set.lld.path, content_hash: contentHash(set.lld.bytes), decision, answered_after_s: answeredAfter, ...verifierField(set.lld.vera) })] : [])] : [];
     const decided = (round) => (e) => checkEvent({ type: 'design_decision', by: 'human', item: set.initiative, hld: id, round, ...e });
-    const answerEvents = sitting ? sitting.events.map(decided(set.round)) : [];
+    const answerEvents = answers.map(decided(set?.round));
     const earlierEvents = decision === 'rejected' ? [] : earlier.flatMap((n) => n.events.map(decided(n.round)));
     for (const w of writes) writeFileSync(join(base, w.path), w.bytes);
     let seqs;

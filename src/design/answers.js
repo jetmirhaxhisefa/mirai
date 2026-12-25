@@ -50,13 +50,20 @@ export function setQuestions({ path, bytes, doc, proposed }) {
   ];
 }
 
+// Answers signed before 58j asked for another design, and neither a run of the architect nor an approval
+// of the HLD came after them.
+function signedPending(events, initiative) {
+  const last = events.filter((e) => e.type === 'design_decision' && e.item === initiative && (e.decision === 'reject' || (e.decision === 'answer' && e.answer !== e.written_for))).at(-1);
+  return Boolean(last) && !events.some((e) => e.seq > last.seq && ((e.type === 'design_run' && e.item === initiative && e.state === 'done') || (e.type === 'approval' && e.by === 'human' && e.kind === 'hld' && e.item === last.hld && e.decision !== 'rejected')));
+}
+
 // Where the answers stand: { rows: [{ q, a }], open: [ids], differ: [rows], pending }. `pending`: your
 // last answers went to the architect, and no run of his has finished since.
 export function answerState({ store, initiative, questions, events = readJournal(store).events }) {
   const rec = readAnswers(store, initiative);
   const rows = questions.map((q) => ({ q, a: rec.answers[q.id]?.hash === q.hash ? rec.answers[q.id] : null }));
   const run = events.filter((e) => e.type === 'design_run' && e.item === initiative && e.state === 'done').at(-1);
-  return { rows, notes: rec.notes, open: rows.filter((r) => !r.a).map((r) => r.q.id), differ: rows.filter((r) => r.a && r.a.pick !== r.q.writtenFor), pending: rec.notes.length > 0 && rec.notes.at(-1).seq >= (run?.seq ?? 0) };
+  return { rows, notes: rec.notes, open: rows.filter((r) => !r.a).map((r) => r.q.id), differ: rows.filter((r) => r.a && r.a.pick !== r.q.writtenFor), pending: (rec.notes.at(-1)?.seq ?? -1) >= (run?.seq ?? 0) || signedPending(events, initiative) };
 }
 
 // The answers as the journal's design_decision fields.
@@ -149,5 +156,4 @@ export function answerLines(rows) {
       ...(r.left ? ['    ! left to MIRAI: you did not choose this one yourself'] : [])]), ''].join('\n');
 }
 export const setRows = (rows) => rows.map(({ q, a }) => ({ id: q.ref, question: q.question, chosen: `${a.pick}: ${q.options[a.pick]}`, recommended: a.pick === q.recommended ? null : `${q.recommended}: ${q.options[q.recommended]}`, left: a.left }));
-export const NO_SESSION = 'your decisions are taken in your Claude session; without one, add --ask to this approval and answer here';
 export const BACK = ' (s: back to your session to change an answer; nothing is signed)';

@@ -553,16 +553,9 @@ function interviewCycle(s) {
   return contentHash(Buffer.from(`${s.prd.text}\n--- interview ---\n${i?.text ?? ''}`, 'utf8'));
 }
 
-// Whether your last answers that ask for another design came after his last finished run, with
-// design-notes.md beside the HLD: your session's drafts, or signed ones (design_decision lines) with no
-// approval of the HLD after them.
+// Whether your last answers ask for another design and wait for his run, with design-notes.md beside the HLD.
 export function notesPending(s, events = readJournal(s.store).events) {
-  if (!readDoc(s, 'design-notes')) return false;
-  if (answerState({ store: s.store, initiative: s.initiative, questions: [], events }).pending) return true;
-  const last = events.filter((e) => e.type === 'design_decision' && e.item === s.initiative && (e.decision === 'reject' || (e.decision === 'answer' && e.answer !== e.written_for))).at(-1);
-  if (!last) return false;
-  const taken = events.filter((e) => (e.type === 'design_run' && e.item === s.initiative && e.state === 'done') || (e.type === 'approval' && e.by === 'human' && e.kind === 'hld' && e.item === last.hld && e.decision !== 'rejected')).at(-1);
-  return !taken || taken.seq < last.seq;
+  return Boolean(readDoc(s, 'design-notes')) && answerState({ store: s.store, initiative: s.initiative, questions: [], events }).pending;
 }
 
 // `--change`: a change to the approved design (decision 4). Refused unless the design (the HLD on

@@ -9,13 +9,14 @@ import { main } from '../../src/cli/main.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { loadSigner } from '../../src/sign/signer.js';
 import { writeToken } from '../../src/sign/token.js';
 import { openStore } from '../../src/store/home.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { approvalGaps } from '../../src/store/connectors/state.js';
 import { designSetProblems, designSubject, hardAdrsOpen, notesPending, runDesign } from '../../src/design/run.js';
 import { readAnswers } from '../../src/design/answers.js';
-import { decisionsForYou, designNotesNotSigned } from '../../src/design/sitting.js';
+import { decisionsForYou, designNotesNotSigned, notesText } from '../../src/design/sitting.js';
 import { changedIds, ticketImpact } from '../../src/design/impact.js';
 import { changeLines } from '../../src/design/state.js';
 import { interviewAsBound } from '../../src/design/hard.js';
@@ -255,20 +256,25 @@ test('58j: an ADR approved alone asks nothing after its signature, says what the
   assert.equal(runsOf(f.store), 0);
 });
 
-test('65 T4: --ask in the terminal: an answer that differs, or an ADR rejected: nothing approved, your answers signed, design-notes.md written; his next run takes them; the docs merge checks each line', async () => {
+// An answer as it was signed before 58j, with its line in design-notes.md.
+function signedNotes(f, decisions) {
+  const signer = loadSigner(f.env, f.store);
+  for (const d of decisions) appendEvent(f.store, { type: 'design_decision', by: 'human', item: 'due-dates', hld: 'due-dates-hld', round: 1, ...d }, { signer });
+  put(f, `${D}/design-notes.md`, notesText({ initiative: 'due-dates', hld: 'due-dates-hld', round: 1, notes: decisions, date: '2026-12-20' }));
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'notes');
+}
+
+test('65 T4: answers signed before 58j that ask for another design still go to his next run first; the docs merge checks each line', async () => {
   const f = await setReady();
-  const r = await run(f, ['approve', 'due-dates-hld', '--file', `${D}/hld.md`, '--ask'], ['B', 'n', 'a nightly run is enough for a team this small', 'due-dates-hld']);
-  assert.equal(r.code, EXIT.OK, r.err);
-  assert.match(r.out, /nothing was approved: 2 of your answers differ from the set as written/);
+  signedNotes(f, [{ ref: 'Decision 1', decision: 'answer', answer: 'B', written_for: 'A' }, { ref: 'ADR-0001', decision: 'reject', reason: 'a nightly run is enough for a team this small' }]);
+  assert.match((await tty(['show', 'due-dates'], f.io, [], { vera: false })).out, /^Next: in your session: \/mirai design due-dates /m, 'not the questions already answered');
+  assert.match((await approveHld(f)).err, /a change the architect hasn't made yet/);
   const ev = readJournal(f.store).events;
-  assert.equal(ev.filter((e) => e.type === 'approval' && ['hld', 'adr', 'lld'].includes(e.kind)).length, 0);
   const notes = readFileSync(join(f.root, D, 'design-notes.md'), 'utf8');
-  assert.match(notes, /^- Decision 1 \(answer, \d{4}-\d{2}-\d{2}\): B, where the HLD is written for A\.$/m);
-  assert.match(notes, /^- ADR-0001 \(reject, \d{4}-\d{2}-\d{2}\): a nightly run is enough for a team this small$/m);
   assert.deepEqual(designNotesNotSigned(notes, ev), []);
   assert.equal(designNotesNotSigned(`${notes}- Decision 9 (answer, 2026-11-27): C, where the HLD is written for A.\n`, ev).length, 1);
   assert.deepEqual(approvalGaps({ store: f.store, docs: [{ rel: `${D}/design-notes.md`, bytes: Buffer.from(notes) }], events: ev }).filter((g) => /note/.test(g.gap)), []);
-  assert.equal(f.git('status', '--porcelain'), '', 'MIRAI committed the notes');
   const s = designSubject({ cwd: f.root, env: f.env, initiative: 'due-dates' });
   assert.equal(notesPending(s), true);
   const next = await arlo(f, [bound(f, (o) => {
@@ -278,6 +284,7 @@ test('65 T4: --ask in the terminal: an answer that differs, or an ADR rejected: 
     return result();
   })]);
   assert.equal(next.calls.length, 1);
+  assert.equal(notesPending(s), false);
 });
 
 test('58j: the design\'s decisions in the session: a brief, checked answers, unsigned until the approval, void when the document changes', async () => {
@@ -286,7 +293,7 @@ test('58j: the design\'s decisions in the session: a brief, checked answers, uns
   const none = await approveHld(f);
   assert.equal(none.code, EXIT.BLOCKED);
   assert.match(none.err, /2 of the design's 2 decisions have no answer of yours for the text as it is now \(Decision-1, ADR-0001\); nothing was written/);
-  assert.match(none.err + none.out, /add --ask to this approval[^]*Next: in your session: \/mirai design --decisions due-dates /);
+  assert.match(none.err + none.out, /Next: in your session: \/mirai design --decisions due-dates /);
   const b = await tty(['design', '--decisions', 'due-dates'], f.io, [], { vera: false });
   assert.match(b.out, /One question at a time[^]*`design decide`[^]*### Decision-1: How do reminder[^]*- A: [^]*Recommendation: A[^]*### ADR-0001: Accept ADR-0001/);
   for (const [q, p, why] of [['Decision-1', 'D', /isn't an option of Decision-1; nothing was recorded/], ['Decision-7', 'A', /isn't a decision of this design; nothing was recorded/], ['ADR-0001', 'no', /needs the owner's reason/]]) {
