@@ -13,6 +13,8 @@ export const STEPS = (work) => [
   { name: 'verify-app', argv: ['setup', 'verify-app'], flags: [] },
   { name: 'approve-map', argv: ['approve', '--file', '.mirai/context/feature-map.md'], flags: ANSWERS.approve },
   // The project's own business.md, as its owner has read it: otherwise the first command asks for it.
+  // MIRAI takes no approval of it before its own check; findings that must be fixed stop the setup here.
+  { name: 'verify-business', argv: ['verify', '.mirai/context/business.md'], flags: [] },
   { name: 'approve-business', argv: ['approve', '--file', '.mirai/context/business.md'], flags: ANSWERS.approve },
   { name: 'commit-map', script: [join(WT, 'test/probes/rehearsal-r7/commitpush.mjs'), work, 'setup: the feature map, approved'] },
   { name: 'autonomous', argv: ['autonomous', 'on'], flags: ANSWERS.approve },
