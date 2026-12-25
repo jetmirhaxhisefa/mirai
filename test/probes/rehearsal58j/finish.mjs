@@ -56,7 +56,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { readLogs } = await import('./count.mjs');
   const { store } = await storeOf(work);
   const freeze = read('freeze.json');
-  const { journal } = readLogs(store.dir);
+  const journal = freeze ? readLogs(store.dir).journal : []; // a home nothing ran in has no logs
   const tip = freeze ? epicTip(journal, freeze.epic) : null;
   const landed = freeze ? freeze.tickets.map((t) => t.id).filter((t) => journal.some((e) => e.type === 'landed' && e.ticket === t)) : [];
   const { decisionsOf } = await import(`${WT}/src/agent/decisions.js`);
