@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
+import { frameworkDefaults } from '../../src/config/defaults.js';
 import { writeToken } from '../../src/sign/token.js';
 import { verifierLines } from '../../src/verify/gate.js';
 import { notRead, pointsOf, SET_QUESTION, setInputs, setReading } from '../../src/verify/reader.js';
@@ -63,7 +64,8 @@ test('58j: whether it read: the tickets, the epic, the PRD, the design, the brie
   // A new project has no code yet: nothing to open, so nothing is missing.
   const codeOf = (docs) => setInputs(verifySubject({ ...(({ root, env }) => ({ cwd: root, env, file: join(root, D, 'epic-due-dates.md') }))(epicRepo({ docs })) })).code;
   assert.equal(codeOf(Object.fromEntries(Object.entries(DOCS).filter(([p]) => !p.startsWith('app/')))), null);
-  assert.equal(typeof codeOf(DOCS), 'function');
+  assert.equal(codeOf(DOCS)('app/Http/Controllers/TaskController.php'), true);
+  assert.equal(codeOf(DOCS)('.mirai/framework/bin/mirai.js'), false, 'the tool isn\'t the app');
 });
 
 launchTest('58j: a set through MIRAI\'s real launcher: the question word for word, every document in the input folder, a neutral agent; one that skipped the PRD is replaced; no point found is a result', async () => {
@@ -82,6 +84,7 @@ launchTest('58j: a set through MIRAI\'s real launcher: the question word for wor
   assert.deepEqual([r.entry.must_fix, r.entry.suggestions, r.entry.reader], [1, 1, true]);
   const args = readFileSync(join(claude.dir, 'seen', 'args0'), 'utf8');
   assert.match(args, /^mirai-reader$/m);
+  assert.match(args, new RegExp(`^${frameworkDefaults().models.deep}$`, 'm'), 'the read-epic step, deep');
   assert.doesNotMatch(args, /You are Vera|\[vera\]/);
   assert.ok(args.includes(SET_QUESTION), 'the question reaches the agent word for word');
   const lines = (e) => verifierLines({ state: 'pass', entry: e }).join('\n');

@@ -18,6 +18,7 @@ import { quoteLine } from './findings.js';
 // isn't in its file is dropped, alone. What it does check is that the reader really read (`opened`).
 
 export const READER_AGENT = 'mirai-reader';
+export const READ_EPIC_STEP = 'read-epic';
 export const READER_TURNS = 60;
 export const READER_TIMEOUT_MS = 30 * 60_000;
 
@@ -112,7 +113,7 @@ export function setInputs(subject) {
     return d ? texts[d.name] : repo.text(file);
   };
   // A new project has no code to open yet.
-  const code = repo.sources(['.']).length ? (n) => !docs.some((d) => d.path === n) : null;
+  const code = repo.sources(['.']).length ? (n) => !n.startsWith('.mirai/') && !docs.some((d) => d.path === n) : null;
   return { inputs, docs, textOf, code };
 }
 
@@ -135,5 +136,5 @@ export function setReading(subject) {
     if (missing.length) return { problem: `it didn't open ${missing.slice(0, 6).join(', ')}${missing.length > 6 ? ` and ${missing.length - 6} more` : ''}` };
     return { findings: findingsOfPoints(got.points, docs), dropped: got.dropped };
   };
-  return { agent: READER_AGENT, prompt: SET_QUESTION, inputs, schema: POINTS_SCHEMA, turns: READER_TURNS, timeoutMs: READER_TIMEOUT_MS, read };
+  return { agent: READER_AGENT, step: READ_EPIC_STEP, prompt: SET_QUESTION, inputs, schema: POINTS_SCHEMA, turns: READER_TURNS, timeoutMs: READER_TIMEOUT_MS, read };
 }

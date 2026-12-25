@@ -8,6 +8,7 @@ import { plain, shown } from '../../status/text.js';
 import { fullName } from '../../agent/names.js';
 import { pickTier } from '../../agent/tiers.js';
 import { VERIFY_AGENT } from '../../verify/gate.js';
+import { READ_EPIC_STEP, READER_AGENT } from '../../verify/reader.js';
 import { checkModel, DEFAULT_TOOL, inFamily, knownModel, listModels, pinnedFor, TOOLS } from '../../agent/models.js';
 import { frameworkDefaults, JUDGEMENT_STEPS, STEP_DEFAULTS, STEPS, TIER_FAMILIES } from '../../config/defaults.js';
 import { setKey } from '../../config/edit.js';
@@ -39,8 +40,8 @@ function agentOf(registry, step) {
   if (MIRAI_STEPS.has(step)) return 'MIRAI';
   if (LATER[step]) return `(${LATER[step]})`;
   const roleName = STEP_ROLE[step] ?? Object.values(registry.roles).find((r) => r.step === step)?.name;
-  // The verify step's two (58j): Vera's checks, and the plain reader, on the same tier.
-  const agent = registry.agents[step === 'verify' ? VERIFY_AGENT : ''] ?? Object.values(registry.agents).find((a) => a.role === roleName);
+  // The verifier role's two agents (58j): Vera, and the plain reader, whose reading of a set has its own step.
+  const agent = registry.agents[{ verify: VERIFY_AGENT, [READ_EPIC_STEP]: READER_AGENT }[step]] ?? Object.values(registry.agents).find((a) => a.role === roleName);
   return agent ? fullName(agent.name) : '—';
 }
 

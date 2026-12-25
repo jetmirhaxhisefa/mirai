@@ -179,7 +179,7 @@ test('42 T2: one run: her one launch writes the whole set; MIRAI renders the epi
   assert.equal(readFileSync(join(f.root, D, 'epic-due-dates.md'), 'utf8'), EPIC);
   assert.deepEqual(events.map((e) => e.kind), ['launch', 'render', 'lint', 'verify']);
   // Vera checked the epic with its tickets, her launch as the author's, on her own tier.
-  assert.deepEqual(vera.calls.map((v) => [v.agent, v.item, v.verifies, v.ownTier]), [['mirai-reader', 'SAMPLE-50', '20261124100001-0123abcd', true]]);
+  assert.deepEqual(vera.calls.map((v) => [v.agent, v.step, v.item, v.verifies, v.ownTier]), [['mirai-reader', 'read-epic', 'SAMPLE-50', '20261124100001-0123abcd', true]]);
   assert.ok(vera.calls[0].inputs['ticket-sample-53.md'], 'with its tickets');
   assert.match(f.git('log', '-1', '--format=%an|%cn|%s'), /^Test Author\|MIRAI\|due-dates: the tickets, round 1$/);
   assert.equal(f.git('status', '--porcelain'), '');
