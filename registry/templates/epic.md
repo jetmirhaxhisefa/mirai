@@ -118,7 +118,7 @@ The release mode, per-ticket or together, and the reason for it.
 
 ## New critical journeys
 
-<!-- done when: each journey this feature creates is a ### J-n block in journeys.md's own form (Steps, "Why critical:" with its source, "E2E test: none yet"), numbered on from the highest J-n in journeys.md or feature-map.md, and listed under "Decisions for you" with the ticket that builds it; with none, one line: Not applicable — <why> -->
+<!-- done when: each journey this feature creates is a ### J-n block in journeys.md's own form (Steps, "Why critical:" with its source, "E2E test: none yet"), numbered on from journeys.md, and listed under "Decisions for you" with the ticket that builds it; with none, one line: Not applicable — <why> -->
 ### J-9: A journey this feature creates
 
 Steps:

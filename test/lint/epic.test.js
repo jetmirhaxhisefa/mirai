@@ -29,7 +29,7 @@ test('53-5: the default is the epic branch; the example lints clean with it, and
   assert.match(read('templates/epic.md'), /^branches: epic$/m, 'the template names the field');
   assert.match(read('templates/epic.md'), /branches: direct/);
   assert.match(read('templates/epic-checklist.md'), /branches: direct/);
-  assert.equal(REGISTRY.documentTypes.epic.template_version, 5);
+  assert.equal(REGISTRY.documentTypes.epic.template_version, 4);
 });
 
 test('53-5: direct needs an item under "Decisions for you"; with together it is an error; a bad value is refused', () => {
