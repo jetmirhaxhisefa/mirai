@@ -277,7 +277,7 @@ function documentCheck(subject, { previous, round, runs }) {
     const raw = findingsFrom(r.structured, files);
     return incremental && !raw.problem ? incrementalDrops(raw, incremental, subject.text) : raw;
   };
-  return { agent: VERIFY_AGENT, prompt: verifyPrompt({ type: subject.def.name, id: subject.id, path: subject.path, round, runs, incremental: Boolean(incremental) }), inputs, schema: VERIFY_SCHEMA, turns: VERIFY_MAX_TURNS, timeoutMs: VERIFY_TIMEOUT_MS, read };
+  return { agent: VERIFY_AGENT, step: VERIFY_STEP, prompt: verifyPrompt({ type: subject.def.name, id: subject.id, path: subject.path, round, runs, incremental: Boolean(incremental) }), inputs, schema: VERIFY_SCHEMA, turns: VERIFY_MAX_TURNS, timeoutMs: VERIFY_TIMEOUT_MS, read };
 }
 
 // One check of `file`: { outcome, entry, reused, subject, launch }. `outcome` is `checked` (a new
@@ -305,7 +305,7 @@ export async function runVerify({ cwd, env, file, launchToken = null, nextToken 
   const who = namerOf(watch);
   return await inRun({ cwd, env, run: outerRun }, async ({ store: runStore, runId, outer }) => {
     const ask = (token) => launch({
-      ...watch, cwd, env, store: runStore, runId, startRun: !outer, ownsRun: !outer, launchToken: token, agent: job.agent, progressLabel: who(job.agent), role: VERIFY_ROLE, step: VERIFY_STEP,
+      ...watch, cwd, env, store: runStore, runId, startRun: !outer, ownsRun: !outer, launchToken: token, agent: job.agent, progressLabel: who(job.agent), role: VERIFY_ROLE, step: job.step,
       // Unit 41 (Jet's "B"): on the verify step's own tier, whatever the author's; the rung is logged.
       ...(authorLaunch ? { verifies: authorLaunch, ownTier: true } : {}),
       prompt: job.prompt, item: id, round, maxTurns: job.turns, timeoutMs: watch.timeoutMs ?? job.timeoutMs, inputs: job.inputs, jsonSchema: job.schema, now, ...(def.name === 'epic' ? { docs: false } : {}),

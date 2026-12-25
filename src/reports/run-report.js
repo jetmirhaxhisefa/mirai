@@ -46,7 +46,7 @@ const VERDICT_TEXT = { pass: 'pass', fail: 'fail', blocked: 'blocked', 'needs-hu
 // registry, unit 38b; the renderer names the agent in full the first time).
 function launchText(l) {
   const who = personaOf(l.agent) ?? l.agent ?? l.role ?? 'an agent';
-  const what = { plan: 'plan', replan: 're-plan', build: 'build', fix: 'fix', review: 'review', 'review-high-risk': 'high-risk review', verify: 'check', qa: 'QA' }[l.step] ?? l.step ?? 'launch';
+  const what = { plan: 'plan', replan: 're-plan', build: 'build', fix: 'fix', review: 'review', 'review-high-risk': 'high-risk review', verify: 'check', 'read-epic': 'reading of the ticket set', qa: 'QA' }[l.step] ?? l.step ?? 'launch';
   return `${who}'s ${what}`;
 }
 

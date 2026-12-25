@@ -35,7 +35,7 @@ test('45b T1: the listing: every step with its agent, tier, model, tool and sour
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /^step +agent +tier +model +tool +from$/m);
   for (const step of STEPS) assert.ok(rowOf(r.out, step), step);
-  assert.equal(STEPS.length, 20);
+  assert.equal(STEPS.length, 21);
   // Unit 65b, T7: the design research run's own row.
   assert.match(rowOf(r.out, 'design-research'), /Arlo \(mirai-design-research\) +standard +claude-sonnet-5-6 +Claude Code +default$/);
   // Unit 42b, T7: the investigation's code launch's own row.
@@ -43,6 +43,8 @@ test('45b T1: the listing: every step with its agent, tier, model, tool and sour
   assert.match(rowOf(r.out, 'prd'), /Nora \(mirai-product-manager\) +deep +claude-opus-5-6 +Claude Code +default \(must stay deep\)$/);
   assert.match(rowOf(r.out, 'tickets'), /Tess \(mirai-ticket-planner\) +standard +claude-sonnet-5-6 +Claude Code +default$/);
   assert.match(rowOf(r.out, 'verify'), /Vera \(mirai-verifier\) +standard/);
+  // Unit 58j: the reading of a ticket set, a step of its own.
+  assert.match(rowOf(r.out, 'read-epic'), /Vera \(mirai-reader\) +deep +claude-opus-5-6 +Claude Code +default$/);
   assert.match(rowOf(r.out, 'plan'), /Kai \(mirai-developer\)/);
   assert.match(rowOf(r.out, 'review-high-risk'), /Rex \(mirai-reviewer\) +deep .*must stay deep/);
   assert.match(rowOf(r.out, 'commit-message'), /MIRAI +light +claude-haiku-5-5/);
@@ -53,13 +55,16 @@ test('45b T1: the listing: every step with its agent, tier, model, tool and sour
   f.git('commit', '-qam', 'verify deep');
   const o = await run(f, ['models']);
   assert.match(rowOf(o.out, 'verify'), /deep +claude-opus-5-6 +Claude Code +\.mirai\/config\.toml:\d+$/);
+  assert.match(rowOf(o.out, 'read-epic'), /deep .*default$/, 'a verify of your own leaves it alone');
+  assert.equal(pickTier({ config: { models: { steps: { verify: 'light' } } }, step: 'read-epic' }).tier, 'deep');
+  assert.equal(pickTier({ config: { models: { steps: { 'read-epic': 'standard' } } }, step: 'read-epic' }).tier, 'standard', 'set like any step');
   // Your personal file: its source.
   writeFileSync(personalPath(f), 'schema_version = 1\n[models]\nstandard = "claude-sonnet-5-6"\n[models.steps]\nreview = "deep"\n', { mode: 0o600 });
   const p = await run(f, ['models']);
   assert.match(rowOf(p.out, 'review'), /deep .*your personal file$/);
   assert.match(p.out, /^standard +claude-sonnet-5-6 +your personal file$/m);
   const j = JSON.parse((await run(f, ['models', '--json'])).out);
-  assert.equal(j.steps.length, 20);
+  assert.equal(j.steps.length, 21);
   assert.equal(j.steps.find((s) => s.step === 'review').from, 'your personal file');
 });
 

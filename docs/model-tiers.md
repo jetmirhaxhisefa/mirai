@@ -9,8 +9,8 @@ Your config maps three tiers to models. The defaults are:
 | Tier | Default model | Used for |
 |---|---|---|
 | `light` | Haiku | Rewording with all facts given: commit messages, MR descriptions, summaries, parking notes |
-| `standard` | Sonnet | Building, reviews, plans, tickets, verification, QA |
-| `deep` | Opus | PRDs, designs, high-risk reviews, re-planning after a failure |
+| `standard` | Sonnet | Building, reviews, plans, tickets, verification (the check of a plan too), QA |
+| `deep` | Opus | PRDs, designs, high-risk reviews, re-planning after a failure, the reading of a whole ticket set |
 
 Any model may go on any tier (D-58). `mirai config check` shows which model each tier uses and where that was set, and warns when one is outside its tier's usual family. A run says so too.
 
@@ -24,6 +24,8 @@ prd               Nora (mirai-product-manager)  deep      claude-opus-5-6    Cla
 tickets           Tess (mirai-ticket-planner)   standard  claude-sonnet-5-6  Claude Code  default
 verify            Vera (mirai-verifier)         deep      claude-opus-5-6    Claude Code  .mirai/config.toml:14
 …
+read-epic         Vera (mirai-reader)           deep      claude-opus-5-6    Claude Code  default
+
 tier      model                 from
 light     claude-haiku-5-5      default
 standard  claude-sonnet-5-6     your personal file
@@ -64,6 +66,7 @@ personal file"). Skills have no model of their own: they run on your session's m
 ## How a step's tier is picked (`mirai agent run`)
 
 1. **The step's default.** Each role has a step, and a run can name another with `--step`. A project can set its own defaults in `[models.steps]`. MIRAI's are provisional until the calibration run (unit 57).
+   `read-epic`, the reading of an epic with its tickets (unit 58j), is a step of its own, `deep` by default: a project's `verify` tier doesn't change it, and it may be set like any other step.
 2. **One tier up** for `--risk high` or `--size L`: once, never past `deep`. A review with `--risk high` is the judgement step `review-high-risk`, and it's logged under that name.
 3. **Judgement steps always run on `deep`:** `prd`, `design`, `review-high-risk`. Neither config nor a flag can lower them.
 4. **`--tier` can only raise it.** Asking for less is refused, and a raise is logged as yours.
@@ -90,7 +93,7 @@ The rung goes in the log line and the output, so a same-model check is never mis
 |---|---|---|
 | `developer` | build | any tracked or new file MIRAI doesn't protect outright (the cage still refuses `.git`, `.mirai`, `.env*` and the rest); no ignored files |
 | `reviewer` | review | nothing |
-| `verifier` | verify | nothing |
+| `verifier` | verify (a whole ticket set: read-epic) | nothing |
 | `qa` | qa | nothing |
 | `planner` | plan | nothing: a plan is stored from the run's output |
 

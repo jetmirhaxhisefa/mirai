@@ -32,6 +32,10 @@ export const STEPS = Object.freeze([
   'investigation',
   // Unit 51: Ivy's E2E step (mirai-qa-e2e), on the verifier ladder against Kai's launch.
   'e2e',
+  // Unit 58j: the plain reader's reading of a whole ticket set. Deep: in the blind check of 25 December
+  // Opus held every bar, and Sonnet gave three false alarms on a clean set. A project's `verify` tier
+  // doesn't move it.
+  'read-epic',
 ]);
 
 // The usual model family of each tier. Any model may be set (D-58); a model outside its tier's
@@ -47,7 +51,7 @@ export const TIER_FAMILIES = Object.freeze({
 export const STEP_DEFAULTS = Object.freeze({
   prd: 'deep', design: 'deep', tickets: 'standard', verify: 'standard', plan: 'standard', replan: 'deep', build: 'standard', review: 'standard',
   'review-high-risk': 'deep', qa: 'standard', 'commit-message': 'light', 'mr-description': 'light', 'report-summary': 'light', 'parking-note': 'light',
-  'reader-test': 'standard', lld: 'standard', 'tech-note': 'standard', 'design-research': 'standard', investigation: 'standard', e2e: 'standard',
+  'reader-test': 'standard', lld: 'standard', 'tech-note': 'standard', 'design-research': 'standard', investigation: 'standard', e2e: 'standard', 'read-epic': 'deep',
 });
 
 // Judgement steps are never run below the deep tier (D-14).
