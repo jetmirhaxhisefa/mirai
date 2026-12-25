@@ -25,7 +25,7 @@ approved plan the branch was built from (`builtPlanHolds`, src/run/land.js).
 | Measure | Result |
 |---|---|
 | Old faults found on the code before their fix | 8 of 11 (F286, F292, F295, F302, F303, F305, F308, F310); not found: F274, F284, F288 |
-| Faults found since, each a fixed sequence that still shows on its `before` commit | 38 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
+| Faults found since, each a fixed sequence that still shows on its `before` commit | 39 (test/state/fixed.json; two of the first 20 are gone, the reasons in test/state/fixed.js) |
 
 What it can't see: the launch itself. Agents, Docker and the host are played, so an error inside a real
 launch stays hidden. One did: from c00a378b on, every launch ended in "config is not defined", and the
@@ -92,8 +92,9 @@ falling line: each belongs to its own rules.
 | 33e891ed | a new rule and two corrections | 15001 to 20000 | 5,000 | 3 | 2 |
 | 88e82129 | one correction | 20001 to 25000 | 5,000 | 1 | 0 |
 | d08e147b | the reviewer's: a host failure is a passing problem too, and four stricter | 20001 to 25000 again, so not a clean number | 5,000 | 10 | 0 |
+| 6117d7a1 | the same as d08e147b | 25001 to 30000 | 5,000 | 1 | 0 |
 
-**The number of 88e82129: 1 in 5,000, so a true rate of up to about 1.1 per 1,000 (95 %). The agents, Docker and the
+**The last number on unseen seeds, 6117d7a1's: 1 in 5,000, so a true rate of up to about 1.1 per 1,000 (95 %). The agents, Docker and the
 host are played.**
 
 - **6bb6a0ff, 29:** 14 runs without their run_finished line, 11 passing problems that parked a ticket at once, 4 fix
@@ -107,6 +108,8 @@ host are played.**
 - **88e82129, 1:** 20241, a new run that asked a dead one to step aside and waited 45 seconds for it.
 - **d08e147b, 10, one cause, on seeds that had passed under the looser rules:** the queue counted a host's hiccup per
   ticket and not per step, so two at the ship parked the ticket at the land's first.
+- **6117d7a1, 1:** 27219, a ticket that stops for you while main and the epic conflict was never parked, so it held the
+  next ticket after your merge, without a word.
 
 What the strict rules say (test/state/sequence.js):
 

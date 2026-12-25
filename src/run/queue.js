@@ -645,7 +645,9 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     // 58i-19 (1): no stop leaves an epic ticket in progress and waiting; a QA command to add
     // (needs-setup) keeps its own wait, and so do a ship or rebase stop and a merge setting (every
     // ticket's). Unit 58j: a land that needs you (its CI is red) parks: it held the whole epic.
-    if (queued && st.kind === 'needs-you' && st.code !== 'needs-setup' && st.land?.condition !== 'merge-method' && !['ship', 'rebase'].includes(st.step) && pick?.epic && flowOfEpic(pick.epic) === 'epic') {
+    // `blocked`: main and the epic conflict just now; the stopped ticket would hold it after your merge too
+    // (58j-S1, seed 27219).
+    if (queued && st.kind === 'needs-you' && st.code !== 'needs-setup' && st.land?.condition !== 'merge-method' && !['ship', 'rebase'].includes(st.step) && pick?.epic && ['epic', 'blocked'].includes(flowOfEpic(pick.epic))) {
       const parked1 = parkForEpic(ticket, st);
       if (parked1) return parked1;
     }
