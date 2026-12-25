@@ -99,26 +99,21 @@ function openSet(o) {
 
 export function answersBrief(o) {
   const { questions, state, hld } = openSet(o);
-  return brief({
+  return talk({
     topic: `The decisions of ${o.initiative}'s design`,
     persona: `${personaOf('mirai-architect')}, the architect,`,
     purpose: `The owner settles each here, before the signature. Read ${hld.path} and each ADR named below first.`,
     items: questions.map((q, i) => ({ id: q.id, text: `${q.question}${q.adr ? ` (${q.path})` : ''}`, options: Object.entries(q.options).map(([letter, text]) => ({ letter, text })), recommendation: { letter: q.recommended, why: q.recommended === q.writtenFor ? 'the design is written for it' : `the architect's own; the design is written for ${q.writtenFor}` }, settled: state.rows[i].a ? said(state.rows[i]) : null })),
-    record: `\`mcp__mirai__mirai_command\` with \`design decide\`, \`initiative\` ${o.initiative}, \`question\` (${questions[0]?.id ?? 'Decision-1'}) and \`pick\` (the option's letter, or yes/no for an ADR; \`recommended\` only when the owner leaves it to you). An ADR's no needs \`reason\`, in the owner's words`,
-    rules: ['Never record an answer the owner didn\'t give. The approval shows each one to them in words, before they sign.', 'To change an answer, record it again.'],
+    record: recordWith('design', o.initiative, questions[0]?.id ?? 'Decision-1', 'the option\'s letter, or yes/no for an ADR') + '. An ADR\'s no needs `reason`, in the owner\'s words',
     after: `Follow the "Next:" line of the last answer: the owner's signature (\`mirai approve\`, in their terminal), or, when an answer asks for another design, \`/mirai design ${o.initiative}\`.`,
   });
 }
 const said = ({ q, a }) => `${a.pick}, ${q.options[a.pick]}${a.left ? ' (left to MIRAI)' : ''}`;
 
-// One answer recorded: { q, a, state }. Refuses a question or an option the set doesn't have.
+// One answer recorded: the line that says so.
 export function recordAnswer({ question, pick, reason = '', now = () => new Date(), ...o }) {
   const s = openSet(o);
-  const q = s.questions.find((x) => x.id.toLowerCase() === String(question).toLowerCase());
-  if (!q) throw new UsageError(`${plain(String(question)).slice(0, 40)} isn't a decision of this design; nothing was recorded`, `one of: ${s.questions.map((x) => x.id).join(', ') || 'none'}`);
-  const left = pick === 'recommended';
-  const choice = left ? q.recommended : Object.keys(q.options).find((k) => k.toLowerCase() === String(pick).toLowerCase());
-  if (!choice) throw new UsageError(`${JSON.stringify(String(pick).slice(0, 20))} isn't an option of ${q.id}; nothing was recorded`, `one of: ${Object.keys(q.options).join(', ')}, recommended`);
+  const { q, choice, left } = picked(s.questions, question, pick, 'a decision of this design', (x) => Object.keys(x.options));
   const why = reason.trim();
   if (q.adr && choice === 'no' && !why) throw new UsageError(`rejecting ${q.id} needs the owner's reason, in one line; nothing was recorded`, 'give --reason');
   if (/[\u0000-\u001f\u007f]/.test(why) || why.length > 500) throw new UsageError('the reason is one line, at most 500 characters; nothing was recorded', 'shorten it');
@@ -127,8 +122,23 @@ export function recordAnswer({ question, pick, reason = '', now = () => new Date
   // Only answers to the text as it is now are kept.
   const kept = Object.fromEntries(s.state.rows.filter((r) => r.a).map((r) => [r.q.id, r.a]));
   writeAnswers(s.store, o.initiative, { ...rec, answers: { ...kept, [q.id]: a } });
-  return { q, a, state: answerState({ store: s.store, initiative: o.initiative, questions: s.questions }) };
+  return recorded(q.id, choice, q.options[choice], left, answerState({ store: s.store, initiative: o.initiative, questions: s.questions }).open);
 }
+
+// ---- The same for the design's questions and an epic's (src/tickets/sitting.js) ----------------------
+
+// The question and the option you named, or a refusal: { q, choice, left }.
+export function picked(questions, question, pick, what, optionsOf) {
+  const q = questions.find((x) => x.id.toLowerCase() === String(question).toLowerCase());
+  if (!q) throw new UsageError(`${plain(String(question)).slice(0, 40)} isn't ${what}; nothing was recorded`, `one of: ${questions.map((x) => x.id).join(', ') || 'none'}`);
+  const left = pick === 'recommended';
+  const choice = left ? String(q.recommended) : optionsOf(q).find((k) => k.toLowerCase() === String(pick).toLowerCase());
+  if (!choice) throw new UsageError(`${JSON.stringify(String(pick).slice(0, 20))} isn't an option of ${q.id}; nothing was recorded`, `one of: ${optionsOf(q).join(', ')}, recommended`);
+  return { q, choice, left };
+}
+export const recorded = (id, choice, text, left, open) => `recorded, not signed: ${id} -> ${choice}, ${plain(text)}${left ? ' (left to MIRAI)' : ''}${open.length ? `; still open: ${open.map(plain).join(', ')}` : '; every decision has an answer'}\n`;
+export const recordWith = (command, initiative, question, pick) => `\`mcp__mirai__mirai_command\` with \`${command} decide\`, \`initiative\` ${initiative}, \`question\` (${question}) and \`pick\` (${pick}; \`recommended\` only when the owner leaves it to you)`;
+export const talk = ({ rules = [], ...b }) => brief({ ...b, rules: [...rules, 'Never record an answer the owner didn\'t give. The approval shows each one to them in words, before they sign.', 'To change an answer, record it again.'] });
 
 // At the start of the architect's run: answers that ask for another design, every question answered,
 // become design-notes.md beside the HLD. They stay drafts: the signature on the set they lead to signs

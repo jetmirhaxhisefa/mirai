@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { main } from '../../src/cli/main.js';
+import { afterCommand } from '../../src/cli/next.js';
 import { commitPaths } from '../../src/cli/commands/approve-adr.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
@@ -482,8 +483,9 @@ test('58j: mirai design on full, then the approval it names, with no command bet
   assert.equal(await cmd.run({ positionals: ['due-dates'], values: { 'no-explore': true } }, io), EXIT.OK, out);
   assert.match(out, /^reader test, the HLD: pass, round 1$/m);
   assert.match(out, /done: the HLD and the LLD are ready for your approval \(run [^;]+; rounds: lint 0, Vera[^,]* 3, reader test 1; 2 launches/);
+  assert.doesNotMatch(out, /^next: /m, 'one source for the next step');
+  assert.match(afterCommand({ argv: ['design', 'due-dates', '--no-explore'], io }), /\nNext: in your session: \/mirai design --decisions due-dates /);
   const show = await tty(['show', 'due-dates'], f.io, []);
-  assert.match(out, /^next: 2 decisions for you first, one at a time in your Claude session: \/mirai design --decisions due-dates; then one signature/m);
   assert.match(show.out, /\nNow: 2 decisions on the design are yours, one at a time in your session, before you sign\.\nNext: in your session: \/mirai design --decisions due-dates /);
   assert.equal((await answer(f, 'Decision-1', 'A')).code, EXIT.OK);
   assert.match((await answer(f, 'ADR-0001', 'yes')).out, /every decision has an answer\n[^]*\nNext: in your terminal: mirai approve due-dates-hld --file docs\/mirai\/due-dates\/hld\.md /);

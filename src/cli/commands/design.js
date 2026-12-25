@@ -13,7 +13,7 @@ import { listAdrs, workTreeReader } from '../../adr/adr.js';
 import { ARLO_AGENT, readDoc, runDesign } from '../../design/run.js';
 import { approveQuestions, RESEARCH_AGENT, runResearch, skipResearch } from '../../design/research.js';
 import { decide, exploreBrief, exploreSettled, exploreState } from '../../design/explore.js';
-import { answersBrief, designAnswers, recordAnswer } from '../../design/answers.js';
+import { answersBrief, recordAnswer } from '../../design/answers.js';
 import { UsageError } from '../errors.js';
 import { designStateLines } from '../../design/state.js';
 import { readerStepLine } from '../../write/reader.js';
@@ -72,8 +72,7 @@ export function createDesignCommand({ launch = null, verifyLaunch = null, reader
       }
       if (v.decide !== undefined && !/^Q-/.test(v.decide)) { // an ADR's id may have no letter
         if (v.hard !== undefined) throw new UsageError('--hard goes with a design question (Q-n)');
-        const { q, a, state } = recordAnswer({ ...at, question: v.decide, pick: v.pick ?? '', reason: v.reason ?? '', now });
-        io.stdout.write(`recorded, not signed: ${q.id} -> ${a.pick}, ${plain(q.options[a.pick])}${a.left ? ' (left to MIRAI)' : ''}${state.open.length ? `; still open: ${state.open.map(plain).join(', ')}` : '; every decision has an answer'}\n`);
+        io.stdout.write(recordAnswer({ ...at, question: v.decide, pick: v.pick ?? '', reason: v.reason ?? '', now }));
         return EXIT.OK;
       }
       if (v.decide !== undefined) {
@@ -136,20 +135,15 @@ export function createDesignCommand({ launch = null, verifyLaunch = null, reader
         const out = [...designStateLines(readJournal(s.store).events, initiative, { who })];
         if (r.commits.length) out.push(`committed on your branch: ${r.commits.map((c) => c.slice(0, 12)).join(', ')} (MIRAI's commit${r.commits.length === 1 ? '' : 's'}, you as author)`);
         const line = (d) => documentLine({ store: s.store, config: s.config, conn: s.conn, abs: d.abs, rel: d.shown, bytes: d.bytes });
-        const approve = [];
-        const answers = s.track === 'full' ? designAnswers({ ...at, store: s.store }) : null;
         for (const t of ['hld', 'tech-note', 'lld']) {
           const d = readDoc(s, t);
-          if (!d) continue;
-          out.push(line(d));
-          if (r.written.includes(t) && !(t === 'lld' && answers && !answers.approved)) approve.push(`mirai approve ${plain(String(d.value.id ?? '<id>'))} --file ${plain(d.shown)}`);
+          if (d) out.push(line(d));
         }
         const own = listAdrs(workTreeReader(s.store.checkout), s.adr).filter((a) => a.mirai && a.initiative === initiative && a.status === 'proposed');
         for (const a of own) out.push(`ADR ${plain(a.id)} (proposed): ${plain(a.path)}; accepting the document that links it accepts it too`);
-        if (r.state === 'done' && answers && !answers.approved && answers.state.open.length) out.push(`next: ${answers.state.open.length} decision${answers.state.open.length === 1 ? '' : 's'} for you first, one at a time in your Claude session: /mirai design --decisions ${plain(initiative)}; then one signature for the whole design`);
-        else if (r.state === 'done') out.push(approve.length ? `next: read ${approve.length === 1 ? 'it' : 'them'} (the summary is the page you approve from), then approve in order: ${approve.join(', then ')}` : 'next: nothing to write: the design is approved as it is now');
-        else if (r.state === 'paused') out.push(`next: answer the question in your session (it resumes the interview); your answer changes the PRD, so /mirai write ${plain(initiative)} brings it in line and you approve the PRD again; then start him again: /mirai design ${plain(initiative)}`);
-        else out.push(`next: look at why, then start him again: mirai design ${plain(initiative)}`);
+        // A finished run ends with the "Next:" line (src/cli/next.js).
+        if (r.state === 'paused') out.push(`next: answer the question in your session (it resumes the interview); your answer changes the PRD, so /mirai write ${plain(initiative)} brings it in line and you approve the PRD again; then start him again: /mirai design ${plain(initiative)}`);
+        else if (r.state !== 'done') out.push(`next: look at why, then start him again: mirai design ${plain(initiative)}`);
         io.stdout.write(`${out.join('\n')}\n`);
         return r.state === 'done' ? EXIT.OK : r.state === 'paused' ? EXIT.NEEDS_HUMAN : EXIT.FAILURE;
       } finally {

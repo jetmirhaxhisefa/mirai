@@ -19,7 +19,7 @@ import { openStore } from '../store/home.js';
 import { needsLine } from '../run/needs.js';
 import { allTicketFacts, readJournal, ticketsInJournal } from '../store/journal.js';
 import { checkStatusAgainstJournal, readTicketStatus, ticketsInStore } from '../store/tickets.js';
-import { beforeApproval, signedWithSet } from '../documents/position.js';
+import { checkFirst, signedWithSet } from '../documents/position.js';
 import { mapDrift } from './map-drift.js';
 import { latestQa } from '../agent/qa-records.js';
 import { e2eRecords } from '../agent/e2e-records.js';
@@ -279,7 +279,7 @@ function documentsWaiting({ cwd, env, store }) {
         }
       } else if (d.type && d.state !== 'approved' && d.state !== 'unreadable' && !signedWithSet({ store, conn, initiative, d })) {
         // Unit 58j: a step your approval would refuse without comes first, as `mirai show` says it.
-        const first = beforeApproval({ cwd, env, store, conn, initiative, docs, d });
+        const first = checkFirst({ cwd, env, store, conn, initiative, docs, d });
         out.push({ kind: 'document', item: d.rel, text: `${plain(d.type)}${d.id ? ` ${plain(d.id)}` : ''}: ${d.state}${first ? `; first: ${first.say}` : ''}`, argv: first ? first.next.split(' ').slice(1) : ['approve', '--file', d.rel], ...(first && !first.next.startsWith('mirai approve ') ? { session: true } : {}) });
       }
     }

@@ -59,7 +59,7 @@ export function initiativePosition({ cwd, env, initiative }) {
   const fileArg = (d) => plain(conn.kind === 'repo' ? d.rel : d.path);
   const approveOf = (d) => `mirai approve ${plain(String(d.id ?? '<id>'))} --file ${fileArg(d)}`;
   // What comes before your approval of `d`: a check it would refuse without, else the approval itself.
-  const before = (d) => checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg });
+  const before = (d) => checkFirst({ cwd, env, store, conn, initiative, docs, d });
   const approveStep = (d, then = '') => before(d) ?? { next: approveOf(d), say: `read ${DOC_WORD[d.type]} (${plain(d.path)}${d.type === 'epic' ? '; its summary is the page you approve from' : ''}), then approve${then}` };
   const steps = [
     { key: 'interview', name: NAMES.interview, done: Boolean(prd) || interview?.state === 'confirmed' },
@@ -75,9 +75,8 @@ export function initiativePosition({ cwd, env, initiative }) {
   if (key === 'interview') say = `finish the interview in your session; it ends with your "yes"`;
   else if (interview?.state === 'paused') say = 'answer the open question in your session (it resumes the interview); then the writer runs again';
   else if (key === 'prd') {
-    const waiting = prd; // its approval signs an unsigned brief too (58j)
-    if (!waiting) next = `mirai write ${initiative}`;
-    else ({ next, say } = approveStep(waiting));
+    if (!prd) next = `mirai write ${initiative}`;
+    else ({ next, say } = approveStep(prd)); // its approval signs an unsigned brief too (58j)
   } else if (key === 'design') {
     const waiting = design.map(row).find((d) => d && !approved(d));
     const paused = pausedStep(readJournal(store).events, initiative, prd.id);
@@ -120,28 +119,29 @@ export function initiativePosition({ cwd, env, initiative }) {
   return { initiative, track, steps, current, next, say };
 }
 
-// Unit 58j: a document your choices on the tickets changed waits for the set's signature, not one of its own.
-export function signedWithSet({ store, conn, initiative, d }) {
+// What can't be read is said by the command that needs it.
+const orElse = (other, read) => {
   try {
-    return d.type !== 'epic' && isYours(store, initiative, readApprovedFile(conn.base, conn.base, d.rel).bytes);
+    return read();
   } catch {
-    return false;
+    return other;
   }
-}
+};
 
-// The same for one document of an initiative (the inbox): { next, say } or null.
-export function beforeApproval({ cwd, env, store, conn, initiative, docs, d }) {
-  const row = (type) => docs.find((x) => x.type === type) ?? null;
-  return checkFirst({ cwd, env, store, conn, initiative, d, row, full: (row('prd')?.track ?? row('brief')?.track) === 'full', fileArg: (x) => plain(conn.kind === 'repo' ? x.rel : x.path) });
-}
+// Unit 58j: a document your choices on the tickets changed waits for the set's signature, not one of its own.
+export const signedWithSet = ({ store, conn, initiative, d }) => orElse(false, () => d.type !== 'epic' && isYours(store, initiative, readApprovedFile(conn.base, conn.base, d.rel).bytes));
 
 // The check your approval of `d` would refuse without, as { next, say }, or null: approval's own two
 // checks (Vera's result, the reader test's), on each document that approval signs. Vera's first: the
 // reader test comes after her.
 const VERA = personaOf(VERIFY_AGENT) ?? VERIFY_AGENT;
 const RUN_OF = Object.freeze({ brief: 'write', prd: 'write', epic: 'tickets' });
-function checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg }) {
-  try {
+export function checkFirst({ cwd, env, store, conn, initiative, docs: all, d }) {
+  const row = (type) => all.find((x) => x.type === type) ?? null;
+  const full = (row('prd')?.track ?? row('brief')?.track) === 'full';
+  const fileArg = (x) => plain(conn.kind === 'repo' ? x.rel : x.path);
+  const yours = (n, what) => `${n} decision${n === 1 ? '' : 's'} on the ${what} ${n === 1 ? 'is' : 'are'} yours, one at a time in your session, before you sign`;
+  return orElse(null, () => {
     const answers = d.type === 'hld' && full ? designAnswers({ cwd, env, initiative, store })?.state : null;
     if (answers?.pending || (answers?.differ.length && !answers.open.length)) return { next: `mirai design ${initiative}`, say: 'your answers ask for another design; the next command has the architect change it, then the decisions come again' };
     const trust = snapshot({ cwd, env });
@@ -167,14 +167,9 @@ function checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg }
     if (list) {
       const run = (say) => ({ next: `mirai tickets ${initiative}`, say });
       if (!list.whole) return run('the documents changed since the list of your decisions was made; the ticket planner goes over the set again');
-      if (list.open.length) return { next: `mirai tickets --decisions ${initiative}`, say: `${list.open.length} decision${list.open.length === 1 ? '' : 's'} on the tickets ${list.open.length === 1 ? 'is' : 'are'} yours, one at a time in your session, before you sign` };
+      if (list.open.length) return { next: `mirai tickets --decisions ${initiative}`, say: yours(list.open.length, 'tickets') };
       if (!list.rec.answered && list.rec.items.length) return run('MIRAI writes your decisions into the documents, and a fresh agent reads the result once');
-      try {
-        verifierFor(epic);
-      } catch (err) {
-        if (err.code === 'no-verify') return run('a fresh agent reads the set as it is now, before you sign');
-      }
-      return null;
+      return orElse(run('a fresh agent reads the set as it is now, before you sign'), () => verifierFor(epic) && null);
     }
     for (const check of [verifierFor, readerFor]) {
       for (const o of docs) {
@@ -191,11 +186,9 @@ function checkFirst({ cwd, env, store, conn, initiative, d, row, full, fileArg }
         }
       }
     }
-    if (answers?.open.length) return { next: `mirai design --decisions ${initiative}`, say: `${answers.open.length} decision${answers.open.length === 1 ? '' : 's'} on the design ${answers.open.length === 1 ? 'is' : 'are'} yours, one at a time in your session, before you sign` };
+    if (answers?.open.length) return { next: `mirai design --decisions ${initiative}`, say: yours(answers.open.length, 'design') };
     return null;
-  } catch {
-    return null; // the approval says what is wrong
-  }
+  });
 }
 
 // After the architect's pause, your answer confirmed: { next, say }, or null when no run paused. The
@@ -211,26 +204,18 @@ function pausedStep(events, initiative, prdId) {
 }
 
 // Whether the design may start: its questions decided, or skipped (as `mirai design` checks it).
-function settled({ cwd, env, initiative }) {
-  try {
-    return exploreSettled(exploreState({ cwd, env, initiative }));
-  } catch {
-    return true; // `mirai design` says what is wrong
-  }
-}
+const settled = (at) => orElse(true, () => exploreSettled(exploreState(at)));
 
 // The first document the tickets still need (as `mirai tickets` checks it): { next, say }, or null.
 function ticketsWaitFor({ cwd, env, store, conn, initiative, track, before }) {
-  try {
+  return orElse(null, () => {
     const trust = snapshot({ cwd, env });
     const m = missingOf(inputStates({ store, registry: effectiveRegistry(trust, store), config: trustedConfig(trust), track, readDoc: (type) => readInput(conn, initiative, type), initiative }))[0];
     if (!m) return null;
     const say = `the tickets wait for the ${wordsOf(m.type)}`;
     if (m.state === 'unapproved') return before({ type: m.type, id: m.id, rel: m.shown, path: m.shown }) ?? { next: `mirai approve ${plain(m.id ?? '<id>')} --file ${plain(m.shown)}`, say: `${say}: read it (${plain(m.shown)}), then approve` };
     return DESIGN_INPUTS.includes(m.type) ? { next: `mirai design ${initiative}`, say } : { next: null, say: `${say}, which isn't written yet` };
-  } catch {
-    return null; // `mirai tickets` says what is wrong
-  }
+  });
 }
 
 export function positionLines(p) {

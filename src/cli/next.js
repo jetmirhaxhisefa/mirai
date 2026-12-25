@@ -194,7 +194,7 @@ function initiativeArg(argv, io) {
   // Unit 58j: a decision recorded or listed is followed by what is next.
   const decided = argv[argv.indexOf('--decide') + 1];
   if (['tickets', 'design'].includes(name) && argv.includes('--decide') && !/^Q-/.test(name === 'design' ? decided : '')) return first;
-  if (['write', 'tickets', 'design'].includes(name)) return first && !first.startsWith('-') && first !== 'fix' && !argv.includes('--one') && argv.length === 2 ? first : null;
+  if (['write', 'tickets', 'design'].includes(name)) return first && !first.startsWith('-') && first !== 'fix' && !argv.includes('--one') && (argv.length === 2 || (name === 'design' && ['--change', '--no-explore'].includes(argv[2]))) ? first : null;
   if (name === 'show') return argv.length === 2 && !KEY.test(first) ? first : null;
   return null;
 }

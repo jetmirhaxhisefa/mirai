@@ -146,7 +146,7 @@ From unit 65 the design is one flow, from the approved PRD to the approved set a
    `s` goes back to your session with nothing signed. An answer that isn't what's written, or a
    rejected ADR, needs no signature: `/mirai design <initiative>` writes `design-notes.md` from your
    answers, Arlo changes the set as they say, and the questions come again for the new text; your
-   signature then covers both rounds. Without a session, the same commands work in a terminal.
+   signature then covers both rounds, and its screen shows both. Without a session, the same commands work in a terminal.
 5. **Changes after approval.** `mirai design <initiative> --change "<what changes>"`: where a
    decision changes, Arlo writes a new ADR that supersedes the old one and amends the HLD (and the
    LLD when it's reached), with a line in each document's `changelog` field; IDs stay stable. Vera
