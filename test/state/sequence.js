@@ -158,6 +158,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       // Rule 1: something new happened.
       me.asked = null;
       me.needs = e.needs ? { by: e.kind, ticket: e.needs } : null;
+      // It ran, also when the process died right after its answer was recorded: a park of it is its own.
+      if (['review', 'qa'].includes(e.kind)) me.since.add(e.kind);
       if (me.droppedBefore) breaks('decision', `${e.kind} launched for a dropped ticket`, records(e.ticket));
       if (me.alone > 45) breaks('endless', `${e.ticket === LONE ? 'a lone ticket' : 'a ticket'} had 45 launches with nothing asked of you`, records(e.ticket));
       if ((e.kind === 'review' || e.kind === 'qa') && e.state !== undefined) {
@@ -643,7 +645,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     if (/left behind by a crash/.test(r.err)) await you(['doctor', '--fix']);
     const did = (await tidy()) || (await settle('between'));
     // The way on MIRAI gives; then the other one. One of them has to start.
-    const started = after > before || died || did || /\[run\]/.test(r.err);
+    // A run that ends because it waits for you did start; and a machine that isn't ready (Docker) is said,
+    // with its fix: neither is a dead end.
+    const started = after > before || died || did || r.code === EXIT.NEEDS_HUMAN || /\[run\]|doctor found a red item/.test(r.err);
     stuck = started ? 0 : stuck + 1;
     if (stuck >= 4) breaks('dead-end', `neither mirai run nor mirai resume starts: ${line.replace(/r-\d{8}-\d{6}-[0-9a-f]{4}/g, '<run>').replace(/pid \d+/g, 'pid').slice(7, 150)}`, { state, said: r.err.slice(-600) });
     const now = readRunState(w.store);
