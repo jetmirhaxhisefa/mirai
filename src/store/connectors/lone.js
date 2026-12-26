@@ -5,7 +5,7 @@ import { MiraiError } from '../../cli/errors.js';
 import { EXIT } from '../../cli/exit-codes.js';
 import { contentHash } from '../../sign/sign.js';
 import { hostWords } from '../../ship/words.js';
-import { branchRefs, catBlobs, fetchBranch, isAncestor, commitOf, lsTree, resetTo, switchBranch, symbolicBranch, workTreeChanges } from '../git.js';
+import { branchRefs, catBlobs, fetchBranch, isAncestor, commitOf, lsTree, switchBranch, symbolicBranch, workTreeChanges } from '../git.js';
 
 // Unit 51j (pilot F98, F113): a lone ticket (no initiative, written by /mirai ticket) reaches the
 // integration branch through its own docs merge request: `mirai docs publish <KEY>` and `mirai docs
@@ -126,7 +126,7 @@ export function landCheckout({ store, host, integration }) {
     const tip = fetchBranch(store.checkout, host.pushUrl, integration, store.gitEnv, { helper: host.helper ?? null, ca: host.ca ?? null });
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== integration) switchBranch(store.checkout, integration, null, store.gitEnv);
     const local = commitOf(store.checkout, `refs/heads/${integration}`, store.gitEnv);
-    if (tip && local && isAncestor(store.checkout, local, tip, store.gitEnv)) resetTo(store.checkout, tip, store.gitEnv);
+    if (tip && local && isAncestor(store.checkout, local, tip, store.gitEnv)) switchBranch(store.checkout, integration, tip, store.gitEnv);
     else notes.push(`your ${integration} has commits the host's doesn't, so it wasn't moved: pull it yourself`);
   } catch (err) {
     notes.push(`your checkout wasn't updated (${String(err.message).slice(0, 160)}): git switch ${integration} && git pull`);

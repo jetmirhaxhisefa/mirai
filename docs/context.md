@@ -34,7 +34,8 @@ and config. Each problem names the line and the fix.
 
 **`journeys.md`:**
 
-- each journey is `### J-n: <what the person gets done>`, numbered with no gap or repeat;
+- each journey is `### J-n: <what the person gets done>`, numbered with no gap or repeat; a number
+  `feature-map.md` already uses for a journey counts, as both files share one series;
 - each has `Steps:` with a numbered list, a `Why critical:` line ending with its source (or
   `(open)`, as in `business.md`), and an
   `E2E test:` line: a test file that exists, or `none yet`;

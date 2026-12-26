@@ -344,7 +344,7 @@ export function githubHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
         ...runs.filter((c) => c.name !== VERIFY_CHECK || c === run).map((c) => ({ name: String(c.name ?? 'check').slice(0, 80), state: c === run ? (checkStateOf(verify) ?? 'passed') : c.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(c.conclusion) ? 'passed' : 'failed' })),
         ...statuses.map((c) => ({ name: String(c.context ?? 'status').slice(0, 80), state: c.state === 'success' ? 'passed' : c.state === 'pending' ? 'pending' : 'failed' })),
       ];
-      return { state, head, base: pr.base?.ref ?? null, draft: pr.draft === true, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks }, verify };
+      return { state, head, ...(state === 'merged' && SHA.test(pr.merge_commit_sha ?? '') ? { mergeSha: pr.merge_commit_sha } : {}), base: pr.base?.ref ?? null, draft: pr.draft === true, mergeable: state === 'open' ? (pr.mergeable === true && !why ? true : pr.mergeable === null ? null : false) : false, why, ci: { state: ciState(checks), checks }, verify };
     },
     // Unit 54 (54-19): the repo's default branch, or null.
     defaultBranch() {

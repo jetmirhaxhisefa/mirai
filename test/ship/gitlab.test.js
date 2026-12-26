@@ -453,3 +453,12 @@ test('54-21/54-26 GitLab: gateFacts reads settings, variables (names and protect
   assert.equal(g.verifyFile, null);
   assert.deepEqual(f.calls().filter((a) => a[0] === 'api' && f.method(a) !== 'GET'), []);
 });
+
+test('58j (F326): mrState names the merge commit once it is merged, and none before', () => {
+  const f = gitlab();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'a' });
+  assert.equal(f.host.mrState(1).mergeSha, undefined);
+  const { mergeSha } = f.host.mergeMr(1, { head: f.sha['feature/A'], base: 'main' });
+  assert.match(mergeSha, /^[0-9a-f]{40}$/);
+  assert.equal(f.host.mrState(1).mergeSha, mergeSha);
+});

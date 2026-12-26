@@ -291,26 +291,46 @@ test('T8: locks: a live holder blocks; a dead holder is broken once and logged; 
   assert.deepEqual(readJournal(store).events.map((e) => [e.type, e.pid ?? e.message]), [['lock_broken', dead], ['note', 'after the crash']]);
   assert.ok(!existsSync(lock), 'released');
 
-  // Six processes start against one stale lock and take it 30 times each.
-  const shared = join(tmp('locks'), 'x.lock');
-  writeFileSync(shared, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
-  const marker = `${shared}.inside`;
-  const worker = join(HERE, 'fixtures', 'lock-worker.mjs');
-  const runs = Array.from({ length: 6 }, () => new Promise((resolve) => {
-    const child = spawn(process.execPath, [worker, shared, marker, '30'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('exit', (code) => resolve({ code, out, err }));
-  }));
-  const results = await Promise.all(runs);
-  for (const r of results) {
-    assert.equal(r.code, 0, r.err);
-    assert.ok(!r.out.includes('violation'), 'two holders at once');
+  // Six processes start against one stale lock and take it 30 times each. Then the same with its breaker left
+  // by a dead process too (58j).
+  for (const breakerToo of [false, true]) {
+    const shared = join(tmp('locks'), 'x.lock');
+    writeFileSync(shared, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
+    if (breakerToo) writeFileSync(`${shared}.break`, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'break', started_at: new Date().toISOString() }), { mode: 0o600 });
+    const marker = `${shared}.inside`;
+    const worker = join(HERE, 'fixtures', 'lock-worker.mjs');
+    const runs = Array.from({ length: 6 }, () => new Promise((resolve) => {
+      const child = spawn(process.execPath, [worker, shared, marker, '30'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => (out += d));
+      child.stderr.on('data', (d) => (err += d));
+      child.on('exit', (code) => resolve({ code, out, err }));
+    }));
+    const results = await Promise.all(runs);
+    for (const r of results) {
+      assert.equal(r.code, 0, r.err);
+      assert.ok(!r.out.includes('violation'), 'two holders at once');
+    }
+    assert.equal(results.reduce((n, r) => n + r.out.split('\n').filter((l) => l === 'broken').length, 0), 1, 'the stale lock was broken exactly once');
+    assert.ok(!existsSync(shared) && !existsSync(`${shared}.break`) && !existsSync(`${shared}.break.break`));
   }
-  assert.equal(results.reduce((n, r) => n + r.out.split('\n').filter((l) => l === 'broken').length, 0), 1, 'the stale lock was broken exactly once');
-  assert.ok(!existsSync(shared) && !existsSync(`${shared}.break`));
+  // A lock that never waits (a run's) is taken over at once too, its dead breaker with it; a breaker that names
+  // another machine is left for you.
+  const dead2 = (path, host = hostname()) => writeFileSync(path, JSON.stringify({ pid: deadPid(), host, purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
+  const once = join(tmp('locks2'), 'x.lock');
+  dead2(once);
+  dead2(`${once}.break`);
+  acquireLock(once, 'test', { waitMs: 0 }).release();
+  assert.ok(!existsSync(once) && !existsSync(`${once}.break`));
+  dead2(once);
+  dead2(`${once}.break`, 'another-machine');
+  refused(() => acquireLock(once, 'test', { waitMs: 0 }), 'stale-breaker');
+  assert.ok(existsSync(`${once}.break`));
+  // A third death in a row is for you: it says where, and how.
+  const third = join(tmp('locks3'), 'x.lock');
+  for (const n of ['', '.break', '.break.break']) writeFileSync(`${third}${n}`, JSON.stringify({ pid: deadPid(), host: hostname(), purpose: 'x', started_at: new Date().toISOString() }), { mode: 0o600 });
+  assert.match(refused(() => acquireLock(third, 'test', { waitMs: 50 }), 'stale-breaker').hint, /mirai doctor --fix/);
 
   // Locks aren't re-entrant: taking the journal lock inside withSeq fails at once, not in 30 s.
   const started = Date.now();
@@ -433,7 +453,7 @@ test('T10: facts from the journal: merged beats blocked, a closed MR waits for y
 
   assert.deepEqual(Object.keys(EVENT_TYPES), [
     'status_written', 'pushed', 'mr_opened', 'mr_merged', 'mr_closed', 'epic_merged', 'branch_registered',
-    'branch_cleared', 'checkout_moved', 'lock_broken', 'approval', 'run_resumed', 'inbox_batch', 'feedback', 'docs_published', 'docs_merged', 'verifier_miss', 'nora_run', 'tess_run', 'design_run', 'research_questions', 'design_research', 'qa_run', 'e2e_run', 'investigation', 'investigation_choice', 'decision_question', 'decision_answer', 'ticket_decision', 'design_change', 'design_decision', 'adr_review', 'park_ruling', 'park_question', 'park_answer', 'ticket_sent_back', 'ticket_handed_over', 'ticket_handed_back', 'doctor_night', 'finding_mark', 'review_time', 'ci_checked', 'ci_bypass', 'key_published', 'landed', 'epic_synced', 'epic_checked', 'epic_branch_made', 'rebased', 'session_retried', 'rebase_grant', 'ticket_reviewed', 'ticket_restarted', 'epic_blocked', 'epic_unblocked', 'autonomy_set', 'test_replaced', 'plan_auto_approved', 'notified', 'notify_failed', 'escape', 'judged_marked', 'judged_skip', 'judged_time', 'judged_edit', 'judged_note', 'judged_control', 'finding_verdict', 'note', 'template_gap',
+    'branch_cleared', 'checkout_moved', 'lock_broken', 'approval', 'run_resumed', 'inbox_batch', 'feedback', 'docs_published', 'docs_merged', 'verifier_miss', 'nora_run', 'tess_run', 'design_run', 'research_questions', 'design_research', 'qa_run', 'e2e_run', 'investigation', 'investigation_choice', 'decision_question', 'decision_answer', 'ticket_decision', 'design_change', 'design_decision', 'adr_review', 'park_ruling', 'park_question', 'park_answer', 'ticket_sent_back', 'ticket_handed_over', 'ticket_handed_back', 'doctor_night', 'finding_mark', 'review_time', 'ci_checked', 'ci_bypass', 'key_published', 'landed', 'epic_synced', 'epic_checked', 'epic_branch_made', 'rebased', 'plan_check', 'attempt_started', 'session_retried', 'rebase_grant', 'ticket_reviewed', 'ticket_restarted', 'epic_blocked', 'epic_unblocked', 'autonomy_set', 'test_replaced', 'plan_auto_approved', 'notified', 'notify_failed', 'escape', 'judged_marked', 'judged_skip', 'judged_time', 'judged_edit', 'judged_note', 'judged_control', 'finding_verdict', 'note', 'template_gap',
   ]);
   assert.deepEqual(Object.keys(EVENT_TYPES).filter((t) => !EVENT_TYPES[t].privileged), ['note', 'template_gap']);
   assert.throws(() => appendEvent(store, { type: 'note', by: 'human', message: 'x' }), /never a signed human line/);
@@ -498,7 +518,7 @@ test('T17: mirai config check reads store/config.user.toml once the store exists
   const { env, repo } = setup({ config: 'sample' });
   let r = await cli(['config', 'check'], { cwd: repo, env });
   assert.equal(r.code, EXIT.OK, r.err);
-  assert.match(r.out, /deep = claude-opus-5-5 \(default\)/);
+  assert.match(r.out, /deep = claude-opus-5-6 \(default\)/);
 
   const store = unchanged(repo, () => createStore({ cwd: repo, env }));
   atomicWrite(join(store.dir, 'config.user.toml'), '[models]\ndeep = "claude-sonnet-5-5"\n');

@@ -73,12 +73,14 @@ export const COMMANDS = Object.freeze({
   'run plan': { quick: true, takes: ['ticket', 'names'], flags: ['all'], argv: (a) => ['run', '--plan', ...(a.ticket ? [a.ticket] : []), ...(a.names ? a.names.split(' ') : []), ...(a.all ? ['--all'] : [])] },
   // Unit 55 (55-12): your autonomy's state, and turning it off (no key: it only takes autonomy away).
   autonomous: { quick: true, argv: () => ['autonomous'] },
-  'autonomous off': { quick: true, argv: () => ['autonomous', 'off'] },
+  'autonomous off': { quick: true, takes: ['ticket'], argv: (a) => ['autonomous', 'off', ...(a.ticket ? [a.ticket] : [])] },
   // Unit 51o (F127): `over_reserve`, only after a reserve stop and the person's yes in this session
   // (the /mirai command file asks); the CLI refuses it from anywhere else.
   resume: { flags: ['abandon', 'over_reserve'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : []), ...(a.over_reserve ? ['--over-reserve'] : [])] },
   // Unit 58i (58i-14, Jet's A): a parked ticket's retry, no key, once per park; the second, and
   // --accept, --drop, --replan, stay the unpark gate's (your key, in your terminal).
+  // Unit 58j (T5, F280): this repo's run stops after its step, or at once (`now`); no key, as Ctrl-C.
+  stop: { quick: true, flags: ['now'], argv: (a) => ['stop', ...(a.now ? ['--now'] : [])] },
   retry: { quick: true, needs: ['ticket'], argv: (a) => ['retry', a.ticket] },
   show: { quick: true, needs: ['ticket'], flags: ['full', 'json', 'docs'], argv: (a) => ['show', a.ticket, ...(a.full ? ['--full'] : []), ...(a.json ? ['--json'] : []), ...(a.docs ? ['--docs'] : [])] },
   // Unit 37: a type's template as the project's approved overlays render it (read-only). The
@@ -163,7 +165,12 @@ export const COMMANDS = Object.freeze({
   'design approve-questions': { quick: true, needs: ['initiative'], argv: (a) => ['design', a.initiative, '--approve-questions'] },
   'design research': { needs: ['initiative'], tty: true, run: true, argv: (a) => ['design', a.initiative, '--research'] },
   'design skip-research': { needs: ['initiative'], tty: true, run: true, argv: (a) => ['design', a.initiative, '--no-explore'] },
-  'design decide': { quick: true, needs: ['initiative'], opts: ['question', 'pick', 'reason', 'hard'], argv: (a) => ['design', a.initiative, '--decide', a.question, '--pick', a.pick, ...(a.reason ? ['--reason', a.reason] : []), '--hard', a.hard] },
+  'design decide': { quick: true, needs: ['initiative'], opts: ['question', 'pick', 'reason', 'hard'], argv: (a) => ['design', a.initiative, '--decide', a.question, '--pick', a.pick, ...(a.reason ? ['--reason', a.reason] : []), ...(a.hard ? ['--hard', a.hard] : [])] },
+  // Unit 58j: the finished design's decisions, and the epic's, taken in your session: unsigned drafts, which
+  // your approval shows and signs.
+  'design decisions': { quick: true, needs: ['initiative'], argv: (a) => ['design', a.initiative, '--decisions'] },
+  'tickets decisions': { quick: true, needs: ['initiative'], argv: (a) => ['tickets', a.initiative, '--decisions'] },
+  'tickets decide': { quick: true, needs: ['initiative'], opts: ['question', 'pick'], argv: (a) => ['tickets', a.initiative, '--decide', a.question, '--pick', a.pick] },
   // Unit 42b: an investigation's run (not a gate: it signs nothing); --decide shows the finding and the
   // choices (1–3 are signed, in your terminal); --talk is choice 4's brief; --talk-log puts its log in
   // the ticket's Notes.
@@ -212,8 +219,7 @@ export const COMMANDS = Object.freeze({
 export const NOT_FROM_SESSION = Object.freeze({
   agent: 'its session form is the start_agent tool (19c)',
   hook: 'git runs it, never you or a session',
-  log: 'its session form is the log_event tool, which marks a note as the session\'s (15b)',
-  feedback: 'its session form is the log_event tool\'s feedback type, which marks the line as your session\'s (29a)',
+  log: 'its session form is the log_event tool, which marks a note, or your feedback on a ticket (29a), as the session\'s (15b)',
   session: 'its session form is the session_start and session_end tools (19c)',
   init: 'a session\'s copy of MIRAI can\'t bring a newer one, and it rewrites files in your work tree (21f)',
   render: 'it rewrites files in your work tree (21f)',
@@ -288,7 +294,7 @@ export function checkCommand(args) {
   }
   for (const k of Object.keys(args)) {
     if (k === 'command') continue;
-    if (!['ticket', 'run_id', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
+    if (!['ticket', 'run_id', 'level', 'file', 'type', 'initiative', 'recheck', 'kept', 'confirm', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'path', 'stage', 'target', 'value', 'mine', 'check', 'names', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review', 'now', ...OPTIONAL].includes(k)) return { refused: `${k} isn't an argument here` };
   }
   // Unit 45b: a step or a tier, and a tier or a model id.
   for (const k of ['target', 'value']) {
@@ -373,7 +379,7 @@ export function checkCommand(args) {
     if (typeof args.initiative !== 'string' || !INITIATIVE.test(args.initiative) || args.initiative === 'tickets') return { refused: 'initiative must be an initiative\'s folder name under the docs root, such as due-dates' };
     out.initiative = args.initiative;
   }
-  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review']) {
+  for (const flag of ['recheck', 'kept', 'abandon', 'over_reserve', 'full', 'json', 'docs', 'm1', 'qa', 'fix', 'diff', 'one', 'mine', 'check', 'all', 'week', 'list', 'judged', 'md', 'skip', 'start', 'done', 'cost_review', 'now']) {
     if (args[flag] === undefined) continue;
     if (typeof args[flag] !== 'boolean') return { refused: `${flag} is true or false` };
     if (!(spec.flags ?? []).includes(flag)) return { refused: `${command} doesn't take ${flag}` };
@@ -400,7 +406,8 @@ export function checkCommand(args) {
     }
     // Unit 61: adr new needs its slug.
     if (command === 'adr new' && out.slug === undefined) return { refused: 'adr new needs slug' };
-    if (command === 'design decide' && (out.question === undefined || out.pick === undefined || out.hard === undefined)) return { refused: 'design decide needs question (Q-n), pick (a letter, or arlo) and hard (yes or no)' };
+    if (command === 'design decide' && (out.question === undefined || out.pick === undefined || (/^Q-/.test(out.question) && out.hard === undefined))) return { refused: 'design decide needs question (Q-n, or Decision-n or an ADR\'s id for a finished design), pick, and for a Q-n hard (yes or no)' };
+    if (command === 'tickets decide' && (out.question === undefined || out.pick === undefined)) return { refused: 'tickets decide needs question (Q-n) and pick (the option\'s number, or recommended)' };
   }
   return { args: out };
 }
@@ -426,6 +433,7 @@ export const miraiCommand = Object.freeze({
       recheck: { type: 'boolean', description: 'with build: MIRAI\'s checks again, no agent' },
       kept: { type: 'boolean', description: 'with redteam run: the command to type tests the Claude Code agents run now' },
       abandon: { type: 'boolean', description: 'with resume: give the stopped run up instead' },
+      now: { type: 'boolean', description: 'with stop: end the agent that is working too, not only the run after its step' },
       autonomous: { type: 'boolean', description: 'with run: this run approves plans the always-wait list doesn\'t hold (needs the licence: mirai autonomous on and autonomous_allowed); --all needs it (unit 58i)' },
       supervised: { type: 'boolean', description: 'with run: every plan of this run waits for you, also for an epic (unit 58i)' },
       over_reserve: { type: 'boolean', description: 'with resume, only after a stop on the usage reserve and the person\'s yes to the question the /mirai command gives: the stopped run\'s ticket goes past the reserve (night_max and week_max still apply). Give no ticket: resume takes none' },
@@ -479,9 +487,9 @@ export const miraiCommand = Object.freeze({
       adr: { type: 'string', pattern: WORD.source, description: 'with adr review: one ADR\'s id; without it, every ADR in force' },
       answer: { type: 'string', pattern: LINE.source, description: 'with ticket fix: your answer to an open point in the ticket\'s Notes, in your words (one line, unit 42)' },
       change: { type: 'string', pattern: LINE.source, description: 'with design: a change to the approved design, in your words (one line, unit 65)' },
-      question: { type: 'string', pattern: WORD.source, description: 'with design decide: the question, Q-n (unit 65b)' },
-      pick: { type: 'string', pattern: WORD.source, description: 'with design decide: the option\'s letter, or arlo for his call' },
-      reason: { type: 'string', pattern: LINE.source, description: 'with design decide: the owner\'s reason, in their words (one line); with judge skip: why the ticket is skipped (unit 56d)' },
+      question: { type: 'string', pattern: WORD.source, description: 'with design decide: the question, Q-n (unit 65b), or a finished design\'s Decision-n or ADR id (unit 58j); with tickets decide: Q-n' },
+      pick: { type: 'string', pattern: WORD.source, description: 'with design decide: the option\'s letter, or arlo for his call; for an ADR yes or no; with tickets decide: the option\'s number. recommended: only when the person leaves a Decision-n, an ADR or a ticket decision to you; it is shown to them so' },
+      reason: { type: 'string', pattern: LINE.source, description: 'with design decide: the owner\'s reason, in their words (one line; needed when an ADR is rejected); with judge skip: why the ticket is skipped (unit 56d)' },
       hard: { type: 'string', pattern: WORD.source, description: 'with design decide: yes or no, whether it is hard to reverse' },
       n: { type: 'integer', description: 'with setup checklist: a line you mark done' },
     },

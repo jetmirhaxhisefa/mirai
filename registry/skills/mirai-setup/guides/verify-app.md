@@ -32,7 +32,8 @@ uses to check the running app (docs/verify-app.md).
    and the map's full path. Ask, one question at a time: is each journey one that loses users or
    money when it breaks? Is one missing? Are its screens right, in order? Their fix goes into
    `.mirai/context/feature-map.md` (and `journeys.md`, when the journeys differ from it). Then
-   `lint` until it's clean.
+   `lint` until it's clean. When `journeys.md` changed, commit it and call `verify` with its path, and
+   the owner approves it again too: `mirai approve --file .mirai/context/journeys.md`.
 4. **The approval** is the owner's, in their terminal:
    `mirai approve --file .mirai/context/feature-map.md`. They'll see the file's path and hash, then
    answer `a`. Approving renders the skill again with the map in it.

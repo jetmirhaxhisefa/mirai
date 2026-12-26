@@ -1,6 +1,7 @@
 import { EXIT } from '../exit-codes.js';
 import { MiraiError } from '../errors.js';
-import { createPrompter } from '../tty.js';
+import { askChoice, askUntil, createPrompter } from '../tty.js';
+import { confirmByTyping } from '../human-move.js';
 import { collectInbox } from '../../inbox/collect.js';
 import { escapeInvisible, plain } from '../../status/text.js';
 import { openStore } from '../../store/home.js';
@@ -80,21 +81,18 @@ async function batchPlans(io, prompter, plans) {
   io.stdout.write(`plans ready to approve together (${ready.length}): each passes its lint and follows its technical note\n`);
   ready.forEach((r, i) => io.stdout.write(`  ${i + 1}. ${plain(r.ticket)}: ${r.declared.length} declared change${r.declared.length === 1 ? '' : 's'}; why you: ${plain(r.gate.why.join('; ') || 'the gate')}\n     read it: mirai show ${plain(r.ticket)}\n`));
   const asked = Date.now();
-  const a = (await prompter.ask('approve them all? [y = all / numbers to leave out, e.g. "2 3" / n = none] ')).trim().toLowerCase();
-  if (a === 'n' || a === '') return done;
-  let chosen = ready;
-  if (a !== 'y') {
-    const out = new Set(a.split(/[\s,]+/).map(Number));
+  const chosen = await askUntil(prompter, 'approve them all? [y = all / numbers to leave out, e.g. "2 3" / n = none] ', (answer) => {
+    const a = answer.toLowerCase();
+    if (a === 'n' || a === '') return [];
+    const out = new Set(a === 'y' ? [] : a.split(/[\s,]+/).map(Number));
     if ([...out].some((n) => !Number.isInteger(n) || n < 1 || n > ready.length)) throw new MiraiError(`"${a.slice(0, 20)}" isn't y, n or plan numbers; nothing was written`, EXIT.USAGE);
-    chosen = ready.filter((_, i) => !out.has(i + 1));
-  }
+    return ready.filter((_, i) => !out.has(i + 1));
+  });
   if (!chosen.length) return done;
   const n = chosen.length;
   const signer = await decisionSigner(io, store, {
     prompter, ticket: `${n} plan${n === 1 ? '' : 's'}`,
-    confirm: async (p) => {
-      if ((await p.ask(`type ${n} to approve ${n === 1 ? 'it' : `all ${n}`}: `)) !== String(n)) throw new MiraiError('not confirmed: cancelled, nothing was written', EXIT.FAILURE);
-    },
+    confirm: (p) => confirmByTyping(p, String(n), `type ${n} to approve ${n === 1 ? 'it' : `all ${n}`}: `),
   });
   const answeredAfter = Math.round((Date.now() - asked) / 100) / 10;
   for (const r of chosen) {
@@ -119,10 +117,14 @@ async function walk(io, prompter, items) {
   let left = items.length;
   for (const [i, n] of items.entries()) {
     io.stdout.write(`\n[${i + 1}/${items.length}] ${n.kind} ${plain(n.item)}: ${plain(n.text)}\n`);
-    const a = (await prompter.ask(`open it (${plain(command(n))})? [Enter = open / l = later / q = stop] `)).trim().toLowerCase();
-    if (a === 'q') break;
-    if (a === 'l') continue;
-    if (a !== '') throw new MiraiError(`"${a.slice(0, 10)}" isn't Enter, l or q`, EXIT.USAGE);
+    // Unit 58j: a check or a decision before an approval is your session's; nothing of it starts here.
+    if (n.session) {
+      io.stdout.write(`in your Claude session: /${plain(command(n))}\n`);
+      continue;
+    }
+    const a = await askChoice(prompter, `open it (${plain(command(n))})? [Enter = open / l = later / q = stop] `, { '': 'open', l: 'later', q: 'stop' });
+    if (a === 'stop') break;
+    if (a === 'later') continue;
     const code = await main(n.argv, { ...io, prompter });
     if (code === EXIT.OK) left -= 1;
   }

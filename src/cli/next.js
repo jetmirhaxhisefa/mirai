@@ -1,7 +1,9 @@
+import { readBuild } from '../store/attempt.js';
 import { epicFlowFn } from '../epic/flow.js';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
-import { buildRecordPath } from '../agent/build.js';
+import { readFrontmatter } from '../lint/frontmatter.js';
 import { lintPlan, planApproval, planPath, readPlan } from '../agent/plan.js';
 import { approvalHash } from '../lint/frozen.js';
 import { trustedOverlays } from '../trust/overlays.js';
@@ -95,12 +97,7 @@ export function ticketNext({ cwd, env, ticket }) {
     if (n.stop.kind === 'gate-qa') return { command: `mirai approve ${ticket} --qa`, then: `mirai run ${ticket}` };
     // A step that stopped for you: throw away what it left uncommitted, else build again.
     if (status.state === 'in-progress') {
-      let last = null;
-      try {
-        last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-      } catch {
-        last = null;
-      }
+      const last = readBuild(store, ticket);
       const branch = last?.branch ?? null;
       const dirty = Boolean(branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) === branch && workTreeChanges(store.checkout, store.gitEnv).length);
       // Unit 51i (F99, F100): stopped by the red lock, the same plan stops the same way: re-plan.
@@ -135,7 +132,7 @@ export function planLintCount({ cwd, env, store = null, trust = null, config = n
 // approved plan is still the one that build used.
 export function discardedRedLock(store, ticket) {
   try {
-    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    const last = readBuild(store, ticket);
     if (last?.outcome !== 'discarded' || !redLocked(last.floor)) return false;
     const plan = readFileSync(planPath(store, ticket));
     return !last.plan_sha256 || last.plan_sha256 === contentHash(plan);
@@ -187,26 +184,45 @@ const ticketOf = (argv) => argv.slice(1).find((a) => KEY.test(a)) ?? null;
 
 // The initiative a document command is about, or null (a ticket's command, or a flag that makes it
 // another step).
-function initiativeArg(argv) {
+function initiativeArg(argv, io) {
   const [name, first] = argv;
   if (argv.includes('--json') || argv.includes('--help')) return null;
   if (name === 'approve') {
     const at = argv.indexOf('--file');
-    return at < 0 ? null : initiativeOfPath(argv[at + 1]);
+    return at < 0 ? null : adrInitiative(argv[at + 1], io) ?? initiativeOfPath(argv[at + 1]);
   }
-  if (['write', 'tickets', 'design'].includes(name)) return first && !first.startsWith('-') && first !== 'fix' && !argv.includes('--one') && argv.length === 2 ? first : null;
+  // Unit 58j: a decision recorded or listed is followed by what is next.
+  const decided = argv[argv.indexOf('--decide') + 1];
+  if (['tickets', 'design'].includes(name) && argv.includes('--decide') && !/^Q-/.test(name === 'design' ? decided : '')) return first;
+  if (['write', 'tickets', 'design'].includes(name)) return first && !first.startsWith('-') && first !== 'fix' && !argv.includes('--one') && (argv.length === 2 || (name === 'design' && ['--change', '--no-explore'].includes(argv[2]))) ? first : null;
   if (name === 'show') return argv.length === 2 && !KEY.test(first) ? first : null;
   return null;
 }
 
+// An ADR lives in the project's own ADR folder: its `initiative` field names the initiative.
+function adrInitiative(path, io) {
+  try {
+    const v = readFrontmatter(readFileSync(resolve(io.cwd, path)))?.value;
+    return v?.type === 'adr' && typeof v.initiative === 'string' ? v.initiative : null;
+  } catch {
+    return null;
+  }
+}
+
+// After an approval in your terminal: the next step is your session's, on a line of its own; the
+// terminal's form comes second. A gate's command is the terminal's alone, as everywhere.
+const afterApproval = (command) => (forms(command).startsWith('in your session: ')
+  ? `Next: in your Claude session: /${command}\n(or in a terminal: ${command})\n`
+  : nextLine(command));
+
 // Unit 51f (F45, F46, F48): a document command ends with where you are and the one next command.
 export function documentNext({ argv, io }) {
-  const initiative = initiativeArg(argv);
+  const initiative = initiativeArg(argv, io);
   if (!initiative) return null;
   try {
     const p = initiativePosition({ cwd: io.cwd, env: io.env, initiative });
     if (!p) return null;
-    return `${positionLines(p).join('\n')}\n${p.next ? nextLine(p.next) : ''}`;
+    return `${positionLines(p).join('\n')}\n${p.next ? (argv[0] === 'approve' ? afterApproval : nextLine)(p.next) : ''}`;
   } catch {
     return null;
   }

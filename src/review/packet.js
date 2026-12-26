@@ -1,9 +1,9 @@
+import { readBuild } from '../store/attempt.js';
 import { autoApprovalOf, autoApprovalWords } from '../run/autonomy.js';
 import { countWords, F104_WORDS, noRedRow } from '../agent/always-wait.js';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-import { buildRecordPath } from '../agent/build.js';
 import { planPath } from '../agent/plan.js';
 import { readUnlocks } from '../agent/unlock.js';
 import { testReplacedWords, testsReplacedOf } from '../agent/replace-tests.js';
@@ -102,7 +102,7 @@ export function packetData({ cwd, env, ticket, host = null, hostOf = hostFor, wi
   const codePaths = config.gate?.code_paths ?? ['**'];
   const { events } = readJournal(store, { keys });
   const facts = ticketFacts(events, ticket);
-  const build = readJson(buildRecordPath(store, ticket));
+  const build = readBuild(store, ticket);
   const branch = build?.branch ?? null;
   const planText = (() => {
     try {

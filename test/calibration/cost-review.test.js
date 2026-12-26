@@ -47,9 +47,9 @@ test('57-12: with nothing judged, every ticket with a launch, said so; a skipped
 });
 
 test('57-12 (Q-5 A): the check list puts red-test-wrong re-plans apart from the others, repeat parks, climbs and QA re-runs', () => {
-  const t = T('BKT-4', { rounds: { used: 3, replans: 3 }, parks: [{ reason: 'repeat', count: 1 }, { reason: 'qa-blocked', count: 1 }], recoveries: { red_test_wrong: 1, escalations: [{ code: 'build-blocked', level: 'fresh' }, { code: 'build-blocked', level: 'fresh' }], qa_screen_reruns: 1 } });
+  const t = T('BKT-4', { rounds: { used: 3, replans: 3 }, parks: [{ reason: 'repeat', count: 1 }, { reason: 'qa-blocked', count: 1 }], recoveries: { red_test_wrong: 1, again: [{ step: 'qa', cause: 'bad-verdict' }, { step: 'qa', cause: 'bad-verdict' }], qa_screen_reruns: 1 } });
   const items = costReviewModel({ model: model([t]), set: EMPTY_SET, date: 'd' }).check.map((c) => `${c.item} × ${c.count}`);
-  assert.deepEqual(items, ['re-plan red-test-wrong × 1', 're-plan other × 2', 'park repeat × 1', 'park qa-blocked × 1', 'stop_escalated build-blocked fresh × 2', 'qa re-run qa-no-screen-evidence × 1']);
+  assert.deepEqual(items, ['re-plan red-test-wrong × 1', 're-plan other × 2', 'park repeat × 1', 'park qa-blocked × 1', 'step_again qa bad-verdict × 2', 'qa re-run qa-no-screen-evidence × 1']);
 });
 
 test('57-12: per step and size, Thudos and the sample app apart, median and max', () => {

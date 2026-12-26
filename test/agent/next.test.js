@@ -53,7 +53,7 @@ test('51k F109/F110: after a discarded red-lock build, Next is the re-plan; the 
   const { RED_LOCK_NOTE } = await import('../../src/agent/tdd.js');
   const dir = mkdtempSync(join(tmpdir(), 'mirai-51k-'));
   const store = { dir };
-  mkdirSync(join(dir, 'tickets', 'BKT-59'), { recursive: true });
+  mkdirSync(join(dir, 'tickets', 'BKT-59'), { recursive: true, mode: 0o700 });
   const plan = '---\nticket: BKT-59\n---\n# plan\n';
   writeFileSync(join(dir, 'tickets', 'BKT-59', 'plan.md'), plan);
   const record = (o) => writeFileSync(join(dir, 'tickets', 'BKT-59', 'build.json'), JSON.stringify({ branch: 'b', plan_sha256: contentHash(Buffer.from(plan)), floor: [{ path: 't.php', kind: 'red-lock', why: 'locked' }], ...o }));

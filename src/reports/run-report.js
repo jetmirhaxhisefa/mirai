@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { readBaseline } from '../baseline/store.js';
@@ -11,7 +12,6 @@ import { atomicWrite, checkPrivateDir, ensurePrivateDir, readPrivateFile } from 
 import { openStore } from '../store/home.js';
 import { allTicketFacts, readJournal } from '../store/journal.js';
 import { readRunLog, runIds } from '../store/run-log.js';
-import { buildRecordPath } from '../agent/build.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { classifyTicket } from './m1.js';
 import { renderRunReport } from './render.js';
@@ -46,7 +46,7 @@ const VERDICT_TEXT = { pass: 'pass', fail: 'fail', blocked: 'blocked', 'needs-hu
 // registry, unit 38b; the renderer names the agent in full the first time).
 function launchText(l) {
   const who = personaOf(l.agent) ?? l.agent ?? l.role ?? 'an agent';
-  const what = { plan: 'plan', replan: 're-plan', build: 'build', fix: 'fix', review: 'review', 'review-high-risk': 'high-risk review', verify: 'check', qa: 'QA' }[l.step] ?? l.step ?? 'launch';
+  const what = { plan: 'plan', replan: 're-plan', build: 'build', fix: 'fix', review: 'review', 'review-high-risk': 'high-risk review', verify: 'check', 'read-epic': 'reading of the ticket set', qa: 'QA' }[l.step] ?? l.step ?? 'launch';
   return `${who}'s ${what}`;
 }
 
@@ -129,7 +129,7 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
       const earlier = e.seq < startSeq;
       const later = e.seq > endSeq ? { later: true } : {};
       if (e.type === 'approval') steps.push({ seq: e.seq, kind: 'approval', earlier, ...later, ...at, text: e.kind === 'merge' ? `${words.short} merged by you from MIRAI${e.by === 'human' ? ', signed' : ''}` : `${e.kind === 'plan' ? 'plan' : 'ticket'} ${e.decision === 'accepted' ? 'approved' : e.decision} by you${e.by === 'human' ? ', signed' : ''}` });
-      else if (e.type === 'pushed') steps.push({ seq: e.seq, kind: 'push', earlier, ...later, ...at, text: `${e.proofs === 'pass' ? 'proofs checked, ' : ''}pushed ${e.sha.slice(0, 7)}` });
+      else if (e.type === 'pushed' && e.for === undefined) steps.push({ seq: e.seq, kind: 'push', earlier, ...later, ...at, text: `${e.proofs === 'pass' ? 'proofs checked, ' : ''}pushed ${e.sha.slice(0, 7)}` });
       else if (e.type === 'mr_opened') steps.push({ seq: e.seq, kind: 'mr', earlier, ...later, ...at, text: `${words.short} ${e.number ? `${words.ref(e.number)} ` : ''}opened` });
       else if (e.type === 'mr_merged') steps.push({ seq: e.seq, kind: 'mr', earlier, ...later, ...at, text: `${words.short} merged into ${e.target === 'epic' ? `feature/${e.epic}` : 'the integration branch'}` });
       else if (e.type === 'mr_closed') steps.push({ seq: e.seq, kind: 'mr', earlier, ...later, ...at, text: `${words.short} closed without merge` });
@@ -146,7 +146,7 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     // Unit 23's facts from the build record, when the build had them.
     let tdd = null;
     try {
-      const b = JSON.parse(String(readPrivateFile(buildRecordPath(store, ticket), { maxBytes: 4 * 1024 * 1024, optional: true }) ?? 'null'));
+      const b = readBuild(store, ticket);
       const rows = b?.tdd?.rows;
       if (rows) tdd = { red: rows.red ?? 0, after: rows.after ?? 0, characterization: rows.characterization ?? 0, no_test: rows.no_test ?? 0, confirmed: Boolean(b.red?.commit), ...(b.red ? { rounds: Math.min(10, b.red.rounds ?? 0) } : {}) };
     } catch {
@@ -180,7 +180,7 @@ export async function runReportData({ cwd, env, runId = null, host = null, redTe
     tickets.push({
       ticket, title, state: page?.state ?? 'unknown', ...(page?.risk ? { risk: page.risk } : {}), ...(reviewTime ? { review_time: reviewTime } : {}),
       plan_launches: Math.min(1000, planLaunches), parks: [...parkCounts].map(([reason, count]) => ({ reason: reason.slice(0, 64), count: Math.min(100, count) })), ...parkData,
-      rounds: { used: page?.rounds.used ?? 0, of: page?.rounds.of ?? 0, replans: page?.rounds.replans ?? 0, replans_of: page?.rounds.replans_of ?? 1 },
+      rounds: { used: page?.rounds.used ?? 0, of: page?.rounds.of ?? 0, replans: page?.rounds.replans ?? 0, replans_of: page?.rounds.replans_of ?? 0 },
       steps: steps.map(({ seq: _seq, ...s }) => s), ...(mr ? { mr } : {}), feedback, ...(tdd ? { tdd } : {}),
       ...(replaced.length ? { tests_replaced: replaced } : {}),
     });

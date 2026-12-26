@@ -33,6 +33,12 @@ test('21f T1: only listed commands with checked arguments; a gate answers with i
   assert.match(checkCommand({ command: 'status', ticket: 'A-1' }).refused, /doesn't take ticket/);
   assert.match(checkCommand({ command: 'test', level: 'unit; rm' }).refused, /level/);
   assert.match(checkCommand({ command: 'status', extra: 1 }).refused, /isn't an argument/);
+  // Unit 58j: decisions are recorded from the session; the approval that signs them never is.
+  const argv = (a) => COMMANDS[a.command].argv(checkCommand(a).args);
+  assert.deepEqual(argv({ command: 'design decide', initiative: 'x', question: 'ADR-0001', pick: 'no', reason: 'too much for us' }), ['design', 'x', '--decide', 'ADR-0001', '--pick', 'no', '--reason', 'too much for us']);
+  assert.deepEqual(argv({ command: 'tickets decide', initiative: 'x', question: 'Q-1', pick: '2' }), ['tickets', 'x', '--decide', 'Q-1', '--pick', '2']);
+  assert.match(checkCommand({ command: 'design decide', initiative: 'x', question: 'Q-1', pick: 'A' }).refused, /hard \(yes or no\)/);
+  assert.match(checkCommand({ command: 'tickets decide', initiative: 'x', question: 'Q-1' }).refused, /needs question/);
   for (const gate of ['approve', 'approve --plan', 'discard', 'unpark', 'key', 'token']) assert.ok(Object.hasOwn(GATES, gate) && !Object.hasOwn(COMMANDS, gate), gate);
   let spawned = 0;
   const r = await miraiCommand.run({ command: 'approve --plan', ticket: 'SAMPLE-2' }, { policy: {}, deps: { spawn: () => { spawned += 1; } } });

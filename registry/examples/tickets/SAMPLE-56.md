@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-56
 type: story
-template: story@v4
+template: story@v5
 ticket_type: Story
 repo: "."
 risk: normal
@@ -38,6 +38,10 @@ who can see it. Marking it done removes the mark.
   - Evidence: screen
 
 These deliver AC-FR-5.1 and AC-FR-5.2 from the PRD.
+
+## Needs
+
+The date comes from SAMPLE-51. It needs an open task past its date; the demo data gets one here.
 
 ## Boundaries
 

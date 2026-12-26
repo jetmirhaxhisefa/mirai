@@ -1040,7 +1040,7 @@ A green result is only as good as your signing key: while it's unlocked, your ow
 - **A new orphan working in your checkout is named and left alone,** and the run isn't ok: it may be the agent's, or something of yours started in the project during the run, such as a dev server or a git daemon. Any other new orphan is only listed, since it may be yours, leaving out programs under system folders, `/Library` and `/Applications`.
 - A process of the agent's that outlives this, or a `ps` that fails, means the run isn't ok.
 - `.git` is compared with before; a change fails the run.
-- One line goes in the run log: model, turns, tokens, minutes, the outcome, what outlived it, the launch's hashes and the token's fingerprint. Its usage share is measured from Claude Code's usage readings (unit 20), or "unknown" without them. The whole stream, with the token removed, stays in the store (`agent-runs/`, last 50).
+- One line goes in the run log: model, turns, tokens, minutes, the outcome, what outlived it, the launch's hashes and the token's fingerprint. Its usage share is measured from Claude Code's usage readings (unit 20), or "unknown" without them. The whole stream, with the token removed, stays in the store (`agent-runs/`, for `retention.days`).
 - **A run is ok only with a checked start and a real success result.** No init event, a different one, any action before it, no result, or an error result is not ok. A verdict file an agent wrote means nothing. Unit 19a doesn't read verdicts at all: structured verdicts come with the reviewers.
 - An ok run ends `finished`; any other ends `stopped`.
 

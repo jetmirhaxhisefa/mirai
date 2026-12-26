@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { StatusError, StoreError } from '../cli/errors.js';
@@ -7,8 +7,8 @@ import { deriveTicketState } from '../status/derive.js';
 import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
 import { parseStatusFile, serializeStatusFile, STATUS_FILE_MAX_BYTES, STATUS_SCHEMA_VERSION, TICKET_ID } from '../status/ticket-file.js';
-import { atomicWrite, checkPrivateDir, ensurePrivateDir, readPrivateFile } from './files.js';
-import { checkEvent, readJournal, ticketFacts, withSeq } from './journal.js';
+import { atomicWrite, checkPrivateDir, ensurePrivateDir, lockHolder, readPrivateFile, withLock } from './files.js';
+import { checkEvent, journalLock, readJournal, ticketFacts, withSeq } from './journal.js';
 
 // Ticket status files in the store (unit 05a; D-06: `store/tickets/<t>/status.json` is the
 // only status home). The format is unit 04's. A write takes a journal `seq`, writes the file
@@ -33,7 +33,7 @@ function checkCase(store, ticket) {
   }
 }
 
-// Writes a ticket's status: `{ ticket, state, park_reason?, replans?, note?, written_by? }`.
+// Writes a ticket's status: `{ ticket, state, park_reason?, note?, written_by? }`.
 // Before a number is taken, under the journal lock, it checks:
 // - `expectSeq` (when given): the seq of the status the caller read, or null for none. A
 //   different one means someone else wrote in between, and the write is refused (exit 4);
@@ -105,26 +105,35 @@ function checkMover(status, from, by, moveContext) {
     return;
   }
   const rules = TICKET.moves.filter((m) => m.from === from && m.to === status.state);
-  const humanOnly = (rules.length > 0 && !rules.some((m) => m.by.includes(by))) || status.state === 'dropped';
+  const humanOnly = (rules.length > 0 && !rules.some((m) => m.by.includes(by) && (from !== 'built' || m.choice === moveContext?.choice))) || status.state === 'dropped';
   if (humanOnly) {
     throw new StatusError(`${status.ticket}: ${from} → ${status.state} needs you (a signed move: mirai approve, drop or unpark)`, { machine: 'ticket', item: status.ticket, from, to: status.state, code: 'human-only' });
   }
 }
 
-function writePrepared(store, prepared, { take, event }, options = {}) {
+function writePrepared(store, prepared, { take, event, later }, options = {}) {
   checkPrepared(store, prepared, options);
   const { dir, by, event: ev, status } = prepared;
+  // Unit 58j (S3): the ticket's attempt goes on with every write that doesn't set it.
+  const before = readTicketStatus(store, status.ticket)?.status ?? null;
+  const keep = before?.attempt === undefined ? {} : { attempt: before.attempt };
   const seq = take();
   const text = serializeStatusFile({
+    ...keep,
     ...status,
     schema_version: STATUS_SCHEMA_VERSION,
     written_by: by,
     seq,
     written_at: (options.now ?? (() => new Date()))().toISOString().replace(/\.\d{3}Z$/, 'Z'),
   });
+  // Unit 58j: the file and the journal's line are two writes. The new status waits beside the old one until
+  // its line is in: a crash between them left a status you never signed, which nothing could read again.
   ensurePrivateDir(dir);
-  atomicWrite(join(dir, 'status.json'), text);
+  atomicWrite(join(dir, NEXT), text);
   event(seq, ev, { signer: options.signer });
+  // In a batch (58j, P2) the line goes in with the others, at its end.
+  const settle = () => renameSync(join(dir, NEXT), join(dir, 'status.json'));
+  if (!later?.(settle)) settle();
   return seq;
 }
 
@@ -160,10 +169,30 @@ export function readTicketStatus(store, ticket, { migrations = STATUS_MIGRATIONS
   return read;
 }
 
+// A status write a crash cut (writePrepared): with its journal line in, the new status counts; without,
+// it never happened. Left alone while a live process holds the journal: that write is still going.
+const NEXT = 'status.next.json';
+function settleNext(store, dir, ticket) {
+  if (!existsSync(join(dir, NEXT)) || lockHolder(journalLock(store))?.alive) return;
+  withLock(journalLock(store), 'a ticket\'s status', () => {
+    const text = readPrivateFile(join(dir, NEXT), { maxBytes: STATUS_FILE_MAX_BYTES, optional: true });
+    if (text === null) return;
+    let seq = null;
+    try {
+      seq = JSON.parse(text).seq;
+    } catch {
+      seq = null;
+    }
+    if (readJournal(store).events.some((e) => e.type === 'status_written' && e.ticket === ticket && e.seq === seq)) renameSync(join(dir, NEXT), join(dir, 'status.json'));
+    else rmSync(join(dir, NEXT), { force: true });
+  });
+}
+
 function readStatusFile(store, ticket, migrations) {
   const dir = ticketDir(store, ticket);
   if (!readdirSync(join(store.dir, 'tickets')).includes(ticket)) return null; // exact case only
   if (!checkPrivateDir(dir)) return null; // a real, private folder, or none
+  settleNext(store, dir, ticket);
   const file = join(dir, 'status.json');
   const text = readPrivateFile(file, { maxBytes: STATUS_FILE_MAX_BYTES, optional: true });
   if (text === null) return null;

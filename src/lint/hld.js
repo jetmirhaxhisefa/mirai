@@ -1,3 +1,4 @@
+import { decisionItems } from '../design/sitting.js';
 import { tableIn } from './checks.js';
 import { checkOpenMarks } from './open.js';
 import { documentWords } from './prd.js';
@@ -10,11 +11,8 @@ import { checkDecisionLines } from './tech-note.js';
 // writing checks:
 // - `lld`: required with its triggers, or not-required with a reason (63);
 // - each optional section filled, or `Omitted: <a reason of a few words>` (arc42);
-// - the diagrams: a context diagram (Person: or External:) in Context and scope, a container
-//   diagram (Container:) in Building blocks, at least one sequenceDiagram in Key flows;
 // - Current state: each bullet cites `path:line` or says "unverified" (64);
 // - the components table (Component | Responsibility | Owner | Path): each path exists, or (new);
-// - quality goals: each cites an NFR-n and has a number; more than five warns;
 // - Decisions: the D-n lines, as the technical note's (ADR links accepted or proposed);
 // - "Decisions for you": each item lettered (A:, B:, …), one "(recommended)", "Written for: <letter>"
 //   (65's sitting records your letter); or "None — <why>";
@@ -24,7 +22,7 @@ import { checkDecisionLines } from './tech-note.js';
 // - `(open)` (44); the whole document past [docs.limits] hld_words (4,000) warns, naming the LLD.
 
 const clip = (t) => (t.length > 60 ? `${t.slice(0, 57)}…` : t);
-const OPTIONAL = ['Deployment', 'Observability', 'Failure modes', 'Test strategy', 'Constraints', 'Glossary'];
+const OPTIONAL = ['Screens', 'Deployment', 'Observability', 'Failure modes', 'Test strategy', 'Constraints', 'Glossary'];
 
 function section(doc, name) {
   const h = doc.scan.headings.find((x) => x.level === 2 && x.text === name);
@@ -35,8 +33,6 @@ function section(doc, name) {
   const fences = (doc.scan.fences ?? []).filter((f) => f.line > h.line && f.line < end);
   return { heading: h, lines, text: lines.filter((l) => l.kind === 'text' && (l.visible ?? l.text).trim()), fences };
 }
-const fenceText = (f) => (f.body ?? []).map((b) => b.text).join('\n');
-const mermaidOf = (sec) => (sec?.fences ?? []).filter((f) => /^mermaid\b/i.test(String(f.info ?? '').trim())).map(fenceText);
 
 export function checkHld(doc, def, ctx, add) {
   const { value } = doc;
@@ -62,13 +58,6 @@ export function checkHld(doc, def, ctx, add) {
     }
   }
 
-  // The diagrams.
-  const ctxSec = section(doc, 'Context and scope');
-  if (ctxSec && !mermaidOf(ctxSec).some((m) => /^\s*(?:flowchart|graph)\b/m.test(m) && /(?:Person|External):/.test(m))) add({ code: 'hld-diagram', line: ctxSec.heading.line, column: 1, reason: 'Context and scope has no context diagram', hint: 'a ```mermaid flowchart with Person: and External: labels around the system' });
-  const blocks = section(doc, 'Building blocks');
-  if (blocks && !mermaidOf(blocks).some((m) => /^\s*(?:flowchart|graph)\b/m.test(m) && /Container:/.test(m))) add({ code: 'hld-diagram', line: blocks.heading.line, column: 1, reason: 'Building blocks has no container diagram', hint: 'a ```mermaid flowchart with Container: labels' });
-  const flows = section(doc, 'Key flows');
-  if (flows && !mermaidOf(flows).some((m) => /^\s*sequenceDiagram\b/m.test(m))) add({ code: 'hld-diagram', line: flows.heading.line, column: 1, reason: 'Key flows has no sequence diagram', hint: 'one ```mermaid sequenceDiagram per key flow, with its error path' });
 
   // Current state: cited or unverified.
   const current = section(doc, 'Current state');
@@ -86,6 +75,7 @@ export function checkHld(doc, def, ctx, add) {
   }
 
   // The components table.
+  const blocks = section(doc, 'Building blocks');
   const comp = tableIn(doc, 'Building blocks');
   const components = new Set();
   if (blocks && !comp) add({ code: 'hld-components', line: blocks.heading.line, column: 1, reason: 'Building blocks has no components table', hint: '| Component | Responsibility | Owner | Path |' });
@@ -107,18 +97,6 @@ export function checkHld(doc, def, ctx, add) {
     }
   }
 
-  // Quality goals.
-  const goals = section(doc, 'Goals and quality goals');
-  const bullets = (goals?.text ?? []).filter((l) => /^ {0,3}[-*+][ \t]/.test(l.visible ?? l.text));
-  if (goals && !bullets.length) add({ code: 'hld-quality', line: goals.heading.line, column: 1, reason: 'no quality goals', hint: 'three to five scenarios, each citing an NFR-n with its number' });
-  for (const l of bullets) {
-    const t = (l.visible ?? l.text);
-    const plainGoal = rawLine(l.line);
-    if (!/\bNFR-[0-9]+\b/.test(t)) add({ code: 'hld-quality', line: l.line, column: 1, reason: `"${clip(t.replace(/^ *[-*+][ \t]+/, ''))}" cites no NFR`, hint: 'each quality goal is a scenario for an NFR-n of the PRD' });
-    else if (!/[0-9]/.test(plainGoal.replace(/\bNFR-[0-9]+\b/g, ''))) add({ code: 'hld-quality', line: l.line, column: 1, reason: `"${clip(t.replace(/^ *[-*+][ \t]+/, ''))}" has no number`, hint: 'give the measure the PRD gives: "→ within 2 s"' });
-  }
-  if (bullets.length > 5) add({ code: 'hld-quality', severity: 'warning', line: goals.heading.line, column: 1, reason: `${bullets.length} quality goals; the top three to five are the ones the design is judged by`, hint: 'keep the ones that shape the design' });
-
   // Decisions.
   checkDecisionLines(doc, ctx, add, 'hld-decision');
   const decSec = section(doc, 'Decisions');
@@ -137,19 +115,11 @@ export function checkHld(doc, def, ctx, add) {
     const items = doc.scan.lines.filter((l) => l.line > sum.line && (!next || l.line < next.line) && l.kind === 'text' && (l.visible ?? l.text).trim());
     const joined = items.map((l) => (l.visible ?? l.text).trim());
     if (!(joined.length === 1 && /^None — \S/.test(joined[0]))) {
-      // Each numbered item and its continuation lines.
-      const groups = [];
-      items.forEach((l) => {
-        const t = (l.visible ?? l.text);
-        if (/^ {0,3}[0-9]{1,3}[.)][ \t]/.test(t)) groups.push({ line: l.line, text: t.trim() });
-        else if (groups.length) groups.at(-1).text += ` ${t.trim()}`;
-      });
+      const groups = decisionItems(doc);
       if (!groups.length) add({ code: 'hld-decisions-for-you', line: sum.line, column: 1, reason: '"Decisions for you" has no numbered decision', hint: 'number each: the question, its options A:, B:, one (recommended), and "Written for: <letter>"; or None — <why>' });
       for (const g of groups) {
-        const letters = [...g.text.matchAll(/(?:^|[\s.?])([A-E]):\s/g)].map((x) => x[1]);
-        const recommended = (g.text.match(/\(recommended\)/gi) ?? []).length;
-        const written = /Written for:\s*([A-E])\b/.exec(g.text)?.[1];
-        if (letters.length < 2) add({ code: 'hld-decisions-for-you', line: g.line, column: 1, reason: 'a decision for you needs at least two lettered options (A:, B:)', hint: 'the sitting records the letter you choose' });
+        const { letters, marks: recommended, writtenFor: written } = g;
+        if (new Set(letters).size < Math.max(2, letters.length)) add({ code: 'hld-decisions-for-you', line: g.line, column: 1, reason: 'a decision for you needs at least two lettered options (A:, B:)', hint: 'each its own letter; the sitting records the one you choose' });
         else if (recommended !== 1) add({ code: 'hld-decisions-for-you', line: g.line, column: 1, reason: `a decision for you marks ${recommended ? 'more than one' : 'no'} option (recommended)`, hint: 'mark exactly one option (recommended)' });
         else if (!written || !letters.includes(written)) add({ code: 'hld-decisions-for-you', line: g.line, column: 1, reason: 'a decision for you doesn\'t say which option the document is written for', hint: 'end it with "Written for: <the letter>"' });
       }

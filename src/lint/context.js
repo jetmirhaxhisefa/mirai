@@ -2,6 +2,7 @@ import { tableIn } from './checks.js';
 import { documentWords } from './prd.js';
 import { repoPath } from './repo.js';
 import { scanApp } from '../setup/app-scan.js';
+import { mapJourneys } from '../tickets/journeys.js';
 import { envValues } from '../setup/login.js';
 
 // The context files' lints (unit 36; Jet's decisions 2026-11-20). Five files in .mirai/context/
@@ -259,8 +260,10 @@ export function checkJourneys(doc, def, ctx, add) {
   const sec = sectionOf(scan, 'Journeys');
   // The screens the feature map beside it names, when it can be read.
   let screens = null;
+  let held = {}; // the journeys the map numbers, in this same series
   const map = ctx.readDocument ? ctx.readDocument('feature-map.md') : { problem: 'unavailable' };
   if (map && !map.problem && map.value?.type === 'feature-map') {
+    held = mapJourneys(map.scan.lines.map((l) => l.text).join('\n'));
     const t = tableIn(map, 'Screens');
     if (t) screens = new Set(t.rows.map((r) => (r.cells.screen ?? '').trim().toLowerCase()).filter(Boolean));
   }
@@ -279,6 +282,7 @@ export function checkJourneys(doc, def, ctx, add) {
       }
       const n = Number(m[1]);
       const id = `J-${n}`;
+      while (expected < n && Object.hasOwn(held, `J-${expected}`)) expected += 1;
       if (seen.has(n)) add({ code: 'journeys-id', line: h.line, column: 1, reason: `${id} is used twice`, hint: 'each journey has its own ID; renumber the second' });
       else if (n !== expected) add({ code: 'journeys-id', line: h.line, column: 1, reason: `${id} should be J-${expected}: journeys run J-1, J-2, J-3 … with no gap`, hint: `renumber it J-${expected}, and the ones after it` });
       seen.add(n);
@@ -456,7 +460,7 @@ function checkMapJourneys(doc, ctx, add, names) {
     }
     if (seen.has(m[1])) add({ code: 'feature-map-journey', ...at, reason: `${m[1]} is listed twice`, hint: 'one row per journey' });
     seen.add(m[1]);
-    if (ids && !ids.has(m[1])) add({ code: 'feature-map-journey', ...at, reason: `${m[1]} isn't a journey in journeys.md`, hint: 'use the journeys journeys.md numbers, or add it there' });
+    if (ids && !ids.has(m[1])) add({ code: 'feature-map-journey', ...at, ...(Number(m[1].slice(2)) < Math.max(0, ...[...ids].map((x) => Number(x.slice(2)))) ? { severity: 'warning' } : {}), reason: `${m[1]} isn't a journey in journeys.md`, hint: 'use the journeys journeys.md numbers, or add it there' });
     const screens = (row.cells.screens ?? '').split(/,|→|->/).map((x) => x.replace(/\*\*/g, '').trim()).filter(Boolean);
     if (!screens.length) add({ code: 'feature-map-journey', ...at, reason: `${m[1]} names no screens`, hint: 'list the screens it goes through, in order, as the Screens table names them' });
     for (const sc of screens) if (!names.has(sc.toLowerCase())) add({ code: 'feature-map-journey', ...at, reason: `${m[1]} goes through "${clip(sc, 40)}", which isn't a row of Screens`, hint: 'use a screen\'s name as the Screens table writes it' });

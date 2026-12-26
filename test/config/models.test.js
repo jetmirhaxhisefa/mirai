@@ -35,37 +35,42 @@ test('45b T1: the listing: every step with its agent, tier, model, tool and sour
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /^step +agent +tier +model +tool +from$/m);
   for (const step of STEPS) assert.ok(rowOf(r.out, step), step);
-  assert.equal(STEPS.length, 20);
+  assert.equal(STEPS.length, 21);
   // Unit 65b, T7: the design research run's own row.
-  assert.match(rowOf(r.out, 'design-research'), /Arlo \(mirai-design-research\) +standard +claude-sonnet-5-5 +Claude Code +default$/);
+  assert.match(rowOf(r.out, 'design-research'), /Arlo \(mirai-design-research\) +standard +claude-sonnet-5-6 +Claude Code +default$/);
   // Unit 42b, T7: the investigation's code launch's own row.
-  assert.match(rowOf(r.out, 'investigation'), /Arlo \(mirai-investigation\) +standard +claude-sonnet-5-5 +Claude Code +default$/);
-  assert.match(rowOf(r.out, 'prd'), /Nora \(mirai-product-manager\) +deep +claude-opus-5-5 +Claude Code +default \(must stay deep\)$/);
-  assert.match(rowOf(r.out, 'tickets'), /Tess \(mirai-ticket-planner\) +standard +claude-sonnet-5-5 +Claude Code +default$/);
+  assert.match(rowOf(r.out, 'investigation'), /Arlo \(mirai-investigation\) +standard +claude-sonnet-5-6 +Claude Code +default$/);
+  assert.match(rowOf(r.out, 'prd'), /Nora \(mirai-product-manager\) +deep +claude-opus-5-6 +Claude Code +default \(must stay deep\)$/);
+  assert.match(rowOf(r.out, 'tickets'), /Tess \(mirai-ticket-planner\) +standard +claude-sonnet-5-6 +Claude Code +default$/);
   assert.match(rowOf(r.out, 'verify'), /Vera \(mirai-verifier\) +standard/);
+  // Unit 58j: the reading of a ticket set, a step of its own.
+  assert.match(rowOf(r.out, 'read-epic'), /Vera \(mirai-reader\) +deep +claude-opus-5-6 +Claude Code +default$/);
   assert.match(rowOf(r.out, 'plan'), /Kai \(mirai-developer\)/);
   assert.match(rowOf(r.out, 'review-high-risk'), /Rex \(mirai-reviewer\) +deep .*must stay deep/);
   assert.match(rowOf(r.out, 'commit-message'), /MIRAI +light +claude-haiku-5-5/);
-  assert.match(r.out, /^standard +claude-sonnet-5-5 +default$/m);
+  assert.match(r.out, /^standard +claude-sonnet-5-6 +default$/m);
   assert.match(r.out, /one tier up for high risk or size L \(not for steps that are already deep\)/);
   // A project override, committed: its file and line.
   writeFileSync(join(f.root, '.mirai', 'config.toml'), `${cfg(f)}\n[models.steps]\nverify = "deep"\n`);
   f.git('commit', '-qam', 'verify deep');
   const o = await run(f, ['models']);
-  assert.match(rowOf(o.out, 'verify'), /deep +claude-opus-5-5 +Claude Code +\.mirai\/config\.toml:\d+$/);
+  assert.match(rowOf(o.out, 'verify'), /deep +claude-opus-5-6 +Claude Code +\.mirai\/config\.toml:\d+$/);
+  assert.match(rowOf(o.out, 'read-epic'), /deep .*default$/, 'a verify of your own leaves it alone');
+  assert.equal(pickTier({ config: { models: { steps: { verify: 'light' } } }, step: 'read-epic' }).tier, 'deep');
+  assert.equal(pickTier({ config: { models: { steps: { 'read-epic': 'standard' } } }, step: 'read-epic' }).tier, 'standard', 'set like any step');
   // Your personal file: its source.
-  writeFileSync(personalPath(f), 'schema_version = 1\n[models]\nstandard = "claude-sonnet-5-5"\n[models.steps]\nreview = "deep"\n', { mode: 0o600 });
+  writeFileSync(personalPath(f), 'schema_version = 1\n[models]\nstandard = "claude-sonnet-5-6"\n[models.steps]\nreview = "deep"\n', { mode: 0o600 });
   const p = await run(f, ['models']);
   assert.match(rowOf(p.out, 'review'), /deep .*your personal file$/);
-  assert.match(p.out, /^standard +claude-sonnet-5-5 +your personal file$/m);
+  assert.match(p.out, /^standard +claude-sonnet-5-6 +your personal file$/m);
   const j = JSON.parse((await run(f, ['models', '--json'])).out);
-  assert.equal(j.steps.length, 20);
+  assert.equal(j.steps.length, 21);
   assert.equal(j.steps.find((s) => s.step === 'review').from, 'your personal file');
 });
 
 test('45b T2: a step\'s tier: set writes only that key (comments kept) and renders; the default removes it; a judgement step off deep and an unknown step are refused', async () => {
   const f = installed();
-  writeFileSync(join(f.root, '.mirai', 'config.toml'), `${cfg(f)}\n# our models\n[models]\n# Sonnet for the standard tier\nstandard = "claude-sonnet-5-5"\n`);
+  writeFileSync(join(f.root, '.mirai', 'config.toml'), `${cfg(f)}\n# our models\n[models]\n# Sonnet for the standard tier\nstandard = "claude-sonnet-5-6"\n`);
   f.git('commit', '-qam', 'comments');
   const before = cfg(f);
   const r = await run(f, ['models', 'set', 'verify', 'deep']);
@@ -111,8 +116,8 @@ test('45b T3: a tier\'s model: set writes a full ID; off its family refused; an 
   const alias = await run(f, ['models', 'set', 'standard', 'sonnet']);
   assert.equal(alias.code, EXIT.BLOCKED);
   assert.match(alias.err, /"?sonnet"? is an alias: it moves to the newest model of its kind, and a launch runs only the exact model it asks for; nothing was written/);
-  assert.match(alias.err, /use its full ID: mirai models set standard claude-sonnet-5-5/);
-  assert.match((await run(f, ['models', 'set', 'deep', 'best'])).err, /use a full ID, such as claude-opus-5-5/);
+  assert.match(alias.err, /use its full ID: mirai models set standard claude-sonnet-5-6/);
+  assert.match((await run(f, ['models', 'set', 'deep', 'best'])).err, /use a full ID, such as claude-opus-5-6/);
   assert.equal(f.git('status', '--porcelain').trim(), '');
   const unknown = await run(f, ['models', 'set', 'standard', 'claude-sonnet-9-9']);
   assert.equal(unknown.code, EXIT.BLOCKED);
@@ -135,7 +140,7 @@ test('45b T3: a tier\'s model: set writes a full ID; off its family refused; an 
 test('45b T4: --mine writes your private personal file, the listing names it, your launches use it, a personal judgement step off deep is refused; the project config is unchanged', async () => {
   const f = installed();
   const before = cfg(f);
-  const r = await run(f, ['models', 'set', 'standard', 'claude-sonnet-5-5', '--mine']);
+  const r = await run(f, ['models', 'set', 'standard', 'claude-sonnet-5-6', '--mine']);
   assert.equal(r.code, EXIT.OK, r.err);
   const s = await run(f, ['models', 'set', 'verify', 'deep', '--mine']);
   assert.equal(s.code, EXIT.OK, s.err);
@@ -143,7 +148,7 @@ test('45b T4: --mine writes your private personal file, the listing names it, yo
   assert.equal(statSync(personalPath(f)).mode & 0o777, 0o600);
   assert.equal(cfg(f), before);
   assert.equal(f.git('status', '--porcelain').trim(), '');
-  assert.match(rowOf((await run(f, ['models'])).out, 'verify'), /deep +claude-opus-5-5 .*your personal file$/);
+  assert.match(rowOf((await run(f, ['models'])).out, 'verify'), /deep +claude-opus-5-6 .*your personal file$/);
   // A launch of yours: the config it picks from, and the run line's words.
   const store = openStore({ cwd: f.root, env: f.env });
   const main = trustedConfig(snapshot({ cwd: f.root, env: f.env }));
@@ -180,5 +185,5 @@ test('45b T7: /mirai models and /mirai models set are on the session list; their
   assert.deepEqual(checkCommand({ command: 'models set', target: 'verify', value: 'deep', mine: true }).args, { command: 'models set', target: 'verify', value: 'deep', mine: true });
   assert.ok(checkCommand({ command: 'models set', target: 'verify; rm', value: 'deep' }).refused);
   assert.ok(checkCommand({ command: 'models set', target: 'verify' }).refused);
-  assert.deepEqual(COMMANDS['models set'].argv({ target: 'standard', value: 'claude-sonnet-5-5', mine: true, check: true }), ['models', 'set', 'standard', 'claude-sonnet-5-5', '--mine', '--check']);
+  assert.deepEqual(COMMANDS['models set'].argv({ target: 'standard', value: 'claude-sonnet-5-6', mine: true, check: true }), ['models', 'set', 'standard', 'claude-sonnet-5-6', '--mine', '--check']);
 });

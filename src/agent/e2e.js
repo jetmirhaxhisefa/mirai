@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { againLeft } from '../run/again.js';
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { e2eLevelOf, e2ePathsOf, e2eRoots, isE2ePath } from '../config/e2e.js';
@@ -15,18 +17,15 @@ import { parkTicket } from '../loop/park.js';
 import { MAP_FILE } from '../setup/verify-skill.js';
 import { headlessVerifySkill } from '../setup/verify-headless.js';
 import { contentHash } from '../sign/sign.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { commitOf, lsTree, resetTo, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { runTest } from '../tests/run.js';
 import { journeysOf, namedIds } from '../trace/ticket.js';
 import { changeOf, classify, ignoredFingerprint, protectionRules } from '../trust/protected.js';
 import { trustedFile } from '../trust/snapshot.js';
-import { buildRecordPath, keepBuild, preflight } from './build.js';
+import { keepBuild, preflight } from './build.js';
 import { commitStep } from './commit.js';
 import { e2ePath, e2eRecords, e2eRef, latestE2e } from './e2e-records.js';
 import { behaviourAcs, documentsAt, ticketAcs } from './inputs.js';
@@ -36,7 +35,7 @@ import { fullName } from './names.js';
 import { startApp } from './qa.js';
 import { checkLaunchToken } from './requests.js';
 import { acceptedFindings, reviewRef, writeDisputes } from './review.js';
-import { handedCommit } from './qa-records.js';
+import { handedCommit, isHanded } from './qa-records.js';
 import { testRows } from './tdd.js';
 import { inRun, launchInRun } from './run.js';
 import { isWriteStaging } from './staging.js';
@@ -359,7 +358,7 @@ export function e2eStart(store, ticket, last) {
   } catch {
     return null;
   }
-  if (!x || !['app-fail', 'missing-selector'].includes(x.record.result) || (x.record.commit ?? x.record.base) !== head) return null;
+  if (!x || !['app-fail', 'missing-selector'].includes(x.record.result) || !isHanded(last, x.record.commit ?? x.record.base)) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const findings = (x.record.findings ?? []).filter((f) => !dropped.includes(f.fingerprint));
   return findings.length ? { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: x.n, qa: true, e2e: x.n, findings } : null;
@@ -419,26 +418,6 @@ export function plannedE2e(plan) {
     rows = [];
   }
   return rows.filter((r) => r.kind === 'e2e').map((r) => ({ file: r.path ?? null, journey: (r.symbols ?? []).map((x) => String(x).replace(/`/g, '').trim()).find((x) => /^J-[0-9]+$/.test(x)) ?? null, acs: r.acs ?? [] })).filter((r) => r.journey || r.file).slice(0, 20);
-}
-
-// Whether a park is the E2E step's own, of the handed code: a retry runs the step again (no round).
-const E2E_PARKS = Object.freeze({ 'qa-blocked': ['no-e2e-level'], environment: ['app-down', 'blocked'], 'bad-verdict': ['bad-result'] });
-export function e2eParked(store, ticket, parkReason) {
-  if (!Object.hasOwn(E2E_PARKS, parkReason ?? '')) return false;
-  let x = null;
-  try {
-    x = latestE2e(store, ticket);
-  } catch {
-    return false;
-  }
-  if (!x || !E2E_PARKS[parkReason].includes(x.record.result)) return false;
-  let last = null;
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    return false;
-  }
-  return handedCommit(last) !== null && handedCommit(last) === x.record.base;
 }
 
 export function e2ePrompt({ ticket, round, why, retry = false, findings = false }) {
@@ -535,19 +514,15 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
-    const { plan, usage, trust, config, registry, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
-    let last;
-    try {
-      last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-    } catch {
-      last = null;
-    }
+    const { plan, usage, trust, config, registry, given, fm, work } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
+    const last = readBuild(store, ticket);
     const head = handedCommit(last);
     if (!head) throw fail(`${ticket} has no green step MIRAI committed; the E2E step comes after the checks`, 'not-e2e-ready', `mirai build ${ticket}`);
     if (!ticketIsE2e(given.ticket.fm)) throw fail(`${ticket} isn't e2e: true: it has no E2E step`, 'not-e2e');
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');
     if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', 'commit or stash them first, or mirai discard');
+    work.at(head);
     const planHash = contentHash(Buffer.from(plan));
     if (last.plan_sha256 !== planHash) throw fail(`${ticket}'s last green step was built from another plan`, 'plan-changed', `mirai build ${ticket}`);
     const past = e2eRecords(store, ticket);
@@ -588,7 +563,9 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         launches: result.launches.length, ...(launchId ? { launch: launchId } : {}), ...(result.launches.some((l) => l.id) ? { launch_ids: result.launches.map((l) => l.id).filter(Boolean) } : {}), ...(reason ? { reason } : {}), ...(note ? { note: one(note, 500) } : {}),
       }));
     };
-    const park = (reason, why2, extra = {}, cause = null) => {
+    // Unit 58j (T1): as QA's: one more try in a run before the park.
+    const park = (reason, why2, extra = {}, cause = null, again = null) => {
+      if (outerRun && again && againLeft(store, ticket, 'e2e', again)) return { ...result, ...extra, outcome: again, why: why2 };
       parkTicket(store, ticket, { reason, why: why2, evidence: [e2eRef(ticket, n)], ...(cause ? { cause } : {}) });
       return { ...result, ...extra, outcome: 'parked', park_reason: reason, why: why2 };
     };
@@ -605,7 +582,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       if (!started.ok && started.config) {
         keep({ result: 'app-down', why_text: started.why, app_start: { run: null, ok: false } });
         journal({ res: 'app-down', reason: 'environment', note: started.why });
-        return park('environment', started.why);
+        return park('environment', started.why, {}, null, 'app-down');
       }
       if (!started.ok) {
         // Unit 52 (52-7): an environment fault (stack-down), never a park: the run checks again.
@@ -674,7 +651,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         let r;
         try {
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: E2E_AGENT, progressLabel: who(E2E_AGENT), role: E2E_ROLE, step: E2E_STEP, expectBase: trust.baseSha,
+            ...watch, cwd, env, store, runId, startRun: !outer && result.launches.length === 0, ownsRun: false, launchToken: token(), agent: E2E_AGENT, progressLabel: who(E2E_AGENT), role: E2E_ROLE, step: E2E_STEP, still: work.still,
             ...(last.launch ? { verifies: last.launch } : {}),
             prompt: e2ePrompt({ ticket, round: n, why, retry: attempt > 1, findings: sent.length > 0 }), item: ticket, round: n, maxTurns: E2E_MAX_TURNS, timeoutMs: watch.timeoutMs ?? E2E_TIMEOUT_MS, inputs, jsonSchema: E2E_SCHEMA, now,
           });
@@ -729,7 +706,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         if (changed.length) resetTo(store.checkout, head, store.gitEnv);
         keep({ result: 'bad-result', launch: launchId, why_text: w, problems: problems.slice(0, 30), changed: changed.slice(0, 100) });
         journal({ res: 'bad-result', reason: 'bad-verdict', note: w, launchId, files: changed });
-        return park('bad-verdict', w);
+        return park('bad-verdict', w, {}, null, 'bad-verdict');
       }
       const proposals = checked.journey_proposals ?? [];
       if (checked.result === 'blocked') {
@@ -773,7 +750,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
           writeDisputes(store, ticket, { review: pending.review, e2e: n, commit: at, at: now().toISOString(), disputes, ruled: {} });
           const w = `${fullName(E2E_AGENT)} disputes ${disputes.map((x) => `${x.id} ("${String(x.reason).slice(0, 120)}")`).join(', ')}`;
           journal({ res: 'written', files: full.files, tests: full.tests.length, reason: 'disputed', note: w, launchId, proposals: proposals.length });
-          parkTicket(store, ticket, { reason: 'disputed', why: w, evidence: [reviewRef(ticket, pending.review), e2eRef(ticket, n), `tickets/${ticket}/disputes.json`] });
+          parkTicket(store, ticket, { reason: 'disputed', resume: 'build', why: w, evidence: [reviewRef(ticket, pending.review), e2eRef(ticket, n), `tickets/${ticket}/disputes.json`] });
           return { ...result, outcome: 'parked', park_reason: 'disputed', why: w };
         }
         journal({ res: 'written', files: full.files, tests: full.tests.length, launchId, proposals: proposals.length });
@@ -783,12 +760,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       // app-fail, missing-selector: back to the developer, through in-progress (his round).
       const w = `${findings.length} E2E finding${findings.length === 1 ? '' : 's'} (${checked.result}): ${findings.slice(0, 3).map((f) => f.symbol).join(', ')}`;
       journal({ res: checked.result, files: full.files, tests: 0, launchId, proposals: proposals.length, note: w });
-      const current = readTicketStatus(store, ticket).status;
-      // F295: only from in-review (never over a decision of yours made during the E2E step).
-      if (current?.state === 'in-review') {
-        move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-        writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
-      }
+      work.handOn('in-progress');
       endState = 'finished';
       return { ...result, outcome: 'fail', why: w, findings: findings.map((f) => f.id) };
     } finally {

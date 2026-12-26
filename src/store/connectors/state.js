@@ -54,7 +54,7 @@ export function documentRows({ store, conn, initiative }) {
         }
       }
     }
-    const a = !id || !bytes ? { approved: false, stale: false } : tickets ? epicApproval(store, id, bytes, tickets) : documentApproval(store, id, bytes, value.type === 'brief' ? briefFiles(base, rel, bytes) : undefined);
+    const a = !id || !bytes ? { approved: false, stale: false } : tickets ? epicApproval(store, id, bytes, tickets) : !OWN_CHECK.has(value.type) ? { approved: signedAs(readJournal(store).events, { path: rel, content_hash: contentHash(bytes) }), stale: false } : documentApproval(store, id, bytes, value.type === 'brief' ? briefFiles(base, rel, bytes) : undefined);
     const interview = value.type === 'interview';
     docs.push({
       file, rel, type: typeof value.type === 'string' ? value.type : null, id, track: typeof value.track === 'string' ? value.track : null,
@@ -69,10 +69,25 @@ export function documentRows({ store, conn, initiative }) {
 // The store's own state name for a row's state (the status map's keys).
 export const storeStateOf = (state) => (state === 'approved' ? 'approved' : state === 'changed since approval' ? 'changed_since_approval' : 'not_approved');
 
+// The types with a check of their own below (F236). Every other document of the folder (research, the
+// design questions and picks, a change to business.md, one a project adds) is signed with the ticket set.
+const OWN_CHECK = new Set(['brief', 'prd', 'epic', 'tech-note', 'hld', 'lld', 'adr', 'story', 'bug', 'interview', 'ticket-notes', 'design-notes']);
+// Those files, of an initiative's (`files`: [{ path, bytes }]): [{ path, content_hash }].
+export const signedWithSet = (files) => files.filter((f) => /\.md$/i.test(f.path) && !OWN_CHECK.has(fieldsOf(f.bytes).type)).map((f) => ({ path: f.path, content_hash: contentHash(f.bytes) })).sort((a, b) => (a.path < b.path ? -1 : 1));
+// Whether your last decision on exactly this path accepted exactly these bytes.
+export function approvedAlone(events, { path, content_hash }) {
+  const a = events.filter((e) => e.type === 'approval' && e.by === 'human' && e.path === path).at(-1);
+  return Boolean(a) && a.decision !== 'rejected' && a.content_hash === content_hash;
+}
+
+// The same, or signed with a ticket set, for the documents' states.
+const signedAs = (events, file) => approvedAlone(events, file) || events.some((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.decision !== 'rejected' && (e.files ?? []).some((f) => f.path === file.path && f.content_hash === file.content_hash));
+
 // The gaps between an initiative's documents as they are (`docs`: [{ rel, bytes }], every file of
 // the folder at the docs merge request's head) and your signed approvals: [{ path, gap, hint }].
 // Empty means every document is approved as it is, and the epic's approval covers the ticket set
-// (Scope 4; decision 1). Only your signed lines count (readJournal verifies them).
+// (Scope 4; decision 1). Only your signed lines count (readJournal verifies them). `set: true` on a gap:
+// a file the set's signature covers changed, or one came in that it doesn't cover (publish refuses those).
 export function approvalGaps({ store, docs, events = null, words = hostWords(null) }) {
   const journal = events ?? readJournal(store).events;
   const all = journal.filter((e) => e.type === 'approval' && e.by === 'human');
@@ -82,10 +97,11 @@ export function approvalGaps({ store, docs, events = null, words = hostWords(nul
   const gaps = [];
   const parsed = docs.map((d) => ({ ...d, fm: /\.md$/i.test(d.rel) ? fieldsOf(d.bytes) : null }));
   const covered = new Set();
+  const withSets = []; // the files your set approvals signed
   const epics = parsed.filter((d) => d.fm?.type === 'epic');
   for (const d of parsed) {
     if (!d.fm) {
-      gaps.push({ path: d.rel, gap: `isn't a document: a docs ${words.long} carries the initiative's Markdown documents only`, hint: 'remove it from the folder, then publish again' });
+      gaps.push({ path: d.rel, gap: `isn't a document: a docs ${words.long} carries the initiative's Markdown documents only`, hint: 'remove it from the folder, then publish again', set: true });
       continue;
     }
     const { type } = d.fm;
@@ -97,17 +113,20 @@ export function approvalGaps({ store, docs, events = null, words = hostWords(nul
       else if (a.decision === 'rejected') gaps.push({ path: d.rel, gap: `the ${type} ${id} was rejected`, hint: `fix it, then mirai approve ${id} --file ${d.rel}` });
       else if (a.content_hash !== contentHash(d.bytes) || a.path !== d.rel) gaps.push({ path: d.rel, gap: `changed after its approval: the ${type} ${id} isn't the file you approved`, hint: `mirai approve ${id} --file ${d.rel}` });
       else {
+        if (type === 'epic') withSets.push(...(a.files ?? []));
         for (const f of a.files ?? []) {
+          // A file signed with the set that is no ticket: below, against every epic's signature.
+          if (type === 'epic' && byRel.has(f.path) && !OWN_CHECK.has(parsed.find((x) => x.rel === f.path).fm?.type)) continue;
           // Unit 65: an interview read without MIRAI's own early-pause questions, as the brief bound it.
           const asBound = byRel.has(f.path) ? contentHash(interviewAsBound(byRel.get(f.path).bytes, journal, f.path.split('/').at(-2) ?? '')) : null;
-          if (hashOf(f.path) !== f.content_hash && asBound !== f.content_hash) gaps.push({ path: f.path, gap: `changed after its approval: it was signed with the ${type} ${id}, and isn't that file now`, hint: `mirai approve ${id} --file ${d.rel}` });
+          if (hashOf(f.path) !== f.content_hash && asBound !== f.content_hash) gaps.push({ path: f.path, gap: `changed after its approval: it was signed with the ${type} ${id}, and isn't that file now`, hint: `mirai approve ${id} --file ${d.rel}`, ...(type === 'epic' ? { set: true } : {}) });
           else covered.add(f.path);
         }
         if (type === 'epic') {
           const mine = parsed.filter((t) => (t.fm?.type === 'story' || t.fm?.type === 'bug') && t.fm.epic === id).map((t) => t.rel).sort();
           const signed = (a.files ?? []).map((f) => f.path).sort();
           const extra = mine.filter((p) => !signed.includes(p));
-          if (extra.length) gaps.push({ path: d.rel, gap: `no ticket-set approval for ${extra.join(', ')}: the epic ${id}'s approval doesn't cover ${extra.length === 1 ? 'it' : 'them'}`, hint: `mirai approve ${id} --file ${d.rel}` });
+          if (extra.length) gaps.push({ path: d.rel, gap: `no ticket-set approval for ${extra.join(', ')}: the epic ${id}'s approval doesn't cover ${extra.length === 1 ? 'it' : 'them'}`, hint: `mirai approve ${id} --file ${d.rel}`, set: true });
         }
       }
       continue;
@@ -133,10 +152,16 @@ export function approvalGaps({ store, docs, events = null, words = hostWords(nul
     // Unit 65: your notes from the design set's sitting, line by line against your signed answers.
     if (type === 'design-notes') {
       const bad = designNotesNotSigned(d.bytes.toString('utf8'), journal);
-      if (bad.length) gaps.push({ path: d.rel, gap: `${bad.length} note${bad.length === 1 ? '' : 's'} not from your signed design decisions (${bad.slice(0, 3).join('; ')})`, hint: 'MIRAI writes this file from the design set\'s sitting: take the hand-written lines out' });
+      if (bad.length) gaps.push({ path: d.rel, gap: `${bad.length} note${bad.length === 1 ? '' : 's'} not from your signed design decisions (${bad.slice(0, 3).join('; ')})`, hint: 'MIRAI writes this file from the design\'s decisions: take out a line written by hand, or taken in another developer\'s session (then they approve the design, or your approval stands without the line)' });
       continue;
     }
-    gaps.push({ path: d.rel, gap: `a ${type ?? 'document with no type'} has no approval MIRAI checks before a docs merge`, hint: 'keep it out of the initiative\'s folder' });
+  }
+  // F236: every other document: signed with the set, or approved by itself, as it is now.
+  for (const d of parsed.filter((x) => x.fm && !OWN_CHECK.has(x.fm.type))) {
+    const file = { path: d.rel, content_hash: contentHash(d.bytes) };
+    const mine = withSets.filter((f) => f.path === d.rel);
+    if (mine.some((f) => f.content_hash === file.content_hash) || approvedAlone(journal, file)) continue;
+    gaps.push({ path: d.rel, gap: mine.length ? 'changed after you signed it with the ticket set' : 'not signed: your approval of the ticket set doesn\'t cover it', hint: epics.length ? `approve the set again (mirai approve ${epics[0].fm.id} --file ${epics[0].rel}), or take the file out of the folder` : 'the ticket set\'s approval signs it', set: true });
   }
   for (const d of parsed.filter((x) => x.fm && (x.fm.type === 'story' || x.fm.type === 'bug' || x.fm.type === 'interview'))) {
     if (covered.has(d.rel)) continue;

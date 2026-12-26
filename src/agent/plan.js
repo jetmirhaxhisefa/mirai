@@ -31,42 +31,49 @@ import { fileURLToPath } from 'node:url';
 import { branchKeys } from '../sign/keys.js';
 import { branchName, ticketSlug } from './branch.js';
 import { readConfirmedRed } from './unlock.js';
-import { noTestRows, testRows } from './tdd.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { isQuickTicket } from '../tickets/quick.js';
 import { contentHash } from '../sign/sign.js';
-import { sameKey, tableIn } from '../lint/checks.js';
+import { codeMapPaths, sameKey, tableIn } from '../lint/checks.js';
+import { MAP_FILE } from '../setup/verify-skill.js';
 import { renderNotes, reviewNotes } from './review-notes.js';
 import { normalizePlan } from '../lint/normalize.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { effectiveRegistry } from '../trust/overlays.js';
+import { epicNow, epicTipFor } from '../epic/tip.js';
+import { checkoutAt, dropPlanBranches } from './plan-checkout.js';
+import { checkPlan, planCheckOf, recordPlanCheck } from './plan-check.js';
 import { templateTextOf } from '../config/overlays.js';
 import { snapshot, trustedConfig, trustedRegistry } from '../trust/snapshot.js';
 import { conventionLines, conventionNames, documentsAt, planInputs, ticketAcs } from './inputs.js';
-import { decisionsFrom, DECISIONS_SCHEMA, planDecisionsPath, questionsFrom, QUESTIONS_SCHEMA, readPlanDecisions, recordQuestions } from './decisions.js';
+import { decisionsFrom, DECISIONS_SCHEMA, planDecisionsPath, questionsFrom, QUESTIONS_SCHEMA, readPlanDecisions, recordDecisions, recordQuestions, softQuestion } from './decisions.js';
 import { withStepFiles } from './fit.js';
 import { checkLaunchToken } from './requests.js';
 import { inRun, launchInRun } from './run.js';
 import { agentNamer } from './names.js';
 import { investigationRefusal } from '../tickets/types.js';
-import { setAsideBranch, setAsideConfirmedRed } from '../run/set-aside.js';
+import { startFor, ticketDocNow } from '../run/start-signature.js';
+import { acEvidence } from '../tickets/evidence.js';
+import { clearOldWork } from '../run/set-aside.js';
 import { readReplaceTests, replaceTestsInput, replaceTestsPath } from './replace-tests.js';
 import { replaceTestsProblems } from '../lint/checks.js';
+import { workOn } from './work.js';
 
 // The plan step (unit 21a; design/01 §6, D-15, R2-C1, R2-M11). Kai, on the planner role (it may
 // change nothing), reads the ticket's inputs and returns the plan as its run's structured output;
-// MIRAI stores it in the store, where agents can't write, and lints it (08b). One fix launch for a
-// plan that fails lint, then the ticket parks `bad-plan`. A plan that passes waits at your gate:
+// MIRAI stores it in the store, where agents can't write, and lints it (08b), then a fresh agent
+// checks it (58j-P4). One fix launch for a plan that fails lint, one for a plan that fails its check
+// (three launches of his at most), then the ticket parks `bad-plan`. A plan that passes waits at your gate:
 // `mirai approve <ticket> --plan` signs its approvalHash.
 
 export const AGENT = 'mirai-developer';
 export const PLAN_ROLE = 'planner';
 export const PLAN_MAX_BYTES = 256 * 1024;
 export const PLAN_MAX_TURNS = 60;
-// How the plan comes back: Claude Code's --json-schema (R1), or a fenced block in the reply.
+// How the plan comes back: Claude Code's --json-schema (R1).
 export const PLAN_SCHEMA = Object.freeze({
   type: 'object',
   // Unit 58i (58i-7): beside the plan, the choices the developer made (kind 2) and the product
@@ -113,6 +120,8 @@ export function readPlan(store, ticket) {
 export function planApproval(store, ticket, keys = branchKeys(store.checkout, store.branch, store.gitEnv), opts = {}) {
   const text = readPlan(store, ticket);
   if (text === null) return { ok: false, reason: 'there is no plan' };
+  // Unit 58j (P4): the second plan that failed its check is never built, whoever approved it.
+  if (planCheckOf(store, ticket, text)?.result === 'refused') return { ok: false, reason: 'the plan failed its check twice, so it is never built' };
   let approval;
   try {
     approval = JSON.parse(readFileSync(approvalPath(store, ticket), 'utf8'));
@@ -163,9 +172,14 @@ export function alwaysWaitContext({ store, ticket, keys, trust = null, flags = u
   } catch {
     // no config to read: the rule is skipped
   }
+  // Unit 58j (T2): how the ticket proves each criterion (for its QA needs), the built migration that needs your eyes, and
+  // the start signature that covers this ticket.
+  if (extra.qaCommands) extra.evidence = acEvidence(ticketDocNow(store, ticket)?.text ?? '');
+  if (text !== null && pd?.plan_sha256 === contentHash(text) && pd.migration) extra.migration = pd.migration;
   let rejected = false;
   try {
     const evs = events ?? readJournal(store, { keys }).events;
+    extra.start = startFor({ store, keys, events: evs, ticket, plannedOn: pd?.planned_on ?? null });
     rejected = evs.some((e) => e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected' && sameKey(e.item, ticket));
   } catch {
     rejected = false;
@@ -208,6 +222,7 @@ export function autoApprovalOk({ store, keys, text, approval, ticket = null, tru
   const hash = approvalHash(text);
   if (hash === null) return no('the plan has no readable frozen block');
   if (approval.approval_hash !== hash) return no('the plan changed after it was approved');
+  if (ticket && planCheckOf(store, ticket, text)?.result !== 'pass') return no('no fresh agent has checked this plan');
   if (!approval.opt_in || !Number.isSafeInteger(approval.opt_in.seq) || typeof approval.opt_in.sha256 !== 'string') return no('the approval names no opt-in');
   let evs = events;
   try {
@@ -240,19 +255,27 @@ export function autoApprovePlan({ store, env, ticket, keys = branchKeys(store.ch
   const events = readJournal(store, { keys }).events;
   const a = autonomyOf({ store, env, keys, events });
   if (!a.on || !a.optIn) return { ok: false, code: 'autonomy-off', why: a.why };
-  const waits = alwaysWait(text, alwaysWaitContext({ store, ticket, keys, trust, flags, events }));
+  const ctx = alwaysWaitContext({ store, ticket, keys, trust, flags, events });
+  const waits = alwaysWait(text, ctx);
   if (waits.length) return { ok: false, code: 'always-wait', why: waits.map((w) => w.why).join('; '), waits };
+  // Unit 58j (P4): an unchecked plan is never approved automatically.
+  if (planCheckOf(store, ticket, text)?.result !== 'pass') return { ok: false, code: 'plan-check', why: 'no fresh agent has checked this plan' };
   if (!ready(env, store)) return { ok: false, code: 'no-machine-key', why: NO_MACHINE_KEY_WORDS };
   const machine = loadMachineKey(env);
   const hash = approvalHash(text);
   if (!machine || hash === null) return { ok: false, code: 'no-machine-key', why: NO_MACHINE_KEY_WORDS };
-  const fields = { kind: 'plan', ticket, approval_hash: hash, by: 'auto', on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES };
+  // Unit 58j (T2): what would have waited without the start signature, on the approval and its line.
+  const covered = ctx.start ? [...new Set(alwaysWait(text, { ...ctx, start: null }).map((w) => w.code))] : [];
+  const start = covered.length ? { start: { seq: ctx.start.seq, sha256: ctx.start.sha256 }, covered } : {};
+  const fields = { kind: 'plan', ticket, approval_hash: hash, by: 'auto', on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...start };
   const approval = signObject(fields, { privateKey: machine.privateKey, keyId: machine.keyId }, { context: planContext(store), now });
   const signer = { privateKey: machine.privateKey, keyId: machine.keyId, keys, kind: 'machine' };
+  // The journal line first (58j): a crash before the file leaves a plan that waits; the other way round
+  // it would leave one that is built with no approval on record.
+  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...start, ...(typeof runId === 'string' && /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(runId) ? { run_id: runId } : {}) }, { signer });
   ensurePrivateDir(join(store.dir, 'tickets'));
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(approvalPath(store, ticket), `${JSON.stringify(approval, null, 2)}\n`);
-  appendEvent(store, { type: 'plan_auto_approved', by: 'machine', item: ticket, ticket, approval_hash: hash, on_behalf_of: a.optIn.keyId, opt_in: { seq: a.optIn.seq, sha256: a.optIn.sha256 }, rules: ALWAYS_WAIT_RULES, ...(typeof runId === 'string' && /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/.test(runId) ? { run_id: runId } : {}) }, { signer });
   return { ok: true, approval, optIn: a.optIn };
 }
 
@@ -275,22 +298,14 @@ function storePlan(store, ticket, text) {
   atomicWrite(planPath(store, ticket), text);
 }
 
-// The plan's text from a launch's result: the structured output's `plan` (schema), or the one
-// fenced markdown block of the reply (fenced). { text } or { problem }. A file the agent wrote is
+// The plan's text from a launch's result: the structured output's `plan`. { text } or
+// { problem }. A file the agent wrote is
 // never looked at.
-export function planFrom(result, { via = 'schema' } = {}) {
-  let text;
-  let extra = { decisions: [], questions: [] };
-  if (via === 'schema') {
-    const s = result.structured;
-    if (s === null || typeof s !== 'object' || Array.isArray(s) || typeof s.plan !== 'string' || Object.keys(s).some((k) => !['plan', 'decisions', 'questions'].includes(k))) return { problem: 'the run\'s structured output has no plan' };
-    text = s.plan;
-    extra = { decisions: decisionsFrom(s.decisions), questions: questionsFrom(s.questions) };
-  } else {
-    const blocks = [...String(result.text ?? '').matchAll(/^```(?:markdown|md)[ \t]*\n([^]*?)\n```[ \t]*$/gm)];
-    if (blocks.length !== 1) return { problem: `the reply has ${blocks.length} fenced markdown blocks; the plan is exactly one` };
-    text = blocks[0][1];
-  }
+export function planFrom(result) {
+  const s = result.structured;
+  if (s === null || typeof s !== 'object' || Array.isArray(s) || typeof s.plan !== 'string' || Object.keys(s).some((k) => !['plan', 'decisions', 'questions'].includes(k))) return { problem: 'the run\'s structured output has no plan' };
+  let text = s.plan;
+  const extra = { decisions: decisionsFrom(s.decisions), questions: questionsFrom(s.questions) };
   text = text.replace(/\r\n/g, '\n');
   // Unit 61 (decision 5): no plan, because it would go against an accepted ADR.
   const conflict = ADR_CONFLICT.exec(text.trim());
@@ -318,7 +333,7 @@ export function declaredChanges(text) {
 // the ticket is, or when the plan declares a new dependency (design/01 §6).
 // Unit 51: `e2e: true` on an e2e ticket's plan, so its lint asks for the journey's Kind e2e row.
 export function planFrontmatter({ ticket, acs, risk, tdd, tests, round, ticketType = null, e2e = false }) {
-  return ['---', `id: ${ticket}-plan`, 'type: plan', 'template: plan@v4', `ticket: ${ticket}`, `acs: [${acs.join(', ')}]`, `risk: ${risk}`, `tdd: ${tdd}`, `tests: ${tests}`, `round: ${round}`, ...(ticketType ? [`ticket_type: ${ticketType}`] : []), ...(e2e === true ? ['e2e: true'] : []), '---', ''].join('\n');
+  return ['---', `id: ${ticket}-plan`, 'type: plan', 'template: plan@v5', `ticket: ${ticket}`, `acs: [${acs.join(', ')}]`, `risk: ${risk}`, `tdd: ${tdd}`, `tests: ${tests}`, `round: ${round}`, ...(ticketType ? [`ticket_type: ${ticketType}`] : []), ...(e2e === true ? ['e2e: true'] : []), '---', ''].join('\n');
 }
 
 // The plan with MIRAI's frontmatter in place of whatever the agent wrote there: the approved
@@ -355,10 +370,8 @@ export function gateFor({ preset, text, quick = false, flags = [], ctx = {} }) {
 // accepted ADR (unit 61): one line, the ADR's id and why.
 export const ADR_CONFLICT = /^ADR-CONFLICT:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]{0,63}):[ \t]*(\S[^\n]*)$/;
 
-export function planPrompt({ ticket, fields, via, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [], replaceTests = false }) {
-  const out = via === 'schema'
-    ? 'Return the whole plan, frontmatter first, as your structured output\'s `plan`. Where the documents answer, follow them. A reversible engineering choice they leave open: decide it and list it in `decisions` (choice, why, reversible). A product or intent question only the owner can answer: list it in `questions`; the plan then waits for the owner.'
-    : 'Return the whole plan, frontmatter first, as the only fenced ```markdown block in your final reply.';
+export function planPrompt({ ticket, fields, problems = null, notes = 0, techNote = false, lld = false, onBranch = false, conventions = [], replaceTests = false, epic = null }) {
+  const out = 'Return the whole plan, frontmatter first, as your structured output\'s `plan`. Where the documents answer, follow them. What they leave open and can be undone: decide it, take the narrower choice for who may see or do something, and list it in `decisions` (choice, why, reversible, the document that should have said it). Ask in `questions` only when the choice deletes or rewrites data, changes something outside the app, commits money or a legal position, or when two approved documents contradict each other (`because: contradiction`, with a quote of each, copied exactly); the plan then waits for the owner. Any other question comes back to you.';
   const lines = [
     `Your step: plan. The ticket: ${ticket}.`,
     'The input folder holds ticket.md, plan-template.md and index.json; read index.json first.',
@@ -376,11 +389,13 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
     // Unit 51f: a re-plan on a branch that already has a build.
     // Unit 56c (56c-2, F171): MIRAI's own re-plan of a wrong red test.
     ...(replaceTests ? [REPLACE_TESTS_LINE] : []),
+    // Unit 58j (P3): the code in front of him, and what else the epic holds.
+    ...(epic ? [`${epic.tip ? `The project here is ${epic.epic}'s code as it is now, ${epic.branch} at ${epic.tip.slice(0, 12)}: a landed ticket's code is in it. Rules and documents count only from the input folder, never from this checkout.` : `${epic.epic} has no landed ticket yet.`} epic-now.json lists the epic's other tickets (state, after, files) and the tests that name this ticket's files: a test that pins what you change needs a test-change row, and code only an unlanded ticket makes isn't there to build on.`] : []),
     ...(onBranch ? ['branch-files.json names the files the ticket\'s branch already has from an earlier plan, and the tests MIRAI confirmed red then: plan changes to those files (Change: change), keep those Test IDs, and mark a new test of behaviour already built as characterization.'] : []),
     ...(techNote ? ['tech-note.md (standard) or hld.md (full) is the approved design: build as it says. Add "## Technical note" to the plan with "Relies on: D-n, …" (the decisions you build on) and, for each decision you can\'t follow, "Departs from D-n: <why>"; the owner accepts or sends the plan back at the gate. A decision another ticket of the epic builds, or one this ticket does not touch, is NOT a departure: leave it out, or say it in Design notes. "Departs from" is only for code this ticket writes that goes against the decision.'] : []),
     // Unit 63: the LLD's shapes are exact.
     ...(lld ? ['lld.md is the approved LLD: build the contracts (C-n) and schema changes (S-n) the ticket\'s `uses` names exactly as it gives them (names, types, failure codes, the retry rule, migration and rollback), and its test map\'s rows for them as tests.'] : []),
-    `To stop on an ADR, return instead of the plan exactly one line: ADR-CONFLICT: <the ADR's id>: <why the ticket can't be planned within it>${via === 'schema' ? ' (as your structured output\'s `plan`)' : ' (as the only fenced ```markdown block)'}.`,
+    `To stop on an ADR, return instead of the plan exactly one line: ADR-CONFLICT: <the ADR's id>: <why the ticket can't be planned within it> (as your structured output's \`plan\`).`,
   ];
   if (notes > 0) {
     lines.push('', `Your reviewer rejected or sent back earlier plans for ${ticket}: review-notes.md in the input folder holds ${notes === 1 ? 'the note' : `all ${notes} notes`}, oldest first. Each still holds unless a later note says otherwise. A note on how to plan (the tests' shape and kinds, which file holds what) is an instruction you follow, unless it would change a file the approved ticket doesn't allow (its criteria or Boundaries): then the ticket wins; and a note that contradicts the approved ticket's criteria or values yields to the ticket. Say so in Design notes either way.`);
@@ -393,7 +408,9 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(p);
     }
-    lines.push('', 'Your last plan failed MIRAI\'s lint; it is last-plan.md in the input folder. Fix exactly these problems, every row each rule names, and return the whole plan again:');
+    lines.push('', problems.some((p) => p.code === 'plan-check')
+      ? 'A colleague read your last plan (last-plan.md in the input folder) with the code, and would not build it yet. Fix what is true. For a point that is already covered, add no scope: say so in one line in Design notes, with where; the next reader sees it. Return the whole plan again:'
+      : 'Your last plan failed MIRAI\'s lint; it is last-plan.md in the input folder. Fix exactly these problems, every row each rule names, and return the whole plan again:');
     for (const [key, list] of groups) {
       lines.push(`${key} (${list.length}):`, ...list.map((p) => `- line ${p.line}: ${p.reason}${p.hint ? ` (${p.hint})` : ''}`));
     }
@@ -401,6 +418,21 @@ export function planPrompt({ ticket, fields, via, problems = null, notes = 0, te
   return lines.join('\n');
 }
 
+// Unit 58j (T2): the feature map is no ticket's to change: QA takes a new screen's way in from the plan's
+// Reach table, and `mirai setup verify-app` refreshes the map once the epic is merged.
+function mapRows(text) {
+  const named = [...declaredChanges(text).map((r) => r.item), ...codeMapPaths(text, ['add', 'change', 'remove'])].map((p) => String(p).replace(/[`]/g, '').replace(/^\.\//, '').trim());
+  return named.includes(MAP_FILE) ? [{ severity: 'error', line: 1, code: 'plan-map', reason: `it changes the feature map (${MAP_FILE}), which stays protected`, hint: 'take the row out; put the new screen\'s route and way in in the Reach table, where QA reads it' }] : [];
+}
+const BACK_ONCE = Object.freeze(['no-red', 'no-test', 'qa-command-missing']);
+// Unit 58j (F326, Jet's A): under a start signature, a changed test it doesn't cover goes back once too.
+export const LOCKED_TEST_HINT = 'leave its lines as they are if the ticket allows it: new tests may be added to the file or go in a new one, and code can often be built so that the old test still holds. Don\'t depart from the LLD, and don\'t make the code worse, to get there: then keep the row, and say in its Why what the ticket or the LLD asks for that this test can\'t take';
+const lockedTests = (text, ctx) => {
+  if (!ctx.start?.reasons.includes('test-change')) return [];
+  const added = ctx.start.tests();
+  const files = [...new Set(alwaysWait(text, ctx).filter((w) => w.code === 'test-change').flatMap((w) => w.items))].filter((f) => !added.has(f));
+  return files.map((f) => ({ line: 1, code: 'locked-test', reason: `it changes lines of ${f}, a test only the owner may have changed, so the plan would wait for the owner`, hint: LOCKED_TEST_HINT }));
+};
 export const REPLACE_TESTS_LINE = 'This is MIRAI\'s re-plan: the developer reported locked red tests as wrong. replace-tests.json names each file, why, and its old test, and holds the plan the human approved (approved_plan). Return that plan with only those files\' test rows replaced by tests that check the criteria correctly (a new file or test name is fine; keep each row\'s ACs, or add some, and its kind). Copy everything else exactly: the frozen block, the Code map, the declared changes and every other test row. MIRAI refuses any other change.';
 
 // The plan lint (08b) with the trust root's registry and the project's levels.
@@ -424,6 +456,8 @@ export function filesAt(store, commit) {
 // callers only, the ways a launch is stopped (signals, time limits) and the hooks the tests and
 // the CLI's own test io use (the binary, the red-team status, the init check); never its role,
 // agent, inputs, prompt or token (LAUNCH_OPTIONS). `launch` is for the tests.
+// `nextToken` (58j-P4): mints a token for each launch past those two: the check's, and the plan after a
+// check that said no. Without it no check runs, and the plan waits for you, never approved by itself.
 // `who`: the command's namer (unit 38b, src/agent/names.js), so one command introduces an agent once.
 export const LAUNCH_OPTIONS = ['signal', 'hardSignal', 'claude', 'status', 'check', 'timeoutMs', 'initDeadlineMs', 'onProgress', 'onCheck', 'who'];
 // The namer a step uses: the command's, or one of its own.
@@ -439,17 +473,7 @@ export function ticketRecord(store, ticket, keys) {
   return { approved, rejectedLast: lastPlan?.decision === 'rejected', rejections: mine.filter((e) => e.kind === 'plan' && e.decision === 'rejected').length, notes: reviewNotes(events, ticket) };
 }
 
-// The branch the ticket's last build record names, or null.
-function buildBranchOf(store, ticket) {
-  try {
-    const b = JSON.parse(readFileSync(join(store.dir, 'tickets', ticket, 'build.json'), 'utf8')).branch;
-    return typeof b === 'string' ? b : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', unattended = false, launchOptions = {}, launch = launchInRun, run: outerRun = null, now = () => new Date() }) {
+export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null, unattended = false, launchOptions = {}, launch = launchInRun, run: outerRun = null, now = () => new Date() }) {
   // Checked here, spent by each launch: no plan runs without them.
   if (!Array.isArray(launchTokens) || launchTokens.length !== 2) checkLaunchToken(null);
   for (const t of launchTokens) checkLaunchToken(t);
@@ -462,6 +486,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
     // a display only
   }
   return await inRun({ cwd, env, run: outerRun }, async ({ store, runId, tookOver, outer }) => {
+    dropPlanBranches(store); // 58j-P3: one a crash left, whichever ticket's
     const status = readTicketStatus(store, ticket)?.status ?? null;
     if (status?.state !== 'ready-for-dev') throw fail(`${ticket} is ${status?.state ?? 'not approved yet'}; a plan starts from ready-for-dev`, 'not-ready', EXIT.BLOCKED, status ? undefined : 'approve the ticket first: mirai approve <ticket> --file <path>');
     // Unit 18h: a ticket's start (unit 51n: ready-for-dev, no launch on record yet) moves to the newest
@@ -509,55 +534,55 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
       e2e: fm.e2e === true,
     };
     if (fields.acs.length === 0) throw fail(`${ticket} has no acceptance criteria (AC-${ticket}.n) on the integration branch`, 'no-acs');
+    // Unit 58j (P3, F296): an epic's ticket is planned on the epic's landed code, every commit of it
+    // accounted for. Only the checkout, the file list and the test names come from there. Refused here, before
+    // anything of the ticket's moves.
+    const epic = epicTipFor({ store, env, trust, config, keys, ticket, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) });
+    const codeSha = epic?.tip ?? trust.baseSha;
     const result = { ticket, outcome: null, problems: [], gate: null, launches: [], path: planPath(store, ticket), why: null, warn: usage.warn ?? null, tookOver, inputs: given.index };
     // Unit 51f (F62, F63): a re-plan on a branch that already has a build. The files it holds count
     // for the lint, and the developer is told which they are and which tests were confirmed red.
     const branch = branchName(config.git?.branch_pattern ?? 'feature/{ticket}-{slug}', ticket, ticketSlug(given.ticket.text));
-    // Unit 55 (55-53, F139): a re-plan after your rejection starts from a clean branch at the
-    // ticket's parent, as `mirai restart --replan` does: the rejected round's branch (its committed
-    // red tests among them) is kept aside as <branch>-replan-<n>, so no test of it is read as
-    // "already on the branch, unchanged". The rejected plan stays in the store.
-    if (record.rejectedLast) {
-      const kept = setAsideBranch({ store, ticket, branch: buildBranchOf(store, ticket) ?? branch, word: 'replan' });
-      if (kept) {
-        setAsideConfirmedRed(store, ticket, kept);
-        result.replanFrom = kept;
-      }
-    }
+    // Unit 55 (55-53, F139), 58j (S3): a new attempt's plan starts from a clean branch at the ticket's
+    // parent. The work before it (its committed red tests among it) goes aside, so no test of it is
+    // read as "already on the branch, unchanged".
+    clearOldWork(store, ticket);
     // Unit 56c (56c-2, F171): MIRAI's own re-plan of a wrong red test, until a plan of it passes.
     const replace = (() => {
       const r = readReplaceTests(store, ticket);
       return r && !r.planned && typeof r.approved_plan === 'string' ? r : null;
     })();
-    if (replace) {
-      given.inputs['replace-tests.json'] = replaceTestsInput(replace);
-      const index = JSON.parse(given.inputs['index.json'] ?? '{}');
-      given.inputs['index.json'] = `${JSON.stringify({ ...index, files: [...(index.files ?? []), { name: 'replace-tests.json', from: 'MIRAI', why: 'the locked red tests the developer reported wrong, their old text, and the plan you approved' }] }, null, 2)}\n`;
-    }
+    // MIRAI's own files beside the ticket's, in the one fitted folder (so a fix launch has them too).
+    const giveJson = (name, value, why) => Object.assign(given, withStepFiles(given, [{ name, text: `${JSON.stringify(value, null, 2)}\n`, why }], { bytes: limits.bytes }));
+    if (replace) giveJson('replace-tests.json', JSON.parse(replaceTestsInput(replace)), 'the locked red tests the developer reported wrong, their old text, and the plan you approved');
+    const now0 = epic ? epicNow({ store, trust, config, ticket, ...epic, plan: (id) => (planApproval(store, id, keys).ok ? readPlan(store, id) : null) }) : null;
+    if (now0) giveJson('epic-now.json', now0, 'the epic now: its other tickets (state, after, files) and the tests that name this ticket\'s files');
     const onBranch = filesAt(store, `refs/heads/${branch}`);
-    const atBase = filesAt(store, trust.baseSha);
+    const atBase = filesAt(store, codeSha);
     const newFiles = onBranch && atBase ? [...onBranch].filter((f) => !atBase.has(f) && !f.startsWith('.mirai/')) : [];
     const confirmed = readConfirmedRed(store, ticket).map((r) => r.id);
-    if (newFiles.length) {
-      given.inputs['branch-files.json'] = `${JSON.stringify({ branch, note: 'These files already exist on the ticket\'s branch from an earlier plan: they are changed, not added. Keep the Test IDs of tests already confirmed red; a new test of behaviour already built is characterization.', files: newFiles.slice(0, 200), confirmed_red: confirmed }, null, 2)}\n`;
-      const index = JSON.parse(given.inputs['index.json'] ?? '{}');
-      given.inputs['index.json'] = `${JSON.stringify({ ...index, files: [...(index.files ?? []), { name: 'branch-files.json', from: 'MIRAI', why: 'files and confirmed tests the ticket\'s branch already has' }] }, null, 2)}\n`;
-    }
+    if (newFiles.length) giveJson('branch-files.json', { branch, note: 'These files already exist on the ticket\'s branch from an earlier plan: they are changed, not added. Keep the Test IDs of tests already confirmed red; a new test of behaviour already built is characterization.', files: newFiles.slice(0, 200), confirmed_red: confirmed }, 'files and confirmed tests the ticket\'s branch already has');
     // The ticket moves once a plan is through (04's "plan written"): on to the gate, or to a park. A
     // run cut short leaves it ready-for-dev, so `mirai plan` can simply run again.
     const toInProgress = () => {
       const current = readTicketStatus(store, ticket)?.status;
       if (current?.state !== 'ready-for-dev') return;
       move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: ticket });
-      writeTicketStatus(store, { ticket, state: 'in-progress', ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+      writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
     };
+    const work = workOn({ store, ticket, keys, trust, state: readTicketStatus(store, ticket)?.status?.state ?? null, plan: null });
     let started = false;
     let endState = 'stopped';
+    let at = null;
     try {
+      if (epic?.tip) at = checkoutAt({ store, sha: codeSha, name: ticket });
       let problems = null;
       let stored = false;
       let baseFiles;
-      for (let attempt = 1; attempt <= 2; attempt++) {
+      let lintFails = 0;
+      let checkFails = 0;
+      let returned = false;
+      for (let attempt = 1; attempt <= 3; attempt++) {
         // A plan launch isn't a round (unit 20): the loop guard counts it, and a parked ticket stops here.
         const guard = beforeLaunch(store, ticket, { round: false, risk: fields.risk });
         if (!guard.go) {
@@ -567,9 +592,10 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
         }
         let r;
         try {
+          at?.check();
           r = await launch({
-            ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1], agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, expectBase: trust.baseSha,
-            prompt: planPrompt({ ticket, fields, via, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace) }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? withStepFiles(given, [{ name: 'last-plan.md', text: problems.text, why: 'your last plan, with the problems MIRAI found in it' }]).inputs : given.inputs, jsonSchema: via === 'schema' ? PLAN_SCHEMA : null, now,
+            ...watch, cwd, env, store, runId, startRun: !outer && !started, ownsRun: false, launchToken: launchTokens[attempt - 1] ?? nextToken(), agent: AGENT, progressLabel: who(AGENT), role: PLAN_ROLE, step: 'plan', risk: fields.risk, still: work.still,
+            prompt: planPrompt({ ticket, fields, problems, notes: record.notes.length, techNote: Boolean(given.inputs['tech-note.md'] || given.inputs['hld.md']), lld: Boolean(given.inputs['lld.md']), onBranch: newFiles.length > 0, conventions: conventionNames(given.inputs), replaceTests: Boolean(replace), epic }), item: ticket, maxTurns: PLAN_MAX_TURNS, inputs: problems ? withStepFiles(given, [{ name: 'last-plan.md', text: problems.text, why: 'your last plan, with the problems MIRAI found in it' }]).inputs : given.inputs, jsonSchema: PLAN_SCHEMA, now,
           });
         } catch (err) {
           // A launch that threw: almost always refused before it started. Its numbers, if it ran,
@@ -585,7 +611,8 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           result.why = r.why;
           return result;
         }
-        const got = planFrom(r, { via });
+        at?.check();
+        const got = planFrom(r);
         // Unit 61: a conflict with an accepted ADR parks the ticket for you (decision_type adr-conflict).
         if (got.conflict) {
           toInProgress();
@@ -609,15 +636,68 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           rmSync(approvalPath(store, ticket), { force: true });
           storePlan(store, ticket, text);
           stored = true;
-          const found = [...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
+          const found = [...mapRows(text), ...lintPlan(text, { registry, config, ticket, files: baseFiles }), ...(replace ? replaceTestsProblems(replace.approved_plan, text, replace.files.map((f) => f.file)) : [])].filter((p) => p.severity === 'error');
           problems = found.length ? Object.assign(found, { text }) : null;
           // The plan step's stages (unit 21e): its lint, and whether the one fix launch follows.
           try {
-            watch.onCheck?.({ kind: 'check', name: 'plan-lint', state: problems ? `fail (${problems.length} problem${problems.length === 1 ? '' : 's'})${attempt === 1 ? ': one fix launch' : ''}` : 'pass' });
+            watch.onCheck?.({ kind: 'check', name: 'plan-lint', state: problems ? `fail (${problems.length} problem${problems.length === 1 ? '' : 's'})${lintFails === 0 ? ': one fix launch' : ''}` : 'pass' });
           } catch {
             // a display only
           }
         }
+        // Unit 58j (T3): a question that isn't one of the two hard cases goes back once, to be decided; one
+        // that comes again waits for you, as a plan does. Not a failed lint.
+        let sentBack = false;
+        if (!problems && !returned && nextToken && attempt < 3) {
+          // T2: so do the reasons to wait that aren't your decision: nothing seen failing first, a criterion
+          // with no test, a QA command that doesn't exist.
+          const ctx = replace ? null : alwaysWaitContext({ store, ticket, keys, trust });
+          const back = [
+            ...(got.questions ?? []).map((q) => ({ q, why: softQuestion(q, given.inputs) })).filter((x) => x.why).map(({ q, why }) => ({ line: 1, code: 'open-question', reason: `"${q.question}": ${why}`, hint: 'decide it, and list the choice in decisions' })),
+            ...(replace ? [] : lockedTests(text, ctx)),
+            ...(replace ? [] : alwaysWait(text, { ...ctx, start: null }).filter((w) => BACK_ONCE.includes(w.code) && !(w.code === 'no-red' && fields.tdd === 'after')).map((w) => ({ line: 1, code: w.code, reason: w.why, hint: 'change it if the plan can; if it really can\'t be otherwise, keep it and say why in Design notes: the plan then waits for the owner' }))),
+          ];
+          if (back.length) {
+            returned = sentBack = true;
+            problems = Object.assign(back, { text });
+          }
+        }
+        // Unit 58j (P4): a plan the lint passes is checked by a fresh agent, on the same code.
+        if (!problems && nextToken) {
+          const c = await checkPlan({ store, ticket, plan: text, given, commit: codeSha, files: baseFiles ?? new Set(), others: now0?.tickets ?? [], risk: fields.risk, round: checkFails + 1, nextToken,
+            run: (o) => launch({ ...watch, cwd, env, store, runId, startRun: false, ownsRun: false, progressLabel: who(o.agent), risk: fields.risk, still: work.still, item: ticket, now, ...o }) });
+          at?.check();
+          try {
+            watch.onCheck?.({ kind: 'check', name: 'plan-check', state: c.kind === 'pass' ? 'pass' : c.kind === 'no' ? `don't build (${c.problems.length} fault${c.problems.length === 1 ? '' : 's'})${checkFails === 0 ? ': written once more' : ''}` : c.kind });
+          } catch {
+            // a display only
+          }
+          if (c.kind === 'launch' || c.kind === 'parked') {
+            result.outcome = c.kind === 'launch' ? c.r.outcome : 'parked';
+            result.why = c.kind === 'launch' ? c.r.why : c.why;
+            return result;
+          }
+          if (c.kind === 'needs') {
+            // The plan is written after that ticket lands: nothing is built, and nothing is his fault.
+            Object.assign(result, { outcome: 'needs-ticket', needs_ticket: c.needs, needs_launch: c.launch });
+            result.why = `${ticket} builds on ${c.needs}, which hasn't landed${c.faults[0] ? `: ${c.faults[0].problem}` : ''}`;
+            endState = 'finished';
+            return result;
+          }
+          if (c.kind === 'unusable') {
+            toInProgress();
+            parkTicket(store, ticket, { reason: 'bad-verdict', why: `two readers of its plan gave no usable answer (${c.why})`, evidence: [`tickets/${ticket}/plan.md`] });
+            result.outcome = 'parked';
+            result.why = `parked: bad-verdict (the plan's check: ${c.why})`;
+            return result;
+          }
+          if (c.kind === 'no') {
+            checkFails += 1;
+            problems = Object.assign(c.problems, { text });
+          }
+          recordPlanCheck(store, ticket, text, { result: c.kind === 'pass' ? 'pass' : checkFails > 1 ? 'refused' : 'failed', commit: codeSha, faults: c.faults });
+          result.check = c.faults;
+        } else if (problems && !sentBack) lintFails += 1;
         if (!problems) {
           // 56c-2: the re-plan's plan is through; its record stays for the review (56c-4).
           if (replace) atomicWrite(replaceTestsPath(store, ticket), `${JSON.stringify({ ...replace, planned: contentHash(text) }, null, 2)}\n`);
@@ -625,8 +705,9 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           result.outcome = 'waiting';
           // Unit 58i (58i-7): the plan's decisions and questions, beside it; a question waits as a
           // plan (the always-wait list) and is a decision_question line.
-          atomicWrite(planDecisionsPath(store, ticket), `${JSON.stringify({ plan_sha256: contentHash(text), decisions: got.decisions ?? [], questions: got.questions ?? [] }, null, 2)}\n`);
+          atomicWrite(planDecisionsPath(store, ticket), `${JSON.stringify({ plan_sha256: contentHash(text), decisions: got.decisions ?? [], questions: got.questions ?? [], planned_on: codeSha }, null, 2)}\n`);
           if (got.questions?.length) recordQuestions(store, ticket, got.questions, { path: given.ticket?.path ?? null });
+          recordDecisions(store, ticket, got.decisions, { path: given.ticket?.path ?? null });
           if (got.decisions?.length) result.decisions = got.decisions;
           // Unit 55 (55-15): the developer's effective preset; a plan the always-wait list doesn't
           // hold is approved at once under their standing opt-in, by the machine key (55-16, 55-45).
@@ -649,6 +730,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           return result;
         }
         result.problems = [...problems];
+        if (lintFails > 1 || checkFails > 1 || (attempt >= 2 && !nextToken)) break;
       }
       // A second plan that fails: the ticket parks, through in-progress (04's machine), when a plan
       // was stored; with no plan at all it stays ready-for-dev.
@@ -661,11 +743,16 @@ export async function runPlan({ cwd, env, ticket, launchTokens, via = 'schema', 
           const problems = result.problems.slice(0, 50).map((p) => ({ line: Number.isSafeInteger(p.line) ? p.line : null, code: typeof p.code === 'string' ? p.code.slice(0, 40) : null, reason: String(p.reason ?? '').slice(0, 400), ...(p.hint ? { hint: String(p.hint).slice(0, 400) } : {}) }));
           atomicWrite(planLintPath(store, ticket), `${JSON.stringify({ plan_sha256: contentHash(planText), problems })}\n`);
         }
-        parkTicket(store, ticket, { reason: 'bad-plan', why: `its plan failed MIRAI's lint twice (${result.problems.length} problem(s): mirai show ${ticket} lists them)`, evidence: [`tickets/${ticket}/plan.md`] });
+        parkTicket(store, ticket, { reason: 'bad-plan', why: `its plan failed ${result.problems.some((p) => p.code === 'plan-check') ? 'its check by a fresh agent' : 'MIRAI\'s lint'} twice (${result.problems.length} problem(s): mirai show ${ticket} lists them)`, evidence: [`tickets/${ticket}/plan.md`] });
         result.why = `parked: bad-plan (${result.problems.length} problem(s); first: ${result.problems.slice(0, 3).map((x) => String(x.reason ?? '').slice(0, 160)).join(' | ')})`;
       } else result.why = 'no plan came back twice; the ticket stays ready-for-dev';
       return result;
     } finally {
+      try {
+        at?.back();
+      } catch (err) {
+        result.warn ??= `the checkout stays on MIRAI's plan branch: ${err.message}`;
+      }
       // The run ends here, whichever launch it got to (a launch that threw may have started it).
       const run = readRunState(store);
       if (!outer && run?.state === 'running' && run.run_id === runId) writeRunState(store, endState, { clear: true });

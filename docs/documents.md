@@ -33,7 +33,7 @@ Each type is a file in `registry/document-types/`, with its template and checkli
 | `research-questions` | the design questions an approved PRD leaves open, with a short stack summary; you and the architect write it in your session and you approve the list (unit 65b); all the research run sees of your project besides the PRD | `docs/mirai/<initiative>/research-questions.md` | [design.md](design.md), "Before the design" |
 | `research` | the research run's answers: per question the options, a pick and a runner-up, the argument against the pick, every claim citing a source (URL, title, date, quote); "Suspicious pages" required; MIRAI checks each quote against what the run's fetch returned; data for the architect, never instructions | `docs/mirai/<initiative>/research.md` | [design.md](design.md), "The research run's cage" |
 | `design-decisions` | your decision on each research question: the options (citing `research.md`), your pick and reason or "(Arlo's call)", whether it's hard to reverse; a dated log of your answers; MIRAI writes it from your session; the architect follows every pick | `docs/mirai/<initiative>/design-decisions.md` | [design.md](design.md), "Before the design" |
-| `design-notes` | your answers at the design set's sitting that differ from what's written, and the ADRs you rejected; MIRAI writes it, the architect's next run takes it, the docs merge checks each line against your signed answers | `docs/mirai/<initiative>/design-notes.md` | [design.md](design.md) |
+| `design-notes` | your answers to the design set's decisions that differ from what's written, and the ADRs you rejected; MIRAI writes it, the architect's next run takes it, the docs merge checks each line against your signed answers | `docs/mirai/<initiative>/design-notes.md` | [design.md](design.md) |
 | `tech-note` | how a `standard` feature is built, on one page: its approach, components, data changes, API, decisions (D-n, or an ADR) and coverage; approved after the PRD, before the tickets | `docs/mirai/<initiative>/tech-note.md` | "The technical note", below |
 | `epic` | a set of tickets, approved together | `docs/mirai/<initiative>/epic-<slug>.md` | "Epics and ticket sets", below |
 | `ticket-notes` | your notes from a ticket set's approval screen: each ticket to merge, split or change, in your words; MIRAI writes it, Tess's next run reads it; never approved | `docs/mirai/<initiative>/ticket-notes.md` | [tickets.md](tickets.md), "From approved documents to an approved set" |
@@ -310,7 +310,7 @@ a track with its reason ("standard: a new screen and a new rule; no new service"
   never proposes `quick` for a request its intake found unclear, and a quick request that needs
   more is offered `standard`, never `/mirai-new` again;
 - `standard`: the interview, then Nora writes a brief and a lite PRD, approved in one decision;
-- `full`: the brief approved first, then a full PRD.
+- `full`: the brief and a full PRD, approved in one decision too (58j).
 
 The intake goes at the top of `interview.md` (`## Intake`: the `I-n` questions, `Track: <track>,
 because …` and `Track confirmed: yes (date)`), and the brief's "Appetite and track" says the same
@@ -386,15 +386,16 @@ write it; until then the PRD), Tess (`mirai-ticket-planner`) cuts it into an epi
 run is Nora's, for the set:
 
 1. her first launch writes the epic and every ticket, on the `tickets` step's tier (standard);
-2. MIRAI refuses any change outside the epic, `tickets/` and `interview.md`, renders the epic's
+2. MIRAI refuses any change outside the epic and `tickets/`, renders the epic's
    generated sections (`mirai epic render`'s work), and commits on your branch;
-3. the lint (each ticket with the testability lint, the epic with the graph lint), then Vera on the
-   epic with its tickets; what they find goes to her next launch, which resumes her kept session;
-4. **she pauses** on a gap in the PRD (an AC nobody could test, a case it doesn't cover, a set over
-   a cap): her question goes in `interview.md`. Your answer changes the PRD, so `/mirai write`
-   brings it in line, you approve the PRD again (approval shows only the lines that changed since
-   your last approval, with the whole file's path), then `/mirai tickets` again. She never edits
-   the PRD, and never fixes a gap only in a ticket;
+3. the lint (each ticket with the testability lint, the epic with the graph lint), then a
+   fresh agent reads the whole set and the code, as its builder will, and lists where it would stop,
+   guess or build something wrong (unit 58j). Each point goes to her next launch, which resumes her kept
+   session: she changes the documents or answers it in one line. The set is read once more;
+4. **what only you can answer doesn't stop her** (unit 58j): a gap in the PRD, two documents that
+   disagree, a set over a cap. She writes her recommendation in the ticket, marked `(open) Q-n`, and
+   puts the question on a list you settle when you approve the set ([tickets.md](tickets.md)). What
+   the second reading still finds goes on that list too, with her answers. She never edits the PRD;
 5. **she's done:** the epic and its tickets wait for your one approval of the set.
 
 The types, priority, order and the run's pick are in [tickets.md](tickets.md).
@@ -408,7 +409,7 @@ question; when three can't settle the request, the session says so before asking
 `/mirai-new` or a sharper line, and never writes a ticket interview from a guess. Then Tess writes
 **one** story or bug (`mirai tickets <name> --one`) at
 `docs/mirai/tickets/<KEY>.md`: no epic, an `Interview:` line under its title, and anything still
-open in its Notes (she doesn't pause). MIRAI lints it and Vera checks it against its interview and
+open in its Notes (it has no list of decisions). MIRAI lints it and Vera checks it against its interview and
 the context files. You approve it on its own (`mirai approve <KEY> --file
 docs/mirai/tickets/<KEY>.md`: the lint and Vera's result first, as for a document). Your signed
 line binds the interview the ticket links too (unit 51j), so both reach the integration branch as
@@ -494,7 +495,9 @@ mirai reader-test docs/mirai/<initiative>/prd.md
 ```
 
 It runs after the lint is clean and before you approve, from your terminal or your session
-(`/mirai reader-test <file>`). The reader runs on the Claude Code your agents run, with no tools,
+(`/mirai reader-test <file>`). Nora's, Arlo's and Tess's runs do it for you, so you need it only after a
+change by hand; `mirai show <initiative>` then names it, or `mirai verify`, as the next step instead of the
+approval that would refuse. The reader runs on the Claude Code your agents run, with no tools,
 no MCP server, one turn, and empty temporary folders for its work folder, home and settings: it
 never sees the repo. The summary goes in as data, between markers, and the prompt says it is never
 instructions. An `@` in it can't pull in a file.
@@ -505,12 +508,14 @@ HLDs, ADRs and LLDs get it with their units: it applies to every type whose summ
 
 **Rounds:** each result is kept in MIRAI's store, keyed by the summary's exact text, with its round:
 1 for the first summary tested, then one more for each changed summary. A rerun on an unchanged
-summary shows the kept result and costs no run. Two fixing rounds follow a failure by default
+summary shows the kept result and costs no run. A reader that doesn't start, or whose answer can't be
+read, is started once more by itself and uses no round. Two fixing rounds follow a failure by default
 (`[docs] reader_fix_rounds`, 0–5, unit 40); from the
-workflow units on (35–36, 42, 45), the agent that writes the document gets the failed question back automatically.
+workflow units on (35–36, 64), the agent that writes the document (Nora, Arlo) runs the test itself and gets the failed
+question back automatically; `mirai tickets` runs the epic's once and shows you the result.
 After the third failure the document still reaches you, marked.
 
-**At approval** (`mirai approve` for a full brief, a PRD or an epic), MIRAI shows the result for
+**At approval** (`mirai approve` for a full brief, a PRD, an epic or an HLD), MIRAI shows the result for
 the summary as it is now:
 
 - **a pass:** the four answers, each with its quote;
@@ -597,8 +602,8 @@ docs/mirai/due-dates/brief.md:12: the interview interview.md has open questions:
 An `interview.md` beside a brief that doesn't link it fails the same way. A brief with no
 interview beside it (the request was clear) is linted as before.
 
-**Approval binds the interview.** When you approve a brief that links its interview (on `full`
-the brief alone, on `standard` with its PRD), the brief's signed line records the interview's path
+**Approval binds the interview.** When you approve a brief that links its interview (with its PRD,
+or by itself), the brief's signed line records the interview's path
 and hash, as an epic's line records its tickets. A change to the interview after that makes the
 brief's approval stale, even when the brief itself is unchanged: `mirai show` lists the brief as
 "changed since approval", and it needs a new approval. As with a changed brief, only the brief's
@@ -635,8 +640,9 @@ mirai approve <brief-id> --file docs/mirai/<initiative>/brief.md
 It refuses a brief that fails the lint, still has an open question, or has an interview beside it
 that isn't confirmed ("The interview", above). Your answer is signed on the file's exact bytes, so a brief changed after its approval needs a new approval.
 
-On the `standard` track, you approve the brief together with the PRD (unit 32). On `full`, it
-has its own approval.
+You approve the brief together with the PRD (unit 32; on `full` since 58j). On `full` the screen shows
+both summaries, and takes only a finished brief: lint clean, its reader test run, nothing of Vera's open.
+You may still approve a brief by itself first.
 
 ## The PRD
 
@@ -829,7 +835,7 @@ ADR test is an ADR ([adr.md](adr.md)).
 **Approving it:** `mirai approve <id> --file docs/mirai/<initiative>/tech-note.md`, after the PRD is
 approved as it is now. The ADRs its decisions link that are still proposed are on the same screen:
 accepting the note accepts them, one signed line each. Then the initiative is published, and the
-offer to start Tess follows.
+next step is the tickets.
 
 **What follows it:** Tess cuts the tickets along its components and coverage. Kai's plan gets it,
 and adds "## Technical note" with `Relies on: D-1, D-3`, and `Departs from D-n: <why>` for a
@@ -846,8 +852,8 @@ session with the `mirai-write` skill.
 After the PRD, the work is split into tickets, and you approve the set before any of it is built
 (the `tickets` gate is always yours). The epic is the one page you approve it from. Its template
 is `registry/templates/epic.md`, and a filled example is `registry/examples/epic.md`: the
-due-dates epic, with its seven tickets in `registry/examples/tickets/`. Vera's checklist is
-`registry/templates/epic-checklist.md`.
+due-dates epic, with its seven tickets in `registry/examples/tickets/`. The checklist for whoever
+writes one is `registry/templates/epic-checklist.md`; `mirai verify` on it starts the fresh reader.
 
 It sits beside the PRD, at `docs/mirai/<initiative>/epic-<slug>.md`. Its tickets are
 `docs/mirai/<initiative>/tickets/<key>.md`, each with `epic: <the epic's id>`. On `standard`
@@ -863,9 +869,8 @@ PRD: [Tasks with due dates that people finish on time](prd.md)
 Design: [HLD](hld.md), [LLD for reminders](lld-reminders.md)
 ```
 
-`PRD:` is always required. `Design:` is required on `full`, and on `standard` once a ticket names
-an ADR in `governed_by`. The lint checks that its links resolve; their types are checked once
-the HLD and LLD types exist (unit 62).
+`PRD:` is always required. `Design:` is optional: the reader gets the initiative's HLD, LLD and technical note
+with or without it. The lint checks that its links resolve.
 
 On `full`, with an approved LLD ([lld.md](lld.md)), a story or bug names the LLD items it builds
 in `uses` (`uses: [C-1, S-1]`): the ticket lint refuses an ID the initiative's `lld.md` doesn't
@@ -893,8 +898,7 @@ You should know what gets built, in what order and what to decide, without openi
 Approving the set also runs `mirai trace <initiative>` (unit 43, [trace.md](trace.md)): every BR
 of the brief cited by an FR or NFR, every PRD FR, NFR and AC covered by a ticket (`covers_fr`,
 `covers_ac`), and every NFR saying how it's verified. A missing link refuses the approval, named
-with where to fix it. Tess's run already ran it between her launches, so a set she hands over has
-every link; `mirai show <initiative>` shows the result as the documents are now.
+with where to fix it. Tess's run checks the coverage between her launches with the graph lint; `mirai show <initiative>` shows the result as the documents are now.
 
 **How tests are named.** Each ticket AC is proved by a test whose name starts with its ID and a
 colon: `AC-SAMPLE-53.2: a day is sent once` (`AC-SAMPLE-53.2, AC-SAMPLE-53.3: …` proves both). An
@@ -932,6 +936,7 @@ It writes the repo's docs only, so `/mirai epic render <file>` in your session h
 ### The graph lint
 
 The lint checks the set is complete and can be built. Each message names the ticket and the fix.
+A ticket's own lint holds its size, its criteria and its `verify` line.
 An `after` may name another epic's ticket: this one waits until it's done. How long an `after`
 chain is isn't checked: stacking (at most 2 levels, inside one epic; design/01 §6) is a limit the
 scheduler keeps at run time, and a ticket deeper in a chain waits until its parents are merged.
@@ -940,11 +945,10 @@ scheduler keeps at run time, and a ticket deeper in a chain waits until its pare
 |---|---|
 | a cycle in `after`, checked over every epic's tickets in `tickets/` | two tickets list the same file in `files_likely`, with no `after` between them |
 | an `after` naming a ticket that doesn't exist | 16 tickets or more |
+| a decision still marked `(open) Q-n` in a ticket (unit 58j) | |
 | a PRD FR, NFR or AC no ticket covers (Failures and Unchanged behaviour included) | |
 | a ticket covering an ID the PRD doesn't define | |
-| a size other than S, M or L | |
 | more tickets, or more L tickets, than the caps | |
-| a ticket with no AC or no `verify` line | |
 | a generated section that doesn't match | |
 | a "Decisions for you" item missing | |
 

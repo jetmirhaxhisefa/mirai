@@ -6,6 +6,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { MiraiError } from '../cli/errors.js';
 import { commitFormat, identity, messageFor, subjectFor } from '../agent/commit.js';
 import { LAUNCH_OPTIONS, namerOf, ticketRecord } from '../agent/plan.js';
+import { yourBranch } from '../agent/plan-checkout.js';
 import { personaOf } from '../agent/names.js';
 import { inRun, launchInRun } from '../agent/run.js';
 import { changedPaths } from '../agent/scope.js';
@@ -24,7 +25,7 @@ import { branchKeys } from '../sign/keys.js';
 import { contentHash } from '../sign/sign.js';
 import { TICKET } from '../status/machines.js';
 import { move } from '../status/move.js';
-import { blobAt, commitAll, commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { blobAt, commitAll, commitOf, workTreeChanges } from '../store/git.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
@@ -96,7 +97,7 @@ export function investigationSubject({ store, cwd, env, key, checkState = true, 
   const dirty = withoutStaging(store.checkout, changedPaths(workTreeChanges(store.checkout, store.gitEnv)));
   if (dirty.length) throw refuse(`the work tree has ${dirty.length} uncommitted change(s), such as ${dirty[0]}: an investigation reads the code as committed`, 'dirty-tree', 'commit or stash them first');
   const integration = config.git?.integration_branch ?? store.branch;
-  const branch = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+  const branch = yourBranch(store);
   if (!branch || branch === integration) throw refuse(`MIRAI commits the finding on your current branch, and ${branch ? `${integration} is the integration branch` : 'your checkout has no branch'}`, branch ? 'integration-branch' : 'no-branch', `switch to a branch for this work first: git switch -c investigate-${key.toLowerCase()}`);
   const head = commitOf(store.checkout, 'HEAD', store.gitEnv);
   const mine = blobAt(store.checkout, head, ticket.path, store.gitEnv);
@@ -228,7 +229,7 @@ export async function runInvestigation({ cwd, env, key, nextToken, launch = laun
     const web = s.ticket.fm.web === true;
     const status = readTicketStatus(store, key).status;
     move(TICKET, 'ready-for-dev', 'in-progress', { by: 'script', item: key });
-    writeTicketStatus(store, { ticket: key, state: 'in-progress', ...(status.replans !== undefined ? { replans: status.replans } : {}) }, { expectSeq: status.seq });
+    writeTicketStatus(store, { ticket: key, state: 'in-progress' }, { expectSeq: status.seq });
     appendEvent(store, { type: 'investigation', by: 'script', item: key, run_id: runId, state: 'running', web, commit: s.head });
     let end = null;
     let started = false;
@@ -334,7 +335,7 @@ export async function runInvestigation({ cwd, env, key, nextToken, launch = laun
       if (after.length) throw refuse(`${after.length} file(s) changed right after MIRAI's commit: something is still writing to the project`, 'changed-after-commit', 'look for a process still working in the project');
       const cur = readTicketStatus(store, key).status;
       move(TICKET, 'in-progress', 'in-review', { by: 'script', item: key });
-      writeTicketStatus(store, { ticket: key, state: 'in-review', ...(cur.replans !== undefined ? { replans: cur.replans } : {}) }, { expectSeq: cur.seq });
+      writeTicketStatus(store, { ticket: key, state: 'in-review' }, { expectSeq: cur.seq });
       end = { state: 'done', finding_sha: sha256(Buffer.from(findingText, 'utf8')), answer: answerOf(findingText) };
     } catch (err) {
       end = { state: 'failed', why: oneLine(err.message, 400) };
@@ -343,7 +344,7 @@ export async function runInvestigation({ cwd, env, key, nextToken, launch = laun
         const cur = readTicketStatus(store, key)?.status;
         if (cur?.state === 'in-progress') {
           move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: key, reason: 'investigation-failed' });
-          writeTicketStatus(store, { ticket: key, state: 'ready-for-dev', ...(cur.replans !== undefined ? { replans: cur.replans } : {}) }, { expectSeq: cur.seq });
+          writeTicketStatus(store, { ticket: key, state: 'ready-for-dev' }, { expectSeq: cur.seq });
         }
       } catch {
         // the journal line below still says why

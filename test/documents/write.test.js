@@ -233,7 +233,7 @@ test('34 T4: mirai reader-test, with a fake launcher: only the summary, recorded
   assert.match(call.prompt, /Quote left_out from the part headed "Not in this", and decide from the part headed "Decisions for you"/);
   assert.deepEqual(call.args.slice(call.args.indexOf('--tools'), call.args.indexOf('--tools') + 2), ['--tools', '']);
   for (const flag of ['--strict-mcp-config', '--max-turns']) assert.ok(call.args.includes(flag), flag);
-  assert.equal(call.args[call.args.indexOf('--model') + 1], 'claude-sonnet-5-5', 'the reader-test step\'s default tier, standard');
+  assert.equal(call.args[call.args.indexOf('--model') + 1], 'claude-sonnet-5-6', 'the reader-test step\'s default tier, standard');
   assert.notEqual(realpathSync(f.root), call.cwd);
   assert.ok(!call.cwd.startsWith(realpathSync(f.root)) && !call.env.HOME.startsWith(homedir()) && call.env.HOME !== f.env.HOME, 'an empty temp folder and home');
   assert.equal(existsSync(call.cwd), false, 'removed after the run');

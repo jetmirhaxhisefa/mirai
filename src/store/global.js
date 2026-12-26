@@ -92,12 +92,13 @@ export function usageSince(env, from, { kind } = {}) {
 // Takes the global run lock for this repo's run. Never waits: while another live run holds it,
 // a run in any repo is refused (exit 4). A dead holder's lock is broken and logged in this
 // repo's journal. Returns { release }.
-export function acquireRunLock(store, runId, env) {
+// `extra`: more for the lock's record (`starting`: a start recording its baseline, before its run exists).
+export function acquireRunLock(store, runId, env, extra = {}) {
   if (!RUN_ID.test(runId ?? '')) throw new TypeError('not a run id');
   const g = ensureGlobal(env);
   const { release, broken } = acquireLock(g.runLock, 'run', {
     waitMs: 0,
-    extra: { repo_id: store.repoId, run_id: runId },
+    extra: { ...extra, repo_id: store.repoId, run_id: runId },
     describe: (h) => {
       if (!h) return 'the global run lock is unreadable (run: mirai doctor)';
       if (!isAlive(h.pid)) return `the global run lock left by a dead run (pid ${h.pid}) is being cleared by another process; try again`;

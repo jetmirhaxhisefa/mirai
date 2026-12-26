@@ -119,7 +119,7 @@ if (a[0] === 'api') {
       if (body.base !== undefined) { s.retargeted = (s.retargeted ?? []).concat({ number: pr.number, from: pr.baseRefName, to: body.base, by: 'patch' }); pr.baseRefName = body.base; }
     }
     const head = pr.state === 'MERGED' ? pr.headRefOid : tip(pr.headRefName);
-    out({ number: pr.number, state: pr.state === 'OPEN' ? 'open' : 'closed', merged: pr.state === 'MERGED', draft: pr.isDraft === true, base: { ref: pr.baseRefName }, head: { sha: head }, mergeable: s.mergeable, mergeable_state: pr.isDraft === true ? 'draft' : s.mergeableState });
+    out({ number: pr.number, state: pr.state === 'OPEN' ? 'open' : 'closed', merged: pr.state === 'MERGED', merge_commit_sha: pr.mergeCommit?.oid ?? null, draft: pr.isDraft === true, base: { ref: pr.baseRefName }, head: { sha: head }, mergeable: s.mergeable, mergeable_state: pr.isDraft === true ? 'draft' : s.mergeableState });
   }
   // Unit 54: canned answers by path (s.api[path]: a value, or { __status, message } for an HTTP
   // error), and a check run's annotations (s.annotations[id]).

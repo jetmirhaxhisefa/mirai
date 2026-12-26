@@ -4,7 +4,7 @@ import { join, posix } from 'node:path';
 import { EXIT } from '../exit-codes.js';
 import { MiraiError, UsageError } from '../errors.js';
 import { confirmByTyping, readApprovedFile } from '../human-move.js';
-import { createPrompter } from '../tty.js';
+import { askChoice, askLine, createPrompter } from '../tty.js';
 import { adrSettings, adrState, indexPathOf, keepSignedCopy, listAdrs, renderIndex, signedCopyOf, withFields, workTreeReader } from '../../adr/adr.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { lintText, parseDocument, projectOf } from '../../lint/lint.js';
@@ -14,9 +14,12 @@ import { contentHash } from '../../sign/sign.js';
 import { decisionSigner } from '../../sign/signer.js';
 import { plain } from '../../status/text.js';
 import { documentLine } from '../../store/connectors/links.js';
+import { commitAll, symbolicBranch } from '../../store/git.js';
+import { INITIATIVE_TRAILER } from '../../design/run.js';
+import { commitFormat, identity, messageFor, subjectFor } from '../../agent/commit.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
 import { verifierField, verifierFor } from '../../verify/gate.js';
-import { missesOf, publishAfterInitiative, refuseOnLint, showMisses, showVerifier, startTess, tessOffer, withOverlays } from './approve.js';
+import { missesOf, publishAfterInitiative, refuseOnLint, showMisses, showVerifier, ticketsNeed, withOverlays } from './approve.js';
 
 // mirai approve <adr-id> --file <docs/decisions/ADR-n-slug.md> (unit 61, Scope 7; decision 6).
 // On its own until the design workflow (65) signs ADRs with their HLD. The lint as at approval (the
@@ -74,18 +77,13 @@ export async function approveAdr({ id, file, store, io, now, fileArg, base = sto
   if (old) io.stdout.write(`supersedes: ${old.id} (${plain(old.title)}): accepting this marks it superseded\n`);
   showVerifier(io, vera);
   const prompter = createPrompter(io);
-  let start = null;
   try {
     const asked = now().getTime();
-    const answer = (await prompter.ask('accepted / rejected? [a/r] ')).toLowerCase();
-    const decision = ADR_DECISIONS[answer];
-    if (!decision) throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not a or r; nothing was written`, 'run it again');
+    const decision = await askChoice(prompter, 'accepted / rejected? [a/r] ', ADR_DECISIONS);
     const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
     let reason;
     if (decision === 'rejected') {
-      reason = (await prompter.ask('reason (one line; it stays in the ADR, so it isn\'t proposed again): ')).trim();
-      if (!reason) throw new UsageError('a rejected ADR keeps your reason; nothing was written', 'run it again and give one line');
-      if (reason.length > 500) throw new UsageError('the reason is longer than 500 characters; nothing was written', 'keep it to one line');
+      reason = await askLine(prompter, 'reason (one line; it stays in the ADR, so it isn\'t proposed again): ', 'a rejected ADR keeps your reason');
     }
     const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
     // What you decided on is what was shown.
@@ -121,23 +119,20 @@ export async function approveAdr({ id, file, store, io, now, fileArg, base = sto
     io.stdout.write(decision === 'rejected'
       ? `recorded: the ADR ${id} rejected, with your reason in it (signed with ${signer.keyId}, seq ${seq}); it stays in ${s.folder}/ so it isn't proposed again\n`
       : `accepted: the ADR ${id}${superseded ? `; ${old.id} is now superseded by it` : ''} (signed with ${signer.keyId}, seq ${seq}); it is final: a new decision is a new ADR that supersedes it\n`);
-    io.stdout.write(`index:  ${indexPath} rendered; commit the ADR${superseded ? 's' : ''} and the index: git add ${s.folder} && git commit -m "ADR ${id}: ${decision}"\n`);
+    commitPaths({ io, store, config, base, paths: [...writes.map((w) => w.path), indexPath], id, what: decision });
     const initiative = typeof value.initiative === 'string' && value.initiative ? value.initiative : null;
     if (initiative && conn) {
       await publishAfterInitiative({ io, initiative });
-      if (decision === 'accepted') {
-        const track = trackOf(conn, initiative);
-        start = await tessOffer({ io, prompter, store, conn, registry, config, initiative, track });
-      }
+      if (decision === 'accepted') ticketsNeed({ io, store, conn, registry, config, initiative, track: trackOf(conn, initiative) });
     }
     for (const w of writes) io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, w.path), rel: w.path, bytes: w.bytes })}\n`);
   } finally {
     prompter.close();
   }
-  return start ? startTess(io, start) : EXIT.OK;
+  return EXIT.OK;
 }
 
-// The initiative's track, from its PRD (the offer to start the ticket planner needs it).
+// The initiative's track, from its PRD (what its tickets still need depends on it).
 function trackOf(conn, initiative) {
   try {
     const abs = conn.pathOf('prd', initiative);
@@ -188,6 +183,20 @@ export function adrDecision({ ready, decision, reason, answeredAfter }) {
   const misses = decision === 'rejected' ? missesOf([{ item: adr.id, kind: 'adr', path: adr.path, vera }], reason) : [];
   const writes = [{ path: adr.path, bytes: mine, was: adr.bytes }, ...(superseded ? [{ path: old.path, bytes: superseded, was: old.bytes }] : [])];
   return { approval, writes, misses };
+}
+
+// Unit 58j: what your answer wrote, these paths alone, committed by MIRAI on your branch. On
+// the integration branch, on none (a detached HEAD), or when git or your identity refuses, you get the command: the signature stands.
+export function commitPaths({ io, store, config, base, paths, id, what }) {
+  try {
+    const on = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
+    if (base !== store.checkout || !on || on === (config.git?.integration_branch ?? store.branch)) throw new Error('not on a branch of yours');
+    const message = messageFor({ subject: subjectFor({ ticket: id, what, format: commitFormat({ config, store }) }), trailer: INITIATIVE_TRAILER, ticket: id });
+    const sha = commitAll(store.checkout, store.gitEnv, { message, ...identity(io.env, config), paths: [...new Set(paths)] });
+    io.stdout.write(`committed on your branch: ${sha.slice(0, 12)} (${paths.map(plain).join(', ')})\n`);
+  } catch {
+    io.stdout.write(`written: ${paths.map(plain).join(', ')}; MIRAI didn't commit here, so commit it: git add ${paths.join(' ')} && git commit -m "${id}: ${what}"\n`);
+  }
 }
 
 // After the lines are signed: the signed copies, and the index rendered. Returns the index's path.

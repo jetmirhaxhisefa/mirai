@@ -10,9 +10,9 @@ import { move } from '../status/move.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { blobAt, commitOf } from '../store/git.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { agentSessionDir, forgetSession } from '../agent/session.js';
+import { replanTicket } from '../run/set-aside.js';
 import { gateCases, traceFindings, traceTicket } from './ticket.js';
-import { qaPassOf } from '../agent/qa-records.js';
+import { isHanded, qaPassOf } from '../agent/qa-records.js';
 import { e2eWrittenAt } from '../agent/e2e-records.js';
 
 // Trace at ship time (unit 43, Scope 4; Jet's decision 1): `mirai gate record` runs it after every
@@ -50,7 +50,7 @@ export function readTraceRecord(store, ticket) {
 export const traceSummary = (t) => `trace: ${t.missing.slice(0, 3).map((m) => m.what).join('; ')}${t.missing.length > 3 ? `; and ${t.missing.length - 3} more` : ''}`;
 
 // A failing trace's consequences: the record (what Kai's fix round reads), the loop guard's round,
-// and the ticket's move: back to in-progress for a fix, to ready-for-dev for its one re-plan (L4),
+// and the ticket's move: back to in-progress for a fix, to ready-for-dev for a new plan (L4),
 // or parked (L4/L5, or its rounds used). Returns { next: 'fix' | 'replan' | 'park', why, findings }.
 export function sendBack({ store, ticket, traced, head, config, now = () => new Date() }) {
   const prior = readTraceRecord(store, ticket);
@@ -72,31 +72,25 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
   atomicWrite(traceRecordPath(store, ticket), `${JSON.stringify({ schema: 1, ticket, commit: head, result: traced.result, round, open: traced.missing.length, missing: traced.missing, findings, at: now().toISOString() }, null, 2)}\n`);
   const summary = traceSummary(traced);
   const current = readTicketStatus(store, ticket).status;
-  const keepReplans = current.replans !== undefined ? { replans: current.replans } : {};
   const caps = { rounds: config.loop?.rounds, rounds_high_risk: config.loop?.rounds_high_risk };
   if (decision.next === 'fix') {
     const state = readLoop(store, ticket);
     if (state.rounds_used >= roundsAllowed(state, traced.risk, caps)) {
       const why = `its ${roundsAllowed(state, traced.risk, caps)} rounds are used; ${summary}`;
       parkLoop(store, ticket, { reason: 'cap', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
-      parkTicket(store, ticket, { reason: 'cap', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
+      parkTicket(store, ticket, { reason: 'cap', resume: 'build', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
       return { next: 'park', why, findings };
     }
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
+    writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
     return { next: 'fix', why: summary, findings };
   }
   if (decision.next === 'replan') {
-    move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
-    const mid = readTicketStatus(store, ticket).status;
-    move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: mid.replans ?? 0 });
-    writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note: `${decision.why}; ${summary}`.slice(0, 500) }, { expectSeq: mid.seq, move: { reason: 'bad-plan' } });
-    forgetSession(agentSessionDir(store, ticket));
+    replanTicket(store, ticket, { cause: 'same-problem', note: `${decision.why}; ${summary}`, now });
     return { next: 'replan', why: `${decision.why}; ${summary}`, findings };
   }
   const why = `${decision.why ?? 'parked'}; ${summary}`;
-  parkTicket(store, ticket, { reason: decision.reason ?? 'no-progress', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`, ...(decision.evidence ?? [])] });
+  parkTicket(store, ticket, { reason: decision.reason ?? 'no-progress', resume: 'build', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`, ...(decision.evidence ?? [])] });
   return { next: 'park', why, findings };
 }
 
@@ -108,6 +102,6 @@ export function traceStart(store, ticket, last) {
   const head = commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv);
   if (!head) return null;
   const r = readTraceRecord(store, ticket);
-  if (r?.result !== 'fail' || r.commit !== head || !Array.isArray(r.findings) || !r.findings.length) return null;
+  if (r?.result !== 'fail' || (r.commit !== head && !isHanded(last, r.commit)) || !Array.isArray(r.findings) || !r.findings.length) return null;
   return { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, trace: r.round, findings: r.findings };
 }

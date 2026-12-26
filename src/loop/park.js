@@ -1,6 +1,6 @@
 import { plain } from '../status/text.js';
 import { move } from '../status/move.js';
-import { TICKET } from '../status/machines.js';
+import { RESUME, TICKET } from '../status/machines.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
 import { fullName } from '../agent/names.js';
 
@@ -10,8 +10,7 @@ import { fullName } from '../agent/names.js';
 
 const SAYS = Object.freeze({
   cap: 'Its rounds are used up.',
-  budget: 'A budget would be crossed.',
-  repeat: 'The same problem came back after a re-plan.',
+  repeat: 'The same problem came back after MIRAI\'s new plans.',
   'no-progress': 'It isn\'t getting closer: the open problems didn\'t drop, or a file went back to an earlier version.',
   environment: 'Environment faults kept stopping it.',
   scope: 'A run changed files its role may not; they were left as they are.',
@@ -45,17 +44,21 @@ const CAUSE_SAYS = Object.freeze({
   }),
 });
 
-// Unit 57 (57-53, F184): `own`, a park with a sentence of its own in place of the reason's (the
-// escalation ladder's `repeat`); the two are never joined.
-export function parkingNote({ reason, why = null, evidence = [], cause = null, own = null }) {
-  const lines = own ? [plain(String(own)).slice(0, 400)] : [(cause && CAUSE_SAYS[reason]?.[cause]) || SAYS[reason] || 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];
+export function parkingNote({ reason, why = null, evidence = [], cause = null }) {
+  const lines = [(cause && CAUSE_SAYS[reason]?.[cause]) || SAYS[reason] || 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];
   if (evidence.length) lines.push(`Evidence: ${evidence.slice(0, 5).map((p) => plain(String(p))).join(', ')}`);
   // One line, as the status file's note takes it (at most 500 characters).
   return [...lines.join(' ')].slice(0, 500).join('');
 }
 
-// Parks the ticket: `blocked`, with the reason and the note. Refused by 04's machine where that
-// move isn't allowed.
+// Unit 58j (S2): the parks whose way on is a new plan, whatever state they were parked from.
+export const PLAN_PARKS = Object.freeze(['bad-plan', 'adr-conflict']);
+// The step a ticket in `state` goes on with.
+const stepIn = (state) => Object.keys(RESUME).find((k) => RESUME[k] === state) ?? 'build';
+
+// Parks the ticket: `blocked`, with the reason, the note and the step it goes on with (`park.resume`
+// when that isn't the step it was in: findings that need a fix round). Refused by 04's machine where
+// that move isn't allowed.
 export function parkTicket(store, ticket, park) {
   const current = readTicketStatus(store, ticket)?.status ?? null;
   if (!current) throw new TypeError(`no status for ${ticket}`);
@@ -64,5 +67,5 @@ export function parkTicket(store, ticket, park) {
   const note = parkingNote(park);
   move(TICKET, current.state, 'blocked', { by: 'script', item: ticket, park_reason: park.reason, note });
   // The re-plan count goes with it (04: one per ticket, whatever happens).
-  return writeTicketStatus(store, { ticket, state: 'blocked', park_reason: park.reason, note, ...(current.replans !== undefined ? { replans: current.replans } : {}) }, { expectSeq: current.seq });
+  return writeTicketStatus(store, { ticket, state: 'blocked', park_reason: park.reason, resume: PLAN_PARKS.includes(park.reason) ? 'plan' : park.resume ?? stepIn(current.state), note }, { expectSeq: current.seq });
 }

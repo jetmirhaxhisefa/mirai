@@ -1,7 +1,7 @@
 ---
 id: PMT-1
 type: bug
-template: bug@v3
+template: bug@v4
 ticket_type: Bug
 repo: "."
 risk: normal
@@ -63,6 +63,11 @@ Not applicable — replace this line with a hypothesis, or say why there is none
   - When the same action
   - Then the behaviour there is right too
   - Evidence: test unit:RelatedCaseTest
+
+## Needs
+
+<!-- done when: two or three plain sentences for the builder: how a person gets there, the data, permission or endpoint it relies on, and who makes each (this ticket, another one, or the code: say which); or one line: Not applicable — <the reason> -->
+The page is there today; it needs a thing with the state from the reproduction, which the test makes.
 
 ## References
 

@@ -46,7 +46,6 @@ import doctor from './doctor.js';
 import docs from './docs.js';
 import epic from './epic.js';
 import escapeCmd from './escape.js';
-import feedback from './feedback.js';
 import merge from './merge.js';
 import metrics from './metrics.js';
 import models from './models.js';
@@ -56,6 +55,7 @@ import report from './report.js';
 import sessionServer from './session-server.js';
 import ship from './ship.js';
 import status from './status.js';
+import stop from './stop.js';
 import test from './test.js';
 import token from './token.js';
 import trace from './trace.js';
@@ -67,4 +67,4 @@ import version from './version.js';
 // The real command list, fixed in code: a file dropped into this folder does nothing.
 // Later units add their commands here, by name. `help` is added by main.js, because it
 // needs the router itself.
-export const COMMANDS = [adr, agent, approve, autonomous, baseline, branchCmd, build, ci, config, custom, design, detect, discard, docs, doctor, drop, epic, escapeCmd, feedback, fix, gate, handback, handover, hook, inbox, init, investigate, judge, key, lint, log, merge, metrics, models, notify, plan, protectedCmd, readerTest, redteam, render, report, requirements, restart, resume, retry, review, reviewMr, run, sandbox, sendBack, session, sessionServer, setup, ship, show, status, test, tickets, token, trace, trust, unpark, verify, version, write];
+export const COMMANDS = [adr, agent, approve, autonomous, baseline, branchCmd, build, ci, config, custom, design, detect, discard, docs, doctor, drop, epic, escapeCmd, fix, gate, handback, handover, hook, inbox, init, investigate, judge, key, lint, log, merge, metrics, models, notify, plan, protectedCmd, readerTest, redteam, render, report, requirements, restart, resume, retry, review, reviewMr, run, sandbox, sendBack, session, sessionServer, setup, ship, show, status, stop, test, tickets, token, trace, trust, unpark, verify, version, write];

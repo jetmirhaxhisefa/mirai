@@ -43,10 +43,17 @@ export function newJourneys(text) {
   return out;
 }
 
-// journeys.md with the blocks added before its "## Sources" (or at its end): { text } or
-// { problem } when a J-n is already in it.
-export function addJourneys(journeysText, blocks) {
+// The feature map's journeys: { J-n: name }. It numbers them in journeys.md's own series.
+export const mapJourneys = (mapText) => Object.fromEntries([...String(mapText ?? '').matchAll(/^[ \t]*\|[ \t]*(J-[0-9]+):[ \t]*([^|\n]*?)[ \t]*\|/gm)].map((m) => [m[1], m[2]]));
+
+// journeys.md with the blocks added before its "## Sources" (or at its end): { text } or { problem }
+// when a J-n is already in it, or names another journey in the feature map (58j).
+export function addJourneys(journeysText, blocks, mapText = '') {
   const text = String(journeysText).replace(/\r\n?/g, '\n');
+  const map = mapJourneys(mapText);
+  const same = (a, b) => a.toLowerCase().replace(/\s+/g, ' ').trim() === b.toLowerCase().replace(/\s+/g, ' ').trim();
+  const free = 1 + Math.max(0, ...[...Object.keys(map), ...[...text.matchAll(/^ {0,3}###[ \t]+(J-[0-9]+)\b/gm)].map((m) => m[1])].map((id) => Number(id.slice(2))));
+  for (const b of blocks) if (Object.hasOwn(map, b.id) && !same(map[b.id], b.title)) return { problem: `feature-map.md already has ${b.id} for another journey ("${map[b.id].slice(0, 60)}"), and both files share one series: the next free number is J-${free}` };
   for (const b of blocks) {
     if (new RegExp(`^ {0,3}###[ \\t]+${b.id}\\b`, 'm').test(text)) return { problem: `journeys.md already has ${b.id}: number the new journey on from the last one` };
   }
@@ -55,3 +62,22 @@ export function addJourneys(journeysText, blocks) {
   if (at < 0) return { text: `${text.replace(/\n+$/, '')}\n\n${add}\n` };
   return { text: `${text.slice(0, at).replace(/\n+$/, '')}\n\n${add}\n\n${text.slice(at)}` };
 }
+
+// A new journeys.md (unit 58j), in its template's form: no journey yet, and the approved PRD as S-1.
+export const firstJourneys = ({ project, prd, date }) => `---
+id: critical-journeys
+type: journeys
+template: journeys@v1
+owner: product-owner
+updated: "${date}"
+---
+# Critical journeys: ${project}
+
+## Journeys
+
+## Sources
+
+| ID | Source | Where | Date |
+|---|---|---|---|
+| S-1 | The approved PRD | \`${prd}\` | ${date} |
+`;

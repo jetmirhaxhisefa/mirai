@@ -3,12 +3,14 @@ kind = "document-type"
 schema_version = 1
 name = "story"
 template = "templates/story.md"
-template_version = 4
+template_version = 5
 checklist = "templates/story-checklist.md"
 status = "forbidden"
 id_pattern = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 required_sections = ["Description", "Acceptance criteria"]
-optional_sections = ["Boundaries", "References", "Notes"]
+optional_sections = ["Needs", "Boundaries", "References", "Notes"]
+# Unit 58j: story@v5 has "Needs", prose for the builder; no lint on it.
+may_be_absent = ["Needs"]
 lint_checks = ["ticket", "id-stability"]
 # Unit 42 (decision 2): a lone ticket, asked for by hand, is checked by Vera against its interview and
 # the context files; a ticket of an epic is checked with its epic (src/verify/run.js).
@@ -94,6 +96,12 @@ values = ["auto", "first", "after"]
 [frontmatter.fields.checkpoint]
 type = "enum"
 values = ["plan"]
+
+# Unit 58j (F326, Jet's A): existing test files this ticket has to change, each "<path>: <why>". Shown
+# before the start signature, which then covers exactly these files (src/run/start-signature.js).
+[frontmatter.fields.tests_change]
+type = "list"
+pattern = "(?!/)(?!.*(?:^|/)\\.\\.?/)[^\\s:*?\\[\\]{}\\\\]+[^\\s:*?\\[\\]{}\\\\/]: \\S[^\\n\\r]{0,200}"
 
 [frontmatter.fields.tests]
 type = "enum"

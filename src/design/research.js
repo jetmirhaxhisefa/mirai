@@ -6,6 +6,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { commitFormat, identity, messageFor, subjectFor } from '../agent/commit.js';
 import { LAUNCH_OPTIONS, namerOf } from '../agent/plan.js';
+import { yourBranch } from '../agent/plan-checkout.js';
 import { fullName, personaOf } from '../agent/names.js';
 import { launchInRun, withRun } from '../agent/run.js';
 import { changedPaths } from '../agent/scope.js';
@@ -15,7 +16,7 @@ import { lintText, projectOf } from '../lint/lint.js';
 import { questionsOf as researchQuestionsOf } from '../lint/research.js';
 import { readEvidence, readListed } from '../launch/hook.js';
 import { researchCapsOf, RESEARCH_OUTPUT } from '../launch/strict.js';
-import { commitAll, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { commitAll, workTreeChanges } from '../store/git.js';
 import { appendEvent, readJournal } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
 import { designSubject, INITIATIVE_TRAILER, readDoc } from './run.js';
@@ -86,7 +87,7 @@ export function approveQuestions({ cwd, env, initiative }) {
   let commit = null;
   if (dirty.includes(rel)) {
     const integration = s.config.git?.integration_branch ?? s.store.branch;
-    const current = symbolicBranch(s.store.checkout, 'HEAD', s.store.gitEnv);
+    const current = yourBranch(s.store);
     if (!current || current === integration) throw refuse(`MIRAI commits ${rel} on your current branch, and ${current ? `${integration} is the integration branch` : 'your checkout has no branch'}`, current ? 'integration-branch' : 'no-branch', `switch to a branch for this work first: git switch -c design-${initiative}`);
     const author = identity(env, s.config);
     const format = commitFormat({ config: s.config, store: s.store });

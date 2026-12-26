@@ -1,7 +1,7 @@
 ---
 id: due-dates-tech-note
 type: tech-note
-template: tech-note@v1
+template: tech-note@v2
 owner: mirai-architect
 created: "2026-11-26"
 upstream: [due-dates-prd]
@@ -24,6 +24,15 @@ The task gets a nullable due date, set through the existing task API and checked
 - `backend/routes/console.php` (new): schedules the nightly command that queues the jobs.
 - `frontend/src/components/TaskList.tsx`: shows the date and the overdue mark.
 - `frontend/src/api.ts`: sends and reads `due_date`, and fetches the overdue list.
+
+## Screens
+
+| Screen | Route | Reached from | Shows | FR |
+|---|---|---|---|---|
+| Task page | `/tasks/:id` | the task list, by the task's name | the due date, and the field to change it | FR-1, FR-6 |
+| Task list | `/tasks` | the main menu, as today | the due date and the overdue mark | FR-5, FR-9 |
+| Overdue tasks | `/tasks/overdue` | the main menu, "Overdue", for a team lead | the team's overdue tasks, oldest first | FR-2 |
+| Profile | `/me` | the user menu, as today | the switch for reminder emails | FR-3 |
 
 ## Data changes
 

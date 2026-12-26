@@ -4,9 +4,9 @@ import { StoreError } from '../cli/errors.js';
 import { BRANCH } from '../config/config-schema.js';
 import { validate } from '../config/schema.js';
 import { NEVER_BLOCKING } from '../findings/findings.js';
-import { TICKET, PARK_REASONS } from '../status/machines.js';
+import { ATTEMPT_CAUSES, TICKET, PARK_REASONS } from '../status/machines.js';
 import { TICKET_ID } from '../status/ticket-file.js';
-import { appendLine, atomicWrite, jsonLine, lastJsonLine, readJsonLines, readPrivateFile, withLock } from './files.js';
+import { appendLine, appendLines, atomicWrite, jsonLine, lastJsonLine, readJsonLines, readPrivateFile, withLock } from './files.js';
 import { appendRunLineRaw, newestRunLogSeq } from './run-log.js';
 import { branchKeys } from '../sign/keys.js';
 import { signObject, verifySigned } from '../sign/sign.js';
@@ -43,12 +43,19 @@ const f = {
   pid: { type: 'integer', min: 1 },
 };
 
+// What a push is for (58j, S4; src/store/push.js).
+const PUSH_FOR = Object.freeze(['start', 'ship', 'hand-over', 'rebase', 'epic-branch', 'epic-sync', 'epic-accept', 'epic-reattest', 'docs', 'ci-setup']);
+
 // The journal event types, fixed in code (a test pins the list). `privileged` types are
 // written only by MIRAI itself; `mirai log` (05b) may write the others.
 export const EVENT_TYPES = Object.freeze({
   // `note` is in the line, so a signed move's note is signed too (unit 06).
   status_written: { privileged: true, human: true, fields: { ticket: f.ticket, state: f.state, park_reason: f.park_reason, note: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' } }, required: ['ticket', 'state'] },
-  pushed: { privileged: true, fields: { ticket: f.ticket, branch: f.branch, sha: f.sha, proofs: { type: 'enum', values: ['pass'] } }, required: ['ticket', 'branch', 'sha'] },
+  // `for` (58j, S4): the line written before each push, with what it is for (src/store/push.js); one
+  // without it is ship's or a hand-over's, once the push is through, with its proofs.
+  pushed: { privileged: true, fields: { ticket: f.ticket, branch: f.branch, sha: f.sha, proofs: { type: 'enum', values: ['pass'] }, for: { type: 'enum', values: PUSH_FOR } }, required: ['branch', 'sha'], check(e, report) {
+    if (e.ticket === undefined && e.for === undefined) report('ticket', 'a push names its ticket, or what it is for');
+  } },
   // Unit 53 (53-29): an epic's MR names the epic in `item` and no ticket (and `draft` while it is one).
   mr_opened: {
     privileged: true,
@@ -74,7 +81,8 @@ export const EVENT_TYPES = Object.freeze({
       // Unit 53 (53-30): the epic merge writes one line per landed ticket, target integration, with its epic.
     },
   },
-  mr_closed: { privileged: true, fields: { ticket: f.ticket }, required: ['ticket'] },
+  // `restart` (58j): closed by MIRAI at your restart, so the ticket's next change request replaces it.
+  mr_closed: { privileged: true, fields: { ticket: f.ticket, restart: { type: 'boolean' } }, required: ['ticket'] },
   epic_merged: { privileged: true, fields: { epic: f.ticket }, required: ['epic'] },
   // Unit 53: an epic's branch (`kind: 'epic'`, the epic in `ticket`) with the flow its record fixed.
   branch_registered: { privileged: true, fields: { branch: f.branch, creation_sha: f.sha, ticket: f.ticket, kind: { type: 'enum', values: ['epic'] }, flow: { type: 'enum', values: ['epic', 'direct'] } }, required: ['branch', 'creation_sha', 'ticket'] },
@@ -307,10 +315,10 @@ export const EVENT_TYPES = Object.freeze({
       question_id: { type: 'string', pattern: /^Q-[0-9]{1,4}$/, patternHint: 'Q-n' },
       question: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
       why: { type: 'string', pattern: /^[^\n\r]{1,500}$/, patternHint: 'one line' },
-      rounds: { type: 'table', fields: { lint: { type: 'integer', min: 0 }, verify: { type: 'integer', min: 0 } }, required: ['lint', 'verify'] },
+      rounds: { type: 'table', fields: { lint: { type: 'integer', min: 0 }, verify: { type: 'integer', min: 0 }, reader: { type: 'integer', min: 0 } }, required: ['lint', 'verify'] },
       launches: { type: 'integer', min: 0 },
       template_gaps: { type: 'integer', min: 0 },
-      open: { type: 'table', fields: { vera: { type: 'integer', min: 1 } }, required: ['vera'] },
+      open: { type: 'table', fields: { vera: { type: 'integer', min: 1 }, reader: { type: 'boolean' } }, required: [] },
       tier: { type: 'string', pattern: /^[a-z]{1,20}$/, patternHint: 'a tier' },
       model: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,127}$/, patternHint: 'a model id' },
     },
@@ -517,6 +525,8 @@ export const EVENT_TYPES = Object.freeze({
       decision_type: { type: 'enum', values: ['scope', 'audience', 'money-legal', 'number', 'conflict', 'trade-off', 'other', 'invented', 'reopen'] },
       fingerprint: { type: 'string', pattern: /^fp-[0-9a-f]{16}$/, patternHint: 'fp-<16 hex>' },
       source: { type: 'enum', values: ['verifier', 'mirai', 'rounds-out', 'too-many'] },
+      // Unit 58j (T3): what the agent chose by itself; such a line asks you nothing.
+      choice: { type: 'string', pattern: /^(?=[^]*\S)[^\n\r]{1,300}$/, patternHint: 'one line, up to 300 characters' },
     },
     required: ['item', 'initiative', 'version', 'question_id', 'decision_type'],
   },
@@ -575,8 +585,8 @@ export const EVENT_TYPES = Object.freeze({
       round: { type: 'integer', min: 1 },
       ref: { type: 'string', pattern: /^(?:Decision [0-9]{1,2}|[A-Za-z]{0,8}-?[0-9]{1,6})$/, patternHint: '"Decision n" or an ADR id' },
       decision: { type: 'enum', values: ['answer', 'accept', 'reject'] },
-      answer: { type: 'string', pattern: /^[A-D]$/, patternHint: 'a letter' },
-      written_for: { type: 'string', pattern: /^[A-D]$/, patternHint: 'a letter' },
+      answer: { type: 'string', pattern: /^[A-E]$/, patternHint: 'a letter' },
+      written_for: { type: 'string', pattern: /^[A-E]$/, patternHint: 'a letter' },
       reason: { type: 'string', pattern: /^(?=[^]*\S)[^\n\r]{1,500}$/, patternHint: 'one line' },
     },
     required: ['item', 'hld', 'round', 'ref', 'decision'],
@@ -877,6 +887,21 @@ export const EVENT_TYPES = Object.freeze({
   rebased: { privileged: true, fields: { ticket: f.ticket, from_parent: f.sha, to_parent: f.sha, old_head: f.sha, new_head: f.sha, clean: { type: 'boolean' }, patch_same: { type: 'boolean' }, pushed: { type: 'boolean' } }, required: ['ticket', 'from_parent', 'to_parent', 'old_head', 'new_head', 'clean', 'patch_same'] },
   // Unit 58i (58i-14): a retry from your session, with no key, once per park: the park (its status
   // seq and reason), the move it made, and the run that stays alive, if one does.
+  // Unit 58j (P4): what the fresh agent's check of one plan said: how many faults it has, the ticket
+  // it waits for, and why it ran (right after the plan, or because the epic moved under it).
+  plan_check: {
+    privileged: true,
+    fields: {
+      ticket: f.ticket, result: { type: 'enum', values: ['pass', 'no', 'needs', 'unusable'] }, round: { type: 'integer', min: 1 }, cause: { type: 'enum', values: ['plan', 'epic-moved'] }, commit: f.sha, plan_sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' },
+      faults: { type: 'integer', min: 0 }, needs: f.ticket,
+    },
+    required: ['ticket', 'result', 'round', 'cause', 'commit', 'plan_sha256', 'faults'],
+    check(e, report) {
+      if ((e.result === 'needs') !== (e.needs !== undefined)) report('needs', 'the ticket it waits for goes with the result "needs", and only with it');
+    },
+  },
+  // Unit 58j (S3): a ticket's new attempt: why, and the name its old branch is kept under (F309).
+  attempt_started: { privileged: true, fields: { ticket: f.ticket, attempt: { type: 'integer', min: 2 }, cause: { type: 'enum', values: ATTEMPT_CAUSES }, kept_as: f.branch }, required: ['ticket', 'attempt', 'cause'] },
   session_retried: { privileged: true, fields: { ticket: f.ticket, park_seq: { type: 'integer', min: 1 }, move_seq: { type: 'integer', min: 1 }, park_reason: f.park_reason, run_id: { type: 'string', pattern: /^r-\d{8}-\d{6}-[0-9a-f]{4}$/, patternHint: 'a run id' } }, required: ['ticket', 'park_seq', 'move_seq', 'park_reason'] },
   rebase_grant: { privileged: true, fields: { ticket: f.ticket, round: { type: 'integer', min: 1 } }, required: ['ticket', 'round'] },
   // 53-26: your ok on a landed ticket; 53-33: your restart of a ticket from a clean branch.
@@ -891,9 +916,17 @@ export const EVENT_TYPES = Object.freeze({
     privileged: true,
     human: true,
     session: true,
-    fields: { on: { type: 'boolean' }, repo_id: { type: 'string', pattern: /^[A-Za-z0-9._-]{1,128}$/, patternHint: 'a repo id' }, key_id: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' } },
+    fields: { on: { type: 'boolean' }, repo_id: { type: 'string', pattern: /^[A-Za-z0-9._-]{1,128}$/, patternHint: 'a repo id' }, key_id: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' },
+      // Unit 58j (T2): the start signature: the epic, its tickets as they were, the always-wait reasons it
+      // covers and the packages listed. Withdrawn by a line with the epic and on: false.
+      epic: f.ticket, tickets: { type: 'array', items: { type: 'table', fields: { ticket: f.ticket, content_hash: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['ticket', 'content_hash'] }, minItems: 1 },
+      reasons: { type: 'array', items: { type: 'enum', values: ['sensitive-path', 'test-change', 'dependency'] }, minItems: 1 },
+      packages: { type: 'array', items: { type: 'string', pattern: /^[a-z][a-z0-9-]{0,31}:[^\s@][^\s]{0,200}@[0-9][0-9A-Za-z.+-]{0,60}$/, patternHint: '<ecosystem>:<name>@<version>' } },
+    },
     required: ['on', 'repo_id'],
     check(e, report) {
+      if (e.on === true && e.epic !== undefined && (e.tickets === undefined || e.reasons === undefined)) report('tickets', 'a start signature names its tickets and the reasons it covers');
+      if (e.epic === undefined && (e.tickets !== undefined || e.reasons !== undefined || e.packages !== undefined)) report('epic', 'tickets, reasons and packages go with an epic');
       if (e.on === true && e.by !== 'human') report('on', 'an opt-in is your decision, signed with your key (by human)');
       if (e.on === true && e.key_id === undefined) report('key_id', 'an opt-in names the key that signed it');
     },
@@ -925,6 +958,9 @@ export const EVENT_TYPES = Object.freeze({
       on_behalf_of: { type: 'string', pattern: /^k-[0-9a-f]{16}$/, patternHint: 'a key id' },
       opt_in: { type: 'table', fields: { seq: { type: 'integer', min: 1 }, sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['seq', 'sha256'] },
       rules: { type: 'integer', min: 1 },
+      // Unit 58j (T2): the start signature's line, and the reasons to wait that it covered.
+      start: { type: 'table', fields: { seq: { type: 'integer', min: 1 }, sha256: { type: 'string', pattern: /^sha256:[0-9a-f]{64}$/, patternHint: 'sha256:<hex>' } }, required: ['seq', 'sha256'] },
+      covered: { type: 'array', items: { type: 'enum', values: ['sensitive-path', 'test-change', 'dependency', 'high-risk'] } },
       // Unit 58i (58i-8): the run whose mode made the approval automatic.
       run_id: { type: 'string', pattern: /^r-[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/, patternHint: 'a run id' },
     },
@@ -1079,6 +1115,7 @@ function verifyMachine(line, keys, context) {
 
 export const journalContext = (store) => `mirai/journal/${JOURNAL_SCHEMA_VERSION}:${store.repoId}`;
 
+export const journalLock = (store) => join(store.dir, 'locks', 'journal.lock');
 const paths = (store) => ({ counter: join(store.dir, 'seq'), journal: join(store.dir, 'journal.jsonl'), lock: join(store.dir, 'locks', 'journal.lock') });
 
 function eventProblems(event) {
@@ -1154,14 +1191,36 @@ export function withSeq(store, fn, { lock } = {}) {
     };
     // `signer` ({ privateKey, keyId, keys }) is needed for a human line: it's signed here, after
     // its number is taken, and verified against the integration branch's keys before writing.
+    // Unit 58j (P2): inside `batch(fn)` every line is signed and checked first, and they are appended
+    // in one write, all or none; what `after` is given (a ticket's status file) runs once they are in.
+    let held = null;
     const event = (n, ev, { signer } = {}) => {
       use('journal', n);
-      appendRaw(p, n, ev, signer, journalContext(store));
+      const line = rawLine(n, ev, signer, journalContext(store));
+      if (held) held.lines.push(line);
+      else appendLine(p.journal, line);
     };
+    const batch = (work) => {
+      held = { lines: [], after: [] };
+      try {
+        const result = work();
+        const { lines, after } = held;
+        held = null;
+        if (lines.length) appendLines(p.journal, lines);
+        for (const f of after) f();
+        return result;
+      } finally {
+        held = null;
+      }
+    };
+    // Whether `f` waits for the batch's lines (true), or is the caller's to run now.
+    const later = (f) => Boolean(held?.after.push(f));
     if (broken) event(take(), { type: 'lock_broken', by: 'script', lock: 'journal', pid: broken.pid });
     return fn({
       take,
       event,
+      batch,
+      later,
       runLine: (runId, n, line) => {
         use(`run:${runId}`, n);
         appendRunLineRaw(store, runId, n, line);
@@ -1182,7 +1241,8 @@ export function checkEvent(event) {
   return rest;
 }
 
-function appendRaw(p, seq, event, signer, context) {
+// One event as its signed, checked journal line.
+function rawLine(seq, event, signer, context) {
   let line = { schema_version: JOURNAL_SCHEMA_VERSION, seq, ts: new Date().toISOString(), ...event };
   if (line.by === 'human') {
     if (!signer) throw new TypeError(`journal event ${event.type}: a human line needs your signing key`);
@@ -1198,7 +1258,7 @@ function appendRaw(p, seq, event, signer, context) {
   }
   const problems = eventProblems(line);
   if (problems.length > 0) throw new TypeError(`journal event ${event.type}: ${problems.join('; ')}`);
-  appendLine(p.journal, jsonLine(line));
+  return jsonLine(line);
 }
 
 // Appends one event: `{ type, by, item?, ...fields }`. `before(seq)` runs first, under the same
@@ -1288,8 +1348,9 @@ export function checkCounter(store) {
 // - `url`: the MR's address, from `mr_opened` (unit 27a).
 // - `head`: the head MIRAI last shipped (the latest pushed sha or opened head), so unit 25 can
 //   hold `built` only while the MR's head equals it (D-06).
-// Every commit MIRAI pushed to `ticket`'s `branch`: a ship or handover push (`pushed`), or F305, a
-// queue rebase's push (53-22: `rebased`, new_head). F308: only a rebase that pushed: a conflict
+// Every commit MIRAI pushed to `ticket`'s `branch`: the `pushed` line of each push (58j, S4). A store
+// from before has a line only for ship and hand-over; there a queue rebase's push is F305's
+// (53-22: `rebased`, new_head). F308: only a rebase that pushed: a conflict
 // attempt never does (`clean: false`), and a clean one only over MIRAI's own push (`pushed: false`
 // when it left the host alone, as after `mirai restart`); a line from before F308 has no `pushed`
 // and counts, as it did. A set, not the latest: a rebase that didn't push must not hide the push
@@ -1318,7 +1379,7 @@ export function allTicketFacts(events) {
     const t = seen.get(e.ticket);
     if (e.type === 'mr_merged' && (t.merged === null || e.target === 'integration')) t.merged = e;
     if (e.type === 'mr_opened' || e.type === 'mr_closed') t.latestMr = e;
-    if (e.type === 'pushed') [t.pushSeq, t.head, t.proofs, t.lastPush] = [e.seq, e.sha, e.proofs === 'pass', e.sha];
+    if (e.type === 'pushed' && e.for === undefined) [t.pushSeq, t.head, t.proofs, t.lastPush] = [e.seq, e.sha, e.proofs === 'pass', e.sha];
     if (e.type === 'mr_opened') {
       // Unit 53 (53-27): a fix round's MR after a land into the epic branch: the ticket is open again.
       if (t.merged?.target === 'epic') t.merged = null;
@@ -1348,7 +1409,8 @@ export function allTicketFacts(events) {
     if (t.merged) facts.set(ticket, { mr: 'merged', mergedInto: t.merged.target, mergeSeq: t.merged.seq, ...(t.merged.epic ? { epic: t.merged.epic } : {}), epicMerged: t.merged.target === 'epic' && mergedEpics.has(t.merged.epic), ...mrFacts, ...(t.merged.head ? { finalHead: t.merged.head } : {}), ...(t.merged.merge_sha ? { mergeSha: t.merged.merge_sha } : {}) });
     // Unit 27a: MIRAI pushes a head only after its proofs checked (`proofs: "pass"` on the push).
     else if (t.latestMr?.type === 'mr_opened') facts.set(ticket, { mr: 'open', pushSeq: t.pushSeq ?? t.openSeq, head: t.head, proofsValidAtHead: t.proofs, ...mrFacts });
-    else if (t.latestMr?.type === 'mr_closed') facts.set(ticket, { mr: 'closed', closeSeq: t.closeSeq, ...mrFacts });
+    // Closed by MIRAI at your restart (58j): replaced, so it says nothing about the ticket any more.
+    else if (t.latestMr?.type === 'mr_closed' && t.latestMr.restart !== true) facts.set(ticket, { mr: 'closed', closeSeq: t.closeSeq, ...mrFacts });
     else facts.set(ticket, { mr: 'none', ...(t.head ? { head: t.head } : {}), ...(done.has(ticket) ? { investigationDone: true } : {}) });
   }
   return facts;

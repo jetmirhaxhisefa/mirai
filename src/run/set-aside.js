@@ -1,87 +1,162 @@
-import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { clearBranch, lookupBranch } from '../store/branches.js';
+import { StatusError } from '../cli/errors.js';
+import { attemptOf, buildOnDisk, MAX_NEW_PLANS, newPlansOf } from '../store/attempt.js';
+import { clearBranch, lookupBranch, ticketBranches } from '../store/branches.js';
+import { atomicWrite } from '../store/files.js';
 import { commitOf, deleteBranchRef, moveBranchRef, switchBranch, symbolicBranch, workTreeChanges } from '../store/git.js';
+import { runLockHolder } from '../store/global.js';
+import { withSeq } from '../store/journal.js';
+import { TICKET } from '../status/machines.js';
+import { move } from '../status/move.js';
+import { readTicketStatus, writeTicketStatus, writeTicketStatusIn } from '../store/tickets.js';
 
-// The words a set-aside branch is kept under (`<branch>-<word>-<n>`), one list (F311): a restart
-// (53-33) and a re-plan (55-53, 56c-2), and 58i's retry of a blocked build, the wake of an
-// after-missing park and your plan rejection during a build (F286, F295). ownSetAside
-// (src/epic/branch.js) reads it to know this laptop's own kept branches; an unknown word is refused.
-export const SET_ASIDE_WORDS = Object.freeze(['restart', 'replan', 'retry', 'woke', 'rejected']);
+// Unit 58j (S3): one way to start over. A retry of a build with nothing to go on from, a new plan, your
+// rejection, a restart and a wake all start a new attempt: the number in the ticket's status goes up
+// in the same write as its move, with one `attempt_started` line (the cause, and the name the old
+// branch is kept under: F309). From that moment no result of the old attempt counts
+// (src/store/attempt.js), so a crash right after it can't bring one back. `clearOldWork` then puts
+// the old work away: at once when the work tree is clean, and again before the ticket's next step.
+// It replaces setAsideBuild and its five words (53-33, 55-53, 56c-2, F286, F295).
 
-// A ticket's branch set aside (unit 53's restart, 53-33; unit 55's re-plan after your rejection,
-// 55-53, F139): renamed locally to `<branch>-<word>-<n>` (kept, never pushed), its registry entries
-// for the ticket cleared, so the next build makes a clean branch from the ticket's parent (the
-// latest base). Returns the kept name, or null when the branch doesn't exist here.
-export function setAsideBranch({ store, ticket, branch, word = 'restart' }) {
-  if (!SET_ASIDE_WORDS.includes(word)) throw new TypeError(`not a set-aside word: ${word}`);
+// What a kept branch is called: `<branch>-attempt-<n>`, the attempt's own number; `replan` is the plan
+// step's own call (src/agent/plan.js). Nothing reads the names: whose a commit is, the pushes say (S4).
+const WORDS = Object.freeze(['attempt', 'replan']);
+
+const dirOf = (store, ticket) => join(store.dir, 'tickets', ticket);
+const branchesOf = (store, ticket) => [...new Set([buildOnDisk(store, ticket)?.branch, ...ticketBranches(store, ticket)])].filter((b) => typeof b === 'string' && commitOf(store.checkout, `refs/heads/${b}`, store.gitEnv));
+
+// The attempt the ticket's branch, records and session on the disk are of.
+const workFile = (store, ticket) => join(dirOf(store, ticket), 'work.json');
+function workAttempt(store, ticket) {
+  try {
+    return JSON.parse(readFileSync(workFile(store, ticket), 'utf8')).attempt;
+  } catch {
+    return 1;
+  }
+}
+
+// A ticket's branch set aside: renamed locally to `<branch>-<word>-<n>` (kept, never pushed), its
+// registry entries for the ticket cleared, so the next build makes a clean branch from the ticket's
+// parent (the latest base). Returns the kept name, or null when the branch doesn't exist here.
+export function setAsideBranch({ store, ticket, branch, word = 'attempt', n: from = 1 }) {
+  if (!WORDS.includes(word)) throw new TypeError(`not a set-aside word: ${word}`);
   const root = store.checkout;
   const genv = store.gitEnv;
   const oldHead = commitOf(root, `refs/heads/${branch}`, genv);
   if (!oldHead) return null;
-  let n = 1;
-  while (commitOf(root, `refs/heads/${branch}-${word}-${n}`, genv)) n++;
+  let n = from;
+  // The name again after a crash between the two refs is the same branch, already kept.
+  while (![null, oldHead].includes(commitOf(root, `refs/heads/${branch}-${word}-${n}`, genv))) n++;
   const kept = `${branch}-${word}-${n}`;
-  moveBranchRef(root, kept, oldHead, null, genv);
+  if (!commitOf(root, `refs/heads/${kept}`, genv)) moveBranchRef(root, kept, oldHead, null, genv);
   if (symbolicBranch(root, 'HEAD', genv) === branch) switchBranch(root, kept, null, genv);
   deleteBranchRef(root, branch, oldHead, genv);
   for (const e of lookupBranch(store, branch).filter((x) => x.ticket === ticket)) clearBranch(store, { branch, creation_sha: e.creation_sha });
   return kept;
 }
 
-// Unit 55 (55-53): the rows confirmed red on the set-aside branch stay with it (renamed beside it),
-// so the clean branch's red check doesn't read them as already confirmed.
+// The rows confirmed red on a set-aside branch stay with it (55-53). Unit 58j: clearOldWork does this;
+// it stays for the plan step's own call (src/agent/plan.js), which finds no branch any more.
 export function setAsideConfirmedRed(store, ticket, kept) {
-  const file = join(store.dir, 'tickets', ticket, 'red-confirmed.json');
-  if (!existsSync(file)) return;
-  renameSync(file, join(store.dir, 'tickets', ticket, `red-confirmed.${kept.split('/').join('_')}.json`));
+  const file = join(dirOf(store, ticket), 'red-confirmed.json');
+  if (existsSync(file)) renameSync(file, join(dirOf(store, ticket), `red-confirmed.${kept.split('/').join('_')}.json`));
 }
 
-// Unit 58i (F286): a ticket's old build set aside, one helper for every "build it again from the
-// plan": the ladder's clean rebuild and re-plan, the wake of an `after-missing` park, and a retry
-// of a blocked build (the session's or `mirai unpark --retry`). Its branch is set aside as above
-// (kept, never pushed), its confirmed red rows go beside it, its record is renamed beside it, and
-// its agent session is forgotten, so the next build starts a clean branch from the latest base and
-// nothing reads the old stop again (F286: the wake's rebase made the old blocked record look new,
-// and the woken ticket parked again with no launch). `onlyBlocked`: only a build that ended
-// blocked. Returns { kept, record } (`record`: the name the record was moved to, null with none),
-// or null when nothing could be set aside (a work tree with changes: MIRAI switches only a clean
-// tree; or, with `onlyBlocked`, a build that didn't end blocked).
-// A build that ended blocked: its outcome, or its developer's hand-over (a record a rebase before
-// F286 marked handed-over keeps the hand-over's `blocked`).
-export const endedBlocked = (last) => last?.outcome === 'blocked' || last?.handover?.status === 'blocked';
+// The ticket's next attempt, inside withSeq (`ctx`): `status` is its move ({ ticket, state, … }, as
+// writeTicketStatus takes it) and `options` that write's. Returns { seq, attempt, kept_as }.
+export function startAttemptIn(ctx, store, { cause, status, options = {} }) {
+  const { ticket } = status;
+  const old = attemptOf(store, ticket);
+  const branch = branchesOf(store, ticket).at(-1) ?? null;
+  // The name clearOldWork gives it: the attempt the work on the disk is of, which can be an earlier one
+  // when two attempts start before it was put away (a rejection, then another).
+  const kept = branch ? { kept_as: `${branch}-attempt-${workAttempt(store, ticket)}` } : {};
+  const seq = writeTicketStatusIn(ctx, store, { ...status, attempt: old + 1 }, options);
+  ctx.event(ctx.take(), { type: 'attempt_started', by: 'script', ticket, attempt: old + 1, cause, ...kept });
+  return { seq, attempt: old + 1, ...kept };
+}
 
-export function setAsideBuild(store, ticket, { word, onlyBlocked = false }) {
-  if (!SET_ASIDE_WORDS.includes(word)) throw new TypeError(`not a set-aside word: ${word}`);
-  const dir = join(store.dir, 'tickets', ticket);
-  const path = join(dir, 'build.json');
-  let last = null;
+// The same on its own, with the old work put away when that can be done now. Returns also `cleared`.
+export function startAttempt(store, o) {
+  const started = withSeq(store, (ctx) => startAttemptIn(ctx, store, o));
+  return { ...started, cleared: clearOldWork(store, o.status.ticket) };
+}
+
+const runElsewhere = (store) => {
   try {
-    last = JSON.parse(readFileSync(path, 'utf8'));
+    const h = runLockHolder(store.gitEnv);
+    return Boolean(h) && h.alive !== false && h.repo_id === store.repoId && h.pid !== process.pid;
   } catch {
-    last = null;
+    return false;
   }
-  if (onlyBlocked && !endedBlocked(last)) return null;
-  const branch = typeof last?.branch === 'string' && commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv) ? last.branch : null;
-  if (branch && workTreeChanges(store.checkout, store.gitEnv).length) return null;
-  const kept = branch ? setAsideBranch({ store, ticket, branch, word }) : null;
-  if (kept) setAsideConfirmedRed(store, ticket, kept);
-  let record = null;
-  if (last) {
-    // With no branch kept: `build.set-aside.json` for the clean rebuild (its name since 53-33), else
-    // `build.set-aside-<word>.json`.
-    const stem = `build.${(kept ?? (word === 'restart' ? 'set-aside' : `set-aside-${word}`)).split('/').join('_')}`;
-    let n = 0;
-    while (existsSync(join(dir, `${stem}${n ? `-${n}` : ''}.json`))) n += 1;
-    record = `${stem}${n ? `-${n}` : ''}.json`;
-    renameSync(path, join(dir, record));
+};
+
+// What an attempt leaves on the disk, put away once a newer one started: its branches kept under its
+// number, its build record, confirmed red rows and disputes beside them, its agent session forgotten,
+// the checkout back on the integration branch. Safe to call at any time and again after a crash.
+// False when the checkout is on the old branch and can't leave it now (changes in the tree, or a run
+// at work); the ticket's next step tries again, and says so.
+export function clearOldWork(store, ticket) {
+  const now = attemptOf(store, ticket);
+  const old = workAttempt(store, ticket);
+  if (old === now) return true;
+  const root = store.checkout;
+  const branches = branchesOf(store, ticket);
+  // The checkout is on this ticket's old branch: only a clean one is switched away from, and never
+  // under a run that works in it right now (that run's next step does it).
+  const here = branches.includes(symbolicBranch(root, 'HEAD', store.gitEnv));
+  if (here && (workTreeChanges(root, store.gitEnv).length || runElsewhere(store))) return false;
+  for (const branch of branches) setAsideBranch({ store, ticket, branch, n: old });
+  const dir = dirOf(store, ticket);
+  for (const name of ['build', 'red-confirmed', 'disputes']) {
+    if (existsSync(join(dir, `${name}.json`))) renameSync(join(dir, `${name}.json`), join(dir, `${name}.attempt-${old}.json`));
   }
   rmSync(join(dir, 'session'), { recursive: true, force: true });
-  try {
-    if (!workTreeChanges(store.checkout, store.gitEnv).length && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== store.branch) switchBranch(store.checkout, store.branch, null, store.gitEnv);
-  } catch {
-    // the next step's own switch says it
+  if (here) switchBranch(root, store.branch, null, store.gitEnv);
+  atomicWrite(workFile(store, ticket), `${JSON.stringify({ attempt: now })}\n`);
+  return true;
+}
+
+// Each plan a ticket had stays (`plan-r<attempt>.md`), with how it ended beside it: your decision and
+// note, or MIRAI's reason for the new one. Called before the attempt that writes the next plan.
+export function keepPlan(store, ticket, { decision, note = null, by = 'mirai', now = () => new Date() }) {
+  const dir = dirOf(store, ticket);
+  if (!existsSync(join(dir, 'plan.md'))) return;
+  const name = `plan-r${attemptOf(store, ticket)}`;
+  copyFileSync(join(dir, 'plan.md'), join(dir, `${name}.md`));
+  atomicWrite(join(dir, `${name}.json`), `${JSON.stringify({ ticket, plan: `${name}.md`, decision, by, ...(note ? { note } : {}), at: now().toISOString() }, null, 2)}\n`);
+}
+
+const CAUSE_WORDS = Object.freeze({
+  rejected: 'you rejected its plan', retry: 'you retried it with nothing to go on from', restart: 'you restarted it', wake: 'the ticket it needed landed',
+  'same-problem': 'the same problem came back, so MIRAI plans it again', 'red-test-wrong': 'a locked red test was wrong, so MIRAI plans it again',
+  'missing-in-plan': 'the plan had no room for a true finding, so MIRAI plans it again', 'qa-unreachable': 'QA couldn\'t reach the data or a screen, so MIRAI plans it again',
+  'old-test-changes': 'an older test has to change, so MIRAI plans it again', 'blocked-by-plan': 'the developer couldn\'t build the plan, so MIRAI plans it again',
+  'rounds-used': 'the fix rounds didn\'t get there, so MIRAI plans it again', 'no-rebase': 'its branch no longer fits what landed, so MIRAI plans it again',
+  'epic-moved': 'what landed since changed the plan\'s ground, so MIRAI plans it again',
+});
+// One attempt in plain words, for `mirai show`, a run's notes and its report (F309).
+export const attemptWords = ({ attempt, cause, kept_as: kept }) => `attempt ${attempt}: ${CAUSE_WORDS[cause] ?? cause}${kept ? `; the work before it is kept here as ${kept}` : ''}`;
+
+// The ticket's attempts after its first, oldest first: [{ attempt, cause, kept_as }].
+export const attemptsOf = (events, ticket) => events.filter((e) => e.type === 'attempt_started' && e.ticket === ticket).map(({ attempt, cause, kept_as: kept = null }) => ({ attempt, cause, kept_as: kept }));
+
+// MIRAI's own new plan for a ticket (MIRAI_PLANS), refused when none is left: through
+// in-progress where the machine asks for it, as a new attempt on a clean branch. `note` is why, for
+// the planner (src/agent/review-notes.js) and for you.
+export function replanTicket(store, ticket, { cause, reason = 'bad-plan', note, now }) {
+  if (newPlansOf(store, ticket) >= MAX_NEW_PLANS) throw new StatusError(`${ticket} had its ${MAX_NEW_PLANS} new plans by MIRAI`, { machine: 'ticket', item: ticket, from: null, to: 'ready-for-dev', code: 'replan-limit' });
+  let current = readTicketStatus(store, ticket).status;
+  if (current.state === 'in-review') {
+    move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
+    writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: current.seq });
+    current = readTicketStatus(store, ticket).status;
   }
-  return { kept, record };
+  const words = String(note).slice(0, 480);
+  const context = current.state === 'blocked' ? { choice: 'new-plan', note: words } : { reason };
+  move(TICKET, current.state, 'ready-for-dev', { by: 'script', item: ticket, ...context });
+  keepPlan(store, ticket, { decision: 'replaced', note, ...(now ? { now } : {}) });
+  return startAttempt(store, { cause, status: { ticket, state: 'ready-for-dev', note: words }, options: { expectSeq: current.seq, move: context } });
 }

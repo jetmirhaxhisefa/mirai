@@ -1,3 +1,4 @@
+import { readBuild } from '../store/attempt.js';
 import { readJournal } from '../store/journal.js';
 import { autoApprovalOf, autoApprovalWords } from '../run/autonomy.js';
 import { reviewsOf } from '../agent/review.js';
@@ -10,8 +11,6 @@ import { readFrontmatter } from '../lint/frontmatter.js';
 import { CITES_CODE } from '../reports/render.js';
 import { blobAt } from '../store/git.js';
 import { latestQa, qaPassOf } from '../agent/qa-records.js';
-import { readFileSync } from 'node:fs';
-import { buildRecordPath } from '../agent/build.js';
 import { codeFiles } from '../proofs/hash.js';
 import { e2ePathsOf } from '../config/e2e.js';
 import { e2eCommitted, filesAgainstPlan } from '../review/code-map.js';
@@ -129,14 +128,6 @@ export function ticketApprovedOn(events, ticket, ticketPath) {
     && ((x.kind === 'ticket' && x.item === ticket) || (x.kind === 'epic' && (x.files ?? []).some((f) => f?.path === ticketPath)))).at(-1);
   return typeof e?.ts === 'string' && /^\d{4}-\d{2}-\d{2}/.test(e.ts) ? e.ts.slice(0, 10) : null;
 }
-
-const readBuild = (store, ticket) => {
-  try {
-    return JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    return null;
-  }
-};
 
 // Unit 56 (56-36, F26): "Beyond the plan": the changed files outside the Code map, by the same
 // function as review-mr's flag (Ivy's e2e files exempt, 56-37), and the build handover's

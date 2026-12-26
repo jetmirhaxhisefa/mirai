@@ -1,10 +1,12 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { push } from '../store/push.js';
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { commitStep } from '../agent/commit.js';
-import { buildRecordPath, keepBuild, testsAfter } from '../agent/build.js';
+import { keepBuild, testsAfter } from '../agent/build.js';
 import { documentsAt, ticketAcs } from '../agent/inputs.js';
 import { prePushCheck } from '../hooks/pre-push.js';
 import { scanPush } from '../hooks/secrets.js';
@@ -13,7 +15,7 @@ import { readToken } from '../sign/token.js';
 import { plain } from '../status/text.js';
 import { verifyBranchAt } from '../store/branch-record.js';
 import { clearBranch, lookupBranch, registerBranch, ticketBranches } from '../store/branches.js';
-import { changedNames, commitOf, fetchBranch, isAncestor, pushBranch, remotes, workTreeChanges } from '../store/git.js';
+import { changedNames, commitOf, fetchBranch, isAncestor, remotes, workTreeChanges } from '../store/git.js';
 import { runLockHolder } from '../store/global.js';
 import { MAX_ACCEPTED_PROTECTED, REPO_PATH, handoverAt, handoverPath, ownerCommitsAt, ownerCommitsPath, ownerRange, recordText, signHandover, signOwnerCommits } from '../store/handover-record.js';
 import { appendEvent, miraiPushes } from '../store/journal.js';
@@ -31,7 +33,7 @@ const refuse = (message, code, hint, exitCode = EXIT.BLOCKED) => Object.assign(n
 // The ticket's branch: the one its last build named, else the newest registered one.
 export function branchOfTicket(store, ticket) {
   try {
-    const last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
+    const last = readBuild(store, ticket);
     if (typeof last?.branch === 'string') return last.branch;
   } catch {
     // no build yet
@@ -118,7 +120,7 @@ export function pushHandover({ cwd, env, store, config, ticket, branch, head, ev
       lease = remoteSha;
     }
   }
-  const p = pushBranch(store.checkout, host.pushUrl, branch, head, store.gitEnv, { helper: host.helper, lease, ca: host.ca ?? null });
+  const p = push({ store, host, branch, sha: head, what: 'hand-over', ticket, lease });
   if (!p.ok) throw refuse(`the push of ${branch} was refused: ${p.why}`, 'push-refused', 'look at the branch on the host, then run mirai handover again: it goes on from the commit');
   appendEvent(store, { type: 'pushed', by: 'script', ticket, branch, sha: head });
   return { pushed: true };
@@ -231,11 +233,6 @@ export function writeOwnerCommits({ store, env, config, keys, ticket, branch, ha
 // `--rex-only`: the reviewer reviews the branch as it is now, so the last green step is the record's
 // commit (review.js reads build.json).
 export function markForReview({ store, ticket, branch, commit, baseSha, creationSha, now = () => new Date() }) {
-  let last = {};
-  try {
-    last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-  } catch {
-    last = {};
-  }
+  const last = readBuild(store, ticket) ?? {};
   keepBuild(store, ticket, { ...last, branch, base: last.base ?? baseSha, creation_sha: last.creation_sha ?? creationSha, outcome: 'handed-over', why: null, commit, head: commit, step_base: commit, by_owner: true, at: now().toISOString() });
 }

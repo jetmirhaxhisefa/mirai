@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
+import { isHanded } from '../agent/qa-records.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { commitOf } from '../store/git.js';
 import { AUTHOR, COMMENT_ID } from '../ship/host.js';
@@ -110,6 +111,6 @@ export function sentBackStart(store, ticket, last) {
   const head = commitOf(store.checkout, `refs/heads/${last.branch}`, store.gitEnv);
   if (!head) return null;
   const s = sentBacksOf(store, ticket).at(-1);
-  if (!s || s.record.commit !== head || s.record.branch !== last.branch || (s.record.launch ?? null) !== (last.launch ?? null) || !Array.isArray(s.record.findings) || !s.record.findings.length) return null;
+  if (!s || (s.record.commit !== head && !isHanded(last, s.record.commit)) || s.record.branch !== last.branch || (s.record.launch ?? null) !== (last.launch ?? null) || !Array.isArray(s.record.findings) || !s.record.findings.length) return null;
   return { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null, review: `sent-back-${s.n}`, findings: s.record.findings, upheld: true, sent_back: s.n, ...(s.record.conflict === true ? { conflict: true, onto: s.record.onto ?? null } : {}) };
 }

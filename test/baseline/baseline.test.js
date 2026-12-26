@@ -8,6 +8,7 @@ import { growthMessage, recordBaseline } from '../../src/baseline/record.js';
 import { readBaseline, knownFailures, baselinePath, KEEP_BASELINES } from '../../src/baseline/store.js';
 import { addRerun, fileOf as fileOfGuard, outcomesOf, stateOf } from '../../src/baseline/flaky.js';
 import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { startBaseline } from '../../src/run/drive.js';
 import { openStore } from '../../src/store/home.js';
 import { main } from '../../src/cli/main.js';
 import { COMMANDS } from '../../src/cli/commands/index.js';
@@ -344,6 +345,41 @@ test('17b review fixes: a rerun that times out; refusals stop the baseline; an i
   assert.equal(fileOfGuard('weird'), null);
 });
 
+// Unit 58j (T1; the random sequences' seeds 2067, 5301, 9439): a ticket's branch starts from a commit whose
+// baseline nobody recorded before the integration branch moved on.
+test('58j-T1: the baseline of an older commit of the integration branch, checked out for it; only of that branch, and never the "previous" one of a newer commit', async () => {
+  const id = 'tests/ATest.php::test_a';
+  const says = (outcome) => scripted((name) => (name !== 'unit' ? { cases: [], noTests: true } : { cases: [T(id, outcome)] })).runner;
+  const r = repo();
+  const lim = { limits: { runsPerFile: 2, reruns: 5, filesPerLevel: 5 } };
+  const at = (outcome, o = {}) => recordBaseline({ cwd: r.root, env: r.env, run: says(outcome), refuseGrowth: true, ...lim, ...o });
+  const head = () => r.git('rev-parse', 'HEAD').toString().trim();
+  const next = (m) => {
+    r.git('commit', '-q', '--allow-empty', '-m', m);
+    return head();
+  };
+  // main: broken at `old` (nobody recorded it), mended after, recorded there.
+  const old = next('broken');
+  next('mended');
+  const mended = await at('pass');
+  // The older commit, on a branch made for it: its failure is known there.
+  r.git('checkout', '-q', '-b', 'side', old);
+  const late = await at('fail', { commit: old });
+  assert.equal(late.baseline.sha, old);
+  assert.deepEqual(knownFailures(late.baseline, 'unit').map((k) => k.id), [id]);
+  assert.equal(readBaseline(openStore({ cwd: r.root, env: r.env }), old).sha, old, 'signed and read back');
+  // With nobody looking on, a failure no other baseline knows isn't signed there either.
+  await assert.rejects(at('fail', { commit: old, cleanFirst: true, force: true }), (e) => e.code === 'baseline-grew' && /no earlier baseline/.test(e.message));
+  // HEAD somewhere else, or a commit main never had: refused.
+  await assert.rejects(at('pass', { commit: mended.baseline.sha }), (e) => e.code === 'gate-branch');
+  const foreign = next('not on main');
+  await assert.rejects(at('pass', { commit: foreign }), (e) => e.code === 'gate-branch');
+  // The trap: broken again on main. The older baseline, recorded last, doesn't hide it.
+  r.git('checkout', '-q', 'main');
+  next('broken again');
+  await assert.rejects(at('fail'), (e) => e.code === 'baseline-grew');
+});
+
 test('28: a flaky test from the previous baseline is carried over when it passes first time; a new flaky one is growth, said as flaky', async () => {
   const id = 'tests/ATest.php::test_flaky';
   const lim = { limits: { runsPerFile: 3, reruns: 10, filesPerLevel: 5 } };
@@ -457,4 +493,41 @@ test('52-20, 52-21: mirai baseline keeps the Mac awake (caffeinate started and s
   assert.ok([EXIT.OK, EXIT.NEEDS_HUMAN].includes(code), err);
   assert.deepEqual(s, { started: 1, stopped: 1 });
   assert.match(err, /note: on battery \(64%\): MIRAI stops before a step if it falls under 20%; the lid closed can still sleep the Mac\. Plug in for a long run\./);
+});
+
+test('58j: an unattended start never signs the first failures as known: no earlier baseline, refused; clean, or signed by you before, recorded', async () => {
+  const r = repo();
+  const store = openStore({ cwd: r.root, env: r.env });
+  r.git('checkout', '-qb', 'docs-x');
+  const start = (outcome, extra = {}) => startBaseline({ cwd: r.root, env: r.env, store, steps: { recordBaseline: (o) => recordBaseline({ ...o, run: scripted((n) => ({ cases: n === 'unit' ? [T('tests/ATest.php::bad', outcome)] : [] })).runner, ...extra }) } });
+  const sha = r.git('rev-parse', 'main').trim();
+  const bad = await start('fail');
+  assert.match(bad.why, /1 failure on main, and no earlier baseline to compare with: unit: tests\/ATest\.php::bad/);
+  assert.match(bad.next, /look at them, then record the baseline yourself: mirai baseline \(on main: git switch main first\)/);
+  assert.equal(readBaseline(store, sha), null, 'nothing signed');
+  assert.equal(await start('pass'), null);
+  assert.equal(readBaseline(store, sha).complete, true);
+  assert.equal(r.git('branch', '--show-current').trim(), 'docs-x');
+  // A failure you signed yourself is known at the next commit.
+  r.git('checkout', '-q', 'main');
+  await recordBaseline({ cwd: r.root, env: r.env, force: true, run: scripted((n) => ({ cases: n === 'unit' ? [T('tests/ATest.php::bad', 'fail')] : [] })).runner });
+  r.git('commit', '-q', '--allow-empty', '-m', 'the documents');
+  assert.equal(await start('fail'), null);
+});
+
+test('58j: a start\'s baseline can be stopped: the test run gets the signal, the next level never runs, nothing is signed, you are back where you were', async () => {
+  const r = repo();
+  const store = openStore({ cwd: r.root, env: r.env });
+  r.git('checkout', '-qb', 'docs-x');
+  const stop = new AbortController();
+  const ran = [];
+  const got = await startBaseline({ cwd: r.root, env: r.env, store, signal: stop.signal, steps: { recordBaseline: (o) => recordBaseline({ ...o, run: async (x) => {
+    ran.push([x.name, x.signal === stop.signal]);
+    stop.abort();
+    return scripted(() => ({ cases: [] })).runner(x);
+  } }) } });
+  assert.deepEqual(ran, [['lint', true]]);
+  assert.match(got.why, /you stopped it while it recorded the baseline; nothing was started/);
+  assert.equal(readBaseline(store, r.git('rev-parse', 'main').trim()), null);
+  assert.equal(r.git('branch', '--show-current').trim(), 'docs-x');
 });

@@ -116,15 +116,15 @@ Rex reads the whole diff, and `review-mr` shows it to you.
 
 A red test can be wrong itself: it checks something the criteria don't say, or no correct code can
 pass it. The code step can't change it, so before 56c only a discard and your re-plan got past it.
-Now Kai says so, and MIRAI re-plans that test by itself, **once** (your decision Q-1 = A):
+Now Kai says so, and MIRAI re-plans that test by itself (one of its two new plans per ticket, 58j):
 
 - **How Kai says it:** in the green half or a fix round, `status: blocked` with
   `blocked_kind: red-test-wrong` and `wrong_tests` (each file and why, at most 5). MIRAI takes it
   only after its own red check confirmed red, and only for files under that lock; anything else is
   a plain `blocked`.
 - **What MIRAI does:** the step's work is kept as a patch in the store (never committed); the
-  branch, with its locked test, is set aside as `<branch>-replan-<n>`; the ticket goes back to
-  `ready-for-dev` with reason `red-test-wrong`, its one re-plan used; a `test_replaced` line goes
+  branch, with its locked test, is set aside as `<branch>-attempt-<n>`; the ticket goes back to
+  `ready-for-dev` with reason `red-test-wrong`; a `test_replaced` line goes
   in the journal.
 - **The new plan:** Kai gets `replace-tests.json` (the files, his reasons, the old test text and
   the plan you approved). The plan check (`replace-tests`) refuses any change but those files'
@@ -135,8 +135,8 @@ Now Kai says so, and MIRAI re-plans that test by itself, **once** (your decision
   the old one for the same AC is a blocking finding.
 - **You see it:** "test replaced on SAMPLE-62: `<file>`, reason: …" in `mirai show`, in
   `mirai review-mr`, in the MR description and in the run report.
-- **A second time** (a second wrong test, or the re-plan already used by your rejection, Rex or
-  the trace) parks `bad-plan`: "the red test is wrong again (`<file>`): <reason>".
+- **With both of MIRAI's new plans used** it parks `bad-plan`: "the red test is wrong (`<file>`):
+  <reason>".
 
 ## When a finding is about a locked test (unit 51f)
 

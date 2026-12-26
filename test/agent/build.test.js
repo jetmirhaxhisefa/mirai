@@ -33,6 +33,7 @@ import { snapshot } from '../../src/trust/snapshot.js';
 import { installed, tempDir } from '../tests/run-fixture.js';
 import { needsTest } from '../helpers/needs.js';
 import { veraBefore } from '../helpers/vera.js';
+import { causeAfter } from '../helpers/new-plan-cause.js';
 
 // Unit 30a: tests of macOS-only code, left out (and listed) where it can't run.
 const launchTest = needsTest('macos', 'an agent launch: its scratch folder is macOS\'s /private/tmp (src/launch/strict.js; P01)');
@@ -779,6 +780,7 @@ launchTest('21c T3: the loop guard decides: the same failure twice re-plans; no 
   const none = await fixIt(g, c2, { testRun: shifting });
   assert.equal(none.outcome, 'parked', JSON.stringify(none.rounds));
   assert.equal(readTicketStatus(g.store, 'PMT-31').status.park_reason, 'no-progress');
+  assert.equal(causeAfter(g.store, 'fix', none), 'rounds-used');
   // Rounds used up: parked as cap, with no launch.
   const c3 = claudeSessions([done, fixed], ['echo "// x" >> app/Team.php']);
   const h = await failedBuild(c3);
@@ -787,6 +789,7 @@ launchTest('21c T3: the loop guard decides: the same failure twice re-plans; no 
   const cap = await fixIt(h, c3);
   assert.equal(cap.outcome, 'parked');
   assert.equal(readTicketStatus(h.store, 'PMT-31').status.park_reason, 'cap');
+  assert.equal(causeAfter(h.store, 'fix', cap), 'rounds-used');
   assert.equal(c3.launches(), 1, 'only the build launched');
   // A fault before the agent acted (no init event): its round is given back.
   const c4 = claudeSessions([done], ['echo "// x" >> app/Team.php']);

@@ -146,14 +146,16 @@ export async function chooseDocument(st, { cwd, env, signer, note, nextToken, ve
   const seq = signChoice(st, { choice: 'document', signer, note });
   const rounds = [];
   const max = 1 + fixRounds(st.config, 'verify');
+  let checked = false; // the last check gave a result for the ticket as it is now
   for (let round = 1; round <= max; round++) {
     const v = await verify({ cwd, env, file: st.ticket.path, launchToken: nextToken(), launchOptions });
     const e = v.entry;
+    checked = Boolean(e);
     rounds.push({ round, result: e?.result ?? v.outcome, must_fix: e?.must_fix ?? 0 });
     if (!e || (e.must_fix ?? 0) === 0 || round === max || !fix) break;
     await fix({ findings: (e.findings ?? []).filter((x) => x.grade === 'must-fix') });
   }
-  return { seq, vera: rounds, next: `read it, then approve it: mirai approve ${st.ticket.fm.id} --file ${st.ticket.path}` };
+  return { seq, vera: rounds, next: `${checked ? '' : `mirai verify ${st.ticket.path} (${vera()}'s check gave no result); then `}read it, then approve it: mirai approve ${st.ticket.fm.id} --file ${st.ticket.path}` };
 }
 
 // 2: make a ticket. The signed choice with its type; Tess writes one lone ticket from the finding;

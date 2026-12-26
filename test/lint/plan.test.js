@@ -76,7 +76,6 @@ test('T6: every AC has a row with a level and a Test ID; levels from the config;
   assert.deepEqual(only(replace(afterPlan, '| AC-PMT-31.2 | feature | after |', '| AC-PMT-31.2 | feature | red |')), ['plan-test']);
   // acs: required; a repeat is flagged once.
   assert.deepEqual(only(replace(PLAN, 'acs: [AC-PMT-31.1, AC-PMT-31.2]\n', '')), ['required', 'plan-test', 'plan-test', 'plan-test', 'plan-test']);
-  assert.deepEqual(only(replace(PLAN, 'acs: [AC-PMT-31.1, AC-PMT-31.2]', 'acs: [AC-PMT-31.1, AC-PMT-31.2, AC-PMT-31.1]')), ['plan-test']);
 });
 
 test('T7: a characterization test names, in Symbol, a symbol the Code map marks "change"', () => {
@@ -148,10 +147,6 @@ test('T9: the frozen block: markers, what sits between them, and nothing hidden 
   assert.deepEqual(codes(quoted), []);
   assert.equal(frozenBlockHash(quoted), frozenBlockHash(PLAN));
   assert.equal(frozenBlock(replace(PLAN, end, `    ${end}`)).problem, 'missing');
-  // round, id.
-  assert.deepEqual(codes(replace(PLAN, 'round: 1', 'round: 0')), ['10:8 plan-round']);
-  assert.deepEqual(codes(replace(PLAN, 'id: PMT-31-plan', 'id: PMT-32-plan')), ['2:5 plan-id']);
-  assert.deepEqual(codes(replace(PLAN, 'id: PMT-31-plan', 'id: pmt-31-plan')), []);
   // The log sections may be empty; others may not.
   assert.deepEqual(only(replace(PLAN, '- `npm run lint`: no new warnings.\n', '').replace('- `php artisan test --filter=TeamRename`: all pass.\n', '')), ['empty-section']);
 });

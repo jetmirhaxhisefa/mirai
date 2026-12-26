@@ -23,7 +23,7 @@ import { COMMANDS as SESSION } from '../../src/mcp/tools/commands.js';
 import { ARLO_AGENT, ARLO_ROLE, designInputs, designSubject, runDesign, STEP_OF } from '../../src/design/run.js';
 import { designStateLines } from '../../src/design/state.js';
 import { checkDesignResult, DESIGN_SCHEMA } from '../../src/design/schema.js';
-import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
+import { FAKE_CLAUDE, FAKE_TOKEN, fakeReader, passReader } from '../helpers/reader.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, tty } from '../helpers/docs-fixtures.js';
 import { installed } from '../tests/run-fixture.js';
 
@@ -101,7 +101,7 @@ async function arlo(f, steps) {
   const a = fakeArlo(f, steps);
   const vera = fakeVera();
   const events = [];
-  const r = await runDesign({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch: a.launch, verifyLaunch: vera.launch, onStep: (e) => events.push(e) });
+  const r = await runDesign({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch: a.launch, verifyLaunch: vera.launch, readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE, onStep: (e) => events.push(e) });
   return { r, a, vera, events };
 }
 const writeHld = (hld = HLD) => (o, f) => {
@@ -162,6 +162,8 @@ test('64 T2: on full, run 1 writes the HLD and its ADR (deep), the lint and Vera
   assert.deepEqual(events.filter((e) => e.kind === 'verify').map((e) => e.file), [ADR_PATH, `${D}/hld.md`, `${D}/lld.md`]);
   assert.equal(vera.calls.length, 3);
   assert.deepEqual(events.filter((e) => e.kind === 'lint').map((e) => [e.doc, e.errors]), [['hld', 0], ['lld', 0]]);
+  // Unit 58j: the HLD's reader test, the one approval asks for, before the LLD is written.
+  assert.deepEqual(events.filter((e) => e.kind === 'reader').map((e) => [e.doc, e.result, e.round]), [['hld', 'pass', 1]]);
   // Committed on your branch, the ADR index rendered by MIRAI.
   assert.equal(f.git('status', '--porcelain'), '');
   assert.match(readFileSync(join(f.root, 'docs/decisions/README.md'), 'utf8'), /\[ADR-0001\]\(ADR-0001-reminder-queue\.md\)/);
@@ -181,7 +183,7 @@ test('64 T2: an HLD that says lld: not-required ends the run after it', async ()
 
 test('64 T3: on standard, one run writes the technical note (step tech-note)', async () => {
   const f = await fixture({ track: 'standard' });
-  const { r, a } = await arlo(f, [(o, fx) => {
+  const { r, a, events } = await arlo(f, [(o, fx) => {
     put(fx, `${D}/tech-note.md`, NOTE);
     put(fx, ADR_PATH, ADR);
     return result({ adrs: [ADR_PATH] });
@@ -189,6 +191,7 @@ test('64 T3: on standard, one run writes the technical note (step tech-note)', a
   assert.equal(r.state, 'done', r.why);
   assert.deepEqual(r.written, ['tech-note']);
   assert.deepEqual(a.calls.map((c) => c.step), ['tech-note']);
+  assert.deepEqual(events.filter((e) => e.kind === 'reader'), [], 'the note\'s approval asks for no reader test');
   // Quick has no design.
   const q = await fixture({ track: 'quick' }).catch((e) => e);
   if (!(q instanceof Error)) await assert.rejects(arlo(q, [writeLld]), (e) => e.code === 'quick-track');

@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { againLeft } from '../run/again.js';
+import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { basisForLog, dropUnnecessaryBesideTestScope, findingFingerprint, isNeverBlocking, triage } from '../findings/findings.js';
@@ -12,15 +14,12 @@ import { usageCheck, usageStop } from '../loop/ledger.js';
 import { parkTicket } from '../loop/park.js';
 import { ReviewDiffError, reviewDiff } from '../review/diff.js';
 import { CHECK_SCHEMA, checkPrompt, findingsToCheck, LENSES, lensesFor, lensInputs, lensPrompt, mergeLenses, riskPathsTouched } from '../review/lenses.js';
-import { TICKET } from '../status/machines.js';
-import { move } from '../status/move.js';
 import { contentHash } from '../sign/sign.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { commitOf, symbolicBranch, workTreeChanges } from '../store/git.js';
 import { withSeq } from '../store/journal.js';
 import { readRunState, writeRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
-import { buildRecordPath, preflight, withdrawRejected } from './build.js';
+import { preflight, withdrawRejected } from './build.js';
 import { branchKeys } from '../sign/keys.js';
 import { readUnlocks } from './unlock.js';
 import { baselineRevision } from './checkpoints.js';
@@ -31,10 +30,10 @@ import { noteDecisions } from './tech-note.js';
 import { lldItemIds } from '../lint/lld-items.js';
 import { declaredChanges, LAUNCH_OPTIONS, namerOf } from './plan.js';
 import { checkLaunchToken } from './requests.js';
-import { handedCommit } from './qa-records.js';
+import { handedCommit, isHanded } from './qa-records.js';
 import { readReplaceTests } from './replace-tests.js';
 import { inRun, launchInRun, REVIEW_AGENT } from './run.js';
-import { agentSessionDir, forgetSession } from './session.js';
+import { replanTicket } from '../run/set-aside.js';
 import { fullName } from './names.js';
 import { e2ePathsOf, isE2ePath } from '../config/e2e.js';
 import { launchDepth } from '../review/packet.js';
@@ -216,7 +215,7 @@ export function reviewStart(store, ticket, last) {
   if (!head) return null;
   const base = { commit: head, branch: last.branch, plan_sha256: last.plan_sha256 ?? null, launch: last.launch ?? null, tests: null };
   const d = readDisputes(store, ticket);
-  if (d && d.commit === head) {
+  if (d && isHanded(last, d.commit)) {
     const stand = (d.disputes ?? []).filter((x) => d.ruled?.[x.id] === 'stands');
     if (stand.length) {
       const answers = ownerAnswers(store, ticket);
@@ -224,7 +223,7 @@ export function reviewStart(store, ticket, last) {
     }
   }
   const j = judgedReview(reviewsOf(store, ticket));
-  if (j?.record.outcome !== 'changes' || j.record.commit !== head) return null;
+  if (!['changes', 'parked'].includes(j?.record.outcome) || !isHanded(last, j.record.commit)) return null;
   const dropped = acceptedFindings(store, ticket).map((a) => a.fingerprint);
   const answers = ownerAnswers(store, ticket);
   const findings = j.record.findings.filter((f) => f.severity === 'blocking' && !dropped.includes(f.fingerprint)).map((f) => withAnswer(f, f.fingerprint, answers));
@@ -331,13 +330,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // (the old work set aside, back to ready-for-dev for the re-plan with your note). No launch.
     const withdrawn = withdrawRejected(store, ticket, branchKeys(store.checkout, store.branch, store.gitEnv));
     if (withdrawn) return { ticket, ...withdrawn, launch: null, launches: [] };
-    const { plan, usage, trust, config, given, fm } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
-    let last;
-    try {
-      last = JSON.parse(readFileSync(buildRecordPath(store, ticket), 'utf8'));
-    } catch {
-      last = null;
-    }
+    const { plan, usage, trust, config, given, fm, work } = preflight({ cwd, env, store, ticket, unattended, state: 'in-review', limits: PLAN_INPUT_LIMITS });
+    const last = readBuild(store, ticket);
     // What's reviewed is exactly MIRAI's commit of the last green step (unit 22), on the ticket's branch:
     // the step's own, or, when it changed nothing (a round that only disputed), the one it started on.
     const head = handedCommit(last);
@@ -345,6 +339,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     if (symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== last.branch) throw fail(`the checkout isn't on ${ticket}'s branch (${last.branch})`, 'build-moved', EXIT.BLOCKED, `git switch ${last.branch}`);
     if (commitOf(store.checkout, 'HEAD', store.gitEnv) !== head) throw fail(`${last.branch} isn't at ${ticket}'s last green step (${String(head).slice(0, 12)})`, 'build-moved');
     if (workTreeChanges(store.checkout, store.gitEnv).length) throw fail('the work tree has uncommitted changes', 'dirty-tree', EXIT.BLOCKED, 'commit or stash them first, or mirai discard');
+    work.at(head);
     const planHash = contentHash(Buffer.from(plan));
     if (last.plan_sha256 !== planHash) throw fail(`${ticket}'s last green step was built from another plan`, 'plan-changed', EXIT.BLOCKED, `mirai build ${ticket}`);
     const past = reviewsOf(store, ticket);
@@ -449,7 +444,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       let r;
       try {
         r = await launch({
-          ...watch, cwd, env, store, runId, startRun: !outer && launched === 1, ownsRun: false, launchToken: token(), agent: REVIEW_AGENT, progressLabel: label, role: REVIEW_ROLE, step: REVIEW_STEP, risk, expectBase: trust.baseSha,
+          ...watch, cwd, env, store, runId, startRun: !outer && launched === 1, ownsRun: false, launchToken: token(), agent: REVIEW_AGENT, progressLabel: label, role: REVIEW_ROLE, step: REVIEW_STEP, risk, still: work.still,
           // The verifier ladder (unit 19): Rex's model is chosen against the author's.
           ...(last.launch ? { verifies: last.launch } : {}),
           prompt, item: ticket, round, maxTurns: REVIEW_MAX_TURNS, timeoutMs: watch.timeoutMs ?? REVIEW_TIMEOUT_MS, inputs: files, docs, jsonSchema: schema, now,
@@ -471,6 +466,8 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
     // a kill) is returned as it is, as in 24a.
     const incomplete = (x) => {
       keep({ launch: x.launchId ?? null, outcome: x.outcome, why: x.why ?? null, incomplete: true });
+      // Unit 58j (T1): one more try in a run first.
+      if (x.bad && outerRun && againLeft(store, ticket, 'review', 'agent-failed')) return { ...result, outcome: x.outcome, why: x.why };
       if (x.bad && unattended) {
         parkTicket(store, ticket, { reason: 'bad-verdict', why: x.why, evidence: [reviewRef(ticket, n)] });
         return { ...result, outcome: 'parked', why: x.why };
@@ -623,7 +620,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
           for (const c of falses) runLine(runId, take(), { item: ticket, event: 'finding_outcome', id: c.id, outcome: 'false' });
         });
       }
-      settleReview(store, ticket, { outcome, decision, unattended, why, ref: reviewRef(ticket, n) });
+      settleReview(store, ticket, work, { outcome, decision, unattended, why, ref: reviewRef(ticket, n) });
       if (outcome === 'needs-you' && unattended) outcome = 'parked';
       if (['pass', 'changes', 'needs-you'].includes(outcome)) endState = 'finished';
       return { ...result, outcome, why };
@@ -715,27 +712,16 @@ function logFindings({ store, runId, ticket, round, findings, ref, sha256 }) {
 
 // What the review's outcome does to the ticket (04's machine): a pass and a protected-path stop leave
 // it in-review (the stop parks at night); blocking findings send it to in-progress; L4 sends it
-// back for its one re-plan; the loop guard's park parks it.
-function settleReview(store, ticket, { outcome, decision, unattended, why, ref }) {
-  const current = readTicketStatus(store, ticket).status;
-  // F295: a decision of yours made during the review (a drop, a hand-over, a plan sent back) is never
-  // written over: the review moves the ticket only from in-review.
-  if (current?.state !== 'in-review') return;
-  const keepReplans = current.replans !== undefined ? { replans: current.replans } : {};
+// back for a new plan; the loop guard's park parks it.
+function settleReview(store, ticket, work, { outcome, decision, unattended, why, ref }) {
+  // F295: a decision of yours made during the review is never written over (workOn).
+  if (!work.mine()) return;
   if (outcome === 'changes') {
-    move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
+    work.handOn('in-progress');
   } else if (outcome === 'replan') {
-    // Through in-progress (04's machine), then back for the ticket's one re-plan, as fix rounds do.
-    move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
-    writeTicketStatus(store, { ticket, state: 'in-progress', ...keepReplans }, { expectSeq: current.seq });
-    const mid = readTicketStatus(store, ticket).status;
-    move(TICKET, 'in-progress', 'ready-for-dev', { by: 'script', item: ticket, reason: 'bad-plan', replans: mid.replans ?? 0 });
-    writeTicketStatus(store, { ticket, state: 'ready-for-dev', replans: 1, note: decision.why }, { expectSeq: mid.seq, move: { reason: 'bad-plan' } });
-    // The new plan gets a new build and a new session (21c).
-    forgetSession(agentSessionDir(store, ticket));
+    replanTicket(store, ticket, { cause: 'same-problem', note: decision.why });
   } else if (outcome === 'parked') {
-    parkTicket(store, ticket, { reason: decision.reason, why: decision.why, evidence: [ref] });
+    parkTicket(store, ticket, { reason: decision.reason, resume: 'build', why: decision.why, evidence: [ref] });
   } else if (outcome === 'needs-you' && unattended) {
     parkTicket(store, ticket, { reason: 'high-risk-review', why, evidence: [ref] });
   }

@@ -1,6 +1,6 @@
 import { ConfigError } from '../cli/errors.js';
 import { validate } from '../config/schema.js';
-import { TICKET, PARK_REASONS } from './machines.js';
+import { TICKET, PARK_REASONS, RESUME } from './machines.js';
 
 // The ticket status file (unit 04; D-06: one status home per ticket). It lives in the store
 // (unit 05) and holds only what can't be derived. JSON, written one key per line. `seq` is
@@ -13,7 +13,7 @@ export const STATUS_FILE_MAX_BYTES = 16 * 1024;
 export const TICKET_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const WRITABLE = TICKET.states.filter((s) => !TICKET.derived.includes(s));
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
-const KEY_ORDER = ['schema_version', 'ticket', 'state', 'park_reason', 'replans', 'seq', 'written_at', 'written_by', 'note'];
+const KEY_ORDER = ['schema_version', 'ticket', 'state', 'park_reason', 'resume', 'replans', 'attempt', 'seq', 'written_at', 'written_by', 'note'];
 
 const SCHEMA = {
   type: 'table',
@@ -22,7 +22,12 @@ const SCHEMA = {
     ticket: { type: 'string', pattern: TICKET_ID, patternHint: 'a ticket key such as "PROJ-123"' },
     state: { type: 'enum', values: WRITABLE },
     park_reason: { type: 'enum', values: PARK_REASONS },
+    // Unit 58j (S2): the step a parked ticket goes on with after a retry or a wake.
+    resume: { type: 'enum', values: Object.keys(RESUME) },
+    // In old files only: since 58j (T4) the journal's `attempt_started` lines are the one count.
     replans: { type: 'integer', min: 0, max: 1 },
+    // Unit 58j (S3): the ticket's attempt; none written is the first (src/store/attempt.js).
+    attempt: { type: 'integer', min: 1 },
     seq: { type: 'integer', min: 0 },
     written_at: {
       type: 'string',
@@ -43,6 +48,7 @@ const SCHEMA = {
     if (value.state === 'blocked' && value.park_reason === undefined) {
       report('state', 'a blocked ticket needs park_reason', `one of: ${PARK_REASONS.join(', ')}`, 'required');
     }
+    if (value.state !== 'blocked' && value.resume !== undefined) report('resume', 'resume is only allowed when the ticket is blocked', undefined, 'invalid');
     if (value.state !== 'blocked' && value.park_reason !== undefined) {
       report('park_reason', 'park_reason is only allowed when the ticket is blocked', undefined, 'invalid');
     }

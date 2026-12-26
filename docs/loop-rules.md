@@ -20,8 +20,8 @@ When an agent's work is checked and sent back, MIRAI follows fixed rules to deci
 - **L1:** only a blocking finding with a basis MIRAI can check (an AC, an ADR, a rule, a repro) sends work back.
 - **L2:** from round 2, a new finding counts only if it's blocking and about a file the last fix changed (by file; design/01 says by line). A finding from an earlier round always counts.
 - **L3:** a finding the developer disputes goes to your inbox, not the count (unit 24).
-- **L4:** the same problem in a later round is a plan problem, **including one that wasn't fixed:** "still open next round" is a repeat, so a fix that misses one problem sends the ticket back to planning (your decision in unit 20). That's the same finding by file, symbol and basis, never line numbers, or the same test failure with times and paths taken out. The ticket goes back to planning once (one re-plan per ticket, whatever the reason, counted both in its status and in the loop counters); the progress count starts again after it; the next repeat parks it.
-- **L5:** the number of open blocking problems must drop every round. A file going back to an earlier version is churn. Either parks the ticket.
+- **L4:** the same problem in a later round is a plan problem, **including one that wasn't fixed:** "still open next round" is a repeat, so a fix that misses one problem sends the ticket back to planning (your decision in unit 20). That's the same finding by file, symbol and basis, never line numbers, or the same test failure with times and paths taken out. The ticket goes back to planning, at most twice per ticket for all of MIRAI's reasons together (the journal's `attempt_started` lines, [run.md](run.md)); the progress count starts again after it; then the next repeat parks it.
+- **L5:** the number of open blocking problems must drop every round. A round that found none isn't one to compare with: when QA or a conflict then changes the code and the next review finds something, that starts a new count (58j). A file going back to an earlier version is churn. Either parks the ticket; in a run, MIRAI plans it again while one of its two new plans is left (58j).
 
 ## Counters
 

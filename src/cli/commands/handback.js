@@ -100,7 +100,7 @@ export default {
       const signer = await decisionSigner(io, store, { prompter, ticket, confirm: confirmByTyping });
       const own = writeOwnerCommits({ store, env: io.env, config, keys, ticket, branch, handover: hand, head: on.head, commits: commits.map((c) => c.sha), mode, signer, creationSha: on.creationSha, baseSha: on.record.base_sha, acceptedProtected: acceptedNames });
       if (!kai) markForReview({ store, ticket, branch, commit: own.sha, baseSha: on.record.base_sha, creationSha: on.creationSha });
-      const seq = signHumanMove(store, signer, { ticket, state: to, ...(note ? { note } : {}), ...(current.status?.replans !== undefined ? { replans: current.status.replans } : {}) }, { expectSeq: current.seq, move: { choice: mode } });
+      const seq = signHumanMove(store, signer, { ticket, state: to, ...(note ? { note } : {}) }, { expectSeq: current.seq, move: { choice: mode } });
       appendEvent(store, { type: 'ticket_handed_back', by: 'human', ticket, branch, mode, handover_sha: hand.sha, head_sha: on.head, record_sha: own.sha, commits: commits.length, acs, ...(note ? { note } : {}), ...(acceptedNames.length ? { accepted_protected: acceptedNames } : {}), record_hash: own.hash }, { signer });
       io.stdout.write(`taken back: ${ticket} is ${to} (signed with ${signer.keyId}, seq ${seq}); your range ${hand.sha.slice(0, 12)}..${on.head.slice(0, 12)} is signed in ${own.sha.slice(0, 12)}\nnext: ${kai ? `mirai build ${ticket}` : `mirai review ${ticket}`}\n`);
       return EXIT.OK;

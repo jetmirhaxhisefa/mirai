@@ -78,7 +78,8 @@ export function ownKeyId(env) {
 
 // The latest `autonomy_set` line and whether it makes autonomy on: { line, ok, why }.
 export function latestOptIn(events) {
-  return events.filter((e) => e.type === 'autonomy_set').at(-1) ?? null;
+  // A line with an epic is a start signature (58j-T2, src/run/start-signature.js), never the opt-in.
+  return events.filter((e) => e.type === 'autonomy_set' && e.epic === undefined).at(-1) ?? null;
 }
 
 // Whether an opt-in line counts: on, a decision signed by a listed key that isn't revoked and, when

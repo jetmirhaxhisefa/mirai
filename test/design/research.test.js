@@ -63,7 +63,7 @@ async function fixture({ track = 'full' } = {}) {
   await passReader(g, `${D}/prd.md`);
   const p = await tty(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], io, ['a', 'due-dates-prd', 'n']);
   assert.equal(p.code, 0, p.err);
-  g.prdOffer = p.out;
+  g.prdOut = p.out;
   g.git('switch', '-q', '-c', 'design-due-dates');
   return g;
 }
@@ -122,9 +122,9 @@ test('65b T1: the brainstorm engine: a brief with one question at a time, settle
 
 // ---- T2 ------------------------------------------------------------------------------------------
 
-test('65b T2: the explore step on full: the offer points to it; questions → approve (a journal line, the file committed) → research → decide → done; Arlo waits until then', async () => {
+test('65b T2: the explore step on full: the PRD\'s approval points to it; questions → approve (a journal line, the file committed) → research → decide → done; Arlo waits until then', async () => {
   const f = await fixture();
-  assert.match(f.prdOffer, /Next: the design questions, in your session: \/mirai design --explore due-dates\. Skip them and start Arlo \(mirai-architect\) now\? \[y\/N\] /);
+  assert.match(f.prdOut, /^Next: in your Claude session: \/mirai design --explore due-dates$/m);
   const st0 = exploreState({ cwd: f.root, env: f.env, initiative: 'due-dates' });
   assert.equal(st0.phase, 'questions');
   assert.equal(exploreSettled(st0), false);
@@ -193,7 +193,7 @@ test('65b T2: --no-explore is recorded and settles full; standard never waits; a
   assert.equal(exploreSettled(exploreState({ cwd: f.root, env: f.env, initiative: 'due-dates' })), true);
   const std = await fixture({ track: 'standard' });
   assert.equal(exploreSettled(exploreState({ cwd: std.root, env: std.env, initiative: 'due-dates' })), true);
-  assert.doesNotMatch(std.prdOffer, /design questions/);
+  assert.doesNotMatch(std.prdOut, /design questions/);
   // A quote that isn't in what the fetch returned: one fix round, with the record as its seed.
   const g = await fixture();
   put(g, `${D}/research-questions.md`, QUESTIONS);

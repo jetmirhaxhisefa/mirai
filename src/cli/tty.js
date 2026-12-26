@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { EXIT } from './exit-codes.js';
 import { readStatus, readWorkerRecord, REQUEST_ID } from '../agent/requests.js';
 import { openStore } from '../store/home.js';
-import { MiraiError } from './errors.js';
+import { MiraiError, UsageError } from './errors.js';
 import { fromRunner } from './runner-proof.js';
 import { escapeInvisible } from '../status/text.js';
 
@@ -70,13 +70,19 @@ function fromSession(io, command) {
 // Unit 46: a command the inbox opens shares the inbox's prompter (`io.prompter`): two line
 // readers on one input would each buffer lines the other needs. Its close is the inbox's to make.
 export function createPrompter(io) {
-  if (io.prompter) return { ask: io.prompter.ask, askHidden: io.prompter.askHidden, key: io.prompter.key ?? ((q, k, o) => readKey(io, q, k, { ...o, ask: io.prompter.ask })), close() {} };
+  if (io.prompter) return { ask: io.prompter.ask, askHidden: io.prompter.askHidden, drop: io.prompter.drop, key: io.prompter.key ?? ((q, k, o) => readKey(io, q, k, { ...o, ask: io.prompter.ask })), close() {} };
   const rl = createInterface({ input: io.stdin, crlfDelay: Infinity, terminal: false });
   const lines = rl[Symbol.asyncIterator]();
+  let ahead = null;
+  const nextLine = () => {
+    const line = ahead ?? lines.next();
+    ahead = null;
+    return line;
+  };
   const self = {
     async ask(question) {
       io.stdout.write(question);
-      const { value, done } = await lines.next();
+      const { value, done } = await nextLine();
       if (done) throw new MiraiError('no answer (the input closed); nothing was written', EXIT.INTERRUPTED);
       if (value.length > ANSWER_MAX) throw new MiraiError(`the answer is longer than ${ANSWER_MAX} characters; nothing was written`, EXIT.USAGE);
       const answer = value.trim();
@@ -92,7 +98,7 @@ export function createPrompter(io) {
       let value;
       let done;
       try {
-        ({ value, done } = await lines.next());
+        ({ value, done } = await nextLine());
       } finally {
         if (raw) io.stdin.setRawMode(false);
         io.stdout.write('\n');
@@ -107,6 +113,15 @@ export function createPrompter(io) {
       if (line.length > ANSWER_MAX) throw new MiraiError(`the answer is longer than ${ANSWER_MAX} characters; nothing was written`, EXIT.USAGE);
       return line;
     },
+    // Unit 58j: lines typed or pasted before the question that signs are dropped (a real terminal only).
+    async drop() {
+      while (typeof io.stdin.setRawMode === 'function') {
+        ahead ??= lines.next();
+        const got = await Promise.race([ahead, new Promise((r) => setTimeout(r, 100, null))]);
+        if (!got || got.done) return;
+        ahead = null;
+      }
+    },
     // Unit 48: one key (see readKey).
     key(question, keys, options) {
       return readKey(io, question, keys, { ...options, ask: (q) => self.ask(q) });
@@ -116,6 +131,50 @@ export function createPrompter(io) {
     },
   };
   return self;
+}
+
+// Unit 58j: a typing error doesn't end a screen you may have read for half an hour. Each question is asked
+// again after an answer it can't take, five times in all; then, or when the input closes, that answer's
+// refusal ends the command. `read(answer)`: the value, or the refusal thrown (one of a gate or the store
+// isn't asked again); `ask`: how it is asked (the hidden line for a passphrase).
+const TRIES = 5;
+export async function askUntil(prompter, question, read, ask = (q) => prompter.ask(q)) {
+  let bad = null;
+  for (let n = 1; ; n += 1) {
+    let answer;
+    try {
+      answer = await ask(bad ? `${bad.message.replace(/[;:][^;:]*nothing was written$/, '')}. Nothing is signed; the question again (Ctrl-C ends it).\n${question}` : question);
+    } catch (err) {
+      if (err.exitCode !== EXIT.USAGE) throw bad && /the input closed/.test(err.message) ? bad : err;
+      bad = err;
+    }
+    if (answer !== undefined) {
+      try {
+        return read(answer);
+      } catch (err) {
+        if (![EXIT.USAGE, EXIT.FAILURE].includes(err.exitCode) && err.code !== 'bad-passphrase') throw err;
+        bad = err;
+      }
+    }
+    if (n === TRIES) throw bad;
+  }
+}
+// One of `choices` ({ letter: value }; '' is Enter).
+export function askChoice(prompter, question, choices) {
+  return askUntil(prompter, question, (answer) => {
+    const a = answer.toLowerCase();
+    if (Object.hasOwn(choices, a)) return choices[a];
+    const keys = Object.keys(choices).filter(Boolean);
+    throw new UsageError(`${JSON.stringify(answer.slice(0, 10))} is not ${keys.slice(0, -1).join(', ')} or ${keys.at(-1)}; nothing was written`, 'run it again');
+  });
+}
+// One line of yours, at most 500 characters. `needed`: why it can't be empty; else undefined for Enter.
+export function askLine(prompter, question, needed = null) {
+  return askUntil(prompter, question, (line) => {
+    if (needed && !line) throw new UsageError(`${needed}; nothing was written`, 'run it again and give one line');
+    if (line.length > 500) throw new UsageError('that is longer than 500 characters; nothing was written', 'keep it to one line');
+    return line || undefined;
+  });
 }
 
 // Unit 48: one key, without Enter. In a real terminal (stdin has raw mode) the key is read raw and
