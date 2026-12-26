@@ -101,10 +101,22 @@ export function startCovers(start, { code, items = [] }) {
   return items.every(({ path, change }) => start.likely.includes(path) || (change === 'add' && !start.existed(path) && start.likely.some((l) => path.startsWith(`${l.replace(/\/+$/, '')}/`))));
 }
 
-// What the sitting shows before you sign: what these tickets' files would make wait. One line each.
+// What the sitting shows before you sign, one line each. `tickets`: their frontmatter.
 export function startOffer(tickets, sensitive) {
-  return tickets.filter((t) => t.risk !== 'high').flatMap((t) => {
-    const paths = t.likely.filter((p) => sensitive(p));
+  const normal = tickets.filter((t) => t.risk !== 'high');
+  const files = normal.flatMap((t) => {
+    const paths = (Array.isArray(t.files_likely) ? t.files_likely : []).map(String).filter((p) => sensitive(p));
     return paths.length ? [`${t.id}: ${paths.join(', ')}`] : [];
   });
+  const tests = normal.flatMap((t) => testsChange(t).map((x) => `${t.id} changes ${x.path}: ${x.why}`));
+  const list = (head, lines) => (lines.length ? [`${head}:`, ...lines.map((l) => `      ${l}`)] : [`${head} (none here)`]);
+  return [
+    'the start signature (optional): once autonomy is on, MIRAI goes on without asking you again for the normal-risk tickets\' plans that change',
+    ...list('  - the auth, permission, migration or secret files their files_likely name', files),
+    '    (a migration that drops, renames or rewrites something still waits for you, once it is built)',
+    ...list('  - a test this epic\'s own normal-risk tickets added, and these older tests', tests),
+    '    (one that a high-risk ticket of this epic changes first still waits for you)',
+    '  - the packages you list next',
+    'High-risk tickets, protected paths, install scripts and everything else still wait.',
+  ];
 }

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { alwaysWait, missingQaCommands } from '../../src/agent/always-wait.js';
+import { alwaysWait, missingQaCommands, sensitivePath } from '../../src/agent/always-wait.js';
 import { migrationProblem } from '../../src/agent/migrations.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { main } from '../../src/cli/main.js';
 import { latestOptIn } from '../../src/run/autonomy.js';
-import { startCovers, startFor } from '../../src/run/start-signature.js';
+import { startCovers, startFor, startOffer } from '../../src/run/start-signature.js';
 import { branchKeys } from '../../src/sign/keys.js';
 import { contentHash } from '../../src/sign/sign.js';
 import { appendEvent, readJournal } from '../../src/store/journal.js';
@@ -93,6 +93,17 @@ test('58j-T2 (F326): an older test the ticket names is covered, exactly that fil
   assert.equal(covers('tests/New64Test.php'), false, 'added by a normal ticket, then changed by the high-risk one');
   appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket: 'BKT-68', target: 'epic', epic: 'BKT-60', merge_sha: 'a'.repeat(40) });
   assert.equal(covers('tests/OtherTest.php'), false, 'a high-risk merge that can\'t be read');
+});
+
+test('58j-T2 (F326): before you sign, the screen names each older test with its ticket and reason; a high-risk ticket\'s are not offered', () => {
+  const lines = startOffer([
+    { id: 'X-1', risk: 'normal', files_likely: ['app/Policies/A.php', 'app/B.php'], tests_change: ['tests/RolesTest.php: admins may see the log: a new permission'] },
+    { id: 'X-2', risk: 'high', files_likely: ['app/Policies/C.php'], tests_change: ['tests/HighTest.php: w'] },
+  ], sensitivePath);
+  assert.ok(lines.includes('      X-1 changes tests/RolesTest.php: admins may see the log: a new permission'), lines.join('\n'));
+  assert.ok(lines.includes('      X-1: app/Policies/A.php'));
+  assert.doesNotMatch(lines.join('\n'), /X-2|HighTest|B\.php/);
+  assert.equal(startOffer([{ id: 'X-1', risk: 'normal' }], sensitivePath).filter((l) => l.endsWith('(none here)')).length, 2);
 });
 
 test('58j-T2: it ends: a high-risk ticket never has it, an edited ticket loses it, withdrawing and merging end it; the standing opt-in is another line', async () => {
