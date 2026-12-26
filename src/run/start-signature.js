@@ -4,7 +4,6 @@ import { documentsAt } from '../agent/inputs.js';
 import { parseToml } from '../config/toml.js';
 import { sameKey } from '../lint/checks.js';
 import { contentHash } from '../sign/sign.js';
-import { epicBranchName } from '../epic/flow.js';
 import { changedNames, commitOf, fileAt, HOST_INTEGRATION_REF, lsTree, revList, ticketCommitsOn } from '../store/git.js';
 import { integrationRef } from '../sign/keys.js';
 import { optInHash, optInOk, PROJECT_CONFIG_PATH } from './autonomy.js';
@@ -39,7 +38,7 @@ function projectNow(store) {
   } catch {
     // the defaults
   }
-  const docs = ref ? documentsAt(store.checkout, ref, config.docs?.root ?? 'docs/mirai', store.gitEnv) : [];
+  const docs = ref ? documentsAt(store.checkout, integrationRef(store.checkout, store.branch, store.gitEnv), config.docs?.root ?? 'docs/mirai', store.gitEnv) : [];
   return { ref, config, tickets: docs.filter((d) => ['story', 'bug'].includes(d.fm?.type) && typeof d.fm.id === 'string') };
 }
 
@@ -82,7 +81,8 @@ export function startFor({ store, keys, events, ticket, plannedOn = null }) {
           const m = namesOf(e);
           for (const p of m?.names ?? []) if (!has(store, m.before, p)) out.add(p);
         }
-        const branch = epicBranchName(config, epic);
+        // As epicBranchName (src/epic/flow.js), which this file, in the red team's cage, doesn't import.
+        const branch = String(config.git?.epic_branch_pattern ?? 'epic/{epic}').replaceAll('{epic}', epic);
         const tips = [ref, HOST_INTEGRATION_REF(branch), `refs/remotes/origin/${branch}`, `refs/heads/${branch}`].filter((t) => t && commitOf(store.checkout, t, store.gitEnv));
         const all = new Set([...ofEpic.map((d) => String(d.fm.id)), ...line.tickets.map((t) => t.ticket), ...merges.filter((e) => sameKey(e.epic ?? '', epic)).map((e) => e.ticket)]);
         for (const key of [...all].filter((k) => !normal(k))) {
