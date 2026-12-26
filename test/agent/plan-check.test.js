@@ -9,9 +9,11 @@ import { PLAN_QUESTION, planCheckEvent, planCheckLines, planCheckOf, recheckPlan
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
 import { readLoop } from '../../src/loop/guard.js';
-import { createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { branchKeys, createKeyPair, writePublicKeyFile } from '../../src/sign/keys.js';
+import { contentHash } from '../../src/sign/sign.js';
 import { loadSigner } from '../../src/sign/signer.js';
 import { writeToken } from '../../src/sign/token.js';
+import { appendEvent } from '../../src/store/journal.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
 import { approveTicket } from '../helpers/bkt60.js';
 import { epicRepo } from '../helpers/epic.js';
@@ -83,6 +85,27 @@ test('58j-T3 (604): a question the planner can settle goes back once, and the pl
   const hard = await plan(repo(), [build], { questions: [[{ question: 'Delete the old teams?', why: 'w', because: 'rewrites-data' }]] });
   assert.deepEqual(hard.roles, ['planner', 'verifier']);
   assert.ok(hard.gate.waits.some((w) => w.code === 'product-question'));
+});
+
+test('58j-T2 (F326): under a start signature, a plan that changes a test the signature doesn\'t cover goes back once; kept with its reason, it waits for you; without the signature nothing is sent back', async () => {
+  const T = 'tests/Unit/TeamMembersTest.php';
+  const changes = PLAN.replace('| none | | |', `| test-change | ${T} | the page takes one more value |`);
+  const sign = (f) => {
+    const signer = { ...loadSigner(f.env, f.store), keys: branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv) };
+    const tickets = ['BKT-51', 'BKT-52', 'BKT-53'].map((ticket) => ({ ticket, content_hash: contentHash(readFileSync(join(f.root, `docs/mirai/holidays/tickets/${ticket}.md`))) }));
+    appendEvent(f.store, { type: 'autonomy_set', by: 'human', on: true, repo_id: f.store.repoId, key_id: signer.keyId, epic: 'BKT-50', tickets, reasons: ['sensitive-path', 'test-change', 'dependency'], packages: [] }, { signer });
+    return f;
+  };
+  const solved = await plan(sign(repo()), [build], { plans: [changes, PLAN] });
+  assert.deepEqual(solved.roles, ['planner', 'planner', 'verifier'], JSON.stringify(solved.problems));
+  assert.match(solved.calls[1].prompt, /locked-test \(1\):\n- line 1: it changes lines of tests\/Unit\/TeamMembersTest\.php/);
+  assert.equal(solved.gate.waits.some((w) => w.code === 'test-change'), false);
+  const kept = await plan(sign(repo()), [build], { plans: [changes] });
+  assert.deepEqual(kept.roles, ['planner', 'planner', 'verifier'], 'once, never twice');
+  assert.equal(kept.outcome, 'waiting');
+  assert.ok(kept.gate.waits.some((w) => w.code === 'test-change'));
+  const unsigned = await plan(repo(), [build], { plans: [changes] });
+  assert.deepEqual(unsigned.roles, ['planner', 'verifier']);
 });
 
 test('58j-P4: a plan the reader would build waits as before; she reads it on the same code, with the documents, and never sees the planner\'s reasoning', async () => {

@@ -821,15 +821,9 @@ export function epicInputs(checkout, epicPath, text, registry) {
 // allows autonomy: what the tickets' own files would make wait, and the packages you list. Null: no.
 async function askStart({ io, store, prompter, epic, base, dir }) {
   if (!projectAutonomy(store).allowed) return null;
-  const tickets = ticketsOf(readTicketFolder(join(base, dir), { root: base }).all, epic).map((t) => ({ id: String(t.value.id), risk: t.value.risk, likely: (Array.isArray(t.value.files_likely) ? t.value.files_likely : []).map(String) }));
+  const tickets = ticketsOf(readTicketFolder(join(base, dir), { root: base }).all, epic).map((t) => t.value);
   if (!tickets.some((t) => t.risk !== 'high')) return null;
-  const offer = startOffer(tickets, sensitivePath);
-  io.stdout.write(`the start signature (optional): once autonomy is on, MIRAI goes on without asking you again for the normal-risk tickets' plans that change
-  - the auth, permission, migration or secret files their files_likely name${offer.length ? `:\n${offer.map((l) => `      ${plain(l)}`).join('\n')}` : ' (none here)'}
-    (a migration that drops, renames or rewrites something still waits for you, once it is built)
-  - a test this epic's own tickets added
-  - the packages you list next
-High-risk tickets, protected paths, install scripts and everything else still wait.\n`);
+  io.stdout.write(startOffer(tickets, sensitivePath).map((l) => `${plain(l)}\n`).join(''));
   if (!await askChoice(prompter, 'sign it with the set? [y/N] ', { y: true, yes: true, n: false, no: false, '': false })) return null;
   const packages = await askUntil(prompter, 'packages to allow, each <ecosystem>:<name>@<exact version> (space between; Enter for none): ', (typed) => {
     const list = [...new Set(typed.split(/\s+/).filter(Boolean))];

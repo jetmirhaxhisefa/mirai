@@ -238,3 +238,12 @@ test('54-23/54-58: GitLab job and trace → green, red (marked), host-error, pen
   assert.equal(mrPipelineFor([], head, { id: 7, sha: head }).id, 7);
   assert.equal(mrPipelineFor([], head, { id: 7, sha: 'e'.repeat(40) }), null);
 });
+
+test('58j (F326): mrState names the merge commit once it is merged, and none before', () => {
+  const f = github();
+  f.host.openMr({ base: 'main', head: 'feature/A', title: 'PMT-1: A', body: 'a' });
+  assert.equal(f.host.mrState(1).mergeSha, undefined);
+  const { mergeSha } = f.host.mergeMr(1, { head: f.sha['feature/A'], base: 'main' });
+  assert.match(mergeSha, /^[0-9a-f]{40}$/);
+  assert.equal(f.host.mrState(1).mergeSha, mergeSha);
+});

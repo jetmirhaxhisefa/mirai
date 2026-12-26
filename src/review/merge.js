@@ -59,7 +59,7 @@ export function mergeChecks({ cwd, env, ticket, hostOf = hostFor }) {
   host.checkAuth();
   const live = host.mrState(facts.number);
   if (live.state === 'merged') {
-    appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'integration', head: live.head });
+    appendEvent(store, { type: 'mr_merged', by: 'script', ticket, target: 'integration', head: live.head, ...(live.mergeSha ? { merge_sha: live.mergeSha } : {}) });
     throw fail(`${ticket}'s ${w.short} ${facts.url ?? ''} was merged on the host`, 'mr-merged', 'nothing to merge: it\'s done');
   }
   if (live.state !== 'open') {

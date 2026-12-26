@@ -49,7 +49,11 @@ can't write, and MIRAI refuses the run if anything changed.
      levels, a `test-change` row declares each existing test file whose lines change, and each
      file is listed once per change in the Code map; a shared helper may stay in the test file,
      or go in a support file (beside the tests, such as `tests/Support/`) when the ticket allows
-     another file. MIRAI's plan check refuses the other shapes. **The ticket's limits win.** When
+     another file. MIRAI's plan check refuses the other shapes. **Leave no test that a later
+     ticket has to edit.** Write a type, signature or props the LLD gives (C-n) whole the first
+     time, also the parts a later ticket of the epic fills, and have your tests pass them all;
+     a part nothing uses yet is one line in Design notes, not work of yours. A test of what is
+     there now never checks that a later ticket's part is missing. **The ticket's limits win.** When
      a note, a hint or these rules would make you touch a file the ticket's criteria or
      Boundaries don't allow, follow the ticket and say so in one line of Design notes.
      **An AC that is a review or diff fact** (which files change, a source search, a manual run)

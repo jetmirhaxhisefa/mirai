@@ -114,6 +114,13 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   `journeys.md` and `feature-map.md` share one series of numbers: take the next one after the
   highest in either file. With neither, start at J-1. With no `journeys.md`, cite S-1, the PRD: the
   approval makes the file.
+- **`tests_change`: the old tests a ticket has to change.** When a ticket changes on purpose what
+  the app does today (a list, a message, a permission, a count), search the existing tests for the
+  old behaviour. Name each file that must then change, with the reason in plain words:
+  `tests_change: ["tests/Feature/RolesTest.php: admins may now see the audit log"]`. The owner sees
+  the list before the start, and a test not on it stops the run later. Never list a test that only
+  gets new cases, one you only suspect, or one an earlier ticket of this epic writes. None: leave
+  the field out.
 - **`tdd` and `tests`** only where a ticket differs from the project's setting, as a proposal
   under "Decisions for you": only the owner sets them.
 - **`priority`** on every ticket: `normal`, unless it's urgent (an urgent bug, a deadline the PRD
