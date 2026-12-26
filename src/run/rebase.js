@@ -8,6 +8,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { keepBuild } from '../agent/build.js';
 import { commitStep, identity } from '../agent/commit.js';
 import { reviewPath, reviewsOf } from '../agent/review.js';
+import { moveConfirmedRed } from '../agent/unlock.js';
 import { epicHost } from '../epic/branch.js';
 import { ticketFlow } from '../epic/flow.js';
 import { grantRebaseRound } from '../loop/guard.js';
@@ -136,8 +137,11 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
       break;
     }
   }
+  // Before the build record, so a crash in between loses nothing (an old head counts nowhere).
+  const movedTo = (to) => moveConfirmedRed(store, ticket, { onBranch: (c) => isAncestor(root, c, head, genv), to });
   if (clean) {
     const newHead = commitOf(root, 'HEAD', genv);
+    movedTo(newHead);
     const before = patchIdOf(root, oldParent, oldCode, genv);
     const patchSame = before !== null && before === patchIdOf(root, onto, newHead, genv);
     if (patchSame) copyReview(store, ticket, last, newHead, now);
@@ -160,6 +164,7 @@ export async function rebaseTicket({ cwd, env, ticket, hostOf = hostFor, now = (
   const applied = applyThreeWay(root, codePatch(root, oldParent, oldCode, genv), genv);
   const files = applied.conflicted.length ? applied.conflicted : (changedNames(root, oldParent, oldCode, genv) ?? []).slice(0, 30);
   const conflictHead = commitStep({ store, env, config, ticket, what: `the change on the latest ${flow.flow === 'epic' ? flow.branch : store.branch}, with conflicts to resolve`, body: `Conflicts in: ${files.join(', ')}` }) ?? creation;
+  movedTo(conflictHead);
   const status = readTicketStatus(store, ticket)?.status ?? null;
   if (status && status.state !== 'in-progress') writeTicketStatus(store, { ticket, state: 'in-progress' }, { expectSeq: status.seq, move: { choice: 'base-moved' } });
   const grant = appendEvent(store, { type: 'rebase_grant', by: 'script', ticket, round: n });

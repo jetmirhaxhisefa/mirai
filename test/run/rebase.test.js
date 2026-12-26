@@ -19,6 +19,8 @@ import { epicDocs, epicRepo } from '../helpers/epic.js';
 import { planFor } from '../helpers/bkt60.js';
 import { buildRecordPath, keepBuild } from '../../src/agent/build.js';
 import { fixFrom } from '../../src/agent/fix.js';
+import { addConfirmedRed, readConfirmedRed } from '../../src/agent/unlock.js';
+import { startsOver } from '../../src/cli/commands/unpark.js';
 import { readBuild } from '../../src/store/attempt.js';
 import { planPath, readPlan } from '../../src/agent/plan.js';
 import { recordPlanAccepted } from '../../src/cli/commands/approve.js';
@@ -330,6 +332,25 @@ test('F302: a red-confirmed build whose green launch was refused builds again af
   const trust = snapshot(f.io);
   const n = nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys });
   assert.deepEqual(n, { step: 'build' }, `the green half is MIRAI's next step, not a stop for you: ${JSON.stringify(n)}`);
+  // F341: nor is a red round found wrong whose next one a crash cut.
+  keepBuild(store, 'BKT-52', { ...readBuild(store, 'BKT-52'), outcome: 'red-failed', why: 'a test passes already' });
+  assert.deepEqual(nextStep({ store, ticket: 'BKT-52', trust, config: trustedConfig(trust), keys }), { step: 'build' });
+  assert.equal(startsOver(store, 'BKT-52', 'in-progress', 'needs-you'), false, 'a retry goes on too');
+});
+
+// F341 (seed 43971): the rows MIRAI saw fail before the code are remembered by commit. A rebase makes the
+// commits again: forgotten, the next build finds their tests passing "before the code" and stops for you.
+test('F341: tests confirmed red stay confirmed over a rebase, clean or with conflicts; one of another branch stays where it is', async () => {
+  for (const same of [false, true]) {
+    const f = moved({ same });
+    const other = f.git('rev-parse', 'main').trim();
+    const off = f.git('commit-tree', `${other}^{tree}`, '-m', 'another branch').trim();
+    addConfirmedRed(f.store, 'BKT-52', { commit: f.code, rows: [{ id: 'a.test.js::one', kind: 'red', level: 'unit', verdict: 'ok' }] });
+    addConfirmedRed(f.store, 'BKT-52', { commit: off, rows: [{ id: 'a.test.js::two', kind: 'red', level: 'unit', verdict: 'ok' }] });
+    const r = await f.rebase();
+    assert.equal(r.outcome, same ? 'attempted' : 'rebased');
+    assert.deepEqual(readConfirmedRed(f.store, 'BKT-52').map((x) => [x.id, x.commit]), [['a.test.js::one', r.head], ['a.test.js::two', off]]);
+  }
 });
 
 // F302 (coordinator, 2026-12-24): the rebase keeps every outcome it doesn't name as finished. Every

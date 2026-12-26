@@ -131,6 +131,9 @@ export function fixPrompt({ ticket, round, unlocked = [], redLocked = false }) {
 // one's decision, or Rex's blocking findings / the disputes you said stand (24a).
 // Unit 58j (T1): `again`, the same step once more after a passing problem (src/run/again.js).
 export const CARRIED = Object.freeze(['usage-limit', 'env-fault', 'killed', 'discarded', 'again']);
+// Records from the middle of a build, which goes on: a clean branch, a red half confirmed, and (F341) one
+// found wrong whose next round a crash cut (after the last round the build itself says needs-you).
+export const MID_BUILD = Object.freeze(['restarted', 'red-confirmed', 'red-failed']);
 export function fixFrom(store, ticket, last) {
   const carried = CARRIED.includes(last?.outcome);
   let from = null;

@@ -17,7 +17,7 @@ import { decisionSigner } from '../../sign/signer.js';
 import { branchKeys } from '../../sign/keys.js';
 import { acceptDispute, openDisputes, readDisputes, upholdDisputes } from '../../agent/review.js';
 import { readPending, writeAccepted } from '../../agent/install.js';
-import { CARRIED, fixFrom } from '../../agent/fix.js';
+import { CARRIED, fixFrom, MID_BUILD } from '../../agent/fix.js';
 import { recheckable } from '../../run/drive.js';
 import { agentNamer } from '../../agent/names.js';
 import { planPath, readPlan } from '../../agent/plan.js';
@@ -268,7 +268,7 @@ export function startsOver(store, ticket, to, parkReason) {
   const last = readBuild(store, ticket);
   if (to === RESUME.plan) return last !== null || ticketBranches(store, ticket).length > 0;
   if (to !== RESUME.build || last === null || parkReason === 'disputed') return false;
-  return !(CARRIED.includes(last.outcome) || ['restarted', 'red-confirmed'].includes(last.outcome) || recheckable(last) || fixFrom(store, ticket, last));
+  return !(CARRIED.includes(last.outcome) || MID_BUILD.includes(last.outcome) || recheckable(last) || fixFrom(store, ticket, last));
 }
 
 // Where a retry takes a parked ticket (the keyed --retry and, unit 58i-14, the session's retry): the
