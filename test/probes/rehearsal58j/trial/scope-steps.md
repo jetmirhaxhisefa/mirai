@@ -1,7 +1,7 @@
 # If the trial's set misses its shape (2 to 8 tickets and a screen)
 
 ### Too few tickets
-1. "I also want the page to say when the password was last changed."
+1. "I also want to change a task's title on the page."
 
 ### Too many tickets
-1. "Leave out the name for now, only the password."
+1. "Leave out the search for now."

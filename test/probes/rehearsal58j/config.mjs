@@ -26,7 +26,7 @@ export const needed = (n) => n - mode().missing;
 // which one it is, so a trial can't be taken for the proof.
 export const MODES = Object.freeze({
   u58j: { name: 'proof', kind: 'u58j', branch: U58J_BRANCH, refs: 'r58j', missing: 2, endWhenLost: true, secret: true, realRedteam: true, shape: { tickets: [18, 20], high: [3, 5], first: 1, chain: 4, screens: 6, endpoints: 6, database: 2 } },
-  u58t: { name: 'trial', kind: 'u58t', branch: U58T_BRANCH, refs: 'r58t', missing: 0, endWhenLost: false, secret: false, realRedteam: false, shape: { tickets: [2, 8], high: [0, 6], first: null, chain: 1, screens: 1, endpoints: 0, database: 0 } },
+  u58t: { name: 'trial', kind: 'u58t', branch: U58T_BRANCH, refs: 'r58v', missing: 0, endWhenLost: false, secret: false, realRedteam: false, shape: { tickets: [2, 8], high: [0, 6], first: null, chain: 1, screens: 1, endpoints: 0, database: 0 } },
 });
 let current = MODES.u58j;
 export const mode = () => current;

@@ -1,13 +1,12 @@
 # The trial's idea, as the owner says it
 
-People can't change anything about their own account today. If somebody's name is wrong, or they
-think a colleague has seen their password, they have to ask me, and I can't do it either.
+When my list gets long I lose the overview. I want to see how far I am, for example "3 of 8 done
+(37%)", above the list. A screen on our wall reads the same numbers from the app's API, so the
+percentage has to be there too.
 
-I want one small page for that: change your name, change your password. For the password they have to
-type the old one first. And when somebody changes it because they are worried, a browser that is still
-logged in somewhere else has to be logged out.
+Two more things about long lists. I want to find a task by typing a part of its title. And 120
+characters are too few for a title: people cut their sentences off. Make it 200.
 
-If somebody can't change a password that others know, they are locked out of their own work or somebody
-else is in it. So this has to work every time, like logging in.
+Adding a task is what everybody does all day. That must never break, also not with a long title.
 
-Keep it small, two or three days. The task list stays as it is.
+Keep it small, two or three days.

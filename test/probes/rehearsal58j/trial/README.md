@@ -1,11 +1,11 @@
 # The trial: the whole chain once, with real agents, on a small idea
 
 It finds what breaks before the proof. It proves nothing about MIRAI, and its verdict says so. The idea is open
-(`idea.md`): one small account page, on the full track, 3 or 4 tickets. It has its own home and its own branches
-(`r58t/…`), so the proof's home, branch and subject stay untouched.
+(`idea.md`): three small things for long task lists, on the full track, 3 to 5 tickets. It has its own home and its own branches
+(`r58v/…`), so the proof's home, branch and subject stay untouched.
 
 Differences from the proof: 2 to 8 tickets are accepted; it goes on when a ticket is stuck; it merges into
-`r58t/integration` whatever the verdict; the project has no `journeys.md`, so the last approval has to make it; and it uses
+`r58v/integration` whatever the verdict; the project has no `journeys.md`, so the last approval has to make it; and it uses
 prep's stand-in red-team result, so nobody waits for a real one.
 
 ---
@@ -34,7 +34,7 @@ node /Users/jetmir.haxhisefa/Projects/mirai-58j-proof/test/probes/rehearsal58j/j
 ```
 
 What you see, in this order:
-1. `pushed r58t/integration to …`
+1. `pushed r58v/integration to …`
 2. GitHub's login: a code like `ABCD-1234`. Press Enter, the browser opens, type the code there, choose Authorize.
 3. `Logged in to github.com …`
 4. `token copied: …`
