@@ -97,6 +97,12 @@ values = ["auto", "first", "after"]
 type = "enum"
 values = ["plan"]
 
+# Unit 58j (F326, Jet's A): existing test files this ticket has to change, each "<path>: <why>". Shown
+# before the start signature, which then covers exactly these files (src/run/start-signature.js).
+[frontmatter.fields.tests_change]
+type = "list"
+pattern = "(?!/)(?!.*(?:^|/)\\.\\.?/)[^\\s:*?\\[\\]{}\\\\]+[^\\s:*?\\[\\]{}\\\\/]: \\S[^\\n\\r]{0,200}"
+
 [frontmatter.fields.tests]
 type = "enum"
 values = ["required", "optional"]

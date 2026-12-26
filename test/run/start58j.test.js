@@ -16,11 +16,11 @@ import { bkt60, ticketPathOf } from '../helpers/bkt60.js';
 
 // Unit 58j (T2): the start signature: what it covers, and one case per limit that keeps waiting.
 
-const doc = (key, { risk = 'normal', likely = ['app/Policies/TeamPolicy.php', 'database/migrations/'] } = {}) => `---\nid: ${key}\ntype: story\nepic: BKT-60\nrisk: ${risk}\nfiles_likely: [${likely.join(', ')}]\n---\n# ${key}: a slice\n\n## Acceptance criteria\n\n- AC-${key}.1: the slice works\n`;
+const doc = (key, { risk = 'normal', likely = ['app/Policies/TeamPolicy.php', 'database/migrations/'], tests = [] } = {}) => `---\nid: ${key}\ntype: story\nepic: BKT-60\nrisk: ${risk}\nfiles_likely: [${likely.join(', ')}]\n${tests.length ? `tests_change: ${JSON.stringify(tests)}\n` : ''}---\n# ${key}: a slice\n\n## Acceptance criteria\n\n- AC-${key}.1: the slice works\n`;
 const KEYS = ['BKT-62', 'BKT-64', 'BKT-68'];
-async function signed({ reasons = ['sensitive-path', 'test-change', 'dependency'], packages = ['npm:left-pad@1.3.0'] } = {}) {
-  const f = await bkt60({ keys: KEYS, extraFiles: { 'app/Policies/TeamPolicy.php': '<?php\n', 'database/migrations/2020_01_01_teams.php': '<?php\n' } });
-  for (const k of KEYS) writeFileSync(join(f.root, ticketPathOf(k)), doc(k, { risk: k === 'BKT-68' ? 'high' : 'normal' }));
+async function signed({ tests = [], reasons = ['sensitive-path', 'test-change', 'dependency'], packages = ['npm:left-pad@1.3.0'] } = {}) {
+  const f = await bkt60({ keys: KEYS, extraFiles: { 'app/Policies/TeamPolicy.php': '<?php\n', 'database/migrations/2020_01_01_teams.php': '<?php\n', 'tests/OldTest.php': '<?php\n', 'tests/OtherTest.php': '<?php\n' } });
+  for (const k of KEYS) writeFileSync(join(f.root, ticketPathOf(k)), doc(k, { tests, risk: k === 'BKT-68' ? 'high' : 'normal' }));
   f.git('add', '-A');
   f.git('commit', '-qm', 'the tickets as signed');
   const signer = { ...f.signer, keys: branchKeys(f.store.checkout, f.store.branch, f.store.gitEnv) };
@@ -65,6 +65,36 @@ test('58j-T2: packages: exactly the name and version listed; a changed test: onl
   assert.equal(covers('tests/New64Test.php', 'tests/OldTest.php'), false, 'a test from before the epic');
 });
 
+test('58j-T2 (F326): an older test the ticket names is covered, exactly that file, until a high-risk ticket of the epic changes it', async () => {
+  const f = await signed({ tests: ['tests/OldTest.php: admins get a new permission', 'tests/OtherTest.php: a new column'] });
+  const covers = (...items) => startCovers(f.start(), { code: 'test-change', items });
+  assert.equal(covers('tests/OldTest.php'), true);
+  assert.equal(covers('tests/OldTest.php', 'tests/Third.php'), false, 'one that isn\'t named');
+  assert.equal(covers('tests/Old'), false);
+  assert.equal(f.start('BKT-68'), null, 'a high-risk ticket\'s own list gives nothing');
+  const land = (ticket, file) => {
+    f.git('switch', '-qC', `t-${ticket}`);
+    mkdirSync(dirname(join(f.root, file)), { recursive: true });
+    writeFileSync(join(f.root, file), `<?php // ${ticket}\n`);
+    f.git('add', '-A');
+    f.git('commit', '-qm', `${ticket}'s test`);
+    f.git('switch', '-q', f.store.branch);
+    f.git('merge', '-q', '--no-ff', '-m', `land ${ticket}`, `t-${ticket}`);
+    appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket, target: 'epic', epic: 'BKT-60', merge_sha: f.git('rev-parse', 'HEAD').toString().trim() });
+  };
+  land('BKT-64', 'tests/OtherTest.php');
+  assert.equal(covers('tests/OtherTest.php'), true, 'a normal-risk ticket changed it');
+  land('BKT-64', 'tests/New64Test.php');
+  assert.equal(covers('tests/New64Test.php'), true);
+  land('BKT-68', 'tests/OldTest.php');
+  assert.equal(covers('tests/OldTest.php'), false, 'locked by the high-risk ticket');
+  assert.equal(covers('tests/OtherTest.php'), true);
+  land('BKT-68', 'tests/New64Test.php');
+  assert.equal(covers('tests/New64Test.php'), false, 'added by a normal ticket, then changed by the high-risk one');
+  appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket: 'BKT-68', target: 'epic', epic: 'BKT-60', merge_sha: 'a'.repeat(40) });
+  assert.equal(covers('tests/OtherTest.php'), false, 'a high-risk merge that can\'t be read');
+});
+
 test('58j-T2: it ends: a high-risk ticket never has it, an edited ticket loses it, withdrawing and merging end it; the standing opt-in is another line', async () => {
   const f = await signed();
   assert.equal(f.start('BKT-68'), null, 'high risk');
@@ -90,7 +120,7 @@ test('58j-T2: a forged start line (no key of yours) gives nothing', async () => 
 
 test('58j-T2: in the always-wait list the covered reasons go, a dependency\'s high risk with it, and every other stays', () => {
   const plan = `---\nid: X-1-plan\ntype: plan\nticket: X-1\nrisk: high\ntdd: first\n---\n# Plan\n\n## Code map\n\n| Path | Symbols | Change |\n|---|---|---|\n| \`app/Policies/TeamPolicy.php\` | \`view\` | change |\n\n## Declared changes\n\n| Kind | Item | Why |\n|---|---|---|\n| dependency | npm:left-pad@1.3.0 | w |\n`;
-  const start = { reasons: ['sensitive-path', 'dependency'], packages: ['npm:left-pad@1.3.0'], likely: ['app/Policies/TeamPolicy.php'], addedTests: () => new Set(), existed: () => true };
+  const start = { reasons: ['sensitive-path', 'dependency'], packages: ['npm:left-pad@1.3.0'], likely: ['app/Policies/TeamPolicy.php'], tests: () => new Set(), existed: () => true };
   const codes = (ctx) => alwaysWait(plan, ctx).map((w) => w.code);
   const before = codes({});
   for (const c of ['high-risk', 'dependency', 'sensitive-path']) assert.ok(before.includes(c), c);

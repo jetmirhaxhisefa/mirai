@@ -20,7 +20,7 @@ import { keepPlan, startAttemptIn } from '../../run/set-aside.js';
 import { checkTicketStatusWrite, readTicketStatus, writeTicketStatusIn } from '../../store/tickets.js';
 import { contentHash, signObject } from '../../sign/sign.js';
 import { effectivePresetOf, projectAutonomy } from '../../run/autonomy.js';
-import { START_REASONS, startOffer } from '../../run/start-signature.js';
+import { START_REASONS, startOffer, testsChange } from '../../run/start-signature.js';
 import { sensitivePath } from '../../agent/always-wait.js';
 import { parseDependency } from '../../agent/dependency-rows.js';
 import { alwaysWaitContext, approvalPath, declaredChanges, gateFor, lintPlan, planApproval, planContext, planPath, readPlan, ticketRecord } from '../../agent/plan.js';
@@ -821,13 +821,15 @@ export function epicInputs(checkout, epicPath, text, registry) {
 // allows autonomy: what the tickets' own files would make wait, and the packages you list. Null: no.
 async function askStart({ io, store, prompter, epic, base, dir }) {
   if (!projectAutonomy(store).allowed) return null;
-  const tickets = ticketsOf(readTicketFolder(join(base, dir), { root: base }).all, epic).map((t) => ({ id: String(t.value.id), risk: t.value.risk, likely: (Array.isArray(t.value.files_likely) ? t.value.files_likely : []).map(String) }));
+  const tickets = ticketsOf(readTicketFolder(join(base, dir), { root: base }).all, epic).map((t) => ({ id: String(t.value.id), risk: t.value.risk, likely: (Array.isArray(t.value.files_likely) ? t.value.files_likely : []).map(String), tests: testsChange(t.value) }));
   if (!tickets.some((t) => t.risk !== 'high')) return null;
   const offer = startOffer(tickets, sensitivePath);
+  const tests = tickets.filter((t) => t.risk !== 'high').flatMap((t) => t.tests.map((x) => `${t.id} changes ${x.path}: ${x.why}`));
   io.stdout.write(`the start signature (optional): once autonomy is on, MIRAI goes on without asking you again for the normal-risk tickets' plans that change
   - the auth, permission, migration or secret files their files_likely name${offer.length ? `:\n${offer.map((l) => `      ${plain(l)}`).join('\n')}` : ' (none here)'}
     (a migration that drops, renames or rewrites something still waits for you, once it is built)
-  - a test this epic's own tickets added
+  - a test this epic's own normal-risk tickets added, and these older tests${tests.length ? `:\n${tests.map((l) => `      ${plain(l)}`).join('\n')}` : ' (none here)'}
+    (one that a high-risk ticket of this epic changes first still waits for you)
   - the packages you list next
 High-risk tickets, protected paths, install scripts and everything else still wait.\n`);
   if (!await askChoice(prompter, 'sign it with the set? [y/N] ', { y: true, yes: true, n: false, no: false, '': false })) return null;

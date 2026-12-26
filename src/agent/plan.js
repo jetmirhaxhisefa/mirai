@@ -429,7 +429,7 @@ const BACK_ONCE = Object.freeze(['no-red', 'no-test', 'qa-command-missing']);
 export const LOCKED_TEST_HINT = 'leave its lines as they are if the ticket allows it: new tests may be added to the file or go in a new one, and code can often be built so that the old test still holds. Don\'t depart from the LLD, and don\'t make the code worse, to get there: then keep the row, and say in its Why what the ticket or the LLD asks for that this test can\'t take';
 const lockedTests = (text, ctx) => {
   if (!ctx.start?.reasons.includes('test-change')) return [];
-  const added = ctx.start.addedTests();
+  const added = ctx.start.tests();
   const files = [...new Set(alwaysWait(text, ctx).filter((w) => w.code === 'test-change').flatMap((w) => w.items))].filter((f) => !added.has(f));
   return files.map((f) => ({ line: 1, code: 'locked-test', reason: `it changes lines of ${f}, a test only the owner may have changed, so the plan would wait for the owner`, hint: LOCKED_TEST_HINT }));
 };

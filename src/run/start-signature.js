@@ -14,7 +14,9 @@ import { optInHash, optInOk, PROJECT_CONFIG_PATH } from './autonomy.js';
 // - `sensitive-path`: files the ticket's `files_likely` names exactly; a folder there covers only files
 //   the plan adds and that weren't in the code it was planned on. The built migration is read again
 //   (src/agent/migrations.js).
-// - `test-change`: only a test file that a landed normal-risk ticket of this epic added.
+// - `test-change`: a test file that a landed normal-risk ticket of this epic added, or one the ticket's
+//   `tests_change` names exactly, shown to you with its reason before you sign (F326); never one of those
+//   that a landed high-risk ticket of this epic added or changed.
 // - `dependency`: exactly the packages, with their versions, listed in the sitting.
 // It is an `autonomy_set` line with `epic`: your key's, for the tickets as they were then (their
 // hashes). It ends when the epic is merged, when you withdraw it (`mirai autonomous off <EPIC>`), and
@@ -45,7 +47,7 @@ export function ticketDocNow(store, ticket) {
   return hits.length === 1 ? hits[0] : null;
 }
 
-// What a start signature gives `ticket`: { seq, sha256, keyId, reasons, packages, likely, addedTests,
+// What a start signature gives `ticket`: { seq, sha256, keyId, reasons, packages, likely, tests(),
 // existed(path) }, or null: none, ended, not yours, edited since, or a high-risk ticket.
 // `plannedOn`: the commit the plan was written on (plan-decisions.json).
 export function startFor({ store, keys, events, ticket, plannedOn = null }) {
@@ -63,19 +65,28 @@ export function startFor({ store, keys, events, ticket, plannedOn = null }) {
   return {
     seq: line.seq, sha256: optInHash(line), keyId: line.signature.key_id, reasons: line.reasons ?? [], packages: line.packages ?? [],
     likely: (Array.isArray(mine[0].fm.files_likely) ? mine[0].fm.files_likely : []).map((p) => posix.normalize(String(p).replace(/^\.\//, ''))),
-    // The files this epic's landed normal-risk tickets added, from the merges MIRAI made.
-    addedTests() {
-      const out = new Set();
+    // The test files it covers: those the ticket names, and those this epic's landed normal-risk tickets
+    // added, without any that a landed high-risk ticket touched (a merge of one that git can't read: none).
+    tests() {
+      const out = new Set(testsChange(mine[0].fm).map((t) => t.path));
+      const locked = new Set();
       for (const e of events) {
-        if (e.type !== 'mr_merged' || e.target !== 'epic' || !sameKey(e.epic ?? '', epic) || typeof e.merge_sha !== 'string' || !normal(e.ticket)) continue;
-        const before = commitOf(store.checkout, `${e.merge_sha}^1`, store.gitEnv);
-        for (const p of (before && changedNames(store.checkout, before, e.merge_sha, store.gitEnv)) || []) if (!has(store, before, p)) out.add(p);
+        if (e.type !== 'mr_merged' || e.target !== 'epic' || !sameKey(e.epic ?? '', epic)) continue;
+        const before = typeof e.merge_sha === 'string' ? commitOf(store.checkout, `${e.merge_sha}^1`, store.gitEnv) : null;
+        const names = before && changedNames(store.checkout, before, e.merge_sha, store.gitEnv);
+        if (!normal(e.ticket)) {
+          if (!names) return new Set();
+          for (const p of names) locked.add(p);
+        } else for (const p of names || []) if (!has(store, before, p)) out.add(p);
       }
-      return out;
+      return new Set([...out].filter((p) => !locked.has(p)));
     },
     existed: (path) => !plannedOn || !commitOf(store.checkout, plannedOn, store.gitEnv) || has(store, plannedOn, path),
   };
 }
+// A ticket's `tests_change`: [{ path, why }].
+export const testsChange = (fm) => (Array.isArray(fm?.tests_change) ? fm.tests_change : []).map(String).filter((t) => t.includes(': ')).map((t) => ({ path: posix.normalize(t.slice(0, t.indexOf(': '))), why: t.slice(t.indexOf(': ') + 2).trim() }));
+
 const has = (store, commit, path) => (lsTree(store.checkout, commit, path, store.gitEnv) ?? []).some((e) => e.path === path);
 
 // Whether the signature covers one always-wait reason ({ code, items }), wholly. `items`: the plan's
@@ -84,8 +95,8 @@ export function startCovers(start, { code, items = [] }) {
   if (!start || !START_REASONS.includes(code) || !start.reasons.includes(code) || !items.length) return false;
   if (code === 'dependency') return items.every((i) => start.packages.includes(i));
   if (code === 'test-change') {
-    const added = start.addedTests();
-    return items.every((i) => added.has(i));
+    const tests = start.tests();
+    return items.every((i) => tests.has(i));
   }
   return items.every(({ path, change }) => start.likely.includes(path) || (change === 'add' && !start.existed(path) && start.likely.some((l) => path.startsWith(`${l.replace(/\/+$/, '')}/`))));
 }
