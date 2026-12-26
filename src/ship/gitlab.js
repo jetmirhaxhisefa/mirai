@@ -319,7 +319,7 @@ export function gitlabHost({ hostUrl, repo, cli, env, cliHome = env.HOME, onRetr
       // a red pipeline (54-51).
       if (verify.state === 'host-error' && checks[0]?.state === 'failed' && checks[0].name !== VERIFY_CHECK) checks[0].state = 'host-error';
       const ci = hostCiState(checks);
-      return { state, head: m.sha, base: m.target_branch ?? null, draft: isDraft(m), mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks }, verify };
+      return { state, head: m.sha, ...(state === 'merged' && /^[0-9a-f]{40}$/.test(m.merge_commit_sha ?? '') ? { mergeSha: m.merge_commit_sha } : {}), base: m.target_branch ?? null, draft: isDraft(m), mergeable: state === 'open' ? (dms === 'mergeable' ? true : ['checking', 'unchecked', 'preparing'].includes(dms) ? null : false) : false, why: dms === 'mergeable' ? null : WHY[dms] ?? (dms ? `GitLab says ${dms}` : null), ci: { state: ci, checks }, verify };
     },
     // Unit 54 (54-19): the project's default branch, or null.
     defaultBranch() {
