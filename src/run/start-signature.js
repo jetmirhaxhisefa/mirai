@@ -4,7 +4,8 @@ import { documentsAt } from '../agent/inputs.js';
 import { parseToml } from '../config/toml.js';
 import { sameKey } from '../lint/checks.js';
 import { contentHash } from '../sign/sign.js';
-import { changedNames, commitOf, fileAt, lsTree } from '../store/git.js';
+import { epicBranchName } from '../epic/flow.js';
+import { changedNames, commitOf, fileAt, HOST_INTEGRATION_REF, lsTree, ticketCommitOn } from '../store/git.js';
 import { integrationRef } from '../sign/keys.js';
 import { optInHash, optInOk, PROJECT_CONFIG_PATH } from './autonomy.js';
 
@@ -16,7 +17,8 @@ import { optInHash, optInOk, PROJECT_CONFIG_PATH } from './autonomy.js';
 //   (src/agent/migrations.js).
 // - `test-change`: a test file that a landed normal-risk ticket of this epic added, or one the ticket's
 //   `tests_change` names exactly, shown to you with its reason before you sign (F326); never one of those
-//   that a landed high-risk ticket of this epic added or changed.
+//   that a landed high-risk ticket of this epic added or changed (a ticket edited since you signed counts
+//   as high-risk; one whose changes can't be read here, as after another machine's land, ends all of it).
 // - `dependency`: exactly the packages, with their versions, listed in the sitting.
 // It is an `autonomy_set` line with `epic`: your key's, for the tickets as they were then (their
 // hashes). It ends when the epic is merged, when you withdraw it (`mirai autonomous off <EPIC>`), and
@@ -27,23 +29,23 @@ export const START_REASONS = Object.freeze(['sensitive-path', 'test-change', 'de
 // The latest start signature line of an epic, or null.
 export const startLineOf = (events, epic) => events.filter((e) => e.type === 'autonomy_set' && e.epic !== undefined && sameKey(e.epic, epic)).at(-1) ?? null;
 
-// The project's documents on the integration branch, with no trust root needed: an approval is checked
-// again in places that have none.
-function ticketsNow(store) {
+// The project's config and documents on the integration branch, with no trust root needed: an approval is
+// checked again in places that have none.
+function projectNow(store) {
   const ref = integrationRef(store.checkout, store.branch, store.gitEnv);
-  if (!ref) return [];
-  let root = 'docs/mirai';
+  let config = {};
   try {
-    root = parseToml(fileAt(store.checkout, ref, PROJECT_CONFIG_PATH, store.gitEnv) ?? '', { source: PROJECT_CONFIG_PATH }).docs?.root ?? root;
+    config = (ref && parseToml(fileAt(store.checkout, ref, PROJECT_CONFIG_PATH, store.gitEnv) ?? '', { source: PROJECT_CONFIG_PATH })) || {};
   } catch {
-    // the default folder
+    // the defaults
   }
-  return documentsAt(store.checkout, integrationRef(store.checkout, store.branch, store.gitEnv), root, store.gitEnv).filter((d) => ['story', 'bug'].includes(d.fm?.type) && typeof d.fm.id === 'string');
+  const docs = ref ? documentsAt(store.checkout, ref, config.docs?.root ?? 'docs/mirai', store.gitEnv) : [];
+  return { ref, config, tickets: docs.filter((d) => ['story', 'bug'].includes(d.fm?.type) && typeof d.fm.id === 'string') };
 }
 
 // One ticket's file on the integration branch, or null.
 export function ticketDocNow(store, ticket) {
-  const hits = ticketsNow(store).filter((d) => sameKey(d.fm.id, ticket));
+  const hits = projectNow(store).tickets.filter((d) => sameKey(d.fm.id, ticket));
   return hits.length === 1 ? hits[0] : null;
 }
 
@@ -52,34 +54,46 @@ export function ticketDocNow(store, ticket) {
 // `plannedOn`: the commit the plan was written on (plan-decisions.json).
 export function startFor({ store, keys, events, ticket, plannedOn = null }) {
   if (!events.some((e) => e.type === 'autonomy_set' && e.epic !== undefined)) return null;
-  const docs = ticketsNow(store);
+  const { ref, config, tickets: docs } = projectNow(store);
   const mine = docs.filter((d) => sameKey(d.fm.id, ticket));
   const epic = mine.length === 1 && typeof mine[0].fm.epic === 'string' ? mine[0].fm.epic : null;
   if (!epic || mine[0].fm.risk === 'high') return null;
   const line = startLineOf(events, epic);
   if (!line || !optInOk(line, { keys, store }).ok) return null;
   if (events.some((e) => e.type === 'epic_merged' && sameKey(e.epic, epic))) return null;
-  const signed = (line.tickets ?? []).find((t) => sameKey(t.ticket, ticket));
-  if (!signed || signed.content_hash !== contentHash(mine[0].bytes ?? Buffer.from(mine[0].text))) return null;
-  const normal = (key) => docs.some((d) => sameKey(d.fm.id, key) && sameKey(d.fm.epic ?? '', epic) && d.fm.risk !== 'high');
+  const asSigned = (d) => (line.tickets ?? []).some((t) => sameKey(t.ticket, d.fm.id) && t.content_hash === contentHash(d.bytes ?? Buffer.from(d.text)));
+  if (!asSigned(mine[0])) return null;
+  const ofEpic = docs.filter((d) => sameKey(d.fm.epic ?? '', epic));
+  const normal = (key) => ofEpic.some((d) => sameKey(d.fm.id, key) && d.fm.risk !== 'high' && asSigned(d));
   return {
     seq: line.seq, sha256: optInHash(line), keyId: line.signature.key_id, reasons: line.reasons ?? [], packages: line.packages ?? [],
     likely: (Array.isArray(mine[0].fm.files_likely) ? mine[0].fm.files_likely : []).map((p) => posix.normalize(String(p).replace(/^\.\//, ''))),
     // The test files it covers: those the ticket names, and those this epic's landed normal-risk tickets
-    // added, without any that a landed high-risk ticket touched (a merge of one that git can't read: none).
+    // added, without any that a landed high-risk ticket touched. What git can't say covers nothing.
     tests() {
       const out = new Set(testsChange(mine[0].fm).map((t) => t.path));
-      const locked = new Set();
-      for (const e of events) {
-        if (e.type !== 'mr_merged' || e.target !== 'epic' || !sameKey(e.epic ?? '', epic)) continue;
+      const merges = events.filter((e) => e.type === 'mr_merged');
+      const namesOf = (e) => {
         const before = typeof e.merge_sha === 'string' ? commitOf(store.checkout, `${e.merge_sha}^1`, store.gitEnv) : null;
-        const names = before && changedNames(store.checkout, before, e.merge_sha, store.gitEnv);
-        if (!normal(e.ticket)) {
-          if (!names) return new Set();
-          for (const p of names) locked.add(p);
-        } else for (const p of names || []) if (!has(store, before, p)) out.add(p);
+        return before ? { before, names: changedNames(store.checkout, before, e.merge_sha, store.gitEnv) } : null;
+      };
+      try {
+        for (const e of merges.filter((x) => x.target === 'epic' && sameKey(x.epic ?? '', epic) && normal(x.ticket))) {
+          const m = namesOf(e);
+          for (const p of m?.names ?? []) if (!has(store, m.before, p)) out.add(p);
+        }
+        const branch = epicBranchName(config, epic);
+        const tips = [ref, HOST_INTEGRATION_REF(branch), `refs/remotes/origin/${branch}`, `refs/heads/${branch}`].filter((t) => t && commitOf(store.checkout, t, store.gitEnv));
+        const all = new Set([...ofEpic.map((d) => String(d.fm.id)), ...line.tickets.map((t) => t.ticket), ...merges.filter((e) => sameKey(e.epic ?? '', epic)).map((e) => e.ticket)]);
+        for (const key of [...all].filter((k) => !normal(k))) {
+          const its = merges.filter((e) => sameKey(e.ticket, key)).map(namesOf);
+          if (its.includes(null) || (!its.length && tips.some((t) => ticketCommitOn(store.checkout, t, key, store.gitEnv)))) return new Set();
+          for (const p of its.flatMap((m) => m.names)) out.delete(p);
+        }
+      } catch {
+        return new Set();
       }
-      return new Set([...out].filter((p) => !locked.has(p)));
+      return out;
     },
     existed: (path) => !plannedOn || !commitOf(store.checkout, plannedOn, store.gitEnv) || has(store, plannedOn, path),
   };
@@ -87,7 +101,8 @@ export function startFor({ store, keys, events, ticket, plannedOn = null }) {
 // A ticket's `tests_change`: [{ path, why }].
 export const testsChange = (fm) => (Array.isArray(fm?.tests_change) ? fm.tests_change : []).map(String).filter((t) => t.includes(': ')).map((t) => ({ path: posix.normalize(t.slice(0, t.indexOf(': '))), why: t.slice(t.indexOf(': ') + 2).trim() }));
 
-const has = (store, commit, path) => (lsTree(store.checkout, commit, path, store.gitEnv) ?? []).some((e) => e.path === path);
+// Whether `path` is in `commit`; when git can't say, yes: then it isn't new, and nothing covers it.
+const has = (store, commit, path) => lsTree(store.checkout, commit, path, store.gitEnv)?.some((e) => e.path === path) ?? true;
 
 // Whether the signature covers one always-wait reason ({ code, items }), wholly. `items`: the plan's
 // paths ({ path, change }) or packages behind it.

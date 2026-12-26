@@ -65,6 +65,17 @@ test('58j-T2: packages: exactly the name and version listed; a changed test: onl
   assert.equal(covers('tests/New64Test.php', 'tests/OldTest.php'), false, 'a test from before the epic');
 });
 
+const lander = (f) => (ticket, file, target = 'epic') => {
+  f.git('switch', '-qC', `t-${ticket}`);
+  mkdirSync(dirname(join(f.root, file)), { recursive: true });
+  writeFileSync(join(f.root, file), `<?php // ${ticket}\n`);
+  f.git('add', '-A');
+  f.git('commit', '-qm', `${ticket}'s test\n\nMirai-Ticket: ${ticket}`);
+  f.git('switch', '-q', f.store.branch);
+  f.git('merge', '-q', '--no-ff', '-m', `land ${ticket}`, `t-${ticket}`);
+  const merge_sha = f.git('rev-parse', 'HEAD').toString().trim();
+  if (target) appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket, target, ...(target === 'epic' ? { epic: 'BKT-60' } : {}), merge_sha });
+};
 test('58j-T2 (F326): an older test the ticket names is covered, exactly that file, until a high-risk ticket of the epic changes it', async () => {
   const f = await signed({ tests: ['tests/OldTest.php: admins get a new permission', 'tests/OtherTest.php: a new column'] });
   const covers = (...items) => startCovers(f.start(), { code: 'test-change', items });
@@ -72,16 +83,7 @@ test('58j-T2 (F326): an older test the ticket names is covered, exactly that fil
   assert.equal(covers('tests/OldTest.php', 'tests/Third.php'), false, 'one that isn\'t named');
   assert.equal(covers('tests/Old'), false);
   assert.equal(f.start('BKT-68'), null, 'a high-risk ticket\'s own list gives nothing');
-  const land = (ticket, file) => {
-    f.git('switch', '-qC', `t-${ticket}`);
-    mkdirSync(dirname(join(f.root, file)), { recursive: true });
-    writeFileSync(join(f.root, file), `<?php // ${ticket}\n`);
-    f.git('add', '-A');
-    f.git('commit', '-qm', `${ticket}'s test`);
-    f.git('switch', '-q', f.store.branch);
-    f.git('merge', '-q', '--no-ff', '-m', `land ${ticket}`, `t-${ticket}`);
-    appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket, target: 'epic', epic: 'BKT-60', merge_sha: f.git('rev-parse', 'HEAD').toString().trim() });
-  };
+  const land = lander(f);
   land('BKT-64', 'tests/OtherTest.php');
   assert.equal(covers('tests/OtherTest.php'), true, 'a normal-risk ticket changed it');
   land('BKT-64', 'tests/New64Test.php');
@@ -93,6 +95,25 @@ test('58j-T2 (F326): an older test the ticket names is covered, exactly that fil
   assert.equal(covers('tests/New64Test.php'), false, 'added by a normal ticket, then changed by the high-risk one');
   appendEvent(f.store, { type: 'mr_merged', by: 'script', ticket: 'BKT-68', target: 'epic', epic: 'BKT-60', merge_sha: 'a'.repeat(40) });
   assert.equal(covers('tests/OtherTest.php'), false, 'a high-risk merge that can\'t be read');
+});
+
+test('58j-T2 (F326): what a high-risk ticket touched stays locked when its risk is lowered later, when it was merged into the integration branch, and when its merge isn\'t in this journal', async () => {
+  const setup = async () => {
+    const f = await signed({ tests: ['tests/OldTest.php: w', 'tests/OtherTest.php: w'] });
+    return { f, land: lander(f), covers: (p) => startCovers(f.start(), { code: 'test-change', items: [p] }) };
+  };
+  const a = await setup();
+  a.land('BKT-68', 'tests/OldTest.php');
+  const p = join(a.f.root, ticketPathOf('BKT-68'));
+  writeFileSync(p, readFileSync(p, 'utf8').replace('risk: high', 'risk: normal'));
+  a.f.git('commit', '-qam', 'the risk lowered after the land');
+  assert.deepEqual(['tests/OldTest.php', 'tests/OtherTest.php'].map(a.covers), [false, true], 'edited since you signed');
+  const b = await setup();
+  b.land('BKT-68', 'tests/OldTest.php', 'integration');
+  assert.deepEqual(['tests/OldTest.php', 'tests/OtherTest.php'].map(b.covers), [false, true], 'no epic branch');
+  const c = await setup();
+  c.land('BKT-68', 'tests/OldTest.php', null);
+  assert.deepEqual(['tests/OldTest.php', 'tests/OtherTest.php'].map(c.covers), [false, false], 'landed by another machine');
 });
 
 test('58j-T2 (F326): before you sign, the screen names each older test with its ticket and reason; a high-risk ticket\'s are not offered', () => {
