@@ -529,6 +529,14 @@ export function ticketCommitOn(root, ref, ticket, env) {
   return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
 }
 
+// Unit 58j (F326): every commit on `ref` with the ticket's trailer line. Throws when git can't say.
+export function ticketCommitsOn(root, ref, ticket, env, { trailer = 'Mirai-Ticket' } = {}) {
+  const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const r = git(root, ['log', '-E', `--grep=^${esc(trailer)}: ${esc(ticket)}$`, '--no-show-signature', '--no-notes', '--no-decorate', '--no-color', '--format=%H', `${ref}^{commit}`, '--'], env, { maxBuffer: 16 * MAX_OUTPUT });
+  if (!r.ok) throw new StoreError(`git log ${ref} failed`, { code: 'git-failed' });
+  return r.out.split('\n').filter(Boolean);
+}
+
 // The commit a ref points at, or null.
 export function commitOf(root, ref, env) {
   const r = git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env);

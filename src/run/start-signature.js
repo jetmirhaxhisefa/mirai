@@ -5,7 +5,7 @@ import { parseToml } from '../config/toml.js';
 import { sameKey } from '../lint/checks.js';
 import { contentHash } from '../sign/sign.js';
 import { epicBranchName } from '../epic/flow.js';
-import { changedNames, commitOf, fileAt, HOST_INTEGRATION_REF, lsTree, ticketCommitOn } from '../store/git.js';
+import { changedNames, commitOf, fileAt, HOST_INTEGRATION_REF, lsTree, revList, ticketCommitsOn } from '../store/git.js';
 import { integrationRef } from '../sign/keys.js';
 import { optInHash, optInOk, PROJECT_CONFIG_PATH } from './autonomy.js';
 
@@ -75,7 +75,7 @@ export function startFor({ store, keys, events, ticket, plannedOn = null }) {
       const merges = events.filter((e) => e.type === 'mr_merged');
       const namesOf = (e) => {
         const before = typeof e.merge_sha === 'string' ? commitOf(store.checkout, `${e.merge_sha}^1`, store.gitEnv) : null;
-        return before ? { before, names: changedNames(store.checkout, before, e.merge_sha, store.gitEnv) } : null;
+        return before ? { before, sha: e.merge_sha, names: changedNames(store.checkout, before, e.merge_sha, store.gitEnv) } : null;
       };
       try {
         for (const e of merges.filter((x) => x.target === 'epic' && sameKey(x.epic ?? '', epic) && normal(x.ticket))) {
@@ -87,7 +87,11 @@ export function startFor({ store, keys, events, ticket, plannedOn = null }) {
         const all = new Set([...ofEpic.map((d) => String(d.fm.id)), ...line.tickets.map((t) => t.ticket), ...merges.filter((e) => sameKey(e.epic ?? '', epic)).map((e) => e.ticket)]);
         for (const key of [...all].filter((k) => !normal(k))) {
           const its = merges.filter((e) => sameKey(e.ticket, key)).map(namesOf);
-          if (its.includes(null) || (!its.length && tips.some((t) => ticketCommitOn(store.checkout, t, key, store.gitEnv)))) return new Set();
+          // A squash or rebase merge (one parent) doesn't say what it brought in.
+          if (its.some((m) => !m || !commitOf(store.checkout, `${m.sha}^2`, store.gitEnv))) return new Set();
+          // Each of its commits here came in by one of those merges: none landed that this journal doesn't have.
+          const known = new Set(its.flatMap((m) => revList(store.checkout, `${m.before}..${m.sha}`, store.gitEnv) ?? []));
+          if (tips.some((t) => ticketCommitsOn(store.checkout, t, key, store.gitEnv, { trailer: config.git?.trailer }).some((c) => !known.has(c)))) return new Set();
           for (const p of its.flatMap((m) => m.names)) out.delete(p);
         }
       } catch {

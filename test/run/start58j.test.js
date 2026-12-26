@@ -65,12 +65,12 @@ test('58j-T2: packages: exactly the name and version listed; a changed test: onl
   assert.equal(covers('tests/New64Test.php', 'tests/OldTest.php'), false, 'a test from before the epic');
 });
 
-const lander = (f) => (ticket, file, target = 'epic') => {
+const lander = (f) => (ticket, file, target = 'epic', trailer = 'Mirai-Ticket') => {
   f.git('switch', '-qC', `t-${ticket}`);
   mkdirSync(dirname(join(f.root, file)), { recursive: true });
   writeFileSync(join(f.root, file), `<?php // ${ticket}\n`);
   f.git('add', '-A');
-  f.git('commit', '-qm', `${ticket}'s test\n\nMirai-Ticket: ${ticket}`);
+  f.git('commit', '-qm', `${ticket}'s test\n\n${trailer}: ${ticket}`);
   f.git('switch', '-q', f.store.branch);
   f.git('merge', '-q', '--no-ff', '-m', `land ${ticket}`, `t-${ticket}`);
   const merge_sha = f.git('rev-parse', 'HEAD').toString().trim();
@@ -114,6 +114,29 @@ test('58j-T2 (F326): what a high-risk ticket touched stays locked when its risk 
   const c = await setup();
   c.land('BKT-68', 'tests/OldTest.php', null);
   assert.deepEqual(['tests/OldTest.php', 'tests/OtherTest.php'].map(c.covers), [false, false], 'landed by another machine');
+  // Landed, sent back, landed again on another machine, landed here once more: the middle one counts.
+  const d = await setup();
+  d.land('BKT-68', 'tests/First68Test.php');
+  assert.equal(d.covers('tests/OtherTest.php'), true);
+  d.land('BKT-68', 'tests/OtherTest.php', null);
+  assert.equal(d.covers('tests/OtherTest.php'), false);
+  d.land('BKT-68', 'tests/Third68Test.php');
+  assert.equal(d.covers('tests/OtherTest.php'), false);
+  // The project's own trailer name.
+  const e = await setup();
+  const cfg = join(e.f.root, '.mirai/config.toml');
+  writeFileSync(cfg, readFileSync(cfg, 'utf8').replace(/^\[git\]$/m, '[git]\ntrailer = "Ticket"'));
+  e.f.git('commit', '-qam', 'the trailer');
+  assert.match(readFileSync(cfg, 'utf8'), /trailer = "Ticket"/);
+  assert.equal(e.covers('tests/OldTest.php'), true);
+  e.land('BKT-68', 'tests/OldTest.php', null, 'Ticket');
+  assert.equal(e.covers('tests/OldTest.php'), false);
+  // Rebased onto the branch: the journal's commit is only the last of them.
+  const g = await setup();
+  g.land('BKT-68', 'tests/OldTest.php', null, 'X');
+  g.f.git('commit', '-q', '--allow-empty', '-m', 'the last of two rebased commits');
+  appendEvent(g.f.store, { type: 'mr_merged', by: 'script', ticket: 'BKT-68', target: 'integration', merge_sha: g.f.git('rev-parse', 'HEAD').toString().trim() });
+  assert.equal(g.covers('tests/OldTest.php'), false);
 });
 
 test('58j-T2 (F326): before you sign, the screen names each older test with its ticket and reason; a high-risk ticket\'s are not offered', () => {
