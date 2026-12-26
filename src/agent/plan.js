@@ -425,6 +425,14 @@ function mapRows(text) {
   return named.includes(MAP_FILE) ? [{ severity: 'error', line: 1, code: 'plan-map', reason: `it changes the feature map (${MAP_FILE}), which stays protected`, hint: 'take the row out; put the new screen\'s route and way in in the Reach table, where QA reads it' }] : [];
 }
 const BACK_ONCE = Object.freeze(['no-red', 'no-test', 'qa-command-missing']);
+// Unit 58j (F326, Jet's A): under a start signature, a changed test it doesn't cover goes back once too.
+export const LOCKED_TEST_HINT = 'leave its lines as they are if the ticket allows it: new tests may be added to the file or go in a new one, and code can often be built so that the old test still holds. Don\'t depart from the LLD, and don\'t make the code worse, to get there: then keep the row, and say in its Why what the ticket or the LLD asks for that this test can\'t take';
+const lockedTests = (text, ctx) => {
+  if (!ctx.start?.reasons.includes('test-change')) return [];
+  const added = ctx.start.addedTests();
+  const files = [...new Set(alwaysWait(text, ctx).filter((w) => w.code === 'test-change').flatMap((w) => w.items))].filter((f) => !added.has(f));
+  return files.map((f) => ({ line: 1, code: 'locked-test', reason: `it changes lines of ${f}, a test only the owner may have changed, so the plan would wait for the owner`, hint: LOCKED_TEST_HINT }));
+};
 export const REPLACE_TESTS_LINE = 'This is MIRAI\'s re-plan: the developer reported locked red tests as wrong. replace-tests.json names each file, why, and its old test, and holds the plan the human approved (approved_plan). Return that plan with only those files\' test rows replaced by tests that check the criteria correctly (a new file or test name is fine; keep each row\'s ACs, or add some, and its kind). Copy everything else exactly: the frozen block, the Code map, the declared changes and every other test row. MIRAI refuses any other change.';
 
 // The plan lint (08b) with the trust root's registry and the project's levels.
@@ -643,9 +651,11 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
         if (!problems && !returned && nextToken && attempt < 3) {
           // T2: so do the reasons to wait that aren't your decision: nothing seen failing first, a criterion
           // with no test, a QA command that doesn't exist.
+          const ctx = replace ? null : alwaysWaitContext({ store, ticket, keys, trust });
           const back = [
             ...(got.questions ?? []).map((q) => ({ q, why: softQuestion(q, given.inputs) })).filter((x) => x.why).map(({ q, why }) => ({ line: 1, code: 'open-question', reason: `"${q.question}": ${why}`, hint: 'decide it, and list the choice in decisions' })),
-            ...(replace ? [] : alwaysWait(text, { ...alwaysWaitContext({ store, ticket, keys, trust }), start: null }).filter((w) => BACK_ONCE.includes(w.code) && !(w.code === 'no-red' && fields.tdd === 'after')).map((w) => ({ line: 1, code: w.code, reason: w.why, hint: 'change it if the plan can; if it really can\'t be otherwise, keep it and say why in Design notes: the plan then waits for the owner' }))),
+            ...(replace ? [] : lockedTests(text, ctx)),
+            ...(replace ? [] : alwaysWait(text, { ...ctx, start: null }).filter((w) => BACK_ONCE.includes(w.code) && !(w.code === 'no-red' && fields.tdd === 'after')).map((w) => ({ line: 1, code: w.code, reason: w.why, hint: 'change it if the plan can; if it really can\'t be otherwise, keep it and say why in Design notes: the plan then waits for the owner' }))),
           ];
           if (back.length) {
             returned = sentBack = true;
