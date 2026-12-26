@@ -15,7 +15,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { recordBaseline } from '../baseline/record.js';
 import { readBaseline } from '../baseline/store.js';
 import { applyHandOver, builtPlanHolds, runBuild, unapplied, withdrawRejected } from '../agent/build.js';
-import { fixFrom, CARRIED, runFix } from '../agent/fix.js';
+import { fixFrom, CARRIED, MID_BUILD, runFix } from '../agent/fix.js';
 import { planApproval, planPath, runPlan } from '../agent/plan.js';
 import { proveLogin } from '../setup/login-proof.js';
 import { projectInputs } from '../install/render.js';
@@ -133,7 +133,7 @@ function ticketTextAt({ store, trust, config, ticket }) {
 }
 
 // The step a build record without findings or failures goes on with, or null.
-const goesOn = (last) => (CARRIED.includes(last.outcome) || ['restarted', 'red-confirmed'].includes(last.outcome) ? 'build' : unapplied(last) ? 'hand-over' : null);
+const goesOn = (last) => (CARRIED.includes(last.outcome) || MID_BUILD.includes(last.outcome) ? 'build' : unapplied(last) ? 'hand-over' : null);
 
 // What to do next for `ticket`, from the store and the checkout (the spec's table). Returns
 // { step } for a step to run, or { stop: { kind, why, next } } for a stop, or { done: { mr } }, or
