@@ -557,9 +557,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
         }
         if (!r.ok && !r.died) breaks('dead-end', `a park (${s.park_reason}) that no retry, restart or new plan moves on`, records(t));
       } else if (n.stop.kind === 'gate-plan') {
-        // F292: the plan you sent back, asked again.
+        // F292: the plan you sent back, asked again. (Not by a run that refused to start: it read nothing.)
         const d = decided(t);
-        if (d?.decision === 'rejected' && d.seq < run.startedAt && !/ is still (running|waiting|paused)/.test(run.said ?? '') && approvalHash(planNow(t) ?? '') === d.hash) {
+        if (d?.decision === 'rejected' && d.seq < run.startedAt && !/ is still (running|waiting|paused)|doctor found a red item/.test(run.said ?? '') && approvalHash(planNow(t) ?? '') === d.hash) {
           breaks('old-result', 'a plan you rejected waits for your approval', records(t));
           if (broken) return did;
         }
