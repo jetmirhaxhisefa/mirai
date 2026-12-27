@@ -20,6 +20,7 @@ import { readJournal } from '../store/journal.js';
 import { loneLanding } from '../store/connectors/lone.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { nextStep, stoppedRunView } from '../run/drive.js';
+import { parkWay } from '../run/session-retry.js';
 import { docsRootOf, nextTicket, ticketFiles, ticketStates } from '../tickets/overview.js';
 
 // Unit 51f (pilot findings F57, F58, F59): every command and refusal that stops ends with one
@@ -69,8 +70,12 @@ export function ticketNext({ cwd, env, ticket }) {
     const status = readTicketStatus(store, ticket)?.status ?? null;
     if (!status) return null;
     if (status.state === 'blocked') {
+      // While the session's keyless retry is free, it is the next command; else your key's.
+      const way = parkWay(store, ticket, status);
+      const how = way.missing ? { how: `first ${way.missing}` } : {};
+      if (way.retry || (way.missing && !way.no)) return { command: `mirai retry ${ticket}`, ...how, then: `mirai run ${ticket}` };
       const flag = status.park_reason === 'deps-review' ? ' --accept-deps' : status.park_reason === 'bad-plan' || status.park_reason === 'disputed' ? ' --retry' : '';
-      return { command: `mirai unpark ${ticket}${flag}`, then: `mirai run ${ticket}` };
+      return { command: `mirai unpark ${ticket}${flag}`, ...how, then: `mirai run ${ticket}` };
     }
     const trust = snapshot({ cwd, env });
     const config = trustedConfig(trust);

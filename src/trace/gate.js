@@ -10,6 +10,7 @@ import { move } from '../status/move.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { blobAt, commitOf } from '../store/git.js';
 import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
+import { refusalOf, refusedAgain } from '../run/own-check.js';
 import { replanTicket } from '../run/set-aside.js';
 import { gateCases, traceFindings, traceTicket } from './ticket.js';
 import { isHanded, qaPassOf } from '../agent/qa-records.js';
@@ -71,6 +72,8 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(traceRecordPath(store, ticket), `${JSON.stringify({ schema: 1, ticket, commit: head, result: traced.result, round, open: traced.missing.length, missing: traced.missing, findings, at: now().toISOString() }, null, 2)}\n`);
   const summary = traceSummary(traced);
+  // F350: the same links missing at the park before this one: likely the trace's own rule.
+  const own = () => refusedAgain(store, ticket, refusalOf(traced.missing.map((m) => ({ code: `trace-${m.kind}`, reason: `${m.id}: ${m.what}` })), 'the trace, after every check passed'));
   const current = readTicketStatus(store, ticket).status;
   const caps = { rounds: config.loop?.rounds, rounds_high_risk: config.loop?.rounds_high_risk };
   if (decision.next === 'fix') {
@@ -78,7 +81,7 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
     if (state.rounds_used >= roundsAllowed(state, traced.risk, caps)) {
       const why = `its ${roundsAllowed(state, traced.risk, caps)} rounds are used; ${summary}`;
       parkLoop(store, ticket, { reason: 'cap', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
-      parkTicket(store, ticket, { reason: 'cap', resume: 'build', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
+      parkTicket(store, ticket, { step: 'trace', own: own(), reason: 'cap', resume: 'build', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`] });
       return { next: 'park', why, findings };
     }
     move(TICKET, 'in-review', 'in-progress', { by: 'script', item: ticket });
@@ -90,7 +93,7 @@ export function sendBack({ store, ticket, traced, head, config, now = () => new 
     return { next: 'replan', why: `${decision.why}; ${summary}`, findings };
   }
   const why = `${decision.why ?? 'parked'}; ${summary}`;
-  parkTicket(store, ticket, { reason: decision.reason ?? 'no-progress', resume: 'build', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`, ...(decision.evidence ?? [])] });
+  parkTicket(store, ticket, { step: 'trace', own: own(), reason: decision.reason ?? 'no-progress', resume: 'build', why, evidence: [`tickets/${ticket}/${TRACE_RECORD}`, ...(decision.evidence ?? [])] });
   return { next: 'park', why, findings };
 }
 

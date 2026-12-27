@@ -190,19 +190,25 @@ SAMPLE-61 needs a decision (parked: qa-blocked)
     retry: /mirai retry SAMPLE-61 in your session, or mirai retry SAMPLE-61 (no key, once for this park)
     re-plan: mirai unpark SAMPLE-61 --replan (your key)
     drop: mirai unpark SAMPLE-61 --drop (your key)
-  MIRAI recommends: retry, because nothing needed a decision
+  MIRAI recommends: first settle what QA couldn't run (AC-SAMPLE-61.3: add a QA command for the MySQL migration level; AC-SAMPLE-61.5: the same command); then retry, because a retry before that stops the same way
 ```
 
 The park is still recorded, so nothing is lost if the session closes.
 
-**Retry with no key, once per park.** `/mirai retry <ticket>` in your session (or `mirai retry
+**Retry with no key, once per cause.** `/mirai retry <ticket>` in your session (or `mirai retry
 <ticket>`) does what `mirai unpark <ticket> --retry` does, with no key and no interview. It sends the
 ticket back to the same place, grants the same fresh rounds, and keeps the disputed findings.
-It writes a `session_retried` journal line with no signature: the park, the move and the run. If the
-ticket parks again for the same reason, with no signed move of yours in between, the second retry
-needs your key: "the second retry of this park needs your key: mirai unpark <ticket> --retry".
+It writes a `session_retried` journal line with no signature: the park and its cause, MIRAI's
+build, the move and the run. The same cause (the step and its detailed code) again on the same MIRAI needs
+your key: "the second retry of this park needs your key: mirai unpark <ticket> --retry". Another cause, or
+a changed MIRAI, gives one more; at most 3 between two signed moves of yours.
 `--accept`, `--drop`, `--replan`, `--accept-deps`, a `sign-proofs` park and every approval keep your key.
 A run that is waiting picks the retried ticket up within 30 seconds, with no second `/mirai run`.
+
+**Likely MIRAI's own check.** A fixed check (the E2E result's, the QA verdict's, the search for a named test,
+the trace, the plan's lint) that refuses the same thing the same way again after a retry parks the ticket with
+that said: the rule, what it refused and what ran, kept in the store (`tickets/<ticket>/own-check.json`). The
+work doesn't pass. No retry or new plan is spent on it until MIRAI changes or you sign, and the other tickets go on.
 
 ### Whose stop it is, and the same stop twice (unit 56d)
 

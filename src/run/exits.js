@@ -179,5 +179,6 @@ export const fill = (command, ticket) => (ticket ? command.split('<T>').join(tic
 export function exitLine(stop, ticket) {
   const row = exitOf(stop);
   if (!row) return stop?.next ? `yours: ${stop.next}` : null;
-  return `yours: ${row.commands.map((c) => fill(c, ticket)).join(', or ')}`;
+  // `stop.retry`: the session's keyless retry is still free (src/run/session-retry.js), so it comes first.
+  return `yours: ${[...(stop.retry ? ['/mirai retry <T> (no key)'] : []), ...row.commands].map((c) => fill(c, ticket)).join(', or ')}`;
 }

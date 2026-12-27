@@ -15,6 +15,7 @@ import { scanMarkdown } from '../lint/markdown.js';
 import { beforeLaunch, readLoop, settleLaunch } from '../loop/guard.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { parkTicket } from '../loop/park.js';
+import { refusalOf, refusedAgain } from '../run/own-check.js';
 import { ADR_RULES } from '../adr/context.js';
 import { techNoteFlags } from './tech-note.js';
 import { TICKET } from '../status/machines.js';
@@ -686,7 +687,7 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           }
           if (c.kind === 'unusable') {
             toInProgress();
-            parkTicket(store, ticket, { reason: 'bad-verdict', why: `two readers of its plan gave no usable answer (${c.why})`, evidence: [`tickets/${ticket}/plan.md`] });
+            parkTicket(store, ticket, { step: 'plan', reason: 'bad-verdict', why: `two readers of its plan gave no usable answer (${c.why})`, evidence: [`tickets/${ticket}/plan.md`] });
             result.outcome = 'parked';
             result.why = `parked: bad-verdict (the plan's check: ${c.why})`;
             return result;
@@ -743,7 +744,8 @@ export async function runPlan({ cwd, env, ticket, launchTokens, nextToken = null
           const problems = result.problems.slice(0, 50).map((p) => ({ line: Number.isSafeInteger(p.line) ? p.line : null, code: typeof p.code === 'string' ? p.code.slice(0, 40) : null, reason: String(p.reason ?? '').slice(0, 400), ...(p.hint ? { hint: String(p.hint).slice(0, 400) } : {}) }));
           atomicWrite(planLintPath(store, ticket), `${JSON.stringify({ plan_sha256: contentHash(planText), problems })}\n`);
         }
-        parkTicket(store, ticket, { reason: 'bad-plan', why: `its plan failed ${result.problems.some((p) => p.code === 'plan-check') ? 'its check by a fresh agent' : 'MIRAI\'s lint'} twice (${result.problems.length} problem(s): mirai show ${ticket} lists them)`, evidence: [`tickets/${ticket}/plan.md`] });
+        const refusal = refusalOf(result.problems, 'the plan\'s lint, twice');
+        parkTicket(store, ticket, { step: 'plan', cause: refusal?.rule ?? 'plan-check', own: refusedAgain(store, ticket, refusal), reason: 'bad-plan', why: `its plan failed ${result.problems.some((p) => p.code === 'plan-check') ? 'its check by a fresh agent' : 'MIRAI\'s lint'} twice (${result.problems.length} problem(s): mirai show ${ticket} lists them)`, evidence: [`tickets/${ticket}/plan.md`] });
         result.why = `parked: bad-plan (${result.problems.length} problem(s); first: ${result.problems.slice(0, 3).map((x) => String(x.reason ?? '').slice(0, 160)).join(' | ')})`;
       } else result.why = 'no plan came back twice; the ticket stays ready-for-dev';
       return result;

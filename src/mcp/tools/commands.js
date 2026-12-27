@@ -77,7 +77,7 @@ export const COMMANDS = Object.freeze({
   // Unit 51o (F127): `over_reserve`, only after a reserve stop and the person's yes in this session
   // (the /mirai command file asks); the CLI refuses it from anywhere else.
   resume: { flags: ['abandon', 'over_reserve'], tty: true, run: true, argv: (a) => ['resume', ...(a.abandon ? ['--abandon'] : []), ...(a.over_reserve ? ['--over-reserve'] : [])] },
-  // Unit 58i (58i-14, Jet's A): a parked ticket's retry, no key, once per park; the second, and
+  // Unit 58i (58i-14, Jet's A): a parked ticket's retry, no key, once per cause and MIRAI build (3 at most); the next, and
   // --accept, --drop, --replan, stay the unpark gate's (your key, in your terminal).
   // Unit 58j (T5, F280): this repo's run stops after its step, or at once (`now`); no key, as Ctrl-C.
   stop: { quick: true, flags: ['now'], argv: (a) => ['stop', ...(a.now ? ['--now'] : [])] },
@@ -249,7 +249,7 @@ export const GATES = Object.freeze({
   drop: (a) => `mirai drop ${a.ticket ?? '<ticket>'}`,
   discard: (a) => `mirai discard ${a.ticket ?? '<ticket>'}`,
   // Unit 24a: a dispute is settled either way, both signed, in your terminal.
-  unpark: (a) => `mirai unpark ${a.ticket ?? '<ticket>'}   (the park interview, then re-plan, retry or drop; a first retry needs no key: /mirai retry ${a.ticket ?? '<ticket>'}); or mirai unpark ${a.ticket ?? '<ticket>'} --retry   (or --replan, --drop; for a disputed finding you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept <finding-id>; for a package install you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept-deps)`,
+  unpark: (a) => `mirai unpark ${a.ticket ?? '<ticket>'}   (the park interview, then re-plan, retry or drop; while its keyless retry is free: /mirai retry ${a.ticket ?? '<ticket>'}); or mirai unpark ${a.ticket ?? '<ticket>'} --retry   (or --replan, --drop; for a disputed finding you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept <finding-id>; for a package install you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept-deps)`,
   'redteam accept-blocker': () => 'mirai redteam accept-blocker <id> --note <why>',
   key: () => 'mirai key new',
   token: () => 'mirai token set',

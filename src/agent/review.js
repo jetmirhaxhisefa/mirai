@@ -469,7 +469,7 @@ export async function runReview({ cwd, env, ticket, launchToken = null, nextToke
       // Unit 58j (T1): one more try in a run first.
       if (x.bad && outerRun && againLeft(store, ticket, 'review', 'agent-failed')) return { ...result, outcome: x.outcome, why: x.why };
       if (x.bad && unattended) {
-        parkTicket(store, ticket, { reason: 'bad-verdict', why: x.why, evidence: [reviewRef(ticket, n)] });
+        parkTicket(store, ticket, { step: 'review', reason: 'bad-verdict', why: x.why, evidence: [reviewRef(ticket, n)] });
         return { ...result, outcome: 'parked', why: x.why };
       }
       return { ...result, outcome: x.outcome, why: x.why };
@@ -721,7 +721,7 @@ function settleReview(store, ticket, work, { outcome, decision, unattended, why,
   } else if (outcome === 'replan') {
     replanTicket(store, ticket, { cause: 'same-problem', note: decision.why });
   } else if (outcome === 'parked') {
-    parkTicket(store, ticket, { reason: decision.reason, resume: 'build', why: decision.why, evidence: [ref] });
+    parkTicket(store, ticket, { step: 'review', reason: decision.reason, resume: 'build', why: decision.why, evidence: [ref] });
   } else if (outcome === 'needs-you' && unattended) {
     parkTicket(store, ticket, { reason: 'high-risk-review', why, evidence: [ref] });
   }

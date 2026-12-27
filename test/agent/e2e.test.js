@@ -15,6 +15,7 @@ import { readLoop } from '../../src/loop/guard.js';
 import { parkingNote } from '../../src/loop/park.js';
 import { qaSummary, qaSummaryText } from '../../src/reports/qa-summary.js';
 import { nextStep } from '../../src/run/drive.js';
+import { sessionRetry } from '../../src/run/session-retry.js';
 import { showData, showText } from '../../src/run/show.js';
 import { branchKeys } from '../../src/sign/keys.js';
 import { readJournal } from '../../src/store/journal.js';
@@ -459,6 +460,13 @@ launchTest('51 T5: Q-8 "A" (P6 run 2): a written test must use every data-testid
   const r = await e2e(f, { launch: i.launch });
   assert.equal(r.park_reason, 'bad-verdict');
   assert.match(JSON.parse(i.calls[1].inputs['problems.json']).problems[0].reason, /data-testid="team-members"/);
+  assert.equal(state(f).cause, 'e2e:bad-verdict:testid-unused');
+  assert.equal(state(f).own_check, undefined);
+  // F349: refused the same way again after a retry: likely MIRAI's own check, kept with what ran.
+  sessionRetry(f.store, 'PMT-31', { env: f.env });
+  assert.equal((await e2e(f, { launch: ivy([fall, fall]).launch })).park_reason, 'bad-verdict');
+  assert.equal(state(f).own_check, true);
+  assert.match(state(f).note, /^Likely MIRAI's own check.*testid-unused.*data-testid="team-members".*the e2e level, launch /);
 });
 
 test('51 T9 (P1 run 5): trace finds a Kind e2e row\'s test by its journey and ACs, in whatever file Ivy wrote it, as the runner names it from its report folder', () => {

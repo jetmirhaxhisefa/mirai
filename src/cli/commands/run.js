@@ -26,6 +26,7 @@ import { readQueueWorld, resolveNames, UNAPPROVED_WORDS } from '../../run/queue-
 import { queueEndWords } from '../../run/queue-words.js';
 import { sittingBlock } from '../../run/sitting.js';
 import { epicPreflight, epicPreflightText } from '../../run/epic-preflight.js';
+import { parkWay } from '../../run/session-retry.js';
 import { parkDecision, parkDecisionText } from '../../run/park-decision.js';
 import { reportModel } from '../../reports/model.js';
 import { renderText } from '../../reports/views/text.js';
@@ -150,6 +151,14 @@ export function finishRun(io, r, ticket, { store, via, supervised = true }) {
     }
   }
   const block = gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }), qaCommands });
+  if (r.stop?.kind === 'parked') {
+    try {
+      const way = parkWay(store, ticket);
+      if (way && r.stop.code !== 'after-missing') Object.assign(r.stop, { next: `look at it: mirai show ${ticket}; then ${way.text}`, retry: way.retry });
+    } catch {
+      // the stop's own words stay
+    }
+  }
   const next = runNext({ cwd: io.cwd, env: io.env, ticket, result: r });
   const named = commandIn(r.stop?.next);
   const quiet = Boolean(block) || (named !== null && next.includes(named)) || r.stop?.code === 'usage-reserve';
