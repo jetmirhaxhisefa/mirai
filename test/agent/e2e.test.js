@@ -381,6 +381,8 @@ launchTest('51 T8: journeys: a proposal in her E2E result and in a version-3 QA 
   assert.equal(readFileSync(join(f.root, '.mirai', 'context', 'journeys.md'), 'utf8'), journeysBefore);
   assert.deepEqual(journeySections(JOURNEYS)['J-1'].test, null);
   assert.deepEqual(planTestIds(E2E_PLAN), ['team-members']);
+  // F349 (SAMPLE-638): a row that is only read, and a name with a part that changes, ask nothing of the test.
+  assert.deepEqual(planTestIds('| `a.tsx` | `data-testid="task-list"`, `data-testid="task-<id>"` | read |\n| `b.tsx` | `data-testid="row-<id>"`, `data-testid="row${n}"`, `data-testid="add-form"` | change |\n- [ ] render `<p data-testid="task-progress">`'), ['add-form', 'task-progress']);
 });
 
 // ---- T9: what's logged and shown ------------------------------------------------------------
