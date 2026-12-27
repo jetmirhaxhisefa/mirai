@@ -150,4 +150,14 @@ test('F276: findTestFile finds one file by its name without extension, and skips
   // The trial of 58j (SAMPLE-626): the planner writes a frontend test's file name with its extension.
   assert.deepEqual(findTestFile(root, 'Form.test.tsx'), ['frontend/src/Form.test.tsx']);
   assert.deepEqual(findTestFile(root, 'change.spec.ts'), ['e2e/tests/change.spec.ts']);
+  // F348 (SAMPLE-637): the planner names it by its path in the repo, or by the end of that path.
+  assert.deepEqual(findTestFile(root, 'backend/tests/Feature/TeamRoleModelTest.php'), ['backend/tests/Feature/TeamRoleModelTest.php']);
+  assert.deepEqual(findTestFile(root, './Feature/TeamRoleModelTest'), ['backend/tests/Feature/TeamRoleModelTest.php']);
+  assert.deepEqual(findTestFile(root, 'src/Two'), ['frontend/src/Two.ts'], 'a path tells two files of one name apart');
+  assert.deepEqual(findTestFile(root, 'ature/TeamRoleModelTest.php'), [], 'whole folder names only');
+  assert.deepEqual(findTestFile(root, '../TeamRoleModelTest.php'), []);
+  mkdirSync(join(root, 'old/frontend/src'), { recursive: true });
+  writeFileSync(join(root, 'old/frontend/src/Form.test.tsx'), '');
+  assert.deepEqual(findTestFile(root, 'frontend/src/Form.test.tsx'), ['frontend/src/Form.test.tsx'], 'the whole path is that file');
+  assert.equal(findTestFile(root, 'src/Form.test.tsx').length, 2);
 });

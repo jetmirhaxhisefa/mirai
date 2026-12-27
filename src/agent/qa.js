@@ -367,11 +367,12 @@ export function qaReportView(verdict, results = {}) {
 // F276 (58i rehearsal): the Evidence line names a test the way people and MIRAI's examples write it,
 // `test feature:RoleGrantsPermissionTest` or `test unit:RoleGrantsPermissionTest`: a test file's
 // name, with a level or a suite before the colon. A test ID (`<file>::<test name>`) runs as it is;
-// a name finds its file in the repo (one file with that name, with or without its extension), which
-// runs as the level's path. A prefix that isn't a level is the suite's word: the first test level.
+// a name finds its file in the repo (one file with that name, with or without its extension, or with that
+// path or the end of it: F348), which runs as the level's path. A prefix that isn't a level is the suite's word: the first test level.
 const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', 'storage', 'dist', 'build', 'coverage']);
 export function findTestFile(root, name, { max = 20000 } = {}) {
   const hits = [];
+  const want = `/${name.replace(/^\.\//, '')}`;
   let seen = 0;
   const walk = (rel) => {
     let entries = [];
@@ -381,14 +382,18 @@ export function findTestFile(root, name, { max = 20000 } = {}) {
       return;
     }
     for (const e of entries) {
-      if (++seen > max || hits.length > 1) return;
+      if (++seen > max) return;
       if (e.isDirectory()) {
         if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(rel ? `${rel}/${e.name}` : e.name);
-      } else if (e.isFile() && (e.name === name || e.name.replace(/\.[^.]+$/, '') === name)) hits.push(rel ? `${rel}/${e.name}` : e.name);
+      } else if (e.isFile()) {
+        const at = `${rel ? `/${rel}` : ''}/${e.name}`;
+        if (at.endsWith(want) || at.replace(/\.[^./]+$/, '').endsWith(want)) hits.push(at.slice(1));
+      }
     }
   };
   walk('');
-  return hits;
+  // The whole path names one file, also when a longer path ends the same way.
+  return hits.includes(want.slice(1)) && want.lastIndexOf('/') > 0 ? [want.slice(1)] : hits;
 }
 export function namedTest(full, testLevels) {
   const m = /^([A-Za-z0-9][A-Za-z0-9_-]{0,63}):(?!:)(.+)$/.exec(full);
