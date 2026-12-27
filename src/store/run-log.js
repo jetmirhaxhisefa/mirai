@@ -180,7 +180,7 @@ export const RUN_EVENTS = Object.freeze({
     // Unit 56b (B2): an unexpected throw's own code (a plain word only) and where it happened. Never
     // its message, its stack or a path.
     error_code: { type: 'string', pattern: /^[a-z][a-z0-9_-]{0,63}$/, patternHint: 'an error code' },
-    error_where: { type: 'enum', values: ['next-step', 'branch-switch', 'queue'] },
+    error_where: { type: 'enum', values: ['next-step', 'step', 'branch-switch', 'queue'] },
     // Unit 58h (58h-4; F242): a refused stop's why and its way forward, one line each (the rule's
     // code is stop_code). MIRAI's own words, never an agent's.
     stop_why: { type: 'string', pattern: /^[^\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]{1,500}$/, patternHint: 'one line' },

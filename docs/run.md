@@ -52,6 +52,7 @@ One ticket alone runs as above. Anything else is a **queue run**: exactly the na
 | `breaker` | `loop.breaker` environment faults in a row (a list of named tickets; a queue pauses: `paused-out`) |
 | `max-hours` | `run.max_hours` hours since the run started (checked between steps, never inside a launch) |
 | `redteam-stale` | a launch was refused: the red team is stale for the current versions. `mirai redteam run --kept` in your terminal, then `mirai resume` |
+| `error` | the config, the store or its journal, trust, a key or the disk is broken, or MIRAI itself failed between tickets. The run stops at once and no ticket parks: `mirai doctor`, then `mirai resume` |
 | `interrupted`, `limit`, `refused`, `fault`, `power` | Ctrl-C, a weekly limit, a refusal, a fault the breaker stopped on, battery |
 
 ### A queue run's stops: pause, park, wait (unit 58i)
@@ -64,7 +65,7 @@ A queue run (an epic, several tickets, `--all`) settles each stop by its scope:
 | **run, manual** | The run pauses and ends `paused-out` with the command. Nothing parks. | a stale red team (`mirai redteam run --kept`), a baseline that grew, no machine key |
 | **ticket** | The ticket **parks** with its own code. Its `after:` chain waits; the other tickets go on. | inputs too large, a bad plan, a refusal about the ticket, a product question |
 | **gate** | The ticket **waits** for you; the run goes on. | a plan approval, QA, the proofs |
-| **unknown** | The ticket parks (`unknown`, the code kept). MIRAI tries one ticket outside its `after:` chain. The same code again: that ticket keeps its state and the run pauses for you. Anything else: the run goes on. | a code no table knows |
+| **unknown** | The ticket parks (`unknown`, the code kept). MIRAI tries one ticket outside its `after:` chain. The same code again: that ticket keeps its state and the run pauses for you. Anything else: the run goes on. | a code no table knows; an unexpected error in a ticket's step (`unexpected-error`; its text and stack are kept in the store only, `tickets/<ticket>/crash.txt`) |
 
 A list of named tickets (`mirai run t1 t2`) keeps the older rule: a ticket that stops ends its own
 part, and the breaker ends the run.

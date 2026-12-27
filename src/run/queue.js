@@ -34,7 +34,7 @@ import { docsRootOf, ticketFiles } from '../tickets/overview.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeHeartbeat } from '../store/run.js';
-import { CAUSES, routeOf, stopRecord } from './scope.js';
+import { CAUSES, routeOf, stopRecord, wholeRun } from './scope.js';
 import { defaultCauses } from './causes.js';
 import { sittingBlock } from './sitting.js';
 import { askWaitingRun } from './step-aside.js';
@@ -62,10 +62,11 @@ const shellQuote = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
 // Unit 58i (58i-2..58i-5, 58i-9): a queue run (`next`) settles every stop by its scope
 // (src/run/scope.js). A machine problem pauses the run (no ticket parks) and MIRAI resumes it when
 // the cause clears, or says the command when it can't see the fix. A ticket's own problem waits at
-// its gate or parks that ticket; its `after:` chain waits and the rest go on. An unknown stop parks
-// its ticket and the run tries one ticket outside its chain: the same stop again pauses the run for
-// you. With nothing ready and only waits left the run waits (`idleWait`), and goes on after your
-// approval or unpark. `max-hours` and Ctrl-C end the run: they are your limits.
+// its gate or parks that ticket; its `after:` chain waits and the rest go on. An unknown stop or an
+// unexpected error parks its ticket and the run tries one ticket outside its chain: the same again
+// pauses the run for you. A broken config, store, trust, key or disk stops the run at once
+// (`wholeRun`). With nothing ready and only waits left the run waits (`idleWait`), and goes on after
+// your approval or unpark. `max-hours` and Ctrl-C end the run: they are your limits.
 
 // The stops after which the next ticket goes on (the fixed list's rule; a queue run's is the table).
 export const GOES_ON = Object.freeze(['gate-plan', 'gate-qa', 'gate-proofs', 'parked', 'needs-you']);
@@ -382,8 +383,17 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   const reasked = new Set();
   const idleMs = Math.round((Number(config0.run?.idle_hours) > 0 ? Number(config0.run.idle_hours) : IDLE_HOURS_DEFAULT) * 3_600_000);
   const keysNow = () => branchKeys(store.checkout, store.branch, store.gitEnv);
-  // F353: what still waits at the end: each ticket's last wait, but no ticket that finished after it.
-  const openWaits = () => [...new Map(waits.map((w) => [w.ticket, w])).values()].filter((w) => results[w.ticket]?.state !== 'finished');
+  const parkOf = (ticket) => {
+    try {
+      const st = readTicketStatus(store, ticket)?.status;
+      return st?.state === 'blocked' ? st.park_reason ?? 'no-reason' : null;
+    } catch {
+      return null;
+    }
+  };
+  // F353: what still waits at the end: each ticket's last wait and the tickets this run parked, but no
+  // ticket that finished after it.
+  const openWaits = () => [...new Map([...[...parkedHere].filter(parkOf).map((t) => ({ ticket: t, kind: 'parked', why: null, reasons: [], parkReason: parkOf(t) })), ...waits].map((w) => [w.ticket, w])).values()].filter((w) => results[w.ticket]?.state !== 'finished');
   // What a ticket waits for now: its stop's kind, or null when it no longer waits.
   const waitsNow = (ticket) => {
     try {
@@ -653,9 +663,10 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   // Unit 58i: settles a queue run's stop by its scope. Returns { go: true } (the next ticket),
   // { again: true } (a pause cleared: pick again), or { stop } (the run ends).
   const settle = async (ticket, st, pick) => {
-    // 56b-3/56b-4: an unexpected error (a throw in MIRAI's own code, a config that no longer parses)
-    // stops the run, saved and notified; it is never a ticket's park.
-    if (st.kind === 'error') return { stop: { ...st, ticket } };
+    // A broken config, store, trust, key or disk stops the run, saved and notified; it is never a ticket's
+    // park. Any other unexpected error is: the unknown route below (56b-3/56b-4 stopped the run for it, F351).
+    const route = routeOf(st);
+    if ((st.whole_run && route.route !== 'pause') || (st.kind === 'error' && fx.signal.aborted)) return { stop: { ...st, ticket } };
     // 58i-19 (1): no stop leaves an epic ticket in progress and waiting; a QA command to add
     // (needs-setup) keeps its own wait, and so do a ship or rebase stop and a merge setting (every
     // ticket's). Unit 58j: a land that needs you (its CI is red) parks: it held the whole epic.
@@ -665,7 +676,6 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       const parked1 = parkForEpic(ticket, st);
       if (parked1) return parked1;
     }
-    const route = routeOf(st);
     // The unknown stop's probe: the ticket tried after it ended. Skips, pauses and your limits say
     // nothing about it.
     if (probe && ticket !== probe.parked && !['skip', 'pause', 'end'].includes(route.route)) {
@@ -701,8 +711,17 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         await noteWait(ticket, { ...st, kind: 'needs-you' }, pick);
         return { go: true };
       case 'unknown':
-        if (parkHere(ticket, 'unknown', route.code, st.why ?? route.words, false)) {
+        if (parkHere(ticket, 'unknown', route.code, st.kind === 'error' ? `${route.words} in MIRAI (${st.step ?? st.error_where})${st.crash ? `; its text is in the store: ${st.crash}` : ''}` : st.why ?? route.words, false)) {
           probe = { parked: ticket, code: route.code };
+          return { go: true };
+        }
+        // An error whose ticket can't be parked: you dropped it meanwhile, or it ended (the others go on);
+        // else the store takes no writes.
+        if (st.kind === 'error') {
+          const now1 = readTicketStatus(store, ticket)?.status?.state;
+          if (['ready-for-dev', 'in-progress', 'in-review'].includes(now1)) return { stop: { ...st, ticket } };
+          probe = { parked: ticket, code: route.code };
+          skip(ticket, 'not-runnable', `${route.words} in MIRAI once it was ${now1}`);
           return { go: true };
         }
         await noteWait(ticket, { ...st, kind: 'needs-you' }, pick);
@@ -866,7 +885,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
           continue;
         }
         if (queued) {
-          const s1 = await settle(ticket, { kind: 'refused', why: err.message, next: err.hint ?? null, code: err.code ?? null }, pick);
+          const s1 = await settle(ticket, { kind: 'refused', why: err.message, next: err.hint ?? null, code: err.code ?? null, ...(wholeRun(err) ? { whole_run: true } : {}) }, pick);
           if (s1.stop) {
             stop = s1.stop;
             break;
@@ -893,7 +912,12 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       } catch {
         treeBefore = null;
       }
-      const t = await ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say: autoSay, now, sleep, configOverride, done: steps1, notes, fx });
+      let t;
+      try {
+        t = await ticketSteps({ cwd, env, store, runId, ticket, via, launchOptions, steps, say: autoSay, now, sleep, configOverride, done: steps1, notes, fx });
+      } catch (err) {
+        t = { stopped: errorStop(err, 'step', ticket, say, store), endState: 'stopped' };
+      }
       done.push(...steps1.map((x) => ({ ...x, ticket })));
       // F298: files this ticket's own launches wrote and left uncommitted (the tree clean before its
       // steps) are kept as its cut-short patch and put back, so one ticket never stops the epic on
@@ -983,10 +1007,10 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
       break;
     }
   } catch (err) {
-    // Unit 56b (56-3, B2): the net. Any throw in the loop (the pick, the progress write, a step that
-    // threw) ends the run `stopped` with stop reason `error`; the report and the notification below
-    // still run. The ticket keeps its state, and mirai resume continues it.
-    stop = errorStop(err, 'queue', current, say);
+    // Unit 56b (56-3, B2): the net. Any throw in the loop outside a ticket's steps (the pick, the
+    // progress write) ends the run `stopped` with stop reason `error`; the report and the notification
+    // below still run. The ticket keeps its state, and mirai resume continues it.
+    stop = errorStop(err, 'queue', current, say, store);
     if (current) results[current] = { state: 'stopped', stop };
   } finally {
     stop = fx.asks.settled(stop, { queue: queue ?? { names: tickets }, ticket: stop?.ticket ?? null });

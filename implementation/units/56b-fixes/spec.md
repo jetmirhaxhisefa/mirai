@@ -33,6 +33,11 @@ All three ship in the 52–56 release, which already needs one full red team.
 | 56b-6 | **F160.** The conflict attempt commits locally and **doesn't push**. The host keeps MIRAI's pre-rebase push. When the attempt passes, ship or handover pushes the resolved head under the lease rule they already have. A failed attempt parks `rebase-conflict` as today, and the host has no marker commit. The clean rebase still pushes | `src/run/rebase.js` |
 | 56b-7 | **Specs and docs.** 53-21 gets one sentence; 57 drops F160 (both done in this PR). F160's target becomes 56b. `docs/context.md` names the launches that read the files. The `custom-add` hint stays as it is: after 56b-1 it is safe | text only |
 
+**Changed 2026-12-27 (F351, Jet).** In a queue run an unexpected error in one ticket's step no longer ends
+the run: it parks that ticket (`unknown`), and the same error on the next ticket pauses the run. A broken
+config, store, trust, key or disk, and a throw between tickets, still end it as 56b-3 and 56b-4 say. The
+error's text and stack are kept in the store only (`tickets/<ticket>/crash.txt`).
+
 **Not in 56b:** a judgment rule as the basis of a **blocking** finding. Rex's bases are ids that
 MIRAI checks (`AC-…`, an ADR, a `D-n`, `C-n` or `S-n`), and convention bullets have no id. Giving
 them ids, a lint rule and MIRAI's check is not trivial, so it belongs to the later
