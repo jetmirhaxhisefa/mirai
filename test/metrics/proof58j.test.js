@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CLAUDE, HERE, OWNER_FILES, needed, ownerDir, ownerFile, ownerHashes, parseSums, sha256, useMode } from '../probes/rehearsal58j/config.mjs';
-import { approvalPage, askApproval, decisionsPage, ownerTime, readApprovals, stageOf, writeApprovals } from '../probes/rehearsal58j/approvals.mjs';
+import { approvalPage, askApproval, decisionsPage, firstTold, ownerTime, readApprovals, stageOf, writeApprovals } from '../probes/rehearsal58j/approvals.mjs';
 import { askDecisions, homeOf, longAfter, ownMinutes } from '../probes/rehearsal58j/jet.mjs';
 import { decisionStep, decisionsIn, outcomeOf, sessionMessage, understand } from '../probes/rehearsal58j/decisions.mjs';
 import { localStart, setLands, signedContext } from '../probes/rehearsal58j/start.mjs';
@@ -750,4 +750,12 @@ test('F344: a home takes the kept copy of its exact Claude Code first, then the 
   assert.equal(claudeBinary('2.1.339', '/h', () => true), kept);
   assert.equal(claudeBinary('2.1.339', '/h', (p) => p === installed), installed);
   assert.equal(claudeBinary('2.1.339', '/h', () => false), null);
+});
+
+test('F346: a signature is passed on to the session once; asked again, he signs again', () => {
+  const res = {};
+  assert.equal(firstTold(res, null), false);
+  assert.equal(firstTold(res, { seq: 81 }), true);
+  assert.equal(firstTold(JSON.parse(JSON.stringify(res)), { seq: 81 }), false, 'also after --continue');
+  assert.equal(firstTold(res, { seq: 147 }), true);
 });

@@ -13,7 +13,7 @@ import { join, posix } from 'node:path';
 import { BAR, BRIEF, CLAUDE, DONE, HERE, LIMITS, WT, mode, openHome, ownerFile, ownerHashes } from './config.mjs';
 import { terminalSteps, runningRequests } from '../rehearsal-r7/lib.mjs';
 import { listedSteps } from '../rehearsal-r7/dev.mjs';
-import { STAGES, approvalPage, askApproval, decisionsPage, ownerTime, ownerTimeText, readApprovals, stageOf, writeApprovals } from './approvals.mjs';
+import { STAGES, approvalPage, askApproval, decisionsPage, ownerTime, ownerTimeText, readApprovals, stageOf, writeApprovals, firstTold } from './approvals.mjs';
 import { decisionStep, readDecisions } from './decisions.mjs';
 import { answer, sheet } from './standin.mjs';
 import { PLAN_TOOLS, dryRun, logAction, session, sleep, structured, terminal } from './proc.mjs';
@@ -161,7 +161,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // One approval of Jet's: opened without an answer first, then his page, his command and the wait.
   const jetFor = (res) => async ({ stage, doc, argv, extra = [], text = null }) => {
     const last = await decisionOn(doc);
-    if (last && last.decision !== 'rejected' && last.content_hash === await hashOf(doc)) return { approved: true };
+    if (last && last.decision !== 'rejected' && last.content_hash === await hashOf(doc) && firstTold(res, last)) return { approved: true };
     const dir = posix.dirname(doc);
     const beside = readdirSync(join(root, dir)).filter((f) => f.endsWith('.md') && stageOf(f) === stage).map((f) => posix.join(dir, f));
     if (stage === 1 && doc.endsWith('/prd.md')) {
@@ -170,7 +170,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (track !== 'full') return { stopped: `the PRD is on the ${track} track: the design's approval would never come` };
     }
     let contradictions = null;
-    return askApproval({
+    const said = await askApproval({
       doc, res, dry: () => dryRun(work, argv, { minutes: LIMITS.dryMinutes }), decide: () => decideFor(res)('', stage),
       visit: async () => {
         // The stand-in reads it against the sheet first, so that Jet looks at the right places. He decides.
@@ -178,6 +178,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         return callJet({ kind: 'approval', stage, argv, doc }, approvalPage({ stage, command: `mirai ${argv.join(' ')}`, documents: beside.map(words), contradictions, extra }), `approval ${stage} of 3, ${STAGES[stage].name}`);
       },
     });
+    if (said.approved) firstTold(res, await decisionOn(doc));
+    return said;
   };
 
   // The set against the shape, before Jet decides anything on it, and again before he signs it.

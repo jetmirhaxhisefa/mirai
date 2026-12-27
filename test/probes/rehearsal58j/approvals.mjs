@@ -76,6 +76,14 @@ export async function askApproval({ doc, res, dry, visit, decide, tries = 5 }) {
   return { stopped: `Jet's screen for ${doc} ended ${tries} times with no decision: look at why, then --continue asks him again` };
 }
 
+// A signature he gave while the planning was stopped is passed on once. Asked for the same document again, MIRAI
+// wants a new one, also when its text is the same (F346): he is called.
+export function firstTold(res, approval) {
+  if (!approval || (res.told ??= []).includes(approval.seq)) return false;
+  res.told.push(approval.seq);
+  return true;
+}
+
 const file = (work) => join(work, 'results', 'approvals.json');
 export const readApprovals = (work) => (existsSync(file(work)) ? JSON.parse(readFileSync(file(work), 'utf8')) : { waiting: null, done: [] });
 export function writeApprovals(work, a) {
