@@ -12,6 +12,7 @@ import { notRead, READER_AGENT, READER_TURNS, said, words } from '../verify/read
 import { planDecisionsPath, readPlanDecisions } from './decisions.js';
 import { withStepFiles } from './fit.js';
 import { checkoutAt } from './plan-checkout.js';
+import { HINT_FILE } from './session-hint.js';
 
 // Unit 58j (58j-P4): the plain reader reads each plan before it is built, with the ticket, the documents
 // and the code the plan was written on, never the planner's reasoning: one question, build it or don't.
@@ -87,7 +88,7 @@ export async function checkPlan(options) {
     appendEvent(store, event);
     return { ...c, event };
   };
-  const { inputs } = withStepFiles(given, [{ name: 'plan.md', text: plan, why: 'the plan' }], { drop: ['plan-template.md', 'last-plan.md', 'review-notes.md', 'replace-tests.json', 'branch-files.json', 'plan.md', ...Object.keys(given.inputs).filter((n) => /^plan-/.test(n))] });
+  const { inputs } = withStepFiles(given, [{ name: 'plan.md', text: plan, why: 'the plan' }], { drop: ['plan-template.md', 'last-plan.md', 'review-notes.md', HINT_FILE, 'replace-tests.json', 'branch-files.json', 'plan.md', ...Object.keys(given.inputs).filter((n) => /^plan-/.test(n))] });
   const touched = new Set(codeMapPaths(plan).filter((f) => files.has(f)));
   const needed = [{ name: 'ticket.md', path: given.ticket?.path }, { name: 'plan.md' }];
   let why = null;

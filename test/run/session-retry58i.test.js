@@ -57,7 +57,7 @@ test('58i-14: a supervised qa-blocked stop is a decision: each criterion\'s caus
   const d = parkDecision(store, 'PMT-31');
   assert.equal(d.reason, 'qa-blocked');
   assert.deepEqual(d.causes.map((c) => [c.item, c.cause, c.proposal]), [['AC-PMT-31.2', 'needs-command', 'add a QA command that seeds two teams'], ['AC-PMT-31.3', 'app-down', 'start the app, then QA again']]);
-  assert.deepEqual(d.options.map((o) => [o.choice, o.key]), [['retry', false], ['re-plan', true], ['drop', true]]);
+  assert.deepEqual(d.options.map((o) => [o.choice, o.key]), [['retry', false], ['re-plan', false], ['drop', true]]);
   assert.ok(d.options.find((o) => o.choice === 'retry').session.includes('/mirai retry PMT-31'));
   assert.ok(d.recommended);
   const text = parkDecisionText(d);
@@ -65,7 +65,7 @@ test('58i-14: a supervised qa-blocked stop is a decision: each criterion\'s caus
   assert.match(text, /AC-PMT-31\.2: needs-command; proposal: add a QA command that seeds two teams/);
   assert.match(text, /AC-PMT-31\.3: app-down; proposal: start the app, then QA again/);
   assert.match(text, /retry: .*no key, once/);
-  assert.match(text, /re-plan: mirai unpark PMT-31 --replan \(your key\)/);
+  assert.match(text, /re-plan: \/mirai retry PMT-31 --replan "<why>" in your session/);
   assert.match(text, /MIRAI recommends: /);
   assert.equal(readTicketStatus(store, 'PMT-31').status.state, 'blocked', 'the park stays underneath');
 });
@@ -94,7 +94,7 @@ test('58i-14: a session retry needs no key and works once; the same park again n
   assert.equal(parkDecision(store, 'PMT-31').options.find((o) => o.choice === 'retry').key, true);
 });
 
-test('58i-14: --accept, --drop and --replan from the session stay refused (your key); retry is a session command', () => {
+test('58i-14: --accept, --drop and the signed --replan from the session stay refused (your key); retry is a session command', () => {
   assert.ok(Object.hasOwn(COMMANDS, 'retry') && !Object.hasOwn(GATES, 'retry'));
   assert.deepEqual(COMMANDS.retry.argv({ ticket: 'PMT-31' }), ['retry', 'PMT-31']);
   assert.ok(checkCommand({ command: 'retry', ticket: 'PMT-31', accept: 'F1' }).refused, 'retry takes no --accept');

@@ -154,7 +154,7 @@ export function finishRun(io, r, ticket, { store, via, supervised = true }) {
   if (r.stop?.kind === 'parked') {
     try {
       const way = parkWay(store, ticket);
-      if (way && r.stop.code !== 'after-missing') Object.assign(r.stop, { next: `look at it: mirai show ${ticket}; then ${way.text}`, retry: way.retry });
+      if (way && r.stop.code !== 'after-missing') Object.assign(r.stop, { next: `look at it: mirai show ${ticket}; then ${way.text}`, retry: way.missing ? null : way.session });
     } catch {
       // the stop's own words stay
     }

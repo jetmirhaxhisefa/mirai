@@ -189,7 +189,7 @@ SAMPLE-61 needs a decision (parked: qa-blocked)
     AC-SAMPLE-61.5: needs-command; proposal: the same command
   the options:
     retry: /mirai retry SAMPLE-61 in your session, or mirai retry SAMPLE-61 (no key, once for this cause)
-    re-plan: mirai unpark SAMPLE-61 --replan (your key)
+    re-plan: /mirai retry SAMPLE-61 --replan "<why>" in your session, or mirai retry SAMPLE-61 --replan "<why>" (no key, one of MIRAI's 2 new plans per ticket)
     drop: mirai unpark SAMPLE-61 --drop (your key)
   MIRAI recommends: first settle what QA couldn't run (AC-SAMPLE-61.3: add a QA command for the MySQL migration level; AC-SAMPLE-61.5: the same command); then retry, because a retry before that stops the same way
 ```
@@ -203,13 +203,21 @@ It writes a `session_retried` journal line with no signature: the park and its c
 build, the move and the run. The same cause (the step and its detailed code) again on the same MIRAI needs
 your key: "the second retry of this park needs your key: mirai unpark <ticket> --retry". Another cause, or
 a changed MIRAI, gives one more; at most 3 between two signed moves of yours.
-`--accept`, `--drop`, `--replan`, `--accept-deps`, a `sign-proofs` park and every approval keep your key.
+`--accept`, `--drop`, `mirai unpark --replan`, `--accept-deps`, a `sign-proofs` park and every approval keep your key.
 A run that is waiting picks the retried ticket up within 30 seconds, with no second `/mirai run`.
+
+**Another plan with no key.** `/mirai retry <ticket> --replan "<why>"` plans the ticket again when the same work
+can't pass but other work can: a `cap`, `repeat`, `no-progress`, `rebase-conflict`, `bad-plan`, `scope`, `bad-verdict` or
+`qa-blocked` park, and a dispute where the developer says the plan has no room. It takes one of MIRAI's two new plans per
+ticket and one of the 3 moves above. The old plan and work are kept, and the new plan meets every gate. The reason is one
+line, at most 300 characters: an unsigned hint only the planner gets (`session-hint.json`), which can't change the ticket or
+a gate; it isn't in the journal. Changes left uncommitted on the ticket's branch come first: commit or stash them. A park
+names this once the retry brought the same stop back.
 
 **Likely MIRAI's own check.** A fixed check (the E2E result's, the QA verdict's, the search for a named test,
 the trace, the plan's lint) that refuses the same thing the same way again after a retry parks the ticket with
 that said: the rule, what it refused and what ran, kept in the store (`tickets/<ticket>/own-check.json`). The
-work doesn't pass, and the other tickets go on. Your session still has its one retry; the same refusal after it waits until MIRAI changes or you sign.
+work doesn't pass, and the other tickets go on. Your session still has its one retry; the same refusal after it waits for another plan, a changed MIRAI or your key.
 
 ### Whose stop it is, and the same stop twice (unit 56d)
 

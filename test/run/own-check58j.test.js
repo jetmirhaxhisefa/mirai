@@ -57,7 +57,7 @@ const changeMirai = (f, name = 'changed.txt') => {
   f.git('commit', '-qm', 'another MIRAI');
 };
 
-test('a park names the session\'s retry first while it is free, and only your key\'s after it: the stop, show, next, the inbox', async () => {
+test('a park names the session\'s retry first while it is free, then its new plan: the stop, show, next, the inbox', async () => {
   const { f, store } = await inReview();
   const shown = () => showText(showData({ cwd: f.root, env: f.env, ticket: T }));
   const inbox = async () => (await collectInbox({ cwd: f.root, env: f.env, redTeam: async () => ({ state: 'green' }) })).needs.find((n) => n.item === T).details.at(-1);
@@ -66,13 +66,13 @@ test('a park names the session\'s retry first while it is free, and only your ke
   assert.match(shown(), /then: \/mirai retry PMT-31 \(no key\), or mirai unpark PMT-31 --retry/);
   assert.equal(ticketNext({ ...f.io, ticket: T }).command, `mirai retry ${T}`);
   assert.match(await inbox(), /^next: \/mirai retry PMT-31/);
-  assert.match(exitLine({ kind: 'parked', code: 'bad-verdict', retry: true }, T), /^yours: \/mirai retry PMT-31 \(no key\), or mirai unpark PMT-31 --retry/);
+  assert.match(exitLine({ kind: 'parked', code: 'bad-verdict', retry: `mirai retry ${T}` }, T), /^yours: \/mirai retry PMT-31 \(no key\), or mirai unpark PMT-31 --retry/);
   retry(f, store);
   park(store, { step: 'review', reason: 'bad-verdict' });
-  assert.equal(parkWay(store, T).text, `mirai unpark ${T} --retry`);
-  assert.doesNotMatch(shown(), /mirai retry/);
-  assert.match(ticketNext({ ...f.io, ticket: T }).command, /^mirai unpark/);
-  assert.match(await inbox(), /^next: mirai unpark PMT-31/);
+  assert.match(parkWay(store, T).text, /^\/mirai retry PMT-31 --replan "<why>" \(no key\), or mirai unpark PMT-31 --retry$/);
+  assert.match(shown(), /then: \/mirai retry PMT-31 --replan/);
+  assert.match(ticketNext({ ...f.io, ticket: T }).command, /^mirai retry PMT-31 --replan/);
+  assert.match(await inbox(), /^next: \/mirai retry PMT-31 --replan/);
 });
 
 test('a retry isn\'t named first where it can\'t help: the missing E2E level, an ADR of yours, an install', async () => {
@@ -166,7 +166,7 @@ test('F349, end to end: the same refusal on MIRAI\'s second try parks it as like
   assert.equal(status(f.store, 'BKT-72').cause, again.cause);
   assert.throws(() => sessionRetry(f.store, 'BKT-72', { env: f.env }), (e) => e.code === 'own-check');
   const d = parkDecision(f.store, 'BKT-72');
-  assert.equal(d.recommended.choice, 'leave it parked');
+  assert.equal(d.recommended.choice, 're-plan', 'other work may pass the check');
   assert.match(parkDecisionText(d), /Likely MIRAI's own check[^]*retry: mirai unpark BKT-72 --retry \(your key\)/);
   changeMirai(f);
   assert.equal(sessionRetry(f.store, 'BKT-72', { env: f.env }).ticket, 'BKT-72');
@@ -193,6 +193,7 @@ test('F348: a named test MIRAI can\'t find: the first park names it before the r
   assert.match(again.why, /^likely MIRAI's own check \(named-test\)/);
   assert.equal(status(store).own_check, true);
   assert.throws(() => retry(f, store), (e) => e.code === 'own-check');
+  assert.equal(parkDecision(store, T).recommended.choice, 'leave it parked', 'the name is the ticket\'s, so another plan has it too');
   assert.equal(newPlanCause(store, T, { kind: 'parked', step: 'qa' }), null);
   assert.equal((await tty(['unpark', T, '--retry'], f.io, ['the name is right', T])).code, EXIT.OK);
   await qa();

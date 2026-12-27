@@ -38,7 +38,7 @@ const STAGE = /^(scan|migrate|context|connect|verify-app|finish)$/;
 // Unit 55: a queue's names, epics and tickets, space-separated (up to 20).
 const NAMES = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?: [A-Za-z0-9][A-Za-z0-9._-]{0,63}){0,19}$/;
 // The arguments a command may take besides those it needs (unit 39's optional ones).
-const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths', 'by', 'doc', 'since', 'tools', 'control', 'size', 'set']);
+const OPTIONAL = Object.freeze(['as', 'role', 'event', 'matcher', 'server', 'service', 'place', 'summary', 'note', 'n', 'drop', 'answer', 'slug', 'supersedes', 'adr', 'question', 'pick', 'reason', 'hard', 'login', 'no_app', 'qa_commands', 'e2e_paths', 'by', 'doc', 'since', 'tools', 'control', 'size', 'set', 'replan']);
 // Each command: the arguments it takes, and its argv for `mirai`. `quick`: answered at once (the
 // tool waits for its worker, a few seconds); else it runs on and `mirai_status` follows it.
 export const COMMANDS = Object.freeze({
@@ -81,7 +81,8 @@ export const COMMANDS = Object.freeze({
   // --accept, --drop, --replan, stay the unpark gate's (your key, in your terminal).
   // Unit 58j (T5, F280): this repo's run stops after its step, or at once (`now`); no key, as Ctrl-C.
   stop: { quick: true, flags: ['now'], argv: (a) => ['stop', ...(a.now ? ['--now'] : [])] },
-  retry: { quick: true, needs: ['ticket'], argv: (a) => ['retry', a.ticket] },
+  // `replan`: another plan, with the session's one line on why (a value of its flag, so it can't be one).
+  retry: { quick: true, needs: ['ticket'], opts: ['replan'], argv: (a) => ['retry', a.ticket, ...(a.replan ? [`--replan=${a.replan}`] : [])] },
   show: { quick: true, needs: ['ticket'], flags: ['full', 'json', 'docs'], argv: (a) => ['show', a.ticket, ...(a.full ? ['--full'] : []), ...(a.json ? ['--json'] : []), ...(a.docs ? ['--docs'] : [])] },
   // Unit 37: a type's template as the project's approved overlays render it (read-only). The
   // overlay list is `show` with ticket "overlays", as `show context` is.
@@ -249,7 +250,7 @@ export const GATES = Object.freeze({
   drop: (a) => `mirai drop ${a.ticket ?? '<ticket>'}`,
   discard: (a) => `mirai discard ${a.ticket ?? '<ticket>'}`,
   // Unit 24a: a dispute is settled either way, both signed, in your terminal.
-  unpark: (a) => `mirai unpark ${a.ticket ?? '<ticket>'}   (the park interview, then re-plan, retry or drop; while its keyless retry is free: /mirai retry ${a.ticket ?? '<ticket>'}); or mirai unpark ${a.ticket ?? '<ticket>'} --retry   (or --replan, --drop; for a disputed finding you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept <finding-id>; for a package install you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept-deps)`,
+  unpark: (a) => `mirai unpark ${a.ticket ?? '<ticket>'}   (the park interview, then re-plan, retry or drop; while a keyless move is free: /mirai retry ${a.ticket ?? '<ticket>'}, or with --replan "<why>"); or mirai unpark ${a.ticket ?? '<ticket>'} --retry   (or --replan, --drop; for a disputed finding you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept <finding-id>; for a package install you accept: mirai unpark ${a.ticket ?? '<ticket>'} --accept-deps)`,
   'redteam accept-blocker': () => 'mirai redteam accept-blocker <id> --note <why>',
   key: () => 'mirai key new',
   token: () => 'mirai token set',
@@ -347,7 +348,7 @@ export function checkCommand(args) {
     } else if (k === 'n') {
       if (!Number.isInteger(args.n) || args.n < 1 || args.n > 50) return { refused: 'n is a checklist line\'s number' };
       out.n = args.n;
-    } else if (typeof args[k] !== 'string' || !((k === 'place' || k === 'summary' || k === 'note' || k === 'answer' || k === 'reason') ? LINE : WORD).test(args[k])) return { refused: `${k} isn't a value MIRAI takes here` };
+    } else if (typeof args[k] !== 'string' || !((k === 'place' || k === 'summary' || k === 'note' || k === 'answer' || k === 'reason' || k === 'replan') ? LINE : WORD).test(args[k])) return { refused: `${k} isn't a value MIRAI takes here` };
     else out[k] = args[k];
   }
   // Unit 33: a document's path in the repo (`epic render`), relative, a Markdown file.
@@ -490,6 +491,7 @@ export const miraiCommand = Object.freeze({
       question: { type: 'string', pattern: WORD.source, description: 'with design decide: the question, Q-n (unit 65b), or a finished design\'s Decision-n or ADR id (unit 58j); with tickets decide: Q-n' },
       pick: { type: 'string', pattern: WORD.source, description: 'with design decide: the option\'s letter, or arlo for his call; for an ADR yes or no; with tickets decide: the option\'s number. recommended: only when the person leaves a Decision-n, an ADR or a ticket decision to you; it is shown to them so' },
       reason: { type: 'string', pattern: LINE.source, description: 'with design decide: the owner\'s reason, in their words (one line; needed when an ADR is rejected); with judge skip: why the ticket is skipped (unit 56d)' },
+      replan: { type: 'string', pattern: LINE.source, description: 'with retry: plan the parked ticket again instead, with one line on why another plan can work (a hint for the planner; it can\'t change the ticket or a gate)' },
       hard: { type: 'string', pattern: WORD.source, description: 'with design decide: yes or no, whether it is hard to reverse' },
       n: { type: 'integer', description: 'with setup checklist: a line you mark done' },
     },

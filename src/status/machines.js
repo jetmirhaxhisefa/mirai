@@ -64,8 +64,9 @@ export const RESUME = Object.freeze({ plan: 'ready-for-dev', build: 'in-progress
 // Unit 58j (S3): why a ticket's new attempt started: your rejection of its plan, a retry or restart from
 // the start, the ticket it needed landed, the same problem again or a wrong locked red test (a new
 // plan). A closed list: metrics count by it.
-// MIRAI_PLANS (T4): the ones where MIRAI writes the plan again by itself, at most two per ticket.
-export const MIRAI_PLANS = Object.freeze(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved']);
+// MIRAI_PLANS (T4): the ones where MIRAI writes the plan again by itself, at most two per ticket;
+// `session-replan` is asked from your session with no key, and takes one of the same two.
+export const MIRAI_PLANS = Object.freeze(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved', 'session-replan']);
 export const ATTEMPT_CAUSES = Object.freeze(['rejected', 'retry', 'restart', 'wake', ...MIRAI_PLANS]);
 
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated

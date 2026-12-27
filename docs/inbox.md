@@ -46,8 +46,8 @@ command. When two or more plans wait, the run shows one block (each plan's ticke
 waits, its declared changes) and one command: `mirai inbox`.
 
 **A park's first retry needs no key (unit 58i).** `/mirai retry <ticket>` in your session retries a
-parked ticket once per cause; the item's `next:` line says whether it is still free. The next retry, and every other choice (re-plan,
-drop, accept), is `mirai unpark` in your terminal, with your key. See [run.md](run.md).
+parked ticket once per cause; the item's `next:` line says whether it is still free. After it, `--replan "<why>"` plans it
+again with no key while a new plan is left. The next retry, and every other choice (drop, accept), is `mirai unpark` in your terminal, with your key. See [run.md](run.md).
 
 ## From your session, or for scripts
 

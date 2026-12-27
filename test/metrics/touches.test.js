@@ -108,7 +108,7 @@ const checked = (result, more = {}) => ({ type: 'plan_check', by: 'script', item
 const started = (cause, ticket = 'A-2') => ({ type: 'attempt_started', by: 'script', ticket, attempt: 2, ...(cause === undefined ? {} : { cause }), kept_as: 'b-attempt-1' });
 const STEP_OF = { rejected: plan('A-2', 'rejected'), retry: { type: 'park_ruling', ticket: 'A-2', choice: 'retry', park_reason: 'disputed' }, restart: { type: 'ticket_restarted', ticket: 'A-2' } };
 // The state track's list (58j-S3), written out here, so a cause added or dropped on one side shows.
-const LIST = { rejected: 'person', retry: 'person', restart: 'person', wake: 'wake', 'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan', 'epic-moved': 'moved' };
+const LIST = { rejected: 'person', retry: 'person', restart: 'person', wake: 'wake', 'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan', 'epic-moved': 'moved', 'session-replan': 'replan' };
 test('58j-M1: your three approvals before the run: one screen is one, a refusal and a second document are more', () => {
   const at2 = (s) => new Date(Date.parse('2026-12-31T00:00:00Z') + s * 1000).toISOString();
   const doc = (seq, s, kind, file, decision = 'accepted') => ({ seq, ts: at2(s), type: 'approval', by: 'human', kind, item: kind === 'epic' ? 'A-9' : `x-${kind}`, path: kind === 'adr' ? 'docs/adr/ADR-1.md' : `docs/mirai/x/${file}`, decision });
@@ -121,7 +121,7 @@ test('58j-M1: your three approvals before the run: one screen is one, a refusal 
   assert.match(touchesText(run([])), /your approvals before the run: 0/);
 });
 
-test('58j-M1: the counter knows exactly the state track\'s 13 causes', () => assert.deepEqual({ ...ATTEMPT_CAUSES }, LIST));
+test('58j-M1: the counter knows exactly the state track\'s 14 causes', () => assert.deepEqual({ ...ATTEMPT_CAUSES }, LIST));
 for (const [cause, by] of Object.entries(LIST)) {
   test(`58j-M1: a new attempt, cause ${cause}: ${{ person: 'a person\'s step, counted once, no gap; without that step unknown', wake: 'a gap once per ticket, no manual step', moved: 'no gap, no manual step, on its own line', replan: 'MIRAI\'s new plan, a gap, no manual step' }[by]}`, () => {
     if (by === 'person') {

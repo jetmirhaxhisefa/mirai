@@ -47,7 +47,7 @@ const STEP_OF = { plan: 'plan', check: 'plan', red: 'build', build: 'build', fix
 // The causes MIRAI tries once more by itself (the closed list of src/run/again.js that this world plays).
 const PASSING = new Set(['base-moved', 'no-baseline', 'agent-failed', 'bad-verdict', 'host-transient', 'ci-pending']);
 // The causes of a new attempt that is a new plan of MIRAI's own (T4).
-const MIRAIS_PLANS = new Set(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved']);
+const MIRAIS_PLANS = new Set(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved', 'session-replan']);
 // (`build-moved`: a ticket's branch isn't where MIRAI left it. Only MIRAI moves those branches here.)
 const NOT_OURS = new Set(['build-moved', 'ticket-busy', 'epic-busy', 'landed-elsewhere', 'remote-moved', 'epic-branch-not-mirai', 'branch-not-mirai', 'epic-diverged', 'base-not-pushed', 'push-refused', 'mr-head-moved', 'branch-handed-over']);
 

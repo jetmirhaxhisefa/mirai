@@ -70,10 +70,10 @@ export function ticketNext({ cwd, env, ticket }) {
     const status = readTicketStatus(store, ticket)?.status ?? null;
     if (!status) return null;
     if (status.state === 'blocked') {
-      // While the session's keyless retry is free, it is the next command; else your key's.
+      // While your session has a keyless way on (a retry, a new plan), it is the next command; else your key's.
       const way = parkWay(store, ticket, status);
       const how = way.missing ? { how: `first ${way.missing}` } : {};
-      if (way.retry || (way.missing && !way.no)) return { command: `mirai retry ${ticket}`, ...how, then: `mirai run ${ticket}` };
+      if (way.session) return { command: way.session, ...how, then: `mirai run ${ticket}` };
       const flag = status.park_reason === 'deps-review' ? ' --accept-deps' : status.park_reason === 'bad-plan' || status.park_reason === 'disputed' ? ' --retry' : '';
       return { command: `mirai unpark ${ticket}${flag}`, ...how, then: `mirai run ${ticket}` };
     }

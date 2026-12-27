@@ -25,7 +25,7 @@ import { readTicketStatus, writeTicketStatus, writeTicketStatusIn } from '../sto
 const WORDS = Object.freeze(['attempt', 'replan']);
 
 const dirOf = (store, ticket) => join(store.dir, 'tickets', ticket);
-const branchesOf = (store, ticket) => [...new Set([buildOnDisk(store, ticket)?.branch, ...ticketBranches(store, ticket)])].filter((b) => typeof b === 'string' && commitOf(store.checkout, `refs/heads/${b}`, store.gitEnv));
+export const branchesOf = (store, ticket) => [...new Set([buildOnDisk(store, ticket)?.branch, ...ticketBranches(store, ticket)])].filter((b) => typeof b === 'string' && commitOf(store.checkout, `refs/heads/${b}`, store.gitEnv));
 
 // The attempt the ticket's branch, records and session on the disk are of.
 const workFile = (store, ticket) => join(dirOf(store, ticket), 'work.json');
@@ -136,6 +136,7 @@ const CAUSE_WORDS = Object.freeze({
   'old-test-changes': 'an older test has to change, so MIRAI plans it again', 'blocked-by-plan': 'the developer couldn\'t build the plan, so MIRAI plans it again',
   'rounds-used': 'the fix rounds didn\'t get there, so MIRAI plans it again', 'no-rebase': 'its branch no longer fits what landed, so MIRAI plans it again',
   'epic-moved': 'what landed since changed the plan\'s ground, so MIRAI plans it again',
+  'session-replan': 'your session asked for a new plan',
 });
 // One attempt in plain words, for `mirai show`, a run's notes and its report (F309).
 export const attemptWords = ({ attempt, cause, kept_as: kept }) => `attempt ${attempt}: ${CAUSE_WORDS[cause] ?? cause}${kept ? `; the work before it is kept here as ${kept}` : ''}`;

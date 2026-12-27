@@ -34,7 +34,7 @@ export const ATTEMPT_CAUSES = Object.freeze({
   rejected: 'person', retry: 'person', restart: 'person',
   wake: 'wake',
   'epic-moved': 'moved',
-  'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan',
+  'same-problem': 'replan', 'red-test-wrong': 'replan', 'missing-in-plan': 'replan', 'qa-unreachable': 'replan', 'old-test-changes': 'replan', 'blocked-by-plan': 'replan', 'rounds-used': 'replan', 'no-rebase': 'replan', 'session-replan': 'replan',
 });
 const AFTER_GAP = 'its after was incomplete';
 // The lists of 58j-P4's `plan_check` line: its result, and why the plan was checked. `faults`: how many it found.
