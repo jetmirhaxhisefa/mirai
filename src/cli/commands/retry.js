@@ -4,12 +4,12 @@ import { sessionRetry } from '../../run/session-retry.js';
 import { openStore } from '../../store/home.js';
 
 // Unit 58i (58i-14, Jet's A): `mirai retry <ticket>`, and `/mirai retry <ticket>` in your session: a
-// parked ticket back to work with no key, once per park. A second retry of the same park, --accept,
-// --drop, --replan and every approval need your key (mirai unpark in your terminal). A run that is
+// parked ticket back to work with no key, once per cause and MIRAI build, 3 at most between your signed
+// moves. The next one, --accept, --drop, --replan and every approval need your key (mirai unpark in your terminal). A run that is
 // waiting picks the ticket up within 30 s.
 export default {
   name: 'retry',
-  summary: 'Retry a parked ticket with no key, once per park (the second needs mirai unpark <ticket> --retry)',
+  summary: 'Retry a parked ticket with no key, once per cause (the next needs mirai unpark <ticket> --retry)',
   usage: 'mirai retry <ticket>',
   positionals: { min: 1, max: 1 },
   options: {},

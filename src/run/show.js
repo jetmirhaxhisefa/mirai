@@ -20,7 +20,7 @@ import { contentHash } from '../sign/sign.js';
 import { branchKeys } from '../sign/keys.js';
 import { blobAt, commitOf, lsTree } from '../store/git.js';
 import { openStore } from '../store/home.js';
-import { unparkCommand } from './drive.js';
+import { parkWay } from './session-retry.js';
 import { needsLine } from './needs.js';
 import { readJournal, ticketFacts } from '../store/journal.js';
 import { readTicketStatus } from '../store/tickets.js';
@@ -136,7 +136,7 @@ export function showData({ cwd, env, ticket, askHost = false, hostOf = null }) {
   const derived = status ? deriveTicketState(status, facts) : null;
   const effective = derived?.state ?? null;
   return {
-    ticket, title, state: effective ?? status?.state ?? null, by_hand: derived?.byHand === true, host_note: seen.notes[0]?.text ?? null, park_reason: status?.park_reason ?? null, note: status?.note ?? null, risk,
+    ticket, title, state: effective ?? status?.state ?? null, by_hand: derived?.byHand === true, host_note: seen.notes[0]?.text ?? null, park_reason: status?.park_reason ?? null, park_way: effective === 'blocked' ? parkWay(store, ticket, status)?.text ?? null : null, note: status?.note ?? null, risk,
     plan_lint: effective === 'blocked' && status?.park_reason === 'bad-plan' ? readPlanLint(store, ticket, planText) : null,
     // Unit 58i (58i-19 (6), F282): the ticket an `after-missing` park waits for (kept in the store).
     needs: needsLine({ store, ticket, stateOf: (k) => { try { return deriveTicketState(readTicketStatus(store, k)?.status ?? null, ticketFacts(events, k)).state; } catch { return null; } } }),
@@ -204,7 +204,7 @@ export function showText(d, { full = false, words = hostWords(null) } = {}) {
   if (d.attempts?.length) row('Attempts', d.attempts.map(attemptWords).join(' · '));
   row('Rounds', `${d.rounds.used} of ${d.rounds.of} used · new plans by MIRAI ${d.rounds.replans} of ${d.rounds.replans_of}${d.parks.length ? ` · parks: ${d.parks.map((p) => `${plain(p.reason)} ×${p.count}`).join(', ')}` : ' · no parks'}`);
   row('Usage', `${d.usage.turns} turns · ${d.usage.tokens >= 1e6 ? `${(d.usage.tokens / 1e6).toFixed(1)} M` : `${Math.round(d.usage.tokens / 1000)} k`} tokens · ${d.usage.minutes} min`);
-  row('Parked', d.state === 'blocked' ? `${plain(d.park_reason ?? '')}${d.note ? `: ${plain(d.note).slice(0, full ? 2000 : 200)}` : ''} · then: ${d.park_reason === 'after-missing' ? 'nothing: it wakes by itself' : unparkCommand(d.ticket, d.park_reason)}` : '—');
+  row('Parked', d.state === 'blocked' ? `${plain(d.park_reason ?? '')}${d.note ? `: ${plain(d.note).slice(0, full ? 2000 : 200)}` : ''} · then: ${d.park_reason === 'after-missing' ? 'nothing: it wakes by itself' : plain(d.park_way ?? '')}` : '—');
   if (d.needs) row('Waits for', plain(d.needs));
   // A bad plan's lint problems: what Kai's plan got wrong, so you can judge it.
   const lint = d.plan_lint ?? [];

@@ -39,7 +39,8 @@ export function newPlanCause(store, ticket, stop) {
   if (!stop || typeof stop.step !== 'string' || stop.needs_ticket) return null;
   if (stop.kind === 'parked') {
     const status = readTicketStatus(store, ticket)?.status ?? null;
-    return status?.state === 'blocked' && Object.hasOwn(PARKS, status.park_reason ?? '') ? PARKS[status.park_reason](store, ticket) : null;
+    // A new plan can't help where MIRAI's own check is the likely cause.
+    return status?.state === 'blocked' && !status.own_check && Object.hasOwn(PARKS, status.park_reason ?? '') ? PARKS[status.park_reason](store, ticket) : null;
   }
   if (stop.kind !== 'needs-you' || !BUILD_STEPS.includes(stop.step)) return null;
   if (stop.cause === 'old-test') return 'old-test-changes';

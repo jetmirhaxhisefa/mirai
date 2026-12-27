@@ -538,7 +538,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   // Unit 58i (58i-4, 58i-5): parks `ticket` for this run; false when its state can't park.
   const parkHere = (ticket, reason, code, why, known, extra = {}) => {
     try {
-      parkTicket(store, ticket, { reason, why: `${code}: ${String(why ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 260)}` });
+      parkTicket(store, ticket, { reason, cause: code, why: `${code}: ${String(why ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 260)}` });
     } catch {
       return false;
     }
