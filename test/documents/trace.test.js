@@ -235,6 +235,13 @@ test('43 T4: an e2e ticket with AC tests but no test carrying its journey fails;
   const named = { ...TICKET({ e2e: true }, '\nThe journey: J-2.\n') };
   assert.equal(traceTicket({ ticket: named, cases: [...ALL, pass('J-1, AC-SAMPLE-53.1: x')], journeys: JOURNEYS }).result, 'fail');
   assert.equal(traceTicket({ ticket: named, cases: [...ALL, pass('J-2, AC-SAMPLE-53.1: x')], journeys: JOURNEYS }).result, 'pass');
+  // F350: no journeys.md yet: the journey the approved plan names is enough, when its test passed; without
+  // any it still fails, and says where one is defined.
+  const plan = '---\nid: SAMPLE-53-plan\ntype: plan\nticket: SAMPLE-53\n---\n## Test list\n\n| Test | Test ID | Symbol | AC | Level | Kind |\n|---|---|---|---|---|---|\n| the reminder | `e2e/tests/reminder.spec.ts` | J-2 | AC-SAMPLE-53.1 | e2e | e2e |\n';
+  const journey = (r) => r.missing.filter((m) => m.kind === 'e2e');
+  assert.match(journey(traceTicket({ ticket: e2e, cases: ALL, journeys: '' }))[0].what, /defines no journey/);
+  assert.match(journey(traceTicket({ ticket: e2e, cases: ALL, plan, journeys: '' }))[0].what, /no passing test is named with its journey \(J-2\)/);
+  assert.deepEqual(journey(traceTicket({ ticket: e2e, cases: [...ALL, pass('J-2, AC-SAMPLE-53.1: x', 'e2e/tests/reminder.spec.ts::x')], plan, journeys: '' })), []);
 });
 
 test('43 T5 (unit 50): a tests: optional ticket with no QA pass fails with "QA evidence is needed", never for a missing test', () => {
