@@ -8,7 +8,7 @@ import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { e2eLevelOf, e2ePathsOf, e2eRoots, isE2ePath } from '../config/e2e.js';
 import { findingFingerprint } from '../findings/findings.js';
-import { checkReplies } from '../findings/verdicts.js';
+import { checkReplies, tidyReplies } from '../findings/verdicts.js';
 import { INPUT_LIMITS } from '../launch/strict.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { envFault } from '../run/faults.js';
@@ -148,10 +148,11 @@ export function journeySections(text) {
 }
 
 // The data-testids a plan names (its Code map, Tasks: the ones Kai adds). F349: not those of a Code map row
-// that is only read (a test needn't touch them), nor a pattern such as `task-<id>`, which no test can name.
+// that is only read or removed (a test needn't touch them), nor a pattern such as `task-<id>`, which no test can name.
 export function planTestIds(plan) {
-  const text = String(plan ?? '').split('\n').filter((l) => !/\|\s*read\s*\|\s*$/i.test(l)).join('\n');
-  return [...new Set([...text.matchAll(/data-testid\s*=\s*\\?["'`]?([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![\w<{$*[\u2026-])/g)].map((m) => m[1]).filter((id) => !/[-_]$/.test(id)))].slice(0, 100);
+  const text = String(plan ?? '').split('\n').filter((l) => !/\|[ \t]*`?(?:read|remove)`?[ \t]*\|[ \t]*$/i.test(l)).join('\n');
+  const ids = [...text.matchAll(/data-testid[ \t]*=[ \t]*\\?(?:["'`]([^"'`\n]*)|([^\s"'`|,;)>]+))/g)].map((m) => (m[1] ?? m[2].replace(/[.:]+$/, '')).replace(/\\$/, ''));
+  return [...new Set(ids.filter((id) => /^[A-Za-z0-9](?:[A-Za-z0-9_.:/-]{0,62}[A-Za-z0-9])?$/.test(id)))].slice(0, 100);
 }
 
 // The runs this launch made (run_tests passes its launch id), from the store's own records, with
@@ -282,7 +283,7 @@ export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, change
     if (contents && testids.length) {
       const text = Object.values(contents).join('\n');
       for (const id of testids) {
-        if (!new RegExp(`(?:getByTestId\\(\\s*|data-testid=)['"\`]${id.replace(/[-]/g, '\\-')}['"\`]`).test(text)) add('/tests', 'testid-unused', `the plan names data-testid="${id}" for this test, and your test doesn't use it: select that element by it, or return missing-selector when the app lacks it (never another selector in its place)`);
+        if (!new RegExp(`(?:getByTestId\\(\\s*|data-testid=)['"\`]${id.replace(/[-./]/g, '\\$&')}['"\`]`).test(text)) add('/tests', 'testid-unused', `the plan names data-testid="${id}" for this test, and your test doesn't use it: select that element by it, or return missing-selector when the app lacks it (never another selector in its place)`);
       }
     }
   } else if (s.result === 'app-fail') {
@@ -310,7 +311,7 @@ export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, change
   }
   // Rex's findings on the test (Decision 5): a reply for each, as Kai's.
   if (findingIds.length && ['written'].includes(s.result)) {
-    const c = checkReplies(JSON.stringify({ replies: Array.isArray(s.replies) ? s.replies : [] }), { findingIds });
+    const c = checkReplies(JSON.stringify({ replies: tidyReplies(s.replies) }), { findingIds });
     if (!c.ok) for (const p of c.problems.slice(0, 10)) add(p.path, p.code ?? 'replies', p.reason);
     else value.replies = c.value.replies.map(({ id, outcome, reason }) => ({ id, outcome, ...(reason !== undefined ? { reason } : {}) }));
   }

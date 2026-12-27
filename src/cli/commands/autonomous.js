@@ -88,7 +88,7 @@ export default {
     if (what !== undefined && !['on', 'off'].includes(what)) throw Object.assign(new MiraiError(`mirai autonomous takes on or off, not "${plain(what).slice(0, 20)}"`, EXIT.USAGE), { code: 'usage' });
     const store = openStore({ cwd: io.cwd, env: io.env });
     if (what === undefined) return status(io, store);
-    const via = viaOf(io, `mirai autonomous ${what}`, 'autonomous');
+    const via = viaOf(io, `mirai autonomous ${what}`, `autonomous ${what}`);
     // Unit 58j (T2): the start signature of one epic, withdrawn (no key: it only takes autonomy away).
     if (what === 'off' && epic !== undefined) {
       const line = startLineOf(readJournal(store).events, epic);

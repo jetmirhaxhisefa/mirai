@@ -361,7 +361,7 @@ export function qaReportView(verdict, results = {}) {
   const acs = verdict.acs.map(({ note: _n, claimed_cause: _c, ...a }) => (a.surface === 'internal' && results[a.ac]?.length && a.result !== 'inconclusive'
     ? { ...a, evidence: [...a.evidence, ...results[a.ac].map((x) => ({ kind: 'test', ref: String(x.run ?? x.test).slice(0, 256) }))].slice(0, 20) }
     : a));
-  const v = verdict.verdict === 'blocked' ? 'blocked' : acs.some((a) => a.result === 'fail') ? 'fail' : acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : verdict.verdict === 'fail' ? 'fail' : 'pass';
+  const v = verdict.verdict === 'blocked' ? 'blocked' : acs.some((a) => a.result === 'fail') || verdict.issues.some(serious) ? 'fail' : acs.some((a) => a.result === 'inconclusive') ? 'inconclusive' : verdict.verdict === 'fail' ? 'fail' : 'pass';
   return JSON.stringify({ ...verdict, verdict: v, acs });
 }
 
@@ -413,8 +413,11 @@ export async function proveInternal({ cwd, env, evidence, levels, testRun, signa
       const { level, name } = namedTest(full.trim(), testLevels);
       if (!level) continue;
       let target = null;
-      if (name.includes('::')) target = { test: name };
-      else {
+      if (name.includes('::')) {
+        const [file, ...rest] = name.split('::');
+        const files = find(cwd, file);
+        target = { test: files.length === 1 ? [files[0], ...rest].join('::') : name };
+      } else {
         const files = find(cwd, name);
         if (files.length === 1) target = { path: files[0] };
         else {
@@ -422,12 +425,20 @@ export async function proveInternal({ cwd, env, evidence, levels, testRun, signa
           continue;
         }
       }
-      try {
-        const r = await testRun({ cwd, env, name: level, ...target, by: 'mirai', signal });
-        out[ac].push({ test: full, outcome: r?.outcome === 'pass' ? 'pass' : r?.outcome === 'fail' ? 'fail' : 'error', run: r?.id ?? null });
-      } catch (err) {
-        out[ac].push({ test: full, outcome: 'error', run: null, why: String(err?.message ?? err).slice(0, 200) });
+      // No level named: the first one whose service mounts the file runs it.
+      let first = null;
+      for (const at of full.trim().startsWith(`${level}:`) ? [level] : testLevels) {
+        try {
+          const r = await testRun({ cwd, env, name: at, ...target, by: 'mirai', signal });
+          out[ac].push({ test: full, outcome: r?.outcome === 'pass' ? 'pass' : r?.outcome === 'fail' ? 'fail' : 'error', run: r?.id ?? null });
+          first = null;
+          break;
+        } catch (err) {
+          first ??= err;
+          if (err?.code !== 'bad-path') break;
+        }
       }
+      if (first) out[ac].push({ test: full, outcome: 'error', run: null, why: String(first?.message ?? first).slice(0, 200) });
     }
   }
   return out;

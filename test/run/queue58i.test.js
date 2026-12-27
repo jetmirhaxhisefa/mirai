@@ -340,6 +340,7 @@ test('F288: when the only wait left is a plan approved while the run was busy, t
   assert.deepEqual([...seen.build].sort(), ['BKT-61', 'BKT-68', 'BKT-72'], 'all three built in the one run');
   // F353: they waited and finished in this run, so its end names none of them as left over.
   assert.equal(linesOf(f, r, 'run_finished')[0].stop_why, 'nothing more is ready: every ticket of the queue ended');
+  assert.deepEqual([linesOf(f, r, 'run_finished')[0].waits, r.waits], [0, []], 'nor its count, its report and its notification');
 });
 
 // F288's bound (the hang of f46c6fc6): a gate that keeps stopping although nextStep says it doesn't

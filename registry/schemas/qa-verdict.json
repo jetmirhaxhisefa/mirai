@@ -18,7 +18,7 @@
         "inconclusive",
         "blocked"
       ],
-      "description": "pass: every criterion passed and no critical or high issue; fail: a criterion failed or a critical or high issue; inconclusive: none failed and one or more couldn't be checked (no round is used); blocked: the app stopped answering during the run (no round is used)."
+      "description": "pass: every criterion passed and no issue that fails the ticket (critical, high, or a medium functional one with its ac); fail: a criterion failed or such an issue; inconclusive: none failed and one or more couldn't be checked (no round is used); blocked: the app stopped answering during the run (no round is used)."
     },
     "blocked_reason": {
       "type": "string",

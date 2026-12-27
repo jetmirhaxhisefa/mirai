@@ -5,6 +5,8 @@
 // { outcome: 'written' | 'paused', summary, template_gaps: [{ type, what, where }],
 //   documents: [{ name, text }] (the local store only: MIRAI writes them), question? (Q-n, paused) }
 
+import { tidyGaps } from '../findings/verdicts.js';
+
 export const DOC_NAMES = Object.freeze(['brief.md', 'prd.md', 'interview.md']);
 const TEXT_MAX = 400_000;
 const LINE = /^[^\n\r]{1,500}$/;
@@ -51,7 +53,8 @@ export const NORA_SCHEMA = Object.freeze({
 });
 
 // The checked result: { value } or { problem }. `local`: whether the documents come back here.
-export function checkNoraResult(v, { local }) {
+export function checkNoraResult(given, { local }) {
+  const v = tidyGaps(given);
   const no = (why) => ({ problem: `her result ${why}` });
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return no('is missing (no structured output)');
   const extra = Object.keys(v).filter((k) => !Object.hasOwn(NORA_SCHEMA.properties, k));

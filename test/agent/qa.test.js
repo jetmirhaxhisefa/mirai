@@ -10,7 +10,7 @@ import { buildRecordPath } from '../../src/agent/build.js';
 import { fixFrom, runFix } from '../../src/agent/fix.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runReview } from '../../src/agent/review.js';
-import { acTextsOf, latestQa, launchEvidence, qaFindings, qaNext, qaOutcome, qaPath, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
+import { acTextsOf, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
 import { qaPassOf } from '../../src/agent/qa-records.js';
 import { checkQaVerdict, namesUi, surfaceFits } from '../../src/findings/verdicts.js';
 import { collectInbox } from '../../src/inbox/collect.js';
@@ -456,6 +456,7 @@ test('F354: a passed criterion with a medium functional issue against it is a fa
   const of = (o) => ({ verdict: 'pass', acs: [{ ac: 'AC-X.6', surface: 'endpoint', result: 'pass', evidence: [] }], issues: [{ id: 'I1', title: 'A guest gets 500, not 401', category: 'functional', severity: 'medium', ac: 'AC-X.6', description: 'no JSON header', steps: ['ask'], evidence: [], ...o }] });
   assert.equal(qaOutcome(of({})), 'fail');
   assert.deepEqual(qaFindings(of({})).map((x) => [x.symbol, x.basis.kind, x.severity]), [['AC-X.6', 'ac', 'blocking']]);
+  assert.equal(JSON.parse(qaReportView(of({}))).verdict, 'fail', 'the report says what MIRAI recorded');
   for (const o of [{ severity: 'low' }, { category: 'visual' }, { ac: undefined }]) {
     assert.equal(qaOutcome(of(o)), 'pass', JSON.stringify(o));
     assert.deepEqual(qaFindings(of(o)), []);

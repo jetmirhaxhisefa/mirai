@@ -161,3 +161,25 @@ test('F276: findTestFile finds one file by its name without extension, and skips
   assert.deepEqual(findTestFile(root, 'frontend/src/Form.test.tsx'), ['frontend/src/Form.test.tsx'], 'the whole path is that file');
   assert.equal(findTestFile(root, 'src/Form.test.tsx').length, 2);
 });
+
+test('F348: with no level named, the level whose service mounts the file runs it; a short name before :: finds its file', async () => {
+  const { proveInternal } = await import('../../src/agent/qa.js');
+  const { parseEvidence } = await import('../../src/tickets/evidence.js');
+  assert.deepEqual(parseEvidence('test `./frontend/src/Form.test.tsx`'), { kind: 'test', name: 'frontend/src/Form.test.tsx' });
+  const ran = [];
+  const run = (evidence, fail = 'bad-path') => proveInternal({
+    cwd: '/r', env: {}, evidence, levels: [{ name: 'unit' }, { name: 'frontend' }],
+    find: (_root, n) => (n === 'SumTest.php' ? ['backend/tests/SumTest.php'] : [n]),
+    testRun: async (o) => {
+      ran.push([o.name, o.path ?? o.test]);
+      if (o.name === 'unit' && o.path) throw Object.assign(new Error('not mounted'), { code: fail });
+      return { outcome: 'pass', id: 't-1' };
+    },
+  });
+  const of = async (name, fail) => (await run({ 'AC-1': { kind: 'test', name } }, fail))['AC-1'].map((x) => x.outcome);
+  assert.deepEqual(await of('frontend/src/Form.test.tsx'), ['pass']);
+  assert.deepEqual(await of('SumTest.php::test_x'), ['pass']);
+  assert.deepEqual(ran, [['unit', 'frontend/src/Form.test.tsx'], ['frontend', 'frontend/src/Form.test.tsx'], ['unit', 'backend/tests/SumTest.php::test_x']]);
+  assert.deepEqual(await of('unit:frontend/src/Form.test.tsx'), ['error'], 'a named level stays the one asked');
+  assert.deepEqual(await of('frontend/src/Form.test.tsx', 'docker-down'), ['error'], 'another fault is no reason to try elsewhere');
+});

@@ -3,7 +3,7 @@ import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { findingFingerprint } from '../findings/findings.js';
-import { checkReplies } from '../findings/verdicts.js';
+import { checkReplies, tidyReplies } from '../findings/verdicts.js';
 import { withSeq } from '../store/journal.js';
 import { usageCheck, usageStop } from '../loop/ledger.js';
 import { afterRound, beforeLaunch, readLoop, settleLaunch } from '../loop/guard.js';
@@ -357,7 +357,7 @@ export async function runFix({ cwd, env, ticket, nextToken, unattended = false, 
           const answered = s && typeof s === 'object' && !Array.isArray(s) ? s.replies : undefined;
           if (s && typeof s === 'object' && !Array.isArray(s)) launched = { ...r, structured: Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'replies')) };
           if (r.outcome === 'ok') {
-            const c = checkReplies(JSON.stringify({ replies: Array.isArray(answered) ? answered : [] }), { findingIds: sent.map((f) => f.id) });
+            const c = checkReplies(JSON.stringify({ replies: tidyReplies(answered) }), { findingIds: sent.map((f) => f.id) });
             if (c.ok) replies = c.value.replies.map(({ id, outcome, reason, because }) => ({ id, outcome, ...(reason !== undefined ? { reason } : {}), ...(because !== undefined ? { because } : {}) }));
             // A reply MIRAI can't take isn't a dispute: the finding stays, and Rex looks at it again.
             else repliesProblem = c.problems.slice(0, 3).map((p) => `${p.path} ${p.reason}`).join('; ');

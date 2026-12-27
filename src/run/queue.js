@@ -382,6 +382,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   const reasked = new Set();
   const idleMs = Math.round((Number(config0.run?.idle_hours) > 0 ? Number(config0.run.idle_hours) : IDLE_HOURS_DEFAULT) * 3_600_000);
   const keysNow = () => branchKeys(store.checkout, store.branch, store.gitEnv);
+  // F353: what still waits at the end: each ticket's last wait, but no ticket that finished after it.
+  const openWaits = () => [...new Map(waits.map((w) => [w.ticket, w])).values()].filter((w) => results[w.ticket]?.state !== 'finished');
   // What a ticket waits for now: its stop's kind, or null when it no longer waits.
   const waitsNow = (ticket) => {
     try {
@@ -1000,7 +1002,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         share = 0;
       }
       const untouched0 = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...(queued ? {} : refusedFields(stop)), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length, ...endFields(stop, { waits: waits.filter((w) => results[w.ticket]?.state !== 'finished'), skipped: stop ? skipped : [...skipped, ...neverStarted({ store, cwd, env, names: queue?.names ?? null, but: [...waits, ...skipped].map((x) => x.ticket) })] }) } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...(queued ? {} : refusedFields(stop)), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: openWaits().length, skipped: skipped.length, ...endFields(stop, { waits: openWaits(), skipped: stop ? skipped : [...skipped, ...neverStarted({ store, cwd, env, names: queue?.names ?? null, but: [...waits, ...skipped].map((x) => x.ticket) })] }) } : {}) }));
     } finally {
       awake.stop();
       release();
@@ -1019,7 +1021,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
   let report = null;
   if (queued && steps.writeRunReport) {
     try {
-      report = (await steps.writeRunReport({ cwd, env, runId, extra: { notes: [...notes], waits: [...waits] }, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) ?? null;
+      report = (await steps.writeRunReport({ cwd, env, runId, extra: { notes: [...notes], waits: openWaits() }, ...(launchOptions.hostOf ? { hostOf: launchOptions.hostOf } : {}) })) ?? null;
     } catch (err) {
       if (!err?.reportFailedLogged) logReportFailed(store, runId, err);
       notes.push(`the run's report wasn't saved: ${err.message}; mirai report ${runId} builds it`);
@@ -1032,10 +1034,10 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     const c = report?.model?.counts ?? null;
     const landed = Object.values(results).filter((r) => r.state === 'finished' && r.landed).length;
     const mrs = Object.values(results).filter((r) => r.state === 'finished' && !r.landed && r.mr).length;
-    sendNotify({ event: 'run-ended', reason, faultCode: stop?.fault_code ?? null, landed: c ? c.landed : landed, mrs: c ? c.mrs : mrs, parked: c ? c.parked : waits.filter((w) => w.kind === 'parked').length, skipped: c ? c.skipped : skipped.length, waits, stop, short: report?.model?.words?.short ?? hostWords(null).short, ...(report?.link ? { open: report.link } : {}) });
+    sendNotify({ event: 'run-ended', reason, faultCode: stop?.fault_code ?? null, landed: c ? c.landed : landed, mrs: c ? c.mrs : mrs, parked: c ? c.parked : openWaits().filter((w) => w.kind === 'parked').length, skipped: c ? c.skipped : skipped.length, waits: openWaits(), stop, short: report?.model?.words?.short ?? hostWords(null).short, ...(report?.link ? { open: report.link } : {}) });
   }
   await Promise.allSettled(pending);
-  return { runId, outcome: stop ? 'stopped' : 'finished', stop, stopReason: reason, preset: effective, tickets: results, order, untouched, steps: done, notes, waits, skipped, autoApproved, ...(report ? { report } : {}) };
+  return { runId, outcome: stop ? 'stopped' : 'finished', stop, stopReason: reason, preset: effective, tickets: results, order, untouched, steps: done, notes, waits: openWaits(), skipped, autoApproved, ...(report ? { report } : {}) };
 }
 
 // How a queue run ended, for its run_finished line and its report: why, the scope and the rule of the

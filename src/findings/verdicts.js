@@ -70,6 +70,20 @@ export function checkReviewVerdict(input) {
   });
 }
 
+// F356: an agent's text for a one-line field: one line, no invisible characters, cut to `max`.
+export const oneLineOf = (s, max) => s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').trim().slice(0, max).replace(/[\ud800-\udbff]$/, '').trim();
+// An agent's replies as MIRAI reads them: one long reason, or a reason beside "fixed", never costs the others.
+export const tidyReplies = (list) => (Array.isArray(list) ? list : []).map((r) => {
+  if (r === null || typeof r !== 'object' || typeof r.reason !== 'string') return r;
+  const { reason, ...rest } = r;
+  const line = oneLineOf(reason, 300);
+  return r.outcome === 'fixed' || !line ? rest : { ...rest, reason: line };
+});
+// Template gaps an agent reports, the same way.
+export const tidyGaps = (v) => (Array.isArray(v?.template_gaps)
+  ? { ...v, template_gaps: v.template_gaps.map((g) => (g && typeof g.what === 'string' && typeof g.where === 'string' ? { ...g, what: oneLineOf(g.what, 500), where: oneLineOf(g.where, 200) } : g)) }
+  : v);
+
 // `findingIds`: the blocking findings the replies answer, when known.
 export function checkReplies(input, { findingIds } = {}) {
   return check('finding-replies', input, (v, add) => {

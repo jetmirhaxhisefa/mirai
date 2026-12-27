@@ -6,6 +6,7 @@
 //   src/tickets/sitting.js; 58j-P2: they replace the pause at her first question],
 //   documents: [{ name, text }] (the local store only: MIRAI writes them) }
 
+import { tidyGaps } from '../findings/verdicts.js';
 import { ITEMS_SCHEMA, itemsProblem } from '../tickets/sitting.js';
 
 export const ANSWERS = Object.freeze(['changed', 'no-change', 'listed']);
@@ -62,7 +63,8 @@ export const TESS_SCHEMA = Object.freeze({
 
 // The checked result: { value } or { problem }. `local`: whether the documents come back here;
 // `one`: a lone ticket (no epic, no list of decisions).
-export function checkTessResult(v, { local, one = false }) {
+export function checkTessResult(given, { local, one = false }) {
+  const v = tidyGaps(given);
   const no = (why) => ({ problem: `her result ${why}` });
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return no('is missing (no structured output)');
   const extra = Object.keys(v).filter((k) => !Object.hasOwn(TESS_SCHEMA.properties, k));

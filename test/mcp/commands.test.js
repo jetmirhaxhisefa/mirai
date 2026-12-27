@@ -158,7 +158,7 @@ test('F345: every session command that stands in for a terminal is accepted unde
     return out;
   };
   const seen = [];
-  for (const [command, spec] of Object.entries(COMMANDS).filter(([, x]) => x.tty)) {
+  for (const [command, spec] of Object.entries(COMMANDS)) {
     const argv = spec.argv(args);
     // Only the commands that come to the terminal check here prove anything.
     if (!/in a real terminal/.test(await say(argv, {}))) continue;
@@ -168,7 +168,7 @@ test('F345: every session command that stands in for a terminal is accepted unde
     writeStatus(store, id, { state: 'running', pid: process.ppid, command });
     assert.doesNotMatch(await say(argv, { MIRAI_SESSION_REQUEST: id }), /in a real terminal/, command);
   }
-  for (const c of ['design', 'design research', 'design skip-research', 'tickets', 'ticket fix', 'write', 'verify']) assert.ok(seen.includes(c), `${c}: not reached, saw ${seen.join(', ')}`);
+  for (const c of ['autonomous off', 'design', 'design research', 'design skip-research', 'tickets', 'ticket fix', 'write', 'verify']) assert.ok(seen.includes(c), `${c}: not reached, saw ${seen.join(', ')}`);
 });
 
 test('21f T6: the real chain, no model: mirai_command → a detached worker from the trust root → mirai status, answered at once', async () => {
