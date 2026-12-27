@@ -451,6 +451,17 @@ test('50: MIRAI reads the outcome itself; a FAIL\'s findings are its failed crit
   assert.equal(qaOutcome({ verdict: 'inconclusive', acs: [{ result: 'inconclusive' }], issues: [] }), 'inconclusive');
 });
 
+// F354 (SAMPLE-637): QA reported that a guest gets 500, not the promised 401, and passed the criterion.
+test('F354: a passed criterion with a medium functional issue against it is a fail; other small issues stay follow-ups', () => {
+  const of = (o) => ({ verdict: 'pass', acs: [{ ac: 'AC-X.6', surface: 'endpoint', result: 'pass', evidence: [] }], issues: [{ id: 'I1', title: 'A guest gets 500, not 401', category: 'functional', severity: 'medium', ac: 'AC-X.6', description: 'no JSON header', steps: ['ask'], evidence: [], ...o }] });
+  assert.equal(qaOutcome(of({})), 'fail');
+  assert.deepEqual(qaFindings(of({})).map((x) => [x.symbol, x.basis.kind, x.severity]), [['AC-X.6', 'ac', 'blocking']]);
+  for (const o of [{ severity: 'low' }, { category: 'visual' }, { ac: undefined }]) {
+    assert.equal(qaOutcome(of(o)), 'pass', JSON.stringify(o));
+    assert.deepEqual(qaFindings(of(o)), []);
+  }
+});
+
 // ---- T8: qa_run, the report, trace, show ----------------------------------------------------
 
 test('50 T8: mirai report --qa adds the qa_run lines up per ticket type, with the launches\' minutes and cost from the run log', () => {

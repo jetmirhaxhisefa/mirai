@@ -237,11 +237,12 @@ function keepEvidence(store, ticket, n, refs, evidence) {
 
 // Kai's findings from a failed QA run (Decision 3; 46's finding sources, `source: "qa"`): one per failed
 // criterion, with the issues about it; one per critical or high issue not tied to a failed criterion.
-// Medium and low issues of a fail are follow-ups in the report, as a review's should-fix are.
+// Medium and low issues of a fail are follow-ups in the report, as a review's should-fix are. F354: not a
+// medium functional one that names a criterion: the app then does something else than the ticket promises.
+const serious = (x) => x.severity === 'critical' || x.severity === 'high' || (x.severity === 'medium' && x.category === 'functional' && Boolean(x.ac));
 export function qaFindings(verdict) {
   const out = [];
   const failed = verdict.acs.filter((a) => a.result === 'fail');
-  const serious = (x) => x.severity === 'critical' || x.severity === 'high';
   for (const a of failed) {
     const issues = verdict.issues.filter((x) => x.ac === a.ac);
     const claim = issues.length ? `${a.ac} fails on the running app: ${issues.map((x) => `${x.title}. ${x.description}`).join(' ')}` : `${a.ac} fails on the running app (see the evidence)`;
@@ -258,7 +259,7 @@ export function qaFindings(verdict) {
 // MIRAI's reading of a checked verdict (never its word alone): fail, blocked, inconclusive or pass.
 export function qaOutcome(v) {
   if (v.verdict === 'blocked') return 'blocked';
-  if (v.acs.some((a) => a.result === 'fail') || v.issues.some((x) => x.severity === 'critical' || x.severity === 'high')) return 'fail';
+  if (v.acs.some((a) => a.result === 'fail') || v.issues.some(serious)) return 'fail';
   if (v.acs.some((a) => a.result === 'inconclusive')) return 'inconclusive';
   return 'pass';
 }
