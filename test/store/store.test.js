@@ -338,6 +338,18 @@ test('T8: locks: a live holder blocks; a dead holder is broken once and logged; 
   assert.ok(Date.now() - started < 1000);
 });
 
+test('F351: a script\'s note of many lines, or a long one, never makes a move fail', () => {
+  const { env, repo } = setup();
+  const store = createStore({ cwd: repo, env });
+  // F351: an agent's reason of many lines, or a long one, never makes the move fail: one line of it is kept.
+  writeTicketStatus(store, { ticket: 'T-13', state: 'blocked', park_reason: 'cap', note: `It is missing.\n\n1. Add it.\r\n2. Again. ${'x'.repeat(600)}` });
+  const kept = readTicketStatus(store, 'T-13').status.note;
+  assert.ok(kept.startsWith('It is missing. 1. Add it. 2. Again. xxx') && kept.length <= 500 && !/[\r\n]/.test(kept), kept);
+  assert.equal(readJournal(store).events.at(-1).note, kept);
+  writeTicketStatus(store, { ticket: 'T-14', state: 'blocked', park_reason: 'cap', note: '\n\n' });
+  assert.equal(readTicketStatus(store, 'T-14').status.note ?? null, null);
+});
+
 test('T9: status files: round trip with the journal seq; a bad ticket key never becomes a path; the migration hook', () => {
   const { env, repo } = setup();
   const store = createStore({ cwd: repo, env });
