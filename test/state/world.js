@@ -486,10 +486,9 @@ async function launch(w, kind, o, { asked, saw }) {
   };
   switch (choice) {
     case 'refused': throw refused('its launch folder is over the input cap', 'inputs-over-budget');
-    // Every second one is an error in MIRAI's own code (F351), not a refusal.
-    case 'refused-unknown':
-      if (w.launches % 2 === 0) throw new TypeError(PLANNED_ERROR);
-      throw refused('something MIRAI has no name for', `odd-${kind}`);
+    // An error in MIRAI's own code (F351), not a refusal. An answer of its own: the kept sequences name theirs.
+    case 'throws': throw new TypeError(PLANNED_ERROR);
+    case 'refused-unknown': throw refused('something MIRAI has no name for', `odd-${kind}`);
     case 'red-team-stale': throw refused('the red team is stale (changed: claude_code)', 'redteam-stale');
     case 'timeout': return end('agent-failed', 'it ran longer than its time limit');
     case 'fault': return end('env-fault', 'Claude Code said nothing to check in time', { fault_code: 'launch' });
