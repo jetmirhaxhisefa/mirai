@@ -147,9 +147,11 @@ export function journeySections(text) {
   }));
 }
 
-// The data-testids a plan names (its Code map, Tasks: the ones Kai adds).
+// The data-testids a plan names (its Code map, Tasks: the ones Kai adds). F349: not those of a Code map row
+// that is only read (a test needn't touch them), nor a pattern such as `task-<id>`, which no test can name.
 export function planTestIds(plan) {
-  return [...new Set([...String(plan ?? '').matchAll(/data-testid\s*=\s*\\?["'`]?([A-Za-z0-9][A-Za-z0-9_-]{0,63})/g)].map((m) => m[1]))].slice(0, 100);
+  const text = String(plan ?? '').split('\n').filter((l) => !/\|\s*read\s*\|\s*$/i.test(l)).join('\n');
+  return [...new Set([...text.matchAll(/data-testid\s*=\s*\\?["'`]?([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![\w<{$*[\u2026-])/g)].map((m) => m[1]).filter((id) => !/[-_]$/.test(id)))].slice(0, 100);
 }
 
 // The runs this launch made (run_tests passes its launch id), from the store's own records, with
