@@ -325,7 +325,7 @@ test('F288: a plan approved while the run builds another ticket is built in the 
 test('F288: when the only wait left is a plan approved while the run was busy, the run builds it instead of ending', { timeout: 120_000 }, async () => {
   const f = await bkt60({ keys: ['BKT-61', 'BKT-68', 'BKT-72'] });
   let whileBusy = null;
-  const { seen } = await runBkt60(f, {
+  const { r, seen } = await runBkt60(f, {
     you: ({ store, marks, state, approve }) => {
       if (state === 'waiting' && planWaits(store, 'BKT-61', marks)) approve('BKT-61');
     },
@@ -338,6 +338,8 @@ test('F288: when the only wait left is a plan approved while the run was busy, t
   });
   assert.ok(whileBusy, `BKT-68's plan was approved during another build (plans: ${seen.plan.join(', ')}; builds: ${seen.build.join(', ')})`);
   assert.deepEqual([...seen.build].sort(), ['BKT-61', 'BKT-68', 'BKT-72'], 'all three built in the one run');
+  // F353: they waited and finished in this run, so its end names none of them as left over.
+  assert.equal(linesOf(f, r, 'run_finished')[0].stop_why, 'nothing more is ready: every ticket of the queue ended');
 });
 
 // F288's bound (the hang of f46c6fc6): a gate that keeps stopping although nextStep says it doesn't

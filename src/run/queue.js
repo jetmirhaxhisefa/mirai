@@ -1000,7 +1000,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         share = 0;
       }
       const untouched0 = queued ? [] : tickets.filter((t) => results[t].state === 'untouched');
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...(queued ? {} : refusedFields(stop)), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length, ...endFields(stop, { waits, skipped: stop ? skipped : [...skipped, ...neverStarted({ store, cwd, env, names: queue?.names ?? null, but: [...waits, ...skipped].map((x) => x.ticket) })] }) } : {}) }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: 'run', event: 'run_finished', tickets_done: finished, tickets_parked: parked, limit_share: Math.min(100, Math.round(share * 100) / 100), ...(stop?.code && /^[a-z][a-z0-9_-]{0,63}$/.test(stop.code) ? { stop_code: stop.code } : {}), ...(stop?.usage ? { usage: usageNumbers(stop.usage) } : {}), ...(stop?.fault_code ? { fault_code: stop.fault_code } : {}), ...errorFields(stop), ...(queued ? {} : refusedFields(stop)), untouched: untouched0, ...(queued ? { stop_reason: stopReasonOf(stop), auto_approved: autoApproved, waits: waits.length, skipped: skipped.length, ...endFields(stop, { waits: waits.filter((w) => results[w.ticket]?.state !== 'finished'), skipped: stop ? skipped : [...skipped, ...neverStarted({ store, cwd, env, names: queue?.names ?? null, but: [...waits, ...skipped].map((x) => x.ticket) })] }) } : {}) }));
     } finally {
       awake.stop();
       release();
@@ -1041,6 +1041,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
 // How a queue run ended, for its run_finished line and its report: why, the scope and the rule of the
 // scope table that ended it, and the way forward (58h-4, 58i-1). Unit 58j (F313): every end says all
 // of it, one that found nothing ready too.
+// F353: a ticket that waited and finished later in the same run is not left over.
 const oneLine = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 // F313: the queue's tickets no pick ever reached: what each one waits for ([{ ticket, code }]).
 function neverStarted({ store, cwd, env, names, but }) {
