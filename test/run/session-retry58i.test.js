@@ -76,7 +76,7 @@ test('58i-14: a session retry needs no key and works once; the same park again n
   const want = retryTarget(store, 'PMT-31', { items: openItems(store, 'PMT-31', { parkReason: 'qa-blocked' }) });
   const run1 = quiet(f);
   assert.equal(await main(['retry', 'PMT-31'], run1.io), EXIT.OK, run1.err() + run1.out());
-  assert.match(run1.out(), new RegExp(`retried: PMT-31 is ${want} again \\(session retry, no key; once for this park\\)`));
+  assert.match(run1.out(), new RegExp(`retried: PMT-31 is ${want} again \\(session retry, no key; once for this cause\\)`));
   assert.equal(readTicketStatus(store, 'PMT-31').status.state, want, 'the same place as the keyed retry');
   const line = readJournal(store).events.filter((e) => e.type === 'session_retried' && e.ticket === 'PMT-31');
   assert.equal(line.length, 1);

@@ -188,7 +188,7 @@ SAMPLE-61 needs a decision (parked: qa-blocked)
     AC-SAMPLE-61.3: needs-command; proposal: add a QA command for the MySQL migration level (Ivy (mirai-qa))
     AC-SAMPLE-61.5: needs-command; proposal: the same command
   the options:
-    retry: /mirai retry SAMPLE-61 in your session, or mirai retry SAMPLE-61 (no key, once for this park)
+    retry: /mirai retry SAMPLE-61 in your session, or mirai retry SAMPLE-61 (no key, once for this cause)
     re-plan: mirai unpark SAMPLE-61 --replan (your key)
     drop: mirai unpark SAMPLE-61 --drop (your key)
   MIRAI recommends: first settle what QA couldn't run (AC-SAMPLE-61.3: add a QA command for the MySQL migration level; AC-SAMPLE-61.5: the same command); then retry, because a retry before that stops the same way
@@ -209,7 +209,7 @@ A run that is waiting picks the retried ticket up within 30 seconds, with no sec
 **Likely MIRAI's own check.** A fixed check (the E2E result's, the QA verdict's, the search for a named test,
 the trace, the plan's lint) that refuses the same thing the same way again after a retry parks the ticket with
 that said: the rule, what it refused and what ran, kept in the store (`tickets/<ticket>/own-check.json`). The
-work doesn't pass. No retry or new plan is spent on it until MIRAI changes or you sign, and the other tickets go on.
+work doesn't pass, and the other tickets go on. Your session still has its one retry; the same refusal after it waits until MIRAI changes or you sign.
 
 ### Whose stop it is, and the same stop twice (unit 56d)
 

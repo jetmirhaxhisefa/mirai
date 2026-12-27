@@ -40,11 +40,12 @@ export function noSessionRetry(store, ticket, status, events = readJournal(store
   if (keyed) return { code: 'needs-key', why: `a ${status.park_reason} park needs your key`, command: keyed };
   const signed = lastSignature(events, ticket);
   const framework = miraiBuild(store);
-  if (status.own_check && status.seq > signed && readOwnCheck(store, ticket)?.framework === framework) return { code: 'own-check', why: 'MIRAI\'s own check refused it the same way twice: a retry can\'t help until MIRAI changes; one more needs your key', command: keyedRetry(ticket) };
   const used = events.filter((e) => e.type === 'session_retried' && e.ticket === ticket && e.seq > signed);
   if (used.length >= MAX_SESSION_RETRIES) return { code: 'session-retry-used', why: `its ${MAX_SESSION_RETRIES} retries with no key are used: the next one needs your key`, command: keyedRetry(ticket) };
-  if (used.some((e) => e.cause === causeOf(status) && (e.framework ?? null) === framework)) return { code: 'session-retry-used', why: 'the second retry of this park needs your key', command: keyedRetry(ticket) };
-  return null;
+  if (!used.some((e) => e.cause === causeOf(status) && (e.framework ?? null) === framework)) return null;
+  // "Likely" can be wrong (an agent's same slip twice), so such a park has its one retry too.
+  if (status.own_check && readOwnCheck(store, ticket)?.framework === framework) return { code: 'own-check', why: 'MIRAI\'s own check refused it the same way again: a retry can\'t help until MIRAI changes; one more needs your key', command: keyedRetry(ticket) };
+  return { code: 'session-retry-used', why: 'the second retry of this park needs your key', command: keyedRetry(ticket) };
 }
 
 // What has to exist before a retry can help, or null: the commands and tests QA named, the E2E level.
@@ -87,7 +88,7 @@ export function sessionRetry(store, ticket, { env = process.env } = {}) {
   const no = noSessionRetry(store, ticket, current, events);
   if (no) throw fail(`${no.why}: ${no.command}`, no.code, `in your terminal: ${no.command}`);
   const to = retryTarget(store, ticket, { items: openItems(store, ticket, { parkReason }), answered: [] });
-  const note = 'session retry: no key, once for this park';
+  const note = 'session retry: no key, once for this cause';
   // Unit 58j (S3): the same new attempt as the keyed retry's, in the same cases.
   const status = { ticket, state: to, note };
   const options = { expectSeq: current.seq, move: { choice: 'session-retry', note } };

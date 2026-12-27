@@ -1102,6 +1102,8 @@ function keepCrash(store, ticket, where, err) {
     return null;
   }
 }
+// The error's kind and the line that threw it (a file's name and line, no path): the same bug again, or another.
+const thrownAt = (err) => `${err?.name ?? typeof err} ${/([^/\\(\s]+:\d+):\d+\)?$/m.exec(String(err?.stack ?? ''))?.[1] ?? ''}`.trim();
 export function errorStop(err, where, ticket = null, say = null, store = null) {
   const w = ERROR_WHERE.includes(where) ? where : 'queue';
   const code = typeof err?.code === 'string' && PLAIN_CODE.test(err.code) ? err.code : null;
@@ -1114,7 +1116,7 @@ export function errorStop(err, where, ticket = null, say = null, store = null) {
     }
   }
   const crash = store && ticket ? keepCrash(store, ticket, w, err) : null;
-  return { kind: 'error', code: 'unexpected-error', why: ERROR_WORDS, next: ticket ? `mirai show ${ticket}, then mirai resume` : 'mirai resume', error_where: w, ...(code ? { error_code: code } : {}), ...(ticket ? { ticket } : {}), ...(crash ? { crash } : {}), ...(wholeRun(err) ? { whole_run: true } : {}) };
+  return { kind: 'error', code: 'unexpected-error', why: ERROR_WORDS, next: ticket ? `mirai show ${ticket}, then mirai resume` : 'mirai resume', error_where: w, error_at: thrownAt(err), ...(code ? { error_code: code } : {}), ...(ticket ? { ticket } : {}), ...(crash ? { crash } : {}), ...(wholeRun(err) ? { whole_run: true } : {}) };
 }
 // Unit 58h (58h-4; F242): the run_finished fields of a refused stop: its why and its way forward, one
 // line each (the refusing rule's code is stop_code), or {}. The report and the session's run end say

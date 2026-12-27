@@ -18,7 +18,7 @@ export default {
     checkTicketArg(ticket);
     const store = openStore({ cwd: io.cwd, env: io.env });
     const r = sessionRetry(store, ticket, { env: io.env });
-    io.stdout.write(`retried: ${ticket} is ${r.to} again (session retry, no key; once for this park)${r.rounds ? `; ${r.rounds} round${r.rounds === 1 ? '' : 's'} granted` : ''}\n`);
+    io.stdout.write(`retried: ${ticket} is ${r.to} again (session retry, no key; once for this cause)${r.rounds ? `; ${r.rounds} round${r.rounds === 1 ? '' : 's'} granted` : ''}\n`);
     io.stdout.write(r.run_id ? `the waiting run ${r.run_id} picks it up within 30 seconds\n` : `next: mirai run ${ticket}\n`);
     return EXIT.OK;
   },

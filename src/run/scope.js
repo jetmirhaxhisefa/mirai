@@ -180,7 +180,9 @@ export function routeOf(stop) {
 // that names no file is git's or an argument's, and a ConfigError about a document (`.md`) is its
 // frontmatter's: both that ticket's own. Your Ctrl-C during a git call ends the run too.
 const MACHINE_ERRNO = /^(ENOSPC|EDQUOT|EIO|EROFS|EMFILE|ENFILE|ENOMEM|EACCES|EPERM)$/;
+// A lock another MIRAI holds passes by itself: never the run's end.
 export function wholeRun(err) {
+  if (['locked', 'trust-busy'].includes(err?.code)) return false;
   if (err instanceof TrustError || (err instanceof StoreError && (err.path || err.code === 'bad-key'))) return true;
   if (err instanceof ConfigError) return !/\.md$/.test(err.source ?? '');
   return MACHINE_ERRNO.test(err?.code ?? '') || envFault(err) !== null || ['run', 'end'].includes(routeOf({ kind: 'refused', code: err?.code }).scope);

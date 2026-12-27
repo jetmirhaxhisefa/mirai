@@ -536,9 +536,9 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     }
   };
   // Unit 58i (58i-4, 58i-5): parks `ticket` for this run; false when its state can't park.
-  const parkHere = (ticket, reason, code, why, known, extra = {}) => {
+  const parkHere = (ticket, reason, code, why, known, extra = {}, step = null) => {
     try {
-      parkTicket(store, ticket, { reason, cause: code, why: `${code}: ${String(why ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 260)}` });
+      parkTicket(store, ticket, { step, reason, cause: code, why: `${code}: ${String(why ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 260)}` });
     } catch {
       return false;
     }
@@ -679,7 +679,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
     // The unknown stop's probe: the ticket tried after it ended. Skips, pauses and your limits say
     // nothing about it.
     if (probe && ticket !== probe.parked && !['skip', 'pause', 'end'].includes(route.route)) {
-      const same = route.route === 'unknown' && route.code === probe.code;
+      const same = route.route === 'unknown' && route.code === probe.code && st.error_at === probe.at;
       logLine(store, runId, { item: ticket, event: 'unknown_probe', parked: probe.parked, tried: ticket, result: same ? 'same' : 'other' });
       const was = probe;
       probe = null;
@@ -711,8 +711,8 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         await noteWait(ticket, { ...st, kind: 'needs-you' }, pick);
         return { go: true };
       case 'unknown':
-        if (parkHere(ticket, 'unknown', route.code, st.kind === 'error' ? `${route.words} in MIRAI (${st.step ?? st.error_where})${st.crash ? `; its text is in the store: ${st.crash}` : ''}` : st.why ?? route.words, false)) {
-          probe = { parked: ticket, code: route.code };
+        if (parkHere(ticket, 'unknown', route.code, st.kind === 'error' ? `${route.words} in MIRAI (${st.step ?? st.error_where})${st.crash ? `; its text is in the store: ${st.crash}` : ''}` : st.why ?? route.words, false, {}, st.step ?? st.error_where)) {
+          probe = { parked: ticket, code: route.code, at: st.error_at };
           return { go: true };
         }
         // An error whose ticket can't be parked: you dropped it meanwhile, or it ended (the others go on);
@@ -720,7 +720,7 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         if (st.kind === 'error') {
           const now1 = readTicketStatus(store, ticket)?.status?.state;
           if (['ready-for-dev', 'in-progress', 'in-review'].includes(now1)) return { stop: { ...st, ticket } };
-          probe = { parked: ticket, code: route.code };
+          probe = { parked: ticket, code: route.code, at: st.error_at };
           skip(ticket, 'not-runnable', `${route.words} in MIRAI once it was ${now1}`);
           return { go: true };
         }

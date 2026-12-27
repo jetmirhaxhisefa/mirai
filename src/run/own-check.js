@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readBuild } from '../store/attempt.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { treeId } from '../store/git.js';
 import { readJournal } from '../store/journal.js';
 
 // F348 to F350: a fixed check of MIRAI's own can refuse valid work, and then refuses it the same way every
 // time. Each such refusal is kept (tickets/<T>/own-check.json: the rule, what it refused, what ran). The same
-// one again, after a retry, is "likely MIRAI's own check": the ticket stays parked, and no more retries are
-// spent on it until MIRAI changes or you sign. The work never passes for it.
+// one again is "likely MIRAI's own check": the ticket parks with that said, and after the session's one retry
+// no more are spent on it until MIRAI changes or you sign. The work never passes for it.
 
 const pathOf = (store, ticket) => join(store.dir, 'tickets', ticket, 'own-check.json');
 
@@ -42,14 +43,15 @@ export function readOwnCheck(store, ticket) {
 }
 
 // Keeps a refusal; returns its record when the same one came before, from the same MIRAI and with no
-// signature of yours in between, else null.
+// signature of yours in between, else null. `changed`: on other work, so it may be the work's gap after all.
 export function refusedAgain(store, ticket, refusal) {
   if (!refusal) return null;
   const { events } = readJournal(store);
   const framework = miraiBuild(store);
   const last = readOwnCheck(store, ticket);
   const same = last?.rule === refusal.rule && last.input === refusal.input && last.framework === framework && last.seq >= lastSignature(events, ticket);
-  const record = { schema: 1, ...refusal, framework, seq: events.at(-1)?.seq ?? 0, times: same ? last.times + 1 : 1, at: new Date().toISOString() };
+  const head = readBuild(store, ticket)?.head ?? null;
+  const record = { schema: 1, ...refusal, framework, head, changed: same && (last.head ?? null) !== head, seq: events.at(-1)?.seq ?? 0, times: same ? last.times + 1 : 1, at: new Date().toISOString() };
   ensurePrivateDir(join(store.dir, 'tickets', ticket));
   atomicWrite(pathOf(store, ticket), `${JSON.stringify(record, null, 2)}\n`);
   return same ? record : null;

@@ -20,7 +20,7 @@ const SAYS = Object.freeze({
   'high-risk-review': 'The review passed, but the change touches a protected path (instruction files, hooks, auto-run config), which always waits for you.',
   'bad-verdict': `${fullName('mirai-reviewer')}'s or ${fullName('mirai-qa')}'s verdict didn't come back as valid structured output.`,
   // Unit 50: QA couldn't check a criterion; no round was used.
-  'qa-blocked': `${fullName('mirai-qa')} couldn't check a criterion: a QA command or a named test is missing, a criterion is too vague, or test data can't be reached (each one's proposal: mirai show <ticket>). Settle it, then /mirai retry <ticket>, or mirai unpark <ticket> --retry, runs QA again.`,
+  'qa-blocked': `${fullName('mirai-qa')} couldn't check a criterion: a QA command or a named test is missing, a criterion is too vague, or test data can't be reached (each one's proposal: mirai show <ticket>). Settle it, then a retry runs QA again.`,
   'deps-review': 'Installing its approved packages needs you: an existing version would change, a package comes from outside the registry, or too many are added. Nothing was committed.',
   // Unit 61 (decision 5): the plan can't be made without going against an accepted ADR.
   'adr-conflict': 'Its plan would go against an accepted ADR, and that is yours to decide: change the ticket, or supersede the ADR with a new one; then mirai unpark <ticket> --retry for a new plan.',
@@ -39,13 +39,13 @@ const SAYS = Object.freeze({
 // Ivy's E2E step: the project has no E2E level, and a journey changed on a ticket that isn't e2e: true.
 const CAUSE_SAYS = Object.freeze({
   'qa-blocked': Object.freeze({
-    'no-e2e-level': `Cause no-e2e-level: the ticket is e2e: true, but the project has no E2E level with [testing] e2e_paths, so ${fullName('mirai-qa')} has nowhere to write its journey's test. Add the Playwright level (mirai setup verify-app --e2e-paths fills e2e_paths), or make the ticket e2e: false; then /mirai retry <ticket>, or mirai unpark <ticket> --retry.`,
-    'e2e-flag': `Cause e2e-flag: the end-to-end test fails because the journey changed on purpose, on a ticket that isn't e2e: true. Set e2e: true on the ticket (journeys.md's critical journey changes), approve it, then /mirai retry <ticket>, or mirai unpark <ticket> --retry: ${fullName('mirai-qa')} updates the test.`,
+    'no-e2e-level': `Cause no-e2e-level: the ticket is e2e: true, but the project has no E2E level with [testing] e2e_paths, so ${fullName('mirai-qa')} has nowhere to write its journey's test. Add the Playwright level (mirai setup verify-app --e2e-paths fills e2e_paths), or make the ticket e2e: false; then retry.`,
+    'e2e-flag': `Cause e2e-flag: the end-to-end test fails because the journey changed on purpose, on a ticket that isn't e2e: true. Set e2e: true on the ticket (journeys.md's critical journey changes), approve it, then retry: ${fullName('mirai-qa')} updates the test.`,
   }),
 });
 
 // `own`: the record of a fixed check that refused the same way again (src/run/own-check.js).
-const ownSays = (o) => `Likely MIRAI's own check, not the work: the same refusal came back after a retry. The rule: ${plain(o.rule).slice(0, 60)}. It refused: ${plain(o.input).slice(0, 150)}. What ran: ${plain(o.ran).slice(0, 80)}. No more retries until MIRAI changes; the other tickets go on.`;
+const ownSays = (o) => `Likely MIRAI's own check${o.changed ? ' (or the same gap in the work again: it changed in between)' : ', not the work'}: the same refusal came back. The rule: ${plain(o.rule).slice(0, 60)}. It refused: ${plain(o.input).slice(0, 150)}. What ran: ${plain(o.ran).slice(0, 80)}.`;
 
 export function parkingNote({ reason, why = null, evidence = [], cause = null, own = null }) {
   const lines = own ? [ownSays(own)] : [(cause && CAUSE_SAYS[reason]?.[cause]) || SAYS[reason] || 'Parked.', ...(why ? [plain(String(why)).slice(0, 300)] : [])];

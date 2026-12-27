@@ -49,7 +49,7 @@ export function parkDecision(store, ticket) {
   const options = [
     no
       ? { choice: 'retry', key: true, terminal: no.command, why: no.why }
-      : { choice: 'retry', key: false, session: `/mirai retry ${ticket}`, terminal: `mirai retry ${ticket}`, why: 'no key, once for this park' },
+      : { choice: 'retry', key: false, session: `/mirai retry ${ticket}`, terminal: `mirai retry ${ticket}`, why: 'no key, once for this cause' },
     { choice: 're-plan', key: true, terminal: `mirai unpark ${ticket} --replan` },
     { choice: 'drop', key: true, terminal: `mirai unpark ${ticket} --drop` },
   ];
@@ -71,7 +71,7 @@ export function parkDecisionText(d) {
   lines.push(`  ${d.causes.length === 1 ? 'the cause' : `the causes (${d.causes.length})`}:`);
   for (const c of d.causes) lines.push(`    ${c.item}: ${c.cause}${c.proposal ? `; proposal: ${c.proposal}` : ''}${c.by && c.by !== 'MIRAI' && c.proposal ? ` (${c.by})` : ''}`);
   lines.push('  the options:');
-  for (const o of d.options) lines.push(`    ${o.choice}: ${o.key ? `${o.terminal} (your key)` : `${o.session} in your session, or ${o.terminal} (no key, once for this park)`}`);
+  for (const o of d.options) lines.push(`    ${o.choice}: ${o.key ? `${o.terminal} (your key)` : `${o.session} in your session, or ${o.terminal} (no key, once for this cause)`}`);
   lines.push(`  MIRAI recommends: ${d.recommended.choice}, because ${d.recommended.why}`);
   return `${lines.join('\n')}\n`;
 }

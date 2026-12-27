@@ -81,6 +81,8 @@ test('56b-5: the words, the stop reason and the run log fields', () => {
   assert.equal(stopReasonOf({ kind: 'error' }), 'error');
   assert.equal(reasonOfFinished({ stop_code: 'unexpected-error' }), 'error');
   const s = errorStop(Object.assign(new Error(SECRET), { code: 'git-failed' }), 'branch-switch', 'PMT-31');
+  assert.match(s.error_at, /^Error error-stop\.test\.js:\d+$/, 'the file and line, no path');
+  delete s.error_at;
   assert.deepEqual(s, { kind: 'error', code: 'unexpected-error', why: 'run stopped: an unexpected error', next: 'mirai show PMT-31, then mirai resume', error_where: 'branch-switch', error_code: 'git-failed', ticket: 'PMT-31' });
   // A code that isn't a plain word is left out; an unknown place is the queue.
   assert.deepEqual(errorFields(errorStop(Object.assign(new Error('x'), { code: 'ENOENT' }), 'somewhere')), { error_where: 'queue' });
@@ -151,6 +153,16 @@ test('the same unexpected error on the next ticket stops the run: the first is p
   assert.ok(t.said.some((e) => e.type === 'paused' && /an unexpected error \(step, PMT-31\)/.test(e.line)), 'the message is said in the terminal only');
 });
 
+test('two different errors on two tickets are two bugs: both park and the run goes on to its end', { timeout: 120_000 }, async () => {
+  const f = await twoTickets();
+  const t = await queue(f, { runPlan: async ({ ticket }) => {
+    if (ticket === 'PMT-31') throw new TypeError('one');
+    throw new RangeError('two');
+  } });
+  assert.deepEqual(['PMT-31', 'PMT-32'].map((k) => readTicketStatus(t.store, k).status.park_reason), ['unknown', 'unknown']);
+  assert.notEqual(t.r.stopReason, 'paused-out');
+});
+
 test('a broken store, trust or disk stops the run at once, from inside a step too; no ticket parks', { timeout: 120_000 }, async () => {
   const store = (code) => new StoreError('the journal is broken', { code, path: 'journal.jsonl' });
   for (const [err, reason] of [[store('order'), 'refused'], [store('bad-signature'), 'refused'], [store('corrupt-line'), 'refused'], [new TrustError('a link', { code: 'base-symlink' }), 'refused'], [Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }), 'error']]) {
@@ -191,6 +203,8 @@ test('a store that breaks between two steps stops the run at once (error, next-s
 
 test('which errors stop the whole run', () => {
   for (const e of [new StoreError('x', { code: 'order', path: 'journal.jsonl' }), new TrustError('x', { code: 'no-base' }), new ConfigError('x', { source: '.mirai/config.toml' }), Object.assign(new Error('x'), { code: 'ENOSPC' }), Object.assign(new Error('x'), { code: 'loop-unreadable' }), new StoreError('x', { code: 'git-interrupted' })]) assert.equal(wholeRun(e), true, e.message + e.code);
+  // A lock another MIRAI holds passes: tried again, else that ticket's.
+  for (const e of [new StoreError('x', { code: 'locked', path: 'journal.lock' }), new TrustError('x', { code: 'trust-busy' })]) assert.equal(wholeRun(e), false, e.code);
   for (const e of [new TypeError('x'), null, new StoreError('x', { code: 'git-failed' }), new ConfigError('x', { source: 'docs/mirai/tickets/PMT-31.md' }), Object.assign(new Error('x'), { code: 'ENOENT' }), Object.assign(new Error('x'), { code: 'git-failed' })]) assert.equal(wholeRun(e), false, String(e?.code));
 });
 

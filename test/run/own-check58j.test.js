@@ -159,7 +159,11 @@ test('F349, end to end: the same refusal on MIRAI\'s second try parks it as like
   // The rest went on; its own work, and the ticket after it, did not pass.
   const merged = readJournal(f.store).events.filter((e) => e.type === 'mr_merged').map((e) => e.ticket);
   assert.deepEqual(merged, ['BKT-61', 'BKT-76'], JSON.stringify(r.stop ?? null));
-  // No retry and no new plan until MIRAI changes; the decision says so.
+  // "Likely" can be wrong: the session has its one retry. The same again: none until MIRAI changes.
+  const again = status(f.store, 'BKT-72');
+  assert.equal(sessionRetry(f.store, 'BKT-72', { env: f.env }).ticket, 'BKT-72');
+  parkStep({ store: f.store, ticket: 'BKT-72', step: 'build', inRun: true, reason: again.park_reason, why: 'w', cause: 'testid-unused', refusal: { rule: kept.rule, input: kept.input, ran: kept.ran } });
+  assert.equal(status(f.store, 'BKT-72').cause, again.cause);
   assert.throws(() => sessionRetry(f.store, 'BKT-72', { env: f.env }), (e) => e.code === 'own-check');
   const d = parkDecision(f.store, 'BKT-72');
   assert.equal(d.recommended.choice, 'leave it parked');
@@ -205,4 +209,18 @@ test('a refusal with other words, or an agent\'s missing result, is never called
   assert.equal(refusalOf([{ code: 'no-verdict', reason: 'x' }], 'r'), null);
   assert.equal(refusalOf([{ code: 'plan-check', reason: 'x' }], 'r'), null);
   assert.equal(refusalOf([], 'r'), null);
+});
+
+test('the same refusal on changed work says so, and a new plan is still tried', async () => {
+  const { f, store } = await inReview();
+  const { readBuild } = await import('../../src/store/attempt.js');
+  const { keepBuild } = await import('../../src/agent/build.js');
+  const refusal = refusalOf([{ code: 'trace-test', reason: 'AC-1: no test' }], 'the trace');
+  const end = () => parkStep({ store, ticket: T, step: 'trace', inRun: true, reason: 'cap', why: 'w', refusal });
+  end();
+  retry(f, store);
+  keepBuild(store, T, { ...readBuild(store, T), head: 'f'.repeat(40) });
+  end();
+  assert.match(status(store).note, /^Likely MIRAI's own check \(or the same gap in the work again/);
+  assert.equal(newPlanCause(store, T, { kind: 'parked', step: 'trace' }), 'rounds-used');
 });

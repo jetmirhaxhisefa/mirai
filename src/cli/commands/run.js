@@ -335,7 +335,7 @@ function mergeSettingWords(io, store) {
 // Unit 58i (58i-14): the session's end with a park's decision: the options first (a keyless retry
 // in the session's form), then the rest; the decision's words for the session to show.
 export function withDecision(end, d) {
-  const opts = d.options.map((o) => (o.key ? { say: 'in your terminal (your key)', command: o.terminal } : { say: 'in your session (no key, once for this park)', command: o.session }));
+  const opts = d.options.map((o) => (o.key ? { say: 'in your terminal (your key)', command: o.terminal } : { say: 'in your session (no key, once for this cause)', command: o.session }));
   const you = [...opts, ...(end.you ?? []).filter((y) => !opts.some((o) => o.command === y.command))].slice(0, 6);
   return { ...end, you, decisions: [...(end.decisions ?? []), { ticket: d.ticket, reason: d.reason, causes: d.causes, options: d.options, recommended: d.recommended, text: parkDecisionText(d) }] };
 }

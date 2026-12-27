@@ -5,6 +5,7 @@ import { workTreeChanges } from '../store/git.js';
 import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { replanTicket } from './set-aside.js';
+import { readOwnCheck } from './own-check.js';
 
 // Unit 58j (T4): a plan that turns out wrong is written again by MIRAI, at most MAX_NEW_PLANS times per
 // ticket (one count, the journal's `attempt_started` lines). Each is a new attempt: the old work kept
@@ -39,8 +40,8 @@ export function newPlanCause(store, ticket, stop) {
   if (!stop || typeof stop.step !== 'string' || stop.needs_ticket) return null;
   if (stop.kind === 'parked') {
     const status = readTicketStatus(store, ticket)?.status ?? null;
-    // A new plan can't help where MIRAI's own check is the likely cause.
-    return status?.state === 'blocked' && !status.own_check && Object.hasOwn(PARKS, status.park_reason ?? '') ? PARKS[status.park_reason](store, ticket) : null;
+    // A new plan can't help where MIRAI's own check refused the same work twice.
+    return status?.state === 'blocked' && !(status.own_check && !readOwnCheck(store, ticket)?.changed) && Object.hasOwn(PARKS, status.park_reason ?? '') ? PARKS[status.park_reason](store, ticket) : null;
   }
   if (stop.kind !== 'needs-you' || !BUILD_STEPS.includes(stop.step)) return null;
   if (stop.cause === 'old-test') return 'old-test-changes';
