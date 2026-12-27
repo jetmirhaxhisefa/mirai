@@ -20,7 +20,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { CLAUDE_VERSION, CONVENTIONS, HOME_PREFIX, LOCAL_PIN, PIN, PIN_TREE, R7_BRANCH, SAMPLE_HTTPS, SAMPLE_SSH, U56C_BRANCH, U56D_BRANCH, U56D_BRANCHES, U57_BRANCH, U57_BRANCHES, U58H_BRANCH, U58H_BRANCHES, U58I_BRANCH, U58I_BRANCHES, U58J_BRANCH, U58J_BRANCHES, U58T_BRANCH, U58T_BRANCHES } from './config.mjs';
+import { CLAUDE_VERSION, claudeBinary, CONVENTIONS, HOME_PREFIX, LOCAL_PIN, PIN, PIN_TREE, R7_BRANCH, SAMPLE_HTTPS, SAMPLE_SSH, U56C_BRANCH, U56D_BRANCH, U56D_BRANCHES, U57_BRANCH, U57_BRANCHES, U58H_BRANCH, U58H_BRANCHES, U58I_BRANCH, U58I_BRANCHES, U58J_BRANCH, U58J_BRANCHES, U58T_BRANCH, U58T_BRANCHES } from './config.mjs';
 import { newProbeHome } from '../home.mjs';
 
 const WT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '');
@@ -84,8 +84,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = MIRAI Probe\n\temail = probe@example.invalid\n');
   symlinkSync(join(REAL, '.docker', 'run', 'docker.sock'), join(home, '.docker', 'run', 'docker.sock'));
   for (const a of [['create-keychain', '-p', 'probe', 'probe.keychain-db'], ['default-keychain', '-s', 'probe.keychain-db'], ['list-keychains', '-s', 'probe.keychain-db'], ['set-keychain-settings', 'probe.keychain-db']]) execFileSync('/usr/bin/security', a, { env: { HOME: home } });
-  if (!existsSync(join(REAL, '.local', 'share', 'claude', 'versions', o.claude))) throw new Error(`Claude Code ${o.claude} isn't installed`);
-  symlinkSync(join(REAL, '.local', 'share', 'claude', 'versions', o.claude), join(bin, 'claude'));
+  if (!claudeBinary(o.claude, REAL)) throw new Error(`Claude Code ${o.claude} isn't installed`);
+  symlinkSync(claudeBinary(o.claude, REAL), join(bin, 'claude'));
   symlinkSync(process.execPath, join(bin, 'node'));
   const env = { PATH: `${bin}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, TMPDIR: tmp, ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}), USER: process.env.USER, LANG: 'en_US.UTF-8', DISABLE_AUTOUPDATER: '1', SHELL: '/bin/zsh' };
   process.env.TMPDIR = tmp;

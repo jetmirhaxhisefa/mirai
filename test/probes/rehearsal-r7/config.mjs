@@ -1,6 +1,9 @@
 // R7, the trimmed no-context rehearsal (unit 55's R7, run once over 55, 56 and 56b; Jet 2026-12-15
 // and 2026-12-17). What every R7 script shares: the pinned sample app, the probe homes' names, the
 // three features and the pass conditions. Nothing here runs anything.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 
 // The sample app at one pinned commit: GitHub's main on 2026-12-17. Its tree is the same as the
 // local checkout's e8c2277 (the commit 55's and 56's rehearsals cloned), so either source works:
@@ -52,6 +55,11 @@ export const isProbeHome = (path) => HOME_RE.test(String(path ?? ''));
 // examples, already written for it (TaskController, Task::MAX_TITLE_LENGTH, the task policy).
 export const CONVENTIONS = ['conventions-backend.md', 'conventions-frontend.md'];
 
+// The exact Claude Code a home's agents run. Its updater deletes older versions by itself (F344: 2.1.339 went
+// during a trial), so a copy kept outside its folder comes first. Null when neither is there.
+export function claudeBinary(version, home, there = existsSync) {
+  return [join(home, '.mirai-probe-results', 'claude-code', version), join(home, '.local', 'share', 'claude', 'versions', version)].find((p) => there(p)) ?? null;
+}
 export const CLAUDE_VERSION = '2.1.341';
 
 // The three features (trimmed R7). `shape` is what the developer session is asked for on top of

@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLAUDE, SAMPLE_SSH, WT, mode, ownerFile, ownerHashes, useMode } from './config.mjs';
-import { HOME_PREFIX, PIN } from '../rehearsal-r7/config.mjs';
+import { HOME_PREFIX, PIN, claudeBinary } from '../rehearsal-r7/config.mjs';
 import { withUsage } from '../rehearsal58i/seed.mjs';
 
 export const USAGE = Object.freeze({ reserve: 25, night_max: 60, week_max: 70 });
@@ -30,7 +30,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const homes = readdirSync(home).filter((n) => n.startsWith(HOME_PREFIX[m.kind]));
   const dirty = spawnSync('/usr/bin/git', ['status', '--porcelain'], { cwd: WT, encoding: 'utf8' }).stdout.trim();
   const rows = [
-    [existsSync(join(home, '.local/share/claude/versions', CLAUDE)), `Claude Code ${CLAUDE} is installed`],
+    [claudeBinary(CLAUDE, home) !== null, `Claude Code ${CLAUDE} is there`],
     [existsSync(join(home, '.docker/run/docker.sock')), 'Docker is there'],
     [heads.status === 0, 'the sample app can be read'],
     [heads.status === 0 && !ours.length, `no ${m.refs} branch on GitHub${ours.length ? `: ${ours.join(' ')}` : ''}`],

@@ -743,3 +743,11 @@ test('start.mjs: the integration branch here may be the host\'s or behind it; ah
   assert.match(at(1, 2).words, /1 commit\(s\) the host doesn't, and is 2 behind/);
   assert.equal(at(null, null).ok, false);
 });
+
+test('F344: a home takes the kept copy of its exact Claude Code first, then the installed one', async () => {
+  const { claudeBinary } = await import('../probes/rehearsal-r7/config.mjs');
+  const kept = '/h/.mirai-probe-results/claude-code/2.1.339'; const installed = '/h/.local/share/claude/versions/2.1.339';
+  assert.equal(claudeBinary('2.1.339', '/h', () => true), kept);
+  assert.equal(claudeBinary('2.1.339', '/h', (p) => p === installed), installed);
+  assert.equal(claudeBinary('2.1.339', '/h', () => false), null);
+});
