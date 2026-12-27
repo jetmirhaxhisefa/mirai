@@ -625,6 +625,9 @@ test('58j proof: the machine: what counts as other heavy work, and a park after 
   assert.equal(busy(m).length, 3);
   assert.deepEqual(busy(machine('/w/home', { run: (c) => ({ status: 0, stdout: c === 'docker' ? 'shop-db-1\t/shop\n' : '' }), load: [1, 1, 1], cores: 10 })), []);
   assert.equal(busy(machine(null, { run: () => ({ status: 1, stdout: '' }), load: [1, 1, 1], cores: 10 })).length, 2, 'what it can\'t see isn\'t called quiet');
+  const swapped = (gb) => busy(machine('/w/home', { run: (c) => ({ status: 0, stdout: c.endsWith('sysctl') ? `total = 43008.00M  used = ${gb * 1024}.00M  free = 1.00M` : '' }), load: [1, 1, 1], cores: 10 }));
+  assert.deepEqual(swapped(3), []);
+  assert.match(swapped(41)[0], /memory is full: 41 GB are on disk .* restart the Mac/);
   const at = (n) => new Date(Date.parse('2027-01-01T00:00:00Z') + n * 60_000).toISOString();
   const s = (n, per_core) => ({ ts: at(n), per_core, containers: [], claude: [] });
   assert.equal(loadBefore([s(0, 0.2), s(10, 1.4)], at(12)).slow, true);

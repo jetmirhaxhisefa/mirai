@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
 
-export const BUSY = Object.freeze({ startLoad: 0.5, slowLoad: 1, cpu: 20 }); // load per core; one process's CPU in percent
+export const BUSY = Object.freeze({ startLoad: 0.5, slowLoad: 1, cpu: 20, swapGb: 20 }); // load per core; one process's CPU in percent; memory put out to disk
 
 // A headless Claude with no tools, or only the web's, builds and tests nothing here: it waits for the network.
 const WEB_ONLY = /\s--tools[= ]((WebSearch|WebFetch)(,(WebSearch|WebFetch))*)?(\s|$)/;
@@ -27,15 +27,24 @@ export function otherClaude(ps, work) {
 export const otherContainers = (rows, work) => rows.split('\n').filter(Boolean).map((l) => l.split('\t')).filter(([, dir]) => !(work && dir?.includes(work))).map(([name]) => name);
 export const TEST_CONTAINER = /mirai|test/i;
 
+// `sysctl -n vm.swapusage` → the GB put out to disk, or null. (27 December 2026: two macOS services had grown
+// to 57 GB after a month without a restart, 42 GB were on disk, and the load went from 11 to 60.)
+export function swapOf(text) {
+  const m = /used = ([\d.]+)([MG])/.exec(text ?? '');
+  return m ? Math.round((m[2] === 'G' ? Number(m[1]) : Number(m[1]) / 1024) * 10) / 10 : null;
+}
+
 export function machine(work = null, { run = spawnSync, load = loadavg(), cores = cpus().length } = {}) {
   const ps = run('/bin/ps', ['-axo', 'pid=,pcpu=,args='], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
   const docker = run('docker', ['ps', '--format', '{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}'], { encoding: 'utf8' });
-  return { ts: new Date().toISOString(), cores, load1: Math.round(load[0] * 100) / 100, load5: Math.round(load[1] * 100) / 100, per_core: Math.round((load[0] / cores) * 100) / 100, containers: docker.status === 0 ? otherContainers(docker.stdout, work) : null, claude: ps.status === 0 ? otherClaude(ps.stdout, work) : null };
+  const swap = run('/usr/sbin/sysctl', ['-n', 'vm.swapusage'], { encoding: 'utf8' });
+  return { ts: new Date().toISOString(), swap_gb: swap.status === 0 ? swapOf(swap.stdout) : null, cores, load1: Math.round(load[0] * 100) / 100, load5: Math.round(load[1] * 100) / 100, per_core: Math.round((load[0] / cores) * 100) / 100, containers: docker.status === 0 ? otherContainers(docker.stdout, work) : null, claude: ps.status === 0 ? otherClaude(ps.stdout, work) : null };
 }
 // Why the proof can't start on this machine now: [] when it can.
 export function busy(m) {
   const out = [];
   if (m.load5 / m.cores > BUSY.startLoad) out.push(`the load is ${m.load5} on ${m.cores} cores (at most ${BUSY.startLoad * m.cores})`);
+  if (m.swap_gb > BUSY.swapGb) out.push(`the memory is full: ${m.swap_gb} GB are on disk (at most ${BUSY.swapGb}); restart the Mac`);
   if (m.containers === null) out.push('Docker doesn\'t answer');
   else if (m.containers.some((c) => TEST_CONTAINER.test(c))) out.push(`other test containers run: ${m.containers.filter((c) => TEST_CONTAINER.test(c)).join(', ')}`);
   if (m.claude === null) out.push('the processes can\'t be listed');
