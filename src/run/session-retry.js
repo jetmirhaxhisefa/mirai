@@ -2,7 +2,7 @@ import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { normalRoundsOf, retryTarget, startsOver } from '../cli/commands/unpark.js';
 import { openItems } from '../unpark/interview.js';
-import { openDisputes, readDisputes, upholdDisputes } from '../agent/review.js';
+import { upholdDisputes } from '../agent/review.js';
 import { checkHint, writeHint } from '../agent/session-hint.js';
 import { grantRounds, readLoop } from '../loop/guard.js';
 import { latestQa } from '../agent/qa-records.js';
@@ -10,10 +10,11 @@ import { plain } from '../status/text.js';
 import { branchKeys } from '../sign/keys.js';
 import { MAX_NEW_PLANS, newPlansOf } from '../store/attempt.js';
 import { symbolicBranch, workTreeChanges } from '../store/git.js';
-import { appendEvent, readJournal, withSeq } from '../store/journal.js';
+import { readJournal, withSeq } from '../store/journal.js';
 import { readRunState } from '../store/run.js';
-import { readTicketStatus, writeTicketStatus } from '../store/tickets.js';
+import { readTicketStatus, writeTicketStatusIn } from '../store/tickets.js';
 import { unparkCommand } from './drive.js';
+import { noRoomInPlan } from './new-plan.js';
 import { lastSignature, miraiBuild, readOwnCheck } from './own-check.js';
 import { branchesOf, clearOldWork, keepPlan, replanTicket, startAttemptIn } from './set-aside.js';
 
@@ -33,19 +34,16 @@ export const MAX_SESSION_RETRIES = 3;
 // proofs you sign).
 const KEYED_PARKS = Object.freeze({ 'deps-review': 'mirai unpark <T> --accept-deps', 'sign-proofs': 'mirai unpark <T> --retry' });
 // The parks another plan can answer: the work, or the plan, is what didn't pass. Not here: what is yours
-// (KEYED_PARKS, YOURS_FIRST, hard-to-undo), and a fault or a stop the plan didn't make (environment, refused,
-// unknown, needs-you). `scope` only once its files are out of the tree (below).
+// (KEYED_PARKS, YOURS_FIRST, hard-to-undo), a safety stop (scope), and a fault or a stop the plan
+// didn't make (environment, refused, unknown, needs-you).
 const yes = () => null;
 const REPLAN_PARKS = Object.freeze({
-  'bad-verdict': yes, repeat: yes, scope: yes, cap: yes, 'no-progress': yes, 'bad-plan': yes, 'rebase-conflict': yes,
+  'bad-verdict': yes, repeat: yes, cap: yes, 'no-progress': yes, 'bad-plan': yes, 'rebase-conflict': yes,
   'qa-blocked': (store, ticket) => {
     const open = openAcs(store, ticket);
     return open.length && open.every((a) => a.cause === 'unclear-ac') ? 'its criterion is unclear, and only you can change the ticket' : null;
   },
-  disputed: (store, ticket) => {
-    const open = openDisputes(readDisputes(store, ticket));
-    return open.length && open.every((d) => d.because === 'not-in-plan') ? null : 'the developer says a finding is wrong, which is yours to settle';
-  },
+  disputed: (store, ticket) => (noRoomInPlan(store, ticket) ? null : 'it is yours to settle, unless every finding rests on a criterion, an ADR or a convention and the developer only says the plan has no room for it'),
 });
 // Parks a retry alone can't help: something of yours comes first (an answer, a ticket or an ADR, a review).
 const YOURS_FIRST = Object.freeze(['product-question', 'adr-conflict', 'high-risk-review', 'after-missing']);
@@ -124,8 +122,9 @@ export function parkWay(store, ticket, status = readTicketStatus(store, ticket)?
   return { no, noPlan, missing, session, text };
 }
 
-// The move's journal line, which every count above reads: { seq, run_id? }.
-function retried(store, ticket, parked, moveSeq) {
+// The move's journal line, which every count above reads, for the write the move itself is in: a crash never
+// leaves one without the other. Returns { run, write(ctx, moveSeq) → its seq }.
+function retriedLine(store, ticket, parked) {
   const framework = miraiBuild(store);
   let runId = null;
   try {
@@ -135,8 +134,12 @@ function retried(store, ticket, parked, moveSeq) {
     runId = null;
   }
   const run = runId ? { run_id: runId } : {};
-  const seq = appendEvent(store, { type: 'session_retried', by: 'script', ticket, park_seq: parked.seq, move_seq: moveSeq, park_reason: parked.park_reason ?? null, cause: causeOf(parked), ...(framework ? { framework } : {}), ...run });
-  return { seq, ...run };
+  const write = (ctx, moveSeq) => {
+    const seq = ctx.take();
+    ctx.event(seq, { type: 'session_retried', by: 'script', ticket, park_seq: parked.seq, move_seq: moveSeq, park_reason: parked.park_reason ?? null, cause: causeOf(parked), ...(framework ? { framework } : {}), ...run });
+    return seq;
+  };
+  return { run, write };
 }
 
 // The retry, or with `replan` (the reason) the new plan: { ticket, to, park_seq, seq, rounds, plan }. Throws when
@@ -151,11 +154,16 @@ export function sessionRetry(store, ticket, { env = process.env, replan = null }
   const no = (replan === null ? noSessionRetry : noSessionReplan)(store, ticket, current, events);
   const way = no && replan === null ? parkWay(store, ticket, current).session : null;
   if (no) throw fail(`${no.why}: ${no.command}`, no.code, way ? `with no key, another plan: ${way}` : `in your terminal: ${no.command}`);
+  const line = retriedLine(store, ticket, current);
+  let seq = null;
   if (replan !== null) {
-    writeHint(store, ticket, replan);
+    const also = (ctx, started) => {
+      seq = line.write(ctx, started.seq);
+      writeHint(store, ticket, started.attempt, replan);
+    };
     // The journal and the planner's notes get MIRAI's words and the park's, never the reason.
-    const { seq: moveSeq, kept_as: kept = null } = replanTicket(store, ticket, { cause: 'session-replan', note: `a new plan asked from the session, no key, after: ${current.note ?? parkReason}` });
-    return { ticket, to: 'ready-for-dev', park_seq: current.seq, rounds: null, plan: { n: newPlansOf(store, ticket), of: MAX_NEW_PLANS, kept_as: kept }, ...retried(store, ticket, current, moveSeq) };
+    const { kept_as: kept = null } = replanTicket(store, ticket, { cause: 'session-replan', note: `a new plan asked from the session, no key, after: ${current.note ?? parkReason}`, seq: current.seq, also });
+    return { ticket, to: 'ready-for-dev', park_seq: current.seq, rounds: null, plan: { n: newPlansOf(store, ticket), of: MAX_NEW_PLANS, kept_as: kept }, seq, ...line.run };
   }
   const to = retryTarget(store, ticket, { items: openItems(store, ticket, { parkReason }), answered: [] });
   const note = 'session retry: no key, once for this cause';
@@ -164,15 +172,16 @@ export function sessionRetry(store, ticket, { env = process.env, replan = null }
   const options = { expectSeq: current.seq, move: { choice: 'session-retry', note } };
   const anew = startsOver(store, ticket, to, parkReason);
   if (anew && to === 'ready-for-dev') keepPlan(store, ticket, { decision: 'retried', by: 'you', note });
-  const moveSeq = anew ? withSeq(store, (ctx) => startAttemptIn(ctx, store, { cause: 'retry', status, options })).seq : writeTicketStatus(store, status, options);
-  const line = retried(store, ticket, current, moveSeq);
+  withSeq(store, (ctx) => ctx.batch(() => {
+    seq = line.write(ctx, anew ? startAttemptIn(ctx, store, { cause: 'retry', status, options }).seq : writeTicketStatusIn(ctx, store, status, options));
+  }));
   // The same as the keyed retry: a loop-guard park gets the ticket's normal rounds; disputes stand.
   let rounds = null;
   if (readLoop(store, ticket).parked) {
     rounds = normalRoundsOf({ cwd: store.checkout, env }, store, ticket);
-    grantRounds(store, ticket, { rounds, note, proof: line.seq });
+    grantRounds(store, ticket, { rounds, note, proof: seq });
   }
   if (parkReason === 'disputed') upholdDisputes(store, ticket);
   if (anew) clearOldWork(store, ticket);
-  return { ticket, to, park_seq: current.seq, rounds, ...line };
+  return { ticket, to, park_seq: current.seq, seq, rounds, ...line.run };
 }

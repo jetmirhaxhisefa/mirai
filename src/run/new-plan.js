@@ -14,6 +14,13 @@ import { readOwnCheck } from './own-check.js';
 // "same problem again" and a wrong locked red test make theirs inside the step (src/agent/fix.js,
 // review.js, replace-tests.js), from the same count.
 
+// The developer agrees with every open finding and says the plan has no room for it; and each rests
+// on a criterion, an ADR or a convention, so a reviewer's wish alone never makes a new plan.
+export function noRoomInPlan(store, ticket) {
+  const open = openDisputes(readDisputes(store, ticket));
+  return open.length > 0 && open.every((d) => d.because === 'not-in-plan' && ['ac', 'adr', 'rule'].includes(d.finding?.basis?.kind));
+}
+
 // The park reasons and build stops a new plan answers, each with its cause in the closed list
 // (ATTEMPT_CAUSES). Not here: "the finding is wrong", every safety stop (scope, a protected path, an
 // install), a plan that failed its own check twice (bad-plan), a missing QA command.
@@ -26,12 +33,7 @@ const PARKS = Object.freeze({
     const open = (latestQa(store, ticket)?.record?.verdict?.acs ?? []).filter((a) => a.result === 'inconclusive');
     return open.length && open.every((a) => a.cause === 'unreachable-data') ? 'qa-unreachable' : null;
   },
-  // The developer agrees with every open finding and says the plan has no room for it; and each rests
-  // on a criterion, an ADR or a convention, so a reviewer's wish alone never makes a new plan.
-  disputed: (store, ticket) => {
-    const open = openDisputes(readDisputes(store, ticket));
-    return open.length && open.every((d) => d.because === 'not-in-plan' && ['ac', 'adr', 'rule'].includes(d.finding?.basis?.kind)) ? 'missing-in-plan' : null;
-  },
+  disputed: (store, ticket) => (noRoomInPlan(store, ticket) ? 'missing-in-plan' : null),
 });
 const BUILD_STEPS = Object.freeze(['build', 'fix', 'recheck']);
 

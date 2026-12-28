@@ -79,8 +79,16 @@ export function startAttemptIn(ctx, store, { cause, status, options = {} }) {
 }
 
 // The same on its own, with the old work put away when that can be done now. Returns also `cleared`.
-export function startAttempt(store, o) {
-  const started = withSeq(store, (ctx) => startAttemptIn(ctx, store, o));
+// `also(ctx, started)`: what belongs to the same write; its lines go in with the attempt's, all or none.
+export function startAttempt(store, { also = null, ...o }) {
+  const started = withSeq(store, (ctx) => {
+    if (!also) return startAttemptIn(ctx, store, o);
+    return ctx.batch(() => {
+      const s = startAttemptIn(ctx, store, o);
+      also(ctx, s);
+      return s;
+    });
+  });
   return { ...started, cleared: clearOldWork(store, o.status.ticket) };
 }
 
@@ -146,8 +154,9 @@ export const attemptsOf = (events, ticket) => events.filter((e) => e.type === 'a
 
 // MIRAI's own new plan for a ticket (MIRAI_PLANS), refused when none is left: through
 // in-progress where the machine asks for it, as a new attempt on a clean branch. `note` is why, for
-// the planner (src/agent/review-notes.js) and for you.
-export function replanTicket(store, ticket, { cause, reason = 'bad-plan', note, now }) {
+// the planner (src/agent/review-notes.js) and for you. `seq`: the status the caller judged, when it did; `also`:
+// startAttempt's.
+export function replanTicket(store, ticket, { cause, reason = 'bad-plan', note, now, seq = null, also = null }) {
   if (newPlansOf(store, ticket) >= MAX_NEW_PLANS) throw new StatusError(`${ticket} had its ${MAX_NEW_PLANS} new plans by MIRAI`, { machine: 'ticket', item: ticket, from: null, to: 'ready-for-dev', code: 'replan-limit' });
   let current = readTicketStatus(store, ticket).status;
   if (current.state === 'in-review') {
@@ -159,5 +168,5 @@ export function replanTicket(store, ticket, { cause, reason = 'bad-plan', note, 
   const context = current.state === 'blocked' ? { choice: 'new-plan', note: words } : { reason };
   move(TICKET, current.state, 'ready-for-dev', { by: 'script', item: ticket, ...context });
   keepPlan(store, ticket, { decision: 'replaced', note, ...(now ? { now } : {}) });
-  return startAttempt(store, { cause, status: { ticket, state: 'ready-for-dev', note: words }, options: { expectSeq: current.seq, move: context } });
+  return startAttempt(store, { cause, status: { ticket, state: 'ready-for-dev', note: words }, options: { expectSeq: seq ?? current.seq, move: context }, also });
 }

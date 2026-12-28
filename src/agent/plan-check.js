@@ -5,8 +5,9 @@ import { overtakenBy } from '../epic/tip.js';
 import { codeMapPaths } from '../lint/checks.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { contentHash } from '../sign/sign.js';
+import { sessionAttempt, yoursAfter } from '../store/attempt.js';
 import { atomicWrite } from '../store/files.js';
-import { appendEvent } from '../store/journal.js';
+import { appendEvent, readJournal } from '../store/journal.js';
 import { VERIFY_ROLE, VERIFY_STEP } from '../verify/gate.js';
 import { notRead, READER_AGENT, READER_TURNS, said, words } from '../verify/reader.js';
 import { planDecisionsPath, readPlanDecisions } from './decisions.js';
@@ -22,6 +23,8 @@ import { HINT_FILE } from './session-hint.js';
 // builds.
 
 export const PLAN_QUESTION = 'A colleague will build this ticket exactly by this plan, with nobody to ask. Read the ticket, the plan, the documents and the code the plan touches. Would the result be right and complete, and would it break nothing that works today? If not, name the one or few faults in the plan that matter: where in the plan, what happens in the product, and how you know (file and line in the code or the documents). Don\'t list style, wording, or things a competent developer settles while building. If the plan is good enough to build, say so.';
+// The plan of an attempt the session asked for (`mirai retry --replan`): said in MIRAI's words, never the hint's.
+export const SESSION_PLAN_LINE = 'This plan was asked for by an unsigned request from the session. previous-plan.md, when it is in the input folder, is the plan before it: look at what that one had and this one dropped, and whether the ticket needs it.';
 export const PLAN_CHECK_TIMEOUT_MS = 20 * 60_000;
 
 export const PLAN_CHECK_SCHEMA = Object.freeze({
@@ -77,6 +80,14 @@ export function planCheckLines(store, ticket, planText) {
 // step; `cause`: `plan` (right after it was written) or `epic-moved` (F297).
 export const planCheckEvent = ({ ticket, plan, commit, round = 1, cause = 'plan' }, c) => ({ type: 'plan_check', by: 'script', item: ticket, ticket, result: c.kind, round, cause, commit, plan_sha256: contentHash(plan), faults: c.faults?.length ?? 0, ...(c.kind === 'needs' ? { needs: c.needs } : {}) });
 
+const readOr = (file) => {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+};
+
 // One plan read at `commit`, with the checkout already there: { kind: 'pass', faults } | { kind: 'no',
 // faults, problems } | { kind: 'needs', needs, launch, faults } | { kind: 'unusable', why }, each with its
 // journal line `event`; or { kind: 'launch', r } | { kind: 'parked', why }. `files`: the project's files at
@@ -88,16 +99,20 @@ export async function checkPlan(options) {
     appendEvent(store, event);
     return { ...c, event };
   };
-  const { inputs } = withStepFiles(given, [{ name: 'plan.md', text: plan, why: 'the plan' }], { drop: ['plan-template.md', 'last-plan.md', 'review-notes.md', HINT_FILE, 'replace-tests.json', 'branch-files.json', 'plan.md', ...Object.keys(given.inputs).filter((n) => /^plan-/.test(n))] });
+  const { events } = readJournal(store);
+  const start = sessionAttempt(events, ticket);
+  const asked = start !== null && !yoursAfter(events, ticket, start.seq);
+  const before = asked ? readOr(join(store.dir, 'tickets', ticket, `plan-r${start.attempt - 1}.md`)) : null;
+  const { inputs } = withStepFiles(given, [{ name: 'plan.md', text: plan, why: 'the plan' }, ...(before === null ? [] : [{ name: 'previous-plan.md', text: before, why: 'the plan before this one' }])], { drop: ['plan-template.md', 'last-plan.md', 'review-notes.md', HINT_FILE, 'replace-tests.json', 'branch-files.json', 'plan.md', ...Object.keys(given.inputs).filter((n) => /^plan-/.test(n))] });
   const touched = new Set(codeMapPaths(plan).filter((f) => files.has(f)));
-  const needed = [{ name: 'ticket.md', path: given.ticket?.path }, { name: 'plan.md' }];
+  const needed = [{ name: 'ticket.md', path: given.ticket?.path }, { name: 'plan.md' }, ...(before === null ? [] : [{ name: 'previous-plan.md' }])];
   let why = null;
   for (let turn = 1; turn <= 2; turn++) {
     const guard = beforeLaunch(store, ticket, { round: false, risk });
     if (!guard.go) return { kind: 'parked', why: guard.park.why ?? guard.park.reason };
     let r;
     try {
-      r = await run({ launchToken: nextToken(), agent: READER_AGENT, role: VERIFY_ROLE, step: VERIFY_STEP, prompt: PLAN_QUESTION, inputs, jsonSchema: PLAN_CHECK_SCHEMA, maxTurns: READER_TURNS, timeoutMs: PLAN_CHECK_TIMEOUT_MS });
+      r = await run({ launchToken: nextToken(), agent: READER_AGENT, role: VERIFY_ROLE, step: VERIFY_STEP, prompt: asked ? `${PLAN_QUESTION}\n\n${SESSION_PLAN_LINE}` : PLAN_QUESTION, inputs, jsonSchema: PLAN_CHECK_SCHEMA, maxTurns: READER_TURNS, timeoutMs: PLAN_CHECK_TIMEOUT_MS });
     } catch (err) {
       settleLaunch(store, ticket, { launch: guard.launch, outcome: 'refused', refundable: true });
       throw err;

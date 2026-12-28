@@ -207,11 +207,13 @@ a changed MIRAI, gives one more; at most 3 between two signed moves of yours.
 A run that is waiting picks the retried ticket up within 30 seconds, with no second `/mirai run`.
 
 **Another plan with no key.** `/mirai retry <ticket> --replan "<why>"` plans the ticket again when the same work
-can't pass but other work can: a `cap`, `repeat`, `no-progress`, `rebase-conflict`, `bad-plan`, `scope`, `bad-verdict` or
-`qa-blocked` park, and a dispute where the developer says the plan has no room. It takes one of MIRAI's two new plans per
-ticket and one of the 3 moves above. The old plan and work are kept, and the new plan meets every gate. The reason is one
+can't pass but other work can: a `cap`, `repeat`, `no-progress`, `rebase-conflict`, `bad-plan`, `bad-verdict` or
+`qa-blocked` park, and a dispute where the developer says the plan has no room and each finding rests on a criterion, an ADR
+or a convention. It takes one of MIRAI's two new plans per
+ticket and one of the 3 moves above. The old plan and work are kept, and the new plan meets every gate; if you ever approved a plan of the ticket, it waits for you. The reason is one
 line, at most 300 characters: an unsigned hint only the planner gets (`session-hint.json`), which can't change the ticket or
-a gate; it isn't in the journal. Changes left uncommitted on the ticket's branch come first: commit or stash them. A park
+a gate; it isn't in the journal, and it ends with a later retry or signature of yours. The agent that checks the plan is told
+that the request was unsigned, and gets the plan before it. Changes left uncommitted on the ticket's branch come first: commit or stash them. A park
 names this once the retry brought the same stop back.
 
 **Likely MIRAI's own check.** A fixed check (the E2E result's, the QA verdict's, the search for a named test,

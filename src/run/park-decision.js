@@ -45,6 +45,7 @@ export function parkDecision(store, ticket) {
   if (loop.parked) causes.push({ item: 'the loop guard', cause: one(loop.parked.reason, 300), proposal: null, by: 'MIRAI' });
   const { no, noPlan, missing, session } = parkWay(store, ticket, st);
   const own = no?.code === 'own-check';
+  const replan = session?.includes('--replan') ?? false;
   if (own || !causes.length) causes.unshift({ item: reason, cause: one(st.note, 300) || reason, proposal: null, by: 'MIRAI' });
 
   const options = [
@@ -64,7 +65,7 @@ export function parkDecision(store, ticket) {
   const s = suggest({ parkReason: reason, loopParked: Boolean(loop.parked) });
   const pick = s.choice === 'replan' ? 're-plan' : s.choice;
   // A retry isn't recommended where it can't help: before what QA needs exists, or against MIRAI's own check.
-  const recommended = missing ? { choice: `first ${missing}; then retry`, why: 'a retry before that stops the same way' } : session?.includes('--replan') ? { choice: 're-plan', why: no ? 'the same stop came back after the retry, so other work is the better try' : 'the developer agrees with the finding, and the plan has no room for it' } : own ? { choice: 'leave it parked', why: no.why } : question ? { choice: 'answer', why: 'the developer asked a product question only you can answer; a retry runs with it still open' } : { choice: pick, why: s.why };
+  const recommended = missing ? { choice: `first ${missing}; then ${replan ? 're-plan' : 'retry'}`, why: `a ${replan ? 'new plan' : 'retry'} before that stops the same way` } : replan ? { choice: 're-plan', why: no ? 'the same stop came back after the retry, so other work is the better try' : 'the developer agrees with the finding, and the plan has no room for it' } : own ? { choice: 'leave it parked', why: no.why } : question ? { choice: 'answer', why: 'the developer asked a product question only you can answer; a retry runs with it still open' } : { choice: pick, why: s.why };
   return { ticket, reason, note: one(st.note, 300), causes, options, recommended };
 }
 
