@@ -1,12 +1,12 @@
 # The trial's idea, as the owner says it
 
-When my list gets long I lose the overview. I want to see how far I am, for example "3 of 8 done
-(37%)", above the list. A screen on our wall reads the same numbers from the app's API, so the
-percentage has to be there too.
+A task can only be added and ticked off. If I make a typo, it stays there forever, and if a task is no
+longer needed, I can only pretend it's done. I want to correct a task and to delete one. I have deleted
+the wrong thing often enough in other programs, so I want to be able to take it back right away.
 
-Two more things about long lists. I want to find a task by typing a part of its title. And 120
-characters are too few for a title: people cut their sentences off. Make it 200.
+The other thing: some tasks have to be ready on a certain day. I want to give a task a day, if I want to,
+and see at once which ones are late.
 
-Adding a task is what everybody does all day. That must never break, also not with a long title.
+What must never happen is that a task disappears that nobody deleted.
 
 Keep it small, two or three days.

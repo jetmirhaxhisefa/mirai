@@ -706,7 +706,7 @@ test('58j trial: its own kind, files and rules; its set and sheet are well forme
     assert.equal(needed(4), 4);
     if (!process.env.MIRAI_PROOF_OWNER) {
       assert.equal(parseSheet(ownerFile('answers.md')).entries.length, 11);
-      assert.equal(walksOf(ownerFile('end-check.md')).length, 5);
+      assert.equal(walksOf(ownerFile('end-check.md')).length, 6);
       assert.deepEqual(Object.keys(ownerHashes()).sort(), [...OWNER_FILES].sort());
     }
     assert.deepEqual(shapeProblems({ tickets: 4, high: 1, first: 2, chain: 2, screens: 2, endpoints: 2, database: 0 }), []);

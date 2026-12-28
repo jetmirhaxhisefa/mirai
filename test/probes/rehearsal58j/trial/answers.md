@@ -3,47 +3,47 @@
 ### S-1: Who it is for
 Covers: the users, the main user, whose problem it is
 You decide: no
-Answer: Everybody who has an account, for their own tasks only. And the screen on our wall, which logs in as one of us and only reads the numbers.
+Answer: Everybody who has an account, for their own tasks only.
 
 ### S-2: Why now and success
 Covers: the reason, the deadline, how success is measured
 You decide: no
-Answer: Three people asked me this month. It worked when nobody asks me any more how much is left, or why a title was refused, in the next three months.
+Answer: Every week somebody asks me to correct a typo or to remove a task. It worked when nobody has to ask me for that in the next three months.
 
-### S-3: The numbers
-Covers: what is counted, rounding, no tasks, when it changes
+### S-3: Correcting a task
+Covers: what can be changed, the rules for the title, cancelling, finished tasks
 You decide: no
-Answer: All of the person's tasks count, also the finished ones. Round the percentage down. Without any task show nothing on the page, and 0 in the API. After adding or finishing a task the line is right at once, without loading the page again.
+Answer: The title and the day, on the same page. The same rules as for a new task. I can stop without saving, and then nothing has changed. If saving fails, what I typed stays there. A finished task can be corrected too, and it stays finished.
 
-### S-4: What the wall screen reads
-Covers: the API, its names, what must stay
+### S-4: Deleting and taking back
+Covers: confirmation, undo, how long, several tasks, loading the page again
+You decide: no
+Answer: No question before deleting. The task is gone from the list at once, and for 10 seconds I can take it back. Then it comes back as it was, at the same place, with its day and its tick. If I delete a second one, only the last one can be taken back. If I load the page again, the task is gone for good.
+
+### S-5: The day of a task
+Covers: the due date, whether it's needed, past days, removing it, the time of day
+You decide: no
+Answer: A day, without a time. Nobody has to give one, and it can be changed or taken away later. A day in the past is allowed. Tasks people have today have no day.
+
+### S-6: Late tasks
+Covers: overdue, what today is, finished tasks, how it looks
 You decide: partly
-Answer: The three numbers it reads today keep their names. The percentage comes beside them, as a whole number. The name you decide.
+Answer: Late means: the day is before today and the task isn't finished. Today is the day where the person sits, not where the server stands. A late task says so in words, not only with a colour. The rest you decide.
 
-### S-5: Finding a task
-Covers: how the search works, capital letters, no hit, the order
+### S-7: The order and the other numbers
+Covers: sorting, filters, the summary for the wall screen
 You decide: no
-Answer: The list gets shorter while I type. Capital letters don't matter. If nothing fits, say so. The line with the numbers still counts all tasks, not only those that fit. When I load the page again, the field is empty.
-
-### S-6: The longer title
-Covers: the limit, the message, existing tasks
-You decide: no
-Answer: At most 200 characters. With more, say how many are allowed and keep what was typed. Titles people have today stay as they are.
-
-### S-7: Where it is
-Covers: screens, layout, phone width
-You decide: partly
-Answer: Everything on the page with the task list, no new page. A long title must not break the layout on a phone. The rest you decide.
+Answer: The order stays as it is, the newest first. The three numbers that the screen on our wall reads from the API keep their names and their meaning.
 
 ### S-8: What stays out
-Covers: non-goals, sorting, filters, dates, other people's tasks
+Covers: non-goals, reminders, calendar, a bin, history, other people's tasks
 You decide: no
-Answer: No sorting, no filter for finished tasks, no dates, no history of the numbers, no search on the server, and nobody sees anybody else's tasks.
+Answer: No reminders, no e-mails, no calendar, no bin with old tasks, no history, no way to un-finish a task, and nobody sees or changes anybody else's tasks.
 
 ### S-9: How much it is worth
 Covers: appetite, time budget, the track, one epic, the number of tickets, going live
 You decide: no
-Answer: The full way with a design, although it's small, as one epic with 3 to 5 tickets. They can go live one by one.
+Answer: The full way with a design, although it's small, as one epic with 4 to 6 tickets. They can go live one by one.
 
 ### S-10: Technology and new packages
 Covers: libraries, frameworks, architecture, how something is built, the database
@@ -53,7 +53,7 @@ Answer: You decide. No new packages.
 ### S-11: How important it is
 Covers: critical journeys, what must never break
 You decide: no
-Answer: Adding a task is one of the things that must never break, also with the longest title. The numbers and the search aren't.
+Answer: Deleting a task and taking it back is one of the things that must never break, because work gets lost otherwise. Correcting and the days aren't.
 
 ## Not on the sheet
 

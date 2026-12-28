@@ -47,8 +47,8 @@ export const U58I_BRANCH = 'r58i/integration';
 export const U58I_BRANCHES = Object.freeze({ branch_pattern: 'r58i-feature/{ticket}-{slug}', epic_branch_pattern: 'r58i-epic/{epic}' });
 export const U58J_BRANCH = 'r58j/integration';
 export const U58J_BRANCHES = Object.freeze({ branch_pattern: 'r58j-feature/{ticket}-{slug}', epic_branch_pattern: 'r58j-epic/{epic}' });
-export const U58T_BRANCH = 'r58v/integration';
-export const U58T_BRANCHES = Object.freeze({ branch_pattern: 'r58v-feature/{ticket}-{slug}', epic_branch_pattern: 'r58v-epic/{epic}' });
+export const U58T_BRANCH = 'r58w/integration';
+export const U58T_BRANCHES = Object.freeze({ branch_pattern: 'r58w-feature/{ticket}-{slug}', epic_branch_pattern: 'r58w-epic/{epic}' });
 export const isProbeHome = (path) => HOME_RE.test(String(path ?? ''));
 
 // The conventions merged on the integration branch for B1 (56b-1): the sample app's own
