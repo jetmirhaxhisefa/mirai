@@ -272,6 +272,9 @@ test('autonomy: the session\'s new plan never takes the place of one the owner a
   replan(g.f, g.store);
   stored(g.store, OTHER);
   assert.equal(g.auto().ok, true, 'an unattended run isn\'t held');
+  await g.approve();
+  stored(g.store, RED);
+  assert.equal(g.auto().ok, true, 'nor by an approval after the request, in the same attempt');
 });
 
 test('the start signature covers no changed test in the session\'s new plan; its packages and named files stay covered', async () => {
@@ -375,11 +378,16 @@ const files = (store) => {
   const dir = join(store.dir, 'tickets', T);
   return Object.fromEntries(readdirSync(dir).filter((n) => ![HINT_FILE, 'status.json'].includes(n)).sort().map((n) => [n, readFileSync(join(dir, n), 'utf8').replace(/"at": "[^"]*"/g, '')]));
 };
-async function planWith(reason, answer = PLAN_TEXT) {
+async function planWith(reason, answer = PLAN_TEXT, between = null) {
   const { f, store } = await ready();
   writeFileSync(planPath(store, T), PLAN_TEXT);
   park(store, { reason: 'bad-verdict' });
   replan(f, store, reason);
+  if (between !== null) {
+    writeFileSync(planPath(store, T), between);
+    park(store, { reason: 'bad-verdict', cause: 'b' });
+    replan(f, store, reason);
+  }
   const kept = files(store);
   const calls = [];
   const launch = async (o) => {
@@ -398,6 +406,10 @@ const rest = ({ prompt, inputs }) => {
   const idx = JSON.parse(index);
   return { prompt, others: Object.fromEntries(Object.entries(others).map(([k, v]) => [k, v.replace(/\d{4}-\d\d-\d\d \d\d:\d\d/g, '')])), index: { ...idx, files: idx.files.map((x) => (x.name === HINT_FILE || x.name === 'review-notes.md' ? { ...x, bytes: 0 } : x)) } };
 };
+test('after two requests the plan\'s check still gets the plan before the first one', async () => {
+  const { calls } = await planWith('once more', PLAN_TEXT, `${PLAN_TEXT}\nthe session's first plan\n`);
+  assert.equal(calls.find((c) => c.role !== 'planner').inputs['previous-plan.md'], PLAN_TEXT);
+});
 test('a hostile reason changes nothing but the hint file: the prompt, every other input, the store, the plan\'s check and its gate are the same', async () => {
   const plain = await planWith('split the query from the page');
   const planner = plain.calls.filter((c) => c.role === 'planner');

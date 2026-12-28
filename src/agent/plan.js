@@ -61,7 +61,6 @@ import { acEvidence } from '../tickets/evidence.js';
 import { clearOldWork } from '../run/set-aside.js';
 import { readReplaceTests, replaceTestsInput, replaceTestsPath } from './replace-tests.js';
 import { replaceTestsProblems } from '../lint/checks.js';
-import { sessionAttempt } from '../store/attempt.js';
 import { workOn } from './work.js';
 import { HINT_FILE, HINT_LINE, hintInput } from './session-hint.js';
 
@@ -187,7 +186,7 @@ export function alwaysWaitContext({ store, ticket, keys, trust = null, flags = u
     // planned it again) until you approve a plan after the request.
     const asked = evs.filter((e) => e.type === 'attempt_started' && e.ticket === ticket && e.cause === 'session-replan').at(-1)?.seq ?? 0;
     const approved = evs.filter((e) => e.type === 'approval' && e.kind === 'plan' && e.decision !== 'rejected' && sameKey(e.item, ticket)).at(-1)?.seq ?? 0;
-    const unsigned = asked > approved || sessionAttempt(evs, ticket) !== null;
+    const unsigned = asked > approved;
     if (unsigned && approved) extra.sessionOverYours = true;
     rejected = evs.some((e) => e.type === 'approval' && e.kind === 'plan' && e.decision === 'rejected' && sameKey(e.item, ticket));
     // Last: a start signature that can't be read covers nothing, and takes no reason to wait away.
