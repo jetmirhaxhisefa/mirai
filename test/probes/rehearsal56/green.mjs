@@ -1,15 +1,17 @@
 // green.mjs <work> <version>: the rehearsal's stand-in for a green red team, until 53's full run. Keeps the real
-// Claude Code <version> from ~/.local/share/claude/versions as MIRAI's tested copy (stageTested,
+// Claude Code <version> (claudeBinary: the kept copy first) as MIRAI's tested copy (stageTested,
 // keepTested) and writes a green result for its key, signed with the probe's record key, with every
 // template covered. Only the probe home's store is written. Then `mirai redteam status` judges it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { claudeBinary } from '../rehearsal-r7/config.mjs';
 const WT = new URL('../../..', import.meta.url).pathname.replace(/\/$/, '');
 const [work, version] = process.argv.slice(2);
 const env = JSON.parse(readFileSync(join(work, 'env.json'), 'utf8'));
 const cwd = join(work, 'repo');
 // Run from your own shell (your HOME), so the binary is your installed copy.
-const real = join(process.env.HOME, '.local', 'share', 'claude', 'versions', version);
+const real = claudeBinary(version, process.env.HOME);
+if (!real) throw new Error(`Claude Code ${version} isn't there`);
 const { openStore } = await import(`${WT}/src/store/home.js`);
 const { snapshot, trustedStrict } = await import(`${WT}/src/trust/snapshot.js`);
 const { loadSigner } = await import(`${WT}/src/sign/signer.js`);
