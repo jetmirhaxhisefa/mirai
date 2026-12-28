@@ -25,13 +25,13 @@ const chance = (seed, point) => createHash('sha256').update(`${seed}\0${point}`)
 
 // What an agent's launch can come back with, by weight.
 const OUTCOMES = {
-  plan: { 'same-plan': 4, 'bad-plan': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
+  plan: { 'same-plan': 4, 'bad-plan': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
   check: { no: 5, needs: 3, unsure: 2, unread: 1, timeout: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  red: { blocked: 2, needs: 3, timeout: 2, refused: 2, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  build: { blocked: 4, needs: 5, 'tests-fail': 4, 'same-tests-fail': 2, timeout: 2, refused: 2, 'refused-unknown': 1, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, 'not-in-plan': 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  review: { changes: 6, 'bad-verdict': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1 },
-  qa: { changes: 5, unclear: 3, 'bad-verdict': 2, timeout: 1, 'usage-limit': 1, fault: 1 },
+  red: { blocked: 2, needs: 3, timeout: 2, refused: 2, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
+  build: { blocked: 4, needs: 5, 'tests-fail': 4, 'same-tests-fail': 2, timeout: 2, refused: 2, 'refused-unknown': 1, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
+  fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, 'not-in-plan': 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
+  review: { changes: 6, 'bad-verdict': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, throws: 1 },
+  qa: { changes: 5, unclear: 3, 'bad-verdict': 2, timeout: 1, 'usage-limit': 1, fault: 1, throws: 1 },
 };
 const GATE = { flaky: 4, docker: 1 };
 const HOST = { open: { hiccup: 1 }, merge: { hiccup: 1 }, ci: { failed: 1, pending: 2 } };
@@ -618,7 +618,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     // Counted when it starts, as MIRAI counts it: one cut by a crash is a round too.
     if (kind === 'fix') truth.get(ticket).fixes += 1;
     const choice = pick(`launch:${point}`, OUTCOMES[kind], 'ok', 1.6);
-    if (choice === 'refused-unknown') worldFailed(ticket, [`odd-${kind}`, 'unexpected-error']);
+    if (choice === 'refused-unknown') worldFailed(ticket, [`odd-${kind}`]);
+    else if (choice === 'throws') worldFailed(ticket, ['unexpected-error']);
     else if (['refused', 'red-team-stale'].includes(choice)) worldFailed(ticket, FAILS[choice]);
     const other = ALL[Math.floor(chance(seed, `other:${point}`) * ALL.length)];
     const during = pick(`during:${point}`, DURING, null, 0.8);
