@@ -52,6 +52,7 @@ One ticket alone runs as above. Anything else is a **queue run**: exactly the na
 | `breaker` | `loop.breaker` environment faults in a row (a list of named tickets; a queue pauses: `paused-out`) |
 | `max-hours` | `run.max_hours` hours since the run started (checked between steps, never inside a launch) |
 | `redteam-stale` | a launch was refused: the red team is stale for the current versions. `mirai redteam run --kept` in your terminal, then `mirai resume` |
+| `error` | the config, the store or its journal, trust, a key or the disk is broken, or MIRAI itself failed between tickets. The run stops at once and no ticket parks: `mirai doctor`, then `mirai resume` |
 | `interrupted`, `limit`, `refused`, `fault`, `power` | Ctrl-C, a weekly limit, a refusal, a fault the breaker stopped on, battery |
 
 ### A queue run's stops: pause, park, wait (unit 58i)
@@ -64,7 +65,7 @@ A queue run (an epic, several tickets, `--all`) settles each stop by its scope:
 | **run, manual** | The run pauses and ends `paused-out` with the command. Nothing parks. | a stale red team (`mirai redteam run --kept`), a baseline that grew, no machine key |
 | **ticket** | The ticket **parks** with its own code. Its `after:` chain waits; the other tickets go on. | inputs too large, a bad plan, a refusal about the ticket, a product question |
 | **gate** | The ticket **waits** for you; the run goes on. | a plan approval, QA, the proofs |
-| **unknown** | The ticket parks (`unknown`, the code kept). MIRAI tries one ticket outside its `after:` chain. The same code again: that ticket keeps its state and the run pauses for you. Anything else: the run goes on. | a code no table knows |
+| **unknown** | The ticket parks (`unknown`, the code kept). MIRAI tries one ticket outside its `after:` chain. The same code again: that ticket keeps its state and the run pauses for you. Anything else: the run goes on. | a code no table knows; an unexpected error in a ticket's step (`unexpected-error`; its text and stack are kept in the store only, `tickets/<ticket>/crash.txt`) |
 
 A list of named tickets (`mirai run t1 t2`) keeps the older rule: a ticket that stops ends its own
 part, and the breaker ends the run.
@@ -187,22 +188,38 @@ SAMPLE-61 needs a decision (parked: qa-blocked)
     AC-SAMPLE-61.3: needs-command; proposal: add a QA command for the MySQL migration level (Ivy (mirai-qa))
     AC-SAMPLE-61.5: needs-command; proposal: the same command
   the options:
-    retry: /mirai retry SAMPLE-61 in your session, or mirai retry SAMPLE-61 (no key, once for this park)
-    re-plan: mirai unpark SAMPLE-61 --replan (your key)
+    retry: /mirai retry SAMPLE-61 in your session, or mirai retry SAMPLE-61 (no key, once for this cause)
+    re-plan: /mirai retry SAMPLE-61 --replan "<why>" in your session, or mirai retry SAMPLE-61 --replan "<why>" (no key, one of MIRAI's 2 new plans per ticket)
     drop: mirai unpark SAMPLE-61 --drop (your key)
-  MIRAI recommends: retry, because nothing needed a decision
+  MIRAI recommends: first settle what QA couldn't run (AC-SAMPLE-61.3: add a QA command for the MySQL migration level; AC-SAMPLE-61.5: the same command); then retry, because a retry before that stops the same way
 ```
 
 The park is still recorded, so nothing is lost if the session closes.
 
-**Retry with no key, once per park.** `/mirai retry <ticket>` in your session (or `mirai retry
+**Retry with no key, once per cause.** `/mirai retry <ticket>` in your session (or `mirai retry
 <ticket>`) does what `mirai unpark <ticket> --retry` does, with no key and no interview. It sends the
 ticket back to the same place, grants the same fresh rounds, and keeps the disputed findings.
-It writes a `session_retried` journal line with no signature: the park, the move and the run. If the
-ticket parks again for the same reason, with no signed move of yours in between, the second retry
-needs your key: "the second retry of this park needs your key: mirai unpark <ticket> --retry".
-`--accept`, `--drop`, `--replan`, `--accept-deps`, a `sign-proofs` park and every approval keep your key.
+It writes a `session_retried` journal line with no signature: the park and its cause, MIRAI's
+build, the move and the run. The same cause (the step and its detailed code) again on the same MIRAI needs
+your key: "the second retry of this park needs your key: mirai unpark <ticket> --retry". Another cause, or
+a changed MIRAI, gives one more; at most 3 between two signed moves of yours.
+`--accept`, `--drop`, `mirai unpark --replan`, `--accept-deps`, a `sign-proofs` park and every approval keep your key.
 A run that is waiting picks the retried ticket up within 30 seconds, with no second `/mirai run`.
+
+**Another plan with no key.** `/mirai retry <ticket> --replan "<why>"` plans the ticket again when the same work
+can't pass but other work can: a `cap`, `repeat`, `no-progress`, `rebase-conflict`, `bad-plan`, `bad-verdict` or
+`qa-blocked` park, and a dispute where the developer says the plan has no room and each finding rests on a criterion, an ADR
+or a convention. It takes one of MIRAI's two new plans per
+ticket and one of the 3 moves above. The old plan and work are kept, and the new plan meets every gate; if you ever approved a plan of the ticket, it waits for you. The reason is one
+line, at most 300 characters: an unsigned hint only the planner gets (`session-hint.json`), which can't change the ticket or
+a gate; it isn't in the journal, and it ends with a later retry or signature of yours. The agent that checks the plan is told
+that the request was unsigned, and gets the plan before it. Changes left uncommitted on the ticket's branch come first: commit or stash them. A park
+names this once the retry brought the same stop back.
+
+**Likely MIRAI's own check.** A fixed check (the E2E result's, the QA verdict's, the search for a named test,
+the trace, the plan's lint) that refuses the same thing the same way again after a retry parks the ticket with
+that said: the rule, what it refused and what ran, kept in the store (`tickets/<ticket>/own-check.json`). The
+work doesn't pass, and the other tickets go on. Your session still has its one retry; the same refusal after it waits for another plan, a changed MIRAI or your key.
 
 ### Whose stop it is, and the same stop twice (unit 56d)
 

@@ -3,9 +3,11 @@ import { join } from 'node:path';
 
 import { keepBuild } from '../agent/build.js';
 import { agentSessionDir, forgetSession } from '../agent/session.js';
+import { parkTicket } from '../loop/park.js';
 import { attemptOf, readBuild } from '../store/attempt.js';
 import { atomicWrite } from '../store/files.js';
 import { readJournal } from '../store/journal.js';
+import { refusedAgain } from './own-check.js';
 
 // Unit 58j (T1): passing problems are MIRAI's. A step that stopped for a cause on this closed list is
 // tried once more by MIRAI, with no person: once per step, cause and attempt of the ticket (a line of
@@ -68,8 +70,17 @@ function used(store, ticket) {
   return { ...place, used: same ? kept.used : [] };
 }
 
-// Whether one more try of `step` for `cause` is left: a step asks before it parks a ticket for it.
+// Whether one more try of `step` for `cause` is left.
 export const againLeft = (store, ticket, step, cause) => !used(store, ticket).used.includes(`${step} ${cause}`);
+
+// Unit 58j (T1): how a step ends that would park its ticket: in a run, a passing cause (`again`) gets its one
+// more try first, unless a fixed check of MIRAI's (`refusal`) refused the same way before.
+export function parkStep({ store, ticket, step, inRun, again = null, refusal = null, ...park }) {
+  const own = refusedAgain(store, ticket, refusal);
+  if (!own && inRun && again && againLeft(store, ticket, step, again)) return { outcome: again, why: park.why };
+  parkTicket(store, ticket, { step, ...park, own });
+  return { outcome: 'parked', park_reason: park.reason, why: own ? `likely MIRAI's own check (${own.rule}): ${park.why}` : park.why };
+}
 
 // Takes the one more try: counted first (a crash after it costs the try, never a second one), then the
 // step starts fresh. Returns { cause, step, wait, baseline }, or null: the stop is yours.

@@ -5,6 +5,7 @@ import { workTreeChanges } from '../store/git.js';
 import { readRunLog } from '../store/run-log.js';
 import { readTicketStatus, ticketsInStore } from '../store/tickets.js';
 import { replanTicket } from './set-aside.js';
+import { readOwnCheck } from './own-check.js';
 
 // Unit 58j (T4): a plan that turns out wrong is written again by MIRAI, at most MAX_NEW_PLANS times per
 // ticket (one count, the journal's `attempt_started` lines). Each is a new attempt: the old work kept
@@ -12,6 +13,13 @@ import { replanTicket } from './set-aside.js';
 // waits for you again). After that, and for any other stop, the ticket is yours. The loop guard's
 // "same problem again" and a wrong locked red test make theirs inside the step (src/agent/fix.js,
 // review.js, replace-tests.js), from the same count.
+
+// The developer agrees with every open finding and says the plan has no room for it; and each rests
+// on a criterion, an ADR or a convention, so a reviewer's wish alone never makes a new plan.
+export function noRoomInPlan(store, ticket) {
+  const open = openDisputes(readDisputes(store, ticket));
+  return open.length > 0 && open.every((d) => d.because === 'not-in-plan' && ['ac', 'adr', 'rule'].includes(d.finding?.basis?.kind));
+}
 
 // The park reasons and build stops a new plan answers, each with its cause in the closed list
 // (ATTEMPT_CAUSES). Not here: "the finding is wrong", every safety stop (scope, a protected path, an
@@ -25,12 +33,7 @@ const PARKS = Object.freeze({
     const open = (latestQa(store, ticket)?.record?.verdict?.acs ?? []).filter((a) => a.result === 'inconclusive');
     return open.length && open.every((a) => a.cause === 'unreachable-data') ? 'qa-unreachable' : null;
   },
-  // The developer agrees with every open finding and says the plan has no room for it; and each rests
-  // on a criterion, an ADR or a convention, so a reviewer's wish alone never makes a new plan.
-  disputed: (store, ticket) => {
-    const open = openDisputes(readDisputes(store, ticket));
-    return open.length && open.every((d) => d.because === 'not-in-plan' && ['ac', 'adr', 'rule'].includes(d.finding?.basis?.kind)) ? 'missing-in-plan' : null;
-  },
+  disputed: (store, ticket) => (noRoomInPlan(store, ticket) ? 'missing-in-plan' : null),
 });
 const BUILD_STEPS = Object.freeze(['build', 'fix', 'recheck']);
 
@@ -39,7 +42,8 @@ export function newPlanCause(store, ticket, stop) {
   if (!stop || typeof stop.step !== 'string' || stop.needs_ticket) return null;
   if (stop.kind === 'parked') {
     const status = readTicketStatus(store, ticket)?.status ?? null;
-    return status?.state === 'blocked' && Object.hasOwn(PARKS, status.park_reason ?? '') ? PARKS[status.park_reason](store, ticket) : null;
+    // A new plan can't help where MIRAI's own check refused the same work twice.
+    return status?.state === 'blocked' && !(status.own_check && !readOwnCheck(store, ticket)?.changed) && Object.hasOwn(PARKS, status.park_reason ?? '') ? PARKS[status.park_reason](store, ticket) : null;
   }
   if (stop.kind !== 'needs-you' || !BUILD_STEPS.includes(stop.step)) return null;
   if (stop.cause === 'old-test') return 'old-test-changes';

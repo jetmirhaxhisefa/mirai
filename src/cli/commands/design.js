@@ -84,7 +84,8 @@ export function createDesignCommand({ launch = null, verifyLaunch = null, reader
         io.stdout.write(`${lines.join('\n')}\n`);
         return r.problems.length ? EXIT.FAILURE : EXIT.OK;
       }
-      requireTtyOrSession(io, 'mirai design', 'design');
+      // The session's own name for it (src/mcp/tools/commands.js): its request is checked by that name (F345).
+      requireTtyOrSession(io, 'mirai design', v.research ? 'design research' : v['no-explore'] ? 'design skip-research' : 'design');
       if (v['no-explore']) skipResearch({ cwd: io.cwd, env: io.env, initiative });
       // Unit 65b (decision 5): on `full` the design waits for the explore step, or its skip.
       if (!v.research && v.change === undefined) {

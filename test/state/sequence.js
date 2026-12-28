@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
 import * as fast from './fast.js';
-import { AFTER, ALL, command, EPIC, EXIT, LONE, parseWork, planPath, TICKETS, workFile, world } from './world.js';
+import { AFTER, ALL, command, EPIC, EXIT, LONE, parseWork, planPath, PLANNED_ERROR, TICKETS, workFile, world } from './world.js';
 
 // Unit 58j (S1): one sequence. A seeded generator answers at named points ("launch:build:SEQ-2:1",
 // "wait:3:SEQ-4"): what the agent does, what you do, where the process dies. A point's name doesn't
@@ -25,13 +25,13 @@ const chance = (seed, point) => createHash('sha256').update(`${seed}\0${point}`)
 
 // What an agent's launch can come back with, by weight.
 const OUTCOMES = {
-  plan: { 'same-plan': 4, 'bad-plan': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
+  plan: { 'same-plan': 4, 'bad-plan': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
   check: { no: 5, needs: 3, unsure: 2, unread: 1, timeout: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  red: { blocked: 2, needs: 3, timeout: 2, refused: 2, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  build: { blocked: 4, needs: 5, 'tests-fail': 4, 'same-tests-fail': 2, timeout: 2, refused: 2, 'refused-unknown': 1, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, 'not-in-plan': 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1 },
-  review: { changes: 6, 'bad-verdict': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1 },
-  qa: { changes: 5, unclear: 3, 'bad-verdict': 2, timeout: 1, 'usage-limit': 1, fault: 1 },
+  red: { blocked: 2, needs: 3, timeout: 2, refused: 2, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
+  build: { blocked: 4, needs: 5, 'tests-fail': 4, 'same-tests-fail': 2, timeout: 2, refused: 2, 'refused-unknown': 1, 'red-team-stale': 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
+  fix: { blocked: 3, needs: 3, 'tests-fail': 3, 'same-tests-fail': 3, dispute: 2, 'not-in-plan': 2, timeout: 2, refused: 1, 'usage-limit': 1, fault: 1, nothing: 1, throws: 1 },
+  review: { changes: 6, 'bad-verdict': 2, timeout: 2, refused: 1, 'refused-unknown': 1, 'usage-limit': 1, fault: 1, throws: 1 },
+  qa: { changes: 5, unclear: 3, 'bad-verdict': 2, timeout: 1, 'usage-limit': 1, fault: 1, throws: 1 },
 };
 const GATE = { flaky: 4, docker: 1 };
 const HOST = { open: { hiccup: 1 }, merge: { hiccup: 1 }, ci: { failed: 1, pending: 2 } };
@@ -47,7 +47,7 @@ const STEP_OF = { plan: 'plan', check: 'plan', red: 'build', build: 'build', fix
 // The causes MIRAI tries once more by itself (the closed list of src/run/again.js that this world plays).
 const PASSING = new Set(['base-moved', 'no-baseline', 'agent-failed', 'bad-verdict', 'host-transient', 'ci-pending']);
 // The causes of a new attempt that is a new plan of MIRAI's own (T4).
-const MIRAIS_PLANS = new Set(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved']);
+const MIRAIS_PLANS = new Set(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved', 'session-replan']);
 // (`build-moved`: a ticket's branch isn't where MIRAI left it. Only MIRAI moves those branches here.)
 const NOT_OURS = new Set(['build-moved', 'ticket-busy', 'epic-busy', 'landed-elsewhere', 'remote-moved', 'epic-branch-not-mirai', 'branch-not-mirai', 'epic-diverged', 'base-not-pushed', 'push-refused', 'mr-head-moved', 'branch-handed-over']);
 
@@ -160,6 +160,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
   // working on: the only thing that makes the same stop a new one with no launch between, and only the stop
   // that failure makes (`codes`).
   let at = null;
+  const planned = new Set();
   const worldFailed = (t, codes) => {
     const a = truth.get(t)?.asked;
     if (a) a.world = [...(a.world ?? []), ...codes];
@@ -249,7 +250,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       if (NOT_OURS.has(e.code)) breaks('not-ours', `${e.step} refused: ${e.code}`, { ...records(e.ticket), why: e.why });
       // As src/run/again.js counts: per step, cause and attempt, and from your last word on.
       me.failed = PASSING.has(e.code) ? passed(me, e.ticket, e.step, e.code) : null;
-      if (e.code === null) breaks('threw', `${e.step}: ${e.why.replace(/[0-9a-f]{7,}|SEQ-\d|t-\d+-\S+/g, '…').slice(0, 90)}`, records(e.ticket));
+      if (e.code === null && e.why.includes(PLANNED_ERROR)) planned.add(e.ticket);
+      else if (e.code === null) breaks('threw', `${e.step}: ${e.why.replace(/[0-9a-f]{7,}|SEQ-\d|t-\d+-\S+/g, '…').slice(0, 90)}`, records(e.ticket));
       return;
     }
     if (e.type === 'mr-opened') {
@@ -444,6 +446,8 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
         const stop = stopOf(t);
         me.stop = stop;
         say(`  ${t} is parked: ${stop.reason} (${stop.code})`);
+        // An error parks its ticket and the run goes on (F351): one no sequence planned is MIRAI's.
+        if (stop.code === 'unexpected-error' && !planned.delete(t)) return breaks('threw', `parked: ${/an unexpected error[^;]*/.exec(statusOf(t).note ?? '')?.[0]}`, records(t));
         judge(t, stop);
       }
     }
@@ -615,6 +619,7 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
     if (kind === 'fix') truth.get(ticket).fixes += 1;
     const choice = pick(`launch:${point}`, OUTCOMES[kind], 'ok', 1.6);
     if (choice === 'refused-unknown') worldFailed(ticket, [`odd-${kind}`]);
+    else if (choice === 'throws') worldFailed(ticket, ['unexpected-error']);
     else if (['refused', 'red-team-stale'].includes(choice)) worldFailed(ticket, FAILS[choice]);
     const other = ALL[Math.floor(chance(seed, `other:${point}`) * ALL.length)];
     const during = pick(`during:${point}`, DURING, null, 0.8);
@@ -748,7 +753,9 @@ export async function play({ seed, only = null, rate = null, maxLaunches = 60, r
       const t = ALL.find((x) => statusOf(x)?.state === 'blocked' && NEW_PLAN_FOR.has(statusOf(x).park_reason) && newPlans(x) < NEW_PLANS);
       if (t) breaks('asked-early', `${statusOf(t).park_reason}, with ${newPlans(t)} of ${NEW_PLANS} new plans used`, records(t));
     }
-    if (end?.stop_reason === 'error' || end?.stop_code === 'unexpected-error') breaks('threw', `the run: ${end.error_code ?? 'an error without a code'} at ${end.error_where ?? '?'}`, { said: /an unexpected error.*/.exec(r.err)?.[0]?.slice(0, 400) });
+    // A planned error (its ticket parked, or the only one of the run) isn't MIRAI's; the same twice pauses the run.
+    const meant = end?.stop_reason === 'paused-out' || (names.length === 1 && planned.has(names[0]));
+    if (end?.stop_reason === 'error' || (end?.stop_code === 'unexpected-error' && !meant)) breaks('threw', `the run: ${end.error_code ?? 'an error without a code'} at ${end.error_where ?? '?'}`, { said: /an unexpected error.*/.exec(r.err)?.[0]?.slice(0, 400) });
     if (!died && r.code !== EXIT.INTERRUPTED && end && ['nothing-ready', undefined].includes(end.stop_reason) && state?.state === 'finished' && names.includes(EPIC)) quiet('when the run ended');
     if (!died && end?.stop_reason === 'nothing-ready' && epicStuck() && r.code === EXIT.OK) breaks('forgotten', 'the epic waits for your merge, and the run ended as if nothing did', { said: r.out.slice(-600) });
     if (!died && end && names.length === 1 && end.stop_code) {

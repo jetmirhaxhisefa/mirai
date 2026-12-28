@@ -486,6 +486,8 @@ async function launch(w, kind, o, { asked, saw }) {
   };
   switch (choice) {
     case 'refused': throw refused('its launch folder is over the input cap', 'inputs-over-budget');
+    // An error in MIRAI's own code (F351), not a refusal. An answer of its own: the kept sequences name theirs.
+    case 'throws': throw new TypeError(PLANNED_ERROR);
     case 'refused-unknown': throw refused('something MIRAI has no name for', `odd-${kind}`);
     case 'red-team-stale': throw refused('the red team is stale (changed: claude_code)', 'redteam-stale');
     case 'timeout': return end('agent-failed', 'it ran longer than its time limit');
@@ -562,6 +564,7 @@ async function launch(w, kind, o, { asked, saw }) {
   }
   return ok({ verdict: 'pass', acs, issues: [] }, { ...work, verdict: 'pass' });
 }
+export const PLANNED_ERROR = 'a planned error in a step';
 const refused = (message, code) => Object.assign(new MiraiError(message, EXIT.BLOCKED), { code });
 const readOr = (p) => {
   try {

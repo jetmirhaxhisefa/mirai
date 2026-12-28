@@ -1,3 +1,7 @@
+import { ConfigError, StoreError } from '../cli/errors.js';
+import { TrustError } from '../trust/verify.js';
+import { envFault } from './faults.js';
+
 // Unit 58i (58i-1, 58i-2): one closed scope table for every way a queue run can stop. design/22
 // found the cause of BKT-60's short runs: stops were listed state by state, and one that wasn't on
 // the list ended the whole run. Here each stop is classified once, by scope:
@@ -9,8 +13,8 @@
 // - `ticket`: that ticket's own problem. It waits at a gate, waits for you, is skipped for now, or
 //   parks with its own code; its `after:` chain waits and the rest go on.
 // - `end`: your limits (run.max_hours, Ctrl-C): the run ends, resumable.
-// - `unknown`: anything not in this table. The queue parks the ticket and tries one ticket outside
-//   its chain (src/run/queue.js); scripts decide, never an agent.
+// - `unknown`: anything not in this table, and an unexpected error in a ticket's step. The queue parks
+//   the ticket and tries one ticket outside its chain (src/run/queue.js); scripts decide, never an agent.
 //
 // The fix rule (56d-13) holds here too: a new stop is a row in this table plus a test.
 
@@ -162,13 +166,26 @@ export function routeOf(stop) {
   // Unit 58i: a run's own end once paused or waiting past run.idle_hours. A pause that ran out keeps
   // its cause's code (matched above); the same unknown stop twice stays unknown.
   if ((kind === 'paused-out' && !code) || kind === 'waiting') return routed(code ?? kind, END_CODES[kind], `end: ${kind}`);
-  // An unexpected throw (56b's net): the unknown rule's own case, with its words.
+  // An unexpected throw: the unknown rule's own case, with its words (`wholeRun` below: the ones that stop the run).
   if (kind === 'error') return { scope: 'unknown', route: 'unknown', code: code && PLAIN.test(code) ? code : 'unexpected-error', known: false, rule: 'unknown: error', words: 'an unexpected error' };
   if (kind === 'refused' && code) {
     const fam = FAMILIES.find((x) => x.test.test(code));
     if (fam) return routed(code, fam.entry, `family: ${fam.name}`);
   }
   return { scope: 'unknown', route: 'unknown', code: code && PLAIN.test(code) ? code : 'unknown', known: false, rule: 'unknown', words: UNKNOWN_WORDS };
+}
+
+// The errors that stop the whole run at once, wherever they were thrown: the config, the store and its
+// journal, trust, the keys and the disk. Going on with one of them broken could do harm. A StoreError
+// that names no file is git's or an argument's, and a ConfigError about a document (`.md`) is its
+// frontmatter's: both that ticket's own. Your Ctrl-C during a git call ends the run too.
+const MACHINE_ERRNO = /^(ENOSPC|EDQUOT|EIO|EROFS|EMFILE|ENFILE|ENOMEM|EACCES|EPERM)$/;
+// A lock another MIRAI holds passes by itself: never the run's end.
+export function wholeRun(err) {
+  if (['locked', 'trust-busy'].includes(err?.code)) return false;
+  if (err instanceof TrustError || (err instanceof StoreError && (err.path || err.code === 'bad-key'))) return true;
+  if (err instanceof ConfigError) return !/\.md$/.test(err.source ?? '');
+  return MACHINE_ERRNO.test(err?.code ?? '') || envFault(err) !== null || ['run', 'end'].includes(routeOf({ kind: 'refused', code: err?.code }).scope);
 }
 
 // How a stop resumes: `auto: <cause>` or `manual: <command>`, or null for a ticket's own stop.

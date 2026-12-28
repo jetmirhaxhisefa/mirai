@@ -10,7 +10,7 @@ import { buildRecordPath } from '../../src/agent/build.js';
 import { fixFrom, runFix } from '../../src/agent/fix.js';
 import { mintLaunchToken } from '../../src/agent/requests.js';
 import { runReview } from '../../src/agent/review.js';
-import { acTextsOf, latestQa, launchEvidence, qaFindings, qaNext, qaOutcome, qaPath, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
+import { acTextsOf, latestQa, launchEvidence, qaFindings, qaReportView, qaNext, qaOutcome, qaPath, qaRecords, QA_SCHEMA, runQa, startApp, uiNamesOf } from '../../src/agent/qa.js';
 import { qaPassOf } from '../../src/agent/qa-records.js';
 import { checkQaVerdict, namesUi, surfaceFits } from '../../src/findings/verdicts.js';
 import { collectInbox } from '../../src/inbox/collect.js';
@@ -449,6 +449,18 @@ test('50: MIRAI reads the outcome itself; a FAIL\'s findings are its failed crit
   assert.deepEqual(qaFindings(v).map((x) => [x.id, x.symbol, x.source, x.severity]), [['QA-1', 'AC-X.1', 'qa', 'blocking'], ['QA-2', 'qa:console:Crash', 'qa', 'blocking']]);
   assert.equal(qaOutcome({ verdict: 'blocked', acs: [], issues: [] }), 'blocked');
   assert.equal(qaOutcome({ verdict: 'inconclusive', acs: [{ result: 'inconclusive' }], issues: [] }), 'inconclusive');
+});
+
+// F354 (SAMPLE-637): QA reported that a guest gets 500, not the promised 401, and passed the criterion.
+test('F354: a passed criterion with a medium functional issue against it is a fail; other small issues stay follow-ups', () => {
+  const of = (o) => ({ verdict: 'pass', acs: [{ ac: 'AC-X.6', surface: 'endpoint', result: 'pass', evidence: [] }], issues: [{ id: 'I1', title: 'A guest gets 500, not 401', category: 'functional', severity: 'medium', ac: 'AC-X.6', description: 'no JSON header', steps: ['ask'], evidence: [], ...o }] });
+  assert.equal(qaOutcome(of({})), 'fail');
+  assert.deepEqual(qaFindings(of({})).map((x) => [x.symbol, x.basis.kind, x.severity]), [['AC-X.6', 'ac', 'blocking']]);
+  assert.equal(JSON.parse(qaReportView(of({}))).verdict, 'fail', 'the report says what MIRAI recorded');
+  for (const o of [{ severity: 'low' }, { category: 'visual' }, { ac: undefined }]) {
+    assert.equal(qaOutcome(of(o)), 'pass', JSON.stringify(o));
+    assert.deepEqual(qaFindings(of(o)), []);
+  }
 });
 
 // ---- T8: qa_run, the report, trace, show ----------------------------------------------------

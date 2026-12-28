@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { againLeft } from '../run/again.js';
+import { parkStep } from '../run/again.js';
+import { refusalOf } from '../run/own-check.js';
 import { readBuild } from '../store/attempt.js';
 import { MiraiError } from '../cli/errors.js';
 import { EXIT } from '../cli/exit-codes.js';
 import { e2eLevelOf, e2ePathsOf, e2eRoots, isE2ePath } from '../config/e2e.js';
 import { findingFingerprint } from '../findings/findings.js';
-import { checkReplies } from '../findings/verdicts.js';
+import { checkReplies, tidyReplies } from '../findings/verdicts.js';
 import { INPUT_LIMITS } from '../launch/strict.js';
 import { beforeLaunch, settleLaunch } from '../loop/guard.js';
 import { envFault } from '../run/faults.js';
@@ -147,9 +148,12 @@ export function journeySections(text) {
   }));
 }
 
-// The data-testids a plan names (its Code map, Tasks: the ones Kai adds).
+// The data-testids a plan names (its Code map, Tasks: the ones Kai adds). F349: not those of a Code map row
+// that is only read or removed (a test needn't touch them), nor a pattern such as `task-<id>`, which no test can name.
 export function planTestIds(plan) {
-  return [...new Set([...String(plan ?? '').matchAll(/data-testid\s*=\s*\\?["'`]?([A-Za-z0-9][A-Za-z0-9_-]{0,63})/g)].map((m) => m[1]))].slice(0, 100);
+  const text = String(plan ?? '').split('\n').filter((l) => !/\|[ \t]*`?(?:read|remove)`?[ \t]*\|[ \t]*$/i.test(l)).join('\n');
+  const ids = [...text.matchAll(/data-testid[ \t]*=[ \t]*\\?(?:["'`]([^"'`\n]*)|([^\s"'`|,;)>]+))/g)].map((m) => (m[1] ?? m[2].replace(/[.:]+$/, '')).replace(/\\$/, ''));
+  return [...new Set(ids.filter((id) => /^[A-Za-z0-9](?:[A-Za-z0-9_.:/-]{0,62}[A-Za-z0-9])?$/.test(id)))].slice(0, 100);
 }
 
 // The runs this launch made (run_tests passes its launch id), from the store's own records, with
@@ -280,7 +284,7 @@ export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, change
     if (contents && testids.length) {
       const text = Object.values(contents).join('\n');
       for (const id of testids) {
-        if (!new RegExp(`(?:getByTestId\\(\\s*|data-testid=)['"\`]${id.replace(/[-]/g, '\\-')}['"\`]`).test(text)) add('/tests', 'testid-unused', `the plan names data-testid="${id}" for this test, and your test doesn't use it: select that element by it, or return missing-selector when the app lacks it (never another selector in its place)`);
+        if (!new RegExp(`(?:getByTestId\\(\\s*|data-testid=)['"\`]${id.replace(/[-./]/g, '\\$&')}['"\`]`).test(text)) add('/tests', 'testid-unused', `the plan names data-testid="${id}" for this test, and your test doesn't use it: select that element by it, or return missing-selector when the app lacks it (never another selector in its place)`);
       }
     }
   } else if (s.result === 'app-fail') {
@@ -308,7 +312,7 @@ export function checkE2eResult(s, { e2ePaths, level, runs, acs, journeys, change
   }
   // Rex's findings on the test (Decision 5): a reply for each, as Kai's.
   if (findingIds.length && ['written'].includes(s.result)) {
-    const c = checkReplies(JSON.stringify({ replies: Array.isArray(s.replies) ? s.replies : [] }), { findingIds });
+    const c = checkReplies(JSON.stringify({ replies: tidyReplies(s.replies) }), { findingIds });
     if (!c.ok) for (const p of c.problems.slice(0, 10)) add(p.path, p.code ?? 'replies', p.reason);
     else value.replies = c.value.replies.map(({ id, outcome, reason }) => ({ id, outcome, ...(reason !== undefined ? { reason } : {}) }));
   }
@@ -564,25 +568,21 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
       }));
     };
     // Unit 58j (T1): as QA's: one more try in a run before the park.
-    const park = (reason, why2, extra = {}, cause = null, again = null) => {
-      if (outerRun && again && againLeft(store, ticket, 'e2e', again)) return { ...result, ...extra, outcome: again, why: why2 };
-      parkTicket(store, ticket, { reason, why: why2, evidence: [e2eRef(ticket, n)], ...(cause ? { cause } : {}) });
-      return { ...result, ...extra, outcome: 'parked', park_reason: reason, why: why2 };
-    };
+    const park = (reason, why2, how = {}) => ({ ...result, ...parkStep({ store, ticket, step: 'e2e', inRun: Boolean(outerRun), reason, why: why2, evidence: [e2eRef(ticket, n)], ...how }) });
     try {
       // 1. The E2E level (no level: park qa-blocked, cause no-e2e-level, no launch).
       if (!level || !paths.length || !e2eRoots(paths).length) {
         const w = `${ticket} is e2e: true, but the project has no E2E level with [testing] e2e_paths`;
         keep({ result: 'no-e2e-level', why_text: w });
         journal({ res: 'no-e2e-level', reason: 'qa-blocked', note: w });
-        return park('qa-blocked', w, {}, 'no-e2e-level');
+        return park('qa-blocked', w, { cause: 'no-e2e-level' });
       }
       // 2. The app (a start that fails parks `environment`, Ivy isn't launched, no round).
       const started = await startApp({ cwd, env, config, testRun, signal: watch.signal ?? null });
       if (!started.ok && started.config) {
         keep({ result: 'app-down', why_text: started.why, app_start: { run: null, ok: false } });
         journal({ res: 'app-down', reason: 'environment', note: started.why });
-        return park('environment', started.why, {}, null, 'app-down');
+        return park('environment', started.why, { again: 'app-down' });
       }
       if (!started.ok) {
         // Unit 52 (52-7): an environment fault (stack-down), never a park: the run checks again.
@@ -706,7 +706,8 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
         if (changed.length) resetTo(store.checkout, head, store.gitEnv);
         keep({ result: 'bad-result', launch: launchId, why_text: w, problems: problems.slice(0, 30), changed: changed.slice(0, 100) });
         journal({ res: 'bad-result', reason: 'bad-verdict', note: w, launchId, files: changed });
-        return park('bad-verdict', w, {}, null, 'bad-verdict');
+        const refusal = refusalOf(problems, `the ${level.name} level, launch ${launchId}`);
+        return park('bad-verdict', w, { again: 'bad-verdict', refusal, cause: refusal?.rule });
       }
       const proposals = checked.journey_proposals ?? [];
       if (checked.result === 'blocked') {
@@ -750,7 +751,7 @@ export async function runE2e({ cwd, env, ticket, launchToken = null, nextToken =
           writeDisputes(store, ticket, { review: pending.review, e2e: n, commit: at, at: now().toISOString(), disputes, ruled: {} });
           const w = `${fullName(E2E_AGENT)} disputes ${disputes.map((x) => `${x.id} ("${String(x.reason).slice(0, 120)}")`).join(', ')}`;
           journal({ res: 'written', files: full.files, tests: full.tests.length, reason: 'disputed', note: w, launchId, proposals: proposals.length });
-          parkTicket(store, ticket, { reason: 'disputed', resume: 'build', why: w, evidence: [reviewRef(ticket, pending.review), e2eRef(ticket, n), `tickets/${ticket}/disputes.json`] });
+          parkTicket(store, ticket, { step: 'e2e', reason: 'disputed', resume: 'build', why: w, evidence: [reviewRef(ticket, pending.review), e2eRef(ticket, n), `tickets/${ticket}/disputes.json`] });
           return { ...result, outcome: 'parked', park_reason: 'disputed', why: w };
         }
         journal({ res: 'written', files: full.files, tests: full.tests.length, launchId, proposals: proposals.length });

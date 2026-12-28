@@ -146,6 +146,31 @@ test('21f: a session request stands in for a terminal only when the store confir
   assert.throws(() => requireTtyOrSession(io({ MIRAI_SESSION_REQUEST: id }), 'mirai build', 'build'), /real terminal/, 'not running');
 });
 
+test('F345: every session command that stands in for a terminal is accepted under its own name', async () => {
+  const { writeWorkerRecord } = await import('../../src/agent/requests.js');
+  const f = installed();
+  const store = openStore({ cwd: f.root, env: f.env });
+  const args = { ticket: 'NONE-1', initiative: 'no-such-one', file: 'docs/none.md' };
+  const say = async (argv, env) => {
+    let out = '';
+    const to = { isTTY: false, write: (s) => { out += s; return true; } };
+    await main(argv, { stdin: { isTTY: false }, stdout: to, stderr: to, env: { ...f.env, PATH: '', ...env }, cwd: f.root });
+    return out;
+  };
+  const seen = [];
+  for (const [command, spec] of Object.entries(COMMANDS)) {
+    const argv = spec.argv(args);
+    // Only the commands that come to the terminal check here prove anything.
+    if (!/in a real terminal/.test(await say(argv, {}))) continue;
+    seen.push(command);
+    const { id } = createRequest(store, { kind: 'command', command });
+    writeWorkerRecord(store, id, { pid: process.ppid, command });
+    writeStatus(store, id, { state: 'running', pid: process.ppid, command });
+    assert.doesNotMatch(await say(argv, { MIRAI_SESSION_REQUEST: id }), /in a real terminal/, command);
+  }
+  for (const c of ['autonomous off', 'design', 'design research', 'design skip-research', 'tickets', 'ticket fix', 'write', 'verify']) assert.ok(seen.includes(c), `${c}: not reached, saw ${seen.join(', ')}`);
+});
+
 test('21f T6: the real chain, no model: mirai_command → a detached worker from the trust root → mirai status, answered at once', async () => {
   const { realpathSync } = await import('node:fs');
   const { snapshot } = await import('../../src/trust/snapshot.js');

@@ -57,6 +57,7 @@ Whatever the preset, a plan waits for you when:
 | install scripts | it changes a manifest's `scripts` (or another always-stop key): the build stops for you at that change (21b). Add the scripts yourself on the integration branch first, then reject for a re-plan; or approve, and answer the build's stop (F14) |
 | nothing seen failing first | no `red` row: its tests lock in behaviour that may already exist (F104); check that the ticket isn't already built. A project with `testing.tdd = "after"` therefore gets no automatic approvals |
 | a re-plan after your rejection | you already asked to see this ticket's plan |
+| the session asked for a new plan over one you approved | `mirai retry --replan` is unsigned, so its plan never takes the place of one you approved by itself. Where you approved none, it goes on as any plan; the start signature covers no changed test in either case |
 | auth, permission, migration or secret paths | its Code map changes such a path (by folder or file name: `auth`, `permissions`, `migrations`, `secrets`, `.env`, …) (unit 58i, F241) |
 | the ticket asks to see its plan | the ticket's frontmatter has `checkpoint: plan` (unit 58i) |
 | an open product question | the plan lists a question only you can answer (unit 58i) |

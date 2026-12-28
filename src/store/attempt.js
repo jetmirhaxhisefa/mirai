@@ -21,6 +21,14 @@ export const attemptOf = (store, ticket) => readTicketStatus(store, ticket)?.sta
 export const MAX_NEW_PLANS = 2;
 export const newPlansOf = (store, ticket, events = readJournal(store).events) => events.filter((e) => e.type === 'attempt_started' && e.ticket === ticket && MIRAI_PLANS.includes(e.cause)).length;
 
+// The line that started the ticket's attempt now, when your session asked for it (`mirai retry --replan`), or null.
+export function sessionAttempt(events, ticket) {
+  const last = events.filter((e) => e.type === 'attempt_started' && e.ticket === ticket).at(-1);
+  return last?.cause === 'session-replan' ? last : null;
+}
+// Whether a line of yours on the ticket came after `seq`.
+export const yoursAfter = (events, ticket, seq) => events.some((e) => e.by === 'human' && e.seq > seq && [e.ticket, e.item].some((k) => k?.toLowerCase?.() === ticket.toLowerCase()));
+
 // The build record as it is on the disk, whatever its attempt, or null.
 export function buildOnDisk(store, ticket) {
   try {

@@ -16,7 +16,8 @@ import { noTestRows, rowCounts, testRows } from './tdd.js';
 // Bumped whenever a rule is added or changed: an automatic approval records the version it passed.
 // Unit 58i (58i-7, F241): 2, with sensitive paths, `checkpoint: plan` and an open product question.
 // Unit 58j (T2): 3, with the start signature's limits and QA needs proven by a test.
-export const ALWAYS_WAIT_RULES = 3;
+// 4, with the session's new plan over one you approved.
+export const ALWAYS_WAIT_RULES = 4;
 
 // The Declared changes rows: [{ kind, item, why }].
 function declared(text) {
@@ -125,6 +126,7 @@ export function alwaysWait(text, ctx = {}) {
   const red = noRedRow(text);
   if (red) out.push({ code: 'no-red', why: `${F104_WORDS} (${countWords(red.counts)})` });
   if (ctx.rejected) out.push({ code: 'replan', why: 'it is a re-plan after your rejection (you asked to see this ticket\'s plan)' });
+  if (ctx.sessionOverYours) out.push({ code: 'session-replan', why: 'you approved a plan of this ticket, and an unsigned request from the session asked for this new one' });
   // Unit 58i (58i-7, F241): auth, permission, migration and secret paths the plan changes; the
   // ticket's own `checkpoint: plan`; and a product question the plan leaves open.
   const rows = d.codeMap.filter((r) => r.change !== 'read' && sensitivePath(r.path));

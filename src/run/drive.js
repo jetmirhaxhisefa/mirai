@@ -8,6 +8,7 @@ import { stayAwake } from '../platform/awake.js';
 import { versionNote } from '../doctor/preflight.js';
 import { VERSION } from '../cli/commands/version.js';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { gapNote } from '../redteam/move.js';
 
 import { MiraiError } from '../cli/errors.js';
@@ -34,6 +35,7 @@ import { logReportFailed, writeEndReport as writeRunReport } from '../reports/sa
 import { protectionRules } from '../trust/protected.js';
 import { BREAKER_DEFAULT, recordFault } from '../loop/guard.js';
 import { envFault, FAULT_WHAT, faultFix } from './faults.js';
+import { wholeRun } from './scope.js';
 import { envRecheck } from './recheck.js';
 import { batteryStop, batteryWarning, readPower } from '../platform/power.js';
 import { readWake, sleptSince, sleptWords, wakeMark } from '../platform/wake.js';
@@ -44,6 +46,7 @@ import { branchKeys } from '../sign/keys.js';
 import { ticketBranches } from '../store/branches.js';
 import { acquireRunLock } from '../store/global.js';
 import { commitOf, isAncestor, symbolicBranch, switchBranch, workTreeChanges } from '../store/git.js';
+import { atomicWrite, ensurePrivateDir } from '../store/files.js';
 import { openStore } from '../store/home.js';
 import { readJournal, ticketFacts, withSeq } from '../store/journal.js';
 import { deadlineFrom, giveUpRun, newRunId, readRunState, recordProgress, runDeadline, setAsideCommand, setRunDeadline, startRun, writeHeartbeat, writeRunState, takeStop } from '../store/run.js';
@@ -805,14 +808,14 @@ async function freshBaseline({ cwd, env, store, steps, say, ticket, commit = nul
     was = symbolicBranch(store.checkout, 'HEAD', store.gitEnv);
     if (was !== branch) switchBranch(store.checkout, branch, null, store.gitEnv);
   } catch (err) {
-    return errorStop(err, 'branch-switch', ticket, say);
+    return errorStop(err, 'branch-switch', ticket, say, store);
   }
   say({ type: 'step', step: 'baseline', ticket });
   const bad = await baselineStop({ cwd, env, steps, say, branch, start });
   try {
     if (was && was !== branch) switchBranch(store.checkout, was, null, store.gitEnv);
   } catch (err) {
-    return bad ?? errorStop(err, 'branch-switch', ticket, say);
+    return bad ?? errorStop(err, 'branch-switch', ticket, say, store);
   }
   return bad;
 }
@@ -829,7 +832,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       done.push({ step: 'rebase', outcome: rb.outcome, why: rb.why ?? null });
       notes.push(rb.outcome === 'rebased' ? `${ticket} was on an old base: rebased onto ${String(rb.onto).slice(0, 7)}${rb.patchSame ? ' (the same change: the review stands; QA and the checks run again)' : ''}` : rb.outcome === 'attempted' ? `${ticket} doesn't apply cleanly on the latest base: one attempt to resolve it (${(rb.files ?? []).slice(0, 5).join(', ')})` : `${ticket}'s base: ${rb.outcome}`);
     } catch (err) {
-      return { stopped: { kind: 'refused', why: `rebase of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null }, endState: 'stopped', mr: null, branch: null, merged: null };
+      return { stopped: unexpected(err) ? errorStop(err, 'step', ticket, say, store) : { kind: 'refused', why: `rebase of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, ...(wholeRun(err) ? { whole_run: true } : {}) }, endState: 'stopped', mr: null, branch: null, merged: null };
     }
   }
   // A queue, or a run whose plans MIRAI approves itself.
@@ -849,7 +852,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         break;
       }
       // Unit 56b (56-4): the trust snapshot, the config, the keys and the next step's read: a throw
-      // here is the run's `error` stop, never a run left `finished` with no report.
+      // here is an `error` stop, never a run left `finished` with no report.
       let trust;
       let config;
       let n;
@@ -866,7 +869,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         n = nextStep({ store, ticket, trust, config, keys });
       } catch (err) {
         // Dropped, or put back to a draft, while the run worked: that ticket's end, never the run's.
-        stopped = err?.code === 'not-runnable' ? { kind: 'refused', code: err.code, why: err.message, next: err.hint ?? `mirai show ${ticket}` } : errorStop(err, 'next-step', ticket, say);
+        stopped = err?.code === 'not-runnable' ? { kind: 'refused', code: err.code, why: err.message, next: err.hint ?? `mirai show ${ticket}` } : errorStop(err, 'next-step', ticket, say, store);
         break;
       }
       if (n.merged) {
@@ -912,7 +915,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       try {
         if (n.branch && symbolicBranch(store.checkout, 'HEAD', store.gitEnv) !== n.branch) switchBranch(store.checkout, n.branch, null, store.gitEnv);
       } catch (err) {
-        stopped = errorStop(err, 'branch-switch', ticket, say);
+        stopped = errorStop(err, 'branch-switch', ticket, say, store);
         break;
       }
       // The baseline before a build from the integration branch (decision 4a): reused when this
@@ -948,8 +951,11 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
         else if (err?.code === 'git-interrupted' || launchOptions.signal?.aborted) {
           stopped = { kind: 'interrupted', why: `${n.step} of ${ticket}: stopped by you`, next: 'continue: mirai resume' };
           break;
+        } else if (unexpected(err)) {
+          stopped = { ...errorStop(err, 'step', ticket, say, store), step: n.step };
+          break;
         } else {
-          stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', step: n.step, why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(err.baseline_for ? { baseline_for: err.baseline_for } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}) };
+          stopped = { kind: err?.code?.startsWith?.('usage-') ? 'limit' : 'refused', step: n.step, why: `${n.step} of ${ticket}: ${err.message}`, next: err.hint ?? `mirai show ${ticket}`, code: err.code ?? null, exit: err.exitCode ?? null, ...(err.usage ? { usage: err.usage } : {}), ...(err.baseline_for ? { baseline_for: err.baseline_for } : {}), ...(typeof err.next === 'string' ? { command: err.next } : {}), ...(wholeRun(err) ? { whole_run: true } : {}) };
           break;
         }
       }
@@ -1023,7 +1029,7 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       try {
         config1 = configOverride ?? trustedConfig(snapshot({ cwd, env }));
       } catch (err) {
-        stopped = errorStop(err, 'next-step', ticket, say);
+        stopped = errorStop(err, 'next-step', ticket, say, store);
         break;
       }
       const a = afterStep(n.step, r, ticket);
@@ -1075,14 +1081,30 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
   return { stopped, endState, mr, branch, merged, landed };
 }
 
-// Unit 56b (B2): an unexpected throw ends the run `stopped`, stop reason `error`, honestly: never
-// `finished`, and (in a queue run) with the report saved and the run-ended notification sent. Only
-// the error's code, when it is a plain word, and where it happened (a fixed list) go to the run log;
-// its message is said in the run's terminal only (`say`), never logged, reported or notified.
-export const ERROR_WHERE = Object.freeze(['next-step', 'branch-switch', 'queue']);
+// Unit 56b (B2): the stop of an unexpected throw. In a queue run it parks its ticket and the others go
+// on (src/run/queue.js); a `whole_run` one, and any in a one-ticket run, ends the run `stopped`, stop
+// reason `error`, never `finished`. Only the error's code, when it is a plain word, and where it
+// happened (a fixed list) go to the run log. Its message is said in the run's terminal (`say`) and
+// kept with its stack in the store (`tickets/<T>/crash.txt`, the last one), never logged, reported or notified.
+export const ERROR_WHERE = Object.freeze(['next-step', 'step', 'branch-switch', 'queue']);
 export const ERROR_WORDS = 'run stopped: an unexpected error';
 const PLAIN_CODE = /^[a-z][a-z0-9_-]{0,63}$/;
-export function errorStop(err, where, ticket = null, say = null) {
+// Not a refusal of MIRAI's: no class and no plain code of its own (a TypeError, a system error).
+const unexpected = (err) => !(err instanceof MiraiError) && !PLAIN_CODE.test(err?.code ?? '');
+export const crashRef = (ticket) => `tickets/${ticket}/crash.txt`;
+function keepCrash(store, ticket, where, err) {
+  try {
+    ensurePrivateDir(join(store.dir, 'tickets', ticket));
+    atomicWrite(join(store.dir, crashRef(ticket)), `${new Date().toISOString()} ${where}${err?.code ? ` (${err.code})` : ''}\n${String(err?.stack ?? err).slice(0, 65_536)}\n`);
+    return crashRef(ticket);
+  } catch {
+    // the stop says the rest
+    return null;
+  }
+}
+// The error's kind and the line that threw it (a file's name and line, no path): the same bug again, or another.
+const thrownAt = (err) => `${err?.name ?? typeof err} ${/([^/\\(\s]+:\d+):\d+\)?$/m.exec(String(err?.stack ?? ''))?.[1] ?? ''}`.trim();
+export function errorStop(err, where, ticket = null, say = null, store = null) {
   const w = ERROR_WHERE.includes(where) ? where : 'queue';
   const code = typeof err?.code === 'string' && PLAIN_CODE.test(err.code) ? err.code : null;
   if (say) {
@@ -1093,7 +1115,8 @@ export function errorStop(err, where, ticket = null, say = null) {
       // a display only
     }
   }
-  return { kind: 'error', code: 'unexpected-error', why: ERROR_WORDS, next: ticket ? `mirai show ${ticket}, then mirai resume` : 'mirai resume', error_where: w, ...(code ? { error_code: code } : {}), ...(ticket ? { ticket } : {}) };
+  const crash = store && ticket ? keepCrash(store, ticket, w, err) : null;
+  return { kind: 'error', code: 'unexpected-error', why: ERROR_WORDS, next: ticket ? `mirai show ${ticket}, then mirai resume` : 'mirai resume', error_where: w, error_at: thrownAt(err), ...(code ? { error_code: code } : {}), ...(ticket ? { ticket } : {}), ...(crash ? { crash } : {}), ...(wholeRun(err) ? { whole_run: true } : {}) };
 }
 // Unit 58h (58h-4; F242): the run_finished fields of a refused stop: its why and its way forward, one
 // line each (the refusing rule's code is stop_code), or {}. The report and the session's run end say

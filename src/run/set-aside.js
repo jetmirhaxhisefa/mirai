@@ -25,7 +25,7 @@ import { readTicketStatus, writeTicketStatus, writeTicketStatusIn } from '../sto
 const WORDS = Object.freeze(['attempt', 'replan']);
 
 const dirOf = (store, ticket) => join(store.dir, 'tickets', ticket);
-const branchesOf = (store, ticket) => [...new Set([buildOnDisk(store, ticket)?.branch, ...ticketBranches(store, ticket)])].filter((b) => typeof b === 'string' && commitOf(store.checkout, `refs/heads/${b}`, store.gitEnv));
+export const branchesOf = (store, ticket) => [...new Set([buildOnDisk(store, ticket)?.branch, ...ticketBranches(store, ticket)])].filter((b) => typeof b === 'string' && commitOf(store.checkout, `refs/heads/${b}`, store.gitEnv));
 
 // The attempt the ticket's branch, records and session on the disk are of.
 const workFile = (store, ticket) => join(dirOf(store, ticket), 'work.json');
@@ -79,8 +79,16 @@ export function startAttemptIn(ctx, store, { cause, status, options = {} }) {
 }
 
 // The same on its own, with the old work put away when that can be done now. Returns also `cleared`.
-export function startAttempt(store, o) {
-  const started = withSeq(store, (ctx) => startAttemptIn(ctx, store, o));
+// `also(ctx, started)`: what belongs to the same write; its lines go in with the attempt's, all or none.
+export function startAttempt(store, { also = null, ...o }) {
+  const started = withSeq(store, (ctx) => {
+    if (!also) return startAttemptIn(ctx, store, o);
+    return ctx.batch(() => {
+      const s = startAttemptIn(ctx, store, o);
+      also(ctx, s);
+      return s;
+    });
+  });
   return { ...started, cleared: clearOldWork(store, o.status.ticket) };
 }
 
@@ -136,6 +144,7 @@ const CAUSE_WORDS = Object.freeze({
   'old-test-changes': 'an older test has to change, so MIRAI plans it again', 'blocked-by-plan': 'the developer couldn\'t build the plan, so MIRAI plans it again',
   'rounds-used': 'the fix rounds didn\'t get there, so MIRAI plans it again', 'no-rebase': 'its branch no longer fits what landed, so MIRAI plans it again',
   'epic-moved': 'what landed since changed the plan\'s ground, so MIRAI plans it again',
+  'session-replan': 'your session asked for a new plan',
 });
 // One attempt in plain words, for `mirai show`, a run's notes and its report (F309).
 export const attemptWords = ({ attempt, cause, kept_as: kept }) => `attempt ${attempt}: ${CAUSE_WORDS[cause] ?? cause}${kept ? `; the work before it is kept here as ${kept}` : ''}`;
@@ -145,8 +154,9 @@ export const attemptsOf = (events, ticket) => events.filter((e) => e.type === 'a
 
 // MIRAI's own new plan for a ticket (MIRAI_PLANS), refused when none is left: through
 // in-progress where the machine asks for it, as a new attempt on a clean branch. `note` is why, for
-// the planner (src/agent/review-notes.js) and for you.
-export function replanTicket(store, ticket, { cause, reason = 'bad-plan', note, now }) {
+// the planner (src/agent/review-notes.js) and for you. `seq`: the status the caller judged, when it did; `also`:
+// startAttempt's.
+export function replanTicket(store, ticket, { cause, reason = 'bad-plan', note, now, seq = null, also = null }) {
   if (newPlansOf(store, ticket) >= MAX_NEW_PLANS) throw new StatusError(`${ticket} had its ${MAX_NEW_PLANS} new plans by MIRAI`, { machine: 'ticket', item: ticket, from: null, to: 'ready-for-dev', code: 'replan-limit' });
   let current = readTicketStatus(store, ticket).status;
   if (current.state === 'in-review') {
@@ -158,5 +168,5 @@ export function replanTicket(store, ticket, { cause, reason = 'bad-plan', note, 
   const context = current.state === 'blocked' ? { choice: 'new-plan', note: words } : { reason };
   move(TICKET, current.state, 'ready-for-dev', { by: 'script', item: ticket, ...context });
   keepPlan(store, ticket, { decision: 'replaced', note, ...(now ? { now } : {}) });
-  return startAttempt(store, { cause, status: { ticket, state: 'ready-for-dev', note: words }, options: { expectSeq: current.seq, move: context } });
+  return startAttempt(store, { cause, status: { ticket, state: 'ready-for-dev', note: words }, options: { expectSeq: seq ?? current.seq, move: context }, also });
 }

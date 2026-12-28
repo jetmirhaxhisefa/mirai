@@ -64,8 +64,9 @@ export const RESUME = Object.freeze({ plan: 'ready-for-dev', build: 'in-progress
 // Unit 58j (S3): why a ticket's new attempt started: your rejection of its plan, a retry or restart from
 // the start, the ticket it needed landed, the same problem again or a wrong locked red test (a new
 // plan). A closed list: metrics count by it.
-// MIRAI_PLANS (T4): the ones where MIRAI writes the plan again by itself, at most two per ticket.
-export const MIRAI_PLANS = Object.freeze(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved']);
+// MIRAI_PLANS (T4): the ones where MIRAI writes the plan again by itself, at most two per ticket;
+// `session-replan` is asked from your session with no key, and takes one of the same two.
+export const MIRAI_PLANS = Object.freeze(['same-problem', 'red-test-wrong', 'missing-in-plan', 'qa-unreachable', 'old-test-changes', 'blocked-by-plan', 'rounds-used', 'no-rebase', 'epic-moved', 'session-replan']);
 export const ATTEMPT_CAUSES = Object.freeze(['rejected', 'retry', 'restart', 'wake', ...MIRAI_PLANS]);
 
 // Why a ticket goes back to planning: you rejected the plan, or the same failure repeated
@@ -109,10 +110,10 @@ export const TICKET = machine('ticket', {
     { from: 'ready-for-dev', to: 'blocked', by: script, needs: ['park_reason'], why: 'parked by a queue run before its plan' },
     ...Object.entries(UNPARK_CHOICES).map(([choice, to]) => (
       { from: 'blocked', to, by: human, needs: ['note', 'choice'], choice, why: `unpark: ${choice}` })),
-    // Unit 58i (58i-14, Jet's A): the session's retry, no key, once per park (src/run/session-retry.js
+    // Unit 58i (58i-14, Jet's A): the session's retry, no key, once per cause (src/run/session-retry.js
     // checks the once; a second retry of the same park needs your signed unpark).
     ...['in-progress', 'in-review', 'ready-for-dev'].map((to) => (
-      { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'session-retry', why: 'session retry: no key, once per park' })),
+      { from: 'blocked', to, by: script, needs: ['note', 'choice'], choice: 'session-retry', why: 'session retry: no key, once per cause' })),
     // Unit 58i (58i-19, F282): an `after-missing` park wakes when the ticket it needs lands (src/run/needs.js
     // checks the once per ticket and dependency).
     ...['in-progress', 'in-review', 'ready-for-dev'].map((to) => (

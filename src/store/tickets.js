@@ -69,10 +69,13 @@ export function checkTicketStatusWrite(store, status, options = {}) {
 }
 
 // Checks that need no lock, and the event, checked before a number is taken.
-function prepareStatus(store, status) {
-  const dir = ticketDir(store, status.ticket);
-  checkCase(store, status.ticket);
-  const by = status.written_by ?? 'script';
+function prepareStatus(store, asked) {
+  const dir = ticketDir(store, asked.ticket);
+  checkCase(store, asked.ticket);
+  const by = asked.written_by ?? 'script';
+  // F351: a script's note may hold an agent's own words: many lines, or long. One line of it is kept; a move
+  // never fails for it. Your own note stays as strict as your command.
+  const status = by !== 'human' && typeof asked.note === 'string' ? { ...asked, note: noteLine(asked.note) } : asked;
   const event = checkEvent({
     type: 'status_written',
     by,
@@ -83,6 +86,9 @@ function prepareStatus(store, status) {
   });
   return { dir, by, event, status };
 }
+
+// null when nothing readable is left.
+const noteLine = (s) => s.replace(/\s*[\r\n]\s*/g, ' ').trim().slice(0, 500).replace(/[\ud800-\udbff]$/, '').trim() || null;
 
 function checkPrepared(store, { by, status }, { expectSeq, signer, move: moveContext = {} } = {}) {
   if (by === 'human' && !signer) throw new TypeError('a human status write needs your signing key');

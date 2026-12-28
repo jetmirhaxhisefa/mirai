@@ -73,7 +73,7 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         else io.stdout.write(recordChoice({ ...e.at, question: decide, pick, ...treeSteps({ io, ...e, initiative }) }));
         return EXIT.OK;
       }
-      requireTtyOrSession(io, 'mirai tickets', 'tickets');
+      requireTtyOrSession(io, `mirai tickets${fix ? ' fix' : ''}`, fix ? 'ticket fix' : 'tickets'); // the session's own name for it (F345)
       requireHooks({ store: openStore({ cwd: io.cwd, env: io.env }), env: io.env });
       // Unit 58j: every decision answered, and not written in or read yet: that is this run's work.
       const settle = async (e) => settleEpic({ ...e, io: { ...io, verifyCommand: io.verifyCommand ?? createVerifyCommand({ launch: verifyLaunch }) }, initiative, project: projectOf(e.config), base: e.conn.base, now, read: true, command: 'tickets' });

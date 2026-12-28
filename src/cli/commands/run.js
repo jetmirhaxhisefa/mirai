@@ -26,6 +26,7 @@ import { readQueueWorld, resolveNames, UNAPPROVED_WORDS } from '../../run/queue-
 import { queueEndWords } from '../../run/queue-words.js';
 import { sittingBlock } from '../../run/sitting.js';
 import { epicPreflight, epicPreflightText } from '../../run/epic-preflight.js';
+import { parkWay } from '../../run/session-retry.js';
 import { parkDecision, parkDecisionText } from '../../run/park-decision.js';
 import { reportModel } from '../../reports/model.js';
 import { renderText } from '../../reports/views/text.js';
@@ -150,6 +151,14 @@ export function finishRun(io, r, ticket, { store, via, supervised = true }) {
     }
   }
   const block = gateBlockFor(r.stop, ticket, { store, readText: readTextOrNull, lintProblems: () => planLintCount({ cwd: io.cwd, env: io.env, store, ticket }), qaCommands });
+  if (r.stop?.kind === 'parked') {
+    try {
+      const way = parkWay(store, ticket);
+      if (way && r.stop.code !== 'after-missing') Object.assign(r.stop, { next: `look at it: mirai show ${ticket}; then ${way.text}`, retry: way.missing ? null : way.session });
+    } catch {
+      // the stop's own words stay
+    }
+  }
   const next = runNext({ cwd: io.cwd, env: io.env, ticket, result: r });
   const named = commandIn(r.stop?.next);
   const quiet = Boolean(block) || (named !== null && next.includes(named)) || r.stop?.code === 'usage-reserve';
@@ -326,7 +335,7 @@ function mergeSettingWords(io, store) {
 // Unit 58i (58i-14): the session's end with a park's decision: the options first (a keyless retry
 // in the session's form), then the rest; the decision's words for the session to show.
 export function withDecision(end, d) {
-  const opts = d.options.map((o) => (o.key ? { say: 'in your terminal (your key)', command: o.terminal } : { say: 'in your session (no key, once for this park)', command: o.session }));
+  const opts = d.options.map((o) => (o.key ? { say: 'in your terminal (your key)', command: o.terminal } : { say: 'in your session (no key, once for this cause)', command: o.session }));
   const you = [...opts, ...(end.you ?? []).filter((y) => !opts.some((o) => o.command === y.command))].slice(0, 6);
   return { ...end, you, decisions: [...(end.decisions ?? []), { ticket: d.ticket, reason: d.reason, causes: d.causes, options: d.options, recommended: d.recommended, text: parkDecisionText(d) }] };
 }
