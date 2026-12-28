@@ -1,6 +1,6 @@
 # Blocked states: what MIRAI's session can solve, against the reference repos (2026-12-27)
 
-A read-only study by an agent, for Jet's question "is there always a way out for the MIRAI session?". Nothing of it is built. Code read at c701203b.
+A read-only study by an agent, for Jet's question "is there always a way out for the MIRAI session?". Code read at c701203b. **Jet's yes on 2026-12-27: 1 to 4 are built (cf1665e9, in #275); 5 is built and in its second security check.**
 
 **Answer: no.** Passing faults are covered (one more try by MIRAI, up to 2 new plans, one keyless `retry` per park reason).
 The real dead ends are one kind: a fixed check of MIRAI's own refuses valid work (F348, F349, F350), or MIRAI's code throws
