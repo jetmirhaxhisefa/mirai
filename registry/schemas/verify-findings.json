@@ -81,20 +81,23 @@
             "scope",
             "audience",
             "money-legal",
+            "data-loss",
+            "hard-to-change",
             "number",
             "conflict",
             "trade-off",
+            "unsure",
             "other",
             "invented"
           ],
-          "description": "Always given: none for a writing finding; for a decision, its type (never none). invented: a claim added since the last check that no source holds (only when an earlier version is given); always must-fix."
+          "description": "Always given: none for a writing finding; for a decision, its type (never none). number and other are small: MIRAI's writer decides them and marks the choice. invented: a claim added since the last check that no source holds (only when an earlier version is given); always must-fix."
         },
         "grade": {
           "enum": [
             "must-fix",
             "suggestion"
           ],
-          "description": "Chosen last, by the prompt's list: must-fix for every context finding, a scope, audience, money-legal, conflict or invented decision, an upstream commitment dropped without the summary saying so, a contradiction, a hidden or added top part, or a builder left asking; else suggestion."
+          "description": "Chosen last, by the prompt's list: must-fix for every context finding, a scope, audience, money-legal, data-loss, hard-to-change, conflict, unsure or invented decision, an upstream commitment dropped without the summary saying so, a contradiction, a hidden or added top part, or a builder left asking; else suggestion."
         },
         "fix": {
           "type": "string",
