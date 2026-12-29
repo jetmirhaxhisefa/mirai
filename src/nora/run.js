@@ -259,7 +259,7 @@ async function noraLaunch(ctx, { type, step, extra = {} }, before = null) {
     for (const d of result.documents) s.conn.write(NAME_TYPE[d.name], s.initiative, d.name, Buffer.from(d.text, 'utf8'));
   } else {
     const outside = changes.filter((p) => !p.startsWith(`${s.rel}/`));
-    if (outside.length) return { end: { state: 'failed', document: type, why: rejected(`she changed files outside ${s.rel}/`, [...outside, ...changes.filter((p) => !outside.includes(p))]) } };
+    if (outside.length) return { end: { state: 'failed', document: type, why: rejected(`she changed files outside ${s.rel}/ (${outside.slice(0, 5).join(', ')})`, [...outside, ...changes.filter((p) => !outside.includes(p))]) } };
   }
   // Scope 6: each gap she met is a journal line, for the inbox and the run report.
   for (const g of result.template_gaps) {
@@ -276,7 +276,7 @@ async function noraLaunch(ctx, { type, step, extra = {} }, before = null) {
 
 // Why a launch that changed what she may not is rejected: its files are named, never to commit as they are.
 const RESTATED = 'she changed the restatement you confirmed in interview.md';
-const rejected = (why, paths) => `${why}: nothing was kept${paths.length ? `; ${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ` and ${paths.length - 5} more` : ''} hold${paths.length === 1 ? 's' : ''} her rejected changes: look at them, and don't commit them as they are` : ''}`;
+const rejected = (why, paths) => `${why}: nothing was committed${paths.length ? `; ${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ` and ${paths.length - 5} more` : ''} hold${paths.length === 1 ? 's' : ''} her rejected changes: look at them, and don't commit them as they are` : ''}`;
 
 // interview.md's restatement as you confirmed it: its words up to the next heading, however they are wrapped.
 const restatementOf = (text) => /^## Restatement[ \t]*\n([^]*?)(?=^#{1,6} |(?![^]))/m.exec(String(text ?? '').replace(/\r\n?/g, '\n'))?.[1].replace(/\s+/g, ' ').trim() ?? null;

@@ -503,7 +503,7 @@ test('F358: when the launch for a forgotten question fails, the pause stands', a
       return result({ outcome: 'paused', question: 'Q-4' });
     }, fakeVera(() => [F2, F3]));
     assert.deepEqual([r.r.state, r.r.question_id, r.n.calls.length], ['paused', 'Q-4', 2], how);
-    if (how === 'outside') assert.match(noraStateLines(journal(f, 'nora_run'), I)[0], /Q-4.*she changed files outside docs\/mirai\/own-due-dates\/: nothing was kept; outside\.txt holds her rejected changes: look at them, and don't commit them as they are/);
+    if (how === 'outside') assert.match(noraStateLines(journal(f, 'nora_run'), I)[0], /Q-4.*she changed files outside docs\/mirai\/own-due-dates\/ \(outside\.txt\): nothing was committed; outside\.txt holds her rejected changes: look at them, and don't commit them as they are/);
   }
 });
 
