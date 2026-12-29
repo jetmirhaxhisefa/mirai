@@ -148,9 +148,7 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   (`after`), or the ticket's Notes say why the two changes can't clash.
 - **"Decisions for you"** names every ticket that needs the owner's call (`risk: high`,
   `priority: high`, `e2e: true`, a `tdd` or `tests` proposal, a new journey). Near-identical items
-  merge into one that names every ticket they cover. Each item is a real choice: the question, its
-  options and your recommendation. A statement that asks for nothing goes under "What changes", and
-  a step somebody does by hand to go live under "Release".
+  merge into one that names every ticket they cover.
 - **A section the project added to the PRD** (Data privacy, a security sign-off): each of its lines
   becomes an AC on the ticket that does the work, or, when nobody could test it, an item under
   "Decisions for you".

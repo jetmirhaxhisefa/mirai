@@ -19,8 +19,6 @@ The `mirai-docs` skill explains both. This guide covers the wording.
 - **One item per decision under "Decisions for you"** (unit 42). Near-identical items merge into
   one that names every ticket it covers: "SAMPLE-53 and SAMPLE-55 are high risk: both send email
   to people outside the team", not one line per ticket. A high priority is one of them.
-- **Only real choices under "Decisions for you":** the question, its options and a recommendation.
-  A statement goes under "What changes", a step by hand to go live under "Release".
 - **A line the PRD can't test** (from a section the project added, such as a security sign-off)
   is an item under "Decisions for you", never dropped.
 
@@ -44,9 +42,9 @@ out as words, with the reason in plain language.
 **After:**
 
 ```markdown
-2. Access control (TC-3) is high risk: a mistake would show comments to people who can't see the task. Options: high, so its plan always comes to you, or normal. Recommendation: high.
-3. Deleting a task's comments (TC-7) is high risk: a mistake would leave comments readable, or delete the wrong ones. Options: high, or normal. Recommendation: high.
-4. The comment journey (TC-2) gets an end-to-end test, because it is the new way to record a reason. Options: keep the test, or drop it. Recommendation: keep it.
+2. Access control (TC-3) is high risk: a mistake would show comments to people who can't see the task.
+3. Deleting a task's comments (TC-7) is high risk: a mistake would leave comments readable, or delete the wrong ones.
+4. The comment journey (TC-2) gets an end-to-end test, because it is the new way to record a reason.
 ```
 
 **Checked by:** judgement.
