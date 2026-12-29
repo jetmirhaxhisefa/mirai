@@ -388,8 +388,9 @@ change that needs no PRD.
 
 ## Questions from a finding
 
-When the verifier's check of a document finds a decision only the owner can make (a scope, the
-users or markets, money or law, a number no source gives, two sources that disagree, a trade-off),
+When the verifier's check of a document finds a decision only the owner can make (scope,
+who may do or see what, money or law, data that could be lost, two sources that disagree, a promise
+costly to change),
 Nora writes `(open)` in the document and asks it in `interview.md`, with two more lines:
 
 ```markdown
@@ -438,9 +439,10 @@ brief beside it can't be approved.
 
 **Resume.** A new session reads `interview.md` first. It starts at the first open question, and
 never asks an answered one again. Set `state: open` while you ask.
-When Nora paused on a question, ask it the same way; when it's answered and the owner says yes
-to the restatement again (amend it if the answer changes it), set `state: confirmed`, commit, and
-start her again (`/mirai write <initiative>`).
+When Nora paused on a question, ask every open question the same way. **If the answers
+leave the restatement's six lines as they are, don't ask for the yes again:** the "Confirmed:" line
+stands. Only when an answer changes a line, amend it, show the owner that line and get their yes.
+Then set `state: confirmed`, commit, and start her again (`/mirai write <initiative>`).
 
 ## Autonomous mode
 

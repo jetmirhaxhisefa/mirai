@@ -67,17 +67,33 @@ Each finding is one of two kinds, with a one-line `kind_reason`:
 - **`decision`:** the fix needs a new fact or a choice that no source holds. Always `decision`:
   scope (in or out); users, markets, countries; money, legal, compliance; a number no source
   gives (limits, targets, SLAs); two sources that disagree; a trade-off between two requirements.
-  Give its `decision_type`: `scope`, `audience`, `money-legal`, `number`, `conflict`,
-  `trade-off` or `other`.
+  Give its `decision_type`. MIRAI decides from it whether the owner is stopped for an answer.
+  **Real product decisions, asked:**
+  - `scope`: a whole ability, screen or non-goal is in or out. A message, a failure's text or an
+    edge of something already in scope is `other`;
+  - `audience`: who may do or see what, or which users or markets;
+  - `money-legal`: money, law, compliance;
+  - `data-loss`: data somebody wants to keep could be lost;
+  - `conflict`: it contradicts what the owner said, or two sources disagree;
+  - `hard-to-change`: a promise that is costly to change once people rely on it.
+
+  **Small choices, which the author makes and marks:** `number` (a limit, a time or a target with a
+  usual value) and `other` (an edge case, a timing, a message, a rare order of events). If a small
+  one is also one of the real ones (a number of euros, an edge case that loses data), give the real type.
+  **Asked in the first check only:** `trade-off` (two requirements pull apart) and `unsure` (you
+  can't tell whether it's a real decision).
 - **A market or a group of people no source names is `audience`, never `writing`**, even when it
   reads like wording: a country or region, a language, a locale's date or number format, a user
   group. "Shown in the date format of people in the EU and the US", with no source naming the US,
   is an `audience` decision; fixing it as wording would let the author pick a market.
-- **When in doubt: `decision`.** The author never answers a decision; the approver does.
+- **When in doubt: `decision`.** The author never answers a real one; the approver does.
 - **An invented decision** (`decision_type: invented`) is a claim **added since your last check**
   that no source holds, written as if it were settled. Use it only when `index.json` gives you an
   earlier version of the document to compare with (the workflows do, unit 44). On a check with no
   earlier version, a claim no source holds is a decision of its own type (`number`, `scope`, …).
+- **A line marked "Chosen by MIRAI, because …"** is a small choice the approver sees and signs: it
+  is no finding, and a claim that rests on it isn't invented. The mark never covers a real product
+  decision: raise that one with its type.
 
 A decision the document already puts to the approver under "Decisions for you" (or its Open
 questions) is no finding at all: it's already theirs.
@@ -90,7 +106,8 @@ grade you give: every `top-vs-detail` finding is rule 5, so it is always must-fi
 **`must-fix`, always:**
 
 1. a `context` finding: anything that contradicts a context file;
-2. a decision of type `scope`, `audience`, `money-legal`, `conflict` or `invented`: the approver
+2. a decision of type `scope`, `audience`, `money-legal`, `data-loss`, `hard-to-change`, `conflict`,
+   `unsure` or `invented`: the approver
    would decide it without being shown it; and a `number` decision in a commitment: a success
    metric or counter-metric, an NFR, or the appetite (a number in an example is graded by the
    rules below);

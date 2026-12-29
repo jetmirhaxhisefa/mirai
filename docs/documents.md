@@ -293,10 +293,11 @@ The steps, in order:
      the reader's gaps. Within `[docs] verify_fix_rounds` and `reader_fix_rounds`, and two lint
      fixes for each draft (her write, and each fix of Vera's or the reader's findings).
 6. **She pauses** when only you can answer: a contradiction with the context she meets while
-   writing, a fact or choice no source holds, or a `decision` finding of Vera's. She writes
+   writing, or a real product decision no source holds (below). She writes
    `(open)` with the question where the answer goes, adds it to `interview.md` as an open question
    with options and her guess, and sets the interview `paused`. Your session tells you the
-   question; you answer it there, confirm, commit, and start her again. She continues from the
+   question; you answer it there, commit, and start her again. You confirm the restatement again only
+   when an answer changed it. She continues from the
    documents as they are.
 7. **She's done:** your session says "the brief and the PRD are ready to approve", with each
    file's full path and link. You approve them as always (on standard, one decision for both).
@@ -329,10 +330,17 @@ cites it where a requirement rests on one; Vera checks none is dropped or contra
 fix (wording, structure, a missing ID, a summary that doesn't match a sourced detail), `decision`
 when it needs a new fact or a choice (scope, users or markets, money or law, a number no source
 gives, two sources that disagree, a trade-off), with a one-line reason; when in doubt, `decision`.
-MIRAI routes them (`findings.md`, two lists):
+MIRAI routes them by their `decision_type` (`findings.md`, three lists):
 
 - **writing** findings go to Nora's next launch to fix, within `[docs] verify_fix_rounds`;
-- **decisions** go to you at once, in any round, and use no round. Nora never answers one: she
+- **small choices** (`number`, `other`: an edge case, a timing, a message, a usual number) never
+  stop for you. Nora takes the sensible default and marks it "Chosen by MIRAI, because …": in the
+  PRD as an `A-n` under Assumptions (the brief's too), in the brief on its line. MIRAI's check sends
+  back one that isn't marked, and `mirai approve` lists them all before you sign. `trade-off` and
+  `unsure` are asked in a version's first check, and count as small choices after it;
+- **real product decisions** (`scope`, `audience`, `money-legal`, `data-loss`, `conflict`,
+  `hard-to-change`, `invented`) go to you at once, all of one check in one pause, in any round, and
+  use no round. Nora never answers one: she
   writes `(open)` where the answer goes (`… is (open) — EU only, or EU and US? Asked in
   interview.md Q-7.`), adds the question to `interview.md` with `Finding:` and `Kind:`, and pauses.
   A fix that changes a decision's text with no `(open)`, no cited answer and no dismissal is an
