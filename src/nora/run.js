@@ -29,7 +29,7 @@ import { fixRounds, verifyOn } from '../verify/gate.js';
 import { normal } from '../verify/findings.js';
 import { readVerifyResults } from '../store/verify-results.js';
 import { addCost, changeBooks, countCheck, freshBooks, askedOn, maxDecisionQuestions, pinnedCycle, readBooks, versionOf } from '../loop/docs.js';
-import { chosenLines, inventedDecisions, routedHandoff, routeFindings } from '../docs/route.js';
+import { choiceSettled, chosenLines, inventedDecisions, routedHandoff, routeFindings } from '../docs/route.js';
 import { approvedText, changedLines } from '../util/line-diff.js';
 import { runVerify } from '../verify/run.js';
 import { READER_FIX_WHY, readerFix, readerInRun, runReaderTest } from '../write/reader.js';
@@ -273,8 +273,8 @@ async function noraLaunch(ctx, { type, step, extra = {} }, before = null) {
   return { ok: true, result };
 }
 
-// interview.md's restatement as you confirmed it: its text up to the next heading.
-const restatementOf = (text) => /^## Restatement[ \t]*\n([^]*?)(?=^#{1,6} |(?![^]))/m.exec(String(text ?? '').replace(/\r\n?/g, '\n'))?.[1].trim() ?? null;
+// interview.md's restatement as you confirmed it: its words up to the next heading, however they are wrapped.
+const restatementOf = (text) => /^## Restatement[ \t]*\n([^]*?)(?=^#{1,6} |(?![^]))/m.exec(String(text ?? '').replace(/\r\n?/g, '\n'))?.[1].replace(/\s+/g, ' ').trim() ?? null;
 
 // C1 (Jet, 2026-11-23): her documents are committed on your current branch, as MIRAI's commit, you
 // as author, MIRAI as committer, with the trailer naming the initiative. Nothing else is in it: the
@@ -327,33 +327,23 @@ function previousCheck(ctx, d, key, cycle) {
   return text === null || text === undefined ? null : { text, entry: last };
 }
 
-// The choices MIRAI's books say were made for you on this document (F358), and what is wrong with their
-// marks: each must stand in the document you sign, "Chosen by MIRAI, because …" (route.js). The PRD
-// carries the brief's too. A choice first seen marked is journaled as a decision_question line with its `choice`.
+// The choices in this document's books (F358) that it doesn't show: each must stand in what you sign,
+// marked "Chosen by MIRAI, because …" (route.js), until your answer or its removal settles it.
 function choiceProblems(ctx, type) {
   const d = readDoc(ctx.s, type);
-  if (!d?.doc) return [];
-  const marked = new Map(chosenLines(d.doc, d.text).flatMap((l) => l.fingerprints.map((fp) => [fp, l.text])));
   const key = keyOf(d);
-  const own = booksOf(ctx, key).chosen;
-  const news = own.filter((c) => !c.text && marked.has(c.fingerprint));
-  if (news.length) {
-    withBooks(ctx, key, (b) => {
-      for (const c of b.chosen) c.text ??= marked.get(c.fingerprint) ?? null;
-      return b;
-    });
-    for (const c of news) {
-      try {
-        appendEvent(ctx.s.store, { type: 'decision_question', by: 'script', item: key.id, initiative: ctx.s.initiative, version: key.version, round: c.round, decision_type: c.decision_type, fingerprint: c.fingerprint, source: 'verifier', choice: oneLine(marked.get(c.fingerprint), 300) });
-      } catch {
-        // a report; the run goes on
-      }
-    }
-  }
-  const all = [...own, ...(type === 'prd' ? booksOf(ctx, keyOf(readDoc(ctx.s, 'brief'))).chosen : [])];
-  return all.filter((c, i) => !marked.has(c.fingerprint) && all.findIndex((x) => x.fingerprint === c.fingerprint) === i).map((c) => ({
+  if (!booksOf(ctx, key).chosen.length) return [];
+  const marked = new Map(chosenLines(d.text).filter((l) => l.reason).flatMap((l) => l.fingerprints.map((fp) => [fp, l.text])));
+  const i = readDoc(ctx.s, 'interview');
+  const answered = i?.doc ? questionsOf(i.doc).filter((q) => q.answer?.text).map((q) => q.id) : [];
+  const { chosen } = withBooks(ctx, key, (b) => {
+    b.chosen = b.chosen.filter((c) => marked.has(c.fingerprint) || !c.line || !choiceSettled(c.line, d.text, answered));
+    for (const c of b.chosen) c.line = marked.get(c.fingerprint) ?? c.line;
+    return b;
+  });
+  return chosen.filter((c) => !marked.has(c.fingerprint)).map((c) => ({
     severity: 'error', line: 1, column: 1, code: 'choice-unmarked', reason: `a choice made for the owner isn't marked in the ${type}: ${oneLine(c.what, 200)}`,
-    hint: `${type === 'prd' ? 'add it under Assumptions as the next A-n' : 'mark it on the line it is about'}, on one line ending: Chosen by MIRAI, because <why>. <!-- ${c.fingerprint} -->`,
+    hint: `${type === 'prd' ? 'add it under Assumptions as the next A-n' : 'mark it on the line it is about'}, ending: Chosen by MIRAI, because <why>. <!-- ${c.fingerprint} --> (or cite the owner's answer there, its Q-n)`,
   }));
 }
 
@@ -390,6 +380,7 @@ async function checks(ctx, type) {
         b.drops.push({ fingerprint: x.fingerprint, hash: vera.subject_hash, id: x.id, at: ctx.now().toISOString() });
       }
       b.pending_invented = [];
+      if (b.too_many) b.too_many.first = false;
       if (!v.reused && v.launch?.line) addCost(b, v.launch.line);
       routed = r;
       return b;
@@ -438,7 +429,7 @@ function doneWith(ctx, type, c) {
 // Jet, 2026-11-26, Q1 "A"), MIRAI asks one question instead: reopen the brief's interview (35), or
 // go on with them. It writes the question into interview.md itself (paused), commits it as her
 // documents are, and ends the run paused.
-function askReopen(ctx, type, key, count) {
+function askReopen(ctx, type, key, count, first) {
   const { s } = ctx;
   const i = readDoc(s, 'interview');
   const max = maxDecisionQuestions(s.config);
@@ -469,7 +460,7 @@ function askReopen(ctx, type, key, count) {
     commitDocs(ctx, `the interview, ${id} (reopen?)`, `MIRAI: ${count} decision questions on ${what}, more than [docs] max_decision_questions (${max}).`);
   }
   withBooks(ctx, key, (b) => {
-    b.too_many = { question_id: id, count, choice: null };
+    b.too_many = { question_id: id, count, choice: null, first };
     b.asked.push({ fingerprint: `fp-${contentHash(Buffer.from(`reopen ${key?.id} ${id}`)).slice(7, 23)}`, finding_id: 'reopen', quote: '', kind: 'reopen', decision_type: 'reopen', question_id: id, round: 0, source: 'too-many' });
     return b;
   });
@@ -628,8 +619,13 @@ async function documentLoop(ctx, type) {
   const takes = next.step === 'continue' && ctx.tessAnswers?.length ? readDoc(ctx.s, type)?.text ?? null : undefined;
   for (;;) {
     const before = readDoc(ctx.s, type)?.text ?? null;
-    const l = await noraLaunch(ctx, next, before);
-    if (paused) return l.end?.state === 'failed' ? l.end : paused;
+    let l;
+    try {
+      l = await noraLaunch(ctx, next, before);
+    } catch (err) {
+      if (!paused) throw err;
+    }
+    if (paused) return paused; // whatever the extra launch did, the questions asked stand
     if (l.end?.state === 'paused' && next.asks) {
       // F358: every decision of one check is asked in one pause: a forgotten one goes back to her once.
       const open = new Set(booksOf(ctx, next.asks.key).asked.filter((a) => !a.question_id).map((a) => a.fingerprint));
@@ -664,7 +660,7 @@ async function documentLoop(ctx, type) {
 async function route(ctx, type, c) {
   if (c.routed?.choose.length) {
     withBooks(ctx, c.key, (b) => {
-      for (const f of c.routed.choose) if (!b.chosen.some((x) => x.fingerprint === f.fingerprint)) b.chosen.push({ fingerprint: f.fingerprint, what: normal(f.what), decision_type: f.decision_type ?? 'other', round: c.entry.round, text: null });
+      for (const f of c.routed.choose) if (!b.chosen.some((x) => x.fingerprint === f.fingerprint)) b.chosen.push({ fingerprint: f.fingerprint, what: normal(f.what), decision_type: f.decision_type ?? 'other', line: null });
       return b;
     });
   }
@@ -681,7 +677,7 @@ async function route(ctx, type, c) {
   const fresh = c.routed.ask.filter((f) => !known.has(f.fingerprint));
   const waiting = askedOn(books).length;
   const max = maxDecisionQuestions(ctx.s.config);
-  if (books.too_many?.choice !== 'go-on' && !books.too_many?.question_id && waiting + fresh.length > max) return { end: askReopen(ctx, type, c.key, waiting + fresh.length) };
+  if (books.too_many?.choice !== 'go-on' && !books.too_many?.question_id && waiting + fresh.length > max) return { end: askReopen(ctx, type, c.key, waiting + fresh.length, c.routed.first) };
   withBooks(ctx, c.key, (b) => {
     for (const f of c.routed.ask) {
       if (b.asked.some((a) => a.fingerprint === f.fingerprint)) continue;
@@ -755,7 +751,7 @@ export async function runNora({ cwd, env, initiative, nextToken, launch = launch
       if (!end) {
         ctx.pausedOn = null;
         for (const type of DOCS) {
-          if ((readDoc(s, type)?.text ?? null) === (ctx.checked[type] ?? null) && !choiceProblems(ctx, type).length) continue;
+          if ((readDoc(s, type)?.text ?? null) === (ctx.checked[type] ?? null)) continue;
           const r = await documentLoop(ctx, type);
           if (r.state !== 'done') {
             end = r;

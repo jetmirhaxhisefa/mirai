@@ -33,7 +33,8 @@ const pauses = (f, first) => f.layer === 'context' || ALWAYS_ASKED.includes(f.de
 // (src/loop/docs.js), for its dismissals, its findings sent back as writing and those already asked;
 // `invented`: MIRAI's own findings.
 export function routeFindings(findings, { books = null, invented = [] } = {}) {
-  const first = !books?.last?.verify && !books?.answered?.length;
+  // The first check, or the one after "reopen?", when that question held a first check's decisions back.
+  const first = Boolean(books?.too_many?.first) || (!books?.last?.verify && !books?.answered?.length);
   const asked = new Set((books?.asked ?? []).map((a) => a.fingerprint));
   const dismissed = new Set((books?.dismissed ?? []).map((d) => d.fingerprint));
   const back = new Set((books?.writing_back ?? []).map((d) => d.fingerprint));
@@ -48,22 +49,43 @@ export function routeFindings(findings, { books = null, invented = [] } = {}) {
     else if (g.kind === 'decision' && !back.has(fp)) (asked.has(fp) || pauses(g, first) ? ask : choose).push(g);
     else fix.push(back.has(fp) ? { ...g, kind: 'writing', kind_reason: 'the owner said it is not a decision: fix it from the sources' } : g);
   }
-  return { fix, ask, choose, dropped };
+  return { fix, ask, choose, dropped, first };
 }
 
 // ---- The choices made for you (F358) -----------------------------------------------------------
-// Each is a line of the document you sign, marked "Chosen by MIRAI, because <why>", with its
-// finding's fingerprint in a comment: in the PRD an A-n of its Assumptions, in the brief the line it
-// is about.
-const CHOSEN = /\bChosen by MIRAI, because \S/;
-const FP_COMMENT = /<!-- (fp-[0-9a-f]{16}) -->/g;
-const words = (l) => (l.visible ?? l.text).replace(/\s+/g, ' ').trim();
-// The marked lines of a parsed document: [{ text, fingerprints }]. `text`: the document's own.
-export function chosenLines(doc, text) {
-  const raw = String(text).replace(/\r\n?/g, '\n').split('\n');
-  return doc.scan.lines.filter((l) => l.kind === 'text' && CHOSEN.test(words(l)))
-    .filter((l) => doc.value?.type !== 'prd' || /^[-*+] (?:\*\*)?A-[0-9]+\b/.test(words(l)))
-    .map((l) => ({ text: words(l).replace(/^[-*+] /, ''), fingerprints: [...(raw[l.line - 1] ?? '').matchAll(FP_COMMENT)].map((m) => m[1]) }));
+// Each is marked in the document you sign, "Chosen by MIRAI, because <why>", with its finding's
+// fingerprint in a comment: in the PRD an A-n of its Assumptions, in the brief the line it is about.
+const CHOSEN = /\bChosen by MIRAI\b/i;
+const NEW_BLOCK = /^\s*(?:[-*+]\s|[0-9]{1,4}[.)]\s|#{1,6}\s|\||```|~~~)/;
+const COMMENT = /<!--\s*(fp-[0-9a-f]{16})\s*-->/g;
+const bare = (t) => normal(t.replace(/<\/?[a-z][^>]*>|[*_`~]/gi, ''));
+// Every bullet, paragraph or row that holds the mark, however it is wrapped or emphasised:
+// [{ text, fingerprints, reason (it says why) }]. A mark that stands alone comes with what is above it.
+export function chosenLines(text) {
+  const blocks = [];
+  let open = false;
+  for (const l of String(text).replace(/\r\n?/g, '\n').split('\n')) {
+    if (!l.trim()) open = false;
+    else if (open && !NEW_BLOCK.test(l)) blocks[blocks.length - 1] += `\n${l}`;
+    else open = blocks.push(l) > 0;
+  }
+  return blocks.flatMap((b, i) => {
+    const at = bare(b).search(CHOSEN);
+    if (at < 0) return [];
+    const all = i > 0 && at <= 3 ? `${blocks[i - 1]}\n${b}` : b;
+    return [{ text: normal(all.replace(COMMENT, '')).replace(/^[-*+] /, ''), fingerprints: [...b.matchAll(COMMENT)].map((m) => m[1]), reason: /\bChosen by MIRAI, because \S/i.test(bare(b)) }];
+  });
+}
+// Whether a choice once marked (`line`: its words then) is settled now that its mark is gone: its
+// words are gone too, or they stand where an answer of yours is cited (`answered`: the Q-ns).
+const unsourced = (t) => t.replace(/ ?\([^()]*\b[A-Z]+-[0-9]+[^()]*\)/g, '');
+const wordsOf = (line) => unsourced(bare(line)).replace(/^A-[0-9]+: /, '').split(/ ?(?:If wrong\b|Chosen by MIRAI\b)/i)[0].replace(/[.\s]+$/, '');
+export function choiceSettled(line, text, answered) {
+  const words = wordsOf(line);
+  if (!words) return false;
+  const settles = answered.filter((q) => !new RegExp(`\\b${q}\\b`).test(line));
+  const standing = String(text).split(/\n(?=\s*(?:[-*+]\s|\||\n))/).map(bare).filter((b) => unsourced(b).includes(words));
+  return standing.every((b) => (b.match(/\bQ-[0-9]+\b/g) ?? []).some((q) => settles.includes(q)));
 }
 
 const entryOf = (f) => ({

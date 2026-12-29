@@ -176,7 +176,8 @@ and the fix, each in one sentence, and its kind:
   markets, countries; money and legal; a number no source gives; two sources that disagree; a
   trade-off), with its `decision_type`. When in doubt, decision. A decision already under "Decisions for
   you" is no finding: it's already yours. A claim **added since her last check** that no source
-  holds is an `invented` decision: always must-fix (the workflows give her the earlier version,
+  holds is an `invented` decision: always must-fix. In a brief or a PRD that is only a real product
+  decision; a small choice added without its mark is a must-fix `number` or `other` (the workflows give her the earlier version,
   unit 44).
 
 Every `context` finding names the context file it contradicts; a contradiction with the
@@ -336,7 +337,8 @@ MIRAI routes them by their `decision_type` (`findings.md`, three lists):
 - **small choices** (`number`, `other`: an edge case, a timing, a message, a usual number) never
   stop for you. Nora takes the sensible default and marks it "Chosen by MIRAI, because …": in the
   PRD as an `A-n` under Assumptions (the brief's too), in the brief on its line. MIRAI's check sends
-  back one that isn't marked, and `mirai approve` lists them all before you sign. `trade-off` and
+  back one that isn't marked, until your answer or its removal settles it, and `mirai approve` lists
+  every mark in the brief and the PRD before you sign. `trade-off` and
   `unsure` are asked in a version's first check, and count as small choices after it;
 - **real product decisions** (`scope`, `audience`, `money-legal`, `data-loss`, `conflict`,
   `hard-to-change`, `invented`) go to you at once, all of one check in one pause, in any round, and

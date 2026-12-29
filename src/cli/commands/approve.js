@@ -676,6 +676,7 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   showVerifier(io, briefVera, who);
   if (briefVera && !briefVera.off) io.stdout.write(`the PRD ${id}:\n`);
   showVerifier(io, briefVera?.off ? null : vera, who);
+  showChoices(io, briefText, brief.file.path);
   showChoices(io, text, file.path);
   if (!briefReader?.off) showReader(io, briefReader);
   showReader(io, reader);
@@ -790,8 +791,8 @@ export function showVerifier(io, vera, who = undefined) {
 
 // F358: every choice MIRAI made for you in a brief or a PRD, on the screen you sign from.
 function showChoices(io, text, path) {
-  const list = chosenLines(parseDocument(text.replace(/\r\n?/g, '\n'), path), text);
-  if (list.length) io.stdout.write(`${list.length} choice${list.length === 1 ? '' : 's'} MIRAI made for you, in ${plain(path)}:\n${list.map((c) => `  ${plain(c.text)}\n`).join('')}`);
+  const list = chosenLines(text);
+  if (list.length) io.stdout.write(`choices MIRAI made for you, in ${plain(path)}:\n${list.map((c) => `  ${plain(c.text)}\n`).join('')}`);
 }
 
 // Decision 7: a rejection of a document whose Vera result passed is her miss, recorded against the

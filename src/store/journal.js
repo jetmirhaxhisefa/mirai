@@ -528,10 +528,7 @@ export const EVENT_TYPES = Object.freeze({
       // Unit 58j (T3): what the agent chose by itself; such a line asks you nothing.
       choice: { type: 'string', pattern: /^(?=[^]*\S)[^\n\r]{1,300}$/, patternHint: 'one line, up to 300 characters' },
     },
-    required: ['item', 'initiative', 'version', 'decision_type'],
-    check(e, report) {
-      if (e.question_id === undefined && e.choice === undefined) report('question_id', 'a question names its Q-n');
-    },
+    required: ['item', 'initiative', 'version', 'question_id', 'decision_type'],
   },
   decision_answer: {
     privileged: true,
