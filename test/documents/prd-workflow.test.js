@@ -17,7 +17,7 @@ import { mintLaunchToken } from '../../src/agent/requests.js';
 import { PAUSE_PLACE } from '../../src/agent/pause.js';
 import { lintText, parseDocument } from '../../src/lint/lint.js';
 import { answerTypeOf, assumptionsOf, intakeOf, questionsOf } from '../../src/lint/interview.js';
-import { chosenLines, choiceSettled, fingerprintOf, inventedDecisions, routeFindings, routedHandoff } from '../../src/docs/route.js';
+import { chosenLines, fingerprintOf, inventedDecisions, routeFindings, routedHandoff } from '../../src/docs/route.js';
 import { addCost, bookKey, changeBooks, countCheck, freshBooks, readBooks, versionOf } from '../../src/loop/docs.js';
 import { readLoop } from '../../src/loop/guard.js';
 import { runNora } from '../../src/nora/run.js';
@@ -343,28 +343,23 @@ const mark = (n, f, words) => `- A-${n}: ${words} If wrong, FR-2 changes. Chosen
 const A1 = PRD.split('\n').find((l) => l.startsWith('- A-1:'));
 const withMarks = (prd, ...lines) => prd.replace(A1, [A1, ...lines].join('\n'));
 
-test('F358: an edge case and a usual number never pause: she decides them, an unmarked one goes back to her, and the approval screen shows each choice', async () => {
+test('F358: an edge case and a usual number never pause: she decides them, and the approval screen shows each choice, also one she didn\'t mark', async () => {
   const f = fixture();
   const seen = [];
-  const r = await nora(f, (o, n) => {
-    if (n === 1) {
-      const h = handoffOf(o);
-      seen.push(h.ask_these.length, h.choose_these.map((x) => x.id));
-      put(f, `${D}/prd.md`, withMarks(PRD, mark(2, EDGE, 'The date is checked when the form is saved.')));
-    } else {
-      seen.push(JSON.parse(o.inputs['lint.json']).problems.map((p) => [p.code, p.hint.includes(fingerprintOf(NUM))]));
-      put(f, `${D}/prd.md`, withMarks(PRD, mark(2, EDGE, 'The date is checked when the form is saved.'), mark(3, NUM, 'The mark shows at the next page load.')));
-    }
+  const r = await nora(f, (o) => {
+    const h = handoffOf(o);
+    seen.push(h.ask_these.length, h.choose_these.map((x) => x.id));
+    put(f, `${D}/prd.md`, withMarks(PRD, mark(2, EDGE, 'The date is checked when the form is saved.'), '- A-3: The mark shows at the next page load. If wrong, FR-3 changes.'));
     return result();
   }, fakeVera((n) => (n === 1 ? [EDGE, NUM] : [])));
   assert.equal(r.r.state, 'done', r.r.why);
-  assert.deepEqual(seen, [0, ['E1', 'E2'], [['choice-unmarked', true]]]);
+  assert.deepEqual(seen, [0, ['E1', 'E2']], 'one launch: a missing mark is no work of its own');
   assert.equal(get(f, `${D}/interview.md`), INTERVIEW, 'no question');
   await passReader({ root: f.root, env: f.env }, `${D}/prd.md`);
   passVera(f, `${D}/brief.md`);
   const shown = await tty(f, ['approve', 'own-due-dates-prd', '--file', `${D}/prd.md`], ['a', 'own-due-dates-prd']);
   assert.equal(shown.code, EXIT.OK, shown.err);
-  assert.match(shown.out, /choices MIRAI made for you, in [^\n]*prd\.md:\n {2}A-2: The date is checked when the form is saved\.[^\n]*\n {2}A-3: The mark shows/);
+  assert.match(shown.out, /choices MIRAI made for you, in [^\n]*prd\.md:\n {2}A-2: The date is checked when the form is saved\.[^\n]*\n {2}not marked in the text: No source says how soon the mark shows\. \(about "the list must mark it as late"\)/);
 });
 
 test('F358: every mark is listed at the signature, however it is written, in the PRD and in the brief', async () => {
@@ -379,31 +374,44 @@ test('F358: every mark is listed at the signature, however it is written, in the
   assert.deepEqual(chosenLines('- A-9: Gone tasks say so.\n\n  Chosen by MIRAI, because it is kind.\n').map((c) => c.text), ['A-9: Gone tasks say so. Chosen by MIRAI, because it is kind.']);
 });
 
-test('F358: a choice you overrule is settled by your cited answer; one whose words are gone too; words left without a mark are not', async () => {
-  const f = fixture();
-  const loses = { ...EDGE, id: 'L1', decision_type: 'data-loss', where: { ...EDGE.where, quote: 'The date is checked when the form is saved.' }, what: 'A typed text could be lost.' };
+{
+  const edge = finding({ ...EDGE, where: { quote: EDGE.where.quote } });
   const marked = withMarks(PRD, mark(2, EDGE, 'The date is checked when the form is saved.'));
-  const first = await nora(f, (o, n) => {
-    if (n === 1) {
-      put(f, `${D}/prd.md`, marked);
-      return result();
-    }
-    put(f, `${D}/prd.md`, marked.replace('- A-2: ', '- A-2: (open) — keep the text? Asked in interview.md Q-4. '));
-    put(f, `${D}/interview.md`, withQuestions(INTERVIEW, [findingQuestion(4, loses)]));
+  const pause = (f, text, q) => {
+    put(f, `${D}/prd.md`, text);
+    put(f, `${D}/interview.md`, withQuestions(INTERVIEW, [q]));
     return result({ outcome: 'paused', question: 'Q-4' });
-  }, fakeVera((n) => (n === 1 ? [EDGE] : [loses])));
-  assert.equal(first.r.state, 'paused', first.r.why);
-  answerAll(f, [['Q-4', 'A. Yes.', 'answered']]);
-  const second = await nora(f, () => {
-    put(f, `${D}/prd.md`, withMarks(PRD, '- A-2: The date is checked when the form is saved (interview Q-4). If wrong, FR-2 changes.'));
-    return result();
+  };
+  const cases = {
+    deleted: { first: [edge], one: (f) => (put(f, `${D}/prd.md`, PRD.replace(EDGE.where.quote, 'then it is refused with a message.')), result()) },
+    asked: { first: [edge], one: (f) => pause(f, PRD, findingQuestion(4, EDGE)), two: withMarks(PRD, '- A-2: The date is checked at saving (interview Q-4). If wrong, FR-2 changes.') },
+    reworded: { first: [F2, edge], one: (f) => pause(f, marked.replace(FR1, FR1_OPEN), findingQuestion(4, F2)), two: withMarks(PRD, '- A-2: Saving is when dates get checked. If wrong, FR-2 changes.').replace(FR1, FR1.replace('. (BR-1)', ' (interview Q-4). (BR-1)')) },
+  };
+  for (const [name, c] of Object.entries(cases)) test(`F358: a missing mark never fails a run (${name}); the signature shows each choice but one you answered`, async () => {
+    const f = fixture();
+    let r = await nora(f, () => c.one(f), fakeVera((n) => (n === 1 ? c.first : [])));
+    if (c.two) {
+      assert.equal(r.r.state, 'paused', `${name}: ${r.r.why}`);
+      answerAll(f, [['Q-4', 'A. Yes.', 'answered']]);
+      r = await nora(f, () => (put(f, `${D}/prd.md`, c.two), result()));
+    }
+    assert.deepEqual([r.r.state, r.n.calls.length], ['done', 1], `${name}: ${r.r.why}`);
+    await passReader({ root: f.root, env: f.env }, `${D}/prd.md`);
+    passVera(f, `${D}/brief.md`);
+    const shown = await tty(f, ['approve', 'own-due-dates-prd', '--file', `${D}/prd.md`], ['r', 'probe']);
+    assert.equal(/not marked in the text: No source says what happens when the date passes/.test(shown.out), name !== 'asked', `${name}\n${shown.out}${shown.err}`);
   });
-  assert.equal(second.r.state, 'done', second.r.why);
-  assert.equal(second.n.calls.length, 1, 'no fix for a missing mark');
-  const line = 'A-2: Late shows at load (Q-1). If wrong, FR-2 changes. Chosen by MIRAI, because it is usual.';
-  assert.equal(choiceSettled(line, '- A-2: Late never shows.', []), true, 'the words are gone');
-  assert.equal(choiceSettled(line, '- A-2: Late shows\n  at load (Q-1).', ['Q-1']), false, 'only the mark was taken off');
-  assert.equal(choiceSettled(line, '- A-2: Late shows at load (Q-1, Q-4).', ['Q-1']), false, 'Q-4 has no answer');
+}
+
+test('F358: a missing mark goes to her once more, with other work, and never again', async () => {
+  const f = fixture();
+  const sent = [];
+  await nora(f, (o, n) => {
+    sent.push(handoffOf(o).choose_these.map((x) => x.id));
+    put(f, `${D}/prd.md`, `${PRD}${'\n'.repeat(n)}`);
+    return result();
+  }, fakeVera((n) => (n === 1 ? [NUM] : [F1])));
+  assert.deepEqual(sent, [['E2'], ['E2'], []]);
 });
 
 test('F358: "go on with the questions" after a first check asks the unsure ones too', async () => {
@@ -429,6 +437,8 @@ test('F358: a small choice added to a brief or a PRD without its mark is must-fi
   const inc = { added: new Set([2]), quotes: new Set() };
   assert.equal(incrementalDrops({ findings: [f], dropped: [] }, inc, text, { marks: true }).findings[0].grade, 'must-fix');
   assert.equal(incrementalDrops({ findings: [f], dropped: [] }, inc, text).findings[0].grade, 'suggestion');
+  const withMark = text.replace('seconds.', 'seconds. Chosen by MIRAI, because it is usual. <!-- fp-0123456789abcdef -->');
+  assert.equal(incrementalDrops({ findings: [f], dropped: [] }, inc, withMark, { marks: true }).findings[0].grade, 'suggestion', 'it carries the mark');
   const say = (type) => verifyPrompt({ type, id: 'x', path: 'x.md', round: 2, runs: 3, incremental: true });
   assert.match(say('prd'), /A real product decision the changed lines add/);
   assert.match(say('hld'), /A claim the changed lines add that no source holds is an invented decision\./);
@@ -465,6 +475,7 @@ test('F358: when the launch for a forgotten question fails, the pause stands', a
       return result({ outcome: 'paused', question: 'Q-4' });
     }, fakeVera(() => [F2, F3]));
     assert.deepEqual([r.r.state, r.r.question_id, r.n.calls.length], ['paused', 'Q-4', 2], how);
+    if (how === 'outside') assert.match(noraStateLines(journal(f, 'nora_run'), I)[0], /Q-4.*never commit what she left: .*git stash push --include-untracked -- outside\.txt/);
   }
 });
 
@@ -529,6 +540,13 @@ test('F358: the restatement isn\'t confirmed again when it didn\'t change: she c
   }, fakeVera(() => [F2]));
   assert.equal(r.r.state, 'failed');
   assert.match(r.r.why, /she changed the restatement you confirmed/);
+  const command = `git stash push --include-untracked -- ${D}/interview.md ${D}/prd.md`;
+  assert.ok(r.r.why.includes(`never commit what she left: put it back as it was with: ${command}`), r.r.why);
+  await assert.rejects(nora(f, () => assert.fail('no launch')), (err) => err.code === 'interview-open' && err.hint.includes(command));
+  put(f, `${D}/interview.md`, `${INTERVIEW}\n`);
+  await assert.rejects(nora(f, () => assert.fail('no launch')), (err) => err.code === 'dirty-tree' && err.hint.includes(command));
+  f.git(...command.split(' ').slice(1));
+  assert.equal(get(f, `${D}/interview.md`), INTERVIEW, 'the command puts it back');
   const p = lintText(withQuestions(INTERVIEW, [findingQuestion(4, F2)]), { source: `${D}/interview.md`, registry: REGISTRY }).find((x) => x.code === 'interview-state');
   assert.match(p.hint, /the restatement is confirmed already, so ask again only if an answer changes/);
   assert.match(read('skills/mirai-interview/SKILL.md').replace(/\s+/g, ' '), /leave the restatement's six lines as they are, don't ask for the yes again/);

@@ -29,7 +29,7 @@ import { fixRounds, verifyOn } from '../verify/gate.js';
 import { normal } from '../verify/findings.js';
 import { readVerifyResults } from '../store/verify-results.js';
 import { addCost, changeBooks, countCheck, freshBooks, askedOn, maxDecisionQuestions, pinnedCycle, readBooks, versionOf } from '../loop/docs.js';
-import { choiceSettled, chosenLines, inventedDecisions, routedHandoff, routeFindings } from '../docs/route.js';
+import { chosenLines, inventedDecisions, routedHandoff, routeFindings } from '../docs/route.js';
 import { approvedText, changedLines } from '../util/line-diff.js';
 import { runVerify } from '../verify/run.js';
 import { READER_FIX_WHY, readerFix, readerInRun, runReaderTest } from '../write/reader.js';
@@ -88,12 +88,15 @@ export function noraSubject({ cwd, env, initiative, store = openStore({ cwd, env
   const dir = conn.dir(initiative);
   const rel = conn.kind === 'repo' ? `${conn.docsRoot}/${initiative}` : null;
   const s = { store, conn, config, trust, registry, initiative, dir, rel, env };
+  const dirty = withoutStaging(store.checkout, changedPaths(workTreeChanges(store.checkout, store.gitEnv)));
+  const stopped = dirty.length ? LEFT.exec(lastNoraRun(readJournal(store).events, initiative)?.why ?? '')?.[0] : null;
+  const orBack = stopped ? `; but if the changes are what her last run left, ${stopped}` : '';
   const interview = readDoc(s, 'interview');
   if (!interview) throw new UsageError(`${shownPath(s, 'interview')} isn't there: ${fullName(NORA_AGENT)} writes from a confirmed interview`, `run the interview in your session first (the mirai-interview skill)`);
   const problems = lintText(interview.text, { source: interview.shown, registry, project: projectOf(config) }).filter((p) => p.severity === 'error');
   if (interview.value.state !== 'confirmed' || problems.length) {
     const open = interview.doc ? questionsOf(interview.doc).filter((q) => !q.answer?.text).map((q) => q.id) : [];
-    throw refuse(`${interview.shown} isn't confirmed (state: ${oneLine(interview.value.state, 40)}${open.length ? `; open: ${open.join(', ')}` : ''}${problems.length ? `; ${problems.length} lint problem${problems.length === 1 ? '' : 's'}, such as "${oneLine(problems[0].reason, 160)}"` : ''}), so ${personaOf(NORA_AGENT) ?? NORA_AGENT} has nothing settled to write from`, 'interview-open', 'answer its open questions in your session, confirm the restatement, commit it, then start her again');
+    throw refuse(`${interview.shown} isn't confirmed (state: ${oneLine(interview.value.state, 40)}${open.length ? `; open: ${open.join(', ')}` : ''}${problems.length ? `; ${problems.length} lint problem${problems.length === 1 ? '' : 's'}, such as "${oneLine(problems[0].reason, 160)}"` : ''}), so ${personaOf(NORA_AGENT) ?? NORA_AGENT} has nothing settled to write from`, 'interview-open', `answer its open questions in your session, confirm the restatement (again only if it changed), commit it, then start her again${orBack}`);
   }
   s.interview = interview;
   if (conn.kind === 'repo') {
@@ -104,9 +107,15 @@ export function noraSubject({ cwd, env, initiative, store = openStore({ cwd, env
     identity(env, config);
     commitFormat({ config, store });
   }
-  const dirty = withoutStaging(store.checkout, changedPaths(workTreeChanges(store.checkout, store.gitEnv)));
-  if (dirty.length) throw refuse(`the work tree has ${dirty.length} uncommitted change(s), such as ${dirty[0]}: every launch needs a clean tree, so what she writes can be told apart`, 'dirty-tree', `commit them first${rel ? ` (the interview: git add ${rel} && git commit -m "${initiative}: interview")` : ''}, then start her again`);
+  if (dirty.length) throw refuse(`the work tree has ${dirty.length} uncommitted change(s), such as ${dirty[0]}: every launch needs a clean tree, so what she writes can be told apart`, 'dirty-tree', `commit them first${rel ? ` (the interview: git add ${rel} && git commit -m "${initiative}: interview")` : ''}, then start her again${orBack}`);
   return s;
+}
+
+// What a run that stopped left uncommitted is unchecked, and hers (the tree was clean): never committed.
+const LEFT = /never commit what she left: .*/;
+function putBack(paths) {
+  const list = paths.map((p) => (/^[\w./@-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`)).join(' ');
+  return `never commit what she left: put it back as it was with: git stash push --include-untracked${list.length <= 200 ? ` -- ${list}` : `   (${paths.length} files, such as ${paths[0].slice(0, 100)})`}`;
 }
 
 function shownPath(s, type) {
@@ -252,13 +261,13 @@ async function noraLaunch(ctx, { type, step, extra = {} }, before = null) {
   const changes = withoutStaging(s.store.checkout, changedPaths(workTreeChanges(s.store.checkout, s.store.gitEnv)));
   // F358: you aren't asked again to confirm a restatement that didn't change, so she never changes it.
   const interview = local ? result.documents.find((d) => d.name === 'interview.md')?.text : readDoc(s, 'interview')?.text;
-  if (interview !== undefined && restatementOf(interview) !== summary) return { end: { state: 'failed', document: type, why: 'she changed the restatement you confirmed in interview.md: nothing was kept, and any changed files are left as they are for you to look at' } };
+  if (interview !== undefined && restatementOf(interview) !== summary) return { end: { state: 'failed', document: type, why: 'she changed the restatement you confirmed in interview.md: nothing was kept' } };
   if (local) {
-    if (changes.length) return { end: { state: 'failed', document: type, why: `on the local store she writes no file, but the project changed (${changes.slice(0, 5).join(', ')}): left as it is for you to look at` } };
+    if (changes.length) return { end: { state: 'failed', document: type, why: `on the local store she writes no file, but the project changed (${changes.slice(0, 5).join(', ')})` } };
     for (const d of result.documents) s.conn.write(NAME_TYPE[d.name], s.initiative, d.name, Buffer.from(d.text, 'utf8'));
   } else {
     const outside = changes.filter((p) => !p.startsWith(`${s.rel}/`));
-    if (outside.length) return { end: { state: 'failed', document: type, why: `she changed files outside ${s.rel}/ (${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ` and ${outside.length - 5} more` : ''}): nothing was committed, and the files are left as they are for you to look at` } };
+    if (outside.length) return { end: { state: 'failed', document: type, why: `she changed files outside ${s.rel}/ (${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ` and ${outside.length - 5} more` : ''}): nothing was committed` } };
   }
   // Scope 6: each gap she met is a journal line, for the inbox and the run report.
   for (const g of result.template_gaps) {
@@ -327,33 +336,13 @@ function previousCheck(ctx, d, key, cycle) {
   return text === null || text === undefined ? null : { text, entry: last };
 }
 
-// The choices in this document's books (F358) that it doesn't show: each must stand in what you sign,
-// marked "Chosen by MIRAI, because …" (route.js), until your answer or its removal settles it.
-function choiceProblems(ctx, type) {
-  const d = readDoc(ctx.s, type);
-  const key = keyOf(d);
-  if (!booksOf(ctx, key).chosen.length) return [];
-  const marked = new Map(chosenLines(d.text).filter((l) => l.reason).flatMap((l) => l.fingerprints.map((fp) => [fp, l.text])));
-  const i = readDoc(ctx.s, 'interview');
-  const answered = i?.doc ? questionsOf(i.doc).filter((q) => q.answer?.text).map((q) => q.id) : [];
-  const { chosen } = withBooks(ctx, key, (b) => {
-    b.chosen = b.chosen.filter((c) => marked.has(c.fingerprint) || !c.line || !choiceSettled(c.line, d.text, answered));
-    for (const c of b.chosen) c.line = marked.get(c.fingerprint) ?? c.line;
-    return b;
-  });
-  return chosen.filter((c) => !marked.has(c.fingerprint)).map((c) => ({
-    severity: 'error', line: 1, column: 1, code: 'choice-unmarked', reason: `a choice made for the owner isn't marked in the ${type}: ${oneLine(c.what, 200)}`,
-    hint: `${type === 'prd' ? 'add it under Assumptions as the next A-n' : 'mark it on the line it is about'}, ending: Chosen by MIRAI, because <why>. <!-- ${c.fingerprint} --> (or cite the owner's answer there, its Q-n)`,
-  }));
-}
-
 // MIRAI's checks on one document, in order: { stage: 'done' | 'lint' | 'ask' | 'vera' | 'sort' |
 // 'reader' | 'error', … }. Unit 44: Vera's must-fix findings are routed (src/docs/route.js): a
 // decision is asked at once and uses no round ('ask'); writing ones are fixed within the rounds
 // ('vera'); after the last round, what's left is sorted ('sort'), once per version.
 async function checks(ctx, type) {
   const { s } = ctx;
-  const errors = [...lintDoc(s, type), ...choiceProblems(ctx, type)];
+  const errors = lintDoc(s, type);
   ctx.onStep({ kind: 'lint', type, errors: errors.length });
   if (errors.length) return { stage: 'lint', problems: errors };
   const d = readDoc(s, type);
@@ -658,9 +647,15 @@ async function documentLoop(ctx, type) {
 // From a check that found something to her next step: a fix, the decisions to ask (or the one
 // "reopen the brief interview?" question when there are too many), or the rounds-out sort.
 async function route(ctx, type, c) {
-  if (c.routed?.choose.length) {
+  if (c.routed) {
+    // MIRAI's own list of the choices not asked (F358): one without its mark goes to her once more, with this work.
+    const seen = `${chosenLines(c.text).flatMap((l) => l.fingerprints)} ${readDoc(ctx.s, 'interview')?.text}`;
+    const now = c.routed.choose;
     withBooks(ctx, c.key, (b) => {
-      for (const f of c.routed.choose) if (!b.chosen.some((x) => x.fingerprint === f.fingerprint)) b.chosen.push({ fingerprint: f.fingerprint, what: normal(f.what), decision_type: f.decision_type ?? 'other', line: null });
+      const again = b.chosen.filter((x) => !x.reminded && !seen.includes(x.fingerprint) && !now.some((f) => f.fingerprint === x.fingerprint));
+      for (const x of again) x.reminded = true;
+      c = { ...c, routed: { ...c.routed, choose: [...now, ...again] } };
+      b.chosen.push(...now.filter((f) => !b.chosen.some((x) => x.fingerprint === f.fingerprint)));
       return b;
     });
   }
@@ -764,6 +759,8 @@ export async function runNora({ cwd, env, initiative, nextToken, launch = launch
       end = { state: 'failed', why: oneLine(err.message, 400) };
       throw err;
     } finally {
+      const left = end.state === 'done' ? [] : withoutStaging(s.store.checkout, changedPaths(workTreeChanges(s.store.checkout, s.store.gitEnv)));
+      if (left.length) end = { ...end, why: `${end.why ? `${oneLine(end.why, 200)}; ` : ''}${putBack(left)}` };
       const tier = typeof ctx.line?.tier === 'string' && /^[a-z]{1,20}$/.test(ctx.line.tier) ? ctx.line.tier : null;
       const model = typeof (ctx.line?.model_used ?? ctx.line?.model) === 'string' ? String(ctx.line.model_used ?? ctx.line.model).replace(/[^A-Za-z0-9._:@/[\]-]/g, '_').slice(0, 128) : null;
       try {

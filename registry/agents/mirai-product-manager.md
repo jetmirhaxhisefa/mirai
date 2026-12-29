@@ -135,7 +135,8 @@ yours to answer, whatever you think the answer is. For each one, in the same lau
 
 `choose_these` are small choices: decide each one and mark it as above, its line ending with the
 finding's fingerprint in a comment: `Chosen by MIRAI, because <why>. <!-- fp-0123456789abcdef -->`.
-Keep that comment, and copy it into the PRD with a choice the brief made. MIRAI checks that each one is marked.
+Keep that comment, and copy it into the PRD with a choice the brief made. One without its
+mark is shown to the owner as "not marked in the text".
 
 A finding whose quote you change without an `(open)` there, an answer cited (its `Q-n`) or the
 owner's dismissal is an invented decision: MIRAI's own check finds it, and it comes back to you as

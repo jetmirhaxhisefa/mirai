@@ -336,9 +336,9 @@ MIRAI routes them by their `decision_type` (`findings.md`, three lists):
 - **writing** findings go to Nora's next launch to fix, within `[docs] verify_fix_rounds`;
 - **small choices** (`number`, `other`: an edge case, a timing, a message, a usual number) never
   stop for you. Nora takes the sensible default and marks it "Chosen by MIRAI, because …": in the
-  PRD as an `A-n` under Assumptions (the brief's too), in the brief on its line. MIRAI's check sends
-  back one that isn't marked, until your answer or its removal settles it, and `mirai approve` lists
-  every mark in the brief and the PRD before you sign. `trade-off` and
+  PRD as an `A-n` under Assumptions (the brief's too), in the brief on its line. MIRAI keeps
+  its own list of them, and `mirai approve` shows each before you sign: with the document's line, or
+  as "not marked in the text" when it has no mark and the text cites no answer of yours to it. `trade-off` and
   `unsure` are asked in a version's first check, and count as small choices after it;
 - **real product decisions** (`scope`, `audience`, `money-legal`, `data-loss`, `conflict`,
   `hard-to-change`, `invented`) go to you at once, all of one check in one pause, in any round, and

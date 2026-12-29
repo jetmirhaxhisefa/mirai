@@ -56,38 +56,21 @@ export function routeFindings(findings, { books = null, invented = [] } = {}) {
 // Each is marked in the document you sign, "Chosen by MIRAI, because <why>", with its finding's
 // fingerprint in a comment: in the PRD an A-n of its Assumptions, in the brief the line it is about.
 const CHOSEN = /\bChosen by MIRAI\b/i;
-const NEW_BLOCK = /^\s*(?:[-*+]\s|[0-9]{1,4}[.)]\s|#{1,6}\s|\||```|~~~)/;
+const NEW_BLOCK = /\n(?=[ \t]*(?:[-*+]\s|[0-9]{1,4}[.)]\s|#{1,6}\s|\||```|~~~))/;
 const COMMENT = /<!--\s*(fp-[0-9a-f]{16})\s*-->/g;
 const bare = (t) => normal(t.replace(/<\/?[a-z][^>]*>|[*_`~]/gi, ''));
 // Every bullet, paragraph or row that holds the mark, however it is wrapped or emphasised:
-// [{ text, fingerprints, reason (it says why) }]. A mark that stands alone comes with what is above it.
+// [{ text, fingerprints }]. A mark that stands alone comes with what is above it.
 export function chosenLines(text) {
   const blocks = [];
-  let open = false;
-  for (const l of String(text).replace(/\r\n?/g, '\n').split('\n')) {
-    if (!l.trim()) open = false;
-    else if (open && !NEW_BLOCK.test(l)) blocks[blocks.length - 1] += `\n${l}`;
-    else open = blocks.push(l) > 0;
-  }
+  for (const p of String(text).replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/)) blocks.push(...p.split(NEW_BLOCK).filter((b) => b.trim()));
   return blocks.flatMap((b, i) => {
     const at = bare(b).search(CHOSEN);
     if (at < 0) return [];
     const all = i > 0 && at <= 3 ? `${blocks[i - 1]}\n${b}` : b;
-    return [{ text: normal(all.replace(COMMENT, '')).replace(/^[-*+] /, ''), fingerprints: [...b.matchAll(COMMENT)].map((m) => m[1]), reason: /\bChosen by MIRAI, because \S/i.test(bare(b)) }];
+    return [{ text: normal(all.replace(COMMENT, '')).replace(/^[-*+] /, ''), fingerprints: [...b.matchAll(COMMENT)].map((m) => m[1]) }];
   });
 }
-// Whether a choice once marked (`line`: its words then) is settled now that its mark is gone: its
-// words are gone too, or they stand where an answer of yours is cited (`answered`: the Q-ns).
-const unsourced = (t) => t.replace(/ ?\([^()]*\b[A-Z]+-[0-9]+[^()]*\)/g, '');
-const wordsOf = (line) => unsourced(bare(line)).replace(/^A-[0-9]+: /, '').split(/ ?(?:If wrong\b|Chosen by MIRAI\b)/i)[0].replace(/[.\s]+$/, '');
-export function choiceSettled(line, text, answered) {
-  const words = wordsOf(line);
-  if (!words) return false;
-  const settles = answered.filter((q) => !new RegExp(`\\b${q}\\b`).test(line));
-  const standing = String(text).split(/\n(?=\s*(?:[-*+]\s|\||\n))/).map(bare).filter((b) => unsourced(b).includes(words));
-  return standing.every((b) => (b.match(/\bQ-[0-9]+\b/g) ?? []).some((q) => settles.includes(q)));
-}
-
 const entryOf = (f) => ({
   id: f.id, fingerprint: f.fingerprint, layer: f.layer, kind: f.kind, ...(f.decision_type ? { decision_type: f.decision_type } : {}), ...(f.by ? { found_by: f.by } : {}),
   where: { file: f.where.path ?? f.where.file, line: f.where.line, quote: normal(f.where.quote) },

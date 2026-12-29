@@ -40,6 +40,8 @@ import { ticketsOf } from '../../lint/graph.js';
 import { linkLinesOf, upstreamLine } from '../../lint/rules.js';
 import { failedLabels, readerFor, resultLines, summaryText } from '../../write/reader.js';
 import { chosenLines } from '../../docs/route.js';
+import { openQuestions, questionsOf } from '../../lint/interview.js';
+import { readBooks, versionOf } from '../../loop/docs.js';
 import { VERIFY_AGENT, verifierField, verifierFor, verifierLines } from '../../verify/gate.js';
 import { CONTEXT_DIR, contextKindOf, isContextFile } from '../../lint/context.js';
 import { CUSTOM_DIR, CUSTOM_KINDS, RECORDS_FOLDER, overlayFilesIn, overlayRecord, overlayRecordContext, overlayState, readOverlays, recordPathOf, recordText, verifyRecords } from '../../config/overlays.js';
@@ -497,7 +499,7 @@ async function approveDocument({ id, type, file, store, io, now, fileArg, base =
   io.stdout.write(`${type}: ${id}${before.approved ? ' (approved before, as it is now)' : before.stale ? ' (approved before; it or its interview has changed since)' : ''}\nfile:   ${file.path}\nhash:   ${hash}\n`);
   for (const f of files) io.stdout.write(`interview: ${plain(f.path)}   ${f.content_hash}, signed with the brief\n`);
   showVerifier(io, vera);
-  if (type === 'brief') showChoices(io, text, file.path);
+  if (type === 'brief') showChoices(io, { store, base, id, path: file.path, text });
   showReader(io, reader);
   const prompter = createPrompter(io);
   try {
@@ -676,8 +678,8 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   showVerifier(io, briefVera, who);
   if (briefVera && !briefVera.off) io.stdout.write(`the PRD ${id}:\n`);
   showVerifier(io, briefVera?.off ? null : vera, who);
-  showChoices(io, briefText, brief.file.path);
-  showChoices(io, text, file.path);
+  showChoices(io, { store, base, id: briefId, path: brief.file.path, text: briefText });
+  showChoices(io, { store, base, id, path: file.path, text });
   if (!briefReader?.off) showReader(io, briefReader);
   showReader(io, reader);
   const prompter = createPrompter(io);
@@ -789,10 +791,19 @@ export function showVerifier(io, vera, who = undefined) {
   if (lines.length) io.stdout.write(`${lines.join('\n')}\n`);
 }
 
-// F358: every choice MIRAI made for you in a brief or a PRD, on the screen you sign from.
-function showChoices(io, text, path) {
-  const list = chosenLines(text);
-  if (list.length) io.stdout.write(`choices MIRAI made for you, in ${plain(path)}:\n${list.map((c) => `  ${plain(c.text)}\n`).join('')}`);
+// F358: every choice MIRAI made for you in a brief or a PRD, on the screen you sign from: each mark in
+// the text, then each one of MIRAI's own list with no mark, unless the text cites your answer to it.
+function showChoices(io, { store, base, id, path, text }) {
+  const marks = chosenLines(text);
+  let mine = [];
+  try {
+    const doc = parseDocument(readApprovedFile(base, base, posix.join(posix.dirname(path), 'interview.md')).bytes.toString('utf8').replace(/\r\n?/g, '\n'), 'interview.md');
+    const open = openQuestions(doc);
+    mine = questionsOf(doc).filter((q) => !open.includes(q.id) && new RegExp(`\\binterview ${q.id}\\b`, 'i').test(text)).map((q) => q.finding?.fingerprint);
+  } catch { /* no interview beside it: no answer of yours */ }
+  const rest = readBooks(store, id, versionOf(path)).chosen.filter((c) => !mine.includes(c.fingerprint) && !marks.some((m) => m.fingerprints.includes(c.fingerprint)));
+  const list = [...marks.map((m) => m.text), ...rest.map((c) => `not marked in the text: ${c.what} (about "${c.where.quote}")`)];
+  if (list.length) io.stdout.write(`choices MIRAI made for you, in ${plain(path)}:\n${list.map((l) => `  ${plain(l.replace(/\s+/g, ' '))}\n`).join('')}`);
 }
 
 // Decision 7: a rejection of a document whose Vera result passed is her miss, recorded against the
