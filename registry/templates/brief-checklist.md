@@ -26,6 +26,6 @@ reaches you (unit 40).
 - [vera] Is the appetite a limit worth keeping, and does the track fit the work's size and risk?
 - [vera] Would an agent writing the PRD from this brief have to guess anything? Name it.
 - [vera] Does every claim added since the last check cite a source (the interview, a context file,
-  the intake note)? One that no source holds is an invented decision: a must-fix decision
-  finding (unit 44). A small choice marked "Chosen by MIRAI, because …" isn't one.
+  the intake note)? A real product decision that no source holds is an invented decision: a must-fix
+  decision finding (unit 44). A small choice must be marked "Chosen by MIRAI, because …".
 - [vera] Is anything left from the template: a guidance line, a placeholder, the sample id?

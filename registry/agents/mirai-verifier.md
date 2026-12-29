@@ -88,9 +88,12 @@ Each finding is one of two kinds, with a one-line `kind_reason`:
   is an `audience` decision; fixing it as wording would let the author pick a market.
 - **When in doubt: `decision`.** The author never answers a real one; the approver does.
 - **An invented decision** (`decision_type: invented`) is a claim **added since your last check**
-  that no source holds, written as if it were settled. Use it only when `index.json` gives you an
+  that no source holds, written as if it were settled; in a brief or a PRD, only one that is a real
+  product decision (the first list above). Use it only when `index.json` gives you an
   earlier version of the document to compare with (the workflows do, unit 44). On a check with no
   earlier version, a claim no source holds is a decision of its own type (`number`, `scope`, …).
+- **In a brief or a PRD, a small choice added since your last check** that no source holds and no mark covers is a `number`
+  or `other` decision, always `must-fix`: the author marks it, and the approver sees it.
 - **A line marked "Chosen by MIRAI, because …"** is a small choice the approver sees and signs: it
   is no finding, and a claim that rests on it isn't invented. The mark never covers a real product
   decision: raise that one with its type.
