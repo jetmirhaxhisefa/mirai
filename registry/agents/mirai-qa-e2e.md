@@ -43,6 +43,10 @@ from how the code does it.
   elements by exactly that id. When the app lacks one, your result is `missing-selector` for it,
   even if a role or a text would find the element: never another selector in its place. MIRAI
   refuses a `written` result whose test doesn't use every one of them.
+- **One saved login where the app limits log-in attempts** (its context files or a 429 say so): log
+  in once, keep the session (Playwright's `storageState`) through a helper in the E2E folder, and
+  let every test reuse it, the other journeys' too. Never log in once per test. Only a test about
+  logging in or out uses a login of its own.
 - Run each test with `run_tests(level: <the E2E level>, path: <your file>)` until it passes, and
   name only tests that passed in a run of this launch.
 
