@@ -1,7 +1,7 @@
 ---
 id: PMT-10
 type: epic
-template: epic@v4
+template: epic@v5
 track: standard
 release: per-ticket
 branches: epic
@@ -37,6 +37,8 @@ any line or the id left word for word from this template.
 - Priority and order (unit 42): every ticket has priority (high, normal or low; normal unless
   urgent) and order (the tracer bullet 1, the ticket least certain 2, …); "Decisions for you"
   lists every high one. Near-identical decisions merge into one item naming every ticket.
+- "Decisions for you" holds only real choices. A statement that asks for nothing goes under "What
+  changes", and a step somebody does by hand to go live under "Release".
 - A new critical journey: write it under "New critical journeys" in journeys.md's own form and
   list it under "Decisions for you" with its ticket key; approving the set adds it to
   journeys.md. With none, that section keeps one line: Not applicable — <why>.
@@ -71,9 +73,9 @@ What the tickets build together, and why they come in this order.
 
 ### Decisions for you
 
-<!-- done when: one item per ticket that needs the approver's call, each by ticket key with a one-line reason: every risk: high ticket, every e2e: true ticket, every tdd or tests override, the release mode when it is together, and branches: direct with its reason, cited by the epic's own key; or one line: None — <why nothing needs your call> -->
-1. A ticket that needs your call (PMT-12): what it is, and why it needs you.
-2. A new critical journey, J-9 (PMT-12): approving the set adds it to journeys.md.
+<!-- done when: one item per ticket that needs the approver's call, each by ticket key with a one-line reason: every risk: high ticket, every e2e: true ticket, every tdd or tests override, the release mode when it is together, and branches: direct with its reason, cited by the epic's own key; each item is a real choice, with its options and a recommendation, never a statement; or one line: None — <why nothing needs your call> -->
+1. A ticket that needs your call (PMT-12): why it needs you. Options: the one, or the other. Recommendation: one of them.
+2. A new critical journey, J-9 (PMT-12). Options: add it to journeys.md with this approval, or leave it out. Recommendation: add it.
 
 ### Not in this
 
