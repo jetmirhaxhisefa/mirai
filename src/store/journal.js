@@ -522,7 +522,7 @@ export const EVENT_TYPES = Object.freeze({
       version: { type: 'integer', min: 1 },
       round: { type: 'integer', min: 0 },
       question_id: { type: 'string', pattern: /^Q-[0-9]{1,4}$/, patternHint: 'Q-n' },
-      decision_type: { type: 'enum', values: ['scope', 'audience', 'money-legal', 'number', 'conflict', 'trade-off', 'other', 'invented', 'reopen'] },
+      decision_type: { type: 'enum', values: ['scope', 'audience', 'money-legal', 'data-loss', 'hard-to-change', 'number', 'conflict', 'trade-off', 'unsure', 'other', 'invented', 'reopen'] },
       fingerprint: { type: 'string', pattern: /^fp-[0-9a-f]{16}$/, patternHint: 'fp-<16 hex>' },
       source: { type: 'enum', values: ['verifier', 'mirai', 'rounds-out', 'too-many'] },
       // Unit 58j (T3): what the agent chose by itself; such a line asks you nothing.
@@ -676,7 +676,7 @@ export const EVENT_TYPES = Object.freeze({
       ticket: f.ticket,
       park_seq: { type: 'integer', min: 1 },
       question_id: { type: 'string', pattern: /^Q-[0-9]{1,4}$/, patternHint: 'Q-n' },
-      decision_type: { type: 'enum', values: ['scope', 'audience', 'money-legal', 'number', 'conflict', 'trade-off', 'other', 'invented'] },
+      decision_type: { type: 'enum', values: ['scope', 'audience', 'money-legal', 'data-loss', 'hard-to-change', 'number', 'conflict', 'trade-off', 'unsure', 'other', 'invented'] },
       source: { type: 'enum', values: ['dispute', 'finding', 'plan'] },
       finding: { type: 'string', pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, patternHint: 'a finding id' },
       fingerprint: { type: 'string', pattern: /^[0-9a-f]{64}$/, patternHint: 'a finding fingerprint' },

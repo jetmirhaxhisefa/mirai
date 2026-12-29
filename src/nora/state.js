@@ -51,7 +51,7 @@ export function noraStateLines(events, initiative, { who = (id) => fullName(id),
       ? `${name}: done, with ${open.join('; ')} open after the last round: the brief and the PRD are ready for your approval, which shows each one (${record})`
       : `${name}: done: the brief and the PRD are ready for your approval (${record})`);
   }
-  else if (n.state === 'paused') out.push(`${name}: paused on ${DOC[l.document] ?? 'a document'}, waiting for your answer to ${l.question_id} in interview.md: ${plain(l.question)} (${record})`);
+  else if (n.state === 'paused') out.push(`${name}: paused on ${DOC[l.document] ?? 'a document'}, waiting for your answer to ${l.question_id} in interview.md: ${plain(l.question)}${l.why ? `; ${plain(l.why)}` : ''} (${record})`);
   else out.push(`${name}: stopped on ${DOC[l.document] ?? 'her run'}: ${plain(l.why ?? 'no reason recorded')} (${record})`);
   if (n.gaps.length) {
     out.push(`template gaps: ${n.gaps.length} (the templates are unchanged; each went into an existing section)`);
