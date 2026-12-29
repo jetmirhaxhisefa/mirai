@@ -185,7 +185,8 @@ over a cap) goes in `items`, one per real decision, and you finish the set:
 1. In the ticket, write the line you recommend and end it with ` (open) Q-n`.
 2. The item: the question in the owner's words, two or three options with their cost, and the one you
    recommend. Each option lists its exact `changes`; `find` is text that is in that file once (with
-   your mark, where it has one). A choice the PRD should have made changes the PRD too.
+   your mark, where it has one). A choice the PRD should have made changes the PRD too. The new text
+   follows the lint's rules too (25 words a sentence): MIRAI tries every option before it asks the owner.
 
 The owner settles the list in their session, and a script writes the lines. More than ten sends the PRD
 back. `decisions.json`, when it is there, is your list: return it whole each time.

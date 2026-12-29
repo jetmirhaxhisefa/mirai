@@ -39,9 +39,10 @@ export class LintPathError extends Error {}
 // never "skip the check".
 // `repo`: where a document's cited code paths are checked (unit 64's P-flow fix: the docs merge lints
 // a copy of the docs alone, so the code is read from your checkout); `root` when not given.
-export function lintPaths({ root, paths = [], files = null, registry, docsRoot, project = projectDefaults(), repo = null, epicFlow = null }) {
+// `texts` (F360): { file: text }, read in place of what those files hold, to try a change unwritten.
+export function lintPaths({ root, paths = [], files = null, registry, docsRoot, project = projectDefaults(), repo = null, epicFlow = null, texts = {} }) {
   const realRoot = realpathSync.native(root);
-  const ctx = { root: realRoot, registry, docsRoot: docsRoot.toLowerCase(), project, headings: new Map(), templates: new Map(), ...(repo ? { repo: repoReader(repo) } : {}), ...(epicFlow ? { epicFlow } : {}) };
+  const ctx = { root: realRoot, registry, docsRoot: docsRoot.toLowerCase(), project, headings: new Map(), templates: new Map(), texts: new Map(Object.entries(texts).map(([rel, t]) => [join(realRoot, rel), t])), ...(repo ? { repo: repoReader(repo) } : {}), ...(epicFlow ? { epicFlow } : {}) };
   const result = { files: 0, skipped: 0, problems: [] };
   const seen = new Set();
   const visit = (rel, kind) => {
@@ -213,7 +214,7 @@ export function lintFile(file, ctx) {
 
   let bytes;
   try {
-    bytes = readRegularFile(abs);
+    bytes = bytesOf(abs, ctx);
   } catch (err) {
     if (inside) return notADocument({ code: 'unreadable', reason: `the file can't be read (${err.code ?? 'not a regular file'})` });
     problems.push({ severity: 'warning', file, line: 1, column: 1, code: 'unreadable', reason: `the file can't be read (${err.code ?? 'not a regular file'}), so it isn't linted` });
@@ -285,7 +286,7 @@ export function readTicketFolder(fromDir, ctx) {
   }
   for (const name of names) {
     try {
-      const doc = parseDocument(readRegularFile(join(dir, name)).toString('utf8'), `tickets/${name}`);
+      const doc = parseDocument(bytesOf(join(dir, name), ctx).toString('utf8'), `tickets/${name}`);
       all.push({ path: `tickets/${name}`, value: doc.value, doc });
     } catch {
       // not a document: its own lint says why
@@ -300,7 +301,7 @@ function readLinked(fromDir, path, ctx) {
   const found = resolveLink(fromDir, path, ctx);
   if (found.problem) return found;
   try {
-    return parseDocument(readRegularFile(resolve(fromDir, path)).toString('utf8'), path);
+    return parseDocument(bytesOf(resolve(fromDir, path), ctx).toString('utf8'), path);
   } catch {
     return { problem: 'unreadable' };
   }
@@ -362,6 +363,8 @@ function namesKnownType(bytes, ctx) {
   return Boolean(m && Object.hasOwn(ctx.registry.documentTypes, m[1]));
 }
 
+const bytesOf = (abs, ctx) => (ctx.texts?.has(abs) ? Buffer.from(ctx.texts.get(abs)) : readRegularFile(abs));
+
 // Reads a regular file without following a link and without blocking on a FIFO swapped in.
 function readRegularFile(abs) {
   const fd = openSync(abs, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -403,7 +406,7 @@ function slugsOf(real, ctx) {
   if (ctx.headings.has(real)) return ctx.headings.get(real);
   let slugs = null;
   try {
-    slugs = headingSlugs(scanMarkdown(bodyOf(readRegularFile(real).toString('utf8'))).headings);
+    slugs = headingSlugs(scanMarkdown(bodyOf(bytesOf(real, ctx).toString('utf8'))).headings);
   } catch {
     slugs = null;
   }

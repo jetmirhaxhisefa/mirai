@@ -17,7 +17,7 @@ import { checklistTextOf, templateTextOf } from '../config/overlays.js';
 import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 import { questionsOf } from '../lint/interview.js';
 import { addJourneys, newJourneys } from '../tickets/journeys.js';
-import { clashes, isYours, listProblems, newList, openItems, readSitting } from '../tickets/sitting.js';
+import { clashes, isYours, listProblems, newList, openItems, optionProblems, readSitting, writtenLint } from '../tickets/sitting.js';
 import { lintText, parseDocument, projectOf, readTicketFolder } from '../lint/lint.js';
 import { checkInitiative } from '../store/connectors/common.js';
 import { linkLinesOf } from '../lint/rules.js';
@@ -598,10 +598,24 @@ function setTexts(s) {
   return out;
 }
 
+// F360: her options, tried before the owner is asked. The generated parts are rendered when an answer is
+// written in, so they don't count here.
+function triedOptions({ s, items }) {
+  const rel = (name) => s.conn.relOf(name === 'epic.md' ? s.conn.pathOf('epic', s.initiative) : join(s.dir, name));
+  const files = setTexts(s);
+  if (!files['epic.md']) return [];
+  const set = Object.keys(files).filter((n) => n === 'epic.md' || n.startsWith('tickets/'));
+  return optionProblems(items, files, (changed) => writtenLint({
+    base: s.conn.base, epicPath: rel('epic.md'), signing: new Set([...set, ...Object.keys(changed)].map(rel)), registry: s.registry, config: s.config, conn: s.conn, project: projectOf(s.config), repo: s.store.checkout,
+    texts: Object.fromEntries(Object.entries(changed).map(([n, t]) => [rel(n), t])),
+  }).filter((p) => p.code !== 'epic-generated'));
+}
+
 // MIRAI's checks on the set: { stage: 'done' | 'lint' | 'vera' | 'error', … }.
 async function checks(ctx, { read = true } = {}) {
   const { s } = ctx;
-  const errors = [...lintSet(s), ...(s.one ? [] : listProblems(ctx.items, setTexts(s))), ...(s.one ? [] : clashes(ctx.items, setTexts(s)))];
+  const listed = s.one ? [] : [...listProblems(ctx.items, setTexts(s)), ...clashes(ctx.items, setTexts(s))];
+  const errors = [...lintSet(s), ...listed, ...(s.one || listed.length ? [] : triedOptions(ctx))];
   ctx.onStep({ kind: 'lint', errors: errors.length });
   if (errors.length) return { stage: 'lint', problems: errors };
   let vera = null;

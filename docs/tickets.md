@@ -85,7 +85,7 @@ document.
 and lists it: the question, two or three options, one recommended, and the exact lines each option
 changes. You settle it in your Claude session, and sign in your terminal:
 
-1. `/mirai tickets --decisions <initiative>`: one question at a time. MIRAI records each answer
+1. `/mirai tickets --decisions <initiative>`: one question at a time, each option tried against the lint before. MIRAI records each answer
    (`mirai tickets <initiative> --decide Q-1 --pick 2`, or `recommended` when you leave it to MIRAI).
 2. `/mirai tickets <initiative>`: MIRAI writes the lines, the lint runs and a fresh agent reads the
    result once, which can take half an hour. With no decisions, her own run ends with that reading.

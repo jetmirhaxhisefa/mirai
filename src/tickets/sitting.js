@@ -7,6 +7,7 @@ import { EXIT } from '../cli/exit-codes.js';
 import { picked, recorded, recordWith, talk } from '../design/answers.js';
 import { documentApproval } from '../documents/approval.js';
 import { readFrontmatter } from '../lint/frontmatter.js';
+import { lintPaths } from '../lint/lint.js';
 import { contentHash } from '../sign/sign.js';
 import { plain } from '../status/text.js';
 import { atomicWrite, ensurePrivateDir } from '../store/files.js';
@@ -90,6 +91,32 @@ export function clashes(items, files) {
   // One whose own text isn't there clashes with nothing: listProblems names it.
   const sound = items.filter((a) => a.options.every((_, m) => !applyChoices([a], { [a.id]: m + 1 }, files).lost.length));
   return sound.flatMap((a, i) => sound.slice(i + 1).filter((b) => !both(a, b)).map((b) => ({ severity: 'error', file: 'epic.md', line: 1, code: 'decision-list', reason: `${a.id} and ${b.id} have options that change the same line: make them one question, or change lines apart` })));
+}
+
+// F360: the lint your answers are written in against, on the files the approval signs; `texts` ({ path:
+// text }) is tried in place of what the files hold.
+export const writtenLint = ({ base, epicPath, signing, registry, config, conn, project, repo, texts }) => lintPaths({ root: base, paths: [join(base, posix.dirname(epicPath))], registry, docsRoot: conn?.docsRoot ?? config.docs?.root ?? 'docs/mirai', project, repo, texts }).problems.filter((p) => p.severity === 'error' && signing.has(p.file));
+
+// F360: every option written in before you are asked, in memory, each on top of the other items'
+// recommended ones, as lint problems for her. `lint`: the errors of { name: text }, the changed files.
+export function optionProblems(items, files, lint) {
+  if (!items.length) return [];
+  const pick = Object.fromEntries(items.map((i) => [i.id, i.recommended]));
+  const attempt = (choices) => lint(applyChoices(items, choices, files).files);
+  // What `was` doesn't hold already; the line may have moved.
+  const added = (found, was) => {
+    const left = was.map((p) => `${p.file} ${p.reason}`);
+    return found.filter((p) => {
+      const n = left.indexOf(`${p.file} ${p.reason}`);
+      return n < 0 || !left.splice(n, 1);
+    });
+  };
+  const say = (found, what) => found.map((p) => ({ ...p, reason: `${what} written in, line ${p.line} fails: ${p.reason}`, hint: `change the option's text in your list${p.hint ? ` (${p.hint})` : ''}` }));
+  const base = attempt(pick);
+  return [
+    ...say(added(base, lint({})), `the options you recommend (${items.map((i) => `${i.id}, option ${i.recommended}`).join('; ')})`),
+    ...items.flatMap((i) => i.options.flatMap((_, n) => (n + 1 === i.recommended ? [] : say(added(attempt({ ...pick, [i.id]: n + 1 }), base), `${i.id}, option ${n + 1}`)))),
+  ];
 }
 
 // ---- The record, in the store (no agent reaches it) ---------------------------------------------

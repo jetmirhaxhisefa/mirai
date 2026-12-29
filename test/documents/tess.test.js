@@ -333,6 +333,42 @@ test('58j-P2: a list that doesn\'t fit the documents goes back to her: a line th
   assert.deepEqual(JSON.parse(t.calls[1].inputs['decisions.json']), [wrong]);
 });
 
+test('F360: an option the lint would refuse goes back to her before the owner is asked, in a ticket, the PRD or the recommended one; the files stay as they were', async () => {
+  const f = await fixture();
+  const long = `The date is refused ${'and refused again '.repeat(10)}today.`;
+  const prdLine = PRD_READY.split('\n').find((l) => /^- NG-\d+: /.test(l));
+  const HEAD = '## Order\n';
+  const bad = [
+    { ...ITEM, options: [ITEM.options[0], { ...ITEM.options[1], changes: [{ file: 'tickets/SAMPLE-52.md', find: '# A due date in the past is refused', replace: 'TBD' }] }, { label: 'say so in the PRD', changes: [{ file: 'prd.md', find: prdLine, replace: `${prdLine} ${long}` }] }] },
+    { id: 'Q-2', question: 'And a sorted list?', recommended: 1, options: [{ label: 'as today', changes: [{ file: 'epic.md', find: HEAD, replace: `${HEAD}\n${long}\n` }] }, { label: 'x', changes: [] }] },
+  ];
+  let seen;
+  const { r, t, vera } = await tess(f, { steps: [
+    (o, fx) => ({ ...writeSet(MARKED)(o, fx), items: bad }),
+    (o, fx) => {
+      seen = { status: fx.git('status', '--porcelain'), prd: readFileSync(join(fx.root, D, 'prd.md'), 'utf8'), ticket: readFileSync(join(fx.root, D, 'tickets/SAMPLE-52.md'), 'utf8'), list: readSitting(fx.store, 'due-dates') };
+      return result({ items: [ITEM] });
+    },
+  ] });
+  assert.equal(r.state, 'done', r.why);
+  const problems = JSON.parse(t.calls[1].inputs['lint.json']).problems;
+  assert.deepEqual(problems.map((p) => p.file), [`${D}/epic-due-dates.md`, `${D}/tickets/SAMPLE-52.md`, `${D}/prd.md`]);
+  assert.match(problems[0].reason, /^the options you recommend \(Q-1, option 1; Q-2, option 1\) written in, line \d+ fails: a sentence of \d+ words/);
+  assert.match(problems[1].reason, /^Q-1, option 2 written in, line \d+ fails: /);
+  assert.match(problems[2].reason, /^Q-1, option 3 written in, line \d+ fails: a sentence of \d+ words/);
+  assert.deepEqual([seen.status, seen.prd, seen.ticket, seen.list], ['', PRD_READY, MARKED['tickets/SAMPLE-52.md'], null], 'nothing written, the owner not asked');
+  assert.deepEqual(readSitting(f.store, 'due-dates').items, [ITEM]);
+});
+
+test('F359: she has to fix a direct item without the request or the wait, though the lint only warns', async () => {
+  const f = await fixture();
+  const direct = (line) => swap(swap(EPIC, 'branches: epic\n', 'branches: direct\n'), '### Decisions for you\n\n', `### Decisions for you\n\n${line}\n`);
+  const { r, t } = await tess(f, { steps: [writeSet(TICKETS, direct('1. Branches direct: the tickets go live one by one.')), writeSet(TICKETS, direct('1. Branches direct (Q-4): an unattended run stops at each ticket until you merge it.'))] });
+  assert.equal(r.state, 'done', r.why);
+  assert.equal(t.calls.length, 2);
+  assert.match(JSON.parse(t.calls[1].inputs['lint.json']).problems[0].reason, /doesn't say where you asked for it/);
+});
+
 test('58j: every point of the reader goes to her, sure or possible; she changes or answers it; one more reading, and what is still open goes on your list with her answers', async () => {
   const f = await fixture();
   const readings = fakeVera((o, n) => ({ points: n === 1 ? [point(), point({ certainty: 'possible', line: '21-22', problem: 'The message has no translation.' })] : [point({ problem: 'Still nothing on dates before today.' }), point({ problem: 'The import has no rule.' }), point({ quote: 'words nobody wrote' })] }));
