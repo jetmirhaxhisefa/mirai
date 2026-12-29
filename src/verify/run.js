@@ -24,6 +24,7 @@ import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { findingsFrom, mustFix, normal, quoteLine, suggestions } from './findings.js';
 import { changedLines } from '../util/line-diff.js';
+import { chosenLines } from '../docs/route.js';
 import { isVeraType, runsOf, VERIFY_AGENT, VERIFY_ROLE, VERIFY_STEP, verifyOn } from './gate.js';
 import { VERIFY_SCHEMA } from './schema.js';
 import { inputsFit, setReading } from './reader.js';
@@ -247,14 +248,15 @@ export function incrementalInputs(previous, text) {
 // dropped and logged (the rest stands as checked), unless it's about the top part against the detail
 // (the summary can go stale when the detail changes) or it repeats a previous finding's quote.
 // `marks` (F358, a brief or a PRD): a small choice on a changed line is a must-fix, whatever grade she gave,
-// so the author marks it and you see it.
+// so the author marks it and you see it; one on a line that carries the mark keeps its grade.
 export function incrementalDrops(got, incremental, text, { marks = false } = {}) {
   const kept = [];
+  const marked = (q) => chosenLines(text).some((c) => c.text.includes(normal(q.replace(/<!--.*?-->/g, '')).replace(/^[-*+] /, '')));
   for (const f of got.findings) {
     const line = quoteLine(text, f.where.quote, f.where.line) ?? f.where.line;
     const lines = Math.max(1, normal(f.where.quote).length ? String(f.where.quote).split(/\n/).length : 1);
     const touched = Array.from({ length: lines }, (_, i) => line + i).some((n) => incremental.added.has(n));
-    if (touched || f.layer === 'top-vs-detail' || incremental.quotes.has(normal(f.where.quote)) || f.where.file !== 'document.md') kept.push(marks && touched && f.kind === 'decision' && f.grade !== 'must-fix' ? { ...f, grade: 'must-fix', vera_grade: f.grade, graded_by: 'a choice added since the last check, not marked' } : f);
+    if (touched || f.layer === 'top-vs-detail' || incremental.quotes.has(normal(f.where.quote)) || f.where.file !== 'document.md') kept.push(marks && touched && f.kind === 'decision' && f.grade !== 'must-fix' && !marked(f.where.quote) ? { ...f, grade: 'must-fix', vera_grade: f.grade, graded_by: 'a choice added since the last check, not marked' } : f);
     else got.dropped.push({ id: f.id, why: 'it is on text checked before and unchanged since (an incremental check: the rest stands as checked)', quote: normal(f.where.quote).slice(0, 200), what: normal(f.what).slice(0, 200) });
   }
   got.findings = kept;
