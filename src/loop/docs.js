@@ -91,7 +91,7 @@ export function changeBooks(store, id, version, fn) {
 
 // A check's result in the books: { books, counted }. `hash`: the checked text's; `writingOpen`: the
 // result's open must-fix findings that are the author's (writing, and small choices); `cycle`: the run's cycle for the check.
-export function countCheck(books, { check, hash, writingOpen, cycle = null, pinned = false }) {
+export function countCheck(books, { check, hash, writingOpen, cycle = null, pinned = false, unchanged = false }) {
   if (!CHECKS.includes(check)) throw new TypeError(`not a check: ${check}`);
   const b = books;
   if (!pinned && cycle !== null && b.cycle !== cycle) {
@@ -102,7 +102,7 @@ export function countCheck(books, { check, hash, writingOpen, cycle = null, pinn
   }
   const last = b.last[check];
   // The rounds-out step's answer run (pinned) is no round: it's counted in answer_runs.
-  const counted = Boolean(!pinned && last && last.hash !== hash && last.writing_open > 0);
+  const counted = Boolean(!pinned && last && (unchanged || last.hash !== hash) && last.writing_open > 0);
   if (counted) b.rounds_used[check] += 1;
   b.last[check] = { hash, writing_open: writingOpen };
   return { books: b, counted };

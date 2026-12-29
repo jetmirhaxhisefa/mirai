@@ -403,6 +403,34 @@ test('F358: every mark is listed at the signature, however it is written, in the
   });
 }
 
+test('F358: your own changes made during a run are never named as hers', async () => {
+  const f = fixture();
+  const r = await nora(f, () => assert.fail('no launch'), fakeVera(() => {
+    put(f, '.mirai/context/business.md', `${BUSINESS}\nMine.\n`);
+    put(f, `${D}/interview.md`, `${INTERVIEW}\n`);
+    throw new Error('stopped');
+  })).catch((err) => ({ r: { why: err.message } }));
+  const said = [r.r.why, journal(f, 'nora_run').at(-1).why].join(' ');
+  assert.match(said, /stopped/);
+  assert.doesNotMatch(said, /business\.md|interview\.md|git /);
+  await assert.rejects(nora(f, () => assert.fail('no launch')), (err) => err.code === 'dirty-tree' && /^commit them first/.test(err.hint) && !/her last run/.test(err.hint));
+});
+
+test('F358: text she leaves unchanged: small choices alone are done after one launch; writing findings end at the round limit', async () => {
+  const f = fixture();
+  const small = await nora(f, () => result(), fakeVera(() => [EDGE]));
+  assert.deepEqual([small.r.state, small.n.calls.length], ['done', 1], small.r.why);
+  const g = fixture();
+  const writing = await nora(g, () => result(), fakeVera(() => [F1, EDGE]));
+  assert.equal(writing.r.state, 'done', writing.r.why);
+  assert.deepEqual(writing.n.calls.map((o) => indexOf(o).step), ['fix', 'fix', 'sort']);
+  assert.equal(writing.vera.calls.filter((o) => o.item === 'own-due-dates-prd').length, 1, 'the check itself is reused');
+  await passReader({ root: g.root, env: g.env }, `${D}/prd.md`);
+  passVera(g, `${D}/brief.md`);
+  const shown = await tty(g, ['approve', 'own-due-dates-prd', '--file', `${D}/prd.md`], ['r', 'probe']);
+  assert.match(shown.out, /2 findings open after the last round/, shown.err);
+});
+
 test('F358: a missing mark goes to her once more, with other work, and never again', async () => {
   const f = fixture();
   const sent = [];
@@ -475,7 +503,7 @@ test('F358: when the launch for a forgotten question fails, the pause stands', a
       return result({ outcome: 'paused', question: 'Q-4' });
     }, fakeVera(() => [F2, F3]));
     assert.deepEqual([r.r.state, r.r.question_id, r.n.calls.length], ['paused', 'Q-4', 2], how);
-    if (how === 'outside') assert.match(noraStateLines(journal(f, 'nora_run'), I)[0], /Q-4.*never commit what she left: .*git stash push --include-untracked -- outside\.txt/);
+    if (how === 'outside') assert.match(noraStateLines(journal(f, 'nora_run'), I)[0], /Q-4.*she changed files outside docs\/mirai\/own-due-dates\/: nothing was kept; outside\.txt holds her rejected changes: look at them, and don't commit them as they are/);
   }
 });
 
@@ -540,13 +568,9 @@ test('F358: the restatement isn\'t confirmed again when it didn\'t change: she c
   }, fakeVera(() => [F2]));
   assert.equal(r.r.state, 'failed');
   assert.match(r.r.why, /she changed the restatement you confirmed/);
-  const command = `git stash push --include-untracked -- ${D}/interview.md ${D}/prd.md`;
-  assert.ok(r.r.why.includes(`never commit what she left: put it back as it was with: ${command}`), r.r.why);
-  await assert.rejects(nora(f, () => assert.fail('no launch')), (err) => err.code === 'interview-open' && err.hint.includes(command));
+  assert.ok(r.r.why.includes(`${D}/interview.md, ${D}/prd.md hold her rejected changes: look at them, and don't commit them as they are`), r.r.why);
   put(f, `${D}/interview.md`, `${INTERVIEW}\n`);
-  await assert.rejects(nora(f, () => assert.fail('no launch')), (err) => err.code === 'dirty-tree' && err.hint.includes(command));
-  f.git(...command.split(' ').slice(1));
-  assert.equal(get(f, `${D}/interview.md`), INTERVIEW, 'the command puts it back');
+  await assert.rejects(nora(f, () => assert.fail('no launch')), (err) => err.code === 'dirty-tree' && /don't commit them as they are/.test(err.hint));
   const p = lintText(withQuestions(INTERVIEW, [findingQuestion(4, F2)]), { source: `${D}/interview.md`, registry: REGISTRY }).find((x) => x.code === 'interview-state');
   assert.match(p.hint, /the restatement is confirmed already, so ask again only if an answer changes/);
   assert.match(read('skills/mirai-interview/SKILL.md').replace(/\s+/g, ' '), /leave the restatement's six lines as they are, don't ask for the yes again/);

@@ -27,7 +27,7 @@ import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { fixRounds, verifyOn } from '../verify/gate.js';
 import { normal } from '../verify/findings.js';
-import { readVerifyResults } from '../store/verify-results.js';
+import { nextVerifyRound, readVerifyResults, recordVerifyResult } from '../store/verify-results.js';
 import { addCost, changeBooks, countCheck, freshBooks, askedOn, maxDecisionQuestions, pinnedCycle, readBooks, versionOf } from '../loop/docs.js';
 import { chosenLines, inventedDecisions, routedHandoff, routeFindings } from '../docs/route.js';
 import { approvedText, changedLines } from '../util/line-diff.js';
@@ -88,15 +88,12 @@ export function noraSubject({ cwd, env, initiative, store = openStore({ cwd, env
   const dir = conn.dir(initiative);
   const rel = conn.kind === 'repo' ? `${conn.docsRoot}/${initiative}` : null;
   const s = { store, conn, config, trust, registry, initiative, dir, rel, env };
-  const dirty = withoutStaging(store.checkout, changedPaths(workTreeChanges(store.checkout, store.gitEnv)));
-  const stopped = dirty.length ? LEFT.exec(lastNoraRun(readJournal(store).events, initiative)?.why ?? '')?.[0] : null;
-  const orBack = stopped ? `; but if the changes are what her last run left, ${stopped}` : '';
   const interview = readDoc(s, 'interview');
   if (!interview) throw new UsageError(`${shownPath(s, 'interview')} isn't there: ${fullName(NORA_AGENT)} writes from a confirmed interview`, `run the interview in your session first (the mirai-interview skill)`);
   const problems = lintText(interview.text, { source: interview.shown, registry, project: projectOf(config) }).filter((p) => p.severity === 'error');
   if (interview.value.state !== 'confirmed' || problems.length) {
     const open = interview.doc ? questionsOf(interview.doc).filter((q) => !q.answer?.text).map((q) => q.id) : [];
-    throw refuse(`${interview.shown} isn't confirmed (state: ${oneLine(interview.value.state, 40)}${open.length ? `; open: ${open.join(', ')}` : ''}${problems.length ? `; ${problems.length} lint problem${problems.length === 1 ? '' : 's'}, such as "${oneLine(problems[0].reason, 160)}"` : ''}), so ${personaOf(NORA_AGENT) ?? NORA_AGENT} has nothing settled to write from`, 'interview-open', `answer its open questions in your session, confirm the restatement (again only if it changed), commit it, then start her again${orBack}`);
+    throw refuse(`${interview.shown} isn't confirmed (state: ${oneLine(interview.value.state, 40)}${open.length ? `; open: ${open.join(', ')}` : ''}${problems.length ? `; ${problems.length} lint problem${problems.length === 1 ? '' : 's'}, such as "${oneLine(problems[0].reason, 160)}"` : ''}), so ${personaOf(NORA_AGENT) ?? NORA_AGENT} has nothing settled to write from`, 'interview-open', `answer its open questions in your session, confirm the restatement (again only if it changed), commit it, then start her again`);
   }
   s.interview = interview;
   if (conn.kind === 'repo') {
@@ -107,15 +104,10 @@ export function noraSubject({ cwd, env, initiative, store = openStore({ cwd, env
     identity(env, config);
     commitFormat({ config, store });
   }
-  if (dirty.length) throw refuse(`the work tree has ${dirty.length} uncommitted change(s), such as ${dirty[0]}: every launch needs a clean tree, so what she writes can be told apart`, 'dirty-tree', `commit them first${rel ? ` (the interview: git add ${rel} && git commit -m "${initiative}: interview")` : ''}, then start her again${orBack}`);
+  const dirty = withoutStaging(store.checkout, changedPaths(workTreeChanges(store.checkout, store.gitEnv)));
+  const rejected = dirty.length && lastNoraRun(readJournal(store).events, initiative)?.why?.startsWith(RESTATED);
+  if (dirty.length) throw refuse(`the work tree has ${dirty.length} uncommitted change(s), such as ${dirty[0]}: every launch needs a clean tree, so what she writes can be told apart`, 'dirty-tree', rejected ? 'her last run was rejected for a changed restatement: look at the changes first, and don\'t commit them as they are' : `commit them first${rel ? ` (the interview: git add ${rel} && git commit -m "${initiative}: interview")` : ''}, then start her again`);
   return s;
-}
-
-// What a run that stopped left uncommitted is unchecked, and hers (the tree was clean): never committed.
-const LEFT = /never commit what she left: .*/;
-function putBack(paths) {
-  const list = paths.map((p) => (/^[\w./@-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`)).join(' ');
-  return `never commit what she left: put it back as it was with: git stash push --include-untracked${list.length <= 200 ? ` -- ${list}` : `   (${paths.length} files, such as ${paths[0].slice(0, 100)})`}`;
 }
 
 function shownPath(s, type) {
@@ -261,13 +253,13 @@ async function noraLaunch(ctx, { type, step, extra = {} }, before = null) {
   const changes = withoutStaging(s.store.checkout, changedPaths(workTreeChanges(s.store.checkout, s.store.gitEnv)));
   // F358: you aren't asked again to confirm a restatement that didn't change, so she never changes it.
   const interview = local ? result.documents.find((d) => d.name === 'interview.md')?.text : readDoc(s, 'interview')?.text;
-  if (interview !== undefined && restatementOf(interview) !== summary) return { end: { state: 'failed', document: type, why: 'she changed the restatement you confirmed in interview.md: nothing was kept' } };
+  if (interview !== undefined && restatementOf(interview) !== summary) return { end: { state: 'failed', document: type, why: rejected(RESTATED, changes) } };
   if (local) {
-    if (changes.length) return { end: { state: 'failed', document: type, why: `on the local store she writes no file, but the project changed (${changes.slice(0, 5).join(', ')})` } };
+    if (changes.length) return { end: { state: 'failed', document: type, why: `on the local store she writes no file, but the project changed (${changes.slice(0, 5).join(', ')}): left as it is for you to look at` } };
     for (const d of result.documents) s.conn.write(NAME_TYPE[d.name], s.initiative, d.name, Buffer.from(d.text, 'utf8'));
   } else {
     const outside = changes.filter((p) => !p.startsWith(`${s.rel}/`));
-    if (outside.length) return { end: { state: 'failed', document: type, why: `she changed files outside ${s.rel}/ (${outside.slice(0, 5).join(', ')}${outside.length > 5 ? ` and ${outside.length - 5} more` : ''}): nothing was committed` } };
+    if (outside.length) return { end: { state: 'failed', document: type, why: rejected(`she changed files outside ${s.rel}/`, [...outside, ...changes.filter((p) => !outside.includes(p))]) } };
   }
   // Scope 6: each gap she met is a journal line, for the inbox and the run report.
   for (const g of result.template_gaps) {
@@ -281,6 +273,10 @@ async function noraLaunch(ctx, { type, step, extra = {} }, before = null) {
   if (result.outcome === 'paused') return { end: pausedEnd(ctx, type, result.question) };
   return { ok: true, result };
 }
+
+// Why a launch that changed what she may not is rejected: its files are named, never to commit as they are.
+const RESTATED = 'she changed the restatement you confirmed in interview.md';
+const rejected = (why, paths) => `${why}: nothing was kept${paths.length ? `; ${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ` and ${paths.length - 5} more` : ''} hold${paths.length === 1 ? 's' : ''} her rejected changes: look at them, and don't commit them as they are` : ''}`;
 
 // interview.md's restatement as you confirmed it: its words up to the next heading, however they are wrapped.
 const restatementOf = (text) => /^## Restatement[ \t]*\n([^]*?)(?=^#{1,6} |(?![^]))/m.exec(String(text ?? '').replace(/\r\n?/g, '\n'))?.[1].replace(/\s+/g, ' ').trim() ?? null;
@@ -340,7 +336,7 @@ function previousCheck(ctx, d, key, cycle) {
 // 'reader' | 'error', … }. Unit 44: Vera's must-fix findings are routed (src/docs/route.js): a
 // decision is asked at once and uses no round ('ask'); writing ones are fixed within the rounds
 // ('vera'); after the last round, what's left is sorted ('sort'), once per version.
-async function checks(ctx, type) {
+async function checks(ctx, type, unchanged = false) {
   const { s } = ctx;
   const errors = lintDoc(s, type);
   ctx.onStep({ kind: 'lint', type, errors: errors.length });
@@ -362,7 +358,7 @@ async function checks(ctx, type) {
     ctx.veraTexts[vera.subject_hash] = d.text;
     const books = withBooks(ctx, key, (b) => {
       const r = routeFindings(vera.findings, { books: b, invented: b.pending_invented });
-      countCheck(b, { check: 'verify', hash: vera.subject_hash, writingOpen: r.fix.length + r.choose.length, cycle, pinned });
+      countCheck(b, { check: 'verify', hash: vera.subject_hash, writingOpen: r.fix.length + r.choose.length, cycle, pinned, unchanged });
       if (pinned) b.rounds_out.pinned_run = ctx.runId;
       for (const x of r.dropped) {
         if (b.drops.some((y) => y.fingerprint === x.fingerprint && y.hash === vera.subject_hash)) continue;
@@ -377,8 +373,11 @@ async function checks(ctx, type) {
     ctx.onStep({ kind: 'verify', type, round: vera.round, must_fix: vera.must_fix, reused: Boolean(v.reused), ask: routed.ask.length, fix: routed.fix.length, choose: routed.choose.length, dismissed: routed.dropped.length });
     for (const x of routed.dropped) ctx.onStep({ kind: 'dismissed', type, id: x.id, fingerprint: x.fingerprint });
     const shown = d.shown;
+    // Text she left unchanged: writing findings use a round, as a new text would; small choices alone
+    // are finished (the approval lists them).
+    if (unchanged && v.reused && routed.fix.length && !books.rounds_out) vera = recordVerifyResult(s.store, key.id, { ...vera, round: nextVerifyRound(s.store, key.id, vera.cycle ?? null) });
     if (routed.ask.length) return { stage: 'ask', entry: vera, routed, shown, key, text: d.text };
-    if (routed.fix.length + routed.choose.length && !books.rounds_out) {
+    if ((routed.fix.length || (routed.choose.length && !unchanged)) && !books.rounds_out) {
       if (books.rounds_used.verify < fixRounds(s.config, 'verify')) return { stage: 'vera', entry: vera, routed, shown, key, text: d.text };
       return { stage: 'sort', entry: vera, routed, shown, key, text: d.text };
     }
@@ -614,7 +613,8 @@ async function documentLoop(ctx, type) {
     } catch (err) {
       if (!paused) throw err;
     }
-    if (paused) return paused; // whatever the extra launch did, the questions asked stand
+    // Whatever the extra launch did, the questions asked stand; why it was rejected is said beside them.
+    if (paused) return l?.end?.state === 'failed' ? { ...paused, why: l.end.why } : paused;
     if (l.end?.state === 'paused' && next.asks) {
       // F358: every decision of one check is asked in one pause: a forgotten one goes back to her once.
       const open = new Set(booksOf(ctx, next.asks.key).asked.filter((a) => !a.question_id).map((a) => a.fingerprint));
@@ -627,7 +627,7 @@ async function documentLoop(ctx, type) {
     }
     if (l.end) return l.end;
     if (takes !== undefined && next.step === 'continue' && (readDoc(ctx.s, type)?.text ?? null) === takes) return { state: 'failed', document: type, why: `the ${type === 'prd' ? 'PRD' : type} didn't take ${ctx.tessAnswers.join(' and ')}'s answer: it is unchanged after her continue step` };
-    const c = await checks(ctx, type);
+    const c = await checks(ctx, type, (readDoc(ctx.s, type)?.text ?? null) === before);
     if (c.stage === 'done') return doneWith(ctx, type, c);
     if (c.stage === 'error') return { state: 'failed', document: type, why: c.why };
     if (c.stage === 'lint') {
@@ -759,8 +759,6 @@ export async function runNora({ cwd, env, initiative, nextToken, launch = launch
       end = { state: 'failed', why: oneLine(err.message, 400) };
       throw err;
     } finally {
-      const left = end.state === 'done' ? [] : withoutStaging(s.store.checkout, changedPaths(workTreeChanges(s.store.checkout, s.store.gitEnv)));
-      if (left.length) end = { ...end, why: `${end.why ? `${oneLine(end.why, 200)}; ` : ''}${putBack(left)}` };
       const tier = typeof ctx.line?.tier === 'string' && /^[a-z]{1,20}$/.test(ctx.line.tier) ? ctx.line.tier : null;
       const model = typeof (ctx.line?.model_used ?? ctx.line?.model) === 'string' ? String(ctx.line.model_used ?? ctx.line.model).replace(/[^A-Za-z0-9._:@/[\]-]/g, '_').slice(0, 128) : null;
       try {
