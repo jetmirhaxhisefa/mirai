@@ -1,7 +1,7 @@
 ---
 id: SAMPLE-50
 type: epic
-template: epic@v5
+template: epic@v4
 track: standard
 release: per-ticket
 branches: epic
