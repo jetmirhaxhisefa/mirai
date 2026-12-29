@@ -221,7 +221,9 @@ branches: epic      # the default when the field is absent
   [review-mr.md](review-mr.md), "An epic").
 - **`direct`:** each ticket's MR goes straight to the integration branch, and you merge each one.
   Only on request (for a complicated feature where rolling back one small change is safer), so it
-  needs an item under the epic's "Decisions for you" with the reason, or the epic lint fails.
+  needs an item under the epic's "Decisions for you" with the reason, or the epic lint fails. The item
+  cites your answer in the interview (its Q-n or your words) and says that an unattended run stops at
+  each ticket until you merge it: Tess has to fix an item without them, `mirai lint` warns.
 - **A lone ticket** (no `epic`, such as a bug) is always direct.
 
 The lint also fails `release: together` with `branches: direct` (a together release goes live

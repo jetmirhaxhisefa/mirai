@@ -364,7 +364,7 @@ export function lintSet(s) {
   const project = projectOf(s.config);
   const out = [];
   const { epic, tickets } = currentSet(s);
-  const errs = (text, source, opts = {}) => lintText(text, { source, registry: s.registry, project, ...opts }).filter((p) => p.severity === 'error').map((p) => ({ ...p, file: source }));
+  const errs = (text, source, opts = {}) => lintText(text, { source, registry: s.registry, project, ...opts }).filter((p) => p.severity === 'error' || p.code === 'epic-decision').map((p) => ({ ...p, file: source }));
   if (!s.one) {
     if (!epic) out.push({ severity: 'error', file: `epic-${s.initiative}.md`, line: 1, column: 1, code: 'missing', reason: `the epic epic-${s.initiative}.md isn't there` });
     else {

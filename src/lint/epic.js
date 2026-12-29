@@ -63,6 +63,10 @@ export function checkEpic(doc, def, ctx, add) {
   const flow = value.branches ?? 'epic';
   if (flow === 'direct' && value.release === 'together') add({ code: 'epic-branches', ...(at), reason: 'release: together goes live from the epic branch, so branches: direct can\'t go with it', hint: 'drop branches: direct (the epic branch is the default), or release per-ticket' });
   if (flow === 'direct' && !/\bdirect\b/i.test(decisionText)) add({ code: 'epic-decision', ...at, reason: 'branches: direct, but "Decisions for you" doesn\'t ask you', hint: 'add an item: branches direct (each ticket goes to the integration branch by itself), the reason, and the alternative (the epic branch, the default)' });
+  // F359: "live one by one" was read as direct. A warning, so an epic approved before stays mergeable; the
+  // ticket planner has to fix it (lintSet).
+  const asked = decisionText.split(/^(?= {0,3}(?:[0-9]+[.)]|[-*])[ \t])/m).filter((i) => /\bdirect\b/i.test(i));
+  if (flow === 'direct' && asked.length && !asked.some((i) => /\bQ-[0-9]+\b|["“][^"”]+["”]/.test(i) && /\b(?:waits?|stops?)\b/i.test(i))) add({ severity: 'warning', code: 'epic-decision', ...at, reason: 'the item on branches: direct doesn\'t say where you asked for it, or that a run waits for you', hint: 'only when the owner asked to merge each ticket: cite the interview\'s Q-n or quote their words, and say that an unattended run stops at each ticket until they merge it; else set branches: epic ("live one by one" is release: per-ticket)' });
   const fixed = typeof ctx.epicFlow === 'function' ? ctx.epicFlow(String(value.id)) : null;
   if (fixed && fixed.flow !== flow) add({ code: 'epic-branches', ...top, reason: `the epic's flow is ${fixed.flow}, fixed by ${fixed.branch}'s record when its first ticket started; the file now says ${flow}`, hint: `set branches: ${fixed.flow} again; a started epic keeps its flow` });
   for (const t of tickets ?? []) {
