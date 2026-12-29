@@ -275,7 +275,7 @@ The steps, in order:
 3. **A business.md proposal, when you chose one:** `business-change.md` beside the interview. Each
    change quotes business.md's lines as they are (`Replace:`) and the new text (`With:`), with its
    source ("you said, <date>") and why. `mirai approve --file docs/mirai/<initiative>/business-change.md`
-   applies it to business.md and signs both; a rejection leaves business.md as it was. The brief
+   applies it to business.md, signs both and commits these two files on your branch; a rejection leaves business.md as it was. The brief
    can't be approved while it's open. Nora never edits business.md.
 4. **Commit, then start her:** every launch needs a clean tree, and MIRAI commits her documents on
    your current branch, never on the integration branch. So the session commits `interview.md` (and

@@ -14,6 +14,7 @@ import { checkTicketArg, confirmByTyping, readApprovedFile, ticketNow } from '..
 import { askChoice, askLine, askUntil, createPrompter, requireTty } from '../tty.js';
 import { TICKET } from '../../status/machines.js';
 import { move } from '../../status/move.js';
+import { workTreeChanges } from '../../store/git.js';
 import { openStore } from '../../store/home.js';
 import { checkEvent, readJournal, withSeq } from '../../store/journal.js';
 import { keepPlan, startAttemptIn } from '../../run/set-aside.js';
@@ -41,7 +42,7 @@ import { failedLabels, readerFor, resultLines, summaryText } from '../../write/r
 import { VERIFY_AGENT, verifierField, verifierFor, verifierLines } from '../../verify/gate.js';
 import { CONTEXT_DIR, contextKindOf, isContextFile } from '../../lint/context.js';
 import { CUSTOM_DIR, CUSTOM_KINDS, RECORDS_FOLDER, overlayFilesIn, overlayRecord, overlayRecordContext, overlayState, readOverlays, recordPathOf, recordText, verifyRecords } from '../../config/overlays.js';
-import { trustedRoles } from '../../agent/scope.js';
+import { changedPaths, trustedRoles } from '../../agent/scope.js';
 import { baseForArg, docsStoreFor } from '../../store/connectors/index.js';
 import { documentLine } from '../../store/connectors/links.js';
 import { agentNamer, fullName } from '../../agent/names.js';
@@ -56,7 +57,7 @@ import { renderEpicFile } from '../../tess/render.js';
 import { render } from '../../install/render.js';
 import { DESIGN_INPUTS, inputStates, missingLine, missingOf, notBuiltLine, readInput } from '../../tickets/inputs.js';
 import { isQuickTicket } from '../../tickets/quick.js';
-import { approveAdr } from './approve-adr.js';
+import { approveAdr, commitPaths } from './approve-adr.js';
 import { DOCUMENTS, documentApproval } from '../../documents/approval.js';
 import { approveHld, approveLld, approveTechNote } from './approve-tech-note.js';
 import { approvedHld, approvedTechNote } from '../../agent/inputs.js';
@@ -1544,6 +1545,8 @@ it changes ${businessRel} (${plain(String(businessId ?? 'business'))}), and appr
     const proposalLine = checkEvent({ type: 'approval', by: 'human', item: docId, kind: 'business-change', path: file.path, content_hash: hash, ...(decision === 'rejected' ? {} : { files: [{ path: businessRel, content_hash: afterHash }] }), decision, ...(reason ? { reason } : {}), answered_after_s: answeredAfter });
     const businessLine = decision === 'rejected' ? null : checkEvent({ type: 'approval', by: 'human', item: String(businessId ?? 'business'), kind: 'context', file_type: 'business', path: businessRel, content_hash: afterHash, proposal: file.path, decision, answered_after_s: answeredAfter });
     const abs = join(store.checkout, businessRel);
+    // Edits of yours already in business.md, not committed: they never go into MIRAI's commit.
+    const yours = businessLine !== null && changedPaths(workTreeChanges(store.checkout, store.gitEnv)).includes(businessRel);
     if (businessLine) writeFileSync(abs, after, { mode: statSync(abs).mode & 0o777 });
     let seq;
     try {
@@ -1560,7 +1563,9 @@ it changes ${businessRel} (${plain(String(businessId ?? 'business'))}), and appr
     }
     io.stdout.write(decision === 'rejected'
       ? `recorded: ${file.path} rejected (signed with ${signer.keyId}, seq ${seq}); ${businessRel} is unchanged\n`
-      : `applied and approved: ${businessRel} now has ${changes.length} change${changes.length === 1 ? '' : 's'} from ${file.path}, and both are approved as they are now (signed with ${signer.keyId}, seq ${seq} and ${seq + 1}); commit both${conn?.kind === 'repo' ? '; MIRAI publishes and merges them with the initiative\'s documents' : ''}\n`);
+      : `applied and approved: ${businessRel} now has ${changes.length} change${changes.length === 1 ? '' : 's'} from ${file.path}, and both are approved as they are now (signed with ${signer.keyId}, seq ${seq} and ${seq + 1})${yours ? `; ${businessRel} also had uncommitted changes of your own, so MIRAI didn't commit: commit both` : ''}${conn?.kind === 'repo' ? '; MIRAI publishes and merges them with the initiative\'s documents' : ''}\n`);
+    // F357: these two files, committed as the ADRs are; a proposal in the local store isn't the repo's.
+    if (businessLine && !yours) commitPaths({ io, store, config, base: store.checkout, paths: [...(base === store.checkout ? [file.path] : []), businessRel], id: docId, what: decision });
     if (businessLine) io.stdout.write(`${documentLine({ store, config, abs, rel: businessRel, bytes: after })}\n`);
     io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, file.path), rel: file.path, bytes: file.bytes })}\n`);
     return EXIT.OK;
