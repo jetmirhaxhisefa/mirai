@@ -40,7 +40,7 @@ const lockOf = (store, id, version) => join(store.dir, DOCS_LOOP_DIR, `${bookKey
 export const freshBooks = (id, version) => ({
   schema: DOCS_LOOP_SCHEMA, id, version, cycle: null,
   rounds_used: { verify: 0, reader_test: 0 }, last: { verify: null, reader_test: null },
-  asked: [], dismissed: [], writing_back: [], answered: [], drops: [], invented: {}, pending_invented: [],
+  asked: [], chosen: [], dismissed: [], writing_back: [], answered: [], drops: [], invented: {}, pending_invented: [],
   answer_runs: 0, rounds_out: null, too_many: null,
   budget: Object.fromEntries(BUDGET.map((k) => [k, 0])), launches: 0,
 });
@@ -71,7 +71,8 @@ export function readBooks(store, id, version) {
     v = null;
   }
   if (!wellFormed(v, id, version)) throw Object.assign(new MiraiError(`the books of ${bookKey(id, version)} (${pathOf(store, id, version)}) can't be read; they're never reset by guessing`, EXIT.BLOCKED), { code: 'docs-loop-unreadable', hint: 'look at the file; if you know why it broke, remove it (the rounds start again at 0), then run again' });
-  return v;
+  // F358: books from before it have no `chosen`.
+  return { ...v, chosen: Array.isArray(v.chosen) ? v.chosen : [] };
 }
 
 // One change to the books, under their lock: read, change, write. `fn(books)` returns the new books
@@ -89,7 +90,7 @@ export function changeBooks(store, id, version, fn) {
 }
 
 // A check's result in the books: { books, counted }. `hash`: the checked text's; `writingOpen`: the
-// result's open writing must-fix findings; `cycle`: the run's cycle for the check.
+// result's open must-fix findings that are the author's (writing, and small choices); `cycle`: the run's cycle for the check.
 export function countCheck(books, { check, hash, writingOpen, cycle = null, pinned = false }) {
   if (!CHECKS.includes(check)) throw new TypeError(`not a check: ${check}`);
   const b = books;

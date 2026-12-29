@@ -297,8 +297,8 @@ test('44 T5: an invented decision: F2\'s quoted text replaced with no answer get
 
 test('44 T6: the four answers: answered is written in, vera-wrong drops F3 for @v1 (logged) but @v2 raises it, not-a-decision comes back as writing, left-open goes to Open questions; each writes its decision-answer line', async () => {
   const f = fixture();
-  const F4 = finding({ id: 'F4', kind: 'decision', decision_type: 'number', kind_reason: 'a number no source gives', where: { quote: 'then it is refused: "Due dates can\'t be in the past."' }, what: 'No source says whether today is allowed.' });
-  const F5 = finding({ id: 'F5', kind: 'decision', decision_type: 'other', kind_reason: 'unsure', where: { quote: 'A task is late from the day after its due date' }, what: 'Is late counted in the owner\'s time zone?' });
+  const F4 = finding({ id: 'F4', kind: 'decision', decision_type: 'hard-to-change', kind_reason: 'a rule people rely on', where: { quote: 'then it is refused: "Due dates can\'t be in the past."' }, what: 'No source says whether today is allowed.' });
+  const F5 = finding({ id: 'F5', kind: 'decision', decision_type: 'unsure', kind_reason: 'unsure', where: { quote: 'A task is late from the day after its due date' }, what: 'Is late counted in the owner\'s time zone?' });
   const first = await nora(f, () => {
     put(f, `${D}/prd.md`, PRD.replace(FR1, FR1_OPEN));
     put(f, `${D}/interview.md`, withQuestions(INTERVIEW, [findingQuestion(4, F2), findingQuestion(5, F3, { title: 'A page of late tasks' }), findingQuestion(6, F4, { title: 'Today' }), findingQuestion(7, F5, { title: 'Time zone' })]));
@@ -332,6 +332,133 @@ test('44 T6: the four answers: answered is written in, vera-wrong drops F3 for @
   const v2 = routeFindings([F3], { books: freshBooks('own-due-dates-prd', 2) });
   assert.deepEqual(v2.ask.map((x) => x.id), ['F3']);
   assert.deepEqual(routeFindings([F3], { books }).dropped.map((x) => x.id), ['F3']);
+});
+
+// ---- F358: what pauses, and what MIRAI decides and marks -----------------------------------------
+
+const EDGE = finding({ id: 'E1', kind: 'decision', decision_type: 'other', kind_reason: 'an edge case', where: { quote: 'then it is refused: "Due dates can\'t be in the past."' }, what: 'No source says what happens when the date passes while the form is open.' });
+const NUM = finding({ id: 'E2', kind: 'decision', decision_type: 'number', kind_reason: 'a usual number', where: { quote: 'the list must mark it as late' }, what: 'No source says how soon the mark shows.' });
+const handoffOf = (o) => JSON.parse(/BEGINS\n([\s\S]*)\nFINDINGS-[0-9a-f]+ ENDS/.exec(o.inputs['findings.md'])[1]);
+const mark = (n, f, words) => `- A-${n}: ${words} If wrong, FR-2 changes. Chosen by MIRAI, because it is the usual way. <!-- ${fingerprintOf(f)} -->`;
+const A1 = PRD.split('\n').find((l) => l.startsWith('- A-1:'));
+const withMarks = (prd, ...lines) => prd.replace(A1, [A1, ...lines].join('\n'));
+
+test('F358: an edge case and a usual number never pause: she decides them, an unmarked one goes back to her, and the approval screen shows each choice', async () => {
+  const f = fixture();
+  const seen = [];
+  const r = await nora(f, (o, n) => {
+    if (n === 1) {
+      const h = handoffOf(o);
+      seen.push(h.ask_these.length, h.choose_these.map((x) => x.id));
+      put(f, `${D}/prd.md`, withMarks(PRD, mark(2, EDGE, 'The date is checked when the form is saved.')));
+    } else {
+      seen.push(JSON.parse(o.inputs['lint.json']).problems.map((p) => [p.code, p.hint.includes(fingerprintOf(NUM))]));
+      put(f, `${D}/prd.md`, withMarks(PRD, mark(2, EDGE, 'The date is checked when the form is saved.'), mark(3, NUM, 'The mark shows at the next page load.')));
+    }
+    return result();
+  }, fakeVera((n) => (n === 1 ? [EDGE, NUM] : [])));
+  assert.equal(r.r.state, 'done', r.r.why);
+  assert.deepEqual(seen, [0, ['E1', 'E2'], [['choice-unmarked', true]]]);
+  assert.equal(get(f, `${D}/interview.md`), INTERVIEW, 'no question');
+  assert.deepEqual(journal(f, 'decision_question').map((e) => [e.decision_type, e.question_id, /^A-[23]: .*Chosen by MIRAI, because it is the usual way\.$/.test(e.choice)]), [['other', undefined, true], ['number', undefined, true]]);
+  await passReader({ root: f.root, env: f.env }, `${D}/prd.md`);
+  passVera(f, `${D}/brief.md`);
+  const shown = await tty(f, ['approve', 'own-due-dates-prd', '--file', `${D}/prd.md`], ['a', 'own-due-dates-prd']);
+  assert.equal(shown.code, EXIT.OK, shown.err);
+  assert.match(shown.out, /2 choices MIRAI made for you, in [^\n]*prd\.md:\n {2}A-2: The date is checked when the form is saved\.[^\n]*\n {2}A-3: The mark shows/);
+});
+
+test('F358: a choice made in the brief must stand in the PRD\'s assumptions too', async () => {
+  const f = fixture();
+  const line = '- R-9: The date passes while the form is open. Chosen by MIRAI, because it is the usual way.';
+  changeBooks(f.store, 'own-due-dates-brief', 1, (b) => ({ ...b, chosen: [{ fingerprint: fingerprintOf(EDGE), what: EDGE.what, decision_type: 'other', round: 1, text: line }] }));
+  put(f, `${D}/brief.md`, BRIEF.replace(/^(- NG-1: .*)$/m, `$1 Chosen by MIRAI, because it is the usual way. <!-- ${fingerprintOf(EDGE)} -->`));
+  commitAll(f, 'brief');
+  const r = await nora(f, (o) => {
+    assert.equal(indexOf(o).document, 'prd');
+    assert.match(o.inputs['lint.json'], /choice-unmarked/);
+    put(f, `${D}/prd.md`, withMarks(PRD, mark(2, EDGE, 'The date is checked when the form is saved.')));
+    return result();
+  });
+  assert.equal(r.r.state, 'done', r.r.why);
+  assert.equal(r.n.calls.length, 1);
+});
+
+test('F358: two real decisions of one check make one pause, also when she forgets one; the edge case beside them isn\'t asked', async () => {
+  const f = fixture();
+  const r = await nora(f, (o, n) => {
+    const h = handoffOf(o);
+    if (n === 1) {
+      assert.deepEqual([h.ask_these.map((x) => x.id), h.choose_these.map((x) => x.id)], [['F2', 'F3'], ['E1']]);
+      put(f, `${D}/prd.md`, withMarks(PRD.replace(FR1, FR1_OPEN), mark(2, EDGE, 'The date is checked when the form is saved.')));
+      put(f, `${D}/interview.md`, withQuestions(INTERVIEW, [findingQuestion(4, F2)]));
+    } else {
+      assert.deepEqual([h.ask_these.map((x) => x.id), h.choose_these], [['F3'], []]);
+      put(f, `${D}/interview.md`, withQuestions(INTERVIEW, [findingQuestion(4, F2), findingQuestion(5, F3)]));
+    }
+    return result({ outcome: 'paused', question: 'Q-4' });
+  }, fakeVera(() => [F2, F3, EDGE]));
+  assert.equal(r.r.state, 'paused', r.r.why);
+  assert.equal(r.n.calls.length, 2);
+  assert.deepEqual(readBooks(f.store, 'own-due-dates-prd', 1).asked.map((a) => a.question_id), ['Q-4', 'Q-5']);
+});
+
+test('F358: after your answers a small or unsure gap in the new text doesn\'t pause; a contradiction still does', async () => {
+  const unsure = { ...EDGE, id: 'U1', decision_type: 'unsure' };
+  for (const [late, state] of [[unsure, 'done'], [{ ...EDGE, id: 'C1', decision_type: 'conflict' }, 'paused']]) {
+    const f = fixture();
+    await nora(f, () => {
+      put(f, `${D}/prd.md`, PRD.replace(FR1, FR1_OPEN));
+      put(f, `${D}/interview.md`, withQuestions(INTERVIEW, [findingQuestion(4, F2)]));
+      return result({ outcome: 'paused', question: 'Q-4' });
+    }, fakeVera(() => [F2]));
+    answerAll(f, [['Q-4', 'A. The owner only.', 'answered']]);
+    const answered = PRD.replace(FR1, '- FR-1: A task\'s owner can set, change or remove its due date; nobody else can (interview Q-4). (BR-1)');
+    const r = await nora(f, (o, n) => {
+      if (n === 2) assert.deepEqual([handoffOf(o).ask_these.length, handoffOf(o).choose_these?.length], state === 'done' ? [0, 1] : [1, 0]);
+      if (n === 1) put(f, `${D}/prd.md`, answered);
+      else if (state === 'done') put(f, `${D}/prd.md`, withMarks(answered, mark(2, late, 'The date is checked when the form is saved.')));
+      else {
+        put(f, `${D}/interview.md`, withQuestions(get(f, `${D}/interview.md`), [findingQuestion(5, late)]));
+        return result({ outcome: 'paused', question: 'Q-5' });
+      }
+      return result();
+    }, fakeVera((n) => (n === 1 ? [late] : [])));
+    assert.equal(r.r.state, state, r.r.why);
+  }
+});
+
+test('F358: what pauses, by type; an asked one stays asked; books from before F358 still read', () => {
+  const of = (decision_type, books, o = {}) => (routeFindings([{ ...EDGE, decision_type, ...o }], { books }).ask.length ? 'ask' : 'choose');
+  const late = { ...freshBooks('p', 1), answered: ['Q-4'] };
+  for (const t of ['scope', 'audience', 'money-legal', 'data-loss', 'conflict', 'hard-to-change', 'invented']) assert.deepEqual([of(t), of(t, late)], ['ask', 'ask'], t);
+  for (const t of ['unsure', 'trade-off']) assert.deepEqual([of(t), of(t, late)], ['ask', 'choose'], t);
+  for (const t of ['number', 'other']) assert.deepEqual([of(t), of(t, late)], ['choose', 'choose'], t);
+  assert.equal(of('other', late, { layer: 'context' }), 'ask', 'it contradicts a context file');
+  assert.equal(of('other', { ...late, asked: [{ fingerprint: fingerprintOf(EDGE) }] }), 'ask', 'asked by an earlier version of MIRAI');
+  const f = fixture();
+  changeBooks(f.store, 'old', 1, (b) => {
+    delete b.chosen;
+    return b;
+  });
+  assert.equal(/chosen/.test(readFileSync(join(f.store.dir, 'loop', 'docs', 'old@v1.json'), 'utf8')), false);
+  assert.deepEqual(readBooks(f.store, 'old', 1), freshBooks('old', 1));
+  appendEvent(f.store, { type: 'decision_question', by: 'script', item: 'old', initiative: I, version: 1, round: 1, question_id: 'Q-4', decision_type: 'other', source: 'verifier' });
+  assert.throws(() => appendEvent(f.store, { type: 'decision_question', by: 'script', item: 'old', initiative: I, version: 1, decision_type: 'other' }), /question/);
+});
+
+test('F358: the restatement isn\'t confirmed again when it didn\'t change: she can\'t change it, and the lint and the skill say so', async () => {
+  const f = fixture();
+  const r = await nora(f, () => {
+    put(f, `${D}/prd.md`, PRD.replace(FR1, FR1_OPEN));
+    put(f, `${D}/interview.md`, withQuestions(INTERVIEW, [findingQuestion(4, F2)]).replace('- Not included: ', '- Not included: sharing, '));
+    return result({ outcome: 'paused', question: 'Q-4' });
+  }, fakeVera(() => [F2]));
+  assert.equal(r.r.state, 'failed');
+  assert.match(r.r.why, /she changed the restatement you confirmed/);
+  const p = lintText(withQuestions(INTERVIEW, [findingQuestion(4, F2)]), { source: `${D}/interview.md`, registry: REGISTRY }).find((x) => x.code === 'interview-state');
+  assert.match(p.hint, /the restatement is confirmed already, so ask again only if an answer changes/);
+  assert.match(read('skills/mirai-interview/SKILL.md').replace(/\s+/g, ' '), /leave the restatement's six lines as they are, don't ask for the yes again/);
 });
 
 // ---- T7 Too many --------------------------------------------------------------------------------

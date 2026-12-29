@@ -39,6 +39,7 @@ import { lintPaths, lintText, parseDocument, projectOf as projectOfConfig, readT
 import { ticketsOf } from '../../lint/graph.js';
 import { linkLinesOf, upstreamLine } from '../../lint/rules.js';
 import { failedLabels, readerFor, resultLines, summaryText } from '../../write/reader.js';
+import { chosenLines } from '../../docs/route.js';
 import { VERIFY_AGENT, verifierField, verifierFor, verifierLines } from '../../verify/gate.js';
 import { CONTEXT_DIR, contextKindOf, isContextFile } from '../../lint/context.js';
 import { CUSTOM_DIR, CUSTOM_KINDS, RECORDS_FOLDER, overlayFilesIn, overlayRecord, overlayRecordContext, overlayState, readOverlays, recordPathOf, recordText, verifyRecords } from '../../config/overlays.js';
@@ -496,6 +497,7 @@ async function approveDocument({ id, type, file, store, io, now, fileArg, base =
   io.stdout.write(`${type}: ${id}${before.approved ? ' (approved before, as it is now)' : before.stale ? ' (approved before; it or its interview has changed since)' : ''}\nfile:   ${file.path}\nhash:   ${hash}\n`);
   for (const f of files) io.stdout.write(`interview: ${plain(f.path)}   ${f.content_hash}, signed with the brief\n`);
   showVerifier(io, vera);
+  if (type === 'brief') showChoices(io, text, file.path);
   showReader(io, reader);
   const prompter = createPrompter(io);
   try {
@@ -674,6 +676,7 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   showVerifier(io, briefVera, who);
   if (briefVera && !briefVera.off) io.stdout.write(`the PRD ${id}:\n`);
   showVerifier(io, briefVera?.off ? null : vera, who);
+  showChoices(io, text, file.path);
   if (!briefReader?.off) showReader(io, briefReader);
   showReader(io, reader);
   const prompter = createPrompter(io);
@@ -783,6 +786,12 @@ export const readerField = (reader) => (reader?.entry ? { reader_test: reader.en
 export function showVerifier(io, vera, who = undefined) {
   const lines = verifierLines(vera, who);
   if (lines.length) io.stdout.write(`${lines.join('\n')}\n`);
+}
+
+// F358: every choice MIRAI made for you in a brief or a PRD, on the screen you sign from.
+function showChoices(io, text, path) {
+  const list = chosenLines(parseDocument(text.replace(/\r\n?/g, '\n'), path), text);
+  if (list.length) io.stdout.write(`${list.length} choice${list.length === 1 ? '' : 's'} MIRAI made for you, in ${plain(path)}:\n${list.map((c) => `  ${plain(c.text)}\n`).join('')}`);
 }
 
 // Decision 7: a rejection of a document whose Vera result passed is her miss, recorded against the
