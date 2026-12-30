@@ -325,7 +325,8 @@ const LINK_HINT = 'a link\'s file has to be merged already or go along with thes
 // The links in an initiative's documents (all, or `only` these) that its docs merge would refuse, asked
 // before your signature: [{ path, errors }]. The request carries what publish would: the folder, the
 // initiative's ADRs with their index, the context files you signed for it, and those this approval adds
-// (`adds`: { path: bytes }). With no remote there is no such merge: none.
+// (`adds`: { path: bytes }). `waits` on an error: the other initiative whose documents have the file (or the
+// heading) here but aren't merged yet, which is no fault while both are being planned. With no remote there is no such merge: none.
 export function unmergedLinks({ store, config, conn, registry, project, folder, only = null, adds = {} }) {
   if (conn?.kind !== 'repo' || !remotes(store.checkout, store.gitEnv).get('origin')) return [];
   const branch = config.git.integration_branch;
@@ -344,8 +345,21 @@ export function unmergedLinks({ store, config, conn, registry, project, folder, 
     ...adrs, ...(index ? [index] : []), ...CONTEXT_PATHS.filter((p) => signedHash(events, p, folder) !== null), ...Object.keys(adds),
   ];
   const carried = (rel) => (adds[rel] ? { path: rel, read: () => adds[rel] } : existsSync(join(store.checkout, rel)) || (rel === index ? { path: rel } : null));
-  const { problems } = lintPaths({ root: conn.base, paths: (only ?? [folder]).map((p) => join(conn.base, p)), files: null, registry, docsRoot: conn.docsRoot, project, repo: store.checkout, there: afterMerge(store, { tip, paths, carried }) });
-  return problems.filter((p) => ['missing-file', 'missing-anchor'].includes(p.code)).map((p) => ({ path: p.file, errors: [{ ...p, ...(p.code === 'missing-file' ? { reason: `a link points to a file that won't be on ${branch} after the merge`, hint: LINK_HINT } : {}) }] }));
+  const broken = (o) => lintPaths({ root: conn.base, paths: (only ?? [folder]).map((p) => join(conn.base, p)), files: null, registry, docsRoot: conn.docsRoot, project, repo: store.checkout, ...o }).problems.filter((p) => ['missing-file', 'missing-anchor'].includes(p.code));
+  const found = broken({ there: afterMerge(store, { tip, paths, carried }) });
+  if (!found.length) return [];
+  const here = new Set(broken({}).map((p) => `${p.file}:${p.line}:${p.column}`));
+  const ownerOf = (rel = '') => (rel.startsWith(`${conn.docsRoot}/`) ? rel.slice(conn.docsRoot.length + 1).split('/')[0] : listAdrs(work, s).find((a) => a.path === rel)?.initiative) ?? null;
+  return found.map(({ target, ...p }) => {
+    const owner = here.has(`${p.file}:${p.line}:${p.column}`) ? null : ownerOf(target);
+    const waits = owner && owner !== posix.basename(folder) ? owner : null;
+    const again = /\/prd\.md$/.test(p.file) ? ' and approve the PRD again' : /\/(?:epic-[^/]*|tickets\/[^/]*)$/.test(p.file) ? '' : ' and approve that document again';
+    return { path: p.file, errors: [{
+      ...p,
+      ...(p.code === 'missing-file' ? { reason: `a link points to a file that won't be on ${branch} after the merge`, hint: LINK_HINT } : {}),
+      ...(waits ? { waits, target, hint: `merge the documents of ${waits} first (mirai docs merge ${waits}; merged on the host already: git fetch origin), or take the link out${again}` } : {}),
+    }] };
+  });
 }
 
 // The lint, as `mirai lint` runs it, on the files at the head: they are written to a private

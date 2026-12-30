@@ -400,10 +400,12 @@ function resolveLink(fromDir, path, ctx) {
   }
   const real = realpathSync.native(existing);
   if (real !== ctx.root && !real.startsWith(ctx.root + sep)) return { problem: 'outside' };
-  const there = ctx.there?.(toPosix(relative(ctx.root, target)));
-  if (there === null || (there === undefined || there === true) && existing !== target) return { problem: 'missing' };
-  if (there?.path) return { slugs: MARKDOWN.test(there.path) ? slugsOf(target, ctx) : null };
-  return { slugs: MARKDOWN.test(real) ? slugsOf(real, ctx) : null };
+  const rel = toPosix(relative(ctx.root, target));
+  const there = ctx.there?.(rel);
+  const named = ctx.there ? { target: rel } : {}; // for the caller that asked with `there`
+  if (there === null || (there === undefined || there === true) && existing !== target) return { problem: 'missing', ...named };
+  if (there?.path) return { slugs: MARKDOWN.test(there.path) ? slugsOf(target, ctx) : null, ...named };
+  return { slugs: MARKDOWN.test(real) ? slugsOf(real, ctx) : null, ...named };
 }
 
 // A linked Markdown file's heading anchors, or null when they can't be read (then anchors

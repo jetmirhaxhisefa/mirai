@@ -557,25 +557,28 @@ test('F368: a second initiative that links to a merged first one, to code and to
   assert.match(p.bareGit('show', `main:${D}/prd.md`), /older\/prd\.md#goals/);
 });
 
-test('F368: a link to a file that is only in the checkout is refused before the signature, with the way on, and at the merge', async () => {
+test('F368: a link to another initiative that is not merged yet: a note at the PRD\'s approval, a refusal at the set\'s and at the merge; merged, the set is approved with the PRD untouched', async () => {
   const p = project('github');
   mkdirSync(join(p.root, 'docs/mirai/older'), { recursive: true });
   writeFileSync(join(p.root, 'docs/mirai/older/prd.md'), '# Older\n');
   await p.approvePrd();
-  // The PRD's own approval asks it too.
-  linking(p, 'After [the older one](../older/prd.md).');
+  // The PRD's own approval refuses a file that is nowhere, and one that's no other initiative's.
+  writeFileSync(join(p.root, 'notes.md'), '# n\n');
+  linking(p, 'After [the older one](../older/hld.md) and [notes](../../../notes.md).');
   await passReader({ root: p.root, env: p.env }, `${D}/prd.md`);
   veraBefore(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], { root: p.root, env: p.env });
   const early = await p.run(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], ['a', 'due-dates-prd']);
   assert.notEqual(early.code, EXIT.OK);
-  assert.match(early.err, /due-dates\/prd\.md:\d+: a link points to a file that won't be on main after the merge/);
-  sign(p);
+  assert.equal(early.err.match(/due-dates\/prd\.md:\d+: a link points to a file that won't be on main after the merge/g)?.length, 2);
+  linking(p, 'After [the older one](../older/prd.md).');
+  const noted = (await p.approvePrd()).out;
+  assert.match(noted, /^note: docs\/mirai\/due-dates\/prd\.md:\d+ links to docs\/mirai\/older\/prd\.md, of the initiative older, which isn't merged yet: merge it before the tickets are approved$/m);
   await passReader({ root: p.root, env: p.env }, `${D}/epic-due-dates.md`);
   const approve = () => p.run(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], ['a', 'SAMPLE-50']);
   veraBefore(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], { root: p.root, env: p.env });
   const no = await approve();
   assert.notEqual(no.code, EXIT.OK);
-  assert.match(no.err, /due-dates\/prd\.md:\d+: a link points to a file that won't be on main after the merge \(a link's file has to be merged already .*mirai docs merge <its name>/);
+  assert.match(no.err, /due-dates\/prd\.md:\d+: a link points to a file that won't be on main after the merge \(merge the documents of older first \(mirai docs merge older; .*\), or take the link out and approve the PRD again\)/);
   assert.equal(readJournal(p.store).events.some((e) => e.type === 'approval' && e.kind === 'epic'), false);
   // Merged first (after this one's docs branch was made, at the PRD's approval), it is approved and merged.
   onMain(p, { 'docs/mirai/older/prd.md': '# Older\n' });
@@ -645,12 +648,13 @@ test('F368: a link to another initiative\'s unmerged ADR, or to a context file n
   }
 });
 
-test('F368: the planner\'s own check names such a link: yours in the PRD, hers in the epic', async () => {
+test('F368: the planner\'s own check names a link that leads nowhere, yours in the PRD and hers in the epic, and not one that waits for another initiative', async () => {
   const p = project('github');
   mkdirSync(join(p.root, 'docs/mirai/older'), { recursive: true });
   writeFileSync(join(p.root, 'docs/mirai/older/prd.md'), '# Older\n');
-  linking(p, 'See [it](../older/prd.md).');
-  writeFileSync(p.at('epic-due-dates.md'), `${EPIC.trimEnd()}\n\nSee [it](../older/prd.md).\n`);
+  writeFileSync(join(p.root, 'notes.md'), '# n\n');
+  linking(p, 'See [it](../older/prd.md).\n\nAnd [n](../../../notes.md).');
+  writeFileSync(p.at('epic-due-dates.md'), `${EPIC.trimEnd()}\n\nSee [it](../older/prd.md).\n\nAnd [n](../../../notes.md).\n`);
   const config = trustedConfig(snapshot({ cwd: p.root, env: p.env }));
   const conn = openDocsStore({ store: p.store, config });
   const found = setProblems({ path: `${D}/epic-due-dates.md`, store: p.store, registry: loadRegistry(REGISTRY_DIR), config, project: projectOf(config), base: conn.base, conn, now: () => new Date() }).filter((x) => /after the merge/.test(x.reason));

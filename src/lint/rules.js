@@ -678,12 +678,13 @@ function checkLinks(doc, ctx, add) {
       continue;
     }
     const found = ctx.linkTarget(path);
+    const named = found.target === undefined ? {} : { target: found.target };
     if (found.problem === 'outside') {
       add({ code: 'link-outside', ...at, reason: 'a link leads outside the repo' });
     } else if (found.problem === 'missing') {
-      add({ code: 'missing-file', ...at, reason: 'a link points to a file that does not exist', hint: 'check the path, relative to this file' });
+      add({ code: 'missing-file', ...at, reason: 'a link points to a file that does not exist', hint: 'check the path, relative to this file', ...named });
     } else if (anchor && found.slugs && !found.slugs.has(anchor)) {
-      add({ code: 'missing-anchor', ...at, reason: `the linked file has no heading with the anchor ${shownAnchor(anchor)}` });
+      add({ code: 'missing-anchor', ...at, reason: `the linked file has no heading with the anchor ${shownAnchor(anchor)}`, ...named });
     }
   }
 }

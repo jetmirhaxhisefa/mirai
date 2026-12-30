@@ -648,7 +648,10 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   const interview = pair ? interviewOf(base, brief.file.path, briefText, registry) : { linked: {}, files: [] };
   if (pair) results.unshift({ path: brief.file.path, errors: lintText(briefText, { source: brief.file.path, registry, project, approving: true, linked: interview.linked }) });
   refuseOnLint(io, results);
-  refuseOnLint(io, unmergedLinks({ store, config, conn, registry, project, folder: posix.dirname(file.path), only: results.map((r) => r.path) }));
+  // F368: another initiative planned at the same time may merge before this one's tickets are signed: a note.
+  const links = unmergedLinks({ store, config, conn, registry, project, folder: posix.dirname(file.path), only: results.map((r) => r.path) });
+  refuseOnLint(io, links.map((r) => ({ ...r, errors: r.errors.filter((p) => !p.waits) })));
+  for (const p of links.flatMap((r) => r.errors).filter((x) => x.waits)) io.stdout.write(`note: ${p.file}:${p.line} links to ${plain(p.target)}, of the initiative ${plain(p.waits)}, which isn't merged yet: merge it before the tickets are approved\n`);
   const briefBound = fileHashes(interview.files);
   // Unit 40: Vera's result for each document this decision approves (on standard, the brief too),
   // before the reader test. Unit 34: the PRD's summary (on standard it covers the brief too) has its
@@ -1101,13 +1104,10 @@ export function setProblems({ path, store, registry, config, project, base, conn
   const { results, trace } = setChecks({ id: input.id, file: { path }, text, input, store, registry, config, project, base, conn });
   const j = journeysAfter({ store, text, registry, project, prd: input.prd.path, now });
   const has = (list, p) => list?.some((o) => o.reason === p.reason);
-  // F368: a link in her files is hers to change, but for an ADR's, which MIRAI renders from the design.
-  const hers = [{ path, bytes: Buffer.from(text) }, ...input.tickets];
-  const links = linksOfSet({ path, store, config, conn, registry, project, journeys: j }).flatMap((r) => r.errors.map((p) => {
-    const line = hers.find((f) => f.path === p.file)?.bytes.toString('utf8').split(/\r?\n/)[p.line - 1];
-    const yours = line === undefined ? 'merge the linked file first, or take the link out and approve that document again' : /\bADR-\d+/.test(line) ? 'merge the documents of the linked ADR\'s initiative first' : null;
-    return { ...p, ...(yours ? { yours } : {}) };
-  })).filter((p) => !results.some((r) => r.path === p.file && r.errors.some((o) => o.severity === 'error' && o.line === p.line)));
+  // F368: a link to another initiative that isn't merged yet is no fault of the set: your approval says it.
+  const hers = [path, ...input.tickets.map((t) => t.path)];
+  const links = linksOfSet({ path, store, config, conn, registry, project, journeys: j }).flatMap((r) => r.errors).filter((p) => !p.waits)
+    .map((p) => ({ ...p, ...(hers.includes(p.file) ? {} : { yours: 'merge the linked file first, or take the link out and approve that document again' }) })).filter((p) => !results.some((r) => r.path === p.file && r.errors.some((o) => o.severity === 'error' && o.line === p.line)));
   // A link that the lint already names is told once.
   const told = new Set(results.flatMap((r) => r.errors.filter((p) => p.severity === 'error' && p.code === 'graph-coverage').flatMap((p) => p.reason.match(/[A-Z][A-Z0-9-]*-\d+(?:\.\d+)*/g)?.slice(0, 1) ?? [])));
   return [
