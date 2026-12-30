@@ -406,7 +406,15 @@ test('45 T6: signing the set publishes the initiative and MIRAI merges its docs 
   const again = await p.approveEpic();
   assert.match(again.out, /^published: due-dates, unchanged \(pull request #1: https:\/\/github\.com\/acme\/app\/pull\/1\)$/m);
   assert.match(again.out, /^merged: already \(https:\/\/github\.com\/acme\/app\/pull\/1\)$/m);
-  assert.equal(readJournal(p.store).events.filter((e) => e.type === 'docs_merged').length, 1);
+  assert.doesNotMatch(again.out, /docs merge/);
+  assert.equal(p.bareGit('rev-parse', 'refs/heads/main'), readJournal(p.store).events.findLast((e) => e.type === 'docs_merged').merge_sha);
+  assert.deepEqual([...new Set(readJournal(p.store).events.filter((e) => /^docs_(published|merged)$/.test(e.type)).map((e) => e.number))], [1]);
+  // A teammate changed a merged document on main: approving yours again says so.
+  const mate = join(tempDir('mate'), 'c');
+  execFileSync('/usr/bin/git', ['clone', '-q', p.bare, mate]);
+  writeFileSync(join(mate, D, 'prd.md'), `${readFileSync(join(mate, D, 'prd.md'), 'utf8')}\nTheirs.\n`);
+  for (const a of [['commit', '-qam', 'theirs'], ['push', '-q', 'origin', 'main']]) execFileSync('/usr/bin/git', ['-C', mate, '-c', 'user.name=m', '-c', 'user.email=m@example.com', ...a]);
+  assert.match((await p.approveEpic()).out, /^published: not yet: docs\/mirai\/due-dates\/prd\.md changed on the host's main after MIRAI merged it/m);
 });
 
 test('61 (45\'s re-check, Jet\'s "A"): an initiative\'s ADRs ride in its docs MR with the index; a proposed one is a gap; once signed it merges; another ADR folder file is still refused', async () => {

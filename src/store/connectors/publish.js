@@ -261,6 +261,9 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   let url;
   if (mr?.state === 'merged' && !names.length) {
     // Published again as it was merged: no second, empty request.
+    const there = new Map(pathsAt(store, tip, files.map((f) => f.path)).map((f) => [f.rel, f.bytes]));
+    const theirs = files.filter((f) => !there.get(f.path)?.equals(f.bytes)).map((f) => f.path);
+    if (theirs.length) throw fail(`${theirs.slice(0, 5).join(', ')} changed on the host's ${integration} after MIRAI merged ${theirs.length === 1 ? 'it' : 'them'}; nothing was published. Run git pull, look at the change, then approve again`, 'docs-changed-there');
     ({ number, url } = mr);
     outcome = 'unchanged';
   } else if (!mr || mr.state === 'merged') {
@@ -402,7 +405,8 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   host.checkAuth();
   const live = host.mrState(published.number);
   if (live.state === 'merged') {
-    if (!events.some((e) => e.type === 'docs_merged' && e.item === initiative && e.number === published.number)) {
+    // Published again after its merge: recorded again, so the last approval counts as merged (F368).
+    if (!events.some((e) => e.type === 'docs_merged' && e.item === initiative && e.number === published.number && e.seq > published.seq)) {
       const sha = (x) => (typeof x === 'string' && /^[0-9a-f]{40}$/.test(x) ? x : null);
       const mr = host.findMr(branch);
       if (sha(mr?.mergeSha)) appendEvent(store, { type: 'docs_merged', by: 'script', item: initiative, number: published.number, head: live.head, merge_sha: mr.mergeSha });
