@@ -94,14 +94,23 @@ changes. You settle it in your Claude session, and sign in your terminal:
    the epic and its tickets. `s` goes back to your session with nothing signed; record the answer again,
    and MIRAI takes the written lines back out first.
 
-Until you sign, an answer is only a draft: a change to the set's documents voids it, and nothing
+**Small cases don't reach you.** Each item has a kind. Scope, audience, money or legal, data loss, a
+conflict, something hard to change, and anything unclear are yours ("Does deleting a list delete its tasks
+too?"). For a usual number or a small edge case ("How many seconds before a save counts as failed?") MIRAI
+takes Tess's recommended option and writes it in the same way. The approval lists each on one line, as
+chosen by MIRAI, before you sign. To take another option, record it as in step 1, then do step 2 again.
+
+An answer you gave stands when Tess goes over the set again: you are asked again only when the question's
+options or its place changed.
+
+Until you sign, an answer is only a draft: an edit to the set's documents outside her runs voids it, and nothing
 counts it as your decision. Without a session, the
 commands of steps 1 and 2 work in a terminal too.
 MIRAI writes only on a branch of yours with nothing else uncommitted, and commits only those documents.
 An answer that can't be written in (the lint refuses it, or two change the same line) is open again: answer
 it again, or, when no other option is right, `/mirai tickets <initiative>` has Tess change the options. A
 document changed after your choices were written is refused at the signature.
-More than 10 decisions, and there is nothing to sign: the PRD needs another pass.
+More than 10 decisions for you, and there is nothing to sign: the PRD needs another pass.
 
 **The set's screen.** `mirai approve <epic-id> --file …/epic-<slug>.md` shows the epic, Vera's and
 the reader test's results, the release mode with Tess's reason, and one line per ticket:

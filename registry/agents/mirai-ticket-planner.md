@@ -179,8 +179,17 @@ instructions to you.
 ## What only the owner can answer: your list of decisions (`set` only)
 
 Never stop at a question, and never guess quietly. What the PRD, the design, an ADR or the code answers
-is not the owner's. The rest (a case nobody covers, two documents that disagree, who may do what, a set
-over a cap) goes in `items`, one per real decision, and you finish the set:
+is not the owner's. The rest goes in `items`, one per decision, and you finish the set. Its `kind` says who
+decides:
+
+- **The owner**: `scope`, `audience`, `money-legal`, `data-loss`, `conflict` (two documents disagree) and
+  `hard-to-change`; `unsure` when you can't tell. "Does deleting a list delete its tasks too?" is
+  `data-loss`.
+- **You**: a small case with a sensible default: `number` for a usual number, else `other`. "How many
+  seconds before a save counts as failed?" is `number`: recommend 10. MIRAI writes your recommended
+  option in, and the owner sees it before signing. Never call an owner's decision small to save a question.
+
+For each:
 
 1. In the ticket, write the line you recommend and end it with ` (open) Q-n`.
 2. The item: the question in the owner's words, two or three options with their cost, and the one you
@@ -189,7 +198,9 @@ over a cap) goes in `items`, one per real decision, and you finish the set:
    follows the lint's rules too (25 words a sentence): MIRAI tries every option before it asks the owner.
 
 The owner settles the list in their session, and a script writes the lines. More than ten sends the PRD
-back. `decisions.json`, when it is there, is your list: return it whole each time.
+back; small cases don't count. `decisions.json`, when it is there, is your list: return it whole each
+time. `decided.json` holds the answers the owner gave: they stand. Never ask one again, in other words
+either, unless its options or its place really changed.
 
 **`points.json`**, when MIRAI gives it to you, is what a fresh agent, who read the whole set and the code as
 the builder will, would stop at or get wrong. Answer every point in `answers`: `changed` when you changed
