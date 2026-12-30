@@ -323,7 +323,7 @@ function checkJourney(id, h, end, { scan, screens, ctx, add }) {
     return;
   }
   const value = textOf(e2e).trim().replace(/^E2E test:\s*/, '');
-  if (/^none yet\.?$/i.test(value)) return;
+  if (/^none yet\b/i.test(value)) return; // a remark may follow (F361)
   const span = /^`([^`]+)`\.?$/.exec(value);
   const path = span ? repoPath(span[1]) : null;
   if (!path) add({ code: 'journeys-e2e', line: e2e.line, column: 1, reason: `${id}'s "E2E test:" isn't a file or "none yet": "${clip(value, 40)}"`, hint: 'write the test file\'s path in backticks, from the repo\'s top folder, or "none yet"' });
