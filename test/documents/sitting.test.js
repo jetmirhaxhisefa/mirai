@@ -505,6 +505,21 @@ test('F362: an answer never written in, whose question she dropped, is named at 
   assert.match(r.out, /! your answer to Q-1 isn't in the documents; the ticket planner dropped the question: May a lead set a past date\? -> yes, with a reason[^\n]*\n       prd\.md: - /);
 });
 
+test('F362: a dropped answer that only shortens a line is named too, as long as the old line stands', async () => {
+  const then = '  - Then the date is refused with "Due dates can\'t be in the past." and the old date stays';
+  const f = await fixture([{ ...item(), options: [{ label: 'yes', changes: [] }, { label: 'no', changes: [{ file: 'tickets/SAMPLE-52.md', find: `${then} (open) Q-1`, replace: then.replace(' and the old date stays', '') }] }] }]);
+  await f.decide('Q-1', '2');
+  const p = join(f.root, D, 'tickets/SAMPLE-52.md');
+  assert.ok(readFileSync(p, 'utf8').includes(`${then} (open) Q-1`));
+  writeFileSync(p, readFileSync(p, 'utf8').replace(' (open) Q-1', ''));
+  f.git('commit', '-qam', 'she dropped it');
+  newList(f.store, 'due-dates', []);
+  passVera(f, EPIC);
+  const r = await f.approve(['a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /! your answer to Q-1 isn't in the documents/);
+});
+
 test('58j: MIRAI stopped while it wrote your choices in: every command says how to put the documents back, and then it goes on', async () => {
   const f = await fixture([item()]);
   await f.decide('Q-1', '2');

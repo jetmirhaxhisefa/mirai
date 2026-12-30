@@ -179,7 +179,11 @@ export function givenAnswers(rec) {
 }
 const flat = (t) => t.replace(/[ \t]*\(open\)[ \t]*Q-[0-9]+/gi, '').replace(/\s+/g, ' ').trim();
 const same = (a, b) => flat(a).toLowerCase() === flat(b).toLowerCase();
-const isThere = (c, texts) => (flat(c.replace) ? flat(texts[c.file] ?? '').includes(flat(c.replace)) : !flat(texts[c.file] ?? '').includes(flat(c.find)));
+// A change that only shortens a line is there once the old line is gone.
+const isThere = (c, texts) => {
+  const [text, find, replace] = [texts[c.file] ?? '', c.find, c.replace].map(flat);
+  return replace ? text.includes(replace) && (find === replace || !find.includes(replace) || !text.includes(find)) : !text.includes(find);
+};
 // Your answers that were never written in, whose question she dropped: { id, question, chosen, lines, known }.
 // `known`: the text shows that it isn't there; an answer that changes no line can't be looked up.
 const unwritten = (rec, texts) => (rec.given ?? []).filter((g) => !g.written && !rec.items.some((i) => same(i.question, g.question)))
