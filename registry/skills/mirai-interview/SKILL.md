@@ -131,6 +131,11 @@ Every question follows five rules:
 Give **two or three lettered options**. Mark one as your guess and give its reason. A short reply
 is enough: "B", "yes" (your guess), or "B, but no email".
 
+**How the tickets go live.** Your guess is one branch and one merge by the owner at the end, also
+when they said "one by one": with a merge for each ticket, a run left alone stops after every
+ticket. Guess that only when they need a part live before the rest, and say in the option that the
+run waits.
+
 A question looks like this:
 
 ```markdown
