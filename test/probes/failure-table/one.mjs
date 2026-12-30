@@ -1,0 +1,158 @@
+// one.mjs '<json>': one HLD run in a fresh home, started by compare.mjs from the code of one side
+// (its own src/ and registry/). { name, id, out, short, max, dry, tokenHome, set3 }
+//
+// The home is the planning probes' own: setupHome (reader-probes.js), the checks before the PRD's
+// approval seeded and the PRD approved through `mirai approve` with the key this home just made
+// (tess-probes.js: seedPrdChecks, autoApprove); reopen-notes' business change the same way. No key and no signature of the owner's is used. MIRAI's
+// own runDesign does the rest; its launches are counted, and it ends where the LLD would start.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+
+import { mintLaunchToken } from '../../../src/agent/requests.js';
+import { launchInRun } from '../../../src/agent/run.js';
+import { main } from '../../../src/cli/main.js';
+import { runDesign } from '../../../src/design/run.js';
+import { decisionsForYou } from '../../../src/design/sitting.js';
+import { render } from '../../../src/install/render.js';
+import { parseDocument } from '../../../src/lint/lint.js';
+import { resolveClaude } from '../../../src/redteam/key.js';
+import { readToken } from '../../../src/sign/token.js';
+import { openStore } from '../../../src/store/home.js';
+import { readRunLog } from '../../../src/store/run-log.js';
+import { readVerifyResults } from '../../../src/store/verify-results.js';
+import { runVerify } from '../../../src/verify/run.js';
+import { runReaderTest } from '../../../src/write/reader.js';
+import { FAKE_CLAUDE, FAKE_TOKEN, fakeReader } from '../../helpers/reader.js';
+import { newProbeHome } from '../home.mjs';
+import { setupHome } from '../reader-probes.js';
+import { autoAnswer, autoApprove, seedPrdChecks } from '../tess-probes.js';
+import { CASES, CLAUDE } from './cases.mjs';
+
+const o = JSON.parse(process.argv[2]);
+const log = (l) => console.log(`[${o.id}] ${l}`);
+const REAL = process.env.HOME;
+const started = Date.now();
+mkdirSync(o.out, { recursive: true });
+
+// ---- the home ---------------------------------------------------------------------------------
+const workdir = realpathSync(newProbeHome('failure-table', { base: o.dry ? tmpdir() : REAL }));
+log(`home: ${workdir}`);
+const token = o.dry ? FAKE_TOKEN : readToken(o.tokenHome ? JSON.parse(readFileSync(join(o.tokenHome, 'env.json'), 'utf8')) : process.env);
+if (!token) throw new Error('no Claude login token');
+const home = { ...(await setupHome({ workdir, tier: 'standard', claude: o.dry ? null : resolveClaude(process.env, join(REAL, CLAUDE)), token })), workdir };
+const genv = { PATH: '/usr/bin:/bin', HOME: home.env.HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+const git = (...a) => execFileSync('/usr/bin/git', ['-c', 'user.email=p@example.invalid', '-c', 'user.name=p', ...a], { cwd: home.root, env: genv, encoding: 'utf8' });
+const commit = (m) => { git('add', '-A'); if (git('status', '--porcelain').trim()) git('commit', '-qm', m, '--no-verify'); };
+
+const c = CASES[o.name] ?? null;
+const unpack = (rev, paths) => execFileSync('/usr/bin/tar', ['-xf', '-', '-C', home.root], { input: execFileSync('/usr/bin/git', ['-C', join(REAL, c.repo), 'archive', rev, '--', ...paths], { env: genv, maxBuffer: 1 << 28 }) });
+const OWN = ['.mirai/framework', '.mirai/keys', '.mirai/records', '.mirai/mirai.lock', '.claude', 'AGENTS.md', 'CLAUDE.md']; // this home's MIRAI, not the trial's
+let initiative = o.name;
+if (c) {
+  unpack(c.base, ['.', ...OWN.map((p) => `:(exclude)${p}`)]);
+  if (c.business) unpack(c.business.before, ['.mirai/context/business.md']);
+  if (c.extra.length) unpack(c.trial, c.extra.map((f) => `docs/mirai/${o.name}/${f}`));
+} else {
+  const inside = readdirSync(join(o.set3, 'docs', 'mirai')).filter((n) => existsSync(join(o.set3, 'docs', 'mirai', n, 'prd.md')));
+  if (inside.length !== 1) throw new Error(`${o.set3}/docs/mirai must hold exactly one initiative with a prd.md, not ${inside.length}`);
+  [initiative] = inside;
+  const skip = [...OWN, '.git', 'node_modules', ...['hld.md', 'lld.md', 'tickets', `epic-${initiative}.md`].map((f) => `docs/mirai/${initiative}/${f}`)].map((p) => join(o.set3, p));
+  cpSync(o.set3, home.root, { recursive: true, filter: (p) => !skip.includes(p) });
+}
+const D = `docs/mirai/${initiative}`;
+const at = (rel) => join(home.root, rel);
+const sha = createHash('sha256').update(readFileSync(at(`${D}/prd.md`))).digest('hex');
+if (c && sha !== c.prd) throw new Error(`${D}/prd.md isn't the frozen one`);
+const cfg = at('.mirai/config.toml');
+// The home's one branch, and no host: nothing here can be pushed. `short`: Vera once, no fix rounds, no reader test.
+writeFileSync(cfg, `${readFileSync(cfg, 'utf8').replace(/^integration_branch = .*$/m, 'integration_branch = "main"').replace(/^host = .*\n/m, '')}${o.short ? '\n[docs]\nverify_fix_rounds = 0\nreader_test = false\n' : ''}`);
+mkdirSync(join(home.env.HOME, '.config', 'mirai'), { recursive: true });
+writeFileSync(join(home.env.HOME, '.config', 'mirai', 'config.toml'), 'schema_version = 1\n[git]\nauthor_name = "Probe Author"\nauthor_email = "probe@example.invalid"\n', { mode: 0o600 });
+render({ cwd: home.root, env: home.env });
+commit('the app and the approved PRD');
+// reopen-notes' proposal for business.md is decided before its PRD, as the owner did: business.md starts as
+// it was before, and the approval must give the file the trial had.
+if (c?.business) {
+  const file = `${D}/business-change.md`;
+  const stdin = Readable.from([`a\n${initiative}-business-change\n`]);
+  stdin.isTTY = true;
+  let said = '';
+  const io = { isTTY: true, write: (x) => (said += x) };
+  const code = await main(['approve', '--file', file], { stdin, stdout: io, stderr: io, env: home.env, cwd: home.root });
+  if (code !== 0) throw new Error(`the approval of ${file} was refused (exit ${code}): ${said.trim()}`);
+  const now = createHash('sha256').update(readFileSync(at('.mirai/context/business.md'))).digest('hex');
+  if (now !== c.business.after) throw new Error('business.md isn\'t the one the trial had');
+  log(`approved ${file} with the probe key`);
+  commit('the approved business change');
+}
+await seedPrdChecks(home, `${D}/prd.md`);
+if (!o.short) await runReaderTest({ cwd: home.root, env: home.env, file: `${D}/brief.md`, launch: fakeReader().launch, claude: FAKE_CLAUDE }); // on full, the brief's too
+await autoApprove(home, { initiative }, log);
+commit('the approval');
+git('switch', '-q', '-c', 'design');
+const store = openStore({ cwd: home.root, env: home.env });
+const adrFolder = 'docs/decisions';
+const adrs = () => (existsSync(at(adrFolder)) ? readdirSync(at(adrFolder)).filter((n) => /^ADR-/.test(n)) : []);
+const adrsBefore = adrs();
+
+// ---- the run ----------------------------------------------------------------------------------
+// The dry run's stand-ins: the architect "writes" the trial's own HLD and ADRs, Vera finds nothing.
+const fake = async (l) => {
+  if (l.agent === 'mirai-architect') { if (c) unpack(c.trial, [`${D}/hld.md`, adrFolder, `:(exclude)${adrFolder}/README.md`]); else cpSync(join(o.set3, D, 'hld.md'), at(`${D}/hld.md`)); }
+  return { outcome: 'ok', why: null, launchId: `20261230000000-0000000${launches}`, line: { model: 'none', tier: 'deep' }, structured: l.agent === 'mirai-architect' ? { outcome: 'written', summary: 'Dry run.', template_gaps: [], adrs: adrs().filter((n) => !adrsBefore.includes(n)).map((n) => `${adrFolder}/${n}`) } : { findings: [] } };
+};
+// The template MIRAI's agents get in this home: which side this is, for the record.
+const template = /^template: (\S+)$/m.exec(readFileSync(at('.mirai/framework/registry/templates/hld.md'), 'utf8'))[1];
+log(`template: ${template}`);
+let launches = 0;
+const counted = async (l) => {
+  if (l.step === 'lld') return { outcome: 'ended', why: 'this test ends after the HLD' };
+  if (launches >= o.max) return { outcome: 'ended', why: `the test's limit of launches (${o.max} left for this run)` };
+  launches += 1;
+  log(`launch ${launches}: ${l.agent}, step ${l.step}`);
+  return (o.dry ? fake : launchInRun)(l);
+};
+const verify = async (v) => (o.short && v.file.startsWith(at(adrFolder)) ? { entry: { round: 1, must_fix: 0, findings: [] }, reused: true } : runVerify({ ...v, launch: counted }));
+const green = async () => ({ state: 'green', blocker_seen: null, changed: [] }); // as every planning probe
+const questions = [];
+const runIds = [];
+let r;
+let answered = 0;
+for (;;) {
+  const reader = o.dry ? { readerLaunch: fakeReader().launch, readerClaude: FAKE_CLAUDE } : {};
+  r = await runDesign({ cwd: home.root, env: home.env, initiative, nextToken: () => mintLaunchToken(), launch: counted, verify, ...reader, launchOptions: { status: green }, onStep: (e) => { if (e.kind === 'reader') launches += 1; log(`${e.kind} ${e.step ?? e.file ?? ''}: ${e.outcome ?? e.result ?? (e.errors !== undefined ? `${e.errors} errors` : `${e.must_fix} must-fix`)}`); } });
+  runIds.push(r.run_id);
+  if (r.state !== 'paused') break;
+  questions.push({ kind: r.hard ? 'pause: a choice that is hard to reverse' : 'pause: a gap in the PRD', id: r.question_id, question: r.question });
+  // The first kind gets the architect's own guess, as unit 65's probe did. The second needs a changed PRD: the run ends.
+  if (!r.hard || answered >= 3) break;
+  autoAnswer(home, { initiative }, r.question_id);
+  answered += 1;
+  commit(`${r.question_id} answered with the architect's guess`);
+}
+
+// ---- what is kept -----------------------------------------------------------------------------
+const hldPath = at(`${D}/hld.md`);
+const finished = (r.written ?? []).includes('hld');
+const keep = (name, value) => writeFileSync(join(o.out, name), typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`);
+let words = null;
+if (existsSync(hldPath)) {
+  const text = readFileSync(hldPath, 'utf8');
+  const doc = parseDocument(text, 'hld.md');
+  words = text.split(/\s+/).filter(Boolean).length;
+  questions.push(...decisionsForYou(doc).map((d) => ({ kind: 'Decisions for you', ...d })));
+  keep('hld.md', text);
+  keep('vera.json', readVerifyResults(store, doc.value.id));
+  mkdirSync(join(o.out, 'decisions'), { recursive: true });
+  for (const n of adrs().filter((x) => !adrsBefore.includes(x))) cpSync(at(`${adrFolder}/${n}`), join(o.out, 'decisions', n));
+}
+cpSync(at(`${D}/prd.md`), join(o.out, 'prd.md'));
+keep('questions.json', questions);
+const ran = runIds.flatMap((id) => { try { return readRunLog(store, id).lines; } catch { return []; } }).filter((l) => l.event === 'agent_run').map((l) => ({ step: l.step, model: l.model_used ?? l.model, claude_code: l.claude_code, minutes: l.minutes, cost_usd: l.cost_usd, outcome: l.outcome }));
+keep('result.json', { id: o.id, name: o.name, template, finished, state: finished ? 'ended after the HLD' : r.state, why: finished ? null : r.why ?? null, words, launches, ran, minutes: Math.round((Date.now() - started) / 6000) / 10, prd: sha });
+log(`${finished ? 'finished' : 'NOT finished'}: ${words ?? 0} words, ${launches} launches${finished ? '' : `; ${r.state}: ${r.why ?? r.question ?? ''}`}`);
+process.exit(finished ? 0 : 1); // a home whose run finished is deleted, any other is kept (home.mjs)
