@@ -50,6 +50,7 @@ test('F359: a direct item that cites no request, or names no wait, is a warning;
   }
   assert.deepEqual(warned('1. Branches direct (Q-4): an unattended run stops at each ticket until you merge it.'), []);
   assert.deepEqual(warned('1. Branches direct, "I merge each one myself": an unattended run waits at each ticket for your merge.'), []);
+  assert.deepEqual(warned('1. Branches direct, each ticket its own merge.\n   - Asked for in Q-4.\n   - An unattended run stops at each ticket until you merge it.'), [], 'the item with its sub-bullets');
   assert.deepEqual(warned('1. Not direct: the default.', EPIC), []);
 });
 
