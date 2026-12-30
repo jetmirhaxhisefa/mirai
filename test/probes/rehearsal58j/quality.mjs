@@ -9,7 +9,7 @@
 // Each verdict that isn't "done" gets a second fresh reader, who isn't told the first one's result; the
 // coordinator settles a disagreement by looking, never by majority.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HERE, openHome, ownerFile, WT } from './config.mjs';
 import { criteriaOf, epicTip } from './shape.mjs';
@@ -62,6 +62,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const compose = (...a) => { const r = spawnSync('docker', ['compose', '-p', 'mirai-58j-quality', ...a], { cwd: code, stdio: 'inherit', env: { ...env, HOME: process.env.HOME } }); if (r.status !== 0) throw new Error(`docker compose ${a[0]} failed`); };
   if (args[1] === 'packets') {
     if (!tip) throw new Error('nothing landed');
+    // Again after a later ticket landed: a fresh copy, its app and data gone first.
+    if (existsSync(join(code, 'backend', '.env'))) compose('down', '-v');
+    rmSync(code, { recursive: true, force: true });
     mkdirSync(code, { recursive: true });
     git('archive', '-o', join(q, 'code.tar'), tip);
     if (spawnSync('/usr/bin/tar', ['-xf', join(q, 'code.tar'), '-C', code]).status !== 0) throw new Error('tar failed');
