@@ -60,7 +60,7 @@ import { renderEpicFile } from '../../tess/render.js';
 import { render } from '../../install/render.js';
 import { DESIGN_INPUTS, inputStates, missingLine, missingOf, notBuiltLine, readInput } from '../../tickets/inputs.js';
 import { isQuickTicket } from '../../tickets/quick.js';
-import { approveAdr, commitPaths } from './approve-adr.js';
+import { approveAdr, commitPaths, dirtyPaths } from './approve-adr.js';
 import { DOCUMENTS, documentApproval } from '../../documents/approval.js';
 import { approveHld, approveLld, approveTechNote } from './approve-tech-note.js';
 import { approvedHld, approvedTechNote } from '../../agent/inputs.js';
@@ -875,8 +875,10 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
   const initiative = posix.basename(dir);
   const round = roundOf(readJournal(store).events, id);
   const dropped = []; // [{ ticket, reason }], applied to the work tree, signed with the set
+  const removed = []; // their files
   let before = null; // the set as it was before the first drop: { vera, coverage }
   let releaseChoice = null; // { mode, reason } when you switched it
+  const uncommitted = dirtyPaths(store); // before anything is written here (F366)
   const prompter = createPrompter(io);
   try {
     const sat = await settleEpic({ io, store, config, registry, project, base, conn, id, path: file.path, initiative, now });
@@ -909,6 +911,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         }
         if (!drops.length && !changes.length) continue; // only the release mode changed: ask again
         if (!before) before = { vera, coverage: coverageOf(rows) };
+        const pathsOf = (list) => list.map((d) => rows.find((r) => r.key === d.ticket).path);
         const undo = dropFiles({ base, dir, rows, drops });
         if (changes.length) {
           // Any change: nothing is signed; your notes go to the ticket planner's next run.
@@ -921,7 +924,8 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
           prompter.close();
           io.stdout.write(`nothing was signed: ${changes.length} change${changes.length === 1 ? '' : 's'}${drops.length || dropped.length ? ` and ${drops.length + dropped.length} drop${drops.length + dropped.length === 1 ? '' : 's'}` : ''} logged (signed with ${signer.keyId})\n`);
           io.stdout.write(`your notes: ${plain(join(base, dir, 'ticket-notes.md'))}\n`);
-          io.stdout.write(`next: ${who(TESS_PLANNER)} changes the set from your notes, ${who(VERIFY_PLANNER)} checks it, and you approve it: /mirai tickets ${plain(initiative)} (mirai tickets ${plain(initiative)}); commit the notes${drops.length || dropped.length ? ' and the removed tickets' : ''} first\n`);
+          if (base === store.checkout) commitPaths({ io, store, config, base, paths: [posix.join(dir, 'ticket-notes.md'), ...(removed.length || drops.length ? [...removed, ...pathsOf(drops), file.path] : [])], id, what: 'your notes on the tickets', before: uncommitted });
+          io.stdout.write(`next: ${who(TESS_PLANNER)} changes the set from your notes, ${who(VERIFY_PLANNER)} checks it, and you approve it: /mirai tickets ${plain(initiative)} (mirai tickets ${plain(initiative)})\n`);
           return EXIT.OK;
         }
         // Drops only: the epic rendered again, the lint and trace as at approval, then the screen again.
@@ -934,6 +938,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
           throw err;
         }
         dropped.push(...drops);
+        removed.push(...pathsOf(drops));
         continue;
       }
       const answeredAfter = Math.round((now().getTime() - asked) / 100) / 10;
@@ -1009,13 +1014,15 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       showMisses(io, misses);
       if (start) io.stdout.write(`start signature: ${id}'s normal-risk tickets go on without asking you for ${start.reasons.join(', ')}, within the limits above; it ends when you merge the epic, or: mirai autonomous off ${id}\n`);
       if (sat?.docs.length && decision !== 'rejected') io.stdout.write(`approved with the set: ${sat.docs.map((d) => plain(d.path)).join(', ')} (as your decisions changed ${sat.docs.length === 1 ? 'it' : 'them'})\n`);
-      if (journeyLine) io.stdout.write(`added to ${journeys.rel}: ${journeys.blocks.map((b) => b.id).join(', ')}, approved with the set (seq ${seq + 1}); ${conn?.kind === 'repo' ? 'MIRAI publishes and merges it with the documents' : 'commit it'}\n`);
+      if (journeyLine) io.stdout.write(`added to ${journeys.rel}: ${journeys.blocks.map((b) => b.id).join(', ')}, approved with the set (seq ${seq + 1})${conn?.kind === 'repo' ? '; MIRAI publishes and merges it with the documents' : ''}\n`);
       io.stdout.write(decision === 'rejected'
         ? `recorded: the epic ${id} and its ${n} tickets rejected (signed with ${signer.keyId}, seq ${seq})\n`
         : `approved: the epic ${id} and its ${n} tickets, as they are now (${decision}; signed with ${signer.keyId}, seq ${seq}); a change to any of them needs a new approval\nrelease: ${mode}, signed with the set${dropped.length ? `; dropped: ${dropped.map((d) => plain(d.ticket)).join(', ')}` : ''}\nready-for-dev: ${setLines.filter((s) => s.ready).map((s) => plain(s.ticket)).join(', ') || 'none new'} (approved with the set; a ticket edited from now on waits for its own approval)\n`);
       // Unit 45 (Scope 5): the documents go to the integration branch: MIRAI publishes the initiative
       // (the set as you signed it) and merges its docs MR (38), the only merge MIRAI performs.
       if (decision !== 'rejected') await publishAndMerge({ io, initiative });
+      // After the merge, which puts a journeys.md it carried back as your branch has it (F366).
+      commitPaths({ io, store, config, base: store.checkout, paths: [...(base === store.checkout && removed.length ? [...removed, file.path] : []), ...(journeyLine ? [journeys.rel] : [])], id, what: decision, before: uncommitted });
       io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, file.path), rel: file.path, bytes: g.bytes })}\n`);
       return EXIT.OK;
     }

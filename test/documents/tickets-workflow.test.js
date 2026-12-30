@@ -211,6 +211,23 @@ test('45 T3: dropping a ticket with a reason removes its file, renders the epic,
   assert.match(show.out, /your decision, round 1: SAMPLE-58 dropped: a duplicate of SAMPLE-52/);
 });
 
+test('F366: what the set\'s approval writes is committed by MIRAI: your notes with the tickets you dropped, and a drop you signed', async () => {
+  const f = eightTickets();
+  assert.equal((await approvePrd(f, ['a', 'due-dates-prd', 'n'])).code, EXIT.OK);
+  f.git('switch', '-q', '-c', 'tickets-due-dates');
+  writeFileSync(join(f.root, 'mine.txt'), 'mine\n');
+  const drop = { 'SAMPLE-58': ['d', 'a duplicate of SAMPLE-52'] };
+  const noted = await approveSet(f, ['t', ...keys({ ...drop, 'SAMPLE-51': ['c', 's', 'Split the date picker from storing the date.'] }), '', 'SAMPLE-50']);
+  assert.equal(noted.code, EXIT.OK, noted.err);
+  assert.equal(f.git('status', '--porcelain').trim(), '?? mine.txt');
+  assert.deepEqual(f.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), [`${D}/epic-due-dates.md`, `${D}/ticket-notes.md`, `${D}/tickets/SAMPLE-58.md`]);
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  const ok = await approveSet(f, ['t', ...keys(drop), '', 'a', 'SAMPLE-50']);
+  assert.equal(ok.code, EXIT.OK, ok.err);
+  assert.equal(f.git('status', '--porcelain').trim(), '?? mine.txt');
+  assert.deepEqual(f.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), [`${D}/epic-due-dates.md`, `${D}/tickets/SAMPLE-58.md`]);
+});
+
 test('45 T3: the screen\'s rows and the drop check, on their own', () => {
   const rows = ticketRows(Object.entries(TICKETS).map(([p, t]) => ({ path: `${D}/${p}`, bytes: Buffer.from(t), id: p.slice(8, -3) })));
   assert.deepEqual(rows.map((r) => r.key), ['SAMPLE-51', 'SAMPLE-53', 'SAMPLE-52', 'SAMPLE-54', 'SAMPLE-55', 'SAMPLE-56', 'SAMPLE-57']);

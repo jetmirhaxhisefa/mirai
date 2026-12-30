@@ -170,12 +170,26 @@ test('65b T2: the explore step on full: the PRD\'s approval points to it; questi
   assert.equal(d1.code, EXIT.OK, d1.out + d1.err);
   assert.match(d1.out, /recorded: Q-1 → A \(hard to reverse: it becomes a draft ADR\)/);
   assert.match(d1.out, /next: Q-2/);
+  // F366: MIRAI wrote the file, so MIRAI commits it, alone.
+  assert.equal(f.git('status', '--porcelain').trim(), '');
+  assert.equal(f.git('show', '--name-only', '--format=', 'HEAD').trim(), `${D}/design-decisions.md`);
+  put(f, 'mine.txt', 'mine\n');
   assert.equal(exploreState({ cwd: f.root, env: f.env, initiative: 'due-dates' }).phase, 'decide');
   const bad = await run(f, ['design', 'due-dates', '--decide', 'Q-2', '--pick', 'C', '--hard', 'no']);
   assert.notEqual(bad.code, EXIT.OK);
   const d2 = await run(f, ['design', 'due-dates', '--decide', 'Q-2', '--pick', 'arlo', '--hard', 'no']);
   assert.equal(d2.code, EXIT.OK, d2.out + d2.err);
   assert.match(d2.out, /every question is decided/);
+  assert.equal(f.git('status', '--porcelain').trim(), '?? mine.txt', 'a file of the owner\'s own stays out');
+  // Edits of the owner's own in the same file: nothing is committed, and the text says so.
+  const file = join(f.root, D, 'design-decisions.md');
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\n`);
+  const head = f.git('rev-parse', 'HEAD');
+  const d3 = await run(f, ['design', 'due-dates', '--decide', 'Q-2', '--pick', 'arlo', '--hard', 'no']);
+  assert.equal(d3.code, EXIT.OK, d3.err);
+  assert.match(d3.out, /MIRAI didn't commit here, so commit it: git add docs\/mirai\/due-dates\/design-decisions\.md/);
+  assert.equal(f.git('rev-parse', 'HEAD'), head);
+  f.git('checkout', '--', `${D}/design-decisions.md`);
   const dd = readFileSync(join(f.root, D, 'design-decisions.md'), 'utf8');
   assert.match(dd, /### Q-1: .*\n\n- \*\*Options:\*\* A: a queued job, reading the file in chunks\. \[S-1\]; B: the import inside the upload request\. \[S-3\]\n- \*\*Pick:\*\* A\n- \*\*Reason:\*\* our files reach 150 MB\n- \*\*Hard to reverse:\*\* yes/);
   assert.match(dd, /- \*\*Pick:\*\* \(Arlo's call\)/);

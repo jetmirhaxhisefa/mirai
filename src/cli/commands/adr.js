@@ -16,6 +16,7 @@ import { openStore } from '../../store/home.js';
 import { checkInitiative } from '../../store/connectors/common.js';
 import { effectiveRegistry } from '../../trust/overlays.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
+import { commitPaths, dirtyPaths } from './approve-adr.js';
 
 // mirai adr | mirai adr index | mirai adr new <slug> [--initiative <name>] [--supersedes <id>] |
 // mirai adr review [<id>] [--list] (unit 61, Scopes 5, 6 and 8).
@@ -134,7 +135,7 @@ export function revisitOf(adr) {
 }
 
 async function review(io, id, listOnly) {
-  const { store, s, root, reader } = setup(io);
+  const { store, config, s, root, reader } = setup(io);
   const adrs = inForce(listAdrs(reader, s), id);
   if (!adrs.length) {
     io.stdout.write('no accepted ADR to review\n');
@@ -182,6 +183,7 @@ async function review(io, id, listOnly) {
       if (verdict === 'deprecated') writes.push({ path: a.path, bytes, was: a.bytes });
       lines.push(checkEvent({ type: 'adr_review', by: 'human', item: a.id, path: a.path, content_hash: contentHash(bytes), verdict, ...(reason ? { reason } : {}) }));
     }
+    const before = dirtyPaths(store);
     for (const w of writes) writeFileSync(join(root, w.path), w.bytes);
     let seqs;
     try {
@@ -197,7 +199,7 @@ async function review(io, id, listOnly) {
     for (const { a } of answers) keepSignedCopy(store, reader.read(a.path) ?? a.bytes);
     if (writes.length) writeFileSync(join(root, indexPathOf(reader, s)), renderIndex(listAdrs(workTreeReader(root), s)));
     for (const [i, { a, verdict }] of answers.entries()) io.stdout.write(`${verdict === 'deprecated' ? 'deprecated' : 'still true'}: ${a.id} (signed with ${signer.keyId}, seq ${seqs[i]})\n`);
-    if (writes.length) io.stdout.write(`commit the ADR${writes.length === 1 ? '' : 's'} and the index: git add ${s.folder} && git commit -m "ADR review"\n`);
+    if (writes.length) commitPaths({ io, store, config, base: root, paths: [...writes.map((w) => w.path), indexPathOf(reader, s)], id: answers[0].a.id, what: 'the ADR review', before });
     return EXIT.OK;
   } finally {
     prompter.close();

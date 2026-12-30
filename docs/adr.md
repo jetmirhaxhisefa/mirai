@@ -142,7 +142,7 @@ mirai adr review ADR-0003   # one
 mirai adr review --list     # the list only, nothing signed (/mirai adr review in your session)
 ```
 
-A deprecated ADR keeps your reason in the file. Each answer is signed (`adr_review`). The release
+A deprecated ADR keeps your reason in the file; MIRAI commits it with the index on your branch. Each answer is signed (`adr_review`). The release
 record (units 60 and 67) calls it.
 
 ## In your session

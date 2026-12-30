@@ -622,6 +622,7 @@ test('42 T6: only the journey-changing ticket has e2e: true; a second one not un
   assert.match(ok.out, /new critical journeys: J-3 \(Get a reminder the evening before\); approving the set adds it to \.mirai\/context\/journeys\.md/);
   assert.match(ok.out, /added to \.mirai\/context\/journeys\.md: J-3, approved with the set/);
   assert.match(readFileSync(join(f.root, '.mirai/context/journeys.md'), 'utf8'), /### J-3: Get a reminder the evening before/);
+  assert.equal(f.git('status', '--porcelain').trim(), '', 'F366: journeys.md is committed, not left for the next step to refuse');
   // 58i-13: the set approval also writes one ticket line per ticket (set: the epic); skip those here.
   const lines = readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind !== 'ticket').slice(-2);
   assert.deepEqual(lines.map((e) => [e.kind, e.path]), [['epic', `${D}/epic-due-dates.md`], ['context', '.mirai/context/journeys.md']]);

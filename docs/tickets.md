@@ -130,7 +130,7 @@ accepted as is / edited / rejected, or go through the tickets and the release mo
 |---|---|---|
 | Enter or `k` | keep it | nothing (the default) |
 | `d` | drop it, with a one-line reason | MIRAI removes its file, renders the epic again, lints and traces the set, and shows the screen again. A drop that leaves an FR, NFR or AC uncovered is shown and undone. Dropping a ticket another one comes after (`after`) is refused, naming both: change that one instead. Vera's result still stands while the set covers what it covered. |
-| `c` | change it: merge (`m`), split (`s`) or another change (`c`), with your note | nothing is signed; your notes go to `ticket-notes.md`, and the screen ends with `/mirai tickets <initiative>`. Tess's next run takes them (its step is `notes`, a new cycle for Vera), Vera checks the new set, and you approve it. |
+| `c` | change it: merge (`m`), split (`s`) or another change (`c`), with your note | nothing is signed; your notes go to `ticket-notes.md`, which MIRAI commits on your branch with any ticket you dropped, and the screen ends with `/mirai tickets <initiative>`. Tess's next run takes them (its step is `notes`, a new cycle for Vera), Vera checks the new set, and you approve it. |
 
 Then the release mode: Enter keeps it, `s` switches it (`per-ticket` ↔ `together`) and asks why.
 When everything is kept you sign once: one line over the epic and every ticket, with the release
