@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { envFault, FAULT_CODES, faultFix } from '../../src/run/faults.js';
+import { envFault, FAULT_CODES, faultFix, noConnection } from '../../src/run/faults.js';
 
 // Unit 52-4: one definition of an environment fault. One case per row of the spec's table, one per
 // "never" row.
@@ -25,6 +25,9 @@ test('52-4: each row of the table gives its code and its fix', () => {
     [Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }), 'disk-full'],
     // api, login, launch, machine: a launch's env-fault.
     [{ outcome: 'env-fault', fault_code: 'api', why: 'API Error: 529 Overloaded' }, 'api'],
+    // F372: no connection, by its code, and by its words for a result that carries no code.
+    [{ outcome: 'env-fault', fault_code: 'offline', why: 'x' }, 'offline'],
+    [{ outcome: 'env-fault', why: 'no internet: Claude\'s API can\'t be reached: API Error: No internet route' }, 'offline'],
     [{ outcome: 'env-fault', why: 'the login token was refused: renew it (claude setup-token, then mirai token set)' }, 'login'],
     [{ id: 'claude-auth', state: 'red', detail: 'not logged in' }, 'login'],
     [{ outcome: 'env-fault', why: 'Claude Code said nothing to check in time' }, 'launch'],
@@ -53,7 +56,17 @@ test('52-4: each row of the table gives its code and its fix', () => {
   assert.equal(faultFix('launch'), 'mirai doctor; update or reinstall Claude Code if it names it');
   assert.equal(faultFix('machine'), 'mirai doctor');
   assert.equal(faultFix('sleep'), 'start Docker Desktop; then mirai resume');
-  assert.equal(FAULT_CODES.length, 9);
+  assert.equal(FAULT_CODES.length, 10);
+});
+
+test('F372: git\'s, gh\'s and glab\'s words for no connection; an answer of the host is none', () => {
+  for (const t of [
+    'fatal: unable to access \'https://github.com/a/b.git/\': Could not resolve host: github.com',
+    'fatal: unable to access \'https://github.com/a/b.git/\': Failed to connect to github.com port 443 after 75003 ms: Couldn\'t connect to server',
+    'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com',
+    'Get "https://gitlab.com/api/v4/user": dial tcp: lookup gitlab.com: no such host',
+  ]) assert.equal(noConnection(t), true, t);
+  for (const t of ['gh: Not Found (HTTP 404)', 'gh: Bad Gateway (HTTP 502)', '! [rejected] main -> main (fetch first)', 'fatal: Authentication failed for \'https://github.com/a/b.git/\'', '', null]) assert.equal(noConnection(t), false, String(t));
 });
 
 test('52-4: never an environment fault', () => {

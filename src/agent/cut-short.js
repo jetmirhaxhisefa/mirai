@@ -17,7 +17,7 @@ export const cutShortRef = (ticket, launchId) => `tickets/${ticket}/cut-short/${
 
 // Returns null when the tree was clean, else { patch (store ref), files, untracked, empty }.
 // Unit 56c (56c-6, F172): `cause` 'blocked' for a step that ended blocked (its work kept the same way).
-export function saveCutShort({ store, ticket, launchId, runId = null, cause = 'env-fault' }) {
+export function saveCutShort({ store, ticket, launchId, runId = null, cause = 'env-fault', refunded = false }) {
   if (!workTreeChanges(store.checkout, store.gitEnv).length) return null;
   const { patch, untracked } = uncommittedPatch(store.checkout, store.gitEnv);
   const files = (String(patch).match(/^diff --git /gm) ?? []).length;
@@ -31,7 +31,7 @@ export function saveCutShort({ store, ticket, launchId, runId = null, cause = 'e
   const out = { patch: ref, files, untracked, empty: patch.length === 0, cause };
   if (runId) {
     try {
-      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: ticket, event: 'cut_short', ticket, launch_id: launchId, patch: ref, files, refunded: out.empty, cause }));
+      withSeq(store, ({ take, runLine }) => runLine(runId, take(), { item: ticket, event: 'cut_short', ticket, launch_id: launchId, patch: ref, files, refunded: refunded || out.empty, cause }));
     } catch {
       // the patch is kept; the line is a record only
     }

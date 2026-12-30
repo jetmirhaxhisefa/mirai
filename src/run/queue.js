@@ -698,10 +698,21 @@ export async function driveQueue({ cwd, env, tickets = null, next = null, queue 
         // MIRAI sees the network, not the host's own trouble: a host that fails the same ticket again
         // right after the network answered parks it for you, so the others go on.
         const key = `${ticket}:${st.step ?? ''}:${route.code}:${statusSeq(store, ticket)}`;
-        if (route.cause === 'network' && (cameBack.get(key) ?? 0) >= HOST_TRIES && parkHere(ticket, 'refused', route.code, st.why ?? route.words, true)) return { go: true };
+        // F372: a night can have more than two outages, so "no internet" counts only when the network
+        // answers right now: then it isn't the internet, and the run must not wait for ever.
+        let counts = true;
+        if (route.code === 'offline') {
+          try {
+            counts = Boolean(await checks.network());
+          } catch {
+            counts = false;
+          }
+          if (counts) st = { ...st, why: `the network answers, but Claude Code still starts or ends as if it didn't: ${st.fault_why ?? st.why}` };
+        }
+        if (route.cause === 'network' && counts && (cameBack.get(key) ?? 0) >= HOST_TRIES && parkHere(ticket, 'refused', route.code, st.why ?? route.words, true)) return { go: true };
         const p = await pauseRun(st, route, ticket);
         if (p.stop) return { stop: p.stop };
-        cameBack.set(key, (cameBack.get(key) ?? 0) + 1);
+        if (counts) cameBack.set(key, (cameBack.get(key) ?? 0) + 1);
         return { again: true };
       }
       case 'end':

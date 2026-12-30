@@ -252,6 +252,14 @@ test('56c-10: an edit and a find are tried again once; a 404 read is not', () =>
   assert.deepEqual(f.retries, [{ what: 'mr-find', status: '5xx', ok: true }]);
 });
 
+test('F372: with no internet every gh call, the merge included, stops as a passing fault the run waits out', () => {
+  const error = 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com';
+  for (const [verb, call] of [['pr list', (h) => h.findMr('feature/x')], ['pr create', (h) => h.openMr(MR)], ['api --method', (h) => h.mergeMr(1, { head: 'a'.repeat(40) })]]) {
+    const { host } = hostOver(flakyGh({ verb, fails: 9, error }));
+    assert.throws(() => call(host), (e) => e.code === 'host-transient' && /no internet/.test(e.message), verb);
+  }
+});
+
 test('56c-11: a new run sets another ticket\'s stopped run aside; the words name mirai run', () => {
   const { store } = storeOf();
   const old = startRun(store, { preset: 'supervised' });

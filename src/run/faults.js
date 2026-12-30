@@ -1,6 +1,6 @@
 // Unit 52 (Scope 2a): what an environment fault is, in one place. A fault is something that isn't
 // the code's: Docker not answering, the app's containers not starting, an image missing, a full
-// disk, Claude's API failing after its backoff, a refused login, Claude Code not starting as MIRAI
+// disk, Claude's API failing after its backoff, no connection to it, a refused login, Claude Code not starting as MIRAI
 // launched it, the machine not checkable, or a sleep Docker didn't come back from. The table below
 // is the whole list: anything else (a failing test, a plan or lint problem, an agent's own failure,
 // a safety refusal, a loop-guard park, a QA or review verdict, a usage limit, Ctrl-C) is not one.
@@ -8,7 +8,7 @@
 // `envFault(x)` reads any of: a step's result, a launch's result or log line, a test run's result,
 // a doctor check item, a recheck's answer; and returns `{ code, why, fix }` or null.
 
-export const FAULT_CODES = Object.freeze(['docker-down', 'stack-down', 'no-image', 'disk-full', 'api', 'login', 'launch', 'machine', 'sleep']);
+export const FAULT_CODES = Object.freeze(['docker-down', 'stack-down', 'no-image', 'disk-full', 'api', 'offline', 'login', 'launch', 'machine', 'sleep']);
 
 // What happened, in words (the breaker's stop line names it).
 export const FAULT_WHAT = Object.freeze({
@@ -17,6 +17,7 @@ export const FAULT_WHAT = Object.freeze({
   'no-image': 'a service\'s image isn\'t on this Mac',
   'disk-full': 'Docker\'s or the Mac\'s disk is full',
   api: 'Claude\'s API kept failing',
+  offline: 'no internet: Claude\'s API can\'t be reached',
   login: 'the login token was refused',
   launch: 'Claude Code didn\'t start as MIRAI launched it',
   machine: 'MIRAI couldn\'t check the machine',
@@ -31,6 +32,7 @@ export function faultFix(code, { service = null, lines = null, reclaimable = nul
     case 'no-image': return `docker compose build ${service ?? '<service>'} (test runs never build); then mirai resume`;
     case 'disk-full': return `docker system prune${Number.isFinite(reclaimable) && reclaimable > 0 ? ` (about ${Math.round(reclaimable / 1e9)} GB can go)` : ''}, or raise Docker Desktop's disk limit; then mirai resume`;
     case 'api': return 'Claude\'s API is overloaded or down (status.claude.com); mirai resume later';
+    case 'offline': return 'check the internet connection; an epic run waits and goes on by itself, any other: mirai resume';
     case 'login': return 'claude setup-token, then mirai token set; then mirai resume';
     case 'launch': return 'mirai doctor; update or reinstall Claude Code if it names it';
     case 'machine': return 'mirai doctor';
@@ -54,6 +56,12 @@ const logEnd = (text, last = 6) => {
   return all.length > 1 ? all.slice(1).slice(-last).join(' / ').slice(-600) : null;
 };
 
+// F372: how a launch's `why` starts when Claude Code couldn't connect at all.
+export const OFFLINE_WHY = 'no internet: Claude\'s API can\'t be reached';
+// F372: git's, gh's and glab's own words for a host they couldn't connect to (nothing was sent).
+const NO_CONNECTION = /\berror connecting to \S|could not resolve host|no such host|failed to connect to|couldn't connect to server|network is unreachable|no route to host|\bdial tcp\b/i;
+export const noConnection = (text) => NO_CONNECTION.test(String(text ?? ''));
+
 const one = (s, n = 300) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const DISK_FULL = /\bENOSPC\b|no space left on device/i;
 const make = (code, why, extra = {}) => ({ code, why: one(why) || FAULT_WHAT[code], fix: faultFix(code, extra), ...(extra.service ? { service: extra.service } : {}), ...(extra.level ? { level: extra.level } : {}), ...(extra.lines ? { lines: extra.lines } : {}), ...(Number.isFinite(extra.reclaimable) ? { reclaimable: extra.reclaimable } : {}) });
@@ -67,6 +75,7 @@ function launchCode(x) {
   if (FAULT_CODES.includes(x.fault_code)) return x.fault_code;
   const why = String(x.why ?? '');
   if (/login token was refused/i.test(why)) return 'login';
+  if (why.startsWith(OFFLINE_WHY)) return 'offline';
   if (/\bAPI Error\b|overloaded|rate_limit_error|api_error|Connection lost/i.test(why)) return 'api';
   if (/couldn't be checked|ignored files|ps failed|lsof/i.test(why)) return 'machine';
   if (DISK_FULL.test(why)) return 'disk-full';

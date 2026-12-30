@@ -45,7 +45,9 @@ export const RUN_CODES = Object.freeze({
   // At a preflight on the integration branch; inside a ticket's step it is the ticket's (below).
   'stack-down': run('docker', 'the app\'s containers won\'t start on the integration branch'),
   api: run('network', 'Claude\'s API kept failing'),
-  'host-transient': run('network', 'the host failed twice with a passing fault'),
+  // F372: comes back as often as the internet goes; the ticket's only when the network answers (src/run/queue.js).
+  offline: run('network', 'no internet: Claude\'s API can\'t be reached'),
+  'host-transient': run('network', 'the host can\'t be reached or keeps failing'),
   login: run('claude-login', 'the login token was refused'),
   'gh-auth': run('host-login', 'the GitHub login doesn\'t work'),
   'glab-auth': run('host-login', 'the GitLab login doesn\'t work'),

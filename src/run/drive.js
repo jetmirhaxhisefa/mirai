@@ -715,7 +715,7 @@ export async function onFault(fx, fault, { where, ticket, step = null, launchId 
   for (;;) {
     const b = recordFault(fx.store, fx.runId, { fault: true, limit: fx.limit, detail: { code: f.code, where: at, ticket, ...(step ? { step } : {}) } });
     logLine(fx.store, fx.runId, { item: ticket, event: 'env_fault', ticket, ...(step ? { step } : {}), code: f.code, count: b.count, why: String(f.why ?? FAULT_WHAT[f.code]).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300) || FAULT_WHAT[f.code], where: at, ...(launchId ? { launch_id: launchId } : {}) });
-    if (b.trip) return { stop: breakerStop(b.faults, f) };
+    if (b.trip) return { stop: { ...breakerStop(b.faults, f), ...(f.code === 'offline' ? { fault_why: f.why } : {}) } };
     fx.say({ type: 'paused', line: `environment fault: ${FAULT_WHAT[f.code]}${f.why ? ` (${String(f.why).slice(0, 160)})` : ''}; waiting 60 s, then checking again. Ctrl-C stops; mirai resume continues later` });
     const w = await waitInRun(fx, FAULT_WAIT_MS, { ticket, step: step ?? undefined, progress: `waiting 60 s after a fault: ${FAULT_WHAT[f.code]}` });
     if (w === 'interrupted') return { stop: { kind: 'interrupted', why: 'stopped by you while waiting after an environment fault', next: 'continue: mirai resume' } };
@@ -976,18 +976,21 @@ export async function ticketSteps({ cwd, env, store, runId, ticket, via, launchO
       if (fault) {
         const launch = lastLaunch(r);
         // Claude's API (52-13): up to 3 retries after 1, 4 and 15 minutes (±20%); the 4th is one fault.
-        if (fault.code === 'api') {
+        // F372: no connection waits the same way in a lone run; a queue run pauses at the second one and
+        // checks the network itself (src/run/queue.js), so it goes on minutes after the connection is back.
+        if (fault.code === 'api' || (fault.code === 'offline' && !fx.queued)) {
           const key = `${ticket}:${n.step}`;
           api = { key, tries: api.key === key ? api.tries + 1 : 1 };
           if (api.tries <= API_BACKOFF_S.length) {
             const waitS = Math.round(API_BACKOFF_S[api.tries - 1] * (0.8 + 0.4 * fx.random()));
             const status = statusOf(r, fault);
+            const [state, fix] = [fault.code === 'offline' ? 'not reachable (no internet)' : apiWords(status), faultFix(fault.code)];
             if (Number.isFinite(fx.deadline) && fx.now().getTime() + waitS * 1000 > fx.deadline) {
-              stopped = { kind: 'fault', fault_code: 'api', code: 'max-hours', why: `Claude's API is ${apiWords(status)}; the next try (in ${Math.max(1, Math.round(waitS / 60))} min) would be after ${DEADLINE_WORDS} (${fx.maxHours ?? '?'} h)`, next: faultFix('api'), fix: faultFix('api') };
+              stopped = { kind: 'fault', fault_code: fault.code, code: 'max-hours', why: `Claude's API is ${state}; the next try (in ${Math.max(1, Math.round(waitS / 60))} min) would be after ${DEADLINE_WORDS} (${fx.maxHours ?? '?'} h)`, next: fix, fix };
               break;
             }
             logLine(store, runId, { item: ticket, event: 'api_retry', ticket, step: n.step, attempt: api.tries, wait_s: waitS, ...(status ? { status } : {}), ...(launch?.id ? { launch_id: launch.id } : {}) });
-            const line = `waiting ${Math.max(1, Math.round(waitS / 60))} min: Claude's API is ${apiWords(status)}; retry ${api.tries} of ${API_BACKOFF_S.length}. Ctrl-C stops; mirai resume continues later`;
+            const line = `waiting ${Math.max(1, Math.round(waitS / 60))} min: Claude's API is ${state}; retry ${api.tries} of ${API_BACKOFF_S.length}. Ctrl-C stops; mirai resume continues later`;
             say({ type: 'paused', line });
             if ((await waitInRun(fx, waitS * 1000, { ticket, step: n.step, progress: line })) === 'interrupted') {
               stopped = { kind: 'interrupted', why: 'stopped by you while waiting for Claude\'s API', next: 'continue: mirai resume' };

@@ -742,6 +742,16 @@ test('52-13: Claude\'s API: 529, 529, ok waits about 1 and 4 min with its lines 
   assert.equal(rm.stop.kind, 'interrupted');
 });
 
+test('F372: no internet in a lone run waits as an API fault does, and says so', async () => {
+  const offline = () => ({ outcome: 'env-fault', why: 'no internet: Claude\'s API can\'t be reached: API Error: x', launches: [{ id: 'l-1', outcome: 'env-fault', fault_code: 'offline', why: 'no internet' }] });
+  const e = env52();
+  const lines = [];
+  const r = await run52(await approvedTicket(), planSeq([offline, offline, waiting]), e, { onEvent: (x) => { if (x.line) lines.push(x.line); } });
+  assert.equal(r.stop.kind, 'gate-plan');
+  assert.equal(e.waits.reduce((a, b) => a + b, 0), (60 + 240) * 1000);
+  assert.ok(lines.includes('waiting 1 min: Claude\'s API is not reachable (no internet); retry 1 of 3. Ctrl-C stops; mirai resume continues later'), lines.join('\n'));
+});
+
 test('52-22: on battery under 20%: a clean stop before the next step, with the words; 25% goes on; on AC at 5% goes on; under 20% at the start, the run doesn\'t start', async () => {
   const f = await approvedTicket();
   let n = 0;

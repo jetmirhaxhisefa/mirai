@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 
 import { readRunLog } from '../../src/store/run-log.js';
 import { readTicketStatus } from '../../src/store/tickets.js';
@@ -39,4 +41,60 @@ test('58j: a ticket that stops for you while its epic is blocked by a conflict i
   const f = await bkt60({ keys: KEYS });
   const { r } = await runBkt60(f, { epicFlow: true, you: approveAll, blocks: (ticket, n) => (ticket === 'BKT-61' && n === 0 ? { needs: 'BKT-62' } : null), extra: { flowOf: () => 'blocked' } });
   assert.ok(linesOf(f, r, 'queue_park').some((l) => l.ticket === 'BKT-61'), JSON.stringify([r.stop, r.notes]));
+});
+
+// ---- F372: the internet gone during an unattended run ----
+
+test('F372: outages of hours, three on one ticket: the run waits and goes on by itself, parks nothing, launches little', { timeout: 120_000 }, async () => {
+  const f = await bkt60({ keys: KEYS });
+  let down = 0;
+  let launches = 0;
+  // Each outage: the step's two launches fail, then the network check says no for 5 hours.
+  const flaky = { network: async () => (down += 1) % 151 === 0 };
+  const { r, seen, events, notified, clock, started } = await runBkt60(f, {
+    you: approveAll, extra: { causes: flaky },
+    wrap: (steps) => ({ ...steps, runBuild: async (o) => {
+      if (o.ticket === 'BKT-61' && (launches += 1) <= 6) return { outcome: 'env-fault', why: 'no internet', launch: { id: 'l-1', outcome: 'env-fault', fault_code: 'offline', why: 'no internet: Claude\'s API can\'t be reached' } };
+      return steps.runBuild(o);
+    } }),
+  });
+  assert.equal(launches, 7, 'two per outage, then the one that works');
+  assert.deepEqual(linesOf(f, r, 'run_paused').map((l) => [l.code, l.resumes]), Array(3).fill(['offline', 'auto']));
+  assert.equal(linesOf(f, r, 'run_resumed').length, 3);
+  assert.deepEqual(linesOf(f, r, 'queue_park'), [], 'nothing parked');
+  assert.ok(clock() - started >= 15 * 3_600_000, 'three times 5 hours');
+  assert.equal(seen.plan.filter((t) => t === 'BKT-61').length, 1, 'the finished plan is kept');
+  assert.ok(seen.build.includes('BKT-61') && seen.build.includes('BKT-62'), 'both were built');
+  assert.ok(events.some((e) => /^run paused: no internet: Claude's API can't be reached; MIRAI checks every 2 min and goes on when the network answers/.test(e.line ?? '')));
+  assert.ok(notified.some((e) => e.event === 'paused' && e.reason === 'offline' && e.cause === 'network'));
+});
+
+test('F372: "no internet" again and again while the network answers: the ticket parks with a clear message, the run goes on', { timeout: 120_000 }, async () => {
+  const f = await bkt60({ keys: KEYS });
+  let launches = 0;
+  const why = 'no internet: Claude\'s API can\'t be reached: Claude Code started without a network and named no folders';
+  const { r } = await runBkt60(f, {
+    you: approveAll, extra: { causes },
+    wrap: (steps) => ({ ...steps, runBuild: async (o) => {
+      if (o.ticket !== 'BKT-61') return steps.runBuild(o);
+      launches += 1;
+      return { outcome: 'env-fault', why, launch: { id: 'l-1', outcome: 'env-fault', fault_code: 'offline', why } };
+    } }),
+  });
+  assert.equal(launches, 6, 'two launches, three times');
+  assert.deepEqual(linesOf(f, r, 'queue_park').map((l) => [l.ticket, l.reason, l.code]), [['BKT-61', 'refused', 'offline']]);
+  assert.match(readTicketStatus(f.store, 'BKT-61').status.note, /the network answers, but Claude Code still .*named no folders/);
+  assert.equal(r.stopReason, 'waiting', 'the run itself went on; what is left waits for you (BKT-62 comes after BKT-61)');
+});
+
+test('F372: the network check opens a connection: a name that resolves isn\'t enough', async (t) => {
+  const { reaches } = await import('../../src/run/causes.js');
+  const server = createServer().listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const { port } = server.address();
+  assert.equal(await reaches('localhost', port), true);
+  server.close();
+  await once(server, 'close');
+  assert.equal(await reaches('localhost', port), false, 'localhost resolves, nothing answers');
 });
