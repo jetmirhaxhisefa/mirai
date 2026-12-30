@@ -20,12 +20,11 @@ import { runDesign } from '../../../src/design/run.js';
 import { decisionsForYou } from '../../../src/design/sitting.js';
 import { render } from '../../../src/install/render.js';
 import { parseDocument } from '../../../src/lint/lint.js';
-import { runClaude } from '../../../src/redteam/claude.js';
+import { parseStream, runClaude } from '../../../src/redteam/claude.js';
 import { resolveClaude } from '../../../src/redteam/key.js';
 import { readToken } from '../../../src/sign/token.js';
 import { openStore } from '../../../src/store/home.js';
 import { readRunLog } from '../../../src/store/run-log.js';
-import { readVerifyResults } from '../../../src/store/verify-results.js';
 import { runTess } from '../../../src/tess/run.js';
 import { runVerify } from '../../../src/verify/run.js';
 import { runReaderTest } from '../../../src/write/reader.js';
@@ -34,7 +33,7 @@ import { newProbeHome } from '../home.mjs';
 import { setupHome } from '../reader-probes.js';
 import { autoAnswer, autoApprove, seedPrdChecks } from '../tess-probes.js';
 import { CASES, CLAUDE } from './cases.mjs';
-import { guardToken } from './token-file.mjs';
+import { guardToken, holdHome } from './token-file.mjs';
 
 const o = JSON.parse(process.argv[2]);
 const short = o.mode === 'short';
@@ -45,6 +44,7 @@ mkdirSync(o.out, { recursive: true });
 
 // ---- the home ---------------------------------------------------------------------------------
 const workdir = realpathSync(newProbeHome('failure-table', { base: o.dry ? tmpdir() : REAL }));
+holdHome(workdir);
 log(`home: ${workdir}`);
 writeFileSync(join(o.out, 'home.txt'), workdir); // compare.mjs drops the token there too, whatever happens here
 const ended = new AbortController(); // time is up, or a signal: the running agent is ended
@@ -111,6 +111,7 @@ if (leaks.length) throw new Error(`already designed here: ${leaks.join(', ')}`);
 // The dry run's stand-ins: the architect and Tess "write" the trial's own documents, Vera finds nothing.
 const written = (extra) => ({ outcome: 'written', summary: 'Dry run.', template_gaps: [], ...extra });
 const fake = async (l) => {
+  if (process.env.FT_DRY_FAIL === `${o.id}:${l.agent}`) return { outcome: 'agent-failed', why: 'the dry run was told to fail here' };
   let structured = l.agent === 'mirai-verifier' ? { findings: [] } : { points: [] }; // the epic's plain reader lists points
   if (l.agent === 'mirai-architect') {
     unpack(c.trial, l.step === 'lld' ? [`${D}/lld.md`] : [`${D}/hld.md`, adrFolder, `:(exclude)${adrFolder}/README.md`]);
@@ -130,10 +131,38 @@ const fake = async (l) => {
 // The template MIRAI's agents get in this home: which side this is, for the record.
 const template = /^template: (\S+)$/m.exec(readFileSync(at('.mirai/framework/registry/templates/hld.md'), 'utf8'))[1];
 log(`template: ${template}`);
+const keep = (name, value) => writeFileSync(join(o.out, name), typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`);
+const questions = []; // every one the owner would get: pauses, and "Decisions for you" as they came up
+const vera = []; // her checks in order, each round with its findings
+// The HLD and its ADRs as they are now, into `folder`.
+const keepHld = (folder) => {
+  const text = readFileSync(at(`${D}/hld.md`), 'utf8');
+  mkdirSync(join(o.out, folder, 'decisions'), { recursive: true });
+  keep(join(folder, 'hld.md'), text);
+  for (const n of adrs().filter((x) => !adrsBefore.includes(x))) cpSync(at(`${adrFolder}/${n}`), join(o.out, folder, 'decisions', n));
+  return text;
+};
+// The first draft: the HLD as the architect hands it over, its lint clean, before Vera's first look at it or its ADRs.
+let drafted = false;
+const draft = () => {
+  if (drafted || !existsSync(at(`${D}/hld.md`))) return;
+  keepHld('first-draft');
+  drafted = true;
+  log('first draft kept');
+};
+const asked = (when) => {
+  if (!existsSync(at(`${D}/hld.md`))) return;
+  let list = [];
+  try { list = decisionsForYou(parseDocument(readFileSync(at(`${D}/hld.md`), 'utf8'), 'hld.md')); } catch { /* a half-written draft: the next one is read */ }
+  for (const d of list) if (!questions.some((q) => q.question === d.question)) questions.push({ kind: 'Decisions for you', when, ...d });
+};
+// A login, a usage limit or the set-up, not something this run's text did: compare.mjs stops for it.
+let fault = null;
+const FAULTS = ['usage-limit', 'env-fault', 'killed'];
 let launches = 0;
 // One place in the count that all runs share: a numbered file, made only when it isn't there yet.
 const claim = (what) => {
-  if (Date.now() >= o.deadline || ended.signal.aborted) return 'the test\'s time is up';
+  if (Date.now() >= o.deadline || ended.signal.aborted) return (fault = 'the test\'s time is up');
   for (let n = 1; n <= o.stop; n += 1) {
     try {
       writeFileSync(join(o.tally, String(n)), `${o.id}: ${what}\n`, { flag: 'wx' });
@@ -144,24 +173,36 @@ const claim = (what) => {
       if (err.code !== 'EEXIST') throw err;
     }
   }
-  return `the test's limit of ${o.stop} launches`;
+  return (fault = `the test's limit of ${o.stop} launches`);
 };
 let hldDone = false; // the LLD's launch comes after every check of the HLD
 const counted = async (l) => {
   if (l.step === 'lld') hldDone = true;
   if (l.step === 'lld' && o.mode !== 'tickets') return { outcome: 'ended', why: 'this run ends after the HLD' };
   const why = claim(`${l.agent}, step ${l.step}`);
-  return why ? { outcome: 'ended', why } : (o.dry ? fake : launchInRun)(l);
+  if (why) return { outcome: 'ended', why };
+  const done = await (o.dry ? fake : launchInRun)(l).catch((err) => { fault = err.message; throw err; });
+  if (FAULTS.includes(done.outcome)) fault = `${done.outcome}: ${done.why}`;
+  if (l.agent === 'mirai-architect') asked(`launch ${launches}`);
+  return done;
 };
 const readerLaunch = async (bin, opts, x) => {
   const why = claim('the reader test');
   if (why) throw new Error(why);
-  return (o.dry ? fakeReader().launch : runClaude)(bin, opts, { ...x, signal: ended.signal });
+  const raw = await (o.dry ? fakeReader().launch : runClaude)(bin, opts, { ...x, signal: ended.signal });
+  const seen = parseStream(raw.stdout ?? '');
+  if (!o.dry && (!seen.init || seen.result?.is_error)) fault = 'the reader test got no answer from Claude';
+  return raw;
 };
-const verify = async (v) => (short && v.file.startsWith(at(adrFolder)) ? { entry: { round: 1, must_fix: 0, findings: [] }, reused: true } : runVerify({ ...v, launch: counted }));
+const verify = async (v) => {
+  draft();
+  if (short && v.file.startsWith(at(adrFolder))) return { entry: { round: 1, must_fix: 0, findings: [] }, reused: true };
+  const got = await runVerify({ ...v, launch: counted });
+  if (got.entry && !got.reused) vera.push({ file: v.file.slice(home.root.length + 1), round: got.entry.round, must_fix: got.entry.must_fix, findings: got.entry.findings });
+  return got;
+};
 const green = async () => ({ state: 'green', blocker_seen: null, changed: [] }); // as every planning probe
 const launchOptions = { status: green, signal: ended.signal, hardSignal: ended.signal };
-const questions = [];
 const runIds = [];
 let r;
 let answered = 0;
@@ -188,9 +229,9 @@ const cutTickets = async () => {
   if (refused) return { state: 'not started', why: refused };
   log(`approved ${id} with the probe key`);
   commit('the approved design');
-  const t = await runTess({ ...design, nextToken: () => mintLaunchToken(), launch: counted, verifyLaunch: counted, launchOptions, onStep: (e) => log(`tickets, ${e.kind}: ${e.outcome ?? e.problem ?? (e.errors !== undefined ? `${e.errors} errors` : e.must_fix !== undefined ? `${e.must_fix} must-fix` : 'ok')}`) });
+  const t = await runTess({ ...design, nextToken: () => mintLaunchToken(), launch: counted, verify, launchOptions, onStep: (e) => log(`tickets, ${e.kind}: ${e.outcome ?? e.problem ?? (e.errors !== undefined ? `${e.errors} errors` : e.must_fix !== undefined ? `${e.must_fix} must-fix` : 'ok')}`) });
   runIds.push(t.run_id);
-  return { state: t.state, why: t.why ?? t.question ?? null };
+  return { state: t.state, why: t.why ?? t.question ?? null, open: t.open ?? null };
 };
 if (o.mode === 'tickets' && r.state === 'done') {
   // A fault here must not cost the finished HLD.
@@ -201,22 +242,19 @@ if (o.mode === 'tickets' && r.state === 'done') {
 // ---- what is kept -----------------------------------------------------------------------------
 const hldPath = at(`${D}/hld.md`);
 const finished = hldDone || (r.written ?? []).includes('hld');
-const keep = (name, value) => writeFileSync(join(o.out, name), typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`);
+const complete = finished && (o.mode !== 'tickets' || tickets?.state === 'done');
 let words = null;
 if (existsSync(hldPath)) {
-  const text = readFileSync(hldPath, 'utf8');
-  const doc = parseDocument(text, 'hld.md');
+  const text = keepHld('.');
   words = text.split(/\s+/).filter(Boolean).length;
-  questions.push(...decisionsForYou(doc).map((d) => ({ kind: 'Decisions for you', ...d })));
-  keep('hld.md', text);
-  keep('vera.json', readVerifyResults(store, doc.value.id));
-  mkdirSync(join(o.out, 'decisions'), { recursive: true });
-  for (const n of adrs().filter((x) => !adrsBefore.includes(x))) cpSync(at(`${adrFolder}/${n}`), join(o.out, 'decisions', n));
+  asked('final');
+  draft(); // Vera never got it: the draft as it was left
 }
 cpSync(at(`${D}/prd.md`), join(o.out, 'prd.md'));
 for (const n of ['lld.md', `epic-${initiative}.md`, 'tickets']) if (existsSync(at(`${D}/${n}`))) cpSync(at(`${D}/${n}`), join(o.out, n), { recursive: true });
+keep('vera.json', vera);
 keep('questions.json', questions);
 const ran = runIds.flatMap((id) => { try { return readRunLog(store, id).lines; } catch { return []; } }).filter((l) => l.event === 'agent_run').map((l) => ({ step: l.step, model: l.model_used ?? l.model, claude_code: l.claude_code, minutes: l.minutes, cost_usd: l.cost_usd, outcome: l.outcome }));
-keep('result.json', { id: o.id, name: o.name, mode: o.mode, template, finished, state: r.state, why: r.why ?? null, tickets, words, launches, ran, minutes: Math.round((Date.now() - started) / 6000) / 10, prd: sha });
+keep('result.json', { id: o.id, name: o.name, mode: o.mode, template, finished, complete, fault, first_draft: drafted, state: r.state, why: r.why ?? null, tickets, words, launches, ran, minutes: Math.round((Date.now() - started) / 6000) / 10, prd: sha });
 log(`${finished ? 'finished' : 'NOT finished'}: ${words ?? 0} words, ${launches} launches${finished ? '' : `; ${r.state}: ${r.why ?? r.question ?? ''}`}`);
-process.exit(finished && (o.mode !== 'tickets' || tickets?.state === 'done') ? 0 : 1); // a home whose run finished is deleted, any other is kept (home.mjs)
+process.exit(complete ? 0 : 1); // a home whose run finished is deleted, any other is kept (home.mjs)

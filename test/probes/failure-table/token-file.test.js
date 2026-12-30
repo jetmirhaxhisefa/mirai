@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { tokenPath } from '../../../src/sign/token.js';
-import { dropToken } from './token-file.mjs';
+import { cleanHomes, dropToken } from './token-file.mjs';
 
 // A stand-in file at the token's place: no real token is read.
 const MODULE = new URL('./token-file.mjs', import.meta.url).href;
@@ -41,4 +41,24 @@ test('after a SIGKILL compare.mjs drops it; a folder that is no probe home is re
   dropToken(h.workdir);
   assert.equal(existsSync(h.file), false);
   assert.throws(() => dropToken(dirname(h.workdir)), /isn't a probe home/);
+});
+
+test('cleaning removes the homes of this comparison whose process is gone, never a running one or another\'s', async (t) => {
+  const { workdir: gone } = home(t);
+  const base = dirname(gone);
+  writeFileSync(join(gone, 'pid'), '999999');
+  chmodSync(join(gone, 'home'), 0o500); // MIRAI keeps read-only folders
+  const make = (name) => { mkdirSync(join(base, name)); return join(base, name); };
+  const other = make('.mirai-probes-u58t-x');
+  const fresh = make('.mirai-probes-failure-table-new');
+  const live = make('.mirai-probes-failure-table-live');
+  const script = join(base, 'one.mjs');
+  writeFileSync(script, 'console.log("ready"); setInterval(() => {}, 1000);');
+  const p = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => p.kill('SIGKILL'));
+  await new Promise((ok) => p.stdout.once('data', ok));
+  writeFileSync(join(live, 'pid'), String(p.pid));
+  const r = cleanHomes(base);
+  assert.deepEqual([r.removed, r.kept.sort()], [[gone], [fresh, live].sort()]);
+  assert.deepEqual([gone, other, fresh, live].map((x) => existsSync(x)), [false, true, true, true]);
 });
