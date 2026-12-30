@@ -1,6 +1,6 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 
 import { push } from '../push.js';
 import { MiraiError } from '../../cli/errors.js';
@@ -294,11 +294,49 @@ function pathsAt(store, head, paths) {
   return entries.map((e) => ({ rel: e.path, bytes: blobs.get(e.sha) ?? Buffer.alloc(0) }));
 }
 
+// Whether a path is in one of the commits, for the lint's links (lintPaths' `there`): { path, read? } or null.
+// A symbolic link is followed inside the repo.
+function treeLinks(store, refs) {
+  const known = new Map();
+  const blob = (e) => catBlobs(store.checkout, [e.sha], store.gitEnv, { maxBytes: DOC_MAX, maxTotal: DOC_MAX + 1024 }).get(e.sha);
+  const find = (rel, depth = 0) => {
+    if (rel === '' || rel === '.') return { path: '.' };
+    if (rel.startsWith('/') || rel === '..' || rel.startsWith('../') || depth > 5) return null;
+    for (const ref of refs) {
+      const e = (lsTree(store.checkout, ref, rel, store.gitEnv, { sizes: true }) ?? []).find((x) => x.path === rel);
+      if (e?.mode === '120000') return find(posix.normalize(posix.join(posix.dirname(rel), String(blob(e)))).replace(/\/+$/, ''), depth + 1);
+      if (e) return { path: rel, ...(e.type === 'blob' && e.size <= DOC_MAX ? { read: () => blob(e) } : {}) };
+    }
+    return null;
+  };
+  return (rel) => {
+    if (!known.has(rel)) known.set(rel, find(rel));
+    return known.get(rel);
+  };
+}
+
+const LINK_HINT = 'a link\'s file has to be merged already or go along with these documents: merge that one first (another initiative\'s documents: mirai docs merge <its name>), or take the link out';
+
+// F368: the links in an initiative's documents that its docs merge would refuse, asked before your signature:
+// [{ path, errors }]. A link's file is on the integration branch as this clone knows it, or goes along (the
+// folder, the ADRs, the context files). With no remote there is no such merge: none.
+export function unmergedLinks({ store, config, conn, registry, project, folder }) {
+  if (conn?.kind !== 'repo' || !remotes(store.checkout, store.gitEnv).get('origin')) return [];
+  const branch = config.git.integration_branch;
+  const refs = [`refs/heads/${docsBranchOf(posix.basename(folder))}`, `refs/remotes/origin/${branch}`, `refs/heads/${branch}`].filter((r) => commitOf(store.checkout, r, store.gitEnv));
+  const at = treeLinks(store, refs);
+  const goesAlong = (rel) => [folder, adrSettings(config).folder].some((d) => rel === d || rel.startsWith(`${d}/`)) || CONTEXT_PATHS.includes(rel);
+  const { problems } = lintPaths({ root: conn.base, paths: [join(conn.base, folder)], files: null, registry, docsRoot: conn.docsRoot, project, repo: store.checkout, there: (rel) => goesAlong(rel) || at(rel) });
+  return problems.filter((p) => ['missing-file', 'missing-anchor'].includes(p.code)).map((p) => ({ path: p.file, errors: [{ ...p, ...(p.code === 'missing-file' ? { reason: `a link points to a file that isn't on ${branch}`, hint: LINK_HINT } : {}) }] }));
+}
+
 // The lint, as `mirai lint` runs it, on the files at the head: they are written to a private
 // temporary folder and linted there with the project's approved overlays (unit 37), any skipped
 // overlay reported. Returns { errors: [{ file, line, reason }], skipped: [lines] }.
-// `beside`: files the documents link to or are rendered from, copied and not linted (the ADRs, F236).
-function lintAt({ cwd, env, store, config, conn, files, beside = [] }) {
+// `beside`: files the documents are rendered from, copied and not linted (the ADRs, F236). A link's file is
+// asked of `refs` (F368: another initiative, a code file, the README): the head, and the integration branch it
+// merges into, which may have gone on since the docs branch was made (at the PRD's approval).
+function lintAt({ cwd, env, store, config, conn, files, refs, beside = [] }) {
   const own = projectOverlays({ cwd, env, registry: loadRegistry(REGISTRY_DIR), checkout: store.checkout });
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'mirai-docs-lint-')));
   try {
@@ -307,7 +345,8 @@ function lintAt({ cwd, env, store, config, conn, files, beside = [] }) {
       writeFileSync(join(tmp, f.rel), f.bytes);
     }
     // The documents' cited code (a technical note's, an HLD's) is checked in your checkout: the copy holds the docs only.
-    const r = lintPaths({ root: tmp, paths: [join(tmp, conn.docsRoot)], files: null, registry: own.registry, docsRoot: conn.docsRoot, project: projectOf(config), repo: store.checkout });
+    const at = treeLinks(store, refs);
+    const r = lintPaths({ root: tmp, paths: [join(tmp, conn.docsRoot)], files: null, registry: own.registry, docsRoot: conn.docsRoot, project: projectOf(config), repo: store.checkout, there: (rel) => existsSync(join(tmp, rel)) || at(rel) });
     const linted = new Set(files.map((f) => f.rel));
     return { errors: r.problems.filter((p) => p.severity === 'error' && linted.has(p.file)), skipped: [...(own.note ? [own.note] : []), ...own.skipped.map((x) => x.line)] };
   } finally {
@@ -365,9 +404,9 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   }
   const adrs = adrSettings(config);
   const atHead = adrAt?.reader ?? treeReader({ lsTree, catBlobs }, store.checkout, live.head, store.gitEnv);
-  const lint = lintAt({ cwd, env, store, config, conn, files, beside: listAdrs(atHead, adrs).map((a) => ({ rel: a.path, bytes: a.bytes })) });
+  const lint = lintAt({ cwd, env, store, config, conn, files, refs: [live.head, ...(tip && commitOf(store.checkout, tip, store.gitEnv) ? [tip] : [])], beside: listAdrs(atHead, adrs).map((a) => ({ rel: a.path, bytes: a.bytes })) });
   for (const line of lint.skipped) log(line);
-  for (const p of lint.errors.slice(0, 20)) gaps.push({ path: `${p.file}:${p.line}`, gap: `a lint error: ${p.reason}`, hint: 'fix it, run mirai lint, approve again if it changed an approved file, then publish again' });
+  for (const p of lint.errors.slice(0, 20)) gaps.push({ path: `${p.file}:${p.line}`, gap: `a lint error: ${p.reason}`, hint: p.code === 'missing-file' ? `${LINK_HINT}, approve again, then publish again` : 'fix it, run mirai lint, approve again if it changed an approved file, then publish again' });
   if (gaps.length) {
     throw Object.assign(fail(`the docs ${w.long} for ${initiative} can't be merged yet: ${gaps.length} gap${gaps.length === 1 ? '' : 's'}; nothing was merged`, 'docs-gaps', 'each gap is listed above, with what closes it; then run mirai docs merge again'), { gaps });
   }

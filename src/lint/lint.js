@@ -37,12 +37,14 @@ export class LintPathError extends Error {}
 // `project` holds what the built-in checks need from the project config: `repos` (the repo
 // names, unit 08a) and `levels` (the test level names, unit 08b). Missing, it's the defaults,
 // never "skip the check".
+// `there` (F368): what a link leads to, when the files here don't say it (a commit's tree): given the path
+// from the root, true (as it is on disk), { path, read } or null (missing).
 // `repo`: where a document's cited code paths are checked (unit 64's P-flow fix: the docs merge lints
 // a copy of the docs alone, so the code is read from your checkout); `root` when not given.
 // `texts` (F360): { file: text }, read in place of what those files hold, to try a change unwritten.
-export function lintPaths({ root, paths = [], files = null, registry, docsRoot, project = projectDefaults(), repo = null, epicFlow = null, texts = {} }) {
+export function lintPaths({ root, paths = [], files = null, registry, docsRoot, project = projectDefaults(), repo = null, epicFlow = null, texts = {}, there = null }) {
   const realRoot = realpathSync.native(root);
-  const ctx = { root: realRoot, registry, docsRoot: docsRoot.toLowerCase(), project, headings: new Map(), templates: new Map(), texts: new Map(Object.entries(texts).map(([rel, t]) => [join(realRoot, rel), t])), ...(repo ? { repo: repoReader(repo) } : {}), ...(epicFlow ? { epicFlow } : {}) };
+  const ctx = { root: realRoot, registry, docsRoot: docsRoot.toLowerCase(), project, headings: new Map(), templates: new Map(), texts: new Map(Object.entries(texts).map(([rel, t]) => [join(realRoot, rel), t])), ...(repo ? { repo: repoReader(repo) } : {}), ...(epicFlow ? { epicFlow } : {}), ...(there ? { there } : {}) };
   const result = { files: 0, skipped: 0, problems: [] };
   const seen = new Set();
   const visit = (rel, kind) => {
@@ -363,7 +365,11 @@ function namesKnownType(bytes, ctx) {
   return Boolean(m && Object.hasOwn(ctx.registry.documentTypes, m[1]));
 }
 
-const bytesOf = (abs, ctx) => (ctx.texts?.has(abs) ? Buffer.from(ctx.texts.get(abs)) : readRegularFile(abs));
+function bytesOf(abs, ctx) {
+  if (ctx.texts?.has(abs)) return Buffer.from(ctx.texts.get(abs));
+  const read = ctx.there?.(toPosix(relative(ctx.root, abs)))?.read;
+  return read ? read() : readRegularFile(abs);
+}
 
 // Reads a regular file without following a link and without blocking on a FIFO swapped in.
 function readRegularFile(abs) {
@@ -396,7 +402,9 @@ function resolveLink(fromDir, path, ctx) {
   }
   const real = realpathSync.native(existing);
   if (real !== ctx.root && !real.startsWith(ctx.root + sep)) return { problem: 'outside' };
-  if (existing !== target) return { problem: 'missing' };
+  const there = ctx.there?.(toPosix(relative(ctx.root, target)));
+  if (there === null || (there === undefined || there === true) && existing !== target) return { problem: 'missing' };
+  if (there?.path) return { slugs: MARKDOWN.test(there.path) ? slugsOf(target, ctx) : null };
   return { slugs: MARKDOWN.test(real) ? slugsOf(real, ctx) : null };
 }
 

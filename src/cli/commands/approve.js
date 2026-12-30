@@ -53,7 +53,7 @@ import { applyChanges, changesOf } from '../../lint/requirements.js';
 import { addJourneys, firstJourneys, newJourneys } from '../../tickets/journeys.js';
 import { traceDocuments } from '../../trace/documents.js';
 import { approvedText, changedLines } from '../../util/line-diff.js';
-import { docsMerge, docsPublish, setFiles } from '../../store/connectors/publish.js';
+import { docsMerge, docsPublish, setFiles, unmergedLinks } from '../../store/connectors/publish.js';
 import { approvedAlone } from '../../store/connectors/state.js';
 import { coverageOf, dependsOnDropped, notesText, releaseOf, roundOf, rowLine, ticketRows } from '../../tickets/set-screen.js';
 import { renderEpicFile } from '../../tess/render.js';
@@ -1118,6 +1118,7 @@ function epicState({ id, file, store, io, now, registry, config, project, base, 
   } else {
     vera = verifierFor({ store, config, def: registry.documentTypes.epic, id, path: file.path, bytes, files: input.tickets });
   }
+  refuseOnLint(io, unmergedLinks({ store, config, conn, registry, project, folder: posix.dirname(file.path) }));
   // The lines your decisions changed in each approved document.
   for (const d of sat?.docs ?? []) showChangedSince(io, store, conn, d.item, { path: d.path, bytes: readApprovedFile(base, base, d.path).bytes }, d.kind);
   let reader = null;
