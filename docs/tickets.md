@@ -97,11 +97,12 @@ changes. You settle it in your Claude session, and sign in your terminal:
 **Small cases don't reach you.** Each item has a kind. Scope, audience, money or legal, data loss, a
 conflict, something hard to change, and anything unclear are yours ("Does deleting a list delete its tasks
 too?"). For a usual number or a small edge case ("How many seconds before a save counts as failed?") MIRAI
-takes Tess's recommended option and writes it in the same way. The approval lists each on one line, as
-chosen by MIRAI, before you sign. To take another option, record it as in step 1, then do step 2 again.
+takes Tess's recommended option and writes it in the same way. Before that, Vera types each one too,
+without seeing Tess's kind: what she doesn't call small, or doesn't answer, is yours. The approval lists each, with
+the lines it changed, as chosen by MIRAI, before you sign. To take another option, record it as in step 1, then do step 2 again.
 
 An answer you gave stands when Tess goes over the set again: you are asked again only when the question's
-options or its place changed.
+options or its place changed. When Tess dropped a question whose answer was never written in, the approval says so.
 
 Until you sign, an answer is only a draft: an edit to the set's documents outside her runs voids it, and nothing
 counts it as your decision. Without a session, the

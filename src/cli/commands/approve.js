@@ -1,5 +1,5 @@
 import { planCheckLines, planCheckOf } from '../../agent/plan-check.js';
-import { choiceRows, decisionLines, writeSitting } from '../../tickets/sitting.js';
+import { choiceRows, decisionLines, unwrittenLines, writeSitting } from '../../tickets/sitting.js';
 import { BACK } from '../../design/answers.js';
 import { settleEpic } from './epic-decisions.js';
 import { execFileSync } from 'node:child_process';
@@ -891,7 +891,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       if (dropped.length) io.stdout.write(`dropped on this screen: ${dropped.map((d) => plain(d.ticket)).join(', ')} (MIRAI removed ${dropped.length === 1 ? 'its file' : 'their files'} and rendered the epic again; lint clean, trace passes, coverage unchanged)\n`);
       io.stdout.write(`the tickets (key, type, priority, order, size, blocks, title):\n`);
       for (const r of rows) io.stdout.write(`${rowLine(r)}\n`);
-      if (sat) io.stdout.write(`${decisionLines(sat.earlier, 'decisions you took before the ticket planner last changed the set, with the lines written then (read in the set whether it still says so):')}${decisionLines(decided)}`);
+      if (sat) io.stdout.write(`${decisionLines(sat.earlier, 'decisions you took before the ticket planner last changed the set, with the lines written then (read in the set whether it still says so):')}${decisionLines(decided)}${unwrittenLines(sat.unwritten)}`);
       const asked = now().getTime();
       const decision = await askChoice(prompter, `accepted as is / edited / rejected, or go through the tickets and the release mode? ${decided.length ? `[a/e/r/t/s]${BACK}` : '[a/e/r/t]'} `, { ...DECISIONS, t: 'tickets', ...(decided.length ? { s: 'back' } : {}) });
       if (decision === 'back') {

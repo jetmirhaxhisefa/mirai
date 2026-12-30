@@ -324,6 +324,51 @@ test('58j-P2: a question of hers doesn\'t stop the run: the set is finished, its
   assert.deepEqual(readSitting(f.store, 'due-dates').items, [ITEM]);
 });
 
+// F362: the verifier types what the planner calls small. `kinds`: her answer, or null for a failed launch.
+const grader = (kinds) => {
+  const seen = [];
+  const reader = fakeVera();
+  return { seen, launch: async (o) => {
+    if (o.agent !== 'mirai-verifier') return reader.launch(o);
+    seen.push(o);
+    if (!kinds) return { outcome: 'failed', why: 'no answer', launchId: '20261124120001-0123abcd', structured: null, line: null };
+    return { outcome: 'ok', why: null, launchId: '20261124120001-0123abcd', structured: { kinds: JSON.parse(o.inputs['questions.json']).flatMap((q) => (kinds[q.id] ? [{ id: q.id, kind: kinds[q.id] }] : [])) }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
+  } };
+};
+const epicOf = (f) => ({ store: f.store, initiative: 'due-dates', base: f.root, epicPath: `${D}/epic-due-dates.md`, tickets: Object.keys(TICKETS).map((p) => ({ path: `${D}/${p}` })) });
+
+test('F362: a decision mistyped as small goes to the owner when the verifier says what it is, says nothing, or fails; she never sees the planner\'s kind', async () => {
+  const wrong = { ...ITEM, kind: 'other', question: 'Does deleting a list delete its tasks too?' };
+  for (const kinds of [{ 'Q-1': 'data-loss' }, { 'Q-1': 'unsure' }, {}, null]) {
+    const f = await fixture();
+    const vera = grader(kinds);
+    const { r } = await tess(f, { vera, steps: [(o, fx) => ({ ...writeSet(MARKED)(o, fx), items: [wrong] })] });
+    assert.equal(r.state, 'done', r.why);
+    assert.deepEqual(sittingState(epicOf(f)).open, ['Q-1'], JSON.stringify(kinds));
+    assert.equal(vera.seen.length, 1);
+    assert.deepEqual(Object.keys(JSON.parse(vera.seen[0].inputs['questions.json'])[0]), ['id', 'question', 'options']);
+    assert.doesNotMatch(vera.seen[0].inputs['questions.json'], /"kind"|recommended/);
+  }
+});
+
+test('F362: the five real small cases, graded small, ask nobody; the same ones aren\'t graded twice', async () => {
+  const f = await fixture();
+  const five = ['May a double-click tick a task?', 'What of a task added while the list loads?', 'Does the focus jump back when the person moved on?', 'How many seconds before a save counts as failed?', 'Does the list request give up?']
+    .map((question, n) => ({ ...ITEM, id: `Q-${n + 1}`, question, kind: n === 3 ? 'number' : 'other', options: n ? [{ label: 'yes', changes: [] }, { label: 'no', changes: [] }] : ITEM.options }));
+  const step = (o, fx) => ({ ...writeSet(MARKED)(o, fx), items: five });
+  const vera = grader({ 'Q-1': 'other', 'Q-2': 'other', 'Q-3': 'other', 'Q-4': 'number', 'Q-5': 'other' });
+  assert.equal((await tess(f, { vera, steps: [step] })).r.state, 'done');
+  assert.deepEqual(sittingState(epicOf(f)).open, []);
+  const p = join(f.root, D, 'tickets/SAMPLE-57.md');
+  writeFileSync(p, readFileSync(p, 'utf8').replace(/^# .*$/m, '# TBD'));
+  f.git('commit', '-qam', 'a fault');
+  const again = await tess(f, { vera, steps: [step] });
+  assert.equal(again.r.state, 'done', again.r.why);
+  assert.equal(again.t.calls.length, 1);
+  assert.equal(vera.seen.length, 1, 'graded once');
+  assert.deepEqual(sittingState(epicOf(f)).open, []);
+});
+
 test('F362: started again, she gets the answers the owner gave, and asking one again asks nobody', async () => {
   const f = await fixture();
   const at = { store: f.store, initiative: 'due-dates', base: f.root, epicPath: `${D}/epic-due-dates.md`, tickets: Object.keys(TICKETS).map((p) => ({ path: `${D}/${p}` })) };

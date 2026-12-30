@@ -187,7 +187,8 @@ decides:
   `data-loss`.
 - **You**: a small case with a sensible default: `number` for a usual number, else `other`. "How many
   seconds before a save counts as failed?" is `number`: recommend 10. MIRAI writes your recommended
-  option in, and the owner sees it before signing. Never call an owner's decision small to save a question.
+  option in, and the owner sees it before signing. The verifier types it too, without seeing your kind,
+  and what she doesn't call small goes to the owner. Never call an owner's decision small to save a question.
 
 For each:
 

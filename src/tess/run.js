@@ -17,7 +17,7 @@ import { withoutStaging } from '../agent/staging.js';
 import { checklistTextOf, templateTextOf } from '../config/overlays.js';
 import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 import { questionsOf } from '../lint/interview.js';
-import { clashes, givenAnswers, isYours, listProblems, newList, openItems, optionProblems, readSitting, writtenLint } from '../tickets/sitting.js';
+import { asQuestion, clashes, givenAnswers, isYours, listProblems, newList, openItems, optionProblems, readSitting, toGrade, writtenLint } from '../tickets/sitting.js';
 import { lintText, parseDocument, projectOf, readTicketFolder } from '../lint/lint.js';
 import { checkInitiative } from '../store/connectors/common.js';
 import { linkLinesOf } from '../lint/rules.js';
@@ -31,7 +31,8 @@ import { contentHash } from '../sign/sign.js';
 import { projectInputs } from '../install/render.js';
 import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { effectiveRegistry } from '../trust/overlays.js';
-import { handoffText, resultState, verifyOn } from '../verify/gate.js';
+import { handoffText, resultState, VERIFY_AGENT, verifyOn } from '../verify/gate.js';
+import { gradeItems } from '../verify/grade.js';
 import { runVerify } from '../verify/run.js';
 import { approvedText } from '../util/line-diff.js';
 import { DOC_OF_RUNS_AS, ticketTypesOf } from '../tickets/types.js';
@@ -39,6 +40,7 @@ import { renderEpicFile } from './render.js';
 import { inputStates, missingLine, missingOf, notBuiltLine, readInput, wordsOf } from '../tickets/inputs.js';
 import { adrPathFor, adrSettings, listAdrs, workTreeReader } from '../adr/adr.js';
 import { ADR_RULES, adrInputs } from '../adr/context.js';
+import { SMALL } from '../docs/route.js';
 import { checkTessResult, TESS_SCHEMA } from './schema.js';
 import { interviewAsBound } from '../design/hard.js';
 
@@ -694,7 +696,7 @@ async function setLoop(ctx) {
     // Unit 58j: answers that couldn't be written in: she changes the options.
     const list = s.one ? null : readSitting(s.store, s.initiative);
     const failed = list?.failed;
-    const c = failed ? { stage: 'lint', problems: [{ file: 'epic.md', line: 1, code: 'decision-list', reason: `the ${list.back ? 'small cases MIRAI chose' : 'owner\'s answers'} can't be written in (${failed}): change the options so that any of them can be` }] } : await checks(ctx);
+    const c = failed ? { stage: 'lint', problems: [{ file: 'epic.md', line: 1, code: 'decision-list', reason: `${list.back ? 'small cases MIRAI chose, or what stands beside them,' : 'the owner\'s answers'} can't be written in (${failed}): change the options so that any of them can be${list.back ? '; leave what isn\'t at fault as it is, so that the owner\'s answers stand' : ''}` }] } : await checks(ctx);
     if (c.stage === 'done') return doneWith(ctx, c);
     if (c.stage === 'error') return { state: 'failed', why: c.why };
     next = { step: 'fix', extra: fixFrom(c) };
@@ -726,12 +728,31 @@ async function setLoop(ctx) {
   }
 }
 
+// F362: the kinds the verifier gives the items the planner calls small. Whatever goes wrong here, those
+// items are the owner's.
+async function graded(ctx) {
+  const { s } = ctx;
+  const items = toGrade(readSitting(s.store, s.initiative), ctx.items);
+  if (!items.length || !verifyOn(s.config)) return {};
+  let [kinds, why] = [{}, null];
+  try {
+    kinds = await gradeItems({
+      ...ctx.watch, cwd: ctx.cwd, env: ctx.env, store: s.store, runId: ctx.runId, startRun: false, ownsRun: false, launchToken: ctx.nextToken(), progressLabel: ctx.who(VERIFY_AGENT), item: s.initiative, round: 1, now: ctx.now,
+      ...(ctx.lastLaunch ? { verifies: ctx.lastLaunch, ownTier: true } : {}), launch: ctx.verifyLaunch ?? launchInRun, items, questions: items.map(asQuestion), files: setTexts(s),
+    });
+  } catch (err) {
+    why = oneLine(err.message, 200);
+  }
+  ctx.onStep({ kind: 'grade', of: items.length, small: Object.values(kinds).filter((k) => SMALL.includes(k)).length, why });
+  return kinds;
+}
+
 // The run's end. The points of the last reading go to the owner with her answers: all of them, so nothing
 // she settled by herself is hidden, and one she left out shows as open.
-function doneWith(ctx, c, last = null) {
+async function doneWith(ctx, c, last = null) {
   const said = new Map((last?.answers ?? []).map((a) => [a.point, a]));
   const points = (last?.entry.findings ?? []).map((f) => ({ ...pointOf(f), answer: said.get(f.id)?.answer ?? 'open', reason: said.get(f.id)?.reason ?? '' }));
-  if (!ctx.s.one) newList(ctx.s.store, ctx.s.initiative, ctx.items, points);
+  if (!ctx.s.one) newList(ctx.s.store, ctx.s.initiative, ctx.items, points, await graded(ctx));
   const open = ctx.s.one ? c.vera?.must_fix ?? 0 : points.filter((p) => p.answer === 'open').length;
   ctx.open = open > 0 ? { vera: open } : null;
   return { state: 'done' };
