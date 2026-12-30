@@ -762,7 +762,7 @@ test('F367: two epics given the same number: the second approval is refused with
   await passReader(f, `${D}/epic-due-dates.md`);
   const no = await tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, ['a', 'SAMPLE-50']);
   assert.notEqual(no.code, 0);
-  assert.match(no.err, /J-3 cites S-4, another epic's PRD: cite S-5, this one's, whose row the approval adds; nothing was written/);
+  assert.match(no.err, /J-3 cites S-4, another epic's PRD: cite S-5 as well, this one's, whose row the approval adds; nothing was written/);
   assert.match(no.err, /\/mirai tickets due-dates, then approve again/);
   const { r, t } = await tess(f, { steps: [writeSet(TICKETS, withJourney(J3.replace('(S-2)', '(S-5)')))] });
   assert.equal(r.state, 'done', r.why);

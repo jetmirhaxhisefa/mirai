@@ -140,11 +140,15 @@ export function decide({ cwd, env, initiative, question, pick, reason = '', hard
   const text = withAnswer(start, { section: 'Decisions', id: a.id, heading: a.text, entry, log: logLine(date, a.id, arlo ? 'your call, Arlo' : `${letter}, ${oneLine(reason)}`) });
   const before = changedPaths(workTreeChanges(s.store.checkout, s.store.gitEnv));
   writeFileSync(abs, text);
-  const problems = lintText(text, { source: rel, registry: s.registry, project: projectOf(s.config), linked: { 'research.md': state.research.text } }).filter((p) => p.severity === 'error' && p.code !== 'design-decision' || (p.code === 'design-decision' && !/has no decision/.test(p.reason)));
-  // An answer the lint refuses isn't kept, so the corrected one finds the file as it was.
+  let problems = lintText(text, { source: rel, registry: s.registry, project: projectOf(s.config), linked: { 'research.md': state.research.text } }).filter((p) => p.severity === 'error' && p.code !== 'design-decision' || (p.code === 'design-decision' && !/has no decision/.test(p.reason)));
+  // An answer the lint refuses isn't kept, so the corrected one finds the file as it was. A fault in a line
+  // that was there before isn't this answer's.
+  const [lines, had, own] = [text, start, entry].map((x) => x.split('\n'));
+  const older = problems.filter((p) => had.includes(lines[p.line - 1]) && !own.includes(lines[p.line - 1]));
+  problems = problems.filter((p) => !older.includes(p));
   if (problems.length && state.decisionsDoc) writeFileSync(abs, state.decisionsDoc.text);
   else if (problems.length) rmSync(abs);
-  return { s, before, path: rel, decision: { id: a.id, pick: arlo ? 'arlo' : letter, hard: hard === 'yes' }, problems, open: state.answers.filter((x) => x.id !== a.id && !state.decided.some((d) => d.id === x.id && d.pick)).map((x) => x.id) };
+  return { s, before, path: rel, decision: { id: a.id, pick: arlo ? 'arlo' : letter, hard: hard === 'yes' }, problems, older, open: state.answers.filter((x) => x.id !== a.id && !state.decided.some((d) => d.id === x.id && d.pick)).map((x) => x.id) };
 }
 
 export const questionCount = (q) => (q?.doc ? questionsOf(q.doc).length : 0);

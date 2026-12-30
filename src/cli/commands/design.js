@@ -81,6 +81,7 @@ export function createDesignCommand({ launch = null, verifyLaunch = null, reader
         const r = decide({ cwd: io.cwd, env: io.env, initiative, question: v.decide, pick: v.pick ?? '', reason: v.reason ?? '', hard: v.hard ?? '', now });
         const lines = [r.problems.length ? `not recorded: ${r.decision.id}'s answer breaks the lint, so ${plain(r.path)} is as it was; correct it and record it again` : `recorded: ${r.decision.id} → ${r.decision.pick === 'arlo' ? 'Arlo\'s call' : r.decision.pick}${r.decision.hard ? ' (hard to reverse: it becomes a draft ADR)' : ''}, in ${plain(r.path)}`];
         for (const p of r.problems.slice(0, 5)) lines.push(`  lint: line ${p.line}: ${plain(p.reason)}`);
+        if (!r.problems.length) for (const p of r.older.slice(0, 5)) lines.push(`  lint, there before this answer: line ${p.line}: ${plain(p.reason)}`);
         io.stdout.write(`${lines.join('\n')}\n`);
         if (!r.problems.length) commitPaths({ io, store: r.s.store, config: r.s.config, base: r.s.store.checkout, paths: [r.path], id: initiative, what: `your decision on ${r.decision.id}`, before: r.before });
         if (r.problems.length) return EXIT.FAILURE;

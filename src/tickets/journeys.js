@@ -65,7 +65,7 @@ function withPrdRow(text, blocks, { prd, date, here }) {
   const others = (table?.rows ?? []).filter((r) => r.cells.id !== id && /^The approved PRD\b/.test(r.cells.source ?? '')).map((r) => r.cells.id);
   const cited = blocks.map((b) => ({ b, ids: b.text.match(/\bS-[0-9]+\b/g) ?? [] }));
   const wrong = cited.find((c) => c.ids.length && c.ids.every((s) => others.includes(s)));
-  if (wrong) return { problem: `${wrong.b.id} cites ${wrong.ids[0]}, another epic's PRD: cite ${id}, this one's${there ? '' : ', whose row the approval adds'}` };
+  if (wrong) return { problem: `${wrong.b.id} cites ${wrong.ids[0]}, another epic's PRD: cite ${id} as well, this one's${there ? '' : ', whose row the approval adds'}` };
   if (there || !table || !cited.some((c) => c.ids.includes(id))) return { text };
   const cells = { id, source: here ? 'The approved PRD' : `The approved PRD ${prd}`, where: here ? `\`${prd}\`` : 'you said', date };
   const row = `| ${table.columns.map((c) => cells[c] ?? '').join(' | ')} |`;
