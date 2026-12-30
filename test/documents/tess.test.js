@@ -30,7 +30,7 @@ import { TESS_SCHEMA, checkTessResult } from '../../src/tess/schema.js';
 import { tessStateLines } from '../../src/tess/state.js';
 import { runPick } from '../../src/tickets/pick.js';
 import { DEFAULT_TICKET_TYPES, investigationRefusal, ticketTypesOf } from '../../src/tickets/types.js';
-import { addJourneys, newJourneys } from '../../src/tickets/journeys.js';
+import { addJourneys, newJourneys, prdSource } from '../../src/tickets/journeys.js';
 import { contentHash } from '../../src/sign/sign.js';
 import { setInputs } from '../../src/verify/reader.js';
 import { openedAll, point } from '../helpers/plain-reader.js';
@@ -732,6 +732,62 @@ test('F361: an approved set with a new journey, started again: its journey in jo
   f.git('commit', '-qam', 'the test is named');
   const later = await tess(f, { steps: [writeSet()] });
   assert.deepEqual([later.r.state, later.t.calls.length], ['done', 0], later.r.why);
+});
+
+test('F367: a second epic\'s new journey cites its own PRD: she is told the number, and approving the set adds the row, shown and signed, with no hand edit', async () => {
+  const f = await fixture({ files: SMOKE });
+  const at = join(f.root, '.mirai/context/journeys.md');
+  const mine = J3.replace('(S-2)', '(S-4)');
+  const { r, t } = await tess(f, { steps: [writeSet(TICKETS, withJourney(mine))] });
+  assert.equal(r.state, 'done', r.why);
+  assert.equal(t.calls.length, 1, 'the check sees the row the approval adds');
+  assert.equal(indexOf(t.calls[0]).prd_source, 'S-4');
+  assert.equal(readFileSync(at, 'utf8'), JOURNEYS, 'the check writes nothing');
+  await passReader(f, `${D}/epic-due-dates.md`);
+  const ok = await tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, ['a', 'SAMPLE-50']);
+  assert.equal(ok.code, 0, ok.err);
+  assert.match(ok.out, /its source, added too:\n {2}\+ \| S-4 \| The approved PRD \| `docs\/mirai\/due-dates\/prd\.md` \| \d{4}-\d{2}-\d{2} \|/);
+  const text = readFileSync(at, 'utf8');
+  assert.match(text, /\| S-3 \|[^\n]*\n\| S-4 \| The approved PRD \| `docs\/mirai\/due-dates\/prd\.md` \|[^\n]*\n$/);
+  const line = readJournal(f.store).events.filter((e) => e.type === 'approval' && e.kind === 'context').at(-1);
+  assert.equal(line.content_hash, contentHash(Buffer.from(text)));
+  // Started again after it: nothing to do, and no second row.
+  const again = await tess(f, { steps: [writeSet()] });
+  assert.deepEqual([again.r.state, again.t.calls.length], ['done', 0], again.r.why);
+});
+
+test('F367: two epics given the same number: the second approval is refused with the way on, she renumbers, and it is approved', async () => {
+  const other = '| S-4 | The approved PRD | `README.md` | 2026-12-30 |\n';
+  const f = await fixture({ files: { ...SMOKE, 'README.md': '# x\n', ...setFilesOf(withJourney(J3.replace('(S-2)', '(S-4)'))), '.mirai/context/journeys.md': `${JOURNEYS.trimEnd()}\n${other}` } });
+  await passReader(f, `${D}/epic-due-dates.md`);
+  const no = await tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, ['a', 'SAMPLE-50']);
+  assert.notEqual(no.code, 0);
+  assert.match(no.err, /J-3 cites S-4, another epic's PRD: cite S-5, this one's, whose row the approval adds; nothing was written/);
+  assert.match(no.err, /\/mirai tickets due-dates, then approve again/);
+  const { r, t } = await tess(f, { steps: [writeSet(TICKETS, withJourney(J3.replace('(S-2)', '(S-5)')))] });
+  assert.equal(r.state, 'done', r.why);
+  assert.equal(indexOf(t.calls[0]).prd_source, 'S-5');
+  assert.match(t.calls[0].inputs['lint.json'], /J-3 cites S-4/);
+  await approveSet(f);
+  assert.match(readFileSync(join(f.root, '.mirai/context/journeys.md'), 'utf8'), /\| S-5 \| The approved PRD \| `docs\/mirai\/due-dates\/prd\.md`/);
+});
+
+test('F367: the PRD\'s row on its own: a row is reused, gaps are kept, another table form is followed, another source stays as cited', () => {
+  const prd = 'docs/mirai/due-dates/prd.md';
+  const source = { prd, date: '2026-12-30', here: true };
+  const block = (s) => newJourneys(withJourney(J3.replace('(S-2)', `(${s})`)));
+  const add = (text, s, o = {}) => addJourneys(text, block(s), '', { ...source, ...o });
+  const gaps = JOURNEYS.replaceAll('S-3', 'S-7');
+  assert.equal(prdSource(gaps, prd).id, 'S-8');
+  assert.match(add(gaps, 'S-8').text, /\| S-7 \|[^\n]*\n\| S-8 \| The approved PRD/);
+  const there = add(JOURNEYS, 'S-4').text;
+  assert.deepEqual(prdSource(there, prd).id, 'S-4');
+  assert.equal(add(there.replace(/### J-3[^]*?\n\n(?=## Sources)/, ''), 'S-4').row, undefined);
+  const plain = `${JOURNEYS.split('## Sources')[0]}## Sources\n\nDate | Where | Source | ID\n---|---|---|---\n2026-11-20 | you said | The owner | S-1\n`;
+  assert.equal(add(plain, 'S-2').row, undefined, 'S-2 is cited in the text already, so it is not free');
+  assert.equal(add(plain, 'S-4').row, `| 2026-12-30 | \`${prd}\` | The approved PRD | S-4 |`);
+  assert.deepEqual([add(JOURNEYS, 'S-2').row, add(JOURNEYS, 'S-2').problem], [undefined, undefined], 'another kind of source, on purpose');
+  assert.match(add(JOURNEYS, 'S-4', { here: false }).row, /The approved PRD docs\/mirai\/due-dates\/prd\.md \| you said/);
 });
 
 test('F361: an answer that the approval would refuse the set for is taken back when it is written in', async () => {

@@ -1280,28 +1280,29 @@ function journeysAfter({ store, text, registry, project, prd, now }) {
   // Unit 58j: a project with no journeys.md gets one here, with the PRD as its first source. One that is
   // there and can't be read is refused, never written over.
   const fresh = !existsSync(join(store.checkout, rel));
-  const read = { bytes: fresh ? Buffer.from(firstJourneys({ project: basename(store.checkout), prd, date: now().toISOString().slice(0, 10) })) : readApprovedFile(store.checkout, store.checkout, rel).bytes };
+  const date = now().toISOString().slice(0, 10);
+  const read = { bytes: fresh ? Buffer.from(firstJourneys({ project: basename(store.checkout), date })) : readApprovedFile(store.checkout, store.checkout, rel).bytes };
   let linked = {};
   try {
     linked = { 'feature-map.md': readApprovedFile(store.checkout, store.checkout, `${CONTEXT_DIR}/feature-map.md`).bytes.toString('utf8') };
   } catch {
     linked = {};
   }
-  const added = addJourneys(read.bytes.toString('utf8'), proposed, linked['feature-map.md']);
+  const added = addJourneys(read.bytes.toString('utf8'), proposed, linked['feature-map.md'], { prd, date, here: existsSync(join(store.checkout, prd)) });
   if (added.problem) return added;
-  const { blocks } = added;
+  const { blocks, row } = added;
   if (!blocks.length) return null;
   const lint = (t) => lintText(t, { source: rel, registry, project, approving: true, linked, repo: store.checkout }).filter((p) => p.severity === 'error');
   const id = readFrontmatter(read.bytes)?.value?.id;
-  return { blocks, rel, abs: join(store.checkout, rel), id: typeof id === 'string' ? id : 'journeys', fresh, before: fresh ? null : read.bytes, after: Buffer.from(added.text, 'utf8'), errors: lint(added.text), own: fresh ? [] : lint(read.bytes.toString('utf8')) };
+  return { blocks, row, rel, abs: join(store.checkout, rel), id: typeof id === 'string' ? id : 'journeys', fresh, before: fresh ? null : read.bytes, after: Buffer.from(added.text, 'utf8'), errors: lint(added.text), own: fresh ? [] : lint(read.bytes.toString('utf8')) };
 }
 
 // The same, refused when it can't stand, and shown.
 function journeysChange({ io, ...at }) {
   const j = journeysAfter(at);
   if (!j) return null;
-  if (j.problem) throw Object.assign(new MiraiError(`${j.problem}; nothing was written`, EXIT.BLOCKED), { code: 'journey-numbering' });
-  const { blocks, rel, fresh } = j;
+  if (j.problem) throw Object.assign(new MiraiError(`${j.problem}; nothing was written`, EXIT.BLOCKED), { code: 'journey-numbering', hint: `the ticket planner corrects it: /mirai tickets ${plain(posix.basename(posix.dirname(at.prd)))}, then approve again` });
+  const { blocks, row, rel, fresh } = j;
   refuseOnLint(io, [{ path: `${rel} (as the set's approval would make it)`, errors: j.errors }]);
   io.stdout.write(`new critical journeys: ${blocks.map((b) => `${b.id} (${plain(b.title)})`).join(', ')}; approving the set ${fresh ? `makes ${rel}, which isn't there yet, with ${blocks.length === 1 ? 'it' : 'them'}` : `adds ${blocks.length === 1 ? 'it' : 'them'} to ${rel}`}, and approves journeys.md as it then is\n`);
   for (const b of blocks) for (const l of b.text.split('\n')) io.stdout.write(`  + ${plain(l)}\n`);
@@ -1330,6 +1331,7 @@ export function epicApproval(store, id, bytes, tickets) {
 // decision, signed, on the file's exact bytes: one line, kind context, with the file's type.
 async function approveContext({ id, file, store, io, now, fileArg }) {
   const name = file.path.slice(CONTEXT_DIR.length + 1);
+  if (row) io.stdout.write(`its source, added too:\n  + ${plain(row)}\n`);
   const kind = isContextFile(file.path) ? contextKindOf(name) : null;
   if (!kind) throw new UsageError(`${plain(file.path)} isn't a context file; nothing was written`, `the context files you approve are ${CONTEXT_DIR}/business.md, journeys.md, feature-map.md and conventions-<service>.md`);
   if (!kind.approved) {
