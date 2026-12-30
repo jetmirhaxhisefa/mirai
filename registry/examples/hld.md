@@ -1,7 +1,7 @@
 ---
 id: due-dates-hld
 type: hld
-template: hld@v2
+template: hld@v3
 track: full
 lld: required
 lld_triggers: [entity, contract]

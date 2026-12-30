@@ -38,7 +38,8 @@
   },
   "hld": {
     "1": "sha256:424bdef884aac7639ea1598bccb550944ec065456a7dd6aaf490b974774b4df1",
-    "2": "sha256:fb74f53419a900f09fc501e6b81b8cd6f7d719838692f5366ac0d2a08efcab45"
+    "2": "sha256:fb74f53419a900f09fc501e6b81b8cd6f7d719838692f5366ac0d2a08efcab45",
+    "3": "sha256:9f70c97adf7ab2a261c04dc30e9ecbbc70b97e4fff8380efc66480aa4232e87e"
   },
   "interview": {
     "1": "sha256:a1dda45caed8497b5ca95f535209efad82de0305fc2a794c26f2e42a4489dd3a",

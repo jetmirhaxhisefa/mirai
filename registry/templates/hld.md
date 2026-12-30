@@ -1,7 +1,7 @@
 ---
 id: initiative-hld
 type: hld
-template: hld@v2
+template: hld@v3
 track: full
 lld: not-required
 lld_reason: the reason no LLD is needed, in a few words
@@ -162,7 +162,10 @@ Omitted: the reason this section doesn't apply to this design.
 
 ## Failure modes
 
-Omitted: the reason this section doesn't apply to this design.
+<!-- done when: one row per form and per action that waits for an answer: each new or changed one, and each existing one this design adds a way to interrupt (a log-out, a closed view). Each cell says what the person keeps and is told; "as <row>" is fine. Typed text is kept wherever the app can keep it; it is lost only where it can't, and then a message says so. While it waits: can they still type, and does the answer replace that? Refused or failed: the message, where it shows when another is already there, and what pressing again sends, untouched fields included. Left or logged out first: does it finish, and where does a failure show? Login lost: what happens to typed text. Each cell is your call: no question, no D-n line. Below: one bullet per failure of a part, such as the database. No such form or action: only the bullets, or Omitted: <reason> -->
+| Form or action | While it waits | Refused or failed, then pressed again | Left or logged out first | Login lost |
+|---|---|---|---|---|
+| Rename the thing | the field is locked | a message under the field, the text stays; again sends the field as it is | it finishes; a failure shows on the list | the text comes back after the log-in |
 
 ## Test strategy
 
