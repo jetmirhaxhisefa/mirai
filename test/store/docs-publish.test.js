@@ -402,10 +402,10 @@ test('45 T6: signing the set publishes the initiative and MIRAI merges its docs 
   assert.notEqual(p.bareGit('rev-parse', 'refs/heads/main'), main0);
   const changed = p.bareGit('diff', '--name-only', main0, 'refs/heads/main').split('\n');
   assert.ok(changed.every((x) => x.startsWith(`${D}/`)), changed.join(', '));
-  // Approving the same set again doesn't merge twice: this clone is behind the host's main now, so
-  // the publish says so, with the commands, and your approval stands.
+  // Approving the same set again doesn't merge twice, and opens no second, empty pull request (F368).
   const again = await p.approveEpic();
-  assert.match(again.out, /^published: not yet: the host's main has commits this clone doesn't; your approval stands\. When that's fixed: mirai docs publish due-dates, then mirai docs merge due-dates$/m);
+  assert.match(again.out, /^published: due-dates, unchanged \(pull request #1: https:\/\/github\.com\/acme\/app\/pull\/1\)$/m);
+  assert.match(again.out, /^merged: already \(https:\/\/github\.com\/acme\/app\/pull\/1\)$/m);
   assert.equal(readJournal(p.store).events.filter((e) => e.type === 'docs_merged').length, 1);
 });
 
@@ -646,11 +646,22 @@ test('F368: a file a teammate deleted on the host, not fetched here: the merge f
   g('rm', '-q', 'docs/mirai/older/prd.md');
   g('commit', '-qm', 'gone');
   g('push', '-q', 'origin', 'main');
-  await p.approveEpic();
   const away = (a) => Object.defineProperties({ ...p.hostOf(a) }, { pushUrl: { value: join(tempDir('gone'), 'none.git') }, ca: { value: null } });
+  await p.approveEpic(away);
   await refused(() => docsMerge({ cwd: p.root, env: p.env, initiative: 'due-dates', hostOf: away }), 'fetch-first');
   const { gaps } = await refused(() => p.merge(), 'docs-gaps');
   assert.deepEqual(gaps.map((x) => /a link points to a file that does not exist/.test(x.gap)), [true], JSON.stringify(gaps));
+});
+
+test('F368: a teammate pushed to the integration branch, not fetched here: the set\'s approval still publishes and merges its documents', async () => {
+  const p = project('github');
+  await p.approvePrd();
+  const mate = join(tempDir('mate'), 'c');
+  execFileSync('/usr/bin/git', ['clone', '-q', p.bare, mate]);
+  const g = (...a) => execFileSync('/usr/bin/git', ['-C', mate, '-c', 'user.name=m', '-c', 'user.email=m@example.com', ...a]);
+  g('commit', '-q', '--allow-empty', '-m', 'theirs');
+  g('push', '-q', 'origin', 'main');
+  assert.match((await p.approveEpic()).out, /^merged: /m);
 });
 
 test('F368: a link to another initiative\'s unmerged ADR, or to a context file nobody signed for this one, is refused before the signature; this initiative\'s own ADR goes along', async () => {

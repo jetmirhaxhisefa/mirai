@@ -203,6 +203,7 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   // The base: the host's integration branch, which this clone must have.
   const tip = host.branchTip(integration);
   if (!tip) throw fail(`the host has no ${integration} branch`, 'base-not-pushed', `push ${integration} first`);
+  if (!commitOf(store.checkout, tip, store.gitEnv)) fetchHostIntegration(store.checkout, host, integration, store.gitEnv);
   if (!commitOf(store.checkout, tip, store.gitEnv)) throw fail(`the host's ${integration} has commits this clone doesn't`, 'fetch-first', `git fetch origin ${integration}, then run it again`);
 
   // The docs branch: MIRAI's own, here and on the host; a commit someone else pushed is never
@@ -258,7 +259,11 @@ export async function docsPublish({ cwd, env, initiative, hostOf = hostFor, now 
   let outcome;
   let number;
   let url;
-  if (!mr || mr.state === 'merged') {
+  if (mr?.state === 'merged' && !names.length) {
+    // Published again as it was merged: no second, empty request.
+    ({ number, url } = mr);
+    outcome = 'unchanged';
+  } else if (!mr || mr.state === 'merged') {
     const opened = host.openMr({ base: integration, head: branch, title, body });
     ({ number, url } = opened);
     outcome = 'opened';
