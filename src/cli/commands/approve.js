@@ -648,6 +648,7 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   const interview = pair ? interviewOf(base, brief.file.path, briefText, registry) : { linked: {}, files: [] };
   if (pair) results.unshift({ path: brief.file.path, errors: lintText(briefText, { source: brief.file.path, registry, project, approving: true, linked: interview.linked }) });
   refuseOnLint(io, results);
+  refuseOnLint(io, unmergedLinks({ store, config, conn, registry, project, folder: posix.dirname(file.path), only: results.map((r) => r.path) }));
   const briefBound = fileHashes(interview.files);
   // Unit 40: Vera's result for each document this decision approves (on standard, the brief too),
   // before the reader test. Unit 34: the PRD's summary (on standard it covers the brief too) has its
@@ -1083,6 +1084,9 @@ function setChecks({ id, file, text, input, store, registry, config, project, ba
   return { results, trace: traceOfSet({ base, file: { path: file.path }, text, input, registry }) };
 }
 
+// F368: the set's links its merge would refuse, with journeys.md as this approval would make it.
+const linksOfSet = ({ path, journeys, ...at }) => unmergedLinks({ ...at, folder: posix.dirname(path), adds: journeys?.after ? { [journeys.rel]: journeys.after } : {} });
+
 // F361: everything the approval would refuse the set for, as lint problems for the ticket planner, so that
 // "ready for your approval" is true. `yours`: a fault in a file she may not change, with your way out.
 export function setProblems({ path, store, registry, config, project, base, conn, now }) {
@@ -1097,10 +1101,18 @@ export function setProblems({ path, store, registry, config, project, base, conn
   const { results, trace } = setChecks({ id: input.id, file: { path }, text, input, store, registry, config, project, base, conn });
   const j = journeysAfter({ store, text, registry, project, prd: input.prd.path, now });
   const has = (list, p) => list?.some((o) => o.reason === p.reason);
+  // F368: a link in her files is hers to change, but for an ADR's, which MIRAI renders from the design.
+  const hers = [{ path, bytes: Buffer.from(text) }, ...input.tickets];
+  const links = linksOfSet({ path, store, config, conn, registry, project, journeys: j }).flatMap((r) => r.errors.map((p) => {
+    const line = hers.find((f) => f.path === p.file)?.bytes.toString('utf8').split(/\r?\n/)[p.line - 1];
+    const yours = line === undefined ? 'merge the linked file first, or take the link out and approve that document again' : /\bADR-\d+/.test(line) ? 'merge the documents of the linked ADR\'s initiative first' : null;
+    return { ...p, ...(yours ? { yours } : {}) };
+  })).filter((p) => !results.some((r) => r.path === p.file && r.errors.some((o) => o.severity === 'error' && o.line === p.line)));
   // A link that the lint already names is told once.
   const told = new Set(results.flatMap((r) => r.errors.filter((p) => p.severity === 'error' && p.code === 'graph-coverage').flatMap((p) => p.reason.match(/[A-Z][A-Z0-9-]*-\d+(?:\.\d+)*/g)?.slice(0, 1) ?? [])));
   return [
     ...results.flatMap((r) => r.errors.filter((p) => p.severity === 'error').map((p) => ({ ...p, file: r.path }))),
+    ...links,
     ...trace.missing.filter((m) => !(m.kind === 'coverage' && told.has(m.id))).map((m) => ({ ...at, code: `trace-${m.kind}`, reason: `${m.what} (${m.where})`, ...(m.where === input.prd.path ? { file: m.where, yours: `mirai write ${posix.basename(posix.dirname(path))}, then approve the PRD again` } : {}) })),
     ...(j?.problem ? [{ ...at, code: 'journey-numbering', reason: j.problem }] : []),
     ...(j?.own ?? []).filter((p) => has(j.errors, p)).map((p) => ({ ...p, file: j.rel, yours: `repair that line, then: mirai approve --file ${j.rel}` })),
@@ -1118,7 +1130,7 @@ function epicState({ id, file, store, io, now, registry, config, project, base, 
   const input = epicInputs(base, file.path, text, registry);
   const { results, trace } = setChecks({ id, file, text, input, store, registry, config, project, base, conn });
   refuseOnLint(io, results);
-  refuseOnLint(io, unmergedLinks({ store, config, conn, registry, project, folder: posix.dirname(file.path) }));
+  refuseOnLint(io, linksOfSet({ path: file.path, store, config, conn, registry, project, journeys: journeysAfter({ store, text, registry, project, prd: input.prd.path, now }) }));
   // Unit 43 (Scope 2): trace's documents scope: a set with a broken link is refused, each link named.
   refuseOnTrace(io, trace);
   const prdId = typeof input.prdValue.id === 'string' ? input.prdValue.id : null;

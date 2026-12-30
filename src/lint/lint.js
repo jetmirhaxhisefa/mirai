@@ -216,7 +216,7 @@ export function lintFile(file, ctx) {
 
   let bytes;
   try {
-    bytes = bytesOf(abs, ctx);
+    bytes = bytesHere(abs, ctx);
   } catch (err) {
     if (inside) return notADocument({ code: 'unreadable', reason: `the file can't be read (${err.code ?? 'not a regular file'})` });
     problems.push({ severity: 'warning', file, line: 1, column: 1, code: 'unreadable', reason: `the file can't be read (${err.code ?? 'not a regular file'}), so it isn't linted` });
@@ -288,7 +288,7 @@ export function readTicketFolder(fromDir, ctx) {
   }
   for (const name of names) {
     try {
-      const doc = parseDocument(bytesOf(join(dir, name), ctx).toString('utf8'), `tickets/${name}`);
+      const doc = parseDocument(bytesHere(join(dir, name), ctx).toString('utf8'), `tickets/${name}`);
       all.push({ path: `tickets/${name}`, value: doc.value, doc });
     } catch {
       // not a document: its own lint says why
@@ -365,11 +365,9 @@ function namesKnownType(bytes, ctx) {
   return Boolean(m && Object.hasOwn(ctx.registry.documentTypes, m[1]));
 }
 
-function bytesOf(abs, ctx) {
-  if (ctx.texts?.has(abs)) return Buffer.from(ctx.texts.get(abs));
-  const read = ctx.there?.(toPosix(relative(ctx.root, abs)))?.read;
-  return read ? read() : readRegularFile(abs);
-}
+const bytesHere = (abs, ctx) => (ctx.texts?.has(abs) ? Buffer.from(ctx.texts.get(abs)) : readRegularFile(abs));
+// A linked file's: from the commit, when `there` answers from one.
+const bytesOf = (abs, ctx) => ctx.there?.(toPosix(relative(ctx.root, abs)))?.read?.() ?? bytesHere(abs, ctx);
 
 // Reads a regular file without following a link and without blocking on a FIFO swapped in.
 function readRegularFile(abs) {

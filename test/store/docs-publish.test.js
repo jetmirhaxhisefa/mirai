@@ -6,7 +6,12 @@ import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { setProblems } from '../../src/cli/commands/approve.js';
 import { REGISTRY_DIR } from '../../src/cli/commands/lint.js';
+import { projectOf } from '../../src/lint/lint.js';
+import { openDocsStore } from '../../src/store/connectors/index.js';
+import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
+import { loadRegistry } from '../../src/config/registry.js';
 import { EXIT } from '../../src/cli/exit-codes.js';
 import { main } from '../../src/cli/main.js';
 import { init } from '../../src/install/init.js';
@@ -556,14 +561,21 @@ test('F368: a link to a file that is only in the checkout is refused before the 
   const p = project('github');
   mkdirSync(join(p.root, 'docs/mirai/older'), { recursive: true });
   writeFileSync(join(p.root, 'docs/mirai/older/prd.md'), '# Older\n');
-  linking(p, 'After [the older one](../older/prd.md).');
   await p.approvePrd();
+  // The PRD's own approval asks it too.
+  linking(p, 'After [the older one](../older/prd.md).');
+  await passReader({ root: p.root, env: p.env }, `${D}/prd.md`);
+  veraBefore(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], { root: p.root, env: p.env });
+  const early = await p.run(['approve', 'due-dates-prd', '--file', `${D}/prd.md`], ['a', 'due-dates-prd']);
+  assert.notEqual(early.code, EXIT.OK);
+  assert.match(early.err, /due-dates\/prd\.md:\d+: a link points to a file that won't be on main after the merge/);
+  sign(p);
   await passReader({ root: p.root, env: p.env }, `${D}/epic-due-dates.md`);
   const approve = () => p.run(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], ['a', 'SAMPLE-50']);
   veraBefore(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], { root: p.root, env: p.env });
   const no = await approve();
   assert.notEqual(no.code, EXIT.OK);
-  assert.match(no.err, /due-dates\/prd\.md:\d+: a link points to a file that isn't on main \(a link's file has to be merged already .*mirai docs merge <its name>/);
+  assert.match(no.err, /due-dates\/prd\.md:\d+: a link points to a file that won't be on main after the merge \(a link's file has to be merged already .*mirai docs merge <its name>/);
   assert.equal(readJournal(p.store).events.some((e) => e.type === 'approval' && e.kind === 'epic'), false);
   // Merged first (after this one's docs branch was made, at the PRD's approval), it is approved and merged.
   onMain(p, { 'docs/mirai/older/prd.md': '# Older\n' });
@@ -577,6 +589,72 @@ test('F368: a link to a file that is only in the checkout is refused before the 
   await q.publish();
   const { gaps } = await refused(() => q.merge(), 'docs-gaps');
   assert.ok(gaps.some((g) => g.path.startsWith(`${D}/prd.md:`) && /a file that does not exist/.test(g.gap)), JSON.stringify(gaps));
+});
+
+// The PRD as it is, signed as an earlier MIRAI let you.
+function sign(p) {
+  appendEvent(p.store, { type: 'approval', by: 'human', item: 'due-dates-prd', kind: 'prd', path: `${D}/prd.md`, content_hash: contentHash(readFileSync(p.at('prd.md'))), decision: 'accepted', answered_after_s: 1 }, { signer: loadSigner(p.env, p.store) });
+}
+const tryEpic = async (p) => {
+  await passReader({ root: p.root, env: p.env }, `${D}/epic-due-dates.md`);
+  veraBefore(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], { root: p.root, env: p.env });
+  return p.run(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], ['a', 'SAMPLE-50']);
+};
+
+test('F368: a file or heading that main lost after the docs branch was made is refused, before the signature and at the merge, though the docs head still has it', async () => {
+  const older = 'docs/mirai/older/prd.md';
+  for (const [link, change, why] of [
+    ['../older/prd.md', (p) => { p.git('rm', '-q', older); p.git('commit', '-qm', 'gone'); p.git('push', '-q', p.bare, 'main'); }, /a link points to a file that/],
+    ['../older/prd.md#goals', (p) => onMain(p, { [older]: '# Older\n\n## Aims\n' }), /no heading with the anchor #goals/],
+  ]) {
+    const make = async () => {
+      const p = project('github');
+      onMain(p, { [older]: '# Older\n\n## Goals\n' });
+      linking(p, `See [it](${link}).`);
+      await p.approvePrd();
+      return p;
+    };
+    const p = await make();
+    change(p);
+    const no = await tryEpic(p);
+    assert.notEqual(no.code, EXIT.OK);
+    assert.match(no.err, why);
+    // Signed before main changed; the merge was waiting for the host's checks.
+    const q = await make();
+    q.host.write((s) => { s.ci = [{ name: 'docs-ci', status: 'in_progress', conclusion: null }]; });
+    assert.match((await q.approveEpic()).out, /^merged: not yet: its checks are still running/m);
+    change(q);
+    q.host.write((s) => { s.ci = []; });
+    const { gaps } = await refused(() => q.merge(), 'docs-gaps');
+    assert.deepEqual([gaps.length, why.test(gaps[0].gap)], [1, true], JSON.stringify(gaps));
+  }
+});
+
+test('F368: a link to another initiative\'s unmerged ADR, or to a context file nobody signed for this one, is refused before the signature; this initiative\'s own ADR goes along', async () => {
+  const adr = (id, initiative) => read('examples/adr.md').replaceAll('ADR-0001', id).replace(/^initiative:.*$/m, `initiative: ${initiative}`);
+  for (const [path, text, ok] of [['docs/decisions/ADR-0007-other.md', adr('ADR-0007', 'older'), false], ['.mirai/context/business.md', '# B\n', false], ['docs/decisions/ADR-0001-reminder-queue.md', adr('ADR-0001', 'due-dates'), true]]) {
+    const p = project('github');
+    mkdirSync(join(p.root, path, '..'), { recursive: true });
+    writeFileSync(join(p.root, path), text);
+    linking(p, `See [it](../../../${path}).`);
+    sign(p);
+    const r = await tryEpic(p);
+    if (ok) assert.doesNotMatch(r.err, /a link points to/);
+    else assert.match(r.err, /due-dates\/prd\.md:\d+: a link points to a file that won't be on main after the merge/, path);
+    assert.equal(readJournal(p.store).events.some((e) => e.type === 'approval' && e.kind === 'epic'), ok, r.err);
+  }
+});
+
+test('F368: the planner\'s own check names such a link: yours in the PRD, hers in the epic', async () => {
+  const p = project('github');
+  mkdirSync(join(p.root, 'docs/mirai/older'), { recursive: true });
+  writeFileSync(join(p.root, 'docs/mirai/older/prd.md'), '# Older\n');
+  linking(p, 'See [it](../older/prd.md).');
+  writeFileSync(p.at('epic-due-dates.md'), `${EPIC.trimEnd()}\n\nSee [it](../older/prd.md).\n`);
+  const config = trustedConfig(snapshot({ cwd: p.root, env: p.env }));
+  const conn = openDocsStore({ store: p.store, config });
+  const found = setProblems({ path: `${D}/epic-due-dates.md`, store: p.store, registry: loadRegistry(REGISTRY_DIR), config, project: projectOf(config), base: conn.base, conn, now: () => new Date() }).filter((x) => /after the merge/.test(x.reason));
+  assert.deepEqual(found.map((x) => [x.file, Boolean(x.yours)]), [[`${D}/epic-due-dates.md`, false], [`${D}/prd.md`, true]]);
 });
 
 // ---- 58j: journeys.md and business.md go along (Jet's narrow permission, 24 December 2026) ------------
