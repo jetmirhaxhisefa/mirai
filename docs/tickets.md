@@ -85,7 +85,7 @@ document.
 and lists it: the question, two or three options, one recommended, and the exact lines each option
 changes. You settle it in your Claude session, and sign in your terminal:
 
-1. `/mirai tickets --decisions <initiative>`: one question at a time. MIRAI records each answer
+1. `/mirai tickets --decisions <initiative>`: one question at a time, each option tried against the lint before. MIRAI records each answer
    (`mirai tickets <initiative> --decide Q-1 --pick 2`, or `recommended` when you leave it to MIRAI).
 2. `/mirai tickets <initiative>`: MIRAI writes the lines, the lint runs and a fresh agent reads the
    result once, which can take half an hour. With no decisions, her own run ends with that reading.
@@ -221,7 +221,9 @@ branches: epic      # the default when the field is absent
   [review-mr.md](review-mr.md), "An epic").
 - **`direct`:** each ticket's MR goes straight to the integration branch, and you merge each one.
   Only on request (for a complicated feature where rolling back one small change is safer), so it
-  needs an item under the epic's "Decisions for you" with the reason, or the epic lint fails.
+  needs an item under the epic's "Decisions for you" with the reason, or the epic lint fails. The item
+  cites your answer in the interview (its Q-n or your words) and says that an unattended run stops at
+  each ticket until you merge it: Tess has to fix an item without them, `mirai lint` warns.
 - **A lone ticket** (no `epic`, such as a bug) is always direct.
 
 The lint also fails `release: together` with `branches: direct` (a together release goes live

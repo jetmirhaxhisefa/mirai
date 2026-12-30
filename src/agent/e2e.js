@@ -143,7 +143,7 @@ export function journeySections(text) {
   }
   return Object.fromEntries(Object.entries(out).map(([id, j]) => {
     const line = j.lines.find((x) => /^\s*E2E test:/.test(x)) ?? '';
-    const path = /`([^`]+)`/.exec(line)?.[1] ?? null;
+    const path = /:\s*none yet\b/i.test(line) ? null : /`([^`]+)`/.exec(line)?.[1] ?? null;
     return [id, { name: j.name, text: j.lines.join('\n').trim().slice(0, 4000), test: path }];
   }));
 }

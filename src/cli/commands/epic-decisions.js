@@ -1,10 +1,9 @@
 import { existsSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { join } from 'node:path';
 
 import { EXIT } from '../exit-codes.js';
 import { MiraiError } from '../errors.js';
 import { readApprovedFile } from '../human-move.js';
-import { lintPaths } from '../../lint/lint.js';
 import { readFrontmatter } from '../../lint/frontmatter.js';
 import { checkInitiative } from '../../store/connectors/common.js';
 import { docsStoreFor } from '../../store/connectors/index.js';
@@ -15,9 +14,9 @@ import { changedPaths } from '../../agent/scope.js';
 import { workTreeChanges } from '../../store/git.js';
 import { subjectHash, verifyResultFor } from '../../store/verify-results.js';
 import { checkTree, commitDocs } from '../../tess/run.js';
-import { sitting } from '../../tickets/sitting.js';
+import { sitting, writtenLint } from '../../tickets/sitting.js';
 import { epicTicketFiles, verifyOn } from '../../verify/gate.js';
-import { refuseOnLint } from './approve.js';
+import { refuseOnLint, setProblems } from './approve.js';
 import { renderEpicFile } from '../../tess/render.js';
 
 // Unit 58j: an epic's decisions, written in and read once (src/tickets/sitting.js), for both places:
@@ -45,7 +44,9 @@ export async function settleEpic({ io, store, config, registry, project, base, c
     store, io, initiative, base, epicPath: path, tickets: epicTicketFiles(base, path, id), now,
     write: !read ? null : { ...treeSteps({ io, store, config, conn, initiative }), check: (signing) => {
       renderEpicFile({ abs: join(base, path), root: base, registry, config, repo: store.checkout });
-      const found = lintPaths({ root: base, paths: [join(base, posix.dirname(path))], files: null, registry, docsRoot: conn?.docsRoot ?? config.docs?.root ?? 'docs/mirai', project, repo: store.checkout }).problems.filter((p) => p.severity === 'error' && signing.has(p.file));
+      const found = writtenLint({ base, epicPath: path, signing, registry, config, conn, project, repo: store.checkout });
+      // What the approval would refuse, too (F361); a fault that isn't your answers' is left to it.
+      found.push(...setProblems({ path, store, registry, config, project, base, conn, now }).filter((p) => !p.yours && !found.some((o) => o.file === p.file && o.reason === p.reason)));
       try {
         refuseOnLint(io, [...new Set(found.map((p) => p.file))].map((f) => ({ path: f, errors: found.filter((p) => p.file === f) })));
       } catch (err) {

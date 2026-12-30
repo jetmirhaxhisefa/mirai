@@ -9,7 +9,7 @@ export const NEW_JOURNEYS = 'New critical journeys';
 
 // The journey blocks under the epic's section: [{ id, title, text }], `text` the block as written
 // (its ### heading line to the next ### or ## heading). Empty when the section holds none.
-export function newJourneys(text) {
+export function newJourneys(text, section = NEW_JOURNEYS) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   let inSection = false;
@@ -27,7 +27,7 @@ export function newJourneys(text) {
     if (f) fence = fence ? (l.trim().startsWith(fence) ? null : fence) : f[1];
     if (!fence && /^ {0,3}#{1,2}[ \t]/.test(l)) {
       close();
-      inSection = /^ {0,3}##[ \t]+New critical journeys[ \t]*#*[ \t]*$/.test(l);
+      inSection = /^ {0,3}##[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(l)?.[1] === section;
       continue;
     }
     if (!inSection) continue;
@@ -46,10 +46,15 @@ export function newJourneys(text) {
 // The feature map's journeys: { J-n: name }. It numbers them in journeys.md's own series.
 export const mapJourneys = (mapText) => Object.fromEntries([...String(mapText ?? '').matchAll(/^[ \t]*\|[ \t]*(J-[0-9]+):[ \t]*([^|\n]*?)[ \t]*\|/gm)].map((m) => [m[1], m[2]]));
 
-// journeys.md with the blocks added before its "## Sources" (or at its end): { text } or { problem }
-// when a J-n is already in it, or names another journey in the feature map (58j).
-export function addJourneys(journeysText, blocks, mapText = '') {
+// journeys.md with the blocks added before its "## Sources" (or at its end): { text, blocks } or { problem }
+// when a J-n is already in it, or names another journey in the feature map (58j). A block an earlier approval
+// of the set wrote there is left out of `blocks`: the same text, but for its test, which may be named since.
+export function addJourneys(journeysText, all, mapText = '') {
   const text = String(journeysText).replace(/\r\n?/g, '\n');
+  const bare = (b) => b.text.replace(/^E2E test:.*$/m, '').trim();
+  const there = newJourneys(text, 'Journeys').map(bare);
+  const blocks = all.filter((b) => !there.includes(bare(b)));
+  if (!blocks.length) return { text, blocks };
   const map = mapJourneys(mapText);
   const same = (a, b) => a.toLowerCase().replace(/\s+/g, ' ').trim() === b.toLowerCase().replace(/\s+/g, ' ').trim();
   const free = 1 + Math.max(0, ...[...Object.keys(map), ...[...text.matchAll(/^ {0,3}###[ \t]+(J-[0-9]+)\b/gm)].map((m) => m[1])].map((id) => Number(id.slice(2))));
@@ -59,8 +64,8 @@ export function addJourneys(journeysText, blocks, mapText = '') {
   }
   const add = blocks.map((b) => b.text).join('\n\n');
   const at = text.search(/^## Sources[ \t]*$/m);
-  if (at < 0) return { text: `${text.replace(/\n+$/, '')}\n\n${add}\n` };
-  return { text: `${text.slice(0, at).replace(/\n+$/, '')}\n\n${add}\n\n${text.slice(at)}` };
+  if (at < 0) return { text: `${text.replace(/\n+$/, '')}\n\n${add}\n`, blocks };
+  return { text: `${text.slice(0, at).replace(/\n+$/, '')}\n\n${add}\n\n${text.slice(at)}`, blocks };
 }
 
 // A new journeys.md (unit 58j), in its template's form: no journey yet, and the approved PRD as S-1.
