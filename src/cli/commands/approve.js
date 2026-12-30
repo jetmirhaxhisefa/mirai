@@ -1,6 +1,6 @@
 import { planCheckLines, planCheckOf } from '../../agent/plan-check.js';
-import { choiceRows, writeSitting } from '../../tickets/sitting.js';
-import { answerLines, BACK } from '../../design/answers.js';
+import { choiceRows, decisionLines, writeSitting } from '../../tickets/sitting.js';
+import { BACK } from '../../design/answers.js';
 import { settleEpic } from './epic-decisions.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -891,7 +891,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       if (dropped.length) io.stdout.write(`dropped on this screen: ${dropped.map((d) => plain(d.ticket)).join(', ')} (MIRAI removed ${dropped.length === 1 ? 'its file' : 'their files'} and rendered the epic again; lint clean, trace passes, coverage unchanged)\n`);
       io.stdout.write(`the tickets (key, type, priority, order, size, blocks, title):\n`);
       for (const r of rows) io.stdout.write(`${rowLine(r)}\n`);
-      if (sat) io.stdout.write(`${answerLines(sat.earlier, 'decisions you took before the ticket planner last changed the set, with the lines written then (read in the set whether it still says so):')}${answerLines(decided)}`);
+      if (sat) io.stdout.write(`${decisionLines(sat.earlier, 'decisions you took before the ticket planner last changed the set, with the lines written then (read in the set whether it still says so):')}${decisionLines(decided)}`);
       const asked = now().getTime();
       const decision = await askChoice(prompter, `accepted as is / edited / rejected, or go through the tickets and the release mode? ${decided.length ? `[a/e/r/t/s]${BACK}` : '[a/e/r/t]'} `, { ...DECISIONS, t: 'tickets', ...(decided.length ? { s: 'back' } : {}) });
       if (decision === 'back') {
@@ -966,7 +966,8 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       // Unit 58j (P2): the documents your decisions changed, and each decision, with the same unlock.
       const satLines = decision === 'rejected' || !sat ? [] : [
         ...sat.docs.map((d) => checkEvent({ type: 'approval', by: 'human', item: d.item, kind: d.kind, path: d.path, content_hash: d.hash, decision: 'accepted', answered_after_s: answeredAfter, ...verifierField(vera) })),
-        ...Object.keys(sat.choices).map((q) => checkEvent({ type: 'decision_answer', by: 'script', item: initiative, initiative, version: 1, question_id: q, answer_type: 'answered' })),
+        // F362: what MIRAI chose is a line of its own, never an answer of yours.
+        ...sat.items.map((i) => checkEvent({ by: 'script', item: initiative, initiative, version: 1, question_id: i.id, ...(sat.chosen.includes(i.id) ? { type: 'decision_question', decision_type: i.kind, source: 'mirai', choice: plain(i.options[sat.choices[i.id] - 1].label).slice(0, 300) } : { type: 'decision_answer', answer_type: 'answered' }) })),
       ];
       for (const d of sat?.docs ?? []) if (contentHash(readApprovedFile(base, base, d.path).bytes) !== d.hash) throw new MiraiError(`${d.path} changed while you were answering; nothing was written`, EXIT.FAILURE);
       const setLines = decision === 'rejected' ? [] : again.tickets.filter((t) => !dropped.some((d) => d.ticket === t.id)).map((t) => ({

@@ -39,7 +39,7 @@ import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
 import { journeySections } from '../../src/agent/e2e.js';
 import { isWriteStaging } from '../../src/agent/staging.js';
-import { readSitting, recordChoice } from '../../src/tickets/sitting.js';
+import { readSitting, recordChoice, sittingState } from '../../src/tickets/sitting.js';
 import { epicAt, settleEpic, treeSteps } from '../../src/cli/commands/epic-decisions.js';
 import { afterPause, answerFor, autoAnswer, autoApprove, autoRefusal, CASES, prdWithGap } from '../probes/tess-probes.js';
 import { installed } from '../tests/run-fixture.js';
@@ -322,6 +322,24 @@ test('58j-P2: a question of hers doesn\'t stop the run: the set is finished, its
   assert.equal(r.state, 'done', r.why);
   assert.equal(t.calls.length, 1);
   assert.deepEqual(readSitting(f.store, 'due-dates').items, [ITEM]);
+});
+
+test('F362: started again, she gets the answers the owner gave, and asking one again asks nobody', async () => {
+  const f = await fixture();
+  const at = { store: f.store, initiative: 'due-dates', base: f.root, epicPath: `${D}/epic-due-dates.md`, tickets: Object.keys(TICKETS).map((p) => ({ path: `${D}/${p}` })) };
+  const first = await tess(f, { steps: [(o, fx) => ({ ...writeSet(MARKED)(o, fx), items: [{ ...ITEM, kind: 'data-loss' }] })] });
+  assert.equal(first.r.state, 'done', first.r.why);
+  assert.deepEqual(sittingState(at).open, ['Q-1']);
+  recordChoice({ ...at, question: 'Q-1', pick: '2' });
+  // A fault in the set starts her again.
+  const p = join(f.root, D, 'tickets/SAMPLE-57.md');
+  writeFileSync(p, readFileSync(p, 'utf8').replace(/^# .*$/m, '# TBD'));
+  f.git('commit', '-qam', 'a fault');
+  const { r, t } = await tess(f, { steps: [(o, fx) => ({ ...writeSet(MARKED)(o, fx), items: [{ ...ITEM, kind: 'data-loss' }] })] });
+  assert.equal(r.state, 'done', r.why);
+  assert.deepEqual(JSON.parse(t.calls[0].inputs['decided.json']), [{ question: ITEM.question, answer: ITEM.options[1], written: false }]);
+  assert.deepEqual(sittingState(at).open, []);
+  assert.equal(sittingState(at).drafts['Q-1'].pick, 2);
 });
 
 test('58j-P2: a list that doesn\'t fit the documents goes back to her: a line that isn\'t there, a mark with no item', async () => {
