@@ -85,7 +85,7 @@ export function questionsOf(doc, { section: name = 'Questions', prefix = 'Q' } =
 // decision, just fix it" and "leave it open and accept it" (the persona's name may differ: the
 // option is read by its words "is wrong").
 export const ANSWER_TYPES = Object.freeze(['answered', 'vera-wrong', 'not-a-decision', 'left-open']);
-export const FINDING_KINDS = Object.freeze(['scope', 'audience', 'money-legal', 'number', 'conflict', 'trade-off', 'other', 'invented', 'reopen']);
+export const FINDING_KINDS = Object.freeze(['scope', 'audience', 'money-legal', 'data-loss', 'hard-to-change', 'number', 'conflict', 'trade-off', 'unsure', 'other', 'invented', 'reopen']);
 const FINDING = /^Finding:[ \t]*(.*)$/;
 const KIND = /^Kind:[ \t]*(.*)$/;
 const ANSWER_TYPE = /^Answer type:[ \t]*(.*)$/;
@@ -271,7 +271,7 @@ export function checkInterview(doc, def, ctx, add) {
     add({
       code: 'interview-state', ...stateAt,
       reason: open.length ? `the interview is ${state}: ${listed(open)} ${open.length === 1 ? 'is' : 'are'} open` : `the interview is ${state}${yes ? ', but the restatement says "Confirmed: yes"' : ', with no question left open'}`,
-      hint: open.length ? 'answer them in the session, then confirm the restatement' : yes ? 'set state: confirmed' : 'write the restatement, get the owner\'s explicit "yes", then set state: confirmed',
+      hint: open.length ? `answer them in the session, then ${yes ? 'set state: confirmed; the restatement is confirmed already, so ask again only if an answer changes one of its lines' : 'confirm the restatement'}` : yes ? 'set state: confirmed' : 'write the restatement, get the owner\'s explicit "yes", then set state: confirmed',
     });
   }
 

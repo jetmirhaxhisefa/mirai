@@ -14,9 +14,8 @@ import { openStore } from '../../store/home.js';
 import { readJournal } from '../../store/journal.js';
 import { VERIFY_AGENT } from '../../verify/gate.js';
 import { readerInRun, readerStepLine, runReaderTest } from '../../write/reader.js';
-import { choiceRows, decisionsBrief, readSitting, recordChoice, sittingState } from '../../tickets/sitting.js';
+import { choiceRows, decisionLines, decisionsBrief, readSitting, recordChoice, sittingState } from '../../tickets/sitting.js';
 import { designChangePending, notesPending, readDoc, runTess, TESS_AGENT } from '../../tess/run.js';
-import { answerLines } from '../../design/answers.js';
 import { epicAt, hasReading, settleEpic, treeSteps } from './epic-decisions.js';
 import { createVerifyCommand } from './verify.js';
 import { tessStateLines } from '../../tess/state.js';
@@ -79,9 +78,9 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
       const settle = async (e) => settleEpic({ ...e, io: { ...io, verifyCommand: io.verifyCommand ?? createVerifyCommand({ launch: verifyLaunch }) }, initiative, project: projectOf(e.config), base: e.conn.base, now, read: true, command: 'tickets' });
       const e = one ? null : epicAt({ cwd: io.cwd, env: io.env, initiative });
       const st = e ? sittingState(e.at) : null;
-      if (st?.rec.items.length && !st.open.length && st.whole && (!st.rec.answered || !hasReading({ ...e, base: e.conn.base })) && !notesPending({ store: e.store, initiative, notes: existsSync(join(e.conn.dir(initiative), 'ticket-notes.md')) }) && !designChangePending({ store: e.store, initiative })) {
+      if (st?.rec.items.length && !st.rec.back && !st.open.length && st.whole && (!st.rec.answered || !hasReading({ ...e, base: e.conn.base })) && !notesPending({ store: e.store, initiative, notes: existsSync(join(e.conn.dir(initiative), 'ticket-notes.md')) }) && !designChangePending({ store: e.store, initiative })) {
         const sat = await settle(e);
-        io.stdout.write(`${answerLines(choiceRows(sat))}ready for your signature\n`);
+        io.stdout.write(`${decisionLines(choiceRows(sat))}ready for your signature\n`);
         return EXIT.OK;
       }
       const who = agentNamer();
@@ -103,6 +102,7 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
           if (e.kind === 'launch') say(`${who(TESS_AGENT)}: ${e.step === 'notes' ? 'change' : e.step} ${what} (round ${e.round}): ${e.outcome === 'ok' ? 'handed over' : e.outcome}`);
           else if (e.kind === 'render') say(`epic render: ${e.problem ? plain(e.problem) : `${e.changed ? 'rendered' : 'already up to date'} from ${e.tickets} ticket${e.tickets === 1 ? '' : 's'}`}`);
           else if (e.kind === 'lint') say(`lint, ${what}: ${e.errors ? `${e.errors} problem${e.errors === 1 ? '' : 's'}` : 'clean'}${e.trace ? `; trace: ${e.trace === 'pass' ? 'every link there' : `${e.missing} missing link${e.missing === 1 ? '' : 's'}`}` : ''}`);
+          else if (e.kind === 'grade') say(`${who(VERIFY_AGENT)}, small cases: ${e.small} of ${e.of} confirmed${e.small < e.of ? '; the rest are your decisions' : ''}${e.why ? ` (${plain(e.why)})` : ''}`);
           else if (e.kind === 'verify') say(`${who(VERIFY_AGENT)}, ${what}: round ${e.round}, ${e.must_fix} must-fix${e.reused ? ' (unchanged since that check)' : ''}`);
         };
         const r = await runTess({
@@ -111,10 +111,11 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
         });
         progress.stop();
         const s = r.subject;
-        // Unit 58j: with no decision for you, the set as her last answers left it is read here, once.
+        // Unit 58j: with no decision for you, MIRAI's own choices (F362) are written in, and the set is read here, once.
         if (r.state === 'done' && !one && (verifyLaunch || !launch)) {
           const e2 = epicAt({ cwd: io.cwd, env: io.env, initiative });
-          if (e2 && readSitting(e2.store, initiative)?.items.length === 0) await settle(e2);
+          const sat = e2 && sittingState(e2.at)?.open.length === 0 ? await settle(e2) : null;
+          if (sat?.items.length) say(decisionLines(choiceRows(sat)).trimEnd());
         }
         // Unit 51f (F53): the set's approval needs the reader test of the epic's summary, so it runs
         // here, not as a refusal at your approval. (With a stand-in launcher it needs its own.)
@@ -159,7 +160,7 @@ export function createTicketsCommand({ launch = null, verifyLaunch = null, reade
             }
           }
         }
-        const toDecide = r.state === 'done' && !one && Boolean(readSitting(s.store, initiative)?.items.length);
+        const toDecide = r.state === 'done' && !one && [readSitting(s.store, initiative)].some((l) => l?.items.length && !l.answered);
         // The set's ends with the "Next:" line (src/cli/next.js).
         if (r.state === 'done' && one) out.push(`next: read it, then approve it on its own: ${approve ?? 'mirai approve <id> --file <path>'}`);
         // Unit 55 (55-27, F95): the set's approval gets the same block as every gate.

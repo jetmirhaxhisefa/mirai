@@ -24,6 +24,7 @@ import { loadSigner } from '../../src/sign/signer.js';
 import { appendEvent } from '../../src/store/journal.js';
 import { runTess } from '../../src/tess/run.js';
 import { openedAll, point } from '../helpers/plain-reader.js';
+import { gradeKey } from '../../src/verify/grade.js';
 import { findingsOfPoints } from '../../src/verify/reader.js';
 import { installHooks } from '../../src/hooks/install.js';
 import { TOKEN } from '../proofs/fixture.js';
@@ -94,6 +95,9 @@ test('58j: a commit that failed after the choices were written is made by the ne
   assert.ok(f.prdOk() === false && f.checks === 1);
 });
 
+// The verifier's kinds, the same as the planner's.
+const asTyped = (items) => Object.fromEntries(items.filter((i) => i.kind).map((i) => [gradeKey(i), i.kind]));
+
 // The example set, its PRD approved, her list in the store, on a feature branch.
 async function fixture(items, more = {}) {
   const files = { ...more, [`${D}/brief.md`]: BRIEF_READY, [`${D}/interview.md`]: INTERVIEW, [`${D}/prd.md`]: PRD_READY, '.mirai/context/journeys.md': read('context/journeys.md'), [EPIC]: read('epic.md') };
@@ -129,7 +133,7 @@ async function fixture(items, more = {}) {
   seedApprovedNote(x);
   await passReader(x, EPIC);
   f.git('switch', '-q', '-c', 'tickets-due-dates');
-  newList(x.store, 'due-dates', items);
+  newList(x.store, 'due-dates', items, [], asTyped(items));
   installHooks({ store: x.store, env: f.env, node: process.execPath, launcher: join(REGISTRY_DIR, '..', 'bin', 'launch.js') });
   x.approve = (answers) => x.run(['approve', 'SAMPLE-50', '--file', EPIC], answers);
   // As your session does it: one answer, then the run that writes the choices in and has them read.
@@ -390,6 +394,115 @@ test('58j: choices that can\'t be written in (one line twice, the lint) are open
   assert.equal(run.state, 'done', run.why);
   assert.match(fix, /the owner's answers can't be written in \(Q-1, option 2: docs\/mirai\/due-dates\/tickets\/SAMPLE-52\.md, line [0-9]+: /);
   assert.equal(readSitting(f.store, 'due-dates').failed, undefined);
+});
+
+// F362: the five questions of the real trial, as she typed them.
+const small = (n, question, kind = 'other') => ({ id: `Q-${n}`, kind, question, recommended: 1, options: [
+  { label: `the default of ${n}`, changes: n === 1 ? [{ file: 'prd.md', find: NG, replace: `${NG} A lead may still correct one.` }] : [] },
+  { label: `the other of ${n}`, changes: [{ file: `tickets/SAMPLE-5${n}.md`, find: '## Notes\n', replace: `## Notes\n\nThe other of ${n}.\n` }] },
+] });
+const FIVE = [small(1, 'May a double-click tick a task?'), small(2, 'What of a task added while the list loads?'), small(3, 'Does the focus jump back when the person moved on?'), small(4, 'How many seconds before a save counts as failed?', 'number'), small(5, 'Does the list request give up?')];
+
+test('F362: small cases take the recommended option with no question, shown as MIRAI\'s before the signature; one can still be sent back', async () => {
+  const f = await fixture(FIVE);
+  const at = () => epicAt({ ...f.io, initiative: 'due-dates' }).at;
+  assert.deepEqual(sittingState(at()).open, []);
+  const s = await f.settle();
+  assert.equal(s.code, EXIT.OK, s.err);
+  assert.match(s.out, /ready for your signature/);
+  assert.match(readFileSync(join(f.root, D, 'prd.md'), 'utf8'), /A lead may still correct one/);
+  // Another option for one of them: that one is the owner's from now on.
+  assert.equal((await f.decide('Q-3', '2')).code, EXIT.OK);
+  assert.equal((await f.settle()).code, EXIT.OK);
+  const r = await f.approve(['a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /your decisions, as your session recorded them[^\n]*\n  Q-3: [^\n]*\n    -> the other of 3\n[^]*small cases MIRAI chose for you, not your answers[^\n]*\n  Q-1: May a double-click tick a task\? -> the default of 1\n       prd\.md: - [^\n]*\n       prd\.md: \+ [^\n]*A lead may still correct one\.\n  Q-2: [^\n]*\n       no line changes[^\n]*\n  Q-4: [^\n]*\n[^\n]*\n  Q-5: [^\n]*\n[^\n]*\naccepted as is/);
+  assert.ok(f.prdOk(), 'the set\'s signature covers the PRD line');
+  const { events } = readJournal(f.store);
+  assert.deepEqual(events.filter((e) => e.type === 'decision_answer').map((e) => e.question_id), ['Q-3']);
+  assert.deepEqual(events.filter((e) => e.type === 'decision_question').map((e) => [e.question_id, e.decision_type, e.choice]), [['Q-1', 'other', 'the default of 1'], ['Q-2', 'other', 'the default of 2'], ['Q-4', 'number', 'the default of 4'], ['Q-5', 'other', 'the default of 5']]);
+});
+
+test('F362: every other kind, no kind and an unknown one still ask; small ones don\'t count towards the most a sitting takes', async () => {
+  const f = await fixture([]);
+  const at = epicAt({ ...f.io, initiative: 'due-dates' }).at;
+  for (const kind of ['scope', 'audience', 'money-legal', 'data-loss', 'conflict', 'hard-to-change', 'unsure', undefined, 'tiny']) {
+    newList(f.store, 'due-dates', [{ ...item(), kind }, small(2, 'x?')], [], asTyped([small(2, 'x?')]));
+    assert.deepEqual(sittingState(at).open, ['Q-1'], String(kind));
+  }
+  assert.match((await f.settle()).err + (await f.approve([])).err, /decisions/);
+  const many = Array.from({ length: MAX_ITEMS + 1 }, (_, i) => ({ ...small(2, `x${i}?`), id: `Q-${i + 1}`, options: [{ label: 'a', changes: [] }, { label: 'b', changes: [] }] }));
+  newList(f.store, 'due-dates', many);
+  assert.equal(sittingState(at).open.length, MAX_ITEMS + 1, 'not graded: all are the owner\'s');
+  newList(f.store, 'due-dates', many, [], { ...asTyped(many), [gradeKey(many[0])]: 'unsure' });
+  assert.deepEqual(sittingState(at).open, ['Q-1']);
+  newList(f.store, 'due-dates', many, [], asTyped(many));
+  assert.equal((await f.settle()).code, EXIT.OK);
+});
+
+test('F362: an answer given stands in her next list, written in or not; other options or another place ask again', async () => {
+  const f = await fixture([item()]);
+  const at = epicAt({ ...f.io, initiative: 'due-dates' }).at;
+  const open = (i) => {
+    newList(f.store, 'due-dates', [i]);
+    return sittingState(at).open;
+  };
+  await f.decide('Q-1', '2');
+  assert.deepEqual(open({ ...item(), question: 'May a lead  set a past date?' }), []);
+  assert.equal(sittingState(at).drafts['Q-1'].pick, 2);
+  const two = item().options[1];
+  assert.deepEqual(open({ ...item(), options: [item().options[0], { ...two, label: 'yes, always' }] }), ['Q-1'], 'other options');
+  assert.deepEqual(open({ ...item(), options: [item().options[0], { ...two, changes: two.changes.slice(0, 2) }] }), ['Q-1'], 'another place');
+  assert.deepEqual(open({ ...item(), options: [item().options[0], { ...two, changes: [{ ...two.changes[0], replace: `${NG} Something you never saw.` }, ...two.changes.slice(1)] }] }), ['Q-1'], 'another text under the same words');
+  assert.deepEqual(open(item()), []);
+  assert.equal((await f.settle()).code, EXIT.OK);
+  // Written in, and she raises it again: the documents say it, so there is nothing to write.
+  const back = { label: item().options[0].label, changes: two.changes.map((c) => ({ file: c.file, find: c.replace, replace: c.find.replace(' (open) Q-1', '') })) };
+  assert.deepEqual(open({ ...item('Q-7'), options: [back, { ...two, changes: [] }] }), []);
+  assert.equal(sittingState(at).drafts['Q-7'].pick, 2);
+});
+
+test('F362: a small case that can\'t be written in goes back to the planner, never to the owner', async () => {
+  const f = await fixture([{ ...small(1, 'x?'), options: [{ label: 'a', changes: [{ file: 'tickets/SAMPLE-52.md', find: TITLE, replace: 'TBD' }] }, { label: 'b', changes: [] }] }]);
+  const r = await f.settle();
+  assert.notEqual(r.code, EXIT.OK);
+  assert.match(r.err, /the ticket planner changes the options; your own answers are kept\nNext: in your session: \/mirai tickets due-dates /);
+  assert.equal(f.git('status', '--porcelain'), '');
+  let fix = null;
+  await runTess({ cwd: f.root, env: f.env, initiative: 'due-dates', nextToken: () => mintLaunchToken(), launch: async (o) => {
+    fix = o.inputs['lint.json'];
+    return { outcome: 'failed', why: 'enough', launchId: null, structured: null, line: null };
+  } }).catch(() => {});
+  assert.match(fix, /small cases MIRAI chose, or what stands beside them, can't be written in \(Q-1, option 1/);
+});
+
+test('F362: a faulty small case beside an answer of the owner\'s in the same file: the answer is kept, and she repairs hers', async () => {
+  const own = { ...item(), options: [item().options[0], { label: 'yes', changes: [item().options[1].changes[1]] }] };
+  const hers = { ...small(2, 'x?'), options: [{ label: 'a', changes: [{ file: 'tickets/SAMPLE-52.md', find: TITLE, replace: 'TBD' }] }, { label: 'b', changes: [] }] };
+  const f = await fixture([own, hers]);
+  const at = epicAt({ ...f.io, initiative: 'due-dates' }).at;
+  await f.decide('Q-1', '2');
+  const r = await f.settle();
+  assert.match(r.err, /your own answers are kept\nNext: in your session: \/mirai tickets due-dates /);
+  assert.deepEqual(sittingState(at).open, []);
+  const good = { ...hers, options: [hers.options[1], { ...hers.options[0], changes: [] }] };
+  newList(f.store, 'due-dates', [own, good], [], asTyped([good]));
+  assert.deepEqual([sittingState(at).open, sittingState(at).drafts['Q-1'].pick], [[], 2]);
+  assert.equal((await f.settle()).code, EXIT.OK);
+  assert.match(readFileSync(join(f.root, D, 'tickets/SAMPLE-52.md'), 'utf8'), /unless the lead gives a reason/);
+});
+
+test('F362: an answer never written in, whose question she dropped, is named at the signature, which goes on', async () => {
+  const f = await fixture([item()]);
+  await f.decide('Q-1', '2');
+  const p = join(f.root, D, 'tickets/SAMPLE-52.md');
+  writeFileSync(p, readFileSync(p, 'utf8').replace(' (open) Q-1', ''));
+  f.git('commit', '-qam', 'she dropped it');
+  newList(f.store, 'due-dates', []);
+  passVera(f, EPIC);
+  const r = await f.approve(['a', 'SAMPLE-50']);
+  assert.equal(r.code, EXIT.OK, r.err);
+  assert.match(r.out, /! your answer to Q-1 isn't in the documents; the ticket planner dropped the question: May a lead set a past date\? -> yes, with a reason[^\n]*\n       prd\.md: - /);
 });
 
 test('58j: MIRAI stopped while it wrote your choices in: every command says how to put the documents back, and then it goes on', async () => {

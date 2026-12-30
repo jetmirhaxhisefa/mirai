@@ -68,8 +68,9 @@ reaches you (unit 40).
   everywhere?
 - [vera] Is every guess marked as an assumption, with what changes if it's wrong?
 - [vera] Does every claim added since the last check cite a source (the brief, the interview, a
-  context file, an approved document, the code)? One that no source holds is an
-  invented decision: a must-fix decision finding (unit 44).
+  context file, an approved document, the code)? A real product decision
+  that no source holds is an invented decision: a must-fix decision finding (unit 44). A small choice
+  must be marked "Chosen by MIRAI, because …".
 - [vera] Is every assumption the owner approved in the interview (`upstream-interview.md`, its
   `## Assumptions`, A-1, A-2 …) reflected in the PRD under the same A-n, and none contradicted by a
   requirement? A dropped or contradicted one is a must-fix, `against` the interview's line (unit 44).

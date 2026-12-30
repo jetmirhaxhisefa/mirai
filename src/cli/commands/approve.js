@@ -1,6 +1,6 @@
 import { planCheckLines, planCheckOf } from '../../agent/plan-check.js';
-import { choiceRows, writeSitting } from '../../tickets/sitting.js';
-import { answerLines, BACK } from '../../design/answers.js';
+import { choiceRows, decisionLines, unwrittenLines, writeSitting } from '../../tickets/sitting.js';
+import { BACK } from '../../design/answers.js';
 import { settleEpic } from './epic-decisions.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { checkTicketArg, confirmByTyping, readApprovedFile, ticketNow } from '..
 import { askChoice, askLine, askUntil, createPrompter, requireTty } from '../tty.js';
 import { TICKET } from '../../status/machines.js';
 import { move } from '../../status/move.js';
+import { workTreeChanges } from '../../store/git.js';
 import { openStore } from '../../store/home.js';
 import { checkEvent, readJournal, withSeq } from '../../store/journal.js';
 import { keepPlan, startAttemptIn } from '../../run/set-aside.js';
@@ -38,10 +39,13 @@ import { lintPaths, lintText, parseDocument, projectOf as projectOfConfig, readT
 import { ticketsOf } from '../../lint/graph.js';
 import { linkLinesOf, upstreamLine } from '../../lint/rules.js';
 import { failedLabels, readerFor, resultLines, summaryText } from '../../write/reader.js';
+import { chosenLines } from '../../docs/route.js';
+import { openQuestions, questionsOf } from '../../lint/interview.js';
+import { readBooks, versionOf } from '../../loop/docs.js';
 import { VERIFY_AGENT, verifierField, verifierFor, verifierLines } from '../../verify/gate.js';
 import { CONTEXT_DIR, contextKindOf, isContextFile } from '../../lint/context.js';
 import { CUSTOM_DIR, CUSTOM_KINDS, RECORDS_FOLDER, overlayFilesIn, overlayRecord, overlayRecordContext, overlayState, readOverlays, recordPathOf, recordText, verifyRecords } from '../../config/overlays.js';
-import { trustedRoles } from '../../agent/scope.js';
+import { changedPaths, trustedRoles } from '../../agent/scope.js';
 import { baseForArg, docsStoreFor } from '../../store/connectors/index.js';
 import { documentLine } from '../../store/connectors/links.js';
 import { agentNamer, fullName } from '../../agent/names.js';
@@ -56,7 +60,7 @@ import { renderEpicFile } from '../../tess/render.js';
 import { render } from '../../install/render.js';
 import { DESIGN_INPUTS, inputStates, missingLine, missingOf, notBuiltLine, readInput } from '../../tickets/inputs.js';
 import { isQuickTicket } from '../../tickets/quick.js';
-import { approveAdr } from './approve-adr.js';
+import { approveAdr, commitPaths } from './approve-adr.js';
 import { DOCUMENTS, documentApproval } from '../../documents/approval.js';
 import { approveHld, approveLld, approveTechNote } from './approve-tech-note.js';
 import { approvedHld, approvedTechNote } from '../../agent/inputs.js';
@@ -495,6 +499,7 @@ async function approveDocument({ id, type, file, store, io, now, fileArg, base =
   io.stdout.write(`${type}: ${id}${before.approved ? ' (approved before, as it is now)' : before.stale ? ' (approved before; it or its interview has changed since)' : ''}\nfile:   ${file.path}\nhash:   ${hash}\n`);
   for (const f of files) io.stdout.write(`interview: ${plain(f.path)}   ${f.content_hash}, signed with the brief\n`);
   showVerifier(io, vera);
+  if (type === 'brief') showChoices(io, { store, base, id, path: file.path, text });
   showReader(io, reader);
   const prompter = createPrompter(io);
   try {
@@ -673,6 +678,8 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   showVerifier(io, briefVera, who);
   if (briefVera && !briefVera.off) io.stdout.write(`the PRD ${id}:\n`);
   showVerifier(io, briefVera?.off ? null : vera, who);
+  showChoices(io, { store, base, id: briefId, path: brief.file.path, text: briefText });
+  showChoices(io, { store, base, id, path: file.path, text });
   if (!briefReader?.off) showReader(io, briefReader);
   showReader(io, reader);
   const prompter = createPrompter(io);
@@ -784,6 +791,21 @@ export function showVerifier(io, vera, who = undefined) {
   if (lines.length) io.stdout.write(`${lines.join('\n')}\n`);
 }
 
+// F358: every choice MIRAI made for you in a brief or a PRD, on the screen you sign from: each mark in
+// the text, then each one of MIRAI's own list with no mark, unless the text cites your answer to it.
+function showChoices(io, { store, base, id, path, text }) {
+  const marks = chosenLines(text);
+  let mine = [];
+  try {
+    const doc = parseDocument(readApprovedFile(base, base, posix.join(posix.dirname(path), 'interview.md')).bytes.toString('utf8').replace(/\r\n?/g, '\n'), 'interview.md');
+    const open = openQuestions(doc);
+    mine = questionsOf(doc).filter((q) => !open.includes(q.id) && new RegExp(`\\binterview ${q.id}\\b`, 'i').test(text)).map((q) => q.finding?.fingerprint);
+  } catch { /* no interview beside it: no answer of yours */ }
+  const rest = readBooks(store, id, versionOf(path)).chosen.filter((c) => !mine.includes(c.fingerprint) && !marks.some((m) => m.fingerprints.includes(c.fingerprint)));
+  const list = [...marks.map((m) => m.text), ...rest.map((c) => `not marked in the text: ${c.what} (about "${c.where.quote}")`)];
+  if (list.length) io.stdout.write(`choices MIRAI made for you, in ${plain(path)}:\n${list.map((l) => `  ${plain(l.replace(/\s+/g, ' '))}\n`).join('')}`);
+}
+
 // Decision 7: a rejection of a document whose Vera result passed is her miss, recorded against the
 // type with the problem you named (your reason) and the result's hash. MIRAI's lines, written with
 // your signed rejection. [{ item, kind, path, vera }] → the events.
@@ -869,7 +891,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       if (dropped.length) io.stdout.write(`dropped on this screen: ${dropped.map((d) => plain(d.ticket)).join(', ')} (MIRAI removed ${dropped.length === 1 ? 'its file' : 'their files'} and rendered the epic again; lint clean, trace passes, coverage unchanged)\n`);
       io.stdout.write(`the tickets (key, type, priority, order, size, blocks, title):\n`);
       for (const r of rows) io.stdout.write(`${rowLine(r)}\n`);
-      if (sat) io.stdout.write(`${answerLines(sat.earlier, 'decisions you took before the ticket planner last changed the set, with the lines written then (read in the set whether it still says so):')}${answerLines(decided)}`);
+      if (sat) io.stdout.write(`${decisionLines(sat.earlier, 'decisions you took before the ticket planner last changed the set, with the lines written then (read in the set whether it still says so):')}${decisionLines(decided)}${unwrittenLines(sat.unwritten)}`);
       const asked = now().getTime();
       const decision = await askChoice(prompter, `accepted as is / edited / rejected, or go through the tickets and the release mode? ${decided.length ? `[a/e/r/t/s]${BACK}` : '[a/e/r/t]'} `, { ...DECISIONS, t: 'tickets', ...(decided.length ? { s: 'back' } : {}) });
       if (decision === 'back') {
@@ -944,7 +966,8 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       // Unit 58j (P2): the documents your decisions changed, and each decision, with the same unlock.
       const satLines = decision === 'rejected' || !sat ? [] : [
         ...sat.docs.map((d) => checkEvent({ type: 'approval', by: 'human', item: d.item, kind: d.kind, path: d.path, content_hash: d.hash, decision: 'accepted', answered_after_s: answeredAfter, ...verifierField(vera) })),
-        ...Object.keys(sat.choices).map((q) => checkEvent({ type: 'decision_answer', by: 'script', item: initiative, initiative, version: 1, question_id: q, answer_type: 'answered' })),
+        // F362: what MIRAI chose is a line of its own, never an answer of yours.
+        ...sat.items.map((i) => checkEvent({ by: 'script', item: initiative, initiative, version: 1, question_id: i.id, ...(sat.chosen.includes(i.id) ? { type: 'decision_question', decision_type: i.kind, source: 'mirai', choice: plain(i.options[sat.choices[i.id] - 1].label).slice(0, 300) } : { type: 'decision_answer', answer_type: 'answered' }) })),
       ];
       for (const d of sat?.docs ?? []) if (contentHash(readApprovedFile(base, base, d.path).bytes) !== d.hash) throw new MiraiError(`${d.path} changed while you were answering; nothing was written`, EXIT.FAILURE);
       const setLines = decision === 'rejected' ? [] : again.tickets.filter((t) => !dropped.some((d) => d.ticket === t.id)).map((t) => ({
@@ -1005,14 +1028,8 @@ const TESS_PLANNER = 'mirai-ticket-planner';
 const VERIFY_PLANNER = 'mirai-verifier';
 const who = (id) => agentNamer()(id);
 
-// The set as approval reads it now (unit 33's checks, then 45's rows): the lint and trace refuse,
-// the PRD must be approved as it is now; then the header lines, the journeys change and Vera's and
-// the reader test's results are shown. After a drop on this screen, Vera's earlier result stands
-// unless the drop changed the set's coverage (Scope 3).
-function epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped, before, sat = null }) {
-  const bytes = readApprovedFile(base, base, file.path).bytes;
-  const text = bytes.toString('utf8');
-  const input = epicInputs(base, file.path, text, registry);
+// The approval's own checks of a set's text: { results: [{ path, errors }], trace }.
+function setChecks({ id, file, text, input, store, registry, config, project, base, conn }) {
   // Unit 63: the LLD beside the epic (every item in some ticket's uses), and the ADRs at their files.
   let lldText = null;
   try {
@@ -1038,10 +1055,46 @@ function epicState({ id, file, store, io, now, registry, config, project, base, 
     const signing = new Set(results.map((r) => r.path));
     for (const p of whole.problems.filter((x) => x.severity === 'error' && signing.has(x.file) && !seen.has(`${x.file}:${x.line}`))) results.find((r) => r.path === p.file).errors.push(p);
   }
+  return { results, trace: traceOfSet({ base, file: { path: file.path }, text, input, registry }) };
+}
+
+// F361: everything the approval would refuse the set for, as lint problems for the ticket planner, so that
+// "ready for your approval" is true. `yours`: a fault in a file she may not change, with your way out.
+export function setProblems({ path, store, registry, config, project, base, conn, now }) {
+  const at = { severity: 'error', file: path, line: 1 };
+  const text = readApprovedFile(base, base, path).bytes.toString('utf8');
+  let input;
+  try {
+    input = epicInputs(base, path, text, registry);
+  } catch (err) {
+    return [{ ...at, code: 'approval', reason: err.message }];
+  }
+  const { results, trace } = setChecks({ id: input.id, file: { path }, text, input, store, registry, config, project, base, conn });
+  const j = journeysAfter({ store, text, registry, project, prd: input.prd.path, now });
+  const has = (list, p) => list?.some((o) => o.reason === p.reason);
+  // A link that the lint already names is told once.
+  const told = new Set(results.flatMap((r) => r.errors.filter((p) => p.severity === 'error' && p.code === 'graph-coverage').flatMap((p) => p.reason.match(/[A-Z][A-Z0-9-]*-\d+(?:\.\d+)*/g)?.slice(0, 1) ?? [])));
+  return [
+    ...results.flatMap((r) => r.errors.filter((p) => p.severity === 'error').map((p) => ({ ...p, file: r.path }))),
+    ...trace.missing.filter((m) => !(m.kind === 'coverage' && told.has(m.id))).map((m) => ({ ...at, code: `trace-${m.kind}`, reason: `${m.what} (${m.where})`, ...(m.where === input.prd.path ? { file: m.where, yours: `mirai write ${posix.basename(posix.dirname(path))}, then approve the PRD again` } : {}) })),
+    ...(j?.problem ? [{ ...at, code: 'journey-numbering', reason: j.problem }] : []),
+    ...(j?.own ?? []).filter((p) => has(j.errors, p)).map((p) => ({ ...p, file: j.rel, yours: `repair that line, then: mirai approve --file ${j.rel}` })),
+    ...(j?.errors ?? []).filter((p) => !has(j.own, p)).map((p) => ({ ...p, ...at, reason: `with the epic's new journeys added, ${j.rel} fails: ${p.reason}` })),
+  ];
+}
+
+// The set as approval reads it now (unit 33's checks, then 45's rows): the lint and trace refuse,
+// the PRD must be approved as it is now; then the header lines, the journeys change and Vera's and
+// the reader test's results are shown. After a drop on this screen, Vera's earlier result stands
+// unless the drop changed the set's coverage (Scope 3).
+function epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped, before, sat = null }) {
+  const bytes = readApprovedFile(base, base, file.path).bytes;
+  const text = bytes.toString('utf8');
+  const input = epicInputs(base, file.path, text, registry);
+  const { results, trace } = setChecks({ id, file, text, input, store, registry, config, project, base, conn });
   refuseOnLint(io, results);
-  // Unit 43 (Scope 2): trace's documents scope, once more as the gate (Tess's run already ran it
-  // between her launches): a set with a broken link is refused, each link named with its place.
-  refuseOnTrace(io, traceOfSet({ base, file: { path: file.path }, text, input, registry }));
+  // Unit 43 (Scope 2): trace's documents scope: a set with a broken link is refused, each link named.
+  refuseOnTrace(io, trace);
   const prdId = typeof input.prdValue.id === 'string' ? input.prdValue.id : null;
   const prdBefore = prdId ? documentApproval(store, prdId, input.prd.bytes) : { approved: false, stale: false };
   if (!prdBefore.approved && !sat?.docs.some((d) => d.hash === contentHash(input.prd.bytes))) {
@@ -1210,11 +1263,11 @@ function showChangedSince(io, store, conn, id, file, kind = 'prd') {
 }
 
 // The epic's new critical journeys and journeys.md as approving the set makes it (unit 42, Scope
-// 7): null when the epic proposes none, else { blocks, rel, abs, id, before, after }, shown here.
-// journeys.md as it would be is linted with its own rules first; a J-n already there is refused.
-function journeysChange({ io, store, text, registry, project, prd, now }) {
-  const blocks = newJourneys(text);
-  if (!blocks.length) return null;
+// 7): null when the epic proposes none, { problem } for a J-n already there, else { blocks, rel, abs, id,
+// fresh, before, after, errors, own }: the lint's errors in the file as it would be, and as it is.
+function journeysAfter({ store, text, registry, project, prd, now }) {
+  const proposed = newJourneys(text);
+  if (!proposed.length) return null;
   const rel = `${CONTEXT_DIR}/journeys.md`;
   // Unit 58j: a project with no journeys.md gets one here, with the PRD as its first source. One that is
   // there and can't be read is refused, never written over.
@@ -1226,13 +1279,25 @@ function journeysChange({ io, store, text, registry, project, prd, now }) {
   } catch {
     linked = {};
   }
-  const added = addJourneys(read.bytes.toString('utf8'), blocks, linked['feature-map.md']);
-  if (added.problem) throw Object.assign(new MiraiError(`${added.problem}; nothing was written`, EXIT.BLOCKED), { code: 'journey-numbering' });
-  refuseOnLint(io, [{ path: `${rel} (as the set's approval would make it)`, errors: lintText(added.text, { source: rel, registry, project, approving: true, linked, repo: store.checkout }) }]);
+  const added = addJourneys(read.bytes.toString('utf8'), proposed, linked['feature-map.md']);
+  if (added.problem) return added;
+  const { blocks } = added;
+  if (!blocks.length) return null;
+  const lint = (t) => lintText(t, { source: rel, registry, project, approving: true, linked, repo: store.checkout }).filter((p) => p.severity === 'error');
+  const id = readFrontmatter(read.bytes)?.value?.id;
+  return { blocks, rel, abs: join(store.checkout, rel), id: typeof id === 'string' ? id : 'journeys', fresh, before: fresh ? null : read.bytes, after: Buffer.from(added.text, 'utf8'), errors: lint(added.text), own: fresh ? [] : lint(read.bytes.toString('utf8')) };
+}
+
+// The same, refused when it can't stand, and shown.
+function journeysChange({ io, ...at }) {
+  const j = journeysAfter(at);
+  if (!j) return null;
+  if (j.problem) throw Object.assign(new MiraiError(`${j.problem}; nothing was written`, EXIT.BLOCKED), { code: 'journey-numbering' });
+  const { blocks, rel, fresh } = j;
+  refuseOnLint(io, [{ path: `${rel} (as the set's approval would make it)`, errors: j.errors }]);
   io.stdout.write(`new critical journeys: ${blocks.map((b) => `${b.id} (${plain(b.title)})`).join(', ')}; approving the set ${fresh ? `makes ${rel}, which isn't there yet, with ${blocks.length === 1 ? 'it' : 'them'}` : `adds ${blocks.length === 1 ? 'it' : 'them'} to ${rel}`}, and approves journeys.md as it then is\n`);
   for (const b of blocks) for (const l of b.text.split('\n')) io.stdout.write(`  + ${plain(l)}\n`);
-  const id = readFrontmatter(read.bytes)?.value?.id;
-  return { blocks, rel, abs: join(store.checkout, rel), id: typeof id === 'string' ? id : 'journeys', before: fresh ? null : read.bytes, after: Buffer.from(added.text, 'utf8') };
+  return j;
 }
 
 // Whether the epic `id` and its tickets ([{ path, bytes }]) are as you last approved them:
@@ -1544,6 +1609,8 @@ it changes ${businessRel} (${plain(String(businessId ?? 'business'))}), and appr
     const proposalLine = checkEvent({ type: 'approval', by: 'human', item: docId, kind: 'business-change', path: file.path, content_hash: hash, ...(decision === 'rejected' ? {} : { files: [{ path: businessRel, content_hash: afterHash }] }), decision, ...(reason ? { reason } : {}), answered_after_s: answeredAfter });
     const businessLine = decision === 'rejected' ? null : checkEvent({ type: 'approval', by: 'human', item: String(businessId ?? 'business'), kind: 'context', file_type: 'business', path: businessRel, content_hash: afterHash, proposal: file.path, decision, answered_after_s: answeredAfter });
     const abs = join(store.checkout, businessRel);
+    // Edits of yours already in business.md, not committed: they never go into MIRAI's commit.
+    const yours = businessLine !== null && changedPaths(workTreeChanges(store.checkout, store.gitEnv)).includes(businessRel);
     if (businessLine) writeFileSync(abs, after, { mode: statSync(abs).mode & 0o777 });
     let seq;
     try {
@@ -1560,7 +1627,9 @@ it changes ${businessRel} (${plain(String(businessId ?? 'business'))}), and appr
     }
     io.stdout.write(decision === 'rejected'
       ? `recorded: ${file.path} rejected (signed with ${signer.keyId}, seq ${seq}); ${businessRel} is unchanged\n`
-      : `applied and approved: ${businessRel} now has ${changes.length} change${changes.length === 1 ? '' : 's'} from ${file.path}, and both are approved as they are now (signed with ${signer.keyId}, seq ${seq} and ${seq + 1}); commit both${conn?.kind === 'repo' ? '; MIRAI publishes and merges them with the initiative\'s documents' : ''}\n`);
+      : `applied and approved: ${businessRel} now has ${changes.length} change${changes.length === 1 ? '' : 's'} from ${file.path}, and both are approved as they are now (signed with ${signer.keyId}, seq ${seq} and ${seq + 1})${yours ? `; ${businessRel} also had uncommitted changes of your own, so MIRAI didn't commit: commit both` : ''}${conn?.kind === 'repo' ? '; MIRAI publishes and merges them with the initiative\'s documents' : ''}\n`);
+    // F357: these two files, committed as the ADRs are; a proposal in the local store isn't the repo's.
+    if (businessLine && !yours) commitPaths({ io, store, config, base: store.checkout, paths: [...(base === store.checkout ? [file.path] : []), businessRel], id: docId, what: decision });
     if (businessLine) io.stdout.write(`${documentLine({ store, config, abs, rel: businessRel, bytes: after })}\n`);
     io.stdout.write(`${documentLine({ store, config, conn, abs: join(base, file.path), rel: file.path, bytes: file.bytes })}\n`);
     return EXIT.OK;

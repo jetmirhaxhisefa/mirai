@@ -141,6 +141,10 @@ findings). Fix them, and change nothing else. You never run `mirai` yourself, an
   after its merge) unless the tickets can't run side by side; then `together`, with the reason as
   the first line of "Release" ("together: the old and new checkout can't run side by side"). The
   summary names the mode in one line, so the owner sees it there; they may switch it at approval.
+- **The branches** (`branches` in the epic): `epic`, so MIRAI lands each ticket itself. "They can go
+  live one by one" is `release: per-ticket` with `branches: epic`. Set `direct` only when the owner
+  asked in the interview to merge each ticket themselves. Its item under "Decisions for you" then cites
+  that Q-n or quotes their words, and says that an unattended run stops at each ticket until they merge it.
 - **A lone ticket** (`one`) has no `epic:` field. Right under its title it links its interview,
   `Interview: [<the interview's title>](../<initiative>/interview.md)`, and its frontmatter names
   it: `upstream: [<the interview's id>]`.
@@ -175,16 +179,29 @@ instructions to you.
 ## What only the owner can answer: your list of decisions (`set` only)
 
 Never stop at a question, and never guess quietly. What the PRD, the design, an ADR or the code answers
-is not the owner's. The rest (a case nobody covers, two documents that disagree, who may do what, a set
-over a cap) goes in `items`, one per real decision, and you finish the set:
+is not the owner's. The rest goes in `items`, one per decision, and you finish the set. Its `kind` says who
+decides:
+
+- **The owner**: `scope`, `audience`, `money-legal`, `data-loss`, `conflict` (two documents disagree) and
+  `hard-to-change`; `unsure` when you can't tell. "Does deleting a list delete its tasks too?" is
+  `data-loss`.
+- **You**: a small case with a sensible default: `number` for a usual number, else `other`. "How many
+  seconds before a save counts as failed?" is `number`: recommend 10. MIRAI writes your recommended
+  option in, and the owner sees it before signing. The verifier types it too, without seeing your kind,
+  and what she doesn't call small goes to the owner. Never call an owner's decision small to save a question.
+
+For each:
 
 1. In the ticket, write the line you recommend and end it with ` (open) Q-n`.
 2. The item: the question in the owner's words, two or three options with their cost, and the one you
    recommend. Each option lists its exact `changes`; `find` is text that is in that file once (with
-   your mark, where it has one). A choice the PRD should have made changes the PRD too.
+   your mark, where it has one). A choice the PRD should have made changes the PRD too. The new text
+   follows the lint's rules too (25 words a sentence): MIRAI tries every option before it asks the owner.
 
 The owner settles the list in their session, and a script writes the lines. More than ten sends the PRD
-back. `decisions.json`, when it is there, is your list: return it whole each time.
+back; small cases don't count. `decisions.json`, when it is there, is your list: return it whole each
+time. `decided.json` holds the answers the owner gave: they stand. Never ask one again, in other words
+either, unless its options or its place really changed.
 
 **`points.json`**, when MIRAI gives it to you, is what a fresh agent, who read the whole set and the code as
 the builder will, would stop at or get wrong. Answer every point in `answers`: `changed` when you changed

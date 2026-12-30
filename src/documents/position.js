@@ -163,7 +163,7 @@ export function checkFirst({ cwd, env, store, conn, initiative, docs: all, d }) 
       const run = (say) => ({ next: `mirai tickets ${initiative}`, say });
       if (!list.whole) return run('the documents changed since the list of your decisions was made; the ticket planner goes over the set again');
       if (list.open.length) return { next: `mirai tickets --decisions ${initiative}`, say: yours(list.open.length, 'tickets') };
-      if (!list.rec.answered && list.rec.items.length) return run('MIRAI writes your decisions into the documents, and a fresh agent reads the result once');
+      if (!list.rec.answered && list.rec.items.length) return run(list.rec.back ? 'a small case MIRAI chose can\'t be written in; the ticket planner changes it' : 'MIRAI writes the decisions into the documents, and a fresh agent reads the result once');
       return orElse(run('a fresh agent reads the set as it is now, before you sign'), () => verifierFor(epic) && null);
     }
     for (const check of [verifierFor, readerFor]) {

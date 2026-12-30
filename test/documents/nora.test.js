@@ -412,6 +412,50 @@ test('41 T4: approving business-change.md applies it and signs both; rejecting l
   assert.equal(readJournal(h.store).events.filter((e) => e.type === 'approval').length, 0);
 });
 
+test('F357: MIRAI commits business.md and its proposal after the signature, these two alone; when it can\'t, the approval stands and the text says what to do', async () => {
+  const approve = async (f) => {
+    const r = await tty(['approve', '--file', `${D}/business-change.md`], f.io, ['a', 'due-dates-business-change']);
+    assert.equal(r.code, EXIT.OK, r.err);
+    assert.equal(readJournal(f.store).events.filter((e) => e.type === 'approval' && e.decision === 'accepted').length, 2);
+    assert.match(readFileSync(join(f.root, BUSINESS), 'utf8'), /at most 10 tries a minute/);
+    return r.out;
+  };
+  const head = (f) => f.git('rev-parse', 'HEAD').trim();
+  const by = `git add ${D}/business-change.md ${BUSINESS} && git commit`;
+  // Files of the owner's own, one staged, one changed, one new: all three stay as they were.
+  const f = fixture({ files: SOURCES });
+  put(f, `${D}/business-change.md`, PROPOSAL);
+  put(f, 'backend/routes/api.php', '<?php // mine, staged\n');
+  f.git('add', 'backend/routes/api.php');
+  put(f, 'backend/app/Models/Task.php', '<?php // mine\n');
+  put(f, 'mine.txt', 'mine\n');
+  const before = head(f);
+  assert.match(await approve(f), /committed on your branch: [0-9a-f]{12} \(docs\/mirai\/due-dates\/business-change\.md, \.mirai\/context\/business\.md\)/);
+  assert.equal(f.git('rev-parse', 'HEAD~1').trim(), before);
+  assert.deepEqual(f.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), [BUSINESS, `${D}/business-change.md`].sort());
+  assert.equal(f.git('diff', '--cached', '--name-only').trim(), 'backend/routes/api.php');
+  assert.equal(f.git('diff', '--name-only').trim(), 'backend/app/Models/Task.php');
+  assert.equal(f.git('ls-files', '--others', '--exclude-standard').trim(), 'mine.txt');
+  // git refuses the commit (another git's lock).
+  const g = fixture({ files: SOURCES });
+  put(g, `${D}/business-change.md`, PROPOSAL);
+  writeFileSync(join(g.root, '.git', 'index.lock'), '');
+  const at = head(g);
+  assert.ok((await approve(g)).includes(by));
+  assert.equal(head(g), at);
+  // On the integration branch MIRAI never commits.
+  const m = fixture({ files: { ...SOURCES, [`${D}/business-change.md`]: PROPOSAL }, branch: null });
+  const main = head(m);
+  assert.ok((await approve(m)).includes(by));
+  assert.equal(head(m), main);
+  // Edits of the owner's own in business.md itself: no commit takes them along.
+  const o = fixture({ files: { ...SOURCES, [`${D}/business-change.md`]: PROPOSAL } });
+  put(o, BUSINESS, BUSINESS_EX.replace('They add a task and tick it off', 'They add a task, then tick it off'));
+  const own = head(o);
+  assert.match(await approve(o), /business\.md also had uncommitted changes of your own, so MIRAI didn't commit: commit both/);
+  assert.equal(head(o), own);
+});
+
 // ---- T5 Pause ---------------------------------------------------------------------------------
 
 const Q8 = `### Q-8: Comments by guests

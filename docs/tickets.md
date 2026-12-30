@@ -85,7 +85,7 @@ document.
 and lists it: the question, two or three options, one recommended, and the exact lines each option
 changes. You settle it in your Claude session, and sign in your terminal:
 
-1. `/mirai tickets --decisions <initiative>`: one question at a time. MIRAI records each answer
+1. `/mirai tickets --decisions <initiative>`: one question at a time, each option tried against the lint before. MIRAI records each answer
    (`mirai tickets <initiative> --decide Q-1 --pick 2`, or `recommended` when you leave it to MIRAI).
 2. `/mirai tickets <initiative>`: MIRAI writes the lines, the lint runs and a fresh agent reads the
    result once, which can take half an hour. With no decisions, her own run ends with that reading.
@@ -94,14 +94,24 @@ changes. You settle it in your Claude session, and sign in your terminal:
    the epic and its tickets. `s` goes back to your session with nothing signed; record the answer again,
    and MIRAI takes the written lines back out first.
 
-Until you sign, an answer is only a draft: a change to the set's documents voids it, and nothing
+**Small cases don't reach you.** Each item has a kind. Scope, audience, money or legal, data loss, a
+conflict, something hard to change, and anything unclear are yours ("Does deleting a list delete its tasks
+too?"). For a usual number or a small edge case ("How many seconds before a save counts as failed?") MIRAI
+takes Tess's recommended option and writes it in the same way. Before that, Vera types each one too,
+without seeing Tess's kind: what she doesn't call small, or doesn't answer, is yours. The approval lists each, with
+the lines it changed, as chosen by MIRAI, before you sign. To take another option, record it as in step 1, then do step 2 again.
+
+An answer you gave stands when Tess goes over the set again: you are asked again only when the question's
+options or its place changed. When Tess dropped a question whose answer was never written in, the approval says so.
+
+Until you sign, an answer is only a draft: an edit to the set's documents outside her runs voids it, and nothing
 counts it as your decision. Without a session, the
 commands of steps 1 and 2 work in a terminal too.
 MIRAI writes only on a branch of yours with nothing else uncommitted, and commits only those documents.
 An answer that can't be written in (the lint refuses it, or two change the same line) is open again: answer
 it again, or, when no other option is right, `/mirai tickets <initiative>` has Tess change the options. A
 document changed after your choices were written is refused at the signature.
-More than 10 decisions, and there is nothing to sign: the PRD needs another pass.
+More than 10 decisions for you, and there is nothing to sign: the PRD needs another pass.
 
 **The set's screen.** `mirai approve <epic-id> --file …/epic-<slug>.md` shows the epic, Vera's and
 the reader test's results, the release mode with Tess's reason, and one line per ticket:
@@ -221,7 +231,9 @@ branches: epic      # the default when the field is absent
   [review-mr.md](review-mr.md), "An epic").
 - **`direct`:** each ticket's MR goes straight to the integration branch, and you merge each one.
   Only on request (for a complicated feature where rolling back one small change is safer), so it
-  needs an item under the epic's "Decisions for you" with the reason, or the epic lint fails.
+  needs an item under the epic's "Decisions for you" with the reason, or the epic lint fails. The item
+  cites your answer in the interview (its Q-n or your words) and says that an unattended run stops at
+  each ticket until you merge it: Tess has to fix an item without them, `mirai lint` warns.
 - **A lone ticket** (no `epic`, such as a bug) is always direct.
 
 The lint also fails `release: together` with `branches: direct` (a together release goes live
