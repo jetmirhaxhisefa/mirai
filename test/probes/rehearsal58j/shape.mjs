@@ -1,14 +1,25 @@
 // The planned set: read from the documents MIRAI wrote, checked against the shape, and frozen. Pure
 // but for readSet.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { WT, mode, sha256 } from './config.mjs';
 
+// The initiatives on the commit the setup ended with, or none when nobody wrote it down.
+function atSetup(root) {
+  const p = join(root, '..', 'results', 'setup.json');
+  const head = existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')).head : null;
+  if (!head) return [];
+  const r = spawnSync('/usr/bin/git', ['ls-tree', '--name-only', head, 'docs/mirai/'], { cwd: root, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.split('\n').filter(Boolean).map((x) => x.split('/').at(-1)) : [];
+}
 export async function readSet(root, initiative = null) {
   const { readFrontmatter } = await import(`${WT}/src/lint/frontmatter.js`);
   const base = join(root, 'docs', 'mirai');
-  const found = readdirSync(base).filter((d) => initiative === null || d === initiative).flatMap((d) => (existsSync(join(base, d, 'tickets')) ? readdirSync(join(base, d)).filter((f) => /^epic-.*\.md$/.test(f)).map((f) => ({ d, f })) : []));
+  let found = readdirSync(base).filter((d) => initiative === null || d === initiative).flatMap((d) => (existsSync(join(base, d, 'tickets')) ? readdirSync(join(base, d)).filter((f) => /^epic-.*\.md$/.test(f)).map((f) => ({ d, f })) : []));
   // The sample app keeps a finished epic of its own (due dates): with several, name the initiative.
+  // Or it's the one that wasn't there when the setup ended: a home may be used for a second trial.
+  if (found.length > 1) { const old = atSetup(root); const fresh = found.filter((x) => !old.includes(x.d)); if (fresh.length === 1) found = fresh; }
   if (found.length !== 1) throw new Error(`${found.length} epics under docs/mirai: ${found.map((x) => `${x.d}/${x.f}`).join(', ') || 'none'}; name the initiative`);
   const dir = join(base, found[0].d);
   const text = readFileSync(join(dir, found[0].f), 'utf8');
