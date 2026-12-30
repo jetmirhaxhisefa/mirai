@@ -114,7 +114,10 @@ const fake = async (l) => {
   let structured = { findings: [] };
   if (l.agent === 'mirai-architect') {
     unpack(c.trial, l.step === 'lld' ? [`${D}/lld.md`] : [`${D}/hld.md`, adrFolder, `:(exclude)${adrFolder}/README.md`]);
-    structured = written({ adrs: adrs().filter((n) => !adrsBefore.includes(n)).map((n) => `${adrFolder}/${n}`) });
+    const own = adrs().filter((n) => !adrsBefore.includes(n)).map((n) => `${adrFolder}/${n}`);
+    // The trial's are signed already; his are proposals.
+    if (l.step !== 'lld') for (const n of own) writeFileSync(at(n), readFileSync(at(n), 'utf8').replace(/^status: accepted$/m, 'status: proposed'));
+    structured = written({ adrs: l.step === 'lld' ? [] : own });
   } else if (l.agent === 'mirai-ticket-planner') {
     unpack(c.tickets, [`${D}/tickets`, `${D}/epic-${initiative}.md`]);
     structured = written({ documents: [] });
@@ -172,19 +175,21 @@ for (;;) {
 // ---- the tickets ------------------------------------------------------------------------------
 // Every answer as the design is written for it, recorded and signed as a session and `mirai approve` do.
 let tickets = null;
-if (o.mode === 'tickets' && r.state === 'done') {
-  const at_ = { cwd: home.root, env: home.env, initiative };
-  for (const q of designAnswers(at_).questions) recordAnswer({ ...at_, question: q.id, pick: q.writtenFor });
-  const id = parseDocument(readFileSync(at(`${D}/hld.md`), 'utf8'), 'hld.md').value.id;
+const cutTickets = async () => {
+  const design = { cwd: home.root, env: home.env, initiative };
+  for (const q of designAnswers(design).questions) recordAnswer({ ...design, question: q.id, pick: q.writtenFor });
+  const { id } = parseDocument(readFileSync(at(`${D}/hld.md`), 'utf8'), 'hld.md').value;
   const refused = await approve([id, '--file', `${D}/hld.md`], ['a', id, 'n']);
-  if (refused) tickets = { state: 'not started', why: refused };
-  else {
-    log(`approved ${id} with the probe key`);
-    commit('the approved design');
-    const t = await runTess({ ...at_, nextToken: () => mintLaunchToken(), launch: counted, verifyLaunch: counted, launchOptions, onStep: (e) => log(`tickets, ${e.kind}: ${e.outcome ?? e.problem ?? (e.errors !== undefined ? `${e.errors} errors` : e.must_fix !== undefined ? `${e.must_fix} must-fix` : 'ok')}`) });
-    runIds.push(t.run_id);
-    tickets = { state: t.state, why: t.why ?? t.question ?? null };
-  }
+  if (refused) return { state: 'not started', why: refused };
+  log(`approved ${id} with the probe key`);
+  commit('the approved design');
+  const t = await runTess({ ...design, nextToken: () => mintLaunchToken(), launch: counted, verifyLaunch: counted, launchOptions, onStep: (e) => log(`tickets, ${e.kind}: ${e.outcome ?? e.problem ?? (e.errors !== undefined ? `${e.errors} errors` : e.must_fix !== undefined ? `${e.must_fix} must-fix` : 'ok')}`) });
+  runIds.push(t.run_id);
+  return { state: t.state, why: t.why ?? t.question ?? null };
+};
+if (o.mode === 'tickets' && r.state === 'done') {
+  // A fault here must not cost the finished HLD.
+  tickets = await cutTickets().catch((err) => ({ state: 'failed', why: err.message }));
   log(`tickets: ${tickets.state}${tickets.why ? `: ${tickets.why}` : ''}`);
 }
 
