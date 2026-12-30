@@ -13,7 +13,6 @@ guide covers the wording.
   so, not called new.
 - **Every behaviour change is the owner's to see.** A change to what the app does today (a check
   added, a rule loosened) goes under "Decisions for you" with its options, never only in a D-n line.
-  A "Failure modes" cell that keeps typed text or reports a failure doesn't: decide it there.
 - **The summary holds the trade-offs.** What a rollback loses, the release order and any fallback
   the design relies on are in the summary, not only in the detail.
 - **Every write path has its flow.** Create and edit each get their validation and their refusals;

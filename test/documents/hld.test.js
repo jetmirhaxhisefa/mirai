@@ -136,14 +136,14 @@ test('62 T6 and the re-check: Vera checks it with the ADR list; lld, Current sta
 test('the HLD asks what a person keeps and is told: "Failure modes" has its table, Vera has its line, and an hld@v2 stays valid', () => {
   const section = /## Failure modes\n\n([^]*?)\n\n## /.exec(read('templates/hld.md'))[1];
   assert.deepEqual(section.split('\n').find((l) => l.startsWith('| ')).split('|').slice(1, -1).map((c) => c.trim()), ['Form or action', 'While it waits', 'Refused or failed, then pressed again', 'Left or logged out first', 'Login lost']);
-  assert.match(section, /no question, no D-n line/);
-  assert.match(read('templates/hld-checklist.md').replace(/\s+/g, ' '), /- \[vera\] In "Failure modes", is there a row for each form and action .*? what the person keeps and is told\?/);
+  assert.match(section, /never a password or other secret/);
+  for (const text of [section, read('templates/hld-checklist.md'), read('agents/mirai-architect.md')]) assert.match(text.replace(/\s+/g, ' '), /own call[:,] (no question, )?no D-n line, nothing in the summary or "Decisions for you"/);
+  assert.match(read('templates/hld-checklist.md').replace(/\s+/g, ' '), /- \[vera\] In "Failure modes", does each of a person's forms and actions on a screen .*? have a row .*? what the person keeps and is told\?/);
   assert.deepEqual(lintHld(swap(HLD, 'template: hld@v3', 'template: hld@v2')).map((p) => `${p.severity} ${p.code}`), ['warning template-older']);
-  // A filled table passes the lint; the template's own sample row left as it is doesn't.
-  const [head, line, sample] = section.split('\n').filter((l) => l.startsWith('|'));
-  const omitted = 'Omitted: the only new failure is a failed email, handled in Key flows.';
-  assert.deepEqual(errorsOf(swap(HLD, omitted, [head, line, '| Set a due date | the field is locked | a message under the field; again sends the date shown | it finishes; the list says a failure | the date is typed again; a message says so |', '', '- The database is down: the list says so.'].join('\n'))), []);
-  assert.deepEqual(codes(lintHld(swap(HLD, omitted, [head, line, sample].join('\n')))), ['template-text']);
+  // The example's filled table passes the lint (T1); the template's own sample row left in it doesn't.
+  assert.equal(HLD.includes(section.split('\n').find((l) => l.startsWith('| '))), true);
+  const row = HLD.split('\n').find((l) => l.startsWith('| Switch reminders off |'));
+  assert.deepEqual(codes(lintHld(swap(HLD, row, section.split('\n').findLast((l) => l.startsWith('| '))))), ['template-text']);
 });
 
 // ---- T7 approval; T8 trace; T10 status --------------------------------------------------------------

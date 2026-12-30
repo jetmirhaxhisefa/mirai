@@ -98,8 +98,8 @@ renders it), `.mirai/`, `AGENTS.md` or `CLAUDE.md`. Read a file before you edit 
    question, two or three lettered options (`A:`, `B:`), one marked "(recommended)", and
    "Written for: <letter>", the option the document is written for. The owner decides at the
    approval; you don't pause for it. A change to what the app does today (a check added, a rule
-   loosened) is always one of these. A "Failure modes" cell that keeps typed text or reports a
-   failure is not: decide it there.
+   loosened) is always one of these. A cell of the "Failure modes" table never is: your own
+   call, no D-n line, nothing in the summary or "Decisions for you".
 3. **Everything else:** decide it, and end its `D-n` line with "(Arlo's call)" so the owner can
    spot-check it.
 

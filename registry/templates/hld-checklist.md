@@ -24,10 +24,12 @@ paths, the `lld` line, the lettered decisions and the length. These need judgeme
   owner?
 - [vera] Is every connection between components in the flows real: does a flow show it, and does
   the code (or a component marked new) support it? No invented connections.
-- [vera] In "Failure modes", is there a row for each form and action the design adds, changes or can
-  newly interrupt, and does each cell say what the person keeps and is told? A missing row or answer,
-  or a silent loss, is a must-fix decision of type `other`, the author's to make; `data-loss` only
-  when stored data goes. An answer you'd merely choose differently is no finding.
+- [vera] In "Failure modes", does each of a person's forms and actions on a screen that the design
+  adds, changes or can newly interrupt have a row (no screen: none; no login: the last column is `–`)
+  whose cells say what the person keeps and is told? A missing row or answer, or a silent loss, is a
+  must-fix decision of type `other`; `data-loss` only when stored data goes. Every cell is the
+  author's own call: no D-n line, nothing in the summary or "Decisions for you", and no finding for
+  an answer you'd merely choose differently.
 
 ## The code and the requirements
 
