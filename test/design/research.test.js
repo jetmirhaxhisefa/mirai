@@ -187,9 +187,15 @@ test('65b T2: the explore step on full: the PRD\'s approval points to it; questi
   const head = f.git('rev-parse', 'HEAD');
   const d3 = await run(f, ['design', 'due-dates', '--decide', 'Q-2', '--pick', 'arlo', '--hard', 'no']);
   assert.equal(d3.code, EXIT.OK, d3.err);
-  assert.match(d3.out, /MIRAI didn't commit here, so commit it: git add docs\/mirai\/due-dates\/design-decisions\.md/);
+  assert.match(d3.out, /MIRAI didn't commit here, so commit it: git add docs\/mirai\/due-dates\/design-decisions\.md && git commit -m "[^"]+" -- docs\/mirai\/due-dates\/design-decisions\.md\n/);
   assert.equal(f.git('rev-parse', 'HEAD'), head);
   f.git('checkout', '--', `${D}/design-decisions.md`);
+  // An answer the lint refuses isn't kept, so the corrected one is committed.
+  const kept = readFileSync(file, 'utf8');
+  const d4 = await run(f, ['design', 'due-dates', '--decide', 'Q-1', '--pick', 'A', '--reason', 'see [it](ftp://files.example.com/a)', '--hard', 'yes']);
+  assert.notEqual(d4.code, EXIT.OK, d4.out);
+  assert.match(d4.out, /not recorded: Q-1/);
+  assert.equal(readFileSync(file, 'utf8'), kept);
   const dd = readFileSync(join(f.root, D, 'design-decisions.md'), 'utf8');
   assert.match(dd, /### Q-1: .*\n\n- \*\*Options:\*\* A: a queued job, reading the file in chunks\. \[S-1\]; B: the import inside the upload request\. \[S-3\]\n- \*\*Pick:\*\* A\n- \*\*Reason:\*\* our files reach 150 MB\n- \*\*Hard to reverse:\*\* yes/);
   assert.match(dd, /- \*\*Pick:\*\* \(Arlo's call\)/);

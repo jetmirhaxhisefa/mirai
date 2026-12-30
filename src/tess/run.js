@@ -181,7 +181,7 @@ export function tessSubject({ cwd, env, initiative, one = false, fix = null, ans
     // yet taken by a run of hers.
     s.designChange = designChangePending(s);
   }
-  checkTree(s, one ? `ticket-${initiative}` : `tickets-${initiative}`, rel ? ` (git add ${rel} && git commit -m "${initiative}: interview")` : '');
+  checkTree(s, one ? `ticket-${initiative}` : `tickets-${initiative}`, rel ? ` (git add ${rel} && git commit -m "${initiative}: interview" -- ${rel})` : '');
   return s;
 }
 

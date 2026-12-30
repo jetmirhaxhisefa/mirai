@@ -183,7 +183,7 @@ async function setProject(io, { table, key, value, notes, target, shownValue }) 
   io.stdout.write(`set: ${table}.${key} = ${value === null ? `(removed: back to the default, ${shownValue})` : value} in ${PROJECT_CONFIG}; rendered\n`);
   for (const n of notes) io.stdout.write(`note: ${n}\n`);
   if (diff) io.stdout.write(`${diff}\n`);
-  io.stdout.write(`commit it: git add .mirai && git commit -m "MIRAI models: ${target} ${shownValue}"\n`);
+  io.stdout.write(`commit it: git add .mirai && git commit -m "MIRAI models: ${target} ${shownValue}" -- .mirai\n`);
   io.stdout.write('Launches use it once it\'s on main (they run from main\'s snapshot).\n');
   return EXIT.OK;
 }

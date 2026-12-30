@@ -79,12 +79,13 @@ export function createDesignCommand({ launch = null, verifyLaunch = null, reader
       if (v.decide !== undefined) {
         if (!/^Q-[0-9]{1,4}$/.test(v.decide)) throw new UsageError('--decide names a question: Q-n');
         const r = decide({ cwd: io.cwd, env: io.env, initiative, question: v.decide, pick: v.pick ?? '', reason: v.reason ?? '', hard: v.hard ?? '', now });
-        const lines = [`recorded: ${r.decision.id} → ${r.decision.pick === 'arlo' ? 'Arlo\'s call' : r.decision.pick}${r.decision.hard ? ' (hard to reverse: it becomes a draft ADR)' : ''}, in ${plain(r.path)}`];
+        const lines = [r.problems.length ? `not recorded: ${r.decision.id}'s answer breaks the lint, so ${plain(r.path)} is as it was; correct it and record it again` : `recorded: ${r.decision.id} → ${r.decision.pick === 'arlo' ? 'Arlo\'s call' : r.decision.pick}${r.decision.hard ? ' (hard to reverse: it becomes a draft ADR)' : ''}, in ${plain(r.path)}`];
         for (const p of r.problems.slice(0, 5)) lines.push(`  lint: line ${p.line}: ${plain(p.reason)}`);
         io.stdout.write(`${lines.join('\n')}\n`);
         if (!r.problems.length) commitPaths({ io, store: r.s.store, config: r.s.config, base: r.s.store.checkout, paths: [r.path], id: initiative, what: `your decision on ${r.decision.id}`, before: r.before });
+        if (r.problems.length) return EXIT.FAILURE;
         io.stdout.write(r.open.length ? `next: ${r.open[0]}${r.open.length > 1 ? ` (${r.open.length} still open)` : ''}\n` : `next: every question is decided; start the architect: mirai design ${plain(initiative)}\n`);
-        return r.problems.length ? EXIT.FAILURE : EXIT.OK;
+        return EXIT.OK;
       }
       // The session's own name for it (src/mcp/tools/commands.js): its request is checked by that name (F345).
       requireTtyOrSession(io, 'mirai design', v.research ? 'design research' : v['no-explore'] ? 'design skip-research' : 'design');

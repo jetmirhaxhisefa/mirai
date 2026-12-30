@@ -133,8 +133,8 @@ is enough: "B", "yes" (your guess), or "B, but no email".
 
 **How the tickets go live.** Your guess is one branch and one merge by the owner at the end, also
 when they said "one by one": with a merge for each ticket, a run left alone stops after every
-ticket. Guess that only when they need a part live before the rest, and say in the option that the
-run waits.
+ticket. When they need a part live before the rest, offer two options: a smaller first feature with
+its own branch and merge, or a merge for each ticket, saying that the run then waits.
 
 A question looks like this:
 
@@ -287,7 +287,7 @@ brief and the PRD in the background:
 1. **Commit first.** Every agent launch needs a clean tree. Commit `interview.md` (and
    `requirements.md` and `business-change.md` when there are any) on a branch for this feature,
    never on the integration branch: `git switch -c docs-<initiative>` when you're on it, then
-   `git add docs/mirai/<initiative> && git commit -m "<initiative>: interview"`.
+   `git add docs/mirai/<initiative> && git commit -m "<initiative>: interview" -- docs/mirai/<initiative>`.
 2. **Start her** with `/mirai write <initiative>` (MIRAI's `mirai_command` tool, command `write`).
    Your tool asks the owner to allow it.
 3. **Say what is running** ("Nora is writing the brief and PRD, request q-…; nothing for you to

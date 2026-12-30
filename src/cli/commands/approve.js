@@ -878,6 +878,17 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
   const removed = []; // their files
   let before = null; // the set as it was before the first drop: { vera, coverage }
   let releaseChoice = null; // { mode, reason } when you switched it
+  const undos = []; // what this screen wrote, put back when it ends before your signature
+  const undoAll = () => {
+    if (!undos.length) return;
+    const back = undos.splice(0).reverse().flatMap((undo) => undo());
+    if (back.length) io.stderr.write(`the drop was undone: ${plain(back.join(', '))} ${back.length === 1 ? 'is' : 'are'} back, and the epic as it was\n`);
+  };
+  const stopped = Object.entries({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }).map(([signal, code]) => [signal, () => {
+    undoAll();
+    process.exit(code);
+  }]);
+  for (const [signal, on] of stopped) process.once(signal, on);
   const uncommitted = dirtyPaths(store); // before anything is written here (F366)
   const prompter = createPrompter(io);
   try {
@@ -912,15 +923,24 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         if (!drops.length && !changes.length) continue; // only the release mode changed: ask again
         if (!before) before = { vera, coverage: coverageOf(rows) };
         const pathsOf = (list) => list.map((d) => rows.find((r) => r.key === d.ticket).path);
-        const undo = dropFiles({ base, dir, rows, drops });
+        const drop = dropFiles({ base, path: file.path, rows, drops });
+        undos.push(drop.undo);
         if (changes.length) {
           // Any change: nothing is signed; your notes go to the ticket planner's next run.
           const date = now().toISOString().slice(0, 10);
           const notesAbs = join(base, dir, 'ticket-notes.md');
+          const notesBefore = existsSync(notesAbs) ? readFileSync(notesAbs) : null;
+          undos.push(() => {
+            if (notesBefore) writeFileSync(notesAbs, notesBefore);
+            else rmSync(notesAbs, { force: true });
+            return [];
+          });
           writeFileSync(notesAbs, notesText({ initiative, epic: id, round, notes: changes, date }));
           if (drops.length) renderEpicFile({ abs: join(base, file.path), root: base, registry, config });
+          drop.written();
           const signer = await decisionSigner(io, store, { prompter, ticket: id, confirm: confirmByTyping });
           logDecisions(store, signer, { initiative, epic: id, round, decisions: [...dropped, ...choice.decisions] });
+          undos.length = 0;
           prompter.close();
           io.stdout.write(`nothing was signed: ${changes.length} change${changes.length === 1 ? '' : 's'}${drops.length || dropped.length ? ` and ${drops.length + dropped.length} drop${drops.length + dropped.length === 1 ? '' : 's'}` : ''} logged (signed with ${signer.keyId})\n`);
           io.stdout.write(`your notes: ${plain(join(base, dir, 'ticket-notes.md'))}\n`);
@@ -930,13 +950,8 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
         }
         // Drops only: the epic rendered again, the lint and trace as at approval, then the screen again.
         renderEpicFile({ abs: join(base, file.path), root: base, registry, config });
-        try {
-          epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped: true, before, sat });
-        } catch (err) {
-          undo();
-          io.stderr.write(`the drop was undone: ${plain(drops.map((d) => d.ticket).join(', '))} ${drops.length === 1 ? 'is' : 'are'} back, and the epic as it was\n`);
-          throw err;
-        }
+        drop.written();
+        epicState({ id, file, store, io, now, registry, config, project, base, conn, dropped: true, before, sat });
         dropped.push(...drops);
         removed.push(...pathsOf(drops));
         continue;
@@ -1003,6 +1018,7 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
           for (const m of misses) ctx.event(ctx.take(), m);
           return k;
         }));
+        undos.length = 0;
       } catch (err) {
         // Nothing signed: journeys.md goes back to what it was, or away when it is new.
         if (journeyLine && journeys.before) writeFileSync(journeys.abs, journeys.before);
@@ -1027,6 +1043,8 @@ async function approveEpic({ id, file, store, io, now, registry, config, project
       return EXIT.OK;
     }
   } finally {
+    for (const [signal, on] of stopped) process.off(signal, on);
+    undoAll();
     prompter.close();
   }
 }
@@ -1100,6 +1118,7 @@ function epicState({ id, file, store, io, now, registry, config, project, base, 
   const input = epicInputs(base, file.path, text, registry);
   const { results, trace } = setChecks({ id, file, text, input, store, registry, config, project, base, conn });
   refuseOnLint(io, results);
+  refuseOnLint(io, unmergedLinks({ store, config, conn, registry, project, folder: posix.dirname(file.path) }));
   // Unit 43 (Scope 2): trace's documents scope: a set with a broken link is refused, each link named.
   refuseOnTrace(io, trace);
   const prdId = typeof input.prdValue.id === 'string' ? input.prdValue.id : null;
@@ -1118,7 +1137,6 @@ function epicState({ id, file, store, io, now, registry, config, project, base, 
   } else {
     vera = verifierFor({ store, config, def: registry.documentTypes.epic, id, path: file.path, bytes, files: input.tickets });
   }
-  refuseOnLint(io, unmergedLinks({ store, config, conn, registry, project, folder: posix.dirname(file.path) }));
   // The lines your decisions changed in each approved document.
   for (const d of sat?.docs ?? []) showChangedSince(io, store, conn, d.item, { path: d.path, bytes: readApprovedFile(base, base, d.path).bytes }, d.kind);
   let reader = null;
@@ -1171,18 +1189,25 @@ async function goThrough({ io, prompter, rows, mode, release }) {
   return { decisions, release: null };
 }
 
-// Removes the dropped tickets' files; returns an undo that writes them back, and the epic as it was.
-function dropFiles({ base, dir, rows, drops }) {
+// Removes the dropped tickets' files. `undo` writes them back, and the epic as it was unless you edited it
+// after `written`, and returns their keys.
+function dropFiles({ base, path, rows, drops }) {
   const saved = drops.map((d) => {
     const r = rows.find((x) => x.key === d.ticket);
     const abs = join(base, r.path);
-    return { abs, bytes: readApprovedFile(base, base, r.path).bytes };
+    return { key: d.ticket, abs, bytes: readApprovedFile(base, base, r.path).bytes };
   });
-  const epicFiles = readdirSync(join(base, dir)).filter((n) => /^epic-.*\.md$/.test(n)).map((n) => ({ abs: join(base, dir, n), bytes: readFileSync(join(base, dir, n)) }));
+  const epic = join(base, path);
+  const was = readFileSync(epic);
+  let mine = was;
   for (const f of saved) rmSync(f.abs);
-  return () => {
-    for (const f of saved) writeFileSync(f.abs, f.bytes);
-    for (const f of epicFiles) writeFileSync(f.abs, f.bytes);
+  return {
+    written: () => { mine = readFileSync(epic); },
+    undo: () => {
+      for (const f of saved) if (!existsSync(f.abs)) writeFileSync(f.abs, f.bytes);
+      if (readFileSync(epic).equals(mine)) writeFileSync(epic, was);
+      return saved.map((f) => f.key);
+    },
   };
 }
 
@@ -1306,6 +1331,7 @@ function journeysChange({ io, ...at }) {
   refuseOnLint(io, [{ path: `${rel} (as the set's approval would make it)`, errors: j.errors }]);
   io.stdout.write(`new critical journeys: ${blocks.map((b) => `${b.id} (${plain(b.title)})`).join(', ')}; approving the set ${fresh ? `makes ${rel}, which isn't there yet, with ${blocks.length === 1 ? 'it' : 'them'}` : `adds ${blocks.length === 1 ? 'it' : 'them'} to ${rel}`}, and approves journeys.md as it then is\n`);
   for (const b of blocks) for (const l of b.text.split('\n')) io.stdout.write(`  + ${plain(l)}\n`);
+  if (row) io.stdout.write(`its source, added too:\n  + ${plain(row)}\n`);
   return j;
 }
 
@@ -1331,7 +1357,6 @@ export function epicApproval(store, id, bytes, tickets) {
 // decision, signed, on the file's exact bytes: one line, kind context, with the file's type.
 async function approveContext({ id, file, store, io, now, fileArg }) {
   const name = file.path.slice(CONTEXT_DIR.length + 1);
-  if (row) io.stdout.write(`its source, added too:\n  + ${plain(row)}\n`);
   const kind = isContextFile(file.path) ? contextKindOf(name) : null;
   if (!kind) throw new UsageError(`${plain(file.path)} isn't a context file; nothing was written`, `the context files you approve are ${CONTEXT_DIR}/business.md, journeys.md, feature-map.md and conventions-<service>.md`);
   if (!kind.approved) {

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { EXIT } from '../cli/exit-codes.js';
@@ -141,6 +141,9 @@ export function decide({ cwd, env, initiative, question, pick, reason = '', hard
   const before = changedPaths(workTreeChanges(s.store.checkout, s.store.gitEnv));
   writeFileSync(abs, text);
   const problems = lintText(text, { source: rel, registry: s.registry, project: projectOf(s.config), linked: { 'research.md': state.research.text } }).filter((p) => p.severity === 'error' && p.code !== 'design-decision' || (p.code === 'design-decision' && !/has no decision/.test(p.reason)));
+  // An answer the lint refuses isn't kept, so the corrected one finds the file as it was.
+  if (problems.length && state.decisionsDoc) writeFileSync(abs, state.decisionsDoc.text);
+  else if (problems.length) rmSync(abs);
   return { s, before, path: rel, decision: { id: a.id, pick: arlo ? 'arlo' : letter, hard: hard === 'yes' }, problems, open: state.answers.filter((x) => x.id !== a.id && !state.decided.some((d) => d.id === x.id && d.pick)).map((x) => x.id) };
 }
 

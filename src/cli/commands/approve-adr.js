@@ -206,7 +206,7 @@ export function commitPaths({ io, store, config, base, paths, id, what, before =
     const sha = commitAll(store.checkout, store.gitEnv, { message, ...identity(io.env, config), paths: [...new Set(paths)] });
     io.stdout.write(`committed on your branch: ${sha.slice(0, 12)} (${paths.map(plain).join(', ')})\n`);
   } catch {
-    io.stdout.write(`written: ${paths.map(plain).join(', ')}; MIRAI didn't commit here, so commit it: git add ${paths.join(' ')} && git commit -m "${id}: ${what}"\n`);
+    io.stdout.write(`written: ${paths.map(plain).join(', ')}; MIRAI didn't commit here, so commit it: git add ${paths.join(' ')} && git commit -m "${id}: ${what}" -- ${paths.join(' ')}\n`);
   }
 }
 

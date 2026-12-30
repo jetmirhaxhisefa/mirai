@@ -76,7 +76,7 @@ test('45b T2: a step\'s tier: set writes only that key (comments kept) and rende
   const r = await run(f, ['models', 'set', 'verify', 'deep']);
   assert.equal(r.code, EXIT.OK, r.err);
   assert.match(r.out, /set: models\.steps\.verify = deep in \.mirai\/config\.toml; rendered/);
-  assert.match(r.out, /commit it: git add \.mirai && git commit -m "MIRAI models: verify deep"/);
+  assert.match(r.out, /commit it: git add \.mirai && git commit -m "MIRAI models: verify deep" -- \.mirai/);
   assert.match(r.out, /Launches use it once it's on main/);
   const after = cfg(f);
   assert.ok(after.startsWith(before.trimEnd()), 'everything before stays, comments too');
