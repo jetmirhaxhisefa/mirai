@@ -16,7 +16,7 @@ import { subjectHash, verifyResultFor } from '../../store/verify-results.js';
 import { checkTree, commitDocs } from '../../tess/run.js';
 import { sitting, writtenLint } from '../../tickets/sitting.js';
 import { epicTicketFiles, verifyOn } from '../../verify/gate.js';
-import { refuseOnLint } from './approve.js';
+import { refuseOnLint, setProblems } from './approve.js';
 import { renderEpicFile } from '../../tess/render.js';
 
 // Unit 58j: an epic's decisions, written in and read once (src/tickets/sitting.js), for both places:
@@ -45,6 +45,8 @@ export async function settleEpic({ io, store, config, registry, project, base, c
     write: !read ? null : { ...treeSteps({ io, store, config, conn, initiative }), check: (signing) => {
       renderEpicFile({ abs: join(base, path), root: base, registry, config, repo: store.checkout });
       const found = writtenLint({ base, epicPath: path, signing, registry, config, conn, project, repo: store.checkout });
+      // What the approval would refuse, too (F361); a fault that isn't your answers' is left to it.
+      found.push(...setProblems({ path, store, registry, config, project, base, conn, now }).filter((p) => !p.yours && !found.some((o) => o.file === p.file && o.reason === p.reason)));
       try {
         refuseOnLint(io, [...new Set(found.map((p) => p.file))].map((f) => ({ path: f, errors: found.filter((p) => p.file === f) })));
       } catch (err) {

@@ -1058,7 +1058,7 @@ function setChecks({ id, file, text, input, store, registry, config, project, ba
 }
 
 // F361: everything the approval would refuse the set for, as lint problems for the ticket planner, so that
-// "ready for your approval" is true.
+// "ready for your approval" is true. `yours`: a fault in a file she may not change, with your way out.
 export function setProblems({ path, store, registry, config, project, base, conn, now }) {
   const at = { severity: 'error', file: path, line: 1 };
   const text = readApprovedFile(base, base, path).bytes.toString('utf8');
@@ -1070,12 +1070,14 @@ export function setProblems({ path, store, registry, config, project, base, conn
   }
   const { results, trace } = setChecks({ id: input.id, file: { path }, text, input, store, registry, config, project, base, conn });
   const j = journeysAfter({ store, text, registry, project, prd: input.prd.path, now });
+  const has = (list, p) => list?.some((o) => o.reason === p.reason);
   return [
-    ...results.flatMap((r) => r.errors.map((p) => ({ ...p, file: r.path }))),
-    ...trace.missing.map((m) => ({ ...at, code: `trace-${m.kind}`, reason: `${m.what} (${m.where})` })),
+    ...results.flatMap((r) => r.errors.filter((p) => p.severity === 'error').map((p) => ({ ...p, file: r.path }))),
+    ...trace.missing.map((m) => ({ ...at, code: `trace-${m.kind}`, reason: `${m.what} (${m.where})`, ...(m.where === input.prd.path ? { file: m.where, yours: `mirai write ${posix.basename(posix.dirname(path))}, then approve the PRD again` } : {}) })),
     ...(j?.problem ? [{ ...at, code: 'journey-numbering', reason: j.problem }] : []),
-    ...(j?.errors ?? []).map((p) => ({ ...p, ...at, severity: p.severity, reason: `with the epic's new journeys added, ${j.rel} fails: ${p.reason}` })),
-  ].filter((p) => p.severity === 'error');
+    ...(j?.own ?? []).filter((p) => has(j.errors, p)).map((p) => ({ ...p, file: j.rel, yours: `repair that line, then: mirai approve --file ${j.rel}` })),
+    ...(j?.errors ?? []).filter((p) => !has(j.own, p)).map((p) => ({ ...p, ...at, reason: `with the epic's new journeys added, ${j.rel} fails: ${p.reason}` })),
+  ];
 }
 
 // The set as approval reads it now (unit 33's checks, then 45's rows): the lint and trace refuse,
@@ -1259,10 +1261,10 @@ function showChangedSince(io, store, conn, id, file, kind = 'prd') {
 
 // The epic's new critical journeys and journeys.md as approving the set makes it (unit 42, Scope
 // 7): null when the epic proposes none, { problem } for a J-n already there, else { blocks, rel, abs, id,
-// fresh, before, after, errors }, `errors` its own lint of the file as it would be.
+// fresh, before, after, errors, own }: the lint's errors in the file as it would be, and as it is.
 function journeysAfter({ store, text, registry, project, prd, now }) {
-  const blocks = newJourneys(text);
-  if (!blocks.length) return null;
+  const proposed = newJourneys(text);
+  if (!proposed.length) return null;
   const rel = `${CONTEXT_DIR}/journeys.md`;
   // Unit 58j: a project with no journeys.md gets one here, with the PRD as its first source. One that is
   // there and can't be read is refused, never written over.
@@ -1274,10 +1276,13 @@ function journeysAfter({ store, text, registry, project, prd, now }) {
   } catch {
     linked = {};
   }
-  const added = addJourneys(read.bytes.toString('utf8'), blocks, linked['feature-map.md']);
+  const added = addJourneys(read.bytes.toString('utf8'), proposed, linked['feature-map.md']);
   if (added.problem) return added;
+  const { blocks } = added;
+  if (!blocks.length) return null;
+  const lint = (t) => lintText(t, { source: rel, registry, project, approving: true, linked, repo: store.checkout }).filter((p) => p.severity === 'error');
   const id = readFrontmatter(read.bytes)?.value?.id;
-  return { blocks, rel, abs: join(store.checkout, rel), id: typeof id === 'string' ? id : 'journeys', fresh, before: fresh ? null : read.bytes, after: Buffer.from(added.text, 'utf8'), errors: lintText(added.text, { source: rel, registry, project, approving: true, linked, repo: store.checkout }) };
+  return { blocks, rel, abs: join(store.checkout, rel), id: typeof id === 'string' ? id : 'journeys', fresh, before: fresh ? null : read.bytes, after: Buffer.from(added.text, 'utf8'), errors: lint(added.text), own: fresh ? [] : lint(read.bytes.toString('utf8')) };
 }
 
 // The same, refused when it can't stand, and shown.

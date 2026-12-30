@@ -39,7 +39,8 @@ import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
 import { journeySections } from '../../src/agent/e2e.js';
 import { isWriteStaging } from '../../src/agent/staging.js';
-import { readSitting } from '../../src/tickets/sitting.js';
+import { readSitting, recordChoice } from '../../src/tickets/sitting.js';
+import { epicAt, settleEpic, treeSteps } from '../../src/cli/commands/epic-decisions.js';
 import { afterPause, answerFor, autoAnswer, autoApprove, autoRefusal, CASES, prdWithGap } from '../probes/tess-probes.js';
 import { installed } from '../tests/run-fixture.js';
 
@@ -542,7 +543,8 @@ test('42 T6: only the journey-changing ticket has e2e: true; a second one not un
   assert.deepEqual(newJourneys(withJ).map((j) => [j.id, j.title]), [['J-3', 'Get a reminder the evening before']]);
   const added = addJourneys(JOURNEYS, newJourneys(withJ));
   assert.match(added.text, /E2E test: `e2e\/tests\/smoke\.spec\.ts`\n\n### J-3: Get a reminder the evening before\n[^]*E2E test: none yet\n\n## Sources/);
-  assert.match(addJourneys(added.text, newJourneys(withJ)).problem, /journeys\.md already has J-3/);
+  assert.match(addJourneys(added.text, newJourneys(withJ.replace('Get a reminder', 'Get a letter'))).problem, /journeys\.md already has J-3/);
+  assert.equal(addJourneys(added.text, newJourneys(withJ)).text, added.text, 'F361: the block this set wrote there is no clash');
   // 58j: the feature map numbers its journeys in the same series.
   const map = (rows) => `| Journey | Screens |\n|---|---|\n${rows.map((r) => `| ${r} | Tasks |\n`).join('')}`;
   assert.match(addJourneys(JOURNEYS, newJourneys(withJ), map(['J-1: Log in', 'J-3: Export the list'])).problem, /feature-map\.md already has J-3 for another journey \("Export the list"\), and both files share one series: the next free number is J-4/);
@@ -624,6 +626,64 @@ test('F361: what the approval would refuse the set for goes back to her: on a ne
   assert.equal(again.r.state, 'done', again.r.why);
   assert.equal(again.t.calls.length, 1, 'not "nothing to do"');
   assert.match(again.t.calls[0].inputs['lint.json'], /journeys\.md fails: J-3's \\"E2E test:\\" isn't a file/);
+});
+
+const setFilesOf = (epic) => ({ [`${D}/epic-due-dates.md`]: epic, ...Object.fromEntries(Object.entries(TICKETS).map(([p, x]) => [`${D}/${p}`, x])) });
+const SMOKE = { 'e2e/tests/smoke.spec.ts': '// the smoke test\n' };
+const approveSet = async (f) => {
+  await passReader(f, `${D}/epic-due-dates.md`);
+  const ok = await tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, ['a', 'SAMPLE-50']);
+  assert.equal(ok.code, 0, ok.err);
+  f.git('add', '-A');
+  if (f.git('status', '--porcelain')) f.git('commit', '-qm', 'approved');
+};
+
+test('F361: a fault already in journeys.md is yours: she stops at once, naming the file, the line and the way out; started again, before any launch', async () => {
+  const f = await fixture(); // J-1's test file isn't there
+  const line = JOURNEYS.split('\n').findIndex((l) => l.includes('e2e/tests/smoke.spec.ts')) + 1;
+  const { r, t } = await tess(f, { steps: [writeSet(TICKETS, withJourney(J3))] });
+  assert.equal(r.state, 'failed');
+  assert.equal(t.calls.length, 1);
+  assert.ok(r.why.startsWith(`.mirai/context/journeys.md, line ${line}: J-1's E2E test e2e/tests/smoke.spec.ts doesn't exist`), r.why);
+  assert.match(r.why, /repair that line, then: mirai approve --file \.mirai\/context\/journeys\.md; commit it and start her again/);
+  const again = await tess(f, { steps: [writeSet(TICKETS, withJourney(J3))] });
+  assert.deepEqual([again.r.state, again.t.calls.length, again.r.why], ['failed', 0, r.why]);
+});
+
+test('F359: an epic approved as direct before the rule keeps its flow when she is started again', async () => {
+  const f = await fixture({ files: setFilesOf(swap(swap(EPIC, 'branches: epic\n', 'branches: direct\n'), '### Decisions for you\n\n', '### Decisions for you\n\n1. Branches direct: each ticket is its own merge.\n')) });
+  await approveSet(f);
+  const { r, t } = await tess(f, { steps: [writeSet()] });
+  assert.equal(r.state, 'done', r.why);
+  assert.equal(t.calls.length, 0);
+});
+
+test('F361: an approved set with a new journey, started again: its journey in journeys.md is no clash, also with its test named since', async () => {
+  const f = await fixture({ files: { ...SMOKE, ...setFilesOf(withJourney(J3)) } });
+  await approveSet(f);
+  const at = join(f.root, '.mirai/context/journeys.md');
+  const { r, t } = await tess(f, { steps: [writeSet()] });
+  assert.deepEqual([r.state, t.calls.length], ['done', 0], r.why);
+  writeFileSync(at, swap(readFileSync(at, 'utf8'), 'E2E test: none yet', 'E2E test: `e2e/tests/smoke.spec.ts`'));
+  f.git('commit', '-qam', 'the test is named');
+  const later = await tess(f, { steps: [writeSet()] });
+  assert.deepEqual([later.r.state, later.t.calls.length], ['done', 0], later.r.why);
+});
+
+test('F361: an answer that the approval would refuse the set for is taken back when it is written in', async () => {
+  const f = await fixture({ files: SMOKE });
+  const why = J3.split('\n').find((l) => l.startsWith('Why critical:'));
+  const item = { id: 'Q-1', question: 'Why is it critical?', recommended: 1, options: [{ label: 'as is', changes: [] }, { label: 'other', changes: [{ file: 'epic.md', find: why, replace: 'Why critical: people miss their day.' }] }] };
+  const { r } = await tess(f, { steps: [(o, fx) => ({ ...writeSet(TICKETS, withJourney(J3))(o, fx), items: [item] })] });
+  assert.equal(r.state, 'done', r.why);
+  const e = epicAt({ ...f.io, initiative: 'due-dates' });
+  const before = readFileSync(join(f.root, e.path), 'utf8');
+  recordChoice({ ...e.at, question: 'Q-1', pick: '2', ...treeSteps({ io: f.io, ...e, initiative: 'due-dates' }) });
+  let reads = 0;
+  const io = { ...f.io, stdout: { write() {} }, stderr: { write() {} }, verifyCommand: { run: async () => { reads += 1; } } };
+  await assert.rejects(settleEpic({ ...e, io, initiative: 'due-dates', project: projectOf(e.config), base: e.conn.base, now: () => new Date(), read: true, command: 'tickets' }), (x) => /answer Q-1 again/.test(x.hint) && x.found.some((p) => p.code === 'journeys-source'));
+  assert.equal(reads, 0);
+  assert.equal(readFileSync(join(f.root, e.path), 'utf8'), before);
 });
 
 test('42 T6, 58j: a point on the set (a second e2e ticket) goes to her next launch in points.json; she fixes it, and the set is read again', async () => {

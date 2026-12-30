@@ -33,6 +33,8 @@ import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { handoffText, resultState, verifyOn } from '../verify/gate.js';
 import { runVerify } from '../verify/run.js';
+import { registeredEpics } from '../epic/flow.js';
+import { approvedText } from '../util/line-diff.js';
 import { DOC_OF_RUNS_AS, ticketTypesOf } from '../tickets/types.js';
 import { renderEpicFile } from './render.js';
 import { inputStates, missingLine, missingOf, notBuiltLine, readInput, wordsOf } from '../tickets/inputs.js';
@@ -357,6 +359,22 @@ function currentSet(s) {
   return { epic, tickets: all.map((t) => readAt(s, join(s.dir, t.path))).filter(Boolean) };
 }
 
+// F359: an epic you approved as direct, or that has started, keeps its flow.
+function settledDirect(s, epic) {
+  const id = String(epic.value.id);
+  if (registeredEpics(s.store).has(id)) return true;
+  const last = readJournal(s.store).events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.item === id && e.decision !== 'rejected').at(-1);
+  if (!last) return false;
+  const text = last.content_hash === contentHash(epic.bytes) ? epic.text : approvedText(s.store, last.path, last.content_hash);
+  return /^branches: *["']?direct\b/m.test(text ?? '');
+}
+
+// The first fault only you can repair (setProblems' `yours`), as the run's end, or null: no launch helps.
+function yoursToRepair(problems) {
+  const mine = problems.filter((p) => p.yours);
+  return mine.length ? `${mine[0].file}, line ${mine[0].line}: ${oneLine(mine[0].reason, 200)}${mine.length > 1 ? ` (and ${mine.length - 1} more there)` : ''}. Your approval of the set would be refused for it, and ${who()} may not change that file: ${mine[0].yours}; commit it and start her again` : null;
+}
+
 // The lint, as `mirai lint` runs it, for either store: on `set` the epic with its PRD and tickets
 // (the graph lint, the generated sections), and each ticket on its own (the testability lint); on
 // `one` the ticket with its interview. Errors only, each with its file.
@@ -364,7 +382,7 @@ export function lintSet(s, items = []) {
   const project = projectOf(s.config);
   const out = [];
   const { epic, tickets } = currentSet(s);
-  const errs = (text, source, opts = {}) => lintText(text, { source, registry: s.registry, project, ...opts }).filter((p) => p.severity === 'error' || p.code === 'epic-decision').map((p) => ({ ...p, file: source }));
+  const errs = (text, source, opts = {}) => lintText(text, { source, registry: s.registry, project, ...opts }).filter((p) => p.severity === 'error' || (p.code === 'epic-decision' && !settledDirect(s, epic))).map((p) => ({ ...p, file: source }));
   if (!s.one) {
     if (!epic) out.push({ severity: 'error', file: `epic-${s.initiative}.md`, line: 1, column: 1, code: 'missing', reason: `the epic epic-${s.initiative}.md isn't there` });
     else {
@@ -381,7 +399,7 @@ export function lintSet(s, items = []) {
     // F361: and what your approval would refuse the set for, by its own function. A mark of an item on her
     // list is no fault yet: your answer takes it out.
     const waits = (p) => p.code === 'ticket-open-decision' && items.some((i) => p.reason.includes(`${i.id})`));
-    const found = setProblems({ path: s.conn.relOf(epic.abs), store: s.store, registry: s.registry, config: s.config, project, base: s.conn.base, conn: s.conn, now: () => new Date() }).map((p) => ({ ...p, file: s.conn.kind === 'repo' ? p.file : join(s.conn.base, p.file) }));
+    const found = setProblems({ path: s.conn.relOf(epic.abs), store: s.store, registry: s.registry, config: s.config, project, base: s.conn.base, conn: s.conn, now: () => new Date() }).map((p) => ({ ...p, file: s.conn.kind === 'repo' || p.file.startsWith(CONTEXT_DIR) ? p.file : join(s.conn.base, p.file) }));
     out.push(...found.filter((p) => !waits(p) && !out.some((o) => o.file === p.file && o.reason === p.reason)));
   }
   return out;
@@ -618,7 +636,10 @@ function triedOptions({ s, items }) {
 async function checks(ctx, { read = true } = {}) {
   const { s } = ctx;
   const listed = s.one ? [] : [...listProblems(ctx.items, setTexts(s)), ...clashes(ctx.items, setTexts(s))];
-  const errors = [...lintSet(s, ctx.items), ...listed, ...(s.one || listed.length ? [] : triedOptions(ctx))];
+  const set = lintSet(s, ctx.items);
+  const why = yoursToRepair(set);
+  if (why) return { stage: 'error', why };
+  const errors = [...set, ...listed, ...(s.one || listed.length ? [] : triedOptions(ctx))];
   ctx.onStep({ kind: 'lint', errors: errors.length });
   if (errors.length) return { stage: 'lint', problems: errors };
   let vera = null;
@@ -662,6 +683,8 @@ async function setLoop(ctx) {
   let reading = 0; // how often a reader's points went to her: once to change or answer, once more for the list
   let last = null;
   let next;
+  const why = exists && !s.one ? yoursToRepair(lintSet(s, ctx.items)) : null;
+  if (why) return { state: 'failed', why };
   // `mirai tickets fix`: her first launch gets Vera's findings on the ticket as it is now.
   if (s.fix) next = { step: 'fix', extra: { ...(s.answer ? { 'answer.md': answerText(s.answer, s.fix) } : {}), ...(s.veraEntry ? { 'findings.md': `${handoffText(s.veraEntry, { file: s.conn.relOf(s.ticket) ?? s.ticket })}\n` } : {}) } };
   else if (!exists) next = { step: 'write' };
