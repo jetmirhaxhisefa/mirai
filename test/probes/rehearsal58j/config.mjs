@@ -56,6 +56,7 @@ export const LIMITS = Object.freeze({
   planningHours: 12, // without Jet's waits
   approvalHours: 14, // how long the planning waits for one approval of Jet's
   planningTurns: 90,
+  idleTurns: 4,
   jetWaitMinutes: 5, // how long his command waits for the next visit before it lets him go
   dryMinutes: 10, // the approval opened with no answer: how long it may take to its first question
   standinMinutes: 10,

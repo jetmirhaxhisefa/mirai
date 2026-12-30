@@ -61,8 +61,11 @@ const STEP_FLAGS = [['--rule', 'type (\\S+) to confirm: ?$=>\\1'], ['--rule', '\
 
 const notFit = (why) => `The set isn't approved. ${why} Take it through MIRAI until the new set waits, then end with the ${DONE} line.`;
 
+const usedTool = (events) => events.some((e) => e?.type === 'assistant' && (e.message?.content ?? []).some((c) => c?.type === 'tool_use'));
+
 // The loop, its effects injected (the tests and the dry run drive it with fakes).
 export async function planLoop({ message, res, turn, term, ask, jet, decide = async () => null, wait, stop = () => null, save = () => {}, maxTurns = LIMITS.planningTurns, until = Infinity, now = Date.now }) {
+  let idle = 0;
   for (let t = 0; t < maxTurns; t += 1) {
     const halt = stop() ?? (now() > until ? `planning took longer than ${LIMITS.planningHours} hours` : null);
     if (halt) return { ...res, stopped: halt, next: message };
@@ -71,6 +74,8 @@ export async function planLoop({ message, res, turn, term, ask, jet, decide = as
     if (r.late) return { ...res, stopped: 'a session message took too long; it goes on by itself', next: null };
     const leak = leaks(r.events);
     if (leak.length) return { ...res, stopped: `the planning is void: the session looked at ${leak[0]}`, void: true };
+    // F361: a session that only repeats what blocks it uses no tool; in good planning never twice in a row.
+    idle = usedTool(r.events) ? 0 : idle + 1;
     const notes = [];
     for (const s of [...terminalSteps(r.events), ...listedSteps(r.reply)].filter((x, i, a) => a.indexOf(x) === i)) {
       const st = planningStep(s);
@@ -107,7 +112,8 @@ export async function planLoop({ message, res, turn, term, ask, jet, decide = as
     if (own?.message) notes.push(own.message);
     const done = doneLine(r.reply);
     if (done && !notes.length) return { ...res, epic: done };
-    if (notes.length) message = notes.join('\n\n');
+    if (notes.length) { message = notes.join('\n\n'); idle = 0; }
+    else if (idle >= LIMITS.idleTurns) return { ...res, stopped: `the planning goes in circles: ${idle} answers without a step. The session says: ${r.reply.slice(0, 600)}`, next: message };
     else {
       const a = await ask(r.reply, 'message');
       if (a.refused) return { ...res, stopped: `the stand-in could not match a question: ${a.refused}`, next: message };

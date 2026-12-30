@@ -230,6 +230,12 @@ test('58j proof: his answers go to the session in his words; a wrong record is c
   assert.deepEqual([r.epic, sent], ['SAMPLE-1', ['go', 'his answer 1', 'his answer 2']]);
   const unfit = await planLoop({ message: 'go', res: fresh(), turn: async () => ({ reply: 'x', events: [], late: false }), decide: async () => ({ unfit: 'the set doesn\'t fit: too few tickets' }) });
   assert.match(unfit.next, /isn't approved\. the set doesn't fit/);
+  // F361: a session that only repeats what blocks it, and one that works between its questions.
+  const talk = (events) => planLoop({ message: 'go', res: fresh(), maxTurns: 12, turn: async () => ({ reply: 'Blocked: line 237 needs your edit.', events, late: false }), ask: async () => ({ kind: 'nothing' }) });
+  const circle = await talk([]);
+  assert.equal(circle.turns, 4);
+  assert.match(circle.stopped, /goes in circles: 4 answers without a step\. The session says: Blocked: line 237/);
+  assert.match((await talk([{ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'x', input: {} }] } }])).stopped, /12 messages without an end/);
 });
 
 test('58j proof: one approval: a refusal goes to the session by itself, `s` changes an answer, a broken-off screen comes again', async () => {
