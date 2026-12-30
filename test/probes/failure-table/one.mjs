@@ -120,6 +120,9 @@ const fake = async (l) => {
     structured = written({ adrs: l.step === 'lld' ? [] : own });
   } else if (l.agent === 'mirai-ticket-planner') {
     unpack(c.tickets, [`${D}/tickets`, `${D}/epic-${initiative}.md`]);
+    // Written before F367: a journey now cites this PRD's own source row too.
+    const epic = at(`${D}/epic-${initiative}.md`);
+    writeFileSync(epic, readFileSync(epic, 'utf8').replace(/^(Why critical: .*)\(S-1\)\.$/gm, '$1(S-1, S-2).'));
     structured = written({ documents: [] });
   }
   return { outcome: 'ok', why: null, launchId: `20261230000000-0000000${launches % 10}`, line: { model: 'none', tier: 'deep' }, structured };
