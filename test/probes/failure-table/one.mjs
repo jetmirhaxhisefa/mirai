@@ -7,6 +7,7 @@
 // same way. No key and no signature of the owner's is used. MIRAI's own runDesign and runTess do the rest.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -159,6 +160,15 @@ const asked = (when) => {
 // A login, a usage limit or the set-up, not something this run's text did: compare.mjs stops for it.
 let fault = null;
 const FAULTS = ['usage-limit', 'env-fault', 'killed'];
+// The network gone is a fault too. Claude Code started without it leaves its extra folders out of its init
+// event, which MIRAI refuses; gone later, it ends with an API error (2026-12-30: both happened).
+const OFFLINE = /extra folders are none, expected|API Error|ENOTFOUND/;
+const online = async () => {
+  for (let said = false; !o.dry && Date.now() < o.deadline && !ended.signal.aborted; said = true) {
+    try { await lookup('api.anthropic.com'); return; } catch { if (!said) log('no network: waiting for it'); }
+    await new Promise((ok) => setTimeout(ok, 10_000));
+  }
+};
 let launches = 0;
 // One place in the count that all runs share: a numbered file, made only when it isn't there yet.
 const claim = (what) => {
@@ -179,14 +189,16 @@ let hldDone = false; // the LLD's launch comes after every check of the HLD
 const counted = async (l) => {
   if (l.step === 'lld') hldDone = true;
   if (l.step === 'lld' && o.mode !== 'tickets') return { outcome: 'ended', why: 'this run ends after the HLD' };
+  await online();
   const why = claim(`${l.agent}, step ${l.step}`);
   if (why) return { outcome: 'ended', why };
   const done = await (o.dry ? fake : launchInRun)(l).catch((err) => { fault = err.message; throw err; });
-  if (FAULTS.includes(done.outcome)) fault = `${done.outcome}: ${done.why}`;
+  if (FAULTS.includes(done.outcome) || (done.outcome !== 'ok' && OFFLINE.test(`${done.why} ${done.text ?? ''}`))) fault = `${done.outcome}: ${done.why}${done.outcome === 'env-fault' ? '' : ` ${String(done.text ?? '').slice(0, 200)}`}`;
   if (l.agent === 'mirai-architect') asked(`launch ${launches}`);
   return done;
 };
 const readerLaunch = async (bin, opts, x) => {
+  await online();
   const why = claim('the reader test');
   if (why) throw new Error(why);
   const raw = await (o.dry ? fakeReader().launch : runClaude)(bin, opts, { ...x, signal: ended.signal });
