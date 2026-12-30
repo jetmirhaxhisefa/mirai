@@ -125,7 +125,7 @@ const fake = async (l) => {
     writeFileSync(epic, readFileSync(epic, 'utf8').replace(/^(Why critical: .*)\(S-1\)\.$/gm, '$1(S-1, S-2).'));
     structured = written({ documents: [] });
   }
-  return { outcome: 'ok', why: null, launchId: `20261230000000-0000000${launches % 10}`, line: { model: 'none', tier: 'deep' }, structured };
+  return { outcome: 'ok', why: null, launchId: `20261230000000-0000000${launches % 10}`, line: { model: 'none', tier: 'deep' }, structured, opened: [...Object.keys(l.inputs ?? {}).map((n) => `/input/${n}`), at('README.md')] };
 };
 // The template MIRAI's agents get in this home: which side this is, for the record.
 const template = /^template: (\S+)$/m.exec(readFileSync(at('.mirai/framework/registry/templates/hld.md'), 'utf8'))[1];
