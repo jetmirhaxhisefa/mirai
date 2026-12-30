@@ -421,7 +421,7 @@ async function checks(ctx, doc) {
       if (!v.reused) ctx.rounds.verify += 1;
       if (text !== null) ctx.veraLast[rel] = { text, entry: v.entry };
       ctx.onStep({ kind: 'verify', doc, file: rel, round: v.entry.round, must_fix: v.entry.must_fix, reused: Boolean(v.reused) });
-      if (resultState(v.entry, s.config) === 'open') return { stage: 'vera', entry: v.entry, shown: rel };
+      if (resultState(v.entry, s.config) === 'open') return { stage: 'vera', entry: v.entry, shown: rel, text };
       if (rel.endsWith(`/${doc}.md`)) last = v.entry;
     }
   }
@@ -434,7 +434,7 @@ async function checks(ctx, doc) {
 function fixFrom(c) {
   if (c.stage === 'lint') return { 'lint.json': `${JSON.stringify({ problems: c.problems.slice(0, 100).map((p) => ({ file: p.file, line: p.line, code: p.code, reason: p.reason, ...(p.hint ? { hint: p.hint } : {}) })), more: Math.max(0, c.problems.length - 100) }, null, 2)}\n` };
   if (c.stage === 'reader') return readerFix(c);
-  return { 'findings.md': `${handoffText(c.entry, { file: c.shown, routed: true })}\n` };
+  return { 'findings.md': `${handoffText(c.entry, { file: c.shown, routed: true, text: c.text })}\n` };
 }
 
 // Unit 65 (decision 1): the early pause. On `full`, an ADR he proposed whose gate names

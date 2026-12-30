@@ -464,6 +464,13 @@ test('a small choice Vera finds is the architect\'s: no question, nothing (open)
     const ok = await tty(['approve', 'due-dates-hld', '--file', `${D}/hld.md`], f.io, ['a', 'due-dates-hld', 'n'], { vera: false });
     assert.equal(ok.code, EXIT.OK, ok.err);
   }
+  // What he is told of a small choice, and a number that comes from the PRD: the owner's.
+  const number = (o) => handoffText({ round: 1, findings: [{ id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'decision', decision_type: 'number', where: { file: 'a.md', line: 2, quote: 'within 2 seconds' }, what: 'x', fix: 'y', ...o }] }, { file: 'a.md', routed: true, text: `# A\n${o.line}` });
+  assert.match(number({ line: '- D-4: the page asks again within 2 seconds' }), /^Small choices, yours: V-1\. .*end its D-n line with "\(Arlo's call\)"; never change a PRD number\.$/m);
+  for (const o of [{ line: '- 500 tasks: the page shows within 2 seconds (NFR-1).' }, { line: '| FR-2 | within 2 seconds |' }, { line: '- the page shows within 2 seconds', against: { file: 'prd.md', line: 9, quote: 'within 1 second' } }]) {
+    assert.match(number(o), /^The owner's decisions: V-1\./m, o.line);
+    assert.doesNotMatch(number(o), /Small choices/);
+  }
   // Any other caller's hand-off (Tess, mirai verify --handoff) says what it said.
   const entry = { round: 1, findings: [{ id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'decision', decision_type: 'other', where: { file: 'a.md', line: 1, quote: 'x' }, what: 'x', fix: 'y' }] };
   assert.match(handoffText(entry, { file: 'a.md' }), /isn't yours to answer: write it as \(open\)/);
