@@ -8,52 +8,57 @@ Answer: Everybody who has an account, for their own tasks only.
 ### S-2: Why now and success
 Covers: the reason, the deadline, how success is measured
 You decide: no
-Answer: Every week somebody asks me to correct a typo or to remove a task. It worked when nobody has to ask me for that in the next three months.
+Answer: People write the same task twice because they ticked it too early, and they keep the details on paper. It worked when nobody asks me for either in the next three months.
 
-### S-3: Correcting a task
-Covers: what can be changed, the rules for the title, cancelling, finished tasks
+### S-3: Opening a finished task again
+Covers: un-finishing, who can do it, how often, what happens to the day and the note, a question before it
 You decide: no
-Answer: The title and the day, on the same page. The same rules as for a new task. I can stop without saving, and then nothing has changed. If saving fails, what I typed stays there. A finished task can be corrected too, and it stays finished.
+Answer: One press on the finished task opens it again, without a question, as often as I want. It keeps its place, its title, its day and its note. If its day is over, it is late again. Our rule that a finished task stays finished is over with this.
 
-### S-4: Deleting and taking back
-Covers: confirmation, undo, how long, several tasks, loading the page again
+### S-4: The note of a task
+Covers: how long, whether it's needed, line breaks, links, formatting, changing and removing it
 You decide: no
-Answer: No question before deleting. The task is gone from the list at once, and for 10 seconds I can take it back. Then it comes back as it was, at the same place, with its day and its tick. If I delete a second one, only the last one can be taken back. If I load the page again, the task is gone for good.
+Answer: Plain text with line breaks, up to 1000 characters. Nobody has to write one. It is written, changed and emptied where I correct a task. No bold text, no pictures, no files. Tasks people have today have no note.
 
-### S-5: The day of a task
-Covers: the due date, whether it's needed, past days, removing it, the time of day
-You decide: no
-Answer: A day, without a time. Nobody has to give one, and it can be changed or taken away later. A day in the past is allowed. Tasks people have today have no day.
-
-### S-6: Late tasks
-Covers: overdue, what today is, finished tasks, how it looks
+### S-5: Reading a note
+Covers: where it shows, long notes, how I see that there is one
 You decide: partly
-Answer: Late means: the day is before today and the task isn't finished. Today is the day where the person sits, not where the server stands. A late task says so in words, not only with a colour. The rest you decide.
+Answer: The list only shows that a task has a note, in words. I open it and read it on the same page, and close it again. The rest you decide.
+
+### S-6: Only the open ones
+Covers: the filter, what it does when a task is finished, whether it is remembered, the empty list
+You decide: no
+Answer: A switch above the list: all tasks, or only the open ones. All of them is the start. When I tick a task while I see only the open ones, it leaves the list. After loading the page it is all of them again. When there is no open task, the page says so.
 
 ### S-7: The order and the other numbers
-Covers: sorting, filters, the summary for the wall screen
+Covers: sorting, search, the summary for the wall screen
 You decide: no
-Answer: The order stays as it is, the newest first. The three numbers that the screen on our wall reads from the API keep their names and their meaning.
+Answer: The order stays as it is, the newest first. The three numbers that the screen on our wall reads from the API keep their names and their meaning, for all tasks. A task that is open again counts as open.
 
 ### S-8: What stays out
-Covers: non-goals, reminders, calendar, a bin, history, other people's tasks
+Covers: non-goals, search, sharing, history, reminders, comments
 You decide: no
-Answer: No reminders, no e-mails, no calendar, no bin with old tasks, no history, no way to un-finish a task, and nobody sees or changes anybody else's tasks.
+Answer: No search, no sharing, no comments, no history of who changed what, no reminders. Adding a task stays as it is, without a note.
 
-### S-9: How much it is worth
+### S-9: Deleting
+Covers: a deleted task with a note, taking it back
+You decide: no
+Answer: As today. When I take a task back, its note is there again.
+
+### S-10: How much it is worth
 Covers: appetite, time budget, the track, one epic, the number of tickets, going live
 You decide: no
 Answer: The full way with a design, although it's small, as one epic with 4 to 6 tickets. They can go live one by one.
 
-### S-10: Technology and new packages
+### S-11: Technology and new packages
 Covers: libraries, frameworks, architecture, how something is built, the database
 You decide: yes
 Answer: You decide. No new packages.
 
-### S-11: How important it is
+### S-12: How important it is
 Covers: critical journeys, what must never break
 You decide: no
-Answer: Deleting a task and taking it back is one of the things that must never break, because work gets lost otherwise. Correcting and the days aren't.
+Answer: Writing a note and finding it again is one of the things that must never break. Opening a task again and the switch aren't.
 
 ## Not on the sheet
 

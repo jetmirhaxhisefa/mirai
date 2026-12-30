@@ -1,7 +1,8 @@
 # The trial: the whole chain once, with real agents, on a small idea
 
 It finds what breaks before the proof. It proves nothing about MIRAI, and its verdict says so. The idea is open
-(`idea.md`): correcting, deleting and a day for a task, on the full track, 4 to 6 tickets. It has its own home and its own branches
+(`idea.md`): opening a finished task again, a note and a switch for the open tasks, on the full track, 4 to 6 tickets. The
+fourth trial builds on the third one's app and home; `first/`, `second/` and `third/` hold the sheets before it. It has its own home and its own branches
 (`r58w/…`), so the proof's home, branch and subject stay untouched.
 
 Differences from the proof: 2 to 8 tickets are accepted; it goes on when a ticket is stuck; it merges into
