@@ -1071,9 +1071,11 @@ export function setProblems({ path, store, registry, config, project, base, conn
   const { results, trace } = setChecks({ id: input.id, file: { path }, text, input, store, registry, config, project, base, conn });
   const j = journeysAfter({ store, text, registry, project, prd: input.prd.path, now });
   const has = (list, p) => list?.some((o) => o.reason === p.reason);
+  // A link that the lint already names is told once.
+  const told = new Set(results.flatMap((r) => r.errors.filter((p) => p.severity === 'error' && p.code === 'graph-coverage').flatMap((p) => p.reason.match(/[A-Z][A-Z0-9-]*-\d+(?:\.\d+)*/g)?.slice(0, 1) ?? [])));
   return [
     ...results.flatMap((r) => r.errors.filter((p) => p.severity === 'error').map((p) => ({ ...p, file: r.path }))),
-    ...trace.missing.map((m) => ({ ...at, code: `trace-${m.kind}`, reason: `${m.what} (${m.where})`, ...(m.where === input.prd.path ? { file: m.where, yours: `mirai write ${posix.basename(posix.dirname(path))}, then approve the PRD again` } : {}) })),
+    ...trace.missing.filter((m) => !(m.kind === 'coverage' && told.has(m.id))).map((m) => ({ ...at, code: `trace-${m.kind}`, reason: `${m.what} (${m.where})`, ...(m.where === input.prd.path ? { file: m.where, yours: `mirai write ${posix.basename(posix.dirname(path))}, then approve the PRD again` } : {}) })),
     ...(j?.problem ? [{ ...at, code: 'journey-numbering', reason: j.problem }] : []),
     ...(j?.own ?? []).filter((p) => has(j.errors, p)).map((p) => ({ ...p, file: j.rel, yours: `repair that line, then: mirai approve --file ${j.rel}` })),
     ...(j?.errors ?? []).filter((p) => !has(j.own, p)).map((p) => ({ ...p, ...at, reason: `with the epic's new journeys added, ${j.rel} fails: ${p.reason}` })),
