@@ -146,7 +146,9 @@ const claim = (what) => {
   }
   return `the test's limit of ${o.stop} launches`;
 };
+let hldDone = false; // the LLD's launch comes after every check of the HLD
 const counted = async (l) => {
+  if (l.step === 'lld') hldDone = true;
   if (l.step === 'lld' && o.mode !== 'tickets') return { outcome: 'ended', why: 'this run ends after the HLD' };
   const why = claim(`${l.agent}, step ${l.step}`);
   return why ? { outcome: 'ended', why } : (o.dry ? fake : launchInRun)(l);
@@ -164,8 +166,8 @@ const runIds = [];
 let r;
 let answered = 0;
 for (;;) {
-  r = await runDesign({ cwd: home.root, env: home.env, initiative, nextToken: () => mintLaunchToken(), launch: counted, verify, readerLaunch, ...(o.dry ? { readerClaude: FAKE_CLAUDE } : {}), launchOptions, onStep: (e) => log(`${e.kind} ${e.step ?? e.file ?? ''}: ${e.outcome ?? e.result ?? (e.errors !== undefined ? `${e.errors} errors` : `${e.must_fix} must-fix`)}`) });
-  runIds.push(r.run_id);
+  r = await runDesign({ cwd: home.root, env: home.env, initiative, nextToken: () => mintLaunchToken(), launch: counted, verify, readerLaunch, ...(o.dry ? { readerClaude: FAKE_CLAUDE } : {}), launchOptions, onStep: (e) => log(`${e.kind} ${e.step ?? e.file ?? ''}: ${e.outcome ?? e.result ?? (e.errors !== undefined ? `${e.errors} errors` : `${e.must_fix} must-fix`)}`) }).catch((err) => ({ state: 'failed', why: err.message })); // time up or a signal: keep what there is
+  if (r.run_id) runIds.push(r.run_id);
   if (r.state !== 'paused') break;
   questions.push({ kind: r.hard ? 'pause: a choice that is hard to reverse' : 'pause: a gap in the PRD', id: r.question_id, question: r.question });
   // The first kind gets the architect's own guess, as unit 65's probe did. The second needs a changed PRD: the run ends.
@@ -198,7 +200,7 @@ if (o.mode === 'tickets' && r.state === 'done') {
 
 // ---- what is kept -----------------------------------------------------------------------------
 const hldPath = at(`${D}/hld.md`);
-const finished = (r.written ?? []).includes('hld');
+const finished = hldDone || (r.written ?? []).includes('hld');
 const keep = (name, value) => writeFileSync(join(o.out, name), typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`);
 let words = null;
 if (existsSync(hldPath)) {
