@@ -111,7 +111,7 @@ if (leaks.length) throw new Error(`already designed here: ${leaks.join(', ')}`);
 // The dry run's stand-ins: the architect and Tess "write" the trial's own documents, Vera finds nothing.
 const written = (extra) => ({ outcome: 'written', summary: 'Dry run.', template_gaps: [], ...extra });
 const fake = async (l) => {
-  let structured = { findings: [] };
+  let structured = l.agent === 'mirai-verifier' ? { findings: [] } : { points: [] }; // the epic's plain reader lists points
   if (l.agent === 'mirai-architect') {
     unpack(c.trial, l.step === 'lld' ? [`${D}/lld.md`] : [`${D}/hld.md`, adrFolder, `:(exclude)${adrFolder}/README.md`]);
     const own = adrs().filter((n) => !adrsBefore.includes(n)).map((n) => `${adrFolder}/${n}`);
