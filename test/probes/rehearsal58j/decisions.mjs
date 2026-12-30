@@ -24,7 +24,7 @@ export async function decisionsIn({ cwd, env, store }) {
   const base = join(cwd, 'docs', 'mirai');
   const out = [];
   for (const d of existsSync(base) ? readdirSync(base, { withFileTypes: true }) : []) {
-    if (!d.isDirectory()) continue;
+    if (!d.isDirectory() || d.name.startsWith('.')) continue; // Claude Code leaves an empty .claude there
     const initiative = d.name;
     const next = initiativePosition({ cwd, env, initiative })?.next ?? null;
     const due = (kind) => new RegExp(`^mirai ${kind} --decisions `).test(next ?? '');
