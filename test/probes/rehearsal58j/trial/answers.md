@@ -48,7 +48,7 @@ Answer: As today. When I take a task back, its note is there again.
 ### S-10: How much it is worth
 Covers: appetite, time budget, the track, one epic, the number of tickets, going live
 You decide: no
-Answer: The full way with a design, although it's small, as one epic with 4 to 6 tickets. They can go live one by one.
+Answer: The full way with a design, although it's small, as one epic with 4 to 6 tickets. The tickets gather on one branch, and I merge once at the end, when all of them are built. I don't want to merge after each ticket.
 
 ### S-11: Technology and new packages
 Covers: libraries, frameworks, architecture, how something is built, the database
