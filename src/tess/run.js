@@ -5,6 +5,7 @@ import { dirname, join, posix } from 'node:path';
 import { EXIT } from '../cli/exit-codes.js';
 import { MiraiError, UsageError } from '../cli/errors.js';
 import { readApprovedFile } from '../cli/human-move.js';
+import { setProblems } from '../cli/commands/approve.js';
 import { documentApproval } from '../documents/approval.js';
 import { commitFormat, identity, messageFor, subjectFor } from '../agent/commit.js';
 import { LAUNCH_OPTIONS, namerOf } from '../agent/plan.js';
@@ -16,7 +17,6 @@ import { withoutStaging } from '../agent/staging.js';
 import { checklistTextOf, templateTextOf } from '../config/overlays.js';
 import { CONTEXT_DIR, contextKindOf } from '../lint/context.js';
 import { questionsOf } from '../lint/interview.js';
-import { addJourneys, newJourneys } from '../tickets/journeys.js';
 import { clashes, isYours, listProblems, newList, openItems, optionProblems, readSitting, writtenLint } from '../tickets/sitting.js';
 import { lintText, parseDocument, projectOf, readTicketFolder } from '../lint/lint.js';
 import { checkInitiative } from '../store/connectors/common.js';
@@ -360,7 +360,7 @@ function currentSet(s) {
 // The lint, as `mirai lint` runs it, for either store: on `set` the epic with its PRD and tickets
 // (the graph lint, the generated sections), and each ticket on its own (the testability lint); on
 // `one` the ticket with its interview. Errors only, each with its file.
-export function lintSet(s) {
+export function lintSet(s, items = []) {
   const project = projectOf(s.config);
   const out = [];
   const { epic, tickets } = currentSet(s);
@@ -373,14 +373,17 @@ export function lintSet(s) {
       const lld = readDoc(s, 'lld');
       const epicAbs = s.conn.pathOf('epic', s.initiative);
       out.push(...errs(epic.text, epic.shown, { linked: { 'prd.md': s.prd.text, ...(readDoc(s, 'brief') ? { 'brief.md': readDoc(s, 'brief').text } : {}), ...(lld ? { 'lld.md': lld.text } : {}) }, tickets: folder, adrPath: adrPathFor({ repo: s.store.checkout, fromDir: dirname(epicAbs), config: s.config }) }));
-      // Unit 58j: a new journey's number is checked while she can still change it, not at your approval.
-      const context = (n) => readAt(s, join(s.store.checkout, CONTEXT_DIR, n))?.text ?? '';
-      const j = addJourneys(context('journeys.md'), newJourneys(epic.text), context('feature-map.md'));
-      if (j.problem) out.push({ severity: 'error', file: epic.shown, line: 1, column: 1, code: 'journey-numbering', reason: j.problem });
     }
   } else if (!tickets.length) out.push({ severity: 'error', file: 'tickets/', line: 1, column: 1, code: 'missing', reason: 'the ticket isn\'t there' });
   const lldText = s.one ? null : readDoc(s, 'lld')?.text ?? null;
   for (const t of tickets) out.push(...errs(t.text, t.shown, s.one && s.interview ? { linked: { [s.interview.link ?? `../${s.initiative}/interview.md`]: s.interview.text } } : lldText ? { linked: { '../lld.md': lldText } } : {}));
+  if (!s.one && epic) {
+    // F361: and what your approval would refuse the set for, by its own function. A mark of an item on her
+    // list is no fault yet: your answer takes it out.
+    const waits = (p) => p.code === 'ticket-open-decision' && items.some((i) => p.reason.includes(`${i.id})`));
+    const found = setProblems({ path: s.conn.relOf(epic.abs), store: s.store, registry: s.registry, config: s.config, project, base: s.conn.base, conn: s.conn, now: () => new Date() }).map((p) => ({ ...p, file: s.conn.kind === 'repo' ? p.file : join(s.conn.base, p.file) }));
+    out.push(...found.filter((p) => !waits(p) && !out.some((o) => o.file === p.file && o.reason === p.reason)));
+  }
   return out;
 }
 
@@ -615,7 +618,7 @@ function triedOptions({ s, items }) {
 async function checks(ctx, { read = true } = {}) {
   const { s } = ctx;
   const listed = s.one ? [] : [...listProblems(ctx.items, setTexts(s)), ...clashes(ctx.items, setTexts(s))];
-  const errors = [...lintSet(s), ...listed, ...(s.one || listed.length ? [] : triedOptions(ctx))];
+  const errors = [...lintSet(s, ctx.items), ...listed, ...(s.one || listed.length ? [] : triedOptions(ctx))];
   ctx.onStep({ kind: 'lint', errors: errors.length });
   if (errors.length) return { stage: 'lint', problems: errors };
   let vera = null;

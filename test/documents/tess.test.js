@@ -37,6 +37,7 @@ import { openedAll, point } from '../helpers/plain-reader.js';
 import { BRIEF_READY, INTERVIEW, PRD_READY, seedApprovedNote, tty } from '../helpers/docs-fixtures.js';
 import { FAKE_TOKEN, passReader } from '../helpers/reader.js';
 import { passVera } from '../helpers/vera.js';
+import { journeySections } from '../../src/agent/e2e.js';
 import { isWriteStaging } from '../../src/agent/staging.js';
 import { readSitting } from '../../src/tickets/sitting.js';
 import { afterPause, answerFor, autoAnswer, autoApprove, autoRefusal, CASES, prdWithGap } from '../probes/tess-probes.js';
@@ -594,6 +595,35 @@ test('58j: a project with no journeys.md: approving the set makes it, shown, lin
   assert.notEqual(bad.code, 0);
   assert.match(bad.err, /J-3 should be J-1/);
   assert.equal(existsSync(g.file), false);
+});
+
+// The epic with a new journey J-3, listed for the owner.
+const withJourney = (j) => swap(swap(EPIC, /## New critical journeys\n[^]*$/.exec(EPIC)[0], `## New critical journeys\n\n${j}\n`), '### Decisions for you\n\n', '### Decisions for you\n\n1. A new critical journey, J-3 (SAMPLE-53): the evening reminder; approving the set adds it to journeys.md.\n');
+
+test('F361: "none yet" with a remark after it is none yet, at the approval too', async () => {
+  const epic = withJourney(`${J3}, until SAMPLE-53 writes \`e2e/late.spec.ts\``);
+  const f = await fixture({ files: Object.fromEntries([[`${D}/epic-due-dates.md`, epic], ['e2e/tests/smoke.spec.ts', '// the smoke test\n'], ...Object.entries(TICKETS).map(([p, t]) => [`${D}/${p}`, t])]) });
+  await passReader(f, `${D}/epic-due-dates.md`);
+  const ok = await tty(['approve', 'SAMPLE-50', '--file', `${D}/epic-due-dates.md`], f.io, ['a', 'SAMPLE-50']);
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal(journeySections(readFileSync(join(f.root, '.mirai/context/journeys.md'), 'utf8'))['J-3'].test, null);
+});
+
+test('F361: what the approval would refuse the set for goes back to her: on a new set, and when she is started again on an unchanged one', async () => {
+  const bad = withJourney(J3.replace('none yet', 'later'));
+  const good = withJourney(J3);
+  const smoke = { 'e2e/tests/smoke.spec.ts': '// the smoke test\n' };
+  const f = await fixture({ files: smoke });
+  const { r, t } = await tess(f, { steps: [writeSet(TICKETS, bad), writeSet(TICKETS, good)] });
+  assert.equal(r.state, 'done', r.why);
+  assert.equal(t.calls.length, 2);
+  assert.deepEqual(JSON.parse(t.calls[1].inputs['lint.json']).problems.map((p) => [p.file, p.code]), [[`${D}/epic-due-dates.md`, 'journeys-e2e']]);
+  // The set as an earlier MIRAI left it.
+  const g = await fixture({ files: { ...smoke, [`${D}/epic-due-dates.md`]: bad, ...Object.fromEntries(Object.entries(TICKETS).map(([p, x]) => [`${D}/${p}`, x])) } });
+  const again = await tess(g, { steps: [writeSet(TICKETS, good)] });
+  assert.equal(again.r.state, 'done', again.r.why);
+  assert.equal(again.t.calls.length, 1, 'not "nothing to do"');
+  assert.match(again.t.calls[0].inputs['lint.json'], /journeys\.md fails: J-3's \\"E2E test:\\" isn't a file/);
 });
 
 test('42 T6, 58j: a point on the set (a second e2e ticket) goes to her next launch in points.json; she fixes it, and the set is read again', async () => {
