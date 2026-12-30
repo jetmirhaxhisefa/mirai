@@ -18,12 +18,13 @@ import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { approvalGaps } from '../../src/store/connectors/state.js';
 import { designSetProblems, designSubject, hardAdrsOpen, notesPending, runDesign } from '../../src/design/run.js';
 import { readAnswers } from '../../src/design/answers.js';
-import { decisionsForYou, designNotesNotSigned, notesText } from '../../src/design/sitting.js';
+import { decisionItems, decisionsForYou, designNotesNotSigned, notesText } from '../../src/design/sitting.js';
 import { changedIds, ticketImpact } from '../../src/design/impact.js';
 import { changeLines } from '../../src/design/state.js';
 import { interviewAsBound } from '../../src/design/hard.js';
 import { readerInRun, runReaderTest } from '../../src/write/reader.js';
 import { designChangePending, tessSubject } from '../../src/tess/run.js';
+import { handoffText } from '../../src/verify/gate.js';
 import { parseDocument } from '../../src/lint/lint.js';
 import { skipResearch } from '../../src/design/research.js';
 import { designStateLines } from '../../src/design/state.js';
@@ -417,6 +418,55 @@ test('58j: MIRAI commits what your answer wrote only on a branch of yours: not o
   assert.match(commit({ git: { integration_branch: 'mine' } }), /^written: a\.md; MIRAI didn't commit here/);
   f.git('switch', '-q', '--detach');
   assert.match(commit(), /^written: a\.md; MIRAI didn't commit here, so commit it: git add a\.md /);
+});
+
+// ---- Vera's decisions: his and yours --------------------------------------------------------------
+
+// The stand-in follows findings.md to the letter: his small choices he writes in; yours he puts under "Decisions
+// for you", or, when told to, as (open), which no lint lets through.
+const obeys = (f, seen) => bound(f, (o) => {
+  const t = o.inputs['findings.md'];
+  seen.push(t);
+  const [, id] = /"id": "(V-\d+)"/.exec(t);
+  const named = (start) => t.split('\n').some((l) => l.startsWith(start) && l.includes(id));
+  let hld = readFileSync(join(f.root, D, 'hld.md'), 'utf8');
+  if (named('Small choices, yours:')) hld = swap(hld, 'with a message beside it;', 'with a message under it;');
+  else if (named('The owner\'s decisions:')) hld = swap(hld, 'Written for: A.\n', 'Written for: A.\n2. May a lost date be gone for good? A: yes, it is typed again (recommended). B: no, the app keeps it. Written for: A.\n');
+  else hld = swap(hld, 'with a message beside it;', 'with a message (open);');
+  put(f, `${D}/hld.md`, hld);
+  return result();
+});
+const finds = (o) => {
+  let left = true;
+  return async (l) => {
+    const text = l.inputs['document.md'];
+    const at = text.split('\n').findIndex((x) => x.startsWith('| Switch reminders off |'));
+    const now = left && at >= 0;
+    if (now) left = false;
+    return { outcome: 'ok', why: null, launchId: '20261127210001-0123abcd', structured: { findings: now ? [{ id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'decision', kind_reason: 'No source says it.', where: { file: 'document.md', line: at + 1, quote: 'with a message beside it' }, what: 'Nobody said where the message shows.', fix: 'Say where.', ...o }] : [] }, line: { model: 'claude-sonnet-5-5', tier: 'standard' } };
+  };
+};
+
+test('a small choice Vera finds is the architect\'s: no question, nothing (open), and the set can be approved; an owner\'s decision still reaches the owner', async () => {
+  for (const [type, questions] of [['other', 1], ['number', 1], ['data-loss', 2], ['trade-off', 2]]) {
+    const f = await fixture();
+    f.git('switch', '-q', '-c', 'design-due-dates');
+    const seen = [];
+    const { r } = await arlo(f, [bound(f, writeSet()), obeys(f, seen), bound(f, writeSet())], { verifyLaunch: finds({ decision_type: type }) });
+    assert.equal(r.state, 'done', `${type}: ${r.why}`);
+    assert.equal(seen.length, 1, type);
+    const hld = readFileSync(join(f.root, D, 'hld.md'), 'utf8');
+    assert.doesNotMatch(hld, /\(open\)/, type);
+    assert.match(readFileSync(join(f.root, D, 'interview.md'), 'utf8'), /^state: confirmed$/m);
+    assert.equal(decisionItems(parseDocument(hld, 'hld.md')).length, questions, type);
+    if (type !== 'other') continue;
+    await decideAll(f);
+    const ok = await tty(['approve', 'due-dates-hld', '--file', `${D}/hld.md`], f.io, ['a', 'due-dates-hld', 'n'], { vera: false });
+    assert.equal(ok.code, EXIT.OK, ok.err);
+  }
+  // Any other caller's hand-off (Tess, mirai verify --handoff) says what it said.
+  const entry = { round: 1, findings: [{ id: 'V-1', grade: 'must-fix', layer: 'checklist', kind: 'decision', decision_type: 'other', where: { file: 'a.md', line: 1, quote: 'x' }, what: 'x', fix: 'y' }] };
+  assert.match(handoffText(entry, { file: 'a.md' }), /isn't yours to answer: write it as \(open\)/);
 });
 
 // ---- T5 ------------------------------------------------------------------------------------------
