@@ -33,7 +33,6 @@ import { snapshot, trustedConfig } from '../trust/snapshot.js';
 import { effectiveRegistry } from '../trust/overlays.js';
 import { handoffText, resultState, verifyOn } from '../verify/gate.js';
 import { runVerify } from '../verify/run.js';
-import { registeredEpics } from '../epic/flow.js';
 import { approvedText } from '../util/line-diff.js';
 import { DOC_OF_RUNS_AS, ticketTypesOf } from '../tickets/types.js';
 import { renderEpicFile } from './render.js';
@@ -359,10 +358,9 @@ function currentSet(s) {
   return { epic, tickets: all.map((t) => readAt(s, join(s.dir, t.path))).filter(Boolean) };
 }
 
-// F359: an epic you approved as direct, or that has started, keeps its flow.
+// F359: an epic you approved as direct keeps its flow.
 function settledDirect(s, epic) {
   const id = String(epic.value.id);
-  if (registeredEpics(s.store).has(id)) return true;
   const last = readJournal(s.store).events.filter((e) => e.type === 'approval' && e.by === 'human' && e.kind === 'epic' && e.item === id && e.decision !== 'rejected').at(-1);
   if (!last) return false;
   const text = last.content_hash === contentHash(epic.bytes) ? epic.text : approvedText(s.store, last.path, last.content_hash);
