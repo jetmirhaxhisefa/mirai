@@ -579,6 +579,8 @@ test('F368: a link to another initiative that is not merged yet: a note at the P
   const no = await approve();
   assert.notEqual(no.code, EXIT.OK);
   assert.match(no.err, /due-dates\/prd\.md:\d+: a link points to a file that won't be on main after the merge \(merge the documents of older first \(mirai docs merge older; .*\), or take the link out and approve the PRD again\)/);
+  assert.match(no.err, /do what each line above says, then approve again/);
+  assert.doesNotMatch(no.err, /run mirai lint/);
   assert.equal(readJournal(p.store).events.some((e) => e.type === 'approval' && e.kind === 'epic'), false);
   // Merged first (after this one's docs branch was made, at the PRD's approval), it is approved and merged.
   onMain(p, { 'docs/mirai/older/prd.md': '# Older\n' });
@@ -631,6 +633,24 @@ test('F368: a file or heading that main lost after the docs branch was made is r
     const { gaps } = await refused(() => q.merge(), 'docs-gaps');
     assert.deepEqual([gaps.length, why.test(gaps[0].gap)], [1, true], JSON.stringify(gaps));
   }
+});
+
+test('F368: a file a teammate deleted on the host, not fetched here: the merge fetches the branch itself and refuses; it says git fetch only when it can\'t', async () => {
+  const p = project('github');
+  onMain(p, { 'docs/mirai/older/prd.md': '# Older\n' });
+  linking(p, 'See [it](../older/prd.md).');
+  await p.approvePrd();
+  const mate = join(tempDir('mate'), 'c');
+  execFileSync('/usr/bin/git', ['clone', '-q', p.bare, mate]);
+  const g = (...a) => execFileSync('/usr/bin/git', ['-C', mate, '-c', 'user.name=m', '-c', 'user.email=m@example.com', ...a]);
+  g('rm', '-q', 'docs/mirai/older/prd.md');
+  g('commit', '-qm', 'gone');
+  g('push', '-q', 'origin', 'main');
+  await p.approveEpic();
+  const away = (a) => Object.defineProperties({ ...p.hostOf(a) }, { pushUrl: { value: join(tempDir('gone'), 'none.git') }, ca: { value: null } });
+  await refused(() => docsMerge({ cwd: p.root, env: p.env, initiative: 'due-dates', hostOf: away }), 'fetch-first');
+  const { gaps } = await refused(() => p.merge(), 'docs-gaps');
+  assert.deepEqual(gaps.map((x) => /a link points to a file that does not exist/.test(x.gap)), [true], JSON.stringify(gaps));
 });
 
 test('F368: a link to another initiative\'s unmerged ADR, or to a context file nobody signed for this one, is refused before the signature; this initiative\'s own ADR goes along', async () => {

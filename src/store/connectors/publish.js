@@ -16,7 +16,7 @@ import { contentHash } from '../../sign/sign.js';
 import { plain } from '../../status/text.js';
 import { projectOverlays } from '../../trust/overlays.js';
 import { snapshot, trustedConfig } from '../../trust/snapshot.js';
-import { catBlobs, changedNames, commitOf, docsCommit, filesCommit, HOST_INTEGRATION_REF, isAncestor, lsTree, mergeBase, remotes, setDocsBranch } from '../git.js';
+import { catBlobs, changedNames, commitOf, docsCommit, fetchHostIntegration, filesCommit, HOST_INTEGRATION_REF, isAncestor, lsTree, mergeBase, remotes, setDocsBranch } from '../git.js';
 import { openStore } from '../home.js';
 import { appendEvent, readJournal } from '../journal.js';
 import { checkInitiative, readUnder } from './common.js';
@@ -415,7 +415,10 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
 
   // Documents only, again, at the head.
   const tip = host.branchTip(integration);
-  const base = tip && commitOf(store.checkout, tip, store.gitEnv) ? mergeBase(store.checkout, tip, live.head, store.gitEnv) : mergeBase(store.checkout, store.branch, live.head, store.gitEnv);
+  // A teammate's commits this clone doesn't have yet: MIRAI gets them, since the links are checked there (F368).
+  if (tip && !commitOf(store.checkout, tip, store.gitEnv)) fetchHostIntegration(store.checkout, host, integration, store.gitEnv);
+  if (!tip || !commitOf(store.checkout, tip, store.gitEnv)) throw fail(`this clone doesn't have the host's ${integration}, and MIRAI couldn't fetch it; nothing was merged`, 'fetch-first', `git fetch origin ${integration}, then run it again`);
+  const base = mergeBase(store.checkout, tip, live.head, store.gitEnv);
   const adrAt = set ? null : adrPathsAt({ store, config, initiative, head: live.head, events });
   // Unit 51j: a lone ticket's request may change only what MIRAI published for it.
   const publishedPaths = (published.files ?? []).map((f) => f.path);
@@ -434,7 +437,7 @@ export async function docsMerge({ cwd, env, initiative, hostOf = hostFor, now = 
   }
   const adrs = adrSettings(config);
   const atHead = adrAt?.reader ?? treeReader({ lsTree, catBlobs }, store.checkout, live.head, store.gitEnv);
-  const lint = lintAt({ cwd, env, store, config, conn, files, there: afterMerge(store, { tip: tip && commitOf(store.checkout, tip, store.gitEnv) ? tip : live.head, paths: changed, carried: atCommit(store, live.head) }), beside: listAdrs(atHead, adrs).map((a) => ({ rel: a.path, bytes: a.bytes })) });
+  const lint = lintAt({ cwd, env, store, config, conn, files, there: afterMerge(store, { tip, paths: changed, carried: atCommit(store, live.head) }), beside: listAdrs(atHead, adrs).map((a) => ({ rel: a.path, bytes: a.bytes })) });
   for (const line of lint.skipped) log(line);
   for (const p of lint.errors.slice(0, 20)) gaps.push({ path: `${p.file}:${p.line}`, gap: `a lint error: ${p.reason}`, hint: p.code === 'missing-file' ? `${LINK_HINT}, approve again, then publish again` : 'fix it, run mirai lint, approve again if it changed an approved file, then publish again' });
   if (gaps.length) {

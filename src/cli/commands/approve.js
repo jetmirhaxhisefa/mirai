@@ -535,12 +535,13 @@ async function approveDocument({ id, type, file, store, io, now, fileArg, base =
 
 // The lint as at approval, for one or more files: every error is listed, and nothing is written
 // while any is left (31; unit 32: a PRD and its brief are refused together).
-export function refuseOnLint(io, results) {
+const LINT_HINT = 'fix them, run mirai lint, then approve again';
+export function refuseOnLint(io, results, hint = LINT_HINT) {
   const failing = results.map((r) => ({ ...r, errors: r.errors.filter((p) => p.severity === 'error') })).filter((r) => r.errors.length);
   if (!failing.length) return;
   for (const r of failing) for (const p of r.errors.slice(0, 10)) io.stderr.write(`${r.path}:${p.line}: ${p.reason}${p.hint ? ` (${p.hint})` : ''}\n`);
   const n = failing.reduce((s, r) => s + r.errors.length, 0);
-  throw Object.assign(new MiraiError(`${failing.map((r) => r.path).join(' and ')} can't be approved yet: ${n} lint problem${n === 1 ? '' : 's'}, listed above; nothing was written`, EXIT.BLOCKED), { hint: 'fix them, run mirai lint, then approve again' });
+  throw Object.assign(new MiraiError(`${failing.map((r) => r.path).join(' and ')} can't be approved yet: ${n} lint problem${n === 1 ? '' : 's'}, listed above; nothing was written`, EXIT.BLOCKED), { hint });
 }
 
 // The brief a PRD links to in the line under its title ("Brief: [title](brief.md)", decision 8),
@@ -650,7 +651,7 @@ async function approvePrd({ id, fm, file, store, io, now, fileArg, registry, con
   refuseOnLint(io, results);
   // F368: another initiative planned at the same time may merge before this one's tickets are signed: a note.
   const links = unmergedLinks({ store, config, conn, registry, project, folder: posix.dirname(file.path), only: results.map((r) => r.path) });
-  refuseOnLint(io, links.map((r) => ({ ...r, errors: r.errors.filter((p) => !p.waits) })));
+  refuseOnLint(io, links.map((r) => ({ ...r, errors: r.errors.filter((p) => !p.waits) })), LINKS_HINT);
   for (const p of links.flatMap((r) => r.errors).filter((x) => x.waits)) io.stdout.write(`note: ${p.file}:${p.line} links to ${plain(p.target)}, of the initiative ${plain(p.waits)}, which isn't merged yet: merge it before the tickets are approved\n`);
   const briefBound = fileHashes(interview.files);
   // Unit 40: Vera's result for each document this decision approves (on standard, the brief too),
@@ -1087,6 +1088,9 @@ function setChecks({ id, file, text, input, store, registry, config, project, ba
   return { results, trace: traceOfSet({ base, file: { path: file.path }, text, input, registry }) };
 }
 
+// mirai lint doesn't check this: each line above has its way out.
+const LINKS_HINT = 'do what each line above says, then approve again';
+
 // F368: the set's links its merge would refuse, with journeys.md as this approval would make it.
 const linksOfSet = ({ path, journeys, ...at }) => unmergedLinks({ ...at, folder: posix.dirname(path), adds: journeys?.after ? { [journeys.rel]: journeys.after } : {} });
 
@@ -1130,7 +1134,7 @@ function epicState({ id, file, store, io, now, registry, config, project, base, 
   const input = epicInputs(base, file.path, text, registry);
   const { results, trace } = setChecks({ id, file, text, input, store, registry, config, project, base, conn });
   refuseOnLint(io, results);
-  refuseOnLint(io, linksOfSet({ path: file.path, store, config, conn, registry, project, journeys: journeysAfter({ store, text, registry, project, prd: input.prd.path, now }) }));
+  refuseOnLint(io, linksOfSet({ path: file.path, store, config, conn, registry, project, journeys: journeysAfter({ store, text, registry, project, prd: input.prd.path, now }) }), LINKS_HINT);
   // Unit 43 (Scope 2): trace's documents scope: a set with a broken link is refused, each link named.
   refuseOnTrace(io, trace);
   const prdId = typeof input.prdValue.id === 'string' ? input.prdValue.id : null;
