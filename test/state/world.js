@@ -328,7 +328,7 @@ function stubHost(w, saw, asked) {
           clean = false;
         }
       }
-      return { state: p.state, head, base: p.base, draft: p.draft === true, mergeable: p.state === 'open' && clean, why: clean ? null : 'it has conflicts with its base', ci: ['failed', 'pending'].includes(ci) ? { state: ci, checks: [{ name: 'ci/test', state: ci }] } : { state: 'none', checks: [] }, verify: { state: 'none', rule: null, reason: null, result: null } };
+      return { state: p.state, head, ...(p.mergeSha ? { mergeSha: p.mergeSha } : {}), base: p.base, draft: p.draft === true, mergeable: p.state === 'open' && clean, why: clean ? null : 'it has conflicts with its base', ci: ['failed', 'pending'].includes(ci) ? { state: ci, checks: [{ name: 'ci/test', state: ci }] } : { state: 'none', checks: [] }, verify: { state: 'none', rule: null, reason: null, result: null } };
     },
     defaultBranch: () => 'main',
     mergeSettings: () => ({ ok: true, why: null, setting: null }),

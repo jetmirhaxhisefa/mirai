@@ -17,6 +17,8 @@ import { appendEvent, readJournal } from '../../src/store/journal.js';
 import { writeTicketStatus } from '../../src/store/tickets.js';
 import { snapshot, trustedConfig } from '../../src/trust/snapshot.js';
 import { epicRepo } from '../helpers/epic.js';
+import { ticketSteps } from '../../src/run/drive.js';
+import { attemptPath, readAttempt } from '../../src/run/rebase.js';
 import { tempDir } from '../tests/run-fixture.js';
 
 // Unit 53 (53-9, 53-14 to 53-19, 53-40, 53-41): MIRAI's land.
@@ -366,4 +368,65 @@ test('F372: a merge that never arrived is made at the next land; one into anothe
     assert.equal(r.outcome, other ? 'refused' : 'landed');
     assert.equal(f.calls.merge.length, other ? 0 : 1);
   }
+});
+
+// MIRAI asked for the merge and got no answer; `theirs(git in a clone of the host's repo)` is what
+// happened on the host instead.
+async function mergedByOther(theirs) {
+  const f = landable();
+  const { mergeMr } = f.host;
+  f.host.mergeMr = () => { throw Object.assign(new Error('no internet'), { code: 'host-transient' }); };
+  await assert.rejects(f.land(), { code: 'host-transient' });
+  f.host.mergeMr = mergeMr;
+  const work = join(tempDir('theirs'), 'w');
+  execFileSync('/usr/bin/git', ['clone', '-q', '-b', 'epic/BKT-50', f.bare, work]);
+  const git = (...a) => execFileSync('/usr/bin/git', ['-C', work, '-c', 'user.email=h@example.com', '-c', 'user.name=other', ...a]).toString().trim();
+  theirs(git, `origin/${f.branch}`, work);
+  git('push', '-q', 'origin', 'epic/BKT-50');
+  f.host.state = { state: 'merged', head: f.head, base: 'epic/BKT-50', mergeSha: git('rev-parse', 'HEAD'), ci: { state: 'passed', checks: [] } };
+  return f;
+}
+const THEIRS = {
+  'a squash': [(git, b) => { git('merge', '-q', '--squash', b); git('commit', '-qm', 'squashed'); }, /squashed or rebased/],
+  'a merge onto a moved epic': [(git, b, work) => {
+    writeFileSync(join(work, 'other.txt'), 'other\n');
+    git('add', '-A');
+    git('commit', '-qm', 'other work');
+    git('merge', '-q', '--no-ff', '-m', 'merged by hand', b);
+  }, /another code or base than MIRAI tested/],
+};
+for (const [name, [theirs, words]] of Object.entries(THEIRS)) test(`F372: ${name} by somebody else is never recorded as MIRAI's land, and never rebased`, async () => {
+  const f = await mergedByOther(theirs);
+  const chain = { chainOf: () => ({ ok: true, foreign: [] }) };
+  const r = await f.land(chain);
+  assert.deepEqual([r.outcome, r.condition], ['refused', 'merged-elsewhere']);
+  assert.match(r.why, words);
+  assert.match(r.why, /put epic\/BKT-50 back to the commit before it.*mirai drop BKT-51/);
+  // The run: that refusal stops the ticket, before any rebase.
+  const t = await stepsOf(f, { landTicket: () => f.land(chain), rebaseTicket: () => assert.fail('a rebase of a merged ticket') });
+  assert.equal(t.stopped.land?.condition, 'merged-elsewhere', JSON.stringify(t.stopped));
+  assert.equal(readJournal(f.store, { keys: f.keys() }).events.filter((e) => e.type === 'mr_merged').length, 0);
+  assert.deepEqual([f.calls.merge, f.calls.deleted], [[], []]);
+});
+
+// The run's own steps for BKT-51, up to the first one of the loop.
+const stepsOf = (f, steps, fx = {}) => ticketSteps({ ...f.io, store: f.store, runId: 'r-20261224-200000-abcd', ticket: 'BKT-51', launchOptions: {}, steps, say: () => {}, now: () => new Date(), done: [], notes: [], fx: { asks: { stopAsked: () => true }, ...fx } });
+
+test('F372: the land that looks up a lost answer has the run\'s deadline, and ends the ticket\'s conflict attempt', async () => {
+  const f = await mergedByOther((git, b) => git('merge', '-q', '--no-ff', '-m', 'Merge pull request #7', b));
+  writeFileSync(attemptPath(f.store, 'BKT-51'), '{"round":1}\n');
+  let given;
+  await stepsOf(f, { landTicket: (o) => { given = o; return f.land(); } }, { deadline: 12345 });
+  assert.equal(given.deadline, 12345);
+  assert.equal(readJournal(f.store, { keys: f.keys() }).events.filter((e) => e.type === 'mr_merged').length, 1);
+  assert.equal(readAttempt(f.store, 'BKT-51'), null);
+});
+
+test('F372: commits pushed to the ticket\'s branch after its merge are kept on the host', async () => {
+  const f = await mergedByOther((git, b) => {
+    git('merge', '-q', '--no-ff', '-m', 'Merge pull request #7', b);
+    git('push', '-q', 'origin', `HEAD:${b.replace('origin/', '')}`);
+  });
+  assert.equal((await f.land()).outcome, 'landed');
+  assert.deepEqual(f.calls.deleted, []);
 });
